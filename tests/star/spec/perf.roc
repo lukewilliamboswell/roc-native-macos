@@ -12,6 +12,14 @@ sizes = [256, 512, 1024, 2048, 4096, 8192]
 
 target = Star.suite([
 	Bench.workload({
+		name: "spec-lower",
+		cases: [10, 100, 1000, 10000],
+		setup: parsed_source,
+		run: Spec.lower,
+		measure: Bench.input(|parsed| { steps: parsed.steps.len() }),
+		max_growth: Linear,
+	}),
+	Bench.workload({
 		name: "spec-parse",
 		cases: sizes,
 		setup: spec_source,
@@ -40,12 +48,16 @@ target = Star.suite([
 spec_source : U64 -> Str
 spec_source = |steps| "(test \"growth\" (steps\n${Str.repeat("  (expect-visible (button \"Save\"))\n", steps)}))"
 
-judge_input : U64 -> { parsed : Spec.Parsed, run : Spec.Run }
-judge_input = |steps| {
-	parsed = match Spec.parse(spec_source(steps)) {
+parsed_source : U64 -> Spec.Parsed
+parsed_source = |steps|
+	match Spec.parse(spec_source(steps)) {
 		Ok(spec) => spec
 		Err(problem) => crash problem.message
 	}
+
+judge_input : U64 -> { parsed : Spec.Parsed, run : Spec.Run }
+judge_input = |steps| {
+	parsed = parsed_source(steps)
 	var $records = List.with_capacity(steps + 1)
 	var $step = 1.U64
 	while $step <= steps {

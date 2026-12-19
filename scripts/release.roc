@@ -335,16 +335,16 @@ test! = |root, dir, binaries, require_fixtures| {
 				return Err("the expected universal bundle ${project.output}.app is missing its executable at ${in_app}")
 			}
 		}
-		# A bare program is run away from its assets, so ROC_ASSETS names
-		# them; a bundled one finds its own in Contents/Resources.
-		bundled = if (has_bundle) [{ exe: in_app, label: "${project.output}.app", assets: "" }] else []
+		# A bare program finds its assets in the spec directory. A bundled
+		# program uses its own copy in Contents/Resources.
+		bundled = if (has_bundle) [{ exe: in_app, label: "${project.output}.app" }] else []
 		cases = SpecRun.tests!(project.dir, SpecRun.names(names_in!("${project.dir}/tests/specs") ?? []).map(|file| "tests/specs/${file}"))
 		if cases.is_empty() {
 			$failed = $failed.append("${project.output} has no spec")
 		}
-		for { exe, label, assets } in [{ exe: "${programs}/${project.output}", label: project.output, assets: asset_dir }].concat(bundled) {
+		for { exe, label } in [{ exe: "${programs}/${project.output}", label: project.output }].concat(bundled) {
 			for name in cases {
-				match run_case!(project.dir, { exe, assets }, name) {
+				match run_case!(project.dir, exe, name) {
 					Ok({}) => {
 						note!("release: PASS ${label}/${name}")
 						$passed = $passed + 1
@@ -457,14 +457,13 @@ served! = |server|
 
 ## One spec, `tests/specs/<name>` of the example in `app_dir`, run from that
 ## directory as `macos.roc test` and `blueprint run examples` run it.
-run_case! : Str, { exe : Str, assets : Str }, Str => Try({}, Str)
-run_case! = |app_dir, { exe, assets }, name| {
+run_case! : Str, Str, Str => Try({}, Str)
+run_case! = |app_dir, exe, name| {
 	if !(Path.exists!(Path.utf8(exe)) ?? Bool.False) {
 		return Err("${exe} does not exist")
 	}
 	spec = name
-	env = if (assets.is_empty()) [] else [("ROC_ASSETS", assets)]
-	match SpecRun.run!({ program: exe, dir: app_dir, spec, update: Bool.False, bounds: Judged, metrics: Bool.False, args: [], env }) {
+	match SpecRun.run!({ program: exe, dir: app_dir, spec, update: Bool.False, bounds: Judged, metrics: Bool.False, args: [], env: [] }) {
 		Ok({ outcome: Passed, .. }) | Ok({ outcome: Updated, .. }) | Ok({ outcome: Measured(_), .. }) => Ok({})
 		Ok({ outcome: Failed(problems), .. }) => Err(Str.join_with(problems, "\n  "))
 		Err(error) => Err("${exe} could not run ${spec}: ${Str.inspect(error)}")

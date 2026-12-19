@@ -5,7 +5,7 @@ import cli.Path
 import Spec
 
 ## Run one spec (`Spec.roc`) against a built program: lower its steps into
-## `ROC_SPEC`, run the program from the app's directory, and judge what it
+## standard input, run the program from the app's directory, and judge what it
 ## printed. `macos.roc test` runs an app's specs with it, and the
 ## repository's scripts their examples'.
 ##
@@ -47,24 +47,21 @@ SpecRun := [].{
 			Err(problem) => return Ok({ outcome: Failed([SpecRun.located(spec, problem)]), reported: [] })
 		}
 		command = Cmd.new(OsStr.from_str(program))
-			.args(args.map(OsStr.from_str))
+			.args(SpecRun.arguments(args).map(OsStr.from_str))
 			.cwd(Path.utf8(dir))
-			.env("ROC_SPEC", OsStr.from_str(if (metrics) Spec.lower_measured(parsed) else Spec.lower(parsed)))
-			.env("TZ", "UTC")
 			.envs(env.map(|(k, v)| (OsStr.from_str(k), OsStr.from_str(v))))
-			.stdin(Null)
+			.stdin(Bytes((if (metrics) Spec.lower_measured(parsed) else Spec.lower(parsed)).to_utf8()))
 			.timeout(Duration.seconds(120))
 		output = match command.run!() {
 			Ok(done) => done
 			Err(CmdErr(error)) => return Ok({ outcome: Failed(["${spec}: the app did not finish: ${Str.inspect(error)}"]), reported: [] })
 			Err(Interrupted) => return Ok({ outcome: Failed(["${spec}: interrupted"]), reported: [] })
 		}
-		printed = SpecRun.portable(Str.from_utf8_lossy(output.stdout_bytes), dir, "<app>")
-		run = Spec.read_run(printed)
-		if metrics {
+		run = Spec.read_run(Str.from_utf8_lossy(output.stdout_bytes))
+		if metrics and output.status == Exited(0) {
 			return Ok({ outcome: Measured(Spec.measure(parsed, run).map(|{ pos, text }| SpecRun.located(spec, { pos, message: text }))), reported: [] })
 		}
-		(judged, wrote) = if update {
+		(judged, wrote) = if update and output.status == Exited(0) {
 			rewritten = Spec.update(source, parsed, run, bounds)
 			if rewritten == source {
 				(parsed, Bool.False)
@@ -95,21 +92,10 @@ SpecRun := [].{
 		Ok({ outcome, reported: reported.map(|line| SpecRun.located(spec, line)) })
 	}
 
-	## What the host printed with the absolute path `root` (where the spec
-	## ran) written `placeholder`, so a dump does not depend on where it ran
-	## (a file's URL, for example). Where the path showed, the window's size
-	## depends on it too, so a dump's `(window :width W :height H` becomes
-	## `(window :width _ :height _`, which matches any size.
-	portable : Str, Str, Str -> Str
-	portable = |printed, root, placeholder|
-		if root.is_empty() or !printed.contains(root) {
-			printed
-		} else {
-			lines = Str.join_with(printed.split_on(root), placeholder)
-				.split_on("\n")
-				.map(|line| if (line.starts_with("|(window :width ")) Str.join_with(line.split_on(" ").map_with_index(|w, i| if (i == 2 or i == 4) "_${undigit(w)}" else w), " ") else line)
-			Str.join_with(lines, "\n")
-		}
+	## The app starts in its own directory. A launcher such as Roc can
+	## take its own arguments before the host's.
+	arguments : List(Str) -> List(Str)
+	arguments = |prefix| prefix.concat(["--spec", "."])
 
 	## A problem as `file:line:col: message`.
 	located : Str, Spec.Problem -> Str
@@ -155,10 +141,6 @@ SpecRun := [].{
 	}
 }
 
-## A word without its leading digits: `351)` is `)`.
-undigit : Str -> Str
-undigit = |word| Str.from_utf8_lossy(word.to_utf8().drop_if(|c| c >= '0' and c <= '9'))
-
 compare : Str, Str -> [Before, Same, After]
 compare = |a, b| compare_bytes(a.to_utf8(), b.to_utf8())
 
@@ -173,10 +155,7 @@ compare_bytes = |a, b|
 
 expect SpecRun.names(["b.scm", "a.scm", "notes.txt"]) == ["a.scm", "b.scm"]
 
-## The path becomes the placeholder, and the window's size a wildcard.
-expect SpecRun.portable("@2 obs\n|(window :width 570 :height 351\n|  (text \"file:///Users/me/app/a.txt\")))\n", "/Users/me/app", "<app>") == "@2 obs\n|(window :width _ :height _\n|  (text \"file://<app>/a.txt\")))\n"
-
-## Output that never printed the path is left as it was.
-expect SpecRun.portable("|(window :width 360 :height 145)\n", "/home/ci", "<app>") == "|(window :width 360 :height 145)\n"
+## The built app gets the spec argument, and Roc forwards it to the app.
+expect [SpecRun.arguments([]), SpecRun.arguments(["src/main.roc"])] == [["--spec", "."], ["src/main.roc", "--spec", "."]]
 
 expect SpecRun.located("tests/specs/a.scm", { pos: { line: 3, column: 5 }, message: "expected one (button \"+\"), saw none" }) == "tests/specs/a.scm:3:5: expected one (button \"+\"), saw none"

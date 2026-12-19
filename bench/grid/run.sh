@@ -20,12 +20,15 @@
 # The platform must be built first (blueprint run build -- --platform).
 set -euo pipefail
 
+# Timed specs seed local storage for this run only.
+unset ROC_STORAGE_SUITE
+
 ROC="${ROC:-roc}"
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
 # A timed session is a spec with real effects and time (`live-effects`),
 # lowered to the steps the host performs (scripts/lower_spec.roc).
-session() { roc-stable "$root/scripts/lower_spec.roc" -- "(test \"session\" (setup (live-effects)) (steps $1))"; }
+session() { roc-stable "$root/scripts/lower_spec.roc" -- "(test \"session\" (setup (live-effects) (local-storage \"grid-n\" \"$1\")) (steps $2))"; }
 timeout="${TIMEOUT:-120}"
 smoke=""
 if [[ ${1:-} == --smoke ]]; then
@@ -62,15 +65,21 @@ for n in "${sizes[@]}"; do
 	if [[ -n ${LIVE:-} ]]; then
 		# A person drives it: no steps, no timeout, the HUD shows the timings.
 		echo "== N=$n ($((n * n)) cells, ${side} pt): live; quit with Command-Q"
-		ROC_BENCH=1 ROC_STORAGE_SUITE=dev.roc.bench.grid "${BIN:-$here/grid}" -grid-n "$n" || true
+		(
+			suite="dev.roc.bench.grid.live.$$"
+			trap 'defaults delete "$suite" >/dev/null 2>&1 || true' EXIT
+			defaults write "$suite" grid-n -string "$n"
+			ROC_BENCH=1 ROC_STORAGE_SUITE="$suite" "${BIN:-$here/grid}" || true
+		)
 		continue
 	fi
 	echo "== N=$n ($((n * n)) cells, ${side} pt): $steps"
 	start=$(date +%s)
 	status=0
 	log="$(mktemp)"
-	ROC_BENCH=1 ROC_STORAGE_SUITE=dev.roc.bench.grid ROC_SPEC="$(session "$steps")" \
-		perl -e 'alarm shift; exec @ARGV' "$timeout" "${BIN:-$here/grid}" -grid-n "$n" 2>&1 | tee "$log" || status=${PIPESTATUS[0]}
+	wire="$(session "$n" "$steps")"
+	ROC_BENCH=1 perl -e 'alarm shift; exec @ARGV' "$timeout" "${BIN:-$here/grid}" --spec "$here" <<<"$wire" 2>&1 |
+		tee "$log" || status=${PIPESTATUS[0]}
 	echo "== N=$n: exit $status after $(($(date +%s) - start)) s"
 	if [[ -n $smoke ]]; then
 		# Every cell the sweep entered must have been hovered and cooled.
@@ -103,8 +112,9 @@ scaling_run() {
 	((side > 24)) && side=24
 	a=$(((40 + side) / 2))
 	b=$(((40 + side * (2 * n - 1)) / 2))
-	ROC_BENCH=1 ROC_STORAGE_SUITE=dev.roc.bench.grid ROC_SPEC="$(session "(sweep $a $a $b $b 40 5) (stats)")" \
-		perl -e 'alarm shift; exec @ARGV' "$timeout" "${BIN:-$here/grid}" -grid-n "$n" 2>&1
+	local wire
+	wire="$(session "$n" "(sweep $a $a $b $b 40 5) (stats)")"
+	ROC_BENCH=1 perl -e 'alarm shift; exec @ARGV' "$timeout" "${BIN:-$here/grid}" --spec "$here" <<<"$wire" 2>&1
 }
 mount_ms() { sed -n 's/.*mount engine \([0-9.]*\).*/\1/p' | head -1; }
 hover_p50() { sed -n 's/^bench: hover .*| engine \([0-9.]*\)\/.*/\1/p' | head -1; }

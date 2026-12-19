@@ -30,7 +30,7 @@ public func rocAlloc(_ size: Int, _ alignment: Int) -> UnsafeMutableRawPointer {
 }
 
 /// The page instance's heap traffic, counted only while a spec runs
-/// (`ROC_SPEC`), for its allocation metrics: every `roc_alloc`,
+/// for its allocation metrics: every `roc_alloc`,
 /// `roc_realloc` and `roc_dealloc` of the page's instance, and the bytes
 /// `roc_alloc` and `roc_realloc` were asked for. Main thread only, like
 /// the page's instance; a worker instance's heap (`WorkerContext`) is not
@@ -47,7 +47,7 @@ var pageHeap = HeapCounts()
 
 /// Whether to count: only in a spec run, so a normal run pays one test of
 /// a constant per call.
-let countAllocations = getenv("ROC_SPEC") != nil
+let countAllocations = driven
 
 /// `ROC_POISON=1` fills every new allocation with 'Z', to expose reads of
 /// uninitialized memory.

@@ -1426,10 +1426,7 @@ extension Host {
             // and the tool judges nothing after it.
             let forced = ProcessInfo.processInfo.environment["ROC_SURFACE_RENDERER"] == "cg"
             guard MetalRenderer.device != nil, !forced else {
-                emit("@\(line.k) skip \(forced ? "ROC_SURFACE_RENDERER=cg" : "no Metal device")")
-                emit("@done")
-                NSApp.terminate(nil)
-                return .handedOver
+                return .skipped(forced ? "ROC_SURFACE_RENDERER=cg" : "no Metal device")
             }
         case "bench-surfaces":
             // N frames of a trail at three sizes with each renderer,

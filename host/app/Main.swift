@@ -4,12 +4,13 @@ import AppKit
 struct Main {
     static func main() {
         Bench.launched = Bench.now()
+        let spec = SpecSteps.launch()
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)
         let menu = NSMenu()
         let item = NSMenuItem()
         item.submenu = NSMenu()
-        let delegate = AppDelegate()
+        let delegate = AppDelegate(spec: spec)
         if AppDelegate.reloads {
             item.submenu?.addItem(withTitle: "Reload", action: #selector(AppDelegate.reloadEngine(_:)), keyEquivalent: "r").target = delegate
         }

@@ -46,7 +46,7 @@ final class Host: NSObject, NSTextFieldDelegate {
     /// The nodes under the pointer that listen for `hover`, outermost first
     /// (Hover.swift).
     var hovered: [Node] = []
-    /// The spec this run performs (`ROC_SPEC`, Spec.swift); nil otherwise.
+    /// The spec this run performs (Spec.swift); nil otherwise.
     var specSteps: SpecSteps?
     /// The effects a spec holds for its steps to answer (Simulated.swift).
     var held: HeldEffects?

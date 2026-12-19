@@ -31,10 +31,7 @@ extension Host {
             // The rest plays to the real output and draws at the display's
             // pace, so it is judged only when ROC_AV_TIMING=1 asks for it.
             guard AVTiming.reporting else {
-                emit("@\(line.k) skip ROC_AV_TIMING is not 1")
-                emit("@done")
-                NSApp.terminate(nil)
-                return .handedOver
+                return .skipped("ROC_AV_TIMING is not 1")
             }
         case "mark-av-timing":
             AVTiming.shared.mark()

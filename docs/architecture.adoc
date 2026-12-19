@@ -274,7 +274,7 @@ facts (`host/app/Boot.swift`, design.md Appendix B "Boot"):
 | 7 time | now, in ms
 | 8 seed | 16 bytes from `arc4random_buf`
 | 9 languages | `Locale.preferredLanguages` (1–16, each ≤ 64 bytes; `en-US` if none)
-| 10 time zone | `TimeZone.current` over the declared days each side of now, with its transitions
+| 10 time zone | the system zone (UTC in a spec) over the declared days each side of now, with its transitions
 | 11 session storage | the declared keys this process has stored
 | 13 mount root | an HTML `div`, or a profile-1 program's declared root
 | 14 startup | profile 0, or profile 1 fresh with no entry
@@ -285,9 +285,16 @@ the next launch (`Engine.boot_storage`, `Engine.watch_changes`).
 
 Quitting, or closing the window, cancels every effect in flight and calls
 `roc_engine_drop` once; no turn runs after it. A Roc crash or a host fatal
-error prints the message, shows it in an alert, then exits with status 1.
-Under `ROC_SPEC` it never shows the alert. The modal loop runs no turns, so
-a timer cannot re-enter Roc after a crash. `dbg` still prints to stderr.
+error prints the message and exits with status 1. Interactive runs also
+show an alert. Its modal loop runs no turns, so a timer cannot re-enter Roc
+after a crash. `dbg` prints to stderr.
+
+An app launched with `--spec DIR` enters that directory before mounting
+the page and reads its lowered steps from standard input. On the main
+thread, the driver applies the steps to the AppKit controls and emits
+tagged observations with the app path written as `<app>`. It flushes
+standard output at the end and returns a status for completion or a failed
+step. The tool judges the observations against the spec.
 
 [#effects-and-threads]
 == Effects and threads
@@ -327,5 +334,5 @@ checks the lifetime of a slot across release and the end of the turn.
   producer feeding a surface publishes from its own thread into storage
   that its `SurfaceSource` reads on the main thread.
 . *Teardown cancels everything in flight* (`teardownEffects`, from
-  `Host.stop` on `applicationWillTerminate`, which the end of a spec also
-  reaches), and invalidates the session.
+  `Host.stop`) and invalidates the session. Closing the app or ending a
+  spec calls `Host.stop`.

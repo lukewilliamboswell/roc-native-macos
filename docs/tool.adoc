@@ -149,7 +149,6 @@ as in `ROC_APPEARANCE=dark roc macos.roc run`.
 |===
 | Variable | Effect
 
-| `ROC_SPEC` | performs these lowered spec steps, as `roc macos.roc test` does (xref:specs.adoc#the-spec-protocol[Under the hood])
 | `ROC_APPEARANCE=dark` (or `light`) | draws the app in that appearance whatever the system's, to check both looks
 | `ROC_TRACE=1` | logs effect requests, cancellations, minted and released file handles, worker jobs (queued, placed, answered, stopped, timed out, dropped) and worker threads (started, unwound, ended), the teardown (`DROP`), and each turn's engine and host time
 | `ROC_BENCH=1` | times each operation (a mount, an event, a pointer move, a timer, a spec's scroll) in four phases: engine, applying the commands, layout and a forced display, and shows them live in a panel over the window; `stats` prints them with the view count and RSS

@@ -14,6 +14,7 @@ import cli.Stderr
 import cli.Stdout
 import src/Manual
 import src/StarPins
+import src/Spec
 import src/SpecRun
 import src/Release
 import src/Repo
@@ -521,6 +522,66 @@ app_specs! = |kind, update, colour| {
 			}
 		}
 	}
+	if kind == Examples and !update and (only.is_empty() or only.contains("file-inspector")) {
+		$problems = $problems.concat(spec_stdin!()?)
+	}
+	Ok($problems)
+}
+
+## The real program reads a bounded pipe, resolves its fixtures relative to
+## --spec DIR, and makes the same observation from both launch directories.
+spec_stdin! : () => Try(List(Str), _)
+spec_stdin! = || {
+	root = Env.cwd!()?.display()
+	dir = "${root}/examples/file-inspector"
+	program = "${dir}/file-inspector"
+	text = Path.read_utf8!(Path.utf8("${dir}/tests/specs/inspect.scm"))?
+	steps = match Spec.parse(text) {
+		Ok(parsed) => Spec.lower(parsed)
+		Err(problem) => return Ok(["file-inspector spec stdin could not be checked: ${problem.message}"])
+	}
+	command = Cmd.new(OsStr.from_str(program)).timeout(Duration.seconds(10))
+	from_root = command.cwd(Path.utf8(dir)).args(["--spec", "."]).stdin(Bytes(steps.to_utf8())).run!()?
+	from_src = command.cwd(Path.utf8("${dir}/src")).args(["--spec", ".."]).stdin(Bytes(steps.to_utf8())).run!()?
+	stdout = Str.from_utf8_lossy(from_root.stdout_bytes)
+	var $problems = []
+	if from_root.status != Exited(0) or from_src.status != Exited(0) or from_root.stdout_bytes != from_src.stdout_bytes or !stdout.ends_with("@done\n") or !stdout.contains("file://<app>/tests/fixtures/hello.txt") or !stdout.contains("|(window :width _ :height _") {
+		$problems = $problems.append("file-inspector --spec . and --spec .. did not produce identical normalized observations and exit 0")
+	}
+	in_root = command.cwd(Path.utf8(dir))
+	failed = in_root.args(["--spec", "."]).stdin(Bytes("roc-spec 1\n1\tclick\t1\tbutton\tnonexistent\n".to_utf8())).run!()?
+	failure = Str.from_utf8_lossy(failed.stdout_bytes)
+	if failed.status != Exited(1) or !failure.starts_with("@1 fail ") or failure.contains("@done") {
+		$problems = $problems.append("a failed spec step did not flush @1 fail and exit 1")
+	}
+	skipped = in_root.args(["--spec", "."]).env("ROC_AV_TIMING", "0").stdin(Bytes("roc-spec 1\n1\trequire-av-timing\n".to_utf8())).run!()?
+	if skipped.status != Exited(0) or Str.from_utf8_lossy(skipped.stdout_bytes) != "@1 skip ROC_AV_TIMING is not 1\n@done\n" {
+		$problems = $problems.append("a skipped spec did not flush @1 skip and @done and exit 0")
+	}
+	limit = 1_048_576
+	header = "roc-spec 1\n"
+	at_limit = header.concat(Str.repeat("\n", limit - header.count_utf8_bytes()))
+	accepted = in_root.args(["--spec", "."]).stdin(Bytes(at_limit.to_utf8())).run!()?
+	if accepted.status != Exited(0) or Str.from_utf8_lossy(accepted.stdout_bytes) != "@done\n" {
+		$problems = $problems.append("a valid spec at the 1 MiB limit did not complete")
+	}
+	invalid = [
+		{ args: ["--spec"], bytes: [], message: "the program takes no arguments or exactly --spec DIR" },
+		{ args: ["--spec", ""], bytes: [], message: "the program takes no arguments or exactly --spec DIR" },
+		{ args: ["--spec", ".", "--spec", "."], bytes: [], message: "the program takes no arguments or exactly --spec DIR" },
+		{ args: ["--unknown"], bytes: [], message: "the program takes no arguments or exactly --spec DIR" },
+		{ args: ["--spec", "missing-directory"], bytes: [], message: "could not enter the spec directory" },
+		{ args: ["--spec", "."], bytes: [], message: "standard input contains no spec steps" },
+		{ args: ["--spec", "."], bytes: [255], message: "spec input must be valid UTF-8" },
+		{ args: ["--spec", "."], bytes: at_limit.concat("\n").to_utf8(), message: "spec input exceeds 1 MiB" },
+	]
+	for { args, bytes, message } in invalid {
+		output = in_root.args(args.map(OsStr.from_str)).stdin(Bytes(bytes)).run!()?
+		if output.status != Exited(1) or !output.stdout_bytes.is_empty() or !Str.from_utf8_lossy(output.stderr_bytes).starts_with("roc-native-macos: ${message}") {
+			$problems = $problems.append("invalid spec launch did not exit 1 and report ${Str.inspect(message)}")
+		}
+	}
+	note!(if ($problems.is_empty()) "PASS host spec stdin and exit status" else "FAIL host spec stdin and exit status")
 	Ok($problems)
 }
 

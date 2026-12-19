@@ -278,9 +278,42 @@ assets_app! = |root, dir, url| {
 	# The program inside the bundle, which has no assets/ beside it.
 	note!("RUN ${name}.app/Contents/MacOS/${name} with ${spec}")
 	passes!({ program: "${app_dir}/${name}.app/Contents/MacOS/${name}", dir: app_dir, spec, update: Bool.False, bounds: Judged, metrics: Bool.False, args: [], env: [] }, "${name}.app's own program")?
-	# `macos.roc dev`: `roc ../src/main.roc` from .macos/, pointed at assets/ here.
+	# Give only the app's inner Roc invocation the host argument. The
+	# published tool still receives exactly `macos.roc dev`.
+	shim_dir = "${app_dir}/.macos/spec-launcher"
+	shim = "${shim_dir}/roc"
+	compiler = Cmd.new("sh").args(["-c", "command -v roc"]).capture!() ? |error| "could not find Roc for the dev check: ${Str.inspect(error)}"
+	path = Env.var_str!("PATH") ? |error| "could not read PATH for the dev check: ${Str.inspect(error)}"
+	Path.create_all!(Path.utf8(shim_dir)) ? |error| "could not create ${shim_dir}: ${Str.inspect(error)}"
+	launcher =
+		\\#!/bin/sh
+		\\case "$*" in
+		\\  'macos.roc dev --spec .')
+		\\    exec "$SPEC_TEST_ROC" macos.roc dev ;;
+		\\  '../src/main.roc')
+		\\    case "$PWD" in */.macos) ;; *) exit 2 ;; esac
+		\\    test "$ROC_ASSETS" = ../assets || exit 2
+		\\    exec "$SPEC_TEST_ROC" "$@" --spec . ;;
+		\\  *)
+		\\    printf 'Unexpected dev test arguments: %s\n' "$*" >&2
+		\\    exit 2 ;;
+		\\esac
+	Path.write_utf8!(Path.utf8(shim), launcher.concat("\n")) ? |error| "could not write ${shim}: ${Str.inspect(error)}"
+	step!(Cmd.new("chmod").args(["+x", OsStr.from_str(shim)]), "chmod +x ${shim}") ? |_| "could not make the dev test launcher executable"
 	note!("RUN roc macos.roc dev (in ${name}/) with ${spec}")
-	passes!({ program: "roc", dir: app_dir, spec, update: Bool.False, bounds: Judged, metrics: Bool.False, args: ["macos.roc", "dev"], env: [("XDG_CACHE_HOME", cache)] }, "roc macos.roc dev (in ${name}/)")
+	passes!(
+		{
+			program: shim,
+			dir: app_dir,
+			spec,
+			update: Bool.False,
+			bounds: Judged,
+			metrics: Bool.False,
+			args: ["macos.roc", "dev"],
+			env: [("XDG_CACHE_HOME", cache), ("PATH", "${shim_dir}:${path}"), ("SPEC_TEST_ROC", compiler.trim())],
+		},
+		"roc macos.roc dev (in ${name}/)",
+	)
 }
 
 ## A spec run that must pass, or the reason it did not.

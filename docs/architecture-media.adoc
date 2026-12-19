@@ -86,7 +86,7 @@ timing]), and marks the view for display. The run loop delivers only the latest 
 thread skips frames rather than queueing them. The next frame's time covers
 the gap, and since a trail's fade and motion are rates, the picture keeps
 time. Nothing here calls the engine: a tick reads native sources, never Roc.
-Under `ROC_SPEC` the clock is controlled instead. It starts at 0, a spec's
+In a spec run the clock is controlled instead. It starts at 0, a spec's
 `(frame)` step moves it and ticks every surface on it, and no display link
 runs, so a spec draws the same frames everywhere.
 

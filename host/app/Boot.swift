@@ -42,7 +42,7 @@ struct Declarations {
 
 // MARK: - Local and session storage
 
-/// Local storage persists in `UserDefaults`. A spec run (`ROC_SPEC`)
+/// Local storage persists in `UserDefaults`. A spec run
 /// keeps it in memory instead, so a spec never sees what an
 /// earlier run saved; `ROC_STORAGE_SUITE=<name>` gives a spec run a
 /// named `UserDefaults` suite, to check persistence across runs.
@@ -177,7 +177,7 @@ private func languages() -> [UInt8] {
 /// span, strictly ascending, at most 128 in all (the span is cut short
 /// before the 128th transition if it has more).
 private func zone(days: UInt16, at nowMs: Int64) -> [UInt8] {
-    let tz = TimeZone.current
+    let tz = driven ? NSTimeZone.default : TimeZone.current
     let reach = Int64(days) * 86_400_000
     let fromMs = nowMs - reach
     var untilMs = nowMs + reach

@@ -10,13 +10,13 @@ import AppKit
 /// builds (`.macos/assets/`); `scripts/build.roc` leaves a repository
 /// example's program beside its own. The host looks, in order, in
 ///
-/// 1. `ROC_ASSETS`, when it is set: a program run away from its assets (the
-///    release tests run bare programs from one directory);
+/// 1. `ROC_ASSETS`, when it is set for a program run away from its assets;
 /// 2. `Contents/Resources/assets` of the `.app` the program is in;
 /// 3. `assets/` beside the program;
 /// 4. for a bare program, `assets/` of the current directory: `roc main.roc`
 ///    builds its program in Roc's cache, away from `main.roc`, and runs it
-///    in the directory it was started from.
+///    in the directory it was started from. A spec uses the directory
+///    passed to `--spec`.
 ///
 /// An asset is read when a view first shows it, on the main thread, and an
 /// image is kept by name for the life of the process. A missing asset, or a

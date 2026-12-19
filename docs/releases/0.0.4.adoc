@@ -27,6 +27,9 @@ Move `tests/fuzz/main.roc` to `tests/star/correctness.roc` and replace
 Specs and dumps now accept up to 128 nested lists, including the outer
 list. Deeper inputs report the position of the excess opening parenthesis.
 
+A program runs a spec with `--spec DIR` and the steps on standard input.
+This replaces `ROC_SPEC`. A failed step exits 1.
+
 The API reference is published with search at `/api/`.
 
 The host now frees a shared list reliably when two threads release their

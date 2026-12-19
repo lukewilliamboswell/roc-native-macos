@@ -8,8 +8,7 @@ import pf.Ui
 ## back `cool_ms` later, so a moving pointer leaves a fading trail. Nothing
 ## ticks globally: the live timers are the trail, not the grid.
 ##
-## N is the local storage key `grid-n` at launch, which `run.sh` passes as a
-## command-line default (`-grid-n 316`, Cocoa's argument domain), so the grid
+## N is the local storage key `grid-n` at launch, which `run.sh` seeds, so the grid
 ## is built by the mount itself. It is fixed for the run: an
 ## `Engine.switch` over the sizes would let a control rebuild it, but the
 ## engine evaluates every branch's description at mount (1.2 s for the

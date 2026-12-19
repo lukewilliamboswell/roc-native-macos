@@ -7,7 +7,7 @@ import star.Fuzz
 import star.Star
 import tool.Spec
 
-target = Star.suite([parse_text, read_output, lower_fields, update_from_run, report_bounds])
+target = Star.suite([parse_text, read_output, lower_fields, update_from_run, report_bounds, portable_projection])
 
 ## Any text produces a non-empty spec or a diagnostic at a source position.
 parse_text = Fuzz.target_with({
@@ -285,3 +285,45 @@ expect {
 	Spec.parse(source).map_ok(|parsed| Spec.update(source, parsed, run, Judged)) == Ok(expected)
 		and Spec.parse(expected).map_ok(|parsed| Spec.judge(parsed, run, Judged).problems) == Ok([])
 }
+
+## A portable run has only its kept actions and observations, in their original order.
+portable_projection = Fuzz.target_with({
+	name: "spec-portable",
+	generator: Fuzz.map2(Fuzz.str, Fuzz.u64_in(0, 40), |text, allocations| { text, allocations }),
+	test: |{ text, allocations }| {
+		label = quote(text.replace_each("\r", "\n"))
+		choice = "(choose ${label})"
+		actual = (allocations % 41).to_str()
+		replay = "${choice} (expect-text (text-field) ${label}) (reload)"
+		source = "(test \"portable\" (steps (mark-metrics) ${replay} (expect-allocations-at-most ${actual})))"
+		parser = |body| match Spec.parse(body) {
+			Ok(parsed) => parsed
+			Err(problem) => crash problem.message
+		}
+		parsed = parser(source)
+		expected = parser("(test \"portable\" (steps ${replay}))")
+		mark = "|heap allocations 0\n"
+		observed = "|count 1\n|text ${escape_field(text.replace_each("\r", "\n"))}\n"
+		original_run = Spec.read_run("@1 obs\n${mark}@3 obs\n${observed}@5 obs\n|heap allocations ${actual}\n@done\n")
+		projected_run = Spec.read_run("@3 obs\n${observed}@done\n")
+		match Spec.portable(parsed) {
+			Ok(portable) => {
+				steps = Spec.lower(portable)
+				if Spec.portable(portable) == Ok(portable) and portable.steps.map(|step| step.op) == expected.steps.map(|step| step.op) and !steps.contains("\tmetrics") and !steps.contains("\trequire-") and Spec.judge(parsed, original_run, Judged).problems.is_empty() and Spec.judge(portable, original_run, Judged).problems.is_empty() and Spec.judge(portable, projected_run, Judged).problems.is_empty() {
+					Fuzz.keep
+				} else {
+					crash "Spec.portable changed an action or equality observation, kept a measurement, or was not idempotent"
+				}
+			}
+			Err(Unportable(why)) => crash why
+		}
+	},
+	show: Str.inspect,
+	examples: [
+		Fuzz.example({ name: "escaped-text-with-bound", revision: "1", make: || { text: "café 🎵\t\n\\", allocations: 17 } }),
+		Fuzz.example({ name: "empty-text-with-bound", revision: "1", make: || { text: "", allocations: 0 } }),
+	],
+})
+
+escape_field : Str -> Str
+escape_field = |text| text.replace_each("\\", "\\\\").replace_each("\t", "\\t").replace_each("\n", "\\n")

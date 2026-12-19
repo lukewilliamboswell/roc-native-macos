@@ -689,14 +689,7 @@ Repo := [].{
 					}
 					Ok(spec) if !spec.demo and path != "tests/specs/demo.scm" => {
 						$tests = Bool.True
-						if !spec.setup.live and !spec.steps.any(
-							|step| match step.op {
-								Renderer("metal") | RequireMetal | RequireAvTiming => Bool.True
-								_ => Bool.False
-							},
-						) {
-							$portable = Bool.True
-						}
+						$portable = $portable or Spec.portable(spec).is_ok()
 					}
 					_ => {}
 				}
@@ -1507,11 +1500,12 @@ expect
 		"Use a 1024 by 1024 PNG for examples/complete/assets/icon.png.",
 	]
 
-## A spec that depends on Metal leaves the app without a portable case.
-expect
-	Repo.example_problems({ ..complete_example, files: complete_example.files.insert("tests/specs/show.scm", "(test \"show\" (steps (renderer metal) (expect-visible (text \"Days\"))))".to_utf8()) }) == [
+## A hardware prerequisite or machine-dependent diagnostic leaves the app without a portable case.
+expect ["(renderer metal)", "(require-av-timing)", "(window)"].all(
+	|step| Repo.example_problems({ ..complete_example, files: complete_example.files.insert("tests/specs/show.scm", "(test \"show\" (steps ${step} (expect-visible (text \"Days\"))))".to_utf8()) }) == [
 		"Add a portable test spec under examples/complete/tests/specs/.",
-	]
+	],
+)
 
 ## The counter is both a single-module example and a scaffold.
 expect {

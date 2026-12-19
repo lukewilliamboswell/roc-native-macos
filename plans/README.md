@@ -8,11 +8,11 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-220 plans: 42 small, 132 medium, 46 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+219 plans: 42 small, 131 medium, 46 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 | Milestone | Plans | S | M | L |
 |---|---|---|---|---|
-| 1. Ground: toolchain, gate, tests, manual | 3 | 2 | 1 | 0 |
+| 1. Ground: toolchain, gate, tests, manual | 2 | 2 | 0 | 0 |
 | 2. Organise the host | 9 | 3 | 3 | 3 |
 | 3. Engine 0.10.0, grants, observatory | 38 | 7 | 27 | 4 |
 | 4. Apps and native UI | 73 | 14 | 46 | 13 |
@@ -26,7 +26,6 @@ Organise the manual so every later issue writes to the chapters it creates. The 
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
-| 14 | [Run a spec from standard input, with its output and exit code as the verdict](foundation/07-spec-from-stdin.md) | foundation | M | 1 |
 | 17 | [Run named specs, or another directory of specs, with `macos.roc test`](tooling/07-test-named-specs.md) | tooling | S |  |
 | 18 | [Make `macos.roc test --check` check the source and run the expects](tooling/08-test-check-on-any-system.md) | tooling | S |  |
 

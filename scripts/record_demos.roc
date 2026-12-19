@@ -121,9 +121,9 @@ record! = |name, spec| {
 	note!("record_demos: ${name}")
 	demo = Cmd.new(OsStr.from_str(exe))
 		.cwd(Path.utf8(app_dir))
-		.env("ROC_SPEC", OsStr.from_str(steps))
+		.args(["--spec", "."])
 		.env("ROC_APPEARANCE", "light")
-		.stdin(Null)
+		.stdin(Bytes(steps.to_utf8()))
 		.stdout(Null)
 		.stderr(Pipe)
 		.spawn!() ? |error| "could not start ${exe}: ${Str.inspect(error)}"

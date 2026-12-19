@@ -375,8 +375,21 @@ orange pen, or draw with an explicit colour.
 [#the-spec-protocol]
 == The spec protocol
 
-`ROC_SPEC` holds the steps the tool lowered from a spec, one line each; the
-platform performs them and prints one tagged observation per expectation on
-standard output (`@3 obs`, then `|count 1`, `|text 2`, or a dump's tree a
-node a line), which the tool compares. The app's own output, such as `dbg`, goes to standard error, which
-a failure shows the end of.
+The app reads lowered steps from standard input when started with
+`--spec DIR`. It enters `DIR` before mounting, uses UTC, and reads up to
+1 MiB of UTF-8 steps starting with a `roc-spec 1` line. Each remaining line
+holds one setup instruction or step. Each step keeps its original number
+from the spec. A portable run can have gaps where it omits observations.
+
+The app prints one tagged observation per expectation on standard output.
+For example, `@3 obs` starts an observation and `|count 1` and `|text 2`
+are two of its lines. A dump prints one node per line. The app's absolute
+directory is written as `<app>`. A window dump containing that directory
+uses `_` for width and height since the length of the path can affect its
+size.
+
+The app flushes the output and exits 0 after `@done`. When a step cannot
+run, the app ends with `@k fail MESSAGE` and exits 1. A platform-dependent
+prerequisite can print `@k skip REASON` followed by `@done` and exit 0.
+`macos.roc test` compares the observations with the spec's expectations.
+The app's own output, such as `dbg`, goes to standard error.

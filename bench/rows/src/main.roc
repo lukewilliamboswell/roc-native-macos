@@ -9,10 +9,9 @@ import pf.Ui
 ## while "Tick" is on, an interval that changes the value of a few rows
 ## every 100 ms, to check that a change costs the rows it changes.
 ##
-## N is the local storage key `rows-n` at launch, which `run.sh` passes as
-## a command-line default (`-rows-n 100000`), so the mount itself builds the
+## N is the local storage key `rows-n` at launch, which `run.sh` seeds, so the mount itself builds the
 ## table and time to first display is honest. The list is a windowed
-## `Ui.table_list`, or with `rows-list` set to `every` (`-rows-list every`)
+## `Ui.table_list`, or with `rows-list` set to `every`
 ## a `Ui.list` of a `table_view` drawing every row, to compare the two.
 main : Engine.Program(_)
 main = Engine.program_store(

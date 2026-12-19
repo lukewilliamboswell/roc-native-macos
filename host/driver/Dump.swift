@@ -20,6 +20,11 @@ extension Host {
         let taller = whole.height > size.height + 0.5 ? " :content-height \(Int(whole.height))" : ""
         var out = ["(window :width \(Int(size.width)) :height \(Int(size.height))\(wider)\(taller)"]
         tree(root, 1, &out)
+        // The absolute path shown by a view can affect its natural size.
+        // Preserve measurements for dumps whose size does not depend on it.
+        if let specSteps, out.contains(where: { specSteps.normalize($0) != $0 }) {
+            out[0] = "(window :width _ :height _\(wider)\(taller)"
+        }
         out[out.count - 1] += ")"
         return out
     }

@@ -74,6 +74,25 @@ as its failures are.
 
 See xref:specs.adoc#steps[The spec reference] for all steps, locators and expectations.
 
+[#run-one-spec-without-the-tool]
+== Run one spec without the tool
+// spec: examples/counter/tests/specs/increment.scm
+
+A built app can perform lowered spec steps read from standard input. From
+Counter's directory in a built checkout, lower its increment spec and run it.
+
+[source,sh]
+----
+roc-stable ../../scripts/lower_spec.roc -- "$(cat tests/specs/increment.scm)" > /tmp/counter.steps
+./counter --spec . < /tmp/counter.steps
+(cd src && ../counter --spec .. < /tmp/counter.steps)
+----
+
+Both launches print the same observations. The path after `--spec` is where
+the app looks for relative fixtures and, for a bare binary, its assets.
+The xref:specs.adoc#the-spec-protocol[spec protocol] describes the output and
+exit status.
+
 [#fuzz-the-logic]
 == Check the logic with roc-star
 // stage: star

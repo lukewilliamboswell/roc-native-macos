@@ -9,7 +9,7 @@ import BuildProfile
 ## Everything here is pure, so a spec is parsed and checked on any system
 ## (`macos.roc test --check`). Running one drives AppKit and so needs a
 ## Mac: `lower` turns the parsed steps into the line protocol
-## the host performs when `ROC_SPEC` holds it, the host prints one tagged
+## the host reads from standard input, the host prints one tagged
 ## observation per expectation, and `judge` compares them here, reporting
 ## `file:line:col: expected …, saw …`. `update` rewrites each
 ## `expect-dump`'s tree with what the run showed, and lowers allocation
@@ -115,8 +115,8 @@ Spec := [].{
 	## One `:name value` pair an expectation holds, its value as text.
 	Field : { field : Str, value : Str }
 
-	## One step and where it is written.
-	Step : { pos : Pos, op : Op }
+	## One step, its one-based number in the source, and where it is written.
+	Step : { number : U64, pos : Pos, op : Op }
 
 	## What a spec sets before the app mounts: the worker pool's size (0 for
 	## the host's own), the virtual clock's time at mount, in milliseconds
@@ -170,7 +170,7 @@ Spec := [].{
 							}
 							$saw_steps = Bool.True
 							for form in forms {
-								$steps = $steps.append(step_form(form)?)
+								$steps = $steps.append(step_form(form, $steps.len() + 1)?)
 							}
 						}
 						other => return Err({ pos: pos_of(other), message: "expected a (setup …) or (steps …) section" })
@@ -186,9 +186,39 @@ Spec := [].{
 		}
 	}
 
-	## The line protocol the host performs (`ROC_SPEC`): a version line, the
+	## Keep each action and the observations suitable for byte-for-byte
+	## replay. Measurements tied to a build or a timing bound are omitted.
+	## Kept steps retain their numbers so the same observations can be judged.
+	## Reject specs that may skip or produce machine-dependent diagnostics.
+	portable : Parsed -> Try(Parsed, [Unportable(Str)])
+	portable = |parsed| {
+		if parsed.setup.live {
+			return Err(Unportable("(live-effects) uses the real system"))
+		}
+		var $steps = List.with_capacity(parsed.steps.len())
+		for step in parsed.steps {
+			match step.op {
+				Renderer("metal") | RequireMetal => return Err(Unportable("the spec requires Metal"))
+				Renderer("auto") => return Err(Unportable("the spec chooses a renderer based on the Mac"))
+				FrameClock("display") => return Err(Unportable("the spec uses the display clock"))
+				RequireAvTiming => return Err(Unportable("the spec requires ROC_AV_TIMING=1"))
+				Phase(_) | Stats => return Err(Unportable("the spec requires ROC_BENCH=1"))
+				Sweep(_) | Window | BenchSurfaces(_) => return Err(Unportable("the spec prints machine-dependent diagnostics"))
+				MarkMetrics | ExpectMetricDelta(_, _) | ExpectMetricDeltaAtMost(_, _, _) | ExpectAllocationsAtMost(_, _) | ExpectAllocatedBytesAtMost(_, _) | ExpectNoNewLiveAllocations => {}
+				MarkAvTiming | ExpectAvOffset(_) | ExpectFramePacing(_) => {}
+				ExpectProbe(_, _, _, fields) if fields.any(|field| field.field == "tolerance" and (I64.from_str(field.value) ?? 0) > 0) => {}
+				_ => {
+					$steps = $steps.append(step)
+				}
+			}
+		}
+		Ok({ ..parsed, steps: $steps })
+	}
+
+	## The line protocol the host reads from standard input: a version line, the
 	## setup, then one line per step, `k<TAB>verb<TAB>field…` with `k` the
-	## step's number from 1. A field escapes `\`, tab and line break.
+	## step's number from the source, starting at 1. A field escapes `\`,
+	## tab and line break.
 	lower : Parsed -> Str
 	lower = |{ setup, steps, .. }| {
 		head = ["roc-spec 1", "0\ttime\t${setup.time.to_str()}"]
@@ -197,10 +227,8 @@ Spec := [].{
 			.concat(if (setup.live) ["0\tlive"] else [])
 			.concat(if (setup.audio_manual) ["0\taudio-clock\tmanual"] else [])
 		var $lines = head
-		var $k = 0.U64
 		for step in steps {
-			$k = $k + 1
-			$lines = $lines.append(Str.join_with([$k.to_str()].concat(lowered(step.op).map(escape)), "\t"))
+			$lines = $lines.append(Str.join_with([step.number.to_str()].concat(lowered(step.op).map(escape)), "\t"))
 		}
 		Str.join_with($lines, "\n").concat("\n")
 	}
@@ -288,27 +316,25 @@ Spec := [].{
 	judge = |{ steps, .. }, run, bounds_mode| {
 		# A run may name steps out of order or more than once. Keep the first
 		# observation for each in-range step, as a sequential search would.
-		var $by_step = List.repeat(Err(Missing), steps.len() + 1)
+		var $by_step = List.repeat(Err(Missing), next_step_number(steps))
 		for { step, lines } in run.observed {
 			if step > 0 and $by_step.get(step) == Ok(Err(Missing)) {
 				$by_step = $by_step.set(step, Ok(lines)) ?? $by_step
 			}
 		}
 		var $result = { problems: [], reported: [] }
-		var $k = 0.U64
 		var $mark = Err(NoMark)
 		for step in steps {
-			$k = $k + 1
 			match run.failed {
-				Ok(f) if f.step == $k => return { ..$result, problems: $result.problems.append({ pos: step.pos, message: failure_message(f.message, f.lines) }) }
+				Ok(f) if f.step == step.number => return { ..$result, problems: $result.problems.append({ pos: step.pos, message: failure_message(f.message, f.lines) }) }
 				_ => {}
 			}
 			match run.skipped {
 				# The rest is not judged: this Mac cannot run it.
-				Ok(at) if at == $k => return $result
+				Ok(at) if at == step.number => return $result
 				_ => {}
 			}
-			seen = $by_step.get($k) ?? Err(Missing)
+			seen = $by_step.get(step.number) ?? Err(Missing)
 			if step.op == MarkMetrics {
 				$mark = seen.map_ok(counters_of).map_err(|_| NoMark)
 			}
@@ -352,11 +378,9 @@ Spec := [].{
 	update = |source, { steps, .. }, run, bounds_mode| {
 		bytes = source.to_utf8()
 		var $edits = []
-		var $k = 0.U64
 		var $mark = Err(NoMark)
 		for step in steps {
-			$k = $k + 1
-			seen = observation(run, $k)
+			seen = observation(run, step.number)
 			if step.op == MarkMetrics {
 				$mark = seen.map_ok(counters_of).map_err(|_| NoMark)
 			}
@@ -400,7 +424,7 @@ Spec := [].{
 	## The lowered steps with one more, a `metrics` observation after the
 	## last, for `measure`.
 	lower_measured : Parsed -> Str
-	lower_measured = |parsed| Spec.lower(parsed).concat("${(parsed.steps.len() + 1).to_str()}\tmetrics\n")
+	lower_measured = |parsed| Spec.lower(parsed).concat("${next_step_number(parsed.steps).to_str()}\tmetrics\n")
 
 	## What a run measured (`macos.roc test --metrics`): for each step that
 	## expects a metric, every heap metric and each work metric that is not
@@ -409,7 +433,6 @@ Spec := [].{
 	measure : Parsed, Run -> List({ pos : Pos, text : Str })
 	measure = |{ steps, .. }, run| {
 		var $out = []
-		var $k = 0.U64
 		var $mark = Err(NoMark)
 		shown = |lines, mark| {
 			now = counters_of(lines)
@@ -423,8 +446,7 @@ Spec := [].{
 			Str.join_with(parts, ", ")
 		}
 		for step in steps {
-			$k = $k + 1
-			seen = observation(run, $k)
+			seen = observation(run, step.number)
 			match seen {
 				Ok(lines) if step.op == MarkMetrics => {
 					$mark = Ok(counters_of(lines))
@@ -436,7 +458,7 @@ Spec := [].{
 			}
 		}
 		last = steps.last().map_ok(|s| s.pos) ?? { line: 1, column: 1 }
-		match observation(run, $k + 1) {
+		match observation(run, next_step_number(steps)) {
 			Ok(lines) => $out.append({ pos: last, text: "since the window mounted: ${shown(lines, Err(NoMark))}" })
 			Err(_) => $out
 		}
@@ -787,8 +809,8 @@ setup_form = |setup, form|
 		other => Err({ pos: pos_of(other), message: "a setup form is a list, such as (worker-pool 1)" })
 	}
 
-step_form : Spec.Sx -> Try(Spec.Step, Spec.Problem)
-step_form = |form| {
+step_form : Spec.Sx, U64 -> Try(Spec.Step, Spec.Problem)
+step_form = |form, number| {
 	(parts, pos) = match form {
 		List(xs, p) => (xs, p)
 		other => return Err({ pos: pos_of(other), message: "a step is a list, such as (click (button \"+\"))" })
@@ -949,7 +971,7 @@ step_form = |form| {
 		("expect-frame-pacing", _) => return usage("(expect-frame-pacing :dropped-at-most 3 :p99-at-most 25)")
 		_ => return Err({ pos, message: "unknown step ${head}; the steps are ${Str.join_with(Spec.step_names, ", ")}" })
 	}
-	Ok({ pos, op })
+	Ok({ number, pos, op })
 }
 
 boolean : Str, Spec.Pos -> Try(Bool, Spec.Problem)
@@ -1263,6 +1285,10 @@ close = |observed, current|
 		Ok(open) => observed.append(open)
 		Err(_) => observed
 	}
+
+## One beyond the last retained step. A portable spec can leave gaps.
+next_step_number : List(Spec.Step) -> U64
+next_step_number = |steps| (steps.last().map_ok(|step| step.number) ?? 0) + 1
 
 observation : Spec.Run, U64 -> Try(List(Str), [Missing])
 observation = |run, k| run.observed.find_first(|o| o.step == k).map_ok(|o| o.lines).map_err(|_| Missing)
@@ -1914,7 +1940,7 @@ expect {
 	match parsed {
 		Ok({ name, steps: [first, second, third], .. }) =>
 			name == "increment"
-				and first == { pos: { line: 3, column: 5 }, op: Click([{ kind: "button", text: "+" }]) }
+				and first == { number: 1, pos: { line: 3, column: 5 }, op: Click([{ kind: "button", text: "+" }]) }
 				and second.op == ExpectText([{ kind: "text", text: "1" }], "1")
 				and (
 					match third.op {
@@ -2190,4 +2216,48 @@ expect {
 		Spec.parse("(test \"p\" (steps (expect-probe (surface \"V\") 1 2 :r 101)))").is_err(),
 	)
 		== (Ok(["expected (surface \"V\")'s colour at 1,2 :r 30 :b 0, saw :r 32 :b 40"]), Bool.True)
+}
+
+## Portable steps retain actions and equality checks, removing build and timing observations.
+expect Spec.parse("(test \"portable\" (steps (click (button \"+\")) (mark-metrics) (expect-allocations-at-most 22) (expect-visible (button \"+\")) (expect-frame-pacing :frames-at-least 20)))")
+	.map_ok(|parsed| Spec.portable(parsed).map_ok(Spec.lower)) == Ok(Ok("roc-spec 1\n0\ttime\t0\n1\tclick\t1\tbutton\t+\n4\tfind\t1\tbutton\t+\n"))
+
+## A Metal choice, a Metal gate, and an audio timing gate can depend on the Mac.
+expect ["(renderer metal)", "(require-metal)", "(require-av-timing)"].map(
+	|step| Spec.parse("(test \"portable\" (steps ${step}))").map_ok(Spec.portable),
+) == [
+	Ok(Err(Unportable("the spec requires Metal"))),
+	Ok(Err(Unportable("the spec requires Metal"))),
+	Ok(Err(Unportable("the spec requires ROC_AV_TIMING=1"))),
+]
+
+## Switching from the display back to a manual clock retains process uptime in surface observations.
+expect Spec.parse("(test \"display\" (steps (frame-clock display) (frame-clock manual) (expect-surfaces :shown 0)))")
+	.map_ok(Spec.portable) == Ok(Err(Unportable("the spec uses the display clock")))
+
+## Keeping the manual clock preserves deterministic frame actions and observations.
+expect Spec.parse("(test \"manual\" (steps (frame-clock manual) (frame 16) (expect-surfaces :shown 0)))")
+	.map_ok(|parsed| Spec.portable(parsed).map_ok(Spec.lower)) == Ok(Ok("roc-spec 1\n0\ttime\t0\n1\tframe-clock\tmanual\n2\tframe\t16\n3\tsurfaces\n"))
+
+## Benchmarks depend on launch flags or timing, and renderer auto depends on the Mac.
+expect ["(phase \"mount\")", "(stats)", "(sweep 0 0 10 10 3 5)", "(renderer auto)"].map(
+	|step| Spec.parse("(test \"portable\" (steps ${step}))").map_ok(Spec.portable),
+) == [
+	Ok(Err(Unportable("the spec requires ROC_BENCH=1"))),
+	Ok(Err(Unportable("the spec requires ROC_BENCH=1"))),
+	Ok(Err(Unportable("the spec prints machine-dependent diagnostics"))),
+	Ok(Err(Unportable("the spec chooses a renderer based on the Mac"))),
+]
+
+## Removing a metrics observation preserves the number of each later observation.
+expect {
+	parsed = Spec.parse("(test \"sparse\" (steps (mark-metrics) (expect-visible (text \"Ready\"))))")
+	run = Spec.read_run("@1 obs\n|heap allocations 3\n@2 obs\n|count 1\n|text Ready\n@done\n")
+	match parsed.map_ok(Spec.portable) {
+		Ok(Ok(portable)) =>
+			parsed.map_ok(|spec| Spec.judge(spec, run, Judged).problems) == Ok([])
+				and Spec.judge(portable, run, Judged).problems.is_empty()
+				and Spec.lower_measured(portable) == "roc-spec 1\n0\ttime\t0\n2\tfind\t1\ttext\tReady\n3\tmetrics\n"
+		_ => Bool.False
+	}
 }

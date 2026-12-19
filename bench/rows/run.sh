@@ -21,12 +21,19 @@
 # killed. The platform must be built first (blueprint run build -- --platform).
 set -euo pipefail
 
+# Timed specs seed local storage for this run only.
+unset ROC_STORAGE_SUITE
+
 ROC="${ROC:-roc}"
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
 # A timed session is a spec with real effects and time (`live-effects`),
 # lowered to the steps the host performs (scripts/lower_spec.roc).
-session() { roc-stable "$root/scripts/lower_spec.roc" -- "(test \"session\" (setup (live-effects)) (steps $1))"; }
+session() {
+	local list=window
+	[[ $2 == every ]] && list=every
+	roc-stable "$root/scripts/lower_spec.roc" -- "(test \"session\" (setup (live-effects) (local-storage \"rows-n\" \"$1\") (local-storage \"rows-list\" \"$list\") (local-storage \"rows-build\" \"$3\")) (steps $4))"
+}
 timeout="${TIMEOUT:-300}"
 smoke=""
 if [[ ${1:-} == --smoke ]]; then
@@ -49,12 +56,12 @@ fi
 # engine's time is not compared: building the table and the view of it is
 # linear in the rows, windowed or not.
 window_guard() {
-	local n log drawn apply
+	local n log drawn apply wire
 	local -a drawns=() applies=()
 	for n in 2000 200000; do
 		log="$(mktemp)"
-		ROC_BENCH=1 ROC_STORAGE_SUITE=dev.roc.bench.rows ROC_SPEC="$(session '(wait 300) (stats)')" \
-			perl -e 'alarm shift; exec @ARGV' "$timeout" "${BIN:-$here/rows}" -rows-n "$n" -rows-list window >"$log" 2>&1 || true
+		wire="$(session "$n" window bulk '(wait 300) (stats)')"
+		ROC_BENCH=1 perl -e 'alarm shift; exec @ARGV' "$timeout" "${BIN:-$here/rows}" --spec "$here" <<<"$wire" >"$log" 2>&1 || true
 		drawn=$(sed -n 's/^bench: list rows [0-9]* drawn \([0-9]*\) .*/\1/p' "$log")
 		apply=$(sed -n 's/^bench: first-display .* apply \([0-9.]*\) layout .*/\1/p' "$log")
 		if ! grep -q "^bench: list rows $n drawn" "$log" || [[ -z $drawn || -z $apply ]]; then
@@ -94,8 +101,9 @@ for n in "${sizes[@]}"; do
 	start=$(date +%s)
 	status=0
 	log="$(mktemp)"
-	ROC_BENCH=1 ROC_STORAGE_SUITE=dev.roc.bench.rows ROC_SPEC="$(session "$steps")" \
-		perl -e 'alarm shift; exec @ARGV' "$timeout" "${BIN:-$here/rows}" -rows-n "$n" -rows-list "${LIST:-window}" 2>&1 | tee "$log" || status=${PIPESTATUS[0]}
+	wire="$(session "$n" "${LIST:-window}" bulk "$steps")"
+	ROC_BENCH=1 perl -e 'alarm shift; exec @ARGV' "$timeout" "${BIN:-$here/rows}" --spec "$here" <<<"$wire" 2>&1 |
+		tee "$log" || status=${PIPESTATUS[0]}
 	echo "== N=$n: exit $status after $(($(date +%s) - start)) s"
 	if [[ -n $smoke ]]; then
 		# Every phase must have run: rows selected, scrolled, ticked,
@@ -132,8 +140,9 @@ fi
 # smaller is floored at 0.2 ms, twice the host's resolution, so timer
 # noise on a fast machine cannot fail it.
 tick_p50() {
-	ROC_BENCH=1 ROC_STORAGE_SUITE=dev.roc.bench.rows ROC_SPEC="$(session '(wait 300) (phase "tick") (toggle (checkbox "Tick")) (wait 1000) (toggle (checkbox "Tick")) (wait 200) (stats)')" \
-		perl -e 'alarm shift; exec @ARGV' "$timeout" "${BIN:-$here/rows}" -rows-n "$1" 2>&1 | sed -n 's/^bench: timer\/tick .*| engine \([0-9.]*\)\/.*/\1/p' | head -1
+	local wire
+	wire="$(session "$1" window bulk '(wait 300) (phase "tick") (toggle (checkbox "Tick")) (wait 1000) (toggle (checkbox "Tick")) (wait 200) (stats)')"
+	ROC_BENCH=1 perl -e 'alarm shift; exec @ARGV' "$timeout" "${BIN:-$here/rows}" --spec "$here" <<<"$wire" 2>&1 | sed -n 's/^bench: timer\/tick .*| engine \([0-9.]*\)\/.*/\1/p' | head -1
 }
 if [[ -n $smoke && -z ${NO_SCALING:-} ]]; then
 	small="$(tick_p50 2000)"
@@ -152,7 +161,7 @@ fi
 
 # Building a table with `Table.insert` in a loop must cost time linear in
 # the rows (roc-signals#308): the mount's engine time for 18,000 rows
-# inserted one at a time (`-rows-build insert`), against 2,000. Linear is
+# inserted one at a time (`rows-build = insert`), against 2,000. Linear is
 # about 9 times (less, with the mount's fixed costs); quadratic is about
 # 81 (it was 50 to 60 before the patch). The faster of two runs each.
 insert_scaling_guard() {
@@ -168,10 +177,10 @@ insert_scaling_guard() {
 
 # The faster mount engine time (ms) of two runs inserting `$1` rows.
 insert_mount_ms() {
-	local best="" ms
+	local best="" ms wire
+	wire="$(session "$1" window insert '(stats)')"
 	for _ in 1 2; do
-		ms=$(ROC_BENCH=1 ROC_STORAGE_SUITE=dev.roc.bench.rows ROC_SPEC="$(session '(stats)')" \
-			perl -e 'alarm shift; exec @ARGV' "$timeout" "${BIN:-$here/rows}" -rows-n "$1" -rows-build insert 2>&1 |
+		ms=$(ROC_BENCH=1 perl -e 'alarm shift; exec @ARGV' "$timeout" "${BIN:-$here/rows}" --spec "$here" <<<"$wire" 2>&1 |
 			sed -n 's/.*first-display.*mount engine \([0-9.]*\).*/\1/p' | head -n 1)
 		if [[ -z $best ]] || awk -v a="$ms" -v b="$best" 'BEGIN { exit !(a != "" && a + 0 < b + 0) }'; then
 			best="$ms"

@@ -130,6 +130,10 @@
           "evidence": "Darwin's stderr, the FILE * that stdio.h's stderr names (apple-oss-distributions/Libc, include/stdio.h), in libSystem's libsystem_c"
         },
         {
+          "name": "___stdoutp",
+          "evidence": "the stdout stream backing pointer __stdoutp (apple-oss-distributions/Libc, stdio; man 3 stdio), in libSystem's libsystem_c"
+        },
+        {
           "name": "___ulock_wait",
           "evidence": "__ulock_wait, the address-wait system call (apple-oss-distributions/xnu, bsd/sys/ulock.h, bsd/kern/sys_ulock.c), in libSystem's libsystem_kernel: the futex wait of Zig's std.Io (Zig's lib/std/c/darwin.zig, lib/std/Io/Threaded.zig), which Roc's run-mode shims (roc-lang/roc src/machine_code_shim, src/interpreter_shim) link"
         },
@@ -200,6 +204,10 @@
         {
           "name": "_fclose",
           "evidence": "fclose (ISO C 7.21.5.1), in libSystem's libsystem_c"
+        },
+        {
+          "name": "_fflush",
+          "evidence": "fflush, the C and POSIX stream flush (man 3 fflush; apple-oss-distributions/Libc, stdio/FreeBSD/fflush.c), in libSystem's libsystem_c"
         },
         {
           "name": "_floor",
@@ -777,6 +785,14 @@
           "evidence": "`Swift._stdlib_isOSVersionAtLeastOrVariantVersionAtLeast(Builtin.Word, Builtin.Word, Builtin.Word, Builtin.Word, Builtin.Word, Builtin.Word) -> Builtin.Int1`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$ss10ArraySliceVMn",
+          "evidence": "nominal type descriptor for Swift.ArraySlice (swiftlang/swift, stdlib/public/core/ArraySlice.swift), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$ss10ArraySliceVyxGSTsMc",
+          "evidence": "protocol conformance descriptor for Swift.ArraySlice to Swift.Sequence (swiftlang/swift, stdlib/public/core/ArraySlice.swift and stdlib/public/core/Sequence.swift), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
           "name": "_$ss10SetAlgebraPyxqd__ncSTRd__7ElementQyd__ACRtzlufCTj",
           "evidence": "`dispatch thunk of Swift.SetAlgebra.init<A where A1: Swift.Sequence, A.Element == A1.Element>(__owned A1) -> A`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
@@ -799,6 +815,10 @@
         {
           "name": "_$ss11AnyHashableVSHsWP",
           "evidence": "`protocol witness table for Swift.AnyHashable : Swift.Hashable in Swift`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$ss11CommandLineO9argumentsSaySSGvgZ",
+          "evidence": "static Swift.CommandLine.arguments.getter (swiftlang/swift, stdlib/public/core/CommandLine.swift), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$ss11_SetStorageC4copy8originalAByxGs05__RawaB0C_tFZ",
@@ -1661,12 +1681,28 @@
           "evidence": "`Foundation.TimeZone.secondsFromGMT(for: Foundation.Date) -> Swift.Int`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$s10Foundation8TimeZoneV14secondsFromGMTACSgSi_tcfC",
+          "evidence": "Foundation.TimeZone.init(secondsFromGMT:) (https://developer.apple.com/documentation/foundation/timezone/init(secondsfromgmt:)), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$s10Foundation8TimeZoneV19_bridgeToObjectiveCSo06NSTimeC0CyF",
+          "evidence": "Foundation.TimeZone._bridgeToObjectiveC to NSTimeZone, the Swift bridge used by NSTimeZone.default (https://developer.apple.com/documentation/foundation/nstimezone/default; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$s10Foundation8TimeZoneV36_unconditionallyBridgeFromObjectiveCyACSo06NSTimeC0CSgFZ",
+          "evidence": "Foundation.TimeZone._unconditionallyBridgeFromObjectiveC from NSTimeZone, the Swift bridge used by NSTimeZone.default (https://developer.apple.com/documentation/foundation/nstimezone/default; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
           "name": "_$s10Foundation8TimeZoneV7currentACvgZ",
           "evidence": "`static Foundation.TimeZone.current.getter : Foundation.TimeZone`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation8TimeZoneVMa",
           "evidence": "`type metadata accessor for Foundation.TimeZone`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$s10Foundation8TimeZoneVMn",
+          "evidence": "nominal type descriptor for Foundation.TimeZone (https://developer.apple.com/documentation/foundation/timezone), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$sSD10FoundationE19_bridgeToObjectiveCSo12NSDictionaryCyF",
@@ -1691,6 +1727,18 @@
         {
           "name": "_$sSS10FoundationE36_unconditionallyBridgeFromObjectiveCySSSo8NSStringCSgFZ",
           "evidence": "`static (extension in Foundation):Swift.String._unconditionallyBridgeFromObjectiveC(__C.NSString?) -> Swift.String`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$sSS10FoundationE5bytes8encodingSSSgxh_SSAAE8EncodingVtcSTRzs5UInt8V7ElementRtzlufC",
+          "evidence": "Foundation's extension Swift.String.init(bytes:encoding:) (https://developer.apple.com/documentation/swift/string/init(bytes:encoding:)), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$sSS10FoundationE8EncodingV4utf8ACvgZ",
+          "evidence": "Foundation's static Swift.String.Encoding.utf8 getter (https://developer.apple.com/documentation/swift/string/encoding/utf8), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$sSS10FoundationE8EncodingVMa",
+          "evidence": "type metadata accessor for Foundation's Swift.String.Encoding (https://developer.apple.com/documentation/swift/string/encoding), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$sSa10FoundationE19_bridgeToObjectiveCSo7NSArrayCyF",
@@ -2141,6 +2189,10 @@
           "evidence": "NSCondition (developer.apple.com/documentation/foundation/nscondition): each worker thread's mailbox"
         },
         {
+          "name": "_OBJC_CLASS_$_NSFileManager",
+          "evidence": "the Objective-C class NSFileManager (https://developer.apple.com/documentation/foundation/filemanager), which provides changeCurrentDirectoryPath and currentDirectoryPath"
+        },
+        {
           "name": "_OBJC_CLASS_$_NSHTTPURLResponse",
           "evidence": "the Objective-C class NSHTTPURLResponse (https://developer.apple.com/documentation/foundation/nshttpurlresponse)"
         },
@@ -2159,6 +2211,10 @@
         {
           "name": "_OBJC_CLASS_$_NSThread",
           "evidence": "the Objective-C class NSThread (https://developer.apple.com/documentation/foundation/nsthread)"
+        },
+        {
+          "name": "_OBJC_CLASS_$_NSTimeZone",
+          "evidence": "the Objective-C class NSTimeZone (https://developer.apple.com/documentation/foundation/nstimezone), which provides the process's default time zone"
         },
         {
           "name": "_OBJC_CLASS_$_NSTimer",

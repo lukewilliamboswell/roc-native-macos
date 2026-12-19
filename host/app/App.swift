@@ -18,7 +18,13 @@ final class HostWindow: NSWindow {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    let spec: SpecSteps?
     var host: Host?
+
+    init(spec: SpecSteps?) {
+        self.spec = spec
+        super.init()
+    }
 
     func applicationDidFinishLaunching(_ note: Notification) {
         let window = HostWindow(
@@ -26,7 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
             defer: false)
-        window.title = ProcessInfo.processInfo.processName
+        window.title = spec == nil ? ProcessInfo.processInfo.processName : "Roc"
         // `ROC_APPEARANCE=dark` (or `light`) draws the app in that appearance
         // whatever the system's, to check both looks.
         switch ProcessInfo.processInfo.environment["ROC_APPEARANCE"] {
@@ -36,7 +42,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         let host = Host(window: window)
         self.host = host
-        let spec = specText.map(SpecSteps.init)
         if let spec { host.drive(spec) }
         host.start()
         window.center()

@@ -9,11 +9,11 @@ import cli.Stderr
 import cli.Stdout
 import src/Spec
 
-## Print a spec's steps as the host performs them (`ROC_SPEC`), for a
+## Print a spec's steps as the host reads them from standard input, for a
 ## harness that drives a program without the `macos.roc` tool, such as the
 ## bench harnesses' timed sessions:
 ##
-##     ROC_SPEC="$(roc-stable scripts/lower_spec.roc -- '(test "t" (steps (wait 300) (stats)))')" ./bench/rows/rows
+##     roc-stable scripts/lower_spec.roc -- '(test "t" (steps (wait 300) (stats)))' | ./bench/rows/rows --spec bench/rows
 ##
 ## The argument is the spec's text, so a harness can write its sizes into
 ## it. A spec that does not parse is reported at its line and column.

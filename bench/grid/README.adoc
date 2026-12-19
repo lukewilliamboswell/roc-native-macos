@@ -50,10 +50,9 @@ TIMEOUT=600 bench/grid/run.sh 100
 ----
 
 Each N is a fresh process. N reaches the app as the local storage key
-`grid-n`, passed as a launch argument (`-grid-n 316`, Cocoa's argument
-domain, read through `ROC_STORAGE_SUITE`), so the mount itself builds the
+`grid-n`, seeded by the harness, so the mount itself builds the
 grid and time to first display is honest. `ROC_BENCH=1` turns on the host's
-timings and a sweep, a spec's steps (`ROC_SPEC`), drives the pointer: it crosses
+timings and a sweep, a spec's steps on standard input, drives the pointer: it crosses
 the grid's diagonal in 2N moves (at least 200, at most 2000), one every
 10 ms, through the same hit test the mouse uses, then waits for the trail
 to cool and prints `stats`. A run still going after `TIMEOUT` seconds (120)

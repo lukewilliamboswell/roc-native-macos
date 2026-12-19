@@ -9,6 +9,15 @@ enum SpecStepsTests {
                       "Expected the escaped tab and empty field.")
             try check(lines[2].k == 9 && lines[2].verb == "reload" && lines[2].fields.isEmpty, "Decoded the wrong fieldless step.")
         },
+        Case("SpecStepsTests.normalizesPrintedPaths") {
+            let path = #"/tmp/my "app""#
+            let spec = SpecSteps("roc-spec 1", appDirectory: path)
+            try check(spec.normalize(Host.quote(path + "/assets/icon.png")) == Host.quote("<app>/assets/icon.png"),
+                      "The quoted dump kept the absolute path.")
+            try check(spec.normalize("file:///tmp/my%20%22app%22/tests/fixture") == "file://<app>/tests/fixture",
+                      "The escaped file URL kept the absolute path.")
+            try check(spec.normalize("ordinary text") == "ordinary text", "Unrelated text changed.")
+        },
         Case("SpecStepsTests.escapeRoundTrip") {
             let field = "a\tb\nc\\d"
             let escaped = SpecSteps.escape(field)

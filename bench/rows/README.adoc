@@ -48,7 +48,7 @@ the rows, windowed or not. A write-scaling check: the tick's engine p50 at
 200,000 rows must be at most 5 times its p50 at 2,000 (it is about 1;
 before engine patches 0004 and 0005 it was 38). And an insert-loop check:
 it builds 2,000 and 18,000 rows with `Table.insert` in a loop
-(`-rows-build insert`, the faster of two runs each) and fails if the
+(`rows-build = insert`, the faster of two runs each) and fails if the
 larger mount's engine time is 25 times the smaller's or more: linear is
 about 9, and before engine patch 0004 it was about 96.
 
@@ -64,8 +64,8 @@ LIST=every bench/rows/run.sh     # a Ui.list drawing every row
 ----
 
 Each N is a fresh process. N reaches the app as the local storage key
-`rows-n` (`-rows-n 1000000`, as `bench/grid` passes `grid-n`), so the mount
-itself builds the table (keyed once from a list; `-rows-build insert`
+`rows-n` (seeded as `bench/grid` seeds `grid-n`), so the mount
+itself builds the table (keyed once from a list; `rows-build = insert`
 inserts the rows one at a time instead). `ROC_BENCH=1` turns on the host's timings, and a
 session of spec steps runs one phase after another, each named with `(phase "NAME")` so
 `stats` reports its operations apart (`event/select`, `scroll/scroll`, …):
@@ -171,7 +171,7 @@ What windowing changed:
 
 All six engine patches, one run each at a million rows, 2026-11-23, load
 average about 4 (`run.sh 1000000`, `LIST=every run.sh 1000000`, and two
-mounts with `-rows-build insert`). Times in ms as engine + apply + layout.
+mounts with `rows-build = insert`). Times in ms as engine + apply + layout.
 
 [cols="2,3,3",options="header"]
 |===
@@ -182,7 +182,7 @@ mounts with `-rows-build insert`). Times in ms as engine + apply + layout.
 | Tick: 3 rows written, engine p50 / p95 | 0.2 / 0.2 | 0.1 / 0.2
 | Filter keystroke, p50 total (engine) | 46 (21) | 201 (117)
 | Clear the filter | 52 (18 + 7 + 25) | 2.6 s (1,666 + 741 + 177)
-| Mount built with `Table.insert` in a loop (`-rows-build insert`), engine | 352–359 ms (first display 0.51 s, 248–252 MB) | not run
+| Mount built with `Table.insert` in a loop (`rows-build = insert`), engine | 352–359 ms (first display 0.51 s, 248–252 MB) | not run
 |===
 
 A table write no longer costs the table under either list, and the
@@ -220,7 +220,7 @@ Proportional to what changed (good)::
   change record (`Dict.update`, a compiler issue:
   https://github.com/roc-lang/roc/issues/13377[roc-lang/roc#13377]).
   Since engine patch 0004 it is 19 ms, 48 ms, 0.15 s and 1.8 s at a
-  million (`-rows-build insert`), against 13 ms, 0.11 s and 1.45 s for
+  million (`rows-build = insert`), against 13 ms, 0.11 s and 1.45 s for
   `Table.from_list`, which the harness still uses by default.
 
 Proportional to N, in the engine (reported for roc-signals)::

@@ -56,9 +56,6 @@ func corpusBytes(_ name: String) throws -> [UInt8] {
 @main
 enum Runner {
     static func main() {
-        // App specs count page allocations on the main thread. This runner
-        // also drives the allocator from background threads.
-        unsetenv("ROC_SPEC")
         fatalAlerts = false
         let cases = GeneratedCases.all.sorted { $0.name < $1.name }
         var names = Set<String>()

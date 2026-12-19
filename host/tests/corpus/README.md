@@ -9,7 +9,7 @@ returned by `Roc.keysForHost()` in `EngineInstance.declarations()`. In the
 scratch host's entry point, seed `LocalStorage` with key `todos` and
 value `-One`, create an `EngineInstance`, print the bytes returned by
 `mount(now: Date(timeIntervalSince1970: 0))`, and drop the instance.
-Run with `ROC_SPEC=1` to use in-memory storage.
+Run the app with `--spec DIR` and lowered steps on standard input to use in-memory storage.
 
 - `todos-declarations.bin` contains the 58 bytes returned by
   `roc_engine_keys` at boot.

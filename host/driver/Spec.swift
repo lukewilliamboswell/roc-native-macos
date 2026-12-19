@@ -1,13 +1,12 @@
-// Spec mode (`ROC_SPEC`): the steps of a `.scm` spec, which the `macos.roc`
+// Spec mode (`--spec DIR`): the steps of a `.scm` spec, which the `macos.roc`
 // tool parses and lowers (cli/Spec.roc), performed on the real controls.
 
 import AppKit
 
-/// Whether this run is driven by a spec's steps (`ROC_SPEC`) rather than a
+/// Whether this run is driven by a spec's steps rather than a
 /// person. A driven run never shows an alert, takes focus or reads the
 /// person's saved storage.
-let specText = ProcessInfo.processInfo.environment["ROC_SPEC"]
-let driven = specText != nil
+private(set) var driven = false
 
 /// The screen a spec's window is on, the same on every Mac: room for
 /// 1440 x 840 points of content (a 1440 x 900 screen less its menu bar and
@@ -27,6 +26,7 @@ enum SpecScreen {
 /// judges an expectation.
 final class SpecSteps {
     struct Line { let k: Int; let verb: String; let fields: [String] }
+    private let appPaths: [String]
     var lines: [Line] = []
     var next = 0
     /// The virtual clock, in milliseconds since 1970: what a timer's tick
@@ -34,14 +34,66 @@ final class SpecSteps {
     /// carries over a reload.
     var clock: Int64 = 0
 
-    init(_ text: String) {
+    /// Read the launch arguments and the bounded input before AppKit mounts
+    /// a page. Spec input may come from a pipe, so a short read isn't EOF.
+    static func launch() -> SpecSteps? {
+        let args = Array(CommandLine.arguments.dropFirst())
+        guard !args.isEmpty else { return nil }
+        fatalAlerts = false
+        guard args.count == 2, args[0] == "--spec", !args[1].isEmpty, !args[1].hasPrefix("--") else {
+            fatal("the program takes no arguments or exactly --spec DIR")
+        }
+        let files = FileManager.default
+        guard files.changeCurrentDirectoryPath(args[1]) else {
+            fatal("could not enter the spec directory \(Host.quote(args[1]))")
+        }
+        NSTimeZone.default = TimeZone(secondsFromGMT: 0)!
+        driven = true
+
+        let limit = 1_048_576
+        var bytes = [UInt8](repeating: 0, count: limit + 1)
+        let length = bytes.withUnsafeMutableBytes { buffer in
+            var length = 0
+            while length < buffer.count {
+                let count = read(STDIN_FILENO, buffer.baseAddress! + length, buffer.count - length)
+                if count == 0 { break }
+                if count < 0 {
+                    if __error().pointee == EINTR { continue }
+                    fatal("could not read spec steps from standard input")
+                }
+                length += count
+            }
+            return length
+        }
+        guard length > 0 else { fatal("standard input contains no spec steps") }
+        guard length <= limit else { fatal("spec input exceeds 1 MiB") }
+        guard let text = String(bytes: bytes.prefix(length), encoding: .utf8) else {
+            fatal("spec input must be valid UTF-8")
+        }
+        return SpecSteps(text, appDirectory: files.currentDirectoryPath)
+    }
+
+    init(_ text: String, appDirectory: String? = nil) {
+        if let appDirectory, appDirectory != "/" {
+            let encoded = (NSURL(fileURLWithPath: appDirectory, isDirectory: false).absoluteString ?? "")
+                .replacingOccurrences(of: "file://", with: "", options: .anchored)
+            let escaped = SpecSteps.escape(appDirectory)
+            let quoted = escaped.replacingOccurrences(of: "\"", with: "\\\"")
+            appPaths = [encoded, quoted, escaped, appDirectory].filter { !$0.isEmpty }
+        } else {
+            appPaths = []
+        }
         let rows = text.split(separator: "\n", omittingEmptySubsequences: true).map(String.init)
-        guard rows.first == "roc-spec 1" else { fatal("ROC_SPEC does not hold roc-spec 1 steps; the macos.roc tool writes them") }
+        guard rows.first == "roc-spec 1" else { fatal("spec input must start with roc-spec 1") }
         for row in rows.dropFirst() {
             let parts = row.split(separator: "\t", omittingEmptySubsequences: false).map { SpecSteps.unescape(String($0)) }
-            guard parts.count >= 2, let k = Int(parts[0]) else { fatal("ROC_SPEC: malformed step line \(row)") }
+            guard parts.count >= 2, let k = Int(parts[0]) else { fatal("malformed spec step \(Host.quote(row))") }
             lines.append(Line(k: k, verb: parts[1], fields: Array(parts.dropFirst(2))))
         }
+    }
+
+    func normalize(_ line: String) -> String {
+        appPaths.reduce(line) { $0.replacingOccurrences(of: $1, with: "<app>") }
     }
 
     static func unescape(_ s: String) -> String {
@@ -82,7 +134,13 @@ struct Located {
 extension Host {
     /// Print a line of spec output on standard output (flushed when the
     /// app exits, which every run does through `exit`).
-    func emit(_ line: String) { print(line) }
+    func emit(_ line: String) { print(specSteps?.normalize(line) ?? line) }
+
+    private func endSpec(_ status: Int32) -> Never {
+        stop()
+        fflush(__stdoutp)
+        exit(status)
+    }
 
     /// Drive this window by `steps`: its effects are held, and its setup
     /// is applied, before mount.
@@ -102,17 +160,17 @@ extension Host {
             case "live":
                 break
             case "local-storage":
-                guard line.fields.count == 2 else { fatal("ROC_SPEC: local-storage needs a key and a value") }
+                guard line.fields.count == 2 else { fatal("spec input: local-storage needs a key and a value") }
                 LocalStorage.seed(line.fields[0], line.fields[1])
             case "pool":
-                guard let n = Int(line.fields.first ?? ""), n >= 1 else { fatal("ROC_SPEC: pool needs a count") }
+                guard let n = Int(line.fields.first ?? ""), n >= 1 else { fatal("spec input: pool needs a count") }
                 work.limit = n
             case "audio-clock":
                 // The playback session renders offline at 48 kHz, never to
                 // a speaker, and only a `render` step moves it.
                 audio.manual = true
             default:
-                fatal("ROC_SPEC: unknown setup \(line.verb)")
+                fatal("spec input: unknown setup \(line.verb)")
             }
         }
     }
@@ -122,8 +180,7 @@ extension Host {
             while steps.next < steps.lines.count, steps.lines[steps.next].k == 0 { steps.next += 1 }
             guard steps.next < steps.lines.count else {
                 emit("@done")
-                NSApp.terminate(nil)
-                return
+                endSpec(0)
             }
             let line = steps.lines[steps.next]
             steps.next += 1
@@ -132,6 +189,10 @@ extension Host {
             case .next: break
             case .wait(let ms): delay = ms / 1000
             case .handedOver: return
+            case .skipped(let why):
+                emit("@\(line.k) skip \(why)")
+                emit("@done")
+                endSpec(0)
             case .awaitWork:
                 // Worker jobs and file operations run for real: wait for
                 // them, at most 30 seconds, then take the next step.
@@ -141,7 +202,7 @@ extension Host {
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: next)
                     } else if Bench.now() - began > 30 {
                         emit("@\(line.k) fail worker jobs or file operations were still in flight after 30 s: \(work.summary)")
-                        NSApp.terminate(nil)
+                        endSpec(1)
                     } else {
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.01, execute: poll)
                     }
@@ -154,8 +215,7 @@ extension Host {
                     emit("|want \(SpecSteps.escape(located.want))")
                     for c in located.candidates { emit("|candidate \(SpecSteps.escape(c))") }
                 }
-                NSApp.terminate(nil)
-                return
+                endSpec(1)
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: next)
         }
@@ -167,6 +227,7 @@ extension Host {
         case wait(Double)
         case awaitWork
         case handedOver
+        case skipped(String)
         case failed(String, Located?)
     }
 
@@ -342,7 +403,7 @@ extension Host {
             if let done = drawingStep(line) { return done }
             if let done = audioStep(line) { return done }
             if let done = performEffect(line) { return done }
-            fatal("ROC_SPEC: unknown step \(line.verb); this host and the macos.roc tool are from different releases")
+            fatal("spec input: unknown step \(line.verb); this host and the macos.roc tool are from different releases")
         }
         return .next
     }
@@ -463,7 +524,7 @@ extension Host {
             scope.walk { if $0.listeners["hover"] != nil { targets.append($0) } }
             if let k = Int(text), targets.indices.contains(k - 1) { nodes.append(targets[k - 1]) }
         default:
-            fatal("ROC_SPEC: unknown locator \(kind)")
+            fatal("spec input: unknown locator \(kind)")
         }
         return Located(nodes: nodes, candidates: nodes.count == 1 ? [] : candidates, want: text)
     }

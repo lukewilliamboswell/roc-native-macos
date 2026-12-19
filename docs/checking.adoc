@@ -32,15 +32,16 @@ calls. Its steps and the `ROC_*` variables are app-author material, listed
 in xref:specs.adoc#steps[Steps] and
 xref:tool.adoc#environment-variables[Environment variables]; when the host's
 steps or variables change, update the corresponding reference. To drive an example built in
-a checkout by hand, lower a spec's text with `scripts/lower_spec.roc` into
-`ROC_SPEC`; `(live-effects)` lets its requests and timers run for real:
+a checkout by hand, pipe the output of `scripts/lower_spec.roc` into the
+built app with `--spec DIR`. Use `(live-effects)` to run requests and timers
+for real.
 
 [source,sh]
 ----
-ROC_SPEC="$(roc-stable scripts/lower_spec.roc -- '(test "t" (steps (fill (text-field) "Buy milk") (submit (text-field)) (expect-dump _)))')" \
-  ./examples/todos/todos
-ROC_TRACE=1 ROC_SPEC="$(roc-stable scripts/lower_spec.roc -- '(test "t" (setup (live-effects)) (steps (fill (text-field) "https://example.com") (submit (text-field)) (wait 3000) (expect-dump _)))')" \
-  ./examples/http-fetch/http-fetch
+roc-stable scripts/lower_spec.roc -- '(test "t" (steps (fill (text-field) "Buy milk") (submit (text-field)) (expect-dump _)))' |
+  ./examples/todos/todos --spec examples/todos
+roc-stable scripts/lower_spec.roc -- '(test "t" (setup (live-effects)) (steps (fill (text-field) "https://example.com") (submit (text-field)) (wait 3000) (expect-dump _)))' |
+  ROC_TRACE=1 ./examples/http-fetch/http-fetch --spec examples/http-fetch
 ----
 
 The run prints each expectation's observation on standard output (`@3 obs`,
@@ -65,6 +66,16 @@ system. The examples' specs and an app's (`macos.roc test`) are run by the
 same modules, `cli/Spec.roc` and `cli/SpecRun.roc`, which the scripts copy
 byte for byte, so `roc macos.roc test` in an example's directory runs the
 same specs.
+
+Use `Spec.portable` before lowering a spec for a runner that compares
+each captured byte. It keeps actions and equality checks, such as finds,
+dumps and pending requests. It drops heap and work metrics, audio/visual
+timing bounds and probes with a positive tolerance. It rejects a Metal
+prerequisite, renderer selection based on the Mac, the display clock,
+live effects and steps that need `ROC_AV_TIMING` or `ROC_BENCH`. It also
+rejects steps that print machine-specific diagnostics. Record and replay
+the resulting case on Apple silicon and Intel to check that its observations
+match.
 
 An app that exists only for the checks is a fixture. Put it in
 `tests/apps/<name>/` with the same layout and at least one test spec.
