@@ -2,10 +2,10 @@ name: Documentation
 
 # The manual (docs/index.adoc) as a website, static Markdown and a PDF, built
 # by `blueprint run docs` with roc-automation's released roc-docs renderer,
-# which Blueprint.lock pins by digest. A pull request builds it, so a broken
-# manual fails review and the artifact previews the change; the default
-# branch deploys it to GitHub Pages. The build job runs on macos-15 because
-# Blueprint.roc declares Apple silicon macOS as its one system.
+# which Blueprint.lock pins by digest. Roc builds the searchable API
+# reference into the same site. Pull requests build both for preview.
+# The default branch deploys the site to GitHub Pages. The build runs on
+# macos-15, the Apple silicon macOS system that Blueprint.roc declares.
 
 on:
   push:
@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build the manual
+    name: Build the documentation
     runs-on: macos-15
     timeout-minutes: 20
     permissions:
@@ -32,6 +32,7 @@ jobs:
           persist-credentials: false
       - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@c554614bc0fe370558c10845ba94e9ef355fe11e
       - run: blueprint run docs
+      - run: blueprint run docs-api
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9
         with:
           path: .docs-out/site
@@ -39,7 +40,7 @@ jobs:
   # Holds only the Pages permissions, checks out nothing and runs no
   # repository code: it deploys the artifact the build job produced.
   deploy:
-    name: Deploy the manual
+    name: Deploy the documentation
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-24.04

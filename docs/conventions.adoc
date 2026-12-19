@@ -62,13 +62,16 @@ or a redirected output leaves them plain, and the word is always printed.
 | `blueprint run release` | the release steps after the bundle: `tool`, `archive`, `test`, `notes` and `bump` (see xref:releasing.adoc#releasing[Releasing])
 | `blueprint run workflow` | the workflows' steps that ask GitHub or hand values to later steps (`scripts/workflow.roc`): `validate`, `select`, `download`, `files`, `summary`
 | `blueprint run docs` | this manual as a website, Markdown and `roc-native-macos.pdf`, in `.docs-out/`, with source links to this repository from roc-docs 0.14.0
+| `blueprint run docs-api` | the searchable Roc API reference, in `.docs-out/site/api/`
 | `blueprint run tooling-version` | the scripts' compiler version
 |===
 
-`.github/workflows/docs.yml` runs `blueprint run docs` on every pull request
-and deploys `.docs-out/site` to GitHub Pages from `main`. The renderer takes
-a subset of AsciiDoc and refuses what it cannot render, such as a table too
-wide for the PDF page, so a manual change is checked by building it.
+`.github/workflows/docs.yml` builds the manual and then the API reference on
+every pull request and deploys `.docs-out/site` to GitHub Pages from `main`.
+The manual renderer takes a subset of AsciiDoc and refuses what it cannot
+render, such as a table too wide for the PDF page. Update the chapter rows in
+`docs/search-config.tsv` when the manual changes, and revisit the search terms
+when you expose a module or rename an entry.
 
 [#the-models]
 == The models

@@ -16,7 +16,9 @@ downloaded release without a checkout, Xcode, Swift or an Apple SDK.
 Look up a command or setting in xref:tool.adoc#the-tool[the macos.roc reference],
 a builder in xref:ui.adoc#builders[the Ui reference], an effect in
 xref:services.adoc#effects[the effects and services reference], or a test
-step in xref:specs.adoc#steps[the spec reference].
+step in xref:specs.adoc#steps[the spec reference]. Search the platform
+modules and manual chapters in the
+https://lukewilliamboswell.github.io/roc-native-macos/api/[API reference].
 
 Contributors changing the platform from a checkout can start with
 xref:contributing.adoc#build-the-platform[Contributing] and

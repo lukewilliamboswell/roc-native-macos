@@ -100,7 +100,8 @@ Ui := [].{
 	## `Monospaced` sets every character in the fixed-pitch system face.
 	Design : [Proportional, MonospacedDigits, Monospaced]
 
-	## What text does when it does not fit its width.
+	## Choose clipping, an ellipsis, or wrapping when text exceeds its width.
+	## `WrapUpTo(n)` limits wrapping to a positive number of lines.
 	TextOverflow : [Clip, TruncateHead, TruncateMiddle, TruncateTail, Wrap, WrapUpTo(U32)]
 
 	## How lines of text sit in their frame. `Natural` follows the language.
@@ -141,7 +142,7 @@ Ui := [].{
 		Adaptive({ light : U32, dark : U32 }),
 	]
 
-	## A control's size (NSControl.ControlSize).
+	## The system size for a control. Most controls default to `Regular`.
 	ControlSize : [Mini, Small, Regular, Large]
 
 	## How a button is drawn (NSButton.BezelStyle); `Borderless` draws only
@@ -163,12 +164,14 @@ Ui := [].{
 	## The line around a box: none, solid or dashed, in points.
 	Border : [NoBorder, Line({ color : Color, width : U32 }), Dashed({ color : Color, width : U32 })]
 
-	## An SF Symbol's scale relative to its text style.
+	## The scale of an SF Symbol relative to its text style. Images default
+	## to `Medium`.
 	SymbolScale : [Small, Medium, Large]
 
 	# --- Containers ---
 
-	## How a vertical stack lays out its children.
+	## A vertical stack leaves 8 points between children by default, with no
+	## padding and children aligned to the leading edge.
 	VStackProps := {
 		spacing : U32 ?? 8,
 		padding : Insets ?? Zero,
@@ -184,7 +187,8 @@ Ui := [].{
 	vstack : VStackProps, List(Elem(ctx)) -> Elem(ctx)
 	vstack = |props, kids| vstack_s(Engine.const(props), kids)
 
-	## A vertical stack whose layout follows a signal.
+	## Like `vstack`, with spacing, padding, alignment and frame that can follow
+	## state. Spacing and padding are in points.
 	vstack_s : Signal(ctx, VStackProps), List(Elem(ctx)) -> Elem(ctx)
 	vstack_s = |props, kids|
 		Engine.element(
@@ -198,7 +202,8 @@ Ui := [].{
 			kids,
 		)
 
-	## How a horizontal stack lays out its children.
+	## A horizontal stack leaves 8 points between children by default, with no
+	## padding and children centred vertically.
 	HStackProps := {
 		spacing : U32 ?? 8,
 		padding : Insets ?? Zero,
@@ -209,11 +214,12 @@ Ui := [].{
 		squeeze : Squeeze ?? Standard,
 	}
 
-	## Children laid out leading to trailing.
+	## Lays children out leading to trailing with 8 points of spacing by default.
 	hstack : HStackProps, List(Elem(ctx)) -> Elem(ctx)
 	hstack = |props, kids| hstack_s(Engine.const(props), kids)
 
-	## A horizontal stack whose layout follows a signal.
+	## Like `hstack`, with spacing, padding, alignment and frame that can follow
+	## state. Spacing and padding are in points.
 	hstack_s : Signal(ctx, HStackProps), List(Elem(ctx)) -> Elem(ctx)
 	hstack_s = |props, kids| Engine.element("ui-hstack", horizontal_attrs(props), kids)
 
@@ -229,7 +235,8 @@ Ui := [].{
 		squeeze : Squeeze ?? Standard,
 	}
 
-	## Children laid out top to bottom, submitted together.
+	## Lays fields out top to bottom. Pressing Return in a text field or clicking
+	## the form's `submit_button` runs `on_submit`.
 	form : FormProps(ctx), List(Elem(ctx)) -> Elem(ctx)
 	form = |props, kids| {
 		layout = Engine.const({ spacing: props.spacing, padding: props.padding, align: props.align, width: props.width, height: props.height, squeeze: props.squeeze })
@@ -258,11 +265,12 @@ Ui := [].{
 		squeeze : Squeeze ?? Standard,
 	}
 
-	## A surface around `content`: `Ui.box({}, Ui.vstack({}, kids))`.
+	## Frames one child, with 12 points of padding on every edge and an
+	## 8-point corner radius by default.
 	box : BoxProps, Elem(ctx) -> Elem(ctx)
 	box = |props, content| box_s(Engine.const(props), content)
 
-	## A surface whose look follows a signal, such as a status badge.
+	## Like `box`, with fill, border, corners and padding that can follow state.
 	box_s : Signal(ctx, BoxProps), Elem(ctx) -> Elem(ctx)
 	box_s = |props, content|
 		Engine.element(
@@ -368,7 +376,8 @@ Ui := [].{
 		align : VerticalAlign ?? Center,
 	}
 
-	## One row of a `list`: its children laid out leading to trailing.
+	## Lays out the cells of one list row leading to trailing. `on_select` runs
+	## when the user selects the row.
 	row : RowProps(ctx), List(Elem(ctx)) -> Elem(ctx)
 	row = |props, kids|
 		Engine.element(
@@ -380,7 +389,8 @@ Ui := [].{
 
 	# --- Text ---
 
-	## How a piece of text looks.
+	## Text defaults to the system's `Body` style and `Label` colour. It shows
+	## an ellipsis at the end if it exceeds the available width.
 	TextProps := {
 		style : TextStyle ?? Body,
 		size : FontSize ?? Standard,
@@ -433,7 +443,8 @@ Ui := [].{
 		squeeze : Squeeze ?? Standard,
 	}
 
-	## A button titled `title`: `Ui.button("Save", { on_press: saved })`.
+	## Runs `on_press` with the click when the user activates it. The button is
+	## enabled by default: `Ui.button("Save", { on_press: saved })`.
 	button : Signal(ctx, Str), ButtonProps(ctx) -> Elem(ctx)
 	button = |title, props|
 		Engine.element(
@@ -447,7 +458,8 @@ Ui := [].{
 			[Engine.text_s(title)],
 		)
 
-	## A form's submit button.
+	## The submit button is enabled by default. It uses the enclosing form's
+	## `on_submit` handler.
 	SubmitProps(ctx) := {
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
 		bezel : Bezel ?? Push,
@@ -483,7 +495,8 @@ Ui := [].{
 		squeeze : Squeeze ?? Standard,
 	}
 
-	## An editable single-line text field showing `value`.
+	## Shows `value` and sends the whole text to `on_input` on every edit. Its
+	## default minimum width is 220 points.
 	text_field : Signal(ctx, Str), TextFieldProps(ctx) -> Elem(ctx)
 	text_field = |value, props|
 		Engine.element(
@@ -513,7 +526,8 @@ Ui := [].{
 		height : Length ?? AtLeast(96),
 	}
 
-	## An editable multi-line text area showing `value`.
+	## Shows editable multiline text and sends the whole text to `on_input`
+	## on every edit. Its default minimum height is 96 points.
 	text_area : Signal(ctx, Str), TextAreaProps(ctx) -> Elem(ctx)
 	text_area = |value, props|
 		Engine.element(
@@ -533,7 +547,8 @@ Ui := [].{
 		squeeze : Squeeze ?? Standard,
 	}
 
-	## A checkbox titled `title`.
+	## The `checked` signal controls its state. `on_change` receives the new
+	## Boolean when the user toggles it.
 	checkbox : Signal(ctx, Str), CheckboxProps(ctx) -> Elem(ctx)
 	checkbox = |title, props|
 		Engine.element(
@@ -560,7 +575,8 @@ Ui := [].{
 		squeeze : Squeeze ?? Standard,
 	}
 
-	## A horizontal slider following `value`.
+	## Shows `value` within the given range. While the user drags it, `on_input`
+	## receives the new integer as text.
 	slider : Signal(ctx, I64), SliderProps(ctx) -> Elem(ctx)
 	slider = |value, props|
 		Engine.element(
@@ -586,11 +602,13 @@ Ui := [].{
 		squeeze : Squeeze ?? Standard,
 	}
 
-	## A pop-up menu showing `selected`.
+	## Shows `selected` in a pop-up menu. `on_change` receives the title of the
+	## choice the user picks.
 	dropdown : Signal(ctx, Str), ChoiceProps(ctx) -> Elem(ctx)
 	dropdown = |selected, props| Engine.element("ui-dropdown", choice_attrs(selected, props), [])
 
-	## A segmented control showing `selected`.
+	## Shows one segment per choice. `on_change` receives the chosen title, and
+	## the `selected` signal controls which segment appears selected.
 	segmented : Signal(ctx, Str), ChoiceProps(ctx) -> Elem(ctx)
 	segmented = |selected, props| Engine.element("ui-segmented", choice_attrs(selected, props), [])
 
@@ -605,7 +623,8 @@ Ui := [].{
 		size : ControlSize ?? Regular,
 	}
 
-	## Tabs showing `selected`.
+	## Shows the page for `selected` under a centred tab bar, with 16 points
+	## between them by default. Switching tabs disposes the old page's state.
 	tabs : Signal(ctx, Str), TabsProps(ctx) -> Elem(ctx)
 	tabs = |selected, props|
 		vstack(
@@ -631,7 +650,8 @@ Ui := [].{
 	image : Str, ImageProps -> Elem(ctx)
 	image = |symbol, props| image_s(symbol, Engine.const(props))
 
-	## An SF Symbol whose look follows a signal.
+	## Draws the named SF Symbol with a colour, text style and scale that can
+	## follow state. The symbol name stays fixed.
 	image_s : Str, Signal(ctx, ImageProps) -> Elem(ctx)
 	image_s = |symbol, props|
 		Engine.element(
@@ -670,7 +690,8 @@ Ui := [].{
 	asset_image : Signal(ctx, Str), AssetImageProps -> Elem(ctx)
 	asset_image = |name, props| asset_image_s(name, Engine.const(props))
 
-	## An image from the app's assets whose look follows a signal.
+	## Draws an asset with a frame and scaling that can follow state. When
+	## only one dimension is set, the other keeps the aspect ratio.
 	asset_image_s : Signal(ctx, Str), Signal(ctx, AssetImageProps) -> Elem(ctx)
 	asset_image_s = |name, props|
 		Engine.element(
@@ -683,7 +704,8 @@ Ui := [].{
 			[],
 		)
 
-	## A progress bar's range and size.
+	## The progress range runs from zero to 100 by default. The bar fills
+	## the available width with a minimum of 160 points.
 	ProgressProps := {
 		max : I64 ?? 100,
 		size : ControlSize ?? Regular,
@@ -703,7 +725,8 @@ Ui := [].{
 			[],
 		)
 
-	## A busy indicator's size.
+	## The busy bar fills the available width with a minimum of 160 points
+	## by default.
 	BusyProps := {
 		size : ControlSize ?? Regular,
 		width : Length ?? FillAtLeast(160),
@@ -722,7 +745,7 @@ Ui := [].{
 			[],
 		)
 
-	## A shortcut's handler.
+	## The shortcut's handler receives the key and its modifiers as `Engine.Key`.
 	ShortcutProps(ctx) := { on_key : HandlerOf(ctx, Engine.Key) }
 
 	## A window-wide keyboard shortcut: `on_key` runs when a key matching
@@ -756,9 +779,8 @@ Ui := [].{
 	}
 
 	## A button titled `title` that opens an open panel; `on_files`
-	## receives the chosen files as handles, never their bytes, in a
-	## `change` event. Read them with `Engine.read_utf8`, `Engine.sha256` and
-	## the other file requests.
+	## receives the chosen file handles together. The picker allows multiple
+	## selections. Read the files with a request such as `Engine.read_utf8`.
 	file_button : Signal(ctx, Str), FileButtonProps(ctx) -> Elem(ctx)
 	file_button = |title, props|
 		Engine.element(
@@ -779,7 +801,8 @@ Ui := [].{
 	}
 
 	## A drop target around `content` that takes files dropped from the
-	## Finder; `on_drop` receives them as handles in a `drop` event.
+	## Finder. `on_drop` receives the file handles together. The outline uses
+	## the accent colour while the user drags files over it.
 	drop_zone : DropZoneProps(ctx), Elem(ctx) -> Elem(ctx)
 	drop_zone = |props, content|
 		Engine.element(
@@ -792,7 +815,8 @@ Ui := [].{
 			[content],
 		)
 
-	## What the pointer passing over an element does.
+	## The handler receives `True` on entry and `False` when the pointer leaves
+	## the wrapped element or the window.
 	HoverProps(ctx) := { on_hover : HandlerOf(ctx, Bool) }
 
 	## `content`, hearing the pointer: `on_hover` receives `True` when the
@@ -813,7 +837,8 @@ Ui := [].{
 	## A point of a surface's scene, in its `space`'s units.
 	Point : { x : F64, y : F64 }
 
-	## A rectangle of a scene: its top-left corner and its size.
+	## A rectangle measured from its top-left corner, with position and size
+	## expressed in the surface's coordinate space.
 	Area : { x : F64, y : F64, width : F64, height : F64 }
 
 	## A number in a scene: a constant, the latest scalar of the native
@@ -927,7 +952,8 @@ Ui := [].{
 	## `on_shader` reports which (`Fallback`).
 	Shader : [NoShader, Shaders({ warp : [None, Some(Str)], composite : [None, Some(Str)], params : List((Str, Number)) })]
 
-	## Which stage an error is in.
+	## The stage whose source failed. `Warp` transforms the previous frame,
+	## and `Composite` maps the current frame to the screen.
 	ShaderStage : [Warp, Composite]
 
 	## A compile error at the line and column of the stage's own source,
@@ -991,8 +1017,8 @@ Ui := [].{
 			[],
 		)
 
-	## Where an overlay places its foreground over its background, and how
-	## far inside the background's edges.
+	## By default the foreground fills horizontally, sits at the bottom, and
+	## is inset 16 points from the background's edges.
 	OverlayProps := {
 		horizontal : HorizontalAlign ?? Fill,
 		vertical : [Top, Center, Bottom, Fill] ?? Bottom,
@@ -1027,11 +1053,12 @@ Ui := [].{
 			[background, foreground],
 		)
 
-	## A horizontal separator line.
+	## Draws a horizontal separator across the available width.
 	divider : () -> Elem(ctx)
 	divider = || Engine.element("ui-divider", [], [])
 
-	## Empty space that grows to fill its stack.
+	## Takes up extra space along its stack's axis. Multiple spacers in the
+	## same stack share that space equally.
 	spacer : () -> Elem(ctx)
 	spacer = || Engine.element("ui-spacer", [], [])
 }

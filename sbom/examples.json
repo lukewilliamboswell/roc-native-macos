@@ -207,6 +207,11 @@
       "reason": "Development or release task; the examples archive's contents are stated by its components"
     },
     {
+      "input": "task:docs-api",
+      "component": "",
+      "reason": "Development or release task; the examples archive's contents are stated by its components"
+    },
+    {
       "input": "task:docs-path",
       "component": "",
       "reason": "Development or release task; the examples archive's contents are stated by its components"

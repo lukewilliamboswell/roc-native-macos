@@ -255,6 +255,11 @@
       "reason": "Development or release task; the bundle's contents are stated by its components and archive members"
     },
     {
+      "input": "task:docs-api",
+      "component": "",
+      "reason": "Development or release task; the bundle's contents are stated by its components and archive members"
+    },
+    {
       "input": "task:docs-path",
       "component": "",
       "reason": "Development or release task; the bundle's contents are stated by its components and archive members"

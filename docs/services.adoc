@@ -39,11 +39,21 @@ when the last `File` holding it goes. On a file: `sha256` streams a digest;
 past that); `slice` narrows it to a range; `object_url` gives a `file://` URL
 of the whole file (`FileFailed(Unavailable)` for a range); and `File.save`
 opens a save panel with a suggested name. The app learns nothing of a save's
-outcome. Uploads, fetched files and pasted files are not built.
+outcome. File paste is unavailable on macOS.
 
 Workers:: See xref:services.adoc#workers[Workers] below.
 
 Audio:: See xref:services.adoc#audio[Audio] below.
+
+Browser-only effects:: The generated API reference includes effects from
+the shared engine. On macOS, `Engine.environment` and subscriptions to
+browser history, connectivity, visibility, media queries and storage changes
+or write failures deliver no results. Read
+xref:services.adoc#boot-facts[platform facts at launch], sample the clock with
+`Engine.timer`, or read storage with `Engine.storage_get` and
+`Engine.session_get`. `Engine.upload` and `Engine.fetch` are browser file
+transfer effects. Use `Engine.http` for text requests and responses, and the
+native file picker or drop target for local files.
 
 Not built:: crypto keys, and ports of an app's own: the host serves the
 platform's audio ports and no others.
@@ -217,9 +227,12 @@ that wait their turn; a stopped job's worker is replaced. `ROC_WORKERS=N`
 sets the size, and a test's `pool:N` step does too
 (xref:specs.adoc#steps[Steps]).
 
+[#boot-facts]
 == The environment at launch
 
-The app's boot facts are real: the location is `/`; online and visible are
+`Engine.program_boot` passes an `Engine.Boot` to the view. With
+`Engine.program_store`, the store initializer receives it. At launch,
+the location is `/`; online and visible are
 true; `(prefers-color-scheme: dark)` and `light` follow the system setting,
 and any other media query is false; the time, a random seed, the user's
 preferred languages and the current time zone, with its transitions, are the

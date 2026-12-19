@@ -1,0 +1,103 @@
+# Search guides and synonyms for the platform API reference.
+# document<TAB>category<TAB>title<TAB>href<TAB>path relative to this file
+# term<TAB>category<TAB>query alias<TAB>href<TAB>result title
+document	guides	Manual overview	../index.html	index.adoc
+document	guides	Get started	../get-started.html	get-started.adoc
+document	guides	Write an app	../first-app.html	first-app.adoc
+document	guides	Build and run while you work	../develop.html	develop.adoc
+document	guides	Work with files and folders	../files.html	files.adoc
+document	guides	Test an app	../test.html	test.adoc
+document	guides	Ship your app	../ship.html	ship.adoc
+document	guides	The examples	../examples.html	examples.adoc
+document	guides	The macos.roc reference	../tool.html	tool.adoc
+document	guides	The Ui reference	../ui.html	ui.adoc
+document	guides	The effects and services reference	../services.html	services.adoc
+document	guides	The spec reference	../specs.html	specs.adoc
+document	guides	Contributing	../contributing.html	contributing.adoc
+document	guides	Extend the platform	../extending.html	extending.adoc
+document	guides	Test and check a change	../checking.html	checking.adoc
+document	guides	Conventions and the gate	../conventions.html	conventions.adoc
+document	guides	Architecture	../architecture.html	architecture.adoc
+document	guides	How views are drawn	../architecture-views.html	architecture-views.adoc
+document	guides	How surfaces, sound and video work	../architecture-media.html	architecture-media.adoc
+document	guides	How effects, files and workers run	../architecture-services.html	architecture-services.adoc
+document	guides	How the platform is built and linked	../architecture-build.html	architecture-build.adoc
+document	guides	Releasing	../releasing.html	releasing.adoc
+term	api	vertical stack	Ui/#Ui.vstack	Ui.vstack
+term	api	reactive vertical stack	Ui/#Ui.vstack_s	Ui.vstack_s
+term	api	horizontal stack	Ui/#Ui.hstack	Ui.hstack
+term	api	reactive horizontal stack	Ui/#Ui.hstack_s	Ui.hstack_s
+term	api	submit form	Ui/#Ui.form	Ui.form
+term	api	rounded panel	Ui/#Ui.box	Ui.box
+term	api	reactive panel	Ui/#Ui.box_s	Ui.box_s
+term	api	scroll view	Ui/#Ui.scroll	Ui.scroll
+term	api	scrolling list	Ui/#Ui.list	Ui.list
+term	api	virtualized table	Ui/#Ui.table_list	Ui.table_list
+term	api	table row	Ui/#Ui.row	Ui.row
+term	api	text label	Ui/#Ui.text	Ui.text
+term	api	reactive text label	Ui/#Ui.text_s	Ui.text_s
+term	api	push button	Ui/#Ui.button	Ui.button
+term	api	default button	Ui/#Ui.submit_button	Ui.submit_button
+term	api	single-line input	Ui/#Ui.text_field	Ui.text_field
+term	api	multiline editor	Ui/#Ui.text_area	Ui.text_area
+term	api	check box	Ui/#Ui.checkbox	Ui.checkbox
+term	api	range input	Ui/#Ui.slider	Ui.slider
+term	api	pop-up menu	Ui/#Ui.dropdown	Ui.dropdown
+term	api	segmented control	Ui/#Ui.segmented	Ui.segmented
+term	api	tab bar	Ui/#Ui.tabs	Ui.tabs
+term	api	SF Symbol	Ui/#Ui.image	Ui.image
+term	api	reactive SF Symbol	Ui/#Ui.image_s	Ui.image_s
+term	api	packaged image	Ui/#Ui.asset_image	Ui.asset_image
+term	api	reactive asset image	Ui/#Ui.asset_image_s	Ui.asset_image_s
+term	api	determinate progress	Ui/#Ui.progress	Ui.progress
+term	api	indeterminate progress	Ui/#Ui.busy	Ui.busy
+term	api	keyboard shortcut	Ui/#Ui.shortcut	Ui.shortcut
+term	api	command chord	Ui/#Ui.command	Ui.command
+term	api	unmodified key	Ui/#Ui.plain_key	Ui.plain_key
+term	api	file picker	Ui/#Ui.file_button	Ui.file_button
+term	api	drag and drop	Ui/#Ui.drop_zone	Ui.drop_zone
+term	api	pointer enter and leave	Ui/#Ui.hover	Ui.hover
+term	api	drawing canvas	Ui/#Ui.surface	Ui.surface
+term	api	foreground layer	Ui/#Ui.overlay	Ui.overlay
+term	api	separator line	Ui/#Ui.divider	Ui.divider
+term	api	flexible space	Ui/#Ui.spacer	Ui.spacer
+term	api	typed effect protocol	Engine/#Engine.ask_of	Engine.ask_of
+term	api	unwrapped effect result	Engine/#Engine.raw	Engine.raw
+term	api	fire and forget effect	Engine/#Engine.command	Engine.command
+term	api	HTTP success body	Engine/#Engine.http_body	Engine.http_body
+term	api	browser environment facts (browser only)	Engine/#Engine.environment	Engine.environment
+term	api	platform facts	Engine/#Engine.Boot	Engine.Boot
+term	api	one-shot delay	Engine/#Engine.timer	Engine.timer
+term	api	repeating timer	Engine/#Engine.interval	Engine.interval
+term	api	follow-up turn	Engine/#Engine.again	Engine.again
+term	api	browser media query (browser only)	Engine/#Engine.media_changes	Engine.media_changes
+term	api	browser history traversal (browser only)	Engine/#Engine.popstate	Engine.popstate
+term	api	read persistent preference	Engine/#Engine.storage_get	Engine.storage_get
+term	api	read session storage	Engine/#Engine.session_get	Engine.session_get
+term	api	browser storage notification (browser only)	Engine/#Engine.storage_changes	Engine.storage_changes
+term	api	browser storage error (browser only)	Engine/#Engine.storage_write_failures	Engine.storage_write_failures
+term	api	browser connectivity (browser only)	Engine/#Engine.online_changes	Engine.online_changes
+term	api	browser visibility (browser only)	Engine/#Engine.visibility_changes	Engine.visibility_changes
+term	api	file URL	Engine/#Engine.object_url	Engine.object_url
+term	api	file digest	Engine/#Engine.sha256	Engine.sha256
+term	api	binary file contents	Engine/#Engine.read_bytes	Engine.read_bytes
+term	api	plain text file contents	Engine/#Engine.read_utf8	Engine.read_utf8
+term	api	browser file upload (browser only)	Engine/#Engine.upload	Engine.upload
+term	api	browser file download (browser only)	Engine/#Engine.fetch	Engine.fetch
+term	api	network request	Engine/#Engine.http	Engine.http
+term	api	file handle	Engine/#Engine.File	Engine.File
+term	api	append to output file	Engine/#Engine.Builder	Engine.Builder
+term	api	effect plan	Engine/#Engine.watch	Engine.watch
+term	api	cancel stale effect	Engine/#Engine.watch_latest	Engine.watch_latest
+term	api	effect on changes	Engine/#Engine.watch_changes	Engine.watch_changes
+term	api	reactive effect result	Engine/#Engine.resource	Engine.resource
+term	api	parallel effect requests	Engine/#Engine.gather	Engine.gather
+term	api	create worker output file	Files/#Files.build!	Files.build!
+term	api	background job	Worker/#Worker.task	Worker.task
+term	api	ask for worker job	Worker/#Worker.Task	Worker.Task
+term	api	ask for prepared job	Worker/#Worker.PreparedTask	Worker.PreparedTask
+term	api	reactive worker result	Worker/#Worker.resource	Worker.resource
+term	api	conditional worker job	Worker/#Worker.resource_when	Worker.resource_when
+term	api	parallel worker jobs	Worker/#Worker.gather	Worker.gather
+term	api	worker pending or failed	Worker/#Worker.status	Worker.status
+term	api	reuse prepared state	Worker/#Worker.preparation	Worker.preparation

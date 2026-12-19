@@ -62,42 +62,44 @@ Handlers are fields too: `Ui.button("Save", { on_press: h })`.
 [#builders]
 == Builders
 
+Follow a builder's name to its exact Roc type in the API reference.
+
 [cols="2,3,2",options="header"]
 |===
 | Builder | Signature | AppKit view
 
-| `vstack`, `vstack_s` | `VStackProps, List(Elem(ctx)) -> Elem(ctx)` | vertical `NSStackView`
-| `hstack`, `hstack_s` | `HStackProps, List(Elem(ctx)) -> Elem(ctx)` | horizontal `NSStackView`
-| `form` | `FormProps(ctx), List(Elem(ctx)) -> Elem(ctx)` | vertical `NSStackView`; Return in a text field, or its `submit_button`, runs `on_submit`
-| `box`, `box_s` | `BoxProps, Elem(ctx) -> Elem(ctx)` | a surface: a rounded fill and border around one child
-| `scroll` | `ScrollProps, Elem(ctx) -> Elem(ctx)` | `NSScrollView` around a vertical `NSStackView`
-| `list` | `ListProps, Elem(ctx) -> Elem(ctx)` | view-based `NSTableView`
-| `table_list` | `ListProps, Engine.Cell(st, Table(k, v)), ListView(Engine.In(ctx, Engine.Window), q, k, v, s), (key, row -> Elem(...)) -> Elem(ctx)` | a `list` of a table's rows that draws only those near the visible ones
-| `row` | `RowProps(ctx), List(Elem(ctx)) -> Elem(ctx)` | one table row of a `list`, its children leading to trailing
-| `text`, `text_s` | `Signal(ctx, Str), TextProps -> Elem(ctx)` | `NSTextField` label
-| `button` | `Signal(ctx, Str), ButtonProps(ctx) -> Elem(ctx)` | `NSButton`
-| `submit_button` | `Signal(ctx, Str), SubmitProps(ctx) -> Elem(ctx)` | the window's default button; submits its `form`
-| `text_field` | `Signal(ctx, Str), TextFieldProps(ctx) -> Elem(ctx)` | editable `NSTextField` showing the value
-| `text_area` | `Signal(ctx, Str), TextAreaProps(ctx) -> Elem(ctx)` | `NSTextView` in an `NSScrollView`
-| `checkbox` | `Signal(ctx, Str), CheckboxProps(ctx) -> Elem(ctx)` | checkbox `NSButton`, titled by the subject
-| `slider` | `Signal(ctx, I64), SliderProps(ctx) -> Elem(ctx)` | `NSSlider`
-| `dropdown` | `Signal(ctx, Str), ChoiceProps(ctx) -> Elem(ctx)` | `NSPopUpButton` showing the selection
-| `segmented` | `Signal(ctx, Str), ChoiceProps(ctx) -> Elem(ctx)` | `NSSegmentedControl` showing the selection
-| `tabs` | `Signal(ctx, Str), TabsProps(ctx) -> Elem(ctx)` | a centred segmented control above an `Engine.switch` of pages
-| `image`, `image_s` | `Str, ImageProps -> Elem(ctx)` | `NSImageView` of an SF Symbol (`"star.fill"`)
-| `asset_image`, `asset_image_s` | `Signal(ctx, Str), AssetImageProps -> Elem(ctx)` | an image from the app's `assets/` (`"logo.png"`), drawn to its frame; see xref:files.adoc#assets[Ship assets and an icon with an app]
-| `progress` | `Signal(ctx, I64), ProgressProps -> Elem(ctx)` | determinate `NSProgressIndicator` bar
-| `busy` | `Signal(ctx, Bool), BusyProps -> Elem(ctx)` | indeterminate bar, animating while true
-| `shortcut` | `List(Engine.Chord), ShortcutProps(ctx) -> Elem(ctx)` | none: a document key handler
-| `command` | `Str -> Engine.Chord` | the chord of Command and a key
-| `plain_key` | `Str -> Engine.Chord` | a key with no modifiers, such as `"Escape"`
-| `file_button` | `Signal(ctx, Str), FileButtonProps(ctx) -> Elem(ctx)` | `NSButton` opening an `NSOpenPanel`
-| `drop_zone` | `DropZoneProps(ctx), Elem(ctx) -> Elem(ctx)` | a dashed drop target around one child, accent while files are over it
-| `hover` | `HoverProps(ctx), Elem(ctx) -> Elem(ctx)` | none: its child's own view, which hears the pointer enter and leave
-| `surface` | `Signal(ctx, List(Mark)), SurfaceProps(ctx) -> Elem(ctx)` | one view drawing a scene of shapes with Core Graphics; see xref:ui.adoc#drawing[Drawing]
-| `overlay` | `OverlayProps, Elem(ctx), Elem(ctx) -> Elem(ctx)` | a background (a `surface`, say) with a foreground of native views over it
-| `divider` | `() -> Elem(ctx)` | `NSBox` separator
-| `spacer` | `() -> Elem(ctx)` | empty space that grows; spacers in one stack share it equally
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.vstack[`vstack`], https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.vstack_s[`vstack_s`] | `VStackProps, List(Elem(ctx)) -> Elem(ctx)` | vertical `NSStackView`
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.hstack[`hstack`], https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.hstack_s[`hstack_s`] | `HStackProps, List(Elem(ctx)) -> Elem(ctx)` | horizontal `NSStackView`
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.form[`form`] | `FormProps(ctx), List(Elem(ctx)) -> Elem(ctx)` | vertical `NSStackView`; Return in a text field, or its `submit_button`, runs `on_submit`
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.box[`box`], https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.box_s[`box_s`] | `BoxProps, Elem(ctx) -> Elem(ctx)` | a surface: a rounded fill and border around one child
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.scroll[`scroll`] | `ScrollProps, Elem(ctx) -> Elem(ctx)` | `NSScrollView` around a vertical `NSStackView`
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.list[`list`] | `ListProps, Elem(ctx) -> Elem(ctx)` | view-based `NSTableView`
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.table_list[`table_list`] | `ListProps, Engine.Cell(st, Table(k, v)), ListView(Engine.In(ctx, Engine.Window), q, k, v, s), (key, row -> Elem(...)) -> Elem(ctx)` | a `list` of a table's rows that draws only those near the visible ones
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.row[`row`] | `RowProps(ctx), List(Elem(ctx)) -> Elem(ctx)` | one table row of a `list`, its children leading to trailing
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.text[`text`], https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.text_s[`text_s`] | `Signal(ctx, Str), TextProps -> Elem(ctx)` | `NSTextField` label
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.button[`button`] | `Signal(ctx, Str), ButtonProps(ctx) -> Elem(ctx)` | `NSButton`
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.submit_button[`submit_button`] | `Signal(ctx, Str), SubmitProps(ctx) -> Elem(ctx)` | the window's default button; submits its `form`
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.text_field[`text_field`] | `Signal(ctx, Str), TextFieldProps(ctx) -> Elem(ctx)` | editable `NSTextField` showing the value
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.text_area[`text_area`] | `Signal(ctx, Str), TextAreaProps(ctx) -> Elem(ctx)` | `NSTextView` in an `NSScrollView`
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.checkbox[`checkbox`] | `Signal(ctx, Str), CheckboxProps(ctx) -> Elem(ctx)` | checkbox `NSButton`, titled by the subject
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.slider[`slider`] | `Signal(ctx, I64), SliderProps(ctx) -> Elem(ctx)` | `NSSlider`
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.dropdown[`dropdown`] | `Signal(ctx, Str), ChoiceProps(ctx) -> Elem(ctx)` | `NSPopUpButton` showing the selection
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.segmented[`segmented`] | `Signal(ctx, Str), ChoiceProps(ctx) -> Elem(ctx)` | `NSSegmentedControl` showing the selection
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.tabs[`tabs`] | `Signal(ctx, Str), TabsProps(ctx) -> Elem(ctx)` | a centred segmented control above an `Engine.switch` of pages
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.image[`image`], https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.image_s[`image_s`] | `Str, ImageProps -> Elem(ctx)` | `NSImageView` of an SF Symbol (`"star.fill"`)
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.asset_image[`asset_image`], https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.asset_image_s[`asset_image_s`] | `Signal(ctx, Str), AssetImageProps -> Elem(ctx)` | an image from the app's `assets/` (`"logo.png"`), drawn to its frame; see xref:files.adoc#assets[Ship assets and an icon with an app]
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.progress[`progress`] | `Signal(ctx, I64), ProgressProps -> Elem(ctx)` | determinate `NSProgressIndicator` bar
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.busy[`busy`] | `Signal(ctx, Bool), BusyProps -> Elem(ctx)` | indeterminate bar, animating while true
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.shortcut[`shortcut`] | `List(Engine.Chord), ShortcutProps(ctx) -> Elem(ctx)` | none: a document key handler
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.command[`command`] | `Str -> Engine.Chord` | the chord of Command and a key
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.plain_key[`plain_key`] | `Str -> Engine.Chord` | a key with no modifiers, such as `"Escape"`
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.file_button[`file_button`] | `Signal(ctx, Str), FileButtonProps(ctx) -> Elem(ctx)` | `NSButton` opening an `NSOpenPanel`
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.drop_zone[`drop_zone`] | `DropZoneProps(ctx), Elem(ctx) -> Elem(ctx)` | a dashed drop target around one child, accent while files are over it
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.hover[`hover`] | `HoverProps(ctx), Elem(ctx) -> Elem(ctx)` | none: its child's own view, which hears the pointer enter and leave
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.surface[`surface`] | `Signal(ctx, List(Mark)), SurfaceProps(ctx) -> Elem(ctx)` | one view drawing a scene of shapes with Core Graphics; see xref:ui.adoc#drawing[Drawing]
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.overlay[`overlay`] | `OverlayProps, Elem(ctx), Elem(ctx) -> Elem(ctx)` | a background (a `surface`, say) with a foreground of native views over it
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.divider[`divider`] | `() -> Elem(ctx)` | `NSBox` separator
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.spacer[`spacer`] | `() -> Elem(ctx)` | empty space that grows; spacers in one stack share it equally
 |===
 
 `tabs` builds only the shown page. Switching disposes the old page, with any

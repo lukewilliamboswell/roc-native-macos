@@ -26,6 +26,8 @@ Move `tests/fuzz/main.roc` to `tests/star/correctness.roc` and replace
 Specs and dumps now accept up to 128 nested lists, including the outer
 list. Deeper inputs report the position of the excess opening parenthesis.
 
+The API reference is published with search at `/api/`.
+
 == For contributors
 
 The scripts run on Roc 0.1.0 with roc-blueprint 0.15.0 and roc-automation

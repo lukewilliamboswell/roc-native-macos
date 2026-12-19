@@ -77,6 +77,8 @@ view = |count|
 walks through the counter. Look up commands in the
 [tool reference](https://lukewilliamboswell.github.io/roc-native-macos/tool.html)
 and controls in the [Ui reference](https://lukewilliamboswell.github.io/roc-native-macos/ui.html).
+Search the platform modules and manual chapters in the
+[API reference](https://lukewilliamboswell.github.io/roc-native-macos/api/).
 Read the [manual online](https://lukewilliamboswell.github.io/roc-native-macos/)
 or [download the PDF](https://lukewilliamboswell.github.io/roc-native-macos/roc-native-macos.pdf).
 
