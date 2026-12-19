@@ -86,6 +86,22 @@ Build := [].{
 	host_fingerprint_file : HostTarget -> Str
 	host_fingerprint_file = |target| "targets/${target.roc}/libhost.fingerprint"
 
+	## Group Swift source filenames that match ignoring ASCII case, retaining
+	## the first source's spelling of each shared name.
+	shared_names : List(Str) -> List({ name : Str, paths : List(Str) })
+	shared_names = |sources| {
+		var $groups = Dict.with_capacity(sources.len())
+		for path in sources {
+			name = path.split_last("/").map_ok(|part| part.after) ?? path
+			key = name.with_ascii_lowercased()
+			{ name: first, paths } = $groups.get(key) ?? { name, paths: [] }
+			# Release the dictionary's reference before appending to the group.
+			$groups = $groups.remove(key)
+			$groups = $groups.insert(key, { name: first, paths: paths.append(path) })
+		}
+		$groups.to_list().map(|(_, group)| group).keep_if(|group| group.paths.len() > 1)
+	}
+
 	## The swiftc arguments for the host's sources (paths relative to the
 	## checkout) for a target, run from a directory two levels below it.
 	## Framework autolinking and FORCE_LOAD symbols are off: the frameworks
@@ -215,7 +231,7 @@ Build := [].{
 	## The files whose contents make up the host: its Swift sources and the
 	## committed glue header, and this build recipe.
 	host_inputs : List(Str) -> List(Str)
-	host_inputs = |swift_sources| swift_sources.append("host/roc_swift_abi.h").sort_with(Build.compare).concat(["scripts/build.roc", "scripts/src/Build.roc"])
+	host_inputs = |swift_sources| swift_sources.append("host/roc_swift_abi.h").sort_with(Build.compare).concat(["scripts/build.roc", "scripts/src/Build.roc", "scripts/src/HostSources.roc"])
 
 	## The text a target's host fingerprint is the SHA-256 of: a version, the
 	## target, the Swift compiler and Xcode that build it, the swiftc
@@ -298,16 +314,34 @@ expect Build.host_targets.map(|t| (t.roc, t.tapi, t.swift)) == [("arm64mac", "ar
 expect Build.host_libraries == ["targets/arm64mac/libhost.a", "targets/x64mac/libhost.a", "targets/x64v1mac/libhost.a"]
 expect Build.host_library(x64) == "targets/x64mac/libhost.a" and Build.objects_dir(x64) == "build/host-x64mac"
 
+## No sources have no shared filename.
+expect Build.shared_names([]) == []
+
+## Sources at any depth can have distinct filenames.
+expect Build.shared_names(["host/View.swift", "host/window/Modal.swift", "host/window/menu/Menu.swift"]) == []
+
+## A filename shared by a root source and a nested source reports both paths.
+expect Build.shared_names(["host/App.swift", "host/Views.swift", "host/window/App.swift"]) == [{ name: "App.swift", paths: ["host/App.swift", "host/window/App.swift"] }]
+
+## A filename shared across three directories reports all three paths.
+expect Build.shared_names(["host/Views.swift", "host/window/Views.swift", "host/window/menu/Views.swift"]) == [{ name: "Views.swift", paths: ["host/Views.swift", "host/window/Views.swift", "host/window/menu/Views.swift"] }]
+
+## Case-only variants share an object name on a case-insensitive filesystem.
+## The group keeps the first source's spelling and reports both original paths.
+expect Build.shared_names(["host/alpha/Views.swift", "host/beta/views.swift"]) == [{ name: "Views.swift", paths: ["host/alpha/Views.swift", "host/beta/views.swift"] }]
+
 ## Sources are sorted and named from two levels below the checkout, for
 ## the explicit target.
 expect
-	Build.swiftc_args(x64, ["host/Views.swift", "host/App.swift"]).take_last(2) == ["../../host/App.swift", "../../host/Views.swift"]
+	Build.swiftc_args(x64, ["host/window/menu/Menu.swift", "host/App.swift"]).take_last(2) == ["../../host/App.swift", "../../host/window/menu/Menu.swift"]
 		and Build.swiftc_args(x64, []).take_first(2) == ["-target", "x86_64-apple-macos15.0"]
 		and Build.swiftc_args(x64, []).contains("-disable-autolink-frameworks")
 		and Build.swiftc_args(x64, []).contains("-disable-force-load-symbols")
 
 expect Build.libtool_args("/x/libhost.a", ["Views.o", "App.o"]) == ["-static", "-D", "-o", "/x/libhost.a", "App.o", "Views.o"]
-expect Build.host_inputs(["host/B.swift", "host/A.swift"]) == ["host/A.swift", "host/B.swift", "host/roc_swift_abi.h", "scripts/build.roc", "scripts/src/Build.roc"]
+
+## Fingerprint inputs include each nested source under its full path.
+expect Build.host_inputs(["host/window/menu/Menu.swift", "host/App.swift"]) == ["host/App.swift", "host/roc_swift_abi.h", "host/window/menu/Menu.swift", "scripts/build.roc", "scripts/src/Build.roc", "scripts/src/HostSources.roc"]
 
 ## The machine's default target is not part of the fingerprint: the
 ## explicit one is.

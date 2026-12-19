@@ -69,7 +69,8 @@ open examples/counter/counter.app
 The build is `scripts/build.roc`, which builds examples with the `roc` on
 PATH, or `$ROC`. Building the platform is two steps over committed inputs:
 
-. *Host.* `swiftc` compiles `host/*.swift` for each target, with the
+. *Host.* `swiftc` compiles Swift sources in `host/` and its subdirectories
+  for each target, skipping `host/tests/` and `host/zig/`, with the
   committed glue `host/roc_swift_abi.h` as its bridging header and an
   explicit `-target` (`arm64-apple-macos15.0`, `x86_64-apple-macos15.0`),
   object by object under `build/host-<target>`, and `libtool -static -D`
@@ -753,6 +754,14 @@ Check both appearances with `ROC_APPEARANCE=dark` and a screenshot
 These hold for the compilers and the host as they are; each is a rule to
 follow when changing the platform.
 
+Host Swift filenames:: Every host source needs a unique file name across
+subdirectories, ignoring ASCII case. A collision reports the conflicting
+paths, for example,
+“Every host Swift source needs a unique file name, but "host/Views.swift",
+"host/window/views.swift" match "Views.swift" when ASCII case is ignored.”
+The build also checks that Swift produces one object per source, so file
+names that resolve to the same object on disk fail before archiving.
+Symbolic links in the source tree are rejected.
 List capacity encoding:: In `capacity_or_alloc_ptr` a list stores
 `capacity << 1`, and the low bit marks a seamless slice. A host that stores
 the raw length makes every odd-length payload read as a slice with a bogus

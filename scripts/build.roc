@@ -12,6 +12,7 @@ import cli.Stderr
 import cli.Stdout
 import src/Build
 import src/Facade
+import src/HostSources
 import src/LinkInputs
 import src/Tar
 
@@ -28,8 +29,8 @@ import src/Tar
 ##     blueprint run build -- host --fingerprint   # print the hosts' fingerprint (CI's cache key)
 ##     blueprint run build -- host --reproduce     # build each host twice and require identical bytes
 ##
-## The host: `host/*.swift`, with the committed glue `host/roc_swift_abi.h` as
-## its bridging header, compiled for each of the platform's targets
+## The host: Swift sources under `host/`, with the committed glue
+## `host/roc_swift_abi.h` as its bridging header, compiled for each target
 ## (`Build.host_targets`: `arm64mac` and `x64mac`, with an explicit Swift
 ## `-target`, so either Mac cross-compiles both) object by object under
 ## `build/host-<target>` and archived by `libtool -static -D` into
@@ -98,9 +99,10 @@ everything! = |roc, candidate| {
 ## for every `libhost.a`).
 print_fingerprint! : () => Try({}, Str)
 print_fingerprint! = || {
+	sources = swift_sources!()?
 	var $each = []
 	for target in Build.host_targets {
-		$each = $each.append((target, host_fingerprint!(target)?))
+		$each = $each.append((target, host_fingerprint!(target, sources)?))
 	}
 	write!("build/hosts-fingerprint.txt", Build.hosts_fingerprint_text($each))?
 	found = sha256!("build/hosts-fingerprint.txt")?
@@ -123,17 +125,23 @@ platform! = |roc, candidate| {
 	audit!(roc)
 }
 
-## The Swift sources of the host, relative to the checkout.
+## The sorted Swift sources of the host, relative to the checkout.
 swift_sources! : () => Try(List(Str), Str)
 swift_sources! = || {
-	names = list!("host")?
-	Ok(names.keep_if(|name| name.ends_with(".swift")).map(|name| "host/${name}"))
+	sources = HostSources.collect!("host", ["host/tests", "host/zig"])?
+	match Build.shared_names(sources) {
+		[] => Ok(sources)
+		[collision, ..] => {
+			paths = Str.join_with(collision.paths.map(Str.inspect), ", ")
+			Err("Every host Swift source needs a unique file name, but ${paths} match ${Str.inspect(collision.name)} when ASCII case is ignored.")
+		}
+	}
 }
 
-host_fingerprint! : Build.HostTarget => Try(Str, Str)
-host_fingerprint! = |target| {
+host_fingerprint! : Build.HostTarget, List(Str) => Try(Str, Str)
+host_fingerprint! = |target, sources| {
 	var $files = []
-	for path in Build.host_inputs(swift_sources!()?) {
+	for path in Build.host_inputs(sources) {
 		$files = $files.append({ path, sha256: sha256!(path)? })
 	}
 	text = Build.host_fingerprint_text({ target, swiftc: capture!("swiftc", ["--version"])?, xcode: capture!("xcodebuild", ["-version"])?, files: $files })
@@ -172,16 +180,17 @@ require_toolchain! = || {
 ## checkout's.
 host! : () => Try({}, Str)
 host! = || {
+	sources = swift_sources!()?
 	require_toolchain!()?
 	for target in Build.host_targets {
-		fingerprint = host_fingerprint!(target)?
+		fingerprint = host_fingerprint!(target, sources)?
 		library = "platform/${Build.host_library(target)}"
 		recorded = "platform/${Build.host_fingerprint_file(target)}"
 		current = (Path.exists!(Path.utf8(library)) ?? Bool.False) and (read!(recorded) ?? "").trim() == fingerprint
 		if current {
 			note!("build: ${library} is current (host fingerprint ${fingerprint})")
 		} else {
-			compile!(target, Build.objects_dir(target), library)?
+			compile!(target, sources, Build.objects_dir(target), library)?
 			write!(recorded, "${fingerprint}\n")?
 			note!("build: ${library}, host fingerprint ${fingerprint}")
 		}
@@ -205,14 +214,17 @@ copies! = |target| {
 
 ## Compile a target's host objects in `dir` (two levels below the checkout)
 ## and archive them into `library`.
-compile! : Build.HostTarget, Str, Str => Try({}, Str)
-compile! = |target, dir, library| {
+compile! : Build.HostTarget, List(Str), Str, Str => Try({}, Str)
+compile! = |target, sources, dir, library| {
 	root = cwd!()?
 	fresh!(dir)?
 	parent = Str.join_with(library.split_on("/").drop_last(1), "/")
 	Path.create_all!(Path.utf8(parent)) ? |error| "could not create ${parent}: ${Str.inspect(error)}"
-	step!(Cmd.new("swiftc").args(Build.swiftc_args(target, swift_sources!()?).map(OsStr.from_str)).cwd(Path.utf8(dir)), "swiftc -target ${target.swift} (the host, into ${dir})")?
+	step!(Cmd.new("swiftc").args(Build.swiftc_args(target, sources).map(OsStr.from_str)).cwd(Path.utf8(dir)), "swiftc -target ${target.swift} (the host, into ${dir})")?
 	objects = list!(dir)?.keep_if(|name| name.ends_with(".o"))
+	if objects.len() != sources.len() {
+		return Err("Swift produced ${objects.len().to_str()} objects for ${sources.len().to_str()} host sources in ${dir}, but the host build requires one object per source.")
+	}
 	step!(Cmd.new("libtool").args(Build.libtool_args("${root}/${library}", objects).map(OsStr.from_str)).cwd(Path.utf8(dir)).env("ZERO_AR_DATE", "1"), "libtool -static -D (${objects.len().to_str()} objects)")
 }
 
@@ -220,13 +232,14 @@ compile! = |target, dir, library| {
 ## bytes, and install the first as the platform's host with its fingerprint.
 reproduce! : () => Try({}, Str)
 reproduce! = || {
+	sources = swift_sources!()?
 	require_toolchain!()?
 	for target in Build.host_targets {
-		fingerprint = host_fingerprint!(target)?
+		fingerprint = host_fingerprint!(target, sources)?
 		first_path = "build/host-${target.roc}-first.a"
 		second_path = "build/host-${target.roc}-second.a"
-		compile!(target, Build.objects_dir(target), first_path)?
-		compile!(target, "build/again-${target.roc}", second_path)?
+		compile!(target, sources, Build.objects_dir(target), first_path)?
+		compile!(target, sources, "build/again-${target.roc}", second_path)?
 		first = sha256!(first_path)?
 		second = sha256!(second_path)?
 		if first != second {
