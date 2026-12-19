@@ -741,6 +741,82 @@
       ]
     },
     {
+      "name": "libsqlite3",
+      "path": "usr/lib/libsqlite3.tbd",
+      "install_name": "/usr/lib/libsqlite3.dylib",
+      "evidence": "Apple's Mac Technology Overview, Core Services Layer, names /usr/lib/libsqlite3.dylib as the system SQLite library (https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/OSX_Technology_Overview/CoreServicesLayer/CoreServicesLayer.html).",
+      "symbols": [
+        {
+          "name": "_sqlite3_bind_int64",
+          "evidence": "sqlite3_bind_int64, SQLite's public C interface (https://www.sqlite.org/c3ref/bind_blob.html)"
+        },
+        {
+          "name": "_sqlite3_bind_null",
+          "evidence": "sqlite3_bind_null, SQLite's public C interface (https://www.sqlite.org/c3ref/bind_blob.html)"
+        },
+        {
+          "name": "_sqlite3_bind_text",
+          "evidence": "sqlite3_bind_text, SQLite's public C interface (https://www.sqlite.org/c3ref/bind_blob.html)"
+        },
+        {
+          "name": "_sqlite3_close_v2",
+          "evidence": "sqlite3_close_v2, SQLite's public C interface (https://www.sqlite.org/c3ref/close.html)"
+        },
+        {
+          "name": "_sqlite3_column_int64",
+          "evidence": "sqlite3_column_int64, SQLite's public C interface (https://www.sqlite.org/c3ref/column_blob.html)"
+        },
+        {
+          "name": "_sqlite3_column_text",
+          "evidence": "sqlite3_column_text, SQLite's public C interface (https://www.sqlite.org/c3ref/column_blob.html)"
+        },
+        {
+          "name": "_sqlite3_column_type",
+          "evidence": "sqlite3_column_type, SQLite's public C interface (https://www.sqlite.org/c3ref/column_blob.html)"
+        },
+        {
+          "name": "_sqlite3_errmsg",
+          "evidence": "sqlite3_errmsg, SQLite's public C interface (https://www.sqlite.org/c3ref/errcode.html)"
+        },
+        {
+          "name": "_sqlite3_exec",
+          "evidence": "sqlite3_exec, SQLite's public C interface (https://www.sqlite.org/c3ref/exec.html)"
+        },
+        {
+          "name": "_sqlite3_extended_errcode",
+          "evidence": "sqlite3_extended_errcode, SQLite's public C interface (https://www.sqlite.org/c3ref/errcode.html)"
+        },
+        {
+          "name": "_sqlite3_finalize",
+          "evidence": "sqlite3_finalize, SQLite's public C interface (https://www.sqlite.org/c3ref/finalize.html)"
+        },
+        {
+          "name": "_sqlite3_libversion",
+          "evidence": "sqlite3_libversion, SQLite's public C interface (https://www.sqlite.org/c3ref/libversion.html)"
+        },
+        {
+          "name": "_sqlite3_open_v2",
+          "evidence": "sqlite3_open_v2, SQLite's public C interface (https://www.sqlite.org/c3ref/open.html)"
+        },
+        {
+          "name": "_sqlite3_prepare_v2",
+          "evidence": "sqlite3_prepare_v2, SQLite's public C interface (https://www.sqlite.org/c3ref/prepare.html)"
+        },
+        {
+          "name": "_sqlite3_reset",
+          "evidence": "sqlite3_reset, SQLite's public C interface (https://www.sqlite.org/c3ref/reset.html)"
+        },
+        {
+          "name": "_sqlite3_step",
+          "evidence": "sqlite3_step, SQLite's public C interface (https://www.sqlite.org/c3ref/step.html)"
+        },
+        {
+          "name": "_sqlite3_threadsafe",
+          "evidence": "sqlite3_threadsafe, SQLite's public C interface (https://www.sqlite.org/c3ref/threadsafe.html)"
+        }
+      ]
+    },
+    {
       "name": "libswiftCore",
       "path": "usr/lib/libswiftCore.tbd",
       "install_name": "/usr/lib/swift/libswiftCore.dylib",
@@ -877,6 +953,10 @@
         {
           "name": "_$sSS7cStringSSSPys4Int8VG_tcfC",
           "evidence": "`Swift.String.init(cString: Swift.UnsafePointer<Swift.Int8>) -> Swift.String`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$sSS7cStringSSSPys5UInt8VG_tcfC",
+          "evidence": "`Swift.String.init(cString: Swift.UnsafePointer<Swift.UInt8>) -> Swift.String` (swiftlang/swift, stdlib/public/core/CString.swift), used by host/observe/SqliteLibrary.swift"
         },
         {
           "name": "_$sSS8IteratorV4nextSJSgyF",
@@ -1299,8 +1379,48 @@
           "evidence": "`protocol descriptor for Swift.Error` (swiftlang/swift, stdlib/public/core/ErrorType.swift)"
         },
         {
+          "name": "_$ss5ErrorP19_getEmbeddedNSErroryXlSgyFTq",
+          "evidence": "`method descriptor for Swift.Error._getEmbeddedNSError() -> Swift.AnyObject?` (swiftlang/swift, stdlib/public/core/ErrorType.swift), used by host/observe/SqliteLibrary.swift"
+        },
+        {
+          "name": "_$ss5ErrorP5_codeSivgTq",
+          "evidence": "`method descriptor for Swift.Error._code.getter : Swift.Int` (swiftlang/swift, stdlib/public/core/ErrorType.swift), used by host/observe/SqliteLibrary.swift"
+        },
+        {
+          "name": "_$ss5ErrorP7_domainSSvgTq",
+          "evidence": "`method descriptor for Swift.Error._domain.getter : Swift.String` (swiftlang/swift, stdlib/public/core/ErrorType.swift), used by host/observe/SqliteLibrary.swift"
+        },
+        {
+          "name": "_$ss5ErrorP9_userInfoyXlSgvgTq",
+          "evidence": "`method descriptor for Swift.Error._userInfo.getter : Swift.AnyObject?` (swiftlang/swift, stdlib/public/core/ErrorType.swift), used by host/observe/SqliteLibrary.swift"
+        },
+        {
+          "name": "_$ss5ErrorPsE19_getEmbeddedNSErroryXlSgyF",
+          "evidence": "`(extension in Swift):Swift.Error._getEmbeddedNSError() -> Swift.AnyObject?` (swiftlang/swift, stdlib/public/core/ErrorType.swift), used by host/observe/SqliteLibrary.swift"
+        },
+        {
+          "name": "_$ss5ErrorPsE5_codeSivg",
+          "evidence": "`(extension in Swift):Swift.Error._code.getter : Swift.Int` (swiftlang/swift, stdlib/public/core/ErrorType.swift), used by host/observe/SqliteLibrary.swift"
+        },
+        {
+          "name": "_$ss5ErrorPsE7_domainSSvg",
+          "evidence": "`(extension in Swift):Swift.Error._domain.getter : Swift.String` (swiftlang/swift, stdlib/public/core/ErrorType.swift), used by host/observe/SqliteLibrary.swift"
+        },
+        {
+          "name": "_$ss5ErrorPsE9_userInfoyXlSgvg",
+          "evidence": "`(extension in Swift):Swift.Error._userInfo.getter : Swift.AnyObject?` (swiftlang/swift, stdlib/public/core/ErrorType.swift), used by host/observe/SqliteLibrary.swift"
+        },
+        {
           "name": "_$ss5Int32VMn",
           "evidence": "`nominal type descriptor for Swift.Int32`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$ss5Int32VN",
+          "evidence": "`type metadata for Swift.Int32` (swiftlang/swift, stdlib/public/core/IntegerTypes.swift.gyb), used by host/observe/SqliteLibrary.swift"
+        },
+        {
+          "name": "_$ss5Int32Vs23CustomStringConvertiblesWP",
+          "evidence": "`protocol witness table for Swift.Int32 : Swift.CustomStringConvertible in Swift` (swiftlang/swift, stdlib/public/core/IntegerTypes.swift.gyb and stdlib/public/core/Integers.swift), used by host/observe/SqliteLibrary.swift"
         },
         {
           "name": "_$ss5Int64VMn",
@@ -1483,6 +1603,10 @@
           "evidence": "`_swift_stdlib_strtod_clocale`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_swift_allocError",
+          "evidence": "`swift_allocError` (swiftlang/swift, stdlib/public/runtime/ErrorObject.mm), used by host/observe/SqliteLibrary.swift"
+        },
+        {
           "name": "_swift_allocObject",
           "evidence": "`swift_allocObject`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
@@ -1525,6 +1649,10 @@
         {
           "name": "_swift_deallocObject",
           "evidence": "`swift_deallocObject`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_swift_deallocPartialClassInstance",
+          "evidence": "`swift_deallocPartialClassInstance` (swiftlang/swift, stdlib/public/runtime/HeapObject.cpp), used by host/observe/SqliteLibrary.swift"
         },
         {
           "name": "_swift_deletedMethodError",

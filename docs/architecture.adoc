@@ -97,6 +97,7 @@ error, not a silent skip.
 | `host/drawing/` | Drawing surfaces, Metal rendering, shaders and surface sources.
 | `host/audio/` | Audio output, analysis, surface sources and audio/video timing.
 | `host/driver/` | Specs, simulated effects, scripts, dumps and bench instrumentation.
+| `host/observe/` | The observatory's access to the system SQLite library.
 |===
 
 [#host-standing-rules]

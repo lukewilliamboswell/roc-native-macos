@@ -119,6 +119,7 @@ the responsibilities of each directory.
 * `host/drawing/` holds rendering, shaders and surface sources.
 * `host/audio/` holds audio output, analysis and timing.
 * `host/driver/` holds specs, simulation, scripts, dumps and bench instrumentation.
+* `host/observe/` holds the observatory's host code, starting with `SqliteLibrary.swift`.
 
 [#findings]
 == Constraints to build with
@@ -140,6 +141,12 @@ by `Synchronization.Mutex` and `Synchronization.Atomic`. Add any new symbol
 to `host/interfaces.json`, with its library and source evidence, in the
 pull request that first uses the construct requiring it. See
 xref:architecture-build.adoc#linker-inputs[Linker inputs].
+SQLite:: Add each new C function to `host/interfaces.json` in the change
+that calls it and cite its https://www.sqlite.org/c3ref/funclist.html[SQLite reference page].
+Swift cannot call a variadic C function directly. Use the fixed-arity
+interfaces. Keep double quotes out of host SQL so it works whether or
+not the system library accepts double-quoted string literals. Bind values
+as parameters and use single quotes for SQL string literals.
 List capacity encoding:: In `capacity_or_alloc_ptr` a list stores
 `capacity << 1`, and the low bit marks a seamless slice. A host that stores
 the raw length makes every odd-length payload read as a slice with a bogus

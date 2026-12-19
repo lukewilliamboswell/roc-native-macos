@@ -464,6 +464,18 @@ expect
 		== "--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-macos, x86_64-macos ]\ninstall-name: '/usr/lib/libobjc.A.dylib'\nexports:\n  - targets: [ arm64-macos, x86_64-macos ]\n    symbols:\n      - '_OBJC_CLASS_$_NSObject'\n      - '_objc_retain'\n...\n"
 expect LinkInputs.tbd({ ..lib, symbols: [] }) == "--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-macos, x86_64-macos ]\ninstall-name: '/usr/lib/libobjc.A.dylib'\n...\n"
 
+## The system SQLite stub names the dylib and sorts its public functions.
+expect {
+	sqlite = {
+		name: "libsqlite3",
+		path: "usr/lib/libsqlite3.tbd",
+		install_name: "/usr/lib/libsqlite3.dylib",
+		evidence: "Mac Technology Overview",
+		symbols: ["_sqlite3_step", "_sqlite3_open_v2", "_sqlite3_bind_text"].map(|name| { name, evidence: "sqlite.org", only: Err(Missing) }),
+	}
+	LinkInputs.tbd(sqlite) == "--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-macos, x86_64-macos ]\ninstall-name: '/usr/lib/libsqlite3.dylib'\nexports:\n  - targets: [ arm64-macos, x86_64-macos ]\n    symbols:\n      - '_sqlite3_bind_text'\n      - '_sqlite3_open_v2'\n      - '_sqlite3_step'\n...\n"
+}
+
 ## A symbol of one architecture is exported for its target alone, after
 ## those of every target.
 expect

@@ -8,13 +8,13 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-213 plans: 38 small, 130 medium, 45 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+212 plans: 37 small, 130 medium, 45 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 | Milestone | Plans | S | M | L |
 |---|---|---|---|---|
 | 1. Ground: toolchain, gate, tests, manual | 0 | 0 | 0 | 0 |
 | 2. Organise the host | 5 | 1 | 2 | 2 |
-| 3. Engine 0.10.0, grants, observatory | 38 | 7 | 27 | 4 |
+| 3. Engine 0.10.0, grants, observatory | 37 | 6 | 27 | 4 |
 | 4. Apps and native UI | 73 | 14 | 46 | 13 |
 | 5. Files, desktop and security | 34 | 8 | 22 | 4 |
 | 6. Workers, network and media | 41 | 6 | 23 | 12 |
@@ -45,7 +45,6 @@ The engine upgrade is the one large change everything after it assumes. Grants a
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
-| 29 | [Link the system's SQLite and add its functions to the linker catalog](observatory/01-link-system-sqlite.md) | observatory | S | 2 |
 | 30 | [Take roc-signals engine 0.10.0 and own the platform's services](foundation/05-engine-0-10-0.md) | foundation | L | 54 |
 | 31 | [Record ticks and turns to a SQLite capture with ROC_HOST_OBSERVE](observatory/02-capture-ticks-turns.md) | observatory | L | 9 |
 | 32 | [Locate every kind of control in a spec, and aim `choose` and `files` at one](tooling/13-spec-locators-for-every-control.md) | tooling | M | 4 |

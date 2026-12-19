@@ -26,6 +26,10 @@ library declares it. The evidence is limited to:
 
 - Apple's public developer documentation (developer.apple.com), which
   establishes the spelling of a class, function or constant;
+- the [SQLite C interface reference](https://www.sqlite.org/c3ref/funclist.html)
+  for the system library's functions. The SQLite section of Apple's
+  [Mac Technology Overview](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/OSX_Technology_Overview/CoreServicesLayer/CoreServicesLayer.html)
+  identifies the library at `/usr/lib/libsqlite3.dylib`.
 - identified open-source declarations: apple-oss-distributions (Libsystem,
   Libc, Libm, xnu, libpthread, libdispatch, libplatform, CommonCrypto, objc4,
   dyld), the Swift project
