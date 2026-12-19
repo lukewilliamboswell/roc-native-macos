@@ -888,6 +888,13 @@ final class AudioService: ServiceHandler {
         publishSnapshot()
     }
 
+    /// Under the manual clock no new samples arrive between renders.
+    /// Resuming a stalled worker therefore has a definite end.
+    func stallAnalysis(_ stalled: Bool) {
+        analysis.setStalled(stalled)
+        if !stalled, manual, tapped { awaitAnalysis { $0.drained } }
+    }
+
     /// Under the manual clock: wait until the analysis ring has room for
     /// another chunk, unless a spec stalled the worker.
     private func awaitAnalysisRoom() {

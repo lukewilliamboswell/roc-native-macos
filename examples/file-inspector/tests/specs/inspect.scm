@@ -3,7 +3,7 @@
   (steps
     (files "tests/fixtures/hello.txt")
     (click (button "Inspect"))
-    (wait 500)
+    (await-work)
     (expect-dump (window :width _ :height _
                    (vstack :views 1
                      (vstack :views 5

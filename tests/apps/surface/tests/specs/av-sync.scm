@@ -15,7 +15,7 @@
     (choose "Gallery")
     (choose "Sync Test")
     (files "tests/fixtures/sync-clicks.wav")
-    (wait 500)
+    (await-work)
     (mark-av-timing)
     (wait 6000)
     (expect-av-offset :mean-within 30 :p95-within 45 :lead-at-most 15 :matched-at-least 10)

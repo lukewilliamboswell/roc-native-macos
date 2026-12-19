@@ -10,7 +10,7 @@
     (drop "tests/fixtures/clicks.wav" "tests/fixtures/clicks.lrc")
     (await-work)
     (click (button "Next"))
-    (wait 400)
+    (await-work)
     (expect-audio-status :state "Stopped" :position 0 :duration 22000 :track 2)
     (click (button "Play"))
     (render 7000)

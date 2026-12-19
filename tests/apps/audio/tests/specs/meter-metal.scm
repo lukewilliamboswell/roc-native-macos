@@ -6,7 +6,7 @@
     (renderer metal)
     (expect-absent (surface "Meter backlight"))
     (files "tests/fixtures/tones-44100.wav")
-    (wait 300)
+    (await-work)
     (click (button "Play"))
     (render 100)
     (expect-absent (surface "Meter backlight"))

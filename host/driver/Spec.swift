@@ -110,8 +110,6 @@ extension Host {
     func run(spec steps: SpecSteps) {
         let window = primaryWindow
         Task { @MainActor in
-            do { try await ContinuousClock().sleep(for: .seconds(0.2)) }
-            catch { return }
             while let host = await Host.settleSpec(window) {
                 while steps.next < steps.lines.count, steps.lines[steps.next].k == 0 { steps.next += 1 }
                 guard steps.next < steps.lines.count else {
@@ -121,9 +119,7 @@ extension Host {
                 let line = steps.lines[steps.next]
                 steps.next += 1
                 switch host.perform(line) {
-                case .next:
-                    do { try await ContinuousClock().sleep(for: .seconds(0.1)) }
-                    catch { return }
+                case .next: break
                 case .wait(let ms):
                     do { try await ContinuousClock().sleep(for: .seconds(ms / 1000)) }
                     catch { return }
@@ -139,8 +135,6 @@ extension Host {
                         host.emit("@\(line.k) fail worker jobs or file operations were still in flight after 30 s: \(host.work.summary)")
                         host.endSpec(1)
                     }
-                    do { try await ContinuousClock().sleep(for: .seconds(0.05)) }
-                    catch { return }
                 case .failed(let message, let located):
                     host.emit("@\(line.k) fail \(message)")
                     if let located {

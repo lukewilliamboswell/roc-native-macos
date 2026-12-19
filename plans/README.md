@@ -8,12 +8,12 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-206 plans: 36 small, 128 medium, 42 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+205 plans: 36 small, 127 medium, 42 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 | Milestone | Plans | S | M | L |
 |---|---|---|---|---|
 | 1. Ground: toolchain, gate, tests, manual | 0 | 0 | 0 | 0 |
-| 2. Organise the host | 1 | 0 | 1 | 0 |
+| 2. Organise the host | 0 | 0 | 0 | 0 |
 | 3. Engine 0.10.0, grants, observatory | 35 | 6 | 26 | 3 |
 | 4. Apps and native UI | 73 | 14 | 46 | 13 |
 | 5. Files, desktop and security | 34 | 8 | 22 | 4 |
@@ -33,7 +33,6 @@ The host's settings, dispatch seam, AppKit-free core and Swift 6 mode land befor
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
-| 28 | [Have the spec driver wait for the host to settle, not for a fixed time](host-refactor/11-driver-awaits-settled.md) | host-refactor | M | 1 |
 
 ### 3. Engine 0.10.0, grants, observatory
 

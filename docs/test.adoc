@@ -31,6 +31,13 @@ place of `(test "name" …)` is a demo: the same grammar, usually with
 --check` parses a demo, and `test` never runs one, since its timing is
 real.
 
+A step runs as soon as the host has delivered the previous step's posted
+callbacks and updated the layout. After choosing a file or starting a job,
+put `(await-work)` before the first step that needs its answer. You can
+exercise cancellation by acting before that point. To move the virtual
+clock use `(advance-time MS)`. A real `(wait MS)` is useful when measuring
+a duration, such as the six seconds of playback in the sync test.
+
 [source,scheme]
 ----
 ; Each click is one engine turn: three up and one down leave 2.
@@ -270,7 +277,7 @@ otherwise:
     (choose "Gallery")
     (choose "Sync Test")
     (files "tests/fixtures/sync-clicks.wav")
-    (wait 500)
+    (await-work)
     (mark-av-timing)
     (wait 6000)
     (expect-av-offset :mean-within 30 :p95-within 45 :lead-at-most 15 :matched-at-least 10)

@@ -35,7 +35,7 @@ extension AudioService {
             host.emit("@\(line.k) obs")
             for l in lines { host.emit("|\(SpecSteps.escape(l))") }
         case "stall-analysis":
-            analysis.setStalled(f.first == "true")
+            stallAnalysis(f.first == "true")
         case "audio-status":
             report([("state", state.rawValue), ("position", "\(ms(frame()))"), ("duration", "\(ms(durationFrames))"), ("track", "\(track)"), ("ended", "\(endings)"), ("analysis", "\(analysis.isRunning)")])
         case "tone":

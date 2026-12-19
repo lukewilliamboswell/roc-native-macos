@@ -8,7 +8,7 @@
   (setup
     (audio-clock manual))
   (steps
-    (wait 400)
+    (await-work)
     (expect-audio-status :state "Stopped" :position 0 :track 1 :ended 0)
     (frame)
     (expect-dump (window :width 760 :height 539
@@ -132,7 +132,6 @@
     (click (button "Play"))
     (render 10000)
     (expect-audio-status :state "Playing" :position 10000 :track 1)
-    (wait 200)
     (expect-snapshot :present true :rate 44100 :finite true)
     (expect-history :current true :ordered true :skipped false)
     (expect-visible (text "Three amps hum and the fourth one squeals."))

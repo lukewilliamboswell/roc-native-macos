@@ -5,16 +5,15 @@
     (audio-clock manual))
   (steps
     (files "tests/fixtures/clicks.wav")
-    (wait 300)
+    (await-work)
     (click (button "Play"))
     (render 950)
     (expect-audio-status :state "Playing" :position 950 :duration 1000 :track 1 :ended 0 :analysis false)
     (files "tests/fixtures/tones-44100.wav")
-    (wait 300)
+    (await-work)
     (expect-audio-status :state "Stopped" :position 0 :duration 500 :track 2 :ended 0 :analysis false)
     (click (button "Play"))
     (render 200)
-    (wait 200)
     (expect-audio-status :state "Playing" :position 200 :duration 500 :track 2 :ended 0 :analysis false)
     (expect-dump (window :width 640 :height 595
                    (vstack :views 1

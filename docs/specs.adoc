@@ -72,7 +72,11 @@ of that kind; an expectation reports how many it found.
 [#steps]
 == Steps
 
-Steps run 100 ms apart.
+The driver finishes posted callbacks and lays out the window before the
+next step. You can still act while a worker job or file load runs. For
+example, a spec can start a job, click Cancel and then use `(await-work)`
+to check the outcome. Use `(wait MS)` only to let real time pass, as in
+a recording or a frame pacing measurement.
 
 [cols="1,3",options="header"]
 |===
@@ -95,7 +99,7 @@ Steps run 100 ms apart.
 | `(sweep X0 Y0 X1 Y1 MOVES MS)` | moves the pointer along a line in `MOVES` steps, one every `MS`; the next step follows the last move
 | `(stats)`, `(phase "name")` | with `ROC_BENCH=1`, print the timings so far, and report the operations from here on apart, as `event/<name>` and so on
 | `(window)` | prints `window <number>` on standard error, for `screencapture -l<number>`
-| `(wait MS)` | waits
+| `(wait MS)` | lets `MS` milliseconds of real time pass, leaving the virtual clock unchanged
 | `(reload)` | reloads as Command-R does (xref:develop.adoc#hot-reloading[Hot reloading]): a fresh engine and view tree in the same window; the steps after it drive the fresh one
 |===
 
@@ -344,7 +348,7 @@ so its reports are the same on every run. The WAV files under
 | `(require-metal)` | ends the spec here, passing, on a Mac without a Metal device (or with `ROC_SURFACE_RENDERER=cg`), so the steps after it, which need shaders to run, are judged only where they can
 | `(bench-surfaces N)` | draws `N` trail frames offscreen at three sizes with each renderer, then each surface running shaders `N` times at 1600 × 1000, 2560 × 1664 and 2880 × 1800 pixels, and prints the time a frame (the shaders' GPU time alone) on standard error; it measures this Mac, so it is reported and never judged
 | `(render MS)` | with `(audio-clock manual)`, renders `MS` of output, pausing whenever the measurements fall behind so that every chunk is measured (none dropped, so the same steps measure the same windows on every run), then publishes the status and the newest measurement
-| `(stall-analysis true)`, `(stall-analysis false)` | stops and restarts the analysis worker taking chunks, as a worker that falls behind would
+| `(stall-analysis true)`, `(stall-analysis false)` | stops and restarts the worker that measures audio chunks. On the manual clock, restarting drains the buffered chunks before the next step
 | `(require-av-timing)` | ends the spec here, passing, unless `ROC_AV_TIMING=1`: the steps after it play to the real output and draw at the display's pace (xref:test.adoc#av-sync[Measure audio/visual sync])
 | `(mark-av-timing)` | starts the audio/visual timing report again from now
 |===

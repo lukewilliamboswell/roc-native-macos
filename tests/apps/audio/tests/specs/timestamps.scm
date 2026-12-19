@@ -7,7 +7,7 @@
   (steps
     (toggle (checkbox "Measure levels"))
     (files "tests/fixtures/clicks.wav")
-    (wait 300)
+    (await-work)
     (click (button "Play"))
     (render 300)
     (expect-history :count 9 :bound 128 :first "46.4" :last "232.2" :current true :ordered true :waiting 0 :slots 32 :skipped false)
@@ -25,5 +25,4 @@
     (expect-history :count 7 :bound 128 :first "346.5" :last "485.8" :current true :ordered true :waiting 0 :slots 32 :skipped false)
     (expect-audio-status :state "Paused" :position 550 :duration 1000 :track 1 :ended 0 :analysis true)
     (toggle (checkbox "Measure levels"))
-    (wait 200)
     (expect-audio-status :state "Paused" :position 550 :duration 1000 :track 1 :ended 0 :analysis false)))

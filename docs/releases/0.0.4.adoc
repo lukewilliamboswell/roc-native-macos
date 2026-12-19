@@ -8,6 +8,10 @@ Download [macos.roc]({launcher-url}) to create an app, or use the
 include each app's source, specs, README and app metadata. The gate checks
 example layout and platform feature coverage against the contributor manual.
 
+Specs now run the next step as soon as posted callbacks and layout finish.
+Use `(await-work)` for worker jobs, file operations and audio loads. If a
+spec depends on real elapsed time, specify its duration with `(wait MS)`.
+
 The about, gallery, player and visualizer examples are now test fixtures
 and have left the examples archive. The starter is the app that plays
 audio and draws on a surface.

@@ -6,14 +6,14 @@
     (audio-clock manual))
   (steps
     (click (button "Play Sample"))
-    (wait 300)
+    (await-work)
     (expect-audio-status :state "Stopped" :position 0 :duration 1000 :track 1 :ended 0)
     (expect-visible (text "Loaded: 0:01.00, 22050 Hz, 1 channel"))
     (click (button "Play"))
     (render 250)
     (expect-audio-status :state "Playing" :position 250 :track 1)
     (click (button "Escape Assets"))
-    (wait 300)
+    (await-work)
     (expect-audio-status :state "Idle" :position 0 :duration 0 :track 2)
     (expect-dump (window :width 777 :height 595
                    (vstack :views 1
