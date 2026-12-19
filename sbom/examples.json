@@ -127,6 +127,11 @@
       "reason": "Development task; it builds and starts one example and adds nothing to the examples archive"
     },
     {
+      "input": "task:test-models",
+      "component": "",
+      "reason": "The model checker and replay tests run only in the checkout."
+    },
+    {
       "input": "task:test-host",
       "component": "",
       "reason": "The Swift unit test runner and its stub engine are used only in the checkout."

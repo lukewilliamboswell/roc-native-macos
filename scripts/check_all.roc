@@ -43,6 +43,8 @@ import src/Repo
 ##   (reused when its fingerprint matches), the linker inputs and every
 ##   example and fixture app.
 ## - `host-tests`: the Swift host unit tests with a stub Roc engine.
+## - `models`: simulate each Quint model at seed 1, then replay generated
+##   and saved traces against the Swift host.
 ## - `test`: `roc test` on the platform root, each fixture app and each example (its
 ##   `src/main.roc`, which also runs its logic package's
 ##   `expect`s), and for an example with `tests/fuzz/main.roc`, the roc-fuzz build
@@ -144,6 +146,7 @@ run_stage! = |stage, update, colour|
 		"glue" => run!("roc-stable", ["scripts/build.roc", "--", "glue", "--check"])
 		"build" => build!()
 		"host-tests" => run!("roc-stable", ["scripts/host_tests.roc", "--"])
+		"models" => run!("roc-stable", ["scripts/models.roc", "--", "--seed=1"])
 		"test" => test!()
 		"examples" => app_specs!(Examples, update, colour)
 		"fixtures" => app_specs!(Fixtures, update, colour)

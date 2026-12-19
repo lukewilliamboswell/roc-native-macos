@@ -9,19 +9,21 @@ import cli.OsStr
 import cli.Path
 import cli.Stderr
 import src/Build
+import src/HostTestLock
 import src/HostSources
 
 ## Compile one headless executable with the host's internal declarations
 ## visible to the tests. The real app entry point and engine are absent.
 main! : List(OsStr) => Try({}, _)
 main! = |raw| {
-	args = raw.map(OsStr.display)
-	match run!(
-		match args {
-			["--", .. as rest] => rest
-			_ => args
-		},
-	) {
+	args = match raw {
+		[first, .. as rest] if OsStr.display(first) == "--" => rest
+		_ => raw
+	}
+	if !HostTestLock.held!() {
+		return HostTestLock.run!("scripts/host_tests.roc", args)
+	}
+	match run!(args.map(OsStr.display)) {
 		Ok({}) => Ok({})
 		Err(problem) => {
 			Stderr.line!("host-tests: ${problem}")?
@@ -82,7 +84,7 @@ run! = |args| {
 		RunAll => runner
 		ListOnly => runner.args(["--list"])
 		Filter(value) => runner.args(["--filter", OsStr.from_str(value)])
-		TraceDir(path) => runner.env("ROC_HOST_TEST_TRACE_DIR", OsStr.from_str(path))
+		TraceDir(path) => runner.args(["--traces", OsStr.from_str(path)])
 	}
 	step!(selected, "Running the Swift host tests")
 }

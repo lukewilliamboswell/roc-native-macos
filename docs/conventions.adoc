@@ -26,6 +26,7 @@ same one CI runs on `macos-15`, and in part on `macos-15-intel`
 | `glue` | the committed glue is what `glue/SwiftGlue.roc` generates with the `roc` on PATH (`build -- glue --check`)
 | `build` | `scripts/build.roc` with the `roc` on PATH
 | `host-tests` | Swift host unit tests on this Mac with a stub engine (xref:checking.adoc#testing-the-host[Testing the host])
+| `models` | Quint witnesses, simulated invariants and trace replay against the Swift host with seed 1 (xref:checking.adoc#model-the-hosts-state-machines[Model the host's state machines])
 | `test` | `roc test` on `platform/main.roc`, every fixture app and every example (its `src/main.roc`, with the starter's logic package), and for an example with `tests/fuzz/main.roc` (the starter) its roc-fuzz build and `check` on every target
 | `examples` | every example's specs
 | `fixtures` | the specs of the apps in `tests/apps/`, optionally selected with `FIXTURES`
@@ -49,6 +50,7 @@ or a redirected output leaves them plain, and the word is always printed.
 | `blueprint run build` | `scripts/build.roc`: host, stubs, examples and fixture apps; `build -- counter` for one, `build -- glue` to regenerate the glue
 | `blueprint run link-inputs` | `scripts/link_inputs.roc`, the producer of the linker-input release: `-- build DIR`, `-- stubs DIR`, `-- fingerprint`
 | `blueprint run run` | `scripts/run.roc`: `run -- NAME` starts one example from its directory (`roc src/main.roc`), building the host first when it is missing
+| `blueprint run test-models` | run all Quint models, or the named models, with optional `--seed`, `--max-steps`, `--max-samples`, `--n-traces` and `--quint`
 | `blueprint run test-host` | compile and run the Swift host unit tests, or use `-- --list` and `-- --filter NAME` to list or select cases
 | `blueprint run test` | `roc test` on the platform root, every example and every fixture app
 | `blueprint run examples` | every example's specs; `examples -- --update` rewrites their dumps and lowers their allocation bounds
@@ -63,6 +65,18 @@ or a redirected output leaves them plain, and the word is always printed.
 and deploys `.docs-out/site` to GitHub Pages from `main`. The renderer takes
 a subset of AsciiDoc and refuses what it cannot render, such as a table too
 wide for the PDF page, so a manual change is checked by building it.
+
+[#the-models]
+== The models
+
+[cols="2,4,1",options="header"]
+|===
+| Model and Swift type | Invariants | Coverage
+
+| `handle_table` for `HandleTable` in `host/effects/Files.swift`
+| The live count agrees with occupied slots. A stale token never resolves. A released entry stays available until the drain. The slot cannot be reused before that drain. Occupancy stays within capacity.
+| Replay only
+|===
 
 [#two-compilers]
 == Two compilers

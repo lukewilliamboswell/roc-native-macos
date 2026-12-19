@@ -290,7 +290,9 @@ The page's Roc instance runs on the main thread only. An effect that blocks
 or waits (HTTP and files) follows the rules below: the work leaves the
 thread, Roc does not. The one other place Roc runs is a worker instance, on
 its own worker thread, which follows the same rules from the other side
-(xref:architecture-services.adoc#workers[Workers]).
+(xref:architecture-services.adoc#workers[Workers]). Each instance owns a
+handle table. The xref:conventions.adoc#the-models[handle table model]
+checks the lifetime of a slot across release and the end of the turn.
 
 . *Nothing Roc owns crosses a thread.* The `FX` operands are decoded on the
   main thread into a plain Swift value (`HttpRequest`). The engine state, the

@@ -120,6 +120,7 @@ jobs:
           LATEST: ${{ needs.validate.outputs.latest-tag }}
           LATEST_URL: ${{ needs.validate.outputs.latest-url }}
         run: blueprint run release -- bump "$VERSION" "$LATEST" "$LATEST_URL"
+      - run: npm ci --prefix models
       - name: Check the source (the whole gate, which builds and tests the host)
         run: blueprint run check
       - name: Bundle the host the gate tested

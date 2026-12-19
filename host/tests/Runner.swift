@@ -56,6 +56,22 @@ enum Runner {
         }
 
         let arguments = Array(CommandLine.arguments.dropFirst())
+        if arguments.count == 2, !arguments[1].isEmpty, !arguments[1].hasPrefix("--") {
+            switch arguments[0] {
+            case "--traces":
+                do {
+                    try ReplayModels.supervise(arguments[1])
+                } catch {
+                    die("FAIL \(error)")
+                }
+                return
+            case ReplayModels.workerOption:
+                ReplayModels.worker(in: URL(fileURLWithPath: arguments[1], isDirectory: true))
+                return
+            default:
+                break
+            }
+        }
         var failed = false
         for test in select(cases, arguments) {
             roc_test_engine_reset()
@@ -96,7 +112,7 @@ enum Runner {
                     return [test]
                 }
             }
-            die("Usage: runner [--list | --filter substring | --case Suite.case].")
+            die("Usage: runner [--list | --filter substring | --case Suite.case | --traces directory].")
         }
     }
 

@@ -75,8 +75,8 @@ config = [
 			# scripts/release.roc), `shasum` takes the digests the checks,
 			# fingerprints and release files need, `git` lists the tracked files
 			# the checks read, `zip` and `unzip` write and read the app
-			# archives, and `bash` runs the bench harnesses.
-			Expect(["bash", "env", "uname", "xcrun", "swiftc", "libtool", "nm", "xcodebuild", "curl", "python3", "shasum", "git", "zip", "unzip"]),
+			# archives, `node` runs Quint and `bash` runs the bench harnesses.
+			Expect(["bash", "env", "uname", "xcrun", "swiftc", "libtool", "nm", "xcodebuild", "curl", "python3", "node", "lockf", "shasum", "git", "zip", "unzip"]),
 		],
 	),
 	# The manual (docs/index.adoc) as a website, static Markdown and a PDF,
@@ -123,6 +123,7 @@ config = [
 	# building the host first when it is missing (scripts/run.roc):
 	# `-- NAME`, such as `blueprint run run -- counter`.
 	Task("run", [Use("dev"), Run(["scripts/run.roc", "--"])]),
+	Task("test-models", [Use("dev"), Run(["scripts/models.roc", "--"])]),
 	Task("test-host", [Use("dev"), Run(["scripts/host_tests.roc", "--"])]),
 	Task("test", [Use("dev"), Run(["scripts/check_all.roc", "--", "test"])]),
 	Task("examples", [Use("dev"), Run(["scripts/check_all.roc", "--", "examples"])]),

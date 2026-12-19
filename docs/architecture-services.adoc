@@ -192,6 +192,8 @@ state") runs in a _worker instance_: the app's own compiled module, entered
 through `roc_engine_work`, `roc_engine_prepare`, `roc_engine_ask` and
 `roc_engine_forget` on a worker thread (`host/workers/Workers.swift`). The page's
 instance never runs a job, and a worker instance never mounts.
+The worker's own table obeys the same
+xref:conventions.adoc#the-models[handle lifetime rules] as the page's.
 
 [mermaid]
 ....

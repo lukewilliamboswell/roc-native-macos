@@ -123,6 +123,7 @@ jobs:
           path: platform/targets
       - run: blueprint run release -- versions
       - run: blueprint check
+      - run: npm ci --prefix models
       - run: blueprint run check
 
   intel:
@@ -144,4 +145,5 @@ jobs:
         with:
           name: libhost
           path: platform/targets
-      - run: roc-stable scripts/check_all.roc -- scripts manual tool glue build host-tests test examples fixtures matrix bundle
+      - run: npm ci --prefix models
+      - run: roc-stable scripts/check_all.roc -- scripts manual tool glue build host-tests models test examples fixtures matrix bundle

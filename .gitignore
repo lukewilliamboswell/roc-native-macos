@@ -28,6 +28,10 @@ bench/*/*
 !bench/*/src/
 !bench/*/tests/
 
+# The locally installed model checker and the traces it produces
+models/node_modules/
+build/quint-traces/
+
 # Blueprint's generated environment and links
 .blueprint/
 

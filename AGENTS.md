@@ -10,10 +10,12 @@ are the rules for anyone changing it, a person or an agent. The manual in
 
 `blueprint run check`, with Roc 0.1.0 pinned in `Blueprint.roc`, is the
 gate CI runs on `macos-15`: compiler pins, generated files, formatting, the manual,
-`expect` tests, the build, specs for examples, fixture apps and bench harnesses,
+`expect` tests, the build, Swift unit tests and Quint model replays,
+specs for examples, fixture apps and bench harnesses,
 the build matrix, and the platform bundle driven through `macos.roc` as an
 author would. Run it before you open a pull request; its stages are listed
-in `docs/conventions.adoc` ("The check gate").
+in `docs/conventions.adoc` ("The check gate"). Install the model checker
+with Node.js 18 or later and `npm ci --prefix models`.
 
 ## Invariants
 

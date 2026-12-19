@@ -15,7 +15,7 @@ explains the design.
 
 Building the platform itself (not an app: an app needs only Roc, on any
 system) needs Apple silicon macOS, exactly Xcode 26.3 (build 17C529, Swift
-6.2.4) and `python3`. Blueprint provides Roc 0.1.0. An Apple silicon
+6.2.4), `python3` and Node.js 18 or later with npm. Blueprint provides Roc 0.1.0. An Apple silicon
 Mac cross-compiles the Intel host as well. CI also builds and runs the
 examples on an Intel Mac
 (xref:contributing.adoc#intel-macs[Intel Macs]). The repository follows
@@ -245,7 +245,7 @@ Intel runner, `macos-15-intel`, with the hosts the `host` job
 cross-compiled:
 
 * `ci.yml`'s `Check on an Intel Mac` job runs `scripts/check_all.roc --
-  scripts manual tool glue build host-tests test examples fixtures matrix bundle`: the glue the Intel `roc`
+  scripts manual tool glue build host-tests models test examples fixtures matrix bundle`: the glue the Intel `roc`
   generates (identical to Apple silicon's), the stub audit of both hosts and
   of the Intel `roc`'s own run shims, the examples' and fixture apps'
   `expect`s, native builds and specs, the counter's through

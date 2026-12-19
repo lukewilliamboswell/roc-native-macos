@@ -5,6 +5,23 @@
 Contributors can follow these steps to drive an app unattended, write
 its specs and demos, and check the Swift host.
 
+[#check-a-pull-request]
+== Check a pull request
+// stage: models
+
+From the checkout, use Node.js 18 or later and npm to install the
+model checker pinned by `models/package-lock.json`. Repeat the install
+when the lock changes. Then run the same gate as CI.
+
+[source,sh]
+----
+npm ci --prefix models
+blueprint run check
+----
+
+For an individual check, pass its name after `--`. See
+xref:conventions.adoc#the-check-gate[The check gate] for the full list.
+
 [#driving-an-app]
 == Drive an app
 // spec: examples/todos/tests/specs/add-toggle-filter.scm
@@ -137,3 +154,69 @@ both processes. The child must exit 1 within ten seconds and write a
 A crash, timeout or normal return fails the test. Run
 `build/host-tests/runner --case Suite.case` from the checkout root to
 inspect that child directly.
+
+[#model-the-hosts-state-machines]
+== Model the host's state machines
+// stage: models
+
+When a change lets actions happen in different orders, write down which
+orders are safe before changing the host. For example, Roc can release a
+file handle while the host still needs it for the rest of the turn.
+`models/handle_table.qnt` checks when its slot can be reused.
+
+. Name the Swift type and source file at the top of `models/<name>.qnt`.
+  Put the types, size constants, state, helpers and initial state in
+  `<name>_rules`. Make a second module `<name>` that imports the rules
+  with small bounds. The handle model uses three slots to make full
+  tables and stale tokens easy to reach.
+. Give each transition the name of the method it drives. Within
+  `step`, call one action per branch of `any` and bind its inputs with
+  `nondet` choices named after its parameters. Quint's `--mbt` records
+  the action in `mbt::actionTaken` and the choices in
+  `mbt::nondetPicks`. Keep the state small enough to compare to Swift
+  after each step.
+. Combine the safety rules in `allInvariants`. Add deterministic
+  witnesses as `run …Test` and repeat those sequences in Swift. The
+  witnesses exercise specific cases even when a random run misses them.
+. Add the replay driver in `host/tests/<Name>ModelTests.swift`. Use
+  `ItfTrace` to read the Informal Trace Format (ITF), apply the choices to
+  the Swift type and compare its state and response to each model state.
+  Register the driver with the trace runner. Add a seeded walk at the
+  host's real bounds. If the type cannot be driven in isolation yet,
+  register it as `.witnessOnly` in `host/tests/ItfTrace.swift`. Quint
+  still tests its witnesses and invariants. Replace that registration
+  before adding saved traces.
+
+[mermaid]
+....
+flowchart LR
+    Rules["Quint model"] --> Gen["Generated ITF traces"]
+    Gen --> Replay["Compare with Swift"]
+    Host["Host run"] --> Capture["Recorded actions"]
+    Capture --> Validate["Check against Quint rules"]
+....
+
+The gate follows the first path. Reverse validation requires a capture
+of the actual order of a host run. Replaying a generated sequence on
+one thread cannot establish how the scheduler interleaves real threads.
+xref:conventions.adoc#the-models[The models] lists the coverage for each type.
+
+[source,sh]
+----
+blueprint run check -- models
+blueprint run test-models -- handle_table --seed 1
+blueprint run test-models -- --max-steps 40 --max-samples 20000 --n-traces 1000
+----
+
+The gate uses seed 1, 2,000 simulations of up to 40 steps and 100 saved
+outputs per model. Each invocation replaces `build/quint-traces/`.
+The test scripts use macOS `lockf` to keep another run in this checkout
+from replacing traces or the Swift executable during replay.
+The daily workflow prints its seed so you can repeat the larger search.
+Use `--quint PATH` to select an executable. The runner uses the
+TypeScript backend for witnesses and simulation.
+
+On a mismatch, read the model, trace file, step number and both states
+in the failure. Step zero is initialization. Save the failing
+`.itf.json` under `models/traces/<name>/` before rerunning. Commit it
+with the fix. Each replay checks these saved cases alongside new traces.
