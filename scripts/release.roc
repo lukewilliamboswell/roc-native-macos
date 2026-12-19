@@ -147,7 +147,7 @@ tool! = |root, version, dir, base| {
 	# Every tool module but the checkout's Bundle.roc, which imports the
 	# working tree; the release's is generated below.
 	listed = capture!("git", ["ls-files", "--cached", "--others", "--exclude-standard", "--", "cli/*.roc"])?
-	modules = listed.split_on("\n").keep_if(|line| !line.is_empty()).map(|path| path.drop_prefix("cli/")).drop_if(|name| name == "Bundle.roc")
+	modules = listed.split_on("\n").keep_if(|line| !line.is_empty()).map(|path| path.drop_prefix("cli/")).drop_if(|name| name == "Bundle.roc" or name == "test.roc")
 	for name in modules {
 		write!("${stage}/${name}", read!("cli/${name}")?)?
 	}

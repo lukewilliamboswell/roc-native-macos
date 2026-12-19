@@ -59,7 +59,7 @@ Bundle := [].{
 	## notices, each group sorted.
 	files : List(Str), List(Str) -> List(Str)
 	files = |modules, target_files| {
-		rest = modules.drop_if(|path| path == "main.roc").sort_with(Bundle.compare)
+		rest = modules.drop_if(|path| path == "main.roc" or path == "test.roc").sort_with(Bundle.compare)
 		["main.roc"].concat(rest).concat(target_files.sort_with(Bundle.compare)).concat(Bundle.notices)
 	}
 
@@ -75,14 +75,8 @@ Bundle := [].{
 		{ args: ["init", "my-app"], cwd: "" },
 		{ args: ["build"], cwd: "my-app" },
 		{ args: ["test"], cwd: "my-app" },
-		{ args: ["fuzz", "--check"], cwd: "my-app" },
+		{ args: ["star", "--check"], cwd: "my-app" },
 	]
-
-	## The first steps on a Mac whose `uname -m` is `machine`: roc-fuzz has
-	## no Intel Mac target (only `arm64mac` and `x64musl`), so on an Intel Mac
-	## the test skips `fuzz`, which would say it cannot run there.
-	first_steps_on : Str -> List({ args : List(Str), cwd : Str })
-	first_steps_on = |machine| if (machine == "x86_64") Bundle.first_steps.drop_if(|step| step.args.first() == Ok("fuzz")) else Bundle.first_steps
 
 	## How the consumer test packages the app `init` made, in its
 	## directory: as the release workflow `init` wrote does, with no secrets,
@@ -234,7 +228,7 @@ expect Bundle.options(["--bogus"]) == Err(Unknown("--bogus"))
 
 ## The root module leads; the notices close.
 expect
-	Bundle.files(["Ui.roc", "main.roc", "Core.roc"], ["targets/macos-sysroot/usr/lib/libSystem.tbd", "targets/x64mac/libhost.a", "targets/arm64mac/libhost.a"])
+	Bundle.files(["Ui.roc", "main.roc", "Core.roc", "test.roc"], ["targets/macos-sysroot/usr/lib/libSystem.tbd", "targets/x64mac/libhost.a", "targets/arm64mac/libhost.a"])
 		== ["main.roc", "Core.roc", "Ui.roc", "targets/arm64mac/libhost.a", "targets/macos-sysroot/usr/lib/libSystem.tbd", "targets/x64mac/libhost.a", "LICENSE", "THIRD_PARTY_LICENSES.md"]
 
 expect Bundle.served_port("Serving HTTP on :: port 54321 (http://[::]:54321/) ...\n") == Ok(54321)
@@ -247,8 +241,8 @@ expect {
 	Bundle.zip_entries(central.concat(end)) == Ok([{ name: "a/", mode: 0o040755 }]) and Bundle.zip_entries([1, 2, 3]) == Err(NotAZip)
 }
 
-## An Intel Mac takes every first step but `fuzz`.
-expect Bundle.first_steps_on("x86_64").map(|step| step.args) == [["init", "my-app"], ["build"], ["test"]] and Bundle.first_steps_on("arm64") == Bundle.first_steps
+## Every Mac checks the starter suite, with roc test on Intel.
+expect Bundle.first_steps.map(|step| step.args) == [["init", "my-app"], ["build"], ["test"], ["star", "--check"]]
 
 ## Neither binary files nor prose use the source listing filter.
 expect Bundle.scaffold_contents("icon.png", "a", Bool.True) == "Bytes(a)" and Bundle.scaffold_contents("lyrics.txt", "b", Bool.False) == "Text(b)"

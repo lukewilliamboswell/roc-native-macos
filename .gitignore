@@ -8,7 +8,9 @@ examples/*/*.app/
 !examples/*/*.roc
 !examples/*/*.md
 !examples/*/assets/
-# Each app's tests: tests/specs/, tests/fixtures/ and the starter's tests/fuzz/
+/.roc-star/
+/examples/*/.roc-star/
+# Each app's tests: tests/specs/, tests/fixtures/ and the starter's tests/star/
 !examples/*/tests/
 # The starter's app and logic package (examples/starter)
 !examples/*/src/

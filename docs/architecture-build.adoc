@@ -30,7 +30,7 @@ on localhost (Roc accepts `http` URLs for localhost only), makes the
 xref:contributing.adoc#the-tool[The tool]), and with an empty package cache
 (`XDG_CACHE_HOME`) runs `roc macos.roc init my-app`, then `roc macos.roc
 build`, `roc macos.roc test` (the starter's `expect`s and specs)
-and `roc macos.roc fuzz --check` (its roc-fuzz targets) in
+and `roc macos.roc star --check` (its roc-star examples) in
 `build/bundle-test/my-app/`, and packages it twice. It also builds and tests
 the `tests/apps/assets` fixture through the tool and runs its spec under
 `roc macos.roc dev`. The `bundle` stage of `check` does the same with

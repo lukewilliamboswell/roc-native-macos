@@ -3,7 +3,7 @@
 :audience: contributor
 
 Contributors can follow these steps to drive an app unattended, write
-its specs and demos, and check the Swift host.
+its specs and demos, check pure Roc and test the Swift host.
 
 [#check-a-pull-request]
 == Check a pull request
@@ -54,7 +54,7 @@ Every example, fixture app and bench harness keeps its tests as an app does, und
 `tests/`: its specs in `tests/specs/<name>.scm`
 (xref:test.adoc#test-an-app[Test an app]), the files they open or drop in
 `tests/fixtures/`, named relative to the example, and, for the starter, its
-roc-fuzz targets in `tests/fuzz/main.roc`. Every example has at least one
+roc-star suites in `tests/star/`. Every example has at least one
 spec that is not a demo. `blueprint run examples` runs each spec from the example's
 directory against the built app (`EXAMPLES="todos workers"` runs only
 those examples'), with a 120-second deadline. A new example needs a spec:
@@ -81,6 +81,41 @@ an app with no test specs fails the stage. Record changes with
 A fixture used only to test build options belongs under `tests/matrix/`.
 Only the `matrix` stage builds and runs `tests/matrix/arith`.
 Use `blueprint run check -- matrix --update` to record its dumps.
+
+[#check-pure-roc]
+== Check pure Roc with roc-star
+// stage: star
+
+Put a repository suite in `tests/star/<family>/`, with `correctness.roc`
+for properties and `perf.roc` for workloads. Start with the existing
+`spec` and `tool` families. An example's suites belong in its
+`tests/star/` and import its pure `logic/` package. See Music's
+xref:test.adoc#fuzz-the-logic[correctness and growth walkthrough].
+
+Import pure tool and script modules through `cli/test.roc` and
+`scripts/src/test.roc`. For a pure platform module, run
+`blueprint run prepare-star` and import from the staged
+`build/star/platform/test.roc`. The task copies the platform modules
+and substitutes `tests/star/host/Hosted.roc`, whose calls crash if the
+suite reaches a macOS effect. Use app specs for behaviour that needs
+AppKit. Add a new family or example to the suite lists in
+`scripts/star.roc` and use the roc-star release pinned in `Blueprint.roc`.
+
+[source,sh]
+----
+blueprint run test-star
+blueprint run check -- star
+blueprint run bench-star
+----
+
+The first two commands run the same suite gate. It checks and tests
+every suite, then on a supported architecture runs seed 1 with 10,000
+inputs per property and checks each workload with
+`bench --time=0.75 --min-time=0.2 --fail-on=max-growth --agent`.
+On Intel Macs it checks and tests the sources. Give each workload
+`expect` tests that verify its input scale and result on every system.
+The third command runs longer CPU and allocation profiles. Look under
+`build/star/` for reports and corpora.
 
 [#demos]
 == Record a demo

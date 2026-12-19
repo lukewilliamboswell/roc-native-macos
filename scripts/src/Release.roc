@@ -207,7 +207,7 @@ Release := [].{
 	tool_files : List(Str), List(Str) -> List(Str)
 	tool_files = |modules, files|
 		["main.roc"]
-			.concat(modules.drop_if(|name| name == "main.roc" or name == "Bundle.roc").sort_with(Release.compare_text))
+			.concat(modules.drop_if(|name| name == "main.roc" or name == "Bundle.roc" or name == "test.roc").sort_with(Release.compare_text))
 			.concat(["Bundle.roc"])
 			.concat(Release.scaffold(files).map(|file| "scaffold/${file.path}"))
 			.concat(["LICENSE", "THIRD_PARTY_LICENSES.md"])
@@ -232,7 +232,7 @@ Release := [].{
 		\\#     roc macos.roc dev            start it, reloading it as you save
 		\\#     roc macos.roc build          build my-app.app, on any system
 		\\#     roc macos.roc test           run its expect tests and specs, tests/specs/*.scm
-		\\#     roc macos.roc fuzz           run its roc-fuzz targets, tests/fuzz/main.roc
+		\\#     roc macos.roc star           check its pure logic with roc-star, tests/star/
 		\\#
 		\\# To move to another release, download that release's macos.roc over
 		\\# this one and change the platform in src/main.roc to match.
@@ -443,13 +443,13 @@ expect Release.render_notes({ source: "= roc-native-macos 0.0.1\n{platform-url}\
 expect Release.tool_bundle("Abc.tar.zst") == "macos-Abc.tar.zst" and Release.is_tool_bundle("macos-Abc.tar.zst") and !Release.is_tool_bundle("Abc.tar.zst")
 
 ## An example's entry is its src/main.roc; a top-level main.roc, a logic
-## package's or a fuzz target's main.roc is not one.
+## package's or a roc-star suite is not one.
 expect
-	Release.examples(["examples/todos/src/main.roc", "examples/old/main.roc", "examples/starter/logic/main.roc", "examples/starter/src/main.roc", "examples/starter/tests/fuzz/main.roc", "tests/apps/assets/src/main.roc"])
+	Release.examples(["examples/todos/src/main.roc", "examples/old/main.roc", "examples/starter/logic/main.roc", "examples/starter/src/main.roc", "examples/starter/tests/star/correctness.roc", "tests/apps/assets/src/main.roc"])
 		== [{ name: "starter", entry: "src/main.roc" }, { name: "todos", entry: "src/main.roc" }]
 
 expect
-	Release.fixtures(["tests/apps/surface/src/main.roc", "examples/counter/src/main.roc", "tests/apps/audio/tests/fuzz/main.roc", "tests/matrix/arith/src/main.roc", "tests/apps/assets/src/main.roc"])
+	Release.fixtures(["tests/apps/surface/src/main.roc", "examples/counter/src/main.roc", "tests/apps/audio/tests/star/correctness.roc", "tests/matrix/arith/src/main.roc", "tests/apps/assets/src/main.roc"])
 		== [{ name: "assets", entry: "src/main.roc" }, { name: "surface", entry: "src/main.roc" }]
 
 expect Release.fixtures_name("0.0.4") == "roc-native-macos-fixtures-0.0.4"
@@ -491,7 +491,7 @@ expect {
 		and rel.contains("\t\t{ path: \"src/main.roc\", contents: Text(Scaffold.source(scaffold_src_main_roc, \"#\")) },\n")
 }
 
-expect Release.tool_files(["MacOS.roc", "main.roc", "Bundle.roc", "App.roc"], ["src/main.roc", "assets/icon.png"]) == ["main.roc", "App.roc", "MacOS.roc", "Bundle.roc", "scaffold/assets/icon.png", "scaffold/src/main.roc", "LICENSE", "THIRD_PARTY_LICENSES.md"]
+expect Release.tool_files(["MacOS.roc", "main.roc", "Bundle.roc", "App.roc", "test.roc"], ["src/main.roc", "assets/icon.png"]) == ["main.roc", "App.roc", "MacOS.roc", "Bundle.roc", "scaffold/assets/icon.png", "scaffold/src/main.roc", "LICENSE", "THIRD_PARTY_LICENSES.md"]
 
 expect Release.platform_of("package\n\t[MacOS]\n\t{\n\t\tcli: platform \"https://b/c.tar.zst\",\n\t}\n") == Ok("https://b/c.tar.zst")
 

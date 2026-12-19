@@ -124,8 +124,8 @@ git push origin v1.0.0
 
 Each of its steps is one command: the workflow runs the app's `expect`
 tests and specs on a macOS runner (`roc macos.roc test`) and, when
-it has `tests/fuzz/main.roc`, its fuzz targets' examples
-(`roc macos.roc fuzz --check`), then packages the app on
+it has `tests/star/correctness.roc`, its roc-star properties' declared
+examples (`roc macos.roc star --check`), then packages the app on
 Linux (`roc macos.roc ci package`), and attaches `<name>-1.0.0.zip` to the
 tag's GitHub release, creating the release if there is none
 (`roc macos.roc ci release`). A tag with a suffix, such as `v1.0.0-beta.1`,

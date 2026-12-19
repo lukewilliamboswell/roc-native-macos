@@ -1,40 +1,34 @@
 app [target] {
-	fuzz: platform "https://github.com/lukewilliamboswell/roc-fuzz/releases/download/0.7.0/HBigHQhVZWEF2EkLxpYK35u8P6UNsAmPYxpNFTxXK1Br.tar.zst",
 	logic: "../../logic/main.roc",
+	star: platform "https://github.com/lukewilliamboswell/roc-star/releases/download/0.10.0/HvZo5etN2kJru2755g1baLos2sRtLGWk4YAsX8k6Lokp.tar.zst",
 }
 
-import fuzz.Fuzz
+import star.Fuzz
+import star.Star
 import logic.JsonValue
 import logic.Lyrics
 import logic.Preset
 import logic.Queue
 
-## Fuzz targets for the player's logic in `logic/`, built with roc-fuzz
-## (https://github.com/lukewilliamboswell/roc-fuzz), a platform of its own:
-## this is a development program, never part of the app, and it imports
-## `logic` exactly as `src/main.roc` does.
+## These properties exercise the same `logic/` package that Music imports.
+## Run `roc macos.roc star` for a campaign or add `--check` to run the
+## declared examples. With the compiled suite, `--target=NAME replay INPUT`
+## reproduces a saved failure and `retain` turns it into a regression example.
 ##
-## `roc macos.roc fuzz` builds it (`roc build --fuzz tests/fuzz/main.roc`, into
-## `.macos/fuzz`) and runs each target in turn for ten seconds;
-## `roc macos.roc fuzz --check` runs only the declared examples, quickly, as
-## CI does. A failure leaves a report and the failing input under
-## `.roc-fuzz/`, which `.macos/fuzz --target=NAME replay INPUT` reproduces;
-## roc-fuzz's manual covers `show`, `minimize` and keeping a failure as a
-## regression example.
-##
-## To add a target: write a property as a function returning `Fuzz.keep`
-## (or `Fuzz.reject` for an input outside it) that `crash`es when the
-## property fails, wrap it in `Fuzz.target_with` with a unique `name`, and
-## add it to `target` below. Good properties are round trips, invariants
-## and "never crashes" checks of a parser: the files a listener drops and
-## imports are anything at all.
-target = Fuzz.suite([lrc_parse, lrc_round_trip, json_round_trip, preset_decode, preset_round_trip, queue_invariants])
+## To check your own parser, give a `Fuzz.target_with` a unique name, a text
+## generator, and examples that reach both success and error paths. Call the
+## parser in `test`, check what downstream code relies on, and return
+## `Fuzz.keep` or crash with a diagnostic. Add the target to `Star.suite`.
+target = Star.suite([lrc_parse, lrc_round_trip, json_round_trip, preset_decode, preset_round_trip, queue_invariants])
 
 # ------------------------------------------------------------------ lyrics
 
 ## Any text reads as words without crashing, and timed words are in order:
 ## each cue starts after the one before, holds no blank line, and is the
-## one `Lyrics.current` finds at its start.
+## one `Lyrics.current` finds at its start. In the timed example the 30 s
+## tag appears before the 20 s tag, so leaving cues in file order fails.
+## The malformed example pairs a valid cue with `[00:99.00]Two` to exercise
+## the plain-text fallback.
 lrc_parse = Fuzz.target_with({
 	name: "lrc-parse",
 	generator: Fuzz.str,
@@ -57,7 +51,7 @@ lrc_parse = Fuzz.target_with({
 	],
 })
 
-## A cue as roc-fuzz generates it: a gap after the cue before, and its lines.
+## A cue as roc-star generates it: a gap after the cue before, and its lines.
 GeneratedCue : { gap : U64, lines : List(Str) }
 
 ## Cues written as LRC read back as the same cues: starts made increasing
@@ -104,7 +98,8 @@ one_line = |text| {
 # ------------------------------------------------------------------ presets
 
 # tag::json-round-trip[]
-## Any JSON value encodes to text that parses back to it.
+## Any JSON value encodes to text that parses back to it. An imported
+## preset must keep the same JSON value through a save and reopen.
 json_round_trip = Fuzz.target_with({
 	name: "json-round-trip",
 	generator: Fuzz.str,
@@ -145,7 +140,7 @@ preset_decode = Fuzz.target_with({
 	],
 })
 
-## A preset as roc-fuzz generates it: a name, and numbers that choose
+## A preset as roc-star generates it: a name, and numbers that choose
 ## everything else, often out of range.
 GeneratedPreset : { name : Str, numbers : List(U64) }
 

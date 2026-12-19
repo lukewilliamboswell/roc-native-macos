@@ -3,7 +3,9 @@
 :audience: author
 
 App authors can look up the forms, locators and expectations accepted in
-`tests/specs/`, and the fixture files those specs use.
+`tests/specs/`, and the fixture files those specs use. Specs and dumps accept up to 128
+nested lists, counting the outermost list. The opening parenthesis of a
+deeper list is reported as the error location.
 
 [#dumps]
 == Dumps

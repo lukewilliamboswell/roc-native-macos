@@ -168,7 +168,7 @@ xref:examples.adoc#the-examples[The examples].
 // stage: tool
 
 `macos.roc` is the app author's tool: `init`, `build`, `run`, `dev`, `test`,
-`fuzz` and `package`. It
+`star` and `package`. It
 is a package, `cli/`, on basic-cli, which a release bundles and names from a
 small launcher app, `macos.roc`, that the author downloads (the same model as
 roc-native-android's `android.roc` and roc-signals' `signals.roc`):
@@ -178,12 +178,13 @@ roc-native-android's `android.roc` and roc-signals' `signals.roc`):
 | Module | Does
 
 | `cli/main.roc` | the package root, exposing `MacOS`
-| `cli/MacOS.roc` | the command line: parsing, `help` and `COMMAND --help`, and every failure put into one sentence (`explain`; exit code 2 for misuse)
+| `cli/MacOS.roc` | command dispatch and output, with exit code 2 for misuse
+| `cli/Command.roc` | pure command parsing, help and one-sentence failure explanations
 | `cli/Init.roc` | `init`: the starter scaffold (`examples/starter`), never overwriting a file
 | `cli/App.roc` | the app's root module (`src/main.roc`), and `build` and `run`: `roc build --target=arm64mac` and `--target=x64mac`, joined into the universal `.macos/program` (or with `--target` one of them alone), then `<name>.app` with its `Info.plist`
 | `cli/Universal.roc` | the universal (fat) Mach-O file, written byte for byte as `lipo -create` writes it, with no Apple tool
 | `cli/Cases.roc` | `test`: `roc test` on the root module, then each `tests/specs/<name>.scm` but the demos run against `.macos/program`, built for this Mac's own target alone
-| `cli/Fuzz.roc` | `fuzz`: `roc build --fuzz tests/fuzz/main.roc` into `.macos/fuzz`, then each roc-fuzz target it lists, run or (`--check`) checked
+| `cli/Star.roc` | `star`: build and run the app's roc-star correctness or performance suite
 | `cli/Spec.roc` | the spec language: parsing, lowering to the host's `ROC_SPEC` steps, judging what the host observed, and `--update`'s rewrite of the dumps and allocation bounds; pure, shared with the scripts
 | `cli/SpecRun.roc` | one spec run against a built program, shared with the scripts
 | `cli/Bundle.roc` | generated: the release, its platform URL, the Roc that tested it, and the scaffold
@@ -208,8 +209,8 @@ copies staged under `scaffold/`. The `tool` stage of `check` fails when the
 checked-in copy is not what the script generates (when a file is added to
 the starter, say); `blueprint run check -- tool --update` rewrites it. The
 starter is an example like the others, so `check` builds it, runs its
-`expect`s, checks its fuzz targets' examples and runs its specs;
-change what `init` writes by changing it.
+`expect`s, runs its roc-star suites and runs its specs. Update the starter
+to change what `init` writes.
 
 A script cannot import a module outside `scripts/`, so
 `scripts/src/Spec.roc` and `scripts/src/SpecRun.roc` are byte-identical
@@ -245,7 +246,7 @@ Intel runner, `macos-15-intel`, with the hosts the `host` job
 cross-compiled:
 
 * `ci.yml`'s `Check on an Intel Mac` job runs `scripts/check_all.roc --
-  scripts manual tool glue build host-tests models test examples fixtures matrix bundle`: the glue the Intel `roc`
+  scripts manual tool glue build host-tests models test star examples fixtures matrix bundle`: the glue the Intel `roc`
   generates (identical to Apple silicon's), the stub audit of both hosts and
   of the Intel `roc`'s own run shims, the examples' and fixture apps'
   `expect`s, native builds and specs, the counter's through
@@ -253,10 +254,9 @@ cross-compiled:
   `x64v1mac` builds run natively (the only place an `x64mac` build runs:
   Rosetta has no x86-64-v3), and the bundle's consumer test, which inits the
   starter app and whose `macos.roc` builds a universal app and runs its
-  Intel half. roc-fuzz has no Intel Mac target (only `arm64mac` and
-  `x64musl`), so on Intel the `test` stage does not check the starter's
-  fuzz targets and the consumer test skips `macos.roc fuzz --check`; the
-  Apple silicon `Check` job runs both.
+  Intel half. On Intel, the `star` stage and the consumer test's
+  `macos.roc star --check` run `roc check` and `roc test` on the suite
+  sources. The Apple silicon `Check` job also runs campaigns and benches.
 * `link-inputs.yml`'s `intel` job links and runs every example and fixture app against a
   linker-input candidate before it can be published.
 * `release.yml`'s `Intel` job tests the candidate's files natively, and

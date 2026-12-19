@@ -38,7 +38,7 @@ import src/SpecRun
 ## with an empty Roc package cache, takes an author's first steps outside
 ## the checkout: `roc macos.roc init my-app`, which writes the starter app
 ## (`examples/starter`, with `src/main.roc`), then `build`, `test` (its
-## `expect`s and specs) and `fuzz --check` (its roc-fuzz targets) in
+## `expect`s and specs) and `star --check` (its declared examples) in
 ## `my-app/`. It packages the app twice with `macos.roc package`, and
 ## checks that the two zips are
 ## the same bytes, hold the sealed bundle with each entry's Unix mode, and
@@ -82,7 +82,7 @@ main! = |raw_args| {
 	stage = "${root}/build/bundle-stage"
 	fresh!(stage)?
 	listed = Cmd.new("git").args(["ls-files", "--", "platform/*.roc"]).capture!()?
-	modules = listed.split_on("\n").keep_if(|line| !line.is_empty()).map(|path| path.drop_prefix("platform/"))
+	modules = listed.split_on("\n").keep_if(|line| !line.is_empty()).map(|path| path.drop_prefix("platform/")).drop_if(|name| name == "test.roc")
 	for name in modules {
 		Path.copy!(Path.utf8("platform/${name}"), Path.utf8("${stage}/${name}"))?
 	}
@@ -166,8 +166,8 @@ served! = |server|
 		Err(error) => Err("the local server did not start: ${Str.inspect(error)}")
 	}
 
-## `roc macos.roc init my-app`, then `build`, `test` and `fuzz --check`
-## (not on an Intel Mac, which roc-fuzz does not run on), as an author takes
+## `roc macos.roc init my-app`, then `build`, `test` and `star --check`
+## as an author takes
 ## them, with the tool and the platform fetched from `base_url`.
 first_steps! : Str, Str, Str => Try({}, Str)
 first_steps! = |root, dir, base_url| {
@@ -177,11 +177,7 @@ first_steps! = |root, dir, base_url| {
 	Path.copy!(Path.utf8("${served_dir}/macos.roc"), Path.utf8("${dir}/macos.roc")) ? |error| "could not copy macos.roc: ${Str.inspect(error)}"
 	Path.create_all!(Path.utf8(cache)) ? |error| "could not create ${cache}: ${Str.inspect(error)}"
 	note!("bundle: an author's first steps in ${dir}, package cache ${cache}")
-	machine = Cmd.new("uname").args(["-m"]).capture!() ?? ""
-	if machine.trim() == "x86_64" {
-		note!("bundle: roc-fuzz has no Intel Mac target, so this Intel Mac skips `roc macos.roc fuzz --check`")
-	}
-	for { args, cwd } in Bundle.first_steps_on(machine.trim()) {
+	for { args, cwd } in Bundle.first_steps {
 		shown = "roc macos.roc ${Str.join_with(args, " ")}${if (cwd.is_empty()) "" else " (in ${cwd}/)"}"
 		step!(Cmd.new("roc").args(["macos.roc"].concat(args).map(OsStr.from_str)).cwd(Path.utf8(if (cwd.is_empty()) dir else "${dir}/${cwd}")).env("XDG_CACHE_HOME", OsStr.from_str(cache)), shown) ? |_| "${shown} failed against the bundle"
 	}

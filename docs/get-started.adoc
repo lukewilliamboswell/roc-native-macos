@@ -71,12 +71,13 @@ my-app/
   assets/            its icon, the default song and its lyrics, and their credits
   tests/specs/       specs of the app: what its controls do, run by `test`
   tests/fixtures/    the songs, lyrics and preset files the specs use
-  tests/fuzz/main.roc  roc-fuzz targets for the logic package, run by `fuzz`
+  tests/star/correctness.roc  property checks for the logic package
+  tests/star/perf.roc         growth checks for the logic package
   macos.json         the app's name, bundle identifier and version
 ----
 
 Every module opens with a `##` comment saying what belongs in it and how to
-extend it (a panel, a widget, a worker, a layer kind, a fuzz target): read
+extend it (a panel, a widget, a worker, a layer kind, a roc-star property): read
 it before changing the module. xref:get-started.adoc#work-on-the-starter[Work on
 the starter] says how its state flows, how presets and shaders work, and
 how to ship it without the default song.
@@ -112,7 +113,7 @@ include::../examples/starter/src/main.roc[tag=app-header]
 
 `logic/main.roc` is a package header, `package [Lyrics, Preset, Queue, ...] {}`,
 so the app imports `logic.Lyrics`; the logic cannot import the platform, which keeps
-it testable with `expect` and fuzzable on any system. `macos.json`,
+it testable with `expect` and roc-star. `macos.json`,
 `assets/` and `tests/` stay at the top of the app's directory; the
 tool reads the root module from `src/main.roc` alone. Each release's notes give the platform's URL, so an app
 can also be written and built without the tool (see
@@ -141,8 +142,9 @@ views that read what changed.
   `Engine.watch_changes`, `Engine.on_post`), and their answers come back as
   writes (`Engine.react`). Decisions post player commands to the `media`
   outbox with `Store.send`, at most once a turn; `Media.session` sends them.
-* Rules that need no window go in `logic/`, tested with `expect` and
-  fuzzed. `src/` imports `logic`, never the other way round.
+* Rules that need no window go in `logic/`. Use `expect` and
+  xref:test.adoc#fuzz-the-logic[roc-star] to check them. The modules in
+  `src/` import that package.
 
 The rules the player keeps:: Each lives in one place. The lyrics choice
 belongs to the player, and survives changing song or preset and a relaunch

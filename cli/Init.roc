@@ -7,7 +7,7 @@ import Meta
 import Workflow
 
 ## `init [DIR]`: create an app in `DIR` (by default, this directory): the
-## starter example, a music player with a logic package, fuzz targets,
+## starter example, a music player with a logic package, suites,
 ## an icon and specs. It writes only files that are not there yet, and
 ## copies this directory's `macos.roc` into a new directory so the app can
 ## run the tool from its own.
@@ -96,8 +96,8 @@ Init :: [].{
 			"  logic/       its logic (lyrics, the queue, presets), pure Roc with its expect tests",
 			"  assets/      its images; assets/icon.png is its icon",
 			"  tests/       specs of what it does (tests/specs/, which `roc macos.roc test` checks),",
-			"               the files they use (tests/fixtures/) and roc-fuzz targets for the",
-			"               logic (tests/fuzz/, which `roc macos.roc fuzz` runs)",
+			"               the files they use (tests/fixtures/) and roc-star suites for the",
+			"               logic (tests/star/, which `roc macos.roc star` runs)",
 			"  macos.json   its name, bundle identifier and version",
 			"  macos.roc    the tool, which builds, runs, tests and packages it",
 			"  .gitignore   keeps build output out of version control",
@@ -115,11 +115,11 @@ Init :: [].{
 
 gitignore =
 	\\# Written by `roc macos.roc`: the build directory, the app and its zip,
-	\\# and roc-fuzz's corpus and reports.
+	\\# and roc-star's corpus and reports.
 	\\/.macos/
 	\\/*.app/
 	\\/dist/
-	\\/.roc-fuzz/
+	\\/.roc-star/
 	\\# Written by Roc's watcher when you run `roc src/main.roc` yourself.
 	\\/.zig-cache/
 	\\
@@ -131,19 +131,19 @@ expect {
 }
 
 ## A new directory gets a copy of the tool; this directory already has it.
-## Every plan writes the app in src/, its logic package, fuzz targets, icon,
+## Every plan writes the app in src/, its logic package, suites, icon,
 ## specs and the `.gitignore`.
 expect {
 	new = Init.plan("my-app", "my-app").map(|step| step.path)
 	here = Init.plan(".", "my-app").map(|step| step.path)
 	new.first() == Ok("macos.roc")
 		and new.drop_first(1) == here
-		and ["src/main.roc", "logic/main.roc", "tests/fuzz/main.roc", "assets/icon.png", ".gitignore", "macos.json", ".github/workflows/release.yml"].all(|path| here.contains(path))
+		and ["src/main.roc", "logic/main.roc", "tests/star/correctness.roc", "tests/star/perf.roc", "assets/icon.png", ".gitignore", "macos.json", ".github/workflows/release.yml"].all(|path| here.contains(path))
 		and here.any(|path| path.starts_with("tests/specs/") and path.ends_with(".scm"))
 }
 
-## The app's root module names the release's platform; the fuzz targets keep
-## roc-fuzz's, and the icon is written as the bytes it is.
+## The app's root module names the release's platform; the suites keep
+## roc-star's, and the icon is written as the bytes it is.
 expect {
 	steps = Init.plan(".", "my-app")
 	contents = |path| steps.keep_if(|step| step.path == path).first().map_ok(|step| step.contents)
@@ -151,15 +151,15 @@ expect {
 		Ok(Text(text)) => text.contains("pf: platform \"${Bundle.platform_url}\"")
 		_ => Bool.False
 	}
-	fuzz = match contents("tests/fuzz/main.roc") {
-		Ok(Text(text)) => text.contains("roc-fuzz/releases/download/")
+	suite = match contents("tests/star/correctness.roc") {
+		Ok(Text(text)) => text.contains("roc-star/releases/download/")
 		_ => Bool.False
 	}
 	icon = match contents("assets/icon.png") {
 		Ok(Bytes(bytes)) => bytes.take_first(4) == [0x89, 'P', 'N', 'G']
 		_ => Bool.False
 	}
-	root and fuzz and icon
+	root and suite and icon
 }
 
 ## The starter metadata names the app.

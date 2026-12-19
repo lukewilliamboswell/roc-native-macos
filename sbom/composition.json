@@ -155,6 +155,26 @@
       "reason": "Package the repository scripts import (https://github.com/roc-lang/http/releases/download/1.0.0/6ZUwqYhCS8PU9Mo6MF7oV82ET2o7KYb57CLKDq4cq4sS.tar.zst); scripts do not ship"
     },
     {
+      "input": "roc-package:HvZo5etN2kJru2755g1baLos2sRtLGWk4YAsX8k6Lokp",
+      "component": "",
+      "reason": "Test platform or dependency (https://github.com/lukewilliamboswell/roc-star/releases/download/0.10.0/HvZo5etN2kJru2755g1baLos2sRtLGWk4YAsX8k6Lokp.tar.zst) fetched only for roc-star suites. No dependency bytes ship."
+    },
+    {
+      "input": "build-source:roc-HvZo5etN2kJru2755g1baLos2sRtLGWk4YAsX8k6Lokp",
+      "component": "",
+      "reason": "Blueprint prefetches roc-star for the roc-star suites. The release omits the package source."
+    },
+    {
+      "input": "roc-package:3vAUWAXKSUvBxELd63BG4FjmGjgrJoHscu2GVFQTHhu",
+      "component": "",
+      "reason": "Test platform or dependency (https://github.com/lukewilliamboswell/rocsat/releases/download/0.0.2/3vAUWAXKSUvBxELd63BG4FjmGjgrJoHscu2GVFQTHhu.tar.zst) fetched only for roc-star suites. No dependency bytes ship."
+    },
+    {
+      "input": "build-source:roc-3vAUWAXKSUvBxELd63BG4FjmGjgrJoHscu2GVFQTHhu",
+      "component": "",
+      "reason": "Blueprint prefetches rocsat for the roc-star suites. The release omits the package source."
+    },
+    {
       "input": "build-source:roc-6ZUwqYhCS8PU9Mo6MF7oV82ET2o7KYb57CLKDq4cq4sS",
       "component": "",
       "reason": "The same script package, as the source the environment prefetches; scripts do not ship"
@@ -183,6 +203,21 @@
       "input": "task:test-host",
       "component": "",
       "reason": "The Swift unit test runner and its stub engine are used only in the checkout."
+    },
+    {
+      "input": "task:prepare-star",
+      "component": "",
+      "reason": "Only used to check and profile pure Roc in the checkout."
+    },
+    {
+      "input": "task:test-star",
+      "component": "",
+      "reason": "Only used to check and profile pure Roc in the checkout."
+    },
+    {
+      "input": "task:bench-star",
+      "component": "",
+      "reason": "Only used to check and profile pure Roc in the checkout."
     },
     {
       "input": "task:test",

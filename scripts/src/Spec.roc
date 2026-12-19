@@ -131,7 +131,7 @@ Spec := [].{
 	## Parse a spec file's text.
 	parse : Str -> Try(Parsed, Problem)
 	parse = |text| {
-		root = read_one(text)?
+		root = read_one(text, 0)?
 		(items, pos) = match root {
 			List(xs, p) => (xs, p)
 			other => return Err({ pos: pos_of(other), message: "a spec is one (test \"name\" (steps …)) form" })
@@ -274,6 +274,14 @@ Spec := [].{
 	## Every way the run differs from the spec, at the step it concerns.
 	judge : Parsed, Run -> List(Problem)
 	judge = |{ steps, .. }, run| {
+		# A run may name steps out of order or more than once. Keep the first
+		# observation for each in-range step, as a sequential search would.
+		var $by_step = List.repeat(Err(Missing), steps.len() + 1)
+		for { step, lines } in run.observed {
+			if step > 0 and $by_step.get(step) == Ok(Err(Missing)) {
+				$by_step = $by_step.set(step, Ok(lines)) ?? $by_step
+			}
+		}
 		var $problems = []
 		var $k = 0.U64
 		var $mark = Err(NoMark)
@@ -288,7 +296,7 @@ Spec := [].{
 				Ok(at) if at == $k => return $problems
 				_ => {}
 			}
-			seen = observation(run, $k)
+			seen = $by_step.get($k) ?? Err(Missing)
 			if step.op == MarkMetrics {
 				$mark = seen.map_ok(counters_of).map_err(|_| NoMark)
 			}
@@ -308,7 +316,8 @@ Spec := [].{
 	}
 
 	## The spec's source with each `expect-dump`'s tree replaced by the one
-	## the run showed, laid out a node a line from its column, and each allocation
+	## the run showed, when it fits the spec, laid out a node a line from its
+	## column, and each allocation
 	## bound (`expect-allocations-at-most`, `expect-allocated-bytes-at-most`,
 	## and `expect-metric-delta-at-most` of `allocations`, `reallocations` or
 	## `allocated_bytes`) lowered to what the run saw when it saw less. A
@@ -327,8 +336,17 @@ Spec := [].{
 			}
 			match (step.op, seen) {
 				(ExpectDump(tree), Ok(lines)) => {
-					start = offset_of(bytes, tree.pos)
-					$edits = $edits.append({ start, end: form_end(bytes, start), text: dump_literal(lines, tree.pos.column - 1) })
+					dump = dump_literal(lines, tree.pos.column - 1).to_utf8()
+					# The test or demo, steps section and expect-dump enclose the replacement.
+					match read_form(dump, 3) {
+						Ok({ expr: List([Sym("window", _), ..], _), start: from, end: to })
+						| Ok({ expr: Sym("_", _), start: from, end: to }) => {
+							start = offset_of(bytes, tree.pos)
+							text = Str.from_utf8_lossy(dump.sublist({ start: from, len: to - from }))
+							$edits = $edits.append({ start, end: form_end(bytes, start), text })
+						}
+						_ => {}
+					}
 				}
 				(op, Ok(lines)) =>
 					match bound_of(op) {
@@ -400,13 +418,21 @@ Spec := [].{
 
 	## How a step is written back, for messages: `(button "+")`.
 	show_loc : Loc -> Str
-	show_loc = |loc|
-		match loc {
-			[] => "nothing"
-			[one] => show_part(one)
-			[one, { kind: "nth#", text: k }] => "${show_part(one).drop_suffix(")")} ${k})"
-			[first, .. as rest] => "(within ${show_part(first)} ${Spec.show_loc(rest)})"
+	show_loc = |loc| {
+		if loc.is_empty() {
+			return "nothing"
 		}
+		# Balanced within forms can flatten into many more parts than they nest.
+		last_is_nth = loc.len() > 1 and loc.last().map_ok(|part| part.kind) == Ok("nth#")
+		outer_count = loc.len() - (if (last_is_nth) 2 else 1)
+		outer = loc.take_first(outer_count).map(|part| "(within ${show_part(part)} ")
+		inner = match loc.drop_first(outer_count) {
+			[one, { kind: "nth#", text: k }] => "${show_part(one).drop_suffix(")")} ${k})"
+			[one, ..] => show_part(one)
+			[] => "nothing"
+		}
+		Str.join_with(outer, "").concat(inner).concat(Str.repeat(")", outer_count))
+	}
 
 	## The worker-pool fields `expect-workers` may name.
 	worker_fields : List(Str)
@@ -548,18 +574,27 @@ Spec := [].{
 
 R : { bytes : List(U8), at : U64, line : U64, column : U64 }
 
-read_one : Str -> Try(Spec.Sx, Spec.Problem)
-read_one = |text| {
-	r0 = skip_trivia({ bytes: text.to_utf8(), at: 0, line: 1, column: 1 })
+# Keep stack use bounded while reading, rendering, lowering and comparing
+# nested lists from both specs and host observations.
+max_list_depth : U64
+max_list_depth = 128
+
+read_one : Str, U64 -> Try(Spec.Sx, Spec.Problem)
+read_one = |text, enclosing_lists| read_form(text.to_utf8(), enclosing_lists).map_ok(|form| form.expr)
+
+## The one expression and its byte bounds, excluding surrounding whitespace and comments.
+read_form : List(U8), U64 -> Try({ expr : Spec.Sx, start : U64, end : U64 }, Spec.Problem)
+read_form = |bytes, enclosing_lists| {
+	r0 = skip_trivia({ bytes, at: 0, line: 1, column: 1 })
 	if r0.at >= r0.bytes.len() {
 		return Err({ pos: here(r0), message: "the file holds no (test …) form" })
 	}
-	(sx, r1) = read_expr(r0)?
+	(sx, r1) = read_expr(r0, enclosing_lists)?
 	r2 = skip_trivia(r1)
 	if r2.at < r2.bytes.len() {
 		return Err({ pos: here(r2), message: "a spec file holds exactly one (test …) form" })
 	}
-	Ok(sx)
+	Ok({ expr: sx, start: r0.at, end: r1.at })
 }
 
 here : R -> Spec.Pos
@@ -610,20 +645,21 @@ skip_trivia = |r0| {
 	$r
 }
 
-read_expr : R -> Try((Spec.Sx, R), Spec.Problem)
-read_expr = |r0| {
+read_expr : R, U64 -> Try((Spec.Sx, R), Spec.Problem)
+read_expr = |r0, depth| {
 	r = skip_trivia(r0)
 	match peek(r) {
 		Err(End) => Err({ pos: here(r), message: "unexpected end of file" })
-		Ok('(') => read_list(r)
+		Ok('(') if depth == max_list_depth => Err({ pos: here(r), message: "lists may nest at most ${max_list_depth.to_str()} levels" })
+		Ok('(') => read_list(r, depth + 1)
 		Ok(')') => Err({ pos: here(r), message: "unexpected closing parenthesis" })
 		Ok('"') => read_text(r)
 		Ok(_) => read_atom(r)
 	}
 }
 
-read_list : R -> Try((Spec.Sx, R), Spec.Problem)
-read_list = |r0| {
+read_list : R, U64 -> Try((Spec.Sx, R), Spec.Problem)
+read_list = |r0, depth| {
 	start = here(r0)
 	var $r = skip_trivia(advance(r0))
 	var $items = []
@@ -631,7 +667,7 @@ read_list = |r0| {
 		if $r.at >= $r.bytes.len() {
 			return Err({ pos: start, message: "this list is never closed" })
 		}
-		(item, next) = read_expr($r)?
+		(item, next) = read_expr($r, depth)?
 		$items = $items.append(item)
 		$r = skip_trivia(next)
 	}
@@ -927,18 +963,24 @@ ints = |args, shape| {
 }
 
 worker_counts : List(Spec.Sx) -> Try(List({ field : Str, count : I64 }), Spec.Problem)
-worker_counts = |args|
-	match args {
-		[] => Ok([])
-		[Sym(key, kp), Int(n, _), .. as rest] if key.starts_with(":") => {
-			field = key.drop_prefix(":")
-			if !Spec.worker_fields.contains(field) {
-				return Err({ pos: kp, message: "unknown worker count ${key}; they are ${Str.join_with(Spec.worker_fields.map(|f| ":${f}"), ", ")}" })
+worker_counts = |args| {
+	var $remaining = args
+	var $counts = []
+	while Bool.True {
+		match $remaining {
+			[Sym(key, kp), Int(n, _), .. as rest] if key.starts_with(":") => {
+				field = key.drop_prefix(":")
+				if !Spec.worker_fields.contains(field) {
+					return Err({ pos: kp, message: "unknown worker count ${key}; they are ${Str.join_with(Spec.worker_fields.map(|f| ":${f}"), ", ")}" })
+				}
+				$counts = $counts.append({ field, count: n })
+				$remaining = rest
 			}
-			Ok([{ field, count: n }].concat(worker_counts(rest)?))
+			[other, ..] => return Err({ pos: pos_of(other), message: "expect-workers takes :name COUNT pairs, such as :answered 8" })
+			[] => return Ok($counts)
 		}
-		[other, ..] => Err({ pos: pos_of(other), message: "expect-workers takes :name COUNT pairs, such as :answered 8" })
 	}
+}
 
 metric_name : Str, Spec.Pos -> Try(Str, Spec.Problem)
 metric_name = |name, pos|
@@ -954,46 +996,69 @@ le = |bytes, at, size| bytes.drop_first(at).take_first(size).fold({ n: 0, shift:
 
 ## A staged HTTP answer's keywords.
 stub : List(Spec.Sx), { url : Str, status : I64, body : Str, headers : List((Str, Str)) } -> Try({ url : Str, status : I64, body : Str, headers : List((Str, Str)) }, Spec.Problem)
-stub = |args, acc|
-	match args {
-		[] => Ok(acc)
-		[Sym(":url", _), Text(url, _), .. as rest] => stub(rest, { ..acc, url })
-		[Sym(":status", _), Int(status, p), .. as rest] =>
-			if (status >= 100 and status <= 999) stub(rest, { ..acc, status }) else Err({ pos: p, message: "a status is from 100 to 999" })
-		[Sym(":body", _), Text(body, _), .. as rest] => stub(rest, { ..acc, body })
-		[Sym(":headers", _), List(pairs, _), .. as rest] => {
-			var $headers = []
-			for pair in pairs {
-				match pair {
-					List([Text(name, _), Text(value, _)], _) => {
-						$headers = $headers.append((name, value))
-					}
-					other => return Err({ pos: pos_of(other), message: "a header is (\"name\" \"value\")" })
-				}
+stub = |args, initial| {
+	var $remaining = args
+	var $acc = initial
+	while Bool.True {
+		match $remaining {
+			[] => return Ok($acc)
+			[Sym(":url", _), Text(url, _), .. as rest] => {
+				$acc = { ..$acc, url }
+				$remaining = rest
 			}
-			stub(rest, { ..acc, headers: $headers })
+			[Sym(":status", _), Int(status, p), .. as rest] => {
+				if status < 100 or status > 999 {
+					return Err({ pos: p, message: "a status is from 100 to 999" })
+				}
+				$acc = { ..$acc, status }
+				$remaining = rest
+			}
+			[Sym(":body", _), Text(body, _), .. as rest] => {
+				$acc = { ..$acc, body }
+				$remaining = rest
+			}
+			[Sym(":headers", _), List(pairs, _), .. as rest] => {
+				var $headers = []
+				for pair in pairs {
+					match pair {
+						List([Text(name, _), Text(value, _)], _) => {
+							$headers = $headers.append((name, value))
+						}
+						other => return Err({ pos: pos_of(other), message: "a header is (\"name\" \"value\")" })
+					}
+				}
+				$acc = { ..$acc, headers: $headers }
+				$remaining = rest
+			}
+			[other, ..] => return Err({ pos: pos_of(other), message: "stub-http takes :url, :status, :body and :headers, each followed by its value" })
 		}
-		[other, ..] => Err({ pos: pos_of(other), message: "stub-http takes :url, :status, :body and :headers, each followed by its value" })
 	}
+}
 
 request_pairs : List(Spec.Sx) -> Try(List({ field : Str, value : Str }), Spec.Problem)
-request_pairs = |args|
-	match args {
-		[] => Ok([])
-		[Sym(key, kp), value, .. as rest] if key.starts_with(":") => {
-			field = key.drop_prefix(":")
-			if !Spec.request_fields.contains(field) {
-				return Err({ pos: kp, message: "unknown request field ${key}; they are ${Str.join_with(Spec.request_fields.map(|f| ":${f}"), ", ")}" })
+request_pairs = |args| {
+	var $remaining = args
+	var $pairs = []
+	while Bool.True {
+		match $remaining {
+			[] => return Ok($pairs)
+			[Sym(key, kp), value, .. as rest] if key.starts_with(":") => {
+				field = key.drop_prefix(":")
+				if !Spec.request_fields.contains(field) {
+					return Err({ pos: kp, message: "unknown request field ${key}; they are ${Str.join_with(Spec.request_fields.map(|f| ":${f}"), ", ")}" })
+				}
+				text = match value {
+					Text(t, _) => t
+					Int(n, _) => n.to_str()
+					other => return Err({ pos: pos_of(other), message: "a request field's value is a string or a number" })
+				}
+				$pairs = $pairs.append({ field, value: text })
+				$remaining = rest
 			}
-			text = match value {
-				Text(t, _) => t
-				Int(n, _) => n.to_str()
-				other => return Err({ pos: pos_of(other), message: "a request field's value is a string or a number" })
-			}
-			Ok([{ field, value: text }].concat(request_pairs(rest)?))
+			[other, ..] => return Err({ pos: pos_of(other), message: "expect-request takes :name value pairs, such as :method \"GET\"" })
 		}
-		[other, ..] => Err({ pos: pos_of(other), message: "expect-request takes :name value pairs, such as :method \"GET\"" })
 	}
+}
 
 ## A report expectation's `:name value` pairs, each name one its step
 ## knows (`Spec.report_fields`), each value text: a string as it is, a
@@ -1001,22 +1066,27 @@ request_pairs = |args|
 report_pairs : Str, List(Spec.Sx) -> Try(List(Spec.Field), Spec.Problem)
 report_pairs = |step, args| {
 	known = Spec.report_fields.find_first(|r| r.step == step).map_ok(|r| r.fields) ?? []
-	match args {
-		[] => Ok([])
-		[Sym(key, kp), value, .. as rest] if key.starts_with(":") => {
-			field = key.drop_prefix(":")
-			if !known.contains(field) {
-				return Err({ pos: kp, message: "${step} has no field ${key}; its fields are ${Str.join_with(known.map(|f| ":${f}"), ", ")}" })
+	var $remaining = args
+	var $pairs = []
+	while Bool.True {
+		match $remaining {
+			[] => return Ok($pairs)
+			[Sym(key, kp), value, .. as rest] if key.starts_with(":") => {
+				field = key.drop_prefix(":")
+				if !known.contains(field) {
+					return Err({ pos: kp, message: "${step} has no field ${key}; its fields are ${Str.join_with(known.map(|f| ":${f}"), ", ")}" })
+				}
+				text = match value {
+					Text(t, _) => t
+					Int(n, _) => n.to_str()
+					Sym(word, _) if !word.starts_with(":") => word
+					other => return Err({ pos: pos_of(other), message: "${key} takes a value: a string, a number or a word such as true" })
+				}
+				$pairs = $pairs.append({ field, value: text })
+				$remaining = rest
 			}
-			text = match value {
-				Text(t, _) => t
-				Int(n, _) => n.to_str()
-				Sym(word, _) if !word.starts_with(":") => word
-				other => return Err({ pos: pos_of(other), message: "${key} takes a value: a string, a number or a word such as true" })
-			}
-			Ok([{ field, value: text }].concat(report_pairs(step, rest)?))
+			[other, ..] => return Err({ pos: pos_of(other), message: "${step} takes :name value pairs, such as ${Str.join_with(known.take_first(1).map(|f| ":${f}"), "")} …" })
 		}
-		[other, ..] => Err({ pos: pos_of(other), message: "${step} takes :name value pairs, such as ${Str.join_with(known.take_first(1).map(|f| ":${f}"), "")} …" })
 	}
 }
 
@@ -1296,16 +1366,20 @@ expectation = |op, seen, mark| {
 		}
 		ExpectRequest(n, fields) => {
 			e = effects(lines)
-			match e.issued.find_first(|x| x.k == n.to_str()) {
-				Err(_) => Err("expected effect #${n.to_str()} to be an HTTP request, saw only ${e.issued.len().to_str()} effects issued")
-				Ok(x) if x.kind != "http" => Err("expected effect #${n.to_str()} to be an HTTP request, saw a ${x.kind}")
-				Ok(x) => {
-					wrong = fields.keep_if(|f| x.request.find_first(|r| r.field == f.field) != Ok(f))
+			key = n.to_str()
+			match e.issued.find_first(|x| x.k == key) {
+				Err(_) => Err("expected effect #${key} to be an HTTP request, saw only ${e.issued.len().to_str()} effects issued")
+				Ok(x) if x.kind != "http" => Err("expected effect #${key} to be an HTTP request, saw a ${x.kind}")
+				Ok(_) => {
+					request = request_fields_after_effect(lines, key)
+					first_values = request.fold(Dict.empty(), |acc, { field, value }| if (acc.get(field).is_ok()) acc else acc.insert(field, value))
+					wrong = fields.keep_if(|f| first_values.get(f.field) != Ok(f.value))
 					if wrong.is_empty() {
 						Ok({})
 					} else {
+						wrong_fields = wrong.fold(Set.empty(), |acc, f| acc.insert(f.field))
 						shown = |list| Str.join_with(list.map(|{ field, value }| ":${field} ${Str.inspect(value)}"), " ")
-						Err("expected request #${n.to_str()} to have ${shown(wrong)}, saw ${shown(x.request.keep_if(|r| wrong.any(|w| w.field == r.field)))}")
+						Err("expected request #${key} to have ${shown(wrong)}, saw ${shown(request.keep_if(|r| wrong_fields.contains(r.field)))}")
 					}
 				}
 			}
@@ -1515,20 +1589,19 @@ offset_of = |bytes, pos| {
 	$r.at
 }
 
-## The end of the number that starts at `at`.
+## The end of an integer token, including any sign.
 number_end : List(U8), U64 -> U64
 number_end = |bytes, at| {
 	var $i = at
-	while $i < bytes.len() and (bytes.get($i) ?? 0) >= '0' and (bytes.get($i) ?? 0) <= '9' {
+	while $i < bytes.len() and !is_delimiter(bytes.get($i) ?? ' ') {
 		$i = $i + 1
 	}
 	$i
 }
 
-## The effects the app issued in this window, from `effect K KIND STATE
-## MS` lines and each request's `request K FIELD VALUE` lines, and the
-## worker jobs and file operations in flight (`work N`, `files N`).
-Effects : { issued : List({ k : Str, kind : Str, state : Str, ms : Str, request : List({ field : Str, value : Str }) }), work : U64, files : U64 }
+## The effects the app issued in this window, and the worker jobs and
+## file operations in flight (`work N`, `files N`).
+Effects : { issued : List({ k : Str, kind : Str, state : Str, ms : Str }), work : U64, files : U64 }
 
 effects : List(Str) -> Effects
 effects = |lines|
@@ -1536,16 +1609,32 @@ effects = |lines|
 		{ issued: [], work: 0, files: 0 },
 		|acc, line|
 			match line.split_on(" ") {
-				["effect", k, kind, state, ms] => { ..acc, issued: acc.issued.append({ k, kind, state, ms, request: [] }) }
-				["request", k, field, .. as rest] => {
-					value = unescape(Str.join_with(rest, " "))
-					{ ..acc, issued: acc.issued.map(|x| if (x.k == k) { ..x, request: x.request.append({ field, value }) } else x) }
-				}
+				["effect", k, kind, state, ms] => { ..acc, issued: acc.issued.append({ k, kind, state, ms }) }
 				["work", n] => { ..acc, work: U64.from_str(n) ?? 0 }
 				["files", n] => { ..acc, files: U64.from_str(n) ?? 0 }
 				_ => acc
 			},
 	)
+
+## Collect request lines for the selected effect after its first declaration.
+## A repeated declaration leaves that first effect's request fields in place.
+request_fields_after_effect : List(Str), Str -> List(Spec.Field)
+request_fields_after_effect = |lines, key| {
+	var $issued = Bool.False
+	var $fields = []
+	for line in lines {
+		match line.split_on(" ") {
+			["effect", k, _, _, _] if k == key => {
+				$issued = Bool.True
+			}
+			["request", k, field, .. as rest] if $issued and k == key => {
+				$fields = $fields.append({ field, value: unescape(Str.join_with(rest, " ")) })
+			}
+			_ => {}
+		}
+	}
+	$fields
+}
 
 ## The one thing a locator found, or why there was not exactly one.
 one : Spec.Loc, Found -> Try(Found, Str)
@@ -1606,7 +1695,7 @@ distance = |a, b| {
 ## one expected, written as `want`.
 dump_matches : Str, List(Str) -> Try({}, Str)
 dump_matches = |want, lines|
-	match (read_one(want), read_one(Str.join_with(lines, "\n"))) {
+	match (read_one(want, 0), read_one(Str.join_with(lines, "\n"), 0)) {
 		(Ok(w), Ok(g)) => tree_matches(w, g, [head_of(g)]).map_err(|message| "${message} (record an intended change with `test --update`)")
 		(_, Err(problem)) => Err("expected a view tree, saw something unreadable (${problem.message}): ${Str.join_with(lines, " ")}")
 		(Err(problem), _) => Err("the expected tree is unreadable: ${problem.message}")
@@ -1729,9 +1818,12 @@ form_end = |bytes, at| {
 	var $i = at
 	var $depth = 0.U64
 	var $in_text = Bool.False
+	var $in_comment = Bool.False
 	while $i < bytes.len() {
 		b = bytes.get($i) ?? 0
-		if $in_text {
+		if $in_comment {
+			$in_comment = b != '\n'
+		} else if $in_text {
 			if b == '\\' {
 				$i = $i + 1
 			} else if b == '"' {
@@ -1742,6 +1834,8 @@ form_end = |bytes, at| {
 			}
 		} else if $depth == 0 and $i > at and is_delimiter(b) {
 			return $i
+		} else if b == ';' {
+			$in_comment = Bool.True
 		} else if b == '"' {
 			$in_text = Bool.True
 		} else if b == '(' {

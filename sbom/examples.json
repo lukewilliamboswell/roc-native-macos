@@ -50,7 +50,7 @@
       "to": "roc-native-macos-examples",
       "relation": "contains",
       "scope": "",
-      "basis": "Every example's tracked files from examples/ but its demo (its (demo …) spec): its src/main.roc, its header naming the release's platform bundle URL; the starter's other modules, its logic package (logic/) and its fuzz targets (tests/fuzz/main.roc, whose header names roc-fuzz 0.7.0's platform by its content-addressed URL, which the compiler fetches only when the targets are built and which is not in the archive); each example's assets; each example's specs (examples/<example>/tests/specs/<name>.scm) and the fixtures they use (examples/<example>/tests/fixtures); and a generated README.md. All are this repository's own files. The separate workflow archive of fixture apps under tests/apps/ is excluded."
+      "basis": "Every example's tracked files from examples/ but its demo (its (demo …) spec): its src/main.roc, its header naming the release's platform bundle URL; the starter's other modules, its logic package (logic/) and its suites (tests/star/correctness.roc and tests/star/perf.roc, whose headers name roc-star 0.10.0's platform by its content-addressed URL, which the compiler fetches only when the targets are built and which is not in the archive); each example's assets; each example's specs (examples/<example>/tests/specs/<name>.scm) and the fixtures they use (examples/<example>/tests/fixtures); and a generated README.md. All are this repository's own files. The separate workflow archive of fixture apps under tests/apps/ is excluded."
     },
     {
       "from": "Subject",
@@ -107,6 +107,26 @@
       "reason": "Package the repository scripts import (https://github.com/roc-lang/http/releases/download/1.0.0/6ZUwqYhCS8PU9Mo6MF7oV82ET2o7KYb57CLKDq4cq4sS.tar.zst); scripts do not ship"
     },
     {
+      "input": "roc-package:HvZo5etN2kJru2755g1baLos2sRtLGWk4YAsX8k6Lokp",
+      "component": "",
+      "reason": "Test platform or dependency (https://github.com/lukewilliamboswell/roc-star/releases/download/0.10.0/HvZo5etN2kJru2755g1baLos2sRtLGWk4YAsX8k6Lokp.tar.zst) fetched only for roc-star suites. No dependency bytes ship."
+    },
+    {
+      "input": "build-source:roc-HvZo5etN2kJru2755g1baLos2sRtLGWk4YAsX8k6Lokp",
+      "component": "",
+      "reason": "Blueprint prefetches roc-star for the roc-star suites. The release omits the package source."
+    },
+    {
+      "input": "roc-package:3vAUWAXKSUvBxELd63BG4FjmGjgrJoHscu2GVFQTHhu",
+      "component": "",
+      "reason": "Test platform or dependency (https://github.com/lukewilliamboswell/rocsat/releases/download/0.0.2/3vAUWAXKSUvBxELd63BG4FjmGjgrJoHscu2GVFQTHhu.tar.zst) fetched only for roc-star suites. No dependency bytes ship."
+    },
+    {
+      "input": "build-source:roc-3vAUWAXKSUvBxELd63BG4FjmGjgrJoHscu2GVFQTHhu",
+      "component": "",
+      "reason": "Blueprint prefetches rocsat for the roc-star suites. The release omits the package source."
+    },
+    {
       "input": "build-source:roc-6ZUwqYhCS8PU9Mo6MF7oV82ET2o7KYb57CLKDq4cq4sS",
       "component": "",
       "reason": "The same script package, as the source the environment prefetches; scripts do not ship"
@@ -135,6 +155,21 @@
       "input": "task:test-host",
       "component": "",
       "reason": "The Swift unit test runner and its stub engine are used only in the checkout."
+    },
+    {
+      "input": "task:prepare-star",
+      "component": "",
+      "reason": "Only used to check and profile pure Roc in the checkout."
+    },
+    {
+      "input": "task:test-star",
+      "component": "",
+      "reason": "Only used to check and profile pure Roc in the checkout."
+    },
+    {
+      "input": "task:bench-star",
+      "component": "",
+      "reason": "Only used to check and profile pure Roc in the checkout."
     },
     {
       "input": "task:test",

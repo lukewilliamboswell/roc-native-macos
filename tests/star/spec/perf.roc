@@ -1,0 +1,102 @@
+app [target] {
+	star: platform "https://github.com/lukewilliamboswell/roc-star/releases/download/0.10.0/HvZo5etN2kJru2755g1baLos2sRtLGWk4YAsX8k6Lokp.tar.zst",
+	tool: "../../../cli/test.roc",
+}
+
+import star.Bench
+import star.Star
+import tool.Spec
+
+sizes : List(U64)
+sizes = [256, 512, 1024, 2048, 4096, 8192]
+
+target = Star.suite([
+	Bench.workload({
+		name: "spec-parse",
+		cases: sizes,
+		setup: spec_source,
+		run: Spec.parse,
+		measure: Bench.input(|source| { bytes: source.count_utf8_bytes() }),
+		max_growth: Linear,
+	}),
+	Bench.workload({
+		name: "spec-judge",
+		cases: sizes,
+		setup: judge_input,
+		run: judge,
+		measure: Bench.input(|{ run, .. }| { lines: 2 * run.observed.len() + 1 }),
+		max_growth: Linear,
+	}),
+	Bench.workload({
+		name: "spec-judge-requests",
+		cases: sizes,
+		setup: request_input,
+		run: judge,
+		measure: Bench.input(|{ run, .. }| { lines: ((run.observed.first() ?? { step: 0, lines: [] }).lines.len() + 2) }),
+		max_growth: Linear,
+	}),
+])
+
+spec_source : U64 -> Str
+spec_source = |steps| "(test \"growth\" (steps\n${Str.repeat("  (expect-visible (button \"Save\"))\n", steps)}))"
+
+judge_input : U64 -> { parsed : Spec.Parsed, run : Spec.Run }
+judge_input = |steps| {
+	parsed = match Spec.parse(spec_source(steps)) {
+		Ok(spec) => spec
+		Err(problem) => crash problem.message
+	}
+	var $records = List.with_capacity(steps + 1)
+	var $step = 1.U64
+	while $step <= steps {
+		count = if ($step == steps) "0" else "1"
+		$records = $records.append("@${$step.to_str()} obs\n|count ${count}\n")
+		$step = $step + 1
+	}
+	run = Spec.read_run(Str.join_with($records.append("@done\n"), ""))
+	{ parsed, run }
+}
+
+judge : { parsed : Spec.Parsed, run : Spec.Run } -> List(Spec.Problem)
+judge = |{ parsed, run }| Spec.judge(parsed, run)
+
+## Parsing produces exactly one step per source form at each workload size.
+expect sizes.all(|n| Spec.parse(spec_source(n)).map_ok(|spec| spec.steps.len()) == Ok(n))
+
+## A run supplies one observation per step, and judging reports only the last step's miss.
+expect sizes.all(
+	|n| {
+		input = judge_input(n)
+		input.run.observed.len() == n and match judge(input) {
+			[{ pos, .. }] => pos == { line: n + 1, column: 3 }
+			_ => Bool.False
+		}
+	},
+)
+
+request_input : U64 -> { parsed : Spec.Parsed, run : Spec.Run }
+request_input = |requests| {
+	parsed = match Spec.parse("(test \"growth\" (steps (expect-request ${requests.to_str()} :url \"/expected\")))") {
+		Ok(spec) => spec
+		Err(problem) => crash problem.message
+	}
+	var $records = List.with_capacity(requests + 2)
+	$records = $records.append("@1 obs\n")
+	var $k = 1.U64
+	while $k <= requests {
+		id = $k.to_str()
+		$records = $records.append("|effect ${id} http pending 0\n|request ${id} url /actual\n")
+		$k = $k + 1
+	}
+	run = Spec.read_run(Str.join_with($records.append("@done\n"), ""))
+	{ parsed, run }
+}
+
+## A report of HTTP effects contains both lines for each effect, and judging reports the differing URL.
+expect {
+	input = request_input(256)
+	match input.run.observed {
+		[{ lines, .. }] => lines.len() == 512 and (judge(input).map(|problem| problem.message) == ["expected request #256 to have :url \"/expected\", saw :url \"/actual\""])
+		_ => Bool.False
+	}
+}

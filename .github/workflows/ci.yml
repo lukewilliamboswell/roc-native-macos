@@ -25,8 +25,7 @@ name: CI
 #            --specialize and run as x64mac, arith also run as x64v1mac and
 #            linked as arm64mac),
 #            and the bundle's consumer test, whose macos.roc builds a universal app
-#            and runs its Intel half. roc-fuzz has no Intel Mac target, so the
-#            starter's fuzz targets are checked on Apple silicon only.
+#            and runs its Intel half. Intel checks and tests both roc-star suites.
 #            Blueprint's environment is Apple silicon
 #            only (roc-policy and roc-docs have no x86_64-darwin build), so the
 #            job runs scripts/check_all.roc with roc-stable directly
@@ -146,4 +145,4 @@ jobs:
           name: libhost
           path: platform/targets
       - run: npm ci --prefix models
-      - run: roc-stable scripts/check_all.roc -- scripts manual tool glue build host-tests models test examples fixtures matrix bundle
+      - run: roc-stable scripts/check_all.roc -- scripts manual tool glue build host-tests models test star examples fixtures matrix bundle

@@ -2,12 +2,12 @@ import Bundle
 
 ## The GitHub Actions workflow `init` writes, `.github/workflows/release.yml`:
 ## on a pushed tag `v1.2.0` it runs the app's tests on a Mac (its `expect`s,
-## its specs and, when it has `tests/fuzz/main.roc`, its fuzz targets'
+## its specs and, when it has `tests/star/correctness.roc`, its correctness suite's
 ## examples), then packages the app on Linux, signed and notarized when the
 ## repository has the secrets, and attaches the zip to the tag's release.
 ##
 ## Every step that does something is one `roc macos.roc` command (`test`,
-## `fuzz --check`, `ci package`, `ci release`; `Ci` decides what each
+## `star --check`, `ci package`, `ci release`; `Ci` decides what each
 ## does), so the workflow holds no script. It works with no secrets at all, packaging the
 ## app sealed ad hoc, so `init` writes it for every app. Every action is
 ## pinned by its full commit SHA, the jobs that see secrets have a read-only
@@ -79,7 +79,7 @@ Workflow := [].{
 		\\  APP_DIR: .
 		\\
 		\\jobs:
-		\\  # The specs run the app, which needs a Mac; roc-fuzz runs on
+		\\  # The specs run the app, which needs a Mac; roc-star runs on
 		\\  # an Apple silicon Mac, as macos-15 is.
 		\\  test:
 		\\    name: Run the tests
@@ -92,11 +92,11 @@ Workflow := [].{
 		\\      - name: Test
 		\\        working-directory: \${{ env.APP_DIR }}
 		\\        run: roc macos.roc test
-		\\      # The fuzz targets' declared examples, when the app has tests/fuzz/main.roc.
-		\\      - name: Fuzz
-		\\        if: hashFiles(format('{0}/tests/fuzz/main.roc', env.APP_DIR)) != ''
+		\\      # The correctness suite's declared examples, when the app has tests/star/correctness.roc.
+		\\      - name: Check declared examples
+		\\        if: hashFiles(format('{0}/tests/star/correctness.roc', env.APP_DIR)) != ''
 		\\        working-directory: \${{ env.APP_DIR }}
-		\\        run: roc macos.roc fuzz --check
+		\\        run: roc macos.roc star --check
 		\\
 		\\  # Building needs no Mac: Linux builds the app, and rcodesign, which ci
 		\\  # package installs when there is a certificate, signs and notarizes it.
@@ -177,7 +177,7 @@ expect {
 		and text.contains("          MACOS_SIGN_P12_BASE64: ${"$"}{{ secrets.MACOS_SIGN_P12_BASE64 }}\n")
 		and lines.keep_if(|line| line.contains("secrets.")).all(|line| line.trim().starts_with("MACOS_"))
 		and lines.keep_if(|line| line.trim().starts_with("- uses:")).all(|line| line.split_on("@").last().map_ok(|pin| (pin.split_on(" ").first() ?? "").count_utf8_bytes()) == Ok(40))
-		and runs.map(|line| line.trim()) == ["run: roc macos.roc test", "run: roc macos.roc fuzz --check", "run: roc macos.roc ci package", "run: roc macos.roc ci release"]
+		and runs.map(|line| line.trim()) == ["run: roc macos.roc test", "run: roc macos.roc star --check", "run: roc macos.roc ci package", "run: roc macos.roc ci release"]
 		and !text.contains("run: |")
 }
 

@@ -73,8 +73,8 @@ with Node.js 18 or later and `npm ci --prefix models`.
   `platform/main.roc`.
 - An app's tests under its `tests/`: specs in `tests/specs/<name>.scm`
   (a `(demo …)` spec is a recording, parsed but never run as a test), the
-  files they use in `tests/fixtures/`, fuzz targets in
-  `tests/fuzz/main.roc`. Every example, fixture app under `tests/apps/` and
+  files they use in `tests/fixtures/`, roc-star suites in
+  `tests/star/correctness.roc` and `tests/star/perf.roc`. Every example, fixture app under `tests/apps/` and
   bench harness follows this layout. Give an app used only for checks a fixture directory and at
   least one non-demo spec. Run `blueprint run check -- fixtures`. A
   new example needs at least one spec, recorded with

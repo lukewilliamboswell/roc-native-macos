@@ -4,6 +4,7 @@ import cli.OsStr
 import cli.Path
 import cli.Stdout
 import cli.System
+import Command
 import Icon
 import Meta
 import Universal
@@ -40,18 +41,8 @@ App := [].{
 	entry_of : Bool -> Try(Str, [NoMainRoc])
 	entry_of = |exists| if (exists) Ok(App.nested_entry) else Err(NoMainRoc)
 
-	## The Roc targets of the platform: Apple silicon and Intel Macs, in the
-	## order they are built.
-	mac_targets : List(Str)
-	mac_targets = ["arm64mac", "x64mac"]
-
-	## What `build`, `run` and `package` build: a universal program for every
-	## Mac (the default), or with `--target` a thin one for that Mac alone.
-	Build : [Native(Str), Universal]
-
-	## A `--target` value, checked: one of `mac_targets`.
-	target_of : Str -> Try(Build, [UnknownTarget(Str)])
-	target_of = |given| if (App.mac_targets.contains(given)) Ok(Native(given)) else Err(UnknownTarget(given))
+	## A universal program or a thin Mac build.
+	Build : Command.BuildMode
 
 	## The Macs a build is for, in a sentence.
 	built_for : Build -> Str
@@ -92,7 +83,7 @@ App := [].{
 			Native(target) => App.build_for!(entry, target, program)?
 			Universal => {
 				var $slices = []
-				for target in App.mac_targets {
+				for target in Command.mac_targets {
 					thin = "${App.work}/${name}-${target}"
 					App.build_for!(entry, target, thin)?
 					$slices = $slices.append(thin)
@@ -371,9 +362,7 @@ expect [App.app_name("My App"), App.app_name("counter"), App.app_name("todo_list
 ## An app's root module is `src/main.roc`, where `init` puts it.
 expect [App.entry_of(Bool.True), App.entry_of(Bool.False)] == [Ok("src/main.roc"), Err(NoMainRoc)]
 
-## `--target` takes the Mac targets alone; a build names its Macs.
-expect [App.target_of("arm64mac"), App.target_of("x64mac"), App.target_of("x64v1mac")] == [Ok(Native("arm64mac")), Ok(Native("x64mac")), Err(UnknownTarget("x64v1mac"))]
-
+## A build names the Macs it supports.
 expect [App.built_for(Universal), App.built_for(Native("x64mac")), App.built_for(Native("arm64mac"))] == ["Apple silicon and Intel Macs", "Intel Macs (x64mac)", "Apple silicon Macs (arm64mac)"]
 
 ## An Intel Mac cannot run an Apple silicon build; everything else runs.

@@ -1,0 +1,84 @@
+app [target] {
+	logic: "../../logic/main.roc",
+	star: platform "https://github.com/lukewilliamboswell/roc-star/releases/download/0.10.0/HvZo5etN2kJru2755g1baLos2sRtLGWk4YAsX8k6Lokp.tar.zst",
+}
+
+import logic.JsonValue
+import logic.Lyrics
+import logic.Queue
+import star.Bench
+import star.Star
+
+## Build with `roc build --debug` and run `bench --fail-on=max-growth`.
+## Each setup builds an input before measurement. The runner times only
+## the parser or queue operation, so input construction cannot mask its cost.
+target = Star.suite([
+	Bench.workload({
+		name: "lrc parse",
+		cases: [1024, 2048, 4096, 8192, 16384],
+		setup: lrc_of_bytes,
+		run: Lyrics.from_lrc,
+		max_growth: Linear,
+	}),
+	Bench.workload({
+		name: "json decode",
+		cases: [32, 64, 128, 256, 512],
+		setup: json_of_objects,
+		run: JsonValue.parse,
+		measure: Bench.input(Str.count_utf8_bytes),
+		max_growth: Linear,
+	}),
+	Bench.workload({
+		name: "queue add",
+		cases: [3, 6, 12, 24, 48],
+		setup: songs,
+		run: add_songs,
+		max_growth: Linear,
+	}),
+])
+
+## Chronological lyrics. Each line takes 16 bytes: 11 for its timestamp,
+## four for its words and one for the newline.
+lrc_of_bytes : U64 -> Str
+lrc_of_bytes = |bytes| Lyrics.to_lrc(cues(bytes)).concat("\n")
+
+cues : U64 -> List(Lyrics.Cue)
+cues = |bytes| (0.U64).until(bytes // 16).map(|index| { start_ms: index * 10, lines: ["Line"] }).collect()
+
+## Each object contains a boolean and a string with an escape to decode.
+json_of_objects : U64 -> Str
+json_of_objects = |count| "[${Str.join_with(List.repeat("{\"title\":\"Roc\\u0021\",\"on\":true}", count), ",")}]"
+
+## Stay below the queue's song limit so each doubling doubles the number
+## of songs the operation must add.
+songs : U64 -> List(U64)
+songs = |count| (0.U64).until(count).collect()
+
+add_songs : List(U64) -> { queue : Queue(U64), refused : U64 }
+add_songs = |tracks| Queue.added(Queue.empty(), tracks)
+
+## Both ends of the lyrics workload have the stated byte size and contain
+## every expected cue, including the first and last timestamps.
+expect [1024, 16384].all(
+	|size| {
+		text = lrc_of_bytes(size)
+		text.count_utf8_bytes() == size and Lyrics.from_lrc(text) == Timed(cues(size))
+	},
+)
+
+## The decoder visits every object and decodes the escape in its title.
+expect [32, 512].all(
+	|count| {
+		object = JsonValue.Object([("title", JsonValue.Text("Roc!")), ("on", JsonValue.Bool(Bool.True))])
+		JsonValue.parse(json_of_objects(count)) == Ok(JsonValue.Array(List.repeat(object, count)))
+	},
+)
+
+## All songs fit, retain their order, and receive successive ids.
+expect [3, 48].all(
+	|count| {
+		tracks = songs(count)
+		{ queue, refused } = add_songs(tracks)
+		refused == 0 and Queue.len(queue) == count and Queue.entries(queue) == tracks.map_with_index(|track, id| { id, track })
+	},
+)

@@ -63,12 +63,16 @@ SpecRun := [].{
 		}
 		(judged, wrote) = if update {
 			rewritten = Spec.update(source, parsed, run)
-			if rewritten != source {
-				Path.write_utf8!(path, rewritten)?
-			}
-			match Spec.parse(rewritten) {
-				Ok(again) => (again, rewritten != source)
-				Err(_) => (parsed, rewritten != source)
+			if rewritten == source {
+				(parsed, Bool.False)
+			} else {
+				match Spec.parse(rewritten) {
+					Ok(again) => {
+						Path.write_utf8!(path, rewritten)?
+						(again, Bool.True)
+					}
+					Err(problem) => return Ok(Failed([SpecRun.located(spec, { ..problem, message: "could not record the updated spec because ${problem.message}" })]))
+				}
 			}
 		} else {
 			(parsed, Bool.False)

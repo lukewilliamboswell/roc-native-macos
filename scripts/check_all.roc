@@ -13,6 +13,7 @@ import cli.Path
 import cli.Stderr
 import cli.Stdout
 import src/Manual
+import src/StarPins
 import src/SpecRun
 import src/Release
 import src/Repo
@@ -47,9 +48,9 @@ import src/Repo
 ##   and saved traces against the Swift host.
 ## - `test`: `roc test` on the platform root, each fixture app and each example (its
 ##   `src/main.roc`, which also runs its logic package's
-##   `expect`s), and for an example with `tests/fuzz/main.roc`, the roc-fuzz build
-##   of it and `check` on each of its targets (except on an Intel Mac, which
-##   roc-fuzz has no target for).
+##   `expect`s).
+## - `star`: check and test every pure suite, then run the seeded
+##   campaigns and growth checks where roc-star supports them.
 ## - `examples`: every example's specs (`examples/<name>/tests/specs/*.scm`
 ##   but its demos, or
 ##   only the examples `EXAMPLES="counter todos"` names; `METRICS=1` prints
@@ -76,7 +77,7 @@ import src/Repo
 ##   each one's first build that runs.
 ## - `bundle`: the platform bundle from the inputs `build` made, and an
 ##   author's first steps against it with the `macos.roc` tool: `init`,
-##   `build`, `test` and (but on an Intel Mac) `fuzz --check` the starter app
+##   `build`, `test` and `star --check` the starter app
 ##   (`scripts/bundle.roc --prebuilt --test`).
 ##
 ## The package compiler is the `roc` on PATH, pinned by Blueprint.
@@ -148,6 +149,7 @@ run_stage! = |stage, update, colour|
 		"host-tests" => run!("roc-stable", ["scripts/host_tests.roc", "--"])
 		"models" => run!("roc-stable", ["scripts/models.roc", "--", "--seed=1"])
 		"test" => test!()
+		"star" => run!("roc-stable", ["scripts/star.roc", "--", "test"])
 		"examples" => app_specs!(Examples, update, colour)
 		"fixtures" => app_specs!(Fixtures, update, colour)
 		"bench" => bench!(update)
@@ -177,12 +179,29 @@ pins! = || {
 			$problems = $problems.append("${path} pins a compiler; only the scripts under scripts/ may")
 		}
 	}
+	engine = Path.read_utf8!(Path.utf8("platform/main.roc"))?
+	test_root = Path.read_utf8!(Path.utf8("platform/test.roc"))?
+	if !StarPins.same_engine(engine, test_root) {
+		$problems = $problems.append("platform/test.roc must name the engine package in platform/main.roc.")
+	}
+	match StarPins.pinned(Path.read_utf8!(Path.utf8("Blueprint.roc"))?) {
+		Err(_) => {
+			$problems = $problems.append("Pin exactly one roc-star platform in Blueprint.roc's RocPackages.")
+		}
+		Ok(url) => {
+			for path in tracked!(["tests/star", "examples"])?.keep_if(StarPins.suite) {
+				if !StarPins.matches(Path.read_utf8!(Path.utf8(path))?, url) {
+					$problems = $problems.append("${path} must name the roc-star platform in Blueprint.roc (${url}).")
+				}
+			}
+		}
+	}
 	Ok($problems)
 }
 
 fmt! : Bool => Try(List(Str), _)
 fmt! = |colour| {
-	sources = tracked!(["platform", "glue", "examples", "bench", "cli", Repo.fixture_apps, Repo.matrix_fixtures])?.keep_if(|path| path.ends_with(".roc"))
+	sources = tracked!(["platform", "glue", "examples", "bench", "cli", "tests/star", Repo.fixture_apps, Repo.matrix_fixtures])?.keep_if(|path| path.ends_with(".roc"))
 	var $checked = []
 	for path in sources {
 		match Repo.fmt_skip(path) {
@@ -304,42 +323,12 @@ scripts! = || {
 test! : () => Try(List(Str), _)
 test! = || {
 	var $problems = run!("roc", ["test", "platform/main.roc"])?
-	intel = intel!()
 	for example in examples_found!()? {
 		dir = "examples/${example.name}"
 		$problems = $problems.concat(run!("roc", ["test", "${dir}/${example.entry}"])?)
-		# An example's fuzz targets: built with roc-fuzz, and each target's
-		# declared examples checked, as `macos.roc fuzz --check` does.
-		# roc-fuzz has no Intel Mac target, so an Intel Mac skips them.
-		if Path.exists!(Path.utf8("${dir}/tests/fuzz/main.roc"))? {
-			if intel {
-				note!("${dir}: roc-fuzz has no Intel Mac target, so its fuzz targets are not checked here")
-			} else {
-				$problems = $problems.concat(fuzz_check!(dir)?)
-			}
-		}
 	}
 	for fixture in Release.fixtures(tracked!([Repo.fixture_apps])?) {
 		$problems = $problems.concat(run!("roc", ["test", "${Repo.fixture_apps}/${fixture.name}/${fixture.entry}"])?)
-	}
-	Ok($problems)
-}
-
-## Build an example's `tests/fuzz/main.roc` with roc-fuzz and run `check` on
-## every target it lists, from the example's directory.
-fuzz_check! : Str => Try(List(Str), _)
-fuzz_check! = |dir| {
-	root = Env.cwd!()?.display()
-	program = "${root}/build/fuzz/${dir.drop_prefix("examples/")}"
-	Path.create_all!(Path.utf8("build/fuzz"))?
-	built = run_with!(Cmd.new("roc").args(["build", "--fuzz", "tests/fuzz/main.roc", "--output=${program}"].map(OsStr.from_str)).cwd(Path.utf8(dir)), "roc build --fuzz ${dir}/tests/fuzz/main.roc")?
-	if !built.is_empty() {
-		return Ok(built)
-	}
-	listed = Cmd.new(OsStr.from_str(program)).args(["--list-targets"]).capture!()?
-	var $problems = []
-	for name in listed.split_on("\n").map(Str.trim).drop_if(Str.is_empty) {
-		$problems = $problems.concat(run_with!(Cmd.new(OsStr.from_str(program)).args([OsStr.from_str("--target=${name}"), "check"]).cwd(Path.utf8(dir)), "${dir} fuzz target ${name} check")?)
 	}
 	Ok($problems)
 }

@@ -1,0 +1,259 @@
+app [target] {
+	star: platform "https://github.com/lukewilliamboswell/roc-star/releases/download/0.10.0/HvZo5etN2kJru2755g1baLos2sRtLGWk4YAsX8k6Lokp.tar.zst",
+	tool: "../../../cli/test.roc",
+}
+
+import star.Fuzz
+import star.Star
+import tool.Spec
+
+target = Star.suite([parse_text, read_output, lower_fields, update_from_run])
+
+## Any text produces a non-empty spec or a diagnostic at a source position.
+parse_text = Fuzz.target_with({
+	name: "spec-parse",
+	generator: Fuzz.str,
+	test: |text|
+		match Spec.parse(text) {
+			Ok({ steps, .. }) if !steps.is_empty() => Fuzz.keep
+			Err({ pos, message }) if pos.line > 0 and pos.column > 0 and !message.is_empty() => Fuzz.keep
+			_ => crash "Spec.parse returned an empty spec or an incomplete diagnostic"
+		},
+	show: Str.inspect,
+	examples: [
+		Fuzz.example({ name: "unicode-and-comments", revision: "1", make: || "; )( ignored\r\n(test \"café 🎵\" (steps (choose \"\\t\\n\\\\\\\"\")))" }),
+		Fuzz.example({ name: "unfinished-lists", revision: "1", make: || Str.repeat("(", 1024) }),
+		Fuzz.example({ name: "closed-deep-tree", revision: "1", make: || deep_spec(deep_tree(256)) }),
+		Fuzz.example({ name: "unfinished-escape", revision: "1", make: || "(test \"name\\" }),
+		Fuzz.example({ name: "overflowing-integer", revision: "1", make: || "(test \"overflow\" (steps (wait 9223372036854775808)))" }),
+		Fuzz.example({ name: "trailing-form", revision: "1", make: || "(demo \"x\" (steps (reload))) (reload)" }),
+	],
+})
+
+## Arbitrary host output is readable, and only a full @done line completes a run.
+read_output = Fuzz.target_with({
+	name: "spec-read-run",
+	generator: Fuzz.str,
+	test: |text| {
+		run = Spec.read_run(text)
+		if run.done == text.split_on("\n").contains("@done") {
+			Fuzz.keep
+		} else {
+			crash "Spec.read_run misread the completion marker"
+		}
+	},
+	show: Str.inspect,
+	examples: [
+		Fuzz.example({ name: "typed-records-and-app-output", revision: "1", make: || host_output }),
+		Fuzz.example({ name: "lookalike-markers", revision: "1", make: || "\t@done\n@done \napp: @done\n|@done\n@-1 obs\n@18446744073709551616 fail overflow\n" }),
+		Fuzz.example({ name: "empty-output", revision: "1", make: || "" }),
+	],
+})
+
+host_output : Str
+host_output = "|no record yet\n@4 obs\n|first\napp output 🎵\n||second\n@oops obs\n|discard\n@2 obs\n|\n@3 fail could not open\n|a reason\n@5 skip unavailable\n@done\n"
+
+## Malformed markers end the current record, and payload is kept on its own record.
+expect Spec.read_run(host_output) == {
+	observed: [{ step: 4, lines: ["first", "|second"] }, { step: 2, lines: [""] }],
+	failed: Ok({ step: 3, message: "could not open", lines: ["a reason"] }),
+	skipped: Ok(5),
+	done: Bool.True,
+}
+
+## A quoted choice remains one protocol field and decodes back to its original text.
+lower_fields = Fuzz.target_with({
+	name: "spec-lower-fields",
+	generator: Fuzz.str,
+	test: |text| {
+		# The spec grammar represents LF with an escape and rejects literal CR.
+		field = text.replace_each("\r", "\n")
+		source = "(test \"choose\" (steps (choose ${quote(field)})))"
+		match Spec.parse(source).map_ok(Spec.lower).map_ok(|wire| wire.split_on("\n")) {
+			Ok(["roc-spec 1", "0\ttime\t0", row, ""]) =>
+				match row.split_on("\t") {
+					["1", "choose", encoded] if decode_field(encoded) == Ok(field) => Fuzz.keep
+					_ => crash "Spec.lower did not preserve the choice as one field"
+				}
+			_ => crash "Spec.lower changed the number of protocol lines"
+		}
+	},
+	show: Str.inspect,
+	examples: [
+		Fuzz.example({ name: "tab", revision: "1", make: || "\t" }),
+		Fuzz.example({ name: "newline", revision: "1", make: || "\n" }),
+		Fuzz.example({ name: "adjacent-escapes", revision: "1", make: || "é🎵\t\n\\n\\t\\" }),
+		Fuzz.example({ name: "empty-field", revision: "1", make: || "" }),
+	],
+})
+
+## Write a Roc string as one quoted field in the spec grammar.
+quote : Str -> Str
+quote = |text| {
+	body = text.replace_each("\\", "\\\\").replace_each("\"", "\\\"").replace_each("\n", "\\n").replace_each("\t", "\\t")
+	"\"${body}\""
+}
+
+## Decode a field from the host protocol and refuse incomplete or unknown escapes.
+decode_field : Str -> Try(Str, [BadEscape])
+decode_field = |encoded| {
+	var $bytes = []
+	var $escaping = Bool.False
+	for byte in encoded.to_utf8() {
+		if $escaping {
+			$bytes = $bytes.append(
+				match byte {
+					'n' => '\n'
+					't' => '\t'
+					'\\' => '\\'
+					_ => return Err(BadEscape)
+				},
+			)
+			$escaping = Bool.False
+		} else if byte == '\\' {
+			$escaping = Bool.True
+		} else {
+			$bytes = $bytes.append(byte)
+		}
+	}
+	if $escaping {
+		Err(BadEscape)
+	} else {
+		Str.from_utf8($bytes).map_err(|_| BadEscape)
+	}
+}
+
+## Refresh a stale dump and a loose bound from completed host output while preserving the other source text.
+update_from_run = Fuzz.target_with({
+	name: "spec-update-from-run",
+	generator: Fuzz.map2(Fuzz.str, Fuzz.u64_in(0, 89), |text, allocations| { text, allocations }),
+	test: |{ text, allocations }| {
+		label = quote(text.replace_each("\r", "\n"))
+		actual = 100 + allocations % 90
+		prefix = "(test ${label}\n  (steps\n    (expect-dump "
+		suffix = ") ; keep this comment\n    (mark-metrics)\n    (expect-allocations-at-most "
+		stale = "(window ; unmatched ) and \" are comment text\n      (text \"stale\"))"
+		observed = "; leading\n|(window\n|  (vstack (text ${label}))) ; trailing"
+		source = "${prefix}${stale}${suffix}+90)))\n"
+		run = Spec.read_run("@1 obs\n|${observed}\n@2 obs\n|heap allocations 100\n@3 obs\n|heap allocations ${actual.to_str()}\n@done\n")
+		match Spec.parse(source) {
+			Ok(parsed) => {
+				updated = Spec.update(source, parsed, run)
+				expected_end = "${suffix}${(actual - 100).to_str()})))\n"
+				if updated.starts_with(prefix) and updated.ends_with(expected_end) and Spec.parse(updated).map_ok(|p| Spec.judge(p, run)) == Ok([]) {
+					Fuzz.keep
+				} else {
+					crash "Spec.update did not record a dump and allocation bound that pass judging"
+				}
+			}
+			Err(problem) => crash problem.message
+		}
+	},
+	show: Str.inspect,
+	examples: [
+		Fuzz.example({ name: "multibyte-and-escaped-label", revision: "1", make: || { text: "café 🎵 (\"\\)\n\t", allocations: 0 } }),
+		Fuzz.example({ name: "below-the-bound", revision: "1", make: || { text: "", allocations: 89 } }),
+	],
+})
+
+## Judging finds observations by step, keeps the first of any duplicates, and reports a missing one.
+expect {
+	source = "(test \"judge\" (steps (expect-visible (button \"A\")) (expect-visible (button \"B\")) (expect-visible (button \"C\"))))"
+	run = Spec.read_run("@18446744073709551615 obs\n|count 0\n@2 obs\n|count 1\n@0 obs\n|count 0\n@1 obs\n|count 1\n@2 obs\n|count 0\n@done\n")
+	Spec.parse(source).map_ok(|p| Spec.judge(p, run).map(|problem| problem.message))
+		== Ok(["expected an observation of this step, saw none: the host printed nothing for it"])
+}
+
+## Updating replaces the whole tree even when a comment contains parentheses, and consumes a signed bound.
+expect {
+	source = "(test \"x\" (steps (expect-dump (window ; )\n  (text \"old\")))\n  (expect-allocations-at-most +90))) ; keep\n"
+	run = Spec.read_run("@1 obs\n|(window (text \"new\"))\n@2 obs\n|heap allocations 5\n@done\n")
+	Spec.parse(source).map_ok(|p| Spec.update(source, p, run))
+		== Ok("(test \"x\" (steps (expect-dump (window (text \"new\")))\n  (expect-allocations-at-most 5))) ; keep\n")
+}
+
+deep_tree : U64 -> Str
+deep_tree = |rows| "(window ${Str.repeat("(row ", rows)}(text \"leaf\")${Str.repeat(")", rows)})"
+
+deep_spec : Str -> Str
+deep_spec = |tree| "(test \"deep\" (steps (expect-dump ${tree})))"
+
+## Excess nesting reports the position of the 129th open list, even in unfinished input.
+expect {
+	source = "; comment (\n  ".concat(Str.repeat("(", 100_000))
+	Spec.parse(source) == Err({ pos: { line: 2, column: 131 }, message: "lists may nest at most 128 levels" })
+}
+
+## Parsing and comparing a tree at the limit works, and a deeper host dump is diagnosed.
+expect {
+	tree = deep_tree(123)
+	at_limit = Spec.read_run("@1 obs\n|${tree}\n@done\n")
+	too_deep = Spec.read_run("@1 obs\n|${deep_tree(256)}\n@done\n")
+	match Spec.parse(deep_spec(tree)) {
+		Ok(parsed) =>
+			Spec.judge(parsed, at_limit).is_empty()
+				and match Spec.judge(parsed, too_deep) {
+					[{ message, .. }] => message.starts_with("expected a view tree, saw something unreadable (lists may nest at most 128 levels)")
+					_ => Bool.False
+				}
+		Err(_) => Bool.False
+	}
+}
+
+## Updating records an in-limit dump and skips one too deep to fit inside the spec.
+expect {
+	source = deep_spec("(window)")
+	tree = deep_tree(123)
+	fits = Spec.read_run("@1 obs\n|${tree}\n@done\n")
+	over_limit = Spec.read_run("@1 obs\n|${deep_tree(124)}\n@done\n")
+	match Spec.parse(source) {
+		Ok(parsed) => Spec.update(source, parsed, fits) == deep_spec(tree) and Spec.update(source, parsed, over_limit) == source
+		Err(_) => Bool.False
+	}
+}
+
+## Long, shallow argument lists retain their ordered pairs and final stub values.
+expect {
+	count = 8192
+	source = "(test \"wide\" (steps (expect-workers ${Str.repeat(":answered 1 ", count)}:answered 2) (expect-request 1 ${Str.repeat(":timeout 1 ", count)}:timeout 2) (expect-audio-status ${Str.repeat(":position 1 ", count)}:position 2) (stub-http \"test\" ${Str.repeat(":status 200 ", count)}:status 201)))"
+	match Spec.parse(source) {
+		Ok({ steps: [{ op: ExpectWorkers(workers), .. }, { op: ExpectRequest(_, request), .. }, { op: ExpectAudioStatus(audio), .. }, { op: StubHttp({ status, .. }), .. }], .. }) =>
+			workers.len() == count + 1 and workers.last() == Ok({ field: "answered", count: 2 })
+				and request.len() == count + 1 and request.last() == Ok({ field: "timeout", value: "2" })
+				and audio.len() == count + 1 and audio.last() == Ok({ field: "position", value: "2" })
+				and status == 201
+		_ => Bool.False
+	}
+}
+
+## Locator messages handle long flattened paths and keep the final nth selector.
+expect {
+	outer = { kind: "button", text: "X" }
+	locator = List.repeat(outer, 8192).concat([outer, { kind: "nth#", text: "2" }])
+	Spec.show_loc(locator) == "${Str.repeat("(within (button \"X\") ", 8192)}(button \"X\" 2)${Str.repeat(")", 8192)}"
+}
+
+## Request lines before an effect are ignored. First declarations and field values win, with repeated values shown in order.
+expect {
+	source = "(test \"requests\" (steps (expect-request 7 :url \"/first\") (expect-request 7 :url \"/wanted\")))"
+	lines = "|request 7 url /too-early\n|effect 7 http pending 0\n|request 7 url /first\n|effect 7 timer pending 200\n|request 2 url /other-effect\n|request 7 url /later\n"
+	run = Spec.read_run("@1 obs\n${lines}@2 obs\n${lines}@done\n")
+	Spec.parse(source).map_ok(|parsed| Spec.judge(parsed, run).map(|problem| problem.message))
+		== Ok(["expected request #7 to have :url \"/wanted\", saw :url \"/first\" :url \"/later\""])
+}
+
+## A trailing observation comment cannot hide the spec's closing delimiters.
+expect {
+	source = "(test \"x\" (steps (expect-dump (window))))"
+	run = Spec.read_run("@1 obs\n|(window) ; trailing\n@done\n")
+	Spec.parse(source).map_ok(|parsed| Spec.update(source, parsed, run)) == Ok(source)
+}
+
+## Updating keeps internal comments, whitespace and escaped strings in the observed expression.
+expect {
+	source = "(test \"x\" (steps\n  (expect-dump _)\n  (reload)))\n"
+	run = Spec.read_run("@1 obs\n| ; outside\n| (window ; internal (\"\n|    (vstack (text \"café ; \\\" ( )\")  ))  ; outside too\n| ; after\n@done\n")
+	expected = "(test \"x\" (steps\n  (expect-dump (window ; internal (\"\n                   (vstack (text \"café ; \\\" ( )\")  )))\n  (reload)))\n"
+	Spec.parse(source).map_ok(|parsed| Spec.update(source, parsed, run)) == Ok(expected)
+		and Spec.parse(expected).map_ok(|parsed| Spec.judge(parsed, run)) == Ok([])
+}

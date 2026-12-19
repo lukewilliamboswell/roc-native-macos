@@ -4,7 +4,7 @@
 :audience: author
 
 This chapter shows app authors how to run behaviour specs and `expect`
-tests, fuzz pure Roc logic and measure audio/visual timing.
+tests, check pure Roc logic with roc-star and measure audio/visual timing.
 
 [#run-app-tests]
 == Run an app's tests
@@ -75,35 +75,120 @@ as its failures are.
 See xref:specs.adoc#steps[The spec reference] for all steps, locators and expectations.
 
 [#fuzz-the-logic]
-== Fuzz the logic
-// stage: test
+== Check the logic with roc-star
+// stage: star
 
-https://github.com/lukewilliamboswell/roc-fuzz[roc-fuzz] checks a property
-of pure Roc code against inputs it generates and mutates, with coverage
-feedback. In Music, `tests/fuzz/main.roc` is an app on roc-fuzz's platform
-that imports the logic package as `src/main.roc` does and declares its targets with
-`Fuzz.suite`: `lrc_parse`, `lrc_round_trip`, `json_round_trip`,
-`preset_decode`, `preset_round_trip` and `queue_invariants`.
-The JSON target keeps generated inputs that parse and checks that they
-survive encoding and parsing again:
+Run these commands from Music's directory, `examples/starter` in a checkout
+or the app directory created by `macos.roc init`. The app and both suites
+import the same pure package, `logic/main.roc`. Put parsers and decisions
+there so a suite can call them without an AppKit window. Use a spec to
+check what the window shows or what happens when a control is used.
+
+[source,sh]
+----
+roc macos.roc star
+roc macos.roc star --check
+roc macos.roc star --time 60 lrc-parse
+roc macos.roc star --growth
+----
+
+The first command builds `tests/star/correctness.roc` with coverage
+instrumentation and runs each Fuzz property with seed 1 and 10,000 runs.
+The second runs only the declared examples, as the scaffold's release
+workflow does. The third explores one property for 60 seconds. The fourth
+builds `tests/star/perf.roc` with debug information and runs its growth
+checks with coverage instrumentation disabled.
+
+Campaigns and benches run on Apple silicon Macs, Linux x64 and Windows
+x64. On Intel Macs, every form runs `roc check` and `roc test` on both files
+and exits successfully if those checks pass.
+
+The correctness suite declares six properties in `Star.suite`. For your
+own parser, give `Fuzz.target_with` a name and a generator, then check a
+property of the result. For example, every JSON value that decodes should
+survive encoding and decoding again.
 
 [source,roc]
 ----
-include::../examples/starter/tests/fuzz/main.roc[tag=json-round-trip]
+include::../examples/starter/tests/star/correctness.roc[tag=json-round-trip]
 ----
 
-`roc macos.roc fuzz` builds it with `roc build --fuzz tests/fuzz/main.roc` into
-`.macos/fuzz` and runs each target in turn for 10 seconds, keeping the
-inputs worth revisiting in `.roc-fuzz/corpus/<target>`;
-`roc macos.roc fuzz lrc-parse --time 300` runs one target for longer, and
-`roc macos.roc fuzz --check` runs only the examples each target declares,
-quickly, as the release workflow does. A failure prints its report and
-leaves the failing input under `.roc-fuzz/`, which
-`.macos/fuzz --target=NAME replay INPUT` runs again; roc-fuzz's
-https://lukewilliamboswell.github.io/roc-fuzz/[manual] covers minimizing it
-and keeping it as an example. roc-fuzz runs on Apple silicon Macs and Linux
-x64. Saved and mutated inputs bypass a generator's bounds, so a property
-states its preconditions again and returns `Fuzz.reject` outside them.
+roc-star generates and mutates inputs using coverage feedback. The
+coverage here is of the pure Roc code the target calls. Saved and
+mutated inputs can bypass a generator's bounds, so restate any
+preconditions in the property and return `Fuzz.reject` outside them.
+
+To see a failure, temporarily swap `Before` and `After` in the timestamp
+comparison in `Lyrics.grouped` in `logic/Lyrics.roc`. Run
+`roc macos.roc star --check lrc-parse`. The `timed` example failed with a
+`roc_crash` and saved a 136-byte `example-0.bin`. The report showed the
+input, including the offset and the line that shares two timestamps.
+
+----
+[ti:Clicks]
+[ar:Luke Boswell]
+[al:Roc]
+[length:02:59]
+[offset:+120]
+[00:05.00]First
+[00:12.00][00:30.00]Second
+[00:20.00]
+----
+
+The parser must return the cues in ascending timestamp order even when
+a lyric line has several stamps. Copy the input path from your report and
+replay it with the built runner. The path below is from this example run.
+Use `campaign.exe` on Windows.
+
+[source,sh]
+----
+input=.roc-star/reports/24797-233485918/example-0.bin
+.macos/star/campaign --target=lrc-parse replay "$input" --agent
+.macos/star/campaign --target=lrc-parse retain "$input" \
+  --name reversed-cues --output retained
+----
+
+Replay reports the same crash. For a new input found during a campaign,
+`retain` copies the witness and prints a `Fuzz.saved` declaration to add
+to the target's `examples`. This witness is already covered by the
+`timed` example. Restore the comparator and rerun
+`roc macos.roc star --check lrc-parse` to confirm it passes. The built
+runner also offers `minimize` to shrink a witness.
+
+Run `roc macos.roc star --growth` to see how the cost of
+`Lyrics.from_lrc` changes as its input grows. In `perf.roc`, the workload's
+`setup` builds input before measurement, `run` calls the parser, and
+`max_growth: Linear` declares the ceiling. The `expect` tests verify that
+the smallest and largest inputs have the stated sizes and produce the
+expected cues. One Apple silicon run measured the following.
+
+[cols="1,1,1",options="header"]
+|===
+| LRC bytes | Median time (µs) | Median retired instructions
+| 1,024 | 21.0 | 260,968
+| 2,048 | 39.8 | 516,530
+| 4,096 | 80.2 | 1,028,517
+| 8,192 | 157.9 | 2,053,163
+| 16,384 | 335.3 | 4,250,176
+|===
+
+The instruction count roughly doubles with each doubling of input. The
+gate judges retired instructions where available and wall time elsewhere.
+It fails when the growth clearly exceeds the declared ceiling. An
+inconclusive fit is reported as not judged.
+
+For an SQLite report, call the built suite directly. For example, after
+`--growth` builds `measure` on Apple silicon or Linux x64, run these
+commands to write a report and open its browser view.
+
+[source,sh]
+----
+.macos/star/measure suite --db=results.sqlite
+.macos/star/measure serve results.sqlite
+----
+
+See the https://lukewilliamboswell.github.io/roc-star/[roc-star manual]
+for reporting, replay and profiling options.
 
 [#av-sync]
 == Measure audio/visual sync

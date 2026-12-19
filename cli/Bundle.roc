@@ -3,6 +3,7 @@
 # it imports them from the working tree. `check` fails when cli/Bundle.roc
 # differs from what the script generates for a checkout.
 import Scaffold
+import "../examples/starter/README.md" as scaffold_readme_md : Str
 import "../examples/starter/assets/CREDITS.md" as scaffold_assets_credits_md : Str
 import "../examples/starter/assets/icon.png" as scaffold_assets_icon_png : List(U8)
 import "../examples/starter/assets/polymorphic-defunctionalization.lrc" as scaffold_assets_polymorphic_defunctionalization_lrc : Str
@@ -34,7 +35,6 @@ import "../examples/starter/tests/fixtures/clicks.wav" as scaffold_tests_fixture
 import "../examples/starter/tests/fixtures/ember-tunnel.json" as scaffold_tests_fixtures_ember_tunnel_json : Str
 import "../examples/starter/tests/fixtures/tones-44100.wav" as scaffold_tests_fixtures_tones_44100_wav : List(U8)
 import "../examples/starter/tests/fixtures/verses.txt" as scaffold_tests_fixtures_verses_txt : Str
-import "../examples/starter/tests/fuzz/main.roc" as scaffold_tests_fuzz_main_roc : Str
 import "../examples/starter/tests/specs/broken.scm" as scaffold_tests_specs_broken_scm : Str
 import "../examples/starter/tests/specs/default.scm" as scaffold_tests_specs_default_scm : Str
 import "../examples/starter/tests/specs/ember.scm" as scaffold_tests_specs_ember_scm : Str
@@ -48,6 +48,8 @@ import "../examples/starter/tests/specs/shaders.scm" as scaffold_tests_specs_sha
 import "../examples/starter/tests/specs/small-screen.scm" as scaffold_tests_specs_small_screen_scm : Str
 import "../examples/starter/tests/specs/trails.scm" as scaffold_tests_specs_trails_scm : Str
 import "../examples/starter/tests/specs/transport.scm" as scaffold_tests_specs_transport_scm : Str
+import "../examples/starter/tests/star/correctness.roc" as scaffold_tests_star_correctness_roc : Str
+import "../examples/starter/tests/star/perf.roc" as scaffold_tests_star_perf_roc : Str
 
 ## What this copy of the tool ships with: the release it belongs to, that
 ## release's platform, the Roc it was tested with, and the app `init` writes.
@@ -74,6 +76,7 @@ Bundle := [].{
 	## with its logic package, assets and tests.
 	scaffold : List(File)
 	scaffold = [
+		{ path: "README.md", contents: Text(scaffold_readme_md) },
 		{ path: "assets/CREDITS.md", contents: Text(scaffold_assets_credits_md) },
 		{ path: "assets/icon.png", contents: Bytes(scaffold_assets_icon_png) },
 		{ path: "assets/polymorphic-defunctionalization.lrc", contents: Text(scaffold_assets_polymorphic_defunctionalization_lrc) },
@@ -105,7 +108,6 @@ Bundle := [].{
 		{ path: "tests/fixtures/ember-tunnel.json", contents: Text(scaffold_tests_fixtures_ember_tunnel_json) },
 		{ path: "tests/fixtures/tones-44100.wav", contents: Bytes(scaffold_tests_fixtures_tones_44100_wav) },
 		{ path: "tests/fixtures/verses.txt", contents: Text(scaffold_tests_fixtures_verses_txt) },
-		{ path: "tests/fuzz/main.roc", contents: Text(Scaffold.source(scaffold_tests_fuzz_main_roc, "#")) },
 		{ path: "tests/specs/broken.scm", contents: Text(Scaffold.source(scaffold_tests_specs_broken_scm, ";")) },
 		{ path: "tests/specs/default.scm", contents: Text(Scaffold.source(scaffold_tests_specs_default_scm, ";")) },
 		{ path: "tests/specs/ember.scm", contents: Text(Scaffold.source(scaffold_tests_specs_ember_scm, ";")) },
@@ -119,5 +121,7 @@ Bundle := [].{
 		{ path: "tests/specs/small-screen.scm", contents: Text(Scaffold.source(scaffold_tests_specs_small_screen_scm, ";")) },
 		{ path: "tests/specs/trails.scm", contents: Text(Scaffold.source(scaffold_tests_specs_trails_scm, ";")) },
 		{ path: "tests/specs/transport.scm", contents: Text(Scaffold.source(scaffold_tests_specs_transport_scm, ";")) },
+		{ path: "tests/star/correctness.roc", contents: Text(Scaffold.source(scaffold_tests_star_correctness_roc, "#")) },
+		{ path: "tests/star/perf.roc", contents: Text(Scaffold.source(scaffold_tests_star_perf_roc, "#")) },
 	]
 }

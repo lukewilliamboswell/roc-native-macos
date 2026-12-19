@@ -4,7 +4,7 @@ Repo := [].{
 
 	## The check's stages, in the order a full run takes them.
 	stages : List(Str)
-	stages = ["pins", "engine", "fmt", "scripts", "specs", "manual", "tool", "glue", "build", "host-tests", "models", "test", "examples", "fixtures", "bench", "matrix", "bundle"]
+	stages = ["pins", "engine", "fmt", "scripts", "specs", "manual", "tool", "glue", "build", "host-tests", "models", "test", "star", "examples", "fixtures", "bench", "matrix", "bundle"]
 
 	## The stages named on the command line, or every stage when none is.
 	## `--update` is an option of the manual, tool, examples, fixtures and matrix stages, not a
@@ -26,7 +26,7 @@ Repo := [].{
 
 	## Where an example or a bench harness keeps its specs, relative to its
 	## directory; the files they use are in `tests/fixtures/`, and the
-	## starter's fuzz targets in `tests/fuzz/main.roc`.
+	## starter's roc-star suites in `tests/star/`.
 	specs : Str
 	specs = "tests/specs"
 
@@ -112,7 +112,7 @@ Repo := [].{
 
 	## Every script, whose `expect`s the scripts stage runs.
 	scripts : List(Str)
-	scripts = ["scripts/check_all.roc", "scripts/build.roc", "scripts/link_inputs.roc", "scripts/bundle.roc", "scripts/release.roc", "scripts/record_demos.roc", "scripts/workflow.roc", "scripts/audio_fixtures.roc", "scripts/lower_spec.roc", "scripts/run.roc", "scripts/host_tests.roc", "scripts/models.roc"]
+	scripts = ["scripts/check_all.roc", "scripts/build.roc", "scripts/link_inputs.roc", "scripts/bundle.roc", "scripts/release.roc", "scripts/record_demos.roc", "scripts/workflow.roc", "scripts/audio_fixtures.roc", "scripts/lower_spec.roc", "scripts/run.roc", "scripts/host_tests.roc", "scripts/models.roc", "scripts/star.roc"]
 
 	## Files that would pin a compiler for the whole repository, which the
 	## model forbids: only the scripts' headers name one.

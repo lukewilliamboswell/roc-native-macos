@@ -19,6 +19,13 @@ The manual is organised by task. Start at the
 [front page](https://lukewilliamboswell.github.io/roc-native-macos/).
 The former `apps.html` page has been removed.
 
+`macos.roc fuzz` is now `macos.roc star`, on roc-star 0.10.0.
+Move `tests/fuzz/main.roc` to `tests/star/correctness.roc` and replace
+`Fuzz.suite` with `Star.suite`.
+
+Specs and dumps now accept up to 128 nested lists, including the outer
+list. Deeper inputs report the position of the excess opening parenthesis.
+
 == For contributors
 
 The scripts run on Roc 0.1.0 with roc-blueprint 0.15.0 and roc-automation

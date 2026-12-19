@@ -8,11 +8,11 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-227 plans: 45 small, 135 medium, 47 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+226 plans: 45 small, 135 medium, 46 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 | Milestone | Plans | S | M | L |
 |---|---|---|---|---|
-| 1. Ground: toolchain, gate, tests, manual | 9 | 4 | 4 | 1 |
+| 1. Ground: toolchain, gate, tests, manual | 8 | 4 | 4 | 0 |
 | 2. Organise the host | 10 | 4 | 3 | 3 |
 | 3. Engine 0.10.0, grants, observatory | 38 | 7 | 27 | 4 |
 | 4. Apps and native UI | 73 | 14 | 46 | 13 |
@@ -29,7 +29,6 @@ Organise the manual so every later issue writes to the chapters it creates. The 
 | 3 | [Set the bar for examples and check its layout rules in the gate](examples/01-example-bar.md) | examples | M | 10 |
 | 4 | [Name packages in the platform and document how an app uses one](pure-roc/00-packages.md) | pure-roc | M | 5 |
 | 8 | [Choose a build profile with `--profile dev`, `size` or `speed`](tooling/09-build-profiles.md) | tooling | M | 1 |
-| 9 | [Check pure Roc with roc-star correctness and performance suites](tooling/01-roc-star-suites.md) | tooling | L | 143 |
 | 13 | [Run the host's unit tests under Thread Sanitizer and Address Sanitizer](tooling/05-host-tests-under-sanitizers.md) | tooling | S |  |
 | 14 | [Run a spec from standard input, with its output and exit code as the verdict](foundation/07-spec-from-stdin.md) | foundation | M | 1 |
 | 15 | [Publish a searchable API reference at /api/](foundation/03-api-reference.md) | foundation | S |  |

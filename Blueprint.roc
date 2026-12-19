@@ -61,11 +61,12 @@ config = [
 				Fetch("roc", Recipes.roc_release(tooling.compiler)),
 				Fetch("roc-policy", Recipes.file("https://github.com/lukewilliamboswell/roc-automation/releases/download/tools-0.14.0/roc-policy-{system}")),
 			]),
-			# Every bundle the scripts depend on, including dependencies of
-			# dependencies: `roc-stable deps scripts/check_all.roc` lists them.
+			# The scripts and roc-star suites, including transitive packages.
 			RocPackages([
 				"https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst",
 				"https://github.com/roc-lang/http/releases/download/1.0.0/6ZUwqYhCS8PU9Mo6MF7oV82ET2o7KYb57CLKDq4cq4sS.tar.zst",
+				"https://github.com/lukewilliamboswell/roc-star/releases/download/0.10.0/HvZo5etN2kJru2755g1baLos2sRtLGWk4YAsX8k6Lokp.tar.zst",
+				"https://github.com/lukewilliamboswell/rocsat/releases/download/0.0.2/3vAUWAXKSUvBxELd63BG4FjmGjgrJoHscu2GVFQTHhu.tar.zst",
 			]),
 			# `swiftc` compiles the host and `libtool` archives it
 			# (scripts/build.roc), `nm` lists its references for the stub audit,
@@ -126,6 +127,10 @@ config = [
 	Task("test-models", [Use("dev"), Run(["scripts/models.roc", "--"])]),
 	Task("test-host", [Use("dev"), Run(["scripts/host_tests.roc", "--"])]),
 	Task("test", [Use("dev"), Run(["scripts/check_all.roc", "--", "test"])]),
+	# Stage the pure platform, run the gate suites, or take longer profiles.
+	Task("prepare-star", [Use("dev"), Run(["scripts/star.roc", "--", "prepare"])]),
+	Task("test-star", [Use("dev"), Run(["scripts/star.roc", "--", "test"])]),
+	Task("bench-star", [Use("dev"), Run(["scripts/star.roc", "--", "bench"])]),
 	Task("examples", [Use("dev"), Run(["scripts/check_all.roc", "--", "examples"])]),
 	# The platform bundle an app's header names: builds the platform's
 	# native inputs, then `roc bundle`s the platform modules, libhost.a, the
