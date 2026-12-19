@@ -1,5 +1,6 @@
 import BuildProfile
 import Meta
+import Observe
 import Observing
 import PlatformOverride
 import Spec
@@ -13,7 +14,7 @@ Command := [].{
 	tool_name = "roc run macos"
 
 	## What the user asked for.
-	Request : [Help, CommandHelp(Str), Init({ dir : Str, override : PlatformOverride.Choice }), Build(Built), Run({ build : Built, observing : Observing.Observing }), Dev({ override : PlatformOverride.Choice, observing : Observing.Observing }), Test(Tested), Star(StarOptions), Package(PackageOptions), CiPackage(Built), CiRelease]
+	Request : [Help, CommandHelp(Str), Init({ dir : Str, override : PlatformOverride.Choice }), Build(Built), Run({ build : Built, observing : Observing.Observing }), Dev({ override : PlatformOverride.Choice, observing : Observing.Observing }), Test(Tested), Observe(Observe.Invocation), Star(StarOptions), Package(PackageOptions), CiPackage(Built), CiRelease]
 
 	## What `build`, `run` and `ci package` were asked for: the metadata
 	## flags, the build profile and the target (universal or one Mac).
@@ -30,7 +31,7 @@ Command := [].{
 
 	## The commands, in the order `help` lists them.
 	commands : List(Str)
-	commands = ["init", "build", "run", "dev", "test", "star", "package", "ci"]
+	commands = ["init", "build", "run", "dev", "test", "observe", "star", "package", "ci"]
 
 	## What to build by default, or with --target.
 	BuildMode : [Native(Str), Universal]
@@ -52,7 +53,7 @@ Command := [].{
 	StarError : [UnknownFlag(Str), MissingTimeValue, InvalidTimeValue(Str), ConflictingModes({ first : Str, second : Str }), TargetsNotAllowedForGrowth]
 
 	## Errors in the arguments to the installed tool.
-	ParseError : [UnknownCommand(Str), UnexpectedArguments({ command : Str, extra : List(Str) }), UnknownTarget(Str), StarProblem(StarError), TestProblem(TestError), UnknownProfile(Str), MissingProfileValue, DuplicateProfile, MissingConfigValue, DuplicateConfig, InvalidPlatform, DuplicatePlatform, BadObserve(Observing.ParseError), DuplicateObserve, ObserveTestPath, ObserveTestMode(Str), InvalidArgumentEncoding]
+	ParseError : [UnknownCommand(Str), UnexpectedArguments({ command : Str, extra : List(Str) }), UnknownTarget(Str), StarProblem(StarError), TestProblem(TestError), UnknownProfile(Str), MissingProfileValue, DuplicateProfile, MissingConfigValue, DuplicateConfig, InvalidPlatform, DuplicatePlatform, BadObserve(Observing.ParseError), ObserveProblem(Observe.Error), DuplicateObserve, ObserveTestPath, ObserveTestMode(Str), InvalidArgumentEncoding]
 
 	## The command the arguments name.
 	parse : List(Str) -> Try(Request, ParseError)
@@ -70,6 +71,7 @@ Command := [].{
 			["ci", "release"] => Ok(CiRelease)
 			["ci", "release", .. as extra] if extra.contains("--profile") or extra.contains("--platform") => Err(UnexpectedArguments({ command: "ci release", extra }))
 			["dev", .. as rest] => Command.dev_options(rest, DefaultPlatform, Unrecorded)
+			["observe", .. as rest] => Observe.parse(rest).map_ok(|chosen| Observe(chosen)).map_err(|problem| ObserveProblem(problem))
 			["test", .. as rest] => Command.parse_test_args(rest).map_ok(|chosen| Test(chosen))
 			["star", .. as extra] if extra.contains("--profile") => Err(UnexpectedArguments({ command: "star", extra }))
 			["star", .. as rest] => Command.parse_star(rest).map_ok(|chosen| Star(chosen)).map_err(|problem| StarProblem(problem))
@@ -388,10 +390,11 @@ Command := [].{
 	explain : ParseError -> { text : Str, code : I32 }
 	explain = |problem|
 		match problem {
-			UnknownCommand(command) => { code: 2, text: "There is no command ${Command.quote(command)}. The commands are init, build, run, dev, test, star, package and ci; `${Command.tool_name} help` describes them." }
+			UnknownCommand(command) => { code: 2, text: "There is no command ${Command.quote(command)}. The commands are init, build, run, dev, test, observe, star, package and ci; `${Command.tool_name} help` describes them." }
 			UnexpectedArguments({ command, extra }) if ["ci package", "ci release"].contains(command) and extra.contains("--platform") =>
 				{ code: 2, text: "`${Command.tool_name} ${command}` refuses `--platform` so released apps use the platform declared in src/main.roc." }
 			InvalidPlatform => { code: 2, text: "`--platform` needs a bundle URL or a path to platform/main.roc." }
+			ObserveProblem(error) => { code: 2, text: Command.explain_observe(error) }
 			BadObserve(_) => { code: 2, text: "Use `--observe` or `--observe=1` for defaults, or give a comma-separated list of summary, standard or full, lossless, max=1 through 1048576 and a final to=PATH, with each setting at most once." }
 			DuplicateObserve => { code: 2, text: "Use `--observe` only once per command." }
 			ObserveTestPath => { code: 2, text: "`test --observe` chooses a separate destination for each spec, so omit `to=PATH`." }
@@ -498,9 +501,26 @@ Command := [].{
 			PublicationDestination(path) => { code: 1, text: "Publication cannot replace ${Command.quote(path)} because its file type is unexpected." }
 			PublicationRestoreFailed(paths) => { code: 1, text: "Publication could not restore ${Command.names(paths)}, so recover the previous outputs while .macos/.bundle.lock is in place." }
 			PublicationCleanupFailed(path) => { code: 1, text: "The new outputs are in place, but publication could not clean up ${Command.quote(path)}." }
+			ObserveFailed(error) => { code: 1, text: Command.explain_observe(error) }
 			VariantReplaced(name) => { code: 1, text: "Another selection replaced config ${Command.quote(name)} during compilation, so rerun the command." }
 			other => { code: 1, text: "${Command.tool_name} stopped on an error it did not expect: ${Str.inspect(other)}" }
 		}
+	explain_observe : Observe.Error -> Str
+	explain_observe = |problem|
+		match problem {
+			MissingCapture => "Give `observe` a capture path or use `observe --list` to list the queries."
+			CaptureNotFound(path) => "The capture ${Command.quote(path)} does not exist."
+			CaptureIsDirectory(path) => "The capture path ${Command.quote(path)} is a directory, so give a SQLite file."
+			CompareTargetNotFound(path) if path.is_empty() => "Give `observe CAPTURE compare` the path to a second capture."
+			CompareTargetNotFound(path) => "The comparison capture ${Command.quote(path)} does not exist."
+			UnknownQuery(name) => "The observatory query ${Command.quote(name)} is unknown, so choose ${Str.join_with(Observe.query_names, ", ")} or use `--seq SEQ`."
+			InvalidSeq(raw) => "Give `--seq` a positive whole number up to 18446744073709551615, since ${Command.quote(raw)} is invalid."
+			UnexpectedArguments(args) => "Unexpected arguments ${Command.names(args)}, so see `${Command.tool_name} observe --help` for the accepted forms."
+			SqliteMissing => "Install the `sqlite3` program on PATH, or read the SQL files in `${Observe.queries_dir}/` with another SQLite client."
+			QueryFailed({ query, exit_code, stderr }) => "SQLite query ${Command.quote(query)} failed (code ${exit_code.to_str()}, ${Command.quote(stderr)})."
+			QueryFilesFailed(detail) => "Could not write the SQL pack to `${Observe.queries_dir}/` (${Command.quote(detail)})."
+		}
+
 	explain_test : TestError -> Str
 	explain_test = |problem|
 		match problem {

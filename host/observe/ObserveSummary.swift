@@ -65,7 +65,7 @@ struct ObserveSummary {
                   let node = slowest.integer(2), let handler = slowest.integer(3) else { throw ObserveRecord.Malformed() }
             output += "\n  slowest turn  \(Self.milliseconds(length))  \(kind), node \(node) handler \(handler)\n"
         }
-        return output + "  See docs/observatory.adoc to query it.\n"
+        return output + "  Run `roc run macos observe CAPTURE` to read it.\n"
     }
 
     private func timing(_ table: String, _ label: String) throws -> String {

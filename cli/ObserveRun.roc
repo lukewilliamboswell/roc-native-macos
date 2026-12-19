@@ -1,0 +1,121 @@
+import cli.Cmd
+import cli.OsStr
+import cli.Path
+import cli.Random
+import cli.Stdout
+import Observe
+import Queries
+
+## Materialize the standard SQL files and read a capture with sqlite3.
+ObserveRun := [].{
+	run! : Observe.Invocation => Try({}, Observe.Error)
+	run! = |invocation|
+		match invocation {
+			ListOnly => Stdout.line!(query_list).map_err(|err| QueryFailed({ query: "--list", exit_code: 1, stderr: Str.inspect(err) }))
+			Inspect({ capture, reading }) => {
+				primary = check_file!(capture, CaptureNotFound(capture))?
+				captures = match reading {
+					Compare({ other }) => [primary, check_file!(other, CompareTargetNotFound(other))?]
+					_ => [primary]
+				}
+				write_queries!(captures)?
+				verify_capture!(capture, reading)?
+				for name in Observe.reading_files(reading) {
+					file = "${Observe.queries_dir}/${name}.sql"
+					args = Observe.sqlite_args({ capture, query_file: file, reading })
+					_ = run_sqlite!(Cmd.new("sqlite3").args(args.map(OsStr.from_str)).stdout(Inherit), name)?
+				}
+				Ok({})
+			}
+		}
+}
+
+query_list =
+	\\health         Is the capture complete, and what did recording cost?
+	\\summary        How long did ticks, turns, syncs and paints take?
+	\\slow_ticks     Which ticks were slow, and where did they spend time?
+	\\turns          Which handlers took the most time in total?
+	\\syncs          Which window updates did the most work?
+	\\effects        How long did effects wait, run and take to deliver?
+	\\workers        What work ran on other threads?
+	\\allocations    Where did allocations occur, and did the live heap grow?
+	\\transitions    Which model actions ran, and how often?
+	\\compare OTHER  How did timings and work change between captures?
+	\\--seq SEQ      What were the ten transitions before this sequence?
+
+check_file! : Str, Observe.Error => Try(Path.Path, Observe.Error)
+check_file! = |name, missing| {
+	path = Path.utf8(name)
+	# Resolve links so a directory reached through a link gets the same diagnostic.
+	resolved = Path.canonicalize!(path) ? |problem| match problem {
+		PathErr(NotFound, _) => missing
+		other => QueryFailed({ query: "open", exit_code: 1, stderr: Str.inspect(other) })
+	}
+	match Path.type!(resolved) {
+		Ok(IsFile) => Ok(resolved)
+		Ok(IsDir) => Err(CaptureIsDirectory(name))
+		Err(PathErr(NotFound, _)) => Err(missing)
+		other => Err(QueryFailed({ query: "open", exit_code: 1, stderr: "Could not read ${name} (${Str.inspect(other)})" }))
+	}
+}
+
+write_queries! : List(Path.Path) => Try({}, Observe.Error)
+write_queries! = |captures| {
+	dir = Path.utf8(Observe.queries_dir)
+	Path.create_all!(dir) ? |err| QueryFilesFailed(Str.inspect(err))
+	nonce = Random.seed_u64!() ? |err| QueryFilesFailed(Str.inspect(err))
+	for entry in Queries.all {
+		path = dir.join(entry.filename)
+		resolved = Path.canonicalize!(path)
+		if captures.any(|capture| resolved == Ok(capture)) {
+			return Err(QueryFilesFailed("The capture occupies ${path.display()}"))
+		}
+		if Path.read_utf8!(path) != Ok(entry.sql) {
+			# Publish each file atomically so simultaneous readers see all of its SQL.
+			temp = dir.join(".${entry.filename}.${nonce.to_str()}")
+			result = publish_query!(temp, path, entry.sql)
+			if result.is_err() {
+				_ = Path.delete!(temp)
+			}
+			result ? |err| QueryFilesFailed(Str.inspect(err))
+		}
+	}
+	Ok({})
+}
+
+publish_query! : Path.Path, Path.Path, Str => Try({}, _)
+publish_query! = |temp, path, sql| {
+	Path.write_utf8!(temp, sql)?
+	Path.rename!(temp, path)
+}
+
+## Check both schema versions before presenting any report. Missing metadata
+## and unreadable databases produce sqlite3's own error.
+verify_capture! : Str, Observe.Reading => Try({}, Observe.Error)
+verify_capture! = |capture, reading| {
+	primary = "SELECT COALESCE((SELECT value FROM main.metadata WHERE key='schema_version'), 'missing')"
+	(sql, expected, setup) = match reading {
+		Compare(_) => ("${primary} UNION ALL SELECT COALESCE((SELECT value FROM other.metadata WHERE key='schema_version'), 'missing');", "3\n3", Observe.setup_args(reading))
+		_ => ("${primary};", "3", [])
+	}
+	args = ["-batch", "-bail", "-readonly", "-noheader", "-list"].concat(setup).concat([Observe.file_arg(capture), sql])
+	output = run_sqlite!(Cmd.new("sqlite3").args(args.map(OsStr.from_str)), "schema_version")?
+	versions = Str.from_utf8_lossy(output.stdout_bytes).replace_each("\r\n", "\n").trim()
+	if versions != expected {
+		return Err(QueryFailed({ query: "schema_version", exit_code: 1, stderr: "Expected capture schema 3, found ${Str.join_with(versions.split_on("\n"), ", ")}" }))
+	}
+	Ok({})
+}
+
+run_sqlite! : Cmd.Command, Str => Try(Cmd.Output, Observe.Error)
+run_sqlite! = |command, query|
+	match command.run!() {
+		Err(CmdErr(StartFailed(NotFound, _))) => Err(SqliteMissing)
+		Err(CmdErr(err)) => Err(QueryFailed({ query, exit_code: 1, stderr: err.to_str() }))
+		Err(Interrupted) => Err(QueryFailed({ query, exit_code: 1, stderr: "Interrupted" }))
+		Ok(output) => match output.status {
+			Exited(0) => Ok(output)
+			Exited(exit_code) => Err(QueryFailed({ query, exit_code, stderr: Str.from_utf8_lossy(output.stderr_bytes).trim() }))
+			Signaled(signal) => Err(QueryFailed({ query, exit_code: 1, stderr: "Terminated by signal ${signal.to_str()}" }))
+		}
+	}

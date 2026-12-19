@@ -40,8 +40,8 @@ import src/Repo
 ##   (`Spec.parse`), on any system, demos (`(demo …)`) included.
 ## - `manual`: the chapter table, chapter headers, included chapters, task
 ##   examples and manual links (`manual --update` writes the index includes).
-## - `tool`: `cli/Bundle.roc` is what `scripts/src/Release.roc` generates for
-##   a checkout (`tool --update` writes it), the shared modules under
+## - `tool`: `cli/Bundle.roc` and `cli/Queries.roc` match what
+##   `scripts/src/Release.roc` generates (`tool --update` writes them), the shared modules under
 ##   `scripts/src/` match the tool's, `roc test` on the tool, and the
 ##   tool's variant selection tests.
 ## - `glue`: the committed glue in host/ is what `glue/SwiftGlue.roc`
@@ -241,9 +241,7 @@ fmt! = |colour| {
 	Ok(sources_fmt.concat(scripts))
 }
 
-## The tool app, `cli/`: its checked-in `Bundle.roc` is
-## current, its recorded-case rules are the scripts' own, and its `expect`s
-## pass. With `update`, write `cli/Bundle.roc` as generated.
+## Check the generated tool modules, the shared sources and the tool tests.
 tool! : Bool => Try(List(Str), _)
 tool! = |update| {
 	var $problems = []
@@ -255,6 +253,13 @@ tool! = |update| {
 	} else if Path.read_utf8!(Path.utf8("cli/Bundle.roc"))? != generated {
 		$problems = $problems.append("cli/Bundle.roc is not what scripts/src/Release.roc generates for this checkout (a file of ${Release.starter} may have been added, removed or changed): run `blueprint run check -- tool --update` and review the diff")
 	}
+	queries = Release.query_module(query_sources!()?)
+	if update {
+		Path.write_utf8!(Path.utf8("cli/Queries.roc"), queries)?
+		note!("wrote cli/Queries.roc")
+	} else if Path.read_utf8!(Path.utf8("cli/Queries.roc")) != Ok(queries) {
+		$problems = $problems.append("cli/Queries.roc differs from observatory/queries/: run `blueprint run check -- tool --update` and review the diff")
+	}
 	for name in Repo.shared_modules {
 		if Path.read_utf8!(Path.utf8("cli/${name}"))? != Path.read_utf8!(Path.utf8("scripts/src/${name}"))? {
 			$problems = $problems.append("scripts/src/${name} differs from cli/${name}, which it must copy byte for byte: change cli/${name}, then copy it over")
@@ -263,6 +268,16 @@ tool! = |update| {
 	$problems = $problems.concat(run!("roc", ["test", "cli/main.roc"])?)
 	$problems = $problems.concat(run!("python3", ["tests/tool/variants.py"])?)
 	Ok($problems.concat(run!("python3", ["tests/tool/platform_override.py"])?))
+}
+
+query_sources! : () => Try(List({ filename : Str, sql : Str }), _)
+query_sources! = || {
+	var $files = []
+	for path in tracked!(["observatory/queries"])?.keep_if(|path| path.ends_with(".sql")) {
+		sql = Path.read_utf8!(Path.utf8(path))?
+		$files = $files.append({ filename: path.drop_prefix("observatory/queries/"), sql })
+	}
+	Ok($files)
 }
 
 ## Every spec in examples, bench harnesses, fixture apps and matrix fixtures parses, with
@@ -769,12 +784,13 @@ capture_counter! = || {
 	report = Str.from_utf8_lossy(first.stderr_bytes)
 	turn_counts = report.split_on("\n").keep_if(|line| line.starts_with("  turn ")).map(|line| line.drop_prefix("  turn ").trim().split_on(" ").first() ?? "")
 	count = turn_counts.first() ?? ""
-	if turn_counts.len() != 1 or !U64.from_str(count).is_ok() or !report.contains("\n  status        complete\n") or !report.ends_with("  See docs/observatory.adoc to query it.\n") {
+	if turn_counts.len() != 1 or !U64.from_str(count).is_ok() or !report.contains("\n  status        complete\n") or !report.ends_with("  Run `roc run macos observe CAPTURE` to read it.\n") {
 		$problems = $problems.append("the counter's exit summary was incomplete: ${report}")
 	}
 	if read.status != Exited(0) or Str.from_utf8_lossy(read.stdout_bytes) != "ok\ncomplete\nwait\n1\n4\n0\n${count}\n" {
 		$problems = $problems.append("unexpected counter capture ${path}: ${Str.from_utf8_lossy(read.stdout_bytes)}${Str.from_utf8_lossy(read.stderr_bytes)}")
 	}
+	$problems = $problems.concat(check_capture_queries!(path)?)
 	if $problems.is_empty() {
 		for suffix in ["-shm", "-wal", ""] {
 			file = Path.utf8("${path}${suffix}")
@@ -783,6 +799,54 @@ capture_counter! = || {
 			}
 		}
 		note!("PASS counter observatory capture and refusal to overwrite it")
+	}
+	Ok($problems)
+}
+
+## Read the driven capture with each SQL file. SQLite echoes the two .dbconfig
+## changes before the query's output, so check the actual column headers.
+check_capture_queries! : Str => Try(List(Str), _)
+check_capture_queries! = |capture| {
+	files = query_sources!()?
+	var $problems = []
+	for { filename, .. } in files {
+		setup = match filename {
+			"compare.sql" => ["-cmd", "ATTACH '${capture.replace_each("'", "''")}' AS other"]
+			"transition_at.sql" => ["-cmd", ".parameter set @seq 10"]
+			_ => []
+		}
+		args = ["-batch", "-bail", "-readonly", "-header", "-list", "-cmd", ".dbconfig dqs_dml off", "-cmd", ".dbconfig dqs_ddl off"]
+			.concat(setup)
+			.concat([capture, ".read observatory/queries/${filename}"])
+		output = Cmd.new("sqlite3").args(args.map(OsStr.from_str)).run!()?
+		report = Str.from_utf8_lossy(output.stdout_bytes).split_on("\n").drop_first(2)
+		has_evidence = report.any(
+			|line| {
+				columns = line.split_on("|")
+				columns.contains("evidence_status") and columns.contains("evidence_reason")
+			},
+		)
+		if output.status != Exited(0) or !output.stderr_bytes.is_empty() or !has_evidence {
+			$problems = $problems.append("observatory query ${filename} failed against ${capture}: ${Str.from_utf8_lossy(output.stderr_bytes)}")
+		}
+	}
+	$problems = $problems.concat(run!("python3", ["tests/tool/observe_queries.py", capture])?)
+	# The strict reads above exercise the SQL sources. The app tool exercises
+	# the generated Roc strings and verifies that it wrote the same bytes.
+	root = Env.cwd!()?.display()
+	work = Path.utf8("${root}/build/query-pack")
+	Path.create_all!(work)?
+	reading = Cmd.new("roc").cwd(work).args(["${root}/cli/main.roc", "--", "observe", capture, "turns"].map(OsStr.from_str)).run!()?
+	if reading.status != Exited(0) or !Str.from_utf8_lossy(reading.stdout_bytes).contains("evidence_status") {
+		$problems = $problems.append("the app tool could not read Counter's capture: ${Str.from_utf8_lossy(reading.stderr_bytes)}")
+	}
+	for { filename, sql } in files {
+		if Path.read_utf8!(work.join(".macos/observatory/queries/${filename}")) != Ok(sql) {
+			$problems = $problems.append("the app tool materialized different SQL for ${filename}")
+		}
+	}
+	if $problems.is_empty() {
+		note!("PASS ${files.len().to_str()} observatory queries with double-quoted string literals disabled")
 	}
 	Ok($problems)
 }

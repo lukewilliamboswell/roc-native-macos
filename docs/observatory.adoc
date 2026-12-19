@@ -26,25 +26,9 @@ roc run macos dev --observe
 ----
 
 Contacts starts with a generated directory. Type `ada` in *Search names
-and cities*, select *Ada A. Liskov*, then quit with Command-Q. Copy the
-path printed on standard error into the command below. The path is printed
-once at startup and again after a clean shutdown.
-
-[source,shell]
-----
-sqlite3 -header -column '/path/to/capture.db' '
-  SELECT t.id AS tick, r.id AS turn, r.kind, r.node, r.handler,
-         round(r.engine_ns / 1000000.0, 3) AS roc_ms,
-         round(r.apply_ns / 1000000.0, 3) AS apply_ms,
-         r.command_bytes
-  FROM turns AS r JOIN ticks AS t ON t.id = r.tick_id
-  ORDER BY r.end_ns - r.start_ns DESC LIMIT 10;'
-----
-
-Look for `event` rows with the same node and handler. Compare `roc_ms`
-with `apply_ms` and the command bytes. To include the window's update,
-look up `sync_ns` for that tick. It already includes `layout_ns`. A tick
-can contain several turns and share one layout pass among them.
+and cities*, select *Ada A. Liskov*, then quit with Command-Q. The
+recorder prints the capture path at startup and again after a clean
+shutdown. Use that path in the commands below.
 
 To pick the output name in advance, start with a fresh path in an existing
 directory. The xref:tool.adoc#recording-options[recording settings] apply
@@ -78,8 +62,9 @@ buffers and other memory outside that heap.
 Read `p50` for the typical duration and `p95` for the duration that covers
 95% of the recorded operations. A high `max` might come from launching the
 app, filtering the directory or opening a contact. Look at `slowest turn`.
-For an `event`, use its node and handler to find the matching rows in the
-query above. A `mount` measures startup. The
+For an `event`, use its node and handler to find the matching rows in
+xref:observatory.adoc#find-the-slowest-handler[Find the slowest handler].
+A `mount` measures startup. The
 xref:captures.adoc#exit-summary[exit summary reference] gives the source
 of each number.
 
@@ -92,24 +77,59 @@ records were lost.
 
 [source,shell]
 ----
-sqlite3 -header -column build/contacts.db <<'SQL'
-  SELECT key, value FROM metadata
-    WHERE key IN ('final_state', 'clean_shutdown', 'pressure', 'stopped_seq');
-  SELECT family, status, dropped, reason FROM measurement_status ORDER BY family;
-  SELECT seq_start, seq_end, family, dropped FROM gaps ORDER BY seq_start;
-SQL
+roc run macos observe build/contacts.db
 ----
 
-For a whole-session comparison, look for `complete`, a clean shutdown
-of `1` and a `complete` row for each family the query needs. Check `gaps`
-even on a clean shutdown. A partial result can still explain one slow
-operation, but an absent row cannot tell you that a handler never ran.
-A status of `not_recorded` or `unavailable` explains an empty table.
+The first report shows the session outcome and losses. Check for
+`complete` in the family rows your query uses. A partial result can
+still explain one slow operation. `not known` means the corresponding
+measurements are missing or unavailable. The summary that follows
+shows timing percentiles for the work the recorder saw.
 
 When `pressure` is `wait`, time spent waiting for the writer counts
 toward the timings. Keep captures from the same pressure mode together.
 See xref:captures.adoc#capture-metadata[the capture reference] for the
 other endings and the units used by each table.
+
+[#find-the-slowest-handler]
+== Find the slowest handler
+// stage: examples
+
+Read the Contacts capture from xref:observatory.adoc#record-a-session[Record a session]
+with the `turns` query. Use the printed path if the recorder chose the name.
+
+[source,shell]
+----
+roc run macos observe build/contacts.db turns
+----
+
+The first table groups turns by `kind`, `node` and `handler`, ordered by
+`total_ms`. Look at the leading `event` rows for the search and selection
+handlers. To isolate the search, record another run that stops after
+typing `ada`. Read `turns` to see how often that handler ran, its share
+of total turn time in `pct_of_turn_time`, and how many `command_bytes`
+it produced. Run `slow_ticks` to include window work that can be shared
+by several turns.
+
+[#compare-two-captures]
+== Compare two captures
+// stage: examples
+
+Record the same Contacts search and selection in two versions of the
+app. Use the same recording detail and pressure and give each run a
+separate output path, such as `build/contacts-before.db` and
+`build/contacts-after.db`. After both apps quit, run this command.
+
+[source,shell]
+----
+roc run macos observe build/contacts-before.db compare build/contacts-after.db
+----
+
+Use `change` and `change_pct` to see where percentile timings and work
+counts moved. Check `evidence_reason` for the families available on
+each side. The last table groups changes by kind, node and handler.
+Use `turns` on each capture to read the groups separately if a source
+change moved the handler to a different node or handler number.
 
 [#find-allocating-handlers]
 == Find which handler allocates
@@ -159,6 +179,8 @@ use usable bytes. When the handler calls one logic function, repeat with
 larger input to see whether the difference in calls stays constant.
 
 The xref:captures.adoc#capture-transitions[transitions table] records
-instrumented host state machines. Use a lossless capture and
-xref:checking.adoc#validate-a-model-from-real-runs[validate the model]
+instrumented host state machines. Run `roc run macos observe CAPTURE transitions`
+for counts by model instance and action, or `roc run macos observe CAPTURE --seq SEQ`
+to see the ten transitions before a sequence named by the validator.
+Use a lossless capture and xref:checking.adoc#validate-a-model-from-real-runs[validate the model]
 to check the order of actions and resulting state.

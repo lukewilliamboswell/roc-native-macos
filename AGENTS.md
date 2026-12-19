@@ -54,6 +54,8 @@ with Node.js 18 or later and `npm ci --prefix models`.
   - `cli/Bundle.roc`, which embeds the starter as `init`'s scaffold:
     `blueprint run check -- tool --update`. The scaffold omits lines
     that mark the start or end of a manual listing.
+  - `cli/Queries.roc`, which embeds the observatory query pack from
+    `observatory/queries/`: `blueprint run check -- tool --update`;
   - the chapter includes in `docs/index.adoc` from the chapter table
     and the files present, via `blueprint run check -- manual --update`;
   - `scripts/src/{BuildProfile,Icon,Meta,Spec,SpecRun}.roc` are byte-identical copies of

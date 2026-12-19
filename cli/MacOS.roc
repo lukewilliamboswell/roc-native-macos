@@ -5,6 +5,7 @@ import App
 import Bundle
 import Cases
 import Command
+import ObserveRun
 import Init
 import Star
 import Ci
@@ -91,6 +92,7 @@ MacOS :: [].{
 			}
 			Dev({ override, observing }) => App.dev!(override, observing)
 			Test(chosen) => Cases.run!(chosen)
+			Observe(chosen) => ObserveRun.run!(chosen).map_err(|problem| ObserveFailed(problem))
 			Star(chosen) => Star.run!(chosen)
 			Package(chosen) => match VariantFiles.select!(PackageCmd, chosen.config) {
 				Ok(selection) => Package.run!(chosen, Package.environment!(), selection).map_ok(|_| {})
@@ -114,6 +116,7 @@ MacOS :: [].{
 		\\  ${Command.tool_name} dev              Start it with roc src/main.roc, which reloads it as you save.
 		\\  ${Command.tool_name} test [NAME...]   Run its expect tests, then all or selected specs.
 		\\  ${Command.tool_name} test --check     Check its source, expects, metadata, icon and specs on any system.
+		\\  ${Command.tool_name} observe CAPTURE  Read a SQLite capture and report its health and timings.
 		\\  ${Command.tool_name} star [--check]   Run its roc-star suites under tests/star/.
 		\\  ${Command.tool_name} package          Build it, sign it and zip it, as dist/<name>-<version>.zip.
 		\\  ${Command.tool_name} ci package       Package it in CI, signing it as the secrets allow.
@@ -301,6 +304,14 @@ MacOS :: [].{
 				\\--skip-expects), validates macos.json and the icon, then parses the selected
 				\\specs. It stops at the first failing stage. A directory-wide check includes
 				\\(demo "name" ...) recordings. Leave demo names off the command line.
+			"observe" =>
+				\\Usage: ${Command.tool_name} observe CAPTURE [QUERY | compare OTHER | --seq SEQ]
+				\\       ${Command.tool_name} observe --list
+				\\
+				\\Read a finished observatory capture with sqlite3 on PATH.
+				\\With no query, print recording health followed by timing percentiles.
+				\\Use --seq SEQ to see the ten transitions before a sequence number.
+				\\The SQL files are written to .macos/observatory/queries/.
 			"star" =>
 				\\Check pure Roc with the app's roc-star suites.
 				\\

@@ -44,7 +44,7 @@ enum ObserveSummaryTests {
     private static let prefix = "roc-native-macos: observatory capture saved\n  file          /capture.db\n" +
         "  recorded      29.1 s, standard detail, 22 rows, 1.0 MiB\n"
     private static let header = prefix + "  status        complete\n"
-    private static let link = "  See docs/observatory.adoc to query it.\n"
+    private static let link = "  Run `roc run macos observe CAPTURE` to read it.\n"
     private static let tick = "\n             count        p50        p95        max\n" +
         "  tick          20   10.00 ms   19.00 ms   20.00 ms\n"
     private static let table = tick + "  turn           2   67.05 ms   67.05 ms   67.05 ms\n" +
