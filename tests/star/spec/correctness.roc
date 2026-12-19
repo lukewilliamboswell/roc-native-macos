@@ -7,7 +7,7 @@ import star.Fuzz
 import star.Star
 import tool.Spec
 
-target = Star.suite([parse_text, read_output, lower_fields, update_from_run])
+target = Star.suite([parse_text, read_output, lower_fields, update_from_run, report_bounds])
 
 ## Any text produces a non-empty spec or a diagnostic at a source position.
 parse_text = Fuzz.target_with({
@@ -138,9 +138,9 @@ update_from_run = Fuzz.target_with({
 		run = Spec.read_run("@1 obs\n|${observed}\n@2 obs\n|heap allocations 100\n@3 obs\n|heap allocations ${actual.to_str()}\n@done\n")
 		match Spec.parse(source) {
 			Ok(parsed) => {
-				updated = Spec.update(source, parsed, run)
+				updated = Spec.update(source, parsed, run, Judged)
 				expected_end = "${suffix}${(actual - 100).to_str()})))\n"
-				if updated.starts_with(prefix) and updated.ends_with(expected_end) and Spec.parse(updated).map_ok(|p| Spec.judge(p, run)) == Ok([]) {
+				if updated.starts_with(prefix) and updated.ends_with(expected_end) and Spec.parse(updated).map_ok(|p| Spec.judge(p, run, Judged).problems) == Ok([]) {
 					Fuzz.keep
 				} else {
 					crash "Spec.update did not record a dump and allocation bound that pass judging"
@@ -156,11 +156,39 @@ update_from_run = Fuzz.target_with({
 	],
 })
 
+## Reporting heap bounds keeps the same failures for work counters and live allocations.
+report_bounds = Fuzz.target_with({
+	name: "spec-report-bounds",
+	generator: Fuzz.map2(Fuzz.u64_in(0, 40), Fuzz.u64_in(0, 1), |allocations, turns| { allocations, turns }),
+	test: |{ allocations, turns }| {
+		source = "(test \"bounds\" (steps (expect-allocations-at-most 20) (expect-metric-delta-at-most turns 0) (expect-no-new-live-allocations)))"
+		work = "1f000000${Str.repeat("0000000000000000", 30)}0${turns.to_str()}00000000000000"
+		run = Spec.read_run("@1 obs\n|heap allocations ${allocations.to_str()}\n@2 obs\n|work ${work}\n@3 obs\n|heap allocations ${allocations.to_str()}\n@done\n")
+		match Spec.parse(source) {
+			Ok(parsed) => {
+				judged = Spec.judge(parsed, run, Judged)
+				reported = Spec.judge(parsed, run, Reported(Dev))
+				if reported.reported.len() == 1 and reported.problems == judged.problems.drop_if(|problem| reported.reported.any(|bound| bound.pos == problem.pos)) {
+					Fuzz.keep
+				} else {
+					crash "Spec.judge changed failures outside the reported allocation bound"
+				}
+			}
+			Err(problem) => crash problem.message
+		}
+	},
+	show: Str.inspect,
+	examples: [
+		Fuzz.example({ name: "over-the-bound", revision: "1", make: || { allocations: 21, turns: 1 } }),
+		Fuzz.example({ name: "at-the-bound", revision: "1", make: || { allocations: 20, turns: 0 } }),
+	],
+})
+
 ## Judging finds observations by step, keeps the first of any duplicates, and reports a missing one.
 expect {
 	source = "(test \"judge\" (steps (expect-visible (button \"A\")) (expect-visible (button \"B\")) (expect-visible (button \"C\"))))"
 	run = Spec.read_run("@18446744073709551615 obs\n|count 0\n@2 obs\n|count 1\n@0 obs\n|count 0\n@1 obs\n|count 1\n@2 obs\n|count 0\n@done\n")
-	Spec.parse(source).map_ok(|p| Spec.judge(p, run).map(|problem| problem.message))
+	Spec.parse(source).map_ok(|p| Spec.judge(p, run, Judged).problems.map(|problem| problem.message))
 		== Ok(["expected an observation of this step, saw none: the host printed nothing for it"])
 }
 
@@ -168,7 +196,7 @@ expect {
 expect {
 	source = "(test \"x\" (steps (expect-dump (window ; )\n  (text \"old\")))\n  (expect-allocations-at-most +90))) ; keep\n"
 	run = Spec.read_run("@1 obs\n|(window (text \"new\"))\n@2 obs\n|heap allocations 5\n@done\n")
-	Spec.parse(source).map_ok(|p| Spec.update(source, p, run))
+	Spec.parse(source).map_ok(|p| Spec.update(source, p, run, Judged))
 		== Ok("(test \"x\" (steps (expect-dump (window (text \"new\")))\n  (expect-allocations-at-most 5))) ; keep\n")
 }
 
@@ -191,8 +219,8 @@ expect {
 	too_deep = Spec.read_run("@1 obs\n|${deep_tree(256)}\n@done\n")
 	match Spec.parse(deep_spec(tree)) {
 		Ok(parsed) =>
-			Spec.judge(parsed, at_limit).is_empty()
-				and match Spec.judge(parsed, too_deep) {
+			Spec.judge(parsed, at_limit, Judged).problems.is_empty()
+				and match Spec.judge(parsed, too_deep, Judged).problems {
 					[{ message, .. }] => message.starts_with("expected a view tree, saw something unreadable (lists may nest at most 128 levels)")
 					_ => Bool.False
 				}
@@ -207,7 +235,7 @@ expect {
 	fits = Spec.read_run("@1 obs\n|${tree}\n@done\n")
 	over_limit = Spec.read_run("@1 obs\n|${deep_tree(124)}\n@done\n")
 	match Spec.parse(source) {
-		Ok(parsed) => Spec.update(source, parsed, fits) == deep_spec(tree) and Spec.update(source, parsed, over_limit) == source
+		Ok(parsed) => Spec.update(source, parsed, fits, Judged) == deep_spec(tree) and Spec.update(source, parsed, over_limit, Judged) == source
 		Err(_) => Bool.False
 	}
 }
@@ -238,7 +266,7 @@ expect {
 	source = "(test \"requests\" (steps (expect-request 7 :url \"/first\") (expect-request 7 :url \"/wanted\")))"
 	lines = "|request 7 url /too-early\n|effect 7 http pending 0\n|request 7 url /first\n|effect 7 timer pending 200\n|request 2 url /other-effect\n|request 7 url /later\n"
 	run = Spec.read_run("@1 obs\n${lines}@2 obs\n${lines}@done\n")
-	Spec.parse(source).map_ok(|parsed| Spec.judge(parsed, run).map(|problem| problem.message))
+	Spec.parse(source).map_ok(|parsed| Spec.judge(parsed, run, Judged).problems.map(|problem| problem.message))
 		== Ok(["expected request #7 to have :url \"/wanted\", saw :url \"/first\" :url \"/later\""])
 }
 
@@ -246,7 +274,7 @@ expect {
 expect {
 	source = "(test \"x\" (steps (expect-dump (window))))"
 	run = Spec.read_run("@1 obs\n|(window) ; trailing\n@done\n")
-	Spec.parse(source).map_ok(|parsed| Spec.update(source, parsed, run)) == Ok(source)
+	Spec.parse(source).map_ok(|parsed| Spec.update(source, parsed, run, Judged)) == Ok(source)
 }
 
 ## Updating keeps internal comments, whitespace and escaped strings in the observed expression.
@@ -254,6 +282,6 @@ expect {
 	source = "(test \"x\" (steps\n  (expect-dump _)\n  (reload)))\n"
 	run = Spec.read_run("@1 obs\n| ; outside\n| (window ; internal (\"\n|    (vstack (text \"café ; \\\" ( )\")  ))  ; outside too\n| ; after\n@done\n")
 	expected = "(test \"x\" (steps\n  (expect-dump (window ; internal (\"\n                   (vstack (text \"café ; \\\" ( )\")  )))\n  (reload)))\n"
-	Spec.parse(source).map_ok(|parsed| Spec.update(source, parsed, run)) == Ok(expected)
-		and Spec.parse(expected).map_ok(|parsed| Spec.judge(parsed, run)) == Ok([])
+	Spec.parse(source).map_ok(|parsed| Spec.update(source, parsed, run, Judged)) == Ok(expected)
+		and Spec.parse(expected).map_ok(|parsed| Spec.judge(parsed, run, Judged).problems) == Ok([])
 }

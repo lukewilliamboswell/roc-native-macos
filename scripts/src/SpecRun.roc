@@ -21,9 +21,9 @@ SpecRun := [].{
 
 	## How to run it: the program, the app's directory it runs from, the
 	## spec's path relative to that directory, whether to rewrite its dumps
-	## and bounds, whether only to report what it measured, and the
-	## program's arguments and extra environment.
-	Run : { program : Str, dir : Str, spec : Str, update : Bool, metrics : Bool, args : List(Str), env : List((Str, Str)) }
+	## and bounds, which bounds are judged, and whether to only measure.
+	## It can also set the program's arguments and extra environment.
+	Run : { program : Str, dir : Str, spec : Str, update : Bool, bounds : Spec.Bounds, metrics : Bool, args : List(Str), env : List((Str, Str)) }
 
 	## Parse a spec file, for `--check`: its problem as `file:line:col: …`.
 	check! : Str, Str => Try({}, Str)
@@ -35,13 +35,16 @@ SpecRun := [].{
 		}
 	}
 
-	run! : Run => Try(Outcome, _)
-	run! = |{ program, dir, spec, update, metrics, args, env }| {
+	## The result of the run and the measurements of any bounds it did not judge.
+	Result : { outcome : Outcome, reported : List(Str) }
+
+	run! : Run => Try(Result, _)
+	run! = |{ program, dir, spec, update, bounds, metrics, args, env }| {
 		path = Path.utf8("${dir}/${spec}")
 		source = Path.read_utf8!(path)?
 		parsed = match Spec.parse(source) {
 			Ok(p) => p
-			Err(problem) => return Ok(Failed([SpecRun.located(spec, problem)]))
+			Err(problem) => return Ok({ outcome: Failed([SpecRun.located(spec, problem)]), reported: [] })
 		}
 		command = Cmd.new(OsStr.from_str(program))
 			.args(args.map(OsStr.from_str))
@@ -53,16 +56,16 @@ SpecRun := [].{
 			.timeout(Duration.seconds(120))
 		output = match command.run!() {
 			Ok(done) => done
-			Err(CmdErr(error)) => return Ok(Failed(["${spec}: the app did not finish: ${Str.inspect(error)}"]))
-			Err(Interrupted) => return Ok(Failed(["${spec}: interrupted"]))
+			Err(CmdErr(error)) => return Ok({ outcome: Failed(["${spec}: the app did not finish: ${Str.inspect(error)}"]), reported: [] })
+			Err(Interrupted) => return Ok({ outcome: Failed(["${spec}: interrupted"]), reported: [] })
 		}
 		printed = SpecRun.portable(Str.from_utf8_lossy(output.stdout_bytes), dir, "<app>")
 		run = Spec.read_run(printed)
 		if metrics {
-			return Ok(Measured(Spec.measure(parsed, run).map(|{ pos, text }| SpecRun.located(spec, { pos, message: text }))))
+			return Ok({ outcome: Measured(Spec.measure(parsed, run).map(|{ pos, text }| SpecRun.located(spec, { pos, message: text }))), reported: [] })
 		}
 		(judged, wrote) = if update {
-			rewritten = Spec.update(source, parsed, run)
+			rewritten = Spec.update(source, parsed, run, bounds)
 			if rewritten == source {
 				(parsed, Bool.False)
 			} else {
@@ -71,24 +74,25 @@ SpecRun := [].{
 						Path.write_utf8!(path, rewritten)?
 						(again, Bool.True)
 					}
-					Err(problem) => return Ok(Failed([SpecRun.located(spec, { ..problem, message: "could not record the updated spec because ${problem.message}" })]))
+					Err(problem) => return Ok({ outcome: Failed([SpecRun.located(spec, { ..problem, message: "could not record the updated spec because ${problem.message}" })]), reported: [] })
 				}
 			}
 		} else {
 			(parsed, Bool.False)
 		}
-		problems = Spec.judge(judged, run).map(|problem| SpecRun.located(spec, problem))
+		{ problems, reported } = Spec.judge(judged, run, bounds)
 		stopped = match output.status {
 			Exited(0) => []
 			Exited(code) => ["${spec}: the app exited with code ${code.to_str()}"]
 			Signaled(signal) => ["${spec}: the app stopped on signal ${signal.to_str()}"]
 		}
-		all = problems.concat(stopped)
-		if all.is_empty() {
-			Ok(if (wrote) Updated else Passed)
+		all = problems.map(|problem| SpecRun.located(spec, problem)).concat(stopped)
+		outcome = if all.is_empty() {
+			if (wrote) Updated else Passed
 		} else {
-			Ok(Failed(all.concat(SpecRun.tail(Str.from_utf8_lossy(output.stderr_bytes)))))
+			Failed(all.concat(SpecRun.tail(Str.from_utf8_lossy(output.stderr_bytes))))
 		}
+		Ok({ outcome, reported: reported.map(|line| SpecRun.located(spec, line)) })
 	}
 
 	## What the host printed with the absolute path `root` (where the spec

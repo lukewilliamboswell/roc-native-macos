@@ -19,7 +19,7 @@ and `macos.json`:
 | `roc macos.roc build` | build `<name>.app`, universal, on any system; `--target arm64mac` or `--target x64mac` builds it for that Mac alone
 | `roc macos.roc run` | build the app and start it, on a Mac; it takes `--target` as `build` does
 | `roc macos.roc dev` | start the app with `roc src/main.roc`, which reloads it as you save, on a Mac; no `.app`, so `macos.json` and the icon do not apply (xref:develop.adoc#hot-reloading[Hot reloading])
-| `roc macos.roc test` | run the app's `expect` tests (`roc test src/main.roc`, on any system), then build the app for this Mac and run its specs, `tests/specs/*.scm` but its demos, on a Mac; `--update` rewrites their dumps with what the app shows now and lowers their allocation bounds, `--metrics` prints what each measured, and `--check` parses them on any system
+| `roc macos.roc test` | run the app's `expect` tests (`roc test src/main.roc`, on any system), then build the app for this Mac and run its specs, `tests/specs/*.scm` but its demos, on a Mac; `--update` rewrites their dumps with what the app shows now and lowers their allocation bounds in the `speed` profile, `--metrics` prints what each measured, and `--check` parses them on any system
 | `roc macos.roc star` | run the app's roc-star suites on Apple silicon Macs, Linux x64 or Windows x64. On Intel Macs, run `roc check` and `roc test` on both suite files. See xref:test.adoc#fuzz-the-logic[Check the logic with roc-star].
 | `roc macos.roc package` | build the app, sign it and zip it as `dist/<name>-<version>.zip`, on any system; `--sign` and `--notarize` sign it with a Developer ID, and `--target` packages one Mac's build as `dist/<name>-<version>-<target>.zip` (see xref:ship.adoc#ship-your-app[Ship your app])
 | `roc macos.roc ci package`, `ci release` | what the release workflow runs: package the app as the secrets allow, and attach the zip to the pushed tag's GitHub release (see xref:ship.adoc#automate[Let GitHub release it])
@@ -51,11 +51,53 @@ Apple silicon Mac runs an `x64mac` build under Rosetta; an Intel Mac cannot
 run an `arm64mac` one. `test` and `dev` build the program for the Mac they
 run on alone.
 
-For now the tool builds with `roc build --opt=size`, not Roc's default
-`--opt=speed`. Today's Roc nightlies take minutes, and many gigabytes of
-memory, to specialize an app whose store has many cells written by many
-handlers, as the starter's is; `--opt=size` builds it in seconds. The
-default returns when Roc fixes it.
+[#build-profiles]
+== Build profiles
+
+`build`, `run`, `test`, `package` and `ci package` accept
+`--profile dev|size|speed`. The build log shows the profile and its Roc
+flags.
+
+[cols="1,2,3",options="header"]
+|===
+| Profile | Roc build flags | Default commands
+
+| `dev` | `--opt=dev` | `run`, `test`
+| `size` | `--opt=size` | Choose explicitly for a smaller program
+| `speed` | `--opt=speed --specialize=no` | `build`, `package`, `ci package`
+|===
+
+`dev` the command runs `roc src/main.roc` for hot reloading, using Roc's
+development backend. The command takes no flags. `test --check` parses
+specs without a build.
+
+The `speed` profile uses LLVM's speed optimizations. It disables Roc's
+lambda-set specialization because that pass can take several minutes
+and gigabytes of memory on an app with a large store, such as the starter.
+Use `--profile size` if you encounter a problem with a speed build.
+
+The standalone reproducer uses 64 Roc Signals cells and 64 handlers.
+Before removing the workaround, compare speed build times with both
+`--specialize` settings at N = 64 on a released Roc compiler. Remove
+`--specialize=no` once those timings are comparable and record the
+speed allocation bounds again. The reproducer is in
+https://github.com/roc-lang/roc/issues/13412[roc-lang/roc#13412] and
+https://github.com/roc-lang/roc/issues/13413[roc-lang/roc#13413].
+
+On an Apple silicon Mac with Roc 0.1.0 and its cache disabled, the
+0.0.3 starter's single-target Apple silicon builds took about 3 seconds
+and 0.6 GB of peak memory for `dev`, 14 seconds and 1.3 GB for `size`,
+and 27 seconds and 1.4 GB for `speed`. The respective executables
+were 17.7 MB, 5.0 MB and 6.9 MB.
+With specialization enabled, the speed build was still running when
+stopped after five minutes. To measure specialization on the starter,
+run this from its app directory and compare with an additional
+`--specialize=no`.
+
+[source,sh]
+----
+roc build src/main.roc --target=arm64mac --opt=speed --no-cache
+----
 
 [#metadata]
 == `macos.json`

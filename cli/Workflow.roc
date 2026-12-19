@@ -6,7 +6,7 @@ import Bundle
 ## examples), then packages the app on Linux, signed and notarized when the
 ## repository has the secrets, and attaches the zip to the tag's release.
 ##
-## Every step that does something is one `roc macos.roc` command (`test`,
+## Every step that does something is one `roc macos.roc` command (`test --profile speed`,
 ## `star --check`, `ci package`, `ci release`; `Ci` decides what each
 ## does), so the workflow holds no script. It works with no secrets at all, packaging the
 ## app sealed ad hoc, so `init` writes it for every app. Every action is
@@ -91,7 +91,7 @@ Workflow := [].{
 		\\${checkout}
 		\\      - name: Test
 		\\        working-directory: \${{ env.APP_DIR }}
-		\\        run: roc macos.roc test
+		\\        run: roc macos.roc test --profile speed
 		\\      # The correctness suite's declared examples, when the app has tests/star/correctness.roc.
 		\\      - name: Check declared examples
 		\\        if: hashFiles(format('{0}/tests/star/correctness.roc', env.APP_DIR)) != ''
@@ -177,7 +177,7 @@ expect {
 		and text.contains("          MACOS_SIGN_P12_BASE64: ${"$"}{{ secrets.MACOS_SIGN_P12_BASE64 }}\n")
 		and lines.keep_if(|line| line.contains("secrets.")).all(|line| line.trim().starts_with("MACOS_"))
 		and lines.keep_if(|line| line.trim().starts_with("- uses:")).all(|line| line.split_on("@").last().map_ok(|pin| (pin.split_on(" ").first() ?? "").count_utf8_bytes()) == Ok(40))
-		and runs.map(|line| line.trim()) == ["run: roc macos.roc test", "run: roc macos.roc star --check", "run: roc macos.roc ci package", "run: roc macos.roc ci release"]
+		and runs.map(|line| line.trim()) == ["run: roc macos.roc test --profile speed", "run: roc macos.roc star --check", "run: roc macos.roc ci package", "run: roc macos.roc ci release"]
 		and !text.contains("run: |")
 }
 

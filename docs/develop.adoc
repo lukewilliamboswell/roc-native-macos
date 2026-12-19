@@ -102,6 +102,20 @@ belongs in the app header alone.
 |===
 // end-package-pins
 
+[#choose-a-build-profile]
+== Choose a build profile
+// stage: bundle
+
+Use `roc macos.roc run` to build a `.app` and start it with the fast
+`dev` profile. `roc macos.roc test` uses the same profile for a quick
+spec run. To check the behavior and allocation bounds of a release build,
+run `roc macos.roc test --profile speed`. The `speed` profile is the default
+for `build`, `package` and `ci package`.
+
+To build a smaller executable, run `roc macos.roc build --profile size`.
+See xref:tool.adoc#build-profiles[Build profiles] for the compiler flags and
+measured build costs.
+
 [#gotchas]
 == Recover from common mistakes
 // stage: test

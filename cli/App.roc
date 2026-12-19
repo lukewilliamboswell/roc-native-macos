@@ -4,6 +4,7 @@ import cli.OsStr
 import cli.Path
 import cli.Stdout
 import cli.System
+import BuildProfile
 import Command
 import Icon
 import Meta
@@ -41,11 +42,11 @@ App := [].{
 	entry_of : Bool -> Try(Str, [NoMainRoc])
 	entry_of = |exists| if (exists) Ok(App.nested_entry) else Err(NoMainRoc)
 
-	## A universal program or a thin Mac build.
-	Build : Command.BuildMode
+	## What Mac to build for and how Roc compiles it.
+	Build : { how : Command.BuildMode, profile : BuildProfile.Profile }
 
 	## The Macs a build is for, in a sentence.
-	built_for : Build -> Str
+	built_for : Command.BuildMode -> Str
 	built_for = |how|
 		match how {
 			Native(target) => App.target_name(target)
@@ -55,7 +56,7 @@ App := [].{
 	## Whether a Mac whose own target is `own` runs a build: Apple silicon
 	## runs every build (an Intel one under Rosetta), and an Intel Mac all but
 	## an Apple silicon one.
-	runs_on : Build, Str -> Bool
+	runs_on : Command.BuildMode, Str -> Bool
 	runs_on = |how, own|
 		match how {
 			Native("arm64mac") => own == "arm64mac"
@@ -66,7 +67,7 @@ App := [].{
 	## this Mac's own target (`Native`), which `test` runs, or for every Mac
 	## (`Universal`), which `build` and `run` put in `<name>.app`.
 	compile! : Build => Try({ name : Str, program : Str }, _)
-	compile! = |how| {
+	compile! = |{ how, profile }| {
 		entry = App.entry!()?
 		if !Cmd.check_available!("roc") {
 			return Err(RocMissing)
@@ -80,12 +81,12 @@ App := [].{
 			Path.delete!(Path.utf8(program))?
 		}
 		match how {
-			Native(target) => App.build_for!(entry, target, program)?
+			Native(target) => App.build_for!(entry, target, program, profile)?
 			Universal => {
 				var $slices = []
 				for target in Command.mac_targets {
 					thin = "${App.work}/${name}-${target}"
-					App.build_for!(entry, target, thin)?
+					App.build_for!(entry, target, thin, profile)?
 					$slices = $slices.append(thin)
 				}
 				var $bytes = []
@@ -104,27 +105,13 @@ App := [].{
 		Ok({ name, program })
 	}
 
-	## The optimisation every `build`, `run` and `package` asks Roc for.
-	##
-	## TODO(slow-lambda-sets): RESTORE THE DEFAULT `--opt=speed` BUILD.
-	## This is a workaround, not a choice. Roc's lambda-set specialization,
-	## which `--opt=speed` runs, grows superlinearly with a store's cells
-	## times its handlers: the starter takes 10–15 minutes and 22 GB to build
-	## that way, and 23 s with `--opt=size` (reproducer, not yet filed
-	## upstream:
-	## https://gist.github.com/lukewilliamboswell/8f80530bc6bfd7306a80f6682212a4d1).
-	## When a Roc nightly builds that reproducer at N = 64 in about the
-	## `--specialize=no` time, delete this and build with the default again,
-	## here and in `scripts/` (grep for `slow-lambda-sets`).
-	build_opt : Str
-	build_opt = "--opt=size"
-
-	## `roc build` the app's root module, `entry`, for one target into
-	## `program`, with `build_opt`.
-	build_for! : Str, Str, Str => Try({}, _)
-	build_for! = |entry, target, program| {
-		Stdout.line!("Building ${entry} for ${App.target_name(target)}...")?
-		built = Cmd.new("roc").args(["build", entry, "--target=${target}", App.build_opt, "--output=${program}"].map(OsStr.from_str)).inherit_stdio().run!()?
+	## Compile the app's root module for one target with the selected profile.
+	build_for! : Str, Str, Str, BuildProfile.Profile => Try({}, _)
+	build_for! = |entry, target, program, profile| {
+		flags = BuildProfile.flags(profile)
+		Stdout.line!("Building ${entry} for ${target} (${BuildProfile.name(profile)}: ${Str.join_with(flags, " ")})...")?
+		args = ["build", entry, "--target=${target}", "--output=${program}"].concat(flags)
+		built = Cmd.new("roc").args(args.map(OsStr.from_str)).inherit_stdio().run!()?
 		if built.status != Exited(0) {
 			return Err(BuildFailed)
 		}
@@ -197,12 +184,12 @@ App := [].{
 	## Build `<name>.app` from the app, universal or (`--target`) for one
 	## Mac, with the metadata `macos.json` gives and `flags` override, and
 	## say what it is.
-	build! : { fields : Meta.Fields, how : Build } => Try({ bundle : Str, name : Str, meta : Meta.Resolved }, _)
-	build! = |{ fields: flags, how }| {
+	build! : Command.Built => Try({ bundle : Str, name : Str, meta : Meta.Resolved }, _)
+	build! = |{ fields: flags, how, profile }| {
 		Meta.check(flags, Flag)?
 		written = App.written!()?
 		icon = App.icon!()?
-		{ name, program } = App.compile!(how)?
+		{ name, program } = App.compile!({ how, profile })?
 		meta = Meta.resolve(Meta.over(flags, written), name)
 		bundle = "${Meta.bundle_name(meta.name)}.app"
 		if Path.exists!(Path.utf8(bundle))? {
@@ -226,7 +213,7 @@ App := [].{
 
 	## Build `<name>.app` and run the program inside it, with its output in
 	## this terminal, until the app quits.
-	run! : { fields : Meta.Fields, how : Build } => Try({}, _)
+	run! : Command.Built => Try({}, _)
 	run! = |chosen| {
 		{ bundle, name, .. } = App.build!(chosen)?
 		match App.system(System.target!()) {

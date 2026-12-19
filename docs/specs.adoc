@@ -41,10 +41,9 @@ tests/specs/increment.scm:11:5: at window/vstack#1/vstack#1/hstack#3/button#2: e
 ----
 
 `roc macos.roc test --update` rewrites each `expect-dump` with what the app
-shows now, a node a line from where the tree starts, and nothing else: an
-`expect-tree`, like any other expectation, is never rewritten. Write
+shows now, a node a line from where the tree starts. Write
 `(expect-dump _)` for it to fill in, and review the change before you commit
-it.
+it. With `--profile speed`, `--update` can also lower allocation bounds.
 
 [#locators]
 == Locators
@@ -261,25 +260,27 @@ counted. They are metrics like the engine's, measured from a
     (expect-no-new-live-allocations)))
 ----
 
-The workflow is a ratchet:
+`test --profile speed` judges the upper bounds on `allocations`,
+`reallocations` and `allocated_bytes`, including the shorthand allocation
+and byte expectations. The `dev` and `size` profiles report those
+measurements, leaving the bounds out of the pass or fail decision. Every
+profile judges the other expectations, including work counters and
+`expect-no-new-live-allocations`.
 
-. *Measure.* `roc macos.roc test --metrics` runs every spec and prints, for
-  each step that expects a metric, every allocation metric and each work
-  metric that changed, since its mark; and for the whole run since mount.
-  It judges nothing.
+. *Measure.* `roc macos.roc test --profile speed --metrics` prints the
+  profile and each metric step's allocation counts and changed work
+  counters since its mark. It also prints totals since mount and skips
+  judging the specs.
 . *Set a bound.* Write `(expect-allocations-at-most N)` with what it
   measured, after the steps you care about, such as a click or a tick.
-. *Ratchet down.* When a change makes the app allocate less, `roc
-  macos.roc test --update` lowers each allocation bound (of `allocations`,
-  `reallocations` or `allocated_bytes`) to what the run measured, along
-  with the dumps; review the diff and commit it. It never raises a bound: a
-  run that allocates more fails, saying how many it saw against the bound,
-  and either the app or the bound is then wrong on purpose.
+. *Ratchet down.* When a change reduces allocations, run
+  `roc macos.roc test --profile speed --update`. It records the lower
+  allocation bounds alongside the current dumps. Review the diff
+  before committing it. A run that exceeds a bound fails and reports
+  what it measured.
 
-The counts depend on the Roc compiler as much as on the app: another
-version can make more or fewer allocations for the same code. A spec's
-bounds hold for the toolchain the app is tested with (this release names
-it); when you move to another compiler, measure again and set them anew.
+The Roc compiler and profile affect these counts. Measure again when
+changing the compiler and record the bounds with the profile that ships.
 
 [#setup]
 == Setup

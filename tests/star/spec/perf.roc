@@ -58,7 +58,7 @@ judge_input = |steps| {
 }
 
 judge : { parsed : Spec.Parsed, run : Spec.Run } -> List(Spec.Problem)
-judge = |{ parsed, run }| Spec.judge(parsed, run)
+judge = |{ parsed, run }| Spec.judge(parsed, run, Judged).problems
 
 ## Parsing produces exactly one step per source form at each workload size.
 expect sizes.all(|n| Spec.parse(spec_source(n)).map_ok(|spec| spec.steps.len()) == Ok(n))

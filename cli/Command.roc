@@ -1,14 +1,18 @@
+import BuildProfile
 import Meta
 
 ## The command line accepted by `macos.roc` and its error messages.
 Command := [].{
 
 	## What the user asked for.
-	Request : [Help, CommandHelp(Str), Init(Str), Build(Built), Run(Built), Dev, Test({ update : Bool, check : Bool, metrics : Bool }), Star(StarOptions), Package(PackageOptions), CiPackage(Built), CiRelease]
+	Request : [Help, CommandHelp(Str), Init(Str), Build(Built), Run(Built), Dev, Test(TestOptions), Star(StarOptions), Package(PackageOptions), CiPackage(Built), CiRelease]
 
 	## What `build`, `run` and `ci package` were asked for: the metadata
-	## flags, and what to build (universal, or `--target`'s one Mac).
-	Built : { fields : Meta.Fields, how : BuildMode }
+	## flags, the build profile and the target (universal or one Mac).
+	Built : { fields : Meta.Fields, how : BuildMode, profile : BuildProfile.Profile }
+
+	## How to run the specs and which build to run them against.
+	TestOptions : { update : Bool, check : Bool, metrics : Bool, profile : BuildProfile.Profile }
 
 	## The commands, in the order `help` lists them.
 	commands : List(Str)
@@ -22,7 +26,7 @@ Command := [].{
 	mac_targets = ["arm64mac", "x64mac"]
 
 	## The metadata and signing flags for package.
-	PackageOptions : { fields : Meta.Fields, sign : Bool, notarize : Bool, how : BuildMode }
+	PackageOptions : { fields : Meta.Fields, sign : Bool, notarize : Bool, how : BuildMode, profile : BuildProfile.Profile }
 
 	## The choice of roc-star runner.
 	StarMode : [Campaign({ seed : U64, runs : U64 }), Explore({ seconds : U64 }), Examples, Growth]
@@ -34,7 +38,7 @@ Command := [].{
 	StarError : [UnknownFlag(Str), MissingTimeValue, InvalidTimeValue(Str), ConflictingModes({ first : Str, second : Str }), TargetsNotAllowedForGrowth]
 
 	## Errors in the arguments to macos.roc.
-	ParseError : [UnknownCommand(Str), UnexpectedArguments({ command : Str, extra : List(Str) }), UnknownTarget(Str), StarProblem(StarError)]
+	ParseError : [UnknownCommand(Str), UnexpectedArguments({ command : Str, extra : List(Str) }), UnknownTarget(Str), StarProblem(StarError), UnknownProfile(Str), MissingProfileValue, DuplicateProfile]
 
 	## The command the arguments name.
 	parse : List(Str) -> Try(Request, ParseError)
@@ -45,36 +49,75 @@ Command := [].{
 			[command, "--help"] | [command, "-h"] if Command.commands.contains(command) => Ok(CommandHelp(command))
 			["init"] => Ok(Init("."))
 			["init", dir] if !dir.starts_with("-") => Ok(Init(dir))
-			["build", .. as rest] => Command.options("build", rest, nothing).map_ok(|chosen| Build({ fields: chosen.fields, how: chosen.how }))
-			["run", .. as rest] => Command.options("run", rest, nothing).map_ok(|chosen| Run({ fields: chosen.fields, how: chosen.how }))
-			["package", .. as rest] => Command.options("package", rest, nothing).map_ok(|chosen| Package(chosen))
-			["ci", "package", .. as rest] => Command.options("ci package", rest, nothing).map_ok(|chosen| CiPackage({ fields: chosen.fields, how: chosen.how }))
+			["build", .. as rest] => Command.build_options("build", rest, Speed).map_ok(|{ fields, how, profile, .. }| Build({ fields, how, profile }))
+			["run", .. as rest] => Command.build_options("run", rest, Dev).map_ok(|{ fields, how, profile, .. }| Run({ fields, how, profile }))
+			["package", .. as rest] => Command.build_options("package", rest, Speed).map_ok(|chosen| Package(chosen))
+			["ci", "package", .. as rest] => Command.build_options("ci package", rest, Speed).map_ok(|{ fields, how, profile, .. }| CiPackage({ fields, how, profile }))
 			["ci", "release"] => Ok(CiRelease)
+			["ci", "release", .. as extra] if extra.contains("--profile") => Err(UnexpectedArguments({ command: "ci release", extra }))
 			["dev"] => Ok(Dev)
-			["test"] => Ok(Test({ update: Bool.False, check: Bool.False, metrics: Bool.False }))
-			["test", "--update"] => Ok(Test({ update: Bool.True, check: Bool.False, metrics: Bool.False }))
-			["test", "--check"] => Ok(Test({ update: Bool.False, check: Bool.True, metrics: Bool.False }))
-			["test", "--metrics"] => Ok(Test({ update: Bool.False, check: Bool.False, metrics: Bool.True }))
+			["test", .. as rest] => Command.test_options(rest, rest, Err(Default), RunSpecs).map_ok(|chosen| Test(chosen))
+			["star", .. as extra] if extra.contains("--profile") => Err(UnexpectedArguments({ command: "star", extra }))
 			["star", .. as rest] => Command.parse_star(rest).map_ok(|chosen| Star(chosen)).map_err(|problem| StarProblem(problem))
 			[command, .. as extra] if Command.commands.contains(command) => Err(UnexpectedArguments({ command, extra }))
 			[command, ..] => Err(UnknownCommand(command))
 		}
 
+	## Consume the value of a profile option at its position in the command line.
+	profile_option : List(Str), Try(BuildProfile.Profile, [Default]) -> Try({ profile : BuildProfile.Profile, remaining : List(Str) }, ParseError)
+	profile_option = |args, previous|
+		if previous.is_ok() {
+			Err(DuplicateProfile)
+		} else {
+			match args {
+				[value, .. as remaining] if !value.starts_with("--") =>
+					match value {
+						"dev" => Ok({ profile: Dev, remaining })
+						"size" => Ok({ profile: Size, remaining })
+						"speed" => Ok({ profile: Speed, remaining })
+						_ => Err(UnknownProfile(value))
+					}
+				_ => Err(MissingProfileValue)
+			}
+		}
+
+	build_options : Str, List(Str), BuildProfile.Profile -> Try(PackageOptions, ParseError)
+	build_options = |command, args, default|
+		Command.options(command, args, { ..nothing, profile: default }, Err(Default))
+
+	test_options : List(Str), List(Str), Try(BuildProfile.Profile, [Default]), [RunSpecs, Update, Check, Metrics] -> Try(TestOptions, ParseError)
+	test_options = |args, original, chosen, mode|
+		match args {
+			[] => Ok({ profile: chosen ?? Dev, update: mode == Update, check: mode == Check, metrics: mode == Metrics })
+			["--profile", .. as rest] => {
+				{ profile, remaining } = Command.profile_option(rest, chosen)?
+				Command.test_options(remaining, original, Ok(profile), mode)
+			}
+			["--update", .. as rest] if mode == RunSpecs => Command.test_options(rest, original, chosen, Update)
+			["--check", .. as rest] if mode == RunSpecs => Command.test_options(rest, original, chosen, Check)
+			["--metrics", .. as rest] if mode == RunSpecs => Command.test_options(rest, original, chosen, Metrics)
+			_ => Err(UnexpectedArguments({ command: "test", extra: original }))
+		}
+
 	## The metadata flags and `--target`, which `build`, `run` and `package`
 	## take, and `package`'s `--sign` and `--notarize`.
-	options : Str, List(Str), PackageOptions -> Try(PackageOptions, [UnexpectedArguments({ command : Str, extra : List(Str) }), UnknownTarget(Str)])
-	options = |command, args, found| {
+	options : Str, List(Str), PackageOptions, Try(BuildProfile.Profile, [Default]) -> Try(PackageOptions, ParseError)
+	options = |command, args, found, chosen| {
 		packaging = command == "package"
 		match args {
 			[] => Ok(found)
-			["--sign", .. as rest] if packaging => Command.options(command, rest, { ..found, sign: Bool.True })
-			["--notarize", .. as rest] if packaging => Command.options(command, rest, { ..found, notarize: Bool.True })
-			["--target", value, .. as rest] => Command.options(command, rest, { ..found, how: Command.target_of(value)? })
+			["--profile", .. as tail] => {
+				{ profile, remaining } = Command.profile_option(tail, chosen)?
+				Command.options(command, remaining, { ..found, profile }, Ok(profile))
+			}
+			["--sign", .. as rest] if packaging => Command.options(command, rest, { ..found, sign: Bool.True }, chosen)
+			["--notarize", .. as rest] if packaging => Command.options(command, rest, { ..found, notarize: Bool.True }, chosen)
+			["--target", value, .. as rest] => Command.options(command, rest, { ..found, how: Command.target_of(value)? }, chosen)
 			[flag, value, .. as rest] if !value.starts_with("--") =>
 				match Meta.flag_field(flag) {
 					Ok(field) =>
 						match Meta.set(found.fields, field, value) {
-							Ok(fields) => Command.options(command, rest, { ..found, fields })
+							Ok(fields) => Command.options(command, rest, { ..found, fields }, chosen)
 							Err(_) => Err(UnexpectedArguments({ command, extra: args }))
 						}
 					Err(_) => Err(UnexpectedArguments({ command, extra: args }))
@@ -150,10 +193,10 @@ Command := [].{
 		match command {
 			"init" => "Use it as `roc macos.roc init [DIR]`."
 			"dev" => "Use it as `roc macos.roc dev`, with no arguments; `roc macos.roc dev --help` describes it."
-			"build" | "run" => "Use it as `roc macos.roc ${command} [--target arm64mac|x64mac] [METADATA FLAGS]`; `roc macos.roc ${command} --help` lists the flags."
-			"package" => "Use it as `roc macos.roc package [--sign] [--notarize] [--target arm64mac|x64mac] [METADATA FLAGS]`; `roc macos.roc package --help` lists the flags."
-			"ci" | "ci package" => "Use it as `roc macos.roc ci package [--target arm64mac|x64mac] [METADATA FLAGS]` or `roc macos.roc ci release`; ci decides how to sign from the secrets that are set. `roc macos.roc ci --help` describes them."
-			"test" => "Use it as `roc macos.roc test [--update | --check | --metrics]`."
+			"build" | "run" => "Use it as `roc macos.roc ${command} [--target arm64mac|x64mac] [--profile dev|size|speed] [METADATA FLAGS]`; `roc macos.roc ${command} --help` lists the flags."
+			"package" => "Use it as `roc macos.roc package [--sign] [--notarize] [--target arm64mac|x64mac] [--profile dev|size|speed] [METADATA FLAGS]`; `roc macos.roc package --help` lists the flags."
+			"ci" | "ci package" => "Use it as `roc macos.roc ci package [--target arm64mac|x64mac] [--profile dev|size|speed] [METADATA FLAGS]` or `roc macos.roc ci release`; ci decides how to sign from the secrets that are set. `roc macos.roc ci --help` describes them."
+			"test" => "Use it as `roc macos.roc test [--update | --check | --metrics] [--profile dev|size|speed]`."
 			"star" => "Use it as `roc macos.roc star [--check | --time SECONDS] [TARGET...]` or `roc macos.roc star --growth`."
 			_ => "`roc macos.roc help` describes it."
 		}
@@ -185,8 +228,13 @@ Command := [].{
 	explain = |problem|
 		match problem {
 			UnknownCommand(command) => { code: 2, text: "There is no command ${Command.quote(command)}. The commands are init, build, run, dev, test, star, package and ci; `roc macos.roc help` describes them." }
+			UnexpectedArguments({ command, extra }) if ["init", "dev", "star", "ci release"].contains(command) and extra.contains("--profile") =>
+				{ code: 2, text: "`roc macos.roc ${command}` does not accept `--profile`." }
 			UnexpectedArguments({ command, extra }) => { code: 2, text: "${command} does not take ${Str.join_with(extra.map(Command.quote), " ")}. ${Command.synopsis(command)}" }
 			StarProblem(error) => { code: 2, text: Command.explain_star(error) }
+			UnknownProfile(given) => { code: 2, text: "`--profile` accepts `dev`, `size`, or `speed`, and ${Command.quote(given)} is unknown." }
+			MissingProfileValue => { code: 2, text: "`--profile` needs `dev`, `size`, or `speed`." }
+			DuplicateProfile => { code: 2, text: "Use `--profile` only once per command." }
 			UnknownTarget(given) => { code: 2, text: "--target is arm64mac (Apple silicon Macs) or x64mac (Intel Macs), not ${Command.quote(given)}: leave it out to build a universal app, which runs on both." }
 		}
 
@@ -269,12 +317,12 @@ Command := [].{
 
 ## No flags given.
 nothing : Command.PackageOptions
-nothing = { fields: Meta.none, sign: Bool.False, notarize: Bool.False, how: Universal }
+nothing = { fields: Meta.none, sign: Bool.False, notarize: Bool.False, how: Universal, profile: Speed }
 
 ## Each command line names its command, with the defaults filled in.
 expect {
 	actual = [[], ["help"], ["init"], ["init", "my-app"], ["build"], ["run", "--id", "org.me.app", "--name", "My App"], ["dev"], ["test"], ["test", "--update"]].map(Command.parse)
-	expected = [Ok(Help), Ok(Help), Ok(Init(".")), Ok(Init("my-app")), Ok(Build({ fields: Meta.none, how: Universal })), Ok(Run({ fields: { ..Meta.none, id: "org.me.app", name: "My App" }, how: Universal })), Ok(Dev), Ok(Test({ update: Bool.False, check: Bool.False, metrics: Bool.False })), Ok(Test({ update: Bool.True, check: Bool.False, metrics: Bool.False }))]
+	expected = [Ok(Help), Ok(Help), Ok(Init(".")), Ok(Init("my-app")), Ok(Build({ fields: Meta.none, how: Universal, profile: Speed })), Ok(Run({ fields: { ..Meta.none, id: "org.me.app", name: "My App" }, how: Universal, profile: Dev })), Ok(Dev), Ok(Test({ update: Bool.False, check: Bool.False, metrics: Bool.False, profile: Dev })), Ok(Test({ update: Bool.True, check: Bool.False, metrics: Bool.False, profile: Dev }))]
 	actual == expected
 }
 
@@ -295,10 +343,10 @@ expect {
 expect {
 	actual = [["build", "--target", "x64mac"], ["run", "--target", "arm64mac", "--version", "1.2.0"], ["package", "--sign", "--target", "x64mac"], ["ci", "package", "--target", "arm64mac"], ["build", "--target", "x64v1mac"], ["build", "--target"], ["test", "--target", "x64mac"]].map(Command.parse)
 	expected = [
-		Ok(Build({ fields: Meta.none, how: Native("x64mac") })),
-		Ok(Run({ fields: { ..Meta.none, version: "1.2.0" }, how: Native("arm64mac") })),
+		Ok(Build({ fields: Meta.none, how: Native("x64mac"), profile: Speed })),
+		Ok(Run({ fields: { ..Meta.none, version: "1.2.0" }, how: Native("arm64mac"), profile: Dev })),
 		Ok(Package({ ..nothing, sign: Bool.True, how: Native("x64mac") })),
-		Ok(CiPackage({ fields: Meta.none, how: Native("arm64mac") })),
+		Ok(CiPackage({ fields: Meta.none, how: Native("arm64mac"), profile: Speed })),
 		Err(UnknownTarget("x64v1mac")),
 		Err(UnexpectedArguments({ command: "build", extra: ["--target"] })),
 		Err(UnexpectedArguments({ command: "test", extra: ["--target", "x64mac"] })),
@@ -403,8 +451,8 @@ expect {
 expect {
 	actual = [["ci", "package"], ["ci", "package", "--version", "1.0.0-beta.1"], ["ci", "release"], ["ci", "package", "--sign"], ["ci", "release", "--draft"], ["ci"]].map(Command.parse)
 	expected = [
-		Ok(CiPackage({ fields: Meta.none, how: Universal })),
-		Ok(CiPackage({ fields: { ..Meta.none, version: "1.0.0-beta.1" }, how: Universal })),
+		Ok(CiPackage({ fields: Meta.none, how: Universal, profile: Speed })),
+		Ok(CiPackage({ fields: { ..Meta.none, version: "1.0.0-beta.1" }, how: Universal, profile: Speed })),
 		Ok(CiRelease),
 		Err(UnexpectedArguments({ command: "ci package", extra: ["--sign"] })),
 		Err(UnexpectedArguments({ command: "ci", extra: ["release", "--draft"] })),
@@ -428,4 +476,48 @@ expect {
 		{ code: 1, text: "dev starts the app, which runs only on a Mac, and this is Linux, so it cannot start it here. `roc macos.roc build` builds the app on any system." },
 		{ code: 3, text: "roc src/main.roc exited with code 3: its output is above." },
 	]
+}
+
+## Every build command accepts a profile alongside its own options.
+expect {
+	actual = [
+		["build", "--profile", "dev", "--target", "arm64mac"],
+		["run", "--name", "Example", "--profile", "speed"],
+		["package", "--version", "1.2.0", "--profile", "size", "--sign"],
+		["ci", "package", "--profile", "dev", "--version", "1.2.0"],
+		["test", "--profile", "speed", "--update"],
+		["test", "--metrics", "--profile", "size"],
+	].map(Command.parse)
+	expected = [
+		Ok(Build({ fields: Meta.none, how: Native("arm64mac"), profile: Dev })),
+		Ok(Run({ fields: { ..Meta.none, name: "Example" }, how: Universal, profile: Speed })),
+		Ok(Package({ ..nothing, fields: { ..Meta.none, version: "1.2.0" }, sign: Bool.True, profile: Size })),
+		Ok(CiPackage({ fields: { ..Meta.none, version: "1.2.0" }, how: Universal, profile: Dev })),
+		Ok(Test({ profile: Speed, update: Bool.True, check: Bool.False, metrics: Bool.False })),
+		Ok(Test({ profile: Size, update: Bool.False, check: Bool.False, metrics: Bool.True })),
+	]
+	actual == expected
+}
+
+## A profile needs a known value, can only be given once, and belongs to build commands.
+expect {
+	invalid = [
+		["build", "--profile"],
+		["test", "--profile", "--metrics"],
+		["package", "--profile", "fast"],
+		["ci", "package", "--profile", "size", "--version", "1", "--profile", "speed"],
+	].map(Command.parse)
+	unsupported =
+		[["init"], ["dev"], ["fmt"], ["ci", "release"], ["star"]]
+			.map(|args| Command.parse(args.concat(["--profile", "dev"])))
+	invalid == [Err(MissingProfileValue), Err(MissingProfileValue), Err(UnknownProfile("fast")), Err(DuplicateProfile)]
+		and unsupported == [
+			Err(UnexpectedArguments({ command: "init", extra: ["--profile", "dev"] })),
+			Err(UnexpectedArguments({ command: "dev", extra: ["--profile", "dev"] })),
+			Err(UnknownCommand("fmt")),
+			Err(UnexpectedArguments({ command: "ci release", extra: ["--profile", "dev"] })),
+			Err(UnexpectedArguments({ command: "star", extra: ["--profile", "dev"] })),
+		]
+		and Command.explain(UnexpectedArguments({ command: "ci release", extra: ["--profile", "dev"] })) == { code: 2, text: "`roc macos.roc ci release` does not accept `--profile`." }
+		and Command.explain(UnknownProfile("fast")) == { code: 2, text: "`--profile` accepts `dev`, `size`, or `speed`, and \"fast\" is unknown." }
 }

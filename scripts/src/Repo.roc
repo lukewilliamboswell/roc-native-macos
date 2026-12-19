@@ -1,4 +1,5 @@
 import Build
+import BuildProfile
 import Facade
 import Icon
 import Meta
@@ -888,6 +889,10 @@ Repo := [].{
 	matrix_flags : MatrixBuild -> List(Str)
 	matrix_flags = |{ target, opt, specialize, .. }| ["--target=${target}", "--opt=${opt}", "--specialize=${specialize}"]
 
+	## The release profile used by the example checks and archive tests.
+	speed_flags : List(Str)
+	speed_flags = BuildProfile.flags(Speed)
+
 	## The program one build of an app writes, under `build/matrix/`.
 	matrix_name : Str, MatrixBuild -> Str
 	matrix_name = |example, { target, opt, specialize, .. }| "${example}-${target}-${opt}-specialize-${specialize}"
@@ -896,7 +901,7 @@ Repo := [].{
 	## `scripts/src/` (a script cannot import a module outside its own
 	## directory): `check`'s tool stage fails when a copy differs.
 	shared_modules : List(Str)
-	shared_modules = ["Icon.roc", "Meta.roc", "Spec.roc", "SpecRun.roc"]
+	shared_modules = ["BuildProfile.roc", "Icon.roc", "Meta.roc", "Spec.roc", "SpecRun.roc"]
 
 	## Every script, whose `expect`s the scripts stage runs.
 	scripts : List(Str)

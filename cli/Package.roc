@@ -5,6 +5,8 @@ import cli.Path
 import cli.Stdout
 import cli.System
 import App
+import BuildProfile
+import Command
 import Meta
 import Sign
 import Archive
@@ -23,7 +25,7 @@ Package := [].{
 	## What `package` was asked for: the metadata flags, whether to sign
 	## with a Developer ID and to notarize (which implies signing), and what
 	## to build (universal, or `--target`'s one Mac).
-	Options : { fields : Meta.Fields, sign : Bool, notarize : Bool, how : App.Build }
+	Options : Command.PackageOptions
 
 	## Where the zip goes, in the app's directory.
 	dist : Str
@@ -84,20 +86,20 @@ Package := [].{
 			"" => Archive.default_time
 			text => U64.from_str(text) ? |_| BadSourceDateEpoch(text)
 		}
-		{ bundle, meta, .. } = App.build!({ fields: options.fields, how: options.how })?
+		{ bundle, meta, .. } = App.build!({ fields: options.fields, how: options.how, profile: options.profile })?
 		zip = "${Package.dist}/${Package.zip_name(meta.name, meta.release, options.how)}"
 		outcome = seal_and_zip!({ here, choice, notary, password, seconds, bundle, zip, rcodesign: environment.rcodesign })
 		Package.forget_secrets!()
 		signed = outcome?
 		bytes = Path.read_bytes!(Path.utf8(zip))?
-		Stdout.line!("Packaged ${zip} (${Package.size(bytes.len())}, sha256 ${Crypto.SHA256.hash(bytes).to_hex()}): ${meta.name} ${meta.release}, ${signed}.")?
+		Stdout.line!("Packaged ${zip} (${Package.size(bytes.len())}, sha256 ${Crypto.SHA256.hash(bytes).to_hex()}): ${meta.name} ${meta.release}, ${BuildProfile.name(options.profile)} build, ${signed}.")?
 		Stdout.line!(Package.advice(choice, options.notarize))?
 		Ok({ zip, meta })
 	}
 
 	## The zip's name: the app's name and version, and for a build for one
 	## Mac (`--target`) its target, so the two never share a name.
-	zip_name : Str, Str, App.Build -> Str
+	zip_name : Str, Str, Command.BuildMode -> Str
 	zip_name = |name, release, how| {
 		universal = Meta.zip_name(name, release)
 		match how {

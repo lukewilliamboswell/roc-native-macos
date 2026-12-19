@@ -553,9 +553,9 @@ build_app! = |roc, dir, project, is_example| {
 	replaceable_bundle!(bundle_dir, name)?
 	main = example_entry
 	note!("building ${dir}")
-	# TODO(slow-lambda-sets): restore the default `--opt=speed`; see
-	# `App.build_opt` in cli/App.roc. Built as `macos.roc build` builds apps.
-	step!(Cmd.new(OsStr.from_str(roc)).args(["build", main, "--opt=size", "--output=${name}"].map(OsStr.from_str)).cwd(Path.utf8(dir)), "${roc} build ${dir}/${main}")?
+	# Match the default profile of `macos.roc build`.
+	args = ["build", main, "--output=${name}"].concat(Repo.speed_flags)
+	step!(Cmd.new(OsStr.from_str(roc)).args(args.map(OsStr.from_str)).cwd(Path.utf8(dir)), "${roc} build ${dir}/${main}")?
 	fresh!(bundle_dir)?
 	resources = "${bundle_dir}/Contents/Resources"
 	Path.create_all!(Path.utf8("${bundle_dir}/Contents/MacOS")) ? |error| "could not create ${bundle_dir}: ${Str.inspect(error)}"

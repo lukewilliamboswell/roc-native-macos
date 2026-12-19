@@ -414,9 +414,8 @@ build_each! = |work, url, bundle, apps| {
 		out = "${work}/apps/${project.output}"
 		out_dir = Str.join_with(out.split_on("/").drop_last(1), "/")
 		Path.create_all!(Path.utf8(out_dir)) ? |error| "could not create ${out_dir}: ${Str.inspect(error)}"
-		# TODO(slow-lambda-sets): restore the default `--opt=speed`; see
-		# `App.build_opt` in cli/App.roc.
-		step!(Cmd.new("roc").args(["build", OsStr.from_str(entry), "--opt=size", OsStr.from_str("--output=${out}")]).cwd(Path.utf8(project.dir)).env("XDG_CACHE_HOME", OsStr.from_str(cache)), "roc build ${project.output}/${entry} against ${url}")?
+		args = ["build", entry, "--output=${out}"].concat(Repo.speed_flags)
+		step!(Cmd.new("roc").args(args.map(OsStr.from_str)).cwd(Path.utf8(project.dir)).env("XDG_CACHE_HOME", OsStr.from_str(cache)), "roc build ${project.output}/${entry} against ${url}")?
 	}
 	Ok({})
 }
@@ -465,9 +464,9 @@ run_case! = |app_dir, { exe, assets }, name| {
 	}
 	spec = name
 	env = if (assets.is_empty()) [] else [("ROC_ASSETS", assets)]
-	match SpecRun.run!({ program: exe, dir: app_dir, spec, update: Bool.False, metrics: Bool.False, args: [], env }) {
-		Ok(Passed) | Ok(Updated) | Ok(Measured(_)) => Ok({})
-		Ok(Failed(problems)) => Err(Str.join_with(problems, "\n  "))
+	match SpecRun.run!({ program: exe, dir: app_dir, spec, update: Bool.False, bounds: Judged, metrics: Bool.False, args: [], env }) {
+		Ok({ outcome: Passed, .. }) | Ok({ outcome: Updated, .. }) | Ok({ outcome: Measured(_), .. }) => Ok({})
+		Ok({ outcome: Failed(problems), .. }) => Err(Str.join_with(problems, "\n  "))
 		Err(error) => Err("${exe} could not run ${spec}: ${Str.inspect(error)}")
 	}
 }

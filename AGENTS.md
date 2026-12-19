@@ -52,8 +52,8 @@ with Node.js 18 or later and `npm ci --prefix models`.
     that mark the start or end of a manual listing.
   - the chapter includes in `docs/index.adoc` from the chapter table
     and the files present, via `blueprint run check -- manual --update`;
-  - `scripts/src/{Icon,Meta,Spec,SpecRun}.roc` are byte-identical copies of
-    `cli/{Icon,Meta,Spec,SpecRun}.roc`: change those, then copy.
+  - `scripts/src/{BuildProfile,Icon,Meta,Spec,SpecRun}.roc` are byte-identical copies of
+    `cli/{BuildProfile,Icon,Meta,Spec,SpecRun}.roc`: change those, then copy.
 - **The engine is not patched here.** It is roc-signals' engine package,
   named in `platform/main.roc`, so a change it needs is made in roc-signals
   and taken with a release. Likewise a cost that is the compiler's is

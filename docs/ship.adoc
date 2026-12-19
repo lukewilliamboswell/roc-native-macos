@@ -123,7 +123,7 @@ git push origin v1.0.0
 ----
 
 Each of its steps is one command: the workflow runs the app's `expect`
-tests and specs on a macOS runner (`roc macos.roc test`) and, when
+tests and specs on a macOS runner (`roc macos.roc test --profile speed`) and, when
 it has `tests/star/correctness.roc`, its roc-star properties' declared
 examples (`roc macos.roc star --check`), then packages the app on
 Linux (`roc macos.roc ci package`), and attaches `<name>-1.0.0.zip` to the
@@ -131,6 +131,11 @@ tag's GitHub release, creating the release if there is none
 (`roc macos.roc ci release`). A tag with a suffix, such as `v1.0.0-beta.1`,
 makes `<name>-1.0.0-beta.1.zip` and a GitHub pre-release; the app's
 `Info.plist` says 1.0.0.
+
+The workflow tests with the same profile that `ci package` ships.
+Release builds retain the core spec driver so specs can run directly
+against the executable users receive. Roc links the host archive
+lazily with `-dead_strip` so the linker can still omit unused host code.
 
 `ci package` is `package` deciding for itself, so that the workflow needs no
 script: the version is the tag without its `v` (or the version "Run
@@ -183,8 +188,8 @@ builds for the machine it runs on by default):
 
 [source,sh]
 ----
-roc build src/main.roc --target=arm64mac   # Apple silicon
-roc build src/main.roc --target=x64mac     # Intel
+roc build src/main.roc --target=arm64mac --opt=speed --specialize=no   # Apple silicon
+roc build src/main.roc --target=x64mac --opt=speed --specialize=no     # Intel
 ----
 
 `roc build` makes one program for one Mac, as `roc macos.roc build --target`
@@ -193,11 +198,10 @@ bare `roc build` need no `--target`. A machine whose CPU does not report
 x86-64-v3 (an Intel virtual machine, say, or Rosetta) gets Roc's baseline
 target, `x64v1mac`, which the platform supports too.
 
-Every `--opt` and `--specialize` works, for every target: `--opt=speed`
-(Roc's default), `--opt=size` (the tool's, for now), `--opt=dev` and
-`--opt=interpreter`, each with `--specialize=yes` or `--specialize=no`. Each
-combination links with the platform alone and runs the same app, with the
-same results. `--opt=interpreter` builds only for the Mac `roc` runs on, as
+The above flags match the tool's `speed` profile. Use `--opt=dev` for
+`dev` or `--opt=size` for `size`. The platform's build matrix also checks
+Roc's `--opt=interpreter` and both `--specialize` settings.
+`--opt=interpreter` builds only for the Mac `roc` runs on, as
 Roc allows; `--opt=dev` cross-compiles like the others. Run an `x64mac`
 program on an Intel Mac, not under Rosetta, which does not offer the
 x86-64-v3 instructions it is built for (`x64v1mac` runs under Rosetta).

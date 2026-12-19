@@ -352,9 +352,9 @@ jobs:
             grep -q "platform \"$url\"" "$dir/$entry" || { echo "::error::$output does not name the release URL of $bundle"; exit 1; }
             for target in arm64mac x64mac; do
               echo "::group::$output for $target"
-              # TODO(slow-lambda-sets): restore the default --opt=speed (cli/App.roc build_opt).
+              # Match the speed profile in cli/BuildProfile.roc.
               exe="$apps/$target/$output"
-              (cd "$dir" && roc build "$entry" --target="$target" --opt=size --output="$exe")
+              (cd "$dir" && roc build "$entry" --target="$target" --opt=speed --specialize=no --output="$exe")
               echo "::endgroup::"
               test "$(magic "$exe")" = "$(expected "$target")" \
                 || { echo "::error::$exe is not a $target Mach-O executable"; exit 1; }

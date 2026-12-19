@@ -72,6 +72,8 @@ MacOS :: [].{
 		\\  roc macos.roc ci package       Package it in CI, signing it as the secrets allow.
 		\\  roc macos.roc ci release       Attach dist/*.zip to the pushed tag's GitHub release.
 		\\
+		\\build, run, test, package and ci package take --profile dev|size|speed.
+		\\
 		\\<name> is the app's directory, which holds src/main.roc. The app's metadata
 		\\is in macos.json there: its name, bundle identifier (by default
 		\\com.example.<name>), version, build number, copyright, category and oldest
@@ -108,7 +110,7 @@ MacOS :: [].{
 			"build" =>
 				\\Build the app as <name>.app, where <name> is the app's directory.
 				\\
-				\\Usage: roc macos.roc build [--target arm64mac|x64mac] [METADATA FLAGS]
+				\\Usage: roc macos.roc build [--target arm64mac|x64mac] [--profile dev|size|speed] [METADATA FLAGS]
 				\\
 				\\Run from the app's directory, containing src/main.roc. It works
 				\\on macOS, Linux and Windows alike: the platform carries everything the link
@@ -117,7 +119,8 @@ MacOS :: [].{
 				\\into one universal program, which each Mac runs natively. --target arm64mac
 				\\(Apple silicon) or --target x64mac (Intel) builds only that one, a smaller
 				\\app for that Mac alone. The build goes to .macos/, and then replaces
-				\\<name>.app.
+				\\<name>.app. The default profile is speed (LLVM with --specialize=no).
+				\\Choose --profile dev for faster compilation or --profile size for a smaller app.
 				\\The app directory's assets/, if there is one, is copied into the
 				\\app, where Ui.asset_image finds its images. assets/icon.png (square, best
 				\\1024 by 1024 pixels) or assets/icon.icns becomes the app's icon.
@@ -128,12 +131,13 @@ MacOS :: [].{
 			"run" =>
 				\\Build the app and start it, with its output in this terminal.
 				\\
-				\\Usage: roc macos.roc run [--target arm64mac|x64mac] [METADATA FLAGS]
+				\\Usage: roc macos.roc run [--target arm64mac|x64mac] [--profile dev|size|speed] [METADATA FLAGS]
 				\\
 				\\Run from the app's directory, on a Mac. It builds <name>.app
 				\\as build does, then runs the program inside it, so dbg
 				\\output and crash reports appear here. Quit the app to return. It takes the
-				\\flags build takes; an Apple silicon Mac runs an x64mac build under Rosetta.
+				\\flags build takes and defaults to the dev profile. An Apple silicon Mac runs
+				\\an x64mac build under Rosetta.
 			"dev" =>
 				\\Start the app with hot reloading, with its output in this terminal.
 				\\
@@ -156,10 +160,11 @@ MacOS :: [].{
 				\\Build the app, sign it, and zip it as dist/<name>-<version>.zip, to share.
 				\\
 				\\Usage: roc macos.roc package [--sign] [--notarize] [--target arm64mac|x64mac]
-				\\                            [METADATA FLAGS]
+				\\                            [--profile dev|size|speed] [METADATA FLAGS]
 				\\
 				\\Run from the app's directory, on any system. It builds <name>.app as build
-				\\does (universal, or with --target for one Mac), seals it with an ad hoc
+				\\does (universal, or with --target for one Mac), using speed unless you
+				\\choose another profile, seals it with an ad hoc
 				\\signature (with codesign on a Mac, or rcodesign anywhere, when either is on
 				\\PATH), and zips it with the program's execute
 				\\bit set. Whoever downloads an ad hoc zip approves the app once, in System
@@ -185,13 +190,13 @@ MacOS :: [].{
 			"ci" =>
 				\\Package the app in a CI run, and attach it to a GitHub release.
 				\\
-				\\Usage: roc macos.roc ci package [--target arm64mac|x64mac] [METADATA FLAGS]
+				\\Usage: roc macos.roc ci package [--target arm64mac|x64mac] [--profile dev|size|speed] [METADATA FLAGS]
 				\\       roc macos.roc ci release
 				\\
 				\\The workflow init writes, .github/workflows/release.yml, runs these, so that
 				\\each of its steps is one command.
 				\\
-				\\ci package runs package for the run. The version is --version, else
+				\\ci package defaults to the speed profile. The version is --version, else
 				\\RELEASE_VERSION, else the pushed tag without its v (v1.0.0-beta.1 is
 				\\1.0.0-beta.1). With MACOS_SIGN_P12_BASE64 (a .p12 certificate, base64) or
 				\\MACOS_SIGN_P12 or MACOS_SIGN_IDENTITY it signs with that Developer ID, and
@@ -209,23 +214,23 @@ MacOS :: [].{
 			"test" =>
 				\\Run the app's expect tests, then build the app and run its specs.
 				\\
-				\\Usage: roc macos.roc test [--update | --check | --metrics]
+				\\Usage: roc macos.roc test [--update | --check | --metrics] [--profile dev|size|speed]
 				\\
 				\\Run from the app's directory. It runs `roc test src/main.roc`, which runs
 				\\the expects of every module of the app and of the packages it names by
 				\\path, such as logic/; that works on any system. Then, on a Mac, it builds
-				\\the app for that Mac and runs its specs.
+				\\the app for that Mac with the dev profile and runs its specs.
 				\\Each tests/specs/<name>.scm holds one spec, (test "name" (steps ...)): steps such as
 				\\(click (button "+")), which drive the app's real controls without taking
 				\\focus, and expectations such as (expect-text (text "1") "1") or a whole
 				\\(expect-dump (window ...)), the window's view tree, compared node by node.
-				\\A failure names the spec's file, line and column. --update rewrites each
-				\\expect-dump with what the app shows now, and lowers each allocation bound, such as
-				\\(expect-allocations-at-most N), to what the app allocated when that was less;
-				\\it never raises one, and changes nothing else: review the change before you
-				\\commit it. --metrics runs every spec and prints what it measured
-				\\(allocations, bytes, the engine's work) without judging it, to set first
-				\\bounds from. --check only parses the specs, on any system. A spec written
+				\\A failure names the spec's file, line and column. Allocation bounds are
+				\\judged with --profile speed. The dev and size profiles report the measurements
+				\\and judge the other expectations. --update rewrites expect-dump forms with
+				\\what the app shows now. With --profile speed it also lowers each allocation
+				\\bound the app beat. Review the change before committing it. --metrics prints
+				\\the profile and each spec's measurements. Use --profile speed --metrics
+				\\to set allocation bounds. --check only parses the specs, on any system. A spec written
 				\\(demo "name" ...) is a recording with real effects and waits: --check
 				\\parses it, and test never runs it.
 			"star" =>

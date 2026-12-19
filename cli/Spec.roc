@@ -1,3 +1,5 @@
+import BuildProfile
+
 ## Behaviour specs: `tests/specs/<name>.scm`, one `(test "name" (setup …)
 ## (steps …))` form each, the surface roc-signals' specs use with native
 ## locators. A `(demo "name" …)` form is the same grammar for a recording:
@@ -11,7 +13,7 @@
 ## observation per expectation, and `judge` compares them here, reporting
 ## `file:line:col: expected …, saw …`. `update` rewrites each
 ## `expect-dump`'s tree with what the run showed, and lowers allocation
-## bounds, and nothing else.
+## bounds in speed builds.
 ##
 ## The window is an S-expression too: the host dumps its view tree as one,
 ## `(window :width 360 :height 237 (vstack :views 1 …))`, and `expect-dump`
@@ -271,9 +273,19 @@ Spec := [].{
 		{ observed: close($observed, $current), failed: $failed, skipped: $skipped, done: $done }
 	}
 
-	## Every way the run differs from the spec, at the step it concerns.
-	judge : Parsed, Run -> List(Problem)
-	judge = |{ steps, .. }, run| {
+	## Whether allocation bounds are judged or only measured for this profile.
+	Bounds : [Judged, Reported(BuildProfile.Profile)]
+
+	## The shipping profile is the one whose allocation bounds are judged.
+	bounds : BuildProfile.Profile -> Bounds
+	bounds = |profile| if (profile == Speed) Judged else Reported(profile)
+
+	## Mismatches and measured bounds, each located at its step.
+	Judgment : { problems : List(Problem), reported : List(Problem) }
+
+	## Compare the run with the spec and report heap measurements when requested.
+	judge : Parsed, Run, Bounds -> Judgment
+	judge = |{ steps, .. }, run, bounds_mode| {
 		# A run may name steps out of order or more than once. Keep the first
 		# observation for each in-range step, as a sequential search would.
 		var $by_step = List.repeat(Err(Missing), steps.len() + 1)
@@ -282,36 +294,50 @@ Spec := [].{
 				$by_step = $by_step.set(step, Ok(lines)) ?? $by_step
 			}
 		}
-		var $problems = []
+		var $result = { problems: [], reported: [] }
 		var $k = 0.U64
 		var $mark = Err(NoMark)
 		for step in steps {
 			$k = $k + 1
 			match run.failed {
-				Ok(f) if f.step == $k => return $problems.append({ pos: step.pos, message: failure_message(f.message, f.lines) })
+				Ok(f) if f.step == $k => return { ..$result, problems: $result.problems.append({ pos: step.pos, message: failure_message(f.message, f.lines) }) }
 				_ => {}
 			}
 			match run.skipped {
 				# The rest is not judged: this Mac cannot run it.
-				Ok(at) if at == $k => return $problems
+				Ok(at) if at == $k => return $result
 				_ => {}
 			}
 			seen = $by_step.get($k) ?? Err(Missing)
 			if step.op == MarkMetrics {
 				$mark = seen.map_ok(counters_of).map_err(|_| NoMark)
 			}
-			match expectation(step.op, seen, $mark) {
-				Ok({}) => {}
-				Err(message) => {
-					$problems = $problems.append({ pos: step.pos, message })
+			reported = if (bounds_mode == Judged) Err(NotABound) else bound_of(step.op)
+			match reported {
+				Ok({ name, most, .. }) => {
+					measured = match seen {
+						Ok(lines) => {
+							(delta, since) = change(name, counters_of(lines), $mark)
+							"${name} changed by ${delta.to_str()} ${since}"
+						}
+						Err(Missing) => "the host printed no observation for ${name}"
+					}
+					$result = { ..$result, reported: $result.reported.append({ pos: step.pos, message: "${measured} (bound ${most.to_str()} not judged)" }) }
 				}
+				Err(NotABound) =>
+					match expectation(step.op, seen, $mark) {
+						Ok({}) => {}
+						Err(message) => {
+							$result = { ..$result, problems: $result.problems.append({ pos: step.pos, message }) }
+						}
+					}
 			}
 		}
 		if !run.done and run.failed.is_err() {
 			last = steps.last().map_ok(|s| s.pos) ?? { line: 1, column: 1 }
-			$problems.append({ pos: last, message: "the app stopped before every step had run" })
+			{ ..$result, problems: $result.problems.append({ pos: last, message: "the app stopped before every step had run" }) }
 		} else {
-			$problems
+			$result
 		}
 	}
 
@@ -320,10 +346,10 @@ Spec := [].{
 	## column, and each allocation
 	## bound (`expect-allocations-at-most`, `expect-allocated-bytes-at-most`,
 	## and `expect-metric-delta-at-most` of `allocations`, `reallocations` or
-	## `allocated_bytes`) lowered to what the run saw when it saw less. A
+	## `allocated_bytes`) lowered under `Judged` when the run saw less. A
 	## bound is never raised: a run that saw more fails. Nothing else changes.
-	update : Str, Parsed, Run -> Str
-	update = |source, { steps, .. }, run| {
+	update : Str, Parsed, Run, Bounds -> Str
+	update = |source, { steps, .. }, run, bounds_mode| {
 		bytes = source.to_utf8()
 		var $edits = []
 		var $k = 0.U64
@@ -348,7 +374,7 @@ Spec := [].{
 						_ => {}
 					}
 				}
-				(op, Ok(lines)) =>
+				(op, Ok(lines)) if bounds_mode == Judged =>
 					match bound_of(op) {
 						Ok({ name, most, pos }) => {
 							(seen_value, _) = change(name, counters_of(lines), $mark)
@@ -1937,7 +1963,7 @@ expect {
 	before = "work 0d000000${zero}${zero}0500000000000000${nine}0100000000000000"
 	after = "work 0d000000${zero}${zero}0700000000000000${nine}0100000000000000"
 	run = Spec.read_run("@1 obs\n|${before}\n@3 obs\n|${after}\n@4 obs\n|${after}\n@done\n")
-	Spec.parse(text).map_ok(|p| Spec.judge(p, run).map(|x| x.message)) == Ok(["expected set_text to change by exactly 1 since (mark-metrics), saw 2"])
+	Spec.parse(text).map_ok(|p| Spec.judge(p, run, Judged).problems.map(|x| x.message)) == Ok(["expected set_text to change by exactly 1 since (mark-metrics), saw 2"])
 }
 
 expect Spec.parse("(test \"x\" (steps (expect-metric-delta rows_painted 1)))").is_err()
@@ -1958,46 +1984,89 @@ alloc_run = |after| Spec.read_run("@1 obs\n|heap allocations 100\n|heap dealloca
 ## Heap metrics change from the mark; a bound shows what the run saw.
 expect {
 	after = "@3 obs\n|heap allocations 130\n|heap deallocations 125\n|heap allocated_bytes 3000\n@4 obs\n|heap allocations 130\n|heap deallocations 125\n|heap allocated_bytes 3000\n@5 obs\n|heap allocations 130\n|heap deallocations 115\n"
-	Spec.parse(alloc).map_ok(|p| Spec.judge(p, alloc_run(after)).map(|x| x.message))
+	Spec.parse(alloc).map_ok(|p| Spec.judge(p, alloc_run(after), Judged).problems.map(|x| x.message))
 		== Ok(["expected live_allocations to change by at most 0 (nothing left behind) since (mark-metrics), saw 5"])
 }
 
 ## --update lowers a bound the run beat, and never raises one.
 expect {
 	after = "@3 obs\n|heap allocations 130\n|heap deallocations 130\n@4 obs\n|heap allocated_bytes 99999\n@5 obs\n|heap allocations 130\n|heap deallocations 130\n"
-	Spec.parse(alloc).map_ok(|p| Spec.update(alloc, p, alloc_run(after))) == Ok(alloc.replace_each("at-most 40)", "at-most 30)"))
+	Spec.parse(alloc).map_ok(|p| Spec.update(alloc, p, alloc_run(after), Judged)) == Ok(alloc.replace_each("at-most 40)", "at-most 30)"))
+}
+
+## Every ratcheted heap bound is judged under speed and reported under dev or size.
+expect {
+	source = "(test \"bounds\" (steps (expect-allocations-at-most 1) (expect-allocated-bytes-at-most 1) (expect-metric-delta-at-most reallocations 1)))"
+	run = Spec.read_run("@1 obs\n|heap allocations 2\n@2 obs\n|heap allocated_bytes 3\n@3 obs\n|heap reallocations 4\n@done\n")
+	match Spec.parse(source) {
+		Ok(parsed) => {
+			judged = Spec.judge(parsed, run, Spec.bounds(Speed))
+			dev = Spec.judge(parsed, run, Spec.bounds(Dev))
+			size = Spec.judge(parsed, run, Spec.bounds(Size))
+			judged.reported == [] and judged.problems.len() == 3 and dev.problems == [] and dev == size
+				and dev.reported.map(|report| report.message) == [
+					"allocations changed by 2 since the window mounted (bound 1 not judged)",
+					"allocated_bytes changed by 3 since the window mounted (bound 1 not judged)",
+					"reallocations changed by 4 since the window mounted (bound 1 not judged)",
+				]
+		}
+		Err(_) => Bool.False
+	}
+}
+
+## Both modes judge dumps, text, work metrics and live allocations.
+expect {
+	source = "(test \"behavior\" (steps (expect-dump (window (text \"old\"))) (expect-text (text \"first\") \"first\") (expect-metric-delta-at-most turns 0) (expect-no-new-live-allocations)))"
+	work = "1f000000${Str.repeat("0000000000000000", 30)}0100000000000000"
+	run = Spec.read_run("@1 obs\n|(window (text \"new\"))\n@2 obs\n|count 0\n@3 obs\n|work ${work}\n@4 obs\n|heap allocations 1\n@done\n")
+	match Spec.parse(source) {
+		Ok(parsed) => {
+			judged = Spec.judge(parsed, run, Judged)
+			reported = Spec.judge(parsed, run, Reported(Dev))
+			reported == judged and judged.problems.len() == 4 and judged.reported == []
+		}
+		Err(_) => Bool.False
+	}
+}
+
+## A dev update replaces a stale dump and keeps the allocation bound as written.
+expect {
+	source = "(test \"update\" (steps (expect-dump _) (expect-allocations-at-most 90)))"
+	run = Spec.read_run("@1 obs\n|(window (text \"new\"))\n@2 obs\n|heap allocations 5\n@done\n")
+	Spec.parse(source).map_ok(|parsed| Spec.update(source, parsed, run, Reported(Dev)))
+		== Ok("(test \"update\" (steps (expect-dump (window (text \"new\"))) (expect-allocations-at-most 90)))")
 }
 
 ## A request that differs, and effects still pending, are reported.
 expect {
 	run = Spec.read_run("@2 obs\n|effect 1 http pending 0\n|request 1 method POST\n|request 1 timeout 2000\n@5 obs\n|effect 1 timer pending 300\n|effect 2 interval pending 47\n|work 1\n@done\n")
-	Spec.parse(fetch).map_ok(|p| Spec.judge(p, run).map(|x| x.message))
+	Spec.parse(fetch).map_ok(|p| Spec.judge(p, run, Judged).problems.map(|x| x.message))
 		== Ok(["expected request #1 to have :method \"GET\", saw :method \"POST\"", "expected 0 pending effects, saw 2: #1 timer, 1 worker jobs"])
 }
 
 ## A run that saw what the spec expects has no problems.
 expect {
 	run = Spec.read_run("hello\n@2 obs\n|count 1\n|text 1\n@3 obs\n|(window :width 361 :height 237\n|  (vstack :views 1\n|    (button \"+\")))\n@done\n")
-	Spec.parse(counter).map_ok(|p| Spec.judge(p, run)) == Ok([])
+	Spec.parse(counter).map_ok(|p| Spec.judge(p, run, Judged).problems) == Ok([])
 }
 
 ## A miss says where, what was expected and what the run saw.
 expect {
 	run = Spec.read_run("@2 obs\n|count 0\n|candidate 2\n|candidate Counter\n@3 obs\n|(window :width 360 :height 237 (vstack :views 1 (button \"+\")))\n@done\n")
-	Spec.parse(counter).map_ok(|p| Spec.judge(p, run)) == Ok([{ pos: { line: 4, column: 5 }, message: "expected one (text \"1\"), saw none; the nearest are \"2\", \"Counter\"" }])
+	Spec.parse(counter).map_ok(|p| Spec.judge(p, run, Judged).problems) == Ok([{ pos: { line: 4, column: 5 }, message: "expected one (text \"1\"), saw none; the nearest are \"2\", \"Counter\"" }])
 }
 
 ## A step the host could not take ends the judging there.
 expect {
 	run = Spec.read_run("@1 fail no button \"+\"\n|want +\n|candidate −\n")
-	Spec.parse(counter).map_ok(|p| Spec.judge(p, run)) == Ok([{ pos: { line: 3, column: 5 }, message: "no button \"+\"; the nearest are \"−\"" }])
+	Spec.parse(counter).map_ok(|p| Spec.judge(p, run, Judged).problems) == Ok([{ pos: { line: 3, column: 5 }, message: "no button \"+\"; the nearest are \"−\"" }])
 }
 
 ## Updating rewrites the dump's tree, a node a line from its column, and
 ## only it.
 expect {
 	run = Spec.read_run("@3 obs\n|(window :width 400 :height 237\n|  (vstack :views 2\n|    (button \"+\")\n|    (button \"-\")))\n@done\n")
-	updated = Spec.parse(counter).map_ok(|p| Spec.update(counter, p, run))
+	updated = Spec.parse(counter).map_ok(|p| Spec.update(counter, p, run, Judged))
 	want =
 		\\(test "increment"
 		\\  (steps
@@ -2015,7 +2084,7 @@ expect {
 expect {
 	source = "(test \"x\"\n  (steps\n    (expect-dump _)))\n"
 	run = Spec.read_run("@1 obs\n|(window :width 1 :height 2\n|  (spacer))\n@done\n")
-	Spec.parse(source).map_ok(|p| Spec.update(source, p, run)) == Ok("(test \"x\"\n  (steps\n    (expect-dump (window :width 1 :height 2\n                   (spacer)))))\n")
+	Spec.parse(source).map_ok(|p| Spec.update(source, p, run, Judged)) == Ok("(test \"x\"\n  (steps\n    (expect-dump (window :width 1 :height 2\n                   (spacer)))))\n")
 }
 
 ## A differing node is named by its path; `_` and sizes within the
@@ -2078,7 +2147,7 @@ expect {
 		\\    (expect-audio-status :state "Playing" :position 200 :analysis false)
 		\\    (expect-probe (surface "Visualizer") 45 30 :r 100 :a 50)))
 	run = Spec.read_run("@1 obs\n|state Playing\n|position 250\n|duration 500\n|analysis false\n@2 obs\n|r 100\n|g 0\n|b 0\n|a 50\n@done\n")
-	Spec.parse(text).map_ok(|p| Spec.judge(p, run).map(|x| x.message)) == Ok(["expected the playback session's :position \"200\", saw :position \"250\""])
+	Spec.parse(text).map_ok(|p| Spec.judge(p, run, Judged).problems.map(|x| x.message)) == Ok(["expected the playback session's :position \"200\", saw :position \"250\""])
 }
 
 ## A report names only its step's fields; a locator's K-th counts from 1.
@@ -2091,7 +2160,7 @@ expect Spec.show_loc([{ kind: "button", text: "Remove" }, { kind: "nth#", text: 
 expect {
 	text = "(test \"t\" (steps (require-metal) (expect-visible (text \"x\"))))"
 	run = Spec.read_run("@1 skip no Metal device\n@done\n")
-	Spec.parse(text).map_ok(|p| (Spec.judge(p, run).len(), Spec.lower(p))) == Ok((0, "roc-spec 1\n0\ttime\t0\n1\trequire-metal\n2\tfind\t1\ttext\tx\n"))
+	Spec.parse(text).map_ok(|p| (Spec.judge(p, run, Judged).problems.len(), Spec.lower(p))) == Ok((0, "roc-spec 1\n0\ttime\t0\n1\trequire-metal\n2\tfind\t1\ttext\tx\n"))
 }
 
 ## The timing expectations hold bounds, not values: the mean's size, the
@@ -2099,7 +2168,7 @@ expect {
 expect {
 	text = "(test \"t\" (steps (require-av-timing) (expect-av-offset :mean-within 30 :p95-within 45 :lead-at-most 15) (expect-frame-pacing :dropped-at-most 2 :frames-at-least 100)))"
 	run = Spec.read_run("@2 obs\n|mean -12.5\n|p95 40.0\n|lead 20.0\n|offsets -20.0 5.0\n@3 obs\n|dropped 1\n|frames 99\n@done\n")
-	Spec.parse(text).map_ok(|p| (Spec.lower(p), Spec.judge(p, run).map(|x| x.message)))
+	Spec.parse(text).map_ok(|p| (Spec.lower(p), Spec.judge(p, run, Judged).problems.map(|x| x.message)))
 		== Ok(("roc-spec 1\n0\ttime\t0\n1\trequire-av-timing\n2\tav-timing\n3\tav-timing\n", ["expected the audio/visual offsets' :lead-at-most 15, saw lead 20.0 (offsets -20.0 5.0)", "expected the frame pacing's :frames-at-least 100, saw frames 99"]))
 }
 
@@ -2117,7 +2186,7 @@ expect {
 	text = "(test \"p\" (steps (expect-probe (surface \"V\") 1 2 :r 30 :a 100 :tolerance 2) (expect-probe (surface \"V\") 1 2 :r 30 :b 0)))"
 	run = Spec.read_run("@1 obs\n|r 32\n|g 19\n|b 40\n|a 100\n@2 obs\n|r 32\n|g 19\n|b 40\n|a 100\n@done\n")
 	(
-		Spec.parse(text).map_ok(|p| Spec.judge(p, run).map(|x| x.message)),
+		Spec.parse(text).map_ok(|p| Spec.judge(p, run, Judged).problems.map(|x| x.message)),
 		Spec.parse("(test \"p\" (steps (expect-probe (surface \"V\") 1 2 :r 101)))").is_err(),
 	)
 		== (Ok(["expected (surface \"V\")'s colour at 1,2 :r 30 :b 0, saw :r 32 :b 40"]), Bool.True)

@@ -217,9 +217,9 @@ starter is an example like the others, so `check` builds it, runs its
 to change what `init` writes.
 
 A script cannot import a module outside `scripts/`, so
-`scripts/src/{Icon,Meta,Spec,SpecRun}.roc` are byte-identical copies of
-`cli/{Icon,Meta,Spec,SpecRun}.roc`. The `tool` stage checks them. Change
-the one in `cli/`, then copy it over.
+`scripts/src/{BuildProfile,Icon,Meta,Spec,SpecRun}.roc` are byte-identical
+copies of the corresponding modules in `cli/`. The `tool` stage checks
+each pair. Change the one in `cli/`, then copy it over.
 
 `blueprint run release -- tool VERSION DIR` makes the tool for the platform
 bundle in `DIR`: it stages `cli/` with the release's `Bundle.roc`, the

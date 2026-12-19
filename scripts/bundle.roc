@@ -166,9 +166,8 @@ served! = |server|
 		Err(error) => Err("the local server did not start: ${Str.inspect(error)}")
 	}
 
-## `roc macos.roc init my-app`, then `build`, `test` and `star --check`
-## as an author takes
-## them, with the tool and the platform fetched from `base_url`.
+## `roc macos.roc init my-app`, then `build`, both test profiles and `star --check`
+## with the tool and the platform fetched from `base_url`.
 first_steps! : Str, Str, Str => Try({}, Str)
 first_steps! = |root, dir, base_url| {
 	served_dir = "${dir}/served"
@@ -232,7 +231,7 @@ package_app! = |dir| {
 	}
 	spec = "tests/specs/${Bundle.package_case}.scm"
 	note!("RUN the extracted my-app.app/Contents/MacOS/my-app with ${spec}")
-	passes!({ program: "${extracted_app}/Contents/MacOS/my-app", dir: app_dir, spec, update: Bool.False, metrics: Bool.False, args: [], env: [] }, "the extracted my-app.app's program")?
+	passes!({ program: "${extracted_app}/Contents/MacOS/my-app", dir: app_dir, spec, update: Bool.False, bounds: Judged, metrics: Bool.False, args: [], env: [] }, "the extracted my-app.app's program")?
 	workflow = "${app_dir}/.github/workflows/release.yml"
 	if Cmd.check_available!("actionlint") {
 		step!(Cmd.new("actionlint").args([OsStr.from_str(workflow)]), "actionlint my-app/.github/workflows/release.yml") ? |_| "actionlint found problems in the workflow init writes"
@@ -278,18 +277,18 @@ assets_app! = |root, dir, url| {
 	}
 	# The program inside the bundle, which has no assets/ beside it.
 	note!("RUN ${name}.app/Contents/MacOS/${name} with ${spec}")
-	passes!({ program: "${app_dir}/${name}.app/Contents/MacOS/${name}", dir: app_dir, spec, update: Bool.False, metrics: Bool.False, args: [], env: [] }, "${name}.app's own program")?
+	passes!({ program: "${app_dir}/${name}.app/Contents/MacOS/${name}", dir: app_dir, spec, update: Bool.False, bounds: Judged, metrics: Bool.False, args: [], env: [] }, "${name}.app's own program")?
 	# `macos.roc dev`: `roc ../src/main.roc` from .macos/, pointed at assets/ here.
 	note!("RUN roc macos.roc dev (in ${name}/) with ${spec}")
-	passes!({ program: "roc", dir: app_dir, spec, update: Bool.False, metrics: Bool.False, args: ["macos.roc", "dev"], env: [("XDG_CACHE_HOME", cache)] }, "roc macos.roc dev (in ${name}/)")
+	passes!({ program: "roc", dir: app_dir, spec, update: Bool.False, bounds: Judged, metrics: Bool.False, args: ["macos.roc", "dev"], env: [("XDG_CACHE_HOME", cache)] }, "roc macos.roc dev (in ${name}/)")
 }
 
 ## A spec run that must pass, or the reason it did not.
 passes! : SpecRun.Run, Str => Try({}, Str)
 passes! = |run, what|
 	match SpecRun.run!(run) {
-		Ok(Passed) | Ok(Updated) | Ok(Measured(_)) => Ok({})
-		Ok(Failed(problems)) => Err("${what} did not pass ${run.spec}:\n  ${Str.join_with(problems, "\n  ")}")
+		Ok({ outcome: Passed, .. }) | Ok({ outcome: Updated, .. }) | Ok({ outcome: Measured(_), .. }) => Ok({})
+		Ok({ outcome: Failed(problems), .. }) => Err("${what} did not pass ${run.spec}:\n  ${Str.join_with(problems, "\n  ")}")
 		Err(error) => Err("${what} could not run ${run.spec}: ${Str.inspect(error)}")
 	}
 

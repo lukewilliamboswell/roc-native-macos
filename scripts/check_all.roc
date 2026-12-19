@@ -358,7 +358,7 @@ bench! = |update| {
 		dir = script.drop_suffix("/run.sh")
 		name = dir.drop_prefix("bench/")
 		for spec in SpecRun.tests!(dir, SpecRun.names(names_in!("${dir}/${Repo.specs}")).map(|file| "${Repo.specs}/${file}")) {
-			outcome = SpecRun.run!({ program: "${root}/${dir}/${name}", dir: "${root}/${dir}", spec, update, metrics: measuring!(), args: [], env: [] })?
+			{ outcome, .. } = SpecRun.run!({ program: "${root}/${dir}/${name}", dir: "${root}/${dir}", spec, update, bounds: Judged, metrics: measuring!(), args: [], env: [] })?
 			match outcome {
 				Measured(lines) => note!(Str.join_with(lines.map(|line| "${dir}/${line}"), "\n"))
 				Passed => note!("PASS ${dir}/${spec}")
@@ -567,7 +567,8 @@ matrix! = |update, colour| {
 				var $failed = []
 				var $recorded = Bool.False
 				for spec in subject.specs {
-					match SpecRun.run!({ program, dir, spec, update: $recording, metrics: Bool.False, args: [], env: [] })? {
+					{ outcome: result, .. } = SpecRun.run!({ program, dir, spec, update: $recording, bounds: Judged, metrics: Bool.False, args: [], env: [] })?
+					match result {
 						Failed(problems) => {
 							$failed = $failed.append("${spec}: ${Str.join_with(problems, "\n  ")}")
 						}
@@ -628,7 +629,7 @@ run_spec! = |{ example, name, parent }, how| {
 		return Ok(Err("${parent}/${example}/${Repo.app_binary(example)} is not built: run `blueprint run build` first"))
 	}
 	(program, args) = if (how == RunMode) ("roc", ["src/main.roc"]) else (exe, [])
-	outcome = SpecRun.run!({ program, dir, spec: name, update: how == Update, metrics: how != RunMode and measuring!(), args, env: [] })?
+	{ outcome, .. } = SpecRun.run!({ program, dir, spec: name, update: how == Update, bounds: Judged, metrics: how != RunMode and measuring!(), args, env: [] })?
 	Ok(
 		match outcome {
 			Measured(lines) => {

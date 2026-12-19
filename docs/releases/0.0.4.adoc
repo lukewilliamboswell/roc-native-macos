@@ -36,6 +36,11 @@ Dates and times use roc-time's types. The platform names roc-time 0.6.1.
 Contacts exports the full address book as CSV with roc-parser, including
 when search hides some rows.
 
+`build`, `package` and `ci package` now use `--opt=speed --specialize=no`.
+`run` and `test` use `--opt=dev`. Choose a different build with
+`--profile dev|size|speed`. Run `test --profile speed` to judge
+allocation bounds.
+
 == For contributors
 
 The scripts run on Roc 0.1.0 with roc-blueprint 0.15.0 and roc-automation
