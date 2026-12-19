@@ -319,6 +319,26 @@ step. The tool judges the observations against the spec.
 [#effects-and-threads]
 == Effects and threads
 
+A captured transition belongs where it takes effect. The thread that
+owns the state records it before publishing the effect. If a lock
+guards the state, record while holding it. Crossing a thread boundary
+has a posted action on the sender and a delivered action on the receiver,
+with any intervening actions ordered by the capture sequence.
+
+[mermaid]
+....
+sequenceDiagram
+    participant Worker as Worker thread
+    participant Host as Main actor
+    Worker->>Worker: Record workerPosted
+    Worker-->>Host: Post the reply
+    Note over Host: Other turns can run before delivery
+    Host->>Host: Record workerReplied when delivered
+....
+
+These are the record points for a worker model. See
+xref:checking.adoc#validate-a-model-from-real-runs[Validate a model from real runs].
+
 Protocol 26 uses two service opcodes. Integers are little-endian. An
 envelope consists of a `u32` handle count, that many `u64` tokens, a
 `u32` byte count and exactly that many payload bytes.

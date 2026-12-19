@@ -71,3 +71,26 @@ Compare the timings on a released compiler before changing the profile,
 then check the current starter and record allocation bounds again.
 See [roc#13412](https://github.com/roc-lang/roc/issues/13412) and
 [roc#13413](https://github.com/roc-lang/roc/issues/13413).
+
+## Raw builds of the workers fixture crash during lambda-set solving
+
+On Apple silicon with Roc 0.1.0 and the native platform built, run these
+commands from the checkout root.
+
+```sh
+cd tests/apps/workers
+roc build src/main.roc --output=workers
+```
+
+The compiler exits with `SIGSEGV` in `post-check lambda_solve`, before
+linking. The repository's build stage already selects the working Speed
+profile for fixtures. The matrix tests the separate `examples/workers`
+app and its profiles.
+
+```sh
+roc build src/main.roc --opt=speed --specialize=no --output=workers
+```
+
+The fixture builds with that profile and can run its specs. Retry the
+raw build on the next compiler pin to check whether the compiler fix
+has landed.

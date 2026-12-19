@@ -114,7 +114,9 @@ At standard detail, `transitions.seq` orders recorded state changes.
 `model` and `instance` name the machine and instance. `kind` is `step`
 with the model's `action` or `snapshot` with an empty action. `args` holds
 space-separated decimal integers, in restore order for a snapshot.
-A machine only contributes rows once it has record points.
+Handle tables contribute a separate trace for each page or worker instance.
+Use xref:checking.adoc#validate-a-model-from-real-runs[model validation]
+to check the actions and snapshot boundaries against Quint.
 
 [#capture-gaps]
 == Gaps

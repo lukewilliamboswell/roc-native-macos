@@ -301,3 +301,72 @@ On a mismatch, read the model, trace file, step number and both states
 in the failure. Step zero is initialization. Save the failing
 `.itf.json` under `models/traces/<name>/` before rerunning. Commit it
 with the fix. Each replay checks these saved cases alongside new traces.
+
+[#validate-a-model-from-real-runs]
+=== Validate a model from real runs
+
+Keep the generated trace replay and witnesses for every model. Add capture
+validation when its state can change on a worker, queue or callback.
+Register the snapshot shape and action arguments in
+`scripts/src/CaptureModels.roc`. List each Quint constant by name in
+the order encoded at the front of a snapshot. The bindings stay fixed
+throughout an instance. Define `restore(state)` to initialise a window
+and `matches(state)` to compare the next host snapshot with the resulting
+Quint state.
+
+Record on the thread that makes the change, while holding the lock if the
+state has one. Record a crossing on both sides. The producer records its
+posted action before handing it over and the receiver records its delivered
+action when it takes effect. An audio render callback hands data to a
+draining thread through its ring. The draining thread records the post.
+Use integer arguments, with 0 and 1 for Boolean results. Take a snapshot
+before the first action and after every 200 steps. A checkpoint at the end
+of an instance can compare its shorter final window.
+
+For an observation of a file or socket, record the finding at the
+observing action. Keep the `env…` actions in simulation. Use a pure
+`observed` function to align the model's environment with the finding,
+limited to changes its environment actions can make. Write paired witnesses
+for the explicit environment step and the observed finding. For
+reference-counted resources, record each owner's release on its owner
+thread and derive the final close from the empty owner set.
+
+Build the host and apps first. Capture a real run with
+`ROC_HOST_OBSERVE=lossless,to=/path/to/run.db`, then check it from the
+repository root.
+
+[source,sh]
+----
+npm ci --prefix models
+blueprint run test-models -- validate /path/to/run.db
+blueprint run test-models -- validate --from-seq 10000 --windows 3 /path/to/run.db
+----
+
+The validator reads the xref:captures.adoc#capture-transitions[transitions
+family] through system SQLite and runs each model instance with the
+pinned Quint TypeScript backend. The first command validates all windows.
+The second selects windows that contain a step at or after the given
+sequence. It orders them by their opening snapshot sequence across
+instances and validates up to three whole windows. Either recorder
+pressure mode can produce a complete transitions family. The reported
+drop count must agree with every transitions gap. Only gaps that start
+strictly after shutdown can be ignored.
+
+Use `--truncated` for an app crash with no transition losses before
+shutdown. This checks only windows with both snapshots and discards the
+open tail of each instance before decoding its actions.
+
+A refusal identifies the sequence, action or snapshot, thread and turn.
+The report gives the turn kind, node and handler when recorded. On the
+worker thread it gives the table instance, thread name and any job id.
+If the capture has a worker job row it also gives the task and outcome. Read
+the preceding ten transitions and inspect the generated Quint program
+at the path in the diagnostic under `build/model-validation/`. The action
+counts show the paths the run exercised. See
+xref:conventions.adoc#the-models[The models] for the machines that
+currently produce capture traces.
+
+The `models` gate validates at most 2,000 transitions per model, taking
+whole windows and reporting how many steps it skipped. The daily workflow
+validates the full spec and threaded captures along with captures from the
+Grid and Rows harnesses. Use the uninstrumented runs to measure bench timings.

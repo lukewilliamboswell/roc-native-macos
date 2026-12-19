@@ -28,7 +28,7 @@ the Xcode tools. The stages run in the order shown.
 | `glue` | the committed glue is what `glue/SwiftGlue.roc` generates with the `roc` on PATH (`build -- glue --check`)
 | `build` | `scripts/build.roc` with the `roc` on PATH
 | `host-tests` | Standalone Swift core tests, native Zig runtime tests through `zl.h` and Swift host unit tests with a stub engine in plain, Thread Sanitizer and Address Sanitizer builds (xref:checking.adoc#testing-the-host[Testing the host])
-| `models` | Quint witnesses, simulated invariants and trace replay against the standalone Swift core with seed 1 (xref:checking.adoc#model-the-hosts-state-machines[Model the host's state machines])
+| `models` | Quint witnesses, simulated invariants, trace replay with seed 1 and validation of real host captures (xref:checking.adoc#model-the-hosts-state-machines[Model the host's state machines])
 | `test` | `roc test` on `platform/main.roc`, every fixture app and every example (its `src/main.roc`, with the starter's logic package)
 | `star` | `roc check` and `roc test` on all roc-star suites, plus seeded correctness campaigns and growth ceilings where the runner is available (xref:checking.adoc#check-pure-roc[Check pure Roc with roc-star])
 | `examples` | example layout, public feature coverage and generated tables in xref:examples.adoc#the-examples[The examples], then all example specs against the `speed` build (`--opt=speed --specialize=no`), with allocation bounds judged
@@ -84,7 +84,7 @@ when you expose a module or rename an entry.
 
 | `handle_table` for `HandleTable` in `host/core/HandleTable.swift`
 | The live count agrees with occupied slots. A stale token never resolves. A released entry stays available until the drain. The slot cannot be reused before that drain. Occupancy stays within capacity.
-| Replay only
+| Validated from captures and replayed
 
 | `turn_queue` for `TurnQueue` in `host/core/TurnQueue.swift`
 | One turn runs at a time. Queued events preserve arrival order and startup acknowledgment goes first. Retirement drops all events. Ordinary sends drain the queue before settling. The mount witness leaves its acknowledgment for the next ordinary send.
@@ -96,6 +96,10 @@ when you expose a module or rename an entry.
 
 | `pending` for `Pending` in `host/core/Pending.swift`
 | Counts stay nonnegative. A waiter returns once after its chosen work ends, cancellation or retirement. Waiting for posted callbacks alone allows outstanding requests.
+| Replay only
+
+| `held_effects` for `HeldEffects` in `host/driver/Simulated.swift`
+| A simulated reply selects a matching effect. Cancelled effects cannot deliver and a completed request has no further replies.
 | Replay only
 
 | `service_requests` for `Host` and `ServiceTable` in `host/effects/Effects.swift`

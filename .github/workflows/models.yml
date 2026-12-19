@@ -29,3 +29,7 @@ jobs:
           seed="$(node -e 'console.log(Math.floor(Math.random() * 0x100000000))')"
           echo "Quint seed $seed"
           blueprint run test-models -- --seed "$seed" --max-samples 20000 --n-traces 1000
+      - name: Build the apps for capture validation
+        run: blueprint run build
+      - name: Validate full threaded, spec and benchmark captures
+        run: blueprint run test-models -- check-captures --uncapped

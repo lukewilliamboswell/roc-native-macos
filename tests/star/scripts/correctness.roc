@@ -7,8 +7,10 @@ import star.Fuzz
 import star.Star
 import scripts.Repo
 import scripts.Build
+import scripts.Trace
+import scripts.CaptureModels
 
-target = Star.suite([header_reader, pin_drift, worker_build, core_imports, host_tasks])
+target = Star.suite([header_reader, pin_drift, worker_build, core_imports, host_tasks, captures])
 
 ## Generate lists of package names and URLs, interleaved with comment text.
 ## A second parse leaves the map open and must report the line where it ends.
@@ -289,3 +291,89 @@ host_tasks = Fuzz.target_with({
 		Fuzz.example({ name: "nested-request", revision: "1", make: || { where_: 11, spacing: 2 } }),
 	],
 })
+
+captures = Fuzz.target_with({
+	name: "capture-windows",
+	generator: Fuzz.map2(Fuzz.u8, Fuzz.u8, |length, choice| { length, choice }),
+	test: |{ length, choice }| {
+		if !capture_round_trip(length.to_u64() + 1, choice) {
+			crash "Capture conversion lost, reordered or mixed transitions or accepted a corrupt row"
+		}
+		Fuzz.keep
+	},
+	show: Str.inspect,
+	examples: [
+		Fuzz.example({ name: "one-step", revision: "1", make: || { length: 0, choice: 0 } }),
+		Fuzz.example({ name: "window-boundary", revision: "1", make: || { length: 199, choice: 3 } }),
+	],
+})
+
+capture_round_trip : U64, U8 -> Bool
+capture_round_trip = |length, choice| {
+	start : Trace.Row
+	start = { seq: 1, thread_id: 2, turn_id: 7, kind: Snapshot, model: "handle_table", instance: "page", action: "", args: [1, 0, 0, 1, 0] }
+	steps = List.repeat(start, length.min(200)).map_with_index(
+		|row, i| { ..row, seq: i + 2, kind: Step, action: "held", args: [0, 1, 1, 1, 0] },
+	)
+	page = [start].concat(steps).append({ ..start, seq: steps.len() + 2 })
+	worker = page.map(|row| { ..row, seq: row.seq + 1000, instance: "worker" })
+	input : Trace.Input
+	input = { rows: page.concat(worker), status: Complete, stopped_seq: Unbounded, crash_mode: Strict, window_size: 200 }
+	good = Trace.convert(CaptureModels.schemas, input)
+	corrupt = match choice % 6 {
+		0 => Trace.convert(CaptureModels.schemas, { ..input, status: Partial(length) }).map_err(
+			|e| match e {
+				IncompleteCapture(_) => Bool.True
+				_ => Bool.False
+			},
+		)
+		1 => Trace.convert(CaptureModels.schemas, { ..input, status: SummaryOnly }).map_err(
+			|e| match e {
+				IncompleteCapture(_) => Bool.True
+				_ => Bool.False
+			},
+		)
+		2 => Trace.convert(CaptureModels.schemas, { ..input, status: Missing }).map_err(
+			|e| match e {
+				IncompleteCapture(_) => Bool.True
+				_ => Bool.False
+			},
+		)
+		3 => Trace.convert(CaptureModels.schemas, { ..input, rows: input.rows.drop_first(1) }).map_err(
+			|e| match e {
+				MissingInitialSnapshot(_) => Bool.True
+				_ => Bool.False
+			},
+		)
+		4 => Trace.convert(CaptureModels.schemas, { ..input, rows: [start, { ..start, kind: Step, action: "bogus", seq: 2 }] }).map_err(
+			|e| match e {
+				UnknownAction(_) => Bool.True
+				_ => Bool.False
+			},
+		)
+		_ => Trace.convert(CaptureModels.schemas, { ..input, rows: [start, start] }).map_err(
+			|e| match e {
+				NonMonotonicSeq(_) => Bool.True
+				_ => Bool.False
+			},
+		)
+	}
+	match good {
+		Ok([first, second]) => {
+			compiled = Trace.render([first, second])
+			line_rows = compiled.lines.keep_oks(
+				|entry| match entry {
+					At(row) if row.kind == Step => Ok(row)
+					_ => Err(NotAStep)
+				},
+			)
+			expected = input.rows.keep_if(|row| row.kind == Step)
+			corrupt == Err(Bool.True) and line_rows == expected and Trace.convert(CaptureModels.schemas, input).map_ok(Trace.render) == Ok(compiled) and
+				match Trace.parse_row("2\t2\t7\tstep\thandle_table\tpage\theld\tbad${choice.to_str()}") {
+					Err(MalformedArgs({ seq: 2, raw })) => raw == "bad${choice.to_str()}"
+					_ => Bool.False
+				}
+		}
+		_ => Bool.False
+	}
+}

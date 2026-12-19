@@ -10,7 +10,9 @@ import cli.Path
 import cli.Stderr
 import cli.Stdout
 import src/Build
+import src/CaptureChecks
 import src/HostTestLock
+import src/Validate
 
 ## Simulate the models in models/ and replay the resulting transitions
 ## against the Swift host. Only test and run execute Quint code. Keep both
@@ -21,10 +23,11 @@ main! = |raw| {
 		[first, .. as rest] if OsStr.display(first) == "--" => rest
 		_ => raw
 	}
-	if !HostTestLock.held!() {
+	selected = args.map(OsStr.display)
+	if selected.first() != Ok("validate") and !HostTestLock.held!() {
 		return HostTestLock.run!("scripts/models.roc", args)
 	}
-	match run!(args.map(OsStr.display)) {
+	match run!(selected) {
 		Ok({}) => Ok({})
 		Err(problem) => {
 			Stderr.line!("models: ${problem}")?
@@ -130,6 +133,12 @@ commands = |options, name| {
 
 run! : List(Str) => Try({}, Str)
 run! = |args| {
+	match args {
+		["validate", .. as rest] => return Validate.run!(Validate.parse(rest, Validate.defaults)?, Uncapped)
+		["check-captures"] => return CaptureChecks.run!(Gate)
+		["check-captures", "--uncapped"] => return CaptureChecks.run!(Full)
+		_ => {}
+	}
 	options = parse(args, defaults)?
 	if !(Path.exists!(Path.utf8(options.quint)) ?? Bool.False) {
 		return Err("Install Quint with `npm ci --prefix models` or give --quint a valid path because ${options.quint} is missing.")

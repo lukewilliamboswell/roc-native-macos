@@ -8,3 +8,10 @@ and [The models](../docs/conventions.adoc#the-models) in the manual.
 
 Register each model in `host/tests/ItfTrace.swift` with its Swift replay driver
 or as `.witnessOnly`. A witness-only model cannot have saved traces.
+
+Validate a complete host capture with `blueprint run test-models -- validate CAPTURE.db`.
+For manual investigation of a state-only trace, first save its states and use
+`quint run` with the model's nondeterministic `step` and a monitor that advances
+when the next saved state matches. The search result depends on the bound and
+the actions the model can choose. Capture validation follows each recorded
+action directly through the TypeScript backend.

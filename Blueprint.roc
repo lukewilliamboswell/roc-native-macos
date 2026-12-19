@@ -77,7 +77,7 @@ config = [
 			# fingerprints and release files need, `git` lists the tracked files
 			# the checks read, `zip` and `unzip` write and read the app
 			# archives, `node` runs Quint and `bash` runs the bench harnesses.
-			Expect(["bash", "env", "uname", "xcrun", "swiftc", "zig", "libtool", "nm", "xcodebuild", "curl", "python3", "node", "lockf", "shasum", "git", "zip", "unzip"]),
+			Expect(["bash", "env", "uname", "xcrun", "swiftc", "zig", "libtool", "nm", "xcodebuild", "curl", "python3", "node", "sqlite3", "lockf", "shasum", "git", "zip", "unzip"]),
 		],
 	),
 	# The manual (docs/index.adoc) as a website, static Markdown and a PDF,

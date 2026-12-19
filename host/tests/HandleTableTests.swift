@@ -10,7 +10,70 @@ enum HandleTableTests {
 
     private static let file = FileEntry(path: "/example.txt", size: 17, name: "example.txt", mime: "text/plain")
 
+    nonisolated private static func churn(_ table: HandleTable) {
+        for _ in 0..<40 {
+            let original = ReleaseProbe()
+            let replacement = ReleaseProbe()
+            let box = table.mint(original, as: .file)!
+            let token = RocBoxU64.value(of: box)
+            precondition(table.update(token, with: replacement, as: .file))
+            precondition(table.held(token, as: .file) === replacement)
+            precondition(table.route(RocBoxU64.allocation(of: box)))
+            precondition(table.held(token, as: .file) == nil)
+            precondition(table.drainReleased() == [token])
+            precondition(original.calls == 1 && replacement.calls == 1)
+        }
+        let unused = table.mint(ReleaseProbe(), as: .file)!
+        table.releaseUnsent(unused)
+        table.discard()
+    }
+
     static let cases: [Case] = [
+        Case("HandleTableTests.threadedCapture") {
+            let temporary = FileManager.default.temporaryDirectory
+                .resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString + ".db").path
+            let supplied = ProcessInfo.processInfo.environment["ROC_HANDLE_TABLE_TEST_CAPTURE"]
+            let recording = try Observe(options: .init(lossless: true, destination: supplied ?? temporary),
+                                        onFailure: { print($0) }, onLimit: {})
+            defer {
+                recording.writer.stop()
+                if supplied == nil { try? FileManager.default.removeItem(atPath: temporary) }
+            }
+            let group = DispatchGroup()
+            let ready = DispatchSemaphore(value: 0)
+            let run = DispatchSemaphore(value: 0)
+            for i in 1...2 {
+                group.enter()
+                Thread {
+                    recording.thread("capture-worker-\(i)")
+                    ready.signal()
+                    run.wait()
+                    churn(HandleTable(capacity: i, record: recording.handleTable("worker-\(i)")))
+                    recording.thread("")
+                    group.leave()
+                }.start()
+            }
+            ready.wait()
+            ready.wait()
+            run.signal()
+            run.signal()
+            let tick = ObserveTick(recording, window: recording.nextID())
+            let turn = tick.beginTurn()
+            churn(HandleTable(capacity: 3, record: recording.handleTable("page")))
+            tick.finishTurn(turn, engineDone: recording.now(), event: nil, handles: false, bytes: 0, layout: false)
+            tick.finish()
+            group.wait()
+            try check(recording.writer.stop() == .complete, "Handle-table capture did not finish.")
+            let db = try SqliteLibrary(path: recording.output.path, flags: SqliteLibrary.reader)
+            let counts = try db.prepare("""
+                SELECT count(DISTINCT instance), count(DISTINCT thread_id),
+                       sum(kind='snapshot'), sum(kind='step'), count(DISTINCT CASE WHEN kind='step' THEN action END)
+                  FROM transitions WHERE model='handle_table'
+                """)
+            try check(try counts.step() && counts.integer(0) == 3 && counts.integer(1) == 3 &&
+                      counts.integer(2) == 9 && counts.integer(3) == 729 && counts.integer(4) == 7,
+                      "Capture lost actions, threads or snapshot boundaries.")
+        },
         Case("HandleTableTests.mintedTokenResolves") {
             let table = HandleTable()
             let box = try require(table.mint(file, as: .file), "Failed to mint a handle.")

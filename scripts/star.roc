@@ -64,8 +64,8 @@ run! = |args| {
 		step!(".", "roc", ["check", path])?
 	}
 	for suite in suites {
-		# Header parsing and type identity have no growth workload.
-		files = if (suite.name == "scripts" or suite.name == "packages") ["correctness.roc"] else ["correctness.roc", "perf.roc"]
+		# Package type identity has no growth workload.
+		files = if (suite.name == "packages") ["correctness.roc"] else ["correctness.roc", "perf.roc"]
 		for file in files {
 			for action in ["check", "test"] {
 				step!(suite.cwd, "roc", [action, "${suite.dir}/${file}"])?

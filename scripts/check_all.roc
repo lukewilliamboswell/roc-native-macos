@@ -50,7 +50,7 @@ import src/Repo
 ##   example and fixture app.
 ## - `host-tests`: plain, Thread Sanitizer and Address Sanitizer builds of the Swift host unit tests.
 ## - `models`: simulate each Quint model at seed 1, then replay generated
-##   and saved traces against the Swift host.
+##   and saved traces against the Swift host and validate real captures.
 ## - `test`: `roc test` on the platform root, each fixture app and each example (its
 ##   `src/main.roc`, which also runs its logic package's
 ##   `expect`s).
@@ -154,7 +154,11 @@ run_stage! = |stage, update, colour|
 		"glue" => run!("roc-stable", ["scripts/build.roc", "--", "glue", "--check"])
 		"build" => build!()
 		"host-tests" => run!("roc-stable", ["scripts/host_tests.roc", "--"])
-		"models" => run!("roc-stable", ["scripts/models.roc", "--", "--seed=1"])
+		"models" => {
+			replay = run!("roc-stable", ["scripts/models.roc", "--", "--seed=1"])?
+			captures = run!("roc-stable", ["scripts/models.roc", "--", "check-captures"])?
+			Ok(replay.concat(captures))
+		}
 		"test" => test!()
 		"star" => run!("roc-stable", ["scripts/star.roc", "--", "test"])
 		"examples" => examples!(update, colour)

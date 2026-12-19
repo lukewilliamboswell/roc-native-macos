@@ -96,6 +96,12 @@ final class Observe: Sendable {
         current?.step(model, instance, "", state)
     }
 
+    func handleTable(_ owner: String) -> HandleTable.Record? {
+        guard detail == .standard else { return nil }
+        let instance = "\(owner)-\(nextID())"
+        return { [self] action, args in step("handle_table", instance, action, args) }
+    }
+
     func step(_ model: String, _ instance: String, _ action: String, _ args: [Int64]) {
         guard detail == .standard else { return }
         let thread = Self.threadID()

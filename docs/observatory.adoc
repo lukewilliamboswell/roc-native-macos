@@ -92,3 +92,8 @@ handler's calculation and compare how the times grow when the input grows.
 For example, double the directory size and repeat the same search. If the
 workload stays linear but the turn grows faster, check `engine_ns`,
 `command_bytes` and the tick's `sync_ns` to narrow down the extra work.
+
+The xref:captures.adoc#capture-transitions[transitions table] records
+instrumented host state machines. Use a lossless capture and
+xref:checking.adoc#validate-a-model-from-real-runs[validate the model]
+to check the order of actions and resulting state.

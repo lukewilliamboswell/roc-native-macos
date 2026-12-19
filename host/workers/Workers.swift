@@ -465,7 +465,7 @@ final class WorkerThread: @unchecked Sendable {
 
     // The worker thread's own state.
     private var context: UnsafeMutablePointer<WorkerContext>!
-    private(set) var table = HandleTable()
+    private(set) lazy var table = HandleTable(record: Observe.current?.handleTable("worker-\(seq)"))
     private var held: RocBox? = nil
     private var opened: [UInt64] = []
     private var outputLeft: UInt64 = 0
@@ -648,7 +648,7 @@ final class WorkerThread: @unchecked Sendable {
         held = nil
         opened = []
         table.discard()
-        table = HandleTable()
+        table = HandleTable(record: Observe.current?.handleTable("worker-\(seq)"))
         context.pointee.tableStart = table.slots
         context.pointee.tableBytes = table.slotBytes
         context.pointee.fault = 0

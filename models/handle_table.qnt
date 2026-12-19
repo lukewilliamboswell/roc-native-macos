@@ -2,8 +2,8 @@
 // Each successful mint or replacement gives the slot a new resource identity.
 module handle_table_rules {
   const CAPACITY: int
-  const LIMITS: int -> int
-  const VALUES: Set[int]
+  val LIMITS = Map(1 -> 64, 2 -> 2)
+  val VALUES = Set(1, 2, 3)
 
   type Slot = { generation: int, kind: int, value: int, resource: int }
   type Token = (int, int, int)
@@ -46,9 +46,12 @@ module handle_table_rules {
     reply' = Initialized,
   }
 
+  def mintIndex(kind) =
+    if (kind.in(kinds) and freeSlots.length() > 0 and count(kind) < LIMITS.get(kind)) freeSlots[freeSlots.length() - 1] else -1
+
   action mint(kind, value) = {
-    val fits = freeSlots.length() > 0 and count(kind) < LIMITS.get(kind)
-    val index = if (fits) freeSlots[freeSlots.length() - 1] else -1
+    val index = mintIndex(kind)
+    val fits = index != -1
     all {
       kind.in(kinds),
       value.in(VALUES),
@@ -125,6 +128,118 @@ module handle_table_rules {
     reply' = Discarded,
   }
 
+  // Capture checks use the same transitions as replay, with unit payloads.
+  // Snapshot state projects out the payload and historical release counts.
+  pure def ints(token) = List(token._1, token._2, token._3)
+  pure def bit(on) = if (on) 1 else 0
+
+  action capture_mint(args) = {
+    val kind = args[0]
+    val index = mintIndex(kind)
+    all {
+      args == List(kind, index, if (index == -1) 0 else slots[index].generation + 1),
+      mint(kind, 1),
+    }
+  }
+
+  action capture_route(args) = {
+    val index = args[0]
+    all {
+      args == (if (index == -1) List(-1, 0, 0) else
+        if (index.in(occupied)) ints(tokenAt(index)) else List()),
+      route(index),
+    }
+  }
+
+  action capture_held(args) = {
+    val token = (args[0], args[1], args[2])
+    all {
+      args[3].in(kinds),
+      args[4] == bit(resolve(token, args[3]) != 0),
+      held(token, args[3]),
+    }
+  }
+
+  action capture_update(args) = {
+    val token = (args[0], args[1], args[2])
+    val found = resolve(token, args[3]) != 0
+    all {
+      args[3].in(kinds),
+      args[4] == bit(found),
+      if (args[5] == 1) all { found, update(token, args[3], 1) }
+      else all { args[5] == 0, slots' = slots, freeSlots' = freeSlots, retired' = retired,
+                 liveCount' = liveCount, releases' = releases, reply' = Updated(found) },
+    }
+  }
+
+  action capture_drainReleased(args) = all {
+    args == retired.foldl(List(), (flat, token) => flat.concat(ints(token))),
+    drainReleased,
+  }
+
+  action capture_releaseUnsent(args) = {
+    val index = args[0]
+    all {
+      index.in(occupied) and not(index.in(pending)),
+      args == (if (index.in(occupied)) ints(tokenAt(index)) else List()),
+      slots' = clear(Set(index)),
+      freeSlots' = freeSlots.append(index),
+      retired' = retired,
+      liveCount' = liveCount - 1,
+      releases' = markReleased(Set(index)),
+      reply' = reply,
+    }
+  }
+
+  action capture_discard(args) = all { args == List(), discard }
+
+  // Force the final recorded action through the left side of then so an
+  // unclosed window still reports a disabled action at its own source line.
+  action checkpoint = all {
+    slots' = slots,
+    freeSlots' = freeSlots,
+    retired' = retired,
+    liveCount' = liveCount,
+    releases' = releases,
+    reply' = reply,
+  }
+
+  def matches(state) = state == slots.foldl(List(CAPACITY), (flat, slot) =>
+    flat.append(slot.generation).append(slot.kind))
+    .append(freeSlots.length()).concat(freeSlots).concat(retired.foldl(List(), (list, token) => list.append(token._1)))
+
+  action restore(state) = {
+    val dataStart = 2 * CAPACITY + 2
+    val nFree = state[dataStart - 1]
+    val free = state.slice(dataStart, dataStart + nFree)
+    val queued = state.slice(dataStart + nFree, state.length())
+    val restored = 0.range(CAPACITY).foldl(List(), (list, i) => {
+      val generation = state[2 * i + 1]
+      val kind = state[2 * i + 2]
+      list.append(if (kind == 0) empty(generation)
+                  else { generation: generation, kind: kind, value: 1, resource: i + 1 })
+    })
+    val freeSet = free.indices().map(i => free[i])
+    val queuedSet = queued.indices().map(i => queued[i])
+    all {
+      state[0] == CAPACITY,
+      freeSet.size() == nFree and queuedSet.size() == queued.length(),
+      freeSet.subseteq(indexes) and queuedSet.subseteq(indexes.exclude(freeSet)),
+      indexes.forall(i =>
+        0 <= restored[i].generation and restored[i].generation < 1099511627776 and
+        (if (i.in(freeSet)) restored[i].kind == 0
+         else restored[i].generation > 0 and restored[i].kind.in(kinds))),
+      kinds.forall(kind => indexes.filter(i => restored[i].kind == kind).size() <= LIMITS.get(kind)),
+      slots' = restored,
+      freeSlots' = free,
+      retired' = queued.foldl(List(), (list, i) =>
+        list.append((i, restored[i].generation, restored[i].kind))),
+      liveCount' = CAPACITY - nFree,
+      releases' = 1.to(CAPACITY).mapBy(id => bit((id - 1).in(freeSet))),
+      reply' = Initialized,
+    }
+  }
+
   val tokens = indexes.fold(Set(), (seen, index) =>
     0.to(slots[index].generation).fold(seen, (atIndex, generation) =>
       atIndex.union(kinds.map(kind => (index, generation, kind)))))
@@ -177,7 +292,7 @@ module handle_table_rules {
 }
 
 module handle_table {
-  import handle_table_rules(CAPACITY = 3, LIMITS = Map(1 -> 64, 2 -> 2), VALUES = Set(1, 2, 3)).*
+  import handle_table_rules(CAPACITY = 3).*
 
   run fullTableTest = init
     .then(mint(1, 1)).then(mint(1, 2)).then(mint(1, 3))

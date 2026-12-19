@@ -25,7 +25,7 @@ final class Host: NSObject, NSTextFieldDelegate {
     let turnQueue = TurnQueue()
     var observation: ObserveTick?
     let pending = Pending()
-    let pageHandles = HandleTable()
+    let pageHandles = HandleTable(record: Observe.current?.handleTable("page"))
     private let pageHandleRange: PageHandleRange
     let windows: [WindowHost]
     let root = Node(.element("ui-vstack"))
