@@ -40,7 +40,8 @@ import src/SpecRun
 ## the checkout: `roc run macos init my-app`, which writes the starter app
 ## (`examples/starter`, with `src/main.roc`), then `test --check`, `build`, `test` (its
 ## `expect`s and specs) and `star --check` (its declared examples) in
-## `my-app/`. It packages the app twice with `roc run macos ci package`, and
+## `my-app/`. It writes the counter with `init --simple my-counter` and runs
+## its specs with `test`. It packages the starter twice with `roc run macos ci package`, and
 ## checks that the two zips are
 ## the same bytes, hold the sealed bundle with each entry's Unix mode, and
 ## extract with `ditto` to an app whose seal verifies and whose program runs
@@ -152,7 +153,7 @@ consumer_test! = |root, out, bundle| {
 	server.close!() ?? {}
 	match result {
 		Ok({}) => {
-			note!("bundle: the installed tool created, built, tested and packaged the starter app, built unchanged Counter against the served bundle, and built, tested and ran under dev ${Bundle.assets_fixture} with its assets")
+			note!("bundle: the installed tool created, built, tested and packaged the starter app, created and tested the counter with init --simple, built unchanged Counter against the served bundle, and built, tested and ran under dev ${Bundle.assets_fixture} with its assets")
 			Ok({})
 		}
 		Err(problem) => {
@@ -172,7 +173,8 @@ served! = |server|
 	}
 
 ## `roc run macos init my-app`, then the portable check, `build`, both test profiles and `star --check`
-## with the tool and the platform fetched from `base_url`.
+## followed by `init --simple my-counter` and `test` there, with the tool
+## and platform fetched from `base_url`.
 first_steps! : Str, Str, Str, Str => Try({}, Str)
 first_steps! = |root, dir, base_url, bundle| {
 	served_dir = "${dir}/served"
@@ -201,6 +203,17 @@ first_steps! = |root, dir, base_url, bundle| {
 	for { args, cwd } in Bundle.first_steps.drop_first(1) {
 		shown = "roc run macos ${Str.join_with(args, " ")} (in ${cwd}/)"
 		step!(isolated_roc(dir).args(["run", "macos"].concat(args).map(OsStr.from_str)).cwd(Path.utf8("${dir}/${cwd}")), shown) ? |_| "${shown} failed against the bundle"
+	}
+	counter = "${dir}/my-counter"
+	if !(Path.exists!(Path.utf8("${counter}/tests/specs/increment.scm")) ?? Bool.False) {
+		return Err("init --simple did not write the counter specs")
+	}
+	counter_workflow = Path.read_utf8!(Path.utf8("${counter}/.github/workflows/release.yml")) ? |_| "init --simple wrote no release workflow"
+	if counter_workflow != workflow {
+		return Err("init --simple wrote a different release workflow from init")
+	}
+	if Path.exists!(Path.utf8("${counter}/macos.roc")) ?? Bool.False {
+		return Err("init --simple wrote a per-app launcher")
 	}
 	observed_specs!(root, dir)?
 	failure_screenshots!(dir)?

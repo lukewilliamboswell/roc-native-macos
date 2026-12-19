@@ -24,6 +24,7 @@ def main():
             check=True,
         )
         check_paths(repo, root, launcher)
+        check_simple_init(repo, root, launcher)
 
 
 def check_paths(repo, root, launcher):
@@ -75,6 +76,42 @@ def check_paths(repo, root, launcher):
         assert "unsupported control characters" in result.stderr
         assert not (root / "invalid").exists()
     print("Local platform paths, constructor exposures, and invalid init literals passed.")
+
+
+def check_simple_init(repo, root, launcher):
+    replacement = repo / "platform/main.roc"
+    for args, directory in [
+        (("--simple", "--platform", replacement, "simple-first"), "simple-first"),
+        (("simple-last", "--platform", replacement, "--simple"), "simple-last"),
+    ]:
+        result = invoke(launcher, root, "init", *args)
+        assert "a counter to build on" in result.stdout
+        assert "roc run macos init DIR" in result.stdout
+        app = root / directory
+        assert (app / "tests/specs/increment.scm").is_file()
+        assert not (app / "logic").exists()
+        assert not (app / "macos.roc").exists()
+        invoke(launcher, app, "test", "--check", "--skip-expects")
+
+    here = root / "simple-here"
+    here.mkdir()
+    invoke(launcher, here, "init", "--simple", "--platform", replacement)
+    assert "com.example.simple-here" in (here / "macos.json").read_text()
+    assert "Usage: roc run macos init [--simple] [DIR] [--platform PLATFORM]" in invoke(
+        launcher, root, "init", "--help"
+    ).stdout
+
+    for args in [
+        ("--simple", "--simple", "invalid"),
+        ("--simple", "--bare", "invalid"),
+        ("--simple", "invalid", "extra"),
+    ]:
+        result = invoke(launcher, root, "init", *args, code=2)
+        assert result.stderr.count("\n") == 1
+        assert "roc run macos init [--simple] [DIR] [--platform PLATFORM]" in result.stderr
+        assert not (root / "invalid").exists()
+        assert not (root / "extra").exists()
+    print("Counter init, platform overrides, help and invalid options passed.")
 
 
 if __name__ == "__main__":

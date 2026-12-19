@@ -1,18 +1,13 @@
 # roc-native-macos
 
-> [!NOTE]
-> This platform is new. It builds on ideas that have matured across other Roc
-> platforms, and its purpose is to put those ideas to the test: a fresh take
-> on UI for productivity apps, written against the
-> [roc-signals](https://github.com/lukewilliamboswell/roc-signals) reactive
-> engine. Consider it experimental until more people have used it and told us
-> how the approach holds up. If you try it, I'd love to hear how it went.
+Build native macOS apps in Roc. Describe your view with `Ui` builders and
+manage state with signals and stores. The platform draws AppKit controls
+and uses [roc-signals](https://github.com/lukewilliamboswell/roc-signals)
+to update the parts of the view that read changed state.
 
-A Roc platform for native macOS apps. You write the app in Roc against the
-[roc-signals](https://github.com/lukewilliamboswell/roc-signals) reactive
-engine: state lives in signals and stores, and the view is a tree of `Ui`
-builders. The platform draws it with real AppKit controls (no browser, no
-HTML, no web view) and updates only what changed.
+> [!NOTE]
+> This platform is experimental. If you try it, let us know what worked and
+> what got in your way. [Feedback and contributions are welcome](CONTRIBUTING.md).
 
 <img src="docs/images/todos.png" width="440" alt="The todos example: a large title with the count left, a text field and Add button, a segmented filter, and a list of to-dos with checkboxes and trash buttons">
 
@@ -38,7 +33,8 @@ roc run macos run
 [Get started](https://lukewilliamboswell.github.io/roc-native-macos/get-started.html)
 shows how to change and test the music player that `init` creates.
 
-An app can be as small as one module, `src/main.roc`, as this counter is:
+For a one-module app with tests, run `roc run macos init --simple my-counter`.
+Here’s the [Counter source](examples/counter/src/main.roc) in `src/main.roc`.
 
 ```roc
 app [grants, main] { pf: platform "https://github.com/lukewilliamboswell/roc-native-macos/releases/download/<version>/<hash>.tar.zst" }

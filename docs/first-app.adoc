@@ -11,11 +11,20 @@ a one-module example, through state, the view and button events.
 // spec: examples/counter/tests/specs/increment.scm
 // spec: examples/http-fetch/tests/specs/answer.scm
 
-Start with the counter from the examples archive
-(xref:get-started.adoc#try-an-example[Try an example]). Its `src/main.roc`
-holds the whole app. Install the tool as shown in
-xref:get-started.adoc#create-and-run-starter[Create and run the starter]. Run
-`roc run macos run`, click + twice, then click Reset to return to zero.
+Install the tool as shown in
+xref:get-started.adoc#create-and-run-starter[Create and run the starter].
+Create a Counter project and start it on your Mac.
+
+[source,sh]
+----
+roc run macos init --simple my-counter
+cd my-counter
+roc run macos run
+----
+
+Click + twice, then click Reset to return to zero. Open `src/main.roc`
+to see the whole app. The xref:get-started.adoc#try-an-example[examples
+archive] also includes Counter.
 
 Grants:: The counter exports `grants = Grants.none` beside `main`. Its
 controls need no optional service. See xref:grants.adoc#select-grants[Select

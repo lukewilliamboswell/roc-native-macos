@@ -78,6 +78,8 @@ Bundle := [].{
 		{ args: ["test", "--profile", "speed"], cwd: "my-app" },
 		{ args: ["test", "presets"], cwd: "my-app" },
 		{ args: ["star", "--check"], cwd: "my-app" },
+		{ args: ["init", "--simple", "my-counter"], cwd: "" },
+		{ args: ["test"], cwd: "my-counter" },
 	]
 
 	## How the consumer test packages the app `init` made, in its
@@ -243,8 +245,8 @@ expect {
 	Bundle.zip_entries(central.concat(end)) == Ok([{ name: "a/", mode: 0o040755 }]) and Bundle.zip_entries([1, 2, 3]) == Err(NotAZip)
 }
 
-## Consumer tests run the starter specs in both profiles, select presets by name and check its roc-star suite.
-expect Bundle.first_steps.map(|step| step.args) == [["init", "my-app"], ["test", "--check"], ["build"], ["test"], ["test", "--profile", "speed"], ["test", "presets"], ["star", "--check"]]
+## Consumer tests cover the starter specs and roc-star suite, then initialize and test the counter.
+expect Bundle.first_steps.map(|step| step.args) == [["init", "my-app"], ["test", "--check"], ["build"], ["test"], ["test", "--profile", "speed"], ["test", "presets"], ["star", "--check"], ["init", "--simple", "my-counter"], ["test"]]
 
 ## Neither binary files nor prose use the source listing filter.
 expect Bundle.scaffold_contents("icon.png", "a", Bool.True) == "Bytes(a)" and Bundle.scaffold_contents("lyrics.txt", "b", Bool.False) == "Text(b)"

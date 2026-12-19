@@ -24,7 +24,7 @@ the Xcode tools. The stages run in the order shown.
 | `scripts` | the scripts' `expect` tests
 | `specs` | every spec under `examples/`, `bench/`, `tests/apps/` and `tests/matrix/` parses
 | `manual` | the chapter map, headers, index includes, task evidence and manual references (`manual --update` writes the index includes)
-| `tool` | `cli/Bundle.roc` and `cli/Queries.roc` match the starter and `observatory/queries/` (`tool --update` writes both), `scripts/src/{BuildProfile,Icon,Meta,Spec,SpecRun}.roc` copy the tool's, `roc test cli/main.roc`, and the launcher regression exercises variant selection and a conflicting universal build
+| `tool` | `cli/Bundle.roc` and `cli/Queries.roc` match the Music and Counter templates and `observatory/queries/` (`tool --update` writes both), `scripts/src/{BuildProfile,Icon,Meta,Spec,SpecRun}.roc` copy the tool's, `roc test cli/main.roc`, and the launcher regression exercises variant selection and a conflicting universal build
 | `glue` | the committed glue is what `glue/SwiftGlue.roc` generates with the `roc` on PATH (`build -- glue --check`)
 | `build` | `scripts/build.roc` with the `roc` on PATH
 | `host-tests` | Standalone Swift core tests, native Zig runtime tests through `zl.h` and Swift host unit tests with a stub engine in plain, Thread Sanitizer and Address Sanitizer builds (xref:checking.adoc#testing-the-host[Testing the host])

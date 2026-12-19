@@ -13,8 +13,17 @@ Command := [].{
 	tool_name : Str
 	tool_name = "roc run macos"
 
+	init_usage : Str
+	init_usage = "${Command.tool_name} init [--simple] [DIR] [--platform PLATFORM]"
+
 	## What the user asked for.
-	Request : [Help, CommandHelp(Str), Init({ dir : Str, override : PlatformOverride.Choice }), Build(Built), Run({ build : Built, observing : Observing.Observing }), Dev({ override : PlatformOverride.Choice, observing : Observing.Observing }), Test(Tested), Observe(Observe.Invocation), Star(StarOptions), Package(PackageOptions), CiPackage(Built), CiRelease]
+	Request : [Help, CommandHelp(Str), Init(Initialized), Build(Built), Run({ build : Built, observing : Observing.Observing }), Dev({ override : PlatformOverride.Choice, observing : Observing.Observing }), Test(Tested), Observe(Observe.Invocation), Star(StarOptions), Package(PackageOptions), CiPackage(Built), CiRelease]
+
+	## Which example supplies the new app's files.
+	Template : [Starter, Simple]
+
+	## Where to create the app and which platform its header declares.
+	Initialized : { dir : Str, override : PlatformOverride.Choice, template : Template }
 
 	## What `build`, `run` and `ci package` were asked for: the metadata
 	## flags, the build profile and the target (universal or one Mac).
@@ -62,7 +71,7 @@ Command := [].{
 			[] => Ok(Help)
 			["help", ..] | ["--help", ..] | ["-h", ..] => Ok(Help)
 			[command, "--help"] | [command, "-h"] if Command.commands.contains(command) => Ok(CommandHelp(command))
-			["init", .. as rest] => Command.init_options(rest, "", DefaultPlatform, rest)
+			["init", .. as rest] => Command.init_options(rest, { dir: "", override: DefaultPlatform, template: Starter }, rest)
 			["build", .. as rest] => Command.build_options("build", rest, Speed).map_ok(|{ fields, how, profile, config, override, .. }| Build({ fields, how, profile, config, override }))
 			["run", .. as rest] => Command.build_options("run", rest, Dev).map_ok(|{ fields, how, profile, config, override, observing, .. }| Run({ build: { fields, how, profile, config, override }, observing }))
 			["package", .. as rest] => Command.build_options("package", rest, Speed).map_ok(|{ fields, how, profile, config, override, sign, notarize, .. }| Package({ fields, how, profile, config, override, sign, notarize }))
@@ -88,15 +97,18 @@ Command := [].{
 			_ => DefaultPlatform
 		}
 
-	init_options : List(Str), Str, PlatformOverride.Choice, List(Str) -> Try(Request, ParseError)
-	init_options = |args, dir, override, original|
+	init_options : List(Str), Initialized, List(Str) -> Try(Request, ParseError)
+	init_options = |args, found, original|
 		match args {
-			[] => Ok(Init({ dir: if (dir.is_empty()) "." else dir, override }))
+			[] => Ok(Init({ ..found, dir: if (found.dir.is_empty()) "." else found.dir }))
+			["--simple", .. as rest] if found.template == Starter =>
+				Command.init_options(rest, { ..found, template: Simple }, original)
 			["--platform", .. as rest] => {
-				{ override: chosen, remaining } = Command.platform_option(rest, override)?
-				Command.init_options(remaining, dir, chosen, original)
+				{ override, remaining } = Command.platform_option(rest, found.override)?
+				Command.init_options(remaining, { ..found, override }, original)
 			}
-			[value, .. as rest] if dir.is_empty() and !value.is_empty() and !value.starts_with("-") => Command.init_options(rest, value, override, original)
+			[value, .. as rest] if found.dir.is_empty() and !value.is_empty() and !value.starts_with("-") =>
+				Command.init_options(rest, { ..found, dir: value }, original)
 			_ => Err(UnexpectedArguments({ command: "init", extra: original }))
 		}
 
@@ -353,7 +365,6 @@ Command := [].{
 	synopsis : Str -> Str
 	synopsis = |command|
 		match command {
-			"init" => "Use it as `${Command.tool_name} init [DIR] [--platform PLATFORM]`."
 			"dev" => "Use it as `${Command.tool_name} dev [--platform PLATFORM] [--observe[=SETTINGS]]`; `${Command.tool_name} dev --help` describes it."
 			"run" => "Use it as `${Command.tool_name} run [--observe[=SETTINGS]] [METADATA FLAGS]`; `${Command.tool_name} run --help` lists the flags."
 			"build" => "Use it as `${Command.tool_name} ${command} [--platform PLATFORM] [--target arm64mac|x64mac] [--profile dev|size|speed] [METADATA FLAGS]`; `${Command.tool_name} ${command} --help` lists the flags."
@@ -403,6 +414,8 @@ Command := [].{
 			DuplicatePlatform => { code: 2, text: "Use `--platform` only once per command." }
 			UnexpectedArguments({ command, extra }) if ["init", "dev", "star", "ci release"].contains(command) and extra.contains("--profile") =>
 				{ code: 2, text: "`${Command.tool_name} ${command}` does not accept `--profile`." }
+			UnexpectedArguments({ command: "init", extra }) =>
+				{ code: 2, text: "Use `${Command.init_usage}` with each option and the directory at most once (received ${Str.join_with(extra.map(Command.quote), " ")})." }
 			UnexpectedArguments({ command, extra }) => { code: 2, text: "${command} does not take ${Str.join_with(extra.map(Command.quote), " ")}. ${Command.synopsis(command)}" }
 			StarProblem(error) => { code: 2, text: Command.explain_star(error) }
 			TestProblem(error) => { code: 2, text: Command.explain_test(error) }
@@ -553,7 +566,7 @@ default_test = { mode: Judge, failure_shot: NoFailureShot, specs: "tests/specs",
 ## Each command line names its command, with the defaults filled in.
 expect {
 	actual = [[], ["help"], ["init"], ["init", "my-app"], ["build"], ["run", "--id", "org.me.app", "--name", "My App"], ["dev"], ["test"], ["test", "--update"]].map(Command.parse)
-	expected = [Ok(Help), Ok(Help), Ok(Init({ dir: ".", override: DefaultPlatform })), Ok(Init({ dir: "my-app", override: DefaultPlatform })), Ok(Build({ fields: Meta.none, how: Universal, profile: Speed, config: DefaultVariant, override: DefaultPlatform })), Ok(Run({ build: { fields: { ..Meta.none, id: "org.me.app", name: "My App" }, how: Universal, profile: Dev, config: DefaultVariant, override: DefaultPlatform }, observing: Unrecorded })), Ok(Dev({ override: DefaultPlatform, observing: Unrecorded })), Ok(Test(default_test)), Ok(Test({ ..default_test, mode: Update }))]
+	expected = [Ok(Help), Ok(Help), Ok(Init({ dir: ".", override: DefaultPlatform, template: Starter })), Ok(Init({ dir: "my-app", override: DefaultPlatform, template: Starter })), Ok(Build({ fields: Meta.none, how: Universal, profile: Speed, config: DefaultVariant, override: DefaultPlatform })), Ok(Run({ build: { fields: { ..Meta.none, id: "org.me.app", name: "My App" }, how: Universal, profile: Dev, config: DefaultVariant, override: DefaultPlatform }, observing: Unrecorded })), Ok(Dev({ override: DefaultPlatform, observing: Unrecorded })), Ok(Test(default_test)), Ok(Test({ ..default_test, mode: Update }))]
 	actual == expected
 }
 
@@ -862,8 +875,8 @@ expect {
 		and Command.parse(["dev"].concat(options)) == Ok(Dev({ override, observing: Unrecorded }))
 		and Command.parse(["test", "--check", "--config", "dev"].concat(options)) == Ok(Test({ ..default_test, mode: Parse, override, config: ConfigName("dev") }))
 		and Command.parse(["package"].concat(options)) == Ok(Package({ ..nothing, override }))
-		and Command.parse(["init"].concat(options).append("new-app")) == Ok(Init({ dir: "new-app", override }))
-		and Command.parse(["init", "new-app"].concat(options)) == Ok(Init({ dir: "new-app", override }))
+		and Command.parse(["init"].concat(options).append("new-app")) == Ok(Init({ dir: "new-app", override, template: Starter }))
+		and Command.parse(["init", "new-app"].concat(options)) == Ok(Init({ dir: "new-app", override, template: Starter }))
 		and ["build", "run", "dev", "test", "package", "init"].all(
 			|cmd| Command.parse([cmd, "--platform", ""]) == Err(InvalidPlatform)
 				and Command.parse([cmd, "--platform"]) == Err(InvalidPlatform)

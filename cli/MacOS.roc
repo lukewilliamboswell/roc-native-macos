@@ -16,7 +16,7 @@ import VariantFiles
 ## test and package a roc-native-macos app.
 ##
 ## ```sh
-## roc run macos init my-app   # create an app
+## roc run macos init my-app   # create a music player
 ## roc run macos run           # build it and start it
 ## roc run macos dev           # start it with hot reloading
 ## roc run macos build         # build my-app.app, on any system
@@ -110,7 +110,8 @@ MacOS :: [].{
 		\\${Command.tool_name} creates, builds, runs, tests and packages a roc-native-macos app.
 		\\Run it from the app's directory:
 		\\
-		\\  ${Command.tool_name} init [DIR]       Create an app in DIR, or in this directory.
+		\\  ${Command.tool_name} init [DIR]        Create a music player in DIR, or in this directory.
+		\\  ${Command.tool_name} init --simple [DIR]  Create a counter with its specs.
 		\\  ${Command.tool_name} build            Build the app, a universal <name>.app, on any system.
 		\\  ${Command.tool_name} run              Build it and start it, its output in this terminal.
 		\\  ${Command.tool_name} dev              Start it with roc src/main.roc, which reloads it as you save.
@@ -145,20 +146,20 @@ MacOS :: [].{
 	command_usage = |command| {
 		description = match command {
 			"init" =>
-				\\Create an app to build on: a music player with its tests.
+				\\Create an app to build on: a music player, or with --simple a counter,
+				\\each with its tests.
 				\\
-				\\Usage: ${Command.tool_name} init [DIR] [--platform PLATFORM]
+				\\Usage: ${Command.init_usage}
 				\\
-				\\DIR defaults to the current directory. init writes the app in src/ (its
-				\\store, window, widgets and a worker), its business logic as a package of
-				\\pure Roc in logic/, its icon in assets/, its build variants in config/,
-				\\its tests in tests/ (specs of it
-				\\in tests/specs/, the files they use in tests/fixtures/, and roc-star
-				\\suites for its logic in tests/star/), macos.json (the app's name,
-				\\identifier and version), .gitignore, and .github/workflows/release.yml,
-				\\which packages the app on GitHub when you push a tag such as v1.0.0. It
-				\\never overwrites a file. --platform writes a bundle URL or local platform
-				\\path into the new src/main.roc.
+				\\DIR defaults to the current directory. The music player has its app in
+				\\src/, its logic in logic/, its icon in assets/, its build variants in
+				\\config/, and its specs, fixtures and roc-star suites in tests/.
+				\\With --simple, the counter has one src/main.roc and specs in tests/specs/.
+				\\
+				\\Both templates include macos.json (the app's name, identifier and version),
+				\\.gitignore, and .github/workflows/release.yml, which packages the app on
+				\\GitHub when you push a tag such as v1.0.0. init only writes missing files.
+				\\Use --platform to write a bundle URL or a local platform path in src/main.roc.
 			"build" =>
 				\\Build the app as <name>.app, where <name> is the app's directory.
 				\\

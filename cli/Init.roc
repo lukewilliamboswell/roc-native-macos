@@ -8,9 +8,9 @@ import Meta
 import PlatformOverride
 import Workflow
 
-## `init [DIR]`: create an app in `DIR` (by default, this directory): the
-## starter example, a music player with a logic package, suites,
-## an icon and specs. It writes only files that are missing.
+## Create an app in DIR (by default, the current directory). The starter
+## is a music player with a logic package, suites, an icon and specs.
+## With --simple, write the counter example and its specs.
 Init :: [].{
 
 	## What `init` writes: a file's path in the app and its text or bytes.
@@ -18,9 +18,13 @@ Init :: [].{
 
 	## Every file `init` writes for the app whose name is `name`.
 	## The app's root module names the chosen platform.
-	plan : Str, Str, Str -> List(Step)
-	plan = |name, reference, workflow| {
-		scaffold = Bundle.scaffold.map(
+	plan : Str, Str, Str, Command.Template -> List(Step)
+	plan = |name, reference, workflow, template| {
+		files = match template {
+			Starter => Bundle.starter
+			Simple => Bundle.simple
+		}
+		scaffold = files.map(
 			|file|
 				match file.contents {
 					Text(text) if file.path == App.nested_entry => { path: file.path, contents: Text(Init.with_platform(text, reference)) }
@@ -36,11 +40,11 @@ Init :: [].{
 	}
 
 	## Create the app after checking that every destination is free.
-	run! : { dir : Str, override : PlatformOverride.Choice } => Try({}, _)
-	run! = |{ dir, override }| {
+	run! : Command.Initialized => Try({}, _)
+	run! = |{ dir, override, template }| {
 		location = if (dir == ".") Env.cwd!()?.display() else dir.drop_suffix("/")
 		reference = Init.platform_reference!(dir, override)?
-		steps = Init.plan(App.app_name(App.last_part(location)), reference, Workflow.text!()?)
+		steps = Init.plan(App.app_name(App.last_part(location)), reference, Workflow.text!()?, template)
 		for step in steps {
 			target = Init.place(dir, step.path)
 			if Path.exists!(Path.utf8(target))? {
@@ -58,7 +62,7 @@ Init :: [].{
 				Bytes(bytes) => Path.write_bytes!(Path.utf8(target), bytes)?
 			}
 		}
-		Stdout.line!(Init.summary(dir))?
+		Stdout.line!(Init.summary(dir, template))?
 		Ok({})
 	}
 
@@ -97,29 +101,47 @@ Init :: [].{
 		}
 
 	## What `init` prints: what it made, and what to do next.
-	summary : Str -> Str
-	summary = |dir| {
+	summary : Str, Command.Template -> Str
+	summary = |dir, template| {
 		next = if (dir == ".") "  ${Command.tool_name} run" else "  cd ${dir}\n  ${Command.tool_name} run"
-		lines = [
-			"Created an app on roc-native-macos ${Bundle.version}, a music player to build on:",
-			"",
-			"  src/         the app: its program, store, window, panels, widgets and a worker",
-			"  logic/       its logic (lyrics, the queue, presets), pure Roc with its expect tests",
-			"  assets/      its images; assets/icon.png is its icon",
-			"  config/      its build variants, with release selected by default",
-			"  tests/       specs of what it does (tests/specs/, which `${Command.tool_name} test` checks),",
-			"               the files they use (tests/fixtures/) and roc-star suites for the",
-			"               logic (tests/star/, which `${Command.tool_name} star` runs)",
-			"  macos.json   its name, bundle identifier and version",
-			"  .gitignore   keeps build output out of version control",
-			"  .github/     a workflow that tests and packages it when you push a tag such as v1.0.0",
-			"",
-			"Next, run the app (on a Mac; `build` and `package` work anywhere):",
-			"",
-			next,
-			"",
-			"While you edit it, `${Command.tool_name} dev` runs it with hot reloading.",
-		]
+		(made, listing, other) = match template {
+			Starter => (
+				"a music player to build on",
+				[
+					"  src/         the app: its program, store, window, panels, widgets and a worker",
+					"  logic/       its logic (lyrics, the queue, presets), pure Roc with its expect tests",
+					"  assets/      its images; assets/icon.png is its icon",
+					"  config/      its build variants, with release selected by default",
+					"  tests/       specs of what it does (tests/specs/, which `${Command.tool_name} test` checks),",
+					"               the files they use (tests/fixtures/) and roc-star suites for the",
+					"               logic (tests/star/, which `${Command.tool_name} star` runs)",
+				],
+				"For a smaller start, `${Command.tool_name} init --simple DIR` writes a counter in one file.",
+			)
+			Simple => (
+				"a counter to build on",
+				[
+					"  src/         the app, src/main.roc: one piece of state and three buttons",
+					"  tests/       specs of what it does (tests/specs/, which `${Command.tool_name} test` checks)",
+				],
+				"For a larger start, `${Command.tool_name} init DIR` writes a music player with a logic package and roc-star suites.",
+			)
+		}
+		lines = ["Created an app on roc-native-macos ${Bundle.version}, ${made}:", ""]
+			.concat(listing)
+			.concat([
+				"  macos.json   its name, bundle identifier and version",
+				"  .gitignore   keeps build output out of version control",
+				"  .github/     a workflow that tests and packages it when you push a tag such as v1.0.0",
+				"",
+				"Next, run the app (on a Mac; `build` and `package` work anywhere):",
+				"",
+				next,
+				"",
+				"While you edit it, `${Command.tool_name} dev` runs it with hot reloading.",
+				"",
+				other,
+			])
 		Str.join_with(lines, "\n")
 	}
 }
@@ -159,7 +181,7 @@ expect {
 
 ## The scaffold is the project itself, with a workflow and no launcher.
 expect {
-	here = Init.plan("my-app", Bundle.platform_url, "").map(|step| step.path)
+	here = Init.plan("my-app", Bundle.platform_url, "", Starter).map(|step| step.path)
 	!here.contains("macos.roc")
 		and ["src/main.roc", "logic/main.roc", "tests/star/correctness.roc", "tests/star/perf.roc", "assets/icon.png", ".gitignore", "macos.json", ".github/workflows/release.yml"].all(|path| here.contains(path))
 		and here.any(|path| path.starts_with("tests/specs/") and path.ends_with(".scm"))
@@ -168,7 +190,7 @@ expect {
 ## The app's root module names the release's platform; the suites keep
 ## roc-star's, and the icon is written as the bytes it is.
 expect {
-	steps = Init.plan("my-app", Bundle.platform_url, "")
+	steps = Init.plan("my-app", Bundle.platform_url, "", Starter)
 	contents = |path| steps.keep_if(|step| step.path == path).first().map_ok(|step| step.contents)
 	root = match contents("src/main.roc") {
 		Ok(Text(text)) => text.contains("pf: platform \"${Bundle.platform_url}\"")
@@ -187,17 +209,40 @@ expect {
 
 ## The starter metadata names the app.
 expect {
-	starter = Init.plan("my-app", Bundle.platform_url, "").keep_if(|step| step.path == "macos.json").first().map_ok(|step| step.contents)
+	starter = Init.plan("my-app", Bundle.platform_url, "", Starter).keep_if(|step| step.path == "macos.json").first().map_ok(|step| step.contents)
 	starter == Ok(Text(Meta.starter("my-app"))) and Meta.starter("my-app").contains("\"id\": \"com.example.my-app\"")
 }
 
 expect [Init.place("my-app/", "main.roc"), Init.place(".", "tests/specs/a.scm")] == ["my-app/main.roc", "tests/specs/a.scm"]
 
+## Counter shares the starter's project files and rewrites its own entry.
+expect {
+	reference = "../../candidate/platform/main.roc"
+	workflow = "the release workflow"
+	steps = Init.plan("my-counter", reference, workflow, Simple)
+	paths = steps.map(|step| step.path)
+	entry = steps.keep_if(|step| step.path == "src/main.roc").first().map_ok(|step| step.contents)
+	root = match entry {
+		Ok(Text(source)) => source.contains("pf: platform \"${reference}\"") and source.contains("Engine.state(0, view)")
+		_ => Bool.False
+	}
+	root
+		and paths.contains("tests/specs/increment.scm")
+		and !paths.contains("logic/main.roc")
+		and !paths.contains("macos.roc")
+		and steps.contains({ path: ".gitignore", contents: Text(gitignore) })
+		and steps.contains({ path: Meta.file, contents: Text(Meta.starter("my-counter")) })
+		and steps.contains({ path: Workflow.path, contents: Text(workflow) })
+}
+
 ## The generated checkout and release scaffolds both remove manual tags.
-expect Init.plan("example", Bundle.platform_url, "").all(
-	|step|
-		match step.contents {
-			Text(text) if step.path.ends_with(".roc") => !text.contains("# tag::") and !text.contains("# end::")
-			_ => Bool.True
-		},
+expect [Starter, Simple].all(
+	|template|
+		Init.plan("example", Bundle.platform_url, "", template).all(
+			|step|
+				match step.contents {
+					Text(text) if step.path.ends_with(".roc") => !text.contains("# tag::") and !text.contains("# end::")
+					_ => Bool.True
+				},
+		),
 )

@@ -2,12 +2,9 @@
 :form: reference
 :audience: author
 
-This chapter is for app authors. It lists every builder in `platform/Ui.roc`,
-what each one draws in AppKit, the events it sends and how the window and
-the system around the app behave. The engine's own API (`Engine`: signals,
-stores, tables, `each`, `when`, `switch`, watches and asks) is roc-signals',
-unchanged; see
-https://github.com/lukewilliamboswell/roc-signals[roc-signals] for it.
+Look up the controls each `Ui` builder draws, which props it takes and
+which events it sends. For signals, stores, tables and watches, see the
+https://github.com/lukewilliamboswell/roc-signals[roc-signals engine].
 
 An app imports both modules:
 
@@ -17,16 +14,17 @@ import pf.Engine exposing [Elem, Signal]
 import pf.Ui
 ----
 
-Each builder returns an ordinary `Engine.element` with a native element name
-(`ui-vstack`, `ui-button`, …), which the host turns into one AppKit view.
-Nothing here is HTML: there is no document, no CSS and no browser.
+The builders describe controls and layout. The host renders them with
+AppKit. Keyboard shortcuts and hover handlers attach behaviour to existing
+views.
 
 == How a builder reads
 
-Every builder takes its subject first (a text, a value, a selection) and a
-*props record* of defaulted fields beside it. Containers take their props
-first and their children last, so a long child list reads at the end. Pass
-`{}` for every default, or name only the fields that differ:
+Most controls take a subject (text, value or selection) followed by a
+*props record*. Containers take their props first and children last.
+Supply required fields and any fields whose defaults you want to change.
+In this fragment, `draft` is a text signal, and `typed` and `saved` are
+event handlers.
 
 [source,roc]
 ----
@@ -96,7 +94,7 @@ Follow a builder's name to its exact Roc type in the API reference.
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.file_button[`file_button`] | `Signal(ctx, Str), FileButtonProps(ctx) -> Elem(ctx)` | `NSButton` opening an `NSOpenPanel`
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.drop_zone[`drop_zone`] | `DropZoneProps(ctx), Elem(ctx) -> Elem(ctx)` | a dashed drop target around one child, accent while files are over it
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.hover[`hover`] | `HoverProps(ctx), Elem(ctx) -> Elem(ctx)` | none: its child's own view, which hears the pointer enter and leave
-| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.surface[`surface`] | `Signal(ctx, List(Mark)), SurfaceProps(ctx) -> Elem(ctx)` | one view drawing a scene of shapes with Core Graphics; see xref:ui.adoc#drawing[Drawing]
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.surface[`surface`] | `Signal(ctx, List(Mark)), SurfaceProps(ctx) -> Elem(ctx)` | one native view drawing a scene of shapes. Display-paced surfaces use Metal when available and enabled, with Core Graphics as the fallback. See xref:ui.adoc#drawing[Drawing]
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.overlay[`overlay`] | `OverlayProps, Elem(ctx), Elem(ctx) -> Elem(ctx)` | a background (a `surface`, say) with a foreground of native views over it
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.divider[`divider`] | `() -> Elem(ctx)` | `NSBox` separator
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.spacer[`spacer`] | `() -> Elem(ctx)` | empty space that grows; spacers in one stack share it equally
@@ -107,9 +105,9 @@ page. Switching disposes the old page and its local state.
 
 == Props
 
-Every element's props end with its frame: `width : Length ?? Auto`,
-`height : Length ?? Auto` and `squeeze : Squeeze ?? Standard`, unless the
-table gives other defaults. Sizes are points.
+Where the table lists `frame`, the props include `width : Length ?? Auto`,
+`height : Length ?? Auto` and `squeeze : Squeeze ?? Standard`, except where
+the table gives a different default. Sizes are in points.
 
 [cols="1,3",options="header"]
 |===

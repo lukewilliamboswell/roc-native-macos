@@ -38,7 +38,7 @@ import src/Release
 ##
 ## `tool` stages the standalone app in `cli/` with a generated Bundle.roc
 ## naming the version, the platform URL and the tested Roc compiler. It
-## tests and bundles the app and the starter scaffold as
+## tests and bundles the app with the starter and counter scaffolds as
 ## `macos-<version>-<hash>.tar.zst`. An author installs this bundle with Roc.
 ##
 ## `archive` stages the examples and archives the fixtures: every app with its header
@@ -52,7 +52,8 @@ import src/Release
 ## package cache and runs every spec against it. Release jobs require the
 ## fixtures archive with `--require-fixtures`. It also
 ## takes an author's first steps with the installed tool: initialize an
-## app, build and test it, check its roc-star examples and package it. With
+## app, build and test it, check its roc-star examples and package it, then
+## initialize and test the counter with init --simple. With
 ## `--binaries BIN` it builds nothing and runs the cases against `BIN/<example>`,
 ## apps cross-compiled on another system from the same archive and bundle,
 ## and against `BIN/<example>.app` where `roc run macos build` made one there.
@@ -71,6 +72,8 @@ import src/Release
 ## `notes` renders `docs/releases/VERSION.adoc` (for the dry-run version, the
 ## highest version there) with the real URLs, then adds the compilers, the
 ## Swift and Zig toolchains and the SHA-256 of every published file in DIR.
+## Published templates stay with their release. Render notes through 0.0.3
+## at the corresponding tag, which supplies the original launcher URLs.
 ##
 ## The package compiler is the `roc` on PATH.
 main! : List(OsStr) => Try({}, _)
@@ -148,10 +151,10 @@ tool! = |root, version, dir, base| {
 	for name in modules {
 		write!("${stage}/${name}", read!("cli/${name}")?)?
 	}
-	# The starter example, byte for byte: its icon is not text.
-	scaffold_files = tracked!([Release.starter])?.map(|path| path.drop_prefix("${Release.starter}/"))
+	# Stage the templates byte for byte, including the starter icon.
+	scaffold_files = tracked!(Release.template_dirs)?
 	for file in Release.scaffold(scaffold_files) {
-		copy!(file.source, "${stage}/scaffold/${file.path}")?
+		copy!(file.source, "${stage}/${Release.staged(file)}")?
 	}
 	for notice in ["LICENSE", "THIRD_PARTY_LICENSES.md"] {
 		write!("${stage}/${notice}", read!(notice)?)?
@@ -554,9 +557,12 @@ beginner! = |work, served, { bundle, tool }| {
 	tool_step! = |args, cwd| step!(command.args(["run", "macos"].concat(args).map(OsStr.from_str)).cwd(Path.utf8(cwd)), "roc run macos ${Str.join_with(args, " ")} (in ${cwd.drop_prefix("${work}/")})")
 	tool_step!(["init", "my-app"], home)?
 	app_dir = "${home}/my-app"
-	entry = "src/main.roc"
-	source = read!("${app_dir}/${entry}")?
-	write!("${app_dir}/${entry}", Release.served_main(source, bundle, "${served}/${bundle}") ? |_| "init wrote a ${entry} that does not name the release URL of ${bundle}")?
+	use_served_platform! = |project| {
+		entry = "${project}/src/main.roc"
+		source = read!(entry)?
+		write!(entry, Release.served_main(source, bundle, "${served}/${bundle}") ? |_| "init wrote a ${entry} that does not name the release URL of ${bundle}")
+	}
+	use_served_platform!(app_dir)?
 	tool_step!(["build"], app_dir)?
 	tool_step!(["test"], app_dir)?
 	tool_step!(["star", "--check"], app_dir)?
@@ -567,7 +573,11 @@ beginner! = |work, served, { bundle, tool }| {
 	if !(Path.exists!(Path.utf8("${app_dir}/dist/my-app-1.0.0.zip")) ?? Bool.False) {
 		return Err("roc run macos ci package wrote no dist/my-app-1.0.0.zip")
 	}
-	note!("release: the installed tool created, built, tested and packaged an app against ${bundle}")
+	tool_step!(["init", "my-counter", "--simple"], home)?
+	counter_dir = "${home}/my-counter"
+	use_served_platform!(counter_dir)?
+	tool_step!(["test", "increment"], counter_dir)?
+	note!("release: the installed tool created, built, tested and packaged the starter and created and tested the counter against ${bundle}")
 	Ok({})
 }
 

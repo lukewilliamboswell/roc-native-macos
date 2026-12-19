@@ -51,8 +51,8 @@ with Node.js 18 or later and `npm ci --prefix models`.
   - the engine facades, `platform/{Engine,Layout}.roc`:
     `blueprint run build -- engine`. The platform owns `Wire.roc` and
     `Worker.roc` as handwritten modules;
-  - `cli/Bundle.roc`, which embeds the starter as `init`'s scaffold:
-    `blueprint run check -- tool --update`. The scaffold omits lines
+  - `cli/Bundle.roc` embeds Music and Counter for `init` and `init --simple`.
+    Run `blueprint run check -- tool --update`. Both scaffolds omit lines
     that mark the start or end of a manual listing.
   - `cli/Queries.roc`, which embeds the observatory query pack from
     `observatory/queries/`: `blueprint run check -- tool --update`;
@@ -91,8 +91,9 @@ with Node.js 18 or later and `npm ci --prefix models`.
   least one non-demo spec. Run `blueprint run check -- fixtures`. A
   new example needs at least one test spec accepted by `Spec.portable`, recorded with
   `blueprint run examples -- --update` and its diff reviewed.
-- What `macos.roc init` writes is `examples/starter`, every tracked file of
-  it: change the scaffold there, then regenerate `cli/Bundle.roc`.
+- `roc run macos init` uses every tracked file of `examples/starter`.
+  `init --simple` uses `examples/counter`. Change the appropriate example,
+  then regenerate `cli/Bundle.roc`.
 - Each chapter is a file directly under `docs/`. Declare one form and one
   audience in its header. See "Add to the manual" in `docs/conventions.adoc`
   to choose a chapter for a new section. `README.md` is the app author's

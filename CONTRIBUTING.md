@@ -1,7 +1,6 @@
 # Contributing
 
-This is for changing the platform itself. To write an app with it, see the
-[README](README.md) instead: an app needs no checkout.
+To build an app from a release, start with the [README](README.md).
 
 [Contributing](https://lukewilliamboswell.github.io/roc-native-macos/contributing.html)
 covers building the platform from a checkout and running the examples.
@@ -11,5 +10,6 @@ lists the checks and where changes belong.
 explains how the engine, Swift host and glue fit together.
 [AGENTS.md](AGENTS.md) has the rules every change follows.
 
-Use issues for bug reports and design discussion, and pull requests for
-changes. Report vulnerabilities as [SECURITY.md](SECURITY.md) describes.
+Use [issues](https://github.com/lukewilliamboswell/roc-native-macos/issues)
+for bug reports and design discussion. Follow the [security policy](SECURITY.md)
+to report vulnerabilities privately.

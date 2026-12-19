@@ -18,6 +18,9 @@ roc install macos {tool-url}
 roc run macos init my-app
 ----
 
+`roc run macos init --simple my-counter` creates Counter with its specs.
+The default template is Music.
+
 Use the [platform bundle]({platform-url}) directly if you build with Roc
 alone. The [examples]({examples-url})
 include each app's source, specs, README and app metadata. The gate checks

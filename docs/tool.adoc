@@ -15,7 +15,7 @@ and `macos.json`:
 |===
 | Command | What it does
 
-| `roc run macos init [DIR]` | create an app in `DIR`, or in this directory; it never overwrites a file
+| `roc run macos init [--simple] [DIR]` | create Music, or xref:first-app.adoc#build-the-counter[Counter] with `--simple`. The directory defaults to the current one. The tool checks all destinations before writing and never overwrites a file.
 | `roc run macos build` | build `<name>.app`, universal, on any system; `--target arm64mac` or `--target x64mac` builds it for that Mac alone
 | `roc run macos run [--observe[=SETTINGS]]` | build the app and start it, on a Mac; it takes `--target` as `build` does
 | `roc run macos dev [--observe[=SETTINGS]]` | start the app with `roc src/main.roc`, which reloads it as you save, on a Mac; no `.app`, so `macos.json` and the icon do not apply (xref:develop.adoc#hot-reloading[Hot reloading])
