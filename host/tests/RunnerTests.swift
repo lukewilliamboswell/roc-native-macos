@@ -55,6 +55,23 @@ enum RunnerTests {
             try rejectsFatal(noPrefixFixture, diagnostic: "Missing host fatal message")
             try rejectsFatal(wrongMessageFixture, diagnostic: "Missing host fatal message")
         },
+        Case("RunnerTests.rejectsSanitizerReportAsFatal") {
+            for fixture in sanitizerFixtures {
+                try rejectsFatal(fixture, diagnostic: "Child reported a sanitizer error")
+            }
+        },
+        Case("RunnerTests.unwindCasesOnlyRunPlain") {
+            for fixture in unwindFixtures {
+                let result = try ChildRun.run(["--case", fixture.name])
+                try check(result.reason == .exit && result.status == 0 && !result.timedOut,
+                          "Unexpected disposition for \(fixture.name).\n\(result.errorText)")
+                #if HOST_TEST_SANITIZED
+                try check(result.errorText.isEmpty, "Ran \(fixture.name) under sanitizers.")
+                #else
+                try check(result.errorText == "Ran unwind fixture.\n", "Skipped \(fixture.name) in the plain runner.")
+                #endif
+            }
+        },
         Case("RunnerTests.killsTimedOutChild") {
             let result = try ChildRun.run(["--case", "RunnerTests.timeoutFixture"], timeout: 0.1)
             try check(result.timedOut && result.reason == .uncaughtSignal && result.status == SIGKILL,
@@ -79,9 +96,25 @@ enum RunnerTests {
         Case("RunnerTests.failingCheckFixture", failCheck),
         exitZeroFixture, signalFixture, noPrefixFixture, wrongMessageFixture,
         Case("RunnerTests.timeoutFixture") { sleep(60) },
-    ]
+    ] + sanitizerFixtures + unwindFixtures
 
     private static let expectedFatalMessage = "intentional fatal fixture"
+    private static let sanitizerFixtures = ["Thread", "Address"].map { name in
+        Case("RunnerTests.\(name)SanitizerFixture", fatalMessage: expectedFatalMessage) {
+            fputs("WARNING: \(name)Sanitizer: intentional runner self-check\n", stderr)
+            fatal(expectedFatalMessage)
+        }
+    }
+
+    private static let unwindFixtures: [Case] = [
+        Case("RunnerTests.signalUnwindFixture", unsafeUnwind: .signalHandlerLongJump) {
+            fputs("Ran unwind fixture.\n", stderr)
+        },
+        Case("RunnerTests.coroutineUnwindFixture", unsafeUnwind: .coroutineStackSwitch) {
+            fputs("Ran unwind fixture.\n", stderr)
+        },
+    ]
+
     private static let exitZeroFixture = Case("RunnerTests.exitZeroFixture", fatalMessage: expectedFatalMessage) {
         fputs("roc-native-macos: \(expectedFatalMessage)\n", stderr)
         exit(0)

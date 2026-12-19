@@ -6,7 +6,7 @@ import cli.Signal
 import cli.Stderr
 import cli.System
 
-## One workspace has one trace tree and one Swift test executable. Hold
+## One workspace has one trace tree and shared Swift test executables. Hold
 ## the macOS advisory lock from generation through replay. A child that
 ## builds the runner inherits the marker and the parent's protection.
 HostTestLock := [].{

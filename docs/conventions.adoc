@@ -25,7 +25,7 @@ same one CI runs on `macos-15`, and in part on `macos-15-intel`
 | `tool` | `cli/Bundle.roc` is current (`tool --update` writes it), `scripts/src/{Spec,SpecRun}.roc` copy the tool's, and `roc test cli/main.roc`
 | `glue` | the committed glue is what `glue/SwiftGlue.roc` generates with the `roc` on PATH (`build -- glue --check`)
 | `build` | `scripts/build.roc` with the `roc` on PATH
-| `host-tests` | Swift host unit tests on this Mac with a stub engine (xref:checking.adoc#testing-the-host[Testing the host])
+| `host-tests` | Swift host unit tests with a stub engine in plain, Thread Sanitizer and Address Sanitizer builds (xref:checking.adoc#testing-the-host[Testing the host])
 | `models` | Quint witnesses, simulated invariants and trace replay against the Swift host with seed 1 (xref:checking.adoc#model-the-hosts-state-machines[Model the host's state machines])
 | `test` | `roc test` on `platform/main.roc`, every fixture app and every example (its `src/main.roc`, with the starter's logic package)
 | `star` | `roc check` and `roc test` on all roc-star suites, plus seeded correctness campaigns and growth ceilings where the runner is available (xref:checking.adoc#check-pure-roc[Check pure Roc with roc-star])
@@ -52,7 +52,7 @@ or a redirected output leaves them plain, and the word is always printed.
 | `blueprint run link-inputs` | `scripts/link_inputs.roc`, the producer of the linker-input release: `-- build DIR`, `-- stubs DIR`, `-- fingerprint`
 | `blueprint run run` | `scripts/run.roc`: `run -- NAME` starts one example from its directory (`roc src/main.roc`), building the host first when it is missing
 | `blueprint run test-models` | run all Quint models, or the named models, with optional `--seed`, `--max-steps`, `--max-samples`, `--n-traces` and `--quint`
-| `blueprint run test-host` | compile and run the Swift host unit tests, or use `-- --list` and `-- --filter NAME` to list or select cases
+| `blueprint run test-host` | compile and run the Swift host unit tests in all three builds, with `-- --sanitize MODE` for one build, `-- --list` to list cases or `-- --filter NAME` to select cases
 | `blueprint run test` | `roc test` on the platform root, every example and every fixture app
 | `blueprint run prepare-star` | stage the test platform and hosted stub under `build/star/platform/`
 | `blueprint run test-star` | run the roc-star suite checks, campaigns and growth gates

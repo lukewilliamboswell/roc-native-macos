@@ -165,12 +165,14 @@ depends on the network; the file-inspector demo drops files from
 A change to host behaviour that an app spec cannot reach needs a unit
 test. Run the same stage as the gate without a window or a Roc app.
 The Blueprint task also lists cases and selects them by substring.
+Listing, filtering and model replay use the plain build by default.
 
 [source,sh]
 ----
 blueprint run check -- host-tests
 blueprint run test-host -- --list
 blueprint run test-host -- --filter HandleTable
+blueprint run test-host -- --sanitize thread
 ----
 
 Put the cases for a subject in `host/tests/<Subject>Tests.swift`.
@@ -178,17 +180,40 @@ Give the file an enum of the same name with `static let cases: [Case]`
 and name each case `Suite.case`. Use `try check` for assertions. Keep
 recorded bytes under `host/tests/corpus/` with their origin. The script
 discovers suites in the flat test directory, generates
-`build/host-tests/Cases.swift`, and compiles the tests with the Swift host
-using the pinned Xcode. The test runner replaces the app's `Main.swift`
-and a C stub provides the engine entry points. Neither ships in the host.
+`Cases.swift` in each build's directory, and compiles the tests with the
+Swift host using the pinned Xcode. The test runner replaces the app's
+`Main.swift` and a C stub provides the engine entry points. Sanitizer
+instrumentation and runtimes are confined to these test executables.
+
+The gate runs three executables under `build/host-tests/`. The `plain`
+build checks ordinary behaviour and includes every case. The `tsan`
+build finds inconsistent synchronization, such as two threads racing
+to update a list's reference count. The `asan` build detects invalid
+memory access, such as a buffer overrun or use after free. Both
+sanitizers use the runtimes supplied with the pinned Xcode and stop on
+the first report. To run one build, use `--sanitize none`, `--sanitize thread`
+or `--sanitize address` with `test-host` or `scripts/host_tests.roc --`.
+
+Mark a case using a signal-handler `_longjmp` (including SIGUSR1 or SIGUSR2
+preemption) with `unsafeUnwind: .signalHandlerLongJump`, and one switching
+to a coroutine stack with `unsafeUnwind: .coroutineStackSwitch`. The
+sanitized builds skip both tags because these operations bypass how the
+runtimes track stack frames. The plain build still runs these cases.
+
+In a Thread Sanitizer report, compare the first host frame in each
+access stack to find the two operations on the same address, then use
+the thread creation stacks to see who owns them and where to synchronize.
+In an Address Sanitizer report, compare the access stack to the
+allocation and deallocation stacks to find the object's intended bounds
+or lifetime.
 
 For a call that must stop the host, give the case a `fatalMessage`.
 The runner starts itself with `--case Suite.case` and disables alerts in
 both processes. The child must exit 1 within ten seconds and write a
 `roc-native-macos:` diagnostic containing that message to standard error.
-A crash, timeout or normal return fails the test. Run
-`build/host-tests/runner --case Suite.case` from the checkout root to
-inspect that child directly.
+A crash, timeout, normal return or sanitizer report fails the test. Run
+`build/host-tests/plain/runner --case Suite.case` from the checkout root
+to inspect that child directly.
 
 [#model-the-hosts-state-machines]
 == Model the host's state machines

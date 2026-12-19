@@ -64,7 +64,13 @@ public func rocDealloc(_ ptr: UnsafeMutableRawPointer?, _ alignment: Int) {
         if fileHandles.route(ptr) { return }
     }
     if countAllocations { pageHeap.deallocations += 1 }
+    #if HOST_TEST
+    let address = UInt(bitPattern: ptr)
+    #endif
     free(ptr)
+    #if HOST_TEST
+    HostTestHeapFrees.didFree(address)
+    #endif
 }
 
 @_cdecl("roc_realloc")

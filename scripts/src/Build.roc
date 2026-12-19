@@ -121,12 +121,61 @@ Build := [].{
 			[arg, ..] => Err(UnexpectedArg(arg))
 		}
 
+	## Sanitize only the unit-test executable and its C engine stub.
+	Sanitizer : [Plain, Thread, Address]
+
+	SanitizerOption : [Default, Selected(Sanitizer)]
+
+	## Extract a single sanitizer selection before parsing the runner's arguments.
+	take_sanitizer : List(Str), SanitizerOption, List(Str) -> Try((SanitizerOption, List(Str)), [MissingSanitizer, UnknownSanitizer(Str), DuplicateSanitizer])
+	take_sanitizer = |args, chosen, kept| match args {
+		["--sanitize", name, .. as rest] if !name.starts_with("--") => {
+			if chosen != Default {
+				return Err(DuplicateSanitizer)
+			}
+			sanitizer = match name {
+				"none" => Plain
+				"thread" => Thread
+				"address" => Address
+				_ => return Err(UnknownSanitizer(name))
+			}
+			Build.take_sanitizer(rest, Selected(sanitizer), kept)
+		}
+		["--sanitize", ..] => Err(MissingSanitizer)
+		[arg, .. as rest] => Build.take_sanitizer(rest, chosen, kept.append(arg))
+		[] => Ok((chosen, kept))
+	}
+
+	## The full suite runs with all three builds by default. Focused runs
+	## and model replay use the plain build unless explicitly selected.
+	host_test_sanitizers : Mode, SanitizerOption -> List(Sanitizer)
+	host_test_sanitizers = |mode, chosen| match (mode, chosen) {
+		(_, Selected(sanitizer)) => [sanitizer]
+		(RunAll, Default) => [Plain, Thread, Address]
+		(_, Default) => [Plain]
+	}
+
+	## The per-build directory, compiler flags for both languages and
+	## runtime setting that makes any sanitizer report fail the run.
+	host_test_build : Sanitizer -> { dir : Str, swift_flags : List(Str), clang_flags : List(Str), runtime : List((Str, Str)) }
+	host_test_build = |sanitizer| match sanitizer {
+		Plain => { dir: "build/host-tests/plain", swift_flags: [], clang_flags: [], runtime: [] }
+		Thread => { dir: "build/host-tests/tsan", swift_flags: ["-sanitize=thread"], clang_flags: ["-fsanitize=thread"], runtime: [("TSAN_OPTIONS", "halt_on_error=1")] }
+		Address => { dir: "build/host-tests/asan", swift_flags: ["-sanitize=address"], clang_flags: ["-fsanitize=address"], runtime: [("ASAN_OPTIONS", "abort_on_error=1")] }
+	}
+
 	## Compile the test module from the repository root. The test bridge
 	## includes the real generated header and declares the engine stub.
-	host_test_args : { target : HostTarget, host_sources : List(Str), test_sources : List(Str), output : Str } -> List(Str)
-	host_test_args = |{ target, host_sources, test_sources, output }| {
+	host_test_args : { target : HostTarget, host_sources : List(Str), test_sources : List(Str), sanitizer : Sanitizer } -> List(Str)
+	host_test_args = |{ target, host_sources, test_sources, sanitizer }| {
 		sources = host_sources.drop_if(|path| path.ends_with("/Main.swift")).concat(test_sources)
-		["-target", target.swift, "-Onone", "-g", "-parse-as-library", "-import-objc-header", "host/tests/EngineStub.h", "-o", output, "build/host-tests/engine_stub.o"].concat(sources.sort_with(Build.compare))
+		build = Build.host_test_build(sanitizer)
+		# Inline C imported through the bridge needs its own instrumentation.
+		bridge_flags = build.clang_flags.map(|flag| ["-Xcc", flag]).join()
+		flags = if (sanitizer == Plain) [] else build.swift_flags.concat(bridge_flags).concat(["-D", "HOST_TEST_SANITIZED"])
+		# One Swift frontend reads the test module once per configuration.
+		# Keep -Onone for the sanitizer reports and the debugger.
+		["-target", target.swift, "-Onone", "-g", "-whole-module-optimization", "-parse-as-library", "-import-objc-header", "host/tests/EngineStub.h", "-D", "HOST_TEST", "-o", "${build.dir}/runner", "${build.dir}/engine_stub.o"].concat(flags).concat(sources.sort_with(Build.compare))
 	}
 
 	## Generate one suite list, independent of directory enumeration order.
@@ -447,7 +496,32 @@ expect Build.parse_mode(["--filter"]) == Err(MissingFilter) and Build.parse_mode
 expect Build.parse_mode(["--unknown"]) == Err(UnknownFlag("--unknown")) and Build.parse_mode(["--list", "extra"]) == Err(UnexpectedArg("extra")) and Build.parse_mode(["--filter", "a", "b"]) == Err(UnexpectedArg("b"))
 
 ## The shipped main stays out of the test executable and all other sources are sorted.
-expect Build.host_test_args({ target: x64, host_sources: ["host/Z.swift", "host/app/Main.swift", "host/A.swift"], test_sources: ["host/tests/Runner.swift", "build/host-tests/Cases.swift"], output: "runner" }) == ["-target", "x86_64-apple-macos15.0", "-Onone", "-g", "-parse-as-library", "-import-objc-header", "host/tests/EngineStub.h", "-o", "runner", "build/host-tests/engine_stub.o", "build/host-tests/Cases.swift", "host/A.swift", "host/Z.swift", "host/tests/Runner.swift"]
+expect Build.host_test_args({ target: x64, host_sources: ["host/Z.swift", "host/app/Main.swift", "host/A.swift"], test_sources: ["host/tests/Runner.swift", "build/host-tests/plain/Cases.swift"], sanitizer: Plain }) == ["-target", "x86_64-apple-macos15.0", "-Onone", "-g", "-whole-module-optimization", "-parse-as-library", "-import-objc-header", "host/tests/EngineStub.h", "-D", "HOST_TEST", "-o", "build/host-tests/plain/runner", "build/host-tests/plain/engine_stub.o", "build/host-tests/plain/Cases.swift", "host/A.swift", "host/Z.swift", "host/tests/Runner.swift"]
+
+## All sanitizer spellings compose with a selection and specify a single build.
+expect Build.take_sanitizer(["--sanitize", "none"], Default, []) == Ok((Selected(Plain), []))
+expect Build.take_sanitizer(["--filter", "FileJob", "--sanitize", "thread"], Default, []) == Ok((Selected(Thread), ["--filter", "FileJob"]))
+expect Build.take_sanitizer(["--sanitize", "address", "--list"], Default, []) == Ok((Selected(Address), ["--list"]))
+
+## Reject an unknown, absent or repeated sanitizer before running a compiler.
+expect Build.take_sanitizer(["--sanitize", "memory"], Default, []) == Err(UnknownSanitizer("memory"))
+expect Build.take_sanitizer(["--sanitize", "--list"], Default, []) == Err(MissingSanitizer)
+expect Build.take_sanitizer(["--sanitize", "none", "--sanitize", "address"], Default, []) == Err(DuplicateSanitizer)
+
+## The gate covers all three builds and default replay stays plain.
+expect Build.host_test_sanitizers(RunAll, Default) == [Plain, Thread, Address]
+expect Build.host_test_sanitizers(TraceDir("build/traces"), Default) == [Plain]
+expect Build.host_test_sanitizers(RunAll, Selected(Thread)) == [Thread]
+
+## Sanitized builds get distinct output paths, compiler flags and fatal runtime options.
+expect Build.host_test_build(Thread) == { dir: "build/host-tests/tsan", swift_flags: ["-sanitize=thread"], clang_flags: ["-fsanitize=thread"], runtime: [("TSAN_OPTIONS", "halt_on_error=1")] }
+expect Build.host_test_build(Address) == { dir: "build/host-tests/asan", swift_flags: ["-sanitize=address"], clang_flags: ["-fsanitize=address"], runtime: [("ASAN_OPTIONS", "abort_on_error=1")] }
+expect {
+	thread_args = Build.host_test_args({ target: x64, host_sources: [], test_sources: [], sanitizer: Thread })
+	address_args = Build.host_test_args({ target: x64, host_sources: [], test_sources: [], sanitizer: Address })
+	["-sanitize=thread", "-Xcc", "-fsanitize=thread"].all(|flag| thread_args.contains(flag))
+		and ["-sanitize=address", "-Xcc", "-fsanitize=address"].all(|flag| address_args.contains(flag))
+}
 
 ## Registry generation is deterministic and registers every suite exactly once.
 expect {

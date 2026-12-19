@@ -1,16 +1,24 @@
 import Foundation
 
+/// These tests can discard frames behind the sanitizer runtime's back.
+enum UnsafeUnwind: String {
+    case signalHandlerLongJump = "signal-handler _longjmp"
+    case coroutineStackSwitch = "coroutine stack switch"
+}
+
 struct Case {
     let name: String
     let fatalMessage: String?
+    let unsafeUnwind: UnsafeUnwind?
     let file: StaticString
     let line: UInt
     let body: () throws -> Void
 
-    init(_ name: String, fatalMessage: String? = nil, file: StaticString = #filePath,
-         line: UInt = #line, _ body: @escaping () throws -> Void) {
+    init(_ name: String, fatalMessage: String? = nil, unsafeUnwind: UnsafeUnwind? = nil,
+         file: StaticString = #filePath, line: UInt = #line, _ body: @escaping () throws -> Void) {
         self.name = name
         self.fatalMessage = fatalMessage
+        self.unsafeUnwind = unsafeUnwind
         self.file = file
         self.line = line
         self.body = body
@@ -48,6 +56,9 @@ func corpusBytes(_ name: String) throws -> [UInt8] {
 @main
 enum Runner {
     static func main() {
+        // App specs count page allocations on the main thread. This runner
+        // also drives the allocator from background threads.
+        unsetenv("ROC_SPEC")
         fatalAlerts = false
         let cases = GeneratedCases.all.sorted { $0.name < $1.name }
         var names = Set<String>()
@@ -74,6 +85,12 @@ enum Runner {
         }
         var failed = false
         for test in select(cases, arguments) {
+            #if HOST_TEST_SANITIZED
+            if let reason = test.unsafeUnwind {
+                print("SKIP \(test.name): \(reason.rawValue) under sanitizers")
+                continue
+            }
+            #endif
             roc_test_engine_reset()
             do {
                 try test.run(inProcess: arguments.first == "--case")
@@ -180,6 +197,8 @@ struct ChildRun {
     }
 
     func checkFatal(_ message: String, file: StaticString = #filePath, line: UInt = #line) throws {
+        try check(!errorText.contains("ThreadSanitizer:") && !errorText.contains("AddressSanitizer:"),
+                  "Child reported a sanitizer error.\n\(errorText)", file: file, line: line)
         try check(!timedOut, "Child timed out.", file: file, line: line)
         try check(reason == .exit, "Child terminated by signal \(status).\n\(errorText)", file: file, line: line)
         try check(status == 1, "Child exited \(status), expected 1.\n\(errorText)", file: file, line: line)

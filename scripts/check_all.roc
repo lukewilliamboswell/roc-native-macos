@@ -43,7 +43,7 @@ import src/Repo
 ## - `build`: `scripts/build.roc`, with the pinned release as `roc`: the host
 ##   (reused when its fingerprint matches), the linker inputs and every
 ##   example and fixture app.
-## - `host-tests`: the Swift host unit tests with a stub Roc engine.
+## - `host-tests`: plain, Thread Sanitizer and Address Sanitizer builds of the Swift host unit tests.
 ## - `models`: simulate each Quint model at seed 1, then replay generated
 ##   and saved traces against the Swift host.
 ## - `test`: `roc test` on the platform root, each fixture app and each example (its

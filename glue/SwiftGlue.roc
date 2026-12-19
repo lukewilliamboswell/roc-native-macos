@@ -125,6 +125,13 @@ header_prelude =
 	\\_Static_assert(offsetof(RocList, length) == 8, "RocList.length offset");
 	\\_Static_assert(offsetof(RocList, capacity_or_alloc_ptr) == 16, "RocList.capacity_or_alloc_ptr offset");
 	\\
+	\\// A zero count denotes static data. With a live reference the count
+	\\// cannot reach zero before our decrement. Only the last owner frees it.
+	\\static inline bool roc_refcount_dec_is_last(intptr_t *_Nonnull rc) {
+	\\    if (__atomic_load_n(rc, __ATOMIC_RELAXED) == 0) return false;
+	\\    return __atomic_fetch_sub(rc, 1, __ATOMIC_ACQ_REL) == 1;
+	\\}
+	\\
 	\\/// A box over a value only Roc can release: pass it back to Roc.
 	\\typedef void *_Nullable RocBox;
 	\\
@@ -263,10 +270,9 @@ prelude =
 	\\            data = elements
 	\\        }
 	\\        let word = MemoryLayout<Int>.size
-	\\        let count = (data - word).load(as: Int.self)
-	\\        if count == 0 { return }
-	\\        (data - word).storeBytes(of: count - 1, as: Int.self)
-	\\        if count == 1 { roc_dealloc(data - word, word) }
+	\\        let base = data - word
+	\\        guard roc_refcount_dec_is_last(base.assumingMemoryBound(to: Int.self)) else { return }
+	\\        roc_dealloc(base, word)
 	\\    }
 	\\}
 	\\

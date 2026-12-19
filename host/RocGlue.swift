@@ -47,10 +47,9 @@ extension RocList {
             data = elements
         }
         let word = MemoryLayout<Int>.size
-        let count = (data - word).load(as: Int.self)
-        if count == 0 { return }
-        (data - word).storeBytes(of: count - 1, as: Int.self)
-        if count == 1 { roc_dealloc(data - word, word) }
+        let base = data - word
+        guard roc_refcount_dec_is_last(base.assumingMemoryBound(to: Int.self)) else { return }
+        roc_dealloc(base, word)
     }
 }
 
