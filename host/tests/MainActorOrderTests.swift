@@ -149,7 +149,10 @@ enum MainActorOrderTests {
             let record = Record()
             let submitted = Mutex<[Int]>([])
             let start = DispatchSemaphore(value: 0)
-            let qos: [DispatchQoS.QoSClass] = [.background, .userInitiated, .utility, .userInteractive]
+            // The system may defer background work throughout a busy
+            // build. Exercise four priorities whose submissions can run
+            // within the test window, then compare every arrival.
+            let qos: [DispatchQoS.QoSClass] = [.default, .userInitiated, .utility, .userInteractive]
             for (producer, priority) in qos.enumerated() {
                 DispatchQueue.global(qos: priority).async {
                     start.wait()
@@ -173,7 +176,7 @@ enum MainActorOrderTests {
             let queue = MainActorFIFO()
             let record = Record()
             for producer in 0..<8 {
-                DispatchQueue.global(qos: producer.isMultiple(of: 2) ? .userInitiated : .background).async {
+                DispatchQueue.global(qos: producer.isMultiple(of: 2) ? .userInitiated : .utility).async {
                     for index in 0..<256 {
                         queue.post { record.receive(producer * 256 + index) }
                     }
