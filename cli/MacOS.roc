@@ -66,7 +66,7 @@ MacOS :: [].{
 		\\  roc macos.roc build            Build the app, a universal <name>.app, on any system.
 		\\  roc macos.roc run              Build it and start it, its output in this terminal.
 		\\  roc macos.roc dev              Start it with roc src/main.roc, which reloads it as you save.
-		\\  roc macos.roc test [--update]  Run its expect tests, then its specs, tests/specs/*.scm.
+		\\  roc macos.roc test [NAME...]   Run its expect tests, then all or selected specs.
 		\\  roc macos.roc star [--check]   Run its roc-star suites under tests/star/.
 		\\  roc macos.roc package          Build it, sign it and zip it, as dist/<name>-<version>.zip.
 		\\  roc macos.roc ci package       Package it in CI, signing it as the secrets allow.
@@ -215,11 +215,16 @@ MacOS :: [].{
 				\\Run the app's expect tests, then build the app and run its specs.
 				\\
 				\\Usage: roc macos.roc test [--update | --check | --metrics] [--profile dev|size|speed]
+				\\                          [--specs DIR] [--skip-expects] [NAME...]
 				\\
 				\\Run from the app's directory. It runs `roc test src/main.roc`, which runs
 				\\the expects of every module of the app and of the packages it names by
 				\\path, such as logic/; that works on any system. Then, on a Mac, it builds
-				\\the app for that Mac with the dev profile and runs its specs.
+				\\the app for that Mac with the dev profile and runs its specs. Use
+				\\--skip-expects to go straight to the specs.
+				\\
+				\\The default directory is tests/specs/. Use --specs DIR to choose another.
+				\\Give names without .scm to select specs in the order you name them.
 				\\Each tests/specs/<name>.scm holds one spec, (test "name" (steps ...)): steps such as
 				\\(click (button "+")), which drive the app's real controls without taking
 				\\focus, and expectations such as (expect-text (text "1") "1") or a whole
@@ -231,8 +236,8 @@ MacOS :: [].{
 				\\bound the app beat. Review the change before committing it. --metrics prints
 				\\the profile and each spec's measurements. Use --profile speed --metrics
 				\\to set allocation bounds. --check only parses the specs, on any system. A spec written
-				\\(demo "name" ...) is a recording with real effects and waits: --check
-				\\parses it, and test never runs it.
+				\\(demo "name" ...) is a recording with real effects and waits. --check
+				\\parses it when checking a directory. Leave demo names off the command line.
 			"star" =>
 				\\Check pure Roc with the app's roc-star suites.
 				\\

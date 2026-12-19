@@ -68,9 +68,22 @@ FAIL tests/specs/increment.scm
 A spec is one `(test "name" …)` form: an optional `(setup …)`, then
 `(steps …)` with at least one step, run in order from a fresh window. `;`
 starts a comment. Strings know the escapes `\n`, `\t`, `\"` and `\\`.
-`roc macos.roc test --check` parses every spec without building or running
+`roc macos.roc test --check` parses the selected specs without building or running
 the app, on any system, and the spec's mistakes are reported where they are,
 as its failures are.
+
+To run one spec, give its file name without `.scm`. For example, from
+Counter run `roc macos.roc test increment`. Give several names to run
+those specs in order. Rename a spec whose file name starts with `-`
+before selecting it by name. From Music (`examples/starter` or the app
+created by `init`), refresh the dumps in `tests/specs/presets.scm` with
+`roc macos.roc test --update presets`.
+
+Keep specs that need a real service in a separate directory, such as
+`tests/live/`, and opt in with `roc macos.roc test --specs tests/live`.
+The app still runs from its own directory, so file paths in a spec
+are relative to the app. If an earlier job ran the app's `expect` tests,
+add `--skip-expects` to run only the specs.
 
 See xref:specs.adoc#steps[The spec reference] for all steps, locators and expectations.
 

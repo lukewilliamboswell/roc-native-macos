@@ -44,6 +44,8 @@ when search hides some rows.
 `--profile dev|size|speed`. Run `test --profile speed` to judge
 allocation bounds.
 
+`macos.roc test` takes spec names, `--specs DIR` and `--skip-expects`.
+
 == For contributors
 
 The scripts run on Roc 0.1.0 with roc-blueprint 0.15.0 and roc-automation

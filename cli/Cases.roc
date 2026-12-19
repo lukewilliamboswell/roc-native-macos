@@ -10,63 +10,65 @@ import Command
 import Spec
 import SpecRun
 
-## `test [--update | --check | --metrics] [--profile dev|size|speed]`: run the app's `expect` tests,
-## then build the app and run its specs.
-##
-## `roc test` on the app's root module runs the `expect`s of every module
-## the app has, its local packages' (such as `logic/`) included. Those run
-## on any system; the specs need a Mac, Apple silicon or Intel.
-##
-## `tests/specs/<name>.scm` holds one behaviour spec (`Spec.roc`): steps
-## that drive the real controls without taking focus, and expectations of
-## what the app then shows. A `(demo …)` spec is a recording, with real
-## effects and waits: `--check` parses it, and a run skips it. `--update`
-## rewrites each spec's `expect-dump` trees with what the run showed and
-## lowers its allocation bounds under the speed profile;
-## `--metrics` prints what each spec measured without judging it; `--check`
-## only parses every spec, on any system.
+## Select, validate and run the app's specs for `macos.roc test`.
 Cases := [].{
 
-	## Where an app keeps its specs.
-	specs : Str
-	specs = "tests/specs"
-
-	run! : Command.TestOptions => Try({}, _)
-	run! = |{ update, check, metrics, profile }| {
+	run! : Command.Tested => Try({}, _)
+	run! = |{ mode, specs, names, expects, profile }| {
 		entry = App.entry!()?
-		checked = SpecRun.names(files!(Cases.specs)).map(|name| "${Cases.specs}/${name}")
-		cases = SpecRun.tests!(".", checked)
-		if cases.is_empty() and !(check and !checked.is_empty()) {
-			return Err(NoCases)
-		}
-		if check {
-			var $invalid = 0.U64
-			for spec in checked {
-				match SpecRun.check!(".", spec) {
-					Ok({}) => {}
-					Err(problem) => {
-						Stdout.line!(problem)?
-						$invalid = $invalid + 1
-					}
-				}
+		dir = Path.utf8(specs)
+		files = Path.list!(dir) ? |_| NoSpecsInDir(specs)
+		var $filenames = []
+		for file in files {
+			filename = match Path.filename(file) {
+				Ok(path) => Path.to_str(path) ?? ""
+				Err(_) => ""
 			}
-			return if ($invalid == 0) Stdout.line!("All ${checked.len().to_str()} specs parse.") else Err(SpecsInvalid({ invalid: $invalid, total: checked.len() }))
+			if filename.ends_with(".scm") and is_spec_file!(file) {
+				$filenames = $filenames.append(filename)
+			}
+		}
+		known = SpecRun.names($filenames).map(|file| file.drop_suffix(".scm"))
+		picked = Command.select_specs(names, known)?
+		paths = picked.map(|name| Path.join(dir, "${name}.scm"))
+		if paths.is_empty() {
+			return Err(NoSpecsInDir(specs))
+		}
+		# Validate the whole named selection before running expects or rewriting any files.
+		if mode == Parse or !names.is_empty() {
+			validate!(paths, !names.is_empty())?
+		}
+		if mode == Parse {
+			return Stdout.line!("All ${paths.len().to_str()} specs parse.")
+		}
+		var $cases = []
+		for path in paths {
+			if !names.is_empty() or !SpecRun.is_demo!(path.display()) {
+				$cases = $cases.append(path)
+			}
+		}
+		if $cases.is_empty() {
+			return Err(NoSpecsInDir(specs))
 		}
 		if !Cmd.check_available!("roc") {
 			return Err(RocMissing)
 		}
+		update = mode == Update
+		metrics = mode == Measure
 		profile_name = BuildProfile.name(profile)
 		bounds = Spec.bounds(profile)
 		if metrics {
 			Stdout.line!("Measuring specs in a ${profile_name} build.")?
 		}
 		if update and bounds != Judged {
-			Stdout.line!("To lower allocation bounds, run `roc macos.roc test --profile speed --update`.")?
+			Stdout.line!("To lower allocation bounds, rerun this update with `--profile speed` and the same spec names and directory.")?
 		}
-		Stdout.line!("Running the expect tests: roc test ${entry}")?
-		tested = Cmd.new("roc").args(["test", entry].map(OsStr.from_str)).inherit_stdio().run!()?
-		if tested.status != Exited(0) {
-			return Err(ExpectsFailed(entry))
+		if expects == RunExpects {
+			Stdout.line!("Running the expect tests: roc test ${entry}")?
+			tested = Cmd.new("roc").args(["test", entry].map(OsStr.from_str)).inherit_stdio().run!()?
+			if tested.status != Exited(0) {
+				return Err(ExpectsFailed(entry))
+			}
 		}
 		target = match App.system(System.target!()) {
 			Mac(own) => own
@@ -75,7 +77,7 @@ Cases := [].{
 		# The specs run this Mac's own program: one build, not two.
 		{ program, .. } = App.compile!({ how: Native(target), profile })?
 		root = Env.cwd!()?.display()
-		total = cases.len()
+		total = $cases.len()
 		rewrite = if update {
 			if (bounds == Judged) ", rewriting their dumps and allocation bounds" else ", rewriting their dumps"
 		} else {
@@ -84,8 +86,9 @@ Cases := [].{
 		Stdout.line!("Running ${total.to_str()} specs${rewrite}...")?
 		var $failed = []
 		var $reported = 0.U64
-		for spec in cases {
-			{ outcome, reported } = SpecRun.run!({ program: "${root}/${program}", dir: root, spec, update, bounds, metrics, args: [], env: [] })?
+		for path in $cases {
+			spec = path.display()
+			{ outcome, reported } = SpecRun.run_at!({ program: "${root}/${program}", dir: root, spec, update, bounds, metrics, args: [], env: [] }, path)?
 			match outcome {
 				Measured(lines) => {
 					Stdout.line!("MEASURE ${spec}")?
@@ -109,16 +112,16 @@ Cases := [].{
 			$reported = $reported + reported.len()
 		}
 		if metrics {
-			Stdout.line!("Measured ${total.to_str()} specs. To set allocation bounds, use `--profile speed --metrics`. To lower them, use `--profile speed --update`.")?
+			Stdout.line!("Measured ${total.to_str()} specs. Keep the same spec names and directory when rerunning with `--profile speed --metrics` to measure allocation bounds or `--profile speed --update` to lower them.")?
 			return Ok({})
 		}
 		if !$failed.is_empty() {
 			return Err(CasesFailed({ failed: $failed, total }))
 		}
-		summary = if (update) "Ran ${total.to_str()} specs in update mode. Review the change to tests/specs/ before committing it." else "All ${total.to_str()} passed."
+		summary = if (update) "Ran ${total.to_str()} specs in update mode. Review the changes in ${Command.quote(specs)} before committing them." else "All ${total.to_str()} passed."
 		skipped = if $reported > 0 {
 			subject = if ($reported == 1) "1 allocation bound was" else "${$reported.to_str()} allocation bounds were"
-			" ${subject} not judged in a ${profile_name} build. Run `roc macos.roc test --profile speed` to judge them."
+			" ${subject} not judged in a ${profile_name} build. To judge them, use the default test mode with `--profile speed` and the same spec names and directory."
 		} else {
 			""
 		}
@@ -126,10 +129,47 @@ Cases := [].{
 	}
 }
 
-## The file names in a directory, or none if it cannot be listed.
-files! : Str => List(Str)
-files! = |dir|
-	match Path.list!(Path.utf8(dir)) {
-		Ok(paths) => paths.keep_oks(|path| Path.filename(path).map_ok(Path.display))
-		Err(_) => []
+## Include regular files and links to them, the same files the runner can read.
+is_spec_file! : Path.Path => Bool
+is_spec_file! = |path|
+	match Path.type!(path) {
+		Ok(IsFile) => Bool.True
+		Ok(IsSymLink) =>
+			match Path.canonicalize!(path) {
+				Ok(target) => Path.is_file!(target) ?? Bool.False
+				Err(_) => Bool.False
+			}
+		_ => Bool.False
 	}
+
+## Report parse problems for the whole selection and refuse a named demo.
+validate! : List(Path.Path), Bool => Try({}, _)
+validate! = |paths, named| {
+	var $problems = []
+	for path in paths {
+		spec = path.display()
+		match Path.read_utf8!(path) {
+			Ok(source) =>
+				match Spec.parse(source) {
+					Ok(parsed) if named and parsed.demo => {
+						name = Path.filename(path).map_ok(Path.display) ?? spec
+						return Err(SpecIsDemo(name.drop_suffix(".scm")))
+					}
+					Ok(_) => {}
+					Err(problem) => {
+						$problems = $problems.append(SpecRun.located(spec, problem))
+					}
+				}
+			Err(_) => {
+				$problems = $problems.append("${spec}: could not be read")
+			}
+		}
+	}
+	if !$problems.is_empty() {
+		for problem in $problems {
+			Stdout.line!(problem)?
+		}
+		return Err(SpecsInvalid({ invalid: $problems.len(), total: paths.len() }))
+	}
+	Ok({})
+}

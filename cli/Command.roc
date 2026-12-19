@@ -5,14 +5,20 @@ import Meta
 Command := [].{
 
 	## What the user asked for.
-	Request : [Help, CommandHelp(Str), Init(Str), Build(Built), Run(Built), Dev, Test(TestOptions), Star(StarOptions), Package(PackageOptions), CiPackage(Built), CiRelease]
+	Request : [Help, CommandHelp(Str), Init(Str), Build(Built), Run(Built), Dev, Test(Tested), Star(StarOptions), Package(PackageOptions), CiPackage(Built), CiRelease]
 
 	## What `build`, `run` and `ci package` were asked for: the metadata
 	## flags, the build profile and the target (universal or one Mac).
 	Built : { fields : Meta.Fields, how : BuildMode, profile : BuildProfile.Profile }
 
 	## How to run the specs and which build to run them against.
-	TestOptions : { update : Bool, check : Bool, metrics : Bool, profile : BuildProfile.Profile }
+	Tested : { mode : TestMode, specs : Str, names : List(Str), expects : [RunExpects, SkipExpects], profile : BuildProfile.Profile }
+
+	## How to handle the selected specs.
+	TestMode : [Judge, Update, Measure, Parse]
+
+	## Errors in the test arguments.
+	TestError : [ConflictingTestModes({ first : Str, second : Str }), DuplicateFlag(Str), MissingSpecsDir, UnknownFlag(Str)]
 
 	## The commands, in the order `help` lists them.
 	commands : List(Str)
@@ -38,7 +44,7 @@ Command := [].{
 	StarError : [UnknownFlag(Str), MissingTimeValue, InvalidTimeValue(Str), ConflictingModes({ first : Str, second : Str }), TargetsNotAllowedForGrowth]
 
 	## Errors in the arguments to macos.roc.
-	ParseError : [UnknownCommand(Str), UnexpectedArguments({ command : Str, extra : List(Str) }), UnknownTarget(Str), StarProblem(StarError), UnknownProfile(Str), MissingProfileValue, DuplicateProfile]
+	ParseError : [UnknownCommand(Str), UnexpectedArguments({ command : Str, extra : List(Str) }), UnknownTarget(Str), StarProblem(StarError), TestProblem(TestError), UnknownProfile(Str), MissingProfileValue, DuplicateProfile]
 
 	## The command the arguments name.
 	parse : List(Str) -> Try(Request, ParseError)
@@ -56,7 +62,7 @@ Command := [].{
 			["ci", "release"] => Ok(CiRelease)
 			["ci", "release", .. as extra] if extra.contains("--profile") => Err(UnexpectedArguments({ command: "ci release", extra }))
 			["dev"] => Ok(Dev)
-			["test", .. as rest] => Command.test_options(rest, rest, Err(Default), RunSpecs).map_ok(|chosen| Test(chosen))
+			["test", .. as rest] => Command.parse_test_args(rest).map_ok(|chosen| Test(chosen))
 			["star", .. as extra] if extra.contains("--profile") => Err(UnexpectedArguments({ command: "star", extra }))
 			["star", .. as rest] => Command.parse_star(rest).map_ok(|chosen| Star(chosen)).map_err(|problem| StarProblem(problem))
 			[command, .. as extra] if Command.commands.contains(command) => Err(UnexpectedArguments({ command, extra }))
@@ -85,19 +91,63 @@ Command := [].{
 	build_options = |command, args, default|
 		Command.options(command, args, { ..nothing, profile: default }, Err(Default))
 
-	test_options : List(Str), List(Str), Try(BuildProfile.Profile, [Default]), [RunSpecs, Update, Check, Metrics] -> Try(TestOptions, ParseError)
-	test_options = |args, original, chosen, mode|
+	## Parse flags and optional spec names, keeping the first occurrence of each name.
+	parse_test_args : List(Str) -> Try(Tested, ParseError)
+	parse_test_args = |args| Command.test_options(args, default_test, Err(Default), Bool.False)
+
+	test_options : List(Str), Tested, Try(BuildProfile.Profile, [Default]), Bool -> Try(Tested, ParseError)
+	test_options = |args, found, chosen, has_specs|
 		match args {
-			[] => Ok({ profile: chosen ?? Dev, update: mode == Update, check: mode == Check, metrics: mode == Metrics })
+			[] => Ok(found)
 			["--profile", .. as rest] => {
 				{ profile, remaining } = Command.profile_option(rest, chosen)?
-				Command.test_options(remaining, original, Ok(profile), mode)
+				Command.test_options(remaining, { ..found, profile }, Ok(profile), has_specs)
 			}
-			["--update", .. as rest] if mode == RunSpecs => Command.test_options(rest, original, chosen, Update)
-			["--check", .. as rest] if mode == RunSpecs => Command.test_options(rest, original, chosen, Check)
-			["--metrics", .. as rest] if mode == RunSpecs => Command.test_options(rest, original, chosen, Metrics)
-			_ => Err(UnexpectedArguments({ command: "test", extra: original }))
+			["--specs", ..] if has_specs => Err(TestProblem(DuplicateFlag("--specs")))
+			["--specs", specs, .. as rest] if !specs.is_empty() and !specs.starts_with("-") =>
+				Command.test_options(rest, { ..found, specs }, chosen, Bool.True)
+			["--specs", ..] => Err(TestProblem(MissingSpecsDir))
+			["--skip-expects", ..] if found.expects == SkipExpects => Err(TestProblem(DuplicateFlag("--skip-expects")))
+			["--skip-expects", .. as rest] => Command.test_options(rest, { ..found, expects: SkipExpects }, chosen, has_specs)
+			[flag, .. as rest] if ["--update", "--check", "--metrics"].contains(flag) => {
+				mode = match flag {
+					"--update" => Update
+					"--check" => Parse
+					_ => Measure
+				}
+				if found.mode == Judge {
+					Command.test_options(rest, { ..found, mode }, chosen, has_specs)
+				} else if found.mode == mode {
+					Err(TestProblem(DuplicateFlag(flag)))
+				} else {
+					first = match found.mode {
+						Update => "--update"
+						Parse => "--check"
+						Measure => "--metrics"
+						Judge => ""
+					}
+					Err(TestProblem(ConflictingTestModes({ first, second: flag })))
+				}
+			}
+			[flag, ..] if flag.starts_with("-") => Err(TestProblem(UnknownFlag(flag)))
+			[name, .. as rest] => {
+				selected = if (found.names.contains(name)) found.names else found.names.append(name)
+				Command.test_options(rest, { ..found, names: selected }, chosen, has_specs)
+			}
 		}
+
+	## Select file stems in argument order, reporting every unknown stem together.
+	select_specs : List(Str), List(Str) -> Try(List(Str), [UnknownSpecs({ unknown : List(Str), known : List(Str) })])
+	select_specs = |requested, known| {
+		unknown = requested.drop_if(|name| known.contains(name))
+		if !unknown.is_empty() {
+			Err(UnknownSpecs({ unknown, known }))
+		} else if requested.is_empty() {
+			Ok(known)
+		} else {
+			Ok(requested)
+		}
+	}
 
 	## The metadata flags and `--target`, which `build`, `run` and `package`
 	## take, and `package`'s `--sign` and `--notarize`.
@@ -196,7 +246,7 @@ Command := [].{
 			"build" | "run" => "Use it as `roc macos.roc ${command} [--target arm64mac|x64mac] [--profile dev|size|speed] [METADATA FLAGS]`; `roc macos.roc ${command} --help` lists the flags."
 			"package" => "Use it as `roc macos.roc package [--sign] [--notarize] [--target arm64mac|x64mac] [--profile dev|size|speed] [METADATA FLAGS]`; `roc macos.roc package --help` lists the flags."
 			"ci" | "ci package" => "Use it as `roc macos.roc ci package [--target arm64mac|x64mac] [--profile dev|size|speed] [METADATA FLAGS]` or `roc macos.roc ci release`; ci decides how to sign from the secrets that are set. `roc macos.roc ci --help` describes them."
-			"test" => "Use it as `roc macos.roc test [--update | --check | --metrics] [--profile dev|size|speed]`."
+			"test" => "Use it as `roc macos.roc test [--update | --check | --metrics] [--profile dev|size|speed] [--specs DIR] [--skip-expects] [NAME...]`."
 			"star" => "Use it as `roc macos.roc star [--check | --time SECONDS] [TARGET...]` or `roc macos.roc star --growth`."
 			_ => "`roc macos.roc help` describes it."
 		}
@@ -232,6 +282,7 @@ Command := [].{
 				{ code: 2, text: "`roc macos.roc ${command}` does not accept `--profile`." }
 			UnexpectedArguments({ command, extra }) => { code: 2, text: "${command} does not take ${Str.join_with(extra.map(Command.quote), " ")}. ${Command.synopsis(command)}" }
 			StarProblem(error) => { code: 2, text: Command.explain_star(error) }
+			TestProblem(error) => { code: 2, text: Command.explain_test(error) }
 			UnknownProfile(given) => { code: 2, text: "`--profile` accepts `dev`, `size`, or `speed`, and ${Command.quote(given)} is unknown." }
 			MissingProfileValue => { code: 2, text: "`--profile` needs `dev`, `size`, or `speed`." }
 			DuplicateProfile => { code: 2, text: "Use `--profile` only once per command." }
@@ -289,8 +340,10 @@ Command := [].{
 			NotThisMac({ bundle, mac, built }) => { code: 1, text: "Built ${bundle} for ${built}, which this Mac, one of the ${mac}, cannot run: build it with --target x64mac, or without --target for a universal app." }
 			NotUniversal(_) => { code: 1, text: "roc build did not write one Mac program for Apple silicon and one for Intel in .macos/, so they cannot be joined into the app's universal program: build again, and report it if it recurs." }
 			DevFailed({ how, code, entry }) => { code, text: "roc ${entry} ${how}: its output is above." }
-			NoCases => { code: 1, text: "There is nothing to test: tests/specs/ holds no (test ...) spec. `roc macos.roc init` writes tests/specs/presets.scm as an example, and `roc macos.roc test --help` describes them." }
-			CasesFailed({ failed, total }) => { code: 1, text: "${failed.len().to_str()} of ${U64.to_str(total)} specs failed: ${Str.join_with(failed, ", ")}. If the app changed on purpose, rewrite their dumps with `roc macos.roc test --update`." }
+			NoSpecsInDir(dir) => { code: 1, text: "Select a directory with runnable .scm specs because ${Command.quote(dir)} has none." }
+			UnknownSpecs({ unknown, known }) => { code: 2, text: "test could not find ${Command.names(unknown)} (available spec names without the .scm suffix are ${if (known.is_empty()) "none" else Command.names(known)})." }
+			SpecIsDemo(name) => { code: 2, text: "Spec ${Command.quote(name)} is a demo, which you can record for an example with `roc-stable scripts/record_demos.roc` from the platform checkout." }
+			CasesFailed({ failed, total }) => { code: 1, text: "${failed.len().to_str()} of ${U64.to_str(total)} specs failed (${Command.names(failed)}), so rerun in `--update` mode with the same spec names and directory if the app changed on purpose." }
 			SpecsInvalid({ invalid, total }) => { code: 1, text: "${U64.to_str(invalid)} of ${U64.to_str(total)} specs could not be parsed, at the places above; `roc macos.roc test --help` describes the form." }
 			AppFailed(how) => { code: 1, text: "The app ${how}: its output is above." }
 			AssetsNotADirectory => { code: 1, text: "assets is not a directory: the app's images and other files go in a directory named assets in the app's directory." }
@@ -303,6 +356,15 @@ Command := [].{
 			NoToolToCopy(dir) => { code: 1, text: "init copies macos.roc into the new app, but there is no macos.roc in this directory, so ${dir} was not created. Run init from the directory that holds macos.roc." }
 			other => { code: 1, text: "macos.roc stopped on an error it did not expect: ${Str.inspect(other)}" }
 		}
+	explain_test : TestError -> Str
+	explain_test = |problem|
+		match problem {
+			ConflictingTestModes({ first, second }) => "test accepts one mode, so choose either ${first} or ${second}."
+			DuplicateFlag(flag) => "Use ${flag} only once per test command."
+			MissingSpecsDir => "`--specs` needs a directory containing spec files."
+			UnknownFlag(flag) => "Unknown test flag ${Command.quote(flag)} (see `roc macos.roc test --help` for valid flags)."
+		}
+
 	explain_star : StarError -> Str
 	explain_star = |problem|
 		match problem {
@@ -319,10 +381,14 @@ Command := [].{
 nothing : Command.PackageOptions
 nothing = { fields: Meta.none, sign: Bool.False, notarize: Bool.False, how: Universal, profile: Speed }
 
+## The usual test runs every spec after the app's expects.
+default_test : Command.Tested
+default_test = { mode: Judge, specs: "tests/specs", names: [], expects: RunExpects, profile: Dev }
+
 ## Each command line names its command, with the defaults filled in.
 expect {
 	actual = [[], ["help"], ["init"], ["init", "my-app"], ["build"], ["run", "--id", "org.me.app", "--name", "My App"], ["dev"], ["test"], ["test", "--update"]].map(Command.parse)
-	expected = [Ok(Help), Ok(Help), Ok(Init(".")), Ok(Init("my-app")), Ok(Build({ fields: Meta.none, how: Universal, profile: Speed })), Ok(Run({ fields: { ..Meta.none, id: "org.me.app", name: "My App" }, how: Universal, profile: Dev })), Ok(Dev), Ok(Test({ update: Bool.False, check: Bool.False, metrics: Bool.False, profile: Dev })), Ok(Test({ update: Bool.True, check: Bool.False, metrics: Bool.False, profile: Dev }))]
+	expected = [Ok(Help), Ok(Help), Ok(Init(".")), Ok(Init("my-app")), Ok(Build({ fields: Meta.none, how: Universal, profile: Speed })), Ok(Run({ fields: { ..Meta.none, id: "org.me.app", name: "My App" }, how: Universal, profile: Dev })), Ok(Dev), Ok(Test(default_test)), Ok(Test({ ..default_test, mode: Update }))]
 	actual == expected
 }
 
@@ -349,7 +415,7 @@ expect {
 		Ok(CiPackage({ fields: Meta.none, how: Native("arm64mac"), profile: Speed })),
 		Err(UnknownTarget("x64v1mac")),
 		Err(UnexpectedArguments({ command: "build", extra: ["--target"] })),
-		Err(UnexpectedArguments({ command: "test", extra: ["--target", "x64mac"] })),
+		Err(TestProblem(UnknownFlag("--target"))),
 	]
 	actual == expected
 }
@@ -371,7 +437,7 @@ expect {
 		Err(UnexpectedArguments({ command: "build", extra: ["--watch"] })),
 		Err(UnexpectedArguments({ command: "run", extra: ["--id"] })),
 		Err(UnexpectedArguments({ command: "init", extra: ["a", "b"] })),
-		Err(UnexpectedArguments({ command: "test", extra: ["--record"] })),
+		Err(TestProblem(UnknownFlag("--record"))),
 		Err(UnexpectedArguments({ command: "build", extra: ["--sign"] })),
 		Err(UnexpectedArguments({ command: "package", extra: ["--version", "--sign"] })),
 	]
@@ -430,7 +496,7 @@ expect {
 ## A help flag never turns an unknown command or extra arguments into help.
 expect {
 	actual = [["bogus", "--help"], ["init", "my-app", "--help"], ["build", "--watch", "--help"], ["test", "--update", "--help"]].map(Command.parse)
-	expected = [Err(UnknownCommand("bogus")), Err(UnexpectedArguments({ command: "init", extra: ["my-app", "--help"] })), Err(UnexpectedArguments({ command: "build", extra: ["--watch", "--help"] })), Err(UnexpectedArguments({ command: "test", extra: ["--update", "--help"] }))]
+	expected = [Err(UnknownCommand("bogus")), Err(UnexpectedArguments({ command: "init", extra: ["my-app", "--help"] })), Err(UnexpectedArguments({ command: "build", extra: ["--watch", "--help"] })), Err(TestProblem(UnknownFlag("--help")))]
 	actual == expected
 }
 
@@ -439,6 +505,12 @@ expect {
 	explained = [UnknownCommand("x"), UnexpectedArguments({ command: "test", extra: ["-v"] })].map(Command.explain).concat([BadField({ field: "id", value: "x", from: Flag }), NoMainRoc, NotAMac({ command: "run", system: "Linux", bundle: "counter.app" }), CasesFailed({ failed: ["reset"], total: 2 })].map(Command.explain_failure))
 	run_elsewhere = explained.drop_first(4).first().map_ok(|e| e.text)
 	explained.map(|e| e.code) == [2, 2, 2, 1, 1, 1] and run_elsewhere == Ok("Built counter.app, but this is Linux, and the app runs only on a Mac: copy counter.app to one and open it there.")
+}
+
+## A failed spec suggests an update that preserves the selection.
+expect Command.explain_failure(CasesFailed({ failed: ["tests/live/reset.scm"], total: 2 })) == {
+	code: 1,
+	text: "1 of 2 specs failed (\"tests/live/reset.scm\"), so rerun in `--update` mode with the same spec names and directory if the app changed on purpose.",
 }
 
 ## An icon that cannot be used says why, in its own words.
@@ -493,8 +565,8 @@ expect {
 		Ok(Run({ fields: { ..Meta.none, name: "Example" }, how: Universal, profile: Speed })),
 		Ok(Package({ ..nothing, fields: { ..Meta.none, version: "1.2.0" }, sign: Bool.True, profile: Size })),
 		Ok(CiPackage({ fields: { ..Meta.none, version: "1.2.0" }, how: Universal, profile: Dev })),
-		Ok(Test({ profile: Speed, update: Bool.True, check: Bool.False, metrics: Bool.False })),
-		Ok(Test({ profile: Size, update: Bool.False, check: Bool.False, metrics: Bool.True })),
+		Ok(Test({ ..default_test, profile: Speed, mode: Update })),
+		Ok(Test({ ..default_test, profile: Size, mode: Measure })),
 	]
 	actual == expected
 }
@@ -520,4 +592,84 @@ expect {
 		]
 		and Command.explain(UnexpectedArguments({ command: "ci release", extra: ["--profile", "dev"] })) == { code: 2, text: "`roc macos.roc ci release` does not accept `--profile`." }
 		and Command.explain(UnknownProfile("fast")) == { code: 2, text: "`--profile` accepts `dev`, `size`, or `speed`, and \"fast\" is unknown." }
+}
+
+## Test flags can surround names, which are kept in first-occurrence order.
+expect {
+	base = { ..default_test, mode: Update, specs: "tests/live", names: ["reset", "increment"], expects: SkipExpects, profile: Speed }
+	results = [
+		["test", "--update", "--specs", "tests/live", "--skip-expects", "--profile", "speed", "reset", "increment", "reset"],
+		["test", "reset", "--skip-expects", "--profile", "speed", "increment", "--specs", "tests/live", "reset", "--update"],
+		["test", "--profile", "speed", "reset", "--update", "reset", "--skip-expects", "increment", "--specs", "tests/live"],
+	].map(Command.parse)
+	results == [Ok(Test(base)), Ok(Test(base)), Ok(Test(base))]
+		and Command.parse(["test", "reset", "--check"]) == Ok(Test({ ..default_test, mode: Parse, names: ["reset"] }))
+}
+
+## Modes and options can appear once, and --specs consumes a directory argument.
+expect {
+	actual = [
+		["test", "--update", "--check"],
+		["test", "--metrics", "--update"],
+		["test", "--check", "one", "--metrics"],
+		["test", "--update", "--update"],
+		["test", "--check", "--check"],
+		["test", "--metrics", "--metrics"],
+		["test", "--specs", "tests/live", "--specs"],
+		["test", "--skip-expects", "--skip-expects"],
+		["test", "--profile", "dev", "reset", "--profile", "speed"],
+		["test", "--specs"],
+		["test", "--specs", ""],
+		["test", "--specs", "--skip-expects"],
+		["test", "--specs", "-x"],
+		["test", "--unknown"],
+	].map(Command.parse)
+	actual == [
+		Err(TestProblem(ConflictingTestModes({ first: "--update", second: "--check" }))),
+		Err(TestProblem(ConflictingTestModes({ first: "--metrics", second: "--update" }))),
+		Err(TestProblem(ConflictingTestModes({ first: "--check", second: "--metrics" }))),
+		Err(TestProblem(DuplicateFlag("--update"))),
+		Err(TestProblem(DuplicateFlag("--check"))),
+		Err(TestProblem(DuplicateFlag("--metrics"))),
+		Err(TestProblem(DuplicateFlag("--specs"))),
+		Err(TestProblem(DuplicateFlag("--skip-expects"))),
+		Err(DuplicateProfile),
+		Err(TestProblem(MissingSpecsDir)),
+		Err(TestProblem(MissingSpecsDir)),
+		Err(TestProblem(MissingSpecsDir)),
+		Err(TestProblem(MissingSpecsDir)),
+		Err(TestProblem(UnknownFlag("--unknown"))),
+	]
+}
+
+## Select by file stem and report all unknown names together.
+expect {
+	known = ["increment", "reset"]
+	Command.select_specs([], known) == Ok(known)
+		and Command.select_specs(["reset", "increment"], known) == Ok(["reset", "increment"])
+		and Command.select_specs(["increment.scm", "reset", "missing"], known) == Err(UnknownSpecs({ unknown: ["increment.scm", "missing"], known }))
+}
+
+## Invalid test arguments and selections explain what to pass or run next.
+expect {
+	usage = [
+		ConflictingTestModes({ first: "--update", second: "--metrics" }),
+		DuplicateFlag("--specs"),
+		MissingSpecsDir,
+		UnknownFlag("--a\nb"),
+	].map(|problem| Command.explain(TestProblem(problem)))
+	selection = [
+		NoSpecsInDir("tests/live"),
+		UnknownSpecs({ unknown: ["increment.scm", "missing"], known: ["increment"] }),
+		SpecIsDemo("demo"),
+	].map(Command.explain_failure)
+	usage.concat(selection) == [
+		{ code: 2, text: "test accepts one mode, so choose either --update or --metrics." },
+		{ code: 2, text: "Use --specs only once per test command." },
+		{ code: 2, text: "`--specs` needs a directory containing spec files." },
+		{ code: 2, text: "Unknown test flag \"--a\\nb\" (see `roc macos.roc test --help` for valid flags)." },
+		{ code: 1, text: "Select a directory with runnable .scm specs because \"tests/live\" has none." },
+		{ code: 2, text: "test could not find \"increment.scm\", \"missing\" (available spec names without the .scm suffix are \"increment\")." },
+		{ code: 2, text: "Spec \"demo\" is a demo, which you can record for an example with `roc-stable scripts/record_demos.roc` from the platform checkout." },
+	]
 }

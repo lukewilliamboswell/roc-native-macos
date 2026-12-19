@@ -39,8 +39,11 @@ SpecRun := [].{
 	Result : { outcome : Outcome, reported : List(Str) }
 
 	run! : Run => Try(Result, _)
-	run! = |{ program, dir, spec, update, bounds, metrics, args, env }| {
-		path = Path.utf8("${dir}/${spec}")
+	run! = |run| SpecRun.run_at!(run, Path.utf8("${run.dir}/${run.spec}"))
+
+	## Run with a spec path as seen by the tool. The app starts in dir.
+	run_at! : Run, Path.Path => Try(Result, _)
+	run_at! = |{ program, dir, spec, update, bounds, metrics, args, env }, path| {
 		source = Path.read_utf8!(path)?
 		parsed = match Spec.parse(source) {
 			Ok(p) => p

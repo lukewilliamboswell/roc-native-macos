@@ -180,6 +180,46 @@ first_steps! = |root, dir, base_url| {
 		shown = "roc macos.roc ${Str.join_with(args, " ")}${if (cwd.is_empty()) "" else " (in ${cwd}/)"}"
 		step!(Cmd.new("roc").args(["macos.roc"].concat(args).map(OsStr.from_str)).cwd(Path.utf8(if (cwd.is_empty()) dir else "${dir}/${cwd}")).env("XDG_CACHE_HOME", OsStr.from_str(cache)), shown) ? |_| "${shown} failed against the bundle"
 	}
+	alternate_specs!(dir, cache)
+}
+
+## Run a single spec out of a separate directory while keeping the app's cwd.
+alternate_specs! : Str, Str => Try({}, Str)
+alternate_specs! = |dir, cache| {
+	app_dir = "${dir}/my-app"
+	live = "${app_dir}/tests/live"
+	spec = Path.utf8("${live}/presets.scm")
+	Path.create_dir!(Path.utf8(live)) ? |_| "could not create tests/live"
+	Path.copy!(Path.utf8("${app_dir}/tests/specs/presets.scm"), spec) ? |_| "could not copy the presets spec to tests/live"
+	command = Cmd.new("roc").cwd(Path.utf8(app_dir)).env("XDG_CACHE_HOME", OsStr.from_str(cache))
+	# An absolute directory also exercises the runner's use of the selected path.
+	shown = "roc macos.roc test --specs ${live} --skip-expects"
+	note!("RUN ${shown}")
+	result = command.args(["macos.roc", "test", "--specs", OsStr.from_str(live), "--skip-expects"]).run!() ? |_| "${shown} could not start"
+	output = Str.from_utf8_lossy(result.stdout_bytes)
+	if result.status != Exited(0) or !output.contains("PASS ${live}/presets.scm") or !output.contains("All 1 passed.") or output.contains("Running the expect tests") {
+		stderr = Str.from_utf8_lossy(result.stderr_bytes)
+		return Err("${shown} failed to run only the alternate spec without expects:\n${output}\n${stderr}")
+	}
+	note!(output.trim())
+
+	# A rejected name must prevent an earlier selection from updating its dump.
+	pending = "(test \"update\" (steps (expect-dump _)))\n"
+	Path.write_utf8!(spec, pending) ? |_| "could not write the alternate spec's update fixture"
+	Path.write_utf8!(Path.utf8("${live}/demo.scm"), "(demo \"demo\" (steps (expect-dump _)))\n") ? |_| "could not write the alternate demo"
+	for (names, message) in [
+		(["presets", "absent", "presets.scm"], "test could not find \"absent\", \"presets.scm\" (available spec names without the .scm suffix are \"demo\", \"presets\")"),
+		(["presets", "demo"], "Spec \"demo\" is a demo"),
+	] {
+		rejected = command.args(["macos.roc", "test", "--specs", "tests/live", "--update"].concat(names).map(OsStr.from_str)).run!() ? |_| "the rejected named update could not start"
+		if rejected.status != Exited(2) or !Str.from_utf8_lossy(rejected.stderr_bytes).contains(message) or !rejected.stdout_bytes.is_empty() {
+			return Err("test --update did not refuse the entire selection (${Str.join_with(names, ", ")}) before running expects or specs")
+		}
+	}
+	after = Path.read_utf8!(spec) ? |_| "could not read the alternate spec after rejected updates"
+	if after != pending {
+		return Err("a rejected named update rewrote the alternate spec")
+	}
 	Ok({})
 }
 

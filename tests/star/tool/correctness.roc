@@ -9,7 +9,7 @@ import tool.Command
 import tool.Meta
 import tool.Universal
 
-target = Star.suite([command_arguments, metadata_text, merge_programs])
+target = Star.suite([command_arguments, test_arguments, metadata_text, merge_programs])
 
 ## Exercise both arbitrary argument vectors and arbitrary tails of known commands and options.
 command_arguments = Fuzz.target_with({
@@ -58,6 +58,48 @@ explains_arguments = |args|
 expect {
 	args = ["build", "--target", "bad\ntarget"]
 	Command.parse(args) == Err(UnknownTarget("bad\ntarget")) and explains_arguments(args)
+}
+
+## Treat each flag and its value as one group, and permute those groups among spec names.
+test_arguments = Fuzz.target_with({
+	name: "test-parse",
+	generator: Fuzz.map2(Fuzz.u8, Fuzz.list(Fuzz.u8, 12), |order, choices| { order, choices }),
+	test: |input|
+		if selects_specs(input) {
+			Fuzz.keep
+		} else {
+			crash "test arguments changed meaning when reordered or lost a spec name"
+		},
+	show: Str.inspect,
+	examples: [
+		Fuzz.example({ name: "all", revision: "1", make: || { order: 0, choices: [] } }),
+		Fuzz.example({ name: "ordered-unique-names", revision: "1", make: || { order: 27, choices: [2, 0, 0, 1] } }),
+		Fuzz.example({ name: "every-unknown-name", revision: "1", make: || { order: 228, choices: [4, 2, 3, 4, 5] } }),
+	],
+})
+
+selects_specs : { order : U8, choices : List(U8) } -> Bool
+selects_specs = |{ order, choices }| {
+	known = ["increment", "presets", "reset"]
+	pool = known.concat(["missing", "increment.scm", "other"])
+	names = choices.map(|index| pool.get(index.to_u64() % pool.len()) ?? "")
+	unique = names.fold([], |seen, name| if (seen.contains(name)) seen else seen.append(name))
+	unknown = unique.drop_if(|name| known.contains(name))
+	(profile_arg, profile) = [("dev", Dev), ("size", Size), ("speed", Speed)].get(order.to_u64() % 3) ?? ("dev", Dev)
+	(mode_arg, mode) = [("--update", Update), ("--check", Parse), ("--metrics", Measure)].get((order.to_u64() // 3) % 3) ?? ("--check", Parse)
+	flags = [[mode_arg], ["--profile", profile_arg], ["--specs", "tests/live"], ["--skip-expects"]]
+	permuted = flags.map_with_index(|tokens, i| { tokens, rank: (order.to_u64() // ([1, 4, 16, 64].get(i) ?? 1)) % 4 })
+		.sort_with(|a, b| if (a.rank < b.rank) Before else if (a.rank > b.rank) After else Same)
+	canonical = ["test"].concat(flags.join_map(|tokens| tokens)).concat(names)
+	reordered = permuted.join_map(|group| group.tokens)
+	# Keep the names in their own order while moving flags from before to after them.
+	first = Command.parse(canonical)
+	second = Command.parse(["test"].concat(names.take_first(1)).concat(reordered).concat(names.drop_first(1)))
+	match first {
+		Ok(Test(chosen)) =>
+			first == second and chosen == { mode, profile, names: unique, specs: "tests/live", expects: SkipExpects } and Command.select_specs(chosen.names, known) == (if (!unknown.is_empty()) Err(UnknownSpecs({ unknown, known })) else Ok(if (unique.is_empty()) known else unique))
+		_ => Bool.False
+	}
 }
 
 ## Every UTF-8 input returns fields or a diagnostic. Wrapping it also reaches the string parser.
