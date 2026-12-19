@@ -115,11 +115,12 @@ final class ShaderCompile {
             }
             return
         }
-        device.makeLibrary(source: program, options: nil) { @Sendable library, error in
+        device.makeLibrary(source: program, options: nil) { @Sendable [weak self] library, error in
             // Metal's queue: make the pipeline here too, then hand it over.
             let made = library.map { ShaderCompile.link($0, stage, params, device: device, vertex: vertex) }
                 ?? .failed(ShaderSource.errors(stage, error.map { AudioService.describe($0) } ?? "it did not compile", appLines: lines))
-            DispatchQueue.main.async {
+            Task { @MainActor [weak self] in
+                guard let self else { return }
                 self.outcome = made
                 let calls = self.finished
                 self.finished = []

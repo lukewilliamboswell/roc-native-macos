@@ -2291,6 +2291,26 @@
           "evidence": "`protocol witness table for Swift.MainActor : Swift.Actor` (swiftlang/swift, stdlib/public/Concurrency/MainActor.swift, the actor declaration, and Actor.swift, the Actor protocol)"
         },
         {
+          "name": "_$sScP8rawValues5UInt8Vvg",
+          "evidence": "`Swift.TaskPriority.rawValue.getter : Swift.UInt8` (swiftlang/swift, stdlib/public/Concurrency/Task.swift, TaskPriority.rawValue)"
+        },
+        {
+          "name": "_$sScPMa",
+          "evidence": "`type metadata accessor for Swift.TaskPriority` (swiftlang/swift, stdlib/public/Concurrency/Task.swift, TaskPriority)"
+        },
+        {
+          "name": "_swift_task_alloc",
+          "evidence": "`swift_task_alloc` (swiftlang/swift, include/swift/Runtime/Concurrency.h, SWIFT_EXPORT_FROM(swift_Concurrency), stdlib/public/Concurrency/TaskAlloc.cpp)"
+        },
+        {
+          "name": "_swift_task_create",
+          "evidence": "`swift_task_create` (swiftlang/swift, include/swift/Runtime/Concurrency.h, SWIFT_EXPORT_FROM(swift_Concurrency), stdlib/public/Concurrency/Task.cpp)"
+        },
+        {
+          "name": "_swift_task_dealloc",
+          "evidence": "`swift_task_dealloc` (swiftlang/swift, include/swift/Runtime/Concurrency.h, SWIFT_EXPORT_FROM(swift_Concurrency), stdlib/public/Concurrency/TaskAlloc.cpp)"
+        },
+        {
           "name": "_swift_task_getMainExecutor",
           "evidence": "`swift_task_getMainExecutor` (swiftlang/swift, include/swift/Runtime/Concurrency.h, SWIFT_EXPORT_FROM(swift_Concurrency))"
         },
@@ -2301,6 +2321,10 @@
         {
           "name": "_swift_task_reportUnexpectedExecutor",
           "evidence": "`swift_task_reportUnexpectedExecutor` (swiftlang/swift, include/swift/Runtime/Concurrency.h, SWIFT_EXPORT_FROM(swift_Concurrency))"
+        },
+        {
+          "name": "_swift_task_switch",
+          "evidence": "`swift_task_switch` (swiftlang/swift, include/swift/Runtime/Concurrency.h, SWIFT_EXPORT_FROM(swift_Concurrency), stdlib/public/Concurrency/Actor.cpp)"
         }
       ]
     },

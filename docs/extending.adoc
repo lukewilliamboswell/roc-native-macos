@@ -46,6 +46,15 @@ Add a case in `host/tests/SettingsTests.swift` that constructs settings from
 a literal environment and checks the default and override. Read the field
 from `Settings.current` in the subsystem that uses it.
 
+For an independent deferral or a result from another thread, use
+`Task { @MainActor [weak self] in … }`. Keep the body synchronous. Check
+`host.canTurn()` and the identity of the originating view before sending
+an event. Pass values that are safe to transfer from a completion handler.
+If arrivals must stay in order, use `MainActorFIFO.shared.post { … }`.
+It schedules one main-actor task to drain a batch. Separate tasks may run
+in a different order when priorities differ. Keep the audio render
+notification free of tasks and allocation.
+
 [#add-a-service]
 == Add a service
 // stage: host-tests

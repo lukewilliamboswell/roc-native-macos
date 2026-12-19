@@ -247,11 +247,13 @@ enum HostSplitTests {
             old.start()
             defer { app.host?.stop() }
             let probe = try observeSweep(old)
-            // A reload requested while an engine turn is active runs later
-            // on the main queue. Reproduce that order in the last hit test.
-            probe.onHit = { DispatchQueue.main.async { app.reloadEngine(nil) } }
+            probe.onHit = { app.reloadEngine(nil) }
             var completions: [Host] = []
-            old.sweep([1, 1, 2, 2, 1, 1]) { completions.append($0) }
+            old.apply {
+                old.sweep([1, 1, 2, 2, 1, 1]) { completions.append($0) }
+                return []
+            }
+            try check(app.host === old && completions.isEmpty, "The reload or completion ran inside the last move.")
             waitForSweep { !completions.isEmpty }
             let fresh = try require(app.host, "The window has no host after the last move.")
             try check(fresh !== old && probe.moves == 1 &&

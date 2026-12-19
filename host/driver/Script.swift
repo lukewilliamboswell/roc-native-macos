@@ -14,8 +14,8 @@ extension Host {
         func finish() {
             // A reload requested by the last pointer turn can be waiting on
             // the main queue. Resolve the owner after that reload can run.
-            DispatchQueue.main.async {
-                guard let owner = window.host, !owner.turnQueue.retired else { return }
+            MainActorFIFO.shared.post { [weak window] in
+                guard let owner = window?.host, owner.canTurn() else { return }
                 done(owner)
             }
         }

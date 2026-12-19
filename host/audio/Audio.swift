@@ -231,13 +231,15 @@ final class AudioService: PortService {
             var opened: AVAudioFile?
             var failure = (tag: "Corrupt", why: "the file holds no audio")
             do { opened = try AVAudioFile(forReading: url) } catch { failure = AudioService.openFailure(error) }
-            DispatchQueue.main.async { self?.loaded(gen, opened, failure) }
+            Task { @MainActor [weak self] in
+                self?.loaded(gen, opened, failure)
+            }
         }
     }
 
     /// The opened file, if its load is still the current one.
     private func loaded(_ gen: UInt64, _ opened: AVAudioFile?, _ failure: (tag: String, why: String)) {
-        guard gen == generation, state == .loading, let host, !host.engine.dropped else { return }
+        guard gen == generation, state == .loading, let host, host.canTurn() else { return }
         guard let f = opened, f.length > 0 else {
             state = .idle
             entry = nil
@@ -401,7 +403,10 @@ final class AudioService: PortService {
         player.scheduleSegment(f, startingFrame: start, frameCount: AVAudioFrameCount(frames), at: nil, completionCallbackType: .dataPlayedBack) { @Sendable [weak self] _ in
             // On an AVAudioEngine thread: hop to the main thread, where the
             // generation decides whether this completion still counts.
-            DispatchQueue.main.async { self?.finish(gen) }
+            Task { @MainActor [weak self] in
+                guard let self, self.host?.canTurn() == true else { return }
+                self.finish(gen)
+            }
         }
     }
 

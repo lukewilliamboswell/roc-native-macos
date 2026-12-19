@@ -613,7 +613,7 @@ final class DrawingSurface: NSView {
             // next frame, whichever is first.
             if !shadersDirty {
                 shadersDirty = true
-                DispatchQueue.main.async { [weak self] in self?.settleShaders() }
+                Task { @MainActor [weak self] in self?.settleShaders() }
             }
         default:
             break

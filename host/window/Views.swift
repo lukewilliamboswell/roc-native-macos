@@ -284,8 +284,9 @@ extension Host {
             // The shader status, as the surface's `shader` event, after the
             // turn or frame that changed it.
             surface.onShaderStatus = { [weak self, weak n] status in
-                DispatchQueue.main.async {
-                    guard let self, let n, n.view != nil else { return }
+                MainActorFIFO.shared.post { [weak self, weak n] in
+                    guard let self, self.canTurn(), let n, let view = n.view,
+                          self.byView[ObjectIdentifier(view)] === n else { return }
                     self.dispatch("shader", at: n, text: status)
                 }
             }

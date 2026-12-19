@@ -30,7 +30,7 @@ final class ListBox: Box, NSTableViewDataSource, NSTableViewDelegate {
     static let overscan = 20
 
     let table = NSTableView()
-    unowned let host: Host
+    private weak var host: Host?
     /// The rows the list holds: every row, or a windowed list's window.
     private(set) var rows: [Node] = []
     private var cells: [ObjectIdentifier: (row: Node, cell: NSTableCellView)] = [:]
@@ -119,7 +119,7 @@ final class ListBox: Box, NSTableViewDataSource, NSTableViewDelegate {
     func queueReport() {
         guard windowed, !reportQueued else { return }
         reportQueued = true
-        DispatchQueue.main.async { [weak self] in
+        MainActorFIFO.shared.post { [weak self] in
             guard let self else { return }
             self.reportQueued = false
             self.report()
@@ -130,7 +130,8 @@ final class ListBox: Box, NSTableViewDataSource, NSTableViewDelegate {
     /// within half the overscan of the window's edge (where the view goes
     /// on past it).
     private func report() {
-        guard windowed, let owner, total > 0, !halted else { return }
+        guard windowed, let owner, total > 0, let host, host.canTurn(),
+              host.byView[ObjectIdentifier(self)] === owner else { return }
         let visible = table.rows(in: table.visibleRect)
         guard visible.length > 0 else { return }
         let first = visible.location, shown = visible.length
@@ -234,7 +235,16 @@ final class ListBox: Box, NSTableViewDataSource, NSTableViewDelegate {
             changes = 0
             if let p = pendingSelection, let n = node(at: p) {
                 pendingSelection = nil
-                if table.selectedRow == p { DispatchQueue.main.async { [weak self] in self?.host.dispatch("select", at: n) } }
+                if table.selectedRow == p {
+                    // A later batch can move the selected row before
+                    // delivery. Follow that row while it belongs to this list.
+                    MainActorFIFO.shared.post { [weak self, weak n] in
+                        guard let self, let host = self.host, host.canTurn(),
+                              let owner = self.owner, host.byView[ObjectIdentifier(self)] === owner,
+                              let n, n.parent === owner else { return }
+                        host.dispatch("select", at: n)
+                    }
+                }
             }
             queueReport()
             return
@@ -258,7 +268,7 @@ final class ListBox: Box, NSTableViewDataSource, NSTableViewDelegate {
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         guard let n = node(at: row) else { return placeholder() }
         if let held = cells[ObjectIdentifier(n)] { return held.cell }
-        if n.view == nil { host.realize(n) }
+        if n.view == nil { host?.realize(n) }
         let cell = NSTableCellView()
         if let view = n.view {
             view.translatesAutoresizingMaskIntoConstraints = false
@@ -282,7 +292,7 @@ final class ListBox: Box, NSTableViewDataSource, NSTableViewDelegate {
     }
 
     func tableViewSelectionDidChange(_ note: Notification) {
-        guard !quiet, !host.turnQueue.applying else { return }
+        guard !quiet, let host, !host.turnQueue.applying else { return }
         let at = table.selectedRow
         guard at >= 0 else { return }
         if let n = node(at: at) {

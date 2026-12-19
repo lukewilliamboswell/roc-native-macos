@@ -128,7 +128,7 @@ final class Host: NSObject, NSTextFieldDelegate {
 
     // MARK: Turns
 
-    private func canTurn() -> Bool {
+    func canTurn() -> Bool {
         if halted || engine.dropped { turnQueue.retire() }
         return !turnQueue.retired
     }
@@ -471,7 +471,8 @@ final class Host: NSObject, NSTextFieldDelegate {
         if layout { sync() }
         if acknowledge { turnQueue.acknowledge() }
         for generation in opportunities {
-            DispatchQueue.main.async {
+            MainActorFIFO.shared.post { [weak self] in
+                guard let self, self.canTurn() else { return }
                 var payload: [UInt8] = [255]
                 Wire.putU64(&payload, generation)
                 self.send(EngineInstance.effectNode, 0, payload)

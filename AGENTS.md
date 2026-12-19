@@ -35,8 +35,9 @@ with Node.js 18 or later and `npm ci --prefix models`.
   "The pinned Xcode" and "The pinned Zig").
 - **Roc runs on the main thread, or on its own worker thread.** Swift 6
   and its runtime check the page engine's `@MainActor` isolation. Its turns
-  are synchronous, and work done elsewhere hops back with
-  `DispatchQueue.main.async`. A worker's entry points run on that worker's
+  are synchronous. Return independent work with `Task { @MainActor in … }`.
+  Use `MainActorFIFO` where callback order matters. Existing services
+  still post to the main queue. A worker's entry points run on that worker's
   thread through guarded calls. Only bytes and `FileEntry` values cross
   between instances. See [Effects and threads](docs/architecture.adoc#effects-and-threads)
   and [Workers](docs/architecture-services.adoc#workers).

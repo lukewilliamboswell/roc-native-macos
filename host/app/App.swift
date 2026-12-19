@@ -68,11 +68,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// a resize the host itself made.
     func windowDidChangeScreen(_ note: Notification) {
         guard let window = note.object as? NSWindow else { return }
-        DispatchQueue.main.async { self.host?.window(for: window)?.refit() }
+        Task { @MainActor [weak host, weak window] in
+            guard let host, host.canTurn(), let window else { return }
+            host.window(for: window)?.refit()
+        }
     }
 
     func applicationDidChangeScreenParameters(_ note: Notification) {
-        DispatchQueue.main.async { self.host?.windows.forEach { $0.refit() } }
+        Task { @MainActor [weak host] in
+            guard let host, host.canTurn() else { return }
+            host.windows.forEach { $0.refit() }
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { true }
@@ -89,8 +95,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func reload() -> Host? {
         guard let old = host, !halted, !old.turnQueue.retired else { return nil }
         if old.turnDepth > 0 {
-            DispatchQueue.main.async { [weak self, weak old] in
-                if let self, let old, self.host === old { self.reload() }
+            MainActorFIFO.shared.post { [weak self, weak old] in
+                if let self, let old, old.canTurn(), self.host === old { self.reload() }
             }
             return nil
         }

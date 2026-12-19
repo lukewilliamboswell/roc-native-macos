@@ -347,11 +347,24 @@ flowchart LR
   application and can synchronously dispatch an event.
 . *Waiting happens at the edges.* URLSession delegates run on a private
   serial queue and use `DispatchQueue.main.async` to hand encoded progress
-  or results to the main actor. File work and Metal completion handlers
-  use the same hop. A callback that fires on the main run loop uses
+  or results to the main actor. File services and worker replies still
+  use this hop. A callback that fires on the main run loop uses
   `MainActor.assumeIsolated` when the SDK declares it `@Sendable`. Put
   delegates delivered on a background XPC queue, such as a
   `UNUserNotificationCenterDelegate`, on a nonisolated helper.
+. *A task delivers independent work.* Screen refits, completed audio
+  loads and shader compiles use `Task { @MainActor in … }`. Each task calls
+  a synchronous entry point without suspending. Audio checks its generation
+  before accepting a result. Delayed view events check that the page still
+  owns the view, even if a reload reused the window.
+. *Ordered callbacks share a queue.* Separate tasks can inherit different
+  priorities. Their creation order does not guarantee delivery order.
+  `MainActorFIFO` appends startup opportunities, list and shader events
+  and Metal timing callbacks under a mutex. One scheduled task takes the
+  pending batch and releases the mutex before invoking any callback. Jobs
+  posted during delivery wait for a later batch, even if a callback runs
+  a nested event loop. A delivered event still enters `TurnQueue` through
+  `Host.send`.
 . *Only Sendable data crosses queues.* That includes bytes, `FileEntry`,
   job orders and outcomes. `RocList` and `RocBox` stay with their instance.
   Each instance has its own handle table. The
