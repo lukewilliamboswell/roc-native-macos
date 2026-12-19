@@ -67,6 +67,7 @@ MacOS :: [].{
 		\\  roc macos.roc run              Build it and start it, its output in this terminal.
 		\\  roc macos.roc dev              Start it with roc src/main.roc, which reloads it as you save.
 		\\  roc macos.roc test [NAME...]   Run its expect tests, then all or selected specs.
+		\\  roc macos.roc test --check     Check its source, expects, metadata, icon and specs on any system.
 		\\  roc macos.roc star [--check]   Run its roc-star suites under tests/star/.
 		\\  roc macos.roc package          Build it, sign it and zip it, as dist/<name>-<version>.zip.
 		\\  roc macos.roc ci package       Package it in CI, signing it as the secrets allow.
@@ -221,7 +222,7 @@ MacOS :: [].{
 				\\the expects of every module of the app and of the packages it names by
 				\\path, such as logic/; that works on any system. Then, on a Mac, it builds
 				\\the app for that Mac with the dev profile and runs its specs. Use
-				\\--skip-expects to go straight to the specs.
+				\\--skip-expects to omit the expect tests.
 				\\
 				\\The default directory is tests/specs/. Use --specs DIR to choose another.
 				\\Give names without .scm to select specs in the order you name them.
@@ -235,9 +236,12 @@ MacOS :: [].{
 				\\what the app shows now. With --profile speed it also lowers each allocation
 				\\bound the app beat. Review the change before committing it. --metrics prints
 				\\the profile and each spec's measurements. Use --profile speed --metrics
-				\\to set allocation bounds. --check only parses the specs, on any system. A spec written
-				\\(demo "name" ...) is a recording with real effects and waits. --check
-				\\parses it when checking a directory. Leave demo names off the command line.
+				\\to set allocation bounds.
+				\\
+				\\On any system, --check type-checks the source, runs the expect tests (unless
+				\\--skip-expects), validates macos.json and the icon, then parses the selected
+				\\specs. It stops at the first failing stage. A directory-wide check includes
+				\\(demo "name" ...) recordings. Leave demo names off the command line.
 			"star" =>
 				\\Check pure Roc with the app's roc-star suites.
 				\\
@@ -264,7 +268,8 @@ MacOS :: [].{
 	explain : _ -> { text : Str, code : I32 }
 	explain = |problem|
 		match problem {
-			RocMissing => { code: 1, text: "Install Roc ${Bundle.roc_version} and put it on your PATH as `roc` to build the app." }
+			RocMissing => { code: 1, text: "Install Roc ${Bundle.roc_version} and put it on your PATH as `roc`." }
+			CheckFailed(entry) => { code: 1, text: "`roc check ${entry}` failed, with the compiler's report above." }
 			NoZips => { code: 1, text: "There is no zip in ${Package.dist}/ to attach: run `roc macos.roc ci package` first, or download its artifact there." }
 			BadArguments(arguments) => Command.explain(arguments)
 			other => Command.explain_failure(other)
@@ -291,3 +296,6 @@ metadata_help =
 
 ## Each help page names its usage and the release.
 expect Command.commands.all(|command| MacOS.command_usage(command).contains("Usage: roc macos.roc ${command}") and MacOS.command_usage(command).contains("roc-native-macos ${Bundle.version}"))
+
+## A failed type-check points to the compiler report and exits with a failure.
+expect MacOS.explain(CheckFailed("src/main.roc")) == { code: 1, text: "`roc check src/main.roc` failed, with the compiler's report above." }

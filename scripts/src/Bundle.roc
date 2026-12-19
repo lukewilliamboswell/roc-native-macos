@@ -73,6 +73,7 @@ Bundle := [].{
 	first_steps : List({ args : List(Str), cwd : Str })
 	first_steps = [
 		{ args: ["init", "my-app"], cwd: "" },
+		{ args: ["test", "--check"], cwd: "my-app" },
 		{ args: ["build"], cwd: "my-app" },
 		{ args: ["test"], cwd: "my-app" },
 		{ args: ["test", "--profile", "speed"], cwd: "my-app" },
@@ -244,7 +245,7 @@ expect {
 }
 
 ## Consumer tests run the starter specs in both profiles, select presets by name and check its roc-star suite.
-expect Bundle.first_steps.map(|step| step.args) == [["init", "my-app"], ["build"], ["test"], ["test", "--profile", "speed"], ["test", "presets"], ["star", "--check"]]
+expect Bundle.first_steps.map(|step| step.args) == [["init", "my-app"], ["test", "--check"], ["build"], ["test"], ["test", "--profile", "speed"], ["test", "presets"], ["star", "--check"]]
 
 ## Neither binary files nor prose use the source listing filter.
 expect Bundle.scaffold_contents("icon.png", "a", Bool.True) == "Bytes(a)" and Bundle.scaffold_contents("lyrics.txt", "b", Bool.False) == "Text(b)"

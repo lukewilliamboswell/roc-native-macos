@@ -45,6 +45,8 @@ when search hides some rows.
 allocation bounds.
 
 `macos.roc test` takes spec names, `--specs DIR` and `--skip-expects`.
+`test --check` now type-checks the app, runs its `expect`s and checks
+`macos.json` and the icon, on any system.
 
 == For contributors
 

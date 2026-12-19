@@ -19,7 +19,7 @@ and `macos.json`:
 | `roc macos.roc build` | build `<name>.app`, universal, on any system; `--target arm64mac` or `--target x64mac` builds it for that Mac alone
 | `roc macos.roc run` | build the app and start it, on a Mac; it takes `--target` as `build` does
 | `roc macos.roc dev` | start the app with `roc src/main.roc`, which reloads it as you save, on a Mac; no `.app`, so `macos.json` and the icon do not apply (xref:develop.adoc#hot-reloading[Hot reloading])
-| `roc macos.roc test [NAME...]` | run the app's `expect` tests, then build the app for this Mac and run its specs. Use `--skip-expects` to run the specs alone or `--specs DIR` to pick a directory in place of `tests/specs/`. See xref:test.adoc#run-app-tests[Run an app's tests].
+| `roc macos.roc test [NAME...]` | run the app's `expect` tests, then build the app for this Mac and run its specs. Use `--skip-expects` to run the specs alone or `--specs DIR` to pick a directory in place of `tests/specs/`. Use `--check` on any system to type-check the source, run the expects, check `macos.json` and the icon, and parse specs. See xref:test.adoc#run-app-tests[Run an app's tests].
 | `roc macos.roc star` | run the app's roc-star suites on Apple silicon Macs, Linux x64 or Windows x64. On Intel Macs, run `roc check` and `roc test` on both suite files. See xref:test.adoc#fuzz-the-logic[Check the logic with roc-star].
 | `roc macos.roc package` | build the app, sign it and zip it as `dist/<name>-<version>.zip`, on any system; `--sign` and `--notarize` sign it with a Developer ID, and `--target` packages one Mac's build as `dist/<name>-<version>-<target>.zip` (see xref:ship.adoc#ship-your-app[Ship your app])
 | `roc macos.roc ci package`, `ci release` | what the release workflow runs: package the app as the secrets allow, and attach the zip to the pushed tag's GitHub release (see xref:ship.adoc#automate[Let GitHub release it])
@@ -32,9 +32,9 @@ Supply spec names without `.scm`. Test runs the named specs in the order
 given, running each once. With no names it selects every spec in the
 directory and skips demos. Choose at most one mode flag. `--update`
 rewrites selected dumps and lowers allocation bounds with the `speed`
-profile. `--metrics` prints what the selected specs measured. `--check`
-parses the selected files on any system without running expects or
-building the app. A directory-wide `--check` includes demos.
+profile. `--metrics` prints what the selected specs measured. A
+directory-wide `--check` includes demos. `--skip-expects` omits the expect
+stage in any mode.
 
 Plain `star` builds `tests/star/correctness.roc` into `.macos/star/campaign`
 and runs each Fuzz target with seed 1 and 10,000 runs. It also runs
@@ -76,8 +76,8 @@ flags.
 |===
 
 `dev` the command runs `roc src/main.roc` for hot reloading, using Roc's
-development backend. The command takes no flags. `test --check` parses
-specs without a build.
+development backend. The command takes no flags. `test --check` runs
+without a build.
 
 The `speed` profile uses LLVM's speed optimizations. It disables Roc's
 lambda-set specialization because that pass can take several minutes

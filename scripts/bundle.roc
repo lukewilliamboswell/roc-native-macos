@@ -37,7 +37,7 @@ import src/SpecRun
 ## there naming the served URLs (`scripts/release.roc -- tool`), and then,
 ## with an empty Roc package cache, takes an author's first steps outside
 ## the checkout: `roc macos.roc init my-app`, which writes the starter app
-## (`examples/starter`, with `src/main.roc`), then `build`, `test` (its
+## (`examples/starter`, with `src/main.roc`), then `test --check`, `build`, `test` (its
 ## `expect`s and specs) and `star --check` (its declared examples) in
 ## `my-app/`. It packages the app twice with `macos.roc package`, and
 ## checks that the two zips are
@@ -166,7 +166,7 @@ served! = |server|
 		Err(error) => Err("the local server did not start: ${Str.inspect(error)}")
 	}
 
-## `roc macos.roc init my-app`, then `build`, both test profiles and `star --check`
+## `roc macos.roc init my-app`, then the portable check, `build`, both test profiles and `star --check`
 ## with the tool and the platform fetched from `base_url`.
 first_steps! : Str, Str, Str => Try({}, Str)
 first_steps! = |root, dir, base_url| {
@@ -219,6 +219,28 @@ alternate_specs! = |dir, cache| {
 	after = Path.read_utf8!(spec) ? |_| "could not read the alternate spec after rejected updates"
 	if after != pending {
 		return Err("a rejected named update rewrote the alternate spec")
+	}
+	# A named portable check ignores an unselected malformed spec and skips expects.
+	Path.write_utf8!(Path.utf8("${live}/invalid.scm"), "(test") ? |_| "could not write the invalid spec fixture"
+	check = ["macos.roc", "test", "--check", "--specs", "tests/live", "--skip-expects"]
+	selected = command.args(check.append("presets").map(OsStr.from_str)).run!() ? |_| "the named portable check could not start"
+	stages = Str.from_utf8_lossy(selected.stdout_bytes).split_on("\n").keep_if(|line| line.starts_with("Checking") or line.starts_with("Running the expect tests") or line.starts_with("Parsing specs"))
+	if selected.status != Exited(0) or stages != ["Checking the app's source: roc check src/main.roc", "Checking macos.json and the app icon.", "Parsing specs in \"tests/live\"."] {
+		return Err("test --check did not run the selected portable stages: ${Str.inspect(stages)}\n${Str.from_utf8_lossy(selected.stderr_bytes)}")
+	}
+	all = command.args(check.map(OsStr.from_str)).run!() ? |_| "the directory-wide portable check could not start"
+	if all.status != Exited(1) or !Str.from_utf8_lossy(all.stderr_bytes).contains("1 of 3 specs could not be parsed") {
+		return Err("test --check did not read every spec in the alternate directory")
+	}
+	# Roc exits 2 for warnings alone, even when all expects pass.
+	entry = Path.utf8("${app_dir}/src/main.roc")
+	source = Path.read_utf8!(entry) ? |_| "could not read the starter source"
+	Path.write_utf8!(entry, source.concat("\nexpect {\n\tunused_check_probe = 1\n\tBool.True\n}\n")) ? |_| "could not add a warning-only expect"
+	warning_check = command.args(["macos.roc", "test", "--check"]).run!()
+	Path.write_utf8!(entry, source) ? |_| "could not restore the starter source"
+	warned = warning_check ? |_| "the warning-only portable check could not start"
+	if warned.status != Exited(0) or !Str.from_utf8_lossy(warned.stderr_bytes).contains("unused_check_probe") {
+		return Err("test --check did not pass and show the compiler's warning:\n${Str.from_utf8_lossy(warned.stderr_bytes)}")
 	}
 	Ok({})
 }

@@ -139,18 +139,26 @@ App := [].{
 				Path.delete!(destination)?
 			}
 		}
-		if Path.exists!(Path.utf8(App.assets))? {
-			if !(Path.is_dir!(Path.utf8(App.assets))?) {
-				return Err(AssetsNotADirectory)
-			}
+		if App.has_assets!()? {
 			Path.copy_dir!(Path.utf8(App.assets), destination)?
 		}
 		Ok({})
 	}
 
+	## Whether the optional assets path is present, which requires it to be a directory.
+	has_assets! : () => Try(Bool, _)
+	has_assets! = || {
+		dir = Path.utf8(App.assets)
+		exists = Path.exists!(dir)?
+		if exists and !(Path.is_dir!(dir)?) {
+			return Err(AssetsNotADirectory)
+		}
+		Ok(exists)
+	}
+
 	## The app's icon as an `.icns`: `assets/icon.icns` as it is, or
 	## `assets/icon.png` wrapped in one; none if there is neither.
-	icon! : () => Try([NoIcon, Icns(List(U8))], _)
+	icon! : () => Try(Icon.Checked, _)
 	icon! = || {
 		png = Path.utf8("${App.assets}/${Icon.png}")
 		icns = Path.utf8("${App.assets}/${Icon.icns}")
@@ -169,16 +177,14 @@ App := [].{
 		}
 	}
 
-	## The fields `macos.json` gives, or none when there is no such file.
-	written! : () => Try(Meta.Fields, _)
-	written! = || {
+	## Check the metadata and optional icon used by both build and test --check.
+	validate_app_inputs! : () => Try({ fields : Meta.Fields, icon : Icon.Checked }, _)
+	validate_app_inputs! = || {
 		file = Path.utf8(Meta.file)
-		if !(Path.exists!(file)?) {
-			return Ok(Meta.none)
-		}
-		fields = Meta.from_json(Path.read_utf8!(file)?)?
-		Meta.check(fields, File)?
-		Ok(fields)
+		fields = if (Path.exists!(file)?) Meta.validate_file(Path.read_utf8!(file)?)? else Meta.none
+		_ = App.has_assets!()?
+		icon = App.icon!()?
+		Ok({ fields, icon })
 	}
 
 	## Build `<name>.app` from the app, universal or (`--target`) for one
@@ -187,10 +193,9 @@ App := [].{
 	build! : Command.Built => Try({ bundle : Str, name : Str, meta : Meta.Resolved }, _)
 	build! = |{ fields: flags, how, profile }| {
 		Meta.check(flags, Flag)?
-		written = App.written!()?
-		icon = App.icon!()?
+		{ fields, icon } = App.validate_app_inputs!()?
 		{ name, program } = App.compile!({ how, profile })?
-		meta = Meta.resolve(Meta.over(flags, written), name)
+		meta = Meta.resolve(Meta.over(flags, fields), name)
 		bundle = "${Meta.bundle_name(meta.name)}.app"
 		if Path.exists!(Path.utf8(bundle))? {
 			Path.delete_all!(Path.utf8(bundle))?

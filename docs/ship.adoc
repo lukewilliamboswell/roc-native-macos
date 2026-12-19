@@ -122,12 +122,13 @@ git tag v1.0.0
 git push origin v1.0.0
 ----
 
-Each of its steps is one command: the workflow runs the app's `expect`
+Each of its steps runs one command. First, the workflow runs the app's `expect`
 tests and specs on a macOS runner (`roc macos.roc test --profile speed`) and, when
 it has `tests/star/correctness.roc`, its roc-star properties' declared
-examples (`roc macos.roc star --check`), then packages the app on
-Linux (`roc macos.roc ci package`), and attaches `<name>-1.0.0.zip` to the
-tag's GitHub release, creating the release if there is none
+examples (`roc macos.roc star --check`). The Linux job checks the source,
+`macos.json`, the icon and the specs (`roc macos.roc test --check --skip-expects`)
+before packaging the app (`roc macos.roc ci package`). The workflow
+attaches `<name>-1.0.0.zip` to the tag's GitHub release, creating the release if needed
 (`roc macos.roc ci release`). A tag with a suffix, such as `v1.0.0-beta.1`,
 makes `<name>-1.0.0-beta.1.zip` and a GitHub pre-release; the app's
 `Info.plist` says 1.0.0.

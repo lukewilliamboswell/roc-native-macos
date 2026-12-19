@@ -334,7 +334,7 @@ Command := [].{
 				match command {
 					"run" =>
 						{ code: 1, text: "Built ${bundle}, but this is ${system}, and the app runs only on a Mac: copy ${bundle} to one and open it there." }
-					_ => { code: 1, text: "The specs run the app, which runs only on a Mac, and this is ${system}, so test cannot run them here; `roc macos.roc test --check` parses them on any system, and `roc macos.roc build` builds the app." }
+					_ => { code: 1, text: "The specs run the app, which runs only on a Mac, and this is ${system}, so test cannot run them here; `roc macos.roc test --check` checks the app and parses its specs on any system, and `roc macos.roc build` builds the app." }
 				}
 			DevNotAMac(system) => { code: 1, text: "dev starts the app, which runs only on a Mac, and this is ${system}, so it cannot start it here. `roc macos.roc build` builds the app on any system." }
 			NotThisMac({ bundle, mac, built }) => { code: 1, text: "Built ${bundle} for ${built}, which this Mac, one of the ${mac}, cannot run: build it with --target x64mac, or without --target for a universal app." }

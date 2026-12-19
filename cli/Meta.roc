@@ -97,6 +97,14 @@ Meta := [].{
 		Ok($fields)
 	}
 
+	## Parse and validate the written fields, before any flags can override them.
+	validate_file : Str -> Try(Fields, _)
+	validate_file = |source| {
+		fields = Meta.from_json(source)?
+		Meta.check(fields, File)?
+		Ok(fields)
+	}
+
 	## Check every field that was given, saying where it came from.
 	check : Fields, [File, Flag] -> Try({}, [BadField({ field : Str, value : Str, from : [File, Flag] })])
 	check = |fields, from| {
@@ -521,3 +529,7 @@ expect {
 expect Meta.resolve(Meta.none, "counter") == { name: "counter", id: "com.example.counter", version: "0.1", release: "0.1", build: "0.1", copyright: "", category: "", minimum_macos: "15.0" }
 
 expect [Meta.flag_field("--minimum-macos"), Meta.flag_field("--id"), Meta.flag_field("--sign"), Meta.flag_field("name")] == [Ok("minimum_macos"), Ok("id"), Err(NotAField), Err(NotAField)]
+
+## An empty metadata object leaves the defaults in place and invalid fields are named.
+expect Meta.validate_file("{}") == Ok(Meta.none)
+	and Meta.validate_file("{\"id\":\"invalid\"}") == Err(BadField({ field: "id", value: "invalid", from: File }))

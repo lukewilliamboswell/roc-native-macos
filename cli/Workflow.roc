@@ -3,11 +3,11 @@ import Bundle
 ## The GitHub Actions workflow `init` writes, `.github/workflows/release.yml`:
 ## on a pushed tag `v1.2.0` it runs the app's tests on a Mac (its `expect`s,
 ## its specs and, when it has `tests/star/correctness.roc`, its correctness suite's
-## examples), then packages the app on Linux, signed and notarized when the
-## repository has the secrets, and attaches the zip to the tag's release.
+## examples), then checks and packages the app on Linux, signs and notarizes
+## when the repository has the secrets, and attaches the zip to the tag's release.
 ##
 ## Every step that does something is one `roc macos.roc` command (`test --profile speed`,
-## `star --check`, `ci package`, `ci release`; `Ci` decides what each
+## `star --check`, `test --check --skip-expects`, `ci package`, `ci release`; `Ci` decides what each
 ## does), so the workflow holds no script. It works with no secrets at all, packaging the
 ## app sealed ad hoc, so `init` writes it for every app. Every action is
 ## pinned by its full commit SHA, the jobs that see secrets have a read-only
@@ -112,6 +112,9 @@ Workflow := [].{
 		\\      contents: read
 		\\    steps:
 		\\${checkout}
+		\\      - name: Check sources, app inputs and specs
+		\\        working-directory: \${{ env.APP_DIR }}
+		\\        run: roc macos.roc test --check --skip-expects
 		\\      - name: Package
 		\\        working-directory: \${{ env.APP_DIR }}
 		\\        env:
@@ -177,7 +180,7 @@ expect {
 		and text.contains("          MACOS_SIGN_P12_BASE64: ${"$"}{{ secrets.MACOS_SIGN_P12_BASE64 }}\n")
 		and lines.keep_if(|line| line.contains("secrets.")).all(|line| line.trim().starts_with("MACOS_"))
 		and lines.keep_if(|line| line.trim().starts_with("- uses:")).all(|line| line.split_on("@").last().map_ok(|pin| (pin.split_on(" ").first() ?? "").count_utf8_bytes()) == Ok(40))
-		and runs.map(|line| line.trim()) == ["run: roc macos.roc test --profile speed", "run: roc macos.roc star --check", "run: roc macos.roc ci package", "run: roc macos.roc ci release"]
+		and runs.map(|line| line.trim()) == ["run: roc macos.roc test --profile speed", "run: roc macos.roc star --check", "run: roc macos.roc test --check --skip-expects", "run: roc macos.roc ci package", "run: roc macos.roc ci release"]
 		and !text.contains("run: |")
 }
 

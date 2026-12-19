@@ -7,6 +7,9 @@
 ## one entry of its size, which macOS scales for the sizes it lacks.
 Icon := [].{
 
+	## The optional icon ready to write into a bundle.
+	Checked : [NoIcon, Icns(List(U8))]
+
 	## The icon files an app may have, in `assets/`.
 	png : Str
 	png = "icon.png"

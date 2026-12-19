@@ -16,30 +16,13 @@ Cases := [].{
 	run! : Command.Tested => Try({}, _)
 	run! = |{ mode, specs, names, expects, profile }| {
 		entry = App.entry!()?
-		dir = Path.utf8(specs)
-		files = Path.list!(dir) ? |_| NoSpecsInDir(specs)
-		var $filenames = []
-		for file in files {
-			filename = match Path.filename(file) {
-				Ok(path) => Path.to_str(path) ?? ""
-				Err(_) => ""
-			}
-			if filename.ends_with(".scm") and is_spec_file!(file) {
-				$filenames = $filenames.append(filename)
-			}
-		}
-		known = SpecRun.names($filenames).map(|file| file.drop_suffix(".scm"))
-		picked = Command.select_specs(names, known)?
-		paths = picked.map(|name| Path.join(dir, "${name}.scm"))
-		if paths.is_empty() {
-			return Err(NoSpecsInDir(specs))
-		}
-		# Validate the whole named selection before running expects or rewriting any files.
-		if mode == Parse or !names.is_empty() {
-			validate!(paths, !names.is_empty())?
-		}
 		if mode == Parse {
-			return Stdout.line!("All ${paths.len().to_str()} specs parse.")
+			return check!(entry, specs, names, expects)
+		}
+		paths = select!(specs, names)?
+		# Refuse the whole named selection before running expects or rewriting any files.
+		if !names.is_empty() {
+			validate!(paths, Bool.True)?
 		}
 		var $cases = []
 		for path in paths {
@@ -64,11 +47,7 @@ Cases := [].{
 			Stdout.line!("To lower allocation bounds, rerun this update with `--profile speed` and the same spec names and directory.")?
 		}
 		if expects == RunExpects {
-			Stdout.line!("Running the expect tests: roc test ${entry}")?
-			tested = Cmd.new("roc").args(["test", entry].map(OsStr.from_str)).inherit_stdio().run!()?
-			if tested.status != Exited(0) {
-				return Err(ExpectsFailed(entry))
-			}
+			test_expects!(entry, WarningsFail)?
 		}
 		target = match App.system(System.target!()) {
 			Mac(own) => own
@@ -129,6 +108,83 @@ Cases := [].{
 	}
 }
 
+## Check the app in stages that need only Roc and the app's files.
+check! : Str, Str, List(Str), [RunExpects, SkipExpects] => Try({}, _)
+check! = |entry, specs, names, expects| {
+	if !Cmd.check_available!("roc") {
+		return Err(RocMissing)
+	}
+	for stage in check_stages(expects) {
+		match stage {
+			Source => {
+				Stdout.line!("Checking the app's source: roc check ${entry}")?
+				checked = Cmd.new("roc").args(["check", entry].map(OsStr.from_str)).inherit_stdio().run!()?
+				if !roc_passed(checked.status, WarningsPass) {
+					return Err(CheckFailed(entry))
+				}
+			}
+			Expects => test_expects!(entry, WarningsPass)?
+			AppInputs => {
+				Stdout.line!("Checking macos.json and the app icon.")?
+				_ = App.validate_app_inputs!()?
+			}
+			Specs => {
+				Stdout.line!("Parsing specs in ${Command.quote(specs)}.")?
+				paths = select!(specs, names)?
+				validate!(paths, !names.is_empty())?
+			}
+		}
+	}
+	Ok({})
+}
+
+## The order of the portable checks, with the optional expect stage.
+check_stages : [RunExpects, SkipExpects] -> List([Source, Expects, AppInputs, Specs])
+check_stages = |expects|
+	match expects {
+		RunExpects => [Source, Expects, AppInputs, Specs]
+		SkipExpects => [Source, AppInputs, Specs]
+	}
+
+## Roc 0.1.0 gives both check and test exit status 2 for warnings alone.
+## A compiler error or failing expect exits 1, even alongside warnings.
+roc_passed : Cmd.ExitStatus, [WarningsFail, WarningsPass] -> Bool
+roc_passed = |status, warnings| status == Exited(0) or (warnings == WarningsPass and status == Exited(2))
+
+## Run the app's expects with the compiler's report on the terminal.
+test_expects! : Str, [WarningsFail, WarningsPass] => Try({}, _)
+test_expects! = |entry, warnings| {
+	Stdout.line!("Running the expect tests: roc test ${entry}")?
+	tested = Cmd.new("roc").args(["test", entry].map(OsStr.from_str)).inherit_stdio().run!()?
+	if !roc_passed(tested.status, warnings) {
+		return Err(ExpectsFailed(entry))
+	}
+	Ok({})
+}
+
+## Discover and select spec files in the order the command will process them.
+select! : Str, List(Str) => Try(List(Path.Path), _)
+select! = |specs, names| {
+	dir = Path.utf8(specs)
+	files = Path.list!(dir) ? |_| NoSpecsInDir(specs)
+	var $filenames = []
+	for file in files {
+		filename = match Path.filename(file) {
+			Ok(path) => Path.to_str(path) ?? ""
+			Err(_) => ""
+		}
+		if filename.ends_with(".scm") and is_spec_file!(file) {
+			$filenames = $filenames.append(filename)
+		}
+	}
+	known = SpecRun.names($filenames).map(|file| file.drop_suffix(".scm"))
+	picked = Command.select_specs(names, known)?
+	if picked.is_empty() {
+		return Err(NoSpecsInDir(specs))
+	}
+	Ok(picked.map(|name| Path.join(dir, "${name}.scm")))
+}
+
 ## Include regular files and links to them, the same files the runner can read.
 is_spec_file! : Path.Path => Bool
 is_spec_file! = |path|
@@ -173,3 +229,16 @@ validate! = |paths, named| {
 	}
 	Ok({})
 }
+
+## Portable checks type-check, test expects, validate app inputs and then parse specs.
+expect check_stages(RunExpects) == [Source, Expects, AppInputs, Specs]
+
+## Skipping expects leaves each of the other checks in place.
+expect check_stages(SkipExpects) == [Source, AppInputs, Specs]
+
+## A portable check accepts both clean and warnings-only Roc results.
+expect [Exited(0), Exited(2)].all(|status| roc_passed(status, WarningsPass))
+
+## Compiler errors, failed expects and interrupted processes still fail.
+expect [Exited(1), Exited(3), Signaled(2)].all(|status| !roc_passed(status, WarningsPass))
+	and !roc_passed(Exited(2), WarningsFail)

@@ -23,8 +23,8 @@ name: Release
 #              tested with macos.roc
 #   cross      Linux x64, Linux arm64 and Windows, with nothing but Roc: every
 #              archived app cross-compiled for arm64mac and x64mac from
-#              the bundle, an app created and built with macos.roc into a
-#              universal .app, and each archived app with assets/ built with it
+#              the bundle, an app created, checked and built with macos.roc
+#              into a universal .app, and each archived app with assets/ built with it
 #   cross-run  macos-15 and macos-15-intel: those cross-compiled apps run
 #              their specs, each Mac its own programs and the
 #              universal .apps
@@ -324,7 +324,7 @@ jobs:
           url="http://localhost:8765/$bundle"
           export XDG_CACHE_HOME="$tmp/roc-cache"
           # An author's first steps with the release's macos.roc: init an
-          # app, which is the starter example, then build starter.app.
+          # app, which is the starter example, check it, then build starter.app.
           # cross-run runs the starter's cases on it.
           beginner="$tmp/beginner"
           mkdir -p "$beginner"
@@ -333,6 +333,29 @@ jobs:
           (cd "$beginner" && roc macos.roc init starter)
           sed -i "s#platform \"https://[^\"]*/$bundle\"#platform \"$url\"#" "$beginner/starter/src/main.roc"
           grep -q "platform \"$url\"" "$beginner/starter/src/main.roc" || { echo "::error::init wrote a src/main.roc that does not name the release URL of $bundle"; exit 1; }
+          (
+            cd "$beginner/starter"
+            roc macos.roc test --check
+            cp macos.json "$tmp/starter-macos.json"
+            printf '%s\n' '{"id":"invalid"}' > macos.json
+            status=0
+            roc macos.roc test --check > "$tmp/check.log" 2>&1 || status=$?
+            cat "$tmp/check.log"
+            test "$status" -eq 1
+            grep -Fq 'macos.json'"'"'s id, "invalid", is not a bundle identifier' "$tmp/check.log"
+
+            # Flag validation precedes reading macos.json, even when the file is unreadable.
+            rm macos.json
+            mkdir macos.json
+            status=0
+            roc macos.roc build --id invalid > "$tmp/check.log" 2>&1 || status=$?
+            rmdir macos.json
+            mv "$tmp/starter-macos.json" macos.json
+            cat "$tmp/check.log"
+            test "$status" -eq 2
+            grep -Fq -- '--id, "invalid", is not a bundle identifier' "$tmp/check.log"
+            test ! -e .macos
+          )
           (cd "$beginner/starter" && roc macos.roc build)
           test -f "$beginner/starter/starter.app/Contents/Info.plist"
           test "$(magic "$beginner/starter/starter.app/Contents/MacOS/starter")" = "$universal" \

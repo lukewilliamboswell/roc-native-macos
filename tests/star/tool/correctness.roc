@@ -9,7 +9,7 @@ import tool.Command
 import tool.Meta
 import tool.Universal
 
-target = Star.suite([command_arguments, test_arguments, metadata_text, merge_programs])
+target = Star.suite([command_arguments, test_arguments, metadata_text, metadata_inputs, merge_programs])
 
 ## Exercise both arbitrary argument vectors and arbitrary tails of known commands and options.
 command_arguments = Fuzz.target_with({
@@ -136,6 +136,53 @@ valid_meta_result = |text|
 ## Text escapes are decoded before assigning a field or checking for duplication.
 expect Meta.from_json("{\"name\": \"\\uD834\\uDD1E\"}") == Ok({ ..Meta.none, name: "𝄞" })
 	and Meta.from_json("{\"name\": \"first\", \"\\u006Eame\": \"second\"}") == Err(MetaDuplicate("name"))
+
+## Build and test --check agree on file validation even when build overrides a field.
+metadata_inputs = Fuzz.target_with({
+	name: "meta-validate-inputs",
+	generator: Fuzz.map2(Fuzz.str, Fuzz.list(Fuzz.str, 7), |text, overrides| { text, overrides }),
+	test: |{ text, overrides }| {
+		flags = overrides.map_with_index(|value, index| (Meta.names.get(index) ?? "", value))
+			.fold(Meta.none, |fields, (field, value)| Meta.set(fields, field, value) ?? fields)
+		from_check = Meta.validate_file(text)
+		from_build = validate_with_flags(text, { ..Meta.none, id: "com.example.override" })
+		with_generated_flags = validate_with_flags(text, flags)
+		expected_with_flags = match Meta.check(flags, Flag) {
+			Ok({}) => from_check
+			Err(problem) => Err(problem)
+		}
+		if from_build == from_check and with_generated_flags == expected_with_flags and names_meta_input(from_check) and names_meta_input(with_generated_flags) {
+			Fuzz.keep
+		} else {
+			crash "build and test --check disagreed on metadata validation or omitted the invalid field"
+		}
+	},
+	show: Str.inspect,
+	examples: [
+		Fuzz.example({ name: "valid-with-override", revision: "1", make: || { text: "{\"id\": \"com.example.app\"}", overrides: ["Release app", "com.example.ship", "1.0.0"] } }),
+		Fuzz.example({ name: "bad-field-with-override", revision: "1", make: || { text: "{\"id\": \"bad\"}", overrides: ["Release app", "com.example.ship", "1.0.0"] } }),
+		Fuzz.example({ name: "bad-flag", revision: "1", make: || { text: "{}", overrides: ["", "", "bad"] } }),
+		Fuzz.example({ name: "field-has-wrong-type", revision: "1", make: || { text: "{\"build\": 7}", overrides: [] } }),
+	],
+})
+
+## Build checks flag values before reading the file and applying any overrides.
+validate_with_flags = |text, flags| {
+	Meta.check(flags, Flag)?
+	Meta.validate_file(text)
+}
+
+names_meta_input = |result|
+	match result {
+		Ok(_) => Bool.True
+		Err(BadField({ field, from, value })) =>
+			Command.explain_failure(BadField({ field, from, value })).text.contains(Command.source(field, from))
+		Err(MetaNotText({ field, line })) =>
+			Command.explain_failure(MetaNotText({ field, line })).text.contains(Command.source(field, File))
+		Err(MetaUnknownField(field)) => Command.explain_failure(MetaUnknownField(field)).text.contains(field)
+		Err(MetaDuplicate(field)) => Command.explain_failure(MetaDuplicate(field)).text.contains(field)
+		Err(MetaMalformed(problem)) => Command.explain_failure(MetaMalformed(problem)).text.contains(Meta.file)
+	}
 
 ## Vary both thin programs across page boundaries, and supply them in reverse output order.
 merge_programs = Fuzz.target_with({
