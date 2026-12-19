@@ -228,7 +228,7 @@ final class Host: NSObject, NSTextFieldDelegate {
     func apply(_ batch: [UInt8], layout: Bool = true) {
         // File handles Roc released during the call are dropped once the
         // batch, whose commands may still name them, has been applied.
-        defer { releaseFiles() }
+        defer { releaseHandles() }
         guard !batch.isEmpty else {
             if layout, !dirty.isEmpty { sync() }
             return

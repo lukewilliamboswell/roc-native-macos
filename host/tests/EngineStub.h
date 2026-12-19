@@ -26,6 +26,8 @@ typedef struct {
     RocBox prepare;
     uint32_t version;
     RocList work;
+    RocList (*_Nullable workCall)(RocList job, RocList handles);
+    void (*_Nullable dropCall)(RocBox state, RocList commands, RocList work);
 } EngineStubResults;
 
 // Stored results are borrowed. The test owns any memory they reference.

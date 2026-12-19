@@ -193,7 +193,7 @@ extension UnsafeMutablePointer where Pointee == WorkerContext {
         if offset >= 0, offset < pointee.tableBytes {
             if pointee.thread.table.route(ptr) { return }
         }
-        if fileHandles.contains(ptr) { fatal("a page file handle reached a worker instance") }
+        if pageHandles.contains(ptr) { fatal("a page handle reached a worker instance") }
         let link = ptr - linkBytes
         let prev = link.load(fromByteOffset: 0, as: UnsafeMutableRawPointer?.self)
         let next = link.load(fromByteOffset: 8, as: UnsafeMutableRawPointer?.self)
@@ -277,7 +277,7 @@ extension UnsafeMutablePointer where Pointee == WorkerContext {
 /// `FileEntry` naming it holds this, in whichever instance's table or
 /// request it is; the file is removed when the last one goes, and every
 /// one left is removed at quit.
-final class TempFile {
+final class TempFile: Sendable {
     let path: String
 
     private static let lock: UnsafeMutablePointer<os_unfair_lock> = {
@@ -327,7 +327,7 @@ final class TempFile {
 /// A file a job is writing (`Files.build!`): a temporary file open for
 /// writing, until `finish!` makes it a file or the call that opened it
 /// returns.
-final class Builder {
+final class Builder: HeldResource {
     let temp: TempFile
     /// The `FILE` stream writing it, held untyped.
     private var stream: UnsafeMutableRawPointer?
@@ -345,6 +345,8 @@ final class Builder {
     }
 
     deinit { close() }
+
+    func released() { close() }
 
     var isOpen: Bool { stream != nil && !expired }
 
@@ -385,14 +387,14 @@ final class Builder {
     }
 }
 
-/// What a worker instance's handle names.
-enum Held {
-    /// Minted by `mint!`, not yet a builder or a file.
-    case empty
-    case file(FileEntry)
-    case builder(Builder)
-    /// A builder `finish!` turned into a file (behind another handle).
-    case finished
+/// A file-kind slot that Roc minted before giving it a resource.
+private final class EmptyFileHandle: HeldResource {
+    func released() {}
+}
+
+/// A file-kind slot whose builder finished into a different slot.
+private final class FinishedBuilderHandle: HeldResource {
+    func released() {}
 }
 
 // MARK: - Jobs as they cross threads
@@ -585,7 +587,7 @@ final class WorkerThread {
         guard bytes.count >= 4 + 8 * n else { return contractLost("contract: a job's entry returned a truncated answer") }
         var files: [FileEntry] = []
         for _ in 0..<n {
-            guard case .file(let entry) = table.held(r.u64()) else {
+            guard let entry = table.batchFile(r.u64()) else {
                 return contractLost("contract: a job's answer names a handle that is not a finished file")
             }
             files.append(entry)
@@ -633,6 +635,7 @@ final class WorkerThread {
         context.discardHeap()
         held = nil
         opened = []
+        table.discard()
         table = HandleTable()
         context.pointee.tableStart = table.slots
         context.pointee.tableBytes = table.slotBytes
@@ -645,7 +648,7 @@ final class WorkerThread {
     private func mint(_ files: [FileEntry]) -> [UnsafeMutableRawPointer]? {
         var boxes: [UnsafeMutableRawPointer] = []
         for file in files {
-            guard let box = table.mint(.file(file)) else { return nil }
+            guard let box = table.mint(file, as: .file) else { return nil }
             boxes.append(box)
         }
         return boxes
@@ -656,7 +659,7 @@ final class WorkerThread {
     /// (status 3) to every later job.
     private func closeOpened() {
         for token in opened {
-            if case .builder(let b) = table.held(token), b.isOpen { b.expire() }
+            if let b = table.held(token, as: .file) as? Builder, b.isOpen { b.expire() }
         }
         opened = []
     }
@@ -669,35 +672,34 @@ final class WorkerThread {
     /// The status a builder effect answers for `token`: nil when it is an
     /// open builder, 2 when it is not one, 3 when its call has returned.
     private func refusal(_ token: UInt64) -> UInt8? {
-        guard case .builder(let b) = table.held(token) else { return 2 }
+        guard let b = table.held(token, as: .file) as? Builder else { return 2 }
         if b.expired { return 3 }
         return b.isOpen ? nil : 2
     }
 
     func read(_ token: UInt64, _ start: UInt64, _ len: UInt64) -> [UInt8]? {
-        guard case .file(let entry) = table.held(token), start <= entry.size, len <= entry.size - start else { return nil }
+        guard let entry = table.held(token, as: .file) as? FileEntry, start <= entry.size, len <= entry.size - start else { return nil }
         var bytes: [UInt8] = []
         bytes.reserveCapacity(Int(len))
         return Files.chunks(entry, start, len, nil, { bytes.append(contentsOf: $0) }).isDone ? bytes : nil
     }
 
     func size(_ token: UInt64) -> UInt64 {
-        if case .file(let entry) = table.held(token) { return entry.size }
-        return 0
+        (table.held(token, as: .file) as? FileEntry)?.size ?? 0
     }
 
-    func mintEmpty() -> UnsafeMutableRawPointer? { table.mint(.empty) }
+    func mintEmpty() -> UnsafeMutableRawPointer? { table.mint(EmptyFileHandle(), as: .file) }
 
     /// Nil when no temporary file could be made.
     func open(_ token: UInt64, _ name: String, _ mime: String, _ from: UInt64, _ start: UInt64, _ len: UInt64) -> UInt8? {
-        guard case .empty = table.held(token) else { return 2 }
+        guard table.held(token, as: .file) is EmptyFileHandle else { return 2 }
         guard let (temp, stream) = TempFile.create() else { return nil }
         let builder = Builder(temp: temp, stream: stream, name: name, mime: mime)
         if from != 0 {
-            guard case .file(let source) = table.held(from), start <= source.size, len <= source.size - start else { return 2 }
+            guard let source = table.held(from, as: .file) as? FileEntry, start <= source.size, len <= source.size - start else { return 2 }
             if !builder.append(source, start, len) { return nil }
         }
-        table.update(token, .builder(builder))
+        table.update(token, with: builder, as: .file)
         opened.append(token)
         return 0
     }
@@ -705,7 +707,7 @@ final class WorkerThread {
     /// Nil when the bytes could not be written.
     func append(_ token: UInt64, _ bytes: UnsafeRawBufferPointer) -> UInt8? {
         if let status = refusal(token) { return status }
-        guard case .builder(let b) = table.held(token) else { return 2 }
+        guard let b = table.held(token, as: .file) as? Builder else { return 2 }
         if UInt64(bytes.count) > outputLeft { return 1 }
         outputLeft -= UInt64(bytes.count)
         return b.write(bytes) ? 0 : nil
@@ -713,18 +715,19 @@ final class WorkerThread {
 
     func appendFile(_ token: UInt64, _ file: UInt64, _ start: UInt64, _ len: UInt64) -> UInt8? {
         if let status = refusal(token) { return status }
-        guard case .builder(let b) = table.held(token),
-              case .file(let source) = table.held(file), start <= source.size, len <= source.size - start
+        guard let b = table.held(token, as: .file) as? Builder,
+              let source = table.held(file, as: .file) as? FileEntry, start <= source.size, len <= source.size - start
         else { return 2 }
         return b.append(source, start, len) ? 0 : nil
     }
 
     func finish(_ token: UInt64, _ file: UInt64) -> UInt8? {
         if let status = refusal(token) { return status }
-        guard case .builder(let b) = table.held(token), case .empty = table.held(file) else { return 2 }
+        guard let b = table.held(token, as: .file) as? Builder, table.held(file, as: .file) is EmptyFileHandle else { return 2 }
         guard b.finish() else { return nil }
-        table.update(file, .file(FileEntry(path: b.temp.path, size: b.size, name: b.name, mime: b.mime, backing: b.temp)))
-        table.update(token, .finished)
+        let entry = FileEntry(path: b.temp.path, size: b.size, name: b.name, mime: b.mime, backing: b.temp)
+        table.update(file, with: entry, as: .file)
+        table.update(token, with: FinishedBuilderHandle(), as: .file)
         return 0
     }
 }
@@ -1049,7 +1052,7 @@ extension Host {
                 }
             }
             // A state keyed on a file the page no longer holds is let go.
-            if let key = slot.key, key.ranges.enumerated().contains(where: { $0.offset % 3 == 0 && fileHandles.entry($0.element) == nil }) {
+            if let key = slot.key, key.ranges.enumerated().contains(where: { $0.offset % 3 == 0 && pageHandles.held($0.element, as: .file) == nil }) {
                 evict(slot)
             }
             pumpWork()
@@ -1070,13 +1073,14 @@ extension Host {
             return
         }
         if halted || engine.dropped { return }
-        guard fileHandles.free >= files.count else {
-            say("roc worker fault [resource_limit] in work \(id): the job answered with \(files.count) files and the page has room for \(fileHandles.free)")
+        let free = pageHandles.free(of: .file)
+        guard free >= files.count else {
+            say("roc worker fault [resource_limit] in work \(id): the job answered with \(files.count) files and the page has room for \(free)")
             return send(EngineInstance.effectNode, id, [11, WorkFault.resourceLimit.rawValue])
         }
         var boxes: [UnsafeMutableRawPointer] = []
         for file in files {
-            boxes.append(fileHandles.mint(file)!)
+            boxes.append(pageHandles.mint(file, as: .file)!)
             head.u64(file.size); head.str(file.name); head.str(file.mime)
         }
         apply(engine.files(node: EngineInstance.effectNode, handler: id, record: head.bytes + output, handles: boxes))

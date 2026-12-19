@@ -42,8 +42,7 @@ public func rocAlloc(_ size: Int, _ alignment: Int) -> UnsafeMutableRawPointer {
 /// `roc_realloc` and `roc_dealloc` of the page's instance, and the bytes
 /// `roc_alloc` and `roc_realloc` were asked for. Main thread only, like
 /// the page's instance; a worker instance's heap is not
-/// counted. A file handle's release is not a heap release, so it is not
-/// counted either.
+/// counted. Handle releases do not count toward heap traffic.
 struct HeapCounts {
     var allocations = 0
     var reallocations = 0
@@ -57,11 +56,10 @@ var pageHeap = HeapCounts()
 public func rocDealloc(_ ptr: UnsafeMutableRawPointer?, _ alignment: Int) {
     guard let ptr else { return }
     if workerRuntimeHooks?.deallocate(ptr) == true { return }
-    // A file handle's box lives in the handle table, not the heap: releasing
-    // it retires its slot (Files.swift).
-    if fileHandles.contains(ptr) {
-        if pthread_main_np() == 0 { fatal("a page file handle was released off the main thread") }
-        if fileHandles.route(ptr) { return }
+    // Releasing a handle's box retires its slot (Files.swift).
+    if pageHandles.contains(ptr) {
+        if pthread_main_np() == 0 { fatal("a page handle was released off the main thread") }
+        if pageHandles.route(ptr) { return }
     }
     if Settings.countAllocations { pageHeap.deallocations += 1 }
     #if HOST_TEST

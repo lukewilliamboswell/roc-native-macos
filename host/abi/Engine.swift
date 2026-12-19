@@ -46,6 +46,8 @@ final class EngineInstance {
         Roc.dropForHost(current, cmds, work)
         cmds = .empty
         work = .empty
+        // The final Roc releases have no following batch to drain them.
+        _ = pageHandles.drainReleased()
     }
 
     /// Reload's retirement: the engine takes no more turns, and its state

@@ -733,6 +733,10 @@
         {
           "name": "_objc_retainAutoreleasedReturnValue",
           "evidence": "objc_retainAutoreleasedReturnValue (apple-oss-distributions/objc4, runtime/objc-internal.h)"
+        },
+        {
+          "name": "_object_getClass",
+          "evidence": "object_getClass, the Objective-C instance class query (apple-oss-distributions/objc4, runtime/runtime.h and runtime/objc-class.mm)"
         }
       ]
     },
@@ -1333,6 +1337,10 @@
         {
           "name": "_$ss6HasherV8_combineyySuF",
           "evidence": "`Swift.Hasher._combine(Swift.UInt) -> ()`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$ss6HasherV8_combineyys5UInt8VF",
+          "evidence": "`Swift.Hasher._combine(Swift.UInt8) -> ()`, the Swift standard library overload for UInt8 (swiftlang/swift, stdlib/public/core/Hasher.swift), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$ss6HasherV9_finalizeSiyF",

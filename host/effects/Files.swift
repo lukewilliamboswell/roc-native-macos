@@ -27,152 +27,211 @@ import CommonCrypto
 
 /// A file the host holds for a handle: plain Swift data, safe to hand to a
 /// background job or to another instance's table.
-struct FileEntry {
+final class FileEntry: HeldResource, Sendable {
     /// The file's absolute path. A non-sandboxed app needs no
     /// security-scoped bookmark to read it again later.
     let path: String
     let size: UInt64
     let name: String
     let mime: String
-    /// A file a worker job built (`Files.build!`) is a temporary file of the
-    /// host's; every entry naming it shares this, and the file is removed
-    /// when the last one goes (Workers.swift).
-    var backing: TempFile? = nil
+    /// Entries naming the same temporary file keep it alive together.
+    let backing: TempFile?
+
+    init(path: String, size: UInt64, name: String, mime: String, backing: TempFile? = nil) {
+        self.path = path
+        self.size = size
+        self.name = name
+        self.mime = mime
+        self.backing = backing
+    }
+
+    /// A file job or another instance may still hold this entry.
+    func released() {}
 }
 
-/// The most handles one instance holds at once, as in the browser host
-/// (design.md, "Boundedness"): the page's files, or a worker job's files and
-/// builders. Files an event carries beyond the page's free slots are refused
-/// (`Received.refused`); a job past it is a `resource_limit` fault.
+/// The total number of slots in one instance, across all kinds.
 let handleCapacity = 64
 
-/// One instance's `Box(U64)` handles, after roc-signals'
-/// `resources.Heap(.blob, 64, _)`. Each slot is one box laid out as the glue
-/// reports `Box(U64)` (`RocBoxU64`): a refcount word, then the token. Roc
-/// increments and decrements the refcount like any box and frees the slot's
-/// address with `roc_dealloc`, which offers it here first (`route`): an
-/// address in the table retires its slot instead of being freed. Retired
-/// slots keep their entry until `drainReleased`, after the call.
+enum HandleKind: UInt8 {
+    case file = 1
+    #if HOST_TEST
+    case testOnly = 2
+    #endif
+
+    var name: String {
+        switch self {
+        case .file: return "file"
+        #if HOST_TEST
+        case .testOnly: return "test"
+        #endif
+        }
+    }
+
+    var cap: Int {
+        switch self {
+        case .file: return 64
+        #if HOST_TEST
+        case .testOnly: return 2
+        #endif
+        }
+    }
+
+    static func of(_ token: UInt64) -> HandleKind? {
+        HandleKind(rawValue: UInt8(truncatingIfNeeded: token >> 16))
+    }
+}
+
+protocol HeldResource: AnyObject {
+    /// Called once when this slot gives up ownership. Runs on the table's
+    /// owner thread. Release callbacks must not reenter the table.
+    func released()
+}
+
+/// One instance's `Box(U64)` handles. Each slot has the layout reported by
+/// `RocBoxU64`: a refcount word followed by the token. Roc frees the box
+/// with `roc_dealloc`, which retires its slot. The table owns the resource
+/// until `drainReleased` after the batch, or until the instance is discarded.
 ///
-/// A table belongs to one instance and is touched only on that instance's
-/// thread: the page's (`fileHandles`) on the main thread, a worker
-/// instance's on its worker thread (Workers.swift). `roc_dealloc` offers an
-/// address only to the table of the instance running on its thread.
+/// The page's table is owned by the main thread and each worker's table
+/// by that worker. Only the address range is read from another thread.
 final class HandleTable {
-    /// A token: generation, kind (1, a file) and slot index + 1, as
-    /// resources.zig encodes them, so a stale or foreign token never resolves.
-    private let indexBits: UInt64 = 16
-    private let kindBits: UInt64 = 8
-    private let kind: UInt64 = 1
+    private struct Slot {
+        var generation: UInt64 = 0
+        var token: UInt64 = 0
+        var resource: HeldResource? = nil
+        var retired = false
+    }
 
     private let table: UnsafeMutableRawPointer
-    private var entries: [Held?] = Array(repeating: nil, count: handleCapacity)
-    private var tokens: [UInt64] = Array(repeating: 0, count: handleCapacity)
-    private var generations: [UInt64] = Array(repeating: 0, count: handleCapacity)
-    private var retired: [Bool] = Array(repeating: false, count: handleCapacity)
-    private(set) var liveCount = 0
+    private let capacity: Int
+    private var entries: [Slot]
+    private var freeSlots: [Int]
+    private var retiredSlots: [Int] = []
+    private var counts = Array(repeating: 0, count: 256)
 
-    init() {
+    init(capacity: Int = handleCapacity) {
+        precondition((1...handleCapacity).contains(capacity))
+        self.capacity = capacity
+        entries = Array(repeating: Slot(), count: capacity)
+        freeSlots = Array((0..<capacity).reversed())
+        retiredSlots.reserveCapacity(capacity)
         var raw: UnsafeMutableRawPointer? = nil
-        let bytes = RocBoxU64.stride * handleCapacity
+        let bytes = RocBoxU64.stride * capacity
         if posix_memalign(&raw, max(RocBoxU64.alignment, 16), bytes) != 0 || raw == nil { fatal("cannot allocate a handle table") }
         memset(raw!, 0, bytes)
         table = raw!
     }
 
-    /// A worker instance's table goes with the instance, after its Roc heap:
-    /// nothing refers to its slots by then.
-    deinit { Darwin.free(table) }
+    deinit {
+        discard()
+        Darwin.free(table)
+    }
 
-    var free: Int { handleCapacity - liveCount }
+    var liveCount: Int { capacity - freeSlots.count }
 
-    /// Where the slots start, and how many bytes they span.
+    func liveCount(of kind: HandleKind) -> Int { counts[Int(kind.rawValue)] }
+
+    func free(of kind: HandleKind) -> Int {
+        min(freeSlots.count, kind.cap - liveCount(of: kind))
+    }
+
     var slots: UnsafeMutableRawPointer { table }
-    var slotBytes: Int { RocBoxU64.stride * handleCapacity }
+    var slotBytes: Int { RocBoxU64.stride * capacity }
 
-    /// Mint a handle owning `value`: a unique box Roc will own, or nil when
-    /// every slot is taken.
-    func mint(_ value: Held) -> UnsafeMutableRawPointer? {
-        for index in 0..<handleCapacity where entries[index] == nil {
-            generations[index] += 1
-            let token = generations[index] << (indexBits + kindBits) | kind << indexBits | UInt64(index + 1)
-            entries[index] = value
-            tokens[index] = token
-            liveCount += 1
-            return RocBoxU64.initialize(at: table + index * RocBoxU64.stride, token)
-        }
-        return nil
+    /// Mint a unique box Roc will own, if both the kind and table have room.
+    func mint(_ value: HeldResource, as kind: HandleKind) -> UnsafeMutableRawPointer? {
+        guard liveCount(of: kind) < kind.cap, let index = freeSlots.popLast() else { return nil }
+        let generation = entries[index].generation + 1
+        guard generation < 1 << 40 else { fatal("handle slot \(index) ran out of generations") }
+        let token = (generation << 24) | (UInt64(kind.rawValue) << 16) | UInt64(index + 1)
+        entries[index] = Slot(generation: generation, token: token, resource: value)
+        counts[Int(kind.rawValue)] += 1
+        return RocBoxU64.initialize(at: table + index * RocBoxU64.stride, token)
     }
 
     /// Whether `ptr` lies among this table's slots.
     func contains(_ ptr: UnsafeMutableRawPointer) -> Bool {
         let offset = ptr - table
-        return offset >= 0 && offset < RocBoxU64.stride * handleCapacity
+        return offset >= 0 && offset < slotBytes
     }
 
-    /// Offer an address `roc_dealloc` is freeing: true when it is a handle's
-    /// (now retired), false when it is not this table's. An address inside
-    /// the table that is not a live handle's is a fatal corruption.
+    /// Offer an address `roc_dealloc` is freeing. An address in the table
+    /// must be aligned to the start of a live box with its expected token.
     func route(_ ptr: UnsafeMutableRawPointer) -> Bool {
         guard contains(ptr) else { return false }
         let offset = ptr - table
         let index = offset / RocBoxU64.stride
-        guard offset % RocBoxU64.stride == 0, entries[index] != nil, !retired[index],
-              RocBoxU64.value(of: ptr + RocBoxU64.headerBytes) == tokens[index]
+        let slot = entries[index]
+        guard offset % RocBoxU64.stride == 0, slot.resource != nil, !slot.retired,
+              RocBoxU64.value(of: ptr + RocBoxU64.headerBytes) == slot.token
         else { fatal("roc_dealloc of a handle that is not live (offset \(offset))") }
-        retired[index] = true
+        entries[index].retired = true
+        retiredSlots.append(index)
         return true
     }
 
-    private func slot(_ token: UInt64) -> Int? {
-        let index = Int(token & ((1 << indexBits) - 1)) - 1
-        guard index >= 0, index < handleCapacity, tokens[index] == token else { return nil }
+    private func slot(_ token: UInt64, as kind: HandleKind) -> Int? {
+        let index = Int(token & 0xffff) - 1
+        guard token != 0, index >= 0, index < capacity, HandleKind.of(token) == kind,
+              entries[index].token == token else { return nil }
         return index
     }
 
-    /// What a live (or retired, not yet drained) handle's token names.
-    func held(_ token: UInt64) -> Held? {
-        guard let index = slot(token) else { return nil }
-        return entries[index]
+    func held(_ token: UInt64, as kind: HandleKind) -> HeldResource? {
+        guard let index = slot(token, as: kind), !entries[index].retired else { return nil }
+        return entries[index].resource
     }
 
-    /// The file a live (or retired, not yet drained) handle's token names.
-    func entry(_ token: UInt64) -> FileEntry? {
-        if case .file(let entry) = held(token) { return entry }
-        return nil
+    /// Resolve file tokens already emitted in the current engine batch or
+    /// worker answer. Roc can drop their last box before returning them.
+    func batchFile(_ token: UInt64) -> FileEntry? {
+        guard let index = slot(token, as: .file) else { return nil }
+        return entries[index].resource as? FileEntry
     }
 
-    /// Mint a handle for a file.
-    func mint(_ entry: FileEntry) -> UnsafeMutableRawPointer? { mint(.file(entry)) }
-
-    /// Replace what a live handle names; false when `token` names none.
+    /// Replace the resource owned by a live slot without changing the token.
     @discardableResult
-    func update(_ token: UInt64, _ value: Held) -> Bool {
-        guard let index = slot(token), entries[index] != nil else { return false }
-        entries[index] = value
+    func update(_ token: UInt64, with value: HeldResource, as kind: HandleKind) -> Bool {
+        guard let index = slot(token, as: kind), !entries[index].retired,
+              let previous = entries[index].resource else { return false }
+        if previous !== value {
+            entries[index].resource = value
+            previous.released()
+        }
         return true
     }
 
-    /// Free the slots Roc released since the last drain; returns their tokens.
+    private func release(_ index: Int) -> UInt64 {
+        let slot = entries[index]
+        slot.resource?.released()
+        entries[index] = Slot(generation: slot.generation)
+        counts[Int(HandleKind.of(slot.token)!.rawValue)] -= 1
+        freeSlots.append(index)
+        return slot.token
+    }
+
+    /// Release the slots Roc retired since the last drain, in retirement order.
     func drainReleased() -> [UInt64] {
-        var released: [UInt64] = []
-        for index in 0..<handleCapacity where retired[index] {
-            released.append(tokens[index])
-            retired[index] = false
-            entries[index] = nil
-            tokens[index] = 0
-            liveCount -= 1
+        let tokens = retiredSlots.map { release($0) }
+        retiredSlots.removeAll(keepingCapacity: true)
+        return tokens
+    }
+
+    /// Release every resource. Keep the last generations so a reused table
+    /// never resolves a token from before the discard.
+    func discard() {
+        for index in entries.indices where entries[index].resource != nil {
+            _ = release(index)
         }
-        return released
+        retiredSlots.removeAll(keepingCapacity: true)
+        freeSlots = Array((0..<capacity).reversed())
     }
 }
 
-/// The page's file handles.
-typealias FileHandles = HandleTable
+typealias PageHandles = HandleTable
 
-/// The page instance's handle table; `roc_dealloc` on the main thread offers
-/// every address to it.
-let fileHandles = FileHandles()
+/// The page instance's handles, offered every address it deallocates.
+let pageHandles = PageHandles()
 
 // MARK: - Jobs off the main thread
 
@@ -245,13 +304,13 @@ extension Host {
         var boxes: [UnsafeMutableRawPointer] = []
         var record = Bytes()
         for entry in entries {
-            guard let box = fileHandles.mint(entry) else { break }
+            guard let box = pageHandles.mint(entry, as: .file) else { break }
             boxes.append(box)
             record.u64(entry.size); record.str(entry.name); record.str(entry.mime)
         }
         var head = Bytes()
         head.u32(UInt32(boxes.count)); head.u32(UInt32(entries.count - boxes.count))
-        trace("files \(type): \(boxes.count) minted, \(entries.count - boxes.count) refused, \(fileHandles.liveCount) live")
+        trace("files \(type): \(boxes.count) minted, \(entries.count - boxes.count) refused, \(pageHandles.liveCount(of: .file)) live")
         apply(engine.files(node: id, handler: handler, record: head.bytes + record.bytes, handles: boxes))
     }
 
@@ -271,9 +330,9 @@ extension Host {
 
     /// Drop the entries of handles Roc released, once the batch that may
     /// name them has been applied and its effects resolved.
-    func releaseFiles() {
-        let released = fileHandles.drainReleased()
-        for token in released { trace("file released \(token)") }
+    func releaseHandles() {
+        let released = pageHandles.drainReleased()
+        for token in released { trace("\(HandleKind.of(token)!.name) released \(token)") }
         releaseWorkStates(released)
     }
 
@@ -282,7 +341,7 @@ extension Host {
     /// The file a request names: a token the host does not hold is the
     /// runtime's contract fault, as in the browser host.
     func resolve(_ token: UInt64) -> FileEntry {
-        guard let entry = fileHandles.entry(token) else { fatal("a request names file token \(token), which the host does not hold") }
+        guard let entry = pageHandles.batchFile(token) else { fatal("a request names file token \(token), which the host does not hold") }
         return entry
     }
 

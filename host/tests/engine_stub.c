@@ -46,7 +46,8 @@ AskForHost roc_engine_ask(RocBox state, RocList commands, RocList request) {
 }
 
 void roc_engine_drop(RocBox state, RocList commands, RocList work) {
-    record(ROC_TEST_DROP);
+    EngineStubResults current = record(ROC_TEST_DROP);
+    if (current.dropCall) current.dropCall(state, commands, work);
 }
 
 EventForHost roc_engine_event(RocBox state, RocList commands, RocList work,
@@ -64,6 +65,8 @@ void roc_engine_forget(RocBox held) {
 }
 
 InitForHost roc_engine_init(RocList boot) {
+    // EngineInstance.mount supplies a uniquely owned List(U8).
+    if (boot.elements) roc_dealloc((unsigned char *)boot.elements - sizeof(intptr_t), sizeof(intptr_t));
     return record(ROC_TEST_INIT).init;
 }
 
@@ -80,7 +83,8 @@ uint32_t roc_engine_version(void) {
 }
 
 RocList roc_engine_work(RocList job, RocList handles) {
-    return record(ROC_TEST_WORK).work;
+    EngineStubResults current = record(ROC_TEST_WORK);
+    return current.workCall ? current.workCall(job, handles) : current.work;
 }
 
 // The Swift test owns one counter per coroutine and reads it only after

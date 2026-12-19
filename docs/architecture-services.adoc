@@ -110,23 +110,25 @@ Folders and unreadable paths are left out; no files means no event.
 
 Handles:: The host keeps each file as a `FileEntry` (absolute path, size,
 name and a media type from a short extension table, `""` when unknown) under
-a token, and mints a `Box(U64)` holding the token in a fixed table of 64
-slots laid out as the glue reports `Box(U64)`. The event carries the file
-record `minted:u32 refused:u32 (size:u64 name:str type:str)*` and a
-`List(Box(U64))` of the handles into `roc_engine_files`. Tokens encode
-generation, kind and slot as `resources.zig` does, so a stale token never
-resolves. A non-sandboxed app needs no security-scoped bookmark.
+a token, and mints a `Box(U64)` holding the token in the page's handle table.
+The event carries the file record `minted:u32 refused:u32 (size:u64 name:str
+type:str)*` and a `List(Box(U64))` of the handles into `roc_engine_files`.
+A non-sandboxed app needs no security-scoped bookmark.
 Release:: Roc owns the boxes. When the last `File` holding one goes, Roc
 frees it with `roc_dealloc(payload - 8)`. `roc_dealloc` offers every address
 to the table first (one range check), as host.zig's `blobs.route` does, and
-the table retires the slot instead of freeing it. After the batch has been
-applied (its `FX` and `SAVE` commands, which may name a handle Roc dropped in
-the same turn, have resolved their entries), the host drains the retired
-slots and drops their entries. A request keeps its own copy of the entry
-until it is answered.
-Bound:: 64 live handles, as in the browser host. An event with more files
-than free slots delivers the ones that fit and counts the rest in `refused`.
-Retired slots count until they are drained.
+the table retires the slot. The host can still resolve a file named by an
+`FX` or `SAVE` command emitted in the same turn. After applying the batch
+and resolving its effects, the host drains the retired slots. It calls
+each resource's `released()` on the main thread and makes its slot
+available again. A request holds the same immutable `FileEntry` until it
+is answered. At shutdown the host drains any final releases after
+`roc_engine_drop` returns.
+Bound:: The file kind allows 64 occupied slots, including slots waiting to
+be drained. A mint also needs space in the instance's 64-slot table. An
+event with more files than free slots delivers the ones that fit and counts
+the rest in `refused`. See xref:#handle-kind-numbers[Handle kind numbers]
+for the token layout.
 Reads:: For `read_bytes` and `read_utf8`, a `len` over the request's
 `max_bytes` or the host's `maxFileBytes` (256 MiB, the browser default;
 `ROC_MAX_FILE_BYTES` lowers it) is `FileFailed(TooLarge)`, unread. Text is
@@ -217,9 +219,14 @@ threads; nil on the main thread, which keeps the plain allocator). A worker
 allocation carries a 32-byte link before what Roc sees (previous, next,
 size, header size), so the instance's live allocations form one list that
 can be freed at once.
-Its handle table:: A `HandleTable` of 64 `Box(U64)` slots, like the page's.
-`roc_dealloc` on a worker thread offers an address to that thread's table
-only, and a page handle reaching a worker is a fatal error.
+Its handle table:: One contiguous block of 64 `Box(U64)` slots laid out as
+the glue reports. Each resource kind has its own cap within the table's
+total capacity. Minting takes a slot from a free list and charges that
+kind's cap until the slot is freed. Lookup and update require a live
+slot with the requested kind and matching generation. A worker resolves
+files emitted in its answer before draining the retired slots.
+`roc_dealloc` on a worker thread offers an address to that thread's table,
+and a page handle reaching a worker is a fatal error.
 Its prepared state:: The `Box(Kept)` `roc_engine_prepare` returns, which the
 thread passes to `roc_engine_ask` and back, and to `roc_engine_forget`.
 
@@ -295,8 +302,10 @@ hosted function that met it:
 * a stop request (no class: the job's answer was already dropped).
 
 The thread then frees the instance's whole heap, drops its prepared state
-and replaces its handle table, so the next job runs in a fresh instance on
-the same thread (a stopped thread ends instead). The job is answered
+and discards its handle table. Discard calls `released()` on the worker
+thread for each resource in a live slot or a slot still waiting to be
+drained. The next job runs in a fresh instance on the same thread (a
+stopped thread ends instead). The job is answered
 `WorkLost(class)` (tag 11), and `roc worker fault [class] in task "…": …` is
 printed. The page's instance and every other worker are untouched.
 
@@ -340,3 +349,11 @@ temporary file in `TMPDIR`. `append` counts against the job's output bound
 `finish` makes the builder a file the answer may hold. Every builder a call
 opened is closed when it returns (status 3 afterwards). Called outside a job
 (on the page's instance) any of them is a contract error that stops the app.
+
+[#handle-kind-numbers]
+=== Handle kind numbers
+
+In a handle's `U64` token, bits 0 through 15 hold the slot index plus one,
+bits 16 through 23 hold the kind, and bits 24 through 63 hold the slot
+generation. The first generation is 1 and token 0 is invalid. The file
+kind is 1, shared with roc-native-windows. The host tests also use kind 2.
