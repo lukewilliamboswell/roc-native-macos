@@ -1,17 +1,9 @@
-import Facade
 import Release
 
 ## Check the same headers that roc uses to resolve suite dependencies.
 StarPins := [].{
 	source : Str -> Str
 	source = |text| Str.join_with(text.split_on("\n").drop_if(|line| line.trim().starts_with("#")), "\n")
-
-	same_engine : Str, Str -> Bool
-	same_engine = |main_source, root|
-		match Facade.package_url(StarPins.source(main_source)) {
-			Ok(url) => Facade.package_url(StarPins.source(root)) == Ok(url)
-			Err(_) => Bool.False
-		}
 
 	## The dev environment lists its bundles as quoted URLs. Ignore program
 	## downloads and comments outside the package lists.
@@ -41,13 +33,6 @@ StarPins := [].{
 
 	matches : Str, Str -> Bool
 	matches = |text, url| Release.platform_of(StarPins.source(text)) == Ok(url)
-}
-
-## A missing engine on both sides is never agreement.
-expect {
-	a = "packages { engine: \"https://x/A.tar.zst\" }"
-	b = "package [Ui] { engine: \"https://x/B.tar.zst\" }"
-	StarPins.same_engine(a, a) and !StarPins.same_engine(a, b) and !StarPins.same_engine("", "")
 }
 
 ## Only the pinned platform in the actual app header counts.

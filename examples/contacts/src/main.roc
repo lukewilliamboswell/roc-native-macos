@@ -1,6 +1,13 @@
-app [main] { pf: platform "../../../platform/main.roc" }
+# Use roc-parser's CSV encoder from the release tested with this app.
+app [main] {
+	parser: "https://github.com/lukewilliamboswell/roc-parser/releases/download/6.0.0-rc.5/822J9njyNR1vgyX1KG4ck496dBx3AnLfvn2zHXn15Ksw.tar.zst",
+	pf: platform "../../../platform/main.roc",
+}
 
-import pf.Engine exposing [Elem, Signal, State, Table]
+import pf.Engine exposing [Elem, File, Signal, State, Table]
+import pf.Files
+import pf.Worker
+import Csv
 import pf.Ui
 
 ## Ten thousand generated contacts in a `Ui.table_list` (a view-based
@@ -8,7 +15,7 @@ import pf.Ui
 ## field filters them through the list's query, and selecting a row shows
 ## that contact beside the list.
 main : Engine.Program(_)
-main = Engine.program_store({}, |_boot| store.with_initial(cells.contacts, generated(contact_count)), |_boot| view())
+main = Engine.program_store({}, |_boot| store.with_initial(cells.contacts, generated(contact_count)), |_boot| view()).with_workers([export_csv.registration()])
 
 contact_count : U64
 contact_count = 10000
@@ -21,6 +28,9 @@ store = Engine.store(
 		contacts: Engine.table(Table.empty({})),
 		search: Engine.cell(""),
 		selected: Engine.cell(Nobody),
+		exporting: Engine.cell(Engine.outbox({})),
+		saving: Engine.cell(Engine.outbox({})),
+		notice: Engine.cell(""),
 	}.Engine.Cells,
 )
 
@@ -40,8 +50,12 @@ view = || {
 					Ui.image("magnifyingglass", { color: SecondaryLabel }),
 					Ui.text_field(cells.search.signal(), { placeholder: "Search names and cities", on_input: Engine.handle(|typed| [cells.search.set(typed)]), bezel: Rounded, width: Fill }),
 					Ui.text(contacts.map2(cells.search.signal(), matching), { style: Caption1, color: SecondaryLabel, design: MonospacedDigits }),
+					Ui.button("Export CSV…", { on_press: Engine.handle(|_| [cells.exporting.update(|box| box.post(Export)), cells.notice.set("Preparing contacts.csv…")]) }),
 				],
 			),
+			Engine.on_post_by(cells.exporting.signal(), contacts, |table, _| [export_csv.ask(csv_rows(table))], Engine.react(|_, answer| exported(answer))),
+			Engine.on_post(cells.saving.signal(), |file| [Engine.command(File.save(file, {}))], Engine.ignore({})),
+			Engine.when(cells.notice.signal().map(|value| !value.is_empty()), || Ui.text(cells.notice.signal(), { style: Caption1 }), || Engine.text("")),
 			Ui.hstack(
 				{ spacing: 16, align: Fill, width: Fill, height: Fill },
 				[
@@ -78,6 +92,33 @@ view = || {
 		],
 	)
 }
+
+## Take the complete table when the user requests it, independent of the
+## current search. Only plain values cross to the worker.
+csv_rows : Table(U64, Contact) -> List(List(Str))
+csv_rows = |table| table.fold([["Name", "Email", "City"]], |rows, _, contact| rows.append([contact.name, contact.email, contact.city]))
+
+export_csv : Worker.Task(List(List(Str)), File, [CannotEncode, TooLarge])
+export_csv = Worker.task({ name: "contacts/export-csv", run!: build_csv! })
+
+build_csv! : List(List(Str)) => Try(File, [CannotEncode, TooLarge])
+build_csv! = |rows| {
+	bytes = Csv.encode(rows)?
+	out = Files.build!({ name: "contacts.csv", mime: Mime("text/csv") })
+	out.append!(bytes)?
+	Ok(out.finish!())
+}
+
+exported : Try(File, _) -> List(Engine.Write(_))
+exported = |answer|
+	match answer {
+		Ok(file) => [cells.saving.update(|box| box.post(file)), cells.notice.set("Prepared contacts.csv.")]
+		Err(_) => [cells.notice.set("The contacts could not be exported.")]
+	}
+
+## Keep the header even for an empty address book and let CSV quote the data.
+expect csv_rows(generated(0)) == [["Name", "Email", "City"]]
+expect Csv.encode(csv_rows(generated(1))) == Ok("Name,Email,City\r\nAda A. Lovelace,ada.lovelace0@example.com,Amsterdam\r\n".to_utf8())
 
 ## One detail line: a symbol and its text.
 line : Str, Signal(ctx, Str) -> Elem(ctx)

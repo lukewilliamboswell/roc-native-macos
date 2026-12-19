@@ -68,6 +68,10 @@ with Node.js 18 or later and `npm ci --prefix models`.
 
 ## Where things go
 
+- Use a maintained Roc package when one supplies the feature. Declare it
+  in the platform only when a platform module imports it. Keep an app's
+  shared package URL identical to the platform's in this repository.
+
 - The host layout and standing rules are in [Host structure](docs/architecture.adoc#host-structure).
 - The native vocabulary in `platform/Ui.roc`; the platform root in
   `platform/main.roc`.

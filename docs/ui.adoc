@@ -567,6 +567,10 @@ panels do.
 
 == Lists
 
+Both the query and row value can be package types. For example, use
+`time.GregorianDate` to filter rows by the first date to display. See
+xref:develop.adoc#use-a-package[Use a package] for the release to name.
+
 `Ui.table_list(props, table, { query, plan }, template)` lists the rows of
 a table in an `NSTableView`: the rows of an `Engine.table_view` of `table`
 with that `query` and `plan`, each drawn by `template` as a `Ui.row`. The

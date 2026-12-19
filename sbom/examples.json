@@ -30,6 +30,20 @@
       "origin": "reviewed"
     },
     {
+      "id": "roc-parser",
+      "name": "roc-parser",
+      "version": "6.0.0-rc.5",
+      "producer": "Person: Luke Boswell",
+      "license": "UPL-1.0",
+      "license_url": "",
+      "identity": "https://github.com/lukewilliamboswell/roc-parser/releases/tag/6.0.0-rc.5",
+      "download": "https://github.com/lukewilliamboswell/roc-parser/releases/download/6.0.0-rc.5/822J9njyNR1vgyX1KG4ck496dBx3AnLfvn2zHXn15Ksw.tar.zst",
+      "sha256": "",
+      "modified": "",
+      "target": "",
+      "origin": "reviewed"
+    },
+    {
       "id": "starter-default-song",
       "name": "Polymorphic Defunctionalization Through Lambda Set Specialization (the starter's default song and its timed lyrics)",
       "version": "NOASSERTION",
@@ -50,7 +64,7 @@
       "to": "roc-native-macos-examples",
       "relation": "contains",
       "scope": "",
-      "basis": "Every example's tracked files from examples/ but its demo (its (demo …) spec): its src/main.roc, its header naming the release's platform bundle URL; the starter's other modules, its logic package (logic/) and its suites (tests/star/correctness.roc and tests/star/perf.roc, whose headers name roc-star 0.10.0's platform by its content-addressed URL, which the compiler fetches only when the targets are built and which is not in the archive); each example's assets; each example's specs (examples/<example>/tests/specs/<name>.scm) and the fixtures they use (examples/<example>/tests/fixtures); and a generated README.md. All are this repository's own files. The separate workflow archive of fixture apps under tests/apps/ is excluded."
+      "basis": "Every example's tracked files from examples/ but its demo (its (demo …) spec): its src/main.roc, its header naming the release's platform bundle URL; the Contacts CSV helper, the starter's other modules, its logic package (logic/) and its suites (tests/star/correctness.roc and tests/star/perf.roc, whose headers name roc-star 0.10.0's platform by its content-addressed URL, which the compiler fetches only when the targets are built and which is not in the archive); each example's assets; each example's specs (examples/<example>/tests/specs/<name>.scm) and the fixtures they use (examples/<example>/tests/fixtures); and a generated README.md. All are this repository's own files. The separate workflow archive of fixture apps under tests/apps/ is excluded."
     },
     {
       "from": "Subject",
@@ -58,6 +72,13 @@
       "relation": "dependsOn",
       "scope": "",
       "basis": "Each example's header names the platform bundle published in the same release, by its content-addressed URL; the compiler fetches it when an example builds, and it is not in the archive. It has its own SBOM beside it."
+    },
+    {
+      "from": "Subject",
+      "to": "roc-parser",
+      "relation": "dependsOn",
+      "scope": "",
+      "basis": "Contacts names roc-parser directly in its header to encode the address book as CSV. The compiler downloads the package when building Contacts."
     },
     {
       "from": "Subject",

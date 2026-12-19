@@ -1,4 +1,5 @@
 import Engine exposing [Elem, Handler, HandlerOf, Signal]
+import time.GregorianDate
 
 ## Native macOS controls for the roc-signals engine.
 ##
@@ -1101,6 +1102,13 @@ window_of = |asked|
 			}
 		_ => Err(BadWindow)
 	}
+
+## The table used by tests/apps/packages stores dates without a text conversion.
+expect {
+	day = GregorianDate.parse("2024-02-29")?
+	table = Engine.Table.empty({}).insert(1.U64, day)
+	table.fold(Bool.False, |_, _, value| value == day)
+}
 
 expect window_of("40 120") == Ok({ start: 40, count: 120 })
 expect window_of("40") == Err(BadWindow)

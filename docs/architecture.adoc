@@ -28,6 +28,12 @@ package]). The worker layer's platform side, `Files`, `Hosted` and
 `Effects`, is this platform's: it binds the job effects to the
 `roc_task_*` hosted functions.
 
+Dates:: The platform and the packages fixture both name roc-time 0.6.1
+as `time`. `platform/Ui.roc` imports `time.GregorianDate` and tests it
+with the engine table. A table can carry its `GregorianDate` directly as the query
+and the row value. The test-only `DateProbe` also requires this specific
+type at its boundary, so a different date type cannot pass the check.
+
 Platform root:: `platform/main.roc` is a trimmed copy of roc-signals' root,
 built on the package's `EngineHost`.
 It provides `roc_engine_keys`, `roc_engine_init`, `roc_engine_event`,

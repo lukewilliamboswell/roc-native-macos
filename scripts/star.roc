@@ -11,10 +11,11 @@ import cli.Stderr
 import cli.Stdout
 import cli.System
 
-## Each family owns a correctness suite and a performance suite. Examples
+## Each family has correctness properties. Families with meaningful growth
+## ceilings also declare performance workloads. Examples
 ## exercise the same package their app imports, in their own directory.
 star_families : List(Str)
-star_families = ["spec", "tool"]
+star_families = ["spec", "tool", "scripts", "packages"]
 
 star_examples : List(Str)
 star_examples = ["starter"]
@@ -63,7 +64,9 @@ run! = |args| {
 		step!(".", "roc", ["check", path])?
 	}
 	for suite in suites {
-		for file in ["correctness.roc", "perf.roc"] {
+		# Header parsing and type identity have no growth workload.
+		files = if (suite.name == "scripts" or suite.name == "packages") ["correctness.roc"] else ["correctness.roc", "perf.roc"]
+		for file in files {
 			for action in ["check", "test"] {
 				step!(suite.cwd, "roc", [action, "${suite.dir}/${file}"])?
 			}
@@ -77,9 +80,11 @@ run! = |args| {
 				if mode == Gate {
 					campaign!(suite, out.display(), suffix)?
 				}
-				measure = "${out.display()}/measure${suffix}"
-				step!(suite.cwd, "roc", ["build", "--debug", "${suite.dir}/perf.roc", "--output=${measure}"])?
-				step!(dir, measure, bench_args(mode == Profile))?
+				if files.contains("perf.roc") {
+					measure = "${out.display()}/measure${suffix}"
+					step!(suite.cwd, "roc", ["build", "--debug", "${suite.dir}/perf.roc", "--output=${measure}"])?
+					step!(dir, measure, bench_args(mode == Profile))?
+				}
 			}
 		}
 	}
@@ -96,6 +101,8 @@ prepare! = || {
 		Path.delete_all!(dest) ? |_| "Could not clear ${dir}."
 	}
 	Path.create_all!(dest) ? |_| "Could not create ${dir}."
+	# Only the pure test package exposes a builder with a fixed date type.
+	Path.copy!(Path.utf8("tests/star/host/DateProbe.roc"), Path.utf8("${dir}/DateProbe.roc")) ? |_| "Could not stage DateProbe.roc."
 	entries = Path.list!(Path.utf8("platform")) ? |_| "Could not list platform/."
 	for name in entries.keep_oks(|path| Path.filename(path).map_ok(Path.display)) {
 		if name.ends_with(".roc") and name != "main.roc" {

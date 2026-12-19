@@ -9,11 +9,12 @@
     (expect-dump (window :width 740 :height 486
                    (vstack :views 1
                      (vstack :views 2
-                       (hstack :views 4
+                       (hstack :views 5
                          (text "Contacts" :text-style title2 :weight semibold)
                          (image magnifyingglass)
                          (text-field "ada")
-                         (text "371 of 10000" :color secondary-label :design monospaced-digits :text-style caption1))
+                         (text "371 of 10000" :color secondary-label :design monospaced-digits :text-style caption1)
+                         (button "Export CSV…"))
                        (hstack :views 2
                          (list :rows 371 :with-views 11 :selected 2 :height 400 :visible-from 0 :visible-to 10
                            (row :views 2

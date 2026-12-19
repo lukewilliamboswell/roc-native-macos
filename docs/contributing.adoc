@@ -275,8 +275,16 @@ of Roc first on PATH as `roc`; Rosetta runs it, and
 `x64v1mac` and runs its cases under Rosetta.
 
 [#engine-package]
-== Update the engine package
-// stage: engine
+== Update a platform package
+// stage: pins
+
+Change the same URL in `platform/main.roc`, `platform/test.roc`,
+`THIRD_PARTY_LICENSES.md`, `sbom/composition.json`,
+xref:develop.adoc#use-a-package[the manual's package table] and every app
+that names the package. Verify the version, licence and attribution.
+Run `blueprint run check -- pins` to check the URLs and the full gate to
+exercise the package with the platform compiler. Make the changes in one
+commit. Keep dependencies used only by an app in its own header.
 
 The engine is roc-signals' standalone engine package, which
 `platform/main.roc` names in its `packages` as `engine`. A platform cannot

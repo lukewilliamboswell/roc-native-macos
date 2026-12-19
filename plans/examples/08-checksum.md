@@ -20,7 +20,7 @@ Checksum answers one question a person has after a download: is this the file it
 - `"Expected"` digest field: accepts spaces, line breaks, and uppercase ASCII hex; anything else is refused inline with an actionable message (`"A SHA-256 is 64 letters and digits; this has 61."` or `"Expected hex digits (0–9, a–f); found '?'."`).
 - Sum-list files (`SHA256SUMS`, or `.sha256` / `.sha256sum`): read via `Engine.read_utf8` (bounded at 256 MiB) in GNU (`<hex>  <name>`, `<hex> *<name>`) and BSD (`SHA256 (<name>) = <hex>`) formats. Corrupt/binary sum files (`InvalidUtf8`, `EmptyList`, `MalformedLine`, or `TooLarge`) keep existing file digests intact and display a one-sentence error naming the fault and line number. Each hashed file is matched by basename via an O(N) `Dict` index rather than linear scanning.
 - Verdict on each row in words and a symbol: `"Matches"`, `"Does not match"` (showing both digests stacked with the first differing hex digit marked), `"Not in the list"`, `"Checking…"`, or `"Could not be read"`.
-- Summary line (`"3 of 4 match"`), designed empty state telling the user what to drop, and `Save Report…` writing verdicts as text via `Engine.command(File.save(...))` (`Files.save_file` once "Report a save's outcome with `Files.save_file`" lands).
+- Summary line (`"3 of 4 match"`), designed empty state telling the user what to drop, and `Save Report…` writing verdicts as CSV with roc-parser via `Engine.command(File.save(...))` (`Files.save_file` once "Report a save's outcome with `Files.save_file`" lands).
 - `logic/main.roc` (`package [Digest, Sums, Verdict] {}`, zero `pf.` imports):
   - `logic/Digest.roc`: opaque `Digest :: Str` with `from_str : Str -> Try(Digest, [WrongLength({ expected : U64, actual : U64 }), InvalidHex({ index : U64, char : Str })])`, `to_str : Digest -> Str`, `first_diff : Digest, Digest -> [Identical, DiffersAt(U64)]`, `is_eq : _`, `to_hash : _`.
   - `logic/Sums.roc`: `SumEntry := { name : Str, digest : Digest, mode : [Text, Binary] }`, `parse : List(U8) -> Try(List(SumEntry), [InvalidUtf8, EmptyList, MalformedLine({ line : U64, reason : Str })])`, `render : List(SumEntry) -> Str`, `to_dict : List(SumEntry) -> Dict(Str, Digest)`. Refuses invalid UTF-8 at the door with `InvalidUtf8`.
@@ -38,7 +38,7 @@ Checksum is the app for files and for the Finder, and carries these features whe
 | Open With from Finder, Copy SHA-256, Reveal in Finder, Open Recent, pasteboard watch | "Declare URL schemes and document types in `macos.json`", "Deliver the URLs and files macOS asks an app to open", "Copy text, HTML, images and files to the pasteboard", "Open URLs and files in other apps, and reveal files in Finder", "Record opened files in the system's recent documents", "Read the pasteboard and watch it for changes" |
 | `Check Signature` (`/usr/bin/codesign`, `/usr/sbin/spctl`) | "Run other programs from a worker task with `Cmd`", "Simulate programs in a spec with process fixtures" |
 | Streaming worker hash with progress, rate, Stop, and `memory_limit` | "Stream updates from a worker task to the page", "Stop a job that outgrows its `memory_limit`" |
-| Locale-formatted sizes/times and CSV report | "Port Format with its locale presets", "Report the user's number and currency conventions to Format", "Name packages in the platform and document how an app uses one" |
+| Locale-formatted sizes/times | "Port Format with its locale presets", "Report the user's number and currency conventions to Format" |
 
 Checksum does not print (Harbourline does) and does not show raw file contents, a hex view, or object URLs (`tests/apps/files` keeps those).
 
@@ -62,7 +62,8 @@ roc-star, over `logic/` (registered in `scripts/star.roc`):
 
 ## Tests
 
-- Specs: `empty` (designed empty state), `paste-match`, `paste-mismatch`, `not-a-digest`, `sums-file` (4 files against `SHA256SUMS`: 3 match, 1 tampered), `bad-sums` (corrupt/invalid UTF-8 sum file shows refusal sentence), `not-listed`, `report` (saved report text), `keyboard`, and `demo.scm` (recording `docs/images/checksum.gif` for root `README.md` only and `docs/images/checksum.png` via `(screenshot ...)` for `examples/checksum/README.md` and `docs/files.adoc`). At least one spec stays portable (`Spec.portable`).
+- Save Report writes one header and a row per verified file with roc-parser's `CSV.encode`. Name the tested release in the app header and explain the pin. Follow Contacts' `Csv.safe_cell` before encoding every field, prefixing `=`, `+`, `-`, `@`, tab and carriage return with an apostrophe. Test the exported bytes for quoted names, embedded line breaks and formula prefixes.
+- Specs: `empty` (designed empty state), `paste-match`, `paste-mismatch`, `not-a-digest`, `sums-file` (4 files against `SHA256SUMS`: 3 match, 1 tampered), `bad-sums` (corrupt/invalid UTF-8 sum file shows refusal sentence), `not-listed`, `report` (saved CSV header, quoting and formula-safe cells), `keyboard`, and `demo.scm` (recording `docs/images/checksum.gif` for root `README.md` only and `docs/images/checksum.png` via `(screenshot ...)` for `examples/checksum/README.md` and `docs/files.adoc`). At least one spec stays portable (`Spec.portable`).
 - `tests/apps/files` keeps `inspect.scm` (`Repo.fixture_apps`, run by `fixtures` stage).
 - Unit `expect`s with `##` doc comments in `logic/{Digest,Sums,Verdict}.roc` and `src/main.roc` (`roc test`).
 

@@ -16,6 +16,20 @@
       "origin": "reviewed"
     },
     {
+      "id": "roc-time",
+      "name": "roc-time",
+      "version": "0.6.1",
+      "producer": "Person: Luke Boswell",
+      "license": "UPL-1.0",
+      "license_url": "",
+      "identity": "https://github.com/lukewilliamboswell/roc-time/releases/tag/0.6.1",
+      "download": "https://github.com/lukewilliamboswell/roc-time/releases/download/0.6.1/roc-time-BXJSgpnY5WHHL3ww6LnqE4M8K3uYU8p9G5bvvn2pdQAb.tar.zst",
+      "sha256": "",
+      "modified": "",
+      "target": "",
+      "origin": "reviewed"
+    },
+    {
       "id": "roc-signals-engine",
       "name": "roc-signals engine package",
       "version": "0.8.0-rc2",
@@ -79,6 +93,13 @@
       "relation": "contains",
       "scope": "",
       "basis": "The platform's own Roc modules, targets/arm64mac/libhost.a and targets/x64mac/libhost.a (the Swift host compiled from host/ and its generated glue for Apple silicon and for Intel; targets/x64v1mac/libhost.a is a copy of the Intel one) and targets/macos-sysroot (TAPI stubs generated from host/interfaces.json, no Apple SDK material)"
+    },
+    {
+      "from": "Subject",
+      "to": "roc-time",
+      "relation": "dependsOn",
+      "scope": "",
+      "basis": "The platform declares roc-time for Gregorian dates. The Roc compiler fetches the package by its content-addressed URL when building an app."
     },
     {
       "from": "Subject",

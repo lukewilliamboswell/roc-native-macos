@@ -16,7 +16,7 @@ same one CI runs on `macos-15`, and in part on `macos-15-intel`
 |===
 | Stage | Checks
 
-| `pins` | `roc-policy check-pins --root .` checks script shebangs, headers and package URLs. `roc-policy check` applies `repository_policy` from `Blueprint.roc` so the scripts pin `roc-stable`, nothing else pins a compiler, the examples name `../../../platform/main.roc` and the fixture apps name `../../../../platform/main.roc`. The stage also compares the engine URLs of the two platform roots and checks every suite against the roc-star release in `Blueprint.roc`
+| `pins` | `roc-policy check-pins --root .` checks script shebangs, headers and package URLs. `roc-policy check` applies `repository_policy` from `Blueprint.roc` so the scripts pin `roc-stable`, nothing else pins a compiler, the examples name `../../../platform/main.roc` and the fixture apps name `../../../../platform/main.roc`. The stage checks all shared xref:develop.adoc#use-a-package[package URLs] against the platform roots, licence notices, SBOM, manual and app headers. It checks every suite against the roc-star release in `Blueprint.roc`
 | `engine` | the engine facades `platform/{Engine,Layout,Wire,Worker}.roc` are what the engine package `platform/main.roc` names gives (`build -- engine --check`; xref:contributing.adoc#engine-package[The engine package])
 | `fmt` | `roc fmt --check` over the platform, glue, examples, fixture apps, matrix fixtures, roc-star suites and tool, and `roc-stable fmt --check` over the scripts
 | `scripts` | the scripts' `expect` tests

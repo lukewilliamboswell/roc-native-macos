@@ -179,11 +179,20 @@ pins! = || {
 			$problems = $problems.append("${path} pins a compiler; only the scripts under scripts/ may")
 		}
 	}
-	engine = Path.read_utf8!(Path.utf8("platform/main.roc"))?
-	test_root = Path.read_utf8!(Path.utf8("platform/test.roc"))?
-	if !StarPins.same_engine(engine, test_root) {
-		$problems = $problems.append("platform/test.roc must name the engine package in platform/main.roc.")
+	var $roots = []
+	for path in tracked!(["examples", Repo.fixture_apps, Repo.matrix_fixtures, "tests/star", "bench"])?.keep_if(|path| path.ends_with(".roc")) {
+		$roots = $roots.append({ path, source: Path.read_utf8!(Path.utf8(path))? })
 	}
+	$problems = $problems.concat(
+		Repo.package_pin_problems({
+			main_root: Path.read_utf8!(Path.utf8("platform/main.roc"))?,
+			test_root: Path.read_utf8!(Path.utf8("platform/test.roc"))?,
+			apps: $roots,
+			licenses: Path.read_utf8!(Path.utf8("THIRD_PARTY_LICENSES.md"))?,
+			sbom: Path.read_utf8!(Path.utf8("sbom/composition.json"))?,
+			docs: Path.read_utf8!(Path.utf8("docs/develop.adoc"))?,
+		}),
+	)
 	match StarPins.pinned(Path.read_utf8!(Path.utf8("Blueprint.roc"))?) {
 		Err(_) => {
 			$problems = $problems.append("Pin exactly one roc-star platform in Blueprint.roc's RocPackages.")

@@ -3,7 +3,7 @@
 :audience: author
 
 App authors can use this guide to ship files an app reads or displays and
-give the app an icon.
+give the app an icon, or export table data as CSV.
 
 [#assets]
 == Ship assets and an icon with an app
@@ -66,3 +66,35 @@ in `assets/` of the directory it was started in, which is how
 from its assets needs `ROC_ASSETS`.
 The assets are plain files in the bundle: the program's ad hoc signature does
 not cover them, as it does not cover `Info.plist`.
+
+[#export-csv]
+== Export a table as CSV
+// spec: examples/contacts/tests/specs/export.scm
+
+For a checksum report, start with a header row such as `["File", "Status"]`.
+Build one row per verified file, keeping the filename and its verdict in
+separate fields. For a contacts export the same steps work with a row of
+name, email and city. In Contacts, choose Export CSV… to write the full
+address book, including contacts hidden by the current search.
+
+Copy the roc-parser URL from the
+link:https://github.com/lukewilliamboswell/roc-native-macos/blob/main/examples/contacts/src/main.roc[Contacts header].
+Put it under `parser` alongside `pf`, following
+xref:develop.adoc#use-a-package[Use a package]. The CSV writer belongs to
+the app. Put the following helper in a module such as `src/Csv.roc`
+in the package that names roc-parser.
+
+[source,roc]
+----
+include::../examples/contacts/src/Csv.roc[tag=table-csv]
+----
+
+Pass the complete table to `Csv.encode`. On success, write the returned
+bytes to the chosen file. On `Err(CannotEncode)`, report the failure
+before replacing a previous report.
+
+CSV quoting keeps commas, double quotes and line breaks in the correct cell.
+A spreadsheet can still interpret a quoted cell as a formula. The helper
+prefixes text beginning with `=`, `+`, `-`, `@`, a tab or a carriage
+return with an apostrophe. Apply it to every untrusted column. A consumer
+that reads plain CSV will see the added apostrophe.

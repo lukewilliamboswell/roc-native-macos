@@ -3,7 +3,7 @@
 :audience: author
 
 App authors can use these tasks to run a development build, reload it on
-save and recover from common mistakes.
+save, share packages with the platform and recover from common mistakes.
 
 [#hot-reloading]
 == Reload as you save
@@ -62,6 +62,45 @@ reloads.
 
 `roc macos.roc run` builds the real `.app` and is still how to check the app
 as people will see it.
+
+[#use-a-package]
+== Use a package
+// spec: tests/apps/packages/tests/specs/dates.scm
+
+Name each package in the header that imports it. To put a date in a row
+of a native table, add `time` alongside your existing `pf` entry in
+`src/main.roc` and import `time.GregorianDate`.
+
+[source,roc]
+----
+include::../tests/apps/packages/src/main.roc[tag=shared-date]
+----
+
+Construct the date with `GregorianDate.parse("2024-02-29")`. Use that
+value as the row data or the query of `Ui.table_list`. Only a text
+control needs `GregorianDate.to_text`. The
+link:https://github.com/lukewilliamboswell/roc-native-macos/blob/main/tests/apps/packages/src/main.roc[packages fixture]
+uses dates for both the query and the rows.
+
+Copy the release link from the table when a package value crosses the platform
+boundary. A change from one `0.minor` release line to another can give
+the same name two different types. If your app pins an older patch than
+a dependency needs, use the dependency chain printed by `roc` to find
+the header to change. The build tool passes the compiler's message through.
+
+These are the platform's direct packages. Use `pf.Engine` and the other
+generated facades for the engine. A package used only by your app, such
+as the CSV writer in xref:files.adoc#export-csv[Export a table as CSV],
+belongs in the app header alone.
+
+// package-pins
+[cols="1,4",options="header"]
+|===
+| Name | Release (copy the link address)
+| `engine` | https://github.com/lukewilliamboswell/roc-signals/releases/download/0.8.0-rc2/engine-GKiw1oqhZ1Q3sWgo1mSinHwACzFUCU8cCZPRY7SXYSgh.tar.zst[0.8.0-rc2]
+| `time` | https://github.com/lukewilliamboswell/roc-time/releases/download/0.6.1/roc-time-BXJSgpnY5WHHL3ww6LnqE4M8K3uYU8p9G5bvvn2pdQAb.tar.zst[0.6.1]
+|===
+// end-package-pins
 
 [#gotchas]
 == Recover from common mistakes
