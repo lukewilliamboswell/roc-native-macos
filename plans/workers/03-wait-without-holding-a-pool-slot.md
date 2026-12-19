@@ -71,7 +71,8 @@ What follows from that, each measured in the spike:
   instance holds no thread either.
 - A job's stack is 64 MiB, as a worker thread's is today
   (`host/Workers.swift:448`), reserved and committed at once, so no fault
-  handler grows it and all of it can be used. 10,000 such stacks took
+  handler grows it and all of it can be used. Preemption later requires
+  this, since a signal's frame is pushed on the job's own stack. 10,000 such stacks took
   628 GiB of address space and 32.7 KiB of memory each. A job that runs
   off the end of its stack ends the process, as it does today.
 - The guarded call's `_setjmp` and `_longjmp` work on a coroutine's stack

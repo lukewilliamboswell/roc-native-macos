@@ -87,9 +87,9 @@ After the unwind the instance discards its heap, closes its handles and
 ends, and its stack goes back to the runtime.
 
 "Preempt a job that computes past its slice" also interrupts a job that is
-executing Roc code. It may share the `inRoc` word and the signal with this
-issue or use its own; that is its mechanism's question, and nothing here
-depends on the answer.
+executing Roc code. It has a signal of its own, `SIGUSR2`, and reads this
+issue's `inRoc` word. A stop asked of a job that is preempted at that
+moment sends no signal: the job unwinds when it is next resumed.
 
 Catalog: nothing new. `_pthread_kill` and `_sigaction` are among the
 symbols the runtime's issue adds.
@@ -197,7 +197,8 @@ today's `examples/workers` are coverage and live in `tests/apps/workers`.
 ## Open questions
 
 - Which signal? `SIGUSR1` is recommended. Roc app code cannot install a
-  handler, and the host uses no other signal. If another process sends the
+  handler, and the host's only other signal is the preemption's
+  `SIGUSR2`. If another process sends the
   app `SIGUSR1`, the handler returns on every thread that is not running a
   stopped job.
 
