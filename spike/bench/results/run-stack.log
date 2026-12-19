@@ -1,0 +1,55 @@
+stack    coro-ws depth=1000           1/5
+stack    coro-ws depth=1000           2/5
+stack    coro-ws depth=1000           3/5
+stack    coro-ws depth=1000           4/5
+stack    coro-ws depth=1000           5/5
+stack    thread depth=1000            1/5
+stack    thread depth=1000            2/5
+stack    thread depth=1000            3/5
+stack    thread depth=1000            4/5
+stack    thread depth=1000            5/5
+stack    coro-ws depth=100000         1/5
+stack    coro-ws depth=100000         2/5
+stack    coro-ws depth=100000         3/5
+stack    coro-ws depth=100000         4/5
+stack    coro-ws depth=100000         5/5
+stack    thread depth=100000          1/5
+stack    thread depth=100000          2/5
+stack    thread depth=100000          3/5
+stack    thread depth=100000          4/5
+stack    thread depth=100000          5/5
+stack    coro-ws depth=400000         1/5
+stack    coro-ws depth=400000         2/5
+stack    coro-ws depth=400000         3/5
+stack    coro-ws depth=400000         4/5
+stack    coro-ws depth=400000         5/5
+stack    thread depth=400000          1/5
+stack    thread depth=400000          2/5
+stack    thread depth=400000          3/5
+stack    thread depth=400000          4/5
+stack    thread depth=400000          5/5
+./run.sh: line 57: 44220 Abort trap: 6           env BENCH="$bench" "$@" perl -e 'alarm shift; exec @ARGV' "$timeout" "$here/$binary" > "$here/results/last-stdout.txt" 2> "$here/results/last-stderr.txt"
+stack    coro-ws depth=600000 (past 8 MiB) 1/5
+./run.sh: line 57: 44234 Abort trap: 6           env BENCH="$bench" "$@" perl -e 'alarm shift; exec @ARGV' "$timeout" "$here/$binary" > "$here/results/last-stdout.txt" 2> "$here/results/last-stderr.txt"
+stack    coro-ws depth=600000 (past 8 MiB) 2/5
+./run.sh: line 57: 44249 Abort trap: 6           env BENCH="$bench" "$@" perl -e 'alarm shift; exec @ARGV' "$timeout" "$here/$binary" > "$here/results/last-stdout.txt" 2> "$here/results/last-stderr.txt"
+stack    coro-ws depth=600000 (past 8 MiB) 3/5
+./run.sh: line 57: 44263 Abort trap: 6           env BENCH="$bench" "$@" perl -e 'alarm shift; exec @ARGV' "$timeout" "$here/$binary" > "$here/results/last-stdout.txt" 2> "$here/results/last-stderr.txt"
+stack    coro-ws depth=600000 (past 8 MiB) 4/5
+./run.sh: line 57: 44278 Abort trap: 6           env BENCH="$bench" "$@" perl -e 'alarm shift; exec @ARGV' "$timeout" "$here/$binary" > "$here/results/last-stdout.txt" 2> "$here/results/last-stderr.txt"
+stack    coro-ws depth=600000 (past 8 MiB) 5/5
+./run.sh: line 57: 44292 Bus error: 10           env BENCH="$bench" "$@" perl -e 'alarm shift; exec @ARGV' "$timeout" "$here/$binary" > "$here/results/last-stdout.txt" 2> "$here/results/last-stderr.txt"
+stack    thread depth=5000000 (past 64 MiB) 1/5
+./run.sh: line 57: 44307 Bus error: 10           env BENCH="$bench" "$@" perl -e 'alarm shift; exec @ARGV' "$timeout" "$here/$binary" > "$here/results/last-stdout.txt" 2> "$here/results/last-stderr.txt"
+stack    thread depth=5000000 (past 64 MiB) 2/5
+./run.sh: line 57: 44321 Bus error: 10           env BENCH="$bench" "$@" perl -e 'alarm shift; exec @ARGV' "$timeout" "$here/$binary" > "$here/results/last-stdout.txt" 2> "$here/results/last-stderr.txt"
+stack    thread depth=5000000 (past 64 MiB) 3/5
+./run.sh: line 57: 44336 Bus error: 10           env BENCH="$bench" "$@" perl -e 'alarm shift; exec @ARGV' "$timeout" "$here/$binary" > "$here/results/last-stdout.txt" 2> "$here/results/last-stderr.txt"
+stack    thread depth=5000000 (past 64 MiB) 4/5
+./run.sh: line 57: 44350 Bus error: 10           env BENCH="$bench" "$@" perl -e 'alarm shift; exec @ARGV' "$timeout" "$here/$binary" > "$here/results/last-stdout.txt" 2> "$here/results/last-stderr.txt"
+stack    thread depth=5000000 (past 64 MiB) 5/5
+stack    coro-ws 10000 x 64 MiB reserved 1/5
+stack    coro-ws 10000 x 64 MiB reserved 2/5
+stack    coro-ws 10000 x 64 MiB reserved 3/5
+stack    coro-ws 10000 x 64 MiB reserved 4/5
+stack    coro-ws 10000 x 64 MiB reserved 5/5

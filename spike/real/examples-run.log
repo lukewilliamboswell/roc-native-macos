@@ -1,0 +1,29 @@
+=== examples workers, threads (the spike's switch off)
+ [2/6] workers/tests/specs/crash.scm ......... PASS   1_083ms
+ [3/6] workers/tests/specs/draw.scm .......... PASS     904ms
+ [4/6] workers/tests/specs/file.scm .......... PASS   1_119ms
+ [5/6] workers/tests/specs/policies.scm ...... PASS   1_618ms
+ [6/6] workers/tests/specs/quit.scm .......... PASS   1_081ms
+Summary: 6 passed, 0 failed in 7_357ms
+== examples: failed in 7_369ms
+
+Failed
+  examples: the counter has no spec to run through `roc src/main.roc`
+check: failed with 1 problems
+blueprint: task examples exited with code 1
+=== examples workers, ROC_SPIKE_CORO=1
+== examples
+Running 6 specs
+ [1/6] workers/tests/specs/cancel.scm ........ PASS   1_541ms
+ [2/6] workers/tests/specs/crash.scm ......... PASS   1_124ms
+ [3/6] workers/tests/specs/draw.scm .......... PASS     909ms
+ [4/6] workers/tests/specs/file.scm .......... PASS   1_133ms
+ [5/6] workers/tests/specs/policies.scm ...... PASS   1_599ms
+ [6/6] workers/tests/specs/quit.scm .......... PASS   1_068ms
+Summary: 6 passed, 0 failed in 7_376ms
+== examples: failed in 7_387ms
+
+Failed
+  examples: the counter has no spec to run through `roc src/main.roc`
+check: failed with 1 problems
+blueprint: task examples exited with code 1

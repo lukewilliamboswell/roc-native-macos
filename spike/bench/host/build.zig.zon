@@ -1,0 +1,10 @@
+.{
+    .name = .bench_host,
+    .version = "0.0.0",
+    .minimum_zig_version = "0.17.0",
+    .fingerprint = 0xefd485ed7d5999ca,
+    .paths = .{ "build.zig", "build.zig.zon", "src" },
+    .dependencies = .{
+        .zio = .{ .path = "../../vendor/zio" },
+    },
+}

@@ -1,0 +1,28 @@
+spike: t=1s tick late p50 0 us, p95 727 us, worst 252628 us (worst ever 252628 us); coroutines 0 alive, 0 parked (peak 0), 0 resumes on another thread; workers: limit 3000, 3000 live, 3000 running, 0 queued; 3000 started, 0 answered, 0 lost, 0 stopped, 0 timed out, 0 dropped
+spike: t=2s tick late p50 0 us, p95 829 us, worst 991 us (worst ever 252628 us); coroutines 0 alive, 0 parked (peak 0), 0 resumes on another thread; workers: limit 3000, 3000 live, 3000 running, 0 queued; 3000 started, 0 answered, 0 lost, 0 stopped, 0 timed out, 0 dropped
+spike: t=3s tick late p50 25 us, p95 653 us, worst 977 us (worst ever 252628 us); coroutines 0 alive, 0 parked (peak 0), 0 resumes on another thread; workers: limit 3000, 3000 live, 3000 running, 0 queued; 3000 started, 0 answered, 0 lost, 0 stopped, 0 timed out, 0 dropped
+spike: t=4s tick late p50 14 us, p95 861 us, worst 974 us (worst ever 252628 us); coroutines 0 alive, 0 parked (peak 0), 0 resumes on another thread; workers: limit 3000, 3000 live, 3000 running, 0 queued; 3000 started, 0 answered, 0 lost, 0 stopped, 0 timed out, 0 dropped
+spike: t=5s tick late p50 10 us, p95 896 us, worst 1010 us (worst ever 252628 us); coroutines 0 alive, 0 parked (peak 0), 0 resumes on another thread; workers: limit 3000, 3000 live, 3000 running, 0 queued; 3000 started, 0 answered, 0 lost, 0 stopped, 0 timed out, 0 dropped
+@4 obs
+|limit 3000
+|live 3000
+|running 3000
+|queued 0
+|started 3000
+|answered 0
+|lost 0
+|stopped 0
+|timed-out 0
+|dropped 0
+@6 obs
+|limit 3000
+|live 3000
+|running 0
+|queued 0
+|started 3000
+|answered 3000
+|lost 0
+|stopped 0
+|timed-out 0
+|dropped 0
+@done

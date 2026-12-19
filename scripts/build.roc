@@ -212,7 +212,13 @@ compile! = |target, dir, library| {
 	parent = Str.join_with(library.split_on("/").drop_last(1), "/")
 	Path.create_all!(Path.utf8(parent)) ? |error| "could not create ${parent}: ${Str.inspect(error)}"
 	step!(Cmd.new("swiftc").args(Build.swiftc_args(target, swift_sources!()?).map(OsStr.from_str)).cwd(Path.utf8(dir)), "swiftc -target ${target.swift} (the host, into ${dir})")?
-	objects = list!(dir)?.keep_if(|name| name.ends_with(".o"))
+	# SPIKE (spike/REPORT.md, stage C): the Zig layer, built for the same
+	# target and joined to the archive as one member archive (libtool merges
+	# a static library's members).
+	zig_target = if target.swift.starts_with("arm64") "aarch64-macos.15.0" else "x86_64-macos.15.0"
+	step!(Cmd.new("zig").args(["build", "-Doptimize=ReleaseFast", "-Dtarget=${zig_target}", "--prefix", "${root}/${dir}/zig"].map(OsStr.from_str)).cwd(Path.utf8("${root}/host/zig")), "zig build -Dtarget=${zig_target} (the Zig layer, into ${dir}/zig)")?
+	Path.copy!(Path.utf8("${root}/${dir}/zig/lib/libzl.a"), Path.utf8("${root}/${dir}/zl.a")) ? |error| "could not copy the Zig layer's archive: ${Str.inspect(error)}"
+	objects = list!(dir)?.keep_if(|name| name.ends_with(".o") or name.ends_with(".a"))
 	step!(Cmd.new("libtool").args(Build.libtool_args("${root}/${library}", objects).map(OsStr.from_str)).cwd(Path.utf8(dir)).env("ZERO_AR_DATE", "1"), "libtool -static -D (${objects.len().to_str()} objects)")
 }
 

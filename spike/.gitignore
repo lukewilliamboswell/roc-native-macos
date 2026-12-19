@@ -1,0 +1,16 @@
+# Build outputs and caches of the spike; sources, scripts, results and logs are kept.
+.zig-cache/
+zig-out*/
+*.o
+*.a
+*.dSYM/
+# zio is not copied here: vendor/zio is upstream c0a6b587 with zio-preempt.patch applied,
+# and zio-fork-scratch is a clone of the fork's head with the same patch.
+vendor/
+zio-fork-scratch/
+models/node_modules/
+# Built programs
+bench/bench-*
+real/app/workers-spike*
+swift/hazard-*
+swift/app

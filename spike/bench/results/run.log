@@ -1,0 +1,225 @@
+crawl    coro-ws n=1000               1/5
+crawl    coro-ws n=1000               2/5
+crawl    coro-ws n=1000               3/5
+crawl    coro-ws n=1000               4/5
+crawl    coro-ws n=1000               5/5
+crawl    coro-pinned n=1000           1/5
+crawl    coro-pinned n=1000           2/5
+crawl    coro-pinned n=1000           3/5
+crawl    coro-pinned n=1000           4/5
+crawl    coro-pinned n=1000           5/5
+crawl    thread n=1000                1/5
+crawl    thread n=1000                2/5
+crawl    thread n=1000                3/5
+crawl    thread n=1000                4/5
+crawl    thread n=1000                5/5
+crawl    coro-ws n=10000              1/5
+crawl    coro-ws n=10000              2/5
+crawl    coro-ws n=10000              3/5
+crawl    coro-ws n=10000              4/5
+crawl    coro-ws n=10000              5/5
+crawl    coro-pinned n=10000          1/5
+crawl    coro-pinned n=10000          2/5
+crawl    coro-pinned n=10000          3/5
+crawl    coro-pinned n=10000          4/5
+crawl    coro-pinned n=10000          5/5
+crawl    thread n=10000               1/5
+crawl    thread n=10000               2/5
+crawl    thread n=10000               3/5
+crawl    thread n=10000               4/5
+crawl    thread n=10000               5/5
+crawl    coro-ws n=100000             1/5
+crawl    coro-ws n=100000             2/5
+crawl    coro-ws n=100000             3/5
+crawl    coro-ws n=100000             4/5
+crawl    coro-ws n=100000             5/5
+crawl    coro-ws socket n=1000        1/5
+crawl    coro-ws socket n=1000        2/5
+crawl    coro-ws socket n=1000        3/5
+crawl    coro-ws socket n=1000        4/5
+crawl    coro-ws socket n=1000        5/5
+crawl    thread socket n=1000         1/5
+crawl    thread socket n=1000         2/5
+crawl    thread socket n=1000         3/5
+crawl    thread socket n=1000         4/5
+crawl    thread socket n=1000         5/5
+crawl    coro-ws socket n=7000        1/5
+crawl    coro-ws socket n=7000        2/5
+crawl    coro-ws socket n=7000        3/5
+crawl    coro-ws socket n=7000        4/5
+crawl    coro-ws socket n=7000        5/5
+crawl    coro-ws socket nofile=256    1/5
+crawl    coro-ws socket nofile=256    2/5
+crawl    coro-ws socket nofile=256    3/5
+crawl    coro-ws socket nofile=256    4/5
+crawl    coro-ws socket nofile=256    5/5
+wake     coro-ws executors=7          1/5
+wake     coro-ws executors=7          2/5
+wake     coro-ws executors=7          3/5
+wake     coro-ws executors=7          4/5
+wake     coro-ws executors=7          5/5
+wake     coro-ws executors=8          1/5
+wake     coro-ws executors=8          2/5
+wake     coro-ws executors=8          3/5
+wake     coro-ws executors=8          4/5
+wake     coro-ws executors=8          5/5
+wake     coro-ws executors=14         1/5
+wake     coro-ws executors=14         2/5
+wake     coro-ws executors=14         3/5
+wake     coro-ws executors=14         4/5
+wake     coro-ws executors=14         5/5
+wake     coro-pinned executors=14     1/5
+wake     coro-pinned executors=14     2/5
+wake     coro-pinned executors=14     3/5
+wake     coro-pinned executors=14     4/5
+wake     coro-pinned executors=14     5/5
+wake     thread                       1/5
+wake     thread                       2/5
+wake     thread                       3/5
+wake     thread                       4/5
+wake     thread                       5/5
+park     coro-ws                      1/5
+park     coro-ws                      2/5
+park     coro-ws                      3/5
+park     coro-ws                      4/5
+park     coro-ws                      5/5
+park     coro-pinned                  1/5
+park     coro-pinned                  2/5
+park     coro-pinned                  3/5
+park     coro-pinned                  4/5
+park     coro-pinned                  5/5
+park     thread                       1/5
+park     thread                       2/5
+park     thread                       3/5
+park     thread                       4/5
+park     thread                       5/5
+alloc    coro-ws by-thread            1/5
+alloc    coro-ws by-thread            2/5
+alloc    coro-ws by-thread            3/5
+alloc    coro-ws by-thread            4/5
+alloc    coro-ws by-thread            5/5
+alloc    coro-ws by-coroutine         1/5
+alloc    coro-ws by-coroutine         2/5
+alloc    coro-ws by-coroutine         3/5
+alloc    coro-ws by-coroutine         4/5
+alloc    coro-ws by-coroutine         5/5
+alloc    thread                       1/5
+alloc    thread                       2/5
+alloc    thread                       3/5
+alloc    thread                       4/5
+alloc    thread                       5/5
+handles  coro-ws                      1/5
+handles  coro-ws                      2/5
+handles  coro-ws                      3/5
+handles  coro-ws                      4/5
+handles  coro-ws                      5/5
+handles  coro-pinned                  1/5
+handles  coro-pinned                  2/5
+handles  coro-pinned                  3/5
+handles  coro-pinned                  4/5
+handles  coro-pinned                  5/5
+handles  thread                       1/5
+handles  thread                       2/5
+handles  thread                       3/5
+handles  thread                       4/5
+handles  thread                       5/5
+stop     coro-ws                      1/5
+stop     coro-ws                      2/5
+stop     coro-ws                      3/5
+stop     coro-ws                      4/5
+stop     coro-ws                      5/5
+stop     coro-pinned                  1/5
+stop     coro-pinned                  2/5
+stop     coro-pinned                  3/5
+stop     coro-pinned                  4/5
+stop     coro-pinned                  5/5
+stop     thread                       1/5
+stop     thread                       2/5
+stop     thread                       3/5
+stop     thread                       4/5
+stop     thread                       5/5
+startend coro-ws                      1/5
+startend coro-ws                      2/5
+startend coro-ws                      3/5
+startend coro-ws                      4/5
+startend coro-ws                      5/5
+startend thread                       1/5
+startend thread                       2/5
+startend thread                       3/5
+startend thread                       4/5
+startend thread                       5/5
+stack    coro-ws depth=1000           1/5
+stack    coro-ws depth=1000           2/5
+stack    coro-ws depth=1000           3/5
+stack    coro-ws depth=1000           4/5
+stack    coro-ws depth=1000           5/5
+stack    thread depth=1000            1/5
+stack    thread depth=1000            2/5
+stack    thread depth=1000            3/5
+stack    thread depth=1000            4/5
+stack    thread depth=1000            5/5
+stack    coro-ws depth=100000         1/5
+stack    coro-ws depth=100000         2/5
+stack    coro-ws depth=100000         3/5
+stack    coro-ws depth=100000         4/5
+stack    coro-ws depth=100000         5/5
+stack    thread depth=100000          1/5
+stack    thread depth=100000          2/5
+stack    thread depth=100000          3/5
+stack    thread depth=100000          4/5
+stack    thread depth=100000          5/5
+stack    coro-ws depth=400000         1/5
+stack    coro-ws depth=400000         2/5
+stack    coro-ws depth=400000         3/5
+stack    coro-ws depth=400000         4/5
+stack    coro-ws depth=400000         5/5
+stack    thread depth=400000          1/5
+stack    thread depth=400000          2/5
+stack    thread depth=400000          3/5
+stack    thread depth=400000          4/5
+stack    thread depth=400000          5/5
+stack    coro-ws depth=600000 (past 8 MiB) 1/5
+stack    coro-ws depth=600000 (past 8 MiB) 2/5
+stack    coro-ws depth=600000 (past 8 MiB) 3/5
+stack    coro-ws depth=600000 (past 8 MiB) 4/5
+stack    coro-ws depth=600000 (past 8 MiB) 5/5
+stack    thread depth=5000000 (past 64 MiB) 1/5
+stack    thread depth=5000000 (past 64 MiB) 2/5
+stack    thread depth=5000000 (past 64 MiB) 3/5
+stack    thread depth=5000000 (past 64 MiB) 4/5
+stack    thread depth=5000000 (past 64 MiB) 5/5
+stack    coro-ws 10000 x 64 MiB reserved 1/5
+stack    coro-ws 10000 x 64 MiB reserved 2/5
+stack    coro-ws 10000 x 64 MiB reserved 3/5
+stack    coro-ws 10000 x 64 MiB reserved 4/5
+stack    coro-ws 10000 x 64 MiB reserved 5/5
+stream   coro-ws                      1/5
+stream   coro-ws                      2/5
+stream   coro-ws                      3/5
+stream   coro-ws                      4/5
+stream   coro-ws                      5/5
+stream   thread                       1/5
+stream   thread                       2/5
+stream   thread                       3/5
+stream   thread                       4/5
+stream   thread                       5/5
+crossing stub                         1/5
+crossing stub                         2/5
+crossing stub                         3/5
+crossing stub                         4/5
+crossing stub                         5/5
+mixed    coro-ws executors=7          1/5
+mixed    coro-ws executors=7          2/5
+mixed    coro-ws executors=7          3/5
+mixed    coro-ws executors=7          4/5
+mixed    coro-ws executors=7          5/5
+mixed    coro-ws executors=14         1/5
+mixed    coro-ws executors=14         2/5
+mixed    coro-ws executors=14         3/5
+mixed    coro-ws executors=14         4/5
+mixed    coro-ws executors=14         5/5
+mixed    thread                       1/5
+mixed    thread                       2/5
+mixed    thread                       3/5
+mixed    thread                       4/5
+mixed    thread                       5/5

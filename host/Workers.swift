@@ -423,6 +423,95 @@ enum WorkerReply {
     case forgot
 }
 
+// MARK: - SPIKE: instances on coroutines (spike/REPORT.md, stage C)
+
+// The host's Zig layer (host/zig/src/zl.zig), called by symbol: the spike
+// adds no header, and each signature is integers and pointers only.
+@_silgen_name("zl_start") func zl_start(_ executors: UInt32, _ reserveKiB: UInt64) -> UInt8
+@_silgen_name("zl_spawn") func zl_spawn(_ entry: @convention(c) (UnsafeMutableRawPointer?) -> Void, _ context: UnsafeMutableRawPointer?) -> OpaquePointer?
+@_silgen_name("zl_cancel") func zl_cancel(_ task: OpaquePointer)
+@_silgen_name("zl_drop") func zl_drop(_ task: OpaquePointer)
+@_silgen_name("zl_sleep") func zl_sleep(_ ms: UInt64) -> UInt8
+@_silgen_name("zl_event_new") func zl_event_new() -> OpaquePointer?
+@_silgen_name("zl_event_free") func zl_event_free(_ event: OpaquePointer)
+@_silgen_name("zl_event_set") func zl_event_set(_ event: OpaquePointer)
+@_silgen_name("zl_event_reset") func zl_event_reset(_ event: OpaquePointer)
+@_silgen_name("zl_event_wait") func zl_event_wait(_ event: OpaquePointer) -> UInt8
+@_silgen_name("zl_stat") func zl_stat(_ which: UInt32) -> UInt64
+@_silgen_name("zl_pinned") func zl_pinned() -> UInt8
+
+/// The spike's switches, all from the environment:
+/// `ROC_SPIKE_CORO=1` runs each worker instance on a zio coroutine instead
+/// of a thread of its own (`ROC_SPIKE_EXECUTORS` threads run them, one a
+/// core but the main thread's by default; `ROC_SPIKE_RESERVE_KIB` is each
+/// coroutine's stack reservation, 64 MiB as a worker thread's today).
+/// `ROC_SPIKE_WAIT_MS=N` makes `open!` (a job's `Files.build!`) wait N ms
+/// before it answers: the waiting hosted effect. Either lifts the pool's
+/// limit of 64 and prints a `spike:` line a second.
+enum Spike {
+    private static let env = ProcessInfo.processInfo.environment
+    static let waitMs: UInt64 = env["ROC_SPIKE_WAIT_MS"].flatMap { UInt64($0) } ?? 0
+    static let on = env["ROC_SPIKE_CORO"] != nil || waitMs > 0
+    static let coroutines: Bool = {
+        guard env["ROC_SPIKE_CORO"] != nil else { return false }
+        let executors = env["ROC_SPIKE_EXECUTORS"].flatMap { UInt32($0) } ?? UInt32(max(1, ProcessInfo.processInfo.activeProcessorCount - 1))
+        let reserve = env["ROC_SPIKE_RESERVE_KIB"].flatMap { UInt64($0) } ?? UInt64(WorkerThread.stackBytes >> 10)
+        if zl_start(executors, reserve) == 0 { fatal("spike: the coroutine runtime did not start") }
+        fputs("spike: worker instances run on coroutines: \(executors) executor threads, \(zl_pinned() == 1 ? "pinned" : "work stealing"), \(reserve) KiB reserved a stack\n", __stderrp)
+        return true
+    }()
+
+    /// The waiting hosted effect. On a coroutine it parks the instance; on
+    /// a thread it blocks the thread, looking at the stop flag every 10 ms.
+    /// The caller checks the stop afterwards, with nothing live in a frame.
+    static func wait(_ context: UnsafeMutablePointer<WorkerContext>) {
+        guard waitMs > 0 else { return }
+        if coroutines {
+            pthread_setspecific(workerKey, nil)
+            _ = zl_sleep(waitMs)
+            pthread_setspecific(workerKey, context)
+        } else {
+            var left = waitMs
+            while left > 0, context.pointee.stop.pointee == 0 {
+                let slice = min(left, 10)
+                Thread.sleep(forTimeInterval: Double(slice) / 1000)
+                left -= slice
+            }
+        }
+    }
+
+    // The page's heartbeat: a 16 ms timer on the main run loop, and how
+    // late each tick was.
+    private static var beat: Timer? = nil
+    private static var last: UInt64 = 0
+    private static var late: [UInt64] = []
+    private static var worst: UInt64 = 0
+    private static var seconds = 0
+
+    static func startHeartbeat(_ summary: @escaping () -> String) {
+        guard on, beat == nil else { return }
+        last = UInt64(ProcessInfo.processInfo.systemUptime * 1e9)
+        let timer = Timer(timeInterval: 0.016, repeats: true) { _ in
+            let now = UInt64(ProcessInfo.processInfo.systemUptime * 1e9)
+            let gap = now - last
+            last = now
+            let over = gap > 16_000_000 ? (gap - 16_000_000) / 1000 : 0
+            late.append(over)
+            worst = max(worst, over)
+            if late.count >= 62 {
+                let sorted = late.sorted()
+                seconds += 1
+                fputs("spike: t=\(seconds)s tick late p50 \(sorted[sorted.count / 2]) us, p95 \(sorted[sorted.count * 95 / 100]) us, worst \(sorted.last!) us (worst ever \(worst) us); coroutines \(zlStat(2)) alive, \(zlStat(0)) parked (peak \(zlStat(1))), \(zlStat(5)) resumes on another thread; \(summary())\n", __stderrp)
+                late.removeAll(keepingCapacity: true)
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        beat = timer
+    }
+
+    private static func zlStat(_ which: UInt32) -> UInt64 { coroutines ? zl_stat(which) : 0 }
+}
+
 // MARK: - A worker thread and its instance
 
 /// One worker thread. The main thread posts it messages and may set its
@@ -442,6 +531,11 @@ final class WorkerThread {
     private var opened: [UInt64] = []
     private var outputLeft: UInt64 = 0
 
+    // SPIKE: the coroutine the instance runs on, and the event its mailbox
+    // waits at; both nil on a thread.
+    private var task: OpaquePointer? = nil
+    private var event: OpaquePointer? = nil
+
     /// The stack a worker thread runs Roc on: jobs recurse (the payload
     /// codec does, up to 128 levels of the app's data), and a secondary
     /// thread's default stack is 512 KiB. Reserved, not committed.
@@ -452,13 +546,25 @@ final class WorkerThread {
         self.reply = reply
         stopFlag = .allocate(capacity: 1)
         stopFlag.initialize(to: 0)
+        if Spike.coroutines {
+            // SPIKE: the instance's loop on a coroutine; it keeps the
+            // instance alive until the loop ends.
+            event = zl_event_new()
+            task = zl_spawn({ raw in Unmanaged<WorkerThread>.fromOpaque(raw!).takeRetainedValue().main() }, Unmanaged.passRetained(self).toOpaque())
+            if task == nil || event == nil { fatal("spike: the coroutine runtime refused worker \(seq)") }
+            return
+        }
         let thread = Thread { [self] in self.main() }
         thread.name = "roc worker \(seq)"
         thread.stackSize = WorkerThread.stackBytes
         thread.start()
     }
 
-    deinit { stopFlag.deallocate() }
+    deinit {
+        stopFlag.deallocate()
+        if let task { zl_drop(task) }
+        if let event { zl_event_free(event) }
+    }
 
     /// On the main thread: post a message.
     func send(_ message: WorkerMessage) {
@@ -466,6 +572,7 @@ final class WorkerThread {
         inbox.append(message)
         mailbox.signal()
         mailbox.unlock()
+        if let event { zl_event_set(event) }
     }
 
     /// On the main thread: stop this worker. A running job unwinds at its
@@ -474,9 +581,30 @@ final class WorkerThread {
     func stop() {
         stopFlag.pointee = 1
         send(.exit)
+        // SPIKE: a job parked in a hosted wait is woken to see the flag.
+        if let task { zl_cancel(task) }
     }
 
     private func take() -> WorkerMessage {
+        if let event {
+            // SPIKE: an idle instance parks its coroutine, not a thread.
+            // The lock is never held across the park, and the thread's key
+            // names the instance only while it runs: it is cleared for the
+            // wait and set again on whichever thread resumes it.
+            while true {
+                mailbox.lock()
+                if !inbox.isEmpty {
+                    let message = inbox.removeFirst()
+                    mailbox.unlock()
+                    return message
+                }
+                zl_event_reset(event)
+                mailbox.unlock()
+                pthread_setspecific(workerKey, nil)
+                _ = zl_event_wait(event)
+                pthread_setspecific(workerKey, context)
+            }
+        }
         mailbox.lock()
         while inbox.isEmpty { mailbox.wait() }
         let message = inbox.removeFirst()
@@ -736,6 +864,10 @@ enum RocHosted: RocHostedFunctions {
 
     static func hostedOpen(_ token: UInt64, _ name: RocList, _ mime: RocList, _ from: UInt64, _ start: UInt64, _ len: UInt64) -> UInt8 {
         let context = WorkerContext.job("Files.build!")
+        // SPIKE: the waiting hosted effect; the builder's handle is held by
+        // Roc while the job waits.
+        Spike.wait(context)
+        context.checkStop()
         let status = context.pointee.thread.open(token, String(decoding: name.bytes, as: UTF8.self), String(decoding: mime.bytes, as: UTF8.self), from, start, len)
         name.releaseBytes()
         mime.releaseBytes()
@@ -836,7 +968,7 @@ final class WorkPool {
     /// (roc-signals' default `maxWorkers`). `ROC_WORKERS` sets it, as does
     /// a spec's `(worker-pool N)` before the first job.
     var limit: Int = {
-        if let given = ProcessInfo.processInfo.environment["ROC_WORKERS"].flatMap({ Int($0) }), given >= 1 { return min(given, 64) }
+        if let given = ProcessInfo.processInfo.environment["ROC_WORKERS"].flatMap({ Int($0) }), given >= 1 { return min(given, Spike.on ? 100_000 : 64) }
         return max(1, min(8, ProcessInfo.processInfo.activeProcessorCount - 1))
     }()
 
@@ -972,6 +1104,7 @@ extension Host {
             DispatchQueue.main.async { self?.workerReplied(worker, reply) }
         }
         let slot = WorkerSlot(worker)
+        Spike.startHeartbeat { [weak self] in self?.work.summary ?? "" }
         work.slots.append(slot)
         trace("worker \(worker.seq): started (\(work.slots.count) of \(work.limit))")
         return slot

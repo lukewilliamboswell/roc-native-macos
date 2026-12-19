@@ -1,0 +1,8 @@
+RUN swiftc -target x86_64-apple-macos15.0 (the host, into build/host-x64mac)
+RUN zig build -Dtarget=x86_64-macos.15.0 (the Zig layer, into build/host-x64mac/zig)
+RUN libtool -static -D (35 objects)
+RUN swiftc -target x86_64-apple-macos15.0 (the host, into build/again-x64mac)
+RUN zig build -Dtarget=x86_64-macos.15.0 (the Zig layer, into build/again-x64mac/zig)
+RUN libtool -static -D (35 objects)
+build: the x64mac host is reproducible: both builds are sha256 2ec006368948764648524bdcfbfd4e83148c2b703b6d3186fea8f22e81d7a570; installed as platform/targets/x64mac/libhost.a, host fingerprint 290160af85ab8fefb1f9ef6f6875b618a91cf0f3e88dfe7d5341c0d2868a4590
+build: platform/targets/x64v1mac/libhost.a, a copy of platform/targets/x64mac/libhost.a

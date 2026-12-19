@@ -1,0 +1,8 @@
+.{
+    .name = .coro_only,
+    .version = "0.0.0",
+    .fingerprint = 0x73a7d303098dfe2a,
+    .minimum_zig_version = "0.17.0",
+    .dependencies = .{ .zio = .{ .path = "../vendor/zio" } },
+    .paths = .{""},
+}

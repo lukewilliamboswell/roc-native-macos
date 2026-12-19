@@ -1,0 +1,67 @@
+== 0 Swift -> Roc -> hosted -> park; object and defer alive
+   ws      exit 0
+           hazard=0 sched=work_stealing job0=answer:3,moved:1,unwound:0 flags=1,1,0,0,0,0,0,0
+   pinned  exit 0
+           hazard=0 sched=pinned job0=answer:2,moved:0,unwound:0 flags=1,1,0,0,0,0,0,0
+== 1 Thread.current, threadDictionary, pthread_self across a park
+   ws      exit 0
+           hazard=1 sched=work_stealing job0=answer:1,moved:1,unwound:0 flags=0,0,0,0,0,0,0,0
+   pinned  exit 0
+           hazard=1 sched=pinned job0=answer:14,moved:0,unwound:0 flags=0,0,0,0,0,0,0,0
+== 2 C thread-local address across a park
+   ws      exit 0
+           hazard=2 sched=work_stealing job0=answer:3,moved:1,unwound:0 flags=0,0,0,0,0,0,0,0
+   pinned  exit 0
+           hazard=2 sched=pinned job0=answer:6,moved:0,unwound:0 flags=0,0,0,0,0,0,0,0
+== 3 autorelease pool open across a park
+   ws      exit 0
+           hazard=3 sched=work_stealing job0=answer:1,moved:1,unwound:0 flags=0,0,0,0,0,0,0,0
+   pinned  exit 0
+           hazard=3 sched=pinned job0=answer:2,moved:0,unwound:0 flags=1,0,0,0,0,0,0,0
+== 4 two jobs on one thread, pools open across parks, popped out of order  [JOBS=2 EXECUTORS=1]
+   ws      killed: SIGABRT
+           objc[49028]: Invalid or prematurely-freed autorelease pool 0x9b8c11048. Set a breakpoint on objc_autoreleasePoolInvalid to debug. 
+           objc[49028]: Invalid autorelease pools are a fatal error
+   pinned  killed: SIGABRT
+           objc[49033]: Invalid or prematurely-freed autorelease pool 0x7b7402048. Set a breakpoint on objc_autoreleasePoolInvalid to debug. 
+           objc[49033]: Invalid autorelease pools are a fatal error
+== 5 os_unfair_lock held across a park
+   ws      killed: SIGKILL (libplatform ends a process that misuses os_unfair_lock)
+           
+   pinned  exit 0
+           hazard=5 sched=pinned job0=answer:2,moved:0,unwound:0 flags=0,0,0,0,0,0,0,0
+== 6 os_unfair_lock held by a parked job, taken by another on its thread  [JOBS=2 EXECUTORS=1]
+   ws      killed: SIGKILL (libplatform ends a process that misuses os_unfair_lock)
+           
+   pinned  killed: SIGKILL (libplatform ends a process that misuses os_unfair_lock)
+           
+== 7 exclusive access to a class property open across a park
+   ws      killed: SIGABRT
+           
+   pinned  exit 0
+           hazard=7 sched=pinned job0=answer:6,moved:0,unwound:0 flags=0,0,0,0,0,0,0,0
+== 8 two jobs on one thread, accesses begun and ended out of order  [JOBS=2 EXECUTORS=1]
+   ws      exit 0
+           hazard=8 sched=work_stealing job0=answer:1,moved:0,unwound:0 job1=answer:2,moved:0,unwound:0 flags=0,0,1,1,1,0,0,0
+   pinned  exit 0
+           hazard=8 sched=pinned job0=answer:1,moved:0,unwound:0 job1=answer:2,moved:0,unwound:0 flags=0,0,1,1,1,0,0,0
+== 9 stopped while parked, jump point below the Swift frame  [STOP_MS=200]
+   ws      exit 0
+           hazard=9 sched=work_stealing job0=answer:0,moved:0,unwound:1 flags=0,0,1,0,0,0,0,0
+   pinned  exit 0
+           hazard=9 sched=pinned job0=answer:0,moved:0,unwound:1 flags=0,0,1,0,0,0,0,0
+== 10 stopped inside Roc, jump point above the Swift frame  [STOP_MS=200]
+   ws      exit 0
+           hazard=10 sched=work_stealing job0=answer:2,moved:0,unwound:1 flags=1,1,1,0,0,0,0,0
+   pinned  exit 0
+           hazard=10 sched=pinned job0=answer:2,moved:0,unwound:1 flags=1,1,1,0,0,0,0,0
+== 11 Swift recursion 40,000 deep past the committed stack, then a park
+   ws      exit 0
+           hazard=11 sched=work_stealing job0=answer:40001,moved:1,unwound:0 flags=0,0,0,0,0,0,0,0
+   pinned  exit 0
+           hazard=11 sched=pinned job0=answer:40000,moved:0,unwound:0 flags=0,0,0,0,0,0,0,0
+== 12 a 2 MiB C frame (stack probe) past the committed stack, then a park
+   ws      exit 0
+           hazard=12 sched=work_stealing job0=answer:3,moved:0,unwound:0 flags=0,0,0,0,0,0,0,0
+   pinned  exit 0
+           hazard=12 sched=pinned job0=answer:3,moved:0,unwound:0 flags=0,0,0,0,0,0,0,0

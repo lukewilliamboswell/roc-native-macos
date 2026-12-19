@@ -1,0 +1,114 @@
+diff --git a/src/runtime.zig b/src/runtime.zig
+index c9f0aac..5ac71ec 100644
+--- a/src/runtime.zig
++++ b/src/runtime.zig
+@@ -1456,6 +1456,8 @@ pub const Executor = struct {
+     const TaskCleanup = union(enum) {
+         none,
+         reschedule: *AnyTask,
++        /// SPIKE FORK: see AnyTask.YieldMode.reschedule_behind.
++        reschedule_behind: *AnyTask,
+         park: *AnyTask,
+         finish: *AnyTask,
+     };
+@@ -1472,6 +1474,14 @@ pub const Executor = struct {
+                 self.pending_cleanup = .none;
+                 self.scheduleTaskLocal(task);
+             },
++            .reschedule_behind => |task| {
++                // SPIKE FORK: behind the tasks other threads woke while this
++                // one ran; the run loop refills the ring from this queue
++                // before it runs anything, because the tick was expired.
++                self.pending_cleanup = .none;
++                if (task == &self.main_task) return;
++                self.run_queue.overflow.push(&task.awaitable.wait_node);
++            },
+             .park => |task| {
+                 self.pending_cleanup = .none;
+                 // Context is now saved — safe to make the task wakeable.
+@@ -1697,6 +1707,46 @@ pub fn yield() Cancelable!void {
+     return task.yieldFrom(exec, .reschedule, .allow_cancel);
+ }
+ 
++/// SPIKE FORK (roc-native-macos spike/REPORT.md, "Preemption"): a yield that
++/// always reaches the run loop. `yield()` returns at once when the local run
++/// queue is empty and tick budget is left, without looking at tasks woken
++/// from other threads, timers or I/O; a preempted task must let the loop see
++/// those. Returns error.Canceled if the task was canceled.
++pub fn yieldThroughLoop() Cancelable!void {
++    const exec = getCurrentExecutorOrNull() orelse {
++        os.thread.yield();
++        return;
++    };
++    const task = exec.current_task orelse {
++        os.thread.yield();
++        return;
++    };
++    return task.yieldFrom(exec, .reschedule, .allow_cancel);
++}
++
++/// SPIKE FORK: the yield of a task preempted at the end of a time slice.
++/// The tick is expired, so the run loop polls timers, I/O and the tasks
++/// other threads woke before it picks again, and the task itself is queued
++/// behind them (`.reschedule_behind`): what woke while it computed runs
++/// first. With `yield()` or `yieldThroughLoop()` the loop finds the task
++/// alone on its ring and runs it again at once, for up to a whole tick
++/// budget of slices.
++///
++/// Not a cancellation point: the task did not ask to wait, so a cancel that
++/// arrives while it is queued stays pending for its next real suspension.
++pub fn yieldBehind() void {
++    const exec = getCurrentExecutorOrNull() orelse {
++        os.thread.yield();
++        return;
++    };
++    const task = exec.current_task orelse {
++        os.thread.yield();
++        return;
++    };
++    exec.tick_expired = true;
++    task.yieldFrom(exec, .reschedule_behind, .no_cancel);
++}
++
+ /// Cooperatively yield, but only if enough other tasks are waiting (a cheap
+ /// fairness check for long CPU-bound loops that would otherwise hog the
+ /// executor). Returns error.Canceled if the task was canceled. No-op if called
+diff --git a/src/task.zig b/src/task.zig
+index 9928f6e..b8cfe3b 100644
+--- a/src/task.zig
++++ b/src/task.zig
+@@ -345,7 +345,10 @@ pub const AnyTask = struct {
+         return &self.getRuntime().thread_pool;
+     }
+ 
+-    pub const YieldMode = enum { park, reschedule };
++    /// SPIKE FORK: `.reschedule_behind` is `.reschedule` for a task preempted
++    /// at the end of a time slice: it goes to the back of the overflow queue,
++    /// behind every task woken while it ran, instead of onto the local ring.
++    pub const YieldMode = enum { park, reschedule, reschedule_behind };
+ 
+     /// Cooperatively yield control to other tasks.
+     ///
+@@ -381,6 +384,7 @@ pub const AnyTask = struct {
+         executor.pending_cleanup = switch (mode) {
+             .park => .{ .park = self },
+             .reschedule => .{ .reschedule = self },
++            .reschedule_behind => .{ .reschedule_behind = self },
+         };
+ 
+         if (self == &executor.main_task) {
+diff --git a/src/zio.zig b/src/zio.zig
+index 889aeca..4dbcf3e 100644
+--- a/src/zio.zig
++++ b/src/zio.zig
+@@ -23,6 +23,10 @@ pub const spawn = runtime.spawn;
+ pub const spawnInto = runtime.spawnInto;
+ pub const spawnBlocking = runtime.spawnBlocking;
+ pub const yield = runtime.yield;
++/// SPIKE FORK: see runtime.yieldThroughLoop.
++pub const yieldThroughLoop = runtime.yieldThroughLoop;
++/// SPIKE FORK: see runtime.yieldBehind.
++pub const yieldBehind = runtime.yieldBehind;
+ pub const maybeYield = runtime.maybeYield;
+ pub const sleep = runtime.sleep;
+ pub const now = runtime.now;

@@ -1,0 +1,100 @@
+quint 0.35.0
+
+== the model
+typecheck: ok
+tests: 46 passing (2341ms)
+simulation: [ok] No violation found (3677ms at 1360 traces/second).
+
+== the logs
+ok traces/crawl-coro.log: script: 2400 lines accepted, 200 job indexes, 0 slots, 8 threads, at most 6 running at once; settled, quiescent
+  admit=400 finished=400 finished_done=200 finished_stopped=200 index_reused=200 park=400 resume=400 resume_of_stopped_parked_job=200 resume_on_other_thread=206 stop_requested=200 stop_while_parked=200 stopped=200 submit=400
+  wrote 2 modules (generated/trace_crawl_coro_NNN.qnt): lines 1 to 2400, at most 2000 steps in one
+  quint: traceTest passed in 2 of 2 chunks, lines 1 to 2400 (the whole log) (13.0 s)
+ok traces/crawl-socket-coro.log: script: 6000 lines accepted, 200 job indexes, 200 slots, 8 threads, at most 4 running at once; settled, quiescent
+  admit=400 drop=400 finished=400 finished_done=200 finished_stopped=200 index_reused=200 mint=400 park=1200 park_after_stop_requested=200 release=400 resume=1200 resume_of_stopped_parked_job=400 resume_on_other_thread=207 stop_requested=200 stop_while_parked=200 stopped=200 submit=400 use=400 use_end=400
+  wrote 6 modules (generated/trace_crawl_socket_coro_NNN.qnt): lines 1 to 6000, at most 1169 steps in one
+  quint: traceTest passed in 6 of 6 chunks, lines 1 to 6000 (the whole log) (58.7 s)
+ok traces/crawl-socket-thread.log: script: 5200 lines accepted, 200 job indexes, 200 slots, 401 threads, at most 8 running at once; settled, quiescent
+  admit=400 drop=400 finished=400 finished_done=200 finished_stopped=200 index_reused=200 mint=400 park=800 release=400 resume=800 resume_of_stopped_parked_job=200 stop_requested=200 stop_while_parked=200 stopped=200 submit=400 use=400 use_end=400
+  wrote 6 modules (generated/trace_crawl_socket_thread_NNN.qnt): lines 1 to 5200, at most 1169 steps in one
+  quint: traceTest passed in 6 of 6 chunks, lines 1 to 5200 (the whole log) (51.1 s)
+ok traces/crawl-thread.log: script: 2400 lines accepted, 200 job indexes, 0 slots, 401 threads, at most 5 running at once; settled, quiescent
+  admit=400 finished=400 finished_done=200 finished_stopped=200 index_reused=200 park=400 resume=400 resume_of_stopped_parked_job=200 stop_requested=200 stop_while_parked=200 stopped=200 submit=400
+  wrote 2 modules (generated/trace_crawl_thread_NNN.qnt): lines 1 to 2400, at most 2000 steps in one
+  quint: traceTest passed in 2 of 2 chunks, lines 1 to 2400 (the whole log) (12.6 s)
+ok traces/handles-coro.log: script: 58521 lines accepted, 200 job indexes, 900 slots, 8 threads, at most 7 running at once; settled, quiescent
+  admit=1207 drop=16800 faulted=100 finished=1207 finished_done=1107 finished_faulted=100 index_reused=1007 mint=16800 park=1200 refuse=400 release=16800 resume=1200 resume_on_other_thread=291 submit=1207 use=800 use_end=800
+ok traces/handles-small-coro.log: script: 4841 lines accepted, 40 job indexes, 320 slots, 8 threads, at most 4 running at once; settled, quiescent
+  admit=287 drop=1020 faulted=40 finished=287 finished_done=247 finished_faulted=40 index_reused=247 mint=1020 park=240 refuse=80 release=1020 resume=240 resume_on_other_thread=55 submit=287 use=160 use_end=160
+  wrote 4 modules (generated/trace_handles_small_coro_NNN.qnt): lines 1 to 4841, at most 2000 steps in one
+  quint: traceTest passed in 4 of 4 chunks, lines 1 to 4841 (the whole log) (21.4 s)
+ok traces/handles-small-thread.log: script: 4761 lines accepted, 40 job indexes, 320 slots, 288 threads, at most 3 running at once; settled, quiescent
+  admit=287 drop=1020 faulted=40 finished=287 finished_done=247 finished_faulted=40 index_reused=247 mint=1020 park=200 refuse=80 release=1020 resume=200 submit=287 use=160 use_end=160
+  wrote 4 modules (generated/trace_handles_small_thread_NNN.qnt): lines 1 to 4761, at most 2000 steps in one
+  quint: traceTest passed in 4 of 4 chunks, lines 1 to 4761 (the whole log) (21.5 s)
+ok traces/handles-thread.log: script: 58121 lines accepted, 200 job indexes, 900 slots, 1208 threads, at most 12 running at once; settled, quiescent
+  admit=1207 drop=16800 faulted=100 finished=1207 finished_done=1107 finished_faulted=100 index_reused=1007 mint=16800 park=1000 refuse=400 release=16800 resume=1000 submit=1207 use=800 use_end=800
+ok traces/preempt-coro.log: script: 5685 lines accepted, 6 job indexes, 24 slots, 3 threads, at most 2 running at once; settled, quiescent
+  admit=29 drop=56 finished=29 finished_done=23 finished_stopped=6 index_reused=23 mint=56 park=32 preempt=2645 preempt_signal=2499 preempt_slice=146 release=56 resume=2677 resume_after_preempt=2645 resume_after_preempt_on_other_thread=10 resume_of_stopped_preempted_job=5 resume_on_other_thread=6 stop_requested=6 stop_while_preempted=5 stop_while_running=1 stopped=6 submit=29 use=32 use_end=32
+  wrote 3 modules (generated/trace_preempt_coro_NNN.qnt): lines 1 to 5685, at most 2000 steps in one
+  quint: traceTest passed in 3 of 3 chunks, lines 1 to 5685 (the whole log) (11.9 s)
+ok traces/stop-coro.log: script: 8491 lines accepted, 200 job indexes, 800 slots, 8 threads, at most 7 running at once; settled, quiescent
+  admit=421 drop=1600 drop_from_outside=800 drop_with_operation_in_flight=200 finished=421 finished_done=7 finished_stopped=414 index_reused=221 mint=1600 operation_ended_on_dropped_handle=200 park=400 release=1600 release_from_outside=600 resume=400 resume_of_stopped_parked_job=400 resume_on_other_thread=335 stop_requested=414 stop_while_parked=400 stop_while_running=14 stopped=414 submit=421 use=400 use_end=400
+  wrote 21 modules (generated/trace_stop_coro_NNN.qnt): lines 1 to 8491, at most 784 steps in one
+  quint: traceTest passed in 21 of 21 chunks, lines 1 to 8491 (the whole log) (232.4 s)
+ok traces/stop-thread.log: script: 8491 lines accepted, 200 job indexes, 800 slots, 422 threads, at most 181 running at once; settled, quiescent
+  admit=421 drop=1600 drop_from_outside=800 drop_with_operation_in_flight=200 finished=421 finished_done=7 finished_stopped=414 index_reused=221 mint=1600 operation_ended_on_dropped_handle=200 park=400 release=1600 release_from_outside=600 resume=400 resume_of_stopped_parked_job=400 stop_requested=414 stop_while_parked=400 stop_while_running=14 stopped=414 submit=421 use=400 use_end=400
+  wrote 21 modules (generated/trace_stop_thread_NNN.qnt): lines 1 to 8491, at most 796 steps in one
+  quint: traceTest passed in 21 of 21 chunks, lines 1 to 8491 (the whole log) (225.5 s)
+ok traces/synthetic-preempt.log: script: 21 lines accepted, 2 job indexes, 1 slots, 3 threads, at most 2 running at once; settled, quiescent
+  admit=2 drop=1 finished=2 finished_done=1 finished_stopped=1 mint=1 park=1 preempt=3 preempt_signal=2 preempt_slice=1 release=1 resume=4 resume_after_preempt=3 resume_after_preempt_on_other_thread=2 resume_of_stopped_preempted_job=1 resume_on_other_thread=1 stop_requested=1 stop_while_preempted=1 stopped=1 submit=2 use=1 use_end=1
+  wrote 1 module (generated/trace_synthetic_preempt_NNN.qnt): lines 1 to 21, at most 21 steps in one
+  quint: traceTest passed in 1 of 1 chunks, lines 1 to 21 (the whole log) (1.2 s)
+ok traces/wake-coro.log: script: 1367 lines accepted, 216 job indexes, 0 slots, 8 threads, at most 7 running at once; settled, quiescent
+  admit=216 finished=216 finished_done=209 finished_stopped=7 park=235 resume=235 resume_on_other_thread=180 stop_requested=7 stop_while_running=7 stopped=7 submit=216 wake=235
+  wrote 1 module (generated/trace_wake_coro_NNN.qnt): lines 1 to 1367, at most 1367 steps in one
+  quint: traceTest passed in 1 of 1 chunks, lines 1 to 1367 (the whole log) (6.1 s)
+ok traces/wake-pinned.log: script: 1367 lines accepted, 216 job indexes, 0 slots, 8 threads, at most 7 running at once; settled, quiescent
+  admit=216 finished=216 finished_done=209 finished_stopped=7 park=235 resume=235 stop_requested=7 stop_while_running=7 stopped=7 submit=216 wake=235
+  wrote 1 module (generated/trace_wake_pinned_NNN.qnt): lines 1 to 1367, at most 1367 steps in one
+  quint: traceTest passed in 1 of 1 chunks, lines 1 to 1367 (the whole log) (6.2 s)
+ok traces/wake-thread.log: script: 1367 lines accepted, 216 job indexes, 0 slots, 217 threads, at most 8 running at once; settled, quiescent
+  admit=216 finished=216 finished_done=209 finished_stopped=7 park=235 resume=235 stop_requested=7 stop_while_running=7 stopped=7 submit=216 wake=235
+  wrote 1 module (generated/trace_wake_thread_NNN.qnt): lines 1 to 1367, at most 1367 steps in one
+  quint: traceTest passed in 1 of 1 chunks, lines 1 to 1367 (the whole log) (6.1 s)
+./check.sh: line 140: i: command not found
+
+== teeth: a changed log is rejected, by the script and by Quint, at one line
+ok lost-wake: both reject line 4: resume of job 0, parked at its gate (Gate), with no wake logged and no stop requested
+ok double-release: both reject line 1815: release of slot 16 generation 1, which is free at generation 1: a second release, or one with no drop
+ok two-threads: both reject line 6: park (Sleep) by job 0 on thread 1, but the job runs on thread 2: its stack is on two threads
+ok unasked-stop: both reject line 1678: job 0 says it stopped, but no stop was requested
+ok use-after-release: both reject line 9: use by job 0 of slot 0 generation 1, which is free at generation 1: a use of a handle that is not live
+ok leaked-heap: both reject line 602: invEndedLeavesNothing: job 4 is finished and left 3 allocations
+ok lost-resume-synthetic-preempt: both reject line 7: use by job 0, which is preempted (Signal), not running
+ok preempt-thread-synthetic-preempt: both reject line 5: preempt (Signal) by job 0 on thread 1, but the job runs on thread 2: its stack is on two threads
+ok preempt-under-use-synthetic-preempt: both reject line 9: preempt of job 0 with an operation in flight on slot 0
+ok lost-resume-preempt-coro: both reject line 33: preempt (Signal) by job 1, which is preempted (Signal), not running
+ok preempt-thread-preempt-coro: both reject line 28: preempt (Signal) by job 1 on thread 1, but the job runs on thread 2: its stack is on two threads
+ok preempt-under-use-preempt-coro: both reject line 4975: preempt of job 0 with an operation in flight on slot 0
+
+== summary
+log                         lines  script    quint
+crawl-coro                   2400  accepted  whole log, 2 of 2 chunks, 13.0 s
+crawl-socket-coro            6000  accepted  whole log, 6 of 6 chunks, 58.7 s
+crawl-socket-thread          5200  accepted  whole log, 6 of 6 chunks, 51.1 s
+crawl-thread                 2400  accepted  whole log, 2 of 2 chunks, 12.6 s
+handles-coro                58521  accepted  not run (script only)
+handles-small-coro           4841  accepted  whole log, 4 of 4 chunks, 21.4 s
+handles-small-thread         4761  accepted  whole log, 4 of 4 chunks, 21.5 s
+handles-thread              58121  accepted  not run (script only)
+preempt-coro                 5685  accepted  whole log, 3 of 3 chunks, 11.9 s
+stop-coro                    8491  accepted  whole log, 21 of 21 chunks, 232.4 s
+stop-thread                  8491  accepted  whole log, 21 of 21 chunks, 225.5 s
+synthetic-preempt              21  accepted  whole log, 1 of 1 chunks, 1.2 s
+wake-coro                    1367  accepted  whole log, 1 of 1 chunks, 6.1 s
+wake-pinned                  1367  accepted  whole log, 1 of 1 chunks, 6.2 s
+wake-thread                  1367  accepted  whole log, 1 of 1 chunks, 6.1 s
+
+check: ok
+check exit=0

@@ -53,6 +53,390 @@
       "evidence": "The C library, libdispatch, libplatform, the Blocks runtime and libcommonCrypto, which macOS links as one umbrella library at /usr/lib/libSystem.B.dylib (man 3 intro; apple-oss-distributions/Libc, libdispatch, libplatform, CommonCrypto).",
       "symbols": [
         {
+          "name": "___divti3",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_exp",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "___getdirentries64",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "___ulock_wait2",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_accept",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_bind",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_chdir",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_clock_getres",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_clock_gettime",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_connect",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_faccessat",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_fchdir",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_fchmod",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_fchmodat",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_fchown",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_fchownat",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_fcntl",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_fcopyfile",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_fdatasync",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_flock",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_freeaddrinfo",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_fstat",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source",
+          "only": ["arm64-macos"]
+        },
+        {
+          "name": "_fstat$INODE64",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source",
+          "only": ["x86_64-macos"]
+        },
+        {
+          "name": "_fstatat",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source",
+          "only": ["arm64-macos"]
+        },
+        {
+          "name": "_fstatat$INODE64",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source",
+          "only": ["x86_64-macos"]
+        },
+        {
+          "name": "_fsync",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_ftruncate",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_futimens",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_getaddrinfo",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_getcwd",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_getsockname",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_getsockopt",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_if_nametoindex",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_ioctl",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_isatty",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_kevent",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_kill",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_kqueue",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_linkat",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_listen",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_lseek",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_mkdirat",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_nanosleep",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_open",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_pipe",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_poll",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_posix_spawn",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_posix_spawn_file_actions_addchdir_np",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_posix_spawn_file_actions_addclose",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_posix_spawn_file_actions_adddup2",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_posix_spawn_file_actions_addfchdir_np",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_posix_spawn_file_actions_addinherit_np",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_posix_spawn_file_actions_destroy",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_posix_spawn_file_actions_init",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_posix_spawnattr_destroy",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_posix_spawnattr_init",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_posix_spawnattr_setflags",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_posix_spawnattr_setpgroup",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_preadv",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_pthread_attr_destroy",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_pthread_attr_init",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_pthread_attr_setguardsize",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_pthread_attr_setstacksize",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_pthread_create",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_pthread_detach",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_pthread_join",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_pthread_kill",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_pthread_self",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_pwrite",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_pwritev",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_raise",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_readlinkat",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_readv",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_recv",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_recvfrom",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_recvmsg",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_renameat",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_renameatx_np",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_sched_yield",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_send",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_sendfile",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_sendmsg",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_sendto",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_setsockopt",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_shutdown",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_sigaction",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_sigaltstack",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_socket",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_socketpair",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_symlinkat",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_unlinkat",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_utimensat",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_wait4",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_waitpid",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
+          "name": "_writev",
+          "evidence": "SPIKE, unreviewed: referenced by the Zig layer (zio's runtime); evidence still to be written from its man page or apple-oss-distributions source"
+        },
+        {
           "name": "_CC_SHA256_Final",
           "evidence": "CC_SHA256_Final, CommonCrypto (apple-oss-distributions/CommonCrypto, include/CommonDigest.h), re-exported by libSystem"
         },
