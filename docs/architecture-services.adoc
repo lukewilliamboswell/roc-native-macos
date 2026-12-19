@@ -3,7 +3,9 @@
 :audience: contributor
 
 Contributors can read how the host runs effect jobs and worker tasks,
-and how it hands apps assets, files and typed ports.
+and how it hands apps assets, files and typed ports. The services share
+the dispatch and answer paths in
+xref:architecture.adoc#effects-and-threads[Effects and threads].
 
 [#assets]
 == Assets
@@ -204,7 +206,7 @@ flowchart LR
     Pool -- "JobOrder: bytes + FileEntry" --> W1["worker thread 1: instance, heap, handle table"]
     Pool -- "JobOrder" --> W2["worker thread 2 …"]
     W1 -- "JobOutcome: answer bytes + FileEntry, or a fault" --> Pool
-    Pool -- "result tag 10 / 11 / 7 through Host.send" --> Page
+    Pool -- "result tag 10 / 11 / 7 through Host.answer" --> Page
 ....
 
 === Instances, heaps and threads
@@ -238,9 +240,9 @@ mints its own handles for those files on its thread. The answer,
 `n:u32 (token:u64)*n output:rest`, is copied out, the instance's tokens
 resolved to `FileEntry` values, and the Roc list released, all on the
 worker thread; the main thread gets bytes and `FileEntry` values and mints
-the page's handles when it delivers result tag 10 through
-`roc_engine_files` on the effect node (with no files, through
-`roc_engine_event`). When the page has no free slots for an answer's files
+the page's handles when it calls `Host.answer` with result tag 10.
+The form that carries handles calls `roc_engine_files`. The byte-only
+form calls `roc_engine_event`. When the page has no free slots for an answer's files
 the job is `WorkLost(ResourceLimit)` and nothing is minted.
 
 Each worker thread has a 64 MiB stack (reserved, not committed): a job

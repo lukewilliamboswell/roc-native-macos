@@ -9,7 +9,10 @@
 import AppKit
 
 final class AudioSurfaceSource: SurfaceSource {
-    enum Kind { case waveform, left, right, bands, level, bass, mids, treble }
+    enum Kind {
+        case waveform, left, right, bands, level, bass, mids, treble
+        static let all: [Kind] = [.waveform, .left, .right, .bands, .level, .bass, .mids, .treble]
+    }
     let name: String
     private let kind: Kind
     private weak var audio: AudioService?
@@ -90,27 +93,5 @@ final class AudioSurfaceSource: SurfaceSource {
         }
         shownAt = at
         return shown
-    }
-}
-
-enum AudioSurfaceSources {
-    static let names = ["audio.waveform", "audio.left", "audio.right", "audio.bands", "audio.level", "audio.bass", "audio.mids", "audio.treble"]
-
-    /// Register the sources for `audio` (when the host starts).
-    static func register(_ audio: AudioService, in registry: SurfaceSources = .shared) {
-        for kind in [AudioSurfaceSource.Kind.waveform, .left, .right, .bands, .level, .bass, .mids, .treble] {
-            registry.register(AudioSurfaceSource(kind, audio: audio))
-        }
-    }
-
-    /// Unregister them (at quit and reload).
-    static func unregister(in registry: SurfaceSources = .shared) {
-        for name in names { registry.unregister(name) }
-    }
-
-    /// The transport moved without new measurements (a pause, a seek, a
-    /// replacement): on-demand surfaces that read the sources redraw.
-    static func changed(in registry: SurfaceSources = .shared) {
-        for name in names { registry.changed(name) }
     }
 }

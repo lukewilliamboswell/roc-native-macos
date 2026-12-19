@@ -2,8 +2,8 @@
 :form: how-to
 :audience: contributor
 
-Contributors can follow these steps to change the Swift host or add a
-look to the platform.
+Contributors can follow these steps to change the Swift host, add a
+service or add a look to the platform.
 
 [#change-the-host]
 == Change the host
@@ -38,6 +38,29 @@ To add a host setting, add a field and parse it in `host/core/Settings.swift`.
 Add a case in `host/tests/SettingsTests.swift` that constructs settings from
 a literal environment and checks the default and override. Read the field
 from `Settings.current` in the subsystem that uses it.
+
+[#add-a-service]
+== Add a service
+// stage: host-tests
+
+. Implement `ServiceHandler` next to the native implementation. Give it
+  the request kinds it owns and decode the request's operands in `start`.
+. Register the factory in `ServiceRegistry`. Arrange its cancel and
+  teardown order around any dependency on another service.
+. Implement `cancel` for requests that are still in flight. Remove the
+  request from tracking before stopping the native work, so a late
+  completion finds nothing to answer. Release remaining work in `teardown`.
+. Return to the main thread before calling `Host.answer`. Pass
+  `last: false` for intermediate values such as progress reports and
+  `last: true` for a terminal result. Use the overload for file handles
+  if the answer carries newly minted handles.
+. Implement `holds` if a spec should answer the request itself, and
+  `specStep` for any setup or step verbs that belong to the service.
+  Return `.next` for successful setup or `.failed` with the reason to
+  stop before mount. Add the corresponding grammar to the tool when
+  introducing a verb.
+  See xref:architecture.adoc#effects-and-threads[Effects and threads] and
+  xref:specs.adoc[Write a spec].
 
 [#styling]
 == Add a look

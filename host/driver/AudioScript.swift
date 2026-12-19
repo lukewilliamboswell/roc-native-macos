@@ -3,30 +3,24 @@
 
 import AppKit
 
-extension Host {
+extension AudioService {
     /// The audio steps and expectations; nil for a verb that is not one.
     /// Each expectation prints its report as `name value` lines.
-    func audioStep(_ line: SpecSteps.Line) -> Performed? {
+    func specStep(_ line: SpecSteps.Line, host: Host) -> Host.Performed? {
+        guard line.k > 0 || line.verb == "audio-clock" else { return nil }
         let f = line.fields
         func report(_ pairs: [(String, String)]) {
-            emit("@\(line.k) obs")
-            for (name, value) in pairs { emit("|\(name) \(SpecSteps.escape(value))") }
+            host.emit("@\(line.k) obs")
+            for (name, value) in pairs { host.emit("|\(name) \(SpecSteps.escape(value))") }
         }
         switch line.verb {
-        case "render":
-            guard audio.manual else { return .failed("render needs (audio-clock manual) in the spec's setup", nil) }
+        case "audio-clock" where line.k == 0:
+            // The playback session renders offline at 48 kHz.
+            manual = true
+        case "render" where line.k > 0:
+            guard manual else { return .failed("render needs (audio-clock manual) in the spec's setup", nil) }
             guard let ms = Int(f.first ?? ""), ms > 0 else { return .failed("render needs milliseconds", nil) }
-            audio.render(ms: ms)
-        case "slide":
-            // The slider moved to a value, as a drag ending there would leave it.
-            let (parts, rest) = Host.locator(f)
-            let found = locate(parts)
-            guard found.nodes.count == 1, let s = found.nodes[0].view as? NSSlider else {
-                return .failed("found \(found.nodes.isEmpty ? "no" : "\(found.nodes.count) of") \(Host.describe(parts)), looking for a slider; a step acts on exactly one", found)
-            }
-            guard let value = Double(rest.first ?? "") else { return .failed("slide needs a value", nil) }
-            s.doubleValue = value
-            slid(s)
+            render(ms: ms)
         case "require-av-timing":
             // The rest plays to the real output and draws at the display's
             // pace, so it is judged only when ROC_AV_TIMING=1 asks for it.
@@ -37,41 +31,41 @@ extension Host {
             AVTiming.shared.mark()
         case "av-timing":
             let lines = AVTiming.shared.summary()
-            for l in lines { say("av-timing: \(l)") }
-            emit("@\(line.k) obs")
-            for l in lines { emit("|\(SpecSteps.escape(l))") }
+            for l in lines { host.say("av-timing: \(l)") }
+            host.emit("@\(line.k) obs")
+            for l in lines { host.emit("|\(SpecSteps.escape(l))") }
         case "stall-analysis":
-            audio.analysis.setStalled(f.first == "true")
+            analysis.setStalled(f.first == "true")
         case "audio-status":
-            report([("state", audio.state.rawValue), ("position", "\(audio.ms(audio.frame()))"), ("duration", "\(audio.ms(audio.durationFrames))"), ("track", "\(audio.track)"), ("ended", "\(audio.endings)"), ("analysis", "\(audio.analysis.isRunning)")])
+            report([("state", state.rawValue), ("position", "\(ms(frame()))"), ("duration", "\(ms(durationFrames))"), ("track", "\(track)"), ("ended", "\(endings)"), ("analysis", "\(analysis.isRunning)")])
         case "tone":
             guard let hz = Double(f.first ?? ""), hz > 0 else { return .failed("tone needs a frequency in Hz", nil) }
-            let samples = audio.rendered.suffix(4096)
+            let samples = rendered.suffix(4096)
             guard samples.count == 4096 else { return .failed("tone needs at least 86 ms rendered by the last (render MS)", nil) }
-            let db = Host.toneLevel(Array(samples), hz: hz, rate: AudioService.manualRate)
+            let db = AudioService.toneLevel(Array(samples), hz: hz, rate: AudioService.manualRate)
             report([("level", db.isFinite ? "\(Int(db.rounded()))" : "silent")])
         case "snapshot":
-            guard let s = audio.analysis.latest() else { report([("present", "false")]); return .next }
+            guard let s = analysis.latest() else { report([("present", "false")]); return .next }
             let finite = ([s.rmsDb, s.peakDb] + s.bandsDb + s.envelopeMin + s.envelopeMax).allSatisfy { $0.isFinite }
             let loud = s.bandsDb.enumerated().filter { $0.element > -60 }.sorted { $0.element > $1.element }.prefix(2).map { $0.offset }.sorted()
             let loudest = loud.isEmpty ? "none" : loud.map { "\($0) \(Int(s.bandsDb[$0].rounded()))" }.joined(separator: ", ")
-            report([("present", "true"), ("at", Host.tenths(s.atMs)), ("rate", "\(Int(s.sampleRate))"), ("rms", "\(Int(s.rmsDb.rounded()))"), ("peak", "\(Int(s.peakDb.rounded()))"), ("finite", "\(finite)"), ("loudest", loudest)])
+            report([("present", "true"), ("at", AudioService.tenths(s.atMs)), ("rate", "\(Int(s.sampleRate))"), ("rms", "\(Int(s.rmsDb.rounded()))"), ("peak", "\(Int(s.peakDb.rounded()))"), ("finite", "\(finite)"), ("loudest", loudest)])
         case "history":
-            let h = audio.analysis.snapshots()
-            let c = audio.analysis.counters()
-            let current = h.allSatisfy { $0.generation == audio.generation }
+            let h = analysis.snapshots()
+            let c = analysis.counters()
+            let current = h.allSatisfy { $0.generation == generation }
             let ordered = zip(h, h.dropFirst()).allSatisfy { $0.centreFrame < $1.centreFrame }
-            report([("count", "\(h.count)"), ("bound", "\(AudioAnalysis.historyBound)"), ("first", h.first.map { Host.tenths($0.atMs) } ?? "-"), ("last", h.last.map { Host.tenths($0.atMs) } ?? "-"), ("current", "\(current)"), ("ordered", "\(ordered)"), ("waiting", "\(c.waiting)"), ("slots", "\(AudioAnalysis.slotCount)"), ("skipped", "\(c.skipped > 0)")])
+            report([("count", "\(h.count)"), ("bound", "\(AudioAnalysis.historyBound)"), ("first", h.first.map { AudioService.tenths($0.atMs) } ?? "-"), ("last", h.last.map { AudioService.tenths($0.atMs) } ?? "-"), ("current", "\(current)"), ("ordered", "\(ordered)"), ("waiting", "\(c.waiting)"), ("slots", "\(AudioAnalysis.slotCount)"), ("skipped", "\(c.skipped > 0)")])
         case "eq":
-            let gains = audio.gains.map { g in Int(g.rounded()) == 0 ? "0" : "\(Int(g.rounded()))" }.joined(separator: " ")
-            report([("bypass", "\(audio.bypass)"), ("preamp", "\(Int(audio.preamp.rounded()))"), ("bands", gains), ("volume", "\(Int((audio.volume * 100).rounded()))")])
+            let gains = self.gains.map { g in Int(g.rounded()) == 0 ? "0" : "\(Int(g.rounded()))" }.joined(separator: " ")
+            report([("bypass", "\(bypass)"), ("preamp", "\(Int(preamp.rounded()))"), ("bands", gains), ("volume", "\(Int((volume * 100).rounded()))")])
         case "sources":
             // What a drawing surface would read now from each audio source.
-            report(AudioSurfaceSources.names.map { name -> (String, String) in
+            report(surfaceSources.names.map { name -> (String, String) in
                 let field = name.hasPrefix("audio.") ? String(name.dropFirst(6)) : name
                 switch SurfaceSources.shared.source(name)?.latest(at: Bench.now()) {
-                case .series(let v)?: return (field, "\(v.count) \(Host.hundredths(v.min() ?? 0)) \(Host.hundredths(v.max() ?? 0))")
-                case .scalar(let v)?: return (field, Host.hundredths(v))
+                case .series(let v)?: return (field, "\(v.count) \(AudioService.hundredths(v.min() ?? 0)) \(AudioService.hundredths(v.max() ?? 0))")
+                case .scalar(let v)?: return (field, AudioService.hundredths(v))
                 case nil: return (field, "none")
                 }
             })

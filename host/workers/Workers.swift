@@ -1045,7 +1045,7 @@ extension Host {
                 let fault = WorkFault.of(code)
                 if current {
                     say("roc worker fault [\(fault.name)] in task \"\(job.task)\": \(message)")
-                    send(EngineInstance.effectNode, id, [11, fault.rawValue])
+                    answer(id, [11, fault.rawValue], last: true)
                 } else {
                     work.dropped += 1
                     trace("work \(id) \(job.task): lost [\(fault.name)] after it was cancelled; dropped")
@@ -1067,7 +1067,7 @@ extension Host {
         var head = Bytes()
         head.bytes = [10]
         head.u32(UInt32(files.count))
-        if files.isEmpty { return send(EngineInstance.effectNode, id, head.bytes + output) }
+        if files.isEmpty { return answer(id, head.bytes + output, last: true) }
         if applying {
             DispatchQueue.main.async { self.deliverWork(id, output, files) }
             return
@@ -1076,14 +1076,14 @@ extension Host {
         let free = pageHandles.free(of: .file)
         guard free >= files.count else {
             say("roc worker fault [resource_limit] in work \(id): the job answered with \(files.count) files and the page has room for \(free)")
-            return send(EngineInstance.effectNode, id, [11, WorkFault.resourceLimit.rawValue])
+            return answer(id, [11, WorkFault.resourceLimit.rawValue], last: true)
         }
         var boxes: [UnsafeMutableRawPointer] = []
         for file in files {
             boxes.append(pageHandles.mint(file, as: .file)!)
             head.u64(file.size); head.str(file.name); head.str(file.mime)
         }
-        apply(engine.files(node: EngineInstance.effectNode, handler: id, record: head.bytes + output, handles: boxes))
+        answer(id, record: head.bytes + output, handles: boxes, last: true)
     }
 
     // MARK: Cancellation, timeouts, teardown
@@ -1124,7 +1124,7 @@ extension Host {
         if let index = work.queue.firstIndex(where: { $0 === job }) { work.queue.remove(at: index) }
         if let slot = job.slot { stopWorker(slot, "timed out") }
         trace("work \(job.id) \(job.task): timed out")
-        send(EngineInstance.effectNode, job.id, [7])
+        answer(job.id, [7], last: true)
         pumpWork()
     }
 
@@ -1178,5 +1178,34 @@ extension Host {
         if !work.slots.isEmpty { trace("workers: \(work.slots.count) stopped at teardown") }
         work.slots.removeAll()
         TempFile.removeAll()
+    }
+}
+
+final class WorkHandler: ServiceHandler {
+    let kinds: [UInt8] = [8]
+    private weak var host: Host?
+
+    init(_ host: Host) { self.host = host }
+
+    func start(id: UInt32, kind: UInt8, _ r: inout Reader) { host?.startWork(id: id, &r) }
+    func cancel(_ id: UInt32) -> Bool { host?.cancelWork(id) ?? false }
+    func teardown() { host?.teardownWorkers() }
+
+    func specStep(_ line: SpecSteps.Line, host: Host) -> Host.Performed? {
+        let work = host.work
+        switch line.verb {
+        case "pool" where line.k == 0:
+            guard let n = Int(line.fields.first ?? ""), n >= 1 else { fatal("spec input: pool needs a count") }
+            work.limit = n
+        case "workers" where line.k > 0:
+            let running = work.slots.filter { $0.job != nil }.count
+            host.emit("@\(line.k) obs")
+            for (name, count) in [("limit", work.limit), ("live", work.slots.count), ("running", running), ("queued", work.queue.count), ("started", work.spawned), ("answered", work.answered), ("lost", work.lost), ("stopped", work.stopped), ("timed-out", work.timedOut), ("dropped", work.dropped)] {
+                host.emit("|\(name) \(count)")
+            }
+        default:
+            return nil
+        }
+        return .next
     }
 }

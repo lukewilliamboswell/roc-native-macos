@@ -396,8 +396,8 @@ extension Host {
         }
         files.jobs.removeValue(forKey: id)
         switch outcome {
-        case .bytes(let payload): send(EngineInstance.effectNode, id, payload)
-        case .failed(let reason): send(EngineInstance.effectNode, id, [13, reason])
+        case .bytes(let payload): answer(id, payload, last: true)
+        case .failed(let reason): answer(id, [13, reason], last: true)
         }
     }
 
@@ -645,5 +645,23 @@ func mimeType(_ ext: String) -> String {
     case "mov": return "video/quicktime"
     case "wasm": return "application/wasm"
     default: return ""
+    }
+}
+
+final class FileHandler: ServiceHandler {
+    let kinds: [UInt8] = [11, 13, 14]
+    private weak var host: Host?
+
+    init(_ host: Host) { self.host = host }
+
+    func start(id: UInt32, kind: UInt8, _ r: inout Reader) {
+        host?.fileEffect(id: id, kind: kind, &r)
+    }
+
+    func cancel(_ id: UInt32) -> Bool { host?.cancelFileJob(id) ?? false }
+
+    func teardown() {
+        guard let host else { return }
+        for id in Array(host.files.jobs.keys) { host.cancelFileJob(id) }
     }
 }

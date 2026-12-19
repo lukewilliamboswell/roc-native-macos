@@ -97,13 +97,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 }
 
 extension Host {
-    /// Teardown: cancel every effect in flight (HTTP transfers, then timers),
+    /// Teardown: cancel every effect in flight,
     /// then release the engine (`roc_engine_drop`) once. No turn runs after it.
     func stop() {
         guard !halted, !engine.dropped else { return }
         teardownEffects()
-        for timer in timers.values { timer.invalidate() }
-        timers.removeAll()
         engine.drop()
         trace("DROP")
     }
@@ -116,8 +114,6 @@ extension Host {
     func retire() {
         guard !engine.dropped else { return }
         teardownEffects()
-        for timer in timers.values { timer.invalidate() }
-        timers.removeAll()
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
         engine.abandon()

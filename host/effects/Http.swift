@@ -126,8 +126,16 @@ final class HttpFlight {
 }
 
 extension Host {
+    func makeHttpTransport() -> HttpTransport {
+        let transport = HttpTransport()
+        transport.finished = { [weak self] id, task, payload in self?.finishHttp(id: id, task: task, payload) }
+        transport.progressed = { [weak self] id, task, payload in self?.progressHttp(id: id, task: task, payload) }
+        return transport
+    }
+
     func startHttp(id: UInt32, _ r: inout Reader) {
         let request = HttpRequest(&r)
+        if hold(id: id, kind: 1, .http(request)) { return }
         let flight = HttpFlight(id: id, progressMs: request.progressMs)
         flights[id] = flight
         trace("HTTP \(id) \(request.method) \(request.url) timeout \(request.timeoutMs) ms cache \(request.cache) credentials \(request.credentials) progress \(request.progressMs) ms")
@@ -162,7 +170,7 @@ extension Host {
         flight.stop()
         flight.task?.cancel()
         trace("HTTP \(id) timed out")
-        send(EngineInstance.effectNode, id, [7])
+        answer(id, [7], last: true)
     }
 
     /// A terminal payload from the transfer queue (or a refused URL), on the
@@ -175,7 +183,7 @@ extension Host {
         flights.removeValue(forKey: id)
         flight.stop()
         trace("HTTP \(id) finished: tag \(payload.first ?? 0), \(payload.count) bytes")
-        send(EngineInstance.effectNode, id, payload)
+        answer(id, payload, last: true)
     }
 
     /// A progress report: kept as the one waiting sample, delivered when the
@@ -189,7 +197,7 @@ extension Host {
             flight.sample = nil
             if let report = flight.latest {
                 flight.latest = nil
-                self.send(EngineInstance.effectNode, id, report)
+                self.answer(id, report, last: false)
             }
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -377,5 +385,49 @@ extension Array where Element == UInt8 {
         let utf8 = Array(s.utf8)
         append(u32: UInt32(utf8.count))
         append(contentsOf: utf8)
+    }
+}
+
+final class HttpHandler: ServiceHandler {
+    let kinds: [UInt8] = [1]
+    private weak var host: Host?
+
+    init(_ host: Host) { self.host = host }
+
+    func start(id: UInt32, kind: UInt8, _ r: inout Reader) { host?.startHttp(id: id, &r) }
+    func cancel(_ id: UInt32) -> Bool { host?.cancelHttp(id: id) ?? false }
+    func teardown() { host?.cancelAllHttp() }
+    func holds(_ kind: UInt8) -> Bool { kinds.contains(kind) }
+
+    func specStep(_ line: SpecSteps.Line, host: Host) -> Host.Performed? {
+        guard line.k > 0, let held = host.held, let steps = host.specSteps else { return nil }
+        let f = line.fields
+        switch line.verb {
+        case "stub-http":
+            guard f.count >= 4, let status = UInt16(f[1]), let n = Int(f[3]), f.count >= 4 + 2 * n else { return .failed("stub-http is malformed", nil) }
+            if held.staged != nil { return .failed("an answer is already staged, and no run-effect has used it", nil) }
+            var headers: [(String, String)] = []
+            for i in 0..<n { headers.append((f[4 + 2 * i].lowercased(), f[5 + 2 * i])) }
+            headers.sort { $0.0 < $1.0 }
+            var payload: [UInt8] = [1, UInt8(status & 0xff), UInt8(status >> 8)]
+            payload.append(u32: UInt32(headers.count))
+            for (name, value) in headers { payload.append(str: name); payload.append(str: value) }
+            payload.append(contentsOf: Array(f[2].utf8))
+            held.staged = (url: f[0], payload: payload)
+        case "fail-http":
+            if held.staged != nil { return .failed("an answer is already staged, and no run-effect has used it", nil) }
+            held.staged = (url: "", payload: f.first == "timeout" ? [7] : HttpFailure(f.count > 1 ? f[1] : "").payload)
+        case "advance-time":
+            // An HTTP request whose timeout has passed times out, in issue order.
+            for effect in held.issued where effect.state == .pending {
+                if case .http(let request) = effect.kind, request.timeoutMs > 0, effect.issuedAt + Int64(request.timeoutMs) <= steps.clock {
+                    effect.state = .answered
+                    host.answer(effect.id, [7], last: true)
+                }
+            }
+        default:
+            return nil
+        }
+        return .next
     }
 }

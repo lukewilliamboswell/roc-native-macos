@@ -435,10 +435,12 @@ notification and stops the worker.
 Publication:: The status and the snapshot for now are emitted on timers at
 the smallest interval their subscribers asked for, only while playing, and
 on every transport change. A native consumer samples the history directly
-(`AudioSurfaceSources`): `latest(at:)` takes the snapshot for the frame's
-time (see Timing), and every transport change calls
-`SurfaceSources.changed` for the `audio.*` names. None of this runs Roc off
-the main thread or waits on a consumer.
+through the `AudioSurfaceSource` instances that playback registers in
+`SurfaceSources`. Their `latest(at:)` takes the snapshot for the frame's
+time (see Timing). Every transport change calls `SurfaceSources.changed`
+for the `audio.*` names. Playback unregisters its sources on teardown.
+Roc stays on the main thread, and publication proceeds without waiting
+on a consumer.
 Timing:: A frame shows the sound heard when it reaches the screen.
 +
 --

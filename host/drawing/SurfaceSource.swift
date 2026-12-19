@@ -83,6 +83,33 @@ final class SurfaceSources {
     }
 }
 
+/// Sources that a native producer registers and removes together.
+final class SurfaceSourceGroup {
+    private var sources: [SurfaceSource] = []
+    var names: [String] { sources.map { $0.name } }
+
+    func register(_ source: SurfaceSource) {
+        sources.append(source)
+        SurfaceSources.shared.register(source)
+    }
+
+    func unregister() {
+        let registry = SurfaceSources.shared
+        for source in sources where registry.source(source.name) === source {
+            registry.unregister(source.name)
+        }
+        sources.removeAll()
+    }
+
+    /// The producer changed without a new sample arriving.
+    func changed() {
+        let registry = SurfaceSources.shared
+        for source in sources where registry.source(source.name) === source {
+            registry.changed(source.name)
+        }
+    }
+}
+
 /// The platform's test signals, registered in every app: `synthetic.wave`,
 /// nine values of one sine cycle, and `synthetic.level`, a scalar from 0 up
 /// to just under 1. Each moves on by one step (an eighth of a cycle) for a

@@ -5,7 +5,7 @@
 // operations stay real: `await-work` waits for them.
 //
 // Everything here is main-thread state, and an answer enters the engine
-// through `Host.send` from a step, never from inside a turn.
+// through `Host.answer` from a step, never from inside a turn.
 
 import AppKit
 
@@ -61,15 +61,8 @@ final class HeldEffects {
 extension Host {
     /// In spec mode, hold an HTTP request, timer or interval instead of
     /// performing it; whether it was held.
-    func hold(id: UInt32, kind: UInt8, _ r: inout Reader) -> Bool {
-        guard let held, let steps = specSteps else { return false }
-        let what: HeldEffect.Kind
-        switch kind {
-        case 1: what = .http(HttpRequest(&r))
-        case 3: what = .timer(r.u32())
-        case 4: what = .interval(r.u32())
-        default: return false
-        }
+    func hold(id: UInt32, kind: UInt8, _ what: HeldEffect.Kind) -> Bool {
+        guard let held, let steps = specSteps, serviceTable[kind]?.holds(kind) == true else { return false }
         held.issued.append(HeldEffect(number: held.issued.count + 1, id: id, kind: what, issuedAt: steps.clock))
         trace("HELD \(id) as effect #\(held.issued.count)")
         return true
@@ -82,11 +75,9 @@ extension Host {
         return true
     }
 
-    /// The payload of a timer's or an interval's tick at the virtual time.
-    func tick(_ effect: HeldEffect, at now: Int64) {
-        var payload: [UInt8] = [5]
-        for i in 0..<8 { payload.append(UInt8(truncatingIfNeeded: now >> (8 * Int64(i)))) }
-        send(EngineInstance.effectNode, effect.id, payload, as: .timer)
+    /// A timer's or interval's tick at the virtual time.
+    func tick(_ id: UInt32, at now: Int64, last: Bool) {
+        answer(id, timerPayload(at: now), last: last, as: .timer)
     }
 
     /// The effect steps, or nil for a verb that is not one.
@@ -94,20 +85,6 @@ extension Host {
         guard let held, let steps = specSteps else { return nil }
         let f = line.fields
         switch line.verb {
-        case "stub-http":
-            guard f.count >= 4, let status = UInt16(f[1]), let n = Int(f[3]), f.count >= 4 + 2 * n else { return .failed("stub-http is malformed", nil) }
-            if held.staged != nil { return .failed("an answer is already staged, and no run-effect has used it", nil) }
-            var headers: [(String, String)] = []
-            for i in 0..<n { headers.append((f[4 + 2 * i].lowercased(), f[5 + 2 * i])) }
-            headers.sort { $0.0 < $1.0 }
-            var payload: [UInt8] = [1, UInt8(status & 0xff), UInt8(status >> 8)]
-            payload.append(u32: UInt32(headers.count))
-            for (name, value) in headers { payload.append(str: name); payload.append(str: value) }
-            payload.append(contentsOf: Array(f[2].utf8))
-            held.staged = (url: f[0], payload: payload)
-        case "fail-http":
-            if held.staged != nil { return .failed("an answer is already staged, and no run-effect has used it", nil) }
-            held.staged = (url: "", payload: f.first == "timeout" ? [7] : HttpFailure(f.count > 1 ? f[1] : "").payload)
         case "run-effect":
             guard let k = Int(f.first ?? ""), k >= 1, k <= held.issued.count else { return .failed("there is no effect #\(f.first ?? "") yet: the app has issued \(held.issued.count)", nil) }
             let effect = held.issued[k - 1]
@@ -118,46 +95,25 @@ extension Host {
                 if !staged.url.isEmpty && staged.url != request.url { return .failed("the staged answer is for \(staged.url), and effect #\(k) requests \(request.url)", nil) }
                 held.staged = nil
                 effect.state = .answered
-                send(EngineInstance.effectNode, effect.id, staged.payload)
+                answer(effect.id, staged.payload, last: true)
             case .timer:
                 effect.state = .answered
-                tick(effect, at: steps.clock)
+                tick(effect.id, at: steps.clock, last: true)
             case .interval(let ms):
                 return .failed("effect #\(k) is an interval; tick it with (tick-interval \(ms))", nil)
-            }
-        case "tick-interval":
-            let ms = UInt32(f.first ?? "") ?? 0
-            let live = held.issued.filter { if case .interval(let p) = $0.kind { return p == ms && $0.state == .pending } else { return false } }
-            if live.isEmpty { return .failed("no interval of \(ms) ms is live", nil) }
-            for effect in live where effect.state == .pending { tick(effect, at: steps.clock) }
-        case "fire-timer":
-            let ms = UInt32(f.first ?? "") ?? 0
-            guard let effect = held.issued.first(where: { if case .timer(let d) = $0.kind { return d == ms && $0.state == .pending } else { return false } }) else {
-                return .failed("no timer of \(ms) ms is pending", nil)
-            }
-            effect.state = .answered
-            tick(effect, at: steps.clock)
-        case "advance-time":
-            steps.clock += Int64(f.first ?? "") ?? 0
-            // An HTTP request whose timeout has passed times out, in issue order.
-            for effect in held.issued where effect.state == .pending {
-                if case .http(let request) = effect.kind, request.timeoutMs > 0, effect.issuedAt + Int64(request.timeoutMs) <= steps.clock {
-                    effect.state = .answered
-                    send(EngineInstance.effectNode, effect.id, [7])
-                }
             }
         case "await-work":
             return .awaitWork
         case "metrics":
             // The work record's bytes, which the tool decodes (Spec.roc).
-            let digits: [Character] = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f"]
-            var hex = ""
+            let digits = Array("0123456789abcdef".utf8)
+            var hex: [UInt8] = []
             for b in engine.workRecord {
                 hex.append(digits[Int(b >> 4)])
                 hex.append(digits[Int(b & 15)])
             }
             emit("@\(line.k) obs")
-            emit("|work \(hex)")
+            emit("|work \(String(decoding: hex, as: UTF8.self))")
             // The page heap's counts so far (Runtime.swift).
             emit("|heap allocations \(pageHeap.allocations)")
             emit("|heap reallocations \(pageHeap.reallocations)")

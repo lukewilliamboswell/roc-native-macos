@@ -8,12 +8,12 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-214 plans: 39 small, 130 medium, 45 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+213 plans: 38 small, 130 medium, 45 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 | Milestone | Plans | S | M | L |
 |---|---|---|---|---|
 | 1. Ground: toolchain, gate, tests, manual | 0 | 0 | 0 | 0 |
-| 2. Organise the host | 6 | 2 | 2 | 2 |
+| 2. Organise the host | 5 | 1 | 2 | 2 |
 | 3. Engine 0.10.0, grants, observatory | 38 | 7 | 27 | 4 |
 | 4. Apps and native UI | 73 | 14 | 46 | 13 |
 | 5. Files, desktop and security | 34 | 8 | 22 | 4 |
@@ -33,7 +33,6 @@ The host's settings, dispatch seam, AppKit-free core and Swift 6 mode land befor
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
-| 23 | [Dispatch effects through one table and send every answer from one function](host-refactor/05-service-dispatch-seam.md) | host-refactor | S | 3 |
 | 24 | [Collect the AppKit-free logic in host/core and compile it alone](host-refactor/06-core-without-appkit.md) | host-refactor | M | 3 |
 | 25 | [Adopt Swift 6 mode and the main actor as the page's threading model](host-refactor/08-swift-6-main-actor-model.md) | host-refactor | L | 4 |
 | 26 | [Split Host into the app's engine side and a WindowHost per window](host-refactor/09-split-host-per-window.md) | host-refactor | L | 8 |

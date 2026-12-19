@@ -76,7 +76,8 @@ final class AudioService: PortService {
     private var lastSent: [UInt32: UInt64] = [:]
     private var statusTimer: Timer?
     private var analysisTimer: Timer?
-    /// `AudioSurfaceSources` sampled recently: they keep the analysis on.
+    let surfaceSources = SurfaceSourceGroup()
+    /// The audio surface sources sampled recently: they keep the analysis on.
     var nativeLease: Double = 0
     let analysis = AudioAnalysis()
     private var tapped = false
@@ -88,6 +89,7 @@ final class AudioService: PortService {
     init(host: Host) {
         self.host = host
         AVTiming.shared.audio = self
+        for kind in AudioSurfaceSource.Kind.all { surfaceSources.register(AudioSurfaceSource(kind, audio: self)) }
     }
 
     /// A flat 10-band EQ of one-octave parametric bands at `centres`.
@@ -168,7 +170,7 @@ final class AudioService: PortService {
         case "VisualOffset":
             guard let ms = payload?.double else { fatal("audio: VisualOffset needs milliseconds: \(message.json)") }
             if !ms.isNaN { visualOffsetMs = min(max(ms, AudioService.visualOffsetRange.lowerBound), AudioService.visualOffsetRange.upperBound) }
-            AudioSurfaceSources.changed()
+            surfaceSources.changed()
             publishStatus()
         case "Close": close()
         default: fatal("audio: unknown command \(name)")
@@ -501,7 +503,7 @@ final class AudioService: PortService {
         analysis.setAnchor(a)
         // Every transport change comes through here: on-demand surfaces
         // that read the measurements redraw.
-        AudioSurfaceSources.changed()
+        surfaceSources.changed()
     }
 
     /// The player's render time so far, in its frames (the source's rate,
@@ -768,6 +770,7 @@ final class AudioService: PortService {
         entry = nil
         eventSubs.removeAll(); statusSubs.removeAll(); analysisSubs.removeAll()
         state = .idle
+        surfaceSources.unregister()
     }
 
     // MARK: The manual clock (audio:render)

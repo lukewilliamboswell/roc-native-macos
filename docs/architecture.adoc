@@ -140,11 +140,11 @@ removed when that change lands.
   about that element. Keep checks for the name and the view's class in
   that file so an element change has one place to go.
   Applies from "Give each element kind one file for its view, attributes and events".
-. Give each service one handler. Run a request that waits as one task,
-  cancel it through the shared request table and send every answer through
-  one function. That gives start, cancellation and answer delivery a
-  common point of control.
-  Applies from "Move each service's state into its handler, and make a request one task".
+. Give each service one handler. Register its request kinds with
+  `ServiceRegistry` and send its answers through `Host.answer`.
+  Move the service's state into its handler and run each waiting request
+  as one task when "Move each service's state into its handler, and make
+  a request one task" lands.
 . Put state machines whose transitions can interleave in a type that a
   test can construct without a window or engine. Use a `host/core/` type
   that decides without starting work, or inject transport, clock and
@@ -310,6 +310,11 @@ its own worker thread, which follows the same rules from the other side
 handle table. The xref:conventions.adoc#the-models[handle table model]
 checks the lifetime of a slot across release and the end of the turn.
 
+. *One handler for each request kind.* At startup `ServiceRegistry`
+  builds the host's handlers and a table from each `FX` kind to its handler.
+  Duplicate and unsupported kinds are fatal errors. A spec can hold the kinds
+  its handler marks with `holds`. The spec runner delegates service setup
+  lines and steps through `specStep`.
 . *Nothing Roc owns crosses a thread.* The `FX` operands are decoded on the
   main thread into a plain Swift value (`HttpRequest`). The engine state, the
   command and work lists and every Roc allocation stay on the main thread.
@@ -328,14 +333,16 @@ checks the lifetime of a slot across release and the end of the turn.
   (which would also drop it, as stale). Even a request refused before it
   starts (a bad URL) answers one task later through the same check, so a
   `CANCEL` later in the same batch still wins.
-. *One result, one turn, through the UI's queue.* Results enter through
-  `Host.send`, as AppKit events do, which queues while a batch is being
-  applied: a completion never re-enters Roc mid-batch.
+. *One answer, one turn.* Every service calls `Host.answer` on the main
+  thread and supplies whether it is the request's last answer. Byte payloads
+  use the same queue as AppKit events through `Host.send`. A worker waits
+  for the batch to finish before answering with newly minted file handles.
 . *Frames never enter Roc.* A drawing surface's display link calls on the
   main thread, between turns, and reads native sources, not the engine
   (xref:architecture-media.adoc#drawing-surfaces[Drawing surfaces]). A native
   producer feeding a surface publishes from its own thread into storage
   that its `SurfaceSource` reads on the main thread.
-. *Teardown cancels everything in flight* (`teardownEffects`, from
-  `Host.stop`) and invalidates the session. Closing the app or ending a
-  spec calls `Host.stop`.
+. *Cancel and teardown follow the registered handlers.* `CANCEL` first
+  tries a spec's held request, then asks services until one claims it.
+  On quit or reload, `teardownEffects` asks each handler once to stop its
+  in-flight work.

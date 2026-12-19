@@ -36,8 +36,9 @@ final class Host: NSObject, NSTextFieldDelegate {
     let work = WorkPool()
     /// The program's ports and the native services behind them (Ports.swift).
     let ports = PortHost()
-    /// The playback session behind `Audio` (Audio.swift).
-    lazy var audio = AudioService(host: self)
+    private(set) var handlers: [ServiceHandler] = []
+    private(set) var serviceTable: [UInt8: ServiceHandler] = [:]
+    private(set) var teardownHandlers: [ServiceHandler] = []
     var byView: [ObjectIdentifier: Node] = [:]
     /// Nodes whose view needs its children or text refreshed after a batch.
     var dirty: [Node] = []
@@ -72,7 +73,7 @@ final class Host: NSObject, NSTextFieldDelegate {
     let document = FlippedView()
     var keyMonitor: Any?
 
-    init(window: NSWindow) {
+    init(window: NSWindow, services: ServiceRegistry = .builtIn) {
         self.window = window
         super.init()
         root.id = 0
@@ -125,9 +126,7 @@ final class Host: NSObject, NSTextFieldDelegate {
             document.widthAnchor.constraint(greaterThanOrEqualToConstant: 320),
         ])
         window.contentView = content
-        ports.deliver = { [weak self] id, payload in self?.send(EngineInstance.effectNode, id, payload) }
-        ports.serve(audio)
-        AudioSurfaceSources.register(audio)
+        (handlers, serviceTable, teardownHandlers) = services.build(for: self)
     }
 
     func start() {

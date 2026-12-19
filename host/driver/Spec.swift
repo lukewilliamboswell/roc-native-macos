@@ -151,18 +151,16 @@ extension Host {
                 steps.clock = Int64(line.fields.first ?? "") ?? 0
             case "live":
                 break
-            case "local-storage":
-                guard line.fields.count == 2 else { fatal("spec input: local-storage needs a key and a value") }
-                LocalStorage.seed(line.fields[0], line.fields[1])
-            case "pool":
-                guard let n = Int(line.fields.first ?? ""), n >= 1 else { fatal("spec input: pool needs a count") }
-                work.limit = n
-            case "audio-clock":
-                // The playback session renders offline at 48 kHz, never to
-                // a speaker, and only a `render` step moves it.
-                audio.manual = true
             default:
-                fatal("spec input: unknown setup \(line.verb)")
+                guard let result = serviceSpecStep(line) else { fatal("spec input: unknown setup \(line.verb)") }
+                switch result {
+                case .next:
+                    break
+                case .failed(let reason, _):
+                    fatal("spec input: \(reason)")
+                case .wait, .awaitWork, .handedOver, .skipped:
+                    fatal("spec input: setup \(line.verb) returned a step-only result")
+                }
             }
         }
     }
@@ -323,6 +321,16 @@ extension Host {
             let controls = line.verb == "files" && !buttons.isEmpty ? buttons : zones
             guard controls.count == 1, let n = controls.first else { return .failed("found \(controls.count) \(line.verb == "files" && !buttons.isEmpty ? "file buttons" : "drop zones"); \(line.verb) needs exactly one", nil) }
             deliverFiles(f, type: n.name == "ui-drop-zone" ? "drop" : "change", at: n)
+        case "slide":
+            // The slider moved to a value, as a drag ending there would leave it.
+            let (parts, rest) = Host.locator(f)
+            let found = locate(parts)
+            guard found.nodes.count == 1, let s = found.nodes[0].view as? NSSlider else {
+                return .failed("found \(found.nodes.isEmpty ? "no" : "\(found.nodes.count) of") \(Host.describe(parts)), looking for a slider; a step acts on exactly one", found)
+            }
+            guard let value = Double(rest.first ?? "") else { return .failed("slide needs a value", nil) }
+            s.doubleValue = value
+            slid(s)
         case "move":
             guard f.count == 2, let x = Double(f[0]), let y = Double(f[1]) else { return .failed("move needs x and y", nil) }
             pointer(at: windowPoint(NSPoint(x: x, y: y)))
@@ -385,15 +393,13 @@ extension Host {
             } else {
                 for c in found.candidates { emit("|candidate \(SpecSteps.escape(c))") }
             }
-        case "workers":
-            let running = work.slots.filter { $0.job != nil }.count
-            emit("@\(line.k) obs")
-            for (name, count) in [("limit", work.limit), ("live", work.slots.count), ("running", running), ("queued", work.queue.count), ("started", work.spawned), ("answered", work.answered), ("lost", work.lost), ("stopped", work.stopped), ("timed-out", work.timedOut), ("dropped", work.dropped)] {
-                emit("|\(name) \(count)")
-            }
+        case "advance-time" where held != nil:
+            guard let steps = specSteps else { fatal("spec input: advance-time needs a virtual clock") }
+            steps.clock += Int64(f.first ?? "") ?? 0
+            if let done = serviceSpecStep(line) { return done }
         default:
             if let done = drawingStep(line) { return done }
-            if let done = audioStep(line) { return done }
+            if let done = serviceSpecStep(line) { return done }
             if let done = performEffect(line) { return done }
             fatal("spec input: unknown step \(line.verb); this host and the macos.roc tool are from different releases")
         }

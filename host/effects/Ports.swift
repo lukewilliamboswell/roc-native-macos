@@ -73,8 +73,8 @@ final class PortHost {
     private var open: [UInt32: Open] = [:]
     private var order: [UInt32] = []
     private var flushing = false
-    /// Delivers one effect result (`Host.send`).
-    var deliver: (UInt32, [UInt8]) -> Void = { _, _ in }
+    /// Delivers one effect result, with its terminal flag.
+    var deliver: (UInt32, [UInt8], Bool) -> Void = { _, _, _ in }
 
     /// Register a service for its ports.
     func serve(_ service: PortService) {
@@ -155,7 +155,7 @@ final class PortHost {
         guard let o = open.removeValue(forKey: id) else { return }
         order.removeAll { $0 == id }
         o.service.unsubscribe(id: id)
-        DispatchQueue.main.async { self.deliver(id, [15, 3]) }
+        DispatchQueue.main.async { self.deliver(id, [15, 3], true) }
     }
 
     /// The ids of the open subscriptions to `port`.
@@ -176,7 +176,7 @@ final class PortHost {
                 var next = o
                 let payload = next.waiting.removeFirst()
                 open[id] = next
-                deliver(id, payload)
+                deliver(id, payload, false)
             }
         }
     }
@@ -186,6 +186,31 @@ final class PortHost {
         open.removeAll()
         order.removeAll()
         for s in all { s.teardown() }
+    }
+}
+
+final class PortHandler: ServiceHandler {
+    let kinds: [UInt8] = [9, 10]
+    private let ports: PortHost
+    private let audio: AudioService
+
+    init(_ host: Host) {
+        ports = host.ports
+        audio = AudioService(host: host)
+        ports.deliver = { [weak host] id, payload, last in host?.answer(id, payload, last: last) }
+        ports.serve(audio)
+    }
+
+    func start(id: UInt32, kind: UInt8, _ r: inout Reader) {
+        if kind == 9 { ports.call(id: id, &r) }
+        else { ports.subscribe(id: id, &r) }
+    }
+
+    func cancel(_ id: UInt32) -> Bool { ports.cancel(id) }
+    func teardown() { ports.teardown() }
+
+    func specStep(_ line: SpecSteps.Line, host: Host) -> Host.Performed? {
+        audio.specStep(line, host: host)
     }
 }
 
