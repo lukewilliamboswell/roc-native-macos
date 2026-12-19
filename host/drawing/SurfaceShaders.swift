@@ -119,7 +119,7 @@ final class ShaderCompile {
             // Metal's queue: make the pipeline here too, then hand it over.
             let made = library.map { ShaderCompile.link($0, stage, params, device: device, vertex: vertex) }
                 ?? .failed(ShaderSource.errors(stage, error.map { AudioService.describe($0) } ?? "it did not compile", appLines: lines))
-            Task { @MainActor [weak self] in
+            MainActorHop.post { [weak self] in
                 guard let self else { return }
                 self.outcome = made
                 let calls = self.finished

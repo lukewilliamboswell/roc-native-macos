@@ -75,6 +75,65 @@ enum MainActorOrderTests {
     }
 
     static let cases: [Case] = [
+        Case("MainActorOrderTests.pageSettlesAcrossBatches") {
+            let host = HostSplitTests.makeHost()
+            defer { host.stop() }
+            let request = host.request()
+            let record = Record()
+            host.post {
+                record.receive(1)
+                host.post {
+                    record.receive(3)
+                    host.post { record.receive(4) }
+                }
+            }
+            host.post { record.receive(2) }
+            var settled = false
+            Task { @MainActor in
+                await host.pending.settled(.posted)
+                settled = true
+            }
+            try check(record.arrivals.isEmpty && host.pending.posted == 2,
+                      "Posting did not count both callbacks immediately.")
+            try wait { settled }
+            try check(record.arrivals == [1, 2, 3, 4] && host.pending.posted == 0 && host.pending.requests == 1,
+                      "Settling posted work missed a FIFO batch or waited for the request.")
+            request.finish()
+        },
+        Case("MainActorOrderTests.awaitWorkTimeoutRemovesWaiter") {
+            let host = HostSplitTests.makeHost()
+            defer { host.stop() }
+            let request = host.request()
+            var settled: Bool?
+            Task { @MainActor in settled = await host.awaitWorkOrTimeout(.milliseconds(50)) }
+            try wait { host.pending.waiterCount == 1 || settled != nil }
+            try check(host.pending.waiterCount == 1, "The request did not suspend the driver.")
+            try wait { settled != nil }
+            try check(settled == false && host.pending.waiterCount == 0 && host.pending.requests == 1,
+                      "The deadline did not remove only the waiter.")
+            request.finish()
+            try check(host.pending.requests == 0, "A request could not finish after the waiter timed out.")
+        },
+        Case("MainActorOrderTests.retirementSkipsPostedWork") {
+            let host = HostSplitTests.makeHost()
+            let request = host.request()
+            let record = Record()
+            var settled = false
+            Task { @MainActor in
+                await host.pending.settled(.requests)
+                settled = true
+            }
+            try wait { host.pending.waiterCount == 1 }
+            host.post { record.receive(1) }
+            host.retire()
+            try wait { settled && host.pending.posted == 0 }
+            try check(record.arrivals.isEmpty && host.pending.waiterCount == 0,
+                      "Retirement ran old posted work or left the driver suspended.")
+            request.finish()
+        },
+        Case("MainActorOrderTests.pendingRejectsUnderflow", fatalMessage: "posted work ended without a matching start") {
+            Pending().end(.posted)
+        },
         Case("MainActorOrderTests.independentTasks") {
             let record = Record()
             Task { @MainActor in record.receive(1) }

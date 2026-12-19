@@ -73,7 +73,7 @@ extension Host {
             // Answered one task later, through the same tracked path, so a
             // CANCEL later in this batch still stops it.
             let failure = HttpFailure("not an absolute http(s) URL: \(request.url)")
-            MainActorFIFO.shared.post { [weak self, weak flight] in
+            post { [weak self, weak flight] in
                 guard let self, let flight, self.flights[id] === flight else { return }
                 self.finishHttp(id: id, task: nil, failure.payload)
             }

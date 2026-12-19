@@ -45,6 +45,7 @@ final class AudioService: ServiceHandler {
     private var eq = AudioService.makeEq()
     private var connected: AVAudioFormat?
     private var file: AVAudioFile?
+    private var loadingRequest: Pending.Request?
     /// The session's own copy of the file's entry: the backing stays
     /// reachable while it is scheduled, whatever Roc does with the handle.
     private var entry: FileEntry?
@@ -231,17 +232,18 @@ final class AudioService: ServiceHandler {
         entry = e
         anchor()
         publishStatus()
-        guard let url = URL(string: "file://" + AudioService.percentEncoded(path)), let queue = host?.files.queue else { fatal("audio: no file URL for \(path)") }
-        // Opening reads the header: off the main thread, on the file jobs' queue.
-        // Weak from the outer closure: an inner `[weak self]` alone would
-        // still capture `self` strongly here (#ImplicitStrongCapture).
-        queue.async { [weak self] in
-            var opened: AVAudioFile?
-            var failure = (tag: AudioFailure.corrupt, why: "the file holds no audio")
-            do { opened = try AVAudioFile(forReading: url) } catch { failure = AudioService.openFailure(error) }
-            Task { @MainActor [weak self] in
-                self?.loaded(gen, opened, failure)
+        guard let url = URL(string: "file://" + AudioService.percentEncoded(path)), let host else { fatal("audio: no file URL for \(path)") }
+        // Opening reads the header: off the main thread on the file queue.
+        loadingRequest = host.request(on: host.files.queue, { () -> (AVAudioFile?, (tag: AudioFailure, why: String)) in
+            do {
+                return (try AVAudioFile(forReading: url), (AudioFailure.corrupt, "the file holds no audio"))
+            } catch {
+                return (nil, AudioService.openFailure(error))
             }
+        }) { [weak self] result in
+            guard let self, self.generation == gen else { return }
+            self.loadingRequest = nil
+            self.loaded(gen, result.0, result.1)
         }
     }
 
@@ -417,7 +419,7 @@ final class AudioService: ServiceHandler {
         player.scheduleSegment(f, startingFrame: start, frameCount: AVAudioFrameCount(frames), at: nil, completionCallbackType: .dataPlayedBack) { @Sendable [weak self] _ in
             // On an AVAudioEngine thread: hop to the main thread, where the
             // generation decides whether this completion still counts.
-            Task { @MainActor [weak self] in
+            MainActorHop.post { [weak self] in
                 guard let self, self.host?.canTurn() == true else { return }
                 self.finish(gen)
             }
@@ -440,6 +442,8 @@ final class AudioService: ServiceHandler {
     }
 
     private func newGeneration() {
+        loadingRequest?.finish()
+        loadingRequest = nil
         generation += 1
         endedGeneration = .max
     }
@@ -760,14 +764,14 @@ final class AudioService: ServiceHandler {
         }
         if !scheduled {
             scheduled = true
-            MainActorFIFO.shared.post { [weak self] in self?.flush() }
+            host?.post { [weak self] in self?.flush() }
         }
     }
 
     private func flush() {
         guard let host, host.canTurn() else { return }
         if host.turnQueue.applying {
-            MainActorFIFO.shared.post { [weak self] in self?.flush() }
+            host.post { [weak self] in self?.flush() }
             return
         }
         scheduled = false

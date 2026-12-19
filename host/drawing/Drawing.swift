@@ -466,6 +466,7 @@ struct TrailSpec: Equatable {
 /// `ui-surface`: a drawing surface (see the top of this file).
 @MainActor
 final class DrawingSurface: NSView {
+    weak var host: Host?
     /// The most pixels one history bitmap holds; a larger surface keeps its
     /// history below its backing scale. Measured on Apple silicon (M-series,
     /// Core Graphics on the CPU), compositing the previous frame costs about
@@ -613,7 +614,7 @@ final class DrawingSurface: NSView {
             // next frame, whichever is first.
             if !shadersDirty {
                 shadersDirty = true
-                Task { @MainActor [weak self] in self?.settleShaders() }
+                host?.post { [weak self] in self?.settleShaders() }
             }
         default:
             break

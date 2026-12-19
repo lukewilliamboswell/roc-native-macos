@@ -197,6 +197,7 @@ enum ReplayModels {
 
     private static let models: [String: Model] = [
         HandleTableModelTests.model: .replay(HandleTableModelTests.replay),
+        PendingModelTests.model: .replay(PendingModelTests.replay),
         TurnQueueModelTests.model: .replay(TurnQueueModelTests.replay),
     ]
     #if !CORE_TEST

@@ -23,6 +23,7 @@ import AppKit
 final class Host: NSObject, NSTextFieldDelegate {
     let engine = EngineInstance()
     let turnQueue = TurnQueue()
+    let pending = Pending()
     let pageHandles = HandleTable()
     private let pageHandleRange: PageHandleRange
     let windows: [WindowHost]
@@ -116,6 +117,38 @@ final class Host: NSObject, NSTextFieldDelegate {
         }
     }
 
+    /// Post work owned by this page in submission order. A body that posts
+    /// another has counted it before finishing, even across FIFO batches.
+    func post(_ body: @escaping @MainActor @Sendable () -> Void) {
+        guard !turnQueue.retired else { return }
+        pending.begin(.posted)
+        MainActorFIFO.shared.post { [weak self, pending] in
+            defer { pending.end(.posted) }
+            guard self?.canTurn() == true else { return }
+            body()
+        }
+    }
+
+    /// Track an operation whose completion or cancellation comes through
+    /// a service callback, such as a worker reply.
+    func request() -> Pending.Request { Pending.Request(pending) }
+
+    /// Run a file operation away from the main actor and count it through
+    /// delivery of its result. The returned claim also supports cancellation.
+    @discardableResult
+    func request<Result: Sendable>(on queue: DispatchQueue, _ operation: @escaping @Sendable () -> Result,
+                                  then deliver: @escaping @MainActor @Sendable (Result) -> Void) -> Pending.Request {
+        let claim = request()
+        queue.async {
+            let result = operation()
+            MainActorHop.post {
+                defer { claim.finish() }
+                deliver(result)
+            }
+        }
+        return claim
+    }
+
     // MARK: Turns
 
     func canTurn() -> Bool {
@@ -126,6 +159,7 @@ final class Host: NSObject, NSTextFieldDelegate {
     func retireTurns() {
         dropServiceDeliveries()
         turnQueue.retire()
+        pending.cancelAllWaiters()
     }
 
     func directTurn() -> TurnQueue.Disposition {
@@ -473,10 +507,10 @@ final class Host: NSObject, NSTextFieldDelegate {
         // Direct turns do not drain ordinary callbacks. Give a service
         // reply queued during such a turn a chance to run after the batch.
         if turnQueue.queued.contains(where: { $0.service != nil }) {
-            MainActorFIFO.shared.post { [weak self] in self?.drain() }
+            post { [weak self] in self?.drain() }
         }
         for generation in opportunities {
-            MainActorFIFO.shared.post { [weak self] in
+            post { [weak self] in
                 guard let self, self.canTurn() else { return }
                 var payload: [UInt8] = [255]
                 Wire.putU64(&payload, generation)

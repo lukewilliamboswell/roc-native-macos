@@ -25,7 +25,7 @@ final class MainActorFIFO: Sendable {
     }
 
     private func scheduleDrain() {
-        Task { @MainActor in drain() }
+        MainActorHop.post { self.drain() }
     }
 
     @MainActor private func drain() {

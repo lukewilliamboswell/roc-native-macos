@@ -8,7 +8,7 @@ import star.Star
 import scripts.Repo
 import scripts.Build
 
-target = Star.suite([header_reader, pin_drift, worker_build, core_imports])
+target = Star.suite([header_reader, pin_drift, worker_build, core_imports, host_tasks])
 
 ## Generate lists of package names and URLs, interleaved with comment text.
 ## A second parse leaves the map open and must report the line where it ends.
@@ -240,5 +240,52 @@ core_imports = Fuzz.target_with({
 		Fuzz.example({ name: "allowed-and-scoped", revision: "2", make: || [0, 5, 1, 4] }),
 		Fuzz.example({ name: "first-forbidden-import", revision: "2", make: || [0, 1, 6, 3] }),
 		Fuzz.example({ name: "bare-pattern-before-import", revision: "1", make: || [3] }),
+	],
+})
+
+## Each generated task is valid only in an allowed source or Host method.
+host_tasks = Fuzz.target_with({
+	name: "host-task-placement",
+	generator: Fuzz.map2(Fuzz.u8, Fuzz.u8, |where_, spacing| { where_, spacing }),
+	test: |{ where_, spacing }| {
+		role = where_ % 12
+		path = [
+			"host/app/Host.swift",
+			"host/app/Host.swift",
+			"host/app/Host.swift",
+			"host/core/MainActorHop.swift",
+			"host/core/Pending.swift",
+			"host/effects/HttpService.swift",
+			"host/driver/Spec.swift",
+			"host/driver/Script.swift",
+			"host/tests/ProbeTests.swift",
+			"host/effects/Files.swift",
+			"host/app/Host.swift",
+			"host/app/Host.swift",
+		].get(role.to_u64()) ?? ""
+		gap = [" ", "\t", "\n", "/* job */"].get((spacing % 4).to_u64()) ?? ""
+		owner = if role <= 2 {
+			if (spacing % 2 == 0) "final class Host: NSObject" else "extension Host"
+		} else if role == 11 {
+			"extension Host.Nested"
+		} else {
+			"struct Owner"
+		}
+		method = if (role == 2) "start" else if (role % 2 == 0) "post" else "request"
+		decoys = "/* Task { ignored() } */ let text = \"Task { ignored() }\"\n"
+		source = "${decoys}${owner} { func ${method}() { Task${gap}{ work() } } }"
+		if Build.host_task_check(path, source).is_err() == (role == 2 or role >= 9) {
+			Fuzz.keep
+		} else {
+			crash "The host task check disagrees with the generated task placement"
+		}
+	},
+	show: Str.inspect,
+	examples: [
+		Fuzz.example({ name: "host-post", revision: "1", make: || { where_: 0, spacing: 0 } }),
+		Fuzz.example({ name: "wrong-host-method", revision: "1", make: || { where_: 2, spacing: 3 } }),
+		Fuzz.example({ name: "wrong-source-file", revision: "1", make: || { where_: 9, spacing: 2 } }),
+		Fuzz.example({ name: "other-post", revision: "1", make: || { where_: 10, spacing: 1 } }),
+		Fuzz.example({ name: "nested-request", revision: "1", make: || { where_: 11, spacing: 2 } }),
 	],
 })

@@ -9,34 +9,42 @@ extension Host {
     /// every `ms` milliseconds (`v` is x0, y0, x1, y1, moves, ms).
     /// After the last move or a reload, continue on the window's live host.
     func sweep(_ v: [Double], then done: @escaping (Host) -> Void) {
-        let moves = Int(v[4]), interval = v[5] / 1000, began = Bench.now()
+        let moves = Int(v[4]), interval = Duration.seconds(v[5] / 1000), began = Bench.now()
         let window = primaryWindow
+
         func finish() {
-            // A reload requested by the last pointer turn can be waiting on
-            // the main queue. Resolve the owner after that reload can run.
+            // Resolve the owner after any reload queued by the last move.
             MainActorFIFO.shared.post { [weak window] in
                 guard let owner = window?.host, owner.canTurn() else { return }
                 done(owner)
             }
         }
-        func move(_ i: Int) {
-            guard !turnQueue.retired, let owner = window.host,
-                  ObjectIdentifier(owner) == ObjectIdentifier(self) else {
-                finish()
-                return
-            }
+        func move(_ i: Int) -> Bool {
+            guard canTurn(), window.host === self else { return false }
             let t = moves == 1 ? 1 : Double(i) / Double(moves - 1)
             window.pointer(at: window.windowPoint(NSPoint(x: v[0] + (v[2] - v[0]) * t, y: v[1] + (v[3] - v[1]) * t)))
-            if turnQueue.retired {
-                finish()
-            } else if i + 1 < moves {
-                DispatchQueue.main.asyncAfter(deadline: .now() + interval) { move(i + 1) }
-            } else {
-                say("sweep: \(moves) moves in \(Int((Bench.now() - began) * 1000)) ms (planned \(Int(Double(moves - 1) * interval * 1000)) ms)")
-                finish()
-            }
+            return canTurn()
         }
-        move(0)
+        func report() {
+            say("sweep: \(moves) moves in \(Int((Bench.now() - began) * 1000)) ms (planned \(Int(Double(moves - 1) * v[5])) ms)")
+        }
+
+        let active = move(0)
+        if !active || moves == 1 {
+            if active { report() }
+            finish()
+            return
+        }
+        Task { @MainActor in
+            defer { finish() }
+            let clock = ContinuousClock()
+            for i in 1..<moves {
+                do { try await clock.sleep(for: interval) }
+                catch { return }
+                if !move(i) { return }
+            }
+            report()
+        }
     }
 
     /// Press and release `chord` (`cmd+shift+n`: modifiers cmd, ctrl, alt

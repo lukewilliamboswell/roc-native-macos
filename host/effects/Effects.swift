@@ -292,7 +292,7 @@ private final class StorageHandler: ServiceHandler {
         guard let host, let request = host.request(id) else { return }
         let key = r.str()
         let value = kind == 2 ? LocalStorage.get(key) : SessionStorage.values[key]
-        MainActorFIFO.shared.post { [weak host] in
+        host.post { [weak host] in
             host?.answer(request, tag: value == nil ? 4 : 3, Array((value ?? "").utf8), last: true)
         }
     }
@@ -334,11 +334,11 @@ private final class EnvironmentHandler: ServiceHandler {
             let query = r.str()
             guard host.engine.bootDeclarations.mediaQueries.contains(query) else { fatal("media query \(query) was not declared") }
             let matches: UInt8 = mediaMatches(query) ? 1 : 0
-            MainActorFIFO.shared.post { [weak host] in
+            host.post { [weak host] in
                 host?.answer(request, tag: 22, [matches], last: false)
             }
         } else {
-            MainActorFIFO.shared.post { [weak host] in
+            host.post { [weak host] in
                 guard let host, host.request(id) == request else { return }
                 let now = host.specSteps.map { Date(timeIntervalSince1970: Double($0.clock) / 1000) } ?? Date()
                 host.answer(request, tag: 31, bootBytes(host.engine.bootDeclarations, now: now, mounting: false), last: true)

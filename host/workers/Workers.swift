@@ -818,14 +818,16 @@ final class WorkJob {
     var slot: WorkerSlot?
     var timer: Timer?
     var finishing = false
+    let claim: Pending.Request
 
-    init(request: ServiceRequest, task: String, payload: [UInt8], files: [FileEntry], prepared: (key: PrepKey, prepare: [UInt8], files: [FileEntry])?, finish: Bool, timeoutMs: UInt32) {
+    init(request: ServiceRequest, task: String, payload: [UInt8], files: [FileEntry], prepared: (key: PrepKey, prepare: [UInt8], files: [FileEntry])?, finish: Bool, timeoutMs: UInt32, claim: Pending.Request) {
         self.request = request
         self.task = task
         self.payload = payload
         self.files = files
         self.prepared = prepared
         self.finish = finish
+        self.claim = claim
         endBy = Date().timeIntervalSince1970 + Double(timeoutMs > 0 ? timeoutMs : WorkPool.maxTimeoutMs) / 1000
     }
 }
@@ -905,7 +907,7 @@ extension Host {
         let job: WorkJob
         switch flag {
         case 0:
-            job = WorkJob(request: request, task: task, payload: taskPrefix + input, files: files, prepared: nil, finish: cancel == 2, timeoutMs: timeout)
+            job = WorkJob(request: request, task: task, payload: taskPrefix + input, files: files, prepared: nil, finish: cancel == 2, timeoutMs: timeout, claim: self.request())
         case 1:
             let prep = r.str()
             let initLen = Int(r.u32()), initFiles = Int(r.u32())
@@ -916,7 +918,7 @@ extension Host {
             Wire.putStr(&prepPayload, prep)
             prepPayload += initBytes
             job = WorkJob(request: request, task: task, payload: taskPrefix + input[initLen...], files: Array(files[initFiles...]),
-                          prepared: (key, prepPayload, Array(files[..<initFiles])), finish: cancel == 2, timeoutMs: timeout)
+                          prepared: (key, prepPayload, Array(files[..<initFiles])), finish: cancel == 2, timeoutMs: timeout, claim: self.request())
         default:
             fatal("contract: work request flag \(flag) is not 0 or 1")
         }
@@ -939,7 +941,7 @@ extension Host {
     func pumpSoon() {
         guard !work.pumpQueued else { return }
         work.pumpQueued = true
-        DispatchQueue.main.async {
+        post {
             self.work.pumpQueued = false
             self.pumpWork()
         }
@@ -1025,6 +1027,7 @@ extension Host {
             pumpWork()
         case .answered(let id, let outcome):
             guard let job = slot.job, job.id == id else { return }
+            defer { job.claim.finish() }
             slot.job = nil
             job.slot = nil
             job.timer?.invalidate()
@@ -1095,6 +1098,7 @@ extension Host {
         job.timer = nil
         if let index = work.queue.firstIndex(where: { $0 === job }) {
             work.queue.remove(at: index)
+            job.claim.finish()
             trace("work \(id) \(job.task): cancelled while waiting")
         } else if let slot = job.slot {
             if job.finish {
@@ -1118,6 +1122,7 @@ extension Host {
     private func timedOut(_ job: WorkJob) {
         job.timer = nil
         guard work.jobs[job.id] === job else { return }
+        defer { job.claim.finish() }
         work.jobs.removeValue(forKey: job.id)
         work.timedOut += 1
         if let index = work.queue.firstIndex(where: { $0 === job }) { work.queue.remove(at: index) }
@@ -1140,7 +1145,10 @@ extension Host {
     /// ends; a new worker takes its place when a job needs one.
     private func stopWorker(_ slot: WorkerSlot, _ why: String) {
         work.slots.removeAll { $0 === slot }
-        if let job = slot.job { job.slot = nil }
+        if let job = slot.job {
+            job.slot = nil
+            job.claim.finish()
+        }
         slot.job = nil
         slot.worker.stop()
         work.stopped += 1
@@ -1170,10 +1178,17 @@ extension Host {
     /// builders wrote are removed.
     func teardownWorkers() {
         work.closed = true
-        for job in work.jobs.values { job.timer?.invalidate() }
+        for job in work.queue {
+            job.timer?.invalidate()
+            job.claim.finish()
+        }
         work.jobs.removeAll()
         work.queue.removeAll()
-        for slot in work.slots { slot.worker.stop() }
+        for slot in work.slots {
+            slot.job?.timer?.invalidate()
+            slot.job?.claim.finish()
+            slot.worker.stop()
+        }
         if !work.slots.isEmpty { trace("workers: \(work.slots.count) stopped at teardown") }
         work.slots.removeAll()
         TempFile.removeAll()

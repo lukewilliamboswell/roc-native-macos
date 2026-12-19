@@ -108,50 +108,82 @@ extension Host {
     }
 
     func run(spec steps: SpecSteps) {
-        func next() {
-            while steps.next < steps.lines.count, steps.lines[steps.next].k == 0 { steps.next += 1 }
-            guard steps.next < steps.lines.count else {
-                emit("@done")
-                endSpec(0)
-            }
-            let line = steps.lines[steps.next]
-            steps.next += 1
-            var delay = 0.1
-            switch perform(line) {
-            case .next: break
-            case .wait(let ms): delay = ms / 1000
-            case .handedOver: return
-            case .skipped(let why):
-                emit("@\(line.k) skip \(why)")
-                emit("@done")
-                endSpec(0)
-            case .awaitWork:
-                // Worker jobs and file operations run for real: wait for
-                // them, at most 30 seconds, then take the next step.
-                let began = Bench.now()
-                func poll() {
-                    if workDone {
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: next)
-                    } else if Bench.now() - began > 30 {
-                        emit("@\(line.k) fail worker jobs or file operations were still in flight after 30 s: \(work.summary)")
-                        endSpec(1)
-                    } else {
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.01, execute: poll)
+        let window = primaryWindow
+        Task { @MainActor in
+            do { try await ContinuousClock().sleep(for: .seconds(0.2)) }
+            catch { return }
+            while let host = await Host.settleSpec(window) {
+                while steps.next < steps.lines.count, steps.lines[steps.next].k == 0 { steps.next += 1 }
+                guard steps.next < steps.lines.count else {
+                    host.emit("@done")
+                    host.endSpec(0)
+                }
+                let line = steps.lines[steps.next]
+                steps.next += 1
+                switch host.perform(line) {
+                case .next:
+                    do { try await ContinuousClock().sleep(for: .seconds(0.1)) }
+                    catch { return }
+                case .wait(let ms):
+                    do { try await ContinuousClock().sleep(for: .seconds(ms / 1000)) }
+                    catch { return }
+                case .handedOver: return
+                case .skipped(let why):
+                    host.emit("@\(line.k) skip \(why)")
+                    host.emit("@done")
+                    host.endSpec(0)
+                case .awaitWork:
+                    let settled = await host.awaitWorkOrTimeout()
+                    guard !Task.isCancelled else { return }
+                    if !settled, window.host === host, host.canTurn() {
+                        host.emit("@\(line.k) fail worker jobs or file operations were still in flight after 30 s: \(host.work.summary)")
+                        host.endSpec(1)
                     }
+                    do { try await ContinuousClock().sleep(for: .seconds(0.05)) }
+                    catch { return }
+                case .failed(let message, let located):
+                    host.emit("@\(line.k) fail \(message)")
+                    if let located {
+                        host.emit("|want \(SpecSteps.escape(located.want))")
+                        for c in located.candidates { host.emit("|candidate \(SpecSteps.escape(c))") }
+                    }
+                    host.endSpec(1)
                 }
-                poll()
-                return
-            case .failed(let message, let located):
-                emit("@\(line.k) fail \(message)")
-                if let located {
-                    emit("|want \(SpecSteps.escape(located.want))")
-                    for c in located.candidates { emit("|candidate \(SpecSteps.escape(c))") }
-                }
-                endSpec(1)
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: next)
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: next)
+    }
+
+    /// The owning page can change while its callbacks run. Layout can
+    /// itself post work, so settle that before observing the window.
+    private static func settleSpec(_ window: WindowHost) async -> Host? {
+        while !Task.isCancelled, let host = window.host, host.canTurn() {
+            await host.pending.settled(.posted)
+            guard !Task.isCancelled else { return nil }
+            guard window.host === host, host.canTurn() else { continue }
+            window.window.contentView?.layoutSubtreeIfNeeded()
+            if host.pending.posted == 0, window.host === host, host.canTurn() { return host }
+        }
+        return nil
+    }
+
+    func awaitWorkOrTimeout(_ duration: Duration = .seconds(30)) async -> Bool {
+        if pending.requests == 0, pending.posted == 0 { return true }
+        let clock = ContinuousClock()
+        let deadline = clock.now + duration
+        return await withTaskGroup(of: Bool.self) { group in
+            group.addTask { [pending] in
+                await pending.settled(.all)
+                return !Task.isCancelled
+            }
+            group.addTask {
+                do { try await clock.sleep(until: deadline) }
+                catch {}
+                return false
+            }
+            let settled = await group.next() ?? false
+            group.cancelAll()
+            return settled
+        }
     }
 
     enum Performed {

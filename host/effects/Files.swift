@@ -62,6 +62,7 @@ extension HandleTable {
 /// between chunks; the main thread decides whether its completion counts.
 final class FileJob: Sendable {
     private let cancelled = Atomic(false)
+    @MainActor var request: Pending.Request?
 
     func cancel() { cancelled.store(true, ordering: .relaxed) }
 
@@ -108,7 +109,7 @@ extension Host {
         switch directTurn() {
         case .run: break
         case .deferred:
-            DispatchQueue.main.async { self.deliverFiles(paths, type: type, at: target) }
+            post { self.deliverFiles(paths, type: type, at: target) }
             return
         default: return
         }
@@ -194,9 +195,8 @@ extension Host {
     func run(_ id: UInt32, _ work: @escaping @Sendable (FileJob) -> FileOutcome?) {
         let job = FileJob()
         files.jobs[id] = job
-        files.queue.async {
-            guard let outcome = work(job) else { return }  // stopped: cancelled
-            DispatchQueue.main.async { self.complete(id, job, outcome) }
+        job.request = request(on: files.queue, { work(job) }) { [weak self] outcome in
+            if let outcome { self?.complete(id, job, outcome) }
         }
     }
 
@@ -204,7 +204,7 @@ extension Host {
     func answer(_ id: UInt32, _ outcome: FileOutcome) {
         let job = FileJob()
         files.jobs[id] = job
-        DispatchQueue.main.async { self.complete(id, job, outcome) }
+        post { self.complete(id, job, outcome) }
     }
 
     /// On the main thread: deliver a job's outcome as one turn, if the job is
@@ -227,6 +227,7 @@ extension Host {
     func cancelFileJob(_ id: UInt32) -> Bool {
         guard let job = files.jobs.removeValue(forKey: id) else { return false }
         job.cancel()
+        job.request?.finish()
         return true
     }
 
@@ -238,7 +239,7 @@ extension Host {
         // A save streams the range a chunk at a time, so it is not bounded
         // by maxFileBytes.
         files.saves.append((resolve(token), start, len, name))
-        DispatchQueue.main.async { self.nextSave() }
+        post { self.nextSave() }
     }
 
     /// Show the save panel for the next waiting save. A spec run never
@@ -270,11 +271,8 @@ extension Host {
     /// Copy a file's range to `destination` off the main thread. A save has
     /// no result in Roc; the outcome is reported on stderr.
     func write(_ entry: FileEntry, _ start: UInt64, _ len: UInt64, to destination: String) {
-        files.queue.async {
-            let ok = Files.copy(entry, start, len, to: destination)
-            DispatchQueue.main.async {
-                self.say(ok ? "saved \(destination) (\(len) bytes)" : "save to \(destination) failed")
-            }
+        request(on: files.queue, { Files.copy(entry, start, len, to: destination) }) { ok in
+            self.say(ok ? "saved \(destination) (\(len) bytes)" : "save to \(destination) failed")
         }
     }
 }

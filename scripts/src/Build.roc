@@ -440,6 +440,67 @@ Build := [].{
 		Ok({})
 	}
 
+	## A host task starts at a known hop or in the driver.
+	host_task_check : Str, Str -> Try({}, Str)
+	host_task_check = |path, source| {
+		allowed_files = [
+			"host/core/MainActorHop.swift",
+			"host/core/Pending.swift",
+			"host/effects/HttpService.swift",
+			"host/driver/Spec.swift",
+			"host/driver/Script.swift",
+		]
+		if path.starts_with("host/tests/") or allowed_files.contains(path) {
+			return Ok({})
+		}
+		host_file = path == "host/app/Host.swift"
+		bytes = source.to_utf8()
+		var $at = if (bytes.take_first(3) == [0xef, 0xbb, 0xbf]) 3 else 0
+		var $previous = ""
+		var $depth = 0
+		var $in_host = Bool.False
+		var $allowed_depth = 0
+		var $opening_allowed = Bool.False
+		while $at < bytes.len() {
+			(token, next) = Build.swift_token(bytes, $at, $previous)
+			$at = next
+			# Only methods directly on the top-level Host class or its extensions
+			# own these entry points. An extension of Host.Nested has its own scope.
+			if host_file and $depth == 0 and (token == "class" or token == "extension") {
+				(owner, after) = Build.swift_token(bytes, $at, token)
+				(following, _) = Build.swift_token(bytes, after, owner)
+				$in_host = owner == "Host" and ["{", ":", "where", "<"].contains(following)
+			}
+			if $in_host and $depth == 1 and token == "func" {
+				(name, _) = Build.swift_token(bytes, $at, token)
+				$opening_allowed = name == "post" or name == "request"
+			}
+			if token == "{" {
+				if $previous == "Task" and $allowed_depth == 0 {
+					return Err("${path} starts a task outside the host's task entry points.")
+				}
+				$depth = $depth + 1
+				if $opening_allowed {
+					$allowed_depth = $depth
+					$opening_allowed = Bool.False
+				}
+			} else if token == "}" {
+				if $depth == $allowed_depth {
+					$allowed_depth = 0
+				}
+				if $depth > 0 {
+					$depth = $depth - 1
+				}
+				if $depth == 0 {
+					$in_host = Bool.False
+					$opening_allowed = Bool.False
+				}
+			}
+			$previous = token
+		}
+		Ok({})
+	}
+
 	swift_token : List(U8), U64, Str -> (Str, U64)
 	swift_token = |bytes, start, previous| {
 		var $at = start
@@ -1175,3 +1236,16 @@ expect Build.core_import_check("Reader.swift", Str.from_utf8_lossy("import".to_u
 expect Build.core_import_check("Reader.swift", "infix operator ÷\nlet r = 2 ÷ /import AppKit/\nimport Foundation\n") == Ok({})
 expect Build.core_import_check("Reader.swift", "prefix operator √\nlet r = √/import AppKit/\nimport Dispatch\n") == Err("Reader.swift imports \"Dispatch\", but the host core allows only Foundation and Synchronization.")
 expect Build.core_import_check("Reader.swift", "let αριθμός = 42; let q = αριθμός/2/3; import Dispatch").is_err()
+
+expect Build.host_task_check("host/app/App.swift", "// Task { }\nlet message = \"Task { }\"\nTask /* actual */ \n { run() }") == Err("host/app/App.swift starts a task outside the host's task entry points.")
+expect Build.host_task_check("host/app/App.swift", "// Task { }\nlet message = \"Task { }\"") == Ok({})
+expect Build.host_task_check("host/core/Pending.swift", "Task { cancel() }") == Ok({})
+expect Build.host_task_check("host/tests/MainActorOrderTests.swift", "Task { run() }") == Ok({})
+expect Build.host_task_check("host/app/Host.swift", "extension Host { func post() { Task { run() } } func request() { Task { run() } } }") == Ok({})
+expect Build.host_task_check("host/app/Host.swift", "@MainActor final class Host: NSObject { func request<T>(_ work: () -> T) { Task { work() } } }") == Ok({})
+expect Build.host_task_check("host/app/Host.swift", "struct Owner { func post() { Task { work() } } }").is_err()
+expect Build.host_task_check("host/app/Host.swift", "extension Owner { func request() { Task { work() } } }").is_err()
+expect Build.host_task_check("host/app/Host.swift", "extension Host.Nested { func post() { Task { work() } } }").is_err()
+expect Build.host_task_check("host/app/Host.swift", "class Host { struct Nested { func post() { Task { work() } } } }").is_err()
+expect Build.host_task_check("host/app/Host.swift", "extension Host {} class Other { func post() { Task { work() } } }").is_err()
+expect Build.host_task_check("host/app/Host.swift", "extension Host { func post() { Task { run() } } func start() { Task { run() } } }").is_err()

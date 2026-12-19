@@ -281,10 +281,11 @@ extension Host {
             view = makeFileView(name)  // Files.swift
         case "ui-surface":
             let surface = DrawingSurface()  // Drawing.swift
+            surface.host = self
             // The shader status, as the surface's `shader` event, after the
             // turn or frame that changed it.
             surface.onShaderStatus = { [weak self, weak n] status in
-                MainActorFIFO.shared.post { [weak self, weak n] in
+                self?.post { [weak self, weak n] in
                     guard let self, self.canTurn(), let n, let view = n.view,
                           self.byView[ObjectIdentifier(view)] === n else { return }
                     self.dispatch("shader", at: n, text: status)

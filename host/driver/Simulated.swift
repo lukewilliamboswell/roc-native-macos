@@ -139,8 +139,4 @@ extension Host {
         }
         return .next
     }
-
-    /// Whether no worker job or file operation is in flight.
-    /// (A cancelled job that runs to its end still holds its worker.)
-    var workDone: Bool { work.jobs.isEmpty && work.queue.isEmpty && !work.slots.contains { $0.job != nil } && files.jobs.isEmpty }
 }

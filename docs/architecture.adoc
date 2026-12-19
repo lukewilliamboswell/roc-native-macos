@@ -381,16 +381,24 @@ flowchart LR
   application and can synchronously dispatch an event.
 . *Waiting happens at the edges.* URLSession delegates run on a private
   serial queue and use `MainActorFIFO` to deliver progress and results
-  in order. Worker replies use the same queue. File completions use
-  `DispatchQueue.main.async`. A callback on the main run loop uses
-  `MainActor.assumeIsolated` when the SDK declares it `@Sendable`. Put
-  delegates delivered on a background XPC queue, such as a
-  `UNUserNotificationCenterDelegate`, on a nonisolated helper.
-. *A task delivers independent work.* Screen refits, completed audio
-  loads and shader compiles use `Task { @MainActor in … }`. Each task calls
-  a synchronous entry point without suspending. Audio checks its generation
-  before accepting a result. Delayed view events check that the page still
-  owns the view, even if a reload reused the window.
+  in order. Worker replies use the same queue. `MainActorHop.post` brings
+  independent callbacks such as file completions back to the main actor.
+  A main-loop callback uses `MainActor.assumeIsolated` when its declaration
+  requires `@Sendable`. A delegate delivered on a background XPC queue
+  belongs on a nonisolated helper.
+. *The page counts deferred work.* Each `Host` owns a `Pending` on the
+  main actor. `Host.post` counts a callback until its body returns or the
+  page drops it. This includes callbacks posted by another callback.
+  `Host.request` tracks a worker job, file operation or audio load until
+  delivery or cancellation. Both paths finish the same claim once.
+  A held effect needs a spec step to answer it and has no claim.
+. *The spec driver waits between turns.* Before a step it waits for posted
+  work, forces layout and checks again in case layout posted more work or
+  a reload replaced the page. `(await-work)` also waits for requests, with
+  a 30-second deadline on `ContinuousClock`. Each suspended waiter has a
+  unique id. Completion, cancellation and retirement remove the waiter
+  before resuming it, so only one can win. On waking, the task checks the
+  counts again. This also covers work posted after that removal.
 . *Ordered callbacks share a queue.* Separate tasks can inherit different
   priorities. Their creation order does not guarantee delivery order.
   `MainActorFIFO` appends startup opportunities, service answers,

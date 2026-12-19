@@ -255,7 +255,9 @@ compile! = |target, sources, dir, library| {
 	parent = Str.join_with(library.split_on("/").drop_last(1), "/")
 	Path.create_all!(Path.utf8(parent)) ? |error| "could not create ${parent}: ${Str.inspect(error)}"
 	for path in sources {
-		Build.defined_for_zig(path, read!(path)?)?
+		source = read!(path)?
+		Build.host_task_check(path, source)?
+		Build.defined_for_zig(path, source)?
 	}
 	step!(Cmd.new("swiftc").args(Build.swiftc_args(target, sources, allow_warnings!()).map(OsStr.from_str)).cwd(Path.utf8(dir)), "swiftc -target ${target.swift} (the host, into ${dir})")?
 	objects = list!(dir)?.keep_if(|name| name.ends_with(".o"))

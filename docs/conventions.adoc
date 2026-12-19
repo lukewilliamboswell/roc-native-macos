@@ -90,6 +90,10 @@ when you expose a module or rename an entry.
 | One turn runs at a time. Queued events preserve arrival order and startup acknowledgment goes first. Retirement drops all events. Ordinary sends drain the queue before settling. The mount witness leaves its acknowledgment for the next ordinary send.
 | Replay only
 
+| `pending` for `Pending` in `host/core/Pending.swift`
+| Counts stay nonnegative. A waiter returns once after its chosen work ends, cancellation or retirement. Waiting for posted callbacks alone allows outstanding requests.
+| Replay only
+
 | `service_requests` for `Host` and `ServiceTable` in `host/effects/Effects.swift`
 | Cancellation, teardown and id reuse drop late frames. Only subscriptions and progress-enabled requests receive updates. Frames keep their production order and end with at most one final frame. Dropped frames release their handles.
 | Replay only
@@ -154,6 +158,12 @@ Add any new symbol
 to `host/interfaces.json`, with its library and source evidence, in the
 pull request that first uses the construct requiring it. See
 xref:architecture-build.adoc#linker-inputs[Linker inputs].
+Deferred work:: Call `Host.post` for a page callback and `Host.request`
+for a worker job, file operation or load. Complete its claim on delivery
+or cancellation. A callback arriving on another thread uses
+`MainActorHop.post` or the ordered `MainActorFIFO`. The build checks
+`Task { … }` against the task entry points in `scripts/src/Build.roc`.
+See xref:architecture.adoc#effects-and-threads[Effects and threads].
 SQLite:: Add each new C function to `host/interfaces.json` in the change
 that calls it and cite its https://www.sqlite.org/c3ref/funclist.html[SQLite reference page].
 Swift cannot call a variadic C function directly. Use the fixed-arity

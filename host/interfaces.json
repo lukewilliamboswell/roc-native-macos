@@ -843,6 +843,10 @@
           "evidence": "`value witness table for Builtin.Int32`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$sBi8_WV",
+          "evidence": "`value witness table for Builtin.Int8` (swiftlang/swift, stdlib/public/runtime/KnownMetadata.cpp and include/swift/Runtime/BuiltinTypes.def, BUILTIN_TYPE(Bi8_, \"Builtin.Int8\"))"
+        },
+        {
           "name": "_$sBoWV",
           "evidence": "`value witness table for Builtin.NativeObject`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
@@ -1251,6 +1255,10 @@
           "evidence": "`generic pre-specialization <Swift.AnyObject> of Swift.ContiguousArray._appendElementAssumeUniqueAndCapacity(_: Swift.Int, newElement: __owned A) -> ()`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$ss15InstantProtocolP8advanced2byx8DurationQz_tFTj",
+          "evidence": "`dispatch thunk of Swift.InstantProtocol.advanced(by: A.Duration) -> A` (swiftlang/swift, stdlib/public/core/Instant.swift)"
+        },
+        {
           "name": "_$ss17_assertionFailure__4file4line5flagss5NeverOs12StaticStringV_SSAHSus6UInt32VtF",
           "evidence": "`Swift._assertionFailure(_: Swift.StaticString, _: Swift.String, file: Swift.StaticString, line: Swift.UInt, flags: Swift.UInt32) -> Swift.Never`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
@@ -1439,6 +1447,18 @@
           "evidence": "`nominal type descriptor for Swift.Int64`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$ss5NeverOMn",
+          "evidence": "`nominal type descriptor for Swift.Never` (swiftlang/swift, stdlib/public/core/Policy.swift)"
+        },
+        {
+          "name": "_$ss5NeverON",
+          "evidence": "`type metadata for Swift.Never` (swiftlang/swift, stdlib/public/core/Policy.swift)"
+        },
+        {
+          "name": "_$ss5NeverOs5ErrorsWP",
+          "evidence": "`protocol witness table for Swift.Never : Swift.Error in Swift` (swiftlang/swift, stdlib/public/core/Policy.swift)"
+        },
+        {
           "name": "_$ss5UInt8VMn",
           "evidence": "`nominal type descriptor for Swift.UInt8`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
@@ -1571,6 +1591,14 @@
           "evidence": "`Swift.Unicode.Scalar.properties.getter : Swift.Unicode.Scalar.Properties`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$ss8DurationV7secondsyABSdFZ",
+          "evidence": "`static Swift.Duration.seconds(Swift.Double) -> Swift.Duration` (swiftlang/swift, stdlib/public/core/Duration.swift)"
+        },
+        {
+          "name": "_$ss8DurationVMn",
+          "evidence": "`nominal type descriptor for Swift.Duration` (swiftlang/swift, stdlib/public/core/Duration.swift)"
+        },
+        {
           "name": "_$ss9_typeName_9qualifiedSSypXp_SbtF",
           "evidence": "`Swift._typeName(_:qualified:)` (swiftlang/swift, stdlib/public/core/Misc.swift)"
         },
@@ -1633,6 +1661,14 @@
         {
           "name": "_swift_arrayInitWithCopy",
           "evidence": "`swift_arrayInitWithCopy`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_swift_arrayInitWithTakeBackToFront",
+          "evidence": "`swift_arrayInitWithTakeBackToFront` (swiftlang/swift, stdlib/public/runtime/Array.cpp)"
+        },
+        {
+          "name": "_swift_arrayInitWithTakeFrontToBack",
+          "evidence": "`swift_arrayInitWithTakeFrontToBack` (swiftlang/swift, stdlib/public/runtime/Array.cpp)"
         },
         {
           "name": "_swift_beginAccess",
@@ -1699,6 +1735,10 @@
           "evidence": "`swift_errorRetain`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_swift_getEnumTagSinglePayloadGeneric",
+          "evidence": "`swift_getEnumTagSinglePayloadGeneric` (swiftlang/swift, stdlib/public/runtime/Enum.cpp)"
+        },
+        {
           "name": "_swift_getErrorValue",
           "evidence": "`swift_getErrorValue`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
@@ -1719,6 +1759,10 @@
           "evidence": "`swift_getObjectType`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_swift_getSingletonMetadata",
+          "evidence": "`swift_getSingletonMetadata` (swiftlang/swift, stdlib/public/runtime/Metadata.cpp)"
+        },
+        {
           "name": "_swift_getTypeByMangledNameInContext2",
           "evidence": "`swift_getTypeByMangledNameInContext2`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
@@ -1733,6 +1777,10 @@
         {
           "name": "_swift_initStackObject",
           "evidence": "`swift_initStackObject`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_swift_initStructMetadata",
+          "evidence": "`swift_initStructMetadata` (swiftlang/swift, stdlib/public/runtime/Metadata.cpp)"
         },
         {
           "name": "_swift_isEscapingClosureAtFileLocation",
@@ -1793,6 +1841,10 @@
         {
           "name": "_swift_stdlib_isStackAllocationSafe",
           "evidence": "`swift_stdlib_isStackAllocationSafe`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_swift_storeEnumTagSinglePayloadGeneric",
+          "evidence": "`swift_storeEnumTagSinglePayloadGeneric` (swiftlang/swift, stdlib/public/runtime/Enum.cpp)"
         },
         {
           "name": "_swift_unknownObjectRelease",
@@ -2279,6 +2331,26 @@
           "evidence": "`dispatch thunk of Swift.Actor.unownedExecutor.getter` (swiftlang/swift, stdlib/public/Concurrency/Actor.swift)"
         },
         {
+          "name": "_$sScC6resume9returningyxn_tF",
+          "evidence": "`Swift.CheckedContinuation.resume(returning: __owned A) -> ()` (swiftlang/swift, stdlib/public/Concurrency/CheckedContinuation.swift)"
+        },
+        {
+          "name": "_$sScCMa",
+          "evidence": "`type metadata accessor for Swift.CheckedContinuation` (swiftlang/swift, stdlib/public/Concurrency/CheckedContinuation.swift)"
+        },
+        {
+          "name": "_$sScG4next9isolationxSgScA_pSgYi_tYaF",
+          "evidence": "`Swift.TaskGroup.next(isolation: isolated Swift.Actor?) async -> A?` (swiftlang/swift, stdlib/public/Concurrency/TaskGroup.swift)"
+        },
+        {
+          "name": "_$sScG4next9isolationxSgScA_pSgYi_tYaFTu",
+          "evidence": "`async function pointer to Swift.TaskGroup.next(isolation: isolated Swift.Actor?) async -> A?` (swiftlang/swift, stdlib/public/Concurrency/TaskGroup.swift)"
+        },
+        {
+          "name": "_$sScG9cancelAllyyF",
+          "evidence": "`Swift.TaskGroup.cancelAll() -> ()` (swiftlang/swift, stdlib/public/Concurrency/TaskGroup.swift)"
+        },
+        {
           "name": "_$sScM6sharedScMvgZ",
           "evidence": "`static Swift.MainActor.shared.getter` (swiftlang/swift, stdlib/public/Concurrency/MainActor.swift)"
         },
@@ -2297,6 +2369,90 @@
         {
           "name": "_$sScPMa",
           "evidence": "`type metadata accessor for Swift.TaskPriority` (swiftlang/swift, stdlib/public/Concurrency/Task.swift, TaskPriority)"
+        },
+        {
+          "name": "_$sScTss5NeverORszABRs_rlE11isCancelledSbvgZ",
+          "evidence": "`static (extension in Swift):Swift.Task< where A == Swift.Never, B == Swift.Never>.isCancelled.getter : Swift.Bool` (swiftlang/swift, stdlib/public/Concurrency/TaskCancellation.swift)"
+        },
+        {
+          "name": "_$ss13withTaskGroup2of9returning9isolation4bodyq_xm_q_mScA_pSgYiq_ScGyxGzYaXEtYas8SendableRzr0_lF",
+          "evidence": "`Swift.withTaskGroup<A, B where A: Swift.Sendable>(of: A.Type, returning: B.Type, isolation: isolated Swift.Actor?, body: (inout Swift.TaskGroup<A>) async -> B) async -> B` (swiftlang/swift, stdlib/public/Concurrency/TaskGroup.swift)"
+        },
+        {
+          "name": "_$ss13withTaskGroup2of9returning9isolation4bodyq_xm_q_mScA_pSgYiq_ScGyxGzYaXEtYas8SendableRzr0_lFTu",
+          "evidence": "`async function pointer to Swift.withTaskGroup<A, B where A: Swift.Sendable>(of: A.Type, returning: B.Type, isolation: isolated Swift.Actor?, body: (inout Swift.TaskGroup<A>) async -> B) async -> B` (swiftlang/swift, stdlib/public/Concurrency/TaskGroup.swift)"
+        },
+        {
+          "name": "_$ss15ContinuousClockV3nowAB7InstantVvg",
+          "evidence": "`Swift.ContinuousClock.now.getter : Swift.ContinuousClock.Instant` (swiftlang/swift, stdlib/public/Concurrency/ContinuousClock.swift)"
+        },
+        {
+          "name": "_$ss15ContinuousClockV5sleep5until9toleranceyAB7InstantV_s8DurationVSgtYaKF",
+          "evidence": "`Swift.ContinuousClock.sleep(until: Swift.ContinuousClock.Instant, tolerance: Swift.Duration?) async throws -> ()` (swiftlang/swift, stdlib/public/Concurrency/ContinuousClock.swift)"
+        },
+        {
+          "name": "_$ss15ContinuousClockV5sleep5until9toleranceyAB7InstantV_s8DurationVSgtYaKFTu",
+          "evidence": "`async function pointer to Swift.ContinuousClock.sleep(until: Swift.ContinuousClock.Instant, tolerance: Swift.Duration?) async throws -> ()` (swiftlang/swift, stdlib/public/Concurrency/ContinuousClock.swift)"
+        },
+        {
+          "name": "_$ss15ContinuousClockV7InstantV8advanced2byADs8DurationV_tF",
+          "evidence": "`Swift.ContinuousClock.Instant.advanced(by: Swift.Duration) -> Swift.ContinuousClock.Instant` (swiftlang/swift, stdlib/public/Concurrency/ContinuousClock.swift)"
+        },
+        {
+          "name": "_$ss15ContinuousClockV7InstantVMa",
+          "evidence": "`type metadata accessor for Swift.ContinuousClock.Instant` (swiftlang/swift, stdlib/public/Concurrency/ContinuousClock.swift)"
+        },
+        {
+          "name": "_$ss15ContinuousClockV7InstantVMn",
+          "evidence": "`nominal type descriptor for Swift.ContinuousClock.Instant` (swiftlang/swift, stdlib/public/Concurrency/ContinuousClock.swift)"
+        },
+        {
+          "name": "_$ss15ContinuousClockV7InstantVs0C8ProtocolsMc",
+          "evidence": "`protocol conformance descriptor for Swift.ContinuousClock.Instant : Swift.InstantProtocol in Swift` (swiftlang/swift, stdlib/public/Concurrency/ContinuousClock.swift)"
+        },
+        {
+          "name": "_$ss15ContinuousClockVABycfC",
+          "evidence": "`Swift.ContinuousClock.init() -> Swift.ContinuousClock` (swiftlang/swift, stdlib/public/Concurrency/ContinuousClock.swift)"
+        },
+        {
+          "name": "_$ss15ContinuousClockVMa",
+          "evidence": "`type metadata accessor for Swift.ContinuousClock` (swiftlang/swift, stdlib/public/Concurrency/ContinuousClock.swift)"
+        },
+        {
+          "name": "_$ss15ContinuousClockVMn",
+          "evidence": "`nominal type descriptor for Swift.ContinuousClock` (swiftlang/swift, stdlib/public/Concurrency/ContinuousClock.swift)"
+        },
+        {
+          "name": "_$ss15ContinuousClockVs0B0sMc",
+          "evidence": "`protocol conformance descriptor for Swift.ContinuousClock : Swift.Clock in Swift` (swiftlang/swift, stdlib/public/Concurrency/ContinuousClock.swift)"
+        },
+        {
+          "name": "_$ss23withCheckedContinuation9isolation8function_xScA_pSgYi_SSyScCyxs5NeverOGXEtYalF",
+          "evidence": "`Swift.withCheckedContinuation<A>(isolation: isolated Swift.Actor?, function: Swift.String, _: (Swift.CheckedContinuation<A, Swift.Never>) -> ()) async -> A` (swiftlang/swift, stdlib/public/Concurrency/CheckedContinuation.swift)"
+        },
+        {
+          "name": "_$ss23withCheckedContinuation9isolation8function_xScA_pSgYi_SSyScCyxs5NeverOGXEtYalFTu",
+          "evidence": "`async function pointer to Swift.withCheckedContinuation<A>(isolation: isolated Swift.Actor?, function: Swift.String, _: (Swift.CheckedContinuation<A, Swift.Never>) -> ()) async -> A` (swiftlang/swift, stdlib/public/Concurrency/CheckedContinuation.swift)"
+        },
+        {
+          "name": "_$ss27withTaskCancellationHandler9operation8onCancel9isolationxxyYaKXE_yyYbXEScA_pSgYitYaKlF",
+          "evidence": "`Swift.withTaskCancellationHandler<A>(operation: () async throws -> A, onCancel: @Sendable () -> (), isolation: isolated Swift.Actor?) async throws -> A` (swiftlang/swift, stdlib/public/Concurrency/TaskCancellation.swift)"
+        },
+        {
+          "name": "_$ss27withTaskCancellationHandler9operation8onCancel9isolationxxyYaKXE_yyYbXEScA_pSgYitYaKlFTu",
+          "evidence": "`async function pointer to Swift.withTaskCancellationHandler<A>(operation: () async throws -> A, onCancel: @Sendable () -> (), isolation: isolated Swift.Actor?) async throws -> A` (swiftlang/swift, stdlib/public/Concurrency/TaskCancellation.swift)"
+        },
+        {
+          "name": "_$ss5ClockP3now7InstantQzvgTj",
+          "evidence": "`dispatch thunk of Swift.Clock.now.getter : A.Instant` (swiftlang/swift, stdlib/public/Concurrency/Clock.swift)"
+        },
+        {
+          "name": "_$ss5ClockP5sleep5until9tolerancey7InstantQz_8DurationQzSgtYaKFTj",
+          "evidence": "`dispatch thunk of Swift.Clock.sleep(until: A.Instant, tolerance: A.Duration?) async throws -> ()` (swiftlang/swift, stdlib/public/Concurrency/Clock.swift)"
+        },
+        {
+          "name": "_$ss5ClockP5sleep5until9tolerancey7InstantQz_8DurationQzSgtYaKFTjTu",
+          "evidence": "`async function pointer to dispatch thunk of Swift.Clock.sleep(until: A.Instant, tolerance: A.Duration?) async throws -> ()` (swiftlang/swift, stdlib/public/Concurrency/Clock.swift)"
         },
         {
           "name": "_swift_task_alloc",

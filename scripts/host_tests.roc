@@ -145,7 +145,7 @@ core_test! = |target, mode, sanitizer| {
 	{ dir, runtime, .. } = Build.host_test_build(sanitizer)
 	output = "${dir}/core-runner"
 	registry = "${dir}/CoreCases.swift"
-	suites = ["DeclarationsTests", "HandleTableModelTests", "HttpRequestTests", "KeymapTests", "ReaderTests", "SettingsTests", "SpecStepsTests", "TurnQueueModelTests", "WireTests"]
+	suites = ["DeclarationsTests", "HandleTableModelTests", "HttpRequestTests", "KeymapTests", "PendingModelTests", "ReaderTests", "SettingsTests", "SpecStepsTests", "TurnQueueModelTests", "WireTests"]
 	generated = Build.cases_swift(suites) ? |DuplicateSuiteName(name)| "Duplicate core test suite ${name}."
 	Path.create_all!(Path.utf8(dir)) ? |_| "Could not create ${dir}."
 	Path.write_utf8!(Path.utf8(registry), generated) ? |_| "Could not write ${registry}."

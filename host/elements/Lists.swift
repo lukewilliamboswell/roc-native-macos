@@ -117,9 +117,9 @@ final class ListBox: Box, NSTableViewDataSource, NSTableViewDelegate {
     /// Ask, once this pass of the run loop is over, whether the window
     /// still covers the visible rows.
     func queueReport() {
-        guard windowed, !reportQueued else { return }
+        guard windowed, !reportQueued, let host else { return }
         reportQueued = true
-        MainActorFIFO.shared.post { [weak self] in
+        host.post { [weak self] in
             guard let self else { return }
             self.reportQueued = false
             self.report()
@@ -238,7 +238,7 @@ final class ListBox: Box, NSTableViewDataSource, NSTableViewDelegate {
                 if table.selectedRow == p {
                     // A later batch can move the selected row before
                     // delivery. Follow that row while it belongs to this list.
-                    MainActorFIFO.shared.post { [weak self, weak n] in
+                    host?.post { [weak self, weak n] in
                         guard let self, let host = self.host, host.canTurn(),
                               let owner = self.owner, host.byView[ObjectIdentifier(self)] === owner,
                               let n, n.parent === owner else { return }
