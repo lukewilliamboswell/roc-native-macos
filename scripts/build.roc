@@ -13,12 +13,13 @@ import cli.Stdout
 import src/Build
 import src/Facade
 import src/HostSources
+import src/Repo
 import src/LinkInputs
 import src/Tar
 
-## The `build` task: the platform's native inputs and every example.
+## The `build` task: the platform's native inputs, examples and fixture apps.
 ##
-##     blueprint run build                         # the host, the linker inputs, then every example
+##     blueprint run build                         # the host, the linker inputs, examples and fixture apps
 ##     blueprint run build -- counter todos        # the named examples (after the platform is built)
 ##     blueprint run build -- --platform           # the platform only: the host and the linker inputs
 ##     blueprint run build -- --link-inputs DIR    # with a candidate from `link-inputs -- build DIR`
@@ -53,7 +54,7 @@ import src/Tar
 ## into `build/run-shims`): one the catalog does not own, or owns without
 ## listing it in `run_shim`, fails the build too.
 ##
-## An example: `roc build`, then `<name>.app` beside the binary, with its
+## An example or fixture app: `roc build`, then `<name>.app` beside the binary, with its
 ## `assets/` under `Contents/Resources/assets` and an `assets/icon.icns` as
 ## its icon. The package compiler is `$ROC`, by default the `roc` on PATH.
 main! : List(OsStr) => Try({}, _)
@@ -69,7 +70,7 @@ main! = |raw_args| {
 	result = match options.command {
 		All => everything!(roc, options.link_inputs)
 		Platform => platform!(roc, options.link_inputs)
-		Examples(names) => examples!(roc, Ok(names))
+		Examples(names) => build_apps!(roc, "examples", names)
 		Glue => glue!(roc, Bool.False)
 		GlueCheck => glue!(roc, Bool.True)
 		Engine => engine!(Bool.False)
@@ -91,7 +92,17 @@ main! = |raw_args| {
 everything! : Str, Str => Try({}, Str)
 everything! = |roc, candidate| {
 	platform!(roc, candidate)?
-	examples!(roc, Err(All))
+	for parent in ["examples", Repo.fixture_apps] {
+		names = list!(parent)?
+		var $apps = []
+		for name in names {
+			if Path.exists!(Path.utf8("${parent}/${name}/${example_entry}")) ?? Bool.False {
+				$apps = $apps.append(name)
+			}
+		}
+		build_apps!(roc, parent, $apps)?
+	}
+	Ok({})
 }
 
 ## The hosts' fingerprint, over every target's, also as the step output
@@ -504,23 +515,11 @@ engine! = |check| {
 	}
 }
 
-## Every example, or the named ones.
-examples! : Str, Try(List(Str), [All]) => Try({}, Str)
-examples! = |roc, named| {
-	names = match named {
-		Ok(given) => given
-		Err(All) => {
-			var $found = []
-			for name in list!("examples")? {
-				if Path.exists!(Path.utf8("examples/${name}/${example_entry}")) ?? Bool.False {
-					$found = $found.append(name)
-				}
-			}
-			$found
-		}
-	}
+## Build applications in the example or fixture tree.
+build_apps! : Str, Str, List(Str) => Try({}, Str)
+build_apps! = |roc, parent, names| {
 	for name in names {
-		example!(roc, name)?
+		build_app!(roc, "${parent}/${name}", Repo.app_binary(name))?
 	}
 	Ok({})
 }
@@ -529,10 +528,9 @@ examples! = |roc, named| {
 example_entry : Str
 example_entry = "src/main.roc"
 
-## One example's binary and its `.app`.
-example! : Str, Str => Try({}, Str)
-example! = |roc, name| {
-	dir = "examples/${name}"
+## One app's executable and bundle.
+build_app! : Str, Str, Str => Try({}, Str)
+build_app! = |roc, dir, name| {
 	main = example_entry
 	note!("building ${dir}")
 	# TODO(slow-lambda-sets): restore the default `--opt=speed`; see

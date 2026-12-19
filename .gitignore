@@ -13,6 +13,13 @@ examples/*/*.app/
 # The starter's app and logic package (examples/starter)
 !examples/*/src/
 !examples/*/logic/
+# Fixture apps have the same source layout. Ignore their binaries and bundles.
+tests/apps/*/*
+!tests/apps/*/src/
+!tests/apps/*/assets/
+!tests/apps/*/tests/
+!tests/apps/*/logic/
+!tests/apps/*/*.roc
 # The bench harnesses' binaries (bench/<name>/<name>), beside their sources
 bench/*/*
 !bench/*/*.roc

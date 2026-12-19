@@ -1,14 +1,15 @@
 # Development environment and tasks for roc-native-macos, realised by roc-blueprint.
 #
 #     blueprint run check                  # the pull-request gate
-#     blueprint run build                  # glue, Swift host, linker stubs, every example
+#     blueprint run build                  # Swift host, linker stubs, examples and fixture apps
 #     blueprint run build -- counter       # one example, after the platform is built
-#     blueprint run test                   # roc test on the platform root and the examples
+#     blueprint run test                   # roc test on the platform root, examples and fixture apps
 #     blueprint run examples               # every example's specs
+#     blueprint run check -- fixtures       # every fixture app's specs
 #     blueprint run examples -- --update   # record what they print now, as a reviewable diff
 #     blueprint run bundle                 # the platform bundle, in build/platform/<hash>.tar.zst
-#     blueprint run bundle -- --test       # and a counter made with macos.roc against it
-#     blueprint run release -- test DIR    # every archived example against DIR's bundle
+#     blueprint run bundle -- --test       # and the starter and assets fixture built with macos.roc against it
+#     blueprint run release -- test DIR    # archived apps against DIR's bundle
 #     blueprint tasks                      # list every task
 #     blueprint update                     # refresh Blueprint.lock
 #
@@ -35,14 +36,14 @@ roc_stable_program = Fetch("roc-stable", Recipes.roc_release(tooling.compiler))
 # The compiler-pin rules `check`'s `pins` stage enforces with roc-policy,
 # roc-automation's source-policy utility: every script under scripts/ pins
 # `roc-stable`, nothing the package compiler builds pins a compiler, and every
-# example and matrix fixture (tests/matrix/) names the platform by its
-# checkout path, which the examples archive rewrites to the release URL. The
+# example and fixture (tests/apps/ and tests/matrix/) names the platform by its
+# checkout path, rewritten to the release URL in each app archive. The
 # rules that name no value of this file are
 # in the profile, which roc-policy reads only at the digest recorded here.
 repository_policy = {
 	schema_version: 2,
 	roots: ["platform", "examples", "bench", "glue", "cli", "scripts", "tests"],
-	profiles: [{ name: "repository", path: "scripts/repository-policy.roc.txt", definition: "profile", sha256: "810e45b8dec7a54ff638563f98eb3efc53dd1b78987358f346c3e6430fa3b8b8" }],
+	profiles: [{ name: "repository", path: "scripts/repository-policy.roc.txt", definition: "profile", sha256: "9ba410a28f7d711a41ad250e55af4e11d96594e99058ef529aa7fdbaeb4222bd" }],
 	rules: [{ id: "tooling/pin", kind: CompilerPin, include: ["scripts/**/*.roc"], value: tooling.compiler }],
 	overrides: [],
 }
@@ -73,8 +74,8 @@ config = [
 			# `python3` serves the bundle to its consumer tests (scripts/bundle.roc,
 			# scripts/release.roc), `shasum` takes the digests the checks,
 			# fingerprints and release files need, `git` lists the tracked files
-			# the checks read, `zip` and `unzip` write and read the examples
-			# archive, and `bash` runs the bench harnesses.
+			# the checks read, `zip` and `unzip` write and read the app
+			# archives, and `bash` runs the bench harnesses.
 			Expect(["bash", "env", "uname", "xcrun", "swiftc", "libtool", "nm", "xcodebuild", "curl", "python3", "shasum", "git", "zip", "unzip"]),
 		],
 	),
@@ -104,14 +105,14 @@ config = [
 	Environment("nightly", [Expect(["roc-nightly"])]),
 	Shell("default", [Use("dev")]),
 	# The per-pull-request gate: compiler pins, formatting, the scripts'
-	# tests, the macos.roc tool's tests, the build, `roc test`, every
-	# example's specs, the build matrix (the arith fixture and the workers
+	# tests, the macos.roc tool's tests, the build, `roc test`, the examples'
+	# and fixture apps' specs, the build matrix (the arith fixture and the workers
 	# example built and run with every `--opt` and `--specialize`, arith for
 	# every Mac target) and the
 	# bundle with its consumer test.
 	# `check -- STAGE...` runs only the named stages, in order.
 	Task("check", [Use("dev"), Run(["scripts/check_all.roc", "--"])]),
-	# The host, the linker inputs and every example (scripts/build.roc):
+	# The host, linker inputs, examples and fixture apps (scripts/build.roc):
 	# `-- --platform`, `-- NAME...`, `-- --link-inputs DIR`, `-- glue [--check]`
 	# and `-- host [--fingerprint | --reproduce]`.
 	Task("build", [Use("dev"), Run(["scripts/build.roc", "--"])]),
@@ -120,7 +121,7 @@ config = [
 	Task("link-inputs", [Use("dev"), Run(["scripts/link_inputs.roc", "--"])]),
 	# One example from the checkout, `roc src/main.roc` in its directory,
 	# building the host first when it is missing (scripts/run.roc):
-	# `-- NAME`, such as `blueprint run run -- about`.
+	# `-- NAME`, such as `blueprint run run -- counter`.
 	Task("run", [Use("dev"), Run(["scripts/run.roc", "--"])]),
 	Task("test-host", [Use("dev"), Run(["scripts/host_tests.roc", "--"])]),
 	Task("test", [Use("dev"), Run(["scripts/check_all.roc", "--", "test"])]),
@@ -129,15 +130,15 @@ config = [
 	# native inputs, then `roc bundle`s the platform modules, libhost.a, the
 	# generated linker stubs and the notices into build/platform/.
 	# `-- --output-dir DIR`, `-- --prebuilt` (skip the build) and `-- --test`
-	# (serve it on localhost and init, build and test a counter against it
+	# (serve it on localhost and init, build and test the starter against it
 	# with the macos.roc tool).
 	Task("bundle", [Use("dev"), Run(["scripts/bundle.roc", "--"])]),
 	# The release steps after the bundle (scripts/release.roc), which
 	# .github/workflows/release.yml runs: `-- tool VERSION DIR [--base-url URL]`
-	# makes the macos.roc tool, `-- archive VERSION DIR` writes the examples
-	# archive, `-- test DIR [--binaries BIN]` builds and runs every
-	# archived example against DIR's bundle served on localhost (and inits,
-	# builds and tests a counter with DIR's macos.roc), and
+	# makes the macos.roc tool, `-- archive VERSION DIR` writes the two
+	# app archives, `-- test DIR [--require-fixtures | --binaries BIN]`
+	# runs each archived app against DIR's bundle served on localhost (and inits,
+	# builds and tests the starter with DIR's macos.roc), and
 	# `-- notes VERSION DIR OUT` renders the release notes.
 	Task("release", [Use("dev"), Run(["scripts/release.roc", "--"])]),
 	# The tooling compiler, as a log records it.

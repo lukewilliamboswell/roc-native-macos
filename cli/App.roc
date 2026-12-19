@@ -12,7 +12,7 @@ import Universal
 ##
 ## `roc build --target=arm64mac` and `--target=x64mac` write the program for
 ## Apple silicon and for Intel Macs, and the tool joins the two into one
-## universal program, `.macos/<name>` (`Universal`), or with `--target`
+## universal program, `.macos/program` (`Universal`), or with `--target`
 ## builds only the one, a thin program: the platform carries the
 ## Swift host for each and the linker's inputs, and Roc's linker signs each
 ## program (ad hoc), so this works the same on macOS, Linux and Windows. The
@@ -71,7 +71,7 @@ App := [].{
 			_ => Bool.True
 		}
 
-	## Build the program, `.macos/<name>`, from the app's root module: for
+	## Build `.macos/program` from the app's root module: for
 	## this Mac's own target (`Native`), which `test` runs, or for every Mac
 	## (`Universal`), which `build` and `run` put in `<name>.app`.
 	compile! : Build => Try({ name : Str, program : Str }, _)
@@ -82,7 +82,8 @@ App := [].{
 		}
 		cwd = Env.cwd!()?.display()
 		name = App.app_name(App.last_part(cwd))
-		program = "${App.work}/${name}"
+		# The app's name can also be the name of a staged directory, such as assets.
+		program = "${App.work}/program"
 		Path.create_all!(Path.utf8(App.work))?
 		if Path.exists!(Path.utf8(program))? {
 			Path.delete!(Path.utf8(program))?
@@ -152,14 +153,19 @@ App := [].{
 	## `Contents/Resources/` (`docs/ui.adoc`, "Assets").
 	place_assets! : Str => Try({}, _)
 	place_assets! = |dir| {
-		if Path.exists!(Path.utf8(dir))? {
-			Path.delete_all!(Path.utf8(dir))?
+		destination = Path.utf8(dir)
+		if Path.exists!(destination)? {
+			if Path.is_dir!(destination)? {
+				Path.delete_all!(destination)?
+			} else {
+				Path.delete!(destination)?
+			}
 		}
 		if Path.exists!(Path.utf8(App.assets))? {
 			if !(Path.is_dir!(Path.utf8(App.assets))?) {
 				return Err(AssetsNotADirectory)
 			}
-			Path.copy_dir!(Path.utf8(App.assets), Path.utf8(dir))?
+			Path.copy_dir!(Path.utf8(App.assets), destination)?
 		}
 		Ok({})
 	}

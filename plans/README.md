@@ -8,11 +8,11 @@ Where a plan names a chapter of the manual and [the manual's map](foundation/11-
 
 ## The order
 
-231 plans: 46 small, 137 medium, 48 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+230 plans: 46 small, 136 medium, 48 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 | Milestone | Plans | S | M | L |
 |---|---|---|---|---|
-| 1. Ground: toolchain, gate, tests, manual | 13 | 5 | 6 | 2 |
+| 1. Ground: toolchain, gate, tests, manual | 12 | 5 | 5 | 2 |
 | 2. Organise the host | 10 | 4 | 3 | 3 |
 | 3. Engine 0.10.0, grants, observatory | 38 | 7 | 27 | 4 |
 | 4. Apps and native UI | 73 | 14 | 46 | 13 |
@@ -26,7 +26,6 @@ Organise the manual so every later issue writes to the chapters it creates. The 
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
-| 2 | [Move about, gallery, player and visualizer to tests/apps as fixtures](examples/02-move-fixtures.md) | examples | M | 17 |
 | 3 | [Set the bar for examples and check its layout rules in the gate](examples/01-example-bar.md) | examples | M | 10 |
 | 4 | [Name packages in the platform and document how an app uses one](pure-roc/00-packages.md) | pure-roc | M | 5 |
 | 8 | [Choose a build profile with `--profile dev`, `size` or `speed`](tooling/09-build-profiles.md) | tooling | M | 1 |

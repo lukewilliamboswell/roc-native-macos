@@ -12,6 +12,8 @@ import cli.Path
 import cli.Stderr
 import cli.Stdout
 import src/Bundle
+import src/Release
+import src/Repo
 import src/SpecRun
 
 ## The `bundle` task: the platform bundle an app author's header names.
@@ -43,7 +45,7 @@ import src/SpecRun
 ## extract with `ditto` to an app whose seal verifies and whose program runs
 ## a spec; `actionlint`, when it is on PATH, lints the release
 ## workflow `init` wrote. Then it builds and
-## tests an app with assets, `examples/about` with its `assets/` and
+## tests an app with assets, `tests/apps/assets` with its `assets/` and
 ## specs, through the tool, checks that its bundle holds the assets
 ## and an icon made from `assets/icon.png`, and runs a case on the program
 ## inside the bundle, which must find its images in `Contents/Resources`.
@@ -145,7 +147,7 @@ consumer_test! = |root, out, bundle| {
 	server.close!() ?? {}
 	match result {
 		Ok({}) => {
-			note!("bundle: macos.roc created, built, tested and packaged the starter app, and built, tested and ran under dev ${Bundle.assets_example} with its assets, against the served bundle")
+			note!("bundle: macos.roc created, built, tested and packaged the starter app, and built, tested and ran under dev ${Bundle.assets_fixture} with its assets, against the served bundle")
 			Ok({})
 		}
 		Err(problem) => {
@@ -244,25 +246,25 @@ package_app! = |dir| {
 	Ok({})
 }
 
-## The repository's example with assets, as an author would have it beside
+## The repository's fixture with assets, as an author would have it beside
 ## the tool: `src/main.roc` naming the served bundle, `assets/` and
 ## `tests/specs/`.
 ## `macos.roc build` and `test` it, check the bundle it made, and run its
 ## spec on the program inside the bundle, then under `macos.roc dev`.
 assets_app! : Str, Str, Str => Try({}, Str)
 assets_app! = |root, dir, url| {
-	name = Bundle.assets_example
+	name = Bundle.assets_fixture
 	app_dir = "${dir}/${name}"
 	cache = "${dir}/cache"
-	source = Path.read_utf8!(Path.utf8("${root}/examples/${name}/src/main.roc")) ? |error| "could not read examples/${name}/src/main.roc: ${Str.inspect(error)}"
-	served = Bundle.released_main(source, url) ? |_| "examples/${name}/src/main.roc does not name ../../../platform/main.roc"
+	source = Path.read_utf8!(Path.utf8("${root}/${Repo.fixture_apps}/${name}/src/main.roc")) ? |error| "could not read ${Repo.fixture_apps}/${name}/src/main.roc: ${Str.inspect(error)}"
+	served = Release.archive_main(source, "../../../../platform/main.roc", url) ? |_| "${Repo.fixture_apps}/${name}/src/main.roc does not name ../../../../platform/main.roc"
 	for sub in ["tests/specs", "src"] {
 		Path.create_all!(Path.utf8("${app_dir}/${sub}")) ? |error| "could not create ${app_dir}/${sub}: ${Str.inspect(error)}"
 	}
 	Path.write_utf8!(Path.utf8("${app_dir}/src/main.roc"), served) ? |error| "could not write ${app_dir}/src/main.roc: ${Str.inspect(error)}"
-	Path.copy_dir!(Path.utf8("${root}/examples/${name}/assets"), Path.utf8("${app_dir}/assets")) ? |error| "could not copy examples/${name}/assets: ${Str.inspect(error)}"
+	Path.copy_dir!(Path.utf8("${root}/${Repo.fixture_apps}/${name}/assets"), Path.utf8("${app_dir}/assets")) ? |error| "could not copy ${Repo.fixture_apps}/${name}/assets: ${Str.inspect(error)}"
 	spec = "tests/specs/${Bundle.assets_case}.scm"
-	Path.copy!(Path.utf8("${root}/examples/${name}/${spec}"), Path.utf8("${app_dir}/${spec}")) ? |error| "could not copy ${spec}: ${Str.inspect(error)}"
+	Path.copy!(Path.utf8("${root}/${Repo.fixture_apps}/${name}/${spec}"), Path.utf8("${app_dir}/${spec}")) ? |error| "could not copy ${spec}: ${Str.inspect(error)}"
 	Path.copy!(Path.utf8("${dir}/macos.roc"), Path.utf8("${app_dir}/macos.roc")) ? |error| "could not copy macos.roc: ${Str.inspect(error)}"
 	for command in ["build", "test"] {
 		shown = "roc macos.roc ${command} (in ${name}/)"

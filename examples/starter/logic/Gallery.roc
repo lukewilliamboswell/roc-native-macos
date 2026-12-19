@@ -6,10 +6,10 @@ import Preset
 ## spectrum with falling caps, a plasma, a starfield, a kaleidoscope,
 ## demoscene fire, water ripples and glowing orbs).
 ##
-## They come from the platform's visualizer example
-## (`examples/visualizer/src/Presets.roc` in roc-native-macos), carried here
+## The platform tests them in its surface fixture
+## (`tests/apps/surface/src/Presets.roc` in roc-native-macos). They live here
 ## as `Preset.Doc`s so the app stands alone: each one's Metal shaders and
-## params are that example's, word for word, and its layers and feedback are
+## params are that fixture's, word for word, and its layers and feedback are
 ## its Core Graphics fallback, the whole picture where shaders do not run,
 ## drawn in this app's layer kinds. How to read a shader, and the `Frame`
 ## and helpers it uses, is in the platform's Ui reference ("Shaders").

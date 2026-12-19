@@ -21,9 +21,9 @@ import src/Release
 ##
 ##     blueprint run release -- tool VERSION DIR          # DIR/macos-<hash>.tar.zst and DIR/macos.roc
 ##     blueprint run release -- tool VERSION DIR --base-url URL   # naming URL in place of the release's
-##     blueprint run release -- archive VERSION DIR       # DIR/roc-native-macos-examples-VERSION.zip
-##     blueprint run release -- test DIR                  # build and run the archived examples against DIR's bundle
-##     blueprint run release -- test DIR --binaries BIN   # run the archived examples' cases on prebuilt apps in BIN
+##     blueprint run release -- archive VERSION DIR       # the examples and fixtures archives
+##     blueprint run release -- test DIR [--require-fixtures] # build and run the archived apps against DIR's bundle
+##     blueprint run release -- test DIR --binaries BIN   # run the archived apps' cases on prebuilt apps in BIN
 ##     blueprint run release -- notes VERSION DIR OUT     # the release notes, as Markdown, to OUT
 ##     blueprint run release -- bump VERSION [LATEST URL] # roc bump --expect against the latest final release
 ##     blueprint run release -- cross-run DIR CROSS TARGET   # test DIR's cases on every CROSS/cross-<system>/ app for TARGET
@@ -37,14 +37,14 @@ import src/Release
 ## author downloads, naming that bundle. Both are named by their URLs under
 ## `--base-url`, by default the release's download URL.
 ##
-## `archive` writes the examples archive: every example with its header
+## `archive` writes the examples and fixtures archives: every app with its header
 ## naming the bundle's release URL (`GITHUB_REPOSITORY`, the version and the
 ## bundle's file name), with their specs and the files those use.
 ##
-## `test` checks those exact files as an app author meets them. It unpacks
-## the archive, serves DIR on localhost in place of the release URL (the
-## compiler accepts `http` only for localhost), builds every example with an
-## empty package cache and runs every spec against it. Then it
+## `test` unpacks the examples and any fixtures archive, serves DIR on
+## localhost in place of the release URL, builds every app with an empty
+## package cache and runs every spec against it. Release jobs require the
+## fixtures archive with `--require-fixtures`. It also
 ## takes an author's first steps with the release's `macos.roc`: `init` an
 ## app, `build` it and `test` it, each through the tool. With
 ## `--binaries BIN` it builds nothing and runs the cases against `BIN/<example>`,
@@ -52,7 +52,9 @@ import src/Release
 ## and against `BIN/<example>.app` where `macos.roc build` made one there.
 ## `cross-run` does that for each cross-compiling system's apps, with the
 ## programs built for TARGET, this Mac's own (`BIN/<TARGET>/<example>`),
-## and the universal `BIN/<example>.app`.
+## and the universal `BIN/<example>.app` for the starter and each app with
+## assets. Fixture binaries and app bundles are under `fixtures/` within
+## their corresponding example directories.
 ##
 ## `bump` checks that VERSION goes far enough past LATEST, the latest final
 ## release, whose platform bundle is at URL: `roc bump --old URL --expect
@@ -62,7 +64,7 @@ import src/Release
 ##
 ## `notes` renders `docs/releases/VERSION.adoc` (for the dry-run version, the
 ## highest version there) with the real URLs, then adds the compilers, the
-## Swift toolchain and the SHA-256 of every file in DIR.
+## Swift toolchain and the SHA-256 of every published file in DIR.
 ##
 ## The package compiler is the `roc` on PATH.
 main! : List(OsStr) => Try({}, _)
@@ -73,14 +75,15 @@ main! = |raw_args| {
 		["tool", version, dir] => tool!(root, version, absolute(root, dir), Err(ReleaseUrl))
 		["tool", version, dir, "--base-url", url] => tool!(root, version, absolute(root, dir), Ok(url.drop_suffix("/")))
 		["archive", version, dir] => archive!(root, version, absolute(root, dir))
-		["test", dir] => test!(root, absolute(root, dir), Err(NoBinaries))
-		["test", dir, "--binaries", bin] => test!(root, absolute(root, dir), Ok({ programs: absolute(root, bin), apps: absolute(root, bin) }))
+		["test", dir] => test!(root, absolute(root, dir), Err(NoBinaries), Bool.False)
+		["test", dir, "--require-fixtures"] => test!(root, absolute(root, dir), Err(NoBinaries), Bool.True)
+		["test", dir, "--binaries", bin] => test!(root, absolute(root, dir), Ok({ programs: absolute(root, bin), apps: absolute(root, bin), require_bundles: Bool.False }), Bool.False)
 		["notes", version, dir, out] => notes!(version, absolute(root, dir), absolute(root, out))
 		["bump", version] => bump!(version, "", "")
 		["bump", version, latest, url] => bump!(version, latest, url)
 		["cross-run", dir, cross, target] if cross_targets.contains(target) => cross_run!(root, absolute(root, dir), absolute(root, cross), target)
 		["versions"] => versions!()
-		_ => Err("usage: release tool VERSION DIR [--base-url URL] | archive VERSION DIR | test DIR [--binaries BIN] | notes VERSION DIR OUT | bump VERSION [LATEST URL] | cross-run DIR CROSS (arm64mac | x64mac) | versions")
+		_ => Err("usage: release tool VERSION DIR [--base-url URL] | archive VERSION DIR | test DIR [--require-fixtures | --binaries BIN] | notes VERSION DIR OUT | bump VERSION [LATEST URL] | cross-run DIR CROSS (arm64mac | x64mac) | versions")
 	}
 	match result {
 		Ok({}) => Ok({})
@@ -179,9 +182,7 @@ tool! = |root, version, dir, base| {
 	Ok({})
 }
 
-## The examples archive: `roc-native-macos-examples-VERSION/` holding each
-## example's `src/main.roc` with the release URL in its header, the specs
-## and fixtures, and a README.
+## Separate archives for the public examples and internal fixture apps.
 archive! : Str, Str, Str => Try({}, Str)
 archive! = |root, version, dir| {
 	if !Release.version_ok(version) {
@@ -189,34 +190,42 @@ archive! = |root, version, dir| {
 	}
 	bundle = bundle_in!(dir)?
 	url = "${Release.download_root(repository!(), version)}/${bundle}"
-	name = Release.examples_name(version)
-	stage = "${root}/build/examples-archive"
+	stage = "${root}/build/app-archives"
 	fresh!(stage) ? |error| "could not empty ${stage}: ${Str.inspect(error)}"
+	example_files = tracked!(["examples"])?
+	fixture_files = tracked!(["tests/apps"])?
+	examples = Release.examples(example_files)
+	fixtures = Release.fixtures(fixture_files)
+	if fixtures.is_empty() {
+		return Err("tests/apps holds no fixture apps to archive")
+	}
+	examples_name = Release.examples_name(version)
+	write!("${stage}/${examples_name}/README.md", readme(version, url, examples.len()))?
+	archive_apps!(stage, dir, url, examples_name, "../../../platform/main.roc", example_files, examples.map(|project| "examples/${project.name}/${project.entry}"))?
+	archive_apps!(stage, dir, url, Release.fixtures_name(version), "../../../../platform/main.roc", fixture_files, fixtures.map(|project| "tests/apps/${project.name}/${project.entry}"))
+}
+
+archive_apps! : Str, Str, Str, Str, Str, List(Str), List(Str) => Try({}, Str)
+archive_apps! = |stage, dir, url, name, checkout_platform, files, entries| {
 	top = "${stage}/${name}"
-	files = tracked!(["examples"])?
-	examples = Release.examples(files)
-	entries = examples.map(|example| "examples/${example.name}/${example.entry}")
 	for path in entries {
 		source = read!(path)?
-		released = Bundle.released_main(source, url) ? |_| "${path} does not name the platform by its path in the checkout"
+		released = Release.archive_main(source, checkout_platform, url) ? |_| "${path} does not name ${checkout_platform} as its platform"
 		write!("${top}/${path}", released)?
 	}
-	# Every other file of each example, byte for byte (images are not
-	# text): its modules, logic package, assets/, and its tests: the specs
-	# with the files they use, and the fuzz targets. A demo, `(demo …)`,
-	# stays here.
+	# Copy modules, logic packages, assets, and tests byte for byte. Demos
+	# are recordings and stay in the checkout.
 	for path in files.drop_if(|path| entries.contains(path)) {
 		if !(path.ends_with(".scm") and SpecRun.is_demo!(path)) {
 			copy!(path, "${top}/${path}")?
 		}
 	}
-	write!("${top}/README.md", readme(version, url, examples.len()))?
 	zip = "${dir}/${name}.zip"
 	if Path.exists!(Path.utf8(zip)) ?? Bool.False {
 		Path.delete!(Path.utf8(zip)) ? |error| "could not replace ${zip}: ${Str.inspect(error)}"
 	}
 	step!(Cmd.new("zip").args(["-q", "-r", "-X", OsStr.from_str(zip), OsStr.from_str(name)]).cwd(Path.utf8(stage)), "zip ${name}.zip")?
-	note!("release: ${zip}, ${examples.len().to_str()} examples naming ${url}")
+	note!("release: ${zip}, ${entries.len().to_str()} apps naming ${url}")
 	Ok({})
 }
 
@@ -257,50 +266,66 @@ readme = |version, url, count|
 		"\n",
 	)
 
-## Build every archived example against the served bundle and run its
+App : { dir : Str, output : Str, name : Str }
+
+Prebuilt : { programs : Str, apps : Str, require_bundles : Bool }
+
+## Build every archived app against the served bundle and run its
 ## specs, or run them against prebuilt apps.
-test! : Str, Str, Try({ programs : Str, apps : Str }, [NoBinaries]) => Try({}, Str)
-test! = |root, dir, binaries| {
+test! : Str, Str, Try(Prebuilt, [NoBinaries]), Bool => Try({}, Str)
+test! = |root, dir, binaries, require_fixtures| {
 	bundle = bundle_in!(dir)?
-	zips = names_in!(dir)?.keep_if(|name| name.starts_with("roc-native-macos-examples-") and name.ends_with(".zip"))
+	names = names_in!(dir)?
+	zips = names.keep_if(|name| name.starts_with("roc-native-macos-examples-") and name.ends_with(".zip"))
 	zip = match zips {
 		[one] => one
 		_ => return Err("${dir} holds ${zips.len().to_str()} examples archives, not one")
 	}
+	version = zip.drop_prefix("roc-native-macos-examples-").drop_suffix(".zip")
+	fixture_zip = "${Release.fixtures_name(version)}.zip"
+	fixture_zips = names.keep_if(Release.is_fixtures_zip)
+	has_fixtures = match fixture_zips {
+		[one] if one == fixture_zip => Bool.True
+		[] if !require_fixtures => Bool.False
+		_ => return Err("${dir} must hold exactly one fixtures archive named ${fixture_zip}")
+	}
 	work = "${root}/build/release-test"
 	fresh!(work) ? |error| "could not empty ${work}: ${Str.inspect(error)}"
-	step!(Cmd.new("unzip").args(["-q", OsStr.from_str("${dir}/${zip}"), "-d", OsStr.from_str(work)]), "unzip ${zip}")?
-	top_path = Path.canonicalize!(Path.utf8("${work}/${zip.drop_suffix(".zip")}")) ? |_| "${zip} does not hold ${zip.drop_suffix(".zip")}/"
-	top = top_path.display()
-	examples = names_in!("${top}/examples")?
-	if examples.is_empty() {
-		return Err("${zip} holds no examples")
-	}
-	{ programs, apps } = match binaries {
+	examples = unpack!(work, dir, zip, "examples", "")?
+	fixtures = if (has_fixtures) unpack!(work, dir, fixture_zip, "tests/apps", "fixtures/")? else []
+	archived = examples.concat(fixtures)
+	{ programs, apps, require_bundles } = match binaries {
 		Ok(given) => given
 		Err(NoBinaries) => {
 			tool = tool_in!(dir)?
-			build_all!(work, top, dir, { bundle, tool }, examples)?
-			{ programs: "${work}/apps", apps: "${work}/apps" }
+			build_all!(work, dir, { bundle, tool }, archived)?
+			{ programs: "${work}/apps", apps: "${work}/apps", require_bundles: Bool.False }
 		}
 	}
 	var $failed = []
 	var $passed = 0.U64
-	for example in examples {
-		# The example's program, and the one inside `<example>.app` when
+	for project in archived {
+		# The app's bare program, and the one inside its bundle when
 		# `macos.roc build` made one there (the cross-compiling jobs do).
-		in_app = "${apps}/${example}.app/Contents/MacOS/${example}"
+		in_app = "${apps}/${project.output}.app/Contents/MacOS/${project.name}"
+		has_bundle = Path.exists!(Path.utf8(in_app)) ?? Bool.False
+		asset_dir = "${project.dir}/assets"
+		if require_bundles and !has_bundle {
+			has_assets = Path.is_dir!(Path.utf8(asset_dir)) ? |error| "could not inspect ${asset_dir}: ${Str.inspect(error)}"
+			if Release.cross_bundle_required(project.output, has_assets) {
+				return Err("the expected universal bundle ${project.output}.app is missing its executable at ${in_app}")
+			}
+		}
 		# A bare program is run away from its assets, so ROC_ASSETS names
 		# them; a bundled one finds its own in Contents/Resources.
-		bundled = if (Path.exists!(Path.utf8(in_app)) ?? Bool.False) [{ exe: in_app, label: "${example}.app", assets: "" }] else []
-		example_dir = "${top}/examples/${example}"
-		cases = SpecRun.tests!(example_dir, SpecRun.names(names_in!("${example_dir}/tests/specs") ?? []).map(|file| "tests/specs/${file}"))
+		bundled = if (has_bundle) [{ exe: in_app, label: "${project.output}.app", assets: "" }] else []
+		cases = SpecRun.tests!(project.dir, SpecRun.names(names_in!("${project.dir}/tests/specs") ?? []).map(|file| "tests/specs/${file}"))
 		if cases.is_empty() {
-			$failed = $failed.append("${example} has no spec")
+			$failed = $failed.append("${project.output} has no spec")
 		}
-		for { exe, label, assets } in [{ exe: "${programs}/${example}", label: example, assets: "${top}/examples/${example}/assets" }].concat(bundled) {
+		for { exe, label, assets } in [{ exe: "${programs}/${project.output}", label: project.output, assets: asset_dir }].concat(bundled) {
 			for name in cases {
-				match run_case!("${top}/examples/${example}", { exe, assets }, name) {
+				match run_case!(project.dir, { exe, assets }, name) {
 					Ok({}) => {
 						note!("release: PASS ${label}/${name}")
 						$passed = $passed + 1
@@ -321,11 +346,22 @@ test! = |root, dir, binaries| {
 	}
 }
 
-## Serve the release directory on localhost and build every example against
-## it, with an empty package cache, into `work/apps/<example>`; then take an
+unpack! : Str, Str, Str, Str, Str => Try(List(App), Str)
+unpack! = |work, dir, zip, source, prefix| {
+	step!(Cmd.new("unzip").args(["-q", OsStr.from_str("${dir}/${zip}"), "-d", OsStr.from_str(work)]), "unzip ${zip}")?
+	top = "${work}/${zip.drop_suffix(".zip")}/${source}"
+	names = names_in!(top)?
+	if names.is_empty() {
+		return Err("${zip} holds no apps under ${source}")
+	}
+	Ok(names.map(|name| { dir: "${top}/${name}", output: "${prefix}${name}", name }))
+}
+
+## Serve the release directory on localhost and build every archived app
+## against it, with an empty package cache; then take an
 ## author's first steps with the release's `macos.roc`.
-build_all! : Str, Str, Str, { bundle : Str, tool : Str }, List(Str) => Try({}, Str)
-build_all! = |work, top, dir, { bundle, tool }, examples| {
+build_all! : Str, Str, { bundle : Str, tool : Str }, List(App) => Try({}, Str)
+build_all! = |work, dir, { bundle, tool }, apps| {
 	server = Cmd.new("python3")
 		.args(["-I", "-u", "-c", OsStr.from_str(Bundle.serve_script), OsStr.from_str(dir)])
 		.stdin(Null)
@@ -335,7 +371,7 @@ build_all! = |work, top, dir, { bundle, tool }, examples| {
 	result = match served!(server) {
 		Ok(port) => {
 			served = "http://localhost:${port.to_str()}"
-			match build_each!(work, top, "${served}/${bundle}", bundle, examples) {
+			match build_each!(work, "${served}/${bundle}", bundle, apps) {
 				Ok({}) => beginner!(work, dir, served, { bundle, tool })
 				Err(problem) => Err(problem)
 			}
@@ -347,21 +383,21 @@ build_all! = |work, top, dir, { bundle, tool }, examples| {
 	result
 }
 
-build_each! : Str, Str, Str, Str, List(Str) => Try({}, Str)
-build_each! = |work, top, url, bundle, examples| {
+build_each! : Str, Str, Str, List(App) => Try({}, Str)
+build_each! = |work, url, bundle, apps| {
 	cache = "${work}/cache"
 	Path.create_all!(Path.utf8(cache)) ? |error| "could not create ${cache}: ${Str.inspect(error)}"
-	for example in examples {
-		app_dir = "${top}/examples/${example}"
+	for project in apps {
 		entry = "src/main.roc"
-		source = read!("${app_dir}/${entry}")?
-		served = Release.served_main(source, bundle, url) ? |_| "examples/${example}/${entry} does not name the release URL of ${bundle}"
-		write!("${app_dir}/${entry}", served)?
-		out = "${work}/apps/${example}"
-		Path.create_all!(Path.utf8("${work}/apps")) ? |error| "could not create ${work}/apps: ${Str.inspect(error)}"
+		source = read!("${project.dir}/${entry}")?
+		served = Release.served_main(source, bundle, url) ? |_| "${project.dir}/${entry} does not name the release URL of ${bundle}"
+		write!("${project.dir}/${entry}", served)?
+		out = "${work}/apps/${project.output}"
+		out_dir = Str.join_with(out.split_on("/").drop_last(1), "/")
+		Path.create_all!(Path.utf8(out_dir)) ? |error| "could not create ${out_dir}: ${Str.inspect(error)}"
 		# TODO(slow-lambda-sets): restore the default `--opt=speed`; see
 		# `App.build_opt` in cli/App.roc.
-		step!(Cmd.new("roc").args(["build", OsStr.from_str(entry), "--opt=size", OsStr.from_str("--output=${out}")]).cwd(Path.utf8(app_dir)).env("XDG_CACHE_HOME", OsStr.from_str(cache)), "roc build examples/${example}/${entry} against ${url}")?
+		step!(Cmd.new("roc").args(["build", OsStr.from_str(entry), "--opt=size", OsStr.from_str("--output=${out}")]).cwd(Path.utf8(project.dir)).env("XDG_CACHE_HOME", OsStr.from_str(cache)), "roc build ${project.output}/${entry} against ${url}")?
 	}
 	Ok({})
 }
@@ -444,7 +480,7 @@ notes! = |version, dir, out| {
 		Err(UnclosedBlock) => return Err("${source_path} has a ---- block that is never closed")
 	}
 	var $sums = []
-	for name in names_in!(dir)? {
+	for name in names_in!(dir)?.drop_if(Release.is_fixtures_zip) {
 		digest = capture!("shasum", ["-a", "256", "${dir}/${name}"])?.split_on(" ").first() ?? ""
 		$sums = $sums.append("${digest}  ${name}")
 	}
@@ -521,12 +557,12 @@ bump! = |version, latest, url| {
 	}
 }
 
-## The systems the release cross-compiles the examples on.
+## The systems the release cross-compiles the apps on.
 cross_systems : List(Str)
 cross_systems = ["x86_64-linux", "aarch64-linux", "x86_64-windows"]
 
 ## The Macs the cross-compiled programs are for: each system builds every
-## example into `<target>/<example>` for both, and its `.app`s universal.
+## app for both, and its `.app`s universal.
 cross_targets : List(Str)
 cross_targets = ["arm64mac", "x64mac"]
 
@@ -539,15 +575,17 @@ cross_run! = |root, dir, cross, target| {
 		bin = "${cross}/cross-${system}"
 		programs = "${bin}/${target}"
 		note!("== apps cross-compiled on ${system}, for ${target}")
-		for name in names_in!(programs)? {
-			path = "${programs}/${name}"
-			step!(Cmd.new("chmod").args(["+x", OsStr.from_str(path)]), "chmod +x ${path}")?
+		for subdir in ["", "/fixtures"] {
+			for name in names_in!("${programs}${subdir}")?.drop_if(|name| subdir.is_empty() and name == "fixtures") {
+				path = "${programs}${subdir}/${name}"
+				step!(Cmd.new("chmod").args(["+x", OsStr.from_str(path)]), "chmod +x ${path}")?
+			}
+			for name in names_in!("${bin}${subdir}")?.keep_if(|name| name.ends_with(".app")) {
+				path = "${bin}${subdir}/${name}/Contents/MacOS/${name.drop_suffix(".app")}"
+				step!(Cmd.new("chmod").args(["+x", OsStr.from_str(path)]), "chmod +x ${path}")?
+			}
 		}
-		for name in names_in!(bin)?.keep_if(|name| name.ends_with(".app")) {
-			path = "${bin}/${name}/Contents/MacOS/${name.drop_suffix(".app")}"
-			step!(Cmd.new("chmod").args(["+x", OsStr.from_str(path)]), "chmod +x ${path}")?
-		}
-		test!(root, dir, Ok({ programs, apps: bin }))?
+		test!(root, dir, Ok({ programs, apps: bin, require_bundles: Bool.True }), Bool.True)?
 	}
 	Ok({})
 }

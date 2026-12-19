@@ -1,7 +1,7 @@
 name: CI
 
 # The pull-request gate is `blueprint run check`, the same task a contributor
-# runs. It builds the Swift host and every example, so it runs on macOS: on
+# runs. It builds the Swift host, examples and fixture apps, so it runs on macOS: on
 # Apple silicon (arm64mac), and again on an Intel Mac (x64mac), since the
 # platform supports both and the maintainer has no Intel Mac. The examples are
 # run for real: hosted macOS runners have a logged-in GUI session, so each
@@ -18,7 +18,7 @@ name: CI
 #   intel    the gate's stages that build and run, on an Intel Mac
 #            (macos-15-intel) with the same hosts: the glue the Intel `roc`
 #            generates, the stub audit of the hosts and of the Intel `roc`'s
-#            own run shims, every example built natively for Intel and its
+#            own run shims, every example and fixture app built natively for Intel and its
 #            specs run (and the counter's through `roc src/main.roc`), the
 #            matrix (the tests/matrix/arith fixture and the workers example
 #            built with every --opt and
@@ -144,4 +144,4 @@ jobs:
         with:
           name: libhost
           path: platform/targets
-      - run: roc-stable scripts/check_all.roc -- scripts tool glue build host-tests test examples matrix bundle
+      - run: roc-stable scripts/check_all.roc -- scripts tool glue build host-tests test examples fixtures matrix bundle

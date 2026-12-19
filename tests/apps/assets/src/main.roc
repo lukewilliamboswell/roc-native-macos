@@ -1,10 +1,10 @@
-app [main] { pf: platform "../../../platform/main.roc" }
+app [main] { pf: platform "../../../../platform/main.roc" }
 
 import pf.Engine exposing [Elem, In, Root, State]
 import pf.Ui
 
 ## An About window drawn from the app's assets: `assets/icon.png`, which is
-## also the app's icon in `about.app`, and `assets/mark.pdf`, a vector
+## also the app's icon in the app bundle, and `assets/mark.pdf`, a vector
 ## drawing. The picker switches the image the window shows.
 main : Engine.Program
 main = Engine.program(|| Engine.state("icon.png", view))

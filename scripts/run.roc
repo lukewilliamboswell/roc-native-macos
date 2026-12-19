@@ -14,7 +14,7 @@ import cli.Stdout
 ## from the example's directory, so it finds its `assets/` and reloads as
 ## you save:
 ##
-##     blueprint run run -- about
+##     blueprint run run -- counter
 ##
 ## It builds the platform's host for this Mac first when it is not built
 ## (`scripts/build.roc -- --platform`), and runs the `roc` on PATH, the

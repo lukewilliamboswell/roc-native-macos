@@ -94,7 +94,7 @@ enter the trail. The surface reads the measurements (`audio.waveform`,
 `audio.bands`, `audio.level` and the rest) natively, so the picture moves
 without Roc running each frame. A preset may carry its own Metal shaders
 (xref:ui.adoc#shaders[Shaders]) with params bound to the sound: fifteen
-built-ins, twelve of them the visualizer example's shaded presets, with
+built-ins, twelve of them shaded presets, with
 Orb Garden the default, and each preset's layers its Core Graphics
 fallback, where the window says "Simple visuals". The editor shows a
 preset's params as sliders and its shaders as text, compiled as you type. Its specs drive both on the manual audio
@@ -211,7 +211,7 @@ command, and every failure is explained in a sentence.
 
 `build` runs `roc build src/main.roc --target=arm64mac` and `--target=x64mac`,
 which write the program for Apple silicon and for Intel Macs, joins the two
-into one universal program, `.macos/<name>`, with no Apple tool, and puts it
+into one universal program, `.macos/program`, with no Apple tool, and puts it
 in a minimal `.app`, named for the app's `name` (by default `<name>.app`),
 with the app's xref:apps.adoc#assets[assets and icon] and its
 xref:apps.adoc#metadata[metadata]. Each Mac runs its own half natively.
@@ -412,7 +412,7 @@ image's natural size is its size in points (a PNG's pixels, unless it records
 a resolution); bind one side, `{ width: Fixed(64) }`, and the other follows
 its aspect ratio; bind both and `scaling` (`Fit`, `Fill`, `Stretch` or
 `Original`) fits it to the frame. Give it a `label` for VoiceOver unless it is
-decorative. The `about` example shows a PNG and a PDF.
+decorative. For a square PNG, see `examples/starter/assets/icon.png`.
 
 Missing assets:: An asset is read when
 it is first shown and kept for the rest of the run. A name that is not in
@@ -427,7 +427,7 @@ no Apple tool is needed and it works from Linux and Windows; macOS scales the
 one image for the sizes it shows. For hand-tuned small sizes, make an
 `assets/icon.icns` with Apple's `iconutil` and use it instead (not both). The
 icon shows in the Finder and the Dock once the `.app` runs; a running bare
-program (`.macos/<name>`) has the generic icon.
+program (`.macos/program`) has the generic icon.
 
 Data files:: A file the app reads as data, such as a word list or a JSON
 table, is best compiled in: `import "data/words.txt" as words : Str` (or
@@ -483,17 +483,13 @@ The README shows each example running. What each one uses:
 |===
 | Example | Shows
 
-| `starter` | What `init` writes: a music player with a visualizer and lyrics, laid out as a project, with modules in `src/` (a store with decisions and an outbox of player commands, a window composing it, queue, EQ and preset-editor panels, `section`, `confirm_button` and `labelled_slider` widgets with local state, each used more than once), lyric files paired with songs by name and read through the bounded file API, timed lyrics following the position, presets saved to local storage, imported with a bounded read and exported by a worker's file builder and the save panel, an icon, a pure logic package in `logic/` (LRC parsing, the queue, a versioned preset format in JSON with field-level checks, scenes) with `expect` tests, roc-fuzz targets for it in `tests/fuzz/`, the `Audio` session with a default song (`LoadAsset`), and a `Ui.surface` visualizer under a `Ui.overlay` of lyrics, whose presets carry Metal shaders (the visualizer example's twelve among its built-ins) with a Core Graphics fallback
+| `starter` | What `init` writes: a music player with a visualizer and lyrics, laid out as a project, with modules in `src/` (a store with decisions and an outbox of player commands, a window composing it, queue, EQ and preset-editor panels, `section`, `confirm_button` and `labelled_slider` widgets with local state, each used more than once), lyric files paired with songs by name and read through the bounded file API, timed lyrics following the position, presets saved to local storage, imported with a bounded read and exported by a worker's file builder and the save panel, an icon, a pure logic package in `logic/` (LRC parsing, the queue, a versioned preset format in JSON with field-level checks, scenes) with `expect` tests, roc-fuzz targets for it in `tests/fuzz/`, the `Audio` session with a default song (`LoadAsset`), and a `Ui.surface` visualizer under a `Ui.overlay` of lyrics, whose presets carry Metal shaders with a Core Graphics fallback
 | `counter` | Local state (`Engine.state`), icon buttons, a large monospaced readout
 | `todos` | A store with a table, `table_view` rows (row templates) in a `Ui.scroll` inside a `box`, a form with Return-to-submit, a segmented filter, a Command-N shortcut, done rows greyed by `text_s`, an empty state, a shared `Theme`, saving to local storage and reading it back at boot, and `expect` tests
-| `gallery` | `tabs` over labelled sections: a dropdown, a slider and progress bar, a text area, text styles, semantic and adaptive colours, SF Symbols, Command-N/Command-K shortcuts
 | `contacts` | 10,000 generated rows in a sidebar `Ui.table_list` (`NSTableView`, drawing only the rows near those in sight), a search field filtering through the list's query, a detail pane for the selected row
 | `stopwatch` | Store cells, an interval effect owned by `watch_latest` (Stop cancels it), a default button, and an `each` list of laps with splits, the fastest and slowest coloured
 | `http-fetch` | `Engine.http` under `watch_latest`: Fetch, Cancel (a pure cancel), a second Fetch superseding the first, an optional 2 s timeout, transfer progress (`with_progress`), and a status badge whose colour follows the answer (`box_s`)
-| `about` | Images from the app's `assets/` (`Ui.asset_image`): a PNG that is also the app's icon, and a PDF drawn as vectors
 | `file-inspector` | `Ui.file_button` and a `Ui.drop_zone` delivering `File` handles, sizes in KB and MB; for an inspected file its SHA-256 (`sha256`), its first 200 bytes as text or "binary" (`slice`, `read_bytes`), its URL (`object_url`) and "Save Copy…" (`File.save`); Clear releases the handles
-| `visualizer` | A drawing surface (`Ui.surface`) paced by the display, with a wave and a marker fed by the platform's synthetic sources, a trail that drifts and fades (`Echo`), Clear trail (`reset`), and a caption over the picture (`Ui.overlay`)
-| `player` | `Audio`: a local file played from a file button or drop zone, or a file the app ships in `assets/` (Play Sample, `LoadAsset`; Escape Assets is refused), the transport (Play, Pause, Resume, Stop), seek and volume sliders, ten EQ sliders with a preamp, Bypass and Flat, and a level readout from the measurements while "Measure levels" is checked; its specs play generated fixtures (`scripts/audio_fixtures.roc`) without speakers
 | `workers` | Worker tasks: the Mandelbrot set drawn as text by eight jobs at once, with progress, a heartbeat that keeps counting, Cancel and Zoom In (a new picture stops the old one's jobs); a Lab tab with a job that crashes (only it is lost), 24 jobs at once, an `on_cancel: Finish` job, a timed-out job, and a dropped file read and copied into a report by a job (`File.read!`, `Files.build!`), digested and saved by the page, and searched by a preparation a worker keeps
 |===
 
@@ -924,8 +920,8 @@ units, each transform, save and restore, as `(surface "Visualizer" :width
 
 With `(audio-clock manual)` in the setup, the playback session (`Audio`)
 renders offline at 48 kHz, never to a speaker, and only `render` moves it,
-so its reports are the same on every run. Its fixtures, such as the player
-example's `tests/fixtures/*.wav`, are generated by
+so its reports are the same on every run. The WAV files under
+`tests/apps/audio/tests/fixtures/` in the platform checkout come from
 `scripts/audio_fixtures.roc`.
 
 [cols="1,3",options="header"]
@@ -981,11 +977,10 @@ orange pen, or draw with an explicit colour.
 ==== Measure audio/visual sync
 
 A visualization should move with what the listener hears. The platform
-measures it end to end: play a click track (the visualizer's
-`tests/fixtures/sync-clicks.wav`, a 5 ms burst every 500 ms, made by
-`scripts/audio_fixtures.roc`) through a preset that flashes with the level
-(the visualizer's Sync Test, or the starter's), and the host times each click
-as it is heard and each flash as it reaches the screen:
+measures it end to end. The starter's Sync Test plays
+`assets/sync-test.wav`, a 5 ms burst every 500 ms, through a preset that
+flashes with the level. The host times each click as it is heard and each
+flash as it reaches the screen.
 
 * *Heard*: the render time stamp of the buffer that holds the click's first
   sample (its host time, from the measuring tap's render notification), plus
@@ -998,7 +993,9 @@ as it is heard and each flash as it reaches the screen:
   reaches 0.5. Core Graphics has no presented time, so its frames count as
   seen at their display-link target.
 
-The offset is seen less heard. A spec measures it on the real clock, so it
+The offset is seen less heard. The platform's `tests/apps/surface` fixture
+uses the same track in `tests/fixtures/sync-clicks.wav`. Its spec measures
+the offset on the real clock, so it
 runs only with `ROC_AV_TIMING=1`, and passes at `(require-av-timing)`
 otherwise:
 

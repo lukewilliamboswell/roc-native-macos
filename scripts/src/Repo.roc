@@ -4,10 +4,10 @@ Repo := [].{
 
 	## The check's stages, in the order a full run takes them.
 	stages : List(Str)
-	stages = ["pins", "engine", "fmt", "scripts", "specs", "tool", "glue", "build", "host-tests", "test", "examples", "bench", "matrix", "bundle"]
+	stages = ["pins", "engine", "fmt", "scripts", "specs", "tool", "glue", "build", "host-tests", "test", "examples", "fixtures", "bench", "matrix", "bundle"]
 
 	## The stages named on the command line, or every stage when none is.
-	## `--update` is an option of the tool, examples and matrix stages, not a
+	## `--update` is an option of the tool, examples, fixtures and matrix stages, not a
 	## stage.
 	selection : List(Str) -> Try({ stages : List(Str), update : Bool }, [Unknown(Str)])
 	selection = |args| {
@@ -29,6 +29,15 @@ Repo := [].{
 	## starter's fuzz targets in `tests/fuzz/main.roc`.
 	specs : Str
 	specs = "tests/specs"
+
+	## Test screens are built and exercised with the examples but never shipped.
+	fixture_apps : Str
+	fixture_apps = "tests/apps"
+
+	## A binary sits beside src/ and assets/. The assets fixture already
+	## has a directory named after itself, so its executable needs a suffix.
+	app_binary : Str -> Str
+	app_binary = |name| if (name == "assets") "assets-fixture" else name
 
 	## The apps the matrix stage builds every way, by directory, the specs it
 	## runs against each build, and whether it builds them for every Mac
@@ -194,3 +203,9 @@ expect Repo.fmt_skip("examples/todos/src/main.roc") == Err(Checked)
 expect (Repo.millis(12), Repo.millis(1204), Repo.millis(10000), Repo.millis(1002003)) == ("12ms", "1_204ms", "10_000ms", "1_002_003ms")
 
 expect Repo.progress({ index: 3, total: 20, name: "counter/increment", outcome: "PASS", ms: 1204 }) == " [ 3/20] counter/increment ..................... PASS   1_204ms"
+
+## Fixtures run after the examples even when selected in the opposite order.
+expect Repo.selection(["fixtures", "examples"]) == Ok({ stages: ["examples", "fixtures"], update: Bool.False })
+
+## Building the assets fixture cannot overwrite its asset directory.
+expect Repo.app_binary("assets") == "assets-fixture" and Repo.app_binary("audio") == "audio"

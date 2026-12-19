@@ -10,8 +10,8 @@ are the rules for anyone changing it, a person or an agent. The manual in
 
 `blueprint run check`, with Roc 0.1.0 pinned in `Blueprint.roc`, is the
 gate CI runs on `macos-15`: compiler pins, generated files, formatting,
-`expect` tests, the build, every example's and bench harness's specs, the
-build matrix, and the platform bundle driven through `macos.roc` as an
+`expect` tests, the build, specs for examples, fixture apps and bench harnesses,
+the build matrix, and the platform bundle driven through `macos.roc` as an
 author would. Run it before you open a pull request; its stages are listed
 in `docs/contributing.adoc` ("The check gate").
 
@@ -68,7 +68,9 @@ in `docs/contributing.adoc` ("The check gate").
 - An app's tests under its `tests/`: specs in `tests/specs/<name>.scm`
   (a `(demo …)` spec is a recording, parsed but never run as a test), the
   files they use in `tests/fixtures/`, fuzz targets in
-  `tests/fuzz/main.roc`. Every example and bench harness is laid out so; a
+  `tests/fuzz/main.roc`. Every example, fixture app under `tests/apps/` and
+  bench harness follows this layout. Give an app used only for checks a fixture directory and at
+  least one non-demo spec. Run `blueprint run check -- fixtures`. A
   new example needs at least one spec, recorded with
   `blueprint run examples -- --update` and its diff reviewed.
 - What `macos.roc init` writes is `examples/starter`, every tracked file of

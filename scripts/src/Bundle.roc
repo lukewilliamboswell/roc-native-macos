@@ -155,26 +155,17 @@ Bundle := [].{
 	le : List(U8), U64, U64 -> U32
 	le = |bytes, at, size| bytes.drop_first(at).take_first(size).fold({ n: 0, shift: 0 }, |acc, b| { n: acc.n + b.to_u32().shl_wrap(acc.shift), shift: acc.shift + 8 }).n
 
-	## The example with assets the consumer test builds and tests through
+	## The fixture with assets the consumer test builds and tests through
 	## the tool, the files its bundle must then hold in
 	## `Contents/Resources/`, and the case run on the bundled program.
-	assets_example : Str
-	assets_example = "about"
+	assets_fixture : Str
+	assets_fixture = "assets"
 
 	assets_expected : List(Str)
 	assets_expected = ["AppIcon.icns", "assets/icon.png", "assets/mark.pdf"]
 
 	assets_case : Str
 	assets_case = "switch"
-
-	## An example's `main.roc` with its checkout platform path replaced by
-	## the bundle's URL, as an app author's header names it: the path from
-	## `examples/<name>/src/main.roc`.
-	released_main : Str, Str -> Try(Str, [NoPlatformPath])
-	released_main = |source, url| {
-		local = "platform \"../../../platform/main.roc\""
-		if (source.contains(local)) Ok(source.replace_each(local, "platform \"${url}\"")) else Err(NoPlatformPath)
-	}
 
 	## A Python program (`python3 -I -u -c SCRIPT DIR`) serving DIR's files on
 	## every address, IPv6 and IPv4, at a port the system picks, which it
@@ -231,12 +222,6 @@ expect Bundle.options(["--bogus"]) == Err(Unknown("--bogus"))
 expect
 	Bundle.files(["Ui.roc", "main.roc", "Core.roc"], ["targets/macos-sysroot/usr/lib/libSystem.tbd", "targets/x64mac/libhost.a", "targets/arm64mac/libhost.a"])
 		== ["main.roc", "Core.roc", "Ui.roc", "targets/arm64mac/libhost.a", "targets/macos-sysroot/usr/lib/libSystem.tbd", "targets/x64mac/libhost.a", "LICENSE", "THIRD_PARTY_LICENSES.md"]
-
-expect
-	Bundle.released_main("app [main] { pf: platform \"../../../platform/main.roc\" }\n", "http://localhost:8000/abc.tar.zst")
-		== Ok("app [main] { pf: platform \"http://localhost:8000/abc.tar.zst\" }\n")
-expect [Bundle.released_main("app [main] { pf: platform \"x\" }\n", "u"), Bundle.released_main("app [main] { pf: platform \"../../platform/main.roc\" }\n", "u")] == [Err(NoPlatformPath), Err(NoPlatformPath)]
-expect Bundle.released_main("app [main] {\n\tpf: platform \"../../../platform/main.roc\",\n\tlogic: \"../logic/main.roc\",\n}\n", "u") == Ok("app [main] {\n\tpf: platform \"u\",\n\tlogic: \"../logic/main.roc\",\n}\n")
 
 expect Bundle.served_port("Serving HTTP on :: port 54321 (http://[::]:54321/) ...\n") == Ok(54321)
 expect Bundle.served_port("Traceback") == Err(NoPort)

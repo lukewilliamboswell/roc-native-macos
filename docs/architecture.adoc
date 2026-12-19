@@ -647,7 +647,7 @@ frame, on the main thread, and a frame never calls the engine.
 
 A spec's `expect-probe` reads the Metal texture back at the backing scale
 (`pixel`), and Core Graphics draws at 2 pixels a point. Away from the edges
-of shapes the two agree: `echo-metal`, the visualizer's Metal spec, expects
+of shapes the two agree: `echo-metal`, the surface fixture's Metal spec, expects
 the same pixels as `echo`, its Core Graphics spec, so on a Mac without a
 device it falls back and still passes.
 
@@ -751,7 +751,7 @@ surface's GPU time a frame (`gpuEndTime - gpuStartTime`, mean and most);
 `ROC_SURFACE_SHOTS=DIR` writes its shown frame as `DIR/LABEL-N.png` every two
 seconds of frame time. A spec's `(bench-surfaces N)` also draws each surface
 running shaders `N` times offscreen at three sizes, each frame waited for,
-and prints its GPU time. The twelve presets of `examples/visualizer`
+and prints its GPU time. The twelve presets of `tests/apps/surface`
 (`src/Presets.roc`), playing music, on an Apple M2 (both stages, the scene
 and the resolve; mean GPU milliseconds a frame):
 
@@ -1227,7 +1227,7 @@ Timing:: A frame shows the sound heard when it reaches the screen.
 The harness (`host/AVTiming.swift`, xref:apps.adoc#av-sync[Measure
 audio/visual sync]) measures the result end to end on the real clock. On an
 M2 MacBook Air (60 Hz) with its speakers, playing a click every 500 ms
-through the visualizer's Sync Test:
+through the Sync Test in `tests/apps/surface`:
 +
 [cols="2,1,1,1,1",options="header"]
 |===
@@ -1239,7 +1239,7 @@ through the visualizer's Sync Test:
 +
 The window lag is how long after its window's centre was heard each frame
 was seen: half a window, 21 ms, is the least the window-end choice allows.
-Frame pacing holds with the shaded presets too: the visualizer's
+Frame pacing holds with the shaded presets too: the surface fixture's
 `tests/specs/av-pacing.scm` plays the starter's song through each of the twelve
 for three seconds in a 1400 × 860-point window at the display's backing
 scale (2), and on that Mac every one drew 191–195 frames with no refresh

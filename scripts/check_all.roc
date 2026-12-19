@@ -25,11 +25,11 @@ import src/Repo
 ## - `engine`: the engine facades in platform/ are what the roc-signals
 ##   engine package `platform/main.roc` names gives
 ##   (`scripts/build.roc -- engine --check`).
-## - `fmt`: `roc fmt --check` over the platform, glue, examples, the matrix
-##   fixtures (`tests/matrix/`) and the `macos.roc` tool (`cli/`), and
+## - `fmt`: `roc fmt --check` over the platform, glue, examples, fixture apps
+##   (`tests/apps/`), matrix fixtures (`tests/matrix/`) and the `macos.roc` tool (`cli/`), and
 ##   `roc-stable fmt --check` over the scripts.
 ## - `scripts`: the scripts' `expect` tests.
-## - `specs`: every spec under `examples/`, `bench/` and `tests/matrix/` parses
+## - `specs`: every spec in examples, bench harnesses and both fixture trees parses
 ##   (`Spec.parse`), on any system, demos (`(demo …)`) included.
 ## - `tool`: `cli/Bundle.roc` is what `scripts/src/Release.roc` generates for
 ##   a checkout (`tool --update` writes it), `scripts/src/Spec.roc` and
@@ -38,9 +38,9 @@ import src/Repo
 ##   generates with the `roc` on PATH (`scripts/build.roc -- glue --check`).
 ## - `build`: `scripts/build.roc`, with the pinned release as `roc`: the host
 ##   (reused when its fingerprint matches), the linker inputs and every
-##   example.
+##   example and fixture app.
 ## - `host-tests`: the Swift host unit tests with a stub Roc engine.
-## - `test`: `roc test` on the platform root and on every example (its
+## - `test`: `roc test` on the platform root, each fixture app and each example (its
 ##   `src/main.roc`, which also runs its logic package's
 ##   `expect`s), and for an example with `tests/fuzz/main.roc`, the roc-fuzz build
 ##   of it and `check` on each of its targets (except on an Intel Mac, which
@@ -53,6 +53,8 @@ import src/Repo
 ##   counter's first spec once more through Roc's run mode, `roc
 ##   src/main.roc`, which links the host with the compiler's own run shim
 ##   against the stubs, and must pass the same.
+## - `fixtures`: the specs of test apps under tests/apps/, optionally
+##   selected with FIXTURES and recorded with --update.
 ## - `bench`: every harness under `bench/` (`bench/<name>/run.sh --smoke`),
 ##   built and run at a token size, so it never goes stale, then its specs
 ##   (`bench/<name>/tests/specs/*.scm`): the work a turn does, counted, at two
@@ -139,7 +141,8 @@ run_stage! = |stage, update, colour|
 		"build" => build!()
 		"host-tests" => run!("roc-stable", ["scripts/host_tests.roc", "--"])
 		"test" => test!()
-		"examples" => examples!(update, colour)
+		"examples" => app_specs!(Examples, update, colour)
+		"fixtures" => app_specs!(Fixtures, update, colour)
 		"bench" => bench!(update)
 		"matrix" => matrix!(update, colour)
 		"bundle" => run!("roc-stable", ["scripts/bundle.roc", "--", "--prebuilt", "--test"])
@@ -172,7 +175,7 @@ pins! = || {
 
 fmt! : Bool => Try(List(Str), _)
 fmt! = |colour| {
-	sources = tracked!(["platform", "glue", "examples", "bench", "cli", Repo.matrix_fixtures])?.keep_if(|path| path.ends_with(".roc"))
+	sources = tracked!(["platform", "glue", "examples", "bench", "cli", Repo.fixture_apps, Repo.matrix_fixtures])?.keep_if(|path| path.ends_with(".roc"))
 	var $checked = []
 	for path in sources {
 		match Repo.fmt_skip(path) {
@@ -210,11 +213,11 @@ tool! = |update| {
 	Ok($problems.concat(run!("roc", ["test", "cli/main.roc"])?))
 }
 
-## Every spec under `examples/`, `bench/` and `tests/matrix/` parses, with
+## Every spec in examples, bench harnesses, fixture apps and matrix fixtures parses, with
 ## its problem at its file, line and column when it does not.
 specs! : () => Try(List(Str), _)
 specs! = || {
-	found = tracked!(["examples", "bench", Repo.matrix_fixtures])?.keep_if(|path| path.ends_with(".scm"))
+	found = tracked!(["examples", "bench", Repo.fixture_apps, Repo.matrix_fixtures])?.keep_if(|path| path.ends_with(".scm"))
 	var $problems = []
 	for path in found {
 		match SpecRun.check!(".", path) {
@@ -258,6 +261,9 @@ test! = || {
 				$problems = $problems.concat(fuzz_check!(dir)?)
 			}
 		}
+	}
+	for fixture in Release.fixtures(tracked!([Repo.fixture_apps])?) {
+		$problems = $problems.concat(run!("roc", ["test", "${Repo.fixture_apps}/${fixture.name}/${fixture.entry}"])?)
 	}
 	Ok($problems)
 }
@@ -316,23 +322,31 @@ bench! = |update| {
 examples_found! : () => Try(List({ name : Str, entry : Str }), _)
 examples_found! = || Ok(Release.examples(tracked!(["examples"])?))
 
-## The examples' names.
-examples_present! : () => Try(List(Str), _)
-examples_present! = || Ok(examples_found!()?.map(|example| example.name))
-
-## Every spec of every example: the built app, run from its directory, must
-## pass it.
-examples! : Bool, Bool => Try(List(Str), _)
-examples! = |update, colour| {
+## The same driver and recording rules apply to shipped examples and
+## checkout-only fixtures. Only the counter also exercises Roc run mode.
+app_specs! : [Examples, Fixtures], Bool, Bool => Try(List(Str), _)
+app_specs! = |kind, update, colour| {
+	(parent, variable, apps) = match kind {
+		Examples => ("examples", "EXAMPLES", examples_found!()?)
+		Fixtures => (Repo.fixture_apps, "FIXTURES", Release.fixtures(tracked!([Repo.fixture_apps])?))
+	}
+	names = apps.map(|entry| entry.name)
+	only = (Env.var_str!(OsStr.from_str(variable)) ?? "").split_on(" ").keep_if(|name| !name.is_empty())
+	for selected in only {
+		if !names.contains(selected) {
+			return Ok(["Unknown app ${Str.inspect(selected)} in ${variable}, which selects from ${Str.join_with(names, ", ")}."])
+		}
+	}
+	if names.is_empty() {
+		return Ok(["No apps with src/main.roc were found under ${parent}."])
+	}
 	var $cases = []
 	var $problems = []
-	# `EXAMPLES="counter todos"` runs only those examples' specs.
-	only = (Env.var_str!(OsStr.from_str("EXAMPLES")) ?? "").split_on(" ").keep_if(|name| !name.is_empty())
-	for example in examples_present!()?.keep_if(|name| only.is_empty() or only.contains(name)) {
-		dir = "examples/${example}"
-		specs = SpecRun.tests!(dir, SpecRun.names(names_in!("${dir}/${Repo.specs}")).map(|file| "${Repo.specs}/${file}")).map(|name| { example, name })
+	for example in names.keep_if(|name| only.is_empty() or only.contains(name)) {
+		dir = "${parent}/${example}"
+		specs = SpecRun.tests!(dir, SpecRun.names(names_in!("${dir}/${Repo.specs}")).map(|file| "${Repo.specs}/${file}")).map(|name| { example, name, parent })
 		if specs.is_empty() {
-			$problems = $problems.append("examples/${example} has no spec: add examples/${example}/${Repo.specs}/<name>.scm, then run `blueprint run examples -- --update`")
+			$problems = $problems.append("Add a test spec under ${dir}/${Repo.specs}/ before running this app in the gate.")
 		}
 		$cases = $cases.concat(specs)
 	}
@@ -364,7 +378,7 @@ examples! = |update, colour| {
 	note!("Summary: ${$passed.to_str()} passed, ${($cases.len() - $passed).to_str()} failed in ${Repo.millis(Monotonic.elapsed!(start).to_millis())}")
 	# Roc's run mode, which `roc build` never exercises: a run shim import
 	# the stubs lack fails this link.
-	if !update {
+	if kind == Examples and !update and (only.is_empty() or only.contains("counter")) {
 		match $cases.find_first(|case| case.example == "counter") {
 			Ok(spec) => {
 				run_start = Monotonic.now!()
@@ -481,20 +495,20 @@ names_in! = |dir|
 
 ## One spec: the built app (`Built`), rewriting its dumps when `Update`, or
 ## `roc src/main.roc` in the example's directory (`RunMode`).
-run_spec! : { example : Str, name : Str }, [Built, Update, RunMode] => Try(Try([Passed, Recorded], Str), _)
-run_spec! = |{ example, name }, how| {
+run_spec! : { example : Str, name : Str, parent : Str }, [Built, Update, RunMode] => Try(Try([Passed, Recorded], Str), _)
+run_spec! = |{ example, name, parent }, how| {
 	root = Env.cwd!().map_ok(|cwd| cwd.display()) ?? "."
-	dir = "${root}/examples/${example}"
-	exe = "${dir}/${example}"
+	dir = "${root}/${parent}/${example}"
+	exe = "${dir}/${Repo.app_binary(example)}"
 	if how != RunMode and !(Path.exists!(Path.utf8(exe))?) {
-		return Ok(Err("examples/${example}/${example} is not built: run `blueprint run build` first"))
+		return Ok(Err("${parent}/${example}/${Repo.app_binary(example)} is not built: run `blueprint run build` first"))
 	}
 	(program, args) = if (how == RunMode) ("roc", ["src/main.roc"]) else (exe, [])
 	outcome = SpecRun.run!({ program, dir, spec: name, update: how == Update, metrics: how != RunMode and measuring!(), args, env: [] })?
 	Ok(
 		match outcome {
 			Measured(lines) => {
-				note!(Str.join_with(lines.map(|line| "examples/${example}/${line}"), "\n"))
+				note!(Str.join_with(lines.map(|line| "${parent}/${example}/${line}"), "\n"))
 				Ok(Passed)
 			}
 			Passed => Ok(Passed)

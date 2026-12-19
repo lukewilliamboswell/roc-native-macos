@@ -1,5 +1,5 @@
 ## The pure decisions of the release script: versions, release names and
-## URLs, the examples archive's headers, and the release notes.
+## URLs, the archives' headers, and the release notes.
 Release := [].{
 
 	## The repository a release is published from, when `GITHUB_REPOSITORY`
@@ -51,6 +51,20 @@ Release := [].{
 	examples_name : Str -> Str
 	examples_name = |version| "roc-native-macos-examples-${version}"
 
+	## The internal fixtures archive's name, without `.zip`.
+	fixtures_name : Str -> Str
+	fixtures_name = |version| "roc-native-macos-fixtures-${version}"
+
+	is_fixtures_zip : Str -> Bool
+	is_fixtures_zip = |name| name.starts_with("roc-native-macos-fixtures-") and name.ends_with(".zip")
+
+	## The platform header of an archived app names the release's bundle.
+	archive_main : Str, Str, Str -> Try(Str, [NoPlatformPath])
+	archive_main = |source, checkout_platform, url| {
+		local = "platform \"${checkout_platform}\""
+		if (source.contains(local)) Ok(source.replace_each(local, "platform \"${url}\"")) else Err(NoPlatformPath)
+	}
+
 	## Where a release's assets are downloaded from.
 	download_root : Str, Str -> Str
 	download_root = |repo, version| "https://github.com/${repo}/releases/download/${version}"
@@ -94,9 +108,27 @@ Release := [].{
 		found.sort_with(|a, b| Release.compare_text(a.name, b.name))
 	}
 
+	## The fixture apps among tracked paths, in order.
+	fixtures : List(Str) -> List({ name : Str, entry : Str })
+	fixtures = |paths| {
+		found = paths.keep_oks(
+			|path|
+				match path.split_on("/") {
+					["tests", "apps", name, "src", "main.roc"] => Ok({ name, entry: "src/main.roc" })
+					_ => Err(NotAnEntry)
+				},
+		)
+		found.sort_with(|a, b| Release.compare_text(a.name, b.name))
+	}
+
 	## The example `macos.roc init` writes as a new app's scaffold.
 	starter : Str
 	starter = "examples/starter"
+
+	## The cross jobs build a universal starter and a bundle for each app
+	## with assets. Fixture outputs include their `fixtures/` prefix.
+	cross_bundle_required : Str, Bool -> Bool
+	cross_bundle_required = |output, has_assets| output == "starter" or has_assets
 
 	## The scaffold `macos.roc init` writes, by its path in the new app, and
 	## where it comes from in the checkout: every file of the starter
@@ -411,8 +443,28 @@ expect Release.tool_bundle("Abc.tar.zst") == "macos-Abc.tar.zst" and Release.is_
 ## An example's entry is its src/main.roc; a top-level main.roc, a logic
 ## package's or a fuzz target's main.roc is not one.
 expect
-	Release.examples(["examples/todos/src/main.roc", "examples/old/main.roc", "examples/starter/logic/main.roc", "examples/starter/src/main.roc", "examples/starter/tests/fuzz/main.roc", "examples/about/assets/icon.png"])
+	Release.examples(["examples/todos/src/main.roc", "examples/old/main.roc", "examples/starter/logic/main.roc", "examples/starter/src/main.roc", "examples/starter/tests/fuzz/main.roc", "tests/apps/assets/src/main.roc"])
 		== [{ name: "starter", entry: "src/main.roc" }, { name: "todos", entry: "src/main.roc" }]
+
+expect
+	Release.fixtures(["tests/apps/surface/src/main.roc", "examples/counter/src/main.roc", "tests/apps/audio/tests/fuzz/main.roc", "tests/matrix/arith/src/main.roc", "tests/apps/assets/src/main.roc"])
+		== [{ name: "assets", entry: "src/main.roc" }, { name: "surface", entry: "src/main.roc" }]
+
+expect Release.fixtures_name("0.0.4") == "roc-native-macos-fixtures-0.0.4"
+expect Release.is_fixtures_zip("roc-native-macos-fixtures-0.0.4.zip") and !Release.is_fixtures_zip("roc-native-macos-examples-0.0.4.zip")
+
+expect
+	Release.cross_bundle_required("starter", Bool.False)
+		and Release.cross_bundle_required("fixtures/assets", Bool.True)
+		and Release.cross_bundle_required("counter", Bool.True)
+		and !Release.cross_bundle_required("counter", Bool.False)
+		and !Release.cross_bundle_required("fixtures/starter", Bool.False)
+
+expect {
+	fixture = "app [main] { pf: platform \"../../../../platform/main.roc\" }\n"
+	Release.archive_main(fixture, "../../../../platform/main.roc", "https://u/B.tar.zst") == Ok("app [main] { pf: platform \"https://u/B.tar.zst\" }\n")
+		and Release.archive_main(fixture, "../../../platform/main.roc", "https://u/B.tar.zst") == Err(NoPlatformPath)
+}
 
 ## The scaffold is every file of the starter example, in order.
 expect

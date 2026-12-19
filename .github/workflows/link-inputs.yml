@@ -10,11 +10,11 @@ name: Linker inputs
 #
 #   build     macos-15: the archive twice (identical bytes required), then the
 #             hosts built from the same commit (Apple silicon and Intel) linked
-#             against it: every example built for Apple silicon and its
+#             against it: each example and fixture app built for Apple silicon and its
 #             specs run (the final link and the run)
 #   intel     macos-15-intel: the same candidate, the stubs' x86_64 slice,
 #             with the hosts that job built: the audit of the Intel `roc`'s
-#             run shims, every example built for Intel and its specs
+#             run shims, each example and fixture app built for Intel and its specs
 #             run, the counter's also through `roc src/main.roc`
 #   assemble  the manifest and the archive, attested for a release candidate,
 #             uploaded as the one artifact the publisher admits, once both
@@ -69,10 +69,10 @@ jobs:
           RELEASE_CANDIDATE: ${{ inputs.release_candidate }}
           EXPECTED_SHA: ${{ inputs.expected_sha }}
         run: blueprint run link-inputs -- candidate build/link-inputs
-      - name: Build the host and every example against the candidate
+      - name: Build the host, examples and fixture apps against the candidate
         run: blueprint run build -- --link-inputs build/link-inputs
-      - name: Run every example's specs against it
-        run: blueprint run examples
+      - name: Run example and fixture specs against it
+        run: blueprint run check -- examples fixtures
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: link-input-candidate
@@ -116,10 +116,10 @@ jobs:
         with:
           name: link-input-hosts
           path: platform/targets
-      - name: Build every example for Intel against the candidate
+      - name: Build examples and fixture apps for Intel against the candidate
         run: roc-stable scripts/build.roc -- --link-inputs build/link-inputs
-      - name: Run every example's specs against it
-        run: roc-stable scripts/check_all.roc -- examples
+      - name: Run example and fixture specs against it
+        run: roc-stable scripts/check_all.roc -- examples fixtures
 
   assemble:
     name: Attest and hand over the exact candidate

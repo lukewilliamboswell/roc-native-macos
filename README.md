@@ -107,12 +107,10 @@ contributors.
 </tr>
 <tr>
 <td width="33%" valign="top"><a href="examples/contacts/"><img src="docs/images/contacts.gif" width="100%" alt="The contacts example running"></a><br><a href="examples/contacts/"><code>contacts</code></a>: searching 10,000 rows in a native list</td>
-<td width="33%" valign="top"><a href="examples/gallery/"><img src="docs/images/gallery.gif" width="100%" alt="The gallery example running"></a><br><a href="examples/gallery/"><code>gallery</code></a>: tabs over native controls and looks</td>
 <td width="33%" valign="top"><a href="examples/http-fetch/"><img src="docs/images/http-fetch.gif" width="100%" alt="The http-fetch example running"></a><br><a href="examples/http-fetch/"><code>http-fetch</code></a>: HTTP requests, their errors and answers</td>
+<td width="33%" valign="top"><a href="examples/file-inspector/"><img src="docs/images/file-inspector.gif" width="100%" alt="The file-inspector example running"></a><br><a href="examples/file-inspector/"><code>file-inspector</code></a>: dropped files: sizes, digests, previews</td>
 </tr>
 <tr>
-<td width="33%" valign="top"><a href="examples/file-inspector/"><img src="docs/images/file-inspector.gif" width="100%" alt="The file-inspector example running"></a><br><a href="examples/file-inspector/"><code>file-inspector</code></a>: dropped files: sizes, digests, previews</td>
-<td width="33%" valign="top"><a href="examples/about/"><img src="docs/images/about.gif" width="100%" alt="The about example running"></a><br><a href="examples/about/"><code>about</code></a>: images from the app's assets, and its icon</td>
 <td width="33%" valign="top"><a href="examples/workers/"><img src="docs/images/workers.gif" width="100%" alt="The workers example running"></a><br><a href="examples/workers/"><code>workers</code></a>: Roc jobs on background threads, with Cancel</td>
 </tr>
 </table>
