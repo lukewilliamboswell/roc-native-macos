@@ -77,6 +77,9 @@ in `docs/contributing.adoc` ("The check gate").
   `docs/contributing.adoc` for contributors. `README.md` is the app
   author's landing page, short and needing no checkout; `CONTRIBUTING.md`
   only points into the manual. Follow-up work goes in issues.
+- Planned work in `plans/`, one file a change, in the order
+  `plans/README.md` gives. The change that implements a plan deletes its
+  file and its row there, so the directory is empty when the work is done.
 
 ## Change discipline
 
