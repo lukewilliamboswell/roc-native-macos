@@ -3,8 +3,12 @@ import Meta
 import PlatformOverride
 import Variant
 
-## The command line accepted by `macos.roc` and its error messages.
+## The command line accepted by the installed tool and its error messages.
 Command := [].{
+
+	## The command name used in help and diagnostics.
+	tool_name : Str
+	tool_name = "roc run macos"
 
 	## What the user asked for.
 	Request : [Help, CommandHelp(Str), Init({ dir : Str, override : PlatformOverride.Choice }), Build(Built), Run(Built), Dev(PlatformOverride.Choice), Test(Tested), Star(StarOptions), Package(PackageOptions), CiPackage(Built), CiRelease]
@@ -45,7 +49,7 @@ Command := [].{
 	## Errors in the arguments to star.
 	StarError : [UnknownFlag(Str), MissingTimeValue, InvalidTimeValue(Str), ConflictingModes({ first : Str, second : Str }), TargetsNotAllowedForGrowth]
 
-	## Errors in the arguments to macos.roc.
+	## Errors in the arguments to the installed tool.
 	ParseError : [UnknownCommand(Str), UnexpectedArguments({ command : Str, extra : List(Str) }), UnknownTarget(Str), StarProblem(StarError), TestProblem(TestError), UnknownProfile(Str), MissingProfileValue, DuplicateProfile, MissingConfigValue, DuplicateConfig, InvalidPlatform, DuplicatePlatform]
 
 	## The command the arguments name.
@@ -316,14 +320,14 @@ Command := [].{
 	synopsis : Str -> Str
 	synopsis = |command|
 		match command {
-			"init" => "Use it as `roc macos.roc init [DIR] [--platform PLATFORM]`."
-			"dev" => "Use it as `roc macos.roc dev [--platform PLATFORM]`; `roc macos.roc dev --help` describes it."
-			"build" | "run" => "Use it as `roc macos.roc ${command} [--platform PLATFORM] [--target arm64mac|x64mac] [--profile dev|size|speed] [METADATA FLAGS]`; `roc macos.roc ${command} --help` lists the flags."
-			"package" => "Use it as `roc macos.roc package [--platform PLATFORM] [--sign] [--notarize] [--target arm64mac|x64mac] [--profile dev|size|speed] [METADATA FLAGS]`; `roc macos.roc package --help` lists the flags."
-			"ci" | "ci package" => "Use it as `roc macos.roc ci package [--target arm64mac|x64mac] [--profile dev|size|speed] [METADATA FLAGS]` or `roc macos.roc ci release`; ci decides how to sign from the secrets that are set. `roc macos.roc ci --help` describes them."
-			"test" => "Use it as `roc macos.roc test [--platform PLATFORM] [--update | --check | --metrics] [--profile dev|size|speed] [--specs DIR] [--skip-expects] [NAME...]`."
-			"star" => "Use it as `roc macos.roc star [--check | --time SECONDS] [TARGET...]` or `roc macos.roc star --growth`."
-			_ => "`roc macos.roc help` describes it."
+			"init" => "Use it as `${Command.tool_name} init [DIR] [--platform PLATFORM]`."
+			"dev" => "Use it as `${Command.tool_name} dev [--platform PLATFORM]`; `${Command.tool_name} dev --help` describes it."
+			"build" | "run" => "Use it as `${Command.tool_name} ${command} [--platform PLATFORM] [--target arm64mac|x64mac] [--profile dev|size|speed] [METADATA FLAGS]`; `${Command.tool_name} ${command} --help` lists the flags."
+			"package" => "Use it as `${Command.tool_name} package [--platform PLATFORM] [--sign] [--notarize] [--target arm64mac|x64mac] [--profile dev|size|speed] [METADATA FLAGS]`; `${Command.tool_name} package --help` lists the flags."
+			"ci" | "ci package" => "Use it as `${Command.tool_name} ci package [--target arm64mac|x64mac] [--profile dev|size|speed] [METADATA FLAGS]` or `${Command.tool_name} ci release`; ci decides how to sign from the secrets that are set. `${Command.tool_name} ci --help` describes them."
+			"test" => "Use it as `${Command.tool_name} test [--platform PLATFORM] [--update | --check | --metrics] [--profile dev|size|speed] [--specs DIR] [--skip-expects] [NAME...]`."
+			"star" => "Use it as `${Command.tool_name} star [--check | --time SECONDS] [TARGET...]` or `${Command.tool_name} star --growth`."
+			_ => "`${Command.tool_name} help` describes it."
 		}
 
 	## Where a field's value came from, for a sentence.
@@ -352,13 +356,13 @@ Command := [].{
 	explain : ParseError -> { text : Str, code : I32 }
 	explain = |problem|
 		match problem {
-			UnknownCommand(command) => { code: 2, text: "There is no command ${Command.quote(command)}. The commands are init, build, run, dev, test, star, package and ci; `roc macos.roc help` describes them." }
+			UnknownCommand(command) => { code: 2, text: "There is no command ${Command.quote(command)}. The commands are init, build, run, dev, test, star, package and ci; `${Command.tool_name} help` describes them." }
 			UnexpectedArguments({ command, extra }) if ["ci package", "ci release"].contains(command) and extra.contains("--platform") =>
-				{ code: 2, text: "`roc macos.roc ${command}` refuses `--platform` so released apps use the platform declared in src/main.roc." }
+				{ code: 2, text: "`${Command.tool_name} ${command}` refuses `--platform` so released apps use the platform declared in src/main.roc." }
 			InvalidPlatform => { code: 2, text: "`--platform` needs a bundle URL or a path to platform/main.roc." }
 			DuplicatePlatform => { code: 2, text: "Use `--platform` only once per command." }
 			UnexpectedArguments({ command, extra }) if ["init", "dev", "star", "ci release"].contains(command) and extra.contains("--profile") =>
-				{ code: 2, text: "`roc macos.roc ${command}` does not accept `--profile`." }
+				{ code: 2, text: "`${Command.tool_name} ${command}` does not accept `--profile`." }
 			UnexpectedArguments({ command, extra }) => { code: 2, text: "${command} does not take ${Str.join_with(extra.map(Command.quote), " ")}. ${Command.synopsis(command)}" }
 			StarProblem(error) => { code: 2, text: Command.explain_star(error) }
 			TestProblem(error) => { code: 2, text: Command.explain_test(error) }
@@ -381,10 +385,10 @@ Command := [].{
 			MetaDuplicate(field) => { code: 1, text: "${Meta.file} gives ${field} twice: keep one of them." }
 			BadSignTool(tool) => { code: 1, text: "MACOS_SIGN_TOOL is \"${tool}\", and the signing tools are codesign and rcodesign: set it to one of them, or unset it to use the one here." }
 			SignToolMissing(tool) => { code: 1, text: "MACOS_SIGN_TOOL names ${tool}, which is not ${if (tool == "codesign") "here: codesign is on Macs only" else "on PATH"}: install it, or unset MACOS_SIGN_TOOL." }
-			NoDeveloperId(why) => { code: 1, text: "Signing with a Developer ID needs your certificate: ${why}. `roc macos.roc package --help` describes it." }
+			NoDeveloperId(why) => { code: 1, text: "Signing with a Developer ID needs your certificate: ${why}. `${Command.tool_name} package --help` describes it." }
 			NoP12File(path) => { code: 1, text: "MACOS_SIGN_P12 names ${path}, and there is no such file: it is the path of your Developer ID Application certificate, exported as a .p12 file." }
 			NoP12Password => { code: 1, text: "MACOS_SIGN_P12 names a certificate, but MACOS_SIGN_P12_PASSWORD is not set: set it to the password the .p12 file was exported with." }
-			NoNotaryKey(missing) => { code: 1, text: "Notarizing needs an App Store Connect API key, and ${Str.join_with(missing, ", ")} ${if (missing.len() == 1) "is" else "are"} not set. `roc macos.roc package --help` describes them." }
+			NoNotaryKey(missing) => { code: 1, text: "Notarizing needs an App Store Connect API key, and ${Str.join_with(missing, ", ")} ${if (missing.len() == 1) "is" else "are"} not set. `${Command.tool_name} package --help` describes them." }
 			NoNotaryKeyFile(path) => { code: 1, text: "MACOS_NOTARY_KEY names ${path}, and there is no such file: set it to your API key's .p8 file, or to the file's contents." }
 			NotaryToolMissing => { code: 1, text: "Notarizing from the keychain uses xcrun notarytool, which is not on PATH: install Xcode's command line tools (xcode-select --install), or sign with MACOS_SIGN_P12 and rcodesign instead." }
 			BadSourceDateEpoch(text) => { code: 1, text: "SOURCE_DATE_EPOCH is \"${text}\", which is not a number of seconds since 1970: set it to one, such as the last commit's time (git log -1 --format=%ct), or unset it." }
@@ -404,7 +408,7 @@ Command := [].{
 			NoPlatformInHeader => { code: 1, text: "Declare a platform in the app header of src/main.roc to use `--platform`." }
 			InvalidPlatformSource(value) => { code: 1, text: "Roc requires a plain platform URL or path without escapes, interpolation or unsupported control characters, so init cannot write ${Command.quote(value)}." }
 			NoRelativePlatform(path) => { code: 1, text: "The platform ${Command.quote(path)} cannot be written as a relative path from the new app's src directory." }
-			NoMainRoc => { code: 1, text: "There is no src/main.roc here, so there is no app to build. Run this from your app's directory, or create an app with `roc macos.roc init my-app`." }
+			NoMainRoc => { code: 1, text: "There is no src/main.roc here, so there is no app to build. Run this from your app's directory, or create an app with `${Command.tool_name} init my-app`." }
 			ExpectsFailed(entry) => { code: 1, text: "roc test ${entry} failed, so the specs did not run: its report is above. Fix the expect, or the code it checks, and run test again." }
 			NoStarSuite(path) => { code: 1, text: "There is no ${path} here, so star has no suite to run." }
 			StarNotHere => { code: 1, text: Command.star_platforms }
@@ -418,9 +422,9 @@ Command := [].{
 				match command {
 					"run" =>
 						{ code: 1, text: "Built ${bundle}, but this is ${system}, and the app runs only on a Mac: copy ${bundle} to one and open it there." }
-					_ => { code: 1, text: "The specs run the app, which runs only on a Mac, and this is ${system}, so test cannot run them here; `roc macos.roc test --check` checks the app and parses its specs on any system, and `roc macos.roc build` builds the app." }
+					_ => { code: 1, text: "The specs run the app, which runs only on a Mac, and this is ${system}, so test cannot run them here; `${Command.tool_name} test --check` checks the app and parses its specs on any system, and `${Command.tool_name} build` builds the app." }
 				}
-			DevNotAMac(system) => { code: 1, text: "dev starts the app, which runs only on a Mac, and this is ${system}, so it cannot start it here. `roc macos.roc build` builds the app on any system." }
+			DevNotAMac(system) => { code: 1, text: "dev starts the app, which runs only on a Mac, and this is ${system}, so it cannot start it here. `${Command.tool_name} build` builds the app on any system." }
 			NotThisMac({ bundle, mac, built }) => { code: 1, text: "Built ${bundle} for ${built}, which this Mac, one of the ${mac}, cannot run: build it with --target x64mac, or without --target for a universal app." }
 			NotUniversal(_) => { code: 1, text: "roc build did not write one Mac program for Apple silicon and one for Intel in .macos/, so they cannot be joined into the app's universal program: build again, and report it if it recurs." }
 			DevFailed({ how, code, entry }) => { code, text: "roc ${entry} ${how}: its output is above." }
@@ -428,7 +432,7 @@ Command := [].{
 			UnknownSpecs({ unknown, known }) => { code: 2, text: "test could not find ${Command.names(unknown)} (available spec names without the .scm suffix are ${if (known.is_empty()) "none" else Command.names(known)})." }
 			SpecIsDemo(name) => { code: 2, text: "Spec ${Command.quote(name)} is a demo, which you can record for an example with `roc-stable scripts/record_demos.roc` from the platform checkout." }
 			CasesFailed({ failed, total }) => { code: 1, text: "${failed.len().to_str()} of ${U64.to_str(total)} specs failed (${Command.names(failed)}), so rerun in `--update` mode with the same spec names and directory if the app changed on purpose." }
-			SpecsInvalid({ invalid, total }) => { code: 1, text: "${U64.to_str(invalid)} of ${U64.to_str(total)} specs could not be parsed, at the places above; `roc macos.roc test --help` describes the form." }
+			SpecsInvalid({ invalid, total }) => { code: 1, text: "${U64.to_str(invalid)} of ${U64.to_str(total)} specs could not be parsed, at the places above; `${Command.tool_name} test --help` describes the form." }
 			AppFailed(how) => { code: 1, text: "The app ${how}: its output is above." }
 			AssetsNotADirectory => { code: 1, text: "assets is not a directory: the app's images and other files go in a directory named assets in the app's directory." }
 			TwoIcons => { code: 1, text: "assets/ holds both icon.png and icon.icns, and an app has one icon: remove one of them." }
@@ -436,8 +440,8 @@ Command := [].{
 			BadIcon(NotSquare({ width, height })) => { code: 1, text: "assets/icon.png is ${U32.to_str(width)} by ${U32.to_str(height)} pixels, and an app's icon is square: make it 1024 by 1024 pixels." }
 			BadIcon(UnsupportedSize(size)) => { code: 1, text: "assets/icon.png is ${U32.to_str(size)} pixels square, and an app's icon is 16, 32, 64, 128, 256, 512 or 1024: make it 1024 by 1024 pixels." }
 			BadIcon(NotIcns) => { code: 1, text: "assets/icon.icns is not an .icns file, so it cannot be the app's icon: use a 1024 by 1024 pixel assets/icon.png instead." }
-			InitWouldOverwrite(path) => { code: 1, text: "${path} already exists, so init changed nothing: it only creates files that are not there yet. Choose a new directory, for example `roc macos.roc init my-app`." }
-			NoToolToCopy(dir) => { code: 1, text: "init copies macos.roc into the new app, but there is no macos.roc in this directory, so ${dir} was not created. Run init from the directory that holds macos.roc." }
+			ToolInstallManifestMissing => { code: 1, text: "Install this release with `roc install macos URL` from its release notes before running `${Command.tool_name} init`." }
+			InitWouldOverwrite(path) => { code: 1, text: "${path} already exists, so init changed nothing: it only creates files that are not there yet. Choose a new directory, for example `${Command.tool_name} init my-app`." }
 			InvalidVariant({ name, available }) => { code: 2, text: "Invalid config variant ${Command.quote(name)} (${Command.variants(available)})." }
 			UnknownVariant({ name, available }) => { code: 1, text: "Config variant ${Command.quote(name)} is unavailable (${Command.variants(available)})." }
 			DevelopmentVariant(name) => { code: 1, text: "Packaging refuses the development config variant ${Command.quote(name)}, so choose a shipping variant." }
@@ -452,7 +456,7 @@ Command := [].{
 			PublicationRestoreFailed(paths) => { code: 1, text: "Publication could not restore ${Command.names(paths)}, so recover the previous outputs while .macos/.bundle.lock is in place." }
 			PublicationCleanupFailed(path) => { code: 1, text: "The new outputs are in place, but publication could not clean up ${Command.quote(path)}." }
 			VariantReplaced(name) => { code: 1, text: "Another selection replaced config ${Command.quote(name)} during compilation, so rerun the command." }
-			other => { code: 1, text: "macos.roc stopped on an error it did not expect: ${Str.inspect(other)}" }
+			other => { code: 1, text: "${Command.tool_name} stopped on an error it did not expect: ${Str.inspect(other)}" }
 		}
 	explain_test : TestError -> Str
 	explain_test = |problem|
@@ -460,13 +464,13 @@ Command := [].{
 			ConflictingTestModes({ first, second }) => "test accepts one mode, so choose either ${first} or ${second}."
 			DuplicateFlag(flag) => "Use ${flag} only once per test command."
 			MissingSpecsDir => "`--specs` needs a directory containing spec files."
-			UnknownFlag(flag) => "Unknown test flag ${Command.quote(flag)} (see `roc macos.roc test --help` for valid flags)."
+			UnknownFlag(flag) => "Unknown test flag ${Command.quote(flag)} (see `${Command.tool_name} test --help` for valid flags)."
 		}
 
 	explain_star : StarError -> Str
 	explain_star = |problem|
 		match problem {
-			UnknownFlag(flag) => "Unknown star flag ${Command.quote(flag)} (see `roc macos.roc star --help` for valid flags)."
+			UnknownFlag(flag) => "Unknown star flag ${Command.quote(flag)} (see `${Command.tool_name} star --help` for valid flags)."
 			MissingTimeValue => "star --time needs a positive whole number of seconds."
 			InvalidTimeValue(value) => "star --time needs a positive whole number of seconds, and ${Command.quote(value)} is invalid."
 			ConflictingModes({ first, second }) => "star accepts one mode, so choose either ${first} or ${second}."
@@ -643,7 +647,7 @@ expect {
 expect {
 	explained = [DevNotAMac("Linux"), DevFailed({ how: "exited with code 3", code: 3, entry: "src/main.roc" })].map(Command.explain_failure)
 	explained == [
-		{ code: 1, text: "dev starts the app, which runs only on a Mac, and this is Linux, so it cannot start it here. `roc macos.roc build` builds the app on any system." },
+		{ code: 1, text: "dev starts the app, which runs only on a Mac, and this is Linux, so it cannot start it here. `${Command.tool_name} build` builds the app on any system." },
 		{ code: 3, text: "roc src/main.roc exited with code 3: its output is above." },
 	]
 }
@@ -688,7 +692,7 @@ expect {
 			Err(UnexpectedArguments({ command: "ci release", extra: ["--profile", "dev"] })),
 			Err(UnexpectedArguments({ command: "star", extra: ["--profile", "dev"] })),
 		]
-		and Command.explain(UnexpectedArguments({ command: "ci release", extra: ["--profile", "dev"] })) == { code: 2, text: "`roc macos.roc ci release` does not accept `--profile`." }
+		and Command.explain(UnexpectedArguments({ command: "ci release", extra: ["--profile", "dev"] })) == { code: 2, text: "`${Command.tool_name} ci release` does not accept `--profile`." }
 		and Command.explain(UnknownProfile("fast")) == { code: 2, text: "`--profile` accepts `dev`, `size`, or `speed`, and \"fast\" is unknown." }
 }
 
@@ -765,7 +769,7 @@ expect {
 		{ code: 2, text: "test accepts one mode, so choose either --update or --metrics." },
 		{ code: 2, text: "Use --specs only once per test command." },
 		{ code: 2, text: "`--specs` needs a directory containing spec files." },
-		{ code: 2, text: "Unknown test flag \"--a\\nb\" (see `roc macos.roc test --help` for valid flags)." },
+		{ code: 2, text: "Unknown test flag \"--a\\nb\" (see `${Command.tool_name} test --help` for valid flags)." },
 		{ code: 1, text: "Select a directory with runnable .scm specs because \"tests/live\" has none." },
 		{ code: 2, text: "test could not find \"increment.scm\", \"missing\" (available spec names without the .scm suffix are \"increment\")." },
 		{ code: 2, text: "Spec \"demo\" is a demo, which you can record for an example with `roc-stable scripts/record_demos.roc` from the platform checkout." },
@@ -808,7 +812,7 @@ expect {
 				args = ["ci", cmd].concat(options)
 				problem = UnexpectedArguments({ command: "ci ${cmd}", extra: options })
 				Command.parse(args) == Err(problem)
-					and Command.explain(problem) == { code: 2, text: "`roc macos.roc ci ${cmd}` refuses `--platform` so released apps use the platform declared in src/main.roc." }
+					and Command.explain(problem) == { code: 2, text: "`${Command.tool_name} ci ${cmd}` refuses `--platform` so released apps use the platform declared in src/main.roc." }
 			},
 		)
 }

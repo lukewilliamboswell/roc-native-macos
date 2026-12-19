@@ -86,10 +86,38 @@ Release := [].{
 			_ => Err(NoReleaseUrl)
 		}
 
-	## The `macos.roc` tool's package bundle: `roc bundle`'s content-addressed
-	## name, prefixed so it is never taken for the platform's bundle.
-	tool_bundle : Str -> Str
-	tool_bundle = |hashed| "macos-${hashed}"
+	## Prefix the tool's content hash with an underscore-separated version,
+	## so the dotted release tag is the sole version in a release URL.
+	tool_prefix : Str -> Str
+	tool_prefix = |version| "macos-${version.replace_each(".", "_")}-"
+
+	tool_bundle : Str, Str -> Str
+	tool_bundle = |version, hashed| "${Release.tool_prefix(version)}${hashed}"
+
+	## The platform archive has a bare, base58-encoded 32-byte content hash.
+	## The historical init-macos installer and the tool have filename prefixes.
+	platform_bundle : List(Str) -> Try(Str, [NotOne(U64)])
+	platform_bundle = |names|
+		Release.one_bundle(
+			names.keep_if(
+				|name| {
+					hash = name.drop_suffix(".tar.zst")
+					bytes = hash.to_utf8()
+					base58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz".to_utf8()
+					name.ends_with(".tar.zst") and bytes.len() >= 32 and bytes.len() <= 44 and bytes.all(|byte| base58.contains(byte))
+				},
+			),
+		)
+
+	find_tool_bundle : List(Str) -> Try(Str, [NotOne(U64)])
+	find_tool_bundle = |names| Release.one_bundle(names.keep_if(Release.is_tool_bundle))
+
+	one_bundle : List(Str) -> Try(Str, [NotOne(U64)])
+	one_bundle = |names|
+		match names {
+			[one] => Ok(one)
+			_ => Err(NotOne(names.len()))
+		}
 
 	## Whether a file in a release directory is the tool's bundle.
 	is_tool_bundle : Str -> Bool
@@ -146,7 +174,7 @@ Release := [].{
 		found.sort_with(|a, b| Release.compare_text(a.name, b.name))
 	}
 
-	## The example `macos.roc init` writes as a new app's scaffold.
+	## The example `roc run macos init` writes as a new app's scaffold.
 	starter : Str
 	starter = "examples/starter"
 
@@ -155,7 +183,7 @@ Release := [].{
 	cross_bundle_required : Str, Bool -> Bool
 	cross_bundle_required = |output, has_assets| output == "starter" or has_assets
 
-	## The scaffold `macos.roc init` writes, by its path in the new app, and
+	## The scaffold `roc run macos init` writes, by its path in the new app, and
 	## where it comes from in the checkout: every file of the starter
 	## example (`files`, relative to it), in order.
 	scaffold : List(Str) -> List({ path : Str, source : Str })
@@ -208,6 +236,10 @@ Release := [].{
 			\\	platform_url : Str
 			\\	platform_url = "${platform_url}"
 			\\
+			\\	## The versioned filename prefix of the tool bundle.
+			\\	tool_prefix : Str
+			\\	tool_prefix = "${Release.tool_prefix(version)}"
+			\\
 			\\	## The Roc the release was built and tested with.
 			\\	roc_version : Str
 			\\	roc_version = "${roc_version}"
@@ -225,12 +257,12 @@ Release := [].{
 	alias = |path| "scaffold_${Str.from_utf8_lossy(path.to_utf8().map(|c| if ((c >= 'a' and c <= 'z') or (c >= '0' and c <= '9')) c else if (c >= 'A' and c <= 'Z') c + 32 else '_'))}"
 
 	## The files `roc bundle` packs for the tool, relative to its stage: the
-	## package root first, then its modules, the generated `Bundle.roc`, the
+	## app entry first, then its modules, the generated `Bundle.roc`, the
 	## scaffold and the notices.
 	tool_files : List(Str), List(Str) -> List(Str)
 	tool_files = |modules, files|
 		["main.roc"]
-			.concat(modules.drop_if(|name| name == "main.roc" or name == "Bundle.roc" or name == "test.roc").sort_with(Release.compare_text))
+			.concat(modules.drop_if(|name| name == "main.roc" or name == "Bundle.roc" or name == "test.roc" or name == "development.roc").sort_with(Release.compare_text))
 			.concat(["Bundle.roc"])
 			.concat(Release.scaffold(files).map(|file| "scaffold/${file.path}"))
 			.concat(["LICENSE", "THIRD_PARTY_LICENSES.md"])
@@ -241,47 +273,6 @@ Release := [].{
 		match source.split_on("platform \"") {
 			[_, rest, ..] => rest.split_on("\"").first().map_err(|_| NoPlatform)
 			_ => Err(NoPlatform)
-		}
-
-	## `macos.roc`, the app an author downloads to run the tool: it names
-	## basic-cli and this release's tool package, and pins no compiler.
-	launcher : { version : Str, basic_cli : Str, tool_url : Str } -> Str
-	launcher = |{ version, basic_cli, tool_url }|
-		\\# macos.roc, from roc-native-macos ${version}: create, build, run and test a
-		\\# roc-native-macos app. Keep it in the app's directory and run it with Roc:
-		\\#
-		\\#     roc macos.roc init my-app    create an app in my-app/
-		\\#     roc macos.roc run            build it and start it
-		\\#     roc macos.roc dev            start it, reloading it as you save
-		\\#     roc macos.roc build          build my-app.app, on any system
-		\\#     roc macos.roc test           run its expect tests and specs, tests/specs/*.scm
-		\\#     roc macos.roc star           check its pure logic with roc-star, tests/star/
-		\\#
-		\\# To move to another release, download that release's macos.roc over
-		\\# this one and change the platform in src/main.roc to match.
-		\\app [main!] {
-		\\	cli: platform "${basic_cli}",
-		\\	macos: "${tool_url}",
-		\\}
-		\\
-		\\import macos.MacOS
-		\\
-		\\main! = |args| MacOS.run!(args)
-		\\
-
-	## A released `macos.roc` with its tool URL, which must end in the tool
-	## bundle's file name, replaced by `url`, as `served_main` does for an
-	## app's platform.
-	served_launcher : Str, Str, Str -> Try(Str, [NoReleaseUrl])
-	served_launcher = |source, tool, url|
-		match source.split_on("macos: \"") {
-			[before, after] =>
-				match after.split_on("\"") {
-					[released, .. as rest] if released.starts_with("https://") and released.ends_with("/${tool}") =>
-						Ok("${before}macos: \"${url}\"${Str.join_with(rest, "\"")}")
-					_ => Err(NoReleaseUrl)
-				}
-			_ => Err(NoReleaseUrl)
 		}
 
 	## The highest release version among the notes files in `docs/releases/`
@@ -380,11 +371,11 @@ Release := [].{
 	## `= roc-native-macos <version>` and writes the bundle's URL as
 	## `{platform-url}`, which does not exist until the release builds the
 	## bundle, and may write `{examples-url}` for the examples archive and
-	## `{launcher-url}` for `macos.roc`. Its
+	## `{tool-url}` for the tool bundle. Its
 	## headings and `[source,LANG]` blocks become Markdown; other lines are
 	## kept as written, so links are written in Markdown.
-	render_notes : { source : Str, version : Str, platform_url : Str, examples_url : Str, launcher_url : Str } -> Try(Str, [WrongTitle(Str), NoPlatformUrl, Unresolved(Str), UnclosedBlock])
-	render_notes = |{ source, version, platform_url, examples_url, launcher_url }| {
+	render_notes : { source : Str, version : Str, platform_url : Str, examples_url : Str, tool_url : Str } -> Try(Str, [WrongTitle(Str), NoPlatformUrl, Unresolved(Str), UnclosedBlock])
+	render_notes = |{ source, version, platform_url, examples_url, tool_url }| {
 		title = "= roc-native-macos ${version}"
 		lines = source.split_on("\n")
 		if lines.first() != Ok(title) {
@@ -397,7 +388,7 @@ Release := [].{
 		var $in_block = Bool.False
 		var $pending = Err(NoLanguage)
 		for line in lines {
-			resolved = line.replace_each("{platform-url}", platform_url).replace_each("{examples-url}", examples_url).replace_each("{launcher-url}", launcher_url)
+			resolved = line.replace_each("{platform-url}", platform_url).replace_each("{examples-url}", examples_url).replace_each("{tool-url}", tool_url)
 			if $in_block {
 				if line == "----" {
 					$out = $out.append("```")
@@ -455,15 +446,35 @@ expect Release.served_main("app [main] { pf: platform \"https://github.com/o/r/r
 expect Release.served_main("app [main] { pf: platform \"https://x/Other.tar.zst\" }", "Abc.tar.zst", "http://localhost:1/Abc.tar.zst") == Err(NoReleaseUrl)
 expect Release.served_main("app [main] { pf: platform \"../../../platform/main.roc\" }", "Abc.tar.zst", "http://localhost:1/Abc.tar.zst") == Err(NoReleaseUrl)
 
-expect Release.render_notes({ source: "= roc-native-macos 0.0.1\n\nThe first release.\n\n== Use it\n\n[source,roc]\n----\napp [main] { pf: platform \"{platform-url}\" }\n----\n\nThe [examples]({examples-url}).\n", version: "0.0.1", platform_url: "https://u/B.tar.zst", examples_url: "https://u/e.zip", launcher_url: "https://u/macos.roc" }) == Ok("# roc-native-macos 0.0.1\n\nThe first release.\n\n## Use it\n\n```roc\napp [main] { pf: platform \"https://u/B.tar.zst\" }\n```\n\nThe [examples](https://u/e.zip).\n")
+expect Release.render_notes({ source: "= roc-native-macos 0.0.1\n\nThe first release.\n\n== Use it\n\n[source,roc]\n----\napp [main] { pf: platform \"{platform-url}\" }\n----\n\nThe [examples]({examples-url}).\n", version: "0.0.1", platform_url: "https://u/B.tar.zst", examples_url: "https://u/e.zip", tool_url: "https://u/macos-0_0_1-Abc.tar.zst" }) == Ok("# roc-native-macos 0.0.1\n\nThe first release.\n\n## Use it\n\n```roc\napp [main] { pf: platform \"https://u/B.tar.zst\" }\n```\n\nThe [examples](https://u/e.zip).\n")
 
-expect Release.render_notes({ source: "= roc-native-macos 0.0.2\n{platform-url}\n", version: "0.0.1", platform_url: "u", examples_url: "e", launcher_url: "l" }) == Err(WrongTitle("= roc-native-macos 0.0.1"))
-expect Release.render_notes({ source: "= roc-native-macos 0.0.1\nno url\n", version: "0.0.1", platform_url: "u", examples_url: "e", launcher_url: "l" }) == Err(NoPlatformUrl)
-expect Release.render_notes({ source: "= roc-native-macos 0.0.1\n{platform-url} {manual-url}\n", version: "0.0.1", platform_url: "u", examples_url: "e", launcher_url: "l" }) == Err(Unresolved("manual-url"))
-expect Release.render_notes({ source: "= roc-native-macos 0.0.1\n{platform-url}\n----\nx\n", version: "0.0.1", platform_url: "u", examples_url: "e", launcher_url: "l" }) == Err(UnclosedBlock)
+expect Release.render_notes({ source: "= roc-native-macos 0.0.2\n{platform-url}\n", version: "0.0.1", platform_url: "u", examples_url: "e", tool_url: "l" }) == Err(WrongTitle("= roc-native-macos 0.0.1"))
+expect Release.render_notes({ source: "= roc-native-macos 0.0.1\nno url\n", version: "0.0.1", platform_url: "u", examples_url: "e", tool_url: "l" }) == Err(NoPlatformUrl)
+expect Release.render_notes({ source: "= roc-native-macos 0.0.1\n{platform-url} {manual-url}\n", version: "0.0.1", platform_url: "u", examples_url: "e", tool_url: "l" }) == Err(Unresolved("manual-url"))
+expect Release.render_notes({ source: "= roc-native-macos 0.0.1\n{platform-url}\n----\nx\n", version: "0.0.1", platform_url: "u", examples_url: "e", tool_url: "l" }) == Err(UnclosedBlock)
 
 ## The tool's bundle is told apart from the platform's by its prefix.
-expect Release.tool_bundle("Abc.tar.zst") == "macos-Abc.tar.zst" and Release.is_tool_bundle("macos-Abc.tar.zst") and !Release.is_tool_bundle("Abc.tar.zst")
+expect Release.tool_bundle("0.1.0-rc.1", "Abc.tar.zst") == "macos-0_1_0-rc_1-Abc.tar.zst" and Release.is_tool_bundle("macos-Abc.tar.zst") and !Release.is_tool_bundle("Abc.tar.zst")
+
+## Release 0.0.3 included a separate initializer and a tool package.
+expect {
+	platform_file = "FP1iN18iYRojQZEFqPqGFSqAJnx1ZW3d4VTGNQJBazMZ.tar.zst"
+	initializer = "init-macos-4NAttTyjpJ2FbZY7ah4v14zQ7VbfNaa3wMbDqrU5ugWg.tar.zst"
+	tool = "macos-j2PAhchpAJEgQspzgZnVAG79zgtYBAiTCiLB3tdNNtN.tar.zst"
+	files = [platform_file, initializer, tool, "roc-native-macos-examples-0.0.3.zip"]
+	Release.platform_bundle(files) == Ok(platform_file)
+		and Release.find_tool_bundle(files) == Ok(tool)
+		and Release.platform_bundle([initializer, tool]) == Err(NotOne(0))
+}
+
+expect {
+	platform_file = "FP1iN18iYRojQZEFqPqGFSqAJnx1ZW3d4VTGNQJBazMZ.tar.zst"
+	other = "j2PAhchpAJEgQspzgZnVAG79zgtYBAiTCiLB3tdNNtN.tar.zst"
+	tool = Release.tool_bundle("0.1.0", other)
+	Release.platform_bundle([tool, platform_file, "${platform_file}.cdx.json"]) == Ok(platform_file)
+		and Release.platform_bundle([platform_file, other]) == Err(NotOne(2))
+		and Release.find_tool_bundle([tool, platform_file]) == Ok(tool)
+}
 
 ## An example's entry is its src/main.roc; a top-level main.roc, a logic
 ## package's or a roc-star suite is not one.
@@ -514,18 +525,9 @@ expect {
 		and rel.contains("\t\t{ path: \"src/main.roc\", contents: Text(Scaffold.source(scaffold_src_main_roc, \"#\")) },\n")
 }
 
-expect Release.tool_files(["MacOS.roc", "main.roc", "Bundle.roc", "App.roc", "test.roc"], ["src/main.roc", "assets/icon.png"]) == ["main.roc", "App.roc", "MacOS.roc", "Bundle.roc", "scaffold/assets/icon.png", "scaffold/src/main.roc", "LICENSE", "THIRD_PARTY_LICENSES.md"]
+expect Release.tool_files(["MacOS.roc", "main.roc", "Bundle.roc", "App.roc", "test.roc", "development.roc"], ["src/main.roc", "assets/icon.png"]) == ["main.roc", "App.roc", "MacOS.roc", "Bundle.roc", "scaffold/assets/icon.png", "scaffold/src/main.roc", "LICENSE", "THIRD_PARTY_LICENSES.md"]
 
 expect Release.platform_of("package\n\t[MacOS]\n\t{\n\t\tcli: platform \"https://b/c.tar.zst\",\n\t}\n") == Ok("https://b/c.tar.zst")
-
-## The launcher names the tool; the test serves it from localhost.
-expect {
-	launcher = Release.launcher({ version: "0.0.1", basic_cli: "https://b/c.tar.zst", tool_url: "https://g/0.0.1/macos-T.tar.zst" })
-	served = Release.served_launcher(launcher, "macos-T.tar.zst", "http://localhost:1/macos-T.tar.zst")
-	launcher.contains("\tmacos: \"https://g/0.0.1/macos-T.tar.zst\",\n")
-		and served.map_ok(|text| text.contains("\tmacos: \"http://localhost:1/macos-T.tar.zst\",\n")) == Ok(Bool.True)
-		and Release.served_launcher(launcher, "macos-U.tar.zst", "http://localhost:1/macos-U.tar.zst") == Err(NoReleaseUrl)
-}
 
 ## A first release compares with nothing; a new breaking boundary needs no
 ## diff; within one, the API comparison decides; an older version is refused.

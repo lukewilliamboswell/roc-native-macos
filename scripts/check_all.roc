@@ -2,7 +2,7 @@
 app [main!] {
 	cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst",
 	roc: "0.1.0",
-	tool: "../cli/main.roc",
+	tool: "../cli/development.roc",
 }
 
 import cli.Cmd
@@ -32,7 +32,7 @@ import src/Repo
 ##   engine and the macOS service modules
 ##   (`scripts/build.roc -- engine --check`).
 ## - `fmt`: `roc fmt --check` over the platform, glue, examples, fixture apps
-##   (`tests/apps/`), matrix fixtures (`tests/matrix/`) and the `macos.roc` tool (`cli/`), and
+##   (`tests/apps/`), matrix fixtures (`tests/matrix/`) and the app tool (`cli/`), and
 ##   `roc-stable fmt --check` over the scripts.
 ## - `scripts`: the scripts' `expect` tests.
 ## - `specs`: every spec in examples, bench harnesses and both fixture trees parses
@@ -42,7 +42,7 @@ import src/Repo
 ## - `tool`: `cli/Bundle.roc` is what `scripts/src/Release.roc` generates for
 ##   a checkout (`tool --update` writes it), the shared modules under
 ##   `scripts/src/` match the tool's, `roc test` on the tool, and the
-##   launcher's variant selection tests.
+##   tool's variant selection tests.
 ## - `glue`: the committed glue in host/ is what `glue/SwiftGlue.roc`
 ##   generates with the `roc` on PATH (`scripts/build.roc -- glue --check`).
 ## - `build`: `scripts/build.roc`, with the pinned release as `roc`: the host
@@ -83,7 +83,7 @@ import src/Repo
 ##   go to `build/matrix/`. `matrix --update` rewrites the apps' dumps from
 ##   each one's first build that runs.
 ## - `bundle`: the platform bundle from the inputs `build` made, and an
-##   author's first steps against it with the `macos.roc` tool: `init`,
+##   author's first steps against it with the app tool: `init`,
 ##   `build`, `test` and `star --check` the starter app
 ##   (`scripts/bundle.roc --prebuilt --test`).
 ##
@@ -233,7 +233,7 @@ fmt! = |colour| {
 	Ok(sources_fmt.concat(scripts))
 }
 
-## The `macos.roc` tool's package, `cli/`: its checked-in `Bundle.roc` is
+## The tool app, `cli/`: its checked-in `Bundle.roc` is
 ## current, its recorded-case rules are the scripts' own, and its `expect`s
 ## pass. With `update`, write `cli/Bundle.roc` as generated.
 tool! : Bool => Try(List(Str), _)
@@ -597,7 +597,7 @@ capture_counter! = || {
 	Ok($problems)
 }
 
-## Exercise config selection from macos.roc through compilation and each
+## Exercise config selection from the app tool through compilation and each
 ## spec. The dev fixture's ignored local file is copied from its template.
 builder_variants! : Bool => Try(List(Str), _)
 builder_variants! = |update| {
@@ -611,14 +611,14 @@ builder_variants! = |update| {
 	command = Cmd.new("roc").cwd(dir)
 	var $problems = []
 	for (variant, specs, name) in [("dev", "tests/specs/dev", "config-dev"), ("release", "tests/specs", "config-release")] {
-		args = ["${root}/tests/tool/macos.roc", "test", "--config", variant, "--specs", specs, "--profile", "speed", "--skip-expects", name].concat(if (update) ["--update"] else [])
-		outcome = run_with!(command.args(args.map(OsStr.from_str)), "macos.roc test --config ${variant} ${name}")
+		args = ["${root}/cli/main.roc", "test", "--config", variant, "--specs", specs, "--profile", "speed", "--skip-expects", name].concat(if (update) ["--update"] else [])
+		outcome = run_with!(command.args(args.map(OsStr.from_str)), "roc run macos test --config ${variant} ${name}")
 		match outcome {
 			Ok(problems) => {
 				$problems = $problems.concat(problems)
 			}
 			Err(error) => {
-				$problems = $problems.append("could not start macos.roc for builders: ${Str.inspect(error)}")
+				$problems = $problems.append("could not start the tool for builders: ${Str.inspect(error)}")
 			}
 		}
 	}
@@ -766,7 +766,7 @@ intel! : () => Bool
 intel! = || (Cmd.new("uname").args(["-m"]).capture!() ?? "").trim() == "x86_64"
 
 ## Whether `METRICS=1` asks the examples and bench stages to print what each
-## spec measured, without judging it (`macos.roc test --metrics`).
+## spec measured, without judging it (`roc run macos test --metrics`).
 measuring! : () => Bool
 measuring! = || (Env.var_str!(OsStr.from_str("METRICS")) ?? "") == "1"
 

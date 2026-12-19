@@ -13,9 +13,9 @@ a one-module example, through state, the view and button events.
 
 Start with the counter from the examples archive
 (xref:get-started.adoc#try-an-example[Try an example]). Its `src/main.roc`
-holds the whole app. Copy `macos.roc` into the counter directory or use the
-path to the downloaded copy. Run `roc macos.roc run`, click + twice, then
-click Reset to return to zero.
+holds the whole app. Install the tool as shown in
+xref:get-started.adoc#create-and-run-starter[Create and run the starter]. Run
+`roc run macos run`, click + twice, then click Reset to return to zero.
 
 Programs and state:: `Engine.program(|| view)` is an app with no store.
 Local state comes from `Engine.state(initial, |s| ...)`, as in the counter
@@ -30,7 +30,7 @@ include::../examples/counter/src/main.roc[tag=counter-view]
 +
 To change the counter, make `+` add two by changing `n + 1` to `n + 2`.
 Run it again and click `+` to see it count by twos. Restore the original
-increment, then run `roc macos.roc test` to exercise the original behaviour.
+increment, then run `roc run macos test` to exercise the original behaviour.
 +
 An app with shared state declares a store of cells and builds its view
 from their signals. For instance, `examples/stopwatch/src/main.roc` declares

@@ -11,25 +11,24 @@ import Ci
 import Package
 import VariantFiles
 
-## The `macos.roc` tool: create, build, run, test and package a
-## roc-native-macos app. A project runs it with the small `macos.roc` app
-## each release publishes, from the app's directory:
+## Use the installed tool from the app's directory to create, build, run,
+## test and package a roc-native-macos app.
 ##
 ## ```sh
-## roc macos.roc init my-app   # create an app
-## roc macos.roc run           # build it and start it
-## roc macos.roc dev           # start it with hot reloading
-## roc macos.roc build         # build my-app.app, on any system
-## roc macos.roc test          # run its expect tests and specs
-## roc macos.roc star          # run its roc-star targets in tests/star/
-## roc macos.roc package       # dist/my-app-<version>.zip, to share
+## roc run macos init my-app   # create an app
+## roc run macos run           # build it and start it
+## roc run macos dev           # start it with hot reloading
+## roc run macos build         # build my-app.app, on any system
+## roc run macos test          # run its expect tests and specs
+## roc run macos star          # run its roc-star targets in tests/star/
+## roc run macos package       # dist/my-app-<version>.zip, to share
 ## ```
 ##
 ## The app's root module is `src/main.roc`, where `init` puts it
 ## (`App.entry!`). Everything else is at the top of the app's directory.
 MacOS :: [].{
 
-	## Run the tool on the arguments `roc macos.roc` passed it. Every failure
+	## Run the tool on the arguments the installed tool received. Every failure
 	## is explained in a sentence on standard error and ends the program with
 	## a non-zero exit code (2 for a misused command line).
 	run! : List(OsStr.OsStr) => Try({}, [Exit(I32)])
@@ -84,19 +83,19 @@ MacOS :: [].{
 	}
 
 	usage =
-		\\macos.roc creates, builds, runs, tests and packages a roc-native-macos app.
+		\\${Command.tool_name} creates, builds, runs, tests and packages a roc-native-macos app.
 		\\Run it from the app's directory:
 		\\
-		\\  roc macos.roc init [DIR]       Create an app in DIR, or in this directory.
-		\\  roc macos.roc build            Build the app, a universal <name>.app, on any system.
-		\\  roc macos.roc run              Build it and start it, its output in this terminal.
-		\\  roc macos.roc dev              Start it with roc src/main.roc, which reloads it as you save.
-		\\  roc macos.roc test [NAME...]   Run its expect tests, then all or selected specs.
-		\\  roc macos.roc test --check     Check its source, expects, metadata, icon and specs on any system.
-		\\  roc macos.roc star [--check]   Run its roc-star suites under tests/star/.
-		\\  roc macos.roc package          Build it, sign it and zip it, as dist/<name>-<version>.zip.
-		\\  roc macos.roc ci package       Package it in CI, signing it as the secrets allow.
-		\\  roc macos.roc ci release       Attach dist/*.zip to the pushed tag's GitHub release.
+		\\  ${Command.tool_name} init [DIR]       Create an app in DIR, or in this directory.
+		\\  ${Command.tool_name} build            Build the app, a universal <name>.app, on any system.
+		\\  ${Command.tool_name} run              Build it and start it, its output in this terminal.
+		\\  ${Command.tool_name} dev              Start it with roc src/main.roc, which reloads it as you save.
+		\\  ${Command.tool_name} test [NAME...]   Run its expect tests, then all or selected specs.
+		\\  ${Command.tool_name} test --check     Check its source, expects, metadata, icon and specs on any system.
+		\\  ${Command.tool_name} star [--check]   Run its roc-star suites under tests/star/.
+		\\  ${Command.tool_name} package          Build it, sign it and zip it, as dist/<name>-<version>.zip.
+		\\  ${Command.tool_name} ci package       Package it in CI, signing it as the secrets allow.
+		\\  ${Command.tool_name} ci release       Attach dist/*.zip to the pushed tag's GitHub release.
 		\\
 		\\build, run, test, package and ci package take --profile dev|size|speed and --config NAME.
 		\\init, build, run, dev, test and package take --platform PLATFORM.
@@ -107,7 +106,7 @@ MacOS :: [].{
 		\\macOS. build, run and package take each as a flag too,
 		\\such as --version 1.2.0, which overrides the file, and --target arm64mac or
 		\\--target x64mac, which builds for that Mac alone. Images and other files go
-		\\in assets/, and assets/icon.png is the app's icon. `roc macos.roc COMMAND
+		\\in assets/, and assets/icon.png is the app's icon. `${Command.tool_name} COMMAND
 		\\--help` describes a command.
 		\\
 		\\They need Roc as `roc`, on macOS, Linux or Windows; no Xcode is needed. The app
@@ -123,7 +122,7 @@ MacOS :: [].{
 			"init" =>
 				\\Create an app to build on: a music player with its tests.
 				\\
-				\\Usage: roc macos.roc init [DIR] [--platform PLATFORM]
+				\\Usage: ${Command.tool_name} init [DIR] [--platform PLATFORM]
 				\\
 				\\DIR defaults to the current directory. init writes the app in src/ (its
 				\\store, window, widgets and a worker), its business logic as a package of
@@ -133,13 +132,12 @@ MacOS :: [].{
 				\\suites for its logic in tests/star/), macos.json (the app's name,
 				\\identifier and version), .gitignore, and .github/workflows/release.yml,
 				\\which packages the app on GitHub when you push a tag such as v1.0.0. It
-				\\never overwrites a file. Keep macos.roc in the directory you run init
-				\\from; a new app gets a copy. --platform writes a bundle URL or local platform
+				\\never overwrites a file. --platform writes a bundle URL or local platform
 				\\path into the new src/main.roc.
 			"build" =>
 				\\Build the app as <name>.app, where <name> is the app's directory.
 				\\
-				\\Usage: roc macos.roc build [--platform PLATFORM] [--target arm64mac|x64mac] [--profile dev|size|speed] [--config NAME] [METADATA FLAGS]
+				\\Usage: ${Command.tool_name} build [--platform PLATFORM] [--target arm64mac|x64mac] [--profile dev|size|speed] [--config NAME] [METADATA FLAGS]
 				\\
 				\\Run from the app's directory, containing src/main.roc. It works
 				\\on macOS, Linux and Windows alike: the platform carries everything the link
@@ -161,7 +159,7 @@ MacOS :: [].{
 			"run" =>
 				\\Build the app and start it, with its output in this terminal.
 				\\
-				\\Usage: roc macos.roc run [--platform PLATFORM] [--target arm64mac|x64mac] [--profile dev|size|speed] [--config NAME] [METADATA FLAGS]
+				\\Usage: ${Command.tool_name} run [--platform PLATFORM] [--target arm64mac|x64mac] [--profile dev|size|speed] [--config NAME] [METADATA FLAGS]
 				\\
 				\\Run from the app's directory, on a Mac. It builds <name>.app
 				\\as build does, then runs the program inside it, so dbg
@@ -171,7 +169,7 @@ MacOS :: [].{
 			"dev" =>
 				\\Start the app with hot reloading, with its output in this terminal.
 				\\
-				\\Usage: roc macos.roc dev [--platform PLATFORM]
+				\\Usage: ${Command.tool_name} dev [--platform PLATFORM]
 				\\
 				\\Run from the app's directory, on a Mac. It runs
 				\\`roc src/main.roc`, from .macos/:
@@ -191,7 +189,7 @@ MacOS :: [].{
 			"package" =>
 				\\Build the app, sign it, and zip it as dist/<name>-<version>.zip, to share.
 				\\
-				\\Usage: roc macos.roc package [--platform PLATFORM] [--sign] [--notarize] [--target arm64mac|x64mac]
+				\\Usage: ${Command.tool_name} package [--platform PLATFORM] [--sign] [--notarize] [--target arm64mac|x64mac]
 				\\                            [--profile dev|size|speed] [--config NAME] [METADATA FLAGS]
 				\\
 				\\Run from the app's directory, on any system. It builds <name>.app as build
@@ -223,8 +221,8 @@ MacOS :: [].{
 			"ci" =>
 				\\Package the app in a CI run, and attach it to a GitHub release.
 				\\
-				\\Usage: roc macos.roc ci package [--target arm64mac|x64mac] [--profile dev|size|speed] [--config NAME] [METADATA FLAGS]
-				\\       roc macos.roc ci release
+				\\Usage: ${Command.tool_name} ci package [--target arm64mac|x64mac] [--profile dev|size|speed] [--config NAME] [METADATA FLAGS]
+				\\       ${Command.tool_name} ci release
 				\\
 				\\The workflow init writes, .github/workflows/release.yml, runs these, so that
 				\\each of its steps is one command.
@@ -248,7 +246,7 @@ MacOS :: [].{
 			"test" =>
 				\\Run the app's expect tests, then build the app and run its specs.
 				\\
-				\\Usage: roc macos.roc test [--platform PLATFORM] [--update | --check | --metrics] [--profile dev|size|speed]
+				\\Usage: ${Command.tool_name} test [--platform PLATFORM] [--update | --check | --metrics] [--profile dev|size|speed]
 				\\                          [--config NAME] [--specs DIR] [--skip-expects] [NAME...]
 				\\
 				\\Run from the app's directory. It runs `roc test src/main.roc`, which runs
@@ -279,8 +277,8 @@ MacOS :: [].{
 			"star" =>
 				\\Check pure Roc with the app's roc-star suites.
 				\\
-				\\Usage: roc macos.roc star [--check | --time SECONDS] [TARGET...]
-				\\       roc macos.roc star --growth
+				\\Usage: ${Command.tool_name} star [--check | --time SECONDS] [TARGET...]
+				\\       ${Command.tool_name} star --growth
 				\\
 				\\Run from the app's directory. By default star builds tests/star/correctness.roc
 				\\with coverage instrumentation into .macos/star/campaign. It runs Fuzz targets
@@ -309,7 +307,7 @@ MacOS :: [].{
 		match problem {
 			RocMissing => { code: 1, text: "Install Roc ${Bundle.roc_version} and put it on your PATH as `roc`." }
 			CheckFailed(entry) => { code: 1, text: "`roc check ${entry}` failed, with the compiler's report above." }
-			NoZips => { code: 1, text: "There is no zip in ${Package.dist}/ to attach: run `roc macos.roc ci package` first, or download its artifact there." }
+			NoZips => { code: 1, text: "There is no zip in ${Package.dist}/ to attach: run `${Command.tool_name} ci package` first, or download its artifact there." }
 			BadArguments(arguments) => Command.explain(arguments)
 			other => Command.explain_failure(other)
 		}
@@ -334,7 +332,7 @@ metadata_help =
 	\\In macos.json the fields are text: { "version": "1.2.0", "minimum_macos": "26.0" }.
 
 ## Each help page names its usage and the release.
-expect Command.commands.all(|command| MacOS.command_usage(command).contains("Usage: roc macos.roc ${command}") and MacOS.command_usage(command).contains("roc-native-macos ${Bundle.version}"))
+expect Command.commands.all(|command| MacOS.command_usage(command).contains("Usage: ${Command.tool_name} ${command}") and MacOS.command_usage(command).contains("roc-native-macos ${Bundle.version}"))
 
 ## A failed type-check points to the compiler report and exits with a failure.
 expect MacOS.explain(CheckFailed("src/main.roc")) == { code: 1, text: "`roc check src/main.roc` failed, with the compiler's report above." }

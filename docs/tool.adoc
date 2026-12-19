@@ -1,31 +1,31 @@
-= The `macos.roc` reference
+= The app tool
 :form: reference
 :audience: author
 
-App authors can look up the commands in `macos.roc`, the fields of
+App authors can look up the commands of the installed tool, the fields of
 `macos.json`, and the environment variables that affect a running app.
 
 [#the-tool]
 == Commands
 
-Run `macos.roc` from the app's directory, the one holding `src/main.roc`
+Run `roc run macos` from the app's directory, the one holding `src/main.roc`
 and `macos.json`:
 
 [cols="1,2",options="header"]
 |===
 | Command | What it does
 
-| `roc macos.roc init [DIR]` | create an app in `DIR`, or in this directory; it never overwrites a file
-| `roc macos.roc build` | build `<name>.app`, universal, on any system; `--target arm64mac` or `--target x64mac` builds it for that Mac alone
-| `roc macos.roc run` | build the app and start it, on a Mac; it takes `--target` as `build` does
-| `roc macos.roc dev` | start the app with `roc src/main.roc`, which reloads it as you save, on a Mac; no `.app`, so `macos.json` and the icon do not apply (xref:develop.adoc#hot-reloading[Hot reloading])
-| `roc macos.roc test [NAME...]` | run the app's `expect` tests, then build the app for this Mac and run its specs. Use `--skip-expects` to run the specs alone or `--specs DIR` to pick a directory in place of `tests/specs/`. Use `--check` on any system to type-check the source, run the expects, check `macos.json` and the icon, and parse specs. See xref:test.adoc#run-app-tests[Run an app's tests].
-| `roc macos.roc star` | run the app's roc-star suites on Apple silicon Macs, Linux x64 or Windows x64. On Intel Macs, run `roc check` and `roc test` on both suite files. See xref:test.adoc#fuzz-the-logic[Check the logic with roc-star].
-| `roc macos.roc package` | build the app, sign it and zip it as `dist/<name>-<version>.zip`, on any system; `--sign` and `--notarize` sign it with a Developer ID, and `--target` packages one Mac's build as `dist/<name>-<version>-<target>.zip` (see xref:ship.adoc#ship-your-app[Ship your app])
-| `roc macos.roc ci package`, `ci release` | what the release workflow runs: package the app as the secrets allow, and attach the zip to the pushed tag's GitHub release (see xref:ship.adoc#automate[Let GitHub release it])
+| `roc run macos init [DIR]` | create an app in `DIR`, or in this directory; it never overwrites a file
+| `roc run macos build` | build `<name>.app`, universal, on any system; `--target arm64mac` or `--target x64mac` builds it for that Mac alone
+| `roc run macos run` | build the app and start it, on a Mac; it takes `--target` as `build` does
+| `roc run macos dev` | start the app with `roc src/main.roc`, which reloads it as you save, on a Mac; no `.app`, so `macos.json` and the icon do not apply (xref:develop.adoc#hot-reloading[Hot reloading])
+| `roc run macos test [NAME...]` | run the app's `expect` tests, then build the app for this Mac and run its specs. Use `--skip-expects` to run the specs alone or `--specs DIR` to pick a directory in place of `tests/specs/`. Use `--check` on any system to type-check the source, run the expects, check `macos.json` and the icon, and parse specs. See xref:test.adoc#run-app-tests[Run an app's tests].
+| `roc run macos star` | run the app's roc-star suites on Apple silicon Macs, Linux x64 or Windows x64. On Intel Macs, run `roc check` and `roc test` on both suite files. See xref:test.adoc#fuzz-the-logic[Check the logic with roc-star].
+| `roc run macos package` | build the app, sign it and zip it as `dist/<name>-<version>.zip`, on any system; `--sign` and `--notarize` sign it with a Developer ID, and `--target` packages one Mac's build as `dist/<name>-<version>-<target>.zip` (see xref:ship.adoc#ship-your-app[Ship your app])
+| `roc run macos ci package`, `ci release` | what the release workflow runs: package the app as the secrets allow, and attach the zip to the pushed tag's GitHub release (see xref:ship.adoc#automate[Let GitHub release it])
 |===
 
-`<name>` is the app's directory. `roc macos.roc COMMAND --help` describes a
+`<name>` is the app's directory. `roc run macos COMMAND --help` describes a
 command, and every failure is explained in a sentence.
 
 Pass `--platform PLATFORM` to `build`, `run`, `dev`, `test` (including
@@ -203,14 +203,14 @@ starter:
 file, so a release can set its version with `--version` and leave the rest
 in `macos.json`. A field the tool does not know, a value that is not text,
 or a version such as `v1.2` is refused with the line or flag it came from.
-The file is named for the tool that reads it, as `macos.roc` is, so it does
+The file is named for the tool that reads it, so it does
 not clash with another tool's `app.json`.
 
 [#environment-variables]
 == Environment variables
 
 The platform reads these when the app starts. Set them on the command line,
-as in `ROC_APPEARANCE=dark roc macos.roc run`.
+as in `ROC_APPEARANCE=dark roc run macos run`.
 
 Bare executables, bundles from `build` or `run`, and ad hoc packages read
 these host development variables. `package --sign` and `package --notarize`

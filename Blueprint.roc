@@ -8,7 +8,7 @@
 #     blueprint run check -- fixtures       # every fixture app's specs
 #     blueprint run examples -- --update   # record what they print now, as a reviewable diff
 #     blueprint run bundle                 # the platform bundle, in build/platform/<hash>.tar.zst
-#     blueprint run bundle -- --test       # and the starter and assets fixture built with macos.roc against it
+#     blueprint run bundle -- --test       # and the starter and assets fixture built with the installed tool against it
 #     blueprint run release -- test DIR    # archived apps against DIR's bundle
 #     blueprint tasks                      # list every task
 #     blueprint update                     # refresh Blueprint.lock
@@ -106,7 +106,7 @@ config = [
 	Environment("nightly", [Expect(["roc-nightly"])]),
 	Shell("default", [Use("dev")]),
 	# The per-pull-request gate: compiler pins, formatting, the scripts'
-	# tests, the macos.roc tool's tests, the build, `roc test`, the examples'
+	# tests, the app tool's tests, the build, `roc test`, the examples'
 	# and fixture apps' specs, the build matrix (the arith fixture and the workers
 	# example built and run with every `--opt` and `--specialize`, arith for
 	# every Mac target) and the
@@ -137,14 +137,14 @@ config = [
 	# generated linker stubs and the notices into build/platform/.
 	# `-- --output-dir DIR`, `-- --prebuilt` (skip the build) and `-- --test`
 	# (serve it on localhost and init, build and test the starter against it
-	# with the macos.roc tool).
+	# with the app tool).
 	Task("bundle", [Use("dev"), Run(["scripts/bundle.roc", "--"])]),
 	# The release steps after the bundle (scripts/release.roc), which
 	# .github/workflows/release.yml runs: `-- tool VERSION DIR [--base-url URL]`
-	# makes the macos.roc tool, `-- archive VERSION DIR` writes the two
+	# makes the app tool, `-- archive VERSION DIR` writes the two
 	# app archives, `-- test DIR [--require-fixtures | --binaries BIN]`
 	# runs each archived app against DIR's bundle served on localhost (and inits,
-	# builds and tests the starter with DIR's macos.roc), and
+	# builds and tests the starter with the tool installed from DIR), and
 	# `-- notes VERSION DIR OUT` renders the release notes.
 	Task("release", [Use("dev"), Run(["scripts/release.roc", "--"])]),
 	# The tooling compiler, as a log records it.

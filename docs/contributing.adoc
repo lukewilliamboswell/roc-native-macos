@@ -207,17 +207,15 @@ xref:examples.adoc#the-examples[The examples].
 == Build the tool
 // stage: tool
 
-`macos.roc` is the app author's tool: `init`, `build`, `run`, `dev`, `test`,
-`star` and `package`. It
-is a package, `cli/`, on basic-cli, which a release bundles and names from a
-small launcher app, `macos.roc`, that the author downloads (the same model as
-roc-native-android's `android.roc` and roc-signals' `signals.roc`):
+The app author's tool is a standalone app on basic-cli in `cli/`.
+A release bundles the app and its starter scaffold for authors to install
+with `roc install macos URL` and run with `roc run macos`.
 
 [cols="1,3",options="header"]
 |===
 | Module | Does
 
-| `cli/main.roc` | the package root, exposing `MacOS`
+| `cli/main.roc` | the standalone app entry point
 | `cli/MacOS.roc` | command dispatch and output, with exit code 2 for misuse
 | `cli/Command.roc` | pure command parsing, help and one-sentence failure explanations
 | `cli/Init.roc` | `init`: the starter scaffold (`examples/starter`), never overwriting a file
@@ -258,22 +256,26 @@ A script cannot import a module outside `scripts/`, so
 copies of the corresponding modules in `cli/`. The `tool` stage checks
 each pair. Change the one in `cli/`, then copy it over.
 
-`blueprint run release -- tool VERSION DIR` makes the tool for the platform
-bundle in `DIR`: it stages `cli/` with the release's `Bundle.roc`, the
-scaffold and the notices under `build/tool-stage/`, runs its `expect`s,
-`roc bundle`s it into `DIR/macos-<hash>.tar.zst` (the prefix keeps it apart
-from the platform's bundle), and writes `DIR/macos.roc` naming it.
-`--base-url URL` names the assets at `URL` instead of the release's download
-URL, to try a release locally:
+`blueprint run release -- tool VERSION DIR` stages the standalone app with
+the release's `Bundle.roc`, scaffold and notices, runs its `expect`s,
+and bundles it as `DIR/macos-<version>-<hash>.tar.zst`. Dots in the version
+are written as underscores. The script checks that the expanded archive
+is smaller than Roc's 10 MiB install limit.
+
+To exercise a local candidate, build the host and run the bundle's consumer
+test. It stages and serves both bundles on localhost, installs the tool
+into a temporary `ROC_INSTALL_DIR` with an empty `ROC_CACHE_DIR` and
+exercises the scaffold.
 
 [source,sh]
 ----
-blueprint run bundle -- --prebuilt --output-dir /tmp/rel
-python3 -m http.server 8787 --bind :: --directory /tmp/rel &
-blueprint run release -- tool 0.0.1-dryrun /tmp/rel --base-url http://localhost:8787
-cd "$(mktemp -d)" && curl -LO http://localhost:8787/macos.roc
-roc macos.roc init my-app && cd my-app && roc macos.roc run
+blueprint run build -- --platform
+blueprint run bundle -- --prebuilt --test
 ----
+
+Once installed, the tool reads its bundle hash from Roc's install manifest
+when writing a release workflow. A content-addressed bundle cannot embed
+its own hash. Each job installs the same release before invoking the tool.
 
 [#intel-macs]
 === Intel Macs
@@ -294,9 +296,9 @@ cross-compiled:
   `roc src/main.roc` too, the build matrix with its `x64mac` and
   `x64v1mac` builds run natively (the only place an `x64mac` build runs:
   Rosetta has no x86-64-v3), and the bundle's consumer test, which inits the
-  starter app and whose `macos.roc` builds a universal app and runs its
+  starter app and where the installed tool builds a universal app and runs its
   Intel half. On Intel, the `star` stage and the consumer test's
-  `macos.roc star --check` run `roc check` and `roc test` on the suite
+  `roc run macos star --check` run `roc check` and `roc test` on the suite
   sources. The Apple silicon `Check` job also runs campaigns and benches.
 * `link-inputs.yml`'s `intel` job links and runs every example and fixture app against a
   linker-input candidate before it can be published.

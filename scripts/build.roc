@@ -2,7 +2,7 @@
 app [main!] {
 	cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst",
 	roc: "0.1.0",
-	tool: "../cli/main.roc",
+	tool: "../cli/development.roc",
 }
 
 import cli.Cmd
@@ -564,7 +564,7 @@ build_apps! = |roc, parent, names| {
 	Ok({})
 }
 
-## An example's entry, where `macos.roc` finds an app's.
+## An example's entry, where the tool finds an app's.
 example_entry : Str
 example_entry = "src/main.roc"
 
@@ -591,7 +591,7 @@ build_app! = |roc, dir, project, is_example| {
 	replaceable_bundle!(bundle_dir, name)?
 	main = example_entry
 	note!("building ${dir}")
-	# Match the default profile of `macos.roc build`.
+	# Match the default profile of `roc run macos build`.
 	args = ["build", main, "--output=${name}"].concat(Repo.speed_flags)
 	selection = VariantFiles.select_in!(dir, BuildCmd, DefaultVariant) ? |error| "could not select release config for ${dir}: ${Str.inspect(error)}"
 	compiled = step!(Cmd.new(OsStr.from_str(roc)).args(args.map(OsStr.from_str)).cwd(Path.utf8(dir)), "${roc} build ${dir}/${main}")
@@ -640,7 +640,7 @@ replaceable_bundle! = |dir, name| {
 	Ok({})
 }
 
-## Read an existing icon or wrap a PNG with the same rules as macos.roc.
+## Read an existing icon or wrap a PNG with the same rules as the tool.
 app_icon! : Str => Try(List(U8), Str)
 app_icon! = |assets| {
 	png = "${assets}/${Icon.png}"

@@ -24,7 +24,7 @@ name: CI
 #            built with every --opt and
 #            --specialize and run as x64mac, arith also run as x64v1mac and
 #            linked as arm64mac),
-#            and the bundle's consumer test, whose macos.roc builds a universal app
+#            and the bundle's consumer test, where the installed tool builds a universal app
 #            and runs its Intel half. Intel checks and tests both roc-star suites.
 #            Blueprint's environment is Apple silicon
 #            only (roc-policy and roc-docs have no x86_64-darwin build), so the

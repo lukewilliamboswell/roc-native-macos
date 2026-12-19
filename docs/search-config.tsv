@@ -10,7 +10,7 @@ document	guides	Test an app	../test.html	test.adoc
 document	guides	Record and read performance	../observatory.html	observatory.adoc
 document	guides	Ship your app	../ship.html	ship.adoc
 document	guides	The examples	../examples.html	examples.adoc
-document	guides	The macos.roc reference	../tool.html	tool.adoc
+document	guides	The app tool	../tool.html	tool.adoc
 document	guides	The Ui reference	../ui.html	ui.adoc
 document	guides	The effects and services reference	../services.html	services.adoc
 document	guides	The spec reference	../specs.html	specs.adoc

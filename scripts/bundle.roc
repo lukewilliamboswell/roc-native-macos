@@ -34,13 +34,13 @@ import src/SpecRun
 ##
 ## `--test` checks the bundle as an author would use it. It copies the
 ## bundle to `build/bundle-test/served/` and serves that on localhost (the
-## compiler accepts `http` only for localhost), makes the `macos.roc` tool
+## compiler accepts `http` only for localhost), makes the installable app tool
 ## there naming the served URLs (`scripts/release.roc -- tool`), and then,
 ## with an empty Roc package cache, takes an author's first steps outside
-## the checkout: `roc macos.roc init my-app`, which writes the starter app
+## the checkout: `roc run macos init my-app`, which writes the starter app
 ## (`examples/starter`, with `src/main.roc`), then `test --check`, `build`, `test` (its
 ## `expect`s and specs) and `star --check` (its declared examples) in
-## `my-app/`. It packages the app twice with `macos.roc package`, and
+## `my-app/`. It packages the app twice with `roc run macos ci package`, and
 ## checks that the two zips are
 ## the same bytes, hold the sealed bundle with each entry's Unix mode, and
 ## extract with `ditto` to an app whose seal verifies and whose program runs
@@ -52,7 +52,7 @@ import src/SpecRun
 ## and an icon made from `assets/icon.png`, and runs a case on the program
 ## inside the bundle, which must find its images in `Contents/Resources`.
 ## It also builds the unchanged Counter against the served bundle with
-## `--platform`. Last, it runs the assets case under `roc macos.roc dev`
+## `--platform`. Last, it runs the assets case under `roc run macos dev`
 ## with a relative local replacement, where the bare program must find
 ## its images in `assets/` of the app's directory.
 ##
@@ -103,10 +103,11 @@ main! = |raw_args| {
 
 	fresh!(out)?
 	step!(Cmd.new("roc").args(["bundle"].concat(files).concat(["--output-dir", out]).map(OsStr.from_str)).cwd(Path.utf8(stage)), "roc bundle (${files.len().to_str()} files)")?
-	bundle = match Path.list!(Path.utf8(out))?.map(Path.display).keep_if(|path| path.ends_with(".tar.zst")) {
-		[one] => Path.filename(Path.utf8(one))?.display()
-		found => {
-			warn!("bundle: roc bundle wrote ${found.len().to_str()} .tar.zst files to ${out}, not one")
+	files_out = Path.list!(Path.utf8(out))?.keep_oks(Path.filename).map(Path.display)
+	bundle = match Release.platform_bundle(files_out) {
+		Ok(name) => name
+		Err(NotOne(count)) => {
+			warn!("bundle: roc bundle wrote ${count.to_str()} hash-named .tar.zst files to ${out}, not one")
 			return Err(Exit(1))
 		}
 	}
@@ -120,7 +121,7 @@ main! = |raw_args| {
 	Ok({})
 }
 
-## Serve a copy of the bundle on localhost, make the `macos.roc` tool naming
+## Serve a copy of the bundle on localhost, make the installable app tool naming
 ## it there, and create, build, test and package an app with the tool.
 consumer_test! : Str, Str, Str => Try({}, _)
 consumer_test! = |root, out, bundle| {
@@ -151,7 +152,7 @@ consumer_test! = |root, out, bundle| {
 	server.close!() ?? {}
 	match result {
 		Ok({}) => {
-			note!("bundle: macos.roc created, built, tested and packaged the starter app, built unchanged Counter against the served bundle, and built, tested and ran under dev ${Bundle.assets_fixture} with its assets")
+			note!("bundle: the installed tool created, built, tested and packaged the starter app, built unchanged Counter against the served bundle, and built, tested and ran under dev ${Bundle.assets_fixture} with its assets")
 			Ok({})
 		}
 		Err(problem) => {
@@ -170,23 +171,44 @@ served! = |server|
 		Err(error) => Err("the local server did not start: ${Str.inspect(error)}")
 	}
 
-## `roc macos.roc init my-app`, then the portable check, `build`, both test profiles and `star --check`
+## `roc run macos init my-app`, then the portable check, `build`, both test profiles and `star --check`
 ## with the tool and the platform fetched from `base_url`.
 first_steps! : Str, Str, Str, Str => Try({}, Str)
 first_steps! = |root, dir, base_url, bundle| {
 	served_dir = "${dir}/served"
-	cache = "${dir}/cache"
-	step!(Cmd.new("roc-stable").args(["${root}/scripts/release.roc", "--", "tool", Bundle.test_version, served_dir, "--base-url", base_url].map(OsStr.from_str)), "scripts/release.roc -- tool ${Bundle.test_version} build/bundle-test/served --base-url ${base_url}") ? |_| "the macos.roc tool could not be made"
-	Path.copy!(Path.utf8("${served_dir}/macos.roc"), Path.utf8("${dir}/macos.roc")) ? |error| "could not copy macos.roc: ${Str.inspect(error)}"
-	Path.create_all!(Path.utf8(cache)) ? |error| "could not create ${cache}: ${Str.inspect(error)}"
-	note!("bundle: an author's first steps in ${dir}, package cache ${cache}")
-	for { args, cwd } in Bundle.first_steps {
-		shown = "roc macos.roc ${Str.join_with(args, " ")}${if (cwd.is_empty()) "" else " (in ${cwd}/)"}"
-		step!(Cmd.new("roc").args(["macos.roc"].concat(args).map(OsStr.from_str)).cwd(Path.utf8(if (cwd.is_empty()) dir else "${dir}/${cwd}")).env("XDG_CACHE_HOME", OsStr.from_str(cache)), shown) ? |_| "${shown} failed against the bundle"
+	step!(Cmd.new("roc-stable").args(["${root}/scripts/release.roc", "--", "tool", Bundle.test_version, served_dir, "--base-url", base_url].map(OsStr.from_str)), "scripts/release.roc -- tool ${Bundle.test_version} build/bundle-test/served --base-url ${base_url}") ? |_| "the tool bundle could not be made"
+	files = Path.list!(Path.utf8(served_dir)) ? |_| "could not list the served release files"
+	tool = Release.find_tool_bundle(files.keep_oks(Path.filename).map(Path.display)) ? |NotOne(count)| "the served directory contains ${count.to_str()} tool bundles, expected one"
+	tool_url = "${base_url}/${tool}"
+	step!(isolated_roc(dir).args(["install", "macos", OsStr.from_str(tool_url)]).cwd(Path.utf8(dir)), "roc install macos ${tool_url}") ? |_| "the served tool could not be installed"
+	# The first init also proves the binary works with neither a project
+	# launcher nor cached compiler artifacts. A production workflow must
+	# contain its exact release URL once in each job.
+	first = Bundle.first_steps.first() ? |_| "the consumer test plan is missing init"
+	init = Cmd.new("roc")
+		.env("ROC_CACHE_DIR", OsStr.from_str("${dir}/offline-cache"))
+		.env("ROC_INSTALL_DIR", OsStr.from_str("${dir}/install"))
+		.args(["run", "macos"].concat(first.args).map(OsStr.from_str))
+		.cwd(Path.utf8("${dir}/${first.cwd}"))
+	step!(init, "roc run macos init my-app") ? |_| "the installed tool could not initialize the starter"
+	workflow = Path.read_utf8!(Path.utf8("${dir}/my-app/.github/workflows/release.yml")) ? |_| "init wrote no release workflow"
+	if workflow.split_on("\n").keep_if(|line| line.trim() == "run: roc install macos '${tool_url}'").len() != 3 {
+		return Err("the generated release workflow did not install the exact tool bundle in each of its three jobs")
 	}
-	alternate_specs!(dir, cache)?
+	if Path.exists!(Path.utf8("${dir}/my-app/macos.roc")) ?? Bool.False {
+		return Err("init wrote a per-app launcher")
+	}
+	for { args, cwd } in Bundle.first_steps.drop_first(1) {
+		shown = "roc run macos ${Str.join_with(args, " ")} (in ${cwd}/)"
+		step!(isolated_roc(dir).args(["run", "macos"].concat(args).map(OsStr.from_str)).cwd(Path.utf8("${dir}/${cwd}")), shown) ? |_| "${shown} failed against the bundle"
+	}
+	alternate_specs!(dir)?
 	counter_override!(root, dir, "${base_url}/${bundle}")
 }
+
+isolated_roc : Str -> Cmd.Command
+isolated_roc = |dir|
+	Cmd.new("roc").env("ROC_CACHE_DIR", OsStr.from_str("${dir}/cache")).env("ROC_INSTALL_DIR", OsStr.from_str("${dir}/install"))
 
 ## Counter's local declaration resolves to this deliberately broken
 ## platform. A successful build proves Roc loaded the served replacement.
@@ -195,19 +217,17 @@ counter_override! = |root, dir, url| {
 	tree = "${dir}/counter-consumer"
 	app_dir = "${tree}/examples/counter"
 	entry = Path.utf8("${app_dir}/src/main.roc")
-	cache = "${dir}/cache"
 	for sub in ["examples/counter/src", "platform"] {
 		Path.create_all!(Path.utf8("${tree}/${sub}")) ? |_| "could not create Counter's ${sub} directory"
 	}
 	source = Path.utf8("${root}/examples/counter/src/main.roc")
 	Path.copy!(source, entry) ? |_| "could not copy Counter's source"
 	Path.write_utf8!(Path.utf8("${tree}/platform/main.roc"), "This is not Counter's platform.") ? |_| "could not create the original platform for Counter"
-	shown = "roc macos.roc build --platform ${url} (in counter/)"
+	shown = "roc run macos build --platform ${url} (in counter/)"
 	note!("RUN ${shown}")
-	result = Cmd.new("roc")
-		.args(["${dir}/macos.roc", "build", "--platform", url].map(OsStr.from_str))
+	result = isolated_roc(dir)
+		.args(["run", "macos", "build", "--platform", url].map(OsStr.from_str))
 		.cwd(Path.utf8(app_dir))
-		.env("XDG_CACHE_HOME", OsStr.from_str(cache))
 		.run!() ? |_| "${shown} could not start"
 	stderr = Str.from_utf8_lossy(result.stderr_bytes)
 	if result.status != Exited(0) or !(stderr.starts_with("Using replacement platform \"${url}\".")) {
@@ -223,18 +243,18 @@ counter_override! = |root, dir, url| {
 }
 
 ## Run a single spec out of a separate directory while keeping the app's cwd.
-alternate_specs! : Str, Str => Try({}, Str)
-alternate_specs! = |dir, cache| {
+alternate_specs! : Str => Try({}, Str)
+alternate_specs! = |dir| {
 	app_dir = "${dir}/my-app"
 	live = "${app_dir}/tests/live"
 	spec = Path.utf8("${live}/presets.scm")
 	Path.create_dir!(Path.utf8(live)) ? |_| "could not create tests/live"
 	Path.copy!(Path.utf8("${app_dir}/tests/specs/presets.scm"), spec) ? |_| "could not copy the presets spec to tests/live"
-	command = Cmd.new("roc").cwd(Path.utf8(app_dir)).env("XDG_CACHE_HOME", OsStr.from_str(cache))
+	command = isolated_roc(dir).cwd(Path.utf8(app_dir))
 	# An absolute directory also exercises the runner's use of the selected path.
-	shown = "roc macos.roc test --specs ${live} --skip-expects"
+	shown = "roc run macos test --specs ${live} --skip-expects"
 	note!("RUN ${shown}")
-	result = command.args(["macos.roc", "test", "--specs", OsStr.from_str(live), "--skip-expects"]).run!() ? |_| "${shown} could not start"
+	result = command.args(["run", "macos", "test", "--specs", OsStr.from_str(live), "--skip-expects"]).run!() ? |_| "${shown} could not start"
 	output = Str.from_utf8_lossy(result.stdout_bytes)
 	if result.status != Exited(0) or !output.contains("PASS ${live}/presets.scm") or !output.contains("All 1 passed.") or output.contains("Running the expect tests") {
 		stderr = Str.from_utf8_lossy(result.stderr_bytes)
@@ -250,7 +270,7 @@ alternate_specs! = |dir, cache| {
 		(["presets", "absent", "presets.scm"], "test could not find \"absent\", \"presets.scm\" (available spec names without the .scm suffix are \"demo\", \"presets\")"),
 		(["presets", "demo"], "Spec \"demo\" is a demo"),
 	] {
-		rejected = command.args(["macos.roc", "test", "--specs", "tests/live", "--update"].concat(names).map(OsStr.from_str)).run!() ? |_| "the rejected named update could not start"
+		rejected = command.args(["run", "macos", "test", "--specs", "tests/live", "--update"].concat(names).map(OsStr.from_str)).run!() ? |_| "the rejected named update could not start"
 		if rejected.status != Exited(2) or !Str.from_utf8_lossy(rejected.stderr_bytes).contains(message) or !rejected.stdout_bytes.is_empty() {
 			return Err("test --update did not refuse the entire selection (${Str.join_with(names, ", ")}) before running expects or specs")
 		}
@@ -261,7 +281,7 @@ alternate_specs! = |dir, cache| {
 	}
 	# A named portable check ignores an unselected malformed spec and skips expects.
 	Path.write_utf8!(Path.utf8("${live}/invalid.scm"), "(test") ? |_| "could not write the invalid spec fixture"
-	check = ["macos.roc", "test", "--check", "--specs", "tests/live", "--skip-expects"]
+	check = ["run", "macos", "test", "--check", "--specs", "tests/live", "--skip-expects"]
 	selected = command.args(check.append("presets").map(OsStr.from_str)).run!() ? |_| "the named portable check could not start"
 	stages = Str.from_utf8_lossy(selected.stdout_bytes).split_on("\n").keep_if(|line| line.starts_with("Checking") or line.starts_with("Running the expect tests") or line.starts_with("Parsing specs"))
 	if selected.status != Exited(0) or stages != ["Checking the app's source: roc check src/main.roc", "Checking macos.json and the app icon.", "Parsing specs in \"tests/live\"."] {
@@ -275,7 +295,7 @@ alternate_specs! = |dir, cache| {
 	entry = Path.utf8("${app_dir}/src/main.roc")
 	source = Path.read_utf8!(entry) ? |_| "could not read the starter source"
 	Path.write_utf8!(entry, source.concat("\nexpect {\n\tunused_check_probe = 1\n\tBool.True\n}\n")) ? |_| "could not add a warning-only expect"
-	warning_check = command.args(["macos.roc", "test", "--check"]).run!()
+	warning_check = command.args(["run", "macos", "test", "--check"]).run!()
 	Path.write_utf8!(entry, source) ? |_| "could not restore the starter source"
 	warned = warning_check ? |_| "the warning-only portable check could not start"
 	if warned.status != Exited(0) or !Str.from_utf8_lossy(warned.stderr_bytes).contains("unused_check_probe") {
@@ -284,7 +304,7 @@ alternate_specs! = |dir, cache| {
 	Ok({})
 }
 
-## `roc macos.roc ci package` the app `init` made, twice, as the release
+## `roc run macos ci package` the app `init` made, twice, as the release
 ## workflow `init` wrote does for a pushed pre-release tag
 ## with no secrets: both zips must be the same bytes, hold exactly the entries
 ## `Bundle.package_entries` names with their modes, pass `unzip -t`, and
@@ -295,13 +315,12 @@ alternate_specs! = |dir, cache| {
 package_app! : Str => Try({}, Str)
 package_app! = |dir| {
 	app_dir = "${dir}/my-app"
-	cache = "${dir}/cache"
 	zip = "${app_dir}/${Bundle.package_zip}"
-	shown = "roc macos.roc ${Str.join_with(Bundle.package_args, " ")} (in my-app/)"
+	shown = "roc run macos ${Str.join_with(Bundle.package_args, " ")} (in my-app/)"
 	var $digests = []
 	for _ in ["first", "second"] {
 		command = Bundle.package_env.fold(
-			Cmd.new("roc").args(["macos.roc"].concat(Bundle.package_args).map(OsStr.from_str)).cwd(Path.utf8(app_dir)).env("XDG_CACHE_HOME", OsStr.from_str(cache)),
+			isolated_roc(dir).args(["run", "macos"].concat(Bundle.package_args).map(OsStr.from_str)).cwd(Path.utf8(app_dir)),
 			|cmd, (name, value)| cmd.env(OsStr.from_str(name), OsStr.from_str(value)),
 		)
 		step!(command, shown) ? |_| "${shown} failed against the bundle"
@@ -310,7 +329,7 @@ package_app! = |dir| {
 	}
 	match $digests {
 		[a, b] if a == b => note!("bundle: packaged twice, the same zip both times: sha256 ${a}")
-		_ => return Err("roc macos.roc package made different zips from the same app: ${Str.join_with($digests, " and ")}")
+		_ => return Err("roc run macos package made different zips from the same app: ${Str.join_with($digests, " and ")}")
 	}
 	bytes = Path.read_bytes!(Path.utf8(zip)) ? |error| "could not read ${zip}: ${Str.inspect(error)}"
 	entries = Bundle.zip_entries(bytes) ? |_| "${zip} is not a zip archive"
@@ -385,13 +404,12 @@ locked_app! = |{ dir, app_dir, extracted_app, plist, spec }| {
 ## The repository's fixture with assets, as an author would have it beside
 ## the tool: `src/main.roc` naming the served bundle, `assets/` and
 ## `tests/specs/`.
-## `macos.roc build` and `test` it, check the bundle it made, and run its
-## spec on the program inside the bundle, then under `macos.roc dev`.
+## `roc run macos build` and `test` it, check the bundle it made, and run its
+## spec on the program inside the bundle, then under `roc run macos dev`.
 assets_app! : Str, Str, Str => Try({}, Str)
 assets_app! = |root, dir, url| {
 	name = Bundle.assets_fixture
 	app_dir = "${dir}/${name}"
-	cache = "${dir}/cache"
 	source = Path.read_utf8!(Path.utf8("${root}/${Repo.fixture_apps}/${name}/src/main.roc")) ? |error| "could not read ${Repo.fixture_apps}/${name}/src/main.roc: ${Str.inspect(error)}"
 	served = Release.archive_main(source, "../../../../platform/main.roc", url) ? |_| "${Repo.fixture_apps}/${name}/src/main.roc does not name ../../../../platform/main.roc"
 	for sub in ["tests/specs", "src"] {
@@ -401,15 +419,14 @@ assets_app! = |root, dir, url| {
 	Path.copy_dir!(Path.utf8("${root}/${Repo.fixture_apps}/${name}/assets"), Path.utf8("${app_dir}/assets")) ? |error| "could not copy ${Repo.fixture_apps}/${name}/assets: ${Str.inspect(error)}"
 	spec = "tests/specs/${Bundle.assets_case}.scm"
 	Path.copy!(Path.utf8("${root}/${Repo.fixture_apps}/${name}/${spec}"), Path.utf8("${app_dir}/${spec}")) ? |error| "could not copy ${spec}: ${Str.inspect(error)}"
-	Path.copy!(Path.utf8("${dir}/macos.roc"), Path.utf8("${app_dir}/macos.roc")) ? |error| "could not copy macos.roc: ${Str.inspect(error)}"
 	for command in ["build", "test"] {
-		shown = "roc macos.roc ${command} (in ${name}/)"
-		step!(Cmd.new("roc").args(["macos.roc", command].map(OsStr.from_str)).cwd(Path.utf8(app_dir)).env("XDG_CACHE_HOME", OsStr.from_str(cache)), shown) ? |_| "${shown} failed against the bundle"
+		shown = "roc run macos ${command} (in ${name}/)"
+		step!(isolated_roc(dir).args(["run", "macos", OsStr.from_str(command)]).cwd(Path.utf8(app_dir)), shown) ? |_| "${shown} failed against the bundle"
 	}
 	resources = "${app_dir}/${name}.app/Contents/Resources"
 	for file in Bundle.assets_expected {
 		if !(Path.exists!(Path.utf8("${resources}/${file}")) ?? Bool.False) {
-			return Err("roc macos.roc build put no ${file} in ${name}.app/Contents/Resources")
+			return Err("roc run macos build put no ${file} in ${name}.app/Contents/Resources")
 		}
 	}
 	plist = Path.read_utf8!(Path.utf8("${app_dir}/${name}.app/Contents/Info.plist")) ? |error| "could not read ${name}.app's Info.plist: ${Str.inspect(error)}"
@@ -429,8 +446,8 @@ assets_app! = |root, dir, url| {
 	launcher =
 		\\#!/bin/sh
 		\\case "$*" in
-		\\  'macos.roc dev --spec .')
-		\\    exec "$SPEC_TEST_ROC" macos.roc dev --platform ../../bundle-stage/main.roc ;;
+		\\  'run macos dev --spec .')
+		\\    exec "$SPEC_TEST_ROC" run macos dev --platform ../../bundle-stage/main.roc ;;
 		\\  '--replace-dep '*)
 		\\    case "$PWD" in */.macos) ;; *) exit 2 ;; esac
 		\\    test "$ROC_ASSETS" = ../assets || exit 2
@@ -444,7 +461,7 @@ assets_app! = |root, dir, url| {
 		\\esac
 	Path.write_utf8!(Path.utf8(shim), launcher.concat("\n")) ? |error| "could not write ${shim}: ${Str.inspect(error)}"
 	step!(Cmd.new("chmod").args(["+x", OsStr.from_str(shim)]), "chmod +x ${shim}") ? |_| "could not make the dev test launcher executable"
-	note!("RUN roc macos.roc dev (in ${name}/) with ${spec}")
+	note!("RUN roc run macos dev (in ${name}/) with ${spec}")
 	passes!(
 		{
 			program: shim,
@@ -453,10 +470,10 @@ assets_app! = |root, dir, url| {
 			update: Bool.False,
 			bounds: Judged,
 			metrics: Bool.False,
-			args: ["macos.roc", "dev"],
-			env: [("XDG_CACHE_HOME", cache), ("PATH", "${shim_dir}:${path}"), ("SPEC_TEST_ROC", compiler.trim()), ("SPEC_TEST_PLATFORM", url), ("SPEC_TEST_REPLACEMENT", "${root}/build/bundle-stage/main.roc")],
+			args: ["run", "macos", "dev"],
+			env: [("ROC_CACHE_DIR", "${dir}/cache"), ("ROC_INSTALL_DIR", "${dir}/install"), ("PATH", "${shim_dir}:${path}"), ("SPEC_TEST_ROC", compiler.trim()), ("SPEC_TEST_PLATFORM", url), ("SPEC_TEST_REPLACEMENT", "${root}/build/bundle-stage/main.roc")],
 		},
-		"roc macos.roc dev (in ${name}/)",
+		"roc run macos dev (in ${name}/)",
 	)
 }
 

@@ -70,6 +70,10 @@ Bundle := [].{
 	platform_url : Str
 	platform_url = "../platform/main.roc"
 
+	## The versioned filename prefix of the tool bundle.
+	tool_prefix : Str
+	tool_prefix = "macos-development-"
+
 	## The Roc the release was built and tested with.
 	roc_version : Str
 	roc_version = "development"

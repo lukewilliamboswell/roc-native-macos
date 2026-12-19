@@ -1,6 +1,6 @@
 ## The pure decisions of the workflows' steps (scripts/workflow.roc): which
-## release a run is for, which release is the latest, which files a release
-## directory holds, and what a step writes for later steps to read.
+## release a run is for, which release is the latest, and what a step writes
+## for later steps to read.
 Workflow := [].{
 
 	## What `release.yml`'s validate job was given: the event, the version a
@@ -73,26 +73,6 @@ Workflow := [].{
 			_ => Bool.False
 		}
 
-	## The platform bundle among a release's file names: the one `.tar.zst`
-	## that is not the tool's `macos-*`.
-	platform_bundle : List(Str) -> Try(Str, [NotOne(U64)])
-	platform_bundle = |names| {
-		found = names.keep_if(|name| name.ends_with(".tar.zst") and !name.starts_with("macos-"))
-		match found {
-			[one] => Ok(one)
-			_ => Err(NotOne(found.len()))
-		}
-	}
-
-	tool_bundle : List(Str) -> Try(Str, [NotOne(U64)])
-	tool_bundle = |names| {
-		found = names.keep_if(|name| name.ends_with(".tar.zst") and name.starts_with("macos-"))
-		match found {
-			[one] => Ok(one)
-			_ => Err(NotOne(found.len()))
-		}
-	}
-
 	## What `nightly.yml` tests and whether it may touch the tracking issue:
 	## only a run with neither input set reports on the latest pair.
 	selection : { nightly_input : Str, release_input : Str, latest_nightly : Str, latest_release : Str } -> Try({ nightly : Str, release : Str, report : Bool }, Str)
@@ -127,10 +107,6 @@ expect Workflow.semver("1.10.0") and !Workflow.semver("01.0.0") and !Workflow.se
 
 expect Workflow.latest_final(["0.2.0", "0.10.0", "0.11.0-rc1", "linker-inputs-sha256-ab", "0.9.3", ""]) == "0.10.0"
 expect Workflow.latest_final(["linker-inputs-sha256-ab"]) == ""
-
-expect Workflow.platform_bundle(["macos-T.tar.zst", "B.tar.zst", "B.tar.zst.cdx.json", "x.zip"]) == Ok("B.tar.zst")
-expect Workflow.platform_bundle(["macos-T.tar.zst"]) == Err(NotOne(0))
-expect Workflow.tool_bundle(["macos-T.tar.zst", "B.tar.zst"]) == Ok("macos-T.tar.zst")
 
 expect Workflow.selection({ nightly_input: "", release_input: "", latest_nightly: "n", latest_release: "0.1.0" }) == Ok({ nightly: "n", release: "0.1.0", report: Bool.True })
 expect Workflow.selection({ nightly_input: "m", release_input: "", latest_nightly: "n", latest_release: "0.1.0" }) == Ok({ nightly: "m", release: "0.1.0", report: Bool.False })

@@ -37,9 +37,9 @@ import Store
 ##   with no platform.
 ## - `config/release/`: the build-time settings embedded by default.
 ## - `assets/`: images the app draws; `assets/icon.png` is its icon.
-## - `tests/`: specs of the app in `tests/specs/` (`roc macos.roc test`),
+## - `tests/`: specs of the app in `tests/specs/` (`roc run macos test`),
 ##   the files they use in `tests/fixtures/`, and roc-star suites for the
-##   logic package in `tests/star/` (`roc macos.roc star`).
+##   logic package in `tests/star/` (`roc run macos star`).
 ##
 ## State flows one way: an event runs a handler, which returns writes
 ## (decisions in `Store`, or a local state's update); the engine applies

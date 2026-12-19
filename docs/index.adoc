@@ -10,10 +10,10 @@ across other Roc platforms to the test. Consider it experimental until more
 people have used it and given feedback on the approach.
 
 App authors need only Roc and a release. xref:get-started.adoc#get-started[Get
-started] takes you from nothing to a running app with `macos.roc`, the tool
+started] takes you from nothing to a running app with the tool
 each release publishes. You can write, test and share the app from a
 downloaded release without a checkout, Xcode, Swift or an Apple SDK.
-Look up a command or setting in xref:tool.adoc#the-tool[the macos.roc reference],
+Look up a command or setting in xref:tool.adoc#the-tool[the app tool reference],
 a builder in xref:ui.adoc#builders[the Ui reference], an effect in
 xref:services.adoc#effects[the effects and services reference], or a test
 step in xref:specs.adoc#steps[the spec reference]. Search the platform

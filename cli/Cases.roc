@@ -11,7 +11,7 @@ import Spec
 import SpecRun
 import VariantFiles
 
-## Select, validate and run the app's specs for `macos.roc test`.
+## Select, validate and run the app's specs for `roc run macos test`.
 Cases := [].{
 
 	run! : Command.Tested => Try({}, _)

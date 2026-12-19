@@ -10,7 +10,7 @@ up GitHub to release it.
 == Package your app
 // stage: bundle
 
-`roc macos.roc package` builds the app and writes
+`roc run macos package` builds the app and writes
 `dist/<name>-<version>.zip`, the file people download. It works on macOS,
 Linux and Windows. How freely the app then opens on another Mac depends on
 who signed it, in three tiers: share it with friends, distribute it with a
@@ -33,7 +33,7 @@ With no Apple account, `package` seals the app ad hoc:
 
 [source,sh]
 ----
-roc macos.roc package --version 1.0.0
+roc run macos package --version 1.0.0
 ----
 
 Roc's linker signs only the program, so `package` signs the whole bundle,
@@ -104,7 +104,7 @@ On a Mac, with the certificate in your keychain:
 ----
 export MACOS_SIGN_IDENTITY="Developer ID Application: Jane Doe (TEAMID)"
 export MACOS_NOTARY_ISSUER=… MACOS_NOTARY_KEY_ID=… MACOS_NOTARY_KEY=~/keys/AuthKey_ABC123.p8
-roc macos.roc package --version 1.0.0 --notarize
+roc run macos package --version 1.0.0 --notarize
 ----
 
 On Linux or Windows, the same with `MACOS_SIGN_P12` and
@@ -127,13 +127,13 @@ git push origin v1.0.0
 ----
 
 Each of its steps runs one command. First, the workflow runs the app's `expect`
-tests and specs on a macOS runner (`roc macos.roc test --profile speed`) and, when
+tests and specs on a macOS runner (`roc run macos test --profile speed`) and, when
 it has `tests/star/correctness.roc`, its roc-star properties' declared
-examples (`roc macos.roc star --check`). The Linux job checks the source,
-`macos.json`, the icon and the specs (`roc macos.roc test --check --skip-expects`)
-before packaging the app (`roc macos.roc ci package`). The workflow
+examples (`roc run macos star --check`). The Linux job checks the source,
+`macos.json`, the icon and the specs (`roc run macos test --check --skip-expects`)
+before packaging the app (`roc run macos ci package`). The workflow
 attaches `<name>-1.0.0.zip` to the tag's GitHub release, creating the release if needed
-(`roc macos.roc ci release`). A tag with a suffix, such as `v1.0.0-beta.1`,
+(`roc run macos ci release`). A tag with a suffix, such as `v1.0.0-beta.1`,
 makes `<name>-1.0.0-beta.1.zip` and a GitHub pre-release; the app's
 `Info.plist` says 1.0.0.
 
@@ -149,7 +149,7 @@ to which secrets are set, and says in the run's summary which are missing;
 it decodes the certificate to a file only the job can read, removed
 afterwards; it installs a pinned `rcodesign`, checked against its SHA-256,
 when it signs with a certificate; and the zip's entries carry the last
-commit's time. `roc macos.roc ci --help` describes it. With no secrets it
+commit's time. `roc run macos ci --help` describes it. With no secrets it
 seals the app ad hoc. To sign
 and notarize it, add these secrets to the repository (Settings > Secrets
 and variables > Actions), or to its `release` environment (Settings >
@@ -178,14 +178,14 @@ If the app is not at the repository's root, move the workflow to the root's
 `.github/workflows/` and set its `APP_DIR` to the app's directory. Specs
 need a macOS runner, which costs more minutes in a private repository;
 to skip them, delete the `test` job and the package job's `needs: test`.
-For an app made before the tool wrote the workflow, run `roc macos.roc init`
+For an app made before the tool wrote the workflow, run `roc run macos init`
 in an empty directory and copy the file from there.
 
 [#without-the-tool]
 == Build without the tool
 // stage: matrix
 
-`roc macos.roc build` works the same on macOS, Linux and Windows: the
+`roc run macos build` works the same on macOS, Linux and Windows: the
 platform carries everything the link needs, and Roc's linker signs the
 program ad hoc wherever it is built. Without the tool, name the Mac to
 build for yourself, since the platform's targets are macOS ones (`roc`
@@ -199,8 +199,8 @@ roc build src/main.roc --target=arm64mac --opt=speed --specialize=no   # Apple s
 roc build src/main.roc --target=x64mac --opt=speed --specialize=no     # Intel
 ----
 
-`roc build` makes one program for one Mac, as `roc macos.roc build --target`
-does; `roc macos.roc build` makes both and joins them into a universal one. On an Intel Mac, `roc src/main.roc` and a
+`roc build` makes one program for one Mac, as `roc run macos build --target`
+does; `roc run macos build` makes both and joins them into a universal one. On an Intel Mac, `roc src/main.roc` and a
 bare `roc build` need no `--target`. A machine whose CPU does not report
 x86-64-v3 (an Intel virtual machine, say, or Rosetta) gets Roc's baseline
 target, `x64v1mac`, which the platform supports too.

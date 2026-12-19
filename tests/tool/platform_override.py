@@ -20,7 +20,7 @@ def main():
         root = Path(tmp)
         launcher = root / "macos"
         subprocess.run(
-            ["roc", "build", "--opt=dev", "tests/tool/macos.roc", f"--output={launcher}"],
+            ["roc", "build", "--opt=dev", "cli/main.roc", f"--output={launcher}"],
             check=True,
         )
         check_paths(repo, root, launcher)
@@ -56,10 +56,15 @@ def check_paths(repo, root, launcher):
     invoke(launcher, app, "test", "--check", "--skip-expects", "--platform", f"../{replacement}")
     assert entry.read_bytes() == before
 
-    (root / "macos.roc").write_text("# Present so the checkout launcher can init in a new directory.\n")
     for directory in ["//" + str(root / "double-slash").lstrip("/"), "alias/../new-app"]:
         invoke(launcher, root, "init", directory, "--platform", replacement)
         invoke(launcher, root / directory, "test", "--check", "--skip-expects")
+        assert not (root / directory / "macos.roc").exists()
+    here = root / "in-place"
+    here.mkdir()
+    invoke(launcher, here, "init", ".", "--platform", f"../{replacement}")
+    invoke(launcher, here, "test", "--check", "--skip-expects")
+    assert not (here / "macos.roc").exists()
     assert (physical / "new-app/src/main.roc").is_file()
 
     bidi_controls = (0x061C, 0x200E, 0x200F, *range(0x202A, 0x202F), *range(0x2066, 0x206A))

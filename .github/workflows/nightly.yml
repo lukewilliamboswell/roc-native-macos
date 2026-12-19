@@ -1,12 +1,12 @@
 name: Nightly compatibility
 
 # Does the release users download today still work with today's Roc nightly?
-# The latest final release's bundle, macos.roc tool and examples archive are
+# The latest final release's platform bundle, tool bundle and examples archive are
 # downloaded unchanged; every archived example is built against that bundle
 # (served on localhost, byte for byte the published file, as release.yml tests
-# a candidate) and runs its recorded cases on a macOS GUI session, and a
-# app is created, built and tested with the release's macos.roc. One
-# tracking issue records a failure and is closed by the next pass.
+# a candidate) and runs its recorded cases on a macOS GUI session. For releases
+# that support roc install, it also installs the tool and uses it to create,
+# build, test and package an app. One issue tracks failures until the next pass.
 #
 # roc-automation's shared nightly-compatibility.yml cannot run these cases:
 # they are ROC_SCRIPT runs of a GUI app compared with recorded output, not the
@@ -84,7 +84,7 @@ jobs:
           nightly-tag: ${{ needs.select.outputs.nightly-tag }}
       - name: Report the compilers
         run: roc-stable scripts/release.roc -- versions
-      - name: Download the release's bundle, macos.roc and examples archive
+      - name: Download the release's platform and tool bundles and examples archive
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE: ${{ needs.select.outputs.release-tag }}
@@ -92,7 +92,7 @@ jobs:
       - id: examples
         name: Build every archived example against the release's bundle and run its cases
         continue-on-error: true
-        run: roc-stable scripts/release.roc -- test build/nightly
+        run: roc-stable scripts/release.roc -- test build/nightly --nightly-report
       - name: Fail when the release's examples failed
         if: steps.examples.outcome != 'success'
         env:

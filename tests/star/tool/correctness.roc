@@ -53,9 +53,12 @@ explains_arguments = |args|
 		Err(problem) => {
 			{ code, text } = Command.explain(problem)
 			breaks = ["\n", "\r", "\u(000B)", "\u(000C)", "\u(0085)", "\u(2028)", "\u(2029)"]
-			code == 2 and !text.trim().is_empty() and breaks.all(|separator| !text.contains(separator))
+			usage = args.fold(text, |diagnostic, arg| diagnostic.replace_each(Command.quote(arg), ""))
+			code == 2 and !text.trim().is_empty() and breaks.all(|separator| !text.contains(separator)) and !usage.contains("macos.roc") and (!usage.contains("roc ") or usage.contains("roc run macos"))
 		}
 	}
+
+expect Command.explain(UnknownCommand("other")).text.contains("`roc run macos help`")
 
 ## A quoted newline in an unknown target must take the diagnostic branch.
 expect {

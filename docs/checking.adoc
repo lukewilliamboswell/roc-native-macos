@@ -62,9 +62,9 @@ those examples'), with a 120-second deadline. A new example needs a spec:
 write it with `(expect-dump _)` where a dump helps, run
 `blueprint run examples -- --update`, and review the dumps it wrote before
 committing them. The `specs` stage of `check` parses every spec, on any
-system. The examples' specs and an app's (`macos.roc test`) are run by the
+system. The examples' specs and an app's (`roc run macos test`) are run by the
 same modules, `cli/Spec.roc` and `cli/SpecRun.roc`, which the scripts copy
-byte for byte, so `roc macos.roc test` in an example's directory runs the
+byte for byte, so `roc run macos test` in an example's directory runs the
 same specs.
 
 Use `Spec.portable` before lowering a spec for a runner that compares
@@ -142,7 +142,7 @@ in place of `(test "name" …)`, conventionally `tests/specs/demo.scm`: the
 same grammar, whose first step is `(window)` and whose `(live-effects)` lets
 timers tick and requests go out in real time, paced with `wait` so a person
 can follow it. Its timing is real, so the form, not the file's name, marks
-it: `macos.roc test`, `blueprint run examples` and the release's tests skip
+it: `roc run macos test`, `blueprint run examples` and the release's tests skip
 every `(demo …)` (`SpecRun.is_demo!`), the `specs` stage parses it with the
 rest, and `scripts/record_demos.roc` finds it by the same rule and runs it
 from the example's directory, as a spec runs.

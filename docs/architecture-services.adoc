@@ -12,7 +12,7 @@ xref:architecture.adoc#effects-and-threads[Effects and threads].
 
 An app's assets are the files of `assets/` beside its `src/`
 (xref:files.adoc#assets[Assets and the icon]). They are delivered as files,
-not compiled into the program: `macos.roc build` copies the directory into
+not compiled into the program: `roc run macos build` copies the directory into
 `<name>.app/Contents/Resources/assets/` and to `.macos/assets/` beside the
 program `test` runs, and `scripts/build.roc` copies a repository example's
 into its `.app` (the bare `examples/<name>/<name>` finds `assets/` beside

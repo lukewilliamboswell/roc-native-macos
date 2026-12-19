@@ -6,7 +6,7 @@ import Spec
 
 ## Run one spec (`Spec.roc`) against a built program: lower its steps into
 ## standard input, run the program from the app's directory, and judge what it
-## printed. `macos.roc test` runs an app's specs with it, and the
+## printed. `roc run macos test` runs an app's specs with it, and the
 ## repository's scripts their examples'.
 ##
 ## `scripts/src/SpecRun.roc` is a byte-identical copy of `cli/SpecRun.roc`,

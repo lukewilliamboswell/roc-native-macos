@@ -26,14 +26,13 @@ bundle` (`scripts/bundle.roc`) makes that bundle:
 `blueprint run bundle -- --test` then checks the bundle the way an author
 uses it. It copies the bundle to `build/bundle-test/served/` and serves that
 on localhost (Roc accepts `http` URLs for localhost only), makes the
-`macos.roc` tool there naming the served URLs (`release -- tool`, see
-xref:contributing.adoc#the-tool[The tool]), and with an empty package cache
-(`XDG_CACHE_HOME`) runs `roc macos.roc init my-app`, then `roc macos.roc
-build`, `roc macos.roc test` (the starter's `expect`s and specs)
-and `roc macos.roc star --check` (its roc-star examples) in
+tool bundle there naming the served platform (`release -- tool`, see
+xref:contributing.adoc#the-tool[The tool]), installs the tool with an empty
+`ROC_CACHE_DIR` and a temporary `ROC_INSTALL_DIR`, and runs `roc run macos init my-app`, then `roc run macos build`, `roc run macos test` (the starter's `expect`s and specs)
+and `roc run macos star --check` (its roc-star examples) in
 `build/bundle-test/my-app/`, and packages it twice. It also builds and tests
 the `tests/apps/assets` fixture through the tool and runs its spec under
-`roc macos.roc dev` with a local replacement. It builds Counter against
+`roc run macos dev` with a local replacement. It builds Counter against
 the served bundle with `--platform`, checks the tool's replacement line,
 and verifies that Counter's source is byte-identical after building. The
 `bundle` stage of `check` does the same with `--prebuilt`. The empty cache means basic-cli and the platform's own
@@ -41,7 +40,7 @@ dependency (roc-parser) are downloaded from GitHub on every run.
 
 To build an app outside the checkout against a local bundle, serve
 `build/platform` and pass `--platform http://localhost:PORT/<hash>.tar.zst`
-to `roc macos.roc build`. The bundle's name is its content hash, so the
+to `roc run macos build`. The bundle's name is its content hash, so the
 URL changes whenever the bundle does. For a local checkout, pass
 `--platform ../roc-native-macos/platform/main.roc` once
 `blueprint run build -- --platform` has built its native inputs. The tool
@@ -197,14 +196,14 @@ symbols, such as `_swiftImmortalRefCount` and
 `swift_getTypeByMangledNameInContext2`, that older macOS releases do not
 export, so an earlier macOS could not load the program.
 
-An app is universal by default. `macos.roc build` builds the app for `arm64mac` and for
+An app is universal by default. `roc run macos build` builds the app for `arm64mac` and for
 `x64mac` and joins the two programs into one fat Mach-O file (`cli/Universal.roc`),
 written byte for byte as `lipo -create` writes it, so that it needs no Apple
 tool and works on Linux and Windows too: a big-endian header, then each
 thin program at its CPU's page alignment, the Intel one first. Each slice
 keeps the ad hoc signature Roc's linker gave it, and macOS runs the slice
 for its own CPU. `LSArchitecturePriority` is left out: with both slices
-native, macOS's own choice is the right one. `macos.roc build --target
+native, macOS's own choice is the right one. `roc run macos build --target
 arm64mac` (or `x64mac`), like a bare `roc build`, makes one thin program
 for one target, which `package` names `<name>-<version>-<target>.zip`.
 

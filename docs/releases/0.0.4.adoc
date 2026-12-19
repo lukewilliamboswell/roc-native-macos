@@ -1,10 +1,19 @@
 = roc-native-macos 0.0.4
 
 Install Roc 0.1.0, the release used to build and test the platform.
-The workflow `macos.roc init` writes installs it too.
+The workflow `roc run macos init` writes installs the pinned compiler and tool.
 
-Download [macos.roc]({launcher-url}) to create an app, or use the
-[platform bundle]({platform-url}) directly. The [examples]({examples-url})
+Install the tool once and use it from any app directory. Delete `macos.roc`
+from an existing app.
+
+[source,sh]
+----
+roc install macos {tool-url}
+roc run macos init my-app
+----
+
+Use the [platform bundle]({platform-url}) directly if you build with Roc
+alone. The [examples]({examples-url})
 include each app's source, specs, README and app metadata. The gate checks
 example layout and platform feature coverage against the contributor manual.
 
@@ -36,7 +45,7 @@ The manual is organised by task. Start at the
 [front page](https://lukewilliamboswell.github.io/roc-native-macos/).
 The former `apps.html` page has been removed.
 
-`macos.roc fuzz` is now `macos.roc star`, on roc-star 0.10.0.
+The former `fuzz` command is now `roc run macos star`, on roc-star 0.10.0.
 Move `tests/fuzz/main.roc` to `tests/star/correctness.roc` and replace
 `Fuzz.suite` with `Star.suite`.
 
@@ -60,7 +69,7 @@ when search hides some rows.
 `--profile dev|size|speed`. Run `test --profile speed` to judge
 allocation bounds.
 
-`macos.roc test` takes spec names, `--specs DIR` and `--skip-expects`.
+`roc run macos test` takes spec names, `--specs DIR` and `--skip-expects`.
 `test --check` now type-checks the app, runs its `expect`s and checks
 `macos.json` and the icon, on any system.
 

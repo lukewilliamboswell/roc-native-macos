@@ -11,7 +11,7 @@ import logic.Preset
 import logic.Queue
 
 ## These properties exercise the same `logic/` package that Music imports.
-## Run `roc macos.roc star` for a campaign or add `--check` to run the
+## Run `roc run macos star` for a campaign or add `--check` to run the
 ## declared examples. With the compiled suite, `--target=NAME replay INPUT`
 ## reproduces a saved failure and `retain` turns it into a regression example.
 ##

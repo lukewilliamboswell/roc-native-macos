@@ -25,14 +25,14 @@ The platform carries the prebuilt native host and its linker inputs.
 You can build your app without Xcode, Swift, Zig or the Apple SDK.
 The universal app runs on Apple silicon and Intel Macs with macOS 15 or later.
 
-Download `macos.roc`, the tool for creating, building, running and testing an
-app, and create one:
+Copy the tool bundle URL from the [release notes](https://github.com/lukewilliamboswell/roc-native-macos/releases).
+Install the tool once, then create an app.
 
 ```sh
-curl -LO https://github.com/lukewilliamboswell/roc-native-macos/releases/latest/download/macos.roc
-roc macos.roc init my-app
+roc install macos "<tool-bundle-url>"
+roc run macos init my-app
 cd my-app
-roc macos.roc run
+roc run macos run
 ```
 
 [Get started](https://lukewilliamboswell.github.io/roc-native-macos/get-started.html)
@@ -85,7 +85,7 @@ or [download the PDF](https://lukewilliamboswell.github.io/roc-native-macos/roc-
 
 Each example is a complete app. To try one, download the examples archive
 from the [latest release](https://github.com/lukewilliamboswell/roc-native-macos/releases/latest)
-and run it with `macos.roc`, as [Try an example](https://lukewilliamboswell.github.io/roc-native-macos/get-started.html#try-an-example)
+and run it with `roc run macos`, as [Try an example](https://lukewilliamboswell.github.io/roc-native-macos/get-started.html#try-an-example)
 describes. The archive needs only Roc. Building the
 examples from a checkout builds the platform from source, which is for
 contributors.

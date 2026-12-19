@@ -10,6 +10,7 @@ import cli.OsStr
 import cli.Path
 import cli.Stderr
 import cli.Stdout
+import src/Release
 import src/Workflow
 
 ## The `workflow` task: the steps of the workflows that ask GitHub or hand
@@ -20,7 +21,7 @@ import src/Workflow
 ##
 ##     blueprint run workflow -- validate             # release.yml: the version, compiler and latest release
 ##     blueprint run workflow -- select               # nightly.yml: the nightly and the release to test
-##     blueprint run workflow -- download TAG DIR     # nightly.yml: a release's bundle, macos.roc and examples
+##     blueprint run workflow -- download TAG DIR     # nightly.yml: a release's platform and tool bundles and examples
 ##     blueprint run workflow -- files VERSION DIR    # release.yml: the files a release directory holds
 ##     blueprint run workflow -- summary VERSION DIR NOTES   # release.yml: the platform URL and the notes
 ##
@@ -62,7 +63,7 @@ validate! = || {
 		""
 	} else {
 		names = capture!("gh", ["release", "view", latest, "-R", repository, "--json", "assets", "--jq", ".assets[].name"])?.split_on("\n")
-		bundle = Workflow.platform_bundle(names) ? |NotOne(count)| "release ${latest} holds ${count.to_str()} platform bundles, not one"
+		bundle = Release.platform_bundle(names) ? |NotOne(count)| "release ${latest} holds ${count.to_str()} platform bundles, not one"
 		"https://github.com/${repository}/releases/download/${latest}/${bundle}"
 	}
 	compiler = capture!("roc-stable", ["version"])?.trim().drop_prefix("Roc compiler version ")
@@ -87,22 +88,21 @@ select! = || {
 ## A published release's platform bundle, tool and examples archive.
 download! : Str, Str => Try({}, Str)
 download! = |tag, dir| {
-	step!("gh", ["release", "download", tag, "-R", env!("GITHUB_REPOSITORY"), "-D", dir, "-p", "*.tar.zst", "-p", "macos.roc", "-p", "roc-native-macos-examples-${tag}.zip"])?
+	step!("gh", ["release", "download", tag, "-R", env!("GITHUB_REPOSITORY"), "-D", dir, "-p", "*.tar.zst", "-p", "roc-native-macos-examples-${tag}.zip"])?
 	Stdout.line!("downloaded ${tag} into ${dir}") ?? {}
 	Ok({})
 }
 
 ## The release directory's platform bundle and tool, once each, beside the
-## examples archive and macos.roc.
+## examples archive.
 files! : Str, Str => Try({}, Str)
 files! = |version, dir| {
 	names = list!(dir)?
-	bundle = Workflow.platform_bundle(names) ? |NotOne(count)| "${dir} holds ${count.to_str()} platform bundles, not one"
-	tool = Workflow.tool_bundle(names) ? |NotOne(count)| "${dir} holds ${count.to_str()} tool bundles, not one"
-	for name in ["roc-native-macos-examples-${version}.zip", "macos.roc"] {
-		if !names.contains(name) {
-			return Err("${dir} holds no ${name}")
-		}
+	bundle = Release.platform_bundle(names) ? |NotOne(count)| "${dir} holds ${count.to_str()} platform bundles, not one"
+	tool = Release.find_tool_bundle(names) ? |NotOne(count)| "${dir} holds ${count.to_str()} tool bundles, not one"
+	archive = "roc-native-macos-examples-${version}.zip"
+	if !names.contains(archive) {
+		return Err("${dir} holds no ${archive}")
 	}
 	output!([("file", "${dir}/${bundle}"), ("name", bundle), ("tool", "${dir}/${tool}"), ("tool-name", tool)])
 }
@@ -110,7 +110,7 @@ files! = |version, dir| {
 ## The platform URL and the rendered notes, for the run's summary.
 summary! : Str, Str, Str => Try({}, Str)
 summary! = |version, dir, notes| {
-	bundle = Workflow.platform_bundle(list!(dir)?) ? |NotOne(count)| "${dir} holds ${count.to_str()} platform bundles, not one"
+	bundle = Release.platform_bundle(list!(dir)?) ? |NotOne(count)| "${dir} holds ${count.to_str()} platform bundles, not one"
 	text = Path.read_utf8!(Path.utf8(notes)) ? |error| "could not read ${notes}: ${Str.inspect(error)}"
 	append!("GITHUB_STEP_SUMMARY", Workflow.summary(env!("GITHUB_REPOSITORY"), version, bundle, text))
 }

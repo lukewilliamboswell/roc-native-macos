@@ -1,4 +1,4 @@
-"""Exercise the checkout macos.roc launcher with controlled compiler calls."""
+"""Exercise the checkout tool with controlled compiler calls."""
 import os
 from pathlib import Path
 from platform import machine
@@ -15,7 +15,7 @@ def main():
         work = Path(tmp)
         launcher = work / "macos"
         subprocess.run(
-            ["roc", "build", "--opt=dev", "tests/tool/macos.roc", f"--output={launcher}"],
+            ["roc", "build", "--opt=dev", "cli/main.roc", f"--output={launcher}"],
             check=True,
         )
         run_cases(work, launcher)

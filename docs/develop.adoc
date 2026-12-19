@@ -12,7 +12,7 @@ save, share packages with the platform and recover from common mistakes.
 Try this with Stopwatch from the examples archive. Its `reload` spec
 checks what happens to the stopwatch state when the engine mounts again.
 
-On a Mac, `roc macos.roc dev`, run from the app's directory,
+On a Mac, `roc run macos dev`, run from the app's directory,
 starts the app for hot reloading. It runs `roc src/main.roc` (you can run
 that yourself, and `roc run src/main.roc` is the same), which compiles the app with Roc's fast
 development backend and starts it straight from the compiler, with no
@@ -26,7 +26,7 @@ return to the terminal.
 [source,sh]
 ----
 cd examples/stopwatch
-roc ../../../macos.roc dev
+roc run macos dev
 ----
 
 `dev` runs it from the build directory, `.macos/`, because Roc's watcher
@@ -36,7 +36,7 @@ and the `.gitignore` `init` writes leaves it out. The bare program finds its
 images in `assets/` of the app's directory, as the `.app` does: `dev` sets
 `ROC_ASSETS` to it, unless you have. `macos.json` and the icon belong to the
 `.app`, which `dev` does not make, so they do not apply and `dev` takes none
-of the metadata flags; `roc macos.roc run` shows the app as people will see
+of the metadata flags; `roc run macos run` shows the app as people will see
 it.
 
 What reloads:: Roc swaps the code in at the next call into the app, but this
@@ -52,7 +52,7 @@ flight start again, as when a browser reloads a page.
 Limits:: Change the state's types (an `Engine.state`'s value, a store's
 cells) only with Command-R right after saving: until then the new code is
 handed the state the old code built. A change to the platform's interface
-asks you to restart `roc macos.roc dev`. A reload keeps the old state's memory
+asks you to restart `roc run macos dev`. A reload keeps the old state's memory
 rather than release it with code that may describe it differently, which is
 harmless while you develop. *Reload* appears only in a bare program, such as
 the one `roc src/main.roc` runs, never in an `.app`.
@@ -60,7 +60,7 @@ Compiler:: Use Roc 0.1.0. `roc --opt=interpreter
 src/main.roc` runs the app too, but only the default development backend hot
 reloads.
 
-`roc macos.roc run` builds the real `.app` and is still how to check the app
+`roc run macos run` builds the real `.app` and is still how to check the app
 as people will see it.
 
 [#choose-a-build-variant]
@@ -76,13 +76,13 @@ mode. Add a staging variant that shows it.
 mkdir -p config/staging
 cp config/release/build.txt config/staging/build.txt
 printf 'on\n' > config/staging/build.txt
-roc macos.roc run --config staging
+roc run macos run --config staging
 ----
 
 Commit `config/staging/build.txt`. The tool copies it to
 `config/selected/build.txt` before Roc compiles the app. Treat
 `config/selected/` as generated output and keep it out of git. To build
-without `macos.roc`, supply `config/selected/` yourself before invoking
+without the tool, supply `config/selected/` yourself before invoking
 Roc directly.
 
 [cols="1,2,2",options="header"]
@@ -151,13 +151,13 @@ belongs in the app header alone.
 == Choose a build profile
 // stage: bundle
 
-Use `roc macos.roc run` to build a `.app` and start it with the fast
-`dev` profile. `roc macos.roc test` uses the same profile for a quick
+Use `roc run macos run` to build a `.app` and start it with the fast
+`dev` profile. `roc run macos test` uses the same profile for a quick
 spec run. To check the behavior and allocation bounds of a release build,
-run `roc macos.roc test --profile speed`. The `speed` profile is the default
+run `roc run macos test --profile speed`. The `speed` profile is the default
 for `build`, `package` and `ci package`.
 
-To build a smaller executable, run `roc macos.roc build --profile size`.
+To build a smaller executable, run `roc run macos build --profile size`.
 See xref:tool.adoc#build-profiles[Build profiles] for the compiler flags and
 measured build costs.
 
@@ -171,11 +171,11 @@ The app keeps its platform declaration in `src/main.roc`.
 
 [source,sh]
 ----
-roc macos.roc test --platform http://localhost:8787/<hash>.tar.zst
-roc macos.roc build --platform ../roc-native-macos/platform/main.roc
+roc run macos test --platform http://localhost:8787/<hash>.tar.zst
+roc run macos build --platform ../roc-native-macos/platform/main.roc
 ----
 
-For a new app, `roc macos.roc init my-app --platform
+For a new app, `roc run macos init my-app --platform
 ../roc-native-macos/platform/main.roc` writes the replacement into its
 header. Give paths relative to the directory where you run the tool.
 `init` writes local paths relative to the new app's `src/` directory.
@@ -185,8 +185,27 @@ the tool's compiler by path and put the app's compiler first on `PATH`:
 
 [source,sh]
 ----
-PATH="$HOME/roc-nightly:$PATH" "$HOME/roc-0.1.0/roc" macos.roc build
+PATH="$HOME/roc-nightly:$PATH" "$HOME/roc-0.1.0/roc" run macos build
 ----
+
+[#try-a-newer-release]
+== Try a newer release
+// stage: tool
+
+Install the newer tool bundle under another shorthand, such as `macos_next`.
+Copy its URL from that release's notes. Roc keeps each shorthand under
+the compiler version that installed it.
+
+[source,sh]
+----
+roc install macos_next "<new-tool-bundle-url>"
+roc run macos_next test --check
+----
+
+The app's `src/main.roc` still names its platform. To try the new platform
+too, give its bundle URL to `--platform`. To switch the app permanently,
+update the platform URL in `src/main.roc` and the tool's install URL in the
+release workflow.
 
 [#gotchas]
 == Recover from common mistakes

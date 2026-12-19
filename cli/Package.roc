@@ -157,7 +157,7 @@ Package := [].{
 		match choice {
 			Seal(Keychain(_)) | Seal(P12(_)) if notarized => "It is notarized: it opens on any Mac with no warning."
 			Seal(Keychain(_)) | Seal(P12(_)) => "It is signed with a Developer ID but not notarized, so macOS still asks before it opens; add --notarize to fix that."
-			_ => "It is not signed with a Developer ID, so a Mac it is downloaded to asks before it opens it: once, choose Open Anyway in System Settings > Privacy & Security, or run xattr -dr com.apple.quarantine on the app. `roc macos.roc package --help` describes signing it."
+			_ => "It is not signed with a Developer ID, so a Mac it is downloaded to asks before it opens it: once, choose Open Anyway in System Settings > Privacy & Security, or run xattr -dr com.apple.quarantine on the app. `${Command.tool_name} package --help` describes signing it."
 		}
 }
 

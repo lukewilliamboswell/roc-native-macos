@@ -1,6 +1,6 @@
 ; A click is one turn that rewrites the count's text and builds nothing,
 ; and allocates a bounded amount: a stray copy of the state would show
-; here first. `roc macos.roc test --profile speed --update` lowers the allocation bounds
+; here first. `roc run macos test --profile speed --update` lowers the allocation bounds
 ; when the app allocates less, and never raises them.
 (test "work"
   (steps

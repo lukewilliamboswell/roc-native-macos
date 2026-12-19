@@ -7,7 +7,7 @@ import BuildProfile
 ## as a test (`Parsed.demo`).
 ##
 ## Everything here is pure, so a spec is parsed and checked on any system
-## (`macos.roc test --check`). Running one drives AppKit and so needs a
+## (`roc run macos test --check`). Running one drives AppKit and so needs a
 ## Mac: `lower` turns the parsed steps into the line protocol
 ## the host reads from standard input, the host prints one tagged
 ## observation per expectation, and `judge` compares them here, reporting
@@ -435,7 +435,7 @@ Spec := [].{
 	lower_measured : Parsed -> Str
 	lower_measured = |parsed| Spec.lower(parsed).concat("${next_step_number(parsed.steps).to_str()}\tmetrics\n")
 
-	## What a run measured (`macos.roc test --metrics`): for each step that
+	## What a run measured (`roc run macos test --metrics`): for each step that
 	## expects a metric, every heap metric and each work metric that is not
 	## zero, as changed since its mark; and, after the last step, the same
 	## since the window mounted. Run it on `lower_measured`'s steps.

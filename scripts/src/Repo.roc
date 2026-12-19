@@ -587,7 +587,7 @@ Repo := [].{
 		if (standalone_readme_link(paragraph)) "" else paragraph
 	}
 
-	## The validation used by macos.roc, with the fields an example supplies.
+	## The validation used by the tool, with the fields an example supplies.
 	example_metadata : Str -> Try(Meta.Fields, Str)
 	example_metadata = |text| {
 		fields = Meta.from_json(text) ? |problem| match problem {

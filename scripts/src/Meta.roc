@@ -15,7 +15,7 @@
 ## }
 ## ```
 ##
-## It is named for the tool that reads it, as `macos.roc` is, and so does not
+## It is named for the tool that reads it, and does not
 ## clash with another tool's `app.json` in the same repository. The tool
 ## reads it with its own strict parser, so that each mistake is reported by
 ## its line and field.

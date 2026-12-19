@@ -40,7 +40,7 @@ among its parent's nodes from 1:
 tests/specs/increment.scm:11:5: at window/vstack#1/vstack#1/hstack#3/button#2: expected "Rest", saw "Reset"
 ----
 
-`roc macos.roc test --update` rewrites each `expect-dump` with what the app
+`roc run macos test --update` rewrites each `expect-dump` with what the app
 shows now, a node a line from where the tree starts. Write
 `(expect-dump _)` for it to fill in, and review the change before you commit
 it. With `--profile speed`, `--update` can also lower allocation bounds.
@@ -292,14 +292,14 @@ measurements, leaving the bounds out of the pass or fail decision. Every
 profile judges the other expectations, including work counters and
 `expect-no-new-live-allocations`.
 
-. *Measure.* `roc macos.roc test --profile speed --metrics` prints the
+. *Measure.* `roc run macos test --profile speed --metrics` prints the
   profile and each metric step's allocation counts and changed work
   counters since its mark. It also prints totals since mount and skips
   judging the specs.
 . *Set a bound.* Write `(expect-allocations-at-most N)` with what it
   measured, after the steps you care about, such as a click or a tick.
 . *Ratchet down.* When a change reduces allocations, run
-  `roc macos.roc test --profile speed --update`. It records the lower
+  `roc run macos test --profile speed --update`. It records the lower
   allocation bounds alongside the current dumps. Review the diff
   before committing it. A run that exceeds a bound fails and reports
   what it measured.
@@ -422,5 +422,5 @@ size.
 The app flushes the output and exits 0 after `@done`. When a step cannot
 run, the app ends with `@k fail MESSAGE` and exits 1. A platform-dependent
 prerequisite can print `@k skip REASON` followed by `@done` and exit 0.
-`macos.roc test` compares the observations with the spec's expectations.
+`roc run macos test` compares the observations with the spec's expectations.
 The app's own output, such as `dbg`, goes to standard error.

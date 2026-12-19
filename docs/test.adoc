@@ -21,7 +21,7 @@ time. Give a store at least two cells. See the `expect` tests in
 (functions that return a store's writes) and logic pure, and test them there: `Store.store.after(writes).read(cell)` is the
 state after the writes, with no window.
 
-`roc macos.roc test` runs those `expect` tests, then the app's specs: each
+`roc run macos test` runs those `expect` tests, then the app's specs: each
 `tests/specs/<name>.scm` holds one behaviour spec, steps a person could take
 and what the app should then show. Files a spec opens or drops live in
 `tests/fixtures/`, and its steps name them relative to the app's directory,
@@ -75,7 +75,7 @@ FAIL tests/specs/increment.scm
 A spec is one `(test "name" …)` form: an optional `(setup …)`, then
 `(steps …)` with at least one step, run in order from a fresh window. `;`
 starts a comment. Strings know the escapes `\n`, `\t`, `\"` and `\\`.
-Run `roc macos.roc test --check` on macOS, Linux or Windows. It needs
+Run `roc run macos test --check` on macOS, Linux or Windows. It needs
 Roc and the app's files. Each stage prints a line, and a failure stops the
 command at that stage. Roc 0.1.0 uses exit code 2 when it reports only
 warnings. The command shows those warnings and continues.
@@ -90,14 +90,14 @@ warnings. The command shows those warnings and continues.
 The command exits successfully when all requested checks pass.
 
 To run one spec, give its file name without `.scm`. For example, from
-Counter run `roc macos.roc test increment`. Give several names to run
+Counter run `roc run macos test increment`. Give several names to run
 those specs in order. Rename a spec whose file name starts with `-`
 before selecting it by name. From Music (`examples/starter` or the app
 created by `init`), refresh the dumps in `tests/specs/presets.scm` with
-`roc macos.roc test --update presets`.
+`roc run macos test --update presets`.
 
 Keep specs that need a real service in a separate directory, such as
-`tests/live/`, and opt in with `roc macos.roc test --specs tests/live`.
+`tests/live/`, and opt in with `roc run macos test --specs tests/live`.
 The app still runs from its own directory, so file paths in a spec
 are relative to the app. If an earlier job ran the app's `expect` tests,
 add `--skip-expects` to skip that stage.
@@ -150,17 +150,17 @@ exit status.
 // stage: star
 
 Run these commands from Music's directory, `examples/starter` in a checkout
-or the app directory created by `macos.roc init`. The app and both suites
+or the app directory created by `roc run macos init`. The app and both suites
 import the same pure package, `logic/main.roc`. Put parsers and decisions
 there so a suite can call them without an AppKit window. Use a spec to
 check what the window shows or what happens when a control is used.
 
 [source,sh]
 ----
-roc macos.roc star
-roc macos.roc star --check
-roc macos.roc star --time 60 lrc-parse
-roc macos.roc star --growth
+roc run macos star
+roc run macos star --check
+roc run macos star --time 60 lrc-parse
+roc run macos star --growth
 ----
 
 The first command builds `tests/star/correctness.roc` with coverage
@@ -191,7 +191,7 @@ preconditions in the property and return `Fuzz.reject` outside them.
 
 To see a failure, temporarily swap `Before` and `After` in the timestamp
 comparison in `Lyrics.grouped` in `logic/Lyrics.roc`. Run
-`roc macos.roc star --check lrc-parse`. The `timed` example failed with a
+`roc run macos star --check lrc-parse`. The `timed` example failed with a
 `roc_crash` and saved a 136-byte `example-0.bin`. The report showed the
 input, including the offset and the line that shares two timestamps.
 
@@ -223,10 +223,10 @@ Replay reports the same crash. For a new input found during a campaign,
 `retain` copies the witness and prints a `Fuzz.saved` declaration to add
 to the target's `examples`. This witness is already covered by the
 `timed` example. Restore the comparator and rerun
-`roc macos.roc star --check lrc-parse` to confirm it passes. The built
+`roc run macos star --check lrc-parse` to confirm it passes. The built
 runner also offers `minimize` to shrink a witness.
 
-Run `roc macos.roc star --growth` to see how the cost of
+Run `roc run macos star --growth` to see how the cost of
 `Lyrics.from_lrc` changes as its input grows. In `perf.roc`, the workload's
 `setup` builds input before measurement, `run` calls the parser, and
 `max_growth: Linear` declares the ceiling. The `expect` tests verify that

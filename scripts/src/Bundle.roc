@@ -63,13 +63,12 @@ Bundle := [].{
 		["main.roc"].concat(rest).concat(target_files.sort_with(Bundle.compare)).concat(Bundle.notices)
 	}
 
-	## The release version the consumer test makes the `macos.roc` tool under.
+	## The release version the consumer test makes the tool under.
 	test_version : Str
 	test_version = "0.0.1-dryrun"
 
-	## An author's first steps, which the consumer test takes with the tool:
-	## each command's arguments and the directory it runs in, relative to the
-	## test's (empty for the test's own).
+	## The consumer test's commands and their working directories, relative
+	## to the test root.
 	first_steps : List({ args : List(Str), cwd : Str })
 	first_steps = [
 		{ args: ["init", "my-app"], cwd: "" },
