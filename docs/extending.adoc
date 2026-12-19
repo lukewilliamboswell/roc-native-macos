@@ -47,7 +47,7 @@ AppKit mapping in xref:architecture-views.adoc#looks[Looks]. Adding a look:
   such as `Auto` or `Standard` rather than a magic zero;
 . a word function outside the `Ui := [].{ … }` block, and an `expect` for
   its words;
-. an `applyAttr` case in `host/Views.swift` that parses the word and calls
+. an `applyAttr` case in `host/window/Views.swift` that parses the word and calls
   `fatal` on anything else, independent of the order attributes arrive in
   (a template row applies them in dictionary order);
 . any new AppKit symbol in `host/interfaces.json`, by documented ownership;

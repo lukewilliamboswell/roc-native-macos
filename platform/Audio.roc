@@ -4,7 +4,7 @@ import Engine
 ## One local audio file played natively: a transport, a 10-band EQ and
 ## opt-in measurements of the signal (docs/services.adoc, "Audio").
 ##
-## The host's playback session (`host/Audio.swift`) serves these as typed
+## The host's playback session (`host/audio/Audio.swift`) serves these as typed
 ## ports, roc-signals' `Port`, in place of a page's JavaScript. An app that
 ## plays audio declares them once, `main = Engine.program_store(…)
 ## .with_ports(Audio.ports)`, then:
@@ -179,7 +179,7 @@ Audio := [].{
 	band_edges_hz = (0.U64).until(25).fold([], |edges, i| edges.append(40 * (400.F64).pow(i.to_f64() / 24)))
 }
 
-## The ports themselves, as the host serves them (`host/Audio.swift`).
+## The ports themselves, as the host serves them (`host/audio/Audio.swift`).
 endpoints : {
 	command : Port.Command(Audio.Command),
 	events : Port.Subscription({}, Audio.Event),

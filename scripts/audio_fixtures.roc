@@ -29,7 +29,7 @@ import cli.Stdout
 ## - `sync-clicks.wav` and `sync-test.wav`: 48 kHz mono, 8 s of silence with
 ##   a 5 ms burst of a 1 kHz square wave at 0.9 of full scale every 500 ms,
 ##   the first at 250 ms: the click track the audio/visual timing harness
-##   (host/AVTiming.swift) and the starter's Sync test play.
+##   (host/audio/AVTiming.swift) and the starter's Sync test play.
 main! = |_args| {
 	dir = "tests/apps/audio/tests/fixtures"
 	Path.create_all!(Path.utf8(dir))?

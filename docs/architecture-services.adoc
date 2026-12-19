@@ -19,7 +19,7 @@ out of the engine's attribute strings, and is how AppKit loads images anyway.
 Data an app reads as values is better compiled in with Roc's
 `import "file" as x : Str`, which needs no host support.
 
-Lookup (`Assets`, `host/Assets.swift`):: The directory is decided once:
+Lookup (`Assets`, `host/elements/Assets.swift`):: The directory is decided once:
 `ROC_ASSETS` if set (the release tests run bare programs away from their
 examples), else `Contents/Resources/assets` when the program (`Bundle.main.executablePath`,
 resolved with `realpath`) is in `<x>.app/Contents/MacOS`, else `assets/`
@@ -89,7 +89,7 @@ body) need the file heap; they remain a clear fatal error.
 == File jobs
 
 Reads (`FX` 11), digests (13) and saves follow the same rules on a
-concurrent `DispatchQueue` (`host/Files.swift`); `Host.files.jobs` plays the
+concurrent `DispatchQueue` (`host/effects/Files.swift`); `Host.files.jobs` plays the
 part of `Host.flights`. A job checks its cancellation flag (an
 `os_unfair_lock`ed `Bool`, the only state shared with the main thread)
 between 1 MiB chunks, so `CANCEL` (an inspected file superseded, or its site
@@ -161,7 +161,7 @@ the engine is changed for it.
 Declarations:: `Program.with_ports` puts the ports in declaration section 5
 (`n:u32 (name:str kind:u8 delivery:u8 bound:u32)*`). At mount, before the
 mount batch is applied, the host checks every declared port against the
-services it has (`PortHost.declare`, `host/Ports.swift`): a port it does not
+services it has (`PortHost.declare`, `host/effects/Ports.swift`): a port it does not
 serve, or serves in another shape, is a fatal error, as the browser runtime
 refuses to mount a page whose handlers do not match.
 Commands:: `PORT` (opcode 19, `port:str message`) reaches the service while
@@ -190,7 +190,7 @@ subscriptions are forgotten.
 A task's job (`FX` 8, roc-signals design.md "Workers" and "Prepared
 state") runs in a _worker instance_: the app's own compiled module, entered
 through `roc_engine_work`, `roc_engine_prepare`, `roc_engine_ask` and
-`roc_engine_forget` on a worker thread (`host/Workers.swift`). The page's
+`roc_engine_forget` on a worker thread (`host/workers/Workers.swift`). The page's
 instance never runs a job, and a worker instance never mounts.
 
 [mermaid]

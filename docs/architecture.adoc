@@ -14,7 +14,7 @@ none of it; xref:ui.adoc#builders[the Ui reference] is theirs.
 ....
 flowchart TB
     App["app (Roc)"] -- "Ui / Engine" --> Engine["engine: roc-signals package, pure Roc"]
-    Engine -- "command stream (roc-signals wire protocol 23)" --> Host["Swift host: host/Host.swift"]
+    Engine -- "command stream (roc-signals wire protocol 23)" --> Host["Swift host: host/app/Host.swift"]
     Host --> Views["AppKit views"]
     Host -- "AppKit events, effect results: one engine turn each" --> Engine
 ....
@@ -76,10 +76,6 @@ error, not a silent skip.
 [#host-directories]
 === The directories
 
-The layout below takes effect with "Move the host's Swift files into
-directories by concern". Each later refactor updates the entry for the
-code it moves.
-
 [cols="1,3",options="header"]
 |===
 | Directory | Responsibility
@@ -98,9 +94,8 @@ code it moves.
 [#host-standing-rules]
 === Standing rules
 
-Rules 1, 3, 4 and 6 apply from "Move the host's Swift files into directories
-by concern". Rule 2 applies now. An "Applies from" note names the
-change that establishes a rule and is removed when that change lands.
+An "Applies from" note names the change that establishes a rule and is
+removed when that change lands.
 
 . Keep each source move in its own commit. Change only the paths. Keep
   basenames, file contents, file boundaries and specs intact. Compare
@@ -260,7 +255,7 @@ empty until "Let a worker job wait without holding a pool slot" fills it.
 
 Before mount the host reads the program's declarations (`roc_engine_keys`:
 storage keys, media queries, zone span, startup profile) and sends real boot
-facts (`host/Boot.swift`, design.md Appendix B "Boot"):
+facts (`host/app/Boot.swift`, design.md Appendix B "Boot"):
 
 [cols="1,3",options="header"]
 |===

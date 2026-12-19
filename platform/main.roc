@@ -5,7 +5,7 @@
 ## generated facades that re-expose its modules as the platform's own
 ## (`scripts/src/Facade.roc`). The engine emits the roc-signals
 ## command stream (design.md, Appendix B); instead of a browser runtime, the
-## Swift host (`../host/Host.swift`) applies those commands to AppKit views and
+## Swift host (`../host/app/Host.swift`) applies those commands to AppKit views and
 ## routes AppKit events back as turns. `Ui.roc` is the small native
 ## vocabulary apps use, built only on `Engine`.
 ##

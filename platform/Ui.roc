@@ -4,7 +4,7 @@ import Engine exposing [Elem, Handler, HandlerOf, Signal]
 ##
 ## Each builder is an ordinary `Engine.element` with a native element name;
 ## the engine's command stream is unchanged. The Swift host
-## (`../host/Views.swift`) reads these names and builds the AppKit view each
+## (`../host/window/Views.swift`) reads these names and builds the AppKit view each
 ## one stands for. Nothing here is HTML: there is no document, no CSS and no
 ## browser.
 ##

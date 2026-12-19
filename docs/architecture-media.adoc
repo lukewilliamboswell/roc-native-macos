@@ -8,7 +8,7 @@ audio, and how it measures the timing between sound and picture.
 [#drawing-surfaces]
 == Drawing surfaces
 
-A `ui-surface` is one `DrawingSurface` (`host/Drawing.swift`): a flipped,
+A `ui-surface` is one `DrawingSurface` (`host/drawing/Drawing.swift`): a flipped,
 layer-backed `NSView` that clips to its bounds and is one accessibility
 element (an image, named by `label`). Its scene is one attribute, so a
 change to it is one `ATTR` command, a paint-only change. The view is marked
@@ -96,7 +96,7 @@ runs, so a spec draws the same frames everywhere.
 A surface draws with one of two renderers, and both draw the same frame in
 the same order.
 
-* **Metal** (`host/SurfaceMetal.swift`) draws a display-paced surface while
+* **Metal** (`host/drawing/SurfaceMetal.swift`) draws a display-paced surface while
   it is on the frame clock, when the Mac has a Metal device
   (`MTLCreateSystemDefaultDevice`).
 * **Core Graphics** draws everything else: an on-demand surface, any surface
@@ -203,7 +203,7 @@ Deferred:
 [#surface-shaders]
 === Surface shaders
 
-`host/SurfaceShaders.swift` runs an app's own stages
+`host/drawing/SurfaceShaders.swift` runs an app's own stages
 (xref:ui.adoc#shaders[Shaders]) in a Metal surface's frame:
 
 . With a warp, its program draws a full-surface quad first in the frame's
@@ -306,7 +306,7 @@ Deferred:
 [#surface-sources]
 === Surface sources
 
-A scene names native data by a string. `host/SurfaceSource.swift`, which
+A scene names native data by a string. `host/drawing/SurfaceSource.swift`, which
 stands alone (it needs only Foundation and the host's `fatal`), is the
 whole contract:
 
@@ -358,7 +358,7 @@ surface's bitmaps.
 [#audio]
 == Audio
 
-The playback session (`host/Audio.swift`) serves `platform/Audio.roc`'s four
+The playback session (`host/audio/Audio.swift`) serves `platform/Audio.roc`'s four
 ports: `roc-native-macos/audio/command` (a command), `…/events` (a
 subscription, `Every(64)`), `…/status` and `…/analysis` (subscriptions,
 `Latest`). The API is in xref:services.adoc#audio[the effects and services reference].
@@ -473,7 +473,7 @@ Timing:: A frame shows the sound heard when it reaches the screen.
   sounds, which viewers tolerate less than a picture that trails.
 --
 +
-The harness (`host/AVTiming.swift`, xref:test.adoc#av-sync[Measure
+The harness (`host/audio/AVTiming.swift`, xref:test.adoc#av-sync[Measure
 audio/visual sync]) measures the result end to end on the real clock. On an
 M2 MacBook Air (60 Hz) with its speakers, playing a click every 500 ms
 through the Sync Test in `tests/apps/surface`:

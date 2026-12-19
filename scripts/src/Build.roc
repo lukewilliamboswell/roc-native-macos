@@ -376,7 +376,7 @@ expect Build.shared_names(["host/alpha/Views.swift", "host/beta/views.swift"]) =
 ## Sources are sorted and named from two levels below the checkout, for
 ## the explicit target.
 expect
-	Build.swiftc_args(x64, ["host/window/menu/Menu.swift", "host/App.swift"]).take_last(2) == ["../../host/App.swift", "../../host/window/menu/Menu.swift"]
+	Build.swiftc_args(x64, ["host/window/menu/Menu.swift", "host/app/App.swift"]).take_last(2) == ["../../host/app/App.swift", "../../host/window/menu/Menu.swift"]
 		and Build.swiftc_args(x64, []).take_first(2) == ["-target", "x86_64-apple-macos15.0"]
 		and Build.swiftc_args(x64, []).contains("-disable-autolink-frameworks")
 		and Build.swiftc_args(x64, []).contains("-disable-force-load-symbols")
@@ -384,7 +384,7 @@ expect
 expect Build.libtool_args("/x/libhost.a", ["Views.o", "App.o"]) == ["-static", "-D", "-o", "/x/libhost.a", "App.o", "Views.o"]
 
 ## Fingerprint inputs include each nested source under its full path.
-expect Build.host_inputs(["host/window/menu/Menu.swift", "host/App.swift"]) == ["host/App.swift", "host/roc_swift_abi.h", "host/window/menu/Menu.swift", "scripts/build.roc", "scripts/src/Build.roc", "scripts/src/HostSources.roc"]
+expect Build.host_inputs(["host/window/menu/Menu.swift", "host/app/App.swift"]) == ["host/app/App.swift", "host/roc_swift_abi.h", "host/window/menu/Menu.swift", "scripts/build.roc", "scripts/src/Build.roc", "scripts/src/HostSources.roc"]
 
 ## The machine's default target is not part of the fingerprint: the
 ## explicit one is.

@@ -23,14 +23,14 @@ turns it into native views, layout, lists and keyboard handling.
 | `dropdown` | `ui-dropdown` | `NSPopUpButton`
 | `segmented`, `tabs` | `ui-segmented` | `NSSegmentedControl`; `tabs` adds an `Engine.switch` of pages
 | `image`, `image_s` | `ui-image` | `NSImageView` of an SF Symbol
-| `asset_image`, `asset_image_s` | `ui-asset-image` | `Picture` (`host/Assets.swift`): an `NSView` drawing an `NSImage` read from the app's assets
+| `asset_image`, `asset_image_s` | `ui-asset-image` | `Picture` (`host/elements/Assets.swift`): an `NSView` drawing an `NSImage` read from the app's assets
 | `progress`, `busy` | `ui-progress` | `NSProgressIndicator` bar, determinate or indeterminate
 | `shortcut` | `ui-shortcut` | hidden; an `Engine.on_document_key` handler
 | `file_button` | `ui-file-button` | `NSButton` opening an `NSOpenPanel`
 | `drop_zone` | `ui-drop-zone` | a `Surface` with a dashed outline, registered for dragged file URLs
 | `hover` | `ui-hover` | none: its child's view stands in its place; one window-level `NSTrackingArea` (Hover.swift)
-| `surface` | `ui-surface` | `DrawingSurface` (`host/Drawing.swift`): one `NSView` drawing a scene with Core Graphics; see xref:architecture-media.adoc#drawing-surfaces[Drawing surfaces]
-| `overlay` | `ui-overlay` | `Overlay` (`host/Drawing.swift`): an `NSView` holding a background pinned to its edges and a foreground over it
+| `surface` | `ui-surface` | `DrawingSurface` (`host/drawing/Drawing.swift`): one `NSView` drawing a scene with Core Graphics; see xref:architecture-media.adoc#drawing-surfaces[Drawing surfaces]
+| `overlay` | `ui-overlay` | `Overlay` (`host/drawing/Drawing.swift`): an `NSView` holding a background pinned to its edges and a foreground over it
 | `divider`, `spacer` | `ui-divider`, `ui-spacer` | `NSBox` separator, flexible `NSView`
 |===
 
@@ -174,7 +174,7 @@ the system's, to check both looks.
 
 Stacks are `NSStackView`s and Auto Layout sizes the window, with one
 exception: a stack whose children all have a size known without solving
-anything places them by frame (`host/Frames.swift`). A stack is framed
+anything places them by frame (`host/window/Frames.swift`). A stack is framed
 when its `distribution` is `gravity`, its `align` is not `fill` (nor
 `first-baseline`), its own `width`, `height` and `squeeze` are the usual
 ones, the window lays out left to right, and every child (at least one) is

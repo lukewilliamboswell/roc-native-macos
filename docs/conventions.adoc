@@ -82,7 +82,7 @@ as `roc` outside the pinned development environment.
 == Where things go
 
 The xref:architecture.adoc#host-directories[host directory layout] gives
-the responsibilities of each directory after the source move.
+the responsibilities of each directory.
 
 * `host/` keeps the generated glue, linker catalog and provenance.
 * `host/abi/` holds the Roc ABI and runtime.
@@ -104,8 +104,8 @@ follow when changing the platform.
 Host Swift filenames:: Every host source needs a unique file name across
 subdirectories, ignoring ASCII case. A collision reports the conflicting
 paths, for example,
-“Every host Swift source needs a unique file name, but "host/Views.swift",
-"host/window/views.swift" match "Views.swift" when ASCII case is ignored.”
+“Every host Swift source needs a unique file name, but "host/window/Views.swift",
+"host/workers/views.swift" match "Views.swift" when ASCII case is ignored.”
 The build also checks that Swift produces one object per source, so file
 names that resolve to the same object on disk fail before archiving.
 Symbolic links in the source tree are rejected.
