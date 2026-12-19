@@ -45,8 +45,51 @@ still have lost rows.
 `app_crashed`:: The host's fatal path completed its bounded flush.
 `output_limit`:: The last committed batch took the database over the
 configured size. The limit is checked per batch.
-`recorder_failed`:: The writer encountered an error and could still
-write the ending.
+`recorder_failed`:: The writer encountered an error or exceeded the quit
+deadline and could still write the ending.
+
+[#exit-summary]
+== The exit summary
+
+The `roc-observe` thread reads the committed rows and formats the summary.
+A clean shutdown publishes `complete` in a short final transaction after
+that read. A timeout during the read leaves the file at `recording` until
+the writer can mark it `recorder_failed`. An ordered output queue sends
+the summary to standard error. Standard output remains available to the spec
+driver. See xref:observatory.adoc#read-the-summary[Read the summary].
+
+[cols="1,3",options="header"]
+|===
+| Line | Source
+| `file` | `metadata.capture_path`
+| `recorded` | The UI thread's `exited_ns`, the detail level, and
+`recorder_health.rows_written` and `output_bytes` at the last data batch
+| `status` | `metadata.final_state` and each positive dropped count in `measurement_status`
+| `summary lost` | At least one lost `ticks` or `turns` record
+| `pressure` | For `wait` mode, the positive `recorder_health.waits` count and total `wait_ns`
+| `tick` and `turn` | Count and durations (`end_ns - start_ns`) from each nonempty table
+| `slowest turn` | Duration, kind, node and handler from `turns`. The lowest id wins a tie.
+|===
+
+For each duration column, sort the rows from shortest to longest. `p50`
+and `p95` take the first row at or above 50% and 95% of the count,
+respectively. `max` takes the last row. The host converts nanoseconds to
+whole microseconds before rounding to hundredths of a millisecond.
+
+On quit the main thread waits up to two seconds before reporting the
+estimated backlog in MiB. It waits at most 60 seconds in total. A writer
+failure or a timeout before the last transaction reports the incomplete
+status and path. Once the last transaction starts, SQLite may already
+have committed it. A timeout there reports the path and directs you to
+`metadata.final_state`. If the process exits before commit, the file can
+still say `recording`.
+
+On a fatal error the host queues the capture path and discards any
+summary still waiting to be sent. A summary already being sent can leave
+bytes on standard error, followed by the fatal diagnostic and capture
+path if output resumes. The host waits up to two seconds for the writer
+and diagnostic output. A blocked reader of standard error can miss the
+final message.
 
 [#capture-threads]
 == Threads

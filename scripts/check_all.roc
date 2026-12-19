@@ -653,11 +653,18 @@ capture_counter! = || {
 			"SELECT COUNT(*) FROM turns WHERE kind='mount';",
 			"SELECT COUNT(*) FROM turns WHERE kind='event';",
 			"SELECT COUNT(*) FROM gaps;",
+			"SELECT COUNT(*) FROM turns;",
 		],
 		"\n",
 	)
 	read = Cmd.new("sqlite3").args(["-batch", "-bail", "-readonly", path, sql].map(OsStr.from_str)).run!()?
-	if read.status != Exited(0) or Str.from_utf8_lossy(read.stdout_bytes) != "ok\ncomplete\nwait\n1\n4\n0\n" {
+	report = Str.from_utf8_lossy(first.stderr_bytes)
+	turn_counts = report.split_on("\n").keep_if(|line| line.starts_with("  turn ")).map(|line| line.drop_prefix("  turn ").trim().split_on(" ").first() ?? "")
+	count = turn_counts.first() ?? ""
+	if turn_counts.len() != 1 or !U64.from_str(count).is_ok() or !report.contains("\n  status        complete\n") or !report.ends_with("  See docs/observatory.adoc to query it.\n") {
+		$problems = $problems.append("the counter's exit summary was incomplete: ${report}")
+	}
+	if read.status != Exited(0) or Str.from_utf8_lossy(read.stdout_bytes) != "ok\ncomplete\nwait\n1\n4\n0\n${count}\n" {
 		$problems = $problems.append("unexpected counter capture ${path}: ${Str.from_utf8_lossy(read.stdout_bytes)}${Str.from_utf8_lossy(read.stderr_bytes)}")
 	}
 	if $problems.is_empty() {

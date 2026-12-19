@@ -92,7 +92,7 @@ when you expose a module or rename an entry.
 | Replay only
 
 | `observe_writer` for `ObserveBuffer` and `ObserveWriter` in `host/observe/ObserveWriter.swift`
-| Committed, buffered and dropped counts agree. A swap, stop, crash or writer failure releases waiters. A producer never waits after stopping.
+| Committed, buffered and dropped counts agree. A swap, stop, crash or writer failure releases waiters. A producer never waits after stopping. The quit deadline suppresses the summary and returns even while SQLite is busy. Before publication it leaves an incomplete capture. Once publication starts, the capture's final state depends on the transaction outcome.
 | Replay only
 
 | `pending` for `Pending` in `host/core/Pending.swift`

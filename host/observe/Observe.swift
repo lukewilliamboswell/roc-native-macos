@@ -19,11 +19,9 @@ final class Observe: Sendable {
         precondition(current == nil)
         do {
             let session = try Observe(options: options) { message in
-                fputs("roc-native-macos: \(message)\n", __stderrp)
+                ObserveReport.stderr("roc-native-macos: \(message)\n")
             } onLimit: {
-                // Called by the writer once its database is closed. This
-                // path cannot call fatal(), which would wait for that writer.
-                fputs("roc-native-macos: The observatory capture exceeded its \(options.maxMiB) MiB limit.\n", __stderrp)
+                // The writer has closed SQLite and allowed time for diagnostics.
                 if options.lossless { exit(1) }
             }
             current = session
@@ -47,7 +45,10 @@ final class Observe: Sendable {
         self.origin = origin
         self.detail = options.detail
         do {
-            self.writer = try ObserveWriter(lossless: options.lossless, makeSink: {
+            let report = ObserveReport(path: output.path,
+                                       limitMessage: "roc-native-macos: The observatory capture exceeded its \(options.maxMiB) MiB limit.\n",
+                                       write: ObserveReport.stderr)
+            self.writer = try ObserveWriter(lossless: options.lossless, report: report, makeSink: {
                 try ObserveDatabase(output: output, options: options, ui: ui, origin: origin)
             }, reportFailure: onFailure, reportOutputLimit: onLimit)
         } catch {
@@ -56,10 +57,11 @@ final class Observe: Sendable {
         }
     }
 
-    func stop(crashed: Bool = false) {
-        if writer.stop(crashed: crashed) == .complete {
-            fputs("roc-native-macos: observatory recorded to \(output.path)\n", __stderrp)
-        }
+    func stop(crashed: Bool = false, diagnostic: String? = nil) {
+        let state = writer.stop(crashed: crashed, diagnostic: diagnostic)
+        // A spec can finish while a lossless size limit is still being
+        // reported. Its own successful exit must not hide that failure.
+        if state == .outputLimit && writer.lossless && self === Self.current { exit(1) }
     }
 
     func nextID() -> Int64 { counter.wrappingAdd(1, ordering: .relaxed).newValue }

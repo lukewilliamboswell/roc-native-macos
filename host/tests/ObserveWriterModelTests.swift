@@ -4,6 +4,15 @@ import Foundation
 enum ObserveWriterModelTests {
     static let model = "observe_writer"
     static let cases = [
+        Case("ObserveWriterModelTests.slowWriterAtQuitTest") { try delayedQuit(expire: false) },
+        Case("ObserveWriterModelTests.blockedDiagnostic") { try blockedDiagnostic() },
+        Case("ObserveWriterModelTests.noticePrecedesSummary") { try noticePrecedesSummary() },
+        Case("ObserveWriterModelTests.summaryDeadline") { try summaryDeadline(afterCommit: false) },
+        Case("ObserveWriterModelTests.publicationDeadline") { try summaryDeadline(afterCommit: true) },
+        Case("ObserveWriterModelTests.blockedLosslessLimit") { try blockedLosslessLimit() },
+        Case("ObserveWriterModelTests.crashReplacesQueuedSummary") { try crashReplacesQueuedSummary() },
+        Case("ObserveWriterModelTests.crashDuringSummaryDelivery") { try crashDuringSummaryDelivery() },
+        Case("ObserveWriterModelTests.quitDeadlineTest") { try delayedQuit(expire: true) },
         Case("ObserveWriterModelTests.fullBufferLeavesGapTest") { try fillBuffer(lossless: false) },
         Case("ObserveWriterModelTests.producerWaitsThenSwapTest") { try waitForSwap(holdsHostLock: false) },
         Case("ObserveWriterModelTests.waiterHoldsHostLockTest") { try waitForSwap(holdsHostLock: true) },
@@ -77,12 +86,19 @@ enum ObserveWriterModelTests {
             return initial && result == .reachLimit
         }
 
-        func finish(_ result: ObserveFinal) throws {
+        func finish(_ result: ObserveFinal, deferCompletion: Bool) throws {
             try lock.withLock {
                 finishCount += 1
                 if failFinal { throw ItfProblem("Simulated failure writing final metadata") }
                 final = result
             }
+        }
+
+        func summary() throws -> String? {
+            guard Thread.current.name == "roc-observe", snapshot.finishes == 1 else {
+                throw ItfProblem("Read the summary off the writer or before its final commit.")
+            }
+            return "summary"
         }
 
         var snapshot: (rows: [Row], gaps: [ObserveGap], final: ObserveFinal?, finishes: Int) {
@@ -93,9 +109,10 @@ enum ObserveWriterModelTests {
     // A record with one payload byte occupies 14 bytes. Block the first
     // transaction, then fill the active buffer independently of the sink.
     private static func blockWriter(lossless: Bool, sink: Sink,
+                                    report: ObserveReport? = nil, clock: ObserveQuitClock = ObserveQuitClock(),
                                     onFailure: @escaping @Sendable (String) -> Void = { _ in },
                                     onLimit: @escaping @Sendable () -> Void = {}) throws -> ObserveWriter {
-        let writer = try ObserveWriter(lossless: lossless, capacity: 42, makeSink: { sink },
+        let writer = try ObserveWriter(lossless: lossless, capacity: 42, report: report, clock: clock, makeSink: { sink },
                                        reportFailure: onFailure, reportOutputLimit: onLimit)
         do {
             try check(writer.record(.threads, [0]), "Did not append the first record.")
@@ -253,9 +270,240 @@ enum ObserveWriterModelTests {
         try check(sink.snapshot.gaps.first?.family == .logs, "The lost crash record left no gap.")
     }
 
+    private final class Messages: @unchecked Sendable {
+        private let lock = NSLock()
+        private var messages: [String] = []
+        func append(_ message: String) { lock.withLock { messages.append(message) } }
+        var lines: [String] { lock.withLock { messages } }
+    }
+
+    private static func blockedDiagnostic() throws {
+        for crash in [false, true] {
+            let sink = Sink()
+            let blocked = DispatchSemaphore(value: 0)
+            let resume = DispatchSemaphore(value: 0)
+            let report = ObserveReport(path: "/test.db") { _ in
+                blocked.signal()
+                _ = resume.wait(timeout: .now() + 3)
+            }
+            let clock = ObserveQuitClock(notice: 50_000_000, deadline: 100_000_000)
+            let writer = try ObserveWriter(lossless: false, report: report, clock: clock, makeSink: { sink })
+            defer { resume.signal() }
+            let start = DispatchTime.now().uptimeNanoseconds
+            let state = writer.stop(crashed: crash)
+            let elapsed = DispatchTime.now().uptimeNanoseconds - start
+            try check(blocked.wait(timeout: .now() + 1) == .success, "No diagnostic was attempted.")
+            try check(elapsed < 1_000_000_000, "A blocked diagnostic extended the deadline.")
+            try check(state == (crash ? .appCrashed : .complete), "A blocked diagnostic changed the stored state.")
+        }
+    }
+
+    private static func noticePrecedesSummary() throws {
+        let sink = Sink(.block)
+        let messages = Messages()
+        let report = ObserveReport(path: "/test.db") { message in
+            if message.contains("still writing") {
+                sink.resume.signal()
+                // Let the writer finish while the notice itself is stalled.
+                let deadline = DispatchTime.now() + 2
+                while sink.snapshot.finishes == 0 && DispatchTime.now() < deadline { Thread.sleep(forTimeInterval: 0.001) }
+                Thread.sleep(forTimeInterval: 0.01)
+            }
+            messages.append(message)
+        }
+        let clock = ObserveQuitClock(notice: 1_000_000, deadline: 5_000_000_000)
+        let writer = try blockWriter(lossless: true, sink: sink, report: report, clock: clock)
+        try check(writer.stop() == .complete, "A delayed notice prevented completion.")
+        try check(messages.lines.count == 2 && messages.lines.last == "summary", "The backlog notice followed the summary.")
+    }
+
+    private static func blockedLosslessLimit() throws {
+        let sink = Sink(.reachLimit)
+        let messageStarted = DispatchSemaphore(value: 0)
+        let release = DispatchSemaphore(value: 0)
+        let limited = DispatchSemaphore(value: 0)
+        let report = ObserveReport(path: "/test.db") { _ in
+            messageStarted.signal()
+            _ = release.wait(timeout: .now() + 5)
+        }
+        let clock = ObserveQuitClock(notice: 50_000_000, deadline: 150_000_000)
+        let writer = try blockWriter(lossless: true, sink: sink, report: report, clock: clock,
+                                     onLimit: { limited.signal() })
+        defer { release.signal() }
+        sink.resume.signal()
+        try check(messageStarted.wait(timeout: .now() + 2) == .success, "The summary did not start.")
+        try check(limited.wait(timeout: .now() + 1) == .success, "Blocked stderr suppressed a fatal limit.")
+        try check(writer.stop() == .outputLimit, "A successful spec could hide a lossless limit.")
+    }
+
+    private static func crashReplacesQueuedSummary() throws {
+        let sink = Sink(.block)
+        let messages = Messages()
+        let release = DispatchSemaphore(value: 0)
+        let report = ObserveReport(path: "/test.db") { message in
+            if message.contains("still writing") {
+                sink.resume.signal()
+                _ = release.wait(timeout: .now() + 5)
+            }
+            messages.append(message)
+        }
+        let clock = ObserveQuitClock(notice: 50_000_000, deadline: 4_000_000_000)
+        let writer = try blockWriter(lossless: true, sink: sink, report: report, clock: clock)
+        defer { sink.resume.signal(); release.signal() }
+        let done = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async { writer.stop(); done.signal() }
+        let deadline = DispatchTime.now() + 2
+        while !writer.hasPendingSummary && DispatchTime.now() < deadline { Thread.sleep(forTimeInterval: 0.001) }
+        try check(writer.hasPendingSummary, "No summary waiting behind the notice.")
+        writer.stop(crashed: true, diagnostic: "fatal")
+        release.signal()
+        try check(done.wait(timeout: .now() + 2) == .success, "A queued summary held shutdown.")
+        try check(messages.lines.count == 3 && messages.lines[1] == "fatal" &&
+                  messages.lines[2] == "roc-native-macos: observatory capture at /test.db\n",
+                  "A queued success replaced the crash path.")
+    }
+
+    private static func crashDuringSummaryDelivery() throws {
+        let sink = Sink()
+        let messages = Messages()
+        let entered = DispatchSemaphore(value: 0)
+        let release = DispatchSemaphore(value: 0)
+        let report = ObserveReport(path: "/test.db") { message in
+            if message == "summary" {
+                entered.signal()
+                _ = release.wait(timeout: .now() + 5)
+            }
+            messages.append(message)
+        }
+        let clock = ObserveQuitClock(notice: 50_000_000, deadline: 4_000_000_000)
+        let writer = try ObserveWriter(lossless: false, report: report, clock: clock, makeSink: { sink })
+        defer { release.signal() }
+        let done = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async { writer.stop(); done.signal() }
+        try check(entered.wait(timeout: .now() + 2) == .success, "The summary did not enter its output callback.")
+        writer.stop(crashed: true, diagnostic: "fatal")
+        writer.stop(crashed: true)
+        release.signal()
+        try check(done.wait(timeout: .now() + 2) == .success, "A blocked summary held shutdown.")
+        try check(Array(messages.lines.suffix(3)) == ["summary", "fatal",
+                  "roc-native-macos: observatory capture at /test.db\n"],
+                  "A crash during summary delivery did not report the path exactly once.")
+    }
+
+    /// Delay a readback or pause immediately after COMMIT. A separate
+    /// SQLite connection checks that the timeout report matches the file.
+    private final class DelayedSummary: ObserveSink {
+        let database: ObserveDatabase
+        let entered: DispatchSemaphore
+        let resume: DispatchSemaphore
+        let afterCommit: Bool
+        init(_ output: ObserveOutput, _ entered: DispatchSemaphore, _ resume: DispatchSemaphore,
+             afterCommit: Bool) throws {
+            self.afterCommit = afterCommit
+            database = try ObserveDatabase(output: output, options: .init(), ui: 1,
+                                           origin: clock_gettime_nsec_np(CLOCK_UPTIME_RAW))
+            self.entered = entered
+            self.resume = resume
+        }
+
+        func write(_ batch: ObserveBatch) throws -> Bool { try database.write(batch) }
+        func finish(_ final: ObserveFinal, deferCompletion: Bool) throws {
+            try database.finish(final, deferCompletion: deferCompletion)
+        }
+        private func stall() {
+            entered.signal()
+            _ = resume.wait(timeout: .now() + 5)
+        }
+        func summary() throws -> String? {
+            if !afterCommit { stall() }
+            return try database.summary()
+        }
+        func publishCompletion() throws {
+            try database.publishCompletion()
+            if afterCommit { stall() }
+        }
+        func markIncomplete(_ state: ObserveWriterState) throws { try database.markIncomplete(state) }
+    }
+
+    private static func summaryDeadline(afterCommit: Bool) throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let out = try ObserveOutput.reserve(folder.appendingPathComponent("blocked.db").path)
+        let entered = DispatchSemaphore(value: 0)
+        let resume = DispatchSemaphore(value: 0)
+        let messages = Messages()
+        let diagnostic = DispatchSemaphore(value: 0)
+        let report = ObserveReport(path: out.path) { message in
+            messages.append(message)
+            if message.contains("quit deadline expired") { diagnostic.signal() }
+        }
+        let clock = ObserveQuitClock(notice: 5_000_000, deadline: 500_000_000)
+        let writer = try ObserveWriter(lossless: true, report: report, clock: clock,
+                                       makeSink: { try DelayedSummary(out, entered, resume, afterCommit: afterCommit) })
+        defer { resume.signal() }
+        try check(writer.stop() == nil, "A stalled readback did not time out.")
+        try check(entered.wait(timeout: .now()) == .success, "The test never reached the summary readback.")
+        // The shutdown budget is independent of the output queue.
+        // Synchronize with that queue before inspecting its messages.
+        try check(diagnostic.wait(timeout: .now() + 2) == .success, "Missing timeout diagnostic.")
+        let reader = try SqliteLibrary(path: out.path, flags: SqliteLibrary.reader)
+        func storedState() throws -> String? {
+            let query = try reader.prepare("SELECT value FROM metadata WHERE key='final_state'")
+            return try query.step() ? query.text(0) : nil
+        }
+        if afterCommit {
+            try check(try storedState() == "complete", "An independent reader did not see the published state.")
+            try check(messages.lines.last?.contains("check final_state") == true &&
+                      !messages.lines.contains(where: { $0.contains("recorder_failed") }),
+                      "Shutdown claimed that an in-flight commit failed.")
+            resume.signal()
+            try check(writer.stop() == .complete, "A committed database was downgraded after publication.")
+            try check(try storedState() == "complete" && messages.lines.count == 2, "A late writer revised its verdict.")
+            return
+        }
+        try check(try storedState() == "recording", "A blocked summary exposed a premature success.")
+        resume.signal()
+        try check(writer.stop() == .recorderFailed, "A late readback lost the timeout.")
+        try check(try storedState() == "recorder_failed", "The late reader published a clean shutdown.")
+        try check(messages.lines.count == 2 && messages.lines.last?.contains("capture incomplete") == true,
+                  "The timed-out readback printed a late success.")
+    }
+
+    private static func delayedQuit(expire: Bool) throws {
+        let sink = Sink(.block)
+        let messages = Messages()
+        let report = ObserveReport(path: "/test.db") { message in
+            messages.append(message)
+            if !expire, message.contains("still writing") { sink.resume.signal() }
+        }
+        let clock = ObserveQuitClock(notice: 1_000_000, deadline: expire ? 5_000_000 : 5_000_000_000)
+        let writer = try blockWriter(lossless: true, sink: sink, report: report, clock: clock)
+        defer { sink.resume.signal(); writer.stop() }
+        let result = writer.stop()
+        let notice = "roc-native-macos: observatory still writing about 1 MiB of records\n"
+        if expire {
+            try check(result == nil, "The blocked writer did not time out.")
+            sink.resume.signal()
+            // Waiting for the writer here belongs to the test, after the
+            // caller's deadline. Its late commit must not report success.
+            let end = DispatchTime.now() + 5
+            while sink.snapshot.finishes == 0, DispatchTime.now() < end { Thread.sleep(forTimeInterval: 0.001) }
+            try check(writer.stop() == .recorderFailed && sink.snapshot.final?.state == .recorderFailed,
+                      "A late writer claimed a complete session.")
+            try check(messages.lines == [notice, ObserveSummary.incomplete("/test.db", status: "recorder_failed (quit deadline expired)")],
+                      "A timeout must report only the notice, incomplete status and path.")
+        } else {
+            try check(result == .complete && writer.stop() == .complete, "The slow writer failed to finish.")
+            try check(messages.lines == [notice, "summary"], "A successful slow quit should summarize exactly once.")
+        }
+    }
+
     private static func crashDeadline() throws {
         let sink = Sink(.block)
-        let writer = try blockWriter(lossless: true, sink: sink)
+        let messages = Messages()
+        let writer = try blockWriter(lossless: true, sink: sink,
+                                     report: ObserveReport(path: "/test.db", write: { messages.append($0) }))
         defer { sink.resume.signal(); writer.stop() }
         let before = DispatchTime.now().uptimeNanoseconds
         try check(writer.stop(crashed: true) == nil, "Crash wait completed while the first transaction was blocked.")
@@ -263,6 +511,7 @@ enum ObserveWriterModelTests {
         try check((1_750_000_000...3_000_000_000).contains(elapsed), "Crash deadline was \(elapsed) ns.")
         sink.resume.signal()
         try check(writer.stop() == .appCrashed, "Writer lost the crash state when its transaction finished.")
+        try check(messages.lines == ["roc-native-macos: observatory capture at /test.db\n"], "A crash must print only the path.")
         try check(sink.snapshot.rows.map(\.sequence) == [1, 2, 3, 4], "Writer lost buffered rows after the deadline.")
     }
 
@@ -318,8 +567,10 @@ enum ObserveWriterModelTests {
             let sink = Sink(.reachLimit)
             let callback = DispatchSemaphore(value: 0)
             let releaseCallback = DispatchSemaphore(value: 0)
-            let writer = try blockWriter(lossless: lossless, sink: sink, onLimit: {
-                if sink.snapshot.final?.state == .outputLimit { callback.signal() }
+            let messages = Messages()
+            let report = ObserveReport(path: "/test.db", write: { messages.append($0) })
+            let writer = try blockWriter(lossless: lossless, sink: sink, report: report, onLimit: {
+                if sink.snapshot.final?.state == .outputLimit && messages.lines == ["summary"] { callback.signal() }
                 _ = releaseCallback.wait(timeout: .now() + 5)
             })
             defer { sink.resume.signal(); releaseCallback.signal(); writer.stop() }
@@ -331,7 +582,7 @@ enum ObserveWriterModelTests {
             try check(!writer.record(.turns, [4], mayWait: false), "Expected an interleaved gap.")
             sink.resume.signal()
             try check(group.wait(timeout: .now() + 5) == .success, "Size limit did not wake producers.")
-            try check(callback.wait(timeout: .now() + 5) == .success, "Size limit callback preceded finalization.")
+            try check(callback.wait(timeout: .now() + 5) == .success, "Size limit callback preceded finalization or the summary.")
             let stop = DispatchGroup()
             DispatchQueue.global().async(group: stop) { writer.stop() }
             try check(stop.wait(timeout: .now() + 0.1) == .timedOut, "Stop returned before the size limit callback.")
@@ -387,6 +638,7 @@ extension ObserveWriterModelTests {
         private var lossless = false
         private var received: [ModelRow] = []
         private var gapCount = 0
+        private var quit = ObserveQuit()
         private var waiting: Set<ItfValue> = []
         private var ready: Set<ItfValue> = []
 
@@ -432,8 +684,30 @@ extension ObserveWriterModelTests {
                 buffer.didCommit()
                 batch = nil
             case "stop", "crash":
+                _ = quit.begin(crashed: step.action == "crash")
                 buffer.stop(crashed: step.action == "crash")
                 broadcast()
+            case "stillWriting":
+                guard quit.stillWriting() else { throw ItfProblem("Invalid backlog notice") }
+            case "giveUp":
+                guard quit.giveUp() else { throw ItfProblem("Quit deadline outside wait") }
+                buffer.giveUp()
+            case "beginPublication":
+                guard buffer.sealed, buffer.ending == .complete, quit.beginPublication() else {
+                    throw ItfProblem("Invalid start of completion publication")
+                }
+            case "publicationUnknown":
+                guard quit.publicationUnknown() else { throw ItfProblem("No publication pending at the quit deadline") }
+            case "finishPublication":
+                guard quit.publishing else { throw ItfProblem("No publication to complete") }
+                quit.endPublication()
+                _ = quit.summarize()
+            case "publicationFailed":
+                guard quit.publishing else { throw ItfProblem("No publication to fail") }
+                quit.endPublication()
+                buffer.fail()
+            case "summarize":
+                guard buffer.sealed, quit.summarize() else { throw ItfProblem("Invalid summary") }
             case "writerFailed":
                 buffer.fail()
                 batch = nil
@@ -503,6 +777,10 @@ extension ObserveWriterModelTests {
                 "waits": .int(Int(buffer.waits)), "sequence": .int(Int(buffer.sequence)),
                 "stoppedSequence": .int(Int(buffer.stoppedSequence)), "ending": .text(ending),
                 "committedCount": .int(Int(buffer.committed)),
+                "quitting": .bool(quit.quitting), "noticed": .bool(quit.noticed),
+                "gaveUp": .bool(quit.gaveUp), "pathPrinted": .bool(quit.pathPrinted),
+                "publishing": .bool(quit.publishing), "publicationUnconfirmed": .bool(quit.publicationUnconfirmed),
+                "summaries": .int(quit.summarized ? 1 : 0),
             ])
             let expected: ItfValue = .record([
                 "active": records(try modelRows("active")), "draining": records(try modelRows("draining")),
@@ -514,6 +792,13 @@ extension ObserveWriterModelTests {
                 "waits": .int(try integer(model["waits"])), "sequence": .int(try integer(model["sequence"])),
                 "stoppedSequence": .int(try integer(model["stoppedSequence"])), "ending": .text(finalState),
                 "committedCount": .int(try modelRows("committed").count),
+                "quitting": try require(model["quitting"], "Missing quitting flag."),
+                "noticed": try require(model["noticed"], "Missing notice flag."),
+                "gaveUp": try require(model["gaveUp"], "Missing quit deadline flag."),
+                "publishing": try require(model["publishing"], "Missing pending publication flag."),
+                "publicationUnconfirmed": try require(model["publicationUnconfirmed"], "Missing unconfirmed publication flag."),
+                "pathPrinted": try require(model["pathPrinted"], "Missing path flag."),
+                "summaries": try require(model["summaries"], "Missing summary count."),
             ])
             return (expected, swift)
         }

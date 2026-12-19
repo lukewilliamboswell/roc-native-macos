@@ -11,6 +11,8 @@ module observe_writer_rules {
   type Phase = Off | Recording | Stopping | Final
   type FinalState = Open | Complete | AppCrashed | OutputLimit | RecorderFailed
   type Pressure = Drop | Wait
+  // Path and summary fields track claims by the writer or caller.
+  // The output queue delivers those claims independently.
   type State = {
     phase: Phase, finalState: FinalState, pressure: Pressure,
     active: List[Row], draining: List[Row], committed: List[Row],
@@ -18,7 +20,9 @@ module observe_writer_rules {
     lost: List[Row], rejectedAfterFailure: List[int], recordingDrops: Set[int],
     waiting: Set[Producer], ready: Set[Producer], lockOwner: int,
     sequence: int, stoppedSequence: int, produced: int, abandoned: int,
-    waits: int, timedOut: bool
+    waits: int, timedOut: bool,
+    quitting: bool, noticed: bool, gaveUp: bool, crashed: bool,
+    publishing: bool, publicationUnconfirmed: bool, pathPrinted: bool, summaries: int
   }
   var state: State
 
@@ -28,7 +32,9 @@ module observe_writer_rules {
     gaps: List(), drainingGaps: List(), writtenGaps: List(),
     lost: List(), rejectedAfterFailure: List(), recordingDrops: Set(),
     waiting: Set(), ready: Set(), lockOwner: -1,
-    sequence: 0, stoppedSequence: 0, produced: 0, abandoned: 0, waits: 0, timedOut: false
+    sequence: 0, stoppedSequence: 0, produced: 0, abandoned: 0, waits: 0, timedOut: false,
+    quitting: false, noticed: false, gaveUp: false, crashed: false,
+    publishing: false, publicationUnconfirmed: false, pathPrinted: false, summaries: 0
   }
 
   action start(shouldWait) = all {
@@ -116,14 +122,14 @@ module observe_writer_rules {
   action stop = all {
     state.phase == Recording,
     state' = broadcast({
-      ...state, phase: Stopping, finalState: Complete, stoppedSequence: state.sequence
+      ...state, phase: Stopping, finalState: Complete, stoppedSequence: state.sequence, quitting: true
     }),
   }
 
   action crash = all {
     state.phase == Recording or (state.phase == Stopping and state.finalState == Complete),
     state' = broadcast({
-      ...state, phase: Stopping, finalState: AppCrashed,
+      ...state, phase: Stopping, finalState: AppCrashed, crashed: true, quitting: false, pathPrinted: true,
       stoppedSequence: if (state.phase == Recording) state.sequence else state.stoppedSequence
     }),
   }
@@ -137,6 +143,59 @@ module observe_writer_rules {
       active: List(), draining: List(), gaps: List(), drainingGaps: List()
     }),
   }
+
+  // These deadlines belong to the caller. Neither requires a step by
+  // the writer. Even an outstanding COMMIT cannot extend the wait.
+  action stillWriting = all {
+    state.quitting, not(state.noticed),
+    state' = { ...state, noticed: true },
+  }
+
+  action giveUp = all {
+    state.quitting, state.noticed, not(state.publishing),
+    state' = {
+      ...state, quitting: false, gaveUp: true, pathPrinted: true,
+      finalState: if (state.finalState == Complete) RecorderFailed else state.finalState
+    },
+  }
+
+  // Final means the data buffers are sealed. Readback can still block
+  // here, and a deadline during readback still takes giveUp.
+  action beginPublication = all {
+    state.phase == Final, state.finalState == Complete, not(state.pathPrinted), not(state.publishing),
+    state' = { ...state, publishing: true },
+  }
+
+  // SQLite can commit before returning control to the writer. The caller
+  // reports uncertainty at its deadline and leaves the verdict to SQLite.
+  action publicationUnknown = all {
+    state.quitting, state.noticed, state.publishing,
+    state' = { ...state, quitting: false, publicationUnconfirmed: true, pathPrinted: true },
+  }
+
+  pure def claimSummary(s: State): State =
+    { ...s, quitting: false, pathPrinted: true, summaries: s.summaries + 1 }
+
+  action finishPublication = all {
+    state.publishing,
+    val s = { ...state, publishing: false }
+    state' = if (s.pathPrinted) s else claimSummary(s),
+  }
+
+  action publicationFailed = all {
+    state.publishing,
+    state' = { ...state, publishing: false, finalState: RecorderFailed },
+  }
+
+  action summarize = all {
+    state.phase == Final, state.finalState != Complete, not(state.pathPrinted),
+    state' = claimSummary(state),
+  }
+
+  // Fair clock ticks suffice. No fairness assumption about SQLite is needed.
+  temporal quitReturns =
+    (stillWriting.weakFair(state) and giveUp.weakFair(state) and publicationUnknown.weakFair(state))
+    implies always(state.quitting implies eventually(not(state.quitting)))
 
   action waitExpired = all {
     state.phase == Stopping, state.finalState == AppCrashed, writing(state), not(state.timedOut),
@@ -166,7 +225,7 @@ module observe_writer_rules {
   }
 
   action done = all {
-    state.phase == Final,
+    state.phase == Final, state.pathPrinted,
     state' = state,
   }
 
@@ -193,6 +252,13 @@ module observe_writer_rules {
     all { afterBurst, crash },
     all { afterBurst, writerFailed },
     waitExpired,
+    stillWriting,
+    giveUp,
+    beginPublication,
+    publicationUnknown,
+    finishPublication,
+    publicationFailed,
+    summarize,
     finalize,
     outputLimit,
     reload,
@@ -206,7 +272,9 @@ module observe_writer_rules {
     allGaps.foldl(0, (count, row) => count + (if (row._2 == family) 1 else 0)) +
     state.rejectedAfterFailure.foldl(0, (count, familyId) => count + (if (familyId == family) 1 else 0))
   ))
-  val cleanShutdown = state.phase == Final and state.finalState == Complete
+  val cleanShutdown = state.phase == Final and state.finalState == Complete and
+    state.pathPrinted and not(state.publishing)
+  val publicationDeadlineResolved = state.publicationUnconfirmed and cleanShutdown
   pure def ordered(rows: List[Row]): bool = rows.indices().forall(i =>
     if (i == 0) true else rows[i - 1]._1 < rows[i]._1)
   val allInvariants = and {
@@ -227,6 +295,16 @@ module observe_writer_rules {
     cleanShutdown implies state.finalState == Complete,
     (state.timedOut and state.finalState != RecorderFailed) implies state.finalState == AppCrashed,
     state.stoppedSequence <= state.sequence,
+    state.summaries <= 1,
+    state.summaries > 0 implies (state.phase == Final and state.pathPrinted and not(state.publishing)),
+    state.crashed implies (state.pathPrinted and state.summaries == 0),
+    state.gaveUp implies (state.finalState != Complete and state.pathPrinted and state.summaries == 0),
+    state.publishing implies (state.phase == Final and state.finalState == Complete and
+      (state.quitting or state.publicationUnconfirmed)),
+    state.publicationUnconfirmed implies (state.phase == Final and state.noticed and state.pathPrinted
+      and not(state.gaveUp) and state.summaries == 0
+      and (state.finalState == Complete or state.finalState == RecorderFailed)),
+    state.pathPrinted implies not(state.quitting),
   }
 }
 
@@ -235,8 +313,29 @@ module observe_writer {
 
   action fill = record(0, 4).then(record(1, 1)).then(record(2, 2))
 
+  run slowWriterAtQuitTest = init.then(start(false)).then(fill).then(swap)
+    .then(stop).then(stillWriting).then(commit).then(finalize)
+    .then(beginPublication).then(finishPublication)
+    .expect(cleanShutdown and state.noticed and state.summaries == 1 and allInvariants)
+
+  run quitDeadlineTest = init.then(start(true)).then(fill).then(swap)
+    .then(stop).then(stillWriting).then(giveUp)
+    .expect(not(state.quitting) and state.pathPrinted and allInvariants)
+    .then(commit).then(finalize)
+    .expect(state.summaries == 0 and not(cleanShutdown) and allInvariants)
+
+  run readbackDeadlineTest = init.then(start(false)).then(stop).then(finalize)
+    .then(stillWriting).then(giveUp)
+    .expect(state.finalState == RecorderFailed and not(state.quitting) and allInvariants)
+
+  run publicationDeadlineTest = init.then(start(false)).then(stop).then(finalize)
+    .then(beginPublication).then(stillWriting).then(publicationUnknown)
+    .expect(state.publishing and not(state.quitting) and allInvariants)
+    .then(finishPublication)
+    .expect(publicationDeadlineResolved and allInvariants)
+
   run fullBufferLeavesGapTest = init.then(start(false)).then(fill).then(record(1, 3))
-    .then(swap).then(commit).then(stop).then(finalize)
+    .then(swap).then(commit).then(stop).then(finalize).then(beginPublication).then(finishPublication)
     .expect(state.committed == List((1, 4), (2, 1), (3, 2))
       and state.writtenGaps == List((4, 3)) and dropsByFamily[3] == 1 and cleanShutdown and allInvariants)
 
@@ -262,6 +361,7 @@ module observe_writer {
   run stopWithProducersWaitingTest = init.then(start(true)).then(fill)
     .then(waitForRoom(0, 4)).then(waitForRoom(1, 1)).then(stop)
     .then(wake((1, 1))).then(swap).then(wake((0, 4))).then(commit).then(swap).then(commit).then(finalize)
+    .then(beginPublication).then(finishPublication)
     .expect(state.stoppedSequence == 3 and state.writtenGaps == List((4, 1))
       and state.committed[3] == (5, 4) and cleanShutdown and allInvariants)
 

@@ -183,8 +183,12 @@ var halted: Bool { haltFlag.load(ordering: .relaxed) }
 /// which must never block), then exit non-zero. A Roc crash arrives here
 /// from inside a Roc call, so nothing after it calls Roc again.
 func fatal(_ message: String) -> Never {
-    fputs("roc-native-macos: \(message)\n", __stderrp)
-    Observe.current?.stop(crashed: true)
+    let diagnostic = "roc-native-macos: \(message)\n"
+    if let recorder = Observe.current {
+        recorder.stop(crashed: true, diagnostic: diagnostic)
+    } else {
+        fputs(diagnostic, __stderrp)
+    }
     // A failing background task must not read or mutate the page's state.
     guard Thread.isMainThread else { exit(1) }
     let wasHalted = haltFlag.exchange(true, ordering: .relaxed)

@@ -12,6 +12,7 @@ final class ObserveDatabase: ObserveSink {
     private var measured = [Int64](repeating: 0, count: ObserveFamily.allCases.count)
     private var activeNs: Int64 = 0
     private var outputBytes: Int64 = 0
+    private var deferringCompletion = false
 
     private static let unavailable = ["messages", "preempt_ticker", "worker_slices", "worker_budget", "native_calls"]
     private static let reserved = [
@@ -224,7 +225,36 @@ final class ObserveDatabase: ObserveSink {
         }
     }
 
-    func finish(_ final: ObserveFinal) throws {
+    func summary() throws -> String? {
+        try ObserveSummary(db: db).render(completing: deferringCompletion)
+    }
+
+    /// The data rows and counters have committed and the readback has
+    /// returned. Publish the clean shutdown and family verdicts together.
+    func publishCompletion() throws {
+        guard deferringCompletion else { return }
+        try transaction {
+            try metadata("final_state", "complete")
+            try metadata("clean_shutdown", "1")
+            try db.execute("""
+                UPDATE measurement_status SET status='complete', reason=''
+                    WHERE status='partial' AND reason='Awaiting the exit summary.';
+                """)
+        }
+        deferringCompletion = false
+    }
+
+    func markIncomplete(_ state: ObserveWriterState) throws {
+        try transaction {
+            try metadata("final_state", state.rawValue)
+            try metadata("clean_shutdown", "0")
+            if state == .recorderFailed { try db.execute("UPDATE recorder_health SET writer_failed=1;") }
+            try db.execute("UPDATE measurement_status SET status='partial', reason='\(state.rawValue)' WHERE status='complete' OR reason='Awaiting the exit summary.';")
+        }
+    }
+
+    func finish(_ final: ObserveFinal, deferCompletion: Bool = false) throws {
+        deferringCompletion = deferCompletion && final.state == .complete
         let duration = Int64(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - origin)
         let omitted = final.dropped.reduce(0, +)
         let limited: Int64 = final.state == .outputLimit ? 1 : 0
@@ -232,16 +262,19 @@ final class ObserveDatabase: ObserveSink {
         try transaction {
             try insertGaps(final.lost)
             try metadata("stopped_seq", String(final.stoppedSequence))
-            try metadata("final_state", final.state.rawValue)
-            try metadata("clean_shutdown", final.state == .complete ? "1" : "0")
+            if !deferringCompletion {
+                try metadata("final_state", final.state.rawValue)
+                try metadata("clean_shutdown", final.state == .complete ? "1" : "0")
+            }
             try insert("UPDATE threads SET exited_ns=?1 WHERE id=?2", [duration, ui])
             for family in ObserveFamily.allCases {
                 if family == .transitions && options.detail == .summary { continue }
                 let index = Int(family.rawValue)
                 let dropped = final.dropped[index]
                 let complete = dropped == 0 && final.state == .complete
-                let reason = complete ? "" : dropped > 0 ? "Records were dropped." : final.state.rawValue
-                try status(family.name, complete ? "complete" : "partial", reason, detail: required(family),
+                let reason = complete ? (deferringCompletion ? "Awaiting the exit summary." : "")
+                    : dropped > 0 ? "Records were dropped." : final.state.rawValue
+                try status(family.name, complete && !deferringCompletion ? "complete" : "partial", reason, detail: required(family),
                            dropped: dropped, rows: family == .threads ? Int64(threads.count) : measured[index])
             }
             // Shared queries cross-join the single writer summary.

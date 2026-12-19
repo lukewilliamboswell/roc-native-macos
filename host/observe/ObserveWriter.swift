@@ -59,7 +59,104 @@ struct ObserveBatch {
 /// true means that the committed batch took the file past its size limit.
 protocol ObserveSink: AnyObject {
     func write(_ batch: ObserveBatch) throws -> Bool
-    func finish(_ final: ObserveFinal) throws
+    func finish(_ final: ObserveFinal, deferCompletion: Bool) throws
+    func publishCompletion() throws
+    func summary() throws -> String?
+    func markIncomplete(_ state: ObserveWriterState) throws
+}
+
+extension ObserveSink {
+    func publishCompletion() throws {}
+    func summary() throws -> String? { nil }
+    func markIncomplete(_ state: ObserveWriterState) throws {}
+}
+
+/// Claim each message under the mutex. A delayed writer cannot report
+/// success after the path was printed for a timeout or crash.
+struct ObserveQuit {
+    private(set) var quitting = false
+    private(set) var noticed = false
+    private(set) var gaveUp = false
+    private(set) var pathPrinted = false
+    private(set) var summarized = false
+    private(set) var publishing = false
+    private(set) var publicationUnconfirmed = false
+
+    mutating func begin(crashed: Bool) -> Bool {
+        guard !pathPrinted else { return false }
+        quitting = !crashed
+        pathPrinted = crashed
+        return crashed
+    }
+
+    mutating func stillWriting() -> Bool {
+        guard quitting, !noticed else { return false }
+        noticed = true
+        return true
+    }
+
+    mutating func giveUp() -> Bool {
+        guard quitting, !publishing else { return false }
+        quitting = false
+        gaveUp = true
+        pathPrinted = true
+        return true
+    }
+
+    mutating func beginPublication() -> Bool {
+        guard !pathPrinted, !publishing else { return false }
+        publishing = true
+        return true
+    }
+
+    mutating func endPublication() {
+        publishing = false
+    }
+
+    // Once SQLite owns the publication, COMMIT may already have
+    // succeeded. Stop waiting without claiming a failed transaction.
+    mutating func publicationUnknown() -> Bool {
+        guard quitting, publishing else { return false }
+        quitting = false
+        pathPrinted = true
+        publicationUnconfirmed = true
+        return true
+    }
+
+    mutating func summarize() -> Bool {
+        guard !pathPrinted, !publishing else { return false }
+        quitting = false
+        pathPrinted = true
+        summarized = true
+        return true
+    }
+}
+
+struct ObserveQuitClock: Sendable {
+    var now: @Sendable () -> UInt64 = { clock_gettime_nsec_np(CLOCK_UPTIME_RAW) }
+    var notice: UInt64 = 2_000_000_000
+    var deadline: UInt64 = 60_000_000_000
+}
+
+struct ObserveReport: Sendable {
+    let path: String
+    var limitMessage: String? = nil
+    let write: @Sendable (String) -> Void
+
+    /// A slow pipe must never hold the stdio lock during process exit.
+    static func stderr(_ message: String) {
+        let bytes = Array(message.utf8)
+        bytes.withUnsafeBytes { buffer in
+            guard let start = buffer.baseAddress else { return }
+            var offset = 0
+            while offset < buffer.count {
+                let written = Darwin.write(STDERR_FILENO, start + offset, buffer.count - offset)
+                if written < 0 && __error().pointee == EINTR { continue }
+                guard written > 0 else { return }
+                offset += written
+            }
+        }
+    }
 }
 
 // All operations on the two buffers' ownership and accounting require the
@@ -75,6 +172,8 @@ final class ObserveBuffer {
     private var detachedGaps: [ObserveGap] = []
     private var lost: [ObserveGap] = []
     private var drainingCount: Int64 = 0
+    private var drainingBytes = 0
+    var pendingBytes: Int { used + drainingBytes }
     private var gaps = [ObserveGap?](repeating: nil, count: ObserveFamily.allCases.count)
     private var accepted = [ObserveGap?](repeating: nil, count: ObserveFamily.allCases.count)
     private var inFlight = [ObserveGap?](repeating: nil, count: ObserveFamily.allCases.count)
@@ -155,6 +254,7 @@ final class ObserveBuffer {
         let batch = ObserveBatch(storage: UnsafeRawBufferPointer(start: draining, count: used),
                                  gaps: gaps.compactMap { $0 })
         detachedGaps = batch.gaps
+        drainingBytes = used
         used = 0
         drainingCount = activeCount
         activeCount = 0
@@ -167,6 +267,7 @@ final class ObserveBuffer {
         detachedGaps = []
         committed += drainingCount
         drainingCount = 0
+        drainingBytes = 0
         batches += 1
         for index in inFlight.indices { inFlight[index] = nil }
     }
@@ -177,9 +278,14 @@ final class ObserveBuffer {
         ending = crashed ? .appCrashed : .complete
     }
 
+    // A transaction may still own the detached buffer. Let it commit.
+    func giveUp() {
+        if ending == .complete { ending = .recorderFailed }
+    }
+
     func outputLimit() {
         if ending == nil { stoppedSequence = sequence }
-        if ending != .appCrashed { ending = .outputLimit }
+        if ending != .appCrashed && ending != .recorderFailed { ending = .outputLimit }
         // Rows accepted while the limiting transaction ran are now gaps.
         for index in accepted.indices {
             if let range = accepted[index] {
@@ -212,6 +318,7 @@ final class ObserveBuffer {
         used = 0
         activeCount = 0
         drainingCount = 0
+        drainingBytes = 0
     }
 
     func seal() -> ObserveFinal {
@@ -232,33 +339,46 @@ final class ObserveWriter: @unchecked Sendable {
     private let mutex = UnsafeMutablePointer<pthread_mutex_t>.allocate(capacity: 1)
     private let condition = UnsafeMutablePointer<pthread_cond_t>.allocate(capacity: 1)
     private let buffer: ObserveBuffer
-    private let lossless: Bool
+    let lossless: Bool
     private var started = false
     private var startupError: (any Error)?
     private var completion: ObserveWriterState?
     private var waiting = 0
+    private var quit = ObserveQuit()
+    private let report: ObserveReport?
+    private let output = DispatchQueue(label: "roc-observe.output", qos: .userInitiated)
+    private var reportsPending = 0
+    private var summaryPending = false
+    private var crashRequested = false
+    private var limitReached = false
+    private let clock: ObserveQuitClock
 
-    // Callbacks run on roc-observe after releasing the sink and mutex, before
-    // stop returns. They may report or exit. They cannot call stop or host/AppKit.
+    // Callbacks run after the writer releases its sink. They cannot
+    // call stop or host/AppKit. A fatal limit has a bounded output wait.
     init(lossless: Bool, capacity: Int = 8 * 1024 * 1024,
+         report: ObserveReport? = nil, clock: ObserveQuitClock = ObserveQuitClock(),
          makeSink: @escaping @Sendable () throws -> any ObserveSink,
          reportFailure: @escaping @Sendable (String) -> Void = { _ in },
          reportOutputLimit: @escaping @Sendable () -> Void = {}) throws {
         self.lossless = lossless
+        self.report = report
+        self.clock = clock
         buffer = ObserveBuffer(capacity: capacity)
         precondition(pthread_mutex_init(mutex, nil) == 0)
         precondition(pthread_cond_init(condition, nil) == 0)
         let thread = Thread { [self] in
             let (final, error, limited) = autoreleasepool { run(makeSink) }
-            // A committed size limit remains fatal in waiting mode even
-            // when the final metadata transaction then fails.
-            if limited && lossless { reportOutputLimit() }
-            else if let error { reportFailure(error) }
-            else if limited { reportOutputLimit() }
-            pthread_mutex_lock(mutex)
-            completion = final
-            pthread_cond_broadcast(condition)
-            pthread_mutex_unlock(mutex)
+            if limited && (lossless || error == nil) {
+                flushLimitMessage()
+                reportOutputLimit()
+            } else if let error {
+                output.async { [self] in
+                    reportFailure(error)
+                    finishReporting(final)
+                }
+                return
+            }
+            finishReporting(final)
         }
         thread.name = "roc-observe"
         thread.qualityOfService = lossless ? .userInitiated : .utility
@@ -268,6 +388,33 @@ final class ObserveWriter: @unchecked Sendable {
         defer { pthread_mutex_unlock(mutex) }
         while !started { pthread_cond_wait(condition, mutex) }
         if let startupError { throw startupError }
+    }
+
+    /// A lossless limit must terminate even if stderr is full. Wait for
+    /// ordered delivery for at most the crash budget after closing SQLite.
+    private func flushLimitMessage() {
+        let start = clock.now()
+        pthread_mutex_lock(mutex)
+        defer { pthread_mutex_unlock(mutex) }
+        if let message = report?.limitMessage { enqueue(message) }
+        while reportsPending > 0 {
+            let elapsed = clock.now() &- start
+            guard elapsed < clock.notice else { return }
+            waitForChange(clock.notice - elapsed)
+        }
+    }
+
+    private func waitForChange(_ nanoseconds: UInt64) {
+        let remaining = Int(nanoseconds)
+        var timeout = timespec(tv_sec: remaining / 1_000_000_000, tv_nsec: remaining % 1_000_000_000)
+        pthread_cond_timedwait_relative_np(condition, mutex, &timeout)
+    }
+
+    private func finishReporting(_ final: ObserveWriterState) {
+        pthread_mutex_lock(mutex)
+        completion = final
+        pthread_cond_broadcast(condition)
+        pthread_mutex_unlock(mutex)
     }
 
     deinit {
@@ -313,27 +460,104 @@ final class ObserveWriter: @unchecked Sendable {
         }
     }
 
-    /// A crash gives SQLite at most two seconds to flush in-flight work.
+    /// Queue messages in the same critical section that decides their
+    /// order. The output queue owns only the byte write. It cannot block
+    /// the writer, take the stdio lock or delay shutdown beyond its budget.
+    private func enqueue(_ message: String, summary: Bool = false) {
+        guard let report else { return }
+        reportsPending += 1
+        if summary { summaryPending = true }
+        output.async { [self] in
+            var send = true
+            if summary {
+                pthread_mutex_lock(mutex)
+                send = !crashRequested
+                pthread_mutex_unlock(mutex)
+            }
+            if send { report.write(message) }
+            pthread_mutex_lock(mutex)
+            // A crash can still queue the path while a summary write is blocked.
+            if summary { summaryPending = false }
+            reportsPending -= 1
+            pthread_cond_broadcast(condition)
+            pthread_mutex_unlock(mutex)
+        }
+    }
+
+    /// A single monotonic budget includes notices, the summary and byte
+    /// writes. Reserve the last 20 ms for an incomplete diagnostic.
     @discardableResult
-    func stop(crashed: Bool = false) -> ObserveWriterState? {
-        let deadline = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) + 2_000_000_000
+    func stop(crashed: Bool = false, diagnostic: String? = nil) -> ObserveWriterState? {
+        let start = clock.now()
+        let deadline = crashed ? clock.notice : clock.deadline
+        let drain = deadline - min(20_000_000, deadline / 20)
         pthread_mutex_lock(mutex)
         defer { pthread_mutex_unlock(mutex) }
         buffer.stop(crashed: crashed)
         pthread_cond_broadcast(condition)
-        while completion == nil {
-            if crashed {
-                let now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
-                guard now < deadline else { return nil }
-                let remaining = Int(deadline - now)
-                var timeout = timespec(tv_sec: remaining / 1_000_000_000,
-                                       tv_nsec: remaining % 1_000_000_000)
-                pthread_cond_timedwait_relative_np(condition, mutex, &timeout)
-            } else {
-                pthread_cond_wait(condition, mutex)
-            }
+        if let diagnostic { enqueue(diagnostic) }
+        let replaceSummary = crashed && !crashRequested && summaryPending
+        if crashed { crashRequested = true }
+        if quit.begin(crashed: crashed) || replaceSummary, let report {
+            enqueue("roc-native-macos: observatory capture at \(report.path)\n")
         }
-        return completion
+        var expired = false
+        while (!expired && completion == nil) || reportsPending != 0 {
+            let elapsed = clock.now() &- start
+            if !crashed, elapsed >= clock.notice, quit.stillWriting() {
+                let mib = (buffer.pendingBytes + (1 << 20) - 1) >> 20
+                enqueue("roc-native-macos: observatory still writing about \(mib) MiB of records\n")
+            }
+            if !crashed, elapsed >= drain, quit.quitting {
+                expired = true
+                if quit.publicationUnknown() {
+                    if let report {
+                        enqueue("roc-native-macos: observatory quit deadline expired, check final_state in \(report.path)\n")
+                    }
+                } else if quit.giveUp() {
+                    buffer.giveUp()
+                    if let report {
+                        enqueue(ObserveSummary.incomplete(report.path, status: "recorder_failed (quit deadline expired)"))
+                    }
+                }
+                pthread_cond_broadcast(condition)
+                if reportsPending == 0 { break }
+            }
+            if elapsed >= deadline { break }
+            let wake = quit.quitting ? (quit.noticed ? drain : min(clock.notice, drain)) : deadline
+            waitForChange(wake - elapsed)
+        }
+        if lossless && limitReached && completion == nil { return .outputLimit }
+        return expired ? nil : completion
+    }
+
+    /// Read the committed rows on roc-observe. A slow SELECT leaves the
+    /// durable state at "recording" until we know the caller still wants
+    /// the result. Only the final, short publication can expose success.
+    private func summarize(_ sink: any ObserveSink, _ state: ObserveWriterState) throws -> ObserveWriterState {
+        pthread_mutex_lock(mutex)
+        let read = report != nil && !quit.pathPrinted && state != .recorderFailed && state != .appCrashed
+        pthread_mutex_unlock(mutex)
+        let summary = read ? try? sink.summary() : nil
+        pthread_mutex_lock(mutex)
+        if state == .complete && report != nil && quit.beginPublication() {
+            pthread_mutex_unlock(mutex)
+            try sink.publishCompletion()
+            pthread_mutex_lock(mutex)
+            quit.endPublication()
+        }
+        let interrupted = state == .complete && quit.pathPrinted && !quit.publicationUnconfirmed
+        let interruption: ObserveWriterState = quit.gaveUp ? .recorderFailed : .appCrashed
+        if state != .appCrashed && quit.summarize(), let report {
+            let fallback = state == .recorderFailed ? state.rawValue : "\(state.rawValue) (summary unavailable)"
+            enqueue(summary ?? ObserveSummary.incomplete(report.path, status: fallback), summary: true)
+        }
+        pthread_mutex_unlock(mutex)
+        if interrupted {
+            try? sink.markIncomplete(interruption)
+            return interruption
+        }
+        return state
     }
 
     private func run(_ makeSink: () throws -> any ObserveSink) -> (ObserveWriterState, String?, Bool) {
@@ -369,14 +593,15 @@ final class ObserveWriter: @unchecked Sendable {
                     buffer.didCommit()
                     if limited, buffer.ending != .appCrashed {
                         reachedLimit = true
+                        limitReached = true
                         buffer.outputLimit()
                         pthread_cond_broadcast(condition)
                     }
                 } else if buffer.ending != nil, waiting == 0 {
                     let final = buffer.seal()
                     pthread_mutex_unlock(mutex)
-                    try sink.finish(final)
-                    return (final.state, nil, reachedLimit)
+                    try sink.finish(final, deferCompletion: report != nil && final.state == .complete)
+                    return (try summarize(sink, final.state), nil, reachedLimit)
                 } else {
                     var deadline = timespec()
                     clock_gettime(CLOCK_REALTIME, &deadline)
@@ -390,6 +615,7 @@ final class ObserveWriter: @unchecked Sendable {
             }
         } catch {
             pthread_mutex_lock(mutex)
+            quit.endPublication()
             buffer.fail()
             pthread_cond_broadcast(condition)
             while waiting != 0 { pthread_cond_wait(condition, mutex) }
@@ -397,12 +623,20 @@ final class ObserveWriter: @unchecked Sendable {
             pthread_mutex_unlock(mutex)
             // The SQL error may be transient. Preserve the failure in the
             // capture when SQLite can still accept the closing transaction.
-            if writing { try? sink.finish(final) }
+            if writing { try? sink.finish(final, deferCompletion: false) }
+            else { try? sink.markIncomplete(.recorderFailed) }
+            _ = try? summarize(sink, .recorderFailed)
             return (.recorderFailed, String(describing: error), reachedLimit)
         }
     }
 
     #if HOST_TEST
+    var hasPendingSummary: Bool {
+        pthread_mutex_lock(mutex)
+        defer { pthread_mutex_unlock(mutex) }
+        return summaryPending
+    }
+
     var waitingProducers: Int {
         pthread_mutex_lock(mutex)
         defer { pthread_mutex_unlock(mutex) }

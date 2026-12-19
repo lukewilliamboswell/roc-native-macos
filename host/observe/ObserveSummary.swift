@@ -1,0 +1,119 @@
+/// Read only committed data. This runs on roc-observe, never on AppKit's
+/// thread. Keep the same nearest-rank definition as the capture queries.
+struct ObserveSummary {
+    let db: SqliteLibrary
+
+    static func incomplete(_ path: String, status: String) -> String {
+        "roc-native-macos: observatory capture incomplete\n  file          \(path)\n  status        \(status)\n"
+    }
+
+    func render(completing: Bool = false) throws -> String {
+        let info = try db.prepare("""
+            SELECT (SELECT value FROM metadata WHERE key='capture_path'),
+                   (SELECT value FROM metadata WHERE key='final_state'),
+                   (SELECT value FROM metadata WHERE key='detail'),
+                   (SELECT value FROM metadata WHERE key='pressure'),
+                   (SELECT exited_ns FROM threads WHERE role='ui' ORDER BY id LIMIT 1),
+                   rows_written, output_bytes, waits, wait_ns FROM recorder_health
+            """)
+        guard try info.step(), let path = try info.text(0), let storedState = try info.text(1),
+              let detail = try info.text(2), let pressure = try info.text(3),
+              let duration = info.integer(4), let count = info.integer(5), let bytes = info.integer(6),
+              let waits = info.integer(7), let delay = info.integer(8) else { throw ObserveRecord.Malformed() }
+        // A clean status is published only if the final transaction
+        // commits. The writer discards this text on failure or timeout.
+        let status = completing && storedState == "recording" ? "complete" : storedState
+        if status == "recorder_failed" { return Self.incomplete(path, status: status) }
+        if status == "app_crashed" { return "roc-native-macos: observatory capture at \(path)\n" }
+
+        var losses: [String] = []
+        var summaryLost = false
+        let gaps = try db.prepare("SELECT family, dropped FROM measurement_status WHERE dropped > 0 ORDER BY family")
+        while try gaps.step() {
+            guard let family = try gaps.text(0), let lost = gaps.integer(1) else { throw ObserveRecord.Malformed() }
+            losses.append("\(Self.grouped(lost)) from \(family)")
+            if family == "ticks" || family == "turns" { summaryLost = true }
+        }
+        let state = losses.isEmpty ? status : "\(status), lost \(losses.joined(separator: ", "))"
+        var output = """
+            roc-native-macos: observatory capture saved
+              file          \(path)
+              recorded      \(Self.seconds(duration)), \(detail) detail, \(Self.grouped(count)) rows, \(Host.decimal(bytes, perWhole: 1 << 20, places: 1)) MiB
+              status        \(state)
+
+            """
+        if summaryLost { output += "  summary lost  tick or turn counts may be low\n" }
+        if pressure == "wait" && waits > 0 {
+            let times = waits == 1 ? "time" : "times"
+            output += "  pressure      wait: producers waited \(Self.grouped(waits)) \(times), \(Self.seconds(delay)) in all\n"
+        }
+        let ticks = try timing("ticks", "tick")
+        let turns = try timing("turns", "turn")
+        if !ticks.isEmpty || !turns.isEmpty {
+            output += "\n             count        p50        p95        max\n" + ticks + turns
+        }
+        if !turns.isEmpty {
+            let slowest = try db.prepare("""
+                SELECT end_ns - start_ns, kind, node, handler FROM turns
+                ORDER BY (end_ns - start_ns) DESC, id ASC LIMIT 1
+                """)
+            guard try slowest.step(), let length = slowest.integer(0), let kind = try slowest.text(1),
+                  let node = slowest.integer(2), let handler = slowest.integer(3) else { throw ObserveRecord.Malformed() }
+            output += "\n  slowest turn  \(Self.milliseconds(length))  \(kind), node \(node) handler \(handler)\n"
+        }
+        return output + "  See docs/observatory.adoc to query it.\n"
+    }
+
+    private func timing(_ table: String, _ label: String) throws -> String {
+        let query = try db.prepare("""
+            WITH ranked AS (
+                SELECT end_ns - start_ns AS ns,
+                       ROW_NUMBER() OVER (ORDER BY end_ns - start_ns, id) AS ordinal,
+                       COUNT(*) OVER () AS n
+                FROM \(table)
+            )
+            SELECT COUNT(*), MAX(CASE WHEN ordinal = (n + 1) / 2 THEN ns END),
+                   MAX(CASE WHEN ordinal = (95 * n + 99) / 100 THEN ns END), MAX(ns) FROM ranked
+            """)
+        guard try query.step(), let count = query.integer(0) else { throw ObserveRecord.Malformed() }
+        // The aggregate still returns a row on an empty table. Statement
+        // checks sqlite3_column_type before reading any of these columns.
+        guard let median = query.integer(1), let p95 = query.integer(2), let maximum = query.integer(3) else {
+            if count == 0 { return "" }
+            throw ObserveRecord.Malformed()
+        }
+        var row = "  \(label)" + Self.column(Self.grouped(count), width: 12)
+        for value in [median, p95, maximum] { row += Self.column(Self.milliseconds(value), width: 11) }
+        return row + "\n"
+    }
+
+    private static func milliseconds(_ ns: Int64) -> String {
+        Host.decimal(ns / 1000, perWhole: 1000, places: 2) + " ms"
+    }
+
+    private static func seconds(_ ns: Int64) -> String {
+        Host.decimal(ns / 1000, perWhole: 1_000_000, places: 1) + " s"
+    }
+
+    private static func column(_ value: String, width: Int) -> String {
+        String(repeating: " ", count: max(1, width - value.utf8.count)) + value
+    }
+
+    private static func grouped(_ count: Int64) -> String {
+        if count < 1000 { return String(count) }
+        let part = String(count % 1000)
+        return grouped(count / 1000) + "," + String(repeating: "0", count: 3 - part.utf8.count) + part
+    }
+}
+
+extension Host {
+    /// Round nonnegative measurements without converting to Double or
+    /// multiplying the full count (which may be near Int64.max).
+    nonisolated static func decimal(_ count: Int64, perWhole unit: Int64, places: Int) -> String {
+        let scale: Int64 = places == 1 ? 10 : 100
+        let fraction = (count % unit * scale + unit / 2) / unit
+        let digits = String(fraction % scale)
+        return String(count / unit + fraction / scale) + "." +
+            String(repeating: "0", count: places - digits.utf8.count) + digits
+    }
+}

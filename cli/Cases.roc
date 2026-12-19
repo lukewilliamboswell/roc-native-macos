@@ -241,7 +241,7 @@ record! = |run, path, source, parsed, observing, directory, relative| {
 	}
 	result = SpecRun.run_parsed!({ ..run, env: [("ROC_HOST_OBSERVE", setting)] }, path, source, parsed, relative)?
 	present = Path.is_file!(Path.utf8("observatory.db"))?
-	complete = present and "\n${result.stderr}".contains("\nroc-native-macos: observatory recorded to ${capture}\n")
+	complete = present and recording_complete(result.stderr, capture)
 	if complete {
 		return Ok({ capture, result })
 	}
@@ -251,6 +251,31 @@ record! = |run, path, source, parsed, observing, directory, relative| {
 		_ => [report].concat(SpecRun.tail(result.stderr))
 	}
 	Ok({ capture: if (present) capture else "", result: { ..result, outcome: Failed(problems) } })
+}
+
+## The host writes the summary after the closing COMMIT. Match the
+## literal file path before splitting lines, since a path can contain LF.
+recording_complete : Str, Str -> Bool
+recording_complete = |stderr, capture| {
+	marker = "\nroc-native-macos: observatory capture saved\n  file          ${capture}\n  recorded      "
+	match "\n${stderr}".split_on(marker) {
+		[_, report] =>
+			match report.split_on("\n") {
+				[_, state, ..] => state == "  status        complete" or state.starts_with("  status        complete, lost ")
+				_ => Bool.False
+			}
+		_ => Bool.False
+	}
+}
+
+expect {
+	path = "a\nb/observatory.db"
+	summary = |status| "roc-native-macos: observatory capture saved\n  file          ${path}\n  recorded      0.1 s\n  status        ${status}\n"
+	recording_complete(summary("complete"), path)
+		and recording_complete("host\n${summary("complete, lost 1 from ticks")}", path)
+		and !recording_complete(summary("output_limit"), path)
+		and !recording_complete(summary("complete"), "other.db")
+		and !recording_complete("roc-native-macos: observatory capture incomplete", path)
 }
 
 ## Check the app in stages that need only Roc and the app's files.
