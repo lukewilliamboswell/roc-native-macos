@@ -13,7 +13,7 @@
                        (vstack :views 2
                          (hstack :views 3
                            (spacer)
-                           (segmented :items ("Controls" "Text" "Styles" "Shortcuts") :selected "Styles")
+                           (segmented :items ("Controls" "Text" "Styles" "Shortcuts" "Locators") :selected "Styles")
                            (spacer))
                          (vstack :views 2
                            (vstack :views 2
@@ -77,7 +77,7 @@
                        (vstack :views 2
                          (hstack :views 3
                            (spacer)
-                           (segmented :items ("Controls" "Text" "Styles" "Shortcuts") :selected "Text")
+                           (segmented :items ("Controls" "Text" "Styles" "Shortcuts" "Locators") :selected "Text")
                            (spacer))
                          (vstack :views 2
                            (text "NOTES" :color secondary-label :text-style subheadline :weight semibold)

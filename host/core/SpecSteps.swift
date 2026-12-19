@@ -23,7 +23,7 @@ final class SpecSteps {
             let encoded = (NSURL(fileURLWithPath: appDirectory, isDirectory: false).absoluteString ?? "")
                 .replacingOccurrences(of: "file://", with: "", options: .anchored)
             let escaped = SpecSteps.escape(appDirectory)
-            let quoted = escaped.replacingOccurrences(of: "\"", with: "\\\"")
+            let quoted = SpecSteps.escape(appDirectory, quotes: true)
             appPaths = [encoded, quoted, escaped, appDirectory].filter { !$0.isEmpty }
         } else {
             appPaths = []
@@ -41,28 +41,51 @@ final class SpecSteps {
         appPaths.reduce(line) { $0.replacingOccurrences(of: $1, with: "<app>") }
     }
 
+    // Escape sequences are ASCII bytes. A combining mark after an escape
+    // letter must stay separate from that letter.
     static func unescape(_ s: String) -> String {
-        var out = ""
+        var out: [UInt8] = []
+        out.reserveCapacity(s.utf8.count)
         var escaping = false
-        for c in s {
+        for byte in s.utf8 {
             if escaping {
-                out.append(c == "n" ? "\n" : c == "t" ? "\t" : c)
+                switch byte {
+                case UInt8(ascii: "n"): out.append(UInt8(ascii: "\n"))
+                case UInt8(ascii: "t"): out.append(UInt8(ascii: "\t"))
+                default: out.append(byte)
+                }
                 escaping = false
-            } else if c == "\\" {
+            } else if byte == UInt8(ascii: "\\") {
                 escaping = true
             } else {
-                out.append(c)
+                out.append(byte)
             }
         }
-        return out
+        return String(decoding: out, as: UTF8.self)
     }
 
-    static func escape(_ s: String) -> String {
-        s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\t", with: "\\t").replacingOccurrences(of: "\n", with: "\\n")
+    static func escape(_ s: String, quotes: Bool = false) -> String {
+        var out: [UInt8] = []
+        out.reserveCapacity(s.utf8.count)
+        for byte in s.utf8 {
+            let escaped: UInt8
+            switch byte {
+            case UInt8(ascii: "\n"): escaped = UInt8(ascii: "n")
+            case UInt8(ascii: "\t"): escaped = UInt8(ascii: "t")
+            case UInt8(ascii: "\\"): escaped = byte
+            case UInt8(ascii: "\"") where quotes: escaped = byte
+            default:
+                out.append(byte)
+                continue
+            }
+            out.append(UInt8(ascii: "\\"))
+            out.append(escaped)
+        }
+        return String(decoding: out, as: UTF8.self)
     }
 
     /// A string, quoted with the escapes a spec reads.
     static func quote(_ s: String) -> String {
-        "\"" + s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"").replacingOccurrences(of: "\n", with: "\\n").replacingOccurrences(of: "\t", with: "\\t") + "\""
+        "\"" + escape(s, quotes: true) + "\""
     }
 }

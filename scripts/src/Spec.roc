@@ -34,7 +34,9 @@ Spec := [].{
 
 	## A locator: what to find, outermost first. `(within A B)` is A's
 	## parts then B's: B is looked for inside the one thing A finds.
-	Loc : List({ kind : Str, text : Str })
+	Loc : List({ kind : Str, target : LocatorTarget })
+
+	LocatorTarget : [Only, Nth(U64), Named(Str), NamedNth(Str, U64)]
 
 	## A view tree a spec expects, written back as canonical text
 	## (`render`), and where it is written.
@@ -48,14 +50,14 @@ Spec := [].{
 		Toggle(Loc),
 		Select(Loc),
 		Hover(Loc),
-		Choose(Str),
+		Choose(Loc, Str),
 		Press({ key : Str, heard : [Any, Heard(Bool)] }),
-		Files(List(Str)),
-		Drop(List(Str)),
+		Files(Loc, List(Str)),
+		Drop(Loc, List(Str)),
 		Move(I64, I64),
 		Leave,
 		Sweep(List(I64)),
-		Scroll(I64),
+		Scroll(Loc, I64),
 		Phase(Str),
 		Stats,
 		Window,
@@ -472,14 +474,9 @@ Spec := [].{
 			return "nothing"
 		}
 		# Balanced within forms can flatten into many more parts than they nest.
-		last_is_nth = loc.len() > 1 and loc.last().map_ok(|part| part.kind) == Ok("nth#")
-		outer_count = loc.len() - (if (last_is_nth) 2 else 1)
+		outer_count = loc.len() - 1
 		outer = loc.take_first(outer_count).map(|part| "(within ${show_part(part)} ")
-		inner = match loc.drop_first(outer_count) {
-			[one, { kind: "nth#", text: k }] => "${show_part(one).drop_suffix(")")} ${k})"
-			[one, ..] => show_part(one)
-			[] => "nothing"
-		}
+		inner = loc.last().map_ok(show_part) ?? "nothing"
 		Str.join_with(outer, "").concat(inner).concat(Str.repeat(")", outer_count))
 	}
 
@@ -616,7 +613,7 @@ Spec := [].{
 
 	## The locator kinds.
 	locator_names : List(Str)
-	locator_names = ["button", "checkbox", "text", "text-field", "text-area", "list-row", "hover-target", "slider", "surface", "within"]
+	locator_names = ["button", "checkbox", "text", "text-field", "text-area", "list-row", "hover-target", "dropdown", "segmented", "slider", "progress", "image", "file-button", "drop-zone", "list", "surface", "within"]
 }
 
 # ------------------------------------------------------------------ reader
@@ -835,23 +832,27 @@ step_form = |form, number| {
 		("select", _) => return usage("(select LOCATOR)")
 		("hover", [l]) => Hover(loc(l)?)
 		("hover", _) => return usage("(hover LOCATOR)")
-		("choose", [Text(s, _)]) => Choose(s)
-		("choose", _) => return usage("(choose \"choice\")")
+		("choose", [Text(s, _)]) => Choose([], s)
+		("choose", [l, Text(s, _)]) => Choose(loc(l)?, s)
+		("choose", _) => return usage("(choose \"choice\") or (choose LOCATOR \"choice\")")
 		("press", [Text(key, _)]) => Press({ key, heard: Any })
 		("press", [Text(key, _), Sym(":heard", _), Sym(b, bp)]) => Press({ key, heard: Heard(boolean(b, bp)?) })
 		("press", _) => return usage("(press \"cmd+n\"), optionally with :heard true or false")
-		("files", [_, ..]) => Files(texts(args, "(files \"path\" …)")?)
-		("files", _) => return usage("(files \"path\" …)")
-		("drop", [_, ..]) => Drop(texts(args, "(drop \"path\" …)")?)
-		("drop", _) => return usage("(drop \"path\" …)")
+		("files", [List(_, _) as l, _, ..]) => Files(loc(l)?, texts(args.drop_first(1), "(files LOCATOR \"path\" …)")?)
+		("files", [Text(_, _), ..]) => Files([], texts(args, "(files \"path\" …)")?)
+		("files", _) => return usage("(files \"path\" …) or (files LOCATOR \"path\" …)")
+		("drop", [List(_, _) as l, _, ..]) => Drop(loc(l)?, texts(args.drop_first(1), "(drop LOCATOR \"path\" …)")?)
+		("drop", [Text(_, _), ..]) => Drop([], texts(args, "(drop \"path\" …)")?)
+		("drop", _) => return usage("(drop \"path\" …) or (drop LOCATOR \"path\" …)")
 		("move", [Int(x, _), Int(y, _)]) => Move(x, y)
 		("move", _) => return usage("(move X Y), points from the window's top-left corner")
 		("leave", []) => Leave
 		("leave", _) => return usage("(leave)")
 		("sweep", [_, _, _, _, _, _]) => Sweep(ints(args, "(sweep X0 Y0 X1 Y1 MOVES MS)")?)
 		("sweep", _) => return usage("(sweep X0 Y0 X1 Y1 MOVES MS)")
-		("scroll", [Int(k, _)]) if k >= 0 => Scroll(k)
-		("scroll", _) => return usage("(scroll ROW), a row of the first list from 0")
+		("scroll", [Int(k, _)]) if k >= 0 => Scroll([], k)
+		("scroll", [l, Int(k, _)]) if k >= 0 => Scroll(loc(l)?, k)
+		("scroll", _) => return usage("(scroll ROW) or (scroll LOCATOR ROW), with rows from 0")
 		("phase", [Text(s, _)]) => Phase(s)
 		("phase", _) => return usage("(phase \"name\")")
 		("stats", []) => Stats
@@ -1147,39 +1148,79 @@ loc = |sx|
 	match sx {
 		List([Sym("within", _), outer, inner], _) => Ok(loc(outer)?.concat(loc(inner)?))
 		List([Sym("within", p), ..], _) => Err({ pos: p, message: "within is written (within LOCATOR LOCATOR)" })
-		List([Sym(kind, _), Text(text, _)], _) if ["button", "checkbox", "text", "text-field", "text-area", "list-row"].contains(kind) => Ok([{ kind, text }])
-		List([Sym(kind, _)], _) if ["text-field", "text-area"].contains(kind) => Ok([{ kind, text: "" }])
-		List([Sym(kind, _), Int(n, p)], _) if kind == "list-row" or kind == "hover-target" or kind == "slider" =>
-			if (n >= 1) Ok([{ kind: "${kind}#", text: n.to_str() }]) else Err({ pos: p, message: "rows, hover targets and sliders count from 1" })
-		List([Sym(kind, _), Text(text, _), Int(n, p)], _) if ["button", "checkbox", "text"].contains(kind) =>
-			if (n >= 1) Ok([{ kind, text }, { kind: "nth#", text: n.to_str() }]) else Err({ pos: p, message: "the K-th of several counts from 1" })
-		List([Sym("surface", _), Text(text, _)], _) => Ok([{ kind: "surface", text }])
-		List([Sym(kind, p), ..], _) if Spec.locator_names.contains(kind) => Err({ pos: p, message: "${kind} is written ${locator_shape(kind)}" })
+		List([Sym(kind, p), .. as args], _) if Spec.locator_names.contains(kind) => {
+			target = locator_target(kind, args, p)?
+			Ok([{ kind, target }])
+		}
 		List([head, ..], _) => Err({ pos: pos_of(head), message: "unknown locator ${show(head)}; the locators are ${Str.join_with(Spec.locator_names, ", ")}" })
 		other => Err({ pos: pos_of(other), message: "expected a locator, such as (button \"Save\"), not ${show(other)}" })
 	}
 
-locator_shape : Str -> Str
-locator_shape = |kind|
-	match kind {
-		"text-field" => "(text-field) or (text-field \"placeholder\")"
-		"text-area" => "(text-area) or (text-area \"placeholder\")"
-		"list-row" => "(list-row \"text in the row\") or (list-row K)"
-		"hover-target" => "(hover-target K), the K-th element that listens for hover"
-		"slider" => "(slider K), the K-th slider in the window's order"
-		"surface" => "(surface \"label\"), a drawing surface by its label"
-		_ => "(${kind} \"text\")"
+locator_target : Str, List(Spec.Sx), Spec.Pos -> Try(Spec.LocatorTarget, Spec.Problem)
+locator_target = |kind, args, pos| {
+	control = ["dropdown", "segmented", "slider", "progress", "image", "file-button", "drop-zone", "list"].contains(kind)
+	named_control = kind == "image" or kind == "file-button"
+	field = kind == "text-field" or kind == "text-area"
+	text_nth = ["button", "checkbox", "text"].contains(kind)
+	shape = || locator_shape(kind, control, named_control, text_nth)
+	match args {
+		[] if control or field => Ok(Only)
+		[Text(text, p)] if named_control =>
+			if (text.is_empty()) Err({ pos: p, message: "${kind} takes non-empty text and is written ${shape()}" }) else Ok(Named(text))
+		[Text(text, _)] if text_nth or field or kind == "list-row" or kind == "surface" =>
+			Ok(if (field and text.is_empty()) Only else Named(text))
+		[Text(_, p)] if control => Err({ pos: p, message: "${kind} is written ${shape()}" })
+		[arg] if control or kind == "list-row" or kind == "hover-target" =>
+			locator_index(arg, shape).map_ok(|k| Nth(k))
+		[Text(text, _), arg] if text_nth =>
+			locator_index(arg, shape).map_ok(|k| NamedNth(text, k))
+		[other, ..] => Err({ pos: pos_of(other), message: "${kind} is written ${shape()}" })
+		[] => Err({ pos, message: "${kind} is written ${shape()}" })
+	}
+}
+
+locator_index : Spec.Sx, (() -> Str) -> Try(U64, Spec.Problem)
+locator_index = |arg, shape| {
+	index = match arg {
+		Int(n, _) if n >= 1 => n.to_u64_wrap()
+		Sym(s, _) => U64.from_str(s) ?? 0
+		_ => 0
+	}
+	if (index >= 1) Ok(index) else Err({ pos: pos_of(arg), message: "the locator index must be an integer >= 1; use ${shape()}" })
+}
+
+locator_shape : Str, Bool, Bool, Bool -> Str
+locator_shape = |kind, control, named_control, text_nth|
+	if named_control {
+		what = if (kind == "image") "label" else "title"
+		"(${kind}), (${kind} K) or (${kind} \"${what}\")"
+	} else if control {
+		"(${kind}) or (${kind} K)"
+	} else if text_nth {
+		"(${kind} \"text\") or (${kind} \"text\" K)"
+	} else {
+		match kind {
+			"text-field" | "text-area" => "(${kind}) or (${kind} \"placeholder\")"
+			"list-row" => "(list-row \"text in the row\") or (list-row K)"
+			"hover-target" => "(hover-target K)"
+			_ => "(surface \"label\")"
+		}
 	}
 
-show_part : { kind : Str, text : Str } -> Str
-show_part = |{ kind, text }|
-	if kind.ends_with("#") {
-		"(${kind.drop_suffix("#")} ${text})"
-	} else if text.is_empty() {
-		"(${kind})"
-	} else {
-		"(${kind} ${Str.inspect(text)})"
+show_part : { kind : Str, target : Spec.LocatorTarget } -> Str
+show_part = |{ kind, target }|
+	match target {
+		Only => "(${kind})"
+		Nth(k) => "(${kind} ${k.to_str()})"
+		Named(text) => "(${kind} ${quote_locator_text(text)})"
+		NamedNth(text, k) => "(${kind} ${quote_locator_text(text)} ${k.to_str()})"
 	}
+
+quote_locator_text : Str -> Str
+quote_locator_text = |text| {
+	body = text.replace_each("\\", "\\\\").replace_each("\"", "\\\"").replace_each("\n", "\\n").replace_each("\t", "\\t")
+	"\"${body}\""
+}
 
 # ------------------------------------------------------------------ lowering
 
@@ -1192,14 +1233,18 @@ lowered = |op|
 		Toggle(l) => ["toggle"].concat(loc_fields(l))
 		Select(l) => ["select"].concat(loc_fields(l))
 		Hover(l) => ["hover"].concat(loc_fields(l))
-		Choose(s) => ["choose", s]
+		Choose([], s) => ["choose", s]
+		Choose(l, s) => ["choose-at"].concat(loc_fields(l)).append(s)
 		Press({ key, heard }) => ["press", key, if (heard == Any) "" else "observe"]
-		Files(paths) => ["files"].concat(paths)
-		Drop(paths) => ["drop"].concat(paths)
+		Files([], paths) => ["files"].concat(paths)
+		Files(l, paths) => ["files-at"].concat(loc_fields(l)).concat(paths)
+		Drop([], paths) => ["drop"].concat(paths)
+		Drop(l, paths) => ["drop-at"].concat(loc_fields(l)).concat(paths)
 		Move(x, y) => ["move", x.to_str(), y.to_str()]
 		Leave => ["leave"]
 		Sweep(values) => ["sweep"].concat(values.map(|v| v.to_str()))
-		Scroll(k) => ["scroll", k.to_str()]
+		Scroll([], k) => ["scroll", k.to_str()]
+		Scroll(l, k) => ["scroll-at"].concat(loc_fields(l)).append(k.to_str())
 		Phase(s) => ["phase", s]
 		Stats => ["stats"]
 		Window => ["window"]
@@ -1258,7 +1303,18 @@ lowered = |op|
 	}
 
 loc_fields : Spec.Loc -> List(Str)
-loc_fields = |l| [l.len().to_str()].concat(l.join_map(|{ kind, text }| [kind, text]))
+loc_fields = |l| {
+	fields = l.join_map(
+		|{ kind, target }|
+			match target {
+				Only => [kind, ""]
+				Named(text) => [kind, text]
+				Nth(k) => ["${kind}#", k.to_str()]
+				NamedNth(text, k) => [kind, text, "nth#", k.to_str()]
+			},
+	)
+	[(fields.len() // 2).to_str()].concat(fields)
+}
 
 escape : Str -> Str
 escape = |s| s.replace_each("\\", "\\\\").replace_each("\t", "\\t").replace_each("\n", "\\n")
@@ -1708,7 +1764,10 @@ count_text = |n| if (n == 0) "none" else if (n == 1) "one" else "${n.to_str()} o
 ## Up to three candidates nearest the locator's text, for a miss.
 nearest_text : Spec.Loc, List(Str) -> Str
 nearest_text = |l, candidates| {
-	want = (l.last() ?? { kind: "", text: "" }).text
+	want = match l.last() {
+		Ok({ target: Named(text), .. }) | Ok({ target: NamedNth(text, _), .. }) => text
+		_ => ""
+	}
 	near = nearest(want, candidates)
 	if near.is_empty() {
 		""
@@ -1945,8 +2004,8 @@ expect {
 	match parsed {
 		Ok({ name, steps: [first, second, third], .. }) =>
 			name == "increment"
-				and first == { number: 1, pos: { line: 3, column: 5 }, op: Click([{ kind: "button", text: "+" }]) }
-				and second.op == ExpectText([{ kind: "text", text: "1" }], "1")
+				and first == { number: 1, pos: { line: 3, column: 5 }, op: Click([{ kind: "button", target: Named("+") }]) }
+				and second.op == ExpectText([{ kind: "text", target: Named("1") }], "1")
 				and (
 					match third.op {
 						ExpectDump({ text, pos }) => text == "(window :width 360 :height 237 (vstack :views 1 (button \"+\")))" and pos == { line: 5, column: 18 }
@@ -1961,6 +2020,40 @@ expect {
 expect
 	Spec.parse(counter).map_ok(Spec.lower)
 		== Ok("roc-spec 1\n0\ttime\t0\n1\tclick\t1\tbutton\t+\n2\tfind\t1\ttext\t1\n3\tdump\n")
+
+## Control locators keep all valid targets and the order of nested scopes.
+expect {
+	kinds = ["dropdown", "segmented", "slider", "progress", "image", "file-button", "drop-zone", "list"]
+	forms = kinds.join_map(|kind| ["(expect-visible (${kind}))", "(expect-visible (${kind} 2))"])
+	source = "(test \"x\" (steps ${Str.join_with(forms, " ")} (expect-visible (within (image \"Cover\") (file-button \"Open\")))))"
+	rows = kinds.join_map(|kind| ["find\t1\t${kind}\t", "find\t1\t${kind}#\t2"]).append("find\t2\timage\tCover\tfile-button\tOpen")
+	wire = "roc-spec 1\n0\ttime\t0\n".concat(Str.join_with(rows.map_with_index(|row, i| "${(i + 1).to_str()}\t${row}\n"), ""))
+	Spec.parse(source).map_ok(Spec.lower) == Ok(wire)
+}
+
+## Only located actions introduce locator fields on the wire.
+expect {
+	source = "(test \"x\" (steps (choose \"One\") (choose (dropdown 2) \"Two\") (files \"a\") (files (file-button \"Open\") \"a\" \"b\") (drop \"a\") (drop (drop-zone 2) \"a\") (scroll 0) (scroll (list) 2)))"
+	Spec.parse(source).map_ok(Spec.lower)
+		== Ok("roc-spec 1\n0\ttime\t0\n1\tchoose\tOne\n2\tchoose-at\t1\tdropdown#\t2\tTwo\n3\tfiles\ta\n4\tfiles-at\t1\tfile-button\tOpen\ta\tb\n5\tdrop\ta\n6\tdrop-at\t1\tdrop-zone#\t2\ta\n7\tscroll\t0\n8\tscroll-at\t1\tlist\t\t2\n")
+}
+
+## Invalid targets point to the argument and say which forms the kind takes.
+expect {
+	cases = [
+		("dropdown", "\"x\"", "dropdown is written (dropdown) or (dropdown K)"),
+		("slider", "0", "the locator index must be an integer >= 1; use (slider) or (slider K)"),
+		("list", "-1", "the locator index must be an integer >= 1; use (list) or (list K)"),
+		("image", "\"\"", "image takes non-empty text and is written (image), (image K) or (image \"label\")"),
+	]
+	cases.all(
+		|(kind, arg, message)| {
+			prefix = "  (expect-visible (${kind} "
+			source = "(test \"x\" (steps\n${prefix}${arg}))))"
+			Spec.parse(source) == Err({ pos: { line: 2, column: prefix.count_utf8_bytes() + 1 }, message })
+		},
+	)
+}
 
 fetch =
 	\\(test "fetch"
@@ -2151,7 +2244,7 @@ expect {
 	problems == [Err({ line: 1, column: 18 }), Err({ line: 1, column: 26 }), Err({ line: 1, column: 1 }), Err({ line: 1, column: 1 })]
 }
 
-expect Spec.show_loc([{ kind: "list-row", text: "Ada" }, { kind: "button", text: "x" }]) == "(within (list-row \"Ada\") (button \"x\"))"
+expect Spec.show_loc([{ kind: "list-row", target: Named("Ada") }, { kind: "button", target: Named("x") }]) == "(within (list-row \"Ada\") (button \"x\"))"
 
 expect nearest("Sav", ["Cancel", "Save", "Saved", "Open"]) == ["Save", "Saved", "Open"]
 
@@ -2194,7 +2287,7 @@ expect {
 ## A report names only its step's fields; a locator's K-th counts from 1.
 expect Spec.parse("(test \"x\" (steps (expect-eq :loudness 3)))").is_err() and Spec.parse("(test \"x\" (steps (click (button \"Remove\" 0))))").is_err()
 
-expect Spec.show_loc([{ kind: "button", text: "Remove" }, { kind: "nth#", text: "2" }]) == "(button \"Remove\" 2)"
+expect Spec.show_loc([{ kind: "button", target: NamedNth("Remove", 2) }]) == "(button \"Remove\" 2)"
 
 ## A run that skipped at a step (`require-metal` without a device) judges
 ## nothing from there on, and still finished.

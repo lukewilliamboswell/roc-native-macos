@@ -999,9 +999,15 @@ extension Host {
         dispatch("change", at: n, flag: on)
     }
 
+    static func sliderText(_ slider: NSSlider) -> String {
+        let value = slider.doubleValue.rounded()
+        // Double rounds Int64.max to 2^63.
+        return String(Int(exactly: value) ?? (value < 0 ? Int.min : Int.max))
+    }
+
     @objc func slid(_ sender: NSSlider) {
         guard let n = byView[ObjectIdentifier(sender)] else { return }
-        dispatch("input", at: n, text: String(Int(sender.doubleValue.rounded())))
+        dispatch("input", at: n, text: Host.sliderText(sender))
     }
 
     @objc func chose(_ sender: NSPopUpButton) {

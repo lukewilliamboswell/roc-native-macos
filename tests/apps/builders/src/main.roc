@@ -4,7 +4,7 @@ import pf.Engine exposing [Elem]
 import pf.Ui
 import "../config/selected/build.txt" as caption : Str
 
-## A gallery of the native controls and looks: tabs over four pages of
+## A gallery of the native controls and looks: tabs over five pages of
 ## labelled sections (controls, text, styles and shortcuts), a dropdown,
 ## sliders over their own ranges, a multi-line text area, symbols, progress bars, text styles,
 ## semantic colours that name themselves under the pointer, and two
@@ -24,6 +24,8 @@ store = Engine.store(
 		notes: Engine.cell(""),
 		presses: Engine.cell(0.I64),
 		pointed: Engine.cell(""),
+		second_fruit: Engine.cell("Apple"),
+		file_target: Engine.cell("No files yet"),
 	}.Engine.Cells,
 )
 
@@ -61,7 +63,7 @@ view = ||
 					),
 				],
 			),
-			Ui.tabs(cells.tab.signal(), { choices: ["Controls", "Text", "Styles", "Shortcuts"], on_change: Engine.handle(|name| [cells.tab.set(name)]), page }),
+			Ui.tabs(cells.tab.signal(), { choices: ["Controls", "Text", "Styles", "Shortcuts", "Locators"], on_change: Engine.handle(|name| [cells.tab.set(name)]), page }),
 			Ui.shortcut([Ui.command("n")], { on_key: Engine.handle(|_key| [cells.presses.update(|n| n + 1)]) }),
 			Ui.shortcut([Ui.command("k")], { on_key: Engine.handle(|_key| [cells.presses.set(0)]) }),
 		],
@@ -73,6 +75,7 @@ page = |name|
 		"Controls" => controls()
 		"Text" => text()
 		"Styles" => styles()
+		"Locators" => locators()
 		_ => shortcuts()
 	}
 
@@ -263,3 +266,68 @@ summary = |notes| {
 expect Engine.mounts(Engine.program(|| Engine.text("mount probe"))) > 0
 
 expect summary("a\nb") == "2 lines, 3 bytes"
+
+## Pairs share a window so the spec has to address the intended control.
+locators : () -> Elem(Engine.StoreRoot(_))
+locators = || {
+	off = Engine.const(Bool.False)
+	range = { min: 0, max: 100 }
+	Ui.vstack(
+		{ align: Fill },
+		[
+			Ui.hstack(
+				{},
+				[
+					Ui.dropdown(cells.fruit.signal(), { choices: ["Apple", "Banana"], enabled: off, on_change: Engine.handle(|fruit| [cells.fruit.set(fruit)]) }),
+					Ui.dropdown(cells.second_fruit.signal(), { choices: ["Apple", "Banana"], on_change: Engine.handle(|fruit| [cells.second_fruit.set(fruit)]) }),
+					Ui.segmented("Locked", { choices: ["Locked"], enabled: off, on_change: Engine.handle(|_| []) }),
+					Ui.image("leaf.fill", { color: Green }),
+				],
+			),
+			Ui.hstack(
+				{},
+				[
+					Ui.button("Locked button", { enabled: off, on_press: Engine.handle(|_| []) }),
+					Ui.checkbox("Locked check", { enabled: off, checked: off, on_change: Engine.handle(|_| []) }),
+					Ui.text_field("", { enabled: off, on_input: Engine.handle(|_| []) }),
+				],
+			),
+			Ui.hstack(
+				{},
+				List.repeat(Ui.slider(Engine.const(0), { range, width: Fixed(52), enabled: off, on_input: Engine.handle(|_| []) }), 5).append(
+					Ui.slider(cells.level.signal(), { range, width: Fixed(52), on_input: Engine.handle(|typed| [cells.level.set(I64.from_str(typed) ?? 0)]) }),
+				),
+			),
+			Ui.hstack(
+				{},
+				[
+					Ui.progress(cells.level.signal(), {}),
+					Ui.progress(Engine.const(9223372036854775806), { max: 9223372036854775807 }),
+				],
+			),
+			Ui.hstack(
+				{},
+				[
+					Ui.file_button("Open first", { on_files: Engine.handle(|_| [cells.file_target.set("First file button")]) }),
+					Ui.file_button("Open\ńSecond\t́", { on_files: Engine.handle(|_| [cells.file_target.set("Second file button")]) }),
+					Ui.drop_zone({ on_drop: Engine.handle(|_| [cells.file_target.set("First drop zone")]) }, Ui.text("Drop first", {})),
+					Ui.drop_zone({ on_drop: Engine.handle(|_| [cells.file_target.set("Second drop zone")]) }, Ui.text("Drop second", {})),
+				],
+			),
+			Ui.text(cells.file_target.signal(), {}),
+			Ui.hstack({}, [locator_list("First"), locator_list("Second")]),
+		],
+	)
+}
+
+locator_list : Str -> Elem(Engine.StoreRoot(_))
+locator_list = |title| {
+	items = List.repeat({}, 24).map_with_index(|_, i| "${title} row ${i.to_str()}")
+	Ui.list(
+		{ opening_height: 72, height: Fixed(72), width: Fixed(240) },
+		Engine.each(
+			Engine.const(Engine.Rows.by_position(items)),
+			|row| Ui.row({ on_select: Engine.handle(|_| []) }, [Ui.text(row.item(), {})]),
+		),
+	)
+}

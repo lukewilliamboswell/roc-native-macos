@@ -193,10 +193,7 @@ extension Host {
     func perform(_ line: SpecSteps.Line) -> Performed {
         let f = line.fields
         func one(_ what: String) -> (Node?, Performed) {
-            let (parts, _) = Host.locator(f)
-            let found = locate(parts)
-            if found.nodes.count == 1 { return (found.nodes[0], .next) }
-            return (nil, .failed("found \(found.nodes.isEmpty ? "no" : "\(found.nodes.count) of") \(Host.describe(parts)), looking for a \(what); a step acts on exactly one", found))
+            locateOne(Host.locator(f).0, as: what)
         }
         switch line.verb {
         case "click":
@@ -252,43 +249,16 @@ extension Host {
             guard let target = cursor, let view = shownView(target) else { return .failed("\(Host.describe(Host.locator(f).0)) is not inside anything that listens for hover", nil) }
             let b = view.bounds
             window(of: target).pointer(at: view.convert(NSPoint(x: b.origin.x + b.size.width / 2, y: b.origin.y + b.size.height / 2), to: nil))
-        case "choose":
-            let arg = f.first ?? ""
-            var controls: [Node] = []
-            var choices: [String] = []
-            root.walk { n in
-                guard n.name == "ui-dropdown" || n.name == "ui-segmented" else { return }
-                let these = Host.choices(n.attrs["choices"])
-                choices += these
-                if these.contains(arg) { controls.append(n) }
-            }
-            guard controls.count == 1, let n = controls.first else {
-                return .failed("found \(controls.isEmpty ? "no" : "\(controls.count)") dropdowns or segmented controls offering \(arg); a step acts on exactly one", Located(nodes: controls, candidates: choices, want: arg))
-            }
-            if let popup = n.view as? NSPopUpButton {
-                popup.selectItem(withTitle: arg)
-                chose(popup)
-            } else if let control = n.view as? NSSegmentedControl {
-                control.selectedSegment = Host.choices(n.attrs["choices"]).firstIndex(of: arg) ?? -1
-                segmentChanged(control)
-            }
+        case "choose", "choose-at":
+            return choose(f, located: line.verb == "choose-at")
         case "press":
             guard let heard = press(f.first ?? "") else { return .failed("\(f.first ?? "") has an unknown modifier; they are cmd, ctrl, alt (opt) and shift", nil) }
             if f.count > 1, f[1] == "observe" {
                 emit("@\(line.k) obs")
                 emit("|heard \(heard)")
             }
-        case "files", "drop":
-            // `files` picks on the one file button (or, with none, the one
-            // drop zone); `drop` drops on the one drop zone.
-            var buttons: [Node] = [], zones: [Node] = []
-            root.walk { n in
-                if n.name == "ui-file-button" { buttons.append(n) }
-                if n.name == "ui-drop-zone" { zones.append(n) }
-            }
-            let controls = line.verb == "files" && !buttons.isEmpty ? buttons : zones
-            guard controls.count == 1, let n = controls.first else { return .failed("found \(controls.count) \(line.verb == "files" && !buttons.isEmpty ? "file buttons" : "drop zones"); \(line.verb) needs exactly one", nil) }
-            deliverFiles(f, type: n.name == "ui-drop-zone" ? "drop" : "change", at: n)
+        case "files", "drop", "files-at", "drop-at":
+            return specFiles(f, picking: line.verb.hasPrefix("files"), located: line.verb.hasSuffix("-at"))
         case "slide":
             // The slider moved to a value, as a drag ending there would leave it.
             let (parts, rest) = Host.locator(f)
@@ -311,13 +281,8 @@ extension Host {
             guard let steps = specSteps else { return .failed("sweep outside a spec", nil) }
             sweep(v) { $0.run(spec: steps) }
             return .handedOver
-        case "scroll":
-            guard let box = firstList(), let k = Int(f.first ?? ""), k >= 0, k < max(box.table.numberOfRows, 1) else { return .failed("no list row \(f.first ?? "") to scroll to", nil) }
-            bench?.begin(.scroll)
-            bench?.engine(0)
-            box.scroll(toRow: k)
-            primaryWindow.window.contentView?.layoutSubtreeIfNeeded()
-            bench?.end(self)
+        case "scroll", "scroll-at":
+            return specScroll(f, located: line.verb == "scroll-at")
         case "phase":
             guard let bench else { return .failed("phase needs ROC_BENCH=1", nil) }
             bench.phase = f.first ?? ""
@@ -375,13 +340,122 @@ extension Host {
         return .next
     }
 
+    private func locateOne(_ parts: [LocPart], as what: String) -> (Node?, Performed) {
+        let found = locate(parts)
+        if found.nodes.count == 1 { return (found.nodes[0], .next) }
+        return (nil, .failed("found \(found.nodes.isEmpty ? "no" : "\(found.nodes.count) of") \(Host.describe(parts)), looking for a \(what); a step acts on exactly one", found))
+    }
+
+    private func choose(_ f: [String], located: Bool) -> Performed {
+        let (parts, rest) = located ? Host.locator(f) : ([], f)
+        let arg = rest.first ?? ""
+        let target: Node
+        if located {
+            let (node, miss) = locateOne(parts, as: "dropdown or segmented control")
+            guard let node else { return miss }
+            guard node.name == "ui-dropdown" || node.name == "ui-segmented" else {
+                return .failed("\(Host.describe(parts)) is not a dropdown or segmented control", nil)
+            }
+            let choices = Host.choices(node.attrs["choices"])
+            guard choices.contains(arg) else {
+                return .failed("\(Host.describe(parts)) does not offer \(Host.quote(arg))", Located(nodes: [node], candidates: choices, want: arg))
+            }
+            target = node
+        } else {
+            var controls: [Node] = []
+            var choices: [String] = []
+            root.walk { n in
+                guard n.name == "ui-dropdown" || n.name == "ui-segmented" else { return }
+                let these = Host.choices(n.attrs["choices"])
+                choices += these
+                if these.contains(arg) { controls.append(n) }
+            }
+            guard controls.count == 1, let node = controls.first else {
+                return .failed("found \(controls.isEmpty ? "no" : "\(controls.count)") dropdowns or segmented controls offering \(arg); a step acts on exactly one", Located(nodes: controls, candidates: choices, want: arg))
+            }
+            target = node
+        }
+        if let popup = target.view as? NSPopUpButton {
+            popup.selectItem(withTitle: arg)
+            chose(popup)
+        } else if let control = target.view as? NSSegmentedControl {
+            control.selectedSegment = Host.choices(target.attrs["choices"]).firstIndex(of: arg) ?? -1
+            segmentChanged(control)
+        } else {
+            return .failed("the chosen control has no dropdown or segmented view", nil)
+        }
+        return .next
+    }
+
+    private func specFiles(_ f: [String], picking: Bool, located: Bool) -> Performed {
+        if located {
+            let (parts, paths) = Host.locator(f)
+            let kind = picking ? "file button" : "drop zone"
+            let (node, miss) = locateOne(parts, as: kind)
+            guard let node else { return miss }
+            guard node.name == (picking ? "ui-file-button" : "ui-drop-zone") else {
+                return .failed("\(Host.describe(parts)) is not a \(kind)", nil)
+            }
+            if picking {
+                guard let button = node.view as? NSButton, button.isEnabled else {
+                    return .failed("\(Host.describe(parts)) is not an enabled file button", nil)
+                }
+            }
+            deliverFiles(paths, type: picking ? "change" : "drop", at: node)
+        } else {
+            // `files` picks on the one file button, or on the one drop zone
+            // if there are no buttons. `drop` uses the one drop zone.
+            var buttons: [Node] = [], zones: [Node] = []
+            root.walk { n in
+                if n.name == "ui-file-button" { buttons.append(n) }
+                if n.name == "ui-drop-zone" { zones.append(n) }
+            }
+            let usesButton = picking && !buttons.isEmpty
+            let controls = usesButton ? buttons : zones
+            guard controls.count == 1, let node = controls.first else {
+                return .failed("found \(controls.count) \(usesButton ? "file buttons" : "drop zones"); \(picking ? "files" : "drop") needs exactly one", nil)
+            }
+            deliverFiles(f, type: usesButton ? "change" : "drop", at: node)
+        }
+        return .next
+    }
+
+    private func specScroll(_ f: [String], located: Bool) -> Performed {
+        let box: ListBox
+        let row: String
+        if located {
+            let (parts, rest) = Host.locator(f)
+            let (node, miss) = locateOne(parts, as: "list")
+            guard let node else { return miss }
+            guard let list = node.view as? ListBox else {
+                return .failed("\(Host.describe(parts)) is not a list", nil)
+            }
+            box = list
+            row = rest.first ?? ""
+        } else {
+            guard let list = firstList() else { return .failed("no list to scroll", nil) }
+            box = list
+            row = f.first ?? ""
+        }
+        let count = box.table.numberOfRows
+        guard let k = Int(row), k >= 0, k < count else {
+            return .failed("the list has \(count) rows, so no row \(row) to scroll to", nil)
+        }
+        bench?.begin(.scroll)
+        bench?.engine(0)
+        box.scroll(toRow: k)
+        primaryWindow.window.contentView?.layoutSubtreeIfNeeded()
+        bench?.end(self)
+        return .next
+    }
+
     /// The elements that can be disabled.
     static let controls: [String] = ["ui-button", "ui-checkbox", "ui-text-field", "ui-dropdown", "ui-segmented", "ui-slider", "ui-file-button"]
 
     /// A locator's parts from a step's fields (`n kind text …`), and the
     /// fields after it.
     static func locator(_ f: [String]) -> ([LocPart], [String]) {
-        guard let n = Int(f.first ?? ""), f.count >= 1 + 2 * n else { return ([], f) }
+        guard let n = Int(f.first ?? ""), n >= 0, n <= (f.count - 1) / 2 else { return ([], f) }
         var parts: [LocPart] = []
         for i in 0..<n { parts.append(LocPart(kind: f[1 + 2 * i], text: f[2 + 2 * i])) }
         var rest: [String] = []
@@ -404,7 +478,7 @@ extension Host {
                 shown.append("\(last.dropLast()) \(p.text))")
                 continue
             }
-            shown.append(p.kind.hasSuffix("#") ? "(\(p.kind.dropLast()) \(p.text))" : p.text.isEmpty ? "(\(p.kind))" : "(\(p.kind) \"\(p.text)\")")
+            shown.append(p.kind.hasSuffix("#") ? "(\(p.kind.dropLast()) \(p.text))" : p.text.isEmpty ? "(\(p.kind))" : "(\(p.kind) \(Host.quote(p.text)))")
         }
         guard var inner = shown.last else { return "nothing" }
         var i = shown.count - 1
@@ -420,7 +494,7 @@ extension Host {
         for (i, part) in parts.enumerated() {
             if part.kind == "nth#" {
                 // `(button "Remove" 2)`: the K-th of what the part before found.
-                guard let k = Int(part.text), result.nodes.indices.contains(k - 1) else { return Located(nodes: [], candidates: result.candidates, want: part.text) }
+                guard let k = Int(part.text), k >= 1, k <= result.nodes.count else { return Located(nodes: [], candidates: result.candidates, want: part.text) }
                 result = Located(nodes: [result.nodes[k - 1]], candidates: [], want: part.text)
                 if i < parts.count - 1 { scope = result.nodes[0] }
                 continue
@@ -473,14 +547,34 @@ extension Host {
             }
         case "list-row#":
             let boxes = lists(in: scope)
-            if boxes.count == 1, let k = Int(text), let row = boxes[0].node(at: k - 1) {
+            if boxes.count == 1, let k = Int(text), k >= 1, let row = boxes[0].node(at: k - 1) {
                 materialize(row)
                 nodes.append(row)
             }
-        case "slider#":
-            var sliders: [Node] = []
-            scope.walk { if $0.name == "ui-slider" { sliders.append($0) } }
-            if let k = Int(text), sliders.indices.contains(k - 1) { nodes.append(sliders[k - 1]) }
+        case "dropdown", "dropdown#", "segmented", "segmented#", "slider", "slider#",
+             "progress", "progress#", "image", "image#", "file-button", "file-button#",
+             "drop-zone", "drop-zone#", "list", "list#":
+            let indexed = kind.hasSuffix("#")
+            let control = indexed ? String(kind.dropLast()) : kind
+            let name = "ui-\(control)"
+            scope.walk { n in
+                guard n.name == name || (control == "image" && n.name == "ui-asset-image")
+                    || (control == "list" && n.view is ListBox) else { return }
+                if indexed || text.isEmpty {
+                    nodes.append(n)
+                } else {
+                    let label = control == "file-button" ? n.textContent : n.attrs["label"] ?? ""
+                    if label == text { nodes.append(n) } else { note(label) }
+                }
+            }
+            if indexed {
+                if let k = Int(text), k >= 1, k <= nodes.count {
+                    nodes = [nodes[k - 1]]
+                } else {
+                    candidates = ["\(nodes.count) matching controls"]
+                    nodes = []
+                }
+            }
         case "surface":
             scope.walk { n in
                 guard let s = n.view as? DrawingSurface else { return }
@@ -489,9 +583,9 @@ extension Host {
         case "hover-target#":
             var targets: [Node] = []
             scope.walk { if $0.listeners["hover"] != nil { targets.append($0) } }
-            if let k = Int(text), targets.indices.contains(k - 1) { nodes.append(targets[k - 1]) }
+            if let k = Int(text), k >= 1, k <= targets.count { nodes.append(targets[k - 1]) }
         default:
-            fatal("spec input: unknown locator \(kind)")
+            fatal("spec input: unknown locator \(kind); this host and the macos.roc tool are from different releases")
         }
         return Located(nodes: nodes, candidates: nodes.count == 1 ? [] : candidates, want: text)
     }
@@ -513,9 +607,13 @@ extension Host {
         case let popup as NSPopUpButton: return popup.titleOfSelectedItem ?? ""
         case let control as NSSegmentedControl: return control.selectedSegment >= 0 ? control.label(forSegment: control.selectedSegment) ?? "" : ""
         case let b as NSButton: return b.title
+        case let slider as NSSlider: return Host.sliderText(slider)
         case let f as NSTextField: return f.stringValue
         case let s as NSScrollView where n.name == "ui-text-area": return (s.documentView as? NSTextView)?.string ?? ""
-        case let bar as NSProgressIndicator: return bar.isIndeterminate ? (n.attrs["value"] == "1" ? "busy" : "idle") : "\(Int(bar.doubleValue))/\(Int(bar.maxValue))"
+        case let bar as NSProgressIndicator:
+            if bar.isIndeterminate { return n.attrs["value"] == "1" ? "busy" : "idle" }
+            let progress = Host.progressValues(bar, n)
+            return "\(progress.value)/\(progress.max)"
         default: return n.textContent
         }
     }

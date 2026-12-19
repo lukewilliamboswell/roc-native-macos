@@ -7,10 +7,10 @@
     (expect-visible (text "Added 1 song; 1 file left out."))
     (click (button "Next"))
     (toggle (checkbox "Lyrics"))
-    (files "tests/fixtures/verses.txt")
+    (files (file-button "Add lyrics…") "tests/fixtures/verses.txt")
     (await-work)
     (expect-visible (text "Read the words of verses.txt."))
-    (choose "Queue")
+    (choose (segmented) "Queue")
     (expect-dump (window :width 760 :height 840
                    (vstack :views 1
                      (vstack :views 9

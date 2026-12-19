@@ -46,7 +46,7 @@ target = Star.suite([
 ])
 
 spec_source : U64 -> Str
-spec_source = |steps| "(test \"growth\" (steps\n${Str.repeat("  (expect-visible (button \"Save\"))\n", steps)}))"
+spec_source = |steps| "(test \"growth\" (steps\n${Str.repeat("  (expect-visible (within (drop-zone 2) (file-button \"Save\")))\n", steps)}))"
 
 parsed_source : U64 -> Spec.Parsed
 parsed_source = |steps|

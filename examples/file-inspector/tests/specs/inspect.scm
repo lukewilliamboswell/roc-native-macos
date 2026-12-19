@@ -1,7 +1,7 @@
 ; A picked file is inspected: its size, type, lines and URL.
 (test "inspect"
   (steps
-    (files "tests/fixtures/hello.txt")
+    (files (file-button "Choose Files…") "tests/fixtures/hello.txt")
     (click (button "Inspect"))
     (await-work)
     (expect-dump (window :width _ :height _

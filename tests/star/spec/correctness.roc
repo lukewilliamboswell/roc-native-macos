@@ -7,7 +7,7 @@ import star.Fuzz
 import star.Star
 import tool.Spec
 
-target = Star.suite([parse_text, read_output, lower_fields, update_from_run, report_bounds, portable_projection])
+target = Star.suite([parse_text, locator_forms, read_output, lower_fields, update_from_run, report_bounds, portable_projection])
 
 ## Any text produces a non-empty spec or a diagnostic at a source position.
 parse_text = Fuzz.target_with({
@@ -29,6 +29,58 @@ parse_text = Fuzz.target_with({
 		Fuzz.example({ name: "trailing-form", revision: "1", make: || "(demo \"x\" (steps (reload))) (reload)" }),
 	],
 })
+
+## Each kind's valid forms round-trip, including when either side of within
+## is itself a within. Invalid targets report both their position and usage.
+locator_forms = Fuzz.target_with({
+	name: "spec-locators",
+	generator: Fuzz.map2(Fuzz.str, Fuzz.u64_in(1, 18446744073709551615), |label, index| { label, index }),
+	test: |{ label, index }| {
+		text = quote(label.replace_each("\r", "\n"))
+		name = quote("Label ${label.replace_each("\r", "\n")}")
+		k = index.to_str()
+		for kind in Spec.locator_names {
+			(valid, invalid) = match kind {
+				"within" => (["(within (dropdown 1) (slider))"], [])
+				"button" | "checkbox" | "text" => (["(${kind} ${text})", "(${kind} ${text} ${k})"], ["0", "${name} 0"])
+				"text-field" | "text-area" => (["(${kind})", "(${kind} ${text})"], ["0"])
+				"list-row" => (["(list-row ${text})", "(list-row ${k})"], ["0", "-1", "1.5"])
+				"hover-target" => (["(hover-target ${k})"], ["0", "1.5", name])
+				"surface" => (["(surface ${text})"], ["0"])
+				"image" | "file-button" => (["(${kind})", "(${kind} ${k})", "(${kind} ${name})"], ["0", "-1", "1.5", "\"\""])
+				_ => (["(${kind})", "(${kind} ${k})"], ["0", "-1", "1.5", name])
+			}
+			for form in valid {
+				for source in [form, "(within ${form} (within (list 2) ${form}))", "(within (within (drop-zone 1) ${form}) (progress))"] {
+					match parse_locator(source) {
+						Ok(loc) if parse_locator(Spec.show_loc(loc)) == Ok(loc) => {}
+						_ => crash "locator failed its round trip: ${source}"
+					}
+				}
+			}
+			for args in invalid {
+				form = "(${kind} ${args})"
+				match parse_locator(form) {
+					Err({ pos, message }) if pos.line == 2 and pos.column >= 21 and message.contains("(${kind}") => {}
+					_ => crash "invalid locator did not report the accepted forms: ${form}"
+				}
+			}
+		}
+		Fuzz.keep
+	},
+	show: Str.inspect,
+	examples: [
+		Fuzz.example({ name: "escaped-label", revision: "1", make: || { label: "café 🎵\n\t\"\\", index: 1 } }),
+		Fuzz.example({ name: "largest-index", revision: "1", make: || { label: "", index: 18446744073709551615 } }),
+	],
+})
+
+parse_locator : Str -> Try(Spec.Loc, Spec.Problem)
+parse_locator = |source|
+	match Spec.parse("(test \"locators\" (steps\n  (expect-visible ${source})))")? {
+		{ steps: [{ op: ExpectVisible(loc), .. }], .. } => Ok(loc)
+		_ => crash "expected one locator expectation"
+	}
 
 ## Arbitrary host output is readable, and only a full @done line completes a run.
 read_output = Fuzz.target_with({
@@ -256,8 +308,8 @@ expect {
 
 ## Locator messages handle long flattened paths and keep the final nth selector.
 expect {
-	outer = { kind: "button", text: "X" }
-	locator = List.repeat(outer, 8192).concat([outer, { kind: "nth#", text: "2" }])
+	outer = { kind: "button", target: Named("X") }
+	locator = List.repeat(outer, 8192).append({ kind: "button", target: NamedNth("X", 2) })
 	Spec.show_loc(locator) == "${Str.repeat("(within (button \"X\") ", 8192)}(button \"X\" 2)${Str.repeat(")", 8192)}"
 }
 

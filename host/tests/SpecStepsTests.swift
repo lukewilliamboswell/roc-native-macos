@@ -10,6 +10,19 @@ enum SpecStepsTests {
                       "Expected the escaped tab and empty field.")
             try check(lines[2].k == 9 && lines[2].verb == "reload" && lines[2].fields.isEmpty, "Decoded the wrong fieldless step.")
         },
+        Case("SpecStepsTests.decodesEscapesBeforeCombiningMarks") {
+            let newline = "first\n\u{0301}second"
+            let tab = "first\t\u{0301}second"
+            let encodedNewline = "first\\n\u{0301}second"
+            let encodedTab = "first\\t\u{0301}second"
+            let spec = SpecSteps("roc-spec 1\n1\tfind\t1\tfile-button\t" + encodedNewline + "\t" + encodedTab)
+            try check(spec.lines[0].fields == ["1", "file-button", newline, tab],
+                      "Expected both escaped separators to retain their combining marks.")
+            try check(SpecSteps.escape(newline) == encodedNewline && SpecSteps.escape(tab) == encodedTab,
+                      "Expected observations to escape both separators before their combining marks.")
+            try check(SpecSteps.quote(newline + tab) == "\"" + encodedNewline + encodedTab + "\"",
+                      "Expected quoted dumps to escape both separators before their combining marks.")
+        },
         Case("SpecStepsTests.normalizesPrintedPaths") {
             let path = #"/tmp/my "app""#
             let spec = SpecSteps("roc-spec 1", appDirectory: path)

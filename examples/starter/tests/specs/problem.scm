@@ -3,7 +3,7 @@
 ; attention, and the picture keeps the last valid preset.
 (test "problem"
   (steps
-    (choose "Editor")
+    (choose (segmented) "Editor")
     (click (button "New"))
     (fill (text-area) "{\"version\": 1, \"id\": \"builtin.scope\", \"name\": \"Scope\", \"background\": \"#020A04\", \"layers\": [{\"type\": \"waveform\", \"colors\": [\"#39FF7A\"], \"size\": 1200, \"thickness\": 20, \"opacity\": 100}]}")
     (expect-visible (text "layers[0].size must be between 0 and 1000"))

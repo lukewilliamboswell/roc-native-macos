@@ -8,13 +8,13 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-204 plans: 35 small, 127 medium, 42 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+203 plans: 35 small, 126 medium, 42 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 | Milestone | Plans | S | M | L |
 |---|---|---|---|---|
 | 1. Ground: toolchain, gate, tests, manual | 0 | 0 | 0 | 0 |
 | 2. Organise the host | 0 | 0 | 0 | 0 |
-| 3. Engine 0.10.0, grants, observatory | 34 | 5 | 26 | 3 |
+| 3. Engine 0.10.0, grants, observatory | 33 | 5 | 25 | 3 |
 | 4. Apps and native UI | 73 | 14 | 46 | 13 |
 | 5. Files, desktop and security | 34 | 8 | 22 | 4 |
 | 6. Workers, network and media | 41 | 6 | 23 | 12 |
@@ -41,7 +41,6 @@ The engine upgrade is the one large change everything after it assumes. Grants a
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
 | 31 | [Record ticks and turns to a SQLite capture with ROC_HOST_OBSERVE](observatory/02-capture-ticks-turns.md) | observatory | L | 9 |
-| 32 | [Locate every kind of control in a spec, and aim `choose` and `files` at one](tooling/13-spec-locators-for-every-control.md) | tooling | M | 4 |
 | 33 | [Fire due timers when a spec's clock advances, and run chosen effects live](tooling/14-spec-clock-and-live-effects.md) | tooling | M | 2 |
 | 34 | [Take a screenshot in a spec, and one when a spec fails](tooling/15-spec-screenshots.md) | tooling | M | 1 |
 | 37 | [Install the tool once with `roc install macos` and run it as `roc run macos`](tooling/12-install-the-tool.md) | tooling | M |  |
