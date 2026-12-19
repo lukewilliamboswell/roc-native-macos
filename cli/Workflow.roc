@@ -19,10 +19,10 @@ Workflow := [].{
 	path : Str
 	path = ".github/workflows/release.yml"
 
-	## The Roc nightly the workflow installs: the one this release of the
-	## platform was tested with, or the latest when that is not a nightly.
+	## Install the compiler this release was tested with. A development
+	## bundle has no tested version and leaves the action input empty.
 	nightly : Str -> Str
-	nightly = |roc_version| if (roc_version.starts_with("nightly-")) roc_version else ""
+	nightly = |roc_version| if (roc_version == "development") "" else roc_version
 
 	## The workflow, for the release this copy of the tool belongs to.
 	text : Str
@@ -158,13 +158,13 @@ setup = |nightly_tag|
 	\\      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 	\\        with:
 	\\          persist-credentials: false
-	\\      - uses: lukewilliamboswell/roc-automation/actions/setup-roc-nightly@acc5efdcd929b38e665cd3ae6e694d1c4887f9c7
+	\\      - uses: lukewilliamboswell/roc-automation/actions/setup-roc-nightly@c554614bc0fe370558c10845ba94e9ef355fe11e
 	\\        with:
 	\\          nightly-tag: ${nightly_tag}
 	\\          cache: 'false'
 
-## A release tested with a nightly pins it; otherwise the latest is used.
-expect [Workflow.nightly("nightly-2026-11-14-a87808d"), Workflow.nightly("development"), Workflow.nightly("0.1.0_RC1")] == ["nightly-2026-11-14-a87808d", "", ""]
+## Both released compilers and nightlies pass through to setup-roc-nightly.
+expect [Workflow.nightly("nightly-2026-11-14-a87808d"), Workflow.nightly("development"), Workflow.nightly("0.1.0")] == ["nightly-2026-11-14-a87808d", "", "0.1.0"]
 
 ## The workflow names the release, pins its Roc, passes the secrets in the
 ## environment, pins every action by its SHA, and runs nothing but the tool.
@@ -181,5 +181,8 @@ expect {
 		and !text.contains("run: |")
 }
 
-## Without a nightly to pin, the workflow installs the latest.
+## Every job in a released scaffold installs the same numbered release.
+expect Workflow.for_release("0.0.4", "0.1.0").split_on("\n").keep_if(|line| line == "          nightly-tag: 0.1.0").len() == 3
+
+## A development scaffold leaves selection to the action.
 expect Workflow.for_release("development", "development").contains("          nightly-tag: ''\n")

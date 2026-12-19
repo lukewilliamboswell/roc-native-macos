@@ -12,12 +12,9 @@
 #     blueprint tasks                      # list every task
 #     blueprint update                     # refresh Blueprint.lock
 #
-# Two Roc compilers have two jobs (roc-automation's model): `roc-stable`,
-# pinned below, runs the scripts under scripts/; `roc`, the latest Roc
-# nightly, checks, builds and tests the platform and the examples. `roc` is
-# never pinned: CI installs it with roc-automation's setup-roc-nightly, and a
-# contributor installs a current nightly (or a release such as 0.1.0 RC1) as
-# `roc`, so the environment expects it on PATH.
+# The latest numbered Roc release runs both the scripts (roc-stable) and
+# the gate (roc). A daily report tests published releases with a nightly.
+# To reproduce that report locally, provide roc-nightly on PATH.
 #
 # The host is Swift and links AppKit, so the environment is macOS, and
 # Xcode's `swiftc` comes from the machine. It is Apple silicon only, since
@@ -60,6 +57,7 @@ config = [
 			# is a released roc-automation utility, locked by digest.
 			Programs([
 				roc_stable_program,
+				Fetch("roc", Recipes.roc_release(tooling.compiler)),
 				Fetch("roc-policy", Recipes.file("https://github.com/lukewilliamboswell/roc-automation/releases/download/tools-0.14.0/roc-policy-{system}")),
 			]),
 			# Every bundle the scripts depend on, including dependencies of
@@ -77,7 +75,7 @@ config = [
 			# fingerprints and release files need, `git` lists the tracked files
 			# the checks read, `zip` and `unzip` write and read the examples
 			# archive, and `bash` runs the bench harnesses.
-			Expect(["roc", "bash", "env", "swiftc", "libtool", "nm", "xcodebuild", "curl", "python3", "shasum", "git", "zip", "unzip"]),
+			Expect(["bash", "env", "swiftc", "libtool", "nm", "xcodebuild", "curl", "python3", "shasum", "git", "zip", "unzip"]),
 		],
 	),
 	# The manual (docs/index.adoc) as a website, static Markdown and a PDF,
@@ -103,6 +101,7 @@ config = [
 			Expect(["gh"]),
 		],
 	),
+	Environment("nightly", [Expect(["roc-nightly"])]),
 	Shell("default", [Use("dev")]),
 	# The per-pull-request gate: compiler pins, formatting, the scripts'
 	# tests, the macos.roc tool's tests, the build, `roc test`, every

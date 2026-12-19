@@ -18,7 +18,7 @@ import src/Workflow
 ## arguments, writes step outputs to `$GITHUB_OUTPUT`, and asks GitHub only
 ## through `gh`, which reads `GH_TOKEN`.
 ##
-##     blueprint run workflow -- validate             # release.yml: the version, the nightly, the latest release
+##     blueprint run workflow -- validate             # release.yml: the version, compiler and latest release
 ##     blueprint run workflow -- select               # nightly.yml: the nightly and the release to test
 ##     blueprint run workflow -- download TAG DIR     # nightly.yml: a release's bundle, macos.roc and examples
 ##     blueprint run workflow -- files VERSION DIR    # release.yml: the files a release directory holds
@@ -48,7 +48,7 @@ main! = |raw_args| {
 }
 
 ## The release a run is for: the version (checked against the branch, the
-## tags and the notes), the nightly for the whole run, and the latest final
+## tags and the notes), the pinned compiler, and the latest final
 ## release with its platform bundle's URL, which `release -- bump` compares.
 validate! : () => Try({}, Str)
 validate! = || {
@@ -65,7 +65,11 @@ validate! = || {
 		bundle = Workflow.platform_bundle(names) ? |NotOne(count)| "release ${latest} holds ${count.to_str()} platform bundles, not one"
 		"https://github.com/${repository}/releases/download/${latest}/${bundle}"
 	}
-	output!([("version", chosen.version), ("prerelease", if (chosen.prerelease) "true" else "false"), ("nightly-tag", latest_nightly!()?), ("latest-tag", latest), ("latest-url", url)])
+	compiler = capture!("roc-stable", ["version"])?.trim().drop_prefix("Roc compiler version ")
+	if !Workflow.semver(compiler) or compiler.contains("-") {
+		return Err("Expected a numbered Roc release, got ${compiler}.")
+	}
+	output!([("version", chosen.version), ("prerelease", if (chosen.prerelease) "true" else "false"), ("compiler", compiler), ("latest-tag", latest), ("latest-url", url)])
 }
 
 ## The nightly and the release `nightly.yml` tests, and whether it reports.

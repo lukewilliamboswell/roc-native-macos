@@ -1,5 +1,8 @@
 = roc-native-macos 0.0.4
 
+Install Roc 0.1.0, the release used to build and test the platform.
+The workflow `macos.roc init` writes installs it too.
+
 Download [macos.roc]({launcher-url}) to create an app, or use the
 [platform bundle]({platform-url}) directly. The [examples]({examples-url})
 include each app's source and specs.

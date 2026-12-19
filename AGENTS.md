@@ -8,7 +8,7 @@ are the rules for anyone changing it, a person or an agent. The manual in
 
 ## The gate
 
-`blueprint run check`, with a current Roc nightly on PATH as `roc`, is the
+`blueprint run check`, with Roc 0.1.0 pinned in `Blueprint.roc`, is the
 gate CI runs on `macos-15`: compiler pins, generated files, formatting,
 `expect` tests, the build, every example's and bench harness's specs, the
 build matrix, and the platform bundle driven through `macos.roc` as an

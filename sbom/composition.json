@@ -119,7 +119,7 @@
     {
       "scope": "bundling-compiler",
       "status": "incomplete",
-      "reason": "roc bundle and roc glue run the latest Roc nightly at release time; the release notes name it under Compilers. roc bundle compresses files and adds nothing of its own.",
+      "reason": "roc bundle and roc glue run the pinned Roc release; the release notes name it under Compilers. roc bundle compresses files and adds nothing of its own.",
       "contact": "https://github.com/lukewilliamboswell/roc-native-macos/security"
     }
   ],
@@ -128,6 +128,11 @@
       "input": "program:roc-stable:aarch64-darwin",
       "component": "",
       "reason": "Pinned compiler that runs repository scripts; it does not build the bundle"
+    },
+    {
+      "input": "program:roc:aarch64-darwin",
+      "component": "",
+      "reason": "The pinned package compiler runs glue, build, test and bundle commands. Its executable is not distributed."
     },
     {
       "input": "program:roc-policy:aarch64-darwin",

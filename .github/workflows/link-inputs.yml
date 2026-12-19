@@ -49,23 +49,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  resolve:
-    name: Resolve the Roc nightly
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    outputs:
-      tag: ${{ steps.nightly.outputs.tag }}
-    steps:
-      - id: nightly
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: echo "tag=$(gh api repos/roc-lang/nightlies/releases/latest --jq .tag_name)" >> "$GITHUB_OUTPUT"
-
   build:
     name: Build the stubs twice and link every example against them
-    needs: resolve
     runs-on: macos-15
     timeout-minutes: 60
     permissions:
@@ -76,9 +61,6 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-xcode
       - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@c554614bc0fe370558c10845ba94e9ef355fe11e
-      - uses: lukewilliamboswell/roc-automation/actions/setup-roc-nightly@c554614bc0fe370558c10845ba94e9ef355fe11e
-        with:
-          nightly-tag: ${{ needs.resolve.outputs.tag }}
       # The publisher's exact requested commit, then the stubs twice with
       # identical bytes required, bound to this repository, commit, branch and
       # workflow (scripts/link_inputs.roc -- candidate).
@@ -115,7 +97,7 @@ jobs:
   # only, so the scripts run with roc-stable directly.
   intel:
     name: Link and run every example against the stubs on an Intel Mac
-    needs: [resolve, build]
+    needs: build
     runs-on: macos-15-intel
     timeout-minutes: 60
     permissions:
@@ -126,8 +108,6 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-xcode
       - uses: ./.github/actions/setup-roc-tooling
-        with:
-          nightly-tag: ${{ needs.resolve.outputs.tag }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: link-input-candidate

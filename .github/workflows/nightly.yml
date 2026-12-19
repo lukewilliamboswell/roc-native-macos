@@ -79,21 +79,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@c554614bc0fe370558c10845ba94e9ef355fe11e
-      - uses: lukewilliamboswell/roc-automation/actions/setup-roc-nightly@c554614bc0fe370558c10845ba94e9ef355fe11e
+      - uses: ./.github/actions/setup-roc-tooling
         with:
           nightly-tag: ${{ needs.select.outputs.nightly-tag }}
       - name: Report the compilers
-        run: blueprint run release -- versions
+        run: roc-stable scripts/release.roc -- versions
       - name: Download the release's bundle, macos.roc and examples archive
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE: ${{ needs.select.outputs.release-tag }}
-        run: blueprint run workflow -- download "$RELEASE" build/nightly
+        run: roc-stable scripts/workflow.roc -- download "$RELEASE" build/nightly
       - id: examples
         name: Build every archived example against the release's bundle and run its cases
         continue-on-error: true
-        run: blueprint run release -- test build/nightly
+        run: roc-stable scripts/release.roc -- test build/nightly
       - name: Fail when the release's examples failed
         if: steps.examples.outcome != 'success'
         env:

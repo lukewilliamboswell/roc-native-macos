@@ -8,11 +8,11 @@ Where a plan names a chapter of the manual and [the manual's map](foundation/11-
 
 ## The order
 
-235 plans: 48 small, 139 medium, 48 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+234 plans: 48 small, 138 medium, 48 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 | Milestone | Plans | S | M | L |
 |---|---|---|---|---|
-| 1. Ground: toolchain, gate, tests, manual | 17 | 7 | 8 | 2 |
+| 1. Ground: toolchain, gate, tests, manual | 16 | 7 | 7 | 2 |
 | 2. Organise the host | 10 | 4 | 3 | 3 |
 | 3. Engine 0.10.0, grants, observatory | 38 | 7 | 27 | 4 |
 | 4. Apps and native UI | 73 | 14 | 46 | 13 |
@@ -22,7 +22,7 @@ Where a plan names a chapter of the manual and [the manual's map](foundation/11-
 
 ### 1. Ground: toolchain, gate, tests, manual
 
-Move the gate to Roc 0.1.0 next, then organise the manual so every later issue writes to the chapters it creates. The three test issues (roc-star suites, host unit tests, Quint models) are what almost every other issue depends on.
+Organise the manual so every later issue writes to the chapters it creates. The three test issues (roc-star suites, host unit tests, Quint models) are what almost every other issue depends on.
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
@@ -35,7 +35,6 @@ Move the gate to Roc 0.1.0 next, then organise the manual so every later issue w
 | 8 | [Choose a build profile with `--profile dev`, `size` or `speed`](tooling/09-build-profiles.md) | tooling | M | 1 |
 | 9 | [Check pure Roc with roc-star correctness and performance suites](tooling/01-roc-star-suites.md) | tooling | L | 143 |
 | 10 | [Check host state machines with Quint models in the gate](tooling/03-quint-models.md) | tooling | M | 89 |
-| 11 | [Gate the platform on Roc 0.1.0 and keep the nightly run as a report](foundation/02-gate-on-roc-0-1-0.md) | foundation | M | 6 |
 | 12 | [Move the host's Swift files into directories by concern](host-refactor/03-move-sources-into-directories.md) | host-refactor | S | 5 |
 | 13 | [Run the host's unit tests under Thread Sanitizer and Address Sanitizer](tooling/05-host-tests-under-sanitizers.md) | tooling | S |  |
 | 14 | [Run a spec from standard input, with its output and exit code as the verdict](foundation/07-spec-from-stdin.md) | foundation | M | 1 |

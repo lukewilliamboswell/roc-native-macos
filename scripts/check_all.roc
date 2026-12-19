@@ -36,7 +36,7 @@ import src/Repo
 ##   `SpecRun.roc` are copies of the tool's, and `roc test` on the tool.
 ## - `glue`: the committed glue in host/ is what `glue/SwiftGlue.roc`
 ##   generates with the `roc` on PATH (`scripts/build.roc -- glue --check`).
-## - `build`: `scripts/build.roc`, with the latest nightly as `roc`: the host
+## - `build`: `scripts/build.roc`, with the pinned release as `roc`: the host
 ##   (reused when its fingerprint matches), the linker inputs and every
 ##   example.
 ## - `test`: `roc test` on the platform root and on every example (its
@@ -71,7 +71,7 @@ import src/Repo
 ##   `build`, `test` and (but on an Intel Mac) `fuzz --check` the starter app
 ##   (`scripts/bundle.roc --prebuilt --test`).
 ##
-## The package compiler is the `roc` on PATH: the latest nightly in CI.
+## The package compiler is the `roc` on PATH, pinned by Blueprint.
 main! : List(OsStr) => Try({}, _)
 main! = |raw_args| {
 	args = raw_args.map(OsStr.display)

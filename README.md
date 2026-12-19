@@ -18,9 +18,10 @@ HTML, no web view) and updates only what changed.
 
 ## Getting started
 
-You need Roc as `roc` on your PATH: a current
-[nightly](https://github.com/roc-lang/nightlies/releases) or 0.1.0 RC1. That
-is all, on any system: macOS, Linux or Windows. The platform carries the
+Install [Roc 0.1.0](https://github.com/roc-lang/roc/releases/tag/0.1.0)
+as `roc` on your PATH on macOS, Linux or Windows. We also
+[check compatibility with the latest nightly each day](https://github.com/lukewilliamboswell/roc-native-macos/issues/14).
+The platform carries the
 prebuilt Swift host and its linker inputs, so no Xcode, Swift or Apple SDK is
 involved. The app is universal: it runs on Apple silicon and Intel Macs with
 macOS 15 or later.

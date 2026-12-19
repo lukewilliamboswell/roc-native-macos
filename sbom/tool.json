@@ -92,7 +92,7 @@
     {
       "scope": "release-compiler",
       "status": "incomplete",
-      "reason": "The archive is written by scripts/release.roc on roc-stable and zip, and the tool's package by roc bundle on the latest Roc nightly at release time; the release notes name both compilers under Compilers. Neither adds code of its own.",
+      "reason": "The archive is written by scripts/release.roc on roc-stable and zip, and the tool's package by roc bundle on the pinned Roc release; the release notes name the release under Compilers. Neither adds code of its own.",
       "contact": "https://github.com/lukewilliamboswell/roc-native-macos/security"
     }
   ],
@@ -101,6 +101,11 @@
       "input": "program:roc-stable:aarch64-darwin",
       "component": "",
       "reason": "Pinned compiler that runs repository scripts; it does not build the tool"
+    },
+    {
+      "input": "program:roc:aarch64-darwin",
+      "component": "",
+      "reason": "The pinned package compiler runs glue, build, test and bundle commands. Its executable is not distributed."
     },
     {
       "input": "program:roc-policy:aarch64-darwin",

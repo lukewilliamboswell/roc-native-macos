@@ -9,9 +9,11 @@ xref:ui.adoc#builders[The Ui reference] lists every builder.
 [#get-started]
 == Get started
 
-You need Roc as `roc` on your PATH: a current
-https://github.com/roc-lang/nightlies/releases[nightly] or 0.1.0 RC1, on
-macOS, Linux or Windows. The platform carries the prebuilt Swift host and its
+Install https://github.com/roc-lang/roc/releases/tag/0.1.0[Roc 0.1.0] as
+`roc` on your PATH on macOS, Linux or Windows. The
+https://github.com/lukewilliamboswell/roc-native-macos/issues/14[nightly compatibility report]
+checks the latest Roc nightly each day.
+The platform carries the prebuilt Swift host and its
 linker inputs. The app is universal by default: it runs on Apple silicon and
 Intel Macs with macOS 15 or later.
 
@@ -542,7 +544,7 @@ asks you to restart `roc macos.roc dev`. A reload keeps the old state's memory
 rather than release it with code that may describe it differently, which is
 harmless while you develop. *Reload* appears only in a bare program, such as
 the one `roc src/main.roc` runs, never in an `.app`.
-Compilers:: Roc 0.1.0 RC1 and current nightlies. `roc --opt=interpreter
+Compiler:: Use Roc 0.1.0. `roc --opt=interpreter
 src/main.roc` runs the app too, but only the default development backend hot
 reloads.
 
@@ -1253,8 +1255,8 @@ tags or to a reviewer's approval:
 
 With only the first two, the app is signed but not notarized; some of the
 notary secrets without the rest is refused. The workflow installs the Roc
-nightly the platform release was tested with; every action is pinned by its
-full commit SHA, the
+release the platform was tested with. Every action is pinned by its
+full commit SHA. The
 jobs that see the secrets have a read-only token, and the one job that
 writes the release sees no secret. "Run workflow" on the Actions tab
 packages a version you give as a workflow artifact, and publishes nothing.

@@ -18,7 +18,7 @@ import cli.Stdout
 ##
 ## It builds the platform's host for this Mac first when it is not built
 ## (`scripts/build.roc -- --platform`), and runs the `roc` on PATH, the
-## nightly the platform is developed with. With no name, or a name that is
+## release pinned by Blueprint. With no name, or a name that is
 ## not an example, it lists the examples.
 main! : List(OsStr) => Try({}, _)
 main! = |raw| {
