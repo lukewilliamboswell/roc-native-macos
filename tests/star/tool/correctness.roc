@@ -6,12 +6,13 @@ app [target] {
 import star.Fuzz
 import star.Star
 import tool.Command
+import tool.InfoPlist
 import tool.Meta
 import tool.PlatformOverride
 import tool.Universal
 import tool.Variant
 
-target = Star.suite([command_arguments, test_arguments, metadata_text, metadata_inputs, merge_programs, variant_names, variant_plans, variant_paths, platform_replacements])
+target = Star.suite([command_arguments, test_arguments, metadata_text, metadata_inputs, info_plist, merge_programs, variant_names, variant_plans, variant_paths, platform_replacements])
 
 ## Exercise both arbitrary argument vectors and arbitrary tails of known commands and options.
 command_arguments = Fuzz.target_with({
@@ -138,6 +139,47 @@ valid_meta_result = |text|
 ## Text escapes are decoded before assigning a field or checking for duplication.
 expect Meta.from_json("{\"name\": \"\\uD834\\uDD1E\"}") == Ok({ ..Meta.none, name: "𝄞" })
 	and Meta.from_json("{\"name\": \"first\", \"\\u006Eame\": \"second\"}") == Err(MetaDuplicate("name"))
+
+## Generate names and copyright text from independently escaped XML fragments.
+info_plist = Fuzz.target_with({
+	name: "info-plist",
+	generator: Fuzz.map2(Fuzz.list(Fuzz.u8, 48), Fuzz.list(Fuzz.u8, 48), |name, copyright| { name, copyright }),
+	test: |{ name, copyright }| {
+		(display_name, escaped_name) = plist_text(name)
+		(copyright_line, escaped_copyright) = plist_text(copyright)
+		meta = { ..Meta.resolve(Meta.none, "counter"), name: display_name, copyright: copyright_line }
+		options = { meta, executable: "counter", icon: Bool.False, dev_vars: AllowDevVariables }
+		development = InfoPlist.write(options)
+		distribution = InfoPlist.write({ ..options, dev_vars: IgnoreDevVariables })
+		marker = "\t<key>RocDevelopmentVariables</key><true/>\n"
+		if development.split_on(marker).len() == 2
+			and !distribution.contains("<key>RocDevelopmentVariables</key>")
+			and development.replace_each(marker, "") == distribution
+			and distribution.contains("<key>CFBundleName</key><string>${escaped_name}</string>")
+			and distribution.contains("<key>CFBundleDisplayName</key><string>${escaped_name}</string>")
+			and distribution.contains("<key>NSHumanReadableCopyright</key><string>${escaped_copyright}</string>") {
+			Fuzz.keep
+		} else {
+			crash "The development plist marker or XML metadata text was wrong"
+		}
+	},
+	show: Str.inspect,
+	examples: [
+		Fuzz.example({ name: "xml-and-unicode", revision: "1", make: || { name: [1, 2, 3, 4, 5, 6], copyright: [6, 5, 4, 3, 2, 1] } }),
+	],
+})
+
+plist_text : List(U8) -> (Str, Str)
+plist_text = |indices| {
+	fragments = [("roc", "roc"), ("&", "&amp;"), ("<", "&lt;"), (">", "&gt;"), ("\"", "\""), ("'", "'"), ("©🎵", "©🎵")]
+	indices.fold(
+		(" ", " "),
+		|(text, escaped), n| {
+			(literal, xml) = fragments.get(n.to_u64() % fragments.len()) ?? ("", "")
+			(text.concat(literal), escaped.concat(xml))
+		},
+	)
+}
 
 ## Build and test --check agree on file validation even when build overrides a field.
 metadata_inputs = Fuzz.target_with({

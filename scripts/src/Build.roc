@@ -931,6 +931,7 @@ Build := [].{
 			"<key>CFBundleVersion</key><string>${meta.build}</string>",
 			"<key>NSPrincipalClass</key><string>NSApplication</string>",
 			"<key>NSHighResolutionCapable</key><true/>",
+			"<key>RocDevelopmentVariables</key><true/>",
 			"<key>LSMinimumSystemVersion</key><string>${meta.minimum_macos}</string>",
 		]
 		icon_line = if (icon) ["<key>CFBundleIconFile</key><string>AppIcon</string>"] else []
@@ -1021,7 +1022,11 @@ expect Build.hosts_fingerprint_text([(x64, "ab"), ({ ..x64, roc: "arm64mac" }, "
 expect Build.info_plist(Meta.resolve({ ..Meta.none, id: "dev.roc.native.counter" }, "counter"), "counter", Bool.False).contains("<key>LSMinimumSystemVersion</key><string>15.0</string>\n")
 
 expect Build.info_plist(Meta.resolve({ ..Meta.none, id: "dev.roc.native.counter" }, "counter"), "counter", Bool.False).contains("<key>CFBundleIdentifier</key><string>dev.roc.native.counter</string>\n") and !Build.info_plist(Meta.resolve({ ..Meta.none, id: "dev.roc.native.counter" }, "counter"), "counter", Bool.False).contains("CFBundleIconFile")
-expect Build.info_plist(Meta.resolve(Meta.none, "about"), "about", Bool.True).contains("<key>CFBundleIconFile</key><string>AppIcon</string>\n</dict>\n</plist>\n")
+expect {
+	plist = Build.info_plist(Meta.resolve(Meta.none, "about"), "about", Bool.True)
+	plist.contains("<key>CFBundleIconFile</key><string>AppIcon</string>\n</dict>\n</plist>\n")
+		and plist.contains("<key>RocDevelopmentVariables</key><true/>\n")
+}
 
 expect Build.swiftc_args(x64, [], Bool.False).contains("-fno-objc-msgsend-selector-stubs")
 expect Build.swiftc_args(x64, [], Bool.False).take_last(3) == ["-swift-version", "6", "-warnings-as-errors"]

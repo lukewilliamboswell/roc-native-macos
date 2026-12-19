@@ -212,6 +212,12 @@ not clash with another tool's `app.json`.
 The platform reads these when the app starts. Set them on the command line,
 as in `ROC_APPEARANCE=dark roc macos.roc run`.
 
+Bare executables, bundles from `build` or `run`, and ad hoc packages read
+these host development variables. `package --sign` and `package --notarize`
+disable them and ignore `--spec DIR`. If a launcher passes `--spec` or sets
+the former `ROC_SPEC` variable, the distribution build prints one notice on
+standard error and opens normally.
+
 [cols="1,3",options="header"]
 |===
 | Variable | Effect

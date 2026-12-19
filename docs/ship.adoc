@@ -73,6 +73,10 @@ year), and two things from it:
   key with the Developer role. Note its Issuer ID and Key ID, and download
   its `AuthKey_<id>.p8` file, which Apple offers only once.
 
+Before signing, run a spec on the executable inside the ad hoc package.
+Packaging with `--sign` or `--notarize` disables the host's spec driver and
+development variables in the app you ship.
+
 `package --sign` signs the app with the certificate, with the hardened
 runtime and a secure timestamp. `package --notarize` also signs it, sends
 the zip to Apple's notary service, waits for its answer (usually a few

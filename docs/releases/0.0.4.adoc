@@ -66,6 +66,9 @@ A development reload no longer uses up file-handle slots.
 uses another platform for that invocation. On `init`, it writes the
 specified platform into the new app's header.
 
+An app packaged with `--sign` or `--notarize` ignores the host's `ROC_*`
+variables and `--spec`.
+
 == For contributors
 
 Building the platform from source needs Zig 0.17.1.

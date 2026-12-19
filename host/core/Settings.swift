@@ -24,9 +24,38 @@ struct Settings: Sendable {
     static var poisonAllocations: Bool { installed!.value.poisonAllocations }
     static var countAllocations: Bool { installed!.value.countAllocations }
 
-    @MainActor static func start(spec: Bool = false, allowsAlerts: Bool = true) {
+    static func isApplicationBundle(bundlePath: String, infoDictionary: [String: Any]?) -> Bool {
+        bundlePath.lowercased().hasSuffix(".app") || infoDictionary?["CFBundlePackageType"] as? String == "APPL"
+    }
+
+    static func allowsDevelopmentVariables(bundlePath: String, infoDictionary: [String: Any]?) -> Bool {
+        if !isApplicationBundle(bundlePath: bundlePath, infoDictionary: infoDictionary) { return true }
+        // A Bool cast also accepts NSNumber integers. Compare with the bridged plist boolean itself.
+        return (infoDictionary?["RocDevelopmentVariables"] as? NSNumber) === NSNumber(value: true)
+    }
+
+    /// Only the host consumes these inputs. App-declared environment and TMPDIR still use the process environment.
+    static func launchOptions(bundlePath: String, infoDictionary: [String: Any]?,
+                              environment: [String: String], arguments: [String])
+        -> (environment: [String: String], arguments: [String], warning: String?) {
+        if allowsDevelopmentVariables(bundlePath: bundlePath, infoDictionary: infoDictionary) {
+            return (environment, arguments, nil)
+        }
+        let warning: String?
+        if environment["ROC_SPEC"] != nil {
+            warning = "ROC_SPEC is ignored in an app signed for distribution"
+        } else if arguments.contains("--spec") {
+            warning = "--spec is ignored in an app signed for distribution"
+        } else {
+            warning = nil
+        }
+        return ([:], [], warning)
+    }
+
+    @MainActor static func start(environment: [String: String] = ProcessInfo.processInfo.environment,
+                                 spec: Bool = false, allowsAlerts: Bool = true) {
         precondition(installed == nil)
-        installed = Installed(Settings(environment: ProcessInfo.processInfo.environment,
+        installed = Installed(Settings(environment: environment,
                                        spec: spec, allowsAlerts: allowsAlerts))
     }
 

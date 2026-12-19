@@ -5,9 +5,15 @@ import AppKit
 struct Main {
     static func main() {
         Bench.launched = Bench.now()
-        let arguments = Array(CommandLine.arguments.dropFirst())
-        Settings.start(spec: !arguments.isEmpty)
-        let spec = SpecSteps.launch(arguments)
+        let options = Settings.launchOptions(bundlePath: Bundle.main.bundlePath,
+                                             infoDictionary: Bundle.main.infoDictionary,
+                                             environment: ProcessInfo.processInfo.environment,
+                                             arguments: Array(CommandLine.arguments.dropFirst()))
+        if let warning = options.warning {
+            fputs("roc-native-macos: \(warning)\n", __stderrp)
+        }
+        Settings.start(environment: options.environment, spec: !options.arguments.isEmpty)
+        let spec = SpecSteps.launch(options.arguments)
         registerWorkers()
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)

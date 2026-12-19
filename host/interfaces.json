@@ -2795,6 +2795,10 @@
           "evidence": "the Objective-C class NSHTTPURLResponse (https://developer.apple.com/documentation/foundation/nshttpurlresponse)"
         },
         {
+          "name": "_OBJC_CLASS_$_NSNumber",
+          "evidence": "the Objective-C class NSNumber (https://developer.apple.com/documentation/foundation/nsnumber), used by host/core/Settings.swift to identify the plist boolean true by identity"
+        },
+        {
           "name": "_OBJC_CLASS_$_NSOperationQueue",
           "evidence": "the Objective-C class NSOperationQueue (https://developer.apple.com/documentation/foundation/nsoperationqueue)"
         },

@@ -8,6 +8,7 @@ import cli.System
 import BuildProfile
 import Command
 import Icon
+import InfoPlist
 import Meta
 import PlatformOverride
 import Universal
@@ -257,7 +258,7 @@ App := [].{
 	## Build and publish `<name>.app`, universal or for one Mac.
 	build! : Command.Built, VariantFiles.Selection => Try({}, _)
 	build! = |chosen, selection| {
-		built = App.make_bundle!(chosen, selection)?
+		built = App.make_bundle!(chosen, selection, AllowDevVariables)?
 		result = App.publish!(built, selection, Move)
 		App.clean_stage!(selection)
 		result
@@ -265,20 +266,20 @@ App := [].{
 
 	## Configured builds keep their bundle private until the caller finishes
 	## launching or packaging it, even if another command publishes its own.
-	make_bundle! : Command.Built, VariantFiles.Selection => Try(Bundle, _)
-	make_bundle! = |chosen, selection| {
+	make_bundle! : Command.Built, VariantFiles.Selection, InfoPlist.DevelopmentVariables => Try(Bundle, _)
+	make_bundle! = |chosen, selection, dev_vars| {
 		Meta.check(chosen.fields, Flag)?
 		inputs = App.validate_app_inputs!()?
 		App.prepare_stage!(selection)?
-		result = App.bundle!(chosen, inputs, selection)
+		result = App.bundle!(chosen, inputs, selection, dev_vars)
 		if result.is_err() {
 			App.clean_stage!(selection)
 		}
 		result
 	}
 
-	bundle! : Command.Built, { fields : Meta.Fields, icon : Icon.Checked }, VariantFiles.Selection => Try(Bundle, _)
-	bundle! = |{ fields: flags, how, profile, override, .. }, { fields, icon }, selection| {
+	bundle! : Command.Built, { fields : Meta.Fields, icon : Icon.Checked }, VariantFiles.Selection, InfoPlist.DevelopmentVariables => Try(Bundle, _)
+	bundle! = |{ fields: flags, how, profile, override, .. }, { fields, icon }, selection, dev_vars| {
 		entry = App.entry!()?
 		replacements = App.replacement_args!(entry, override)?
 		{ name, program } = App.compile!(entry, { how, profile }, replacements, selection)?
@@ -299,7 +300,7 @@ App := [].{
 			}
 			NoIcon => Bool.False
 		}
-		Path.write_utf8!(Path.utf8("${path}/Contents/Info.plist"), App.info_plist(meta, name, has_icon))?
+		Path.write_utf8!(Path.utf8("${path}/Contents/Info.plist"), App.info_plist({ meta, executable: name, icon: has_icon, dev_vars }))?
 		Stdout.line!("Built ${bundle}: ${meta.name} ${meta.release} (${meta.id}), for ${App.built_for(how)} with macOS ${meta.minimum_macos} or later.")?
 		Ok({ bundle, path, name, meta })
 	}
@@ -339,7 +340,7 @@ App := [].{
 	## Publish the bundle and run this build's program until the app quits.
 	run! : Command.Built, VariantFiles.Selection => Try({}, _)
 	run! = |chosen, selection| {
-		built = App.make_bundle!(chosen, selection)?
+		built = App.make_bundle!(chosen, selection, AllowDevVariables)?
 		outcome = App.run_bundle!(chosen.how, built, selection)
 		App.clean_stage!(selection)
 		outcome
@@ -446,41 +447,8 @@ App := [].{
 		if (name.is_empty() or name.to_utf8().all(|b| b == '-')) "app" else name
 	}
 
-	## The app's `Info.plist`, for the program `executable`. With an icon,
-	## `CFBundleIconFile` names it; a copyright and a category are written
-	## only when given. `LSMinimumSystemVersion` is by default the `minos`
-	## Roc's linker writes.
-	info_plist : Meta.Resolved, Str, Bool -> Str
-	info_plist = |meta, executable, icon| {
-		optional = [
-			("NSHumanReadableCopyright", meta.copyright),
-			("LSApplicationCategoryType", meta.category),
-			("CFBundleIconFile", if (icon) Icon.bundled.drop_suffix(".icns") else ""),
-		]
-		extra = optional.keep_if(|(_, value)| !value.is_empty()).map(|(key, value)| "\t<key>${key}</key><string>${App.escape(value)}</string>\n")
-		\\<?xml version="1.0" encoding="UTF-8"?>
-		\\<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-		\\<plist version="1.0">
-		\\<dict>
-		\\	<key>CFBundleIdentifier</key><string>${meta.id}</string>
-		\\	<key>CFBundleName</key><string>${App.escape(meta.name)}</string>
-		\\	<key>CFBundleDisplayName</key><string>${App.escape(meta.name)}</string>
-		\\	<key>CFBundleExecutable</key><string>${executable}</string>
-		\\	<key>CFBundlePackageType</key><string>APPL</string>
-		\\	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-		\\	<key>CFBundleShortVersionString</key><string>${meta.version}</string>
-		\\	<key>CFBundleVersion</key><string>${meta.build}</string>
-		\\	<key>NSPrincipalClass</key><string>NSApplication</string>
-		\\	<key>NSHighResolutionCapable</key><true/>
-		\\	<key>LSMinimumSystemVersion</key><string>${meta.minimum_macos}</string>
-		\\${Str.join_with(extra, "")}</dict>
-		\\</plist>
-		\\
-	}
-
-	## Text as XML character data.
-	escape : Str -> Str
-	escape = |text| text.replace_each("&", "&amp;").replace_each("<", "&lt;").replace_each(">", "&gt;")
+	info_plist : InfoPlist.Options -> Str
+	info_plist = InfoPlist.write
 }
 
 Publication : { source : Path.Path, destination : Path.Path, backup : Path.Path, kind : [AppDirectory, ArchiveFile] }
@@ -578,13 +546,14 @@ expect [App.last_part("/Users/me/counter"), App.last_part("C:\\Users\\me\\counte
 
 ## Without metadata the plist has the defaults, and no optional keys.
 expect {
-	text = App.info_plist({ ..Meta.resolve(Meta.none, "counter"), name: "Tom & Jerry" }, "counter", Bool.False)
+	text = App.info_plist({ meta: { ..Meta.resolve(Meta.none, "counter"), name: "Tom & Jerry" }, executable: "counter", icon: Bool.False, dev_vars: IgnoreDevVariables })
 	text.contains("<key>CFBundleIdentifier</key><string>com.example.counter</string>")
 		and text.contains("<key>CFBundleName</key><string>Tom &amp; Jerry</string>")
 		and text.contains("<key>CFBundleExecutable</key><string>counter</string>")
 		and text.contains("<key>CFBundleShortVersionString</key><string>0.1</string>")
 		and text.contains("<key>CFBundleVersion</key><string>0.1</string>")
 		and text.contains("<key>LSMinimumSystemVersion</key><string>15.0</string>")
+		and !text.contains("RocDevelopmentVariables")
 		and !text.contains("CFBundleIconFile")
 		and !text.contains("NSHumanReadableCopyright")
 }
@@ -593,10 +562,11 @@ expect {
 ## copyright and a category are written when given.
 expect {
 	meta = { ..Meta.resolve(Meta.none, "about"), version: "1.2.0", build: "7", copyright: "© 2026 <Jane>", category: "public.app-category.utilities" }
-	text = App.info_plist(meta, "about", Bool.True)
+	text = App.info_plist({ meta, executable: "about", icon: Bool.True, dev_vars: AllowDevVariables })
 	text.contains("\t<key>NSHumanReadableCopyright</key><string>© 2026 &lt;Jane&gt;</string>\n\t<key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>\n\t<key>CFBundleIconFile</key><string>AppIcon</string>\n</dict>")
 		and text.contains("<key>CFBundleShortVersionString</key><string>1.2.0</string>")
 		and text.contains("<key>CFBundleVersion</key><string>7</string>")
+		and text.contains("\t<key>RocDevelopmentVariables</key><true/>\n")
 }
 
 ## `dev` runs `roc ../src/main.roc` from `.macos/`, so Roc's `.zig-cache/`

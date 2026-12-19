@@ -113,9 +113,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc func reloadEngine(_ sender: Any?) { reload() }
 
-    /// Whether this program offers Reload: a bare program (a development
-    /// build, or `roc main.roc`'s), not an app bundle a person was given.
-    static var reloads: Bool { !Bundle.main.bundlePath.hasSuffix(".app") }
+    /// Bare development executables offer Reload.
+    static var reloads: Bool {
+        let bundle = Bundle.main
+        return !Settings.isApplicationBundle(bundlePath: bundle.bundlePath, infoDictionary: bundle.infoDictionary)
+    }
 }
 
 extension Host {

@@ -14,6 +14,7 @@ import cli.Stdout
 import src/Bundle
 import src/Release
 import src/Repo
+import src/Spec
 import src/SpecRun
 
 ## The `bundle` task: the platform bundle an app author's header names.
@@ -43,7 +44,8 @@ import src/SpecRun
 ## checks that the two zips are
 ## the same bytes, hold the sealed bundle with each entry's Unix mode, and
 ## extract with `ditto` to an app whose seal verifies and whose program runs
-## a spec; `actionlint`, when it is on PATH, lints the release
+## a spec. A copy with the development marker removed must ignore the spec.
+## `actionlint`, when it is on PATH, lints the release
 ## workflow `init` wrote. Then it builds and
 ## tests an app with assets, `tests/apps/assets` with its `assets/` and
 ## specs, through the tool, checks that its bundle holds the assets
@@ -331,11 +333,51 @@ package_app! = |dir| {
 	spec = "tests/specs/${Bundle.package_case}.scm"
 	note!("RUN the extracted my-app.app/Contents/MacOS/my-app with ${spec}")
 	passes!({ program: "${extracted_app}/Contents/MacOS/my-app", dir: app_dir, spec, update: Bool.False, bounds: Judged, metrics: Bool.False, args: [], env: [] }, "the extracted my-app.app's program")?
+	locked_app!({ dir, app_dir, extracted_app, plist, spec })?
 	workflow = "${app_dir}/.github/workflows/release.yml"
 	if Cmd.check_available!("actionlint") {
 		step!(Cmd.new("actionlint").args([OsStr.from_str(workflow)]), "actionlint my-app/.github/workflows/release.yml") ? |_| "actionlint found problems in the workflow init writes"
 	} else {
 		note!("bundle: actionlint is not on PATH, so the workflow init writes was not linted")
+	}
+	Ok({})
+}
+
+## Remove the development marker from a copy, then try the same spec.
+locked_app! : { dir : Str, app_dir : Str, extracted_app : Str, plist : Str, spec : Str } => Try({}, Str)
+locked_app! = |{ dir, app_dir, extracted_app, plist, spec }| {
+	marker = "\t<key>RocDevelopmentVariables</key><true/>\n"
+	if plist.split_on(marker).len() != 2 {
+		return Err("the ad hoc package does not have exactly one development marker")
+	}
+	locked = "${dir}/locked.app"
+	Path.copy_dir!(Path.utf8(extracted_app), Path.utf8(locked)) ? |_| "could not copy the sealed app for the distribution check"
+	Path.write_utf8!(Path.utf8("${locked}/Contents/Info.plist"), plist.replace_each(marker, "")) ? |_| "could not remove the development marker"
+	source = Path.read_utf8!(Path.utf8("${app_dir}/${spec}")) ? |_| "could not read the distribution check's spec"
+	parsed = Spec.parse(source) ? |_| "could not parse the distribution check's spec"
+	probe =
+		\\import subprocess
+		\\import sys
+		\\
+		\\steps = sys.stdin.buffer.read()
+		\\warning = b"roc-native-macos: ROC_SPEC is ignored in an app signed for distribution"
+		\\try:
+		\\    result = subprocess.run([sys.argv[1], "--spec", "."], input=steps, capture_output=True, timeout=10)
+		\\except subprocess.TimeoutExpired as result:
+		\\    if (result.stderr or b"").splitlines().count(warning) != 1 or b"@done" in (result.stdout or b""):
+		\\        sys.exit(f"unexpected output from the locked app: {result.stderr!r} {result.stdout!r}")
+		\\else:
+		\\    sys.exit(f"the locked app exited {result.returncode}: {result.stderr!r} {result.stdout!r}")
+	command = Cmd.new("python3")
+		.args(["-I", "-c", probe, "${locked}/Contents/MacOS/my-app"].map(OsStr.from_str))
+		.cwd(Path.utf8(app_dir))
+		.env("ROC_SPEC", "")
+		.stdin(Bytes(Spec.lower(parsed).to_utf8()))
+		.timeout(Duration.seconds(15))
+	note!("RUN the locked app with ROC_SPEC and --spec")
+	result = command.run!() ? |error| "could not run the locked app check: ${Str.inspect(error)}"
+	if result.status != Exited(0) {
+		return Err("the locked app check failed: ${Str.from_utf8_lossy(result.stderr_bytes)}")
 	}
 	Ok({})
 }

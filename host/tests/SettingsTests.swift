@@ -3,6 +3,67 @@ import Foundation
 @MainActor
 enum SettingsTests {
     static let cases: [Case] = [
+        Case("SettingsTests.developmentVariablePolicy") {
+            let key = "RocDevelopmentVariables"
+            for (path, info, expected): (String, [String: Any]?, Bool) in [
+                ("/tmp/program", nil, true), ("/tmp/program", [key: true], true),
+                ("/tmp/Example.app", nil, false), ("/tmp/Example.app", [key: true], true),
+                ("/tmp/Example.APP", nil, false), ("/tmp/Example.App", [key: true], true),
+                ("/tmp/Renamed", ["CFBundlePackageType": "APPL"], false),
+                ("/tmp/Renamed", ["CFBundlePackageType": "APPL", key: true], true),
+                ("/tmp/Bare", ["CFBundlePackageType": "BNDL"], true),
+                ("/tmp/Example.app", [:], false), ("/tmp/Example.app", [key: false], false),
+                ("/tmp/Example.app", [key: NSNumber(value: true)], true),
+            ] {
+                try check(Settings.allowsDevelopmentVariables(bundlePath: path, infoDictionary: info) == expected,
+                          "Development variables used the wrong policy for \(path) with \(String(describing: info)).")
+            }
+            for (xml, expected) in [
+                ("<true/>", true), ("<false/>", false), ("<integer>0</integer>", false),
+                ("<integer>1</integer>", false), ("<real>1.0</real>", false), ("<string>true</string>", false),
+            ] {
+                let plist = "<plist version=\"1.0\"><dict><key>\(key)</key>\(xml)</dict></plist>"
+                let info = try PropertyListSerialization.propertyList(from: Data(plist.utf8), format: nil) as? [String: Any]
+                try check(Settings.allowsDevelopmentVariables(bundlePath: "/tmp/Example.app", infoDictionary: info) == expected,
+                          "Development variables accepted the wrong plist value \(xml).")
+            }
+        },
+        Case("SettingsTests.filteredLaunchOptions") {
+            let key = "RocDevelopmentVariables"
+            let environment = [
+                "ROC_SPEC": "", "ROC_TRACE": "1", "ROC_STORAGE_SUITE": "foreign", "ROC_SAVE_DIR": "/tmp",
+                "ROC_HOST_OBSERVE": "full,to=/tmp/capture.sqlite", "ROC_ENV_APP": "declared", "TMPDIR": "/tmp",
+            ]
+            let arguments = ["--host-observe=full,to=/tmp/capture.sqlite", "--spec", "fixtures"]
+            for (path, info): (String, [String: Any]?) in [("/tmp/program", nil), ("/tmp/Example.app", [key: true])] {
+                let launch = Settings.launchOptions(bundlePath: path, infoDictionary: info,
+                                                    environment: environment, arguments: arguments)
+                try check(launch.environment == environment && launch.arguments == arguments && launch.warning == nil,
+                          "A development launch lost its options.")
+            }
+            let locked = Settings.launchOptions(bundlePath: "/tmp/Example.app", infoDictionary: nil,
+                                                 environment: environment, arguments: arguments)
+            try check(locked.environment.isEmpty && locked.arguments.isEmpty,
+                      "A locked launch did not supply the empty environment and arguments to the host.")
+            try check(locked.warning == "ROC_SPEC is ignored in an app signed for distribution",
+                      "The attempted spec did not yield one warning.")
+            let settings = Settings(environment: locked.environment, spec: !locked.arguments.isEmpty)
+            try check(!settings.trace && settings.storage == .standard && settings.saves == .panel
+                      && settings.screen == .live, "A locked launch did not use the live defaults.")
+
+            let legacy = Settings.launchOptions(bundlePath: "/tmp/Example.app", infoDictionary: nil,
+                                                 environment: ["ROC_SPEC": ""], arguments: [])
+            try check(legacy.environment.isEmpty && legacy.warning == locked.warning,
+                      "The legacy variable on its own did not yield the distribution warning.")
+            let spec = Settings.launchOptions(bundlePath: "/tmp/Example.app", infoDictionary: nil,
+                                               environment: [:], arguments: ["--spec", "fixtures"])
+            try check(spec.arguments.isEmpty && spec.warning == "--spec is ignored in an app signed for distribution",
+                      "An attempted spec over stdin did not yield one warning.")
+            let observe = Settings.launchOptions(bundlePath: "/tmp/Example.app", infoDictionary: nil,
+                                                  environment: ["ROC_HOST_OBSERVE": "full"], arguments: [arguments[0]])
+            try check(observe.environment.isEmpty && observe.arguments.isEmpty && observe.warning == nil,
+                      "A locked launch did not silently ignore observation options.")
+        },
         Case("SettingsTests.liveDefaults") {
             let settings = Settings(environment: [:], activeProcessorCount: 4)
             try check(!settings.trace && !settings.bench && !settings.poisonAllocations && !settings.countAllocations,

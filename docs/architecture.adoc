@@ -296,10 +296,23 @@ The new engine mounts in the same window with a fresh page and an empty
 64-slot handle table. The abandoned engine never runs again, since a hot
 reload can change the layout of the store it would have to release.
 
-An app launched with `--spec DIR` enters that directory before mounting
-the page and reads its lowered steps from standard input. On the main
-thread, the driver applies the steps to the AppKit controls and emits
-tagged observations with the app path written as `<app>`. It flushes
+At launch, `Main` filters the process environment and arguments for
+`Settings` on the main thread. The host identifies app bundles by an
+`.app` suffix regardless of case or by `CFBundlePackageType` of `APPL`
+in `Info.plist`. In these bundles, host development options require
+`RocDevelopmentVariables` to be a boolean true. The tool includes this
+key in development builds and ad hoc packages and omits it before
+signing for distribution. The same bundle classification leaves Reload
+available to bare executables. macOS grants a signed app access based on
+its identity. The lock prevents a launcher from using the host's spec
+driver or development overrides with that access. Only `Settings` reads
+host development variables. This filtering leaves the process's
+environment intact.
+
+A development executable launched with `--spec DIR` enters that directory
+before mounting the page and reads its lowered steps from standard input.
+On the main thread, the driver applies the steps to the AppKit controls
+and emits tagged observations with the app path written as `<app>`. It flushes
 standard output at the end and returns a status for completion or a failed
 step. The tool judges the observations against the spec.
 

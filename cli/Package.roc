@@ -7,6 +7,7 @@ import cli.System
 import App
 import BuildProfile
 import Command
+import InfoPlist
 import Meta
 import Sign
 import VariantFiles
@@ -60,11 +61,11 @@ Package := [].{
 	## Build, sign and zip the app, and give the zip's path and metadata.
 	run! : Options, Environment, VariantFiles.Selection => Try({ zip : Str, meta : Meta.Resolved }, _)
 	run! = |options, environment, selection| {
-		developer = options.sign or options.notarize
+		dev_vars = Package.development_variables(options.sign, options.notarize)
 		# Everything that needs no build is decided first, so that a missing
 		# credential is reported before a long build.
 		here = here!(environment)
-		choice = Sign.choose(here, developer)?
+		choice = Sign.choose(here, dev_vars == IgnoreDevVariables)?
 		notary = if (options.notarize) Ok(notary_key!(environment)?) else Err(NotAsked)
 		match (choice, notary) {
 			(Seal(Keychain(_)), Ok(_)) if !Cmd.check_available!("xcrun") => return Err(NotaryToolMissing)
@@ -87,12 +88,16 @@ Package := [].{
 			"" => Archive.default_time
 			text => U64.from_str(text) ? |_| BadSourceDateEpoch(text)
 		}
-		built = App.make_bundle!({ fields: options.fields, how: options.how, profile: options.profile, config: options.config, override: options.override }, selection)?
+		built = App.make_bundle!({ fields: options.fields, how: options.how, profile: options.profile, config: options.config, override: options.override }, selection, dev_vars)?
 		completed = package_bundle!(built, selection, options, { here, choice, notary, password, seconds, rcodesign: environment.rcodesign })
 		Package.forget_secrets!()
 		App.clean_stage!(selection)
 		completed
 	}
+
+	## Set the launch policy before sealing the bundle.
+	development_variables : Bool, Bool -> InfoPlist.DevelopmentVariables
+	development_variables = |sign, notarize| if (sign or notarize) IgnoreDevVariables else AllowDevVariables
 
 	## The zip's name: the app's name and version, and for a build for one
 	## Mac (`--target`) its target, so the two never share a name.
@@ -352,3 +357,11 @@ expect {
 
 ## A universal zip is named for the app and version; one Mac's names its target too.
 expect [Package.zip_name("My App", "1.0.0-rc.1", Universal), Package.zip_name("My App", "1.2.0", Native("x64mac"))] == ["My-App-1.0.0-rc.1.zip", "My-App-1.2.0-x64mac.zip"]
+
+## Only packages sealed ad hoc retain the host's development options.
+expect {
+	Package.development_variables(Bool.False, Bool.False) == AllowDevVariables
+		and Package.development_variables(Bool.True, Bool.False) == IgnoreDevVariables
+		and Package.development_variables(Bool.False, Bool.True) == IgnoreDevVariables
+		and Package.development_variables(Bool.True, Bool.True) == IgnoreDevVariables
+}
