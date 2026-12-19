@@ -61,7 +61,8 @@ or a redirected output leaves them plain, and the word is always printed.
 | `blueprint run bench-star` | run the longer CPU and allocation profiling measurements
 | `blueprint run examples` | every example's specs; `examples -- --update` refreshes the manual tables, rewrites the spec dumps and lowers their allocation bounds
 | `blueprint run bundle` | the platform bundle, in `build/platform/` (see xref:architecture-build.adoc#the-bundle[The bundle])
-| `blueprint run release` | the release steps after the bundle: `tool`, `archive`, `test`, `notes` and `bump` (see xref:releasing.adoc#releasing[Releasing])
+| `blueprint run release` | the release steps after the bundle: `tool`, `archive`, `record`, `test`, `notes` and `bump` (see xref:releasing.adoc#releasing[Releasing])
+| `blueprint run release-suite` | replay the examples ZIP in `build/release` with the shared release-package runner
 | `blueprint run workflow` | the workflows' steps that ask GitHub or hand values to later steps (`scripts/workflow.roc`): `validate`, `select`, `download`, `files`, `summary`
 | `blueprint run docs` | this manual as a website, Markdown and `roc-native-macos.pdf`, in `.docs-out/`, with source links to this repository from roc-docs 0.14.0
 | `blueprint run docs-api` | the searchable Roc API reference, in `.docs-out/site/api/`

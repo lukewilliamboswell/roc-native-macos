@@ -56,7 +56,7 @@ Every example, fixture app and bench harness keeps its tests as an app does, und
 (xref:test.adoc#test-an-app[Test an app]), the files they open or drop in
 `tests/fixtures/`, named relative to the example, and its
 roc-star suites in `tests/star/`. Every example has at least one
-spec that is not a demo. `blueprint run examples` runs each spec from the example's
+test spec that `Spec.portable` accepts. `blueprint run examples` runs each spec from the example's
 directory against the built app (`EXAMPLES="todos workers"` runs only
 those examples'), with a 120-second deadline. A new example needs a spec:
 write it with `(expect-dump _)` where a dump helps, run
@@ -73,9 +73,18 @@ dumps and pending requests. It drops heap and work metrics, audio/visual
 timing bounds and probes with a positive tolerance. It rejects a Metal
 prerequisite, renderer selection based on the Mac, the display clock,
 live effects and steps that need `ROC_AV_TIMING` or `ROC_BENCH`. It also
-rejects steps that print machine-specific diagnostics. Record and replay
-the resulting case on Apple silicon and Intel to check that its observations
-match.
+rejects steps that print machine-specific diagnostics.
+
+The examples ZIP carries `spec.json`. It lists the release's bundle URLs
+and a case for every portable test spec, with arguments, lowered steps on
+standard input, expected stdout and stderr, and the exit code. When recording,
+`Spec.judge` checks the observations against the spec before the release script
+saves the output. Each example needs at least one portable test so the
+suite exercises every app. The workflow writes the ZIP once after recording,
+then replays those same bytes on Apple silicon and Intel with `release-package`.
+The shared nightly runner can replay the same archive with a newer compiler.
+Fixtures stay in their workflow artifact and exercise platform features
+through the separate release tests on the pinned compiler.
 
 An app that exists only for the checks is a fixture. Put it in
 `tests/apps/<name>/` with the same layout and at least one test spec.
@@ -98,11 +107,11 @@ Use `blueprint run check -- matrix --update` to record its dumps.
 // stage: star
 
 Put a repository suite in `tests/star/<family>/`, with `correctness.roc`
-for properties and `perf.roc` for workloads. The short package header
-reader in `scripts` and the date type check in `packages` have no
-performance workloads. The latter passes dates made by an app to
-`DateProbe`, which only the staged test package exposes. Its argument
-and return types use the platform's roc-time pin. Start with the existing
+for properties and `perf.roc` for workloads. The package header reader in
+`scripts`, the release suite validator in `release` and the date type check
+in `packages` have no performance workloads. The date type check passes
+dates made by an app to `DateProbe`, which only the staged test package
+exposes. Its argument and return types use the platform's roc-time pin. Start with the existing
 `spec` and `tool` families. An example's suites belong in its
 `tests/star/` and import its pure `logic/` package. See Music's
 xref:test.adoc#fuzz-the-logic[correctness and growth walkthrough].

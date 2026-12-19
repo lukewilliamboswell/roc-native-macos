@@ -60,6 +60,7 @@ config = [
 				roc_stable_program,
 				Fetch("roc", Recipes.roc_release(tooling.compiler)),
 				Fetch("roc-policy", Recipes.file("https://github.com/lukewilliamboswell/roc-automation/releases/download/tools-0.14.0/roc-policy-{system}")),
+				Fetch("release-package", Recipes.file("https://github.com/lukewilliamboswell/roc-automation/releases/download/tools-0.14.0/release-package-{system}")),
 			]),
 			# The scripts and roc-star suites, including transitive packages.
 			RocPackages([
@@ -141,12 +142,14 @@ config = [
 	Task("bundle", [Use("dev"), Run(["scripts/bundle.roc", "--"])]),
 	# The release steps after the bundle (scripts/release.roc), which
 	# .github/workflows/release.yml runs: `-- tool VERSION DIR [--base-url URL]`
-	# makes the app tool, `-- archive VERSION DIR` writes the two
-	# app archives, `-- test DIR [--require-fixtures | --binaries BIN]`
+	# makes the app tool, `-- archive VERSION DIR` stages the examples and archives
+	# the fixtures, `-- record VERSION DIR` writes the judged examples ZIP,
+	# `-- test DIR [--require-fixtures | --binaries BIN]`
 	# runs each archived app against DIR's bundle served on localhost (and inits,
 	# builds and tests the starter with the tool installed from DIR), and
 	# `-- notes VERSION DIR OUT` renders the release notes.
 	Task("release", [Use("dev"), Run(["scripts/release.roc", "--"])]),
+	Task("release-suite", [Use("dev"), Run(["sh", "-c", "test -n \"$RP_OUTPUT\" || export RP_OUTPUT=build/release; RP_COMPILER=roc-stable RP_CASE_TIMEOUT_MS=300000 release-package test-archive"])]),
 	# The tooling compiler, as a log records it.
 	Task("tooling-version", [Use("dev"), Run(["roc-stable", "version"])]),
 	# The workflows' steps that ask GitHub or hand values to later steps

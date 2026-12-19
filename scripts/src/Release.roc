@@ -1,4 +1,5 @@
 import Bundle
+import Spec
 
 ## The pure decisions of the release script: versions, release names and
 ## URLs, the archives' headers, and the release notes.
@@ -67,6 +68,93 @@ Release := [].{
 		if (source.contains(local)) Ok(source.replace_each(local, "platform \"${url}\"")) else Err(NoPlatformPath)
 	}
 
+	## Format consumed by roc-automation's release-package and nightly runners.
+	SuiteCase : { name : Str, args : List(Str), stdin : Str, stdout : Str, stderr : Str, exit_code : I32 }
+
+	SuiteApp : { path : Str, cases : List(SuiteCase) }
+
+	Suite : { schema_version : U64, release : Str, dependencies : List(Str), apps : List(SuiteApp) }
+
+	SuiteError : [NoApplications, EmptyCases(Str), DuplicateCaseName({ app_path : Str, name : Str }), NonPortableSpec({ app_path : Str, spec : Str }), TooManyApps(U64), TooManyCases({ app_path : Str, count : U64 }), NonAsciiPath(Str), InvalidAppPath(Str), DuplicateAppPath(Str), EmptyCaseName(Str)]
+
+	portable_case : Str, Str, Spec.Parsed -> Try(Spec.Parsed, SuiteError)
+	portable_case = |app_path, spec, parsed| {
+		if parsed.demo {
+			return Err(NonPortableSpec({ app_path, spec }))
+		}
+		Spec.portable(parsed).map_err(|_| NonPortableSpec({ app_path, spec }))
+	}
+
+	suite : { release : Str, dependencies : List(Str), apps : List(SuiteApp) } -> Try(Str, SuiteError)
+	suite = |{ release, dependencies, apps }| {
+		if apps.is_empty() {
+			return Err(NoApplications)
+		}
+		if apps.len() > 100 {
+			return Err(TooManyApps(apps.len()))
+		}
+		var $paths = Set.empty()
+		for { path, cases } in apps {
+			if !path.to_utf8().all(|byte| byte < 128) {
+				return Err(NonAsciiPath(path))
+			}
+			match path.split_on("/") {
+				["examples", name, "src", "main.roc"] if !name.is_empty() and name != "." and name != ".." and name.to_utf8().all(|byte| Release.is_alnum(byte) or byte == '-' or byte == '_' or byte == '.') => {}
+				_ => return Err(InvalidAppPath(path))
+			}
+			if $paths.contains(path) {
+				return Err(DuplicateAppPath(path))
+			}
+			$paths = $paths.insert(path)
+			if cases.is_empty() {
+				return Err(EmptyCases(path))
+			}
+			if cases.len() > 100 {
+				return Err(TooManyCases({ app_path: path, count: cases.len() }))
+			}
+			var $names = Set.empty()
+			for { name, .. } in cases {
+				if name.is_empty() {
+					return Err(EmptyCaseName(path))
+				}
+				if $names.contains(name) {
+					return Err(DuplicateCaseName({ app_path: path, name }))
+				}
+				$names = $names.insert(name)
+			}
+		}
+		document : Suite
+		document = { schema_version: 1, release, dependencies, apps }
+		Ok("${Json.to_str(document)}\n")
+	}
+
+	describe_suite_error : SuiteError -> Str
+	describe_suite_error = |error| match error {
+		NoApplications => "the suite has no example apps"
+		EmptyCases(app_path) => "${app_path} has no portable test specs"
+		DuplicateCaseName({ app_path, name }) => "${app_path} has duplicate case ${name}"
+		NonPortableSpec({ app_path, spec }) => "${app_path} has a non-portable spec ${spec}"
+		TooManyApps(count) => "the suite has ${count.to_str()} apps (limit 100)"
+		TooManyCases({ app_path, count }) => "${app_path} has ${count.to_str()} cases (limit 100)"
+		NonAsciiPath(path) => "${path} must use an ASCII path"
+		InvalidAppPath(path) => "${path} must be an app under examples/<name>/src/main.roc"
+		DuplicateAppPath(path) => "${path} is already in the suite"
+		EmptyCaseName(path) => "${path} has a case with an empty name"
+	}
+
+	## The release URL a compiled app declares, for `--replace-dep`.
+	declared_bundle : Str, Str -> Try(Str, [NoReleaseUrl])
+	declared_bundle = |source, bundle|
+		match source.split_on("platform \"") {
+			[_, after] =>
+				match after.split_on("\"") {
+					[released, .. as rest] if !rest.is_empty() and released.starts_with("https://") and released.ends_with("/${bundle}") =>
+						Ok(released)
+					_ => Err(NoReleaseUrl)
+				}
+			_ => Err(NoReleaseUrl)
+		}
+
 	## Where a release's assets are downloaded from.
 	download_root : Str, Str -> Str
 	download_root = |repo, version| "https://github.com/${repo}/releases/download/${version}"
@@ -76,15 +164,7 @@ Release := [].{
 	## the same bytes from localhost for the duration of a run.
 	served_main : Str, Str, Str -> Try(Str, [NoReleaseUrl])
 	served_main = |source, bundle, url|
-		match source.split_on("platform \"") {
-			[before, after] =>
-				match after.split_on("\"") {
-					[released, .. as rest] if released.starts_with("https://") and released.ends_with("/${bundle}") =>
-						Ok("${before}platform \"${url}\"${Str.join_with(rest, "\"")}")
-					_ => Err(NoReleaseUrl)
-				}
-			_ => Err(NoReleaseUrl)
-		}
+		Release.declared_bundle(source, bundle).map_ok(|declared| source.replace_each("platform \"${declared}\"", "platform \"${url}\""))
 
 	## Prefix the tool's content hash with an underscore-separated version,
 	## so the dotted release tag is the sole version in a release URL.
@@ -544,3 +624,34 @@ expect Release.number_part("0.2.0-rc1") == "0.2.0" and Release.number_part("0.2.
 
 ## The archive index uses a README's first sentence and keeps the Markdown table intact.
 expect Release.example_row("counter", "Count by hand. Reset as needed.") == "| [counter](examples/counter/README.md) | Count by hand. | [The examples](https://lukewilliamboswell.github.io/roc-native-macos/examples.html#browse-examples) |"
+
+suite_path = "examples/counter/src/main.roc"
+
+suite_case : Release.SuiteCase
+suite_case = { name: "increment", args: ["--spec", ".."], stdin: "roc-spec 1\n0\ttime\t0\n", stdout: "@done\n", stderr: "", exit_code: 0 }
+
+suite_input : { release : Str, dependencies : List(Str), apps : List(Release.SuiteApp) }
+suite_input = {
+	release: "0.0.4",
+	dependencies: ["https://github.com/o/r/releases/download/0.0.4/abc.tar.zst"],
+	apps: [{ path: suite_path, cases: [suite_case] }],
+}
+
+expect {
+	result : Try(Release.Suite, _)
+	result = Json.parse(Release.suite(suite_input) ?? "")
+	result == Ok({ schema_version: 1, release: suite_input.release, dependencies: suite_input.dependencies, apps: suite_input.apps })
+}
+
+expect Release.suite({ ..suite_input, apps: [] }) == Err(NoApplications)
+expect Release.suite({ ..suite_input, apps: [{ path: suite_path, cases: [] }] }) == Err(EmptyCases(suite_path))
+expect Release.suite({ ..suite_input, apps: [{ path: suite_path, cases: [suite_case, suite_case] }] }) == Err(DuplicateCaseName({ app_path: suite_path, name: "increment" }))
+expect Release.suite({ ..suite_input, apps: List.repeat({ path: suite_path, cases: [suite_case] }, 101) }) == Err(TooManyApps(101))
+expect Release.suite({ ..suite_input, apps: [{ path: suite_path, cases: List.repeat(suite_case, 101) }] }) == Err(TooManyCases({ app_path: suite_path, count: 101 }))
+
+expect Release.suite({ ..suite_input, apps: [{ path: "examples/音/src/main.roc", cases: [suite_case] }] }) == Err(NonAsciiPath("examples/音/src/main.roc"))
+expect Release.suite({ ..suite_input, apps: [{ path: "tests/apps/counter/src/main.roc", cases: [suite_case] }] }) == Err(InvalidAppPath("tests/apps/counter/src/main.roc"))
+expect Release.suite({ ..suite_input, apps: suite_input.apps.concat(suite_input.apps) }) == Err(DuplicateAppPath(suite_path))
+expect Release.suite({ ..suite_input, apps: [{ path: suite_path, cases: [{ ..suite_case, name: "" }] }] }) == Err(EmptyCaseName(suite_path))
+
+expect Spec.parse("(test \"metal\" (steps (require-metal)))").map_ok(|parsed| Release.portable_case(suite_path, "metal.scm", parsed).map_ok(Spec.lower)) == Ok(Err(NonPortableSpec({ app_path: suite_path, spec: "metal.scm" })))

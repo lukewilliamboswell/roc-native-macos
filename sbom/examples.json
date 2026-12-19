@@ -64,7 +64,7 @@
       "to": "roc-native-macos-examples",
       "relation": "contains",
       "scope": "",
-      "basis": "Every example's tracked files from examples/ but its demo (its (demo …) spec): its src/main.roc, its header naming the release's platform bundle URL; the Contacts CSV helper, the starter's other modules, its logic package (logic/) and its suites (tests/star/correctness.roc and tests/star/perf.roc, whose headers name roc-star 0.10.0's platform by its content-addressed URL, which the compiler fetches only when the targets are built and which is not in the archive); each example's assets; each example's specs (examples/<example>/tests/specs/<name>.scm) and the fixtures they use (examples/<example>/tests/fixtures); and a generated README.md. All are this repository's own files. The separate workflow archive of fixture apps under tests/apps/ is excluded."
+      "basis": "Every example's tracked files from examples/ but its demo (its (demo …) spec): its src/main.roc, its header naming the release's platform bundle URL; the Contacts CSV helper, the starter's other modules, its logic package (logic/) and its suites (tests/star/correctness.roc and tests/star/perf.roc, whose headers name roc-star 0.10.0's platform by its content-addressed URL, which the compiler fetches only when the targets are built and which is not in the archive); each example's assets; each example's specs (examples/<example>/tests/specs/<name>.scm) and the fixtures they use (examples/<example>/tests/fixtures); the release config selection under config/selected/ when applicable; and the generated README.md and spec.json. All are this repository's own files. The separate workflow archive of fixture apps under tests/apps/ is excluded."
     },
     {
       "from": "Subject",
@@ -100,7 +100,7 @@
     {
       "input": "program:roc-stable:aarch64-darwin",
       "component": "",
-      "reason": "Pinned compiler that runs repository scripts; it does not build the examples archive"
+      "reason": "The pinned compiler runs the archive script and builds the examples when recording. Its executable stays in the build environment."
     },
     {
       "input": "program:roc:aarch64-darwin",
@@ -111,6 +111,11 @@
       "input": "program:roc-policy:aarch64-darwin",
       "component": "",
       "reason": "roc-automation's source-policy utility, which checks the compiler pins in the check gate; it does not build the examples archive"
+    },
+    {
+      "input": "program:release-package:aarch64-darwin",
+      "component": "",
+      "reason": "The pinned roc-automation runner checks the recorded examples ZIP before publishing."
     },
     {
       "input": "roc-package:7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr",
@@ -211,6 +216,11 @@
       "input": "task:release",
       "component": "",
       "reason": "Development or release task; the examples archive's contents are stated by its components"
+    },
+    {
+      "input": "task:release-suite",
+      "component": "",
+      "reason": "Replays the recorded suite against the candidate bundles before publishing."
     },
     {
       "input": "task:tooling-version",

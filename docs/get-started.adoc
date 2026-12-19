@@ -221,7 +221,8 @@ example, each with its header naming that release, and the specs it was
 tested with. Download it from the
 https://github.com/lukewilliamboswell/roc-native-macos/releases[release],
 install that release's tool, unzip the examples archive and run an example
-from its directory.
+from its directory. The archive's `spec.json` contains the
+portable cases used for xref:checking.adoc#specs[compatibility checks].
 
 [source,sh]
 ----

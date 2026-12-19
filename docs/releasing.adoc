@@ -23,8 +23,8 @@ examples, the scripts, the notes or the workflow runs it as a dry run under
 | Job | Does
 
 | Validate | reports the pinned compiler for the cross-build jobs, finds the latest final release, and refuses a version that is not SemVer, a dispatch off `main`, an existing tag, or a missing `docs/releases/<version>.adoc`
-| Build (`macos-15`) | selects the pinned Xcode and Zig, checks the version against the latest final release (`release -- bump`, below), runs `blueprint run check` (the whole gate, which builds the host and runs every spec against it), bundles that same `libhost.a` (`bundle -- --prebuilt`), bundles the app tool naming it (`release -- tool`), writes the examples and fixtures archives (`release -- archive`), builds every archived app against the bundle served on localhost with an empty package cache and runs every spec, then installs the served tool and creates, builds, tests and packages an app (`release -- test`), binds the SBOM sidecars of the bundle, the examples archive and the tool (`actions/sbom-sidecars`, from `sbom/composition.json`, `sbom/examples.json` and `sbom/tool.json`) and renders the notes (`release -- notes`)
-| Intel (`macos-15-intel`) | the same candidate on an Intel Mac: builds every archived app natively against the served bundle and runs every spec, then installs the served tool and creates, builds, tests and packages a universal app (`release -- test`)
+| Build (`macos-15`) | selects the pinned Xcode and Zig, checks the version against the latest final release (`release -- bump`, below), runs `blueprint run check` (the whole gate, which builds the host and runs every spec against it), bundles that same `libhost.a` (`bundle -- --prebuilt`), bundles the app tool naming it (`release -- tool`), stages the examples and archives the fixtures (`release -- archive`), records and writes the examples ZIP (`release -- record`), replays it with `release-suite`, builds every archived app against the bundle served on localhost with an empty package cache and runs every spec, then installs the served tool and creates, builds, tests and packages an app (`release -- test`), binds the SBOM sidecars of the bundle, the examples archive and the tool (`actions/sbom-sidecars`, from `sbom/composition.json`, `sbom/examples.json` and `sbom/tool.json`) and renders the notes (`release -- notes`)
+| Intel (`macos-15-intel`) | the same candidate on an Intel Mac: replays the same examples ZIP with the pinned Intel `release-package`, builds every archived app natively against the served bundle and runs every spec, then installs the served tool and creates, builds, tests and packages a universal app (`release -- test`)
 | Cross-compile (`ubuntu-24.04`, `ubuntu-24.04-arm`, `windows-2025`) | with only Roc installed and no checkout, serves the candidate on localhost, builds every archived app with `--target=arm64mac` and `--target=x64mac`, and installs the tool in a temporary store with an empty cache, creates the starter, builds `starter.app` and packages it; each program must be a Mach-O executable for its CPU, and each `.app`'s a universal one. It also records what `roc build` without `--target` does there.
 | Run the cross-compiled apps (`macos-15`, `macos-15-intel`) | on each Mac, runs every spec against each system's programs for that Mac and the universal `.app`s, the starter's against the `starter.app` `init` made (`release -- cross-run DIR CROSS TARGET`)
 | Attest | build-provenance attestations for every file, and SBOM attestations for the bundle, the examples archive, the tool bundle, exported as `<file>.intoto.jsonl`
@@ -98,8 +98,31 @@ blueprint run check
 blueprint run bundle -- --prebuilt --output-dir build/release
 blueprint run release -- tool 0.0.1-dryrun build/release
 blueprint run release -- archive 0.0.1-dryrun build/release
+blueprint run release -- record 0.0.1-dryrun build/release
+blueprint run release-suite
 blueprint run release -- test build/release
 blueprint run release -- notes 0.0.1-dryrun build/release build/release-notes.md
+----
+
+Before installing the finished examples ZIP in the release directory, the
+release script applies the shared nightly runner's archive rules. The ZIP
+can have up to 10,000 entries, take up to 50 MB on disk and expand to at
+most 100 MB. The check rejects paths that differ only in case, including
+parent directories implied by file entries.
+
+The recorded examples ZIP stays fixed through replay, signing of its
+provenance, and publication. The pull request dry run also corrupts a
+single expected output byte in a scratch copy and requires the runner
+to report that case's mismatch.
+
+[mermaid]
+----
+flowchart LR
+  archive["archive: stage examples"] --> record["record: judge portable cases and write ZIP"]
+  record --> arm["release-suite on Apple silicon"]
+  record --> intel["release-suite on Intel"]
+  arm --> publish["Publish after all release checks"]
+  intel --> publish
 ----
 
 [#move-to-a-new-roc-release]

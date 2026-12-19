@@ -15,7 +15,7 @@ import cli.System
 ## ceilings also declare performance workloads. Examples
 ## exercise the same package their app imports, in their own directory.
 star_families : List(Str)
-star_families = ["spec", "tool", "tool-args", "scripts", "packages", "services", "grants"]
+star_families = ["spec", "tool", "tool-args", "scripts", "release", "packages", "services", "grants"]
 
 star_examples : List(Str)
 star_examples = ["starter"]
@@ -64,8 +64,8 @@ run! = |args| {
 		step!(".", "roc", ["check", path])?
 	}
 	for suite in suites {
-		# Package type identity has no growth workload.
-		files = if (suite.name == "packages") ["correctness.roc"] else ["correctness.roc", "perf.roc"]
+		# These suites have no growth workloads.
+		files = if (["release", "packages"].contains(suite.name)) ["correctness.roc"] else ["correctness.roc", "perf.roc"]
 		for file in files {
 			for action in ["check", "test"] {
 				step!(suite.cwd, "roc", [action, "${suite.dir}/${file}"])?

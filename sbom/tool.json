@@ -113,6 +113,11 @@
       "reason": "roc-automation's source-policy utility, which checks the compiler pins in the check gate; it does not build the tool"
     },
     {
+      "input": "program:release-package:aarch64-darwin",
+      "component": "",
+      "reason": "The pinned roc-automation runner checks the recorded examples ZIP before publishing."
+    },
+    {
       "input": "roc-package:7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr",
       "component": "",
       "reason": "Package the repository scripts import (https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst); scripts do not ship"
@@ -211,6 +216,11 @@
       "input": "task:release",
       "component": "",
       "reason": "Development or release task; the tool's contents are stated by its components"
+    },
+    {
+      "input": "task:release-suite",
+      "component": "",
+      "reason": "Replays the recorded suite against the candidate bundles before publishing."
     },
     {
       "input": "task:tooling-version",

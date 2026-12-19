@@ -16,6 +16,7 @@ import tool.VariantFiles
 import src/Bundle
 import src/Meta
 import src/Repo
+import src/Spec
 import src/SpecRun
 import src/Tar
 import src/Release
@@ -26,7 +27,8 @@ import src/Release
 ##
 ##     blueprint run release -- tool VERSION DIR          # DIR/macos-<version>-<hash>.tar.zst
 ##     blueprint run release -- tool VERSION DIR --base-url URL   # naming URL in place of the release's
-##     blueprint run release -- archive VERSION DIR       # the examples and fixtures archives
+##     blueprint run release -- archive VERSION DIR       # stage the examples and archive the fixtures
+##     blueprint run release -- record VERSION DIR        # record the suite and zip the examples
 ##     blueprint run release -- test DIR [--require-fixtures] # build and run the archived apps against DIR's bundle
 ##     blueprint run release -- test DIR --binaries BIN   # run the archived apps' cases on prebuilt apps in BIN
 ##     blueprint run release -- notes VERSION DIR OUT     # the release notes, as Markdown, to OUT
@@ -39,9 +41,11 @@ import src/Release
 ## tests and bundles the app and the starter scaffold as
 ## `macos-<version>-<hash>.tar.zst`. An author installs this bundle with Roc.
 ##
-## `archive` writes the examples and fixtures archives: every app with its header
+## `archive` stages the examples and archives the fixtures: every app with its header
 ## naming the bundle's release URL (`GITHUB_REPOSITORY`, the version and the
 ## bundle's file name), with their specs and the files those use.
+##
+## `record` judges portable specs against the staged examples and writes the final ZIP.
 ##
 ## `test` unpacks the examples and any fixtures archive, serves DIR on
 ## localhost in place of the release URL, builds every app with an empty
@@ -77,6 +81,7 @@ main! = |raw_args| {
 		["tool", version, dir] => tool!(root, version, absolute(root, dir), Err(ReleaseUrl))
 		["tool", version, dir, "--base-url", url] => tool!(root, version, absolute(root, dir), Ok(url.drop_suffix("/")))
 		["archive", version, dir] => archive!(root, version, absolute(root, dir))
+		["record", version, dir] => record!(root, version, absolute(root, dir))
 		["test", dir] => test!(root, absolute(root, dir), Err(NoBinaries), Bool.False, Bool.False)
 		["test", dir, "--require-fixtures"] => test!(root, absolute(root, dir), Err(NoBinaries), Bool.True, Bool.False)
 		["test", dir, "--nightly-report"] => test!(root, absolute(root, dir), Err(NoBinaries), Bool.False, Bool.True)
@@ -86,7 +91,7 @@ main! = |raw_args| {
 		["bump", version, latest, url] => bump!(version, latest, url)
 		["cross-run", dir, cross, target] if cross_targets.contains(target) => cross_run!(root, absolute(root, dir), absolute(root, cross), target)
 		["versions"] => versions!()
-		_ => Err("usage: release tool VERSION DIR [--base-url URL] | archive VERSION DIR | test DIR [--require-fixtures | --nightly-report | --binaries BIN] | notes VERSION DIR OUT | bump VERSION [LATEST URL] | cross-run DIR CROSS (arm64mac | x64mac) | versions")
+		_ => Err("usage: release tool VERSION DIR [--base-url URL] | archive VERSION DIR | record VERSION DIR | test DIR [--require-fixtures | --nightly-report | --binaries BIN] | notes VERSION DIR OUT | bump VERSION [LATEST URL] | cross-run DIR CROSS (arm64mac | x64mac) | versions")
 	}
 	match result {
 		Ok({}) => Ok({})
@@ -213,14 +218,21 @@ archive! = |root, version, dir| {
 			write!("${stage}/${examples_name}/${app_dir}/${Meta.file}", Release.example_metadata(project.name, version))?
 		}
 	}
-	write!("${stage}/${examples_name}/README.md", readme(version, url, $rows))?
-	archive_apps!(stage, dir, url, examples_name, "../../../platform/main.roc", example_files, examples.map(|project| "examples/${project.name}/${project.entry}"))?
-	archive_apps!(stage, dir, url, Release.fixtures_name(version), "../../../../platform/main.roc", fixture_files, fixtures.map(|project| "tests/apps/${project.name}/${project.entry}"))
+
+	example_entries = examples.map(|project| "examples/${project.name}/${project.entry}")
+	stage_apps!("${stage}/${examples_name}", url, "../../../platform/main.roc", example_files, example_entries)?
+	# This is the release selection plain `roc build` will see in the archive.
+	for project in examples {
+		_ = VariantFiles.select_in!("${stage}/${examples_name}/examples/${project.name}", BuildCmd, DefaultVariant) ? |error| "could not select release config for ${project.name}: ${Str.inspect(error)}"
+	}
+	fixtures_name = Release.fixtures_name(version)
+	stage_apps!("${stage}/${fixtures_name}", url, "../../../../platform/main.roc", fixture_files, fixtures.map(|project| "tests/apps/${project.name}/${project.entry}"))?
+	zip_apps!(stage, dir, fixtures_name, Bool.False)?
+	write!("${stage}/${examples_name}/README.md", readme(version, url, $rows))
 }
 
-archive_apps! : Str, Str, Str, Str, Str, List(Str), List(Str) => Try({}, Str)
-archive_apps! = |stage, dir, url, name, checkout_platform, files, entries| {
-	top = "${stage}/${name}"
+stage_apps! : Str, Str, Str, List(Str), List(Str) => Try({}, Str)
+stage_apps! = |top, url, checkout_platform, files, entries| {
 	for path in entries {
 		source = read!(path)?
 		released = Release.archive_main(source, checkout_platform, url) ? |_| "${path} does not name ${checkout_platform} as its platform"
@@ -233,13 +245,116 @@ archive_apps! = |stage, dir, url, name, checkout_platform, files, entries| {
 			copy!(path, "${top}/${path}")?
 		}
 	}
-	zip = "${dir}/${name}.zip"
-	if Path.exists!(Path.utf8(zip)) ?? Bool.False {
-		Path.delete!(Path.utf8(zip)) ? |error| "could not replace ${zip}: ${Str.inspect(error)}"
-	}
-	step!(Cmd.new("zip").args(["-q", "-r", "-X", OsStr.from_str(zip), OsStr.from_str(name)]).cwd(Path.utf8(stage)), "zip ${name}.zip")?
-	note!("release: ${zip}, ${entries.len().to_str()} apps naming ${url}")
 	Ok({})
+}
+
+zip_apps! : Str, Str, Str, Bool => Try({}, Str)
+zip_apps! = |stage, dir, name, suite_archive| {
+	zip = "${dir}/${name}.zip"
+	pending = "${dir}/.${name}.pending.zip"
+	if Path.exists!(Path.utf8(pending)) ?? Bool.False {
+		Path.delete!(Path.utf8(pending)) ? |error| "could not replace ${pending}: ${Str.inspect(error)}"
+	}
+	step!(Cmd.new("zip").args(["-q", "-r", "-D", "-X", OsStr.from_str(pending), OsStr.from_str(name)]).cwd(Path.utf8(stage)), "zip ${name}.zip")?
+	if suite_archive {
+		step!(Cmd.new("python3").args(["-I", "scripts/check_examples_zip.py", OsStr.from_str(pending), OsStr.from_str(name)]), "check ${name}.zip against the shared nightly archive rules")?
+	}
+	Path.rename!(Path.utf8(pending), Path.utf8(zip)) ? |error| "could not publish ${zip}: ${Str.inspect(error)}"
+	note!("release: ${zip}")
+	Ok({})
+}
+
+record! : Str, Str, Str => Try({}, Str)
+record! = |root, version, dir| {
+	if !Release.version_ok(version) {
+		return Err("${version} is not a release version (MAJOR.MINOR.PATCH, optionally -SUFFIX, no v)")
+	}
+	name = Release.examples_name(version)
+	stage = "${root}/build/app-archives"
+	top = "${stage}/${name}"
+	if !(Path.exists!(Path.utf8("${top}/README.md")) ?? Bool.False) {
+		return Err("run release -- archive ${version} ${dir} before recording")
+	}
+	bundle = bundle_in!(dir)?
+	_ = tool_in!(dir)?
+	base = Release.download_root(repository!(), version)
+	dependencies = names_in!(dir)?.keep_if(|file| file.ends_with(".tar.zst")).map(|file| "${base}/${file}")
+	work = "${root}/build/release-record"
+	fresh!(work) ? |error| "could not empty ${work}: ${Str.inspect(error)}"
+	server = start_server!(dir)?
+	result = match served!(server) {
+		Ok(port) => record_apps!(top, work, version, dependencies, "${base}/${bundle}", "http://localhost:${port.to_str()}/${bundle}")
+		Err(problem) => Err(problem)
+	}
+	server.kill!() ?? {}
+	server.close!() ?? {}
+	write!("${top}/spec.json", result?)?
+	zip_apps!(stage, dir, name, Bool.True)
+}
+
+record_apps! : Str, Str, Str, List(Str), Str, Str => Try(Str, Str)
+record_apps! = |top, work, version, dependencies, url, served| {
+	cache = "${work}/cache"
+	Path.create_all!(Path.utf8(cache)) ? |error| "could not create ${cache}: ${Str.inspect(error)}"
+	var $apps = []
+	for app_name in names_in!("${top}/examples")? {
+		path = "examples/${app_name}/src/main.roc"
+		source = read!("${top}/${path}")?
+		if !source.contains("platform \"${url}\"") {
+			return Err("${path} does not name ${url}; run release -- archive again")
+		}
+		app_dir = "${top}/examples/${app_name}"
+		spec_dir = "${app_dir}/tests/specs"
+		var $specs = []
+		for name in SpecRun.names(names_in!(spec_dir) ?? []) {
+			spec = "tests/specs/${name}"
+			parsed = Spec.parse(read!("${app_dir}/${spec}")?) ? |problem| SpecRun.located("${path} [${name}]", problem)
+			match Release.portable_case(path, spec, parsed) {
+				Ok(portable) => {
+					$specs = $specs.append({ name: name.drop_suffix(".scm"), portable })
+				}
+				Err(_) => {}
+			}
+		}
+		if $specs.is_empty() {
+			return Err(Release.describe_suite_error(EmptyCases(path)))
+		}
+		exe = "${work}/app"
+		command = Cmd.new("roc-stable").args(["build", OsStr.from_str(path), "--no-cache", "--opt=dev", OsStr.from_str("--output=${exe}"), "--replace-dep", OsStr.from_str(url), OsStr.from_str(served)])
+			.cwd(Path.utf8(top)).env("XDG_CACHE_HOME", OsStr.from_str(cache)).env("ROC_CACHE_DIR", OsStr.from_str(cache)).env("NO_COLOR", "1").timeout(Duration.seconds(300))
+		step!(command, "roc-stable build ${path} --opt=dev")?
+		var $cases = []
+		for { name, portable } in $specs {
+			$cases = $cases.append(record_case!(path, "${app_dir}/src", exe, name, portable)?)
+		}
+		$apps = $apps.append({ path, cases: $cases })
+	}
+	Release.suite({ release: version, dependencies, apps: $apps }).map_err(Release.describe_suite_error)
+}
+
+record_case! : Str, Str, Str, Str, Spec.Parsed => Try(Release.SuiteCase, Str)
+record_case! = |path, cwd, exe, name, portable| {
+	label = "${path} [${name}]"
+	args = ["--spec", ".."]
+	stdin = Spec.lower(portable)
+	output = Cmd.new(OsStr.from_str(exe)).args(args.map(OsStr.from_str)).cwd(Path.utf8(cwd)).env("NO_COLOR", "1").stdin(Bytes(stdin.to_utf8())).timeout(Duration.seconds(300)).run!() ? |error| "${label} did not finish: ${Str.inspect(error)}"
+	stdout = Str.from_utf8(output.stdout_bytes) ? |_| "${label} wrote non-UTF-8 stdout"
+	stderr = Str.from_utf8(output.stderr_bytes) ? |_| "${label} wrote non-UTF-8 stderr"
+	if output.status != Exited(0) {
+		detail = stderr.trim().split_on("\n").first() ?? ""
+		return Err("${label} failed (${Str.inspect(output.status)}) ${detail}".trim())
+	}
+	run = Spec.read_run(stdout)
+	if run.skipped.is_ok() {
+		return Err("${label} unexpectedly skipped")
+	}
+	judged = Spec.judge(portable, run, Reported(Dev))
+	if !judged.problems.is_empty() {
+		first = judged.problems.first() ? |_| "${label} failed judgment"
+		return Err(SpecRun.located(label, first))
+	}
+	note!("release: recorded ${label}")
+	Ok({ name, args, stdin, stdout, stderr, exit_code: 0 })
 }
 
 readme : Str, Str, List(Str) -> Str
@@ -274,6 +389,8 @@ readme = |version, url, rows|
 			"",
 			"A dump's window size is written `--- <size>`, and the example's directory",
 			"`<app>`, where the dump shows the path.",
+			"",
+			"`spec.json` holds the portable cases replayed by the [nightly compatibility run](https://lukewilliamboswell.github.io/roc-native-macos/checking.html#specs).",
 			"",
 			"## Choose an example",
 			"",
@@ -383,12 +500,7 @@ unpack! = |work, dir, zip, source, prefix| {
 ## author's first steps with the installed tool.
 build_all! : Str, Str, { bundle : Str, tool : Str, installable : Bool }, List(App) => Try({}, Str)
 build_all! = |work, dir, { bundle, tool, installable }, apps| {
-	server = Cmd.new("python3")
-		.args(["-I", "-u", "-c", OsStr.from_str(Bundle.serve_script), OsStr.from_str(dir)])
-		.stdin(Null)
-		.stdout(Pipe)
-		.stderr(MergeWithStdout)
-		.spawn!() ? |error| "could not start the local server: ${Str.inspect(error)}"
+	server = start_server!(dir)?
 	result = match served!(server) {
 		Ok(port) => {
 			served = "http://localhost:${port.to_str()}"
@@ -415,14 +527,13 @@ build_each! = |work, url, bundle, apps| {
 	for project in apps {
 		entry = "src/main.roc"
 		source = read!("${project.dir}/${entry}")?
-		served = Release.served_main(source, bundle, url) ? |_| "${project.dir}/${entry} does not name the release URL of ${bundle}"
-		write!("${project.dir}/${entry}", served)?
+		declared = Release.declared_bundle(source, bundle) ? |_| "${project.dir}/${entry} does not name the release URL of ${bundle}"
 		out = "${work}/apps/${project.output}"
 		out_dir = Str.join_with(out.split_on("/").drop_last(1), "/")
 		Path.create_all!(Path.utf8(out_dir)) ? |error| "could not create ${out_dir}: ${Str.inspect(error)}"
-		args = ["build", entry, "--output=${out}"].concat(Repo.speed_flags)
+		args = ["build", entry, "--output=${out}", "--replace-dep", declared, url].concat(Repo.speed_flags)
 		selection = VariantFiles.select_in!(project.dir, BuildCmd, DefaultVariant) ? |error| "could not select release config for ${project.output}: ${Str.inspect(error)}"
-		compiled = step!(Cmd.new("roc").args(args.map(OsStr.from_str)).cwd(Path.utf8(project.dir)).env("XDG_CACHE_HOME", OsStr.from_str(cache)), "roc build ${project.output}/${entry} against ${url}")
+		compiled = step!(Cmd.new("roc").args(args.map(OsStr.from_str)).cwd(Path.utf8(project.dir)).env("XDG_CACHE_HOME", OsStr.from_str(cache)).env("ROC_CACHE_DIR", OsStr.from_str(cache)), "roc build ${project.output}/${entry} against ${url}")
 		VariantFiles.verify!(selection) ? |_| "The config selection for ${project.output} changed during compilation."
 		compiled?
 	}
@@ -459,6 +570,15 @@ beginner! = |work, served, { bundle, tool }| {
 	note!("release: the installed tool created, built, tested and packaged an app against ${bundle}")
 	Ok({})
 }
+
+start_server! : Str => Try(Cmd.Child, Str)
+start_server! = |dir|
+	Cmd.new("python3")
+		.args(["-I", "-u", "-c", OsStr.from_str(Bundle.serve_script), OsStr.from_str(dir)])
+		.stdin(Null)
+		.stdout(Pipe)
+		.stderr(MergeWithStdout)
+		.spawn!().map_err(|error| "could not start the local server: ${Str.inspect(error)}")
 
 ## The port Python's server reports, from its first line of output.
 served! : Cmd.Child => Try(U16, Str)

@@ -87,7 +87,7 @@ with Node.js 18 or later and `npm ci --prefix models`.
   `tests/star/correctness.roc` and `tests/star/perf.roc`. Every example, fixture app under `tests/apps/` and
   bench harness follows this layout. Give an app used only for checks a fixture directory and at
   least one non-demo spec. Run `blueprint run check -- fixtures`. A
-  new example needs at least one spec, recorded with
+  new example needs at least one test spec accepted by `Spec.portable`, recorded with
   `blueprint run examples -- --update` and its diff reviewed.
 - What `macos.roc init` writes is `examples/starter`, every tracked file of
   it: change the scaffold there, then regenerate `cli/Bundle.roc`.

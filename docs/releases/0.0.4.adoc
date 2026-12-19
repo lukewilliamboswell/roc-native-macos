@@ -22,6 +22,8 @@ Use the [platform bundle]({platform-url}) directly if you build with Roc
 alone. The [examples]({examples-url})
 include each app's source, specs, README and app metadata. The gate checks
 example layout and platform feature coverage against the contributor manual.
+The examples archive carries `spec.json`, the suite the daily nightly-compatibility
+run replays.
 
 Specs now run the next step as soon as posted callbacks and layout finish.
 Use `(await-work)` for worker jobs, file operations and audio loads. If a

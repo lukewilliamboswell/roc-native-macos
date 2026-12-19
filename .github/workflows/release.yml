@@ -51,6 +51,8 @@ on:
       - sbom/**
       - scripts/**
       - tests/apps/**
+      - tests/release/**
+      - tests/star/release/**
 
 permissions: {}
 
@@ -134,6 +136,24 @@ jobs:
         env:
           VERSION: ${{ needs.validate.outputs.version }}
         run: blueprint run release -- archive "$VERSION" build/release
+      - name: Record judged portable specs and seal the examples archive
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: blueprint run release -- record "$VERSION" build/release
+      - name: Replay the exact examples archive on Apple silicon
+        run: blueprint run release-suite
+      - name: Check that replay catches a changed expectation
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          scratch=$(mktemp -d)
+          trap 'rm -rf "$scratch"' EXIT
+          changed=$(python3 tests/release/corrupt_suite.py build/release "$scratch")
+          status=0
+          RP_OUTPUT="$scratch" blueprint run release-suite > "$scratch/result.log" 2>&1 || status=$?
+          test "$status" -ne 0
+          grep -F "FAIL $changed: unexpected stdout" "$scratch/result.log" || { cat "$scratch/result.log"; exit 1; }
+          grep -E "Archived examples against the bundles: [0-9]+ tested, 1 failed, 0 skipped" "$scratch/result.log"
       - name: Build and test the archived apps and take an author's first steps with the installed tool
         run: blueprint run release -- test build/release --require-fixtures
       - name: Stage the fixtures for release test jobs
@@ -234,6 +254,21 @@ jobs:
         with:
           name: release-fixtures
           path: build/release
+      - name: Install the pinned Intel suite runner
+        run: |
+          set -euo pipefail
+          runner="$RUNNER_TEMP/release-package"
+          curl --fail --silent --show-error --location \
+            https://github.com/lukewilliamboswell/roc-automation/releases/download/tools-0.14.0/release-package-x86_64-darwin \
+            --output "$runner"
+          printf '%s  %s\n' 40e6f178bb765510e6e24b0b9c2e9786125bd94f85200ae76b3d2604f141f33b "$runner" | shasum -a 256 -c -
+          chmod +x "$runner"
+      - name: Replay the exact examples archive on Intel
+        env:
+          RP_OUTPUT: build/release
+          RP_COMPILER: roc-stable
+          RP_CASE_TIMEOUT_MS: '300000'
+        run: '"$RUNNER_TEMP/release-package" test-archive'
       - name: Build and test the archived apps and take an author's first steps with the installed tool
         run: roc-stable scripts/release.roc -- test build/release --require-fixtures
 

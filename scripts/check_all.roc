@@ -342,7 +342,7 @@ scripts! = || {
 	for script in Repo.scripts {
 		$problems = $problems.concat(run!("roc-stable", ["test", script])?)
 	}
-	Ok($problems)
+	Ok($problems.concat(run!("python3", ["tests/release/archive_inventory.py"])?))
 }
 
 test! : () => Try(List(Str), _)
