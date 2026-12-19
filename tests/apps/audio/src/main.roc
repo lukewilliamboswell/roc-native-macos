@@ -1,8 +1,11 @@
-app [main] { pf: platform "../../../../platform/main.roc" }
+app [grants, main] { pf: platform "../../../../platform/main.roc" }
 
 import pf.Audio
 import pf.Engine exposing [Elem, File, Signal]
+import pf.Grants
 import pf.Ui
+
+grants = Grants.use([Grants.audio])
 
 ## An audio player: choose or drop a local audio file, then play, pause,
 ## seek and set the volume. Ten EQ sliders, a preamp, Bypass and Flat shape

@@ -1,7 +1,10 @@
-app [main] { pf: platform "../../../platform/main.roc" }
+app [grants, main] { pf: platform "../../../platform/main.roc" }
 
 import pf.Engine exposing [Elem, Signal, State, Table]
+import pf.Grants
 import pf.Ui
+
+grants = Grants.none
 
 ## A to-do list, after the roc-signals tutorial: a table of to-dos in the
 ## store, a form that adds one, a filtered view of the table whose rows each

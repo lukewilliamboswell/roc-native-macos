@@ -78,6 +78,26 @@ notification free of tasks and allocation.
   See xref:architecture.adoc#effects-and-threads[Effects and threads] and
   xref:specs.adoc[Write a spec].
 
+[#grant-service]
+== Put a service behind a grant
+// stage: host-tests
+
+. Add a public builder to `platform/Grants.roc`. In `GrantHost.roc` give
+  the feature a number, a pure encoding and a registration thunk. Declare
+  its hosted callback in `platform/main.roc` and stub it in
+  `tests/star/host/Hosted.roc`. Extend `glue/SwiftGlue.roc` for any new
+  hosted procedures in a separate service file, then regenerate the glue.
+. Decode the feature in `GrantTable`. Add an authority for every new kind
+  to `ServicePolicy`, with a refusal result or a stop, and map the spec
+  verbs to the feature.
+. Define the `@_cdecl` registration callback in the service's file. Call
+  `Grants.register` to install its `ServiceRegistry` factory. Implement
+  `specStep` on the handler and keep optional `@objc` or `NSObject` types
+  there so their class metadata can be dropped with the service.
+. Add a model action, a refusal test and a row in
+  xref:services.adoc#grants[Grants]. Verify with `nm -U` that Counter
+  keeps its spec driver and omits the new implementation.
+
 [#styling]
 == Add a look
 // spec: tests/apps/builders/tests/specs/styles-text.scm

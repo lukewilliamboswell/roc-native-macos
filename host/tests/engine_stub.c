@@ -74,8 +74,19 @@ InitForHost roc_engine_init(RocList boot) {
     return record(ROC_TEST_INIT).init;
 }
 
+// The stub stores a borrowed result, but the ABI transfers an owned list.
+extern RocList roc_test_copy_bytes(RocList);
 RocList roc_engine_keys(void) {
-    return record(ROC_TEST_KEYS).keys;
+    return roc_test_copy_bytes(record(ROC_TEST_KEYS).keys);
+}
+
+RocList roc_engine_grants(void) {
+    EngineStubResults current = record(ROC_TEST_GRANTS);
+    return current.grantsCall ? current.grantsCall() : (RocList){0};
+}
+
+void roc_engine_register_grants(void) {
+    record(ROC_TEST_REGISTER_GRANTS);
 }
 
 RocBox roc_engine_prepare(RocList job, RocList handles) {

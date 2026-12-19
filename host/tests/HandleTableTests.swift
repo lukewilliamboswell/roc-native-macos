@@ -181,7 +181,7 @@ enum HandleTableTests {
                       "Repeated teardown released the resource again or kept its token.")
         },
         Case("HandleTableTests.workerAnswerKeepsRetiredFileUntilDrain") {
-            registerWorkers()
+            installWorkerHooks()
             defer { workerRuntimeHooks = nil }
             var stub = EngineStubResults()
             stub.workCall = { job, handles in

@@ -1,7 +1,10 @@
-app [main] { pf: platform "../../../../platform/main.roc" }
+app [grants, main] { pf: platform "../../../../platform/main.roc" }
 
 import pf.Engine exposing [Elem, In, Root, State]
+import pf.Grants
 import pf.Ui
+
+grants = Grants.none
 
 ## The numbers a build can lower to library calls: 128-bit integer
 ## multiplication, division, remainder and shifts, `Dec` arithmetic,

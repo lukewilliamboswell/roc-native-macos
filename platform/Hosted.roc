@@ -1,12 +1,11 @@
-## The hosted functions a worker task calls (design.md, "Workers"): the
-## platform's closed vocabulary of synchronous effects on handles. They are
-## not an app-extensible import table, and apps never call them directly.
-## Only `Effects.roc` imports this module: it hands them to the worker runtime as a
-## record of lambdas with each job, and the engine's `File` and `Builder`
-## methods call them through the files and builders that carry it.
+## The platform's private hosted functions. `GrantHost` calls the grant
+## registration functions during startup. `Effects` supplies the worker
+## runtime with lambdas for synchronous effects on handles. A worker's
+## `File` and `Builder` methods call them through the files and builders
+## that carry the effects.
 ##
 ## The platform root binds these functions to the Swift host. A worker
-## may call them while running a task or a preparation. The `append!`, `append_file!` and
+## may call the file effects while running a task or a preparation. The `append!`, `append_file!` and
 ## `finish!` statuses are 0 done, 1 over the job's output bound (`append!`
 ## only), 2 not an open builder, and 3 a builder the call that opened it
 ## has left behind.
@@ -51,4 +50,10 @@ Hosted := [].{
 	## open builder, or 3 when the call that opened it has returned. A
 	## finished builder takes nothing more.
 	finish! : U64, U64 => U8
+
+	## Register each optional service during the main-thread startup pass.
+	## The status is 0 when registered or 254 outside the main-thread context.
+	register_audio! : () => U8
+	register_http! : () => U8
+	register_workers! : () => U8
 }

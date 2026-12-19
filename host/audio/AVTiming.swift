@@ -21,6 +21,17 @@
 import AppKit
 
 @MainActor
+protocol TimingAudio: AnyObject {
+    func markOnsets()
+    var drawnCentre: Int64 { get }
+    var drawnShort: Double { get }
+    var outputLatency: Double { get }
+    func audibleClicks() -> [Double]
+    func audibleTimes(_ frames: [Int64]) -> [Double?]
+    func outputReport() -> String
+}
+
+@MainActor
 final class AVTiming {
     static let shared = AVTiming()
 
@@ -55,14 +66,14 @@ final class AVTiming {
     /// Frames due that the GPU was too far behind to draw.
     private var skipped = 0
     private var reportedAt = 0.0
-    weak var audio: AudioService?
+    weak var audio: TimingAudio?
 
     /// Start again from now (a spec's `(mark-av-timing)`).
     func mark() {
         recording = true
         frames = [Frame](repeating: Frame(), count: AVTiming.capacity)
         skipped = 0
-        audio?.analysis.markOnsets()
+        audio?.markOnsets()
     }
 
     /// A frame drawn for a display-link tick: its id, for `presented`.

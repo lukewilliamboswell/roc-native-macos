@@ -15,7 +15,7 @@ import cli.System
 ## ceilings also declare performance workloads. Examples
 ## exercise the same package their app imports, in their own directory.
 star_families : List(Str)
-star_families = ["spec", "tool", "scripts", "packages", "services"]
+star_families = ["spec", "tool", "scripts", "packages", "services", "grants"]
 
 star_examples : List(Str)
 star_examples = ["starter"]

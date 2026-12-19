@@ -4,7 +4,32 @@ import Trace
 ## the same Quint capture interface for every registered model.
 CaptureModels := [].{
 	schemas : List(Trace.Schema)
-	schemas = [CaptureModels.handle_table]
+	schemas = [CaptureModels.handle_table, CaptureModels.service_requests]
+
+	service_requests : Trace.Schema
+	service_requests = {
+		model: "service_requests",
+		constants: ["IDS", "POSTED_BOUND"],
+		valid_snapshot: CaptureModels.denial_snapshot,
+		check_action: CaptureModels.denial_action,
+	}
+
+	denial_snapshot : List(I64) -> Bool
+	denial_snapshot = |args| match args {
+		[1, 1, id, sequence, before] => id >= 0 and id <= 4294967295 and sequence > 0 and before >= -1
+		_ => Bool.False
+	}
+
+	denial_action : Str, List(I64) -> [Valid, Malformed, Unknown]
+	denial_action = |action, args| {
+		arity = match action {
+			"deny" => 4
+			"denialDelivered" => 3
+			"turn" | "cancelEffect" => 2
+			_ => return Unknown
+		}
+		if (args.len() == arity) Valid else Malformed
+	}
 
 	handle_table : Trace.Schema
 	handle_table = {
@@ -46,3 +71,15 @@ expect !CaptureModels.handle_snapshot([1, 0, 0, 1])
 expect CaptureModels.handle_action("route", [0, 1, 1]) == Valid
 expect CaptureModels.handle_action("drainReleased", [0, 1]) == Malformed
 expect CaptureModels.handle_action("invented", []) == Unknown
+
+expect CaptureModels.denial_snapshot([1, 1, 4294967295, 1, -1])
+expect !CaptureModels.denial_snapshot([1, 1, 4294967296, 1, 0])
+expect !CaptureModels.denial_snapshot([1, 1, 0, 0, 0])
+expect !CaptureModels.denial_snapshot([1, 1, 0, 1, -2])
+expect !CaptureModels.denial_snapshot([2, 1, 0, 1, -1])
+expect !CaptureModels.denial_snapshot([1, 2, 0, 1, -1])
+expect CaptureModels.denial_action("deny", [0, 1, 1, 1]) == Valid
+expect CaptureModels.denial_action("denialDelivered", [0, 1, 253]) == Valid
+expect CaptureModels.denial_action("turn", [0, 1]) == Valid
+expect CaptureModels.denial_action("cancelEffect", [0]) == Malformed
+expect CaptureModels.denial_action("send", []) == Unknown

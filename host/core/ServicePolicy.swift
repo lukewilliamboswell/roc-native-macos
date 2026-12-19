@@ -1,0 +1,59 @@
+enum Authority: Equatable {
+    case free
+    case grant(Feature, denied: Denial)
+}
+
+enum Denial: Equatable {
+    /// The first byte is the result tag. The rest is its payload.
+    case answer([UInt8])
+    case stop
+}
+
+/// Policy is complete even when the corresponding handler is absent from the binary.
+enum ServicePolicy {
+    enum Decision: Equatable {
+        case run
+        case deny([UInt8])
+        case stop
+        case unknown
+    }
+
+    static let authorities: [UInt16: Authority] = [
+        1: .grant(.http, denied: .answer(notGranted("HTTP needs Grants.http in the app's grants"))),
+        2: .free, 3: .free, 4: .free,
+        8: .grant(.workers, denied: .stop),
+        11: .free, 13: .free, 14: .free, 16: .free, 17: .free, 22: .free,
+        102: .free, 103: .free, 104: .free, 105: .free, 106: .free, 107: .free,
+        340: .grant(.audio, denied: .stop), 341: .grant(.audio, denied: .stop),
+        342: .grant(.audio, denied: .stop), 343: .grant(.audio, denied: .stop),
+    ]
+
+    static let specFeatures: [String: Feature] = [
+        "stub-http": .http, "fail-http": .http, "http-progress": .http,
+        "pool": .workers, "workers": .workers,
+        "audio-clock": .audio, "render": .audio, "require-av-timing": .audio, "mark-av-timing": .audio,
+        "av-timing": .audio, "stall-analysis": .audio, "audio-status": .audio, "tone": .audio,
+        "snapshot": .audio, "history": .audio, "eq": .audio, "sources": .audio,
+    ]
+
+    static func check(kind: UInt16, grants: GrantTable) -> Decision {
+        switch authorities[kind] {
+        case nil: return .unknown
+        case .free: return .run
+        case .grant(let feature, let denied):
+            if grants.contains(feature) { return .run }
+            switch denied {
+            case .answer(let payload): return .deny(payload)
+            case .stop: return .stop
+            }
+        }
+    }
+
+    static func httpDenied(_ url: String) -> [UInt8] {
+        notGranted("\(url) is not an origin this app grants in Grants.http")
+    }
+
+    private static func notGranted(_ reason: String) -> [UInt8] {
+        [253] + Array(reason.utf8)
+    }
+}

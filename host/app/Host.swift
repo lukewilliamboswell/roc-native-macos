@@ -33,13 +33,9 @@ final class Host: NSObject, NSTextFieldDelegate {
     var refs: [UInt32: Node] = [:]
     var templates: [UInt32: Template] = [:]
     var timers: [UInt32: Timer] = [:]
-    /// HTTP requests in flight, main-thread state (host/Http.swift).
-    var flights: [UInt32: HttpFlight] = [:]
-    lazy var http: HttpTransport = makeHttpTransport()
+    let grants: GrantTable
     /// File reads, digests and saves in flight (Files.swift).
     let files = Files()
-    /// Worker threads and the jobs they run (Workers.swift).
-    let work = WorkPool()
     private(set) var serviceTable: ServiceTable!
     var byView: [ObjectIdentifier: Node] = [:]
     /// Nodes whose view needs its children or text refreshed after a batch.
@@ -62,11 +58,12 @@ final class Host: NSObject, NSTextFieldDelegate {
     private(set) var turnDepth = 0
     private var callingEngine = false
 
-    convenience init(window: NSWindow, services: ServiceRegistry = .builtIn) {
-        self.init(windowHost: WindowHost(window), services: services)
+    convenience init(window: NSWindow, services: ServiceRegistry = .core, grants: GrantTable? = nil) {
+        self.init(windowHost: WindowHost(window), services: services, grants: grants)
     }
 
-    init(windowHost: WindowHost, services: ServiceRegistry = .builtIn) {
+    init(windowHost: WindowHost, services: ServiceRegistry = .core, grants: GrantTable? = nil) {
+        self.grants = grants ?? services.grants
         windows = [windowHost]
         pageHandleRange = PageHandleRange(pageHandles)
         super.init()
@@ -111,7 +108,7 @@ final class Host: NSObject, NSTextFieldDelegate {
         if v != 26 { fatal("engine speaks protocol \(v), this host speaks 26") }
         bench?.begin(.mount)
         // A spec mounts at its virtual clock's time.
-        timed(.mount) { engine.mount(now: specSteps?.clock) }
+        timed(.mount) { engine.mount(now: specSteps?.clock, grants: grants) }
         guard !turnQueue.retired else { return }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in
             guard let self, let window = self.window(for: event.window) else { return event }

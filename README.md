@@ -41,10 +41,13 @@ shows how to change and test the music player that `init` creates.
 An app can be as small as one module, `src/main.roc`, as this counter is:
 
 ```roc
-app [main] { pf: platform "https://github.com/lukewilliamboswell/roc-native-macos/releases/download/<version>/<hash>.tar.zst" }
+app [grants, main] { pf: platform "https://github.com/lukewilliamboswell/roc-native-macos/releases/download/<version>/<hash>.tar.zst" }
 
 import pf.Engine exposing [Elem, In, Root, State]
+import pf.Grants
 import pf.Ui
+
+grants = Grants.none
 
 ## A counter: one piece of local state and three buttons that change it.
 main : Engine.Program
@@ -63,9 +66,9 @@ view = |count|
 			Ui.hstack(
 				{ spacing: 12 },
 				[
-					Ui.button("−", { on_press: count.update(|n| n - 1), icon: Symbol("minus"), title_display: Hidden, size: Large }),
-					Ui.button("Reset", { on_press: count.update(|_| 0), size: Large, width: AtLeast(88) }),
-					Ui.button("+", { on_press: count.update(|n| n + 1), icon: Symbol("plus"), title_display: Hidden, size: Large }),
+					Ui.button("−", { enabled: Engine.const(Bool.True), on_press: count.update(|n| n - 1), icon: Symbol("minus"), title_display: Hidden, size: Large }),
+					Ui.button("Reset", { enabled: Engine.const(Bool.True), on_press: count.update(|_| 0), size: Large, width: AtLeast(88) }),
+					Ui.button("+", { enabled: Engine.const(Bool.True), on_press: count.update(|n| n + 1), icon: Symbol("plus"), title_display: Hidden, size: Large }),
 				],
 			),
 		],

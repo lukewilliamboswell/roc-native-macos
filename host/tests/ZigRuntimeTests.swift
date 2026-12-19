@@ -14,7 +14,7 @@ enum ZigRuntimeTests {
         Case("ZigRuntimeTests.runtimeHooks") {
             try check(workerRuntimeHooks == nil, "The test process started with worker hooks.")
             let page = rocAlloc(16, 8)
-            registerWorkers()
+            installWorkerHooks()
             defer { workerRuntimeHooks = nil }
             try check(workerRuntimeHooks != nil, "Worker registration left the hooks empty.")
             // Without a current worker, even a pre-registration block

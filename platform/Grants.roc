@@ -1,0 +1,50 @@
+import GrantHost
+
+## Declare which optional services your app and its dependencies can use.
+## Every app exports `grants : Grants.Config` beside `main`. The host seals
+## the configuration once, before the first window opens.
+Grants := [].{
+
+	## One permission, made by a builder in this module.
+	Grant : GrantHost.Grant
+
+	## The type of the app's exported `grants` value.
+	Config : GrantHost.Config
+
+	## Grant nothing. Controls, drawing surfaces, timers, storage and
+	## packaged assets need no grant.
+	none : Config
+	none = GrantHost.config([])
+
+	## Grant each listed permission. Listing a permission twice stops launch.
+	use : List(Grant) -> Config
+	use = GrantHost.config
+
+	## Let `Engine.http` reach exactly these origins. An origin is `http` or
+	## `https`, an ASCII DNS name or a strict IPv4 address, and an optional
+	## port, such as `"https://api.example.com"`. It covers every path at
+	## that scheme, host and port. List at most 64. An empty list is valid
+	## and admits no URLs.
+	##
+	## A request to any other origin fails before a connection opens. A
+	## redirect within one origin is followed. A redirect to another
+	## granted origin answers with the 3xx response. Other redirects fail.
+	http : { origins : List(Str) } -> Grant
+	http = |{ origins }| GrantHost.http(origins)
+
+	## Run tasks the app declares with `with_workers` on background Roc workers.
+	workers : Grant
+	workers = GrantHost.workers
+
+	## Play packaged tracks and files the app already holds.
+	audio : Grant
+	audio = GrantHost.audio
+
+	## Why a configuration cannot be sealed. `entry` counts from 1.
+	Problem : GrantHost.Problem
+
+	## Validate the configuration without registering any service.
+	## `expect Grants.check(grants) == Ok({})` checks it during `roc test`.
+	check : Config -> Try({}, Problem)
+	check = |config| GrantHost.seal(config).map_ok(|_| {})
+}

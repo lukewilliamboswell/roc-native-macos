@@ -3,23 +3,29 @@
 ## events back to Roc. The platform supplies the services and native UI.
 platform ""
 	requires {
-		[Store : st] for main : Engine.Program(st)
+		[Store : st] for grants : Grants.Config,
+		main : Engine.Program(Store)
 	}
-	exposes [Audio, Engine, Files, Layout, Ui, Wire, Worker]
+	exposes [Audio, Engine, Files, Grants, Layout, Ui, Wire, Worker]
 	packages { engine: "https://github.com/lukewilliamboswell/roc-signals/releases/download/0.10.0/engine-DEgjeYswFwzf74NtPnnwgoTVc2rToDkrsjxUhHRS5nAF.tar.zst", time: "https://github.com/lukewilliamboswell/roc-time/releases/download/0.6.1/roc-time-BXJSgpnY5WHHL3ww6LnqE4M8K3uYU8p9G5bvvn2pdQAb.tar.zst" }
 	provides {
 		"roc_engine_ask": ask_for_host!,
 		"roc_engine_drop": drop_for_host,
 		"roc_engine_event": event_for_host,
 		"roc_engine_forget": forget_for_host,
+		"roc_engine_grants": grants_for_host,
 		"roc_engine_handles": handles_for_host,
 		"roc_engine_init": init_for_host,
 		"roc_engine_keys": keys_for_host,
 		"roc_engine_prepare": prepare_for_host!,
+		"roc_engine_register_grants": register_grants_for_host!,
 		"roc_engine_version": version_for_host,
 		"roc_engine_work": work_for_host!,
 	}
 	hosted {
+		"roc_grant_register_audio": Hosted.register_audio!,
+		"roc_grant_register_http": Hosted.register_http!,
+		"roc_grant_register_workers": Hosted.register_workers!,
 		"roc_task_append": Hosted.append!,
 		"roc_task_append_file": Hosted.append_file!,
 		"roc_task_finish": Hosted.finish!,
@@ -40,6 +46,8 @@ import Audio
 import Effects
 import Engine
 import Files
+import GrantHost
+import Grants
 import Hosted
 import Layout
 import ProgramCore
@@ -63,7 +71,23 @@ version_for_host = || ProgramCore.driver(main).version
 ## Declarations the host reads before mount: local and session storage keys,
 ## media queries, time-zone span and the startup profile.
 keys_for_host : () -> List(U8)
-keys_for_host = || (ProgramCore.driver(main).keys)()
+keys_for_host = || {
+	declarations = (ProgramCore.driver(main).keys)()
+	# A worker catalogue is a property of the program. Its empty marker
+	# makes a missing grant observable before the first job is requested.
+	if (ProgramCore.workers(main).is_empty()) declarations else declarations.concat([15, 0, 0, 0, 0])
+}
+
+## Parse the authority before evaluating the program or registering services.
+grants_for_host : () -> List(U8)
+grants_for_host = || match GrantHost.seal(grants) {
+	Ok(bytes) => [0].concat(bytes)
+	Err(problem) => [1].concat(GrantHost.explain(problem).to_utf8())
+}
+
+## Register the services named by a configuration the host has sealed.
+register_grants_for_host! : () => {}
+register_grants_for_host! = || GrantHost.register!(grants)
 
 ## Mount with the boot bytes the host read for those declarations.
 init_for_host : List(U8) -> Step

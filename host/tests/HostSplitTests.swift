@@ -8,7 +8,7 @@ enum HostSplitTests {
     }
 
     private final class SendDuringBatch: ServiceHandler {
-        let kinds: [UInt16] = [91]
+        let kinds: [UInt16] = [3]
         private weak var host: Host?
 
         init(_ host: Host) { self.host = host }
@@ -71,7 +71,7 @@ enum HostSplitTests {
 
     private static func withMountCallback(in window: NSWindow? = nil, _ test: (Host) throws -> Void) throws {
         // An ordinary native service callback during mount, then STARTUP_ACK.
-        var stub = mountStub(batch: [0] + ServiceTableTests.effect(1, kind: 91) + [29])
+        var stub = mountStub(batch: [0] + ServiceTableTests.effect(1, kind: 3) + [29])
         stub.eventCall = { node, handler, payload in
             MainActor.assumeIsolated {
                 HostSplitTests.events.append(QueuedEvent(node: node, handler: handler, payload: payload.bytes))
@@ -102,6 +102,7 @@ enum HostSplitTests {
         ]
         var stub = EngineStubResults()
         stub.keys = .ownedBytes(keys)
+        stub.grantsCall = { .ownedBytes([0, 0, 0, 0, 0]) }
         stub.version = 26
         stub.`init` = InitForHost(cmds: .ownedBytes(batch), state: state, work: .empty)
         stub.event = EventForHost(cmds: .empty, state: state, work: .empty)
@@ -152,6 +153,7 @@ enum HostSplitTests {
             }
             roc_test_engine_set_results(stub)
             let app = AppDelegate(spec: nil)
+            app.grants.seal([0, 0, 0, 0, 0], register: {})
             let old = makeHost()
             app.host = old
             old.start()
@@ -183,7 +185,7 @@ enum HostSplitTests {
             var calls = [EngineStubCall](repeating: ROC_TEST_ASK, count: 8)
             let count = roc_test_engine_calls(&calls, calls.count)
             try check(Array(calls.prefix(count)) == [ROC_TEST_VERSION, ROC_TEST_KEYS, ROC_TEST_INIT,
-                                                    ROC_TEST_VERSION, ROC_TEST_KEYS, ROC_TEST_INIT],
+                                                    ROC_TEST_GRANTS, ROC_TEST_VERSION, ROC_TEST_KEYS, ROC_TEST_INIT],
                       "Reload ran the abandoned engine again.")
         },
         Case("HostSplitTests.mountCallbackAndAcknowledgementOrder") {
@@ -229,6 +231,7 @@ enum HostSplitTests {
             defer { stub.keys.releaseBytes() }
             roc_test_engine_set_results(stub)
             let app = AppDelegate(spec: nil)
+            app.grants.seal([0, 0, 0, 0, 0], register: {})
             let old = makeHost()
             app.host = old
             old.start()
@@ -248,6 +251,7 @@ enum HostSplitTests {
             defer { stub.keys.releaseBytes() }
             roc_test_engine_set_results(stub)
             let app = AppDelegate(spec: nil)
+            app.grants.seal([0, 0, 0, 0, 0], register: {})
             let old = makeHost()
             app.host = old
             old.start()
@@ -270,6 +274,7 @@ enum HostSplitTests {
             let stub = mountStub()
             roc_test_engine_set_results(stub)
             let app = AppDelegate(spec: nil)
+            app.grants.seal([0, 0, 0, 0, 0], register: {})
             let old = makeHost()
             app.host = old
             old.start()

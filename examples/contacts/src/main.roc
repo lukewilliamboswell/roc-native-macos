@@ -1,14 +1,17 @@
 # Use roc-parser's CSV encoder from the release tested with this app.
-app [main] {
+app [grants, main] {
 	parser: "https://github.com/lukewilliamboswell/roc-parser/releases/download/6.0.0-rc.5/822J9njyNR1vgyX1KG4ck496dBx3AnLfvn2zHXn15Ksw.tar.zst",
 	pf: platform "../../../platform/main.roc",
 }
 
 import pf.Engine exposing [Elem, File, Signal, State, Table]
+import pf.Grants
 import pf.Files
 import pf.Worker
 import Csv
 import pf.Ui
+
+grants = Grants.use([Grants.workers])
 
 ## Ten thousand generated contacts in a `Ui.table_list` (a view-based
 ## NSTableView that draws only the rows near those in sight): a search

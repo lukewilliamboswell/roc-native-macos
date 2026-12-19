@@ -908,7 +908,7 @@ Build := [].{
 
 	## The files `glue/SwiftGlue.roc` writes into `host/`, which are committed.
 	glue_files : List(Str)
-	glue_files = ["roc_swift_abi.h", "RocGlueCore.swift", "RocGlueWorkers.swift"]
+	glue_files = ["roc_swift_abi.h", "RocGlueCore.swift", "RocGlueWorkers.swift", "RocGlueHosted.swift"]
 
 	## An example's `Contents/Info.plist`: its bundle identifier, name and
 	## executable, and its icon when its assets hold an `icon.icns`.

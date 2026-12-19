@@ -9,6 +9,8 @@ typedef enum {
     ROC_TEST_DROP,
     ROC_TEST_EVENT,
     ROC_TEST_HANDLES,
+    ROC_TEST_GRANTS,
+    ROC_TEST_REGISTER_GRANTS,
     ROC_TEST_FORGET,
     ROC_TEST_INIT,
     ROC_TEST_KEYS,
@@ -23,6 +25,7 @@ typedef struct {
     HandlesForHost handles;
     InitForHost init;
     RocList keys;
+    RocList (*_Nullable grantsCall)(void);
     RocBox prepare;
     uint32_t version;
     RocList work;

@@ -9,7 +9,7 @@ and linker inputs fit together.
 == The bundle
 
 App authors name the platform by the URL of a bundle:
-`app [main] { pf: platform "https://…/<hash>.tar.zst" }`. `blueprint run
+`app [grants, main] { pf: platform "https://…/<hash>.tar.zst" }`. `blueprint run
 bundle` (`scripts/bundle.roc`) makes that bundle:
 
 . It builds the platform's native inputs (`scripts/build.roc -- --platform`),
@@ -65,7 +65,7 @@ xref:releasing.adoc#releasing[Releasing].
   record a provided procedure returns, the runtime symbols and the provided
   symbols. Record fields, padding and `_Static_assert`s of size, alignment
   and every offset come from the compiler's committed layout facts.
-* `RocGlueCore.swift` and `RocGlueWorkers.swift` together provide
+* `RocGlueCore.swift`, `RocGlueWorkers.swift` and `RocGlueHosted.swift` provide
 ** `RocList.ownedBytes` / `.bytes` / `.empty`, which encode a Roc list exactly
    as Roc does;
 ** for `List(Box(U64))` (the handles of a files-kind event): `RocBoxU64`, the
@@ -89,8 +89,9 @@ xref:releasing.adoc#releasing[Releasing].
 ** for the hosted functions: the C declaration of each `roc_task_*` symbol
    in the header, the `RocHostedFunctions` protocol (one typed static
    requirement each, `hostedRead(_:_:_:)` for `Hosted.read!`), and a
-   `@_cdecl` export per symbol forwarding to the host's `RocHosted`, which
-   must conform. The host never spells a hosted C signature.
+   `@_cdecl` export per task symbol forwarding through the registered
+   `RocHostedFunctions.Type`. Registration callbacks have generated C
+   declarations and are defined in their own service files.
 
 It covers only the shapes this platform uses (byte lists, opaque boxes,
 lists of boxes of an integer, integers, records of those, unit; a hosted
@@ -149,17 +150,19 @@ or `_Atomic` parameter types.
 
 `libtool -static -D` puts `zl_zcu.o` alongside the Swift objects. The
 linker extracts an archive member only to resolve a reference. The page
-uses `RocGlueCore.swift`. Worker procedures and the hosted callbacks live
-in `RocGlueWorkers.swift`. The allocator in `Runtime.swift` sees only a
-nullable table of C function pointers in zero-initialized storage.
+uses `RocGlueCore.swift`. Worker procedures live in `RocGlueWorkers.swift`.
+`RocGlueHosted.swift` defines the callback symbols Roc references even
+when there are no tasks. The allocator in `Runtime.swift` sees only a
+nullable table of C function pointers and a hosted protocol type in
+zero-initialized storage.
 `roc_grant_register_workers` installs the worker routes at startup,
 before worker threads start. Without registration the page allocator
 has no reference to the worker context or to `zl_current`. This separation
 lets an app that grants no workers keep the coroutine runtime out of its
 executable as the worker loop adopts it. The build checks the linked
 Counter executable with `nm -U` for any defined `zl_*` symbol.
-At present every app registers the worker hooks and the Swift worker
-loop uses no Zig entry point. The object audit checks `Runtime.o` and
+Only apps with `Grants.workers` register those hooks. The Swift worker
+loop currently uses no Zig entry point. The object audit checks `Runtime.o` and
 `RocGlueCore.o` separately for imports of the worker context, hosted
 procedures and Zig entry points.
 

@@ -1,8 +1,11 @@
-app [main] { pf: platform "../../../../platform/main.roc" }
+app [grants, main] { pf: platform "../../../../platform/main.roc" }
 
 import pf.Engine exposing [Elem]
+import pf.Grants
 import pf.Ui
 import "../config/selected/build.txt" as caption : Str
+
+grants = Grants.none
 
 ## A gallery of the native controls and looks: tabs over five pages of
 ## labelled sections (controls, text, styles and shortcuts), a dropdown,

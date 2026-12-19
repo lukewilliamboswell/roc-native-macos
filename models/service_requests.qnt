@@ -1,7 +1,7 @@
 // Host and ServiceTable in host/effects/Effects.swift, protocol 26.
 // External producers post in FIFO order. The main actor accepts a frame
 // into TurnQueue while it is applying a batch, and a turn drains that queue.
-module service_requests_rules {
+module service_requests_machine {
   const IDS: int
   const POSTED_BOUND: int
 
@@ -13,6 +13,7 @@ module service_requests_rules {
   type State = {
     slots: List[Slot], epoch: int, serial: int, closed: bool,
     posted: List[Frame], samples: List[Frame], queued: List[Frame], held: int,
+    ledger: List[{ number: int, id: int, kind: int, denied: bool }],
     log: List[Frame], cancelled: List[(int, int)], teardownAt: int,
   }
   var state: State
@@ -34,17 +35,36 @@ module service_requests_rules {
   action init = state' = {
     slots: 0.range(IDS).foldl(List(), (slots, _) => slots.append({ phase: 0, epoch: 0, kind: 0 })),
     epoch: 0, serial: 0, closed: false, posted: List(), samples: List(), queued: List(),
-    held: 0, log: List(), cancelled: List(), teardownAt: -1
+    held: 0, ledger: List(), log: List(), cancelled: List(), teardownAt: -1
   }
 
-  pure def start(s: State, id: int, kind: int): State = {
+  // In a spec, every holdable request has one ordinal, whether it was
+  // denied or admitted. Commands and real worker jobs take no number.
+  pure def numbered(kind: int): bool = kind == 1 or kind == 3 or kind == 4
+  pure def start(s: State, id: int, kind: int, denied: bool): State = {
     ...s, epoch: s.epoch + 1,
+    ledger: if (numbered(kind)) s.ledger.append({
+      number: s.ledger.length() + 1, id: id, kind: kind, denied: denied
+    }) else s.ledger,
     slots: s.slots.replaceAt(id - 1, { phase: 1, epoch: s.epoch + 1, kind: kind })
   }
   action effect(id, kind) = all {
     not(state.closed) and not(active(state, id)),
-    state' = start(state, id, kind),
+    state' = start(state, id, kind, false),
   }
+
+  // A refusal posts a final answer for exactly this use of the id.
+  // No transfer exists for this request, so it cannot post progress.
+  action deny(id, kind) = all {
+    kind == 1 and not(state.closed) and not(active(state, id)),
+    state.posted.length() < POSTED_BOUND,
+    val begun = start(state, id, kind, true)
+    val f = { id: id, epoch: begun.epoch, kind: kind, serial: state.serial + 1,
+      terminal: true, tag: 253, nhandles: 0 }
+    state' = { ...begun, serial: f.serial, posted: state.posted.append(f) },
+  }
+  pure def awaitingDenial(s: State, epoch: int): bool =
+    not(every(s.posted.concat(s.queued), f => f.epoch != epoch or f.tag != 253))
 
   pure def close(s: State, id: int): State = {
     val old = slot(s, id)
@@ -115,11 +135,13 @@ module service_requests_rules {
   }
   action expireHttp(id) = all {
     active(state, id) and slot(state, id).kind == 1,
+    not(awaitingDenial(state, slot(state, id).epoch)),
     val f = frame(id, true, 7, 0)
     state' = enqueue(unsample({ ...state, serial: f.serial }, f.epoch), f),
   }
   action deliverHandles(id, terminal, nhandles) = all {
     active(state, id) and (terminal or updates(slot(state, id).kind)),
+    not(awaitingDenial(state, slot(state, id).epoch)),
     every(state.posted.concat(state.samples), f => f.epoch != slot(state, id).epoch),
     emit(frame(id, terminal, 16, nhandles)),
   }
@@ -129,6 +151,7 @@ module service_requests_rules {
   action postCrossing(id, epoch, kind, terminal, tag, nhandles) = {
     val latest = slot(state, id)
     all {
+      not(awaitingDenial(state, epoch)),
       epoch > 0 and (epoch < latest.epoch or (epoch == latest.epoch and kind == latest.kind)),
       post({ ...frame(id, terminal, tag, nhandles), epoch: epoch, kind: kind }),
     }
@@ -157,6 +180,7 @@ module service_requests_rules {
   action finishHttpDelivered = finishHttp
   action deliverWorkDelivered = deliverWork
   action storageAnswer = receive(3)
+  action denialDelivered = receive(253)
 
   // A turn can return CANCEL and SERVICE_FX for the same id before
   // the host drains queued frames. Zero means the turn returns no commands.
@@ -168,7 +192,7 @@ module service_requests_rules {
 
   action turn(id, kind) = all {
     id == 0 or not(state.closed),
-    val afterBatch = if (id == 0) state else start(cancel(state, id), id, kind)
+    val afterBatch = if (id == 0) state else start(cancel(state, id), id, kind, false)
     state' = afterBatch.queued.foldl({ ...afterBatch, queued: List(), held: 0 }, deliver),
   }
 
@@ -176,6 +200,9 @@ module service_requests_rules {
     nondet id = ids.oneOf()
     nondet kind = kinds.oneOf()
     effect(id, kind),
+    nondet id = ids.oneOf()
+    deny(id, 1),
+    denialDelivered,
     nondet id = ids.oneOf()
     cancelEffect(id),
     teardownEffects,
@@ -229,7 +256,11 @@ module service_requests_rules {
   val invOrdered = state.log.indices().forall(i =>
     every(state.log.slice(i + 1, state.log.length()), f =>
       f.epoch == state.log[i].epoch implies f.serial > state.log[i].serial))
+  val invLedger = state.ledger.indices().forall(i =>
+    state.ledger[i].number == i + 1 and numbered(state.ledger[i].kind) and
+    (state.ledger[i].denied implies state.ledger[i].kind == 1))
   val allInvariants = and {
+    invLedger,
     invNoAnswerAfterCancel, invNoAnswerAfterTeardown, invFinalEndsRequest,
     invUpdatesAllowed, invNoAnswerAfterReuse, invNoHandleLeak, invOrdered,
     state.posted.length() <= POSTED_BOUND,
@@ -238,7 +269,7 @@ module service_requests_rules {
   // Capture snapshot layout: bounds first, then the use and frame counters
   // and the closed bit, three integers per slot, and the length-prefixed
   // posted frames, sampled reports and turn queue. A frame uses (id, use, kind, serial, terminal, tag, nhandles).
-  // The engine log and cancellation history belong to the replay window.
+  // The engine log, ledger and cancellation history belong to the replay window.
   pure def bit(n: bool): int = if (n) 1 else 0
   pure def encodeFrames(fs: List[Frame]): List[int] =
     fs.foldl(List(fs.length()), (out, f) => out.concat(
@@ -273,7 +304,7 @@ module service_requests_rules {
             }),
             epoch: data[2], serial: data[3], closed: data[4] == 1,
             posted: posted, samples: samples, queued: queued, held: handles(queued),
-            log: List(), cancelled: List(), teardownAt: if (data[4] == 1) 0 else -1
+            ledger: List(), log: List(), cancelled: List(), teardownAt: if (data[4] == 1) 0 else -1
           },
         }
       },
@@ -281,8 +312,68 @@ module service_requests_rules {
   }
 }
 
+// A real refusal has its own short trace. Keep the wire id and use in
+// every step, while projecting that single flight onto model slot 1.
+// The snapshot holds both bounds, id, use and the preceding ledger length
+// (-1 outside a spec). No URLs or response bytes enter the capture.
+module service_requests_rules {
+  const IDS: int
+  const POSTED_BOUND: int
+  import service_requests_machine(IDS = IDS, POSTED_BOUND = POSTED_BOUND) as requests
+  var origin: List[int]
+
+  action restore(data) = all {
+    data.length() == 5 and data[0] == IDS and IDS == 1 and data[1] == POSTED_BOUND and POSTED_BOUND == 1,
+    data[2] >= 0 and data[2] <= 4294967295 and data[3] > 0 and data[4] >= -1,
+    origin' = data,
+    requests::init,
+  }
+  def matches(data) = origin == data and requests::allInvariants
+  action same = origin' = origin
+  action capture_deny(args) = all {
+    args == List(origin[2], 1, origin[3], origin[4] + 1),
+    requests::state.epoch == 0,
+    requests::deny(1, 1), same,
+  }
+  action capture_denialDelivered(args) = all {
+    args == List(origin[2], origin[3], 253),
+    requests::active(requests::state, 1),
+    requests::denialDelivered, same,
+  }
+  action capture_cancelEffect(args) = all {
+    args == List(origin[2], origin[3]),
+    requests::active(requests::state, 1),
+    requests::cancelEffect(1), same,
+  }
+  action capture_turn(args) = all {
+    args == List(origin[2], origin[3]),
+    requests::state.queued.length() == 1,
+    requests::turn(0, 1), same,
+  }
+  action checkpoint = all {
+    requests::allInvariants,
+    requests::state.epoch == 1,
+    not(requests::active(requests::state, 1)),
+    requests::state.log.length() + requests::state.cancelled.length() == 1,
+    requests::state' = requests::state,
+    same,
+  }
+}
+
 module service_requests {
-  import service_requests_rules(IDS = 3, POSTED_BOUND = 4).*
+  import service_requests_machine(IDS = 3, POSTED_BOUND = 4).*
+
+  run cancelBeforeDenialDeliveredTest = init
+    .then(deny(1, 1)).then(cancelEffect(1)).then(effect(1, 1))
+    .then(denialDelivered).then(turn(0, 1))
+    .expect(state.log == List() and active(state, 1) and
+      state.ledger[0].denied and state.ledger[1].number == 2 and
+      not(state.ledger[1].denied) and allInvariants)
+
+  run denialDeliveredTest = init
+    .then(deny(2, 1)).then(denialDelivered).then(turn(0, 1))
+    .expect(state.log.length() == 1 and state.log[0].tag == 253 and
+      not(active(state, 2)) and allInvariants)
 
   run progressCancelDropTest = init
     .then(effect(1, 1)).then(progressHttpPosted(1, 1)).then(progressHttpDelivered)

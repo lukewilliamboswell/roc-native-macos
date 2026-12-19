@@ -7,6 +7,7 @@ enum HeldEffectsModelTests {
         Case("HeldEffectsModelTests.zeroMsTimerDuringAdvanceTest") { try zeroMsTimerDuringAdvanceTest() },
         Case("HeldEffectsModelTests.cancelLaterDueTimerTest") { try cancelLaterDueTimerTest() },
         Case("HeldEffectsModelTests.timeoutAndTimerSameInstantTest") { try timeoutAndTimerSameInstantTest() },
+        Case("HeldEffectsModelTests.liveHttpReservesNumberTest") { try liveHttpReservesNumberTest() },
         Case("HeldEffectsModelTests.clockOverflow") { try clockOverflow() },
     ]
 
@@ -182,6 +183,25 @@ enum HeldEffectsModelTests {
             try check(run.delivered.isEmpty, "No due effect should fire early.")
             try run.advance(1)
             try check(run.delivered == [1, 2], "The HTTP timeout and timer must fire in issue order.")
+        }
+    }
+
+    private static func liveHttpReservesNumberTest() throws {
+        for denied in [false, true] {
+            let run = Run()
+            run.held.live = .httpOnly
+            let http = request(timeout: 2)
+            if denied {
+                run.held.deny(id: 1, request: http, at: 0)
+            } else {
+                try check(run.held.hold(id: 1, .http(http), at: 0) == nil, "A live request was held.")
+            }
+            run.hold(.timer(2))
+            try check(run.held.issued.map(\.stateName) == [denied ? "denied" : "live", "pending"],
+                      "The first request must take the same number under either grant.")
+            try check(!run.held.cancelHeld(id: 1), "Cancelling a live request must reach the live handler.")
+            try run.advance(2)
+            try check(run.delivered == [2], "Only the timer should answer, always as effect 2.")
         }
     }
 

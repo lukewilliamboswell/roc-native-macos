@@ -46,6 +46,103 @@ Signing:: Roc's linker signs the program ad hoc; nothing seals the bundle's
 resources (`_CodeSignature/CodeResources`), as before. Gatekeeper's
 quarantine applies to a downloaded `.app` whatever it holds.
 
+[#grant-sealing]
+== How the host seals grants
+
+The app delegate owns `Grants` for the life of the process. Before
+constructing a `Host` or evaluating `main` it calls `roc_engine_grants`.
+The pure Roc validator produces byte 1 and a UTF-8 diagnostic on failure.
+Byte 0 introduces a `u32` count and ascending sections of `feature:u8
+length:u32 body`. Features 1, 2 and 3 denote HTTP, workers and audio.
+Only HTTP carries a body, a `u32` count followed by tuples of a scheme
+flag, a length-prefixed host and a `u16` port. The decoder rejects unknown
+or repeated sections, malformed fields and trailing data.
+
+[mermaid]
+....
+stateDiagram-v2
+    [*] --> Unsealed
+    Unsealed --> Refused : Invalid table
+    Unsealed --> Sealing : Store immutable table
+    Sealing --> Refused : Missing or unexpected registration
+    Sealing --> Sealed : Each grant registered once
+    Sealed --> Sealed : Reload with identical bytes
+    Sealed --> Refused : Changed grants or late registration
+....
+
+The immutable `GrantTable` travels by value to the host and transport.
+A single main-actor registration interval (`sealingActive`) surrounds
+`roc_engine_register_grants`. That Roc entry point runs the chosen
+builders' thunks. Each `roc_grant_register_*` callback contributes one
+handler factory to this app's `ServiceRegistry`. A call away from main
+returns 254 (`WrongContext`) without touching the registry. A duplicate,
+undeclared or late registration on main stops the app.
+
+Boot declarations are per mount. The optional empty declaration section
+15 reports a nonempty worker catalogue, so the host can require
+`Grants.workers` before showing the window. Grants live across mounts.
+Reload compares the freshly sealed bytes with the original bytes and
+requires a restart if they differ. It never repeats registration. Worker
+instances enter only their job procedures and never call either grant
+entry point.
+
+[mermaid]
+....
+flowchart TD
+    Batch["Service request or command"] --> Policy{"ServicePolicy"}
+    Policy -->|Unknown kind| Stop["Stop with a diagnostic"]
+    Policy -->|Missing grant, no error result| Stop
+    Policy -->|Missing grant, HTTP| Deny["Record denial and post a final frame"]
+    Policy -->|Free or granted| Registry["Look up registered handler"]
+    Registry -->|HTTP| Origin{"Origin admitted?"}
+    Origin -->|No| Deny
+    Origin -->|Yes| Mode{"Held by this spec?"}
+    Registry -->|Other service| Mode
+    Mode -->|Yes| Hold["Number and hold"]
+    Mode -->|No| Run["Run handler"]
+    Deny --> Identity{"Still the same request?"}
+    Identity -->|Yes| Answer["Host.answer"]
+    Identity -->|No| Drop["Drop the stale frame"]
+....
+
+`ServicePolicy` names every known kind and its authority. Policy is
+independent of factories so the host can refuse a request even if no
+implementation was linked. A refusal takes its normal ledger number.
+HTTP denials use terminal tag 253. The next main-actor task checks the
+original request identity, so cancellation in the same batch wins even
+if the engine immediately reuses its id.
+
+A standard capture records a short `service_requests` trace for each
+denial. Its snapshot stores a single slot, the wire id, the sequence and
+the preceding ledger length (−1 outside a spec). The model checks the
+number assigned by `deny`, then either `cancelEffect` or the posted
+delivery and its turn. Captures contain no URL or HTTP headers.
+
+=== Which code gets linked
+
+Roc loads `libhost.a` members lazily and the linker removes unreachable
+code with `-dead_strip`. Each optional registration entry point lives
+with its service. Keep Objective-C delegates and `NSObject` subclasses
+in those files too. Loading an object for an unrelated symbol can retain
+its `__DATA,__objc_classlist` entries.
+
+* `Runtime.swift` reaches a worker heap through nullable function
+  pointers installed only during worker registration.
+* `RocGlueCore.swift` provides the page ABI. `RocGlueWorkers.swift`
+  contains the guarded worker procedures. The `roc_task_*` callbacks
+  live in `RocGlueHosted.swift` and call the worker implementation
+  through its registered protocol type. This keeps the worker procedures,
+  pool and coroutine runtime out of an app without `Grants.workers`.
+* The drawing system knows only the `SurfaceSource` registry and timing
+  protocol. The audio service registers and removes its own sources.
+* A builder's file can outlive its job. `TempFile.swift` is independent of
+  the worker implementation, so holding a file never requires a pool.
+
+The core spec driver stays in the executable under test. Registered
+handlers interpret their own `specStep` verbs. The policy's verb table
+lets that driver name a missing grant without linking the service.
+The examples gate checks both properties on the linked Counter binary.
+
 [#http]
 == HTTP
 
@@ -61,10 +158,15 @@ Text:: The body crosses as tag 1's `body:rest`, which the engine requires to
 be UTF-8. As Fetch's `text()` does, the host decodes it as UTF-8 with
 replacement (U+FFFD) and drops a leading BOM, whatever the `charset`. Header
 names are lowercased and sorted, as Fetch's `Headers` iterates them.
-URLs and redirects:: Only absolute `http(s)` URLs are fetched (there is no
-page to resolve a relative one against); anything else is `Network`.
-Redirects are followed to `http(s)` only, at most 20 times (URLSession stops
-a loop sooner, at 16); otherwise `Network`.
+URLs and redirects:: The host parses one absolute URL for admission and
+the request. It checks the original spelling too, since URL parsing can
+normalize an authority. User information and unlisted origins are
+refused before a spec holds the request or a transfer starts. On the
+delegate queue a redirect is compared with the task's original URL.
+Follow up to 20 redirects within that origin. For another granted origin,
+decline the redirect and return the 3xx response and body without
+forwarding the headers. A missing, malformed or ungranted destination
+ends the transfer with a network failure.
 Request body:: Sent only for a method other than `GET`/`HEAD` and a
 non-empty body, as roc-signals' runtime does.
 Cache:: `Default` → `useProtocolCachePolicy`; `NoStore` →

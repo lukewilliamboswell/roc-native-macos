@@ -182,6 +182,7 @@ ServiceWire := [].{
 			Ok({ status, headers, body })
 		}
 		Answered({ tag: 2, payload, handles: [] }) => Err(Network(Str.from_utf8(payload) ?? "HTTP network error is not UTF-8"))
+		Answered({ tag: 253, payload, handles: [] }) => Err(Network(Str.from_utf8(payload) ?? "HTTP grant denial is not UTF-8"))
 		Answered({ tag: 7, payload: [], handles: [] }) => Err(Timeout)
 		Refused => Err(Refused)
 		_ => Err(Network("invalid HTTP service result"))
@@ -225,3 +226,5 @@ expect {
 		and ServiceWire.http_answer(Answered({ tag: 1, payload: [200, 0, 0, 0, 0, 0, 255], handles: [] })) == Err(Network("the HTTP response body is not UTF-8"))
 		and ServiceWire.http_answer(Answered({ tag: 7, payload: [1], handles: [] })) == Err(Network("invalid HTTP service result"))
 }
+
+expect ServiceWire.http_answer(Answered({ tag: 253, payload: "this origin needs a grant".to_utf8(), handles: [] })) == Err(Network("this origin needs a grant"))

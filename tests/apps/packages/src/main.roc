@@ -1,14 +1,17 @@
 # tag::shared-date[]
-app [main] {
+app [grants, main] {
 	pf: platform "../../../../platform/main.roc",
 	time: "https://github.com/lukewilliamboswell/roc-time/releases/download/0.6.1/roc-time-BXJSgpnY5WHHL3ww6LnqE4M8K3uYU8p9G5bvvn2pdQAb.tar.zst",
 }
 
 import pf.Engine exposing [Elem, State, Table]
+import pf.Grants
 import pf.Ui
 import time.GregorianDate
 # end::shared-date[]
 import "../tests/fixtures/start-date.txt" as start_date : Str
+
+grants = Grants.none
 
 ## The app constructs the dates. Ui.table_list receives the dates themselves,
 ## and each row renders the value it gets back through the platform.

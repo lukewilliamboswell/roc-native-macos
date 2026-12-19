@@ -22,15 +22,20 @@ final class EngineInstance {
     /// spec's `metrics` step prints them for the tool to decode.
     var workRecord: [UInt8] { work.bytes }
 
-    /// The program's declarations (`roc_engine_keys`). The list is the
-    /// host's; it is read once at mount and not released (the glue has no
-    /// release helper for a returned list).
-    func declarations() -> Declarations { Declarations(Roc.keysForHost().bytes) }
+    /// Keys belong to this call, including a dynamically appended
+    /// worker-catalogue marker. Static data has a zero reference count.
+    func declarations() -> Declarations {
+        let list = Roc.keysForHost()
+        defer { list.releaseBytes() }
+        return Declarations(list.bytes)
+    }
 
     /// Mount with the boot facts the declarations ask for; returns the
     /// mount batch.
-    func mount(now: Int64? = nil) -> [UInt8] {
+    func mount(now: Int64? = nil, grants: GrantTable) -> [UInt8] {
         bootDeclarations = declarations()
+        do { try grants.validateWorkerDeclarations(present: bootDeclarations.hasWorkers) }
+        catch { fatal(String(describing: error)) }
         return take(Roc.initForHost(.ownedBytes(bootBytes(bootDeclarations, now: now))))
     }
 

@@ -345,6 +345,7 @@ scripts! = || {
 test! : () => Try(List(Str), _)
 test! = || {
 	var $problems = run!("roc", ["test", "platform/main.roc"])?
+	$problems = $problems.concat(grant_checks!()?)
 	for example in examples_found!()? {
 		dir = "examples/${example.name}"
 		selection = VariantFiles.select_in!(dir, TestCmd, DefaultVariant)?
@@ -356,6 +357,64 @@ test! = || {
 		selection = VariantFiles.select_in!(dir, TestCmd, DefaultVariant)?
 		$problems = $problems.concat(run!("roc", ["test", "${dir}/${fixture.entry}"])?)
 		VariantFiles.verify!(selection)?
+	}
+	Ok($problems)
+}
+
+## The control shares its program with each rejected declaration. A
+## missing dependency or compiler crash must not count as a rejection.
+grant_checks! : () => Try(List(Str), _)
+grant_checks! = || {
+	dir = "${Repo.fixture_apps}/grants"
+	var $problems = run!("roc", ["check", "${dir}/src/main.roc"])?
+	for name in ["config", "grant", "closure", "unwrap", "missing"] {
+		path = "${dir}/forged/${name}.roc"
+		result = Cmd.new("roc").args(["check", path].map(OsStr.from_str)).stdin(Null).run!()?
+		detail = Str.from_utf8_lossy(result.stdout_bytes).concat(Str.from_utf8_lossy(result.stderr_bytes))
+		expected = if (name == "missing") "missing platform required definition" else "type mismatch"
+		if result.status != Exited(1) or !detail.contains(expected) or !detail.contains("grant") {
+			$problems = $problems.append("${path} should fail roc check with a grant diagnostic, saw ${Str.inspect(result.status)}:\n${detail}")
+		}
+	}
+	root = Env.cwd!()?.display()
+	for (name, step, sentence) in [
+		("workers", "find\t1\ttext\tGrant probe", "the app declares worker tasks, which need Grants.workers in its grants"),
+		("audio", "click\t1\tbutton\tStop", "Audio.send needs Grants.audio in the app's grants"),
+	] {
+		path = "${dir}/stops/${name}.roc"
+		program = "${root}/build/check-grants-${name}"
+		built = run!("roc", ["build", path, "--output=${program}"])?
+		if built.is_empty() {
+			steps = "roc-spec 1\n1\t${step}\n"
+			result = Cmd.new(OsStr.from_str(program)).args(["--spec", "."]).timeout(Duration.seconds(20)).stdin(Bytes(steps.to_utf8())).run!()?
+			detail = Str.from_utf8_lossy(result.stderr_bytes)
+			if result.status != Exited(1) or detail != "roc-native-macos: ${sentence}\n" or !result.stdout_bytes.is_empty() {
+				$problems = $problems.append("${path} should stop with ${Str.inspect(sentence)}, saw ${Str.inspect(result.status)}:\n${detail}")
+			}
+		} else {
+			$problems = $problems.concat(built)
+		}
+	}
+	Ok($problems)
+}
+
+## Counter grants no optional services. Inspect the linked executable so
+## an accidental reference from any always-linked file fails the gate.
+check_counter_symbols! : () => Try(List(Str), _)
+check_counter_symbols! = || {
+	output = Cmd.new("nm").args(["-U", "examples/counter/counter"]).stdin(Null).run!()?
+	if output.status != Exited(0) {
+		return Ok(["nm failed inspecting Counter: ${Str.from_utf8_lossy(output.stderr_bytes)}"])
+	}
+	symbols = Str.from_utf8_lossy(output.stdout_bytes)
+	var $problems = []
+	for name in ["HttpTransport", "HttpService", "HttpHandler", "AudioService", "Workers", "WorkPool", "WorkHandler", "RocHosted", "_zl_", "roc_engine_ask", "roc_engine_forget", "roc_engine_prepare", "roc_engine_work", "roc_grant_register_"] {
+		if symbols.contains(name) {
+			$problems = $problems.append("Counter links ${name} despite declaring Grants.none")
+		}
+	}
+	if !symbols.contains("SpecSteps") {
+		$problems = $problems.append("Counter no longer links the core spec driver")
 	}
 	Ok($problems)
 }
@@ -520,6 +579,7 @@ app_specs! = |kind, update, colour| {
 	# Roc's run mode, which `roc build` never exercises: a run shim import
 	# the stubs lack fails this link.
 	if kind == Examples and !update and (only.is_empty() or only.contains("counter")) {
+		$problems = $problems.concat(check_counter_symbols!()?)
 		$problems = $problems.concat(capture_counter!()?)
 		match $cases.find_first(|case| case.example == "counter") {
 			Ok(spec) => {
@@ -537,6 +597,14 @@ app_specs! = |kind, update, colour| {
 			Err(_) => {
 				$problems = $problems.append("the counter has no spec to run through `roc src/main.roc`")
 			}
+		}
+	}
+	if kind == Examples and !update and (only.is_empty() or only.contains("starter")) {
+		root = Env.cwd!()?.display()
+		dir = "${root}/examples/starter"
+		skipped = Cmd.new(OsStr.from_str("${dir}/starter")).cwd(Path.utf8(dir)).timeout(Duration.seconds(10)).args(["--spec", "."]).env("ROC_AV_TIMING", "0").stdin(Bytes("roc-spec 1\n1\trequire-av-timing\n".to_utf8())).run!()?
+		if skipped.status != Exited(0) or Str.from_utf8_lossy(skipped.stdout_bytes) != "@1 skip ROC_AV_TIMING is not 1\n@done\n" {
+			$problems = $problems.append("a skipped spec did not flush @1 skip and @done and exit 0")
 		}
 	}
 	if kind == Examples and !update and (only.is_empty() or only.contains("file-inspector")) {
@@ -658,9 +726,9 @@ spec_stdin! = || {
 	if failed.status != Exited(1) or !failure.starts_with("@1 fail ") or failure.contains("@done") {
 		$problems = $problems.append("a failed spec step did not flush @1 fail and exit 1")
 	}
-	skipped = in_root.args(["--spec", "."]).env("ROC_AV_TIMING", "0").stdin(Bytes("roc-spec 1\n1\trequire-av-timing\n".to_utf8())).run!()?
-	if skipped.status != Exited(0) or Str.from_utf8_lossy(skipped.stdout_bytes) != "@1 skip ROC_AV_TIMING is not 1\n@done\n" {
-		$problems = $problems.append("a skipped spec did not flush @1 skip and @done and exit 0")
+	missing = in_root.args(["--spec", "."]).stdin(Bytes("roc-spec 1\n1\trequire-av-timing\n".to_utf8())).run!()?
+	if missing.status != Exited(1) or Str.from_utf8_lossy(missing.stdout_bytes) != "@1 fail require-av-timing needs Grants.audio in the app's grants\n" {
+		$problems = $problems.append("a spec step needing an ungranted service did not name its grant")
 	}
 	limit = 1_048_576
 	header = "roc-spec 1\n"

@@ -1,7 +1,9 @@
 /// What the program declared it reads at boot (design.md, Appendix B, Boot):
 /// the platform attaches sections 2, 6, 10 and 11 as `tag:u8 len:u32 body`.
-/// The engine attaches the startup profile in section 14.
+/// The engine attaches the startup profile in section 14. The platform
+/// appends empty section 15 only for a nonempty worker catalogue.
 struct Declarations {
+    var hasWorkers = false
     var localKeys: [String] = []
     var mediaQueries: [String] = []
     var zoneDays: UInt16 = 0
@@ -25,10 +27,11 @@ struct Declarations {
             case 10: zoneDays = body.u16()
             case 11: sessionKeys = (0..<body.u32()).map { _ in body.str() }
             case 14: startup = body.bytes; continue
+            case 15: hasWorkers = true
             default: fatal("declaration section \(tag) is not supported by this host")
             }
             if !body.done { fatal("declaration section \(tag) has trailing bytes") }
         }
-        if seen != [2, 6, 10, 11, 14] { fatal("unexpected declaration sections \(seen)") }
+        if seen != (hasWorkers ? [2, 6, 10, 11, 14, 15] : [2, 6, 10, 11, 14]) { fatal("unexpected declaration sections \(seen)") }
     }
 }

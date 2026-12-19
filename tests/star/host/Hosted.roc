@@ -20,4 +20,12 @@ Hosted := [].{
 
 	finish! : U64, U64 => U8
 	finish! = |_, _| crash "roc-star: macOS effects unavailable"
+
+	## Register each optional service during the main-thread startup pass.
+	register_audio! : () => U8
+	register_audio! = || crash "roc-star: macOS effects unavailable"
+	register_http! : () => U8
+	register_http! = || crash "roc-star: macOS effects unavailable"
+	register_workers! : () => U8
+	register_workers! = || crash "roc-star: macOS effects unavailable"
 }

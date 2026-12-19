@@ -1,7 +1,10 @@
-app [main] { pf: platform "../../../../platform/main.roc" }
+app [grants, main] { pf: platform "../../../../platform/main.roc" }
 
 import pf.Engine exposing [Elem, In, Root, State]
+import pf.Grants
 import pf.Ui
+
+grants = Grants.none
 
 ## An About window drawn from the app's assets: `assets/icon.png`, which is
 ## also the app's icon in the app bundle, and `assets/mark.pdf`, a vector

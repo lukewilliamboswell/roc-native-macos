@@ -1,14 +1,17 @@
 # tag::app-header[]
-app [main] {
+app [grants, main] {
 	logic: "../logic/main.roc",
 	pf: platform "../../../platform/main.roc",
 }
 # end::app-header[]
 
 import pf.Engine
+import pf.Grants
 import Export
 import Player
 import Store
+
+grants = Grants.use([Grants.audio, Grants.workers])
 
 ## Music: a starting point for a roc-native-macos app. Drop songs into the
 ## window with their lyric files, choose a visualizer preset and press

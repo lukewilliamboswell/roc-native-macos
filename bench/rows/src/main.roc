@@ -1,7 +1,10 @@
-app [main] { pf: platform "../../../platform/main.roc" }
+app [grants, main] { pf: platform "../../../platform/main.roc" }
 
 import pf.Engine exposing [Elem, Signal, State, Table]
+import pf.Grants
 import pf.Ui
+
+grants = Grants.none
 
 ## The rows benchmark: N generated rows in a `Ui.list` (a view-based
 ## NSTableView, which makes views only for the rows in sight), filtered by a

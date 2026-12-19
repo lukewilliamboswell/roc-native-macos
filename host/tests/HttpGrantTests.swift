@@ -1,0 +1,171 @@
+import Foundation
+import Synchronization
+
+@MainActor
+enum HttpGrantTests {
+    private static let initialHost = "example.test"
+    private static let secondHost = "other.test"
+
+    static func services() -> ServiceRegistry {
+        var registry = ServiceRegistry()
+        registry.register(teardownOrder: 1, HttpHandler.init)
+        return registry
+    }
+
+    static func table() throws -> GrantTable {
+        try GrantTable.decode(HttpOriginTests.response([.http], origins: [
+            (true, initialHost, 443),
+            (true, secondHost, 443),
+        ]))
+    }
+
+    static func requestBody(_ url: String) -> [UInt8] {
+        var body: [UInt8] = []
+        Wire.putStr(&body, "GET")
+        Wire.putStr(&body, url)
+        Wire.putU32(&body, 0)
+        Wire.putStr(&body, "")
+        Wire.putU32(&body, 0)
+        body += [1, 1]
+        return body
+    }
+
+    private static func effect(_ id: UInt32, _ url: String) -> [UInt8] {
+        ServiceTableTests.effect(id, kind: 1, body: requestBody(url))
+    }
+
+    private static func url(_ text: String) throws -> URL {
+        try require(URL(string: text), "Foundation refused \(text)")
+    }
+
+    /// The actual transport owns a suspended task. Its serial delegate queue
+    /// gets controlled redirect, body and completion callbacks.
+    private static func redirect(to target: URL?, attempts: Int = 1, responseBody: Data = Data())
+        throws -> (proposed: URLRequest, followed: [URLRequest?], payload: [UInt8]) {
+        let initial = try url("https://\(initialHost)/start")
+        let transport = HttpTransport(grants: try table())
+        transport.startsSuspended = true
+        defer { transport.invalidate() }
+        let task = try require(transport.start(id: 42, URLRequest(url: initial),
+                                               noStore: false, progress: false) as? URLSessionDataTask,
+                               "The HTTP transport did not create a data task.")
+        try check(task.state == .suspended, "The test task was resumed.")
+        let response = try require(
+            HTTPURLResponse(url: initial, statusCode: 302, httpVersion: "HTTP/1.1",
+                            headerFields: ["Location": target?.absoluteString ?? ""]),
+            "Could not create the redirect response.")
+        let session = URLSession.shared
+        var proposed = URLRequest(url: initial)
+        proposed.url = target
+        proposed.setValue("Bearer initial-origin", forHTTPHeaderField: "Authorization")
+        let request = proposed
+        let decisions = Mutex<[URLRequest?]>([])
+        var finished: [(UInt32, URLSessionTask, [UInt8])] = []
+        transport.finished = { finished.append(($0, $1, $2)) }
+        transport.queue.waitUntilAllOperationsAreFinished()
+        transport.queue.addOperation {
+            for _ in 0..<attempts {
+                transport.urlSession(session, task: task, willPerformHTTPRedirection: response, newRequest: request) { next in
+                    decisions.withLock { $0.append(next) }
+                }
+            }
+            if !responseBody.isEmpty {
+                transport.urlSession(session, dataTask: task, didReceive: responseBody)
+            }
+            transport.urlSession(session, task: task, didCompleteWithError: nil)
+        }
+        transport.queue.waitUntilAllOperationsAreFinished()
+        try ServiceTableTests.wait { !finished.isEmpty }
+        try check(finished.count == 1 && finished[0].0 == 42 && finished[0].1 === task,
+                  "The delegate did not finish only the tracked task.")
+        return (proposed, decisions.withLock { $0 }, finished[0].2)
+    }
+
+    static let cases: [Case] = [
+        Case("HttpGrantTests.initialChecksBeforeHolding") {
+            try ServiceTableTests.recording(services(), grants: table()) { host in
+                host.drive(SpecSteps("roc-spec 1"))
+                let denied = ["https://ungranted.test/resource", "https://user@example.test/", "https://%65xample.test/"]
+                for (index, url) in denied.enumerated() {
+                    host.apply([0] + effect(UInt32(index + 1), url), layout: false)
+                }
+                host.apply([0] + effect(4, "HTTPS://EXAMPLE.TEST.:443/allowed"), layout: false)
+
+                let held = try require(host.held, "The spec did not get a ledger.")
+                try check(held.issued.map(\.stateName) == ["denied", "denied", "denied", "pending"],
+                          "Origin checking did not precede holding or changed effect numbering.")
+                try check(ServiceTableTests.received.isEmpty, "An origin denial answered synchronously.")
+                let handler = try require(host.serviceTable[1] as? HttpHandler, "The host has no HTTP handler.")
+                try check(handler.flights.isEmpty, "A refused or held request started a transfer.")
+                try ServiceTableTests.wait { ServiceTableTests.received.count == 3 }
+                let expected = denied.enumerated().map { index, url in
+                    let reason = "\(url) is not an origin this app grants in Grants.http"
+                    return ServiceTableTests.Frame(id: UInt32(index + 1),
+                        bytes: Wire.serviceAnswer(tag: 253, Array(reason.utf8), handleCount: 0, last: true))
+                }
+                try check(ServiceTableTests.received == expected && host.request(4) != nil,
+                          "Denied HTTP requests did not deliver the expected final reasons.")
+            }
+        },
+        Case("HttpGrantTests.cancelledDenialCannotAnswerReusedID") {
+            try ServiceTableTests.recording(services(), grants: table()) { host in
+                host.drive(SpecSteps("roc-spec 1"))
+                let id: UInt32 = 10
+                host.apply([0] + effect(id, "https://ungranted.test/")
+                           + ServiceTableTests.cancel(id) + effect(id, "https://example.test/"), layout: false)
+                let current = try require(host.request(id), "No replacement request was registered.")
+                var drained = false
+                host.post { drained = true }
+                try ServiceTableTests.wait { drained }
+                try check(ServiceTableTests.received.isEmpty && host.request(id) == current,
+                          "A cancelled denial reached the replacement request.")
+                try check(host.held?.issued.map(\.stateName) == ["denied", "pending"],
+                          "The cancelled denial changed the held request numbering.")
+            }
+        },
+        Case("HttpGrantTests.malformedInitialURLKeepsItsNetworkFailure") {
+            try ServiceTableTests.recording(services(), grants: table()) { host in
+                host.drive(SpecSteps("roc-spec 1"))
+                host.apply([0] + effect(5, "relative/path"), layout: false)
+                try check(host.held?.issued.map(\.stateName) == ["denied"], "A malformed URL was held as a runnable request.")
+                try check(ServiceTableTests.received.isEmpty, "A malformed URL answered synchronously.")
+                try ServiceTableTests.wait { ServiceTableTests.received.count == 1 }
+                let reason = Array("not an absolute http(s) URL: relative/path".utf8)
+                let wanted = Wire.serviceAnswer(tag: 2, reason, handleCount: 0, last: true)
+                try check(ServiceTableTests.received == [.init(id: 5, bytes: wanted)], "The malformed URL changed its Network failure.")
+            }
+        },
+        Case("HttpGrantTests.sameOriginRedirectFollowsUpToLimit") {
+            let target = try url("https://EXAMPLE.TEST.:443/redirected")
+            let result = try redirect(to: target, attempts: maxHttpRedirects + 1)
+            try check(result.followed == Array(repeating: result.proposed, count: maxHttpRedirects) + [nil],
+                      "Same-origin redirects must follow the existing hop limit.")
+            try check(result.payload == [2] + Array("more than 20 redirects".utf8),
+                      "The redirect limit returned the wrong failure.")
+        },
+        Case("HttpGrantTests.grantedDifferentOriginReturnsRedirectResponse") {
+            let target = try url("https://other.test/hop")
+            let result = try redirect(to: target, responseBody: Data("original response".utf8))
+            try check(result.followed == [nil], "The proposed request exposed headers to a different origin.")
+            var payload = Reader(result.payload)
+            let tag = payload.u8()
+            let status = payload.u16()
+            let headers = payload.u32()
+            try check(tag == 1 && status == 302 && headers == 1, "The original redirect status and headers were lost.")
+            let name = payload.str()
+            let location = payload.str()
+            let body = String(decoding: payload.raw(payload.remaining), as: UTF8.self)
+            try check(name == "location" && location == target.absoluteString && body == "original response",
+                      "The original redirect headers or body were lost.")
+        },
+        Case("HttpGrantTests.unsafeRedirectsReturnGrantDenial") {
+            for text in ["https://ungranted.test/", "https://user@example.test/", "ftp://example.test/", nil] {
+                let target = try text.map(url)
+                let result = try redirect(to: target)
+                try check(result.followed == [nil], "An inadmissible redirect was followed.")
+                let reason = "\(text ?? "the redirect URL") is not an origin this app grants in Grants.http"
+                try check(result.payload == [253] + Array(reason.utf8), "An inadmissible redirect did not answer its grant denial.")
+            }
+        },
+    ]
+}

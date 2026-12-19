@@ -21,6 +21,8 @@ CaptureChecks := [].{
 		var $paths = [plain, thread]
 		for (app_dir, name) in [
 			("examples/starter", "plain"),
+			("examples/http-fetch", "denied"),
+			("examples/http-fetch", "after-denial"),
 			("examples/file-inspector", "inspect"),
 			("examples/workers", "file"),
 			("examples/workers", "crash"),
@@ -30,6 +32,9 @@ CaptureChecks := [].{
 			app_name = paths.last() ?? ""
 			path = "${dir}/${paths.first() ?? ""}-${app_name}-${name}.db"
 			CaptureChecks.spec!(root, app_dir, app_name, name, path)?
+			if app_dir == "examples/http-fetch" {
+				CaptureChecks.denial!(path, dir, name)?
+			}
 			$paths = $paths.append(path)
 		}
 		if mode == Full {
@@ -90,6 +95,21 @@ CaptureChecks := [].{
 		} else {
 			Ok(captures)
 		}
+	}
+
+	denial! : Str, Str, Str => Try({}, Str)
+	denial! = |path, dir, name| {
+		model = "model='service_requests' AND kind='step'"
+		sequence = Validate.sqlite!(path, "SELECT group_concat(action, ' ') FROM (SELECT action FROM transitions WHERE ${model} ORDER BY seq);")?
+		if sequence.drop_suffix("\n") != "deny denialDelivered turn" {
+			return Err("The ${name} capture did not record exactly one complete denial.")
+		}
+		if name == "denied" {
+			wrong = "${dir}/wrong-denial.db"
+			CaptureChecks.change!(path, wrong, "UPDATE transitions SET args=substr(args,1,length(args)-3)||'252' WHERE ${model} AND action='denialDelivered';")?
+			CaptureChecks.refused!(wrong, ["denialDelivered failed at seq", "QNT513"])?
+		}
+		Ok({})
 	}
 
 	corruptions! : Str, Str => Try({}, Str)

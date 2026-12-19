@@ -1,8 +1,11 @@
-app [main] { pf: platform "../../../../platform/main.roc" }
+app [grants, main] { pf: platform "../../../../platform/main.roc" }
 
 import pf.Engine
+import pf.Grants
 import pf.Ui
 import pf.Worker
+
+grants = Grants.use([Grants.workers])
 
 ## Count words off the main thread through the three resource entry points.
 main : Engine.Program

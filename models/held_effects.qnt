@@ -22,9 +22,10 @@ module held_effects {
     (mode == "TimeOnly" and kind != "http")
 
   pure def holdAt(s: State, kind: str, ms: int): State =
-    if (goesLive(s.live, kind)) s
+    if (goesLive(s.live, kind) and kind != "http") s
     else { ...s, effects: s.effects.append({
-      id: s.effects.length() + 1, kind: kind, issuedAt: s.clock, ms: ms, state: "pending", answers: 0,
+      id: s.effects.length() + 1, kind: kind, issuedAt: s.clock, ms: ms,
+      state: if (goesLive(s.live, kind)) "live" else "pending", answers: 0,
     }) }
 
   pure def cancelAt(s: State, id: int): State =
@@ -120,7 +121,10 @@ module held_effects {
   val invIssuedDuringDeliveryWaits =
     state.advancing implies state.delivered.indices().forall(i => state.delivered[i] <= state.initialCount)
   val invLiveKindNeverHeld =
-    state.effects.indices().forall(i => not(goesLive(state.live, state.effects[i].kind)))
+    state.effects.indices().forall(i => {
+      val e = state.effects[i]
+      goesLive(state.live, e.kind) implies (e.kind == "http" and e.state == "live" and e.answers == 0)
+    })
   val invOneAnswerPerEffect =
     state.effects.indices().forall(i => state.effects[i].kind == "interval" or state.effects[i].answers <= 1)
 
@@ -128,6 +132,10 @@ module held_effects {
     invFiresInIssueOrder, invNeverFiresEarly, invIssuedDuringDeliveryWaits,
     invLiveKindNeverHeld, invOneAnswerPerEffect,
   }
+
+  run liveHttpReservesNumberTest = start("HttpOnly")
+    .then(hold("http", 2)).then(hold("timer", 2)).then(advanceTime(2, false, 0))
+    .expect(state.delivered == List(2) and state.effects[0].state == "live" and allInvariants)
 
   run zeroMsTimerDuringAdvanceTest = start("None")
     .then(hold("timer", 1)).then(advanceTime(1, true, 0))

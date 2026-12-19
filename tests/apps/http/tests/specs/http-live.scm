@@ -3,8 +3,8 @@
     (live-effects http))
   (steps
     (click (button "Start effects"))
-    ; The live handler rejects the relative URL without a network connection.
-    (expect-visible (text "HTTP answered"))
+    ; The request takes a number whether it is live or denied.
+    ; Only the virtual timer can be pending in this ledger.
     (expect-visible (text "Timer is idle"))
     (expect-pending-effects 1)
     (advance-time 49)

@@ -104,6 +104,10 @@ when you expose a module or rename an entry.
 
 | `service_requests` for `Host` and `ServiceTable` in `host/effects/Effects.swift`
 | Cancellation, teardown and id reuse drop late frames. Only subscriptions and progress-enabled requests receive updates. Frames keep their production order and end with at most one final frame. Dropped frames release their handles.
+| Denials validated from captures. All actions replayed
+
+| `grants` for `GrantSeal` and `GrantTable` in `host/core/`
+| Only the sealing thread can register a declared service. The table cannot widen on reload. A request that needs a missing grant never reaches a handler.
 | Replay only
 |===
 

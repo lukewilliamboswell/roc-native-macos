@@ -22,7 +22,6 @@ struct Main {
         Settings.start(environment: options.environment, spec: !launch.arguments.isEmpty)
         Observe.start(launch.options)
         let spec = SpecSteps.launch(launch.arguments)
-        registerWorkers()
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)
         let menu = NSMenu()

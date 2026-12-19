@@ -6,7 +6,7 @@
 //   `HttpRequest`, a plain Swift value; nothing Roc owns leaves the thread.
 // - URLSession performs the request. Its delegate runs on `queue`, a private
 //   serial OperationQueue. State that queue owns (`transfers`) is touched only
-//   there; the main thread's state (`Host.flights`) only on the main thread.
+//   there; the main thread's state (`HttpHandler.flights`) only on the main thread.
 //   The two meet in exactly two places: main hands a task over with
 //   `queue.addOperation` (which also resumes it, so no callback can precede
 //   the hand-over), and the queue hands a finished, fully encoded result
@@ -18,6 +18,11 @@
 //   always its own turn and never re-enters Roc mid-batch.
 
 import Foundation
+
+@_cdecl("roc_grant_register_http")
+nonisolated func rocGrantRegisterHttp() -> UInt8 {
+    Grants.register(.http, teardownOrder: 1, HttpHandler.init)
+}
 
 // MARK: - Bounds
 
@@ -34,17 +39,16 @@ let maxHttpRedirects = 20
 /// One request in flight, owned by the main thread.
 @MainActor
 final class HttpFlight {
-    let id: UInt32
     let progressMs: UInt32
-    var task: URLSessionTask?
+    let task: URLSessionTask
     var timeout: Timer?
     /// The sampler: at most one waiting report and one timer.
     var sample: Timer?
     var latest: [UInt8]?
 
-    init(id: UInt32, progressMs: UInt32) {
-        self.id = id
+    init(progressMs: UInt32, task: URLSessionTask) {
         self.progressMs = progressMs
+        self.task = task
     }
 
     /// Stop every timer; the task is cancelled separately.
@@ -55,30 +59,44 @@ final class HttpFlight {
     }
 }
 
-extension Host {
-    func makeHttpTransport() -> HttpTransport {
-        let transport = HttpTransport()
+@MainActor
+final class HttpHandler: ServiceHandler {
+    let kinds: [UInt16] = [1]
+    private weak var host: Host?
+    private let grants: GrantTable
+    private(set) var flights: [UInt32: HttpFlight] = [:]
+    private(set) lazy var transport: HttpTransport = {
+        let transport = HttpTransport(grants: grants)
         transport.finished = { [weak self] id, task, payload in self?.finishHttp(id: id, task: task, payload) }
         transport.progressed = { [weak self] id, task, payload in self?.progressHttp(id: id, task: task, payload) }
         return transport
+    }()
+
+    init(_ host: Host) {
+        self.host = host
+        grants = host.grants
     }
 
-    func startHttp(id: UInt32, progressMS: UInt32, _ r: inout Reader) {
+    func holds(_ kind: UInt16) -> Bool { kinds.contains(kind) }
+
+    func start(id: UInt32, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
+        guard handles.isEmpty else { fatal("an HTTP request expects no handles") }
+        guard let host else { return }
         let request = HttpRequest(&r, progressMS: progressMS)
-        if hold(id: id, kind: 1, .http(request)) { return }
-        let flight = HttpFlight(id: id, progressMs: request.progressMs)
-        flights[id] = flight
-        trace("HTTP \(id) \(request.method) \(request.url) timeout \(request.timeoutMs) ms cache \(request.cache) credentials \(request.credentials) progress \(request.progressMs) ms")
-        guard let q = request.urlRequest() else {
-            // Answered one task later, through the same tracked path, so a
-            // CANCEL later in this batch still stops it.
+        guard let q = request.urlRequest(), let url = q.url else {
             let failure = HttpFailure("not an absolute http(s) URL: \(request.url)")
-            post { [weak self, weak flight] in
-                guard let self, let flight, self.flights[id] === flight else { return }
-                self.finishHttp(id: id, task: nil, failure.payload)
-            }
+            host.denyHTTP(id: id, request: request, payload: failure.payload)
             return
         }
+        guard grants.admits(url: url, source: request.url) else {
+            host.denyHTTP(id: id, request: request, payload: ServicePolicy.httpDenied(request.url))
+            return
+        }
+        if host.hold(id: id, kind: kind, .http(request)) { return }
+        host.trace("HTTP \(id) \(request.method) \(request.url) timeout \(request.timeoutMs) ms cache \(request.cache) credentials \(request.credentials) progress \(request.progressMs) ms")
+        let task = transport.start(id: id, q, noStore: request.cache == 2, progress: request.progressMs > 0)
+        let flight = HttpFlight(progressMs: request.progressMs, task: task)
+        flights[id] = flight
         if request.timeoutMs > 0 {
             let timer = Timer(timeInterval: Double(request.timeoutMs) / 1000, repeats: false) { [weak self, weak flight] _ in
                 MainActor.assumeIsolated {
@@ -89,37 +107,35 @@ extension Host {
             RunLoop.main.add(timer, forMode: .common)
             flight.timeout = timer
         }
-        flight.task = http.start(id: id, q, noStore: request.cache == 2, progress: request.progressMs > 0)
     }
 
     /// CANCEL: untrack first, then stop the transfer. Its completion still
     /// arrives on the main thread, finds no flight and is dropped.
-    func cancelHttp(id: UInt32) -> Bool {
+    func cancel(_ id: UInt32) -> Bool {
         guard let flight = flights.removeValue(forKey: id) else { return false }
         flight.stop()
-        flight.task?.cancel()
+        flight.task.cancel()
         return true
     }
 
     func expireHttp(id: UInt32) {
         guard let flight = flights.removeValue(forKey: id) else { return }
         flight.stop()
-        flight.task?.cancel()
-        trace("HTTP \(id) timed out")
-        answer(id, [7], last: true)
+        flight.task.cancel()
+        host?.trace("HTTP \(id) timed out")
+        host?.answer(id, [7], last: true)
     }
 
-    /// A terminal payload from the transfer queue (or a refused URL), on the
-    /// main thread. It enters Roc only if this very task is still tracked.
-    func finishHttp(id: UInt32, task: URLSessionTask?, _ payload: [UInt8]) {
+    /// A terminal payload enters Roc only while this very task is tracked.
+    func finishHttp(id: UInt32, task: URLSessionTask, _ payload: [UInt8]) {
         guard let flight = flights[id], flight.task === task else {
-            trace("HTTP \(id) completion dropped: no longer tracked")
+            host?.trace("HTTP \(id) completion dropped: no longer tracked")
             return
         }
         flights.removeValue(forKey: id)
         flight.stop()
-        trace("HTTP \(id) finished: tag \(payload.first ?? 0), \(payload.count) bytes")
-        answer(id, payload, last: true)
+        host?.trace("HTTP \(id) finished: tag \(payload.first ?? 0), \(payload.count) bytes")
+        host?.answer(id, payload, last: true)
     }
 
     /// A progress report: kept as the one waiting sample, delivered when the
@@ -134,7 +150,7 @@ extension Host {
                 flight.sample = nil
                 if let report = flight.latest {
                     flight.latest = nil
-                    self.answer(id, report, last: false)
+                    self.host?.answer(id, report, last: false)
                 }
             }
         }
@@ -143,10 +159,10 @@ extension Host {
     }
 
     /// Teardown: nothing in flight is delivered afterwards.
-    func cancelAllHttp() {
-        for flight in flights.values { flight.stop(); flight.task?.cancel() }
+    func teardown() {
+        for flight in flights.values { flight.stop(); flight.task.cancel() }
         flights.removeAll()
-        http.invalidate()
+        transport.invalidate()
     }
 }
 
@@ -162,7 +178,8 @@ final class HttpTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable
         let progress: Bool
         var body = Data()
         var redirects = 0
-        var failure: String?
+        var failure: [UInt8]?
+        var redirectResponse: HTTPURLResponse?
         var total: UInt64?
         init(id: UInt32, noStore: Bool, progress: Bool) {
             self.id = id
@@ -172,6 +189,7 @@ final class HttpTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable
     }
 
     let queue: OperationQueue
+    private let grants: GrantTable
     private var transfers: [Int: Transfer] = [:]
     @MainActor private lazy var session = URLSession(configuration: .default, delegate: self, delegateQueue: queue)
     @MainActor private var live = false
@@ -180,7 +198,12 @@ final class HttpTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable
     @MainActor var finished: (UInt32, URLSessionTask, [UInt8]) -> Void = { _, _, _ in }
     @MainActor var progressed: (UInt32, URLSessionTask, [UInt8]) -> Void = { _, _, _ in }
 
-    override init() {
+    #if HOST_TEST
+    @MainActor var startsSuspended = false
+    #endif
+
+    init(grants: GrantTable) {
+        self.grants = grants
         queue = OperationQueue()
         queue.name = "roc-native-macos.http"
         queue.maxConcurrentOperationCount = 1
@@ -192,8 +215,14 @@ final class HttpTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable
     @MainActor func start(id: UInt32, _ request: URLRequest, noStore: Bool, progress: Bool) -> URLSessionTask {
         live = true
         let task = session.dataTask(with: request)
+        #if HOST_TEST
+        let suspended = startsSuspended
+        #endif
         queue.addOperation {
             self.transfers[task.taskIdentifier] = Transfer(id: id, noStore: noStore, progress: progress)
+            #if HOST_TEST
+            if suspended { return }
+            #endif
             task.resume()
         }
         return task
@@ -219,9 +248,9 @@ final class HttpTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable
     // MARK: URLSession delegate (on `queue`)
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse, completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
-        guard let transfer = transfers[dataTask.taskIdentifier] else { completionHandler(.cancel); return }
+        guard let transfer = transfers[dataTask.taskIdentifier], transfer.failure == nil else { completionHandler(.cancel); return }
         if response.expectedContentLength > Int64(maxHttpBodyBytes) {
-            transfer.failure = tooLarge
+            transfer.failure = HttpFailure(tooLarge).payload
             completionHandler(.cancel)
             return
         }
@@ -233,7 +262,7 @@ final class HttpTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
         guard let transfer = transfers[dataTask.taskIdentifier], transfer.failure == nil else { return }
         if transfer.body.count + data.count > maxHttpBodyBytes {
-            transfer.failure = tooLarge
+            transfer.failure = HttpFailure(tooLarge).payload
             dataTask.cancel()
             return
         }
@@ -246,19 +275,23 @@ final class HttpTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable
         report(transfer, task, direction: 1, done: UInt64(max(0, totalBytesSent)), total: totalBytesExpectedToSend >= 0 ? UInt64(totalBytesExpectedToSend) : nil)
     }
 
-    /// Redirects are followed, as Fetch follows them, to http(s) only and at
-    /// most `maxHttpRedirects` times; anything else fails the request.
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
-        guard let transfer = transfers[task.taskIdentifier] else { completionHandler(nil); return }
-        transfer.redirects += 1
-        let scheme = request.url?.scheme?.lowercased()
-        if scheme != "http" && scheme != "https" {
-            transfer.failure = "redirect to a non-http(s) URL refused"
-        } else if transfer.redirects > maxHttpRedirects {
-            transfer.failure = "more than \(maxHttpRedirects) redirects"
-        } else {
+        guard let transfer = transfers[task.taskIdentifier], transfer.failure == nil else { completionHandler(nil); return }
+        let decision = task.originalRequest?.url.map { grants.redirect(from: $0, to: request.url) }
+        switch decision ?? .deny {
+        case .follow where transfer.redirects < maxHttpRedirects:
+            transfer.redirects += 1
             completionHandler(request)
             return
+        case .returnResponse:
+            transfer.redirectResponse = response
+            completionHandler(nil)
+            return
+        case .follow:
+            transfer.failure = HttpFailure("more than \(maxHttpRedirects) redirects").payload
+        case .deny:
+            let destination = (request.url as NSURL?)?.absoluteString ?? "the redirect URL"
+            transfer.failure = ServicePolicy.httpDenied(destination)
         }
         completionHandler(nil)
         task.cancel()
@@ -272,12 +305,12 @@ final class HttpTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         guard let transfer = transfers.removeValue(forKey: task.taskIdentifier) else { return }
         if let failure = transfer.failure {
-            deliver(transfer, task, HttpFailure(failure).payload)
+            deliver(transfer, task, failure)
         } else if let error {
             // A cancelled task's completion is delivered like any other; the
             // main thread drops it, since CANCEL untracked it first.
             deliver(transfer, task, HttpFailure(error.localizedDescription).payload)
-        } else if let response = task.response as? HTTPURLResponse {
+        } else if let response = transfer.redirectResponse ?? (task.response as? HTTPURLResponse) {
             deliver(transfer, task, httpPayload(response, transfer.body))
         } else {
             deliver(transfer, task, HttpFailure("no HTTP response").payload)
@@ -320,20 +353,7 @@ func httpProgress(direction: UInt8, done: UInt64, total: UInt64?) -> [UInt8] {
     return payload
 }
 
-final class HttpHandler: ServiceHandler {
-    let kinds: [UInt16] = [1]
-    private weak var host: Host?
-
-    init(_ host: Host) { self.host = host }
-
-    func start(id: UInt32, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
-        guard handles.isEmpty else { fatal("an HTTP request expects no handles") }
-        host?.startHttp(id: id, progressMS: progressMS, &r)
-    }
-    func cancel(_ id: UInt32) -> Bool { host?.cancelHttp(id: id) ?? false }
-    func teardown() { host?.cancelAllHttp() }
-    func holds(_ kind: UInt16) -> Bool { kinds.contains(kind) }
-
+extension HttpHandler {
     func specStep(_ line: SpecSteps.Line, host: Host) -> Host.Performed? {
         guard line.k > 0, let held = host.held else { return nil }
         let f = line.fields

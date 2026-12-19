@@ -1,9 +1,12 @@
-app [main] { pf: platform "../../../platform/main.roc" }
+app [grants, main] { pf: platform "../../../platform/main.roc" }
 
 import pf.Engine exposing [Elem, File, Signal]
+import pf.Grants
 import pf.Files
 import pf.Ui
 import pf.Worker
+
+grants = Grants.use([Grants.workers])
 
 ## Workers: Roc tasks that run off the main thread, each job in a worker
 ## instance of its own, while the window stays responsive.

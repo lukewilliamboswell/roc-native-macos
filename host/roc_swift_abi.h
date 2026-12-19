@@ -91,15 +91,17 @@ AskForHost roc_engine_ask(RocBox, RocList, RocList);
 void roc_engine_drop(RocBox, RocList, RocList);
 EventForHost roc_engine_event(RocBox, RocList, RocList, uint32_t, uint32_t, RocList);
 void roc_engine_forget(RocBox);
+RocList roc_engine_grants(void);
 HandlesForHost roc_engine_handles(RocBox, RocList, RocList, uint32_t, uint32_t, RocList, RocList);
 InitForHost roc_engine_init(RocList);
 RocList roc_engine_keys(void);
 RocBox roc_engine_prepare(RocList, RocList);
+void roc_engine_register_grants(void);
 uint32_t roc_engine_version(void);
 RocList roc_engine_work(RocList, RocList);
 
-// Hosted symbols: the host defines them (RocGlueWorkers.swift exports each one
-// and forwards it to the host's `RocHosted`); compiled Roc calls them.
+// Hosted symbols: the host defines them (RocGlueHosted.swift exports each one
+// and forwards it through the worker hooks); compiled Roc calls them.
 uint8_t roc_task_append(uint64_t arg0, RocList arg1); // Hosted.append! : U64, List(U8) => U8
 uint8_t roc_task_append_file(uint64_t arg0, uint64_t arg1, uint64_t arg2, uint64_t arg3); // Hosted.append_file! : U64, U64, U64, U64 => U8
 uint8_t roc_task_finish(uint64_t arg0, uint64_t arg1); // Hosted.finish! : U64, U64 => U8
@@ -107,6 +109,11 @@ void *_Nonnull roc_task_mint(void); // Hosted.mint! : {} => Box(U64)
 uint8_t roc_task_open(uint64_t arg0, RocList arg1, RocList arg2, uint64_t arg3, uint64_t arg4, uint64_t arg5); // Hosted.open! : U64, List(U8), List(U8), U64, U64, U64 => U8
 RocList roc_task_read(uint64_t arg0, uint64_t arg1, uint64_t arg2); // Hosted.read! : U64, U64, U64 => List(U8)
 uint64_t roc_task_size(uint64_t arg0); // Hosted.size! : U64 => U64
+
+// Each optional service defines its own registration symbol.
+uint8_t roc_grant_register_audio(void); // Hosted.register_audio! : {} => U8
+uint8_t roc_grant_register_http(void); // Hosted.register_http! : {} => U8
+uint8_t roc_grant_register_workers(void); // Hosted.register_workers! : {} => U8
 
 // Guarded calls. `roc_guarded_<symbol>` takes a jump point and calls the
 // provided symbol; `roc_guard_unwind`, called on the same thread from a
@@ -139,6 +146,12 @@ static __attribute__((noinline)) bool roc_guarded_roc_engine_forget(jmp_buf *_No
     return true;
 }
 
+static __attribute__((noinline)) bool roc_guarded_roc_engine_grants(jmp_buf *_Nonnull jump, RocList *_Nonnull out) {
+    if (_setjmp(*jump) != 0) return false;
+    *out = roc_engine_grants();
+    return true;
+}
+
 static __attribute__((noinline)) bool roc_guarded_roc_engine_handles(jmp_buf *_Nonnull jump, HandlesForHost *_Nonnull out, RocBox arg0, RocList arg1, RocList arg2, uint32_t arg3, uint32_t arg4, RocList arg5, RocList arg6) {
     if (_setjmp(*jump) != 0) return false;
     *out = roc_engine_handles(arg0, arg1, arg2, arg3, arg4, arg5, arg6);
@@ -160,6 +173,12 @@ static __attribute__((noinline)) bool roc_guarded_roc_engine_keys(jmp_buf *_Nonn
 static __attribute__((noinline)) bool roc_guarded_roc_engine_prepare(jmp_buf *_Nonnull jump, RocBox *_Nonnull out, RocList arg0, RocList arg1) {
     if (_setjmp(*jump) != 0) return false;
     *out = roc_engine_prepare(arg0, arg1);
+    return true;
+}
+
+static __attribute__((noinline)) bool roc_guarded_roc_engine_register_grants(jmp_buf *_Nonnull jump) {
+    if (_setjmp(*jump) != 0) return false;
+    roc_engine_register_grants();
     return true;
 }
 

@@ -1,7 +1,17 @@
-app [main] { pf: platform "../../../platform/main.roc" }
+app [grants, main] { pf: platform "../../../platform/main.roc" }
 
 import pf.Engine exposing [Elem, Signal]
+import pf.Grants
 import pf.Ui
+
+# tag::http-grants[]
+## Allow the default URL, the closed port used by its failure spec, and the
+## loopback server that scripts/record_demos.roc starts for the recording.
+## A request to any other origin fails before opening a connection. Add another
+## exact origin to this list when the app needs another server.
+grants = Grants.use([Grants.http({ origins: ["https://example.com", "http://127.0.0.1:9", "http://127.0.0.1:8737"] })])
+expect Grants.check(grants) == Ok({})
+# end::http-grants[]
 
 ## Fetch a URL: a text field, Fetch and Cancel, and the answer's status,
 ## size and the start of its body. The request is a store cell watched by

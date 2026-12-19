@@ -116,6 +116,11 @@ below uses the platform's path instead of the release URL:
 include::../examples/starter/src/main.roc[tag=app-header]
 ----
 
+The header exports `main` and `grants`. Music declares `Grants.audio` for
+playback and `Grants.workers` for its background tasks. An app that uses
+neither service nor HTTP can start with `Grants.none`. See
+xref:services.adoc#grants[Grants] for the available services.
+
 `logic/main.roc` is a package header, `package [Lyrics, Preset, Queue, ...] {}`,
 so the app imports `logic.Lyrics`; the logic cannot import the platform, which keeps
 it testable with `expect` and roc-star. `macos.json`,

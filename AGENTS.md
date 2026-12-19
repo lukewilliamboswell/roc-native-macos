@@ -44,8 +44,8 @@ with Node.js 18 or later and `npm ci --prefix models`.
   and [Workers](docs/architecture-services.adoc#workers).
 - **Generated files are regenerated, never hand-edited**, so they always
   match their generator, and the check fails when they do not:
-  - the glue, `host/roc_swift_abi.h`, `host/RocGlueCore.swift` and
-    `host/RocGlueWorkers.swift`, from
+  - the glue, `host/roc_swift_abi.h`, `host/RocGlueCore.swift`,
+    `host/RocGlueWorkers.swift` and `host/RocGlueHosted.swift`, from
     `glue/SwiftGlue.roc`: `blueprint run build -- glue`. Extend SwiftGlue
     for a new shape rather than encoding a Roc value by hand in Swift;
   - the engine facades, `platform/{Engine,Layout}.roc`:

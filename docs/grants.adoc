@@ -1,0 +1,42 @@
+= Declare what an app may do
+:form: how-to
+:audience: author
+
+App authors choose the optional services their app and its dependencies
+can use. Start with the smallest declaration that supports your app.
+
+[#select-grants]
+== Select grants
+// spec: examples/http-fetch/tests/specs/denied.scm
+// spec: examples/http-fetch/tests/specs/after-denial.scm
+
+. Export `grants` beside `main` in your app header, keeping your platform
+  URL. Import `pf.Grants`. For an app like Counter, set
+  `grants = Grants.none`.
+. For HTTP, list each server the app contacts. Use a scheme, host and
+  optional port. Leave the path in the request. HTTP Fetch uses one
+  public origin and two local ones for tests and recordings.
++
+[source,roc]
+----
+include::../examples/http-fetch/src/main.roc[tag=http-grants]
+----
+. Keep the `expect` with the declaration and run `roc test src/main.roc`.
+  You can check the list on any system. If the first origin has a trailing
+  slash, the app also stops at launch and identifies the entry.
++
+[listing]
+----
+grants entry 1, Grants.http, cannot be sealed: "https://example.com/" is not an exact origin; write a scheme, a host and an optional port, such as "https://api.github.com"
+----
+. In HTTP Fetch enter `https://example.org/` and press Fetch. The app
+  displays the refusal through `Err(Network(message))`. The host opens
+  no connection. Run `roc run macos test denied after-denial` in the
+  example to check this behavior and the next permitted request.
+. If your app declares background tasks or plays sound, add
+  `Grants.workers` or `Grants.audio` to the same `Grants.use` list.
+  Restart the app after changing the list.
+
+See xref:services.adoc#grants[Grants] for the rules and
+xref:architecture-services.adoc#grant-sealing[How the host seals grants]
+for the launch sequence and how it affects the executable.

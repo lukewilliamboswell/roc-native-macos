@@ -1,7 +1,10 @@
-app [main] { pf: platform "../../../platform/main.roc" }
+app [grants, main] { pf: platform "../../../platform/main.roc" }
 
 import pf.Engine exposing [Elem, In, Root, State]
+import pf.Grants
 import pf.Ui
+
+grants = Grants.none
 
 # tag::counter-view[]
 ## A counter: one piece of local state and three buttons that change it.
@@ -23,9 +26,9 @@ view = |count|
 			Ui.hstack(
 				{ spacing: 12 },
 				[
-					Ui.button("−", { on_press: count.update(|n| n - 1), icon: Symbol("minus"), title_display: Hidden, size: Large }),
-					Ui.button("Reset", { on_press: count.update(|_| 0), size: Large, width: AtLeast(88) }),
-					Ui.button("+", { on_press: count.update(|n| n + 1), icon: Symbol("plus"), title_display: Hidden, size: Large }),
+					Ui.button("−", { enabled: Engine.const(Bool.True), on_press: count.update(|n| n - 1), icon: Symbol("minus"), title_display: Hidden, size: Large }),
+					Ui.button("Reset", { enabled: Engine.const(Bool.True), on_press: count.update(|_| 0), size: Large, width: AtLeast(88) }),
+					Ui.button("+", { enabled: Engine.const(Bool.True), on_press: count.update(|n| n + 1), icon: Symbol("plus"), title_display: Hidden, size: Large }),
 				],
 			),
 		],

@@ -14,6 +14,10 @@ protocol ServiceHandler: AnyObject {
     func cancel(_ id: UInt32) -> Bool
     /// Quit or reload: stop everything in flight.
     func teardown()
+    /// The optional worker pool receives releases after applying a batch.
+    func releaseStates(_ tokens: [UInt64])
+    var jobsInFlight: Int { get }
+    var jobSummary: String { get }
     /// Whether a spec holds this kind for its steps to answer.
     func holds(_ kind: UInt16) -> Bool
     /// Handle a service's spec setup line or step. Return nil for another
@@ -32,12 +36,16 @@ extension ServiceHandler {
 
     func cancel(_ id: UInt32) -> Bool { false }
     func teardown() {}
+    func releaseStates(_ tokens: [UInt64]) {}
+    var jobsInFlight: Int { 0 }
+    var jobSummary: String { "" }
     func holds(_ kind: UInt16) -> Bool { false }
     func specStep(_ line: SpecSteps.Line, host: Host) -> Host.Performed? { nil }
 }
 
 @MainActor
 struct ServiceRegistry {
+    var grants = GrantTable.empty
     private var factories: [(teardownOrder: Int, make: @MainActor (Host) -> ServiceHandler)] = []
 
     /// Registration supplies the dispatch and spec-step order.
@@ -58,14 +66,11 @@ struct ServiceRegistry {
         return ServiceTable(handlers: handlers, byKind: table, teardownHandlers: teardown.map { handlers[$0] })
     }
 
-    /// The standalone host registers all its services at startup.
-    static var builtIn: ServiceRegistry {
+    /// Every app has these services, even when no optional object is linked.
+    static var core: ServiceRegistry {
         var registry = ServiceRegistry()
         registry.register(teardownOrder: 0, TimerHandler.init)
         registry.register(teardownOrder: 2, FileHandler.init)
-        registry.register(teardownOrder: 3, WorkHandler.init)
-        registry.register(teardownOrder: 4, AudioService.init)
-        registry.register(teardownOrder: 1, HttpHandler.init)
         registry.register(StorageHandler.init)
         registry.register(EnvironmentHandler.init)
         return registry
@@ -76,8 +81,15 @@ struct ServiceRegistry {
 final class ServiceTable {
     fileprivate struct Flight {
         let request: ServiceRequest
-        let handler: ServiceHandler
+        let handler: ServiceHandler?
         let allowsUpdates: Bool
+        var denial: String?
+
+        func recordEnd(_ action: String) {
+            if let denial {
+                Observe.transition("service_requests", denial, action, [Int64(request.id), Int64(request.sequence)])
+            }
+        }
     }
 
     let handlers: [ServiceHandler]
@@ -97,7 +109,7 @@ final class ServiceTable {
 
     subscript(kind: UInt16) -> ServiceHandler? { byKind[kind] }
 
-    fileprivate func begin(_ id: UInt32, handler: ServiceHandler, allowsUpdates: Bool) {
+    fileprivate func begin(_ id: UInt32, handler: ServiceHandler?, allowsUpdates: Bool) {
         guard flights[id] == nil else { fatal("effect id \(id) is already in flight") }
         sequence += 1
         flights[id] = Flight(request: ServiceRequest(id: id, sequence: sequence), handler: handler, allowsUpdates: allowsUpdates)
@@ -118,16 +130,68 @@ extension Host {
 
     func effect(id: UInt32, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
         guard !serviceTable.closed else { return }
-        guard let handler = serviceTable[kind] else { fatal("effect kind \(Int(kind)) is not supported by this host") }
+        let decision = ServicePolicy.check(kind: kind, grants: grants)
+        switch decision {
+        case .unknown: fatal("effect kind \(Int(kind)) is not supported by this host")
+        case .stop: stopForGrant(kind)
+        case .run, .deny: break
+        }
         validateServiceHandles(handles)
         observation?.effectsStarted += 1
+        if case .deny(let payload) = decision {
+            guard kind == 1, handles.isEmpty else { fatal("invalid denied HTTP request") }
+            let request = HttpRequest(&r, progressMS: progressMS)
+            guard r.done else { fatal("effect kind 1 has trailing bytes") }
+            serviceTable.begin(id, handler: nil, allowsUpdates: false)
+            denyHTTP(id: id, request: request, payload: payload)
+            return
+        }
+        guard let handler = serviceTable[kind] else { fatal("effect kind \(Int(kind)) is not supported by this host") }
         serviceTable.begin(id, handler: handler, allowsUpdates: progressMS > 0 || handler.allowsUpdates(kind))
         handler.start(id: id, kind: kind, progressMS: progressMS, handles: handles, &r)
         guard r.done else { fatal("effect kind \(Int(kind)) has trailing bytes") }
     }
 
+    private func stopForGrant(_ kind: UInt16) -> Never {
+        if kind == 8 { fatal("a worker task needs Grants.workers in the app's grants") }
+        if kind == 340 { fatal("Audio.send needs Grants.audio in the app's grants") }
+        fatal("an audio subscription needs Grants.audio in the app's grants")
+    }
+
+    /// Keep the issued number in a spec, but never offer this request to a
+    /// stub. Capture its sequence so a later use of the id cannot be answered.
+    func denyHTTP(id: UInt32, request: HttpRequest, payload: [UInt8]) {
+        guard let ticket = self.request(id), let tag = payload.first else { fatal("missing HTTP denial") }
+        // Each captured denial has one short trace, including the original
+        // wire id, its use, and the ordinal in the spec. It contains no URL.
+        let before = held?.issued.count ?? -1
+        if let held, let steps = specSteps {
+            held.deny(id: id, request: request, at: steps.clock)
+        }
+        if tag == 253, let session = Observe.current {
+            let instance = "denial-\(session.nextID())"
+            serviceTable.flights[id]?.denial = instance
+            Observe.snapshot("service_requests", instance, [1, 1, Int64(id), Int64(ticket.sequence), Int64(before)])
+            Observe.transition("service_requests", instance, "deny",
+                               [Int64(id), 1, Int64(ticket.sequence), Int64(held?.issued.last?.number ?? 0)])
+        }
+        post { [weak self] in
+            guard let self, let flight = self.serviceTable.flights[id], flight.request == ticket else { return }
+            if let instance = flight.denial {
+                Observe.transition("service_requests", instance, "denialDelivered",
+                                   [Int64(id), Int64(ticket.sequence), Int64(tag)])
+            }
+            self.answer(ticket, tag: UInt16(tag), Array(payload.dropFirst()), last: true)
+        }
+    }
+
     func serviceCommand(kind: UInt16, handles: [UInt64], _ r: inout Reader) {
         guard !serviceTable.closed else { return }
+        switch ServicePolicy.check(kind: kind, grants: grants) {
+        case .stop: stopForGrant(kind)
+        case .run: break
+        case .unknown, .deny: fatal("service command kind \(Int(kind)) is not supported by this host")
+        }
         guard let handler = serviceTable[kind] else { fatal("service command kind \(Int(kind)) is not supported by this host") }
         validateServiceHandles(handles)
         handler.command(kind: kind, handles: handles, &r)
@@ -144,13 +208,17 @@ extension Host {
 
     func cancelEffect(id: UInt32) {
         guard let flight = serviceTable.flights.removeValue(forKey: id) else { return }
+        flight.recordEnd("cancelEffect")
         dropServiceDeliveries(for: flight.request)
-        if !cancelHeld(id: id) { _ = flight.handler.cancel(id) }
+        if !cancelHeld(id: id) { _ = flight.handler?.cancel(id) }
     }
 
     func teardownEffects() {
         guard !serviceTable.closed else { return }
         serviceTable.closed = true
+        if Observe.current != nil {
+            for flight in serviceTable.flights.values { flight.recordEnd("cancelEffect") }
+        }
         serviceTable.flights.removeAll()
         dropServiceDeliveries()
         for effect in held?.issued ?? [] where effect.state == .pending { effect.state = .cancelled }
@@ -192,7 +260,7 @@ extension Host {
     func finishDelivery(_ delivery: ServiceDelivery) {
         guard delivery.last else { return }
         observation?.effectsCompleted += 1
-        serviceTable.flights.removeValue(forKey: delivery.request.id)
+        serviceTable.flights.removeValue(forKey: delivery.request.id)?.recordEnd("turn")
         dropServiceDeliveries(for: delivery.request)
     }
 
@@ -207,6 +275,9 @@ extension Host {
     }
 
     func serviceSpecStep(_ line: SpecSteps.Line) -> Performed? {
+        if let feature = ServicePolicy.specFeatures[line.verb], !grants.contains(feature) {
+            return .failed("\(line.verb) needs \(feature.grantName) in the app's grants", nil)
+        }
         for handler in serviceTable.handlers {
             if let result = handler.specStep(line, host: self) { return result }
         }

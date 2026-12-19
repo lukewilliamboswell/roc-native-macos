@@ -8,13 +8,13 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-198 plans: 34 small, 123 medium, 41 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+197 plans: 34 small, 123 medium, 40 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 | Milestone | Plans | S | M | L |
 |---|---|---|---|---|
 | 1. Ground: toolchain, gate, tests, manual | 0 | 0 | 0 | 0 |
 | 2. Organise the host | 0 | 0 | 0 | 0 |
-| 3. Engine 0.10.0, grants, observatory | 28 | 4 | 22 | 2 |
+| 3. Engine 0.10.0, grants, observatory | 27 | 4 | 22 | 1 |
 | 4. Apps and native UI | 73 | 14 | 46 | 13 |
 | 5. Files, desktop and security | 34 | 8 | 22 | 4 |
 | 6. Workers, network and media | 41 | 6 | 23 | 12 |
@@ -41,7 +41,6 @@ The engine upgrade is the one large change everything after it assumes. Grants a
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
 | 34 | [Take a screenshot in a spec, and one when a spec fails](tooling/15-spec-screenshots.md) | tooling | M | 1 |
-| 39 | [Add Grants and refuse services an app did not declare](security/01-add-grants.md) | security | L | 31 |
 | 40 | [Record the platform's wire numbers in one chapter of the manual](foundation/06-wire-numbers.md) | foundation | S | 9 |
 | 41 | [Add --observe to macos.roc dev, run and test](observatory/04-tool-observe-flags.md) | observatory | M | 5 |
 | 43 | [Record Roc allocations per turn and worker job in a capture](observatory/07-allocation-totals.md) | observatory | M | 2 |

@@ -10,6 +10,9 @@ import Synchronization
 /// A hook returns nil or false when the caller runs no worker. These C
 /// functions carry no captured state across a guarded call's jump point.
 struct WorkerRuntimeHooks {
+    /// Roc also emits hosted task calls in programs with an empty catalogue.
+    /// Only worker registration supplies the implementation of those calls.
+    let hosted: RocHostedFunctions.Type
     let allocate: @convention(c) (Int, Int) -> UnsafeMutableRawPointer?
     let deallocate: @convention(c) (UnsafeMutableRawPointer) -> Bool
     let reallocate: @convention(c) (UnsafeMutableRawPointer?, Int, Int) -> UnsafeMutableRawPointer?

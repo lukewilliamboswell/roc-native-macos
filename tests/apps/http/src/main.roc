@@ -1,7 +1,11 @@
-app [main] { pf: platform "../../../../platform/main.roc" }
+app [grants, main] { pf: platform "../../../../platform/main.roc" }
 
 import pf.Engine exposing [Elem]
+import pf.Grants
 import pf.Ui
+
+grants = Grants.use([Grants.http({ origins: ["http://127.0.0.1:9"] })])
+expect Grants.check(grants) == Ok({})
 
 main : Engine.Program(_)
 main = Engine.program_store({ session_keys: ["draft"] }, |_boot| store, |boot| view(Engine.boot_session(boot, "draft") ?? "No draft", boot.now_ms))
@@ -30,8 +34,8 @@ view = |draft, mounted| {
 			Ui.button("Start effects", { on_press: Engine.handle(|_| [cells.started.set(Bool.True)]) }),
 			Ui.text(cells.http.signal(), {}),
 			Ui.text(cells.timer.signal(), {}),
-			# The live HTTP handler rejects this relative URL without opening a connection.
-			Engine.watch_latest(started, |on| if (on) [Engine.http({ url: "/local-only" })] else [], Engine.react(|_, _| [cells.http.set("HTTP answered")])),
+			# Only the live-HTTP spec reaches the loopback interface. Neither spec depends on a server.
+			Engine.watch_latest(started, |on| if (on) [Engine.http({ url: "http://127.0.0.1:9/local-only" })] else [], Engine.react(|_, _| [cells.http.set("HTTP answered")])),
 			Engine.watch_latest(
 				started,
 				|on| if (on) [Engine.timer(50)] else [],

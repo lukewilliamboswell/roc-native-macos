@@ -82,7 +82,7 @@ Spec := [].{
 		ExpectPendingEffects(I64),
 		ExpectInterval(I64, I64),
 		ExpectRequest(I64, List({ field : Str, value : Str })),
-		ExpectCancelled(I64),
+		ExpectEffectState(I64, Str),
 		MarkMetrics,
 		ExpectMetricDelta(Str, I64),
 		ExpectMetricDeltaAtMost(Str, I64, Pos),
@@ -492,7 +492,7 @@ Spec := [].{
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "fill", "submit", "toggle", "select", "hover", "choose", "press", "files", "drop", "move", "leave", "sweep", "scroll", "phase", "stats", "window", "wait", "reload", "expect-dump", "expect-tree", "expect-visible", "expect-absent", "expect-text", "expect-checked", "expect-disabled", "expect-workers", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "mark-metrics", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "slide", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "fill", "submit", "toggle", "select", "hover", "choose", "press", "files", "drop", "move", "leave", "sweep", "scroll", "phase", "stats", "window", "wait", "reload", "expect-dump", "expect-tree", "expect-visible", "expect-absent", "expect-text", "expect-checked", "expect-disabled", "expect-workers", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "slide", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -913,8 +913,10 @@ step_form = |form, number| {
 		("expect-interval", _) => return usage("(expect-interval MS N), N live intervals of that period")
 		("expect-request", [Int(n, _), .. as rest]) if n >= 1 => ExpectRequest(n, request_pairs(rest)?)
 		("expect-request", _) => return usage("(expect-request N :method \"GET\" :url \"…\"), with any of :method, :url, :body and :timeout")
-		("expect-cancelled", [Int(n, _)]) if n >= 1 => ExpectCancelled(n)
+		("expect-cancelled", [Int(n, _)]) if n >= 1 => ExpectEffectState(n, "cancelled")
 		("expect-cancelled", _) => return usage("(expect-cancelled N)")
+		("expect-denied", [Int(n, _)]) if n >= 1 => ExpectEffectState(n, "denied")
+		("expect-denied", _) => return usage("(expect-denied N)")
 		("mark-metrics", []) => MarkMetrics
 		("mark-metrics", _) => return usage("(mark-metrics)")
 		("expect-metric-delta", [Sym(name, np), Int(n, _)]) if n >= 0 => ExpectMetricDelta(metric_name(name, np)?, n)
@@ -1279,7 +1281,7 @@ lowered = |op|
 		ExpectPendingEffects(_) => ["effects"]
 		ExpectInterval(_, _) => ["effects"]
 		ExpectRequest(_, _) => ["effects"]
-		ExpectCancelled(_) => ["effects"]
+		ExpectEffectState(_, _) => ["effects"]
 		MarkMetrics => ["metrics"]
 		ExpectMetricDelta(_, _) => ["metrics"]
 		ExpectMetricDeltaAtMost(_, _, _) => ["metrics"]
@@ -1394,7 +1396,7 @@ observes : Spec.Op -> Bool
 observes = |op|
 	match op {
 		ExpectDump(_) | ExpectTree(_, _) | ExpectVisible(_) | ExpectAbsent(_) | ExpectText(_, _) | ExpectChecked(_, _) | ExpectDisabled(_, _) | ExpectWorkers(_) => Bool.True
-		ExpectPendingEffects(_) | ExpectInterval(_, _) | ExpectRequest(_, _) | ExpectCancelled(_) => Bool.True
+		ExpectPendingEffects(_) | ExpectInterval(_, _) | ExpectRequest(_, _) | ExpectEffectState(_, _) => Bool.True
 		ExpectMetricDelta(_, _) | ExpectMetricDeltaAtMost(_, _, _) | ExpectAllocationsAtMost(_, _) | ExpectAllocatedBytesAtMost(_, _) | ExpectNoNewLiveAllocations => Bool.True
 		Press({ heard: Heard(_), .. }) => Bool.True
 		ExpectProbe(_, _, _, _) | ExpectSurfaces(_) | ExpectAudioStatus(_) | ExpectTone(_, _) | ExpectEq(_) | ExpectSnapshot(_) | ExpectHistory(_) | ExpectSources(_) => Bool.True
@@ -1507,12 +1509,12 @@ expectation = |op, seen, mark| {
 				}
 			}
 		}
-		ExpectCancelled(n) => {
+		ExpectEffectState(n, state) => {
 			e = effects(lines)
 			match e.issued.find_first(|x| x.k == n.to_str()) {
-				Ok(x) if x.state == "cancelled" => Ok({})
-				Ok(x) => Err("expected effect #${n.to_str()} (a ${x.kind}) to be cancelled, saw it ${x.state}")
-				Err(_) => Err("expected effect #${n.to_str()} to be cancelled, saw only ${e.issued.len().to_str()} effects issued")
+				Ok(x) if x.state == state => Ok({})
+				Ok(x) => Err("expected effect #${n.to_str()} (a ${x.kind}) to be ${state}, saw it ${x.state}")
+				Err(_) => Err("expected effect #${n.to_str()} to be ${state}, saw only ${e.issued.len().to_str()} effects issued")
 			}
 		}
 		ExpectProbe(l, x, y, want) => probe_expect("${Spec.show_loc(l)}'s colour at ${x.to_str()},${y.to_str()}", want, lines)
@@ -2115,6 +2117,21 @@ expect {
 expect
 	Spec.parse(fetch).map_ok(Spec.lower)
 		== Ok("roc-spec 1\n0\ttime\t1000\n1\tclick\t1\tbutton\tFetch\n2\teffects\n3\tstub-http\t\t200\thi\t1\tcontent-type\ttext/plain\n4\trun-effect\t1\n5\teffects\n")
+
+expect {
+	text = "(test \"x\" (steps (expect-denied 1)))"
+	run = Spec.read_run("@1 obs\n|effect 1 http denied 0\n@done\n")
+	Spec.parse(text).map_ok(|p| Spec.judge(p, run, Judged).problems) == Ok([])
+}
+
+expect {
+	text = "(test \"x\" (steps (expect-denied 1)))"
+	run = Spec.read_run("@1 obs\n|effect 1 http cancelled 0\n@done\n")
+	Spec.parse(text).map_ok(|p| Spec.judge(p, run, Judged).problems.map(|x| x.message))
+		== Ok(["expected effect #1 (a http) to be denied, saw it cancelled"])
+}
+
+expect Spec.parse("(test \"x\" (steps (expect-denied 0)))").is_err()
 
 ## Progress uses the issued request number and does not consume a staged answer.
 expect

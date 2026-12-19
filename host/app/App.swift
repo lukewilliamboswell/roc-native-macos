@@ -22,6 +22,7 @@ final class HostWindow: NSWindow {
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let spec: SpecSteps?
     var host: Host?
+    let grants = Grants()
 
     init(spec: SpecSteps?) {
         self.spec = spec
@@ -29,6 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationDidFinishLaunching(_ note: Notification) {
+        grants.seal()
         let window = HostWindow(
             contentRect: NSRect(x: 0, y: 0, width: 360, height: 200),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -42,7 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case .light: NSApp.appearance = NSAppearance(named: .aqua)
         case .system: break
         }
-        let host = Host(window: window)
+        let host = Host(window: window, services: grants.services)
         self.host = host
         if let spec { host.drive(spec) }
         host.start()
@@ -103,10 +105,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
             return nil
         }
+        grants.verifyReload()
         let window = old.primaryWindow
         Observe.current?.log("notice", "Reloading the page.")
         old.retire()
-        let fresh = Host(windowHost: window)
+        let fresh = Host(windowHost: window, services: grants.services)
         host = fresh
         if let spec = old.specSteps { fresh.drive(spec, reloading: true) }
         fresh.start()

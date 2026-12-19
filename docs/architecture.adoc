@@ -113,7 +113,8 @@ removed when that change lands.
   in a comment. Catalog size alone does not determine the construct.
 . Give every host source a distinct basename across directories.
   `swiftc` uses the file's name for its object and private declarations.
-. Keep `RocGlueCore.swift`, `RocGlueWorkers.swift` and `roc_swift_abi.h`
+. Keep `RocGlueCore.swift`, `RocGlueWorkers.swift`, `RocGlueHosted.swift`
+  and `roc_swift_abi.h`
   at `host/`, where the glue generator writes them. The bridging header
   includes the Roc ABI and the worker runtime's `zl.h`. Keep
   `interfaces.json` and `PROVENANCE.md` there too, since the linker-input
@@ -122,8 +123,9 @@ removed when that change lands.
   Pass time, environment and screen information as values so the core
   can compile and run without AppKit.
 . Place every symbol Roc calls and every host export to Roc in
-  `host/abi/` or the generated glue. Keep C signatures there so the
-  whole ABI can be reviewed in one place.
+  `host/abi/` or the generated glue, except the registration callbacks
+  owned by the optional services. Keep their C declarations in the
+  generated header so the whole ABI can be reviewed in one place.
 . Read `ROC_*` variables only in `Settings` and do it once before AppKit
   or worker startup. Use its named properties for the defaults of a
   `--spec` run. The worker file service reads the system's `TMPDIR` when
@@ -133,7 +135,8 @@ removed when that change lands.
   that file so an element change has one place to go.
   Applies from "Give each element kind one file for its view, attributes and events".
 . Give each service one handler. Register its request kinds with
-  `ServiceRegistry` and send its answers through `Host.answer`.
+  `ServiceRegistry`, state each authority in `ServicePolicy` and send
+  answers through `Host.answer`.
   Move the service's state into its handler and run each waiting request
   as one task when "Move each service's state into its handler, and make
   a request one task" lands.
@@ -349,6 +352,24 @@ envelope consists of a `u32` handle count, that many `u64` tokens, a
   applying the batch and has no answer.
 * `CANCEL` (14) closes the current use of the given `u32` request id.
   The host rejects obsolete opcodes 13, 15, 16, 17, 19, 20 and 27.
+
+The host checks each kind against
+xref:architecture-services.adoc#grant-sealing[the sealed grants].
+
+[cols="1,2,2",options="header"]
+|===
+| Kind | Service | Authority
+
+| 1 | HTTP | `Grants.http` and the requested origin
+| 2, 17 | Local and session storage reads | Free
+| 3, 4 | Timer and interval | Free
+| 8 | Worker job | `Grants.workers`
+| 11, 13, 14 | File read, digest and URL | Free with a held file
+| 16, 22 | Media changes and environment snapshot | Free
+| 102–105 | Storage commands | Free
+| 106, 107 | Window title and file save | Free
+| 340–343 | Audio command and subscriptions | `Grants.audio`
+|===
 
 An answer on the effect node uses the request id as its handler. Its
 12-byte header is `32:u8 terminal:u8 tag:u16 nhandles:u32 length:u32`.

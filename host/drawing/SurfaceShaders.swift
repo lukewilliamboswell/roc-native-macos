@@ -111,14 +111,14 @@ final class ShaderCompile {
             do {
                 outcome = ShaderCompile.link(try device.makeLibrary(source: program, options: nil), stage, params, device: device, vertex: vertex)
             } catch {
-                outcome = .failed(ShaderSource.errors(stage, AudioService.describe(error), appLines: lines))
+                outcome = .failed(ShaderSource.errors(stage, error.localizedDescription, appLines: lines))
             }
             return
         }
         device.makeLibrary(source: program, options: nil) { @Sendable [weak self] library, error in
             // Metal's queue: make the pipeline here too, then hand it over.
             let made = library.map { ShaderCompile.link($0, stage, params, device: device, vertex: vertex) }
-                ?? .failed(ShaderSource.errors(stage, error.map { AudioService.describe($0) } ?? "it did not compile", appLines: lines))
+                ?? .failed(ShaderSource.errors(stage, error.map { $0.localizedDescription } ?? "it did not compile", appLines: lines))
             MainActorHop.post { [weak self] in
                 guard let self else { return }
                 self.outcome = made

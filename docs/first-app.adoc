@@ -17,6 +17,10 @@ holds the whole app. Install the tool as shown in
 xref:get-started.adoc#create-and-run-starter[Create and run the starter]. Run
 `roc run macos run`, click + twice, then click Reset to return to zero.
 
+Grants:: The counter exports `grants = Grants.none` beside `main`. Its
+controls need no optional service. See xref:grants.adoc#select-grants[Select
+grants] before adding HTTP, workers or audio.
+
 Programs and state:: `Engine.program(|| view)` is an app with no store.
 Local state comes from `Engine.state(initial, |s| ...)`, as in the counter
 and in the starter's folding sections and confirm buttons (`src/Widgets.roc`).

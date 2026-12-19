@@ -249,7 +249,14 @@ file handle while the host still needs it for the rest of the turn.
   Put the types, size constants, state, helpers and initial state in
   `<name>_rules`. Make a second module `<name>` that imports the rules
   with small bounds. The handle model uses three slots to make full
-  tables and stale tokens easy to reach.
+  tables and stale tokens easy to reach. If a capture projects just
+  part of a machine, put the common state and actions in a separate
+  module. For example, `service_requests_rules` maps a denied request
+  to one slot of `service_requests_machine` with room for one posted
+  frame. `IDS` and `POSTED_BOUND` start the snapshot. It also keeps the
+  request id, its sequence and the number of effects issued before it.
+  Each transition checks the original id and sequence. A terminal
+  response or a cancellation must end the trace.
 . Give each transition the name of the method it drives. Within
   `step`, call one action per branch of `any` and bind its inputs with
   `nondet` choices named after its parameters. Quint's `--mbt` records

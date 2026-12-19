@@ -40,7 +40,7 @@ def check_paths(repo, root, launcher):
     original.parent.mkdir()
     original.write_text("This is a deliberately broken platform.")
     entry.write_text(
-        'app [main, Color.*] { pf: platform "../../absent/../original/main.roc" }\n'
+        'app [main, grants, Color.*] { pf: platform "../../absent/../original/main.roc" }\n'
         + body
         + "\nColor := [Red, Blue]\n"
     )

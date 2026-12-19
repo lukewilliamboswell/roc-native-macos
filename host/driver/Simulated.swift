@@ -10,7 +10,7 @@
 @MainActor
 final class HeldEffect {
     enum Kind { case http(HttpRequest), timer(UInt32), interval(UInt32) }
-    enum State { case pending, answered, cancelled }
+    enum State { case pending, answered, cancelled, denied, live }
     let number: Int
     let id: UInt32
     let kind: Kind
@@ -38,6 +38,8 @@ final class HeldEffect {
         case .pending: return "pending"
         case .answered: return "answered"
         case .cancelled: return "cancelled"
+        case .denied: return "denied"
+        case .live: return "live"
         }
     }
 
@@ -71,10 +73,25 @@ final class HeldEffects {
     var staged: (url: String, payload: [UInt8])?
 
     func hold(id: UInt32, _ kind: HeldEffect.Kind, at now: Int64) -> HeldEffect? {
-        guard !live.includes(kind) else { return nil }
+        // Every HTTP request takes an ordinal, whether it is denied,
+        // held or sent live. Grant changes must leave later numbers alone.
+        // A timer or interval sent live never needs a grant or an ordinal.
+        let runsLive = live.includes(kind)
+        if runsLive {
+            guard case .http = kind else { return nil }
+        }
         let effect = HeldEffect(number: issued.count + 1, id: id, kind: kind, issuedAt: now)
+        if runsLive { effect.state = .live }
         issued.append(effect)
-        return effect
+        return runsLive ? nil : effect
+    }
+
+    /// Denial takes a number even though the request cannot run. There
+    /// is no staged reply to consume and a subsequent cancel leaves it denied.
+    func deny(id: UInt32, request: HttpRequest, at now: Int64) {
+        let effect = HeldEffect(number: issued.count + 1, id: id, kind: .http(request), issuedAt: now)
+        effect.state = .denied
+        issued.append(effect)
     }
 
     func cancelHeld(id: UInt32) -> Bool {
@@ -217,7 +234,7 @@ extension Host {
                     emit("|request \(effect.number) timeout \(request.timeoutMs)")
                 }
             }
-            emit("|work \(work.jobs.count)")
+            emit("|work \(serviceTable[8]?.jobsInFlight ?? 0)")
             emit("|files \(files.jobs.count)")
         default:
             return nil

@@ -84,10 +84,17 @@ enum WorkFault {
 /// Install the worker routes before an instance can call into Roc. Keep
 /// all references to the worker context on this side of the boundary.
 @_cdecl("roc_grant_register_workers")
+nonisolated func rocGrantRegisterWorkers() -> UInt8 {
+    let result = Grants.register(.workers, teardownOrder: 3, WorkHandler.init)
+    if result == 0 { MainActor.assumeIsolated { installWorkerHooks() } }
+    return result
+}
+
 @MainActor
-public func registerWorkers() {
+func installWorkerHooks() {
     precondition(Thread.isMainThread && workerRuntimeHooks == nil)
     workerRuntimeHooks = WorkerRuntimeHooks(
+        hosted: RocHosted.self,
         allocate: { size, alignment in WorkerContext.current?.allocate(size, alignment) },
         deallocate: { ptr in
             guard let context = WorkerContext.current else { return false }
@@ -280,53 +287,6 @@ extension UnsafeMutablePointer where Pointee == WorkerContext {
 }
 
 // MARK: - Temporary files: what a builder writes
-
-/// A file a job's builder wrote, in the temporary directory. Every
-/// `FileEntry` naming it holds this, in whichever instance's table or
-/// request it is; the file is removed when the last one goes, and every
-/// one left is removed at quit.
-final class TempFile: Sendable {
-    let path: String
-
-    private struct Registry {
-        var serial = 0
-        var live: Set<String> = []
-    }
-
-    private static let registry = Mutex(Registry())
-
-    /// A new, empty temporary file and a stream writing it, or nil.
-    static func create() -> (TempFile, UnsafeMutableRawPointer)? {
-        let n = registry.withLock { state in
-            state.serial += 1
-            return state.serial
-        }
-        let dir = getenv("TMPDIR").map { String(cString: $0) } ?? "/tmp/"
-        let path = (dir.hasSuffix("/") ? dir : dir + "/") + "roc-native-macos-\(Int(ProcessInfo.processInfo.processIdentifier))-\(n)"
-        // "x": exclusive creation (ISO C 7.21.5.3), so another file is never
-        // overwritten.
-        guard let stream = fopen(path, "wbx") else { return nil }
-        _ = registry.withLock { $0.live.insert(path) }
-        return (TempFile(path), UnsafeMutableRawPointer(stream))
-    }
-
-    private init(_ path: String) { self.path = path }
-
-    deinit {
-        unlink(path)
-        _ = TempFile.registry.withLock { $0.live.remove(path) }
-    }
-
-    /// At quit: remove every temporary file still held.
-    static func removeAll() {
-        let paths = registry.withLock { state in
-            let paths = state.live
-            state.live = []
-            return paths
-        }
-        for path in paths { unlink(path) }
-    }
-}
 
 /// A file a job is writing (`Files.build!`): a temporary file open for
 /// writing, until `finish!` makes it a file or the call that opened it
@@ -1201,7 +1161,18 @@ extension Host {
     }
 }
 
+extension Host {
+    var work: WorkPool {
+        guard let handler = serviceTable[8] as? WorkHandler else { fatal("the worker pool was not registered") }
+        return handler.work
+    }
+}
+
 final class WorkHandler: ServiceHandler {
+    let work = WorkPool()
+    func releaseStates(_ tokens: [UInt64]) { host?.releaseWorkStates(tokens) }
+    var jobsInFlight: Int { work.jobs.count }
+    var jobSummary: String { work.summary }
     let kinds: [UInt16] = [8]
     private weak var host: Host?
 

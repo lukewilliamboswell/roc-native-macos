@@ -15,8 +15,14 @@ enum AudioState: String {
     case idle = "Idle", loading = "Loading", stopped = "Stopped", playing = "Playing", paused = "Paused", ended = "Ended"
 }
 
+@_cdecl("roc_grant_register_audio")
+nonisolated func rocGrantRegisterAudio() -> UInt8 {
+    Grants.register(.audio, teardownOrder: 4, AudioService.init)
+}
+
 @MainActor
-final class AudioService: ServiceHandler {
+final class AudioService: ServiceHandler, TimingAudio {
+    func markOnsets() { analysis.markOnsets() }
     weak var host: Host?
 
     // MARK: Settings

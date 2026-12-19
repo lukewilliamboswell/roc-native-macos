@@ -1,9 +1,12 @@
-app [main] { pf: platform "../../../../platform/main.roc" }
+app [grants, main] { pf: platform "../../../../platform/main.roc" }
 
 import pf.Engine exposing [Elem, Signal]
+import pf.Grants
 import pf.Audio
 import pf.Ui
 import Presets
+
+grants = Grants.use([Grants.audio])
 
 ## A visualizer: a drawing surface fed by the platform's synthetic sources,
 ## drawn at every display refresh without a turn of the engine, with a trail

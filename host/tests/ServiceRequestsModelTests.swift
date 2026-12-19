@@ -4,6 +4,7 @@ import AppKit
 enum ServiceRequestsModelTests {
     static let model = "service_requests"
     static let cases = [
+        Case("ServiceRequestsModelTests.cancelBeforeDenialDeliveredTest") { try cancelBeforeDenialDeliveredTest() },
         Case("ServiceRequestsModelTests.progressCancelDropTest") { try progressCancelDropTest() },
         Case("ServiceRequestsModelTests.intervalTickCancelTest") { try intervalTickCancelTest() },
         Case("ServiceRequestsModelTests.storageCancelReuseTest") { try storageCancelReuseTest() },
@@ -12,7 +13,7 @@ enum ServiceRequestsModelTests {
         Case("ServiceRequestsModelTests.seededWalk") { try seededWalk() },
     ]
 
-    private static let commandKind: UInt16 = 900
+    private static let commandKind: UInt16 = 103
     private static weak var recording: Fixture?
 
     private struct Frame {
@@ -75,7 +76,10 @@ enum ServiceRequestsModelTests {
 
         init(builtIn: Bool = false) {
             var services = builtIn ? ServiceRegistry.builtIn : ServiceRegistry()
-            if !builtIn { services.register { [producer] _ in producer } }
+            if !builtIn {
+                services.grants = GrantIntegrationTests.all
+                services.register { [producer] _ in producer }
+            }
             host = HostSplitTests.makeHost(services: services)
             stub.eventCall = { node, handler, payload in
                 MainActor.assumeIsolated {
@@ -105,6 +109,7 @@ enum ServiceRequestsModelTests {
             recording = self
             roc_test_engine_set_results(stub)
             host.start()
+            if !builtIn { host.held = HeldEffects() }
         }
 
         func close() {
@@ -134,8 +139,26 @@ enum ServiceRequestsModelTests {
             remember(id, kind)
         }
 
-        private func remember(_ id: UInt32, _ kind: UInt16) {
-            if let request = host.request(id) { issued[request.sequence] = (request, kind) }
+        private func remember(_ id: UInt32, _ kind: UInt16, denied: Bool = false) {
+            guard let request = host.request(id) else { return }
+            issued[request.sequence] = (request, kind)
+            guard let held = host.held else { return }
+            switch kind {
+            case 1:
+                var body = Reader(HttpGrantTests.requestBody("https://example.test/"))
+                let http = HttpRequest(&body, progressMS: 16)
+                if denied { held.deny(id: id, request: http, at: 0) }
+                else { _ = held.hold(id: id, .http(http), at: 0) }
+            case 3: _ = held.hold(id: id, .timer(20), at: 0)
+            case 4: _ = held.hold(id: id, .interval(20), at: 0)
+            default: break
+            }
+        }
+
+        func deny(_ id: UInt32) throws {
+            host.apply([0] + effect(id, 1), layout: false)
+            remember(id, 1, denied: true)
+            try post(id, tag: 253, terminal: true)
         }
 
         func kind(of id: UInt32) -> UInt16? {
@@ -266,6 +289,16 @@ enum ServiceRequestsModelTests {
                 "posted": .list(posted.map(\.value)),
                 "samples": .list(samples.map(\.value)),
                 "queued": .list(queued),
+                "ledger": .list((host.held?.issued ?? []).map { item in
+                    let kind: Int
+                    switch item.kind {
+                    case .http: kind = 1
+                    case .timer: kind = 3
+                    case .interval: kind = 4
+                    }
+                    return .record(["number": .int(item.number), "id": .int(Int(item.id)), "kind": .int(kind),
+                                    "denied": .bool(item.state == .denied)])
+                }),
                 "held": .int(host.pageHandles.liveCount),
                 "log": .list(try log()),
             ])
@@ -276,7 +309,7 @@ enum ServiceRequestsModelTests {
         guard case .record(let variables) = values,
               case .record(let state) = variables["state"], case .list(let slots) = state["slots"],
               let posted = state["posted"], let samples = state["samples"], let queued = state["queued"],
-              let held = state["held"], let log = state["log"] else {
+              let ledger = state["ledger"], let held = state["held"], let log = state["log"] else {
             throw ItfProblem("Expected service request state")
         }
         let active = try slots.map { slot -> ItfValue in
@@ -286,7 +319,7 @@ enum ServiceRequestsModelTests {
             return phase == 1 ? epoch : .int(0)
         }
         return .record(["active": .list(active), "posted": posted, "samples": samples,
-                        "queued": queued, "held": held, "log": log])
+                        "queued": queued, "ledger": ledger, "held": held, "log": log])
     }
 
     static func replay(_ file: URL, report: (ReplayEvent) throws -> Void) throws -> Int {
@@ -332,6 +365,12 @@ enum ServiceRequestsModelTests {
         case "effect":
             try expect("id", "kind")
             try fixture.start(int("id"), int("kind"))
+        case "deny":
+            try expect("id")
+            try fixture.deny(int("id"))
+        case "denialDelivered":
+            try expect()
+            try fixture.receive(tag: 253)
         case "cancelEffect":
             try expect("id")
             try fixture.stop(int("id"))
@@ -376,6 +415,26 @@ enum ServiceRequestsModelTests {
             try fixture.turn(reusing: int("id"), kind: int("kind"))
         default:
             throw ItfProblem("Unknown action \(step.action)")
+        }
+    }
+
+    private static func cancelBeforeDenialDeliveredTest() throws {
+        try ServiceTableTests.recording(.core) { host in
+            host.drive(SpecSteps("roc-spec 1"))
+            let bytes = HttpGrantTests.requestBody("https://example.test/")
+            let denied = ServiceTableTests.effect(7, kind: 1, body: bytes)
+            let replacement = ServiceTableTests.effect(7, kind: 3, body: [50, 0, 0, 0])
+            host.apply([0] + denied + ServiceTableTests.cancel(7) + replacement, layout: false)
+            var finished = false
+            host.post { finished = true }
+            try ServiceTableTests.wait { finished }
+            let ledger = try require(host.held, "No spec ledger.")
+            try check(ledger.issued.map(\.number) == [1, 2] && ledger.issued.map(\.stateName) == ["denied", "pending"],
+                      "A refusal lost its number or answered the replacement.")
+            try check(ledger.runEffect(1) { _, _ in fatal("a denied effect ran") }?.contains("is denied") == true,
+                      "The ledger allowed a denied effect to run.")
+            try check(ServiceTableTests.received.isEmpty && host.request(7)?.sequence == 2,
+                      "A stale refusal reached the engine or closed the later use of the id.")
         }
     }
 

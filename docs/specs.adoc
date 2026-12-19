@@ -146,6 +146,14 @@ from 1. The virtual clock starts at `(initial-time MS)` (0 by default) and
 moves with `advance-time`. A reload restarts effect numbering and keeps
 the clock.
 
+The host checks xref:services.adoc#grants[grants] before holding a
+request. Every HTTP request takes a number. A denied request stays
+`denied` and a request sent to the network is marked `live`. Neither can
+consume a stub or run through `run-effect`. This keeps later effect
+numbers stable when the HTTP grant changes. Timers and intervals using
+the real clock take no number. A step for a service the app did not grant fails with
+a message such as `stub-http needs Grants.http in the app's grants`.
+
 Worker jobs, file operations and audio loads run for real. `(await-work)`
 waits for these requests and their callbacks, including work the callbacks
 start. Held effects stay available for later steps. Use `(worker-pool 1)`
@@ -181,6 +189,7 @@ batch. A timer issued during a delivery waits for the next
 | `(expect-interval MS N)` | `N` intervals of that period are live
 | `(expect-request N :method "GET" :url "…")` | effect `N` is an HTTP request with those fields, any of `:method`, `:url`, `:body` and `:timeout` (in milliseconds, 0 for none)
 | `(expect-cancelled N)` | the app cancelled effect `N`
+| `(expect-denied N)` | the host refused effect `N` before holding it
 |===
 
 [source,scheme]

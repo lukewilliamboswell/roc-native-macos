@@ -668,7 +668,7 @@ final class MetalSurface {
         let size = (target.width, target.height)
         inFlight += 1
         commands.addCompletedHandler { @Sendable [weak self] done in
-            let failed = done.status == .error ? (done.error.map { AudioService.describe($0) } ?? "the GPU failed the frame") : nil
+            let failed = done.status == .error ? (done.error.map { $0.localizedDescription } ?? "the GPU failed the frame") : nil
             let gpu = (done.gpuEndTime - done.gpuStartTime) * 1000
             MainActorFIFO.shared.post { [weak self] in
                 guard let self else { return }

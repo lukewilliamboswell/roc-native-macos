@@ -41,7 +41,7 @@ enum ServiceTableTests {
     }
 
     private final class QueuedHandleProbe: ServiceHandler {
-        let kinds: [UInt16] = [600]
+        let kinds: [UInt16] = [11]
         unowned let host: Host
         let resource: ReleaseProbe
 
@@ -72,6 +72,7 @@ enum ServiceTableTests {
     private static var laterEventResults: EngineStubResults?
 
     static func recording(_ services: ServiceRegistry = .builtIn,
+                          grants: GrantTable? = nil,
                           firstEventBatch: [UInt8] = [],
                           configure: (inout EngineStubResults) -> Void = { _ in },
                           _ body: (Host) throws -> Void) throws {
@@ -106,7 +107,7 @@ enum ServiceTableTests {
             stub.event.cmds = first
         }
         roc_test_engine_set_results(stub)
-        let host = makeHost(services)
+        let host = makeHost(services, grants: grants)
         defer {
             host.stop()
             roc_test_engine_reset()
@@ -133,11 +134,12 @@ enum ServiceTableTests {
         return bytes
     }
 
-    static func makeHost(_ services: ServiceRegistry = .builtIn) -> Host {
+    static func makeHost(_ services: ServiceRegistry = .builtIn, grants: GrantTable? = nil) -> Host {
         _ = NSApplication.shared
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 200),
                               styleMask: [.titled], backing: .buffered, defer: true)
         window.isReleasedWhenClosed = false
+        if let grants { return Host(window: window, services: services, grants: grants) }
         return Host(window: window, services: services)
     }
 
@@ -181,7 +183,7 @@ enum ServiceTableTests {
             let held = kinds.filter { host.serviceTable[$0]?.holds($0) == true }
             try check(held == [1, 3, 4], "Only HTTP, timers and intervals should be held.")
             let serviceKinds = host.serviceTable.handlers.map { $0.kinds[0] }
-            try check(serviceKinds == [3, 11, 8, 340, 1, 2, 16], "The services were not registered in dispatch order.")
+            try check(serviceKinds == [3, 11, 2, 16, 8, 340, 1], "The services were not registered in dispatch order.")
             let teardownKinds = host.serviceTable.teardownHandlers.map { $0.kinds[0] }
             try check(teardownKinds == [3, 1, 11, 8, 340, 2, 16], "The services were not arranged in teardown order.")
             try check(SurfaceSources.shared.source("audio.waveform") != nil, "Audio did not register its sources.")
@@ -294,9 +296,9 @@ enum ServiceTableTests {
             services.register { QueuedHandleProbe($0, resource) }
             try recording(services) { host in
                 var batch: [UInt8] = [0]
-                batch += effect(7, kind: 600, body: [1])
+                batch += effect(7, kind: 11, body: [1])
                 batch += cancel(7)
-                batch += effect(7, kind: 600, body: [0])
+                batch += effect(7, kind: 11, body: [0])
                 host.apply(batch, layout: false)
                 try check(resource.releasedCount == 1 && host.pageHandles.liveCount == 0 && received.isEmpty,
                           "The cancelled frame kept a handle or reached the engine.")
@@ -317,7 +319,7 @@ enum ServiceTableTests {
             var services = ServiceRegistry()
             services.register { QueuedHandleProbe($0, resource) }
             try recording(services) { host in
-                host.apply([0] + effect(7, kind: 600, body: [1]), layout: false)
+                host.apply([0] + effect(7, kind: 11, body: [1]), layout: false)
                 let old = try require(host.request(7), "The request did not start.")
                 let late = try require(host.pageHandles.mint(resource, as: .file), "Could not mint a late handle.")
                 host.teardownEffects()
@@ -332,13 +334,9 @@ enum ServiceTableTests {
 
     private static let answerCases: [Case] = [
         Case("ServiceTableTests.heldHttpProgressAndTerminal") {
-            try recording { host in
+            try recording(HttpGrantTests.services(), grants: HttpGrantTests.table()) { host in
                 host.drive(SpecSteps("roc-spec 1"))
-                var req = str("GET") + str("https://example.test/")
-                Wire.putU32(&req, 0)
-                req += str("")
-                Wire.putU32(&req, 0)
-                req += [1, 1]
+                let req = HttpGrantTests.requestBody("https://example.test/")
                 host.apply([0] + effect(6, kind: 1, progressMS: 16, body: req), layout: false)
                 for raw in ["1\thttp-progress\t1\tdownload\t2\t10", "2\thttp-progress\t1\tdownload\t7\tunknown",
                             "3\tfail-http\ttimeout", "4\trun-effect\t1"] {
@@ -357,29 +355,19 @@ enum ServiceTableTests {
             }
         },
         Case("ServiceTableTests.httpTaskCallbacksAfterIDReuse") {
-            try recording { host in
+            try recording(HttpGrantTests.services(), grants: HttpGrantTests.table()) { host in
                 let id: UInt32 = 17
-                let session = URLSession(configuration: .ephemeral)
-                defer { session.invalidateAndCancel() }
-
-                // The invalid URL goes through the production decoder and
-                // registers a flight without starting a transfer. Give each
-                // flight a different, suspended task for its delegate callbacks.
-                var body = str("GET") + str("invalid URL")
-                Wire.putU32(&body, 0)
-                body += str("")
-                Wire.putU32(&body, 0)
-                body += [1, 1]
+                let handler = try require(host.serviceTable[1] as? HttpHandler, "The host has no HTTP handler.")
+                // Decode and issue real transport tasks without resuming them.
+                handler.transport.startsSuspended = true
+                let body = HttpGrantTests.requestBody("https://example.test/")
                 let batch = [UInt8(0)] + effect(id, kind: 1, progressMS: 16, body: body)
-                let url = URL(string: "https://example.invalid/")!
                 @MainActor func issue() throws -> (HttpFlight, URLSessionTask, ServiceRequest) {
                     host.apply(batch, layout: false)
-                    let flight = try require(host.flights[id], "The HTTP flight did not start.")
-                    try check(flight.task == nil, "The invalid URL started a transfer.")
-                    let task = session.dataTask(with: url)
-                    flight.task = task
+                    let flight = try require(handler.flights[id], "The HTTP flight did not start.")
+                    try check(flight.task.state == .suspended, "The test task was resumed.")
                     let request = try require(host.request(id), "The HTTP request was not registered.")
-                    return (flight, task, request)
+                    return (flight, flight.task, request)
                 }
 
                 let (_, staleTask, old) = try issue()
@@ -389,40 +377,40 @@ enum ServiceTableTests {
 
                 let staleProgress = httpProgress(direction: 2, done: 100, total: nil)
                 let staleFinish = HttpFailure("stale completion").payload
-                host.progressHttp(id: id, task: staleTask, staleProgress)
-                host.finishHttp(id: id, task: staleTask, staleFinish)
+                handler.progressHttp(id: id, task: staleTask, staleProgress)
+                handler.finishHttp(id: id, task: staleTask, staleFinish)
                 try check(flight.latest == nil && flight.sample == nil, "Stale progress started a sampler for the new request.")
                 try check(host.request(id) == current && received.isEmpty, "A stale completion closed the new request.")
 
                 let progress = httpProgress(direction: 2, done: 3, total: 5)
-                host.progressHttp(id: id, task: task, progress)
+                handler.progressHttp(id: id, task: task, progress)
                 let timer = try require(flight.sample, "Current progress did not start a sampler.")
-                host.progressHttp(id: id, task: staleTask, staleProgress)
+                handler.progressHttp(id: id, task: staleTask, staleProgress)
                 timer.fire()
                 let update = Wire.serviceAnswer(tag: 26, Array(progress.dropFirst()), handleCount: 0, last: false)
                 try check(received == [Frame(id: id, bytes: update)] && host.request(id) == current,
                           "The current request did not receive its own non-final progress.")
 
                 let finish = HttpFailure("current completion").payload
-                host.finishHttp(id: id, task: task, finish)
+                handler.finishHttp(id: id, task: task, finish)
                 let final = Wire.serviceAnswer(tag: 2, Array(finish.dropFirst()), handleCount: 0, last: true)
                 var expected = [Frame(id: id, bytes: update), Frame(id: id, bytes: final)]
                 try check(received == expected && host.request(id) == nil, "The current task did not complete its request.")
 
                 let (expiring, expiringTask, _) = try issue()
-                host.progressHttp(id: id, task: expiringTask, progress)
+                handler.progressHttp(id: id, task: expiringTask, progress)
                 let pending = try require(expiring.sample, "The expiring request did not queue a sample.")
-                host.expireHttp(id: id)
+                handler.expireHttp(id: id)
                 pending.fire()
-                host.finishHttp(id: id, task: expiringTask, finish)
+                handler.finishHttp(id: id, task: expiringTask, finish)
                 let timeout = Wire.serviceAnswer(tag: 7, [], handleCount: 0, last: true)
                 expected.append(Frame(id: id, bytes: timeout))
-                try check(received == expected && host.request(id) == nil && host.flights[id] == nil,
+                try check(received == expected && host.request(id) == nil && handler.flights[id] == nil,
                           "Timeout did not close the request or allowed a late callback.")
             }
         },
         Case("ServiceTableTests.workerInternalFault", unsafeUnwind: .workerLongJump) {
-            registerWorkers()
+            installWorkerHooks()
             defer { workerRuntimeHooks = nil }
             try recording(configure: { $0.workCall = roc_test_worker_internal_fault }) { host in
                 var body = str("test/internal-fault")
@@ -447,7 +435,7 @@ enum ServiceTableTests {
                                teardown: { events.append("teardown first") })
             }
             services.register(teardownOrder: 0) { _ in
-                LifecycleProbe(24, cancel: { _ in events.append("cancel second"); return true },
+                LifecycleProbe(2, cancel: { _ in events.append("cancel second"); return true },
                                teardown: { events.append("teardown second") })
             }
             services.register { _ in
@@ -455,7 +443,7 @@ enum ServiceTableTests {
                                teardown: { events.append("teardown third") })
             }
             let host = makeHost(services)
-            host.apply([0] + effect(42, kind: 24) + cancel(42), layout: false)
+            host.apply([0] + effect(42, kind: 2) + cancel(42), layout: false)
             host.cancelEffect(id: 42)
             host.retire()
             host.retire()

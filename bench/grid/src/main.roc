@@ -1,7 +1,10 @@
-app [main] { pf: platform "../../../platform/main.roc" }
+app [grants, main] { pf: platform "../../../platform/main.roc" }
 
 import pf.Engine exposing [Elem]
+import pf.Grants
 import pf.Ui
+
+grants = Grants.none
 
 ## The grid stress test: N×N cells, each a small fixed-size box. The pointer
 ## entering a cell turns it hot, and a one-shot timer for that cell turns it

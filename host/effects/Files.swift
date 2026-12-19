@@ -159,7 +159,7 @@ extension Host {
     func releaseHandles() {
         let released = pageHandles.drainReleased()
         for token in released { trace("\(HandleKind.of(token)!.name) released \(token)") }
-        releaseWorkStates(released)
+        serviceTable[8]?.releaseStates(released)
     }
 
     // MARK: File effects (11, 13, 14)

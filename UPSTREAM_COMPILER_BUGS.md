@@ -4,6 +4,63 @@ Keep the failing command, compiler version, smallest known trigger and
 removal check here when a compiler problem affects the platform. Run the
 checks in a disposable checkout with the workaround removed.
 
+## Counter can crash when the compiler specializes the default button signal
+
+With Roc 0.1.0 on Apple silicon and the platform built, remove
+`enabled: Engine.const(Bool.True)` from Counter's three buttons. Run from
+the checkout root.
+
+```sh
+roc build examples/counter/src/main.roc --output=build/counter
+```
+
+The compiler can stop in `post-check lambda_solve` with `SIGSEGV` before
+linking. This also happens when the app has an empty worker catalogue
+and `Grants.none`. The explicit signals in the example and its README
+snippet preserve the default value. Retry the command and all three
+profiles with `--specialize=yes` before dropping them. See the Rows
+and Workers cases below for related defaults.
+
+## Hosted task callbacks survive an empty worker catalogue
+
+Roc 0.1.0 on Apple silicon emits calls to the hosted task functions for
+the platform's worker entry points even in Counter, which exports
+`Grants.none`. With the platform built, inspect the linked executable.
+
+```sh
+roc build examples/counter/src/main.roc --opt=speed --specialize=no --output=build/counter
+nm -U build/counter | grep -E ' _roc_task_| _roc_engine_work| _zl_'
+```
+
+The seven `_roc_task_*` exports remain. Moving `Effects.job` behind
+a grant, attaching it to the task catalogue, supplying inactive effect
+functions, and capturing it in the worker dispatcher all retained those
+exports in both Dev and Speed. Keeping just the ABI callbacks and
+protocol in `RocGlueHosted.swift` lets the worker procedures, pool,
+coroutine runtime and concrete file implementation drop. Each callback
+uses the hooks installed by the workers grant.
+
+Before simplifying the hooks, repeat the symbol check in Dev, Speed
+and Size. Check that Workers still runs the file and preparation specs
+and that Counter still contains the spec driver.
+
+## The audio refusal fixture can crash lambda-set solving
+
+On Apple silicon with Roc 0.1.0, remove `enabled: Engine.const(Bool.True)`
+from the Stop button in `tests/apps/grants/stops/audio.roc`, leaving its
+handler and `on_post` unchanged. From the repository root run
+
+```sh
+roc check tests/apps/grants/stops/audio.roc
+roc build tests/apps/grants/stops/audio.roc --output=build/check-grants-audio
+```
+
+The check passed and the default build exited 139 in `post-check
+lambda_solve`. Related signal default cases are recorded below. Supplying
+the default explicitly built successfully. Only remove it when the
+ordinary build works and the one-step spec in `scripts/check_all.roc`
+still stops with the `Grants.audio` diagnostic.
+
 ## Specialized builds of Rows crash during lambda-set solving
 
 On Apple silicon with Roc 0.1.0 and roc-signals 0.10.0, omit the explicit
@@ -94,3 +151,30 @@ roc build src/main.roc --opt=speed --specialize=no --output=workers
 The fixture builds with that profile and can run its specs. Retry the
 raw build on the next compiler pin to check whether the compiler fix
 has landed.
+
+## Formatting can move a rigid requirement into a parser ambiguity
+
+With Roc 0.1.0 on Apple silicon, copy the platform directory and replace
+its `requires` section with the following two entries. Keep the other
+header sections and files intact:
+
+```roc
+requires {
+	[Store : st] for main : Engine.Program(st),
+	grants : Grants.Config
+}
+```
+
+`roc check platform/main.roc` succeeds. Run `roc fmt platform/main.roc`
+and repeat the check. Formatting puts `grants` first, and the parser
+reads the comma followed by `[Store : st]` as the start of additional
+function arguments. It reports unexpected type syntax at the colon and
+an expected function arrow at `Grants.Config`. The pair of required
+entries suffices to trigger the problem, independently of app code.
+
+Declare the platform's `Store` alias in the first entry and reference it
+from `main`, so the formatted signatures keep their intended types.
+Before removing this workaround, restore the two original entries in a
+disposable checkout, format and check the platform, and run
+`blueprint run build -- glue --check` and
+`roc check examples/starter/src/main.roc`.

@@ -140,6 +140,24 @@ enum Roc {
         return roc_guarded_roc_engine_event(jump, &out, arg0, arg1, arg2, arg3, arg4, arg5) ? out : nil
     }
 
+    /// `grants_for_host` (`roc_engine_grants`). Every refcounted argument (list or box)
+    /// moves into Roc: do not use or release it after the call. The
+    /// result is owned by the caller; an opaque box in it can only be
+    /// released by passing it back to Roc.
+    static func grantsForHost() -> RocList {
+        roc_engine_grants()
+    }
+
+    /// `grants_for_host` under the jump point `jump` (`roc_guarded_roc_engine_grants`):
+    /// as `grantsForHost`, except that `roc_guard_unwind(jump)` from
+    /// inside the call comes back here with no result (nil, or false),
+    /// abandoning everything the call held. The arguments move into
+    /// Roc either way.
+    static func grantsForHostGuarded(_ jump: UnsafeMutablePointer<jmp_buf>) -> RocList? {
+        var out: RocList = RocList()
+        return roc_guarded_roc_engine_grants(jump, &out) ? out : nil
+    }
+
     /// `handles_for_host` (`roc_engine_handles`). Every refcounted argument (list or box)
     /// moves into Roc: do not use or release it after the call. The
     /// result is owned by the caller; an opaque box in it can only be
@@ -192,6 +210,23 @@ enum Roc {
     static func keysForHostGuarded(_ jump: UnsafeMutablePointer<jmp_buf>) -> RocList? {
         var out: RocList = RocList()
         return roc_guarded_roc_engine_keys(jump, &out) ? out : nil
+    }
+
+    /// `register_grants_for_host!` (`roc_engine_register_grants`). Every refcounted argument (list or box)
+    /// moves into Roc: do not use or release it after the call. The
+    /// result is owned by the caller; an opaque box in it can only be
+    /// released by passing it back to Roc.
+    static func registerGrantsForHost() -> Void {
+        roc_engine_register_grants()
+    }
+
+    /// `register_grants_for_host!` under the jump point `jump` (`roc_guarded_roc_engine_register_grants`):
+    /// as `registerGrantsForHost`, except that `roc_guard_unwind(jump)` from
+    /// inside the call comes back here with no result (nil, or false),
+    /// abandoning everything the call held. The arguments move into
+    /// Roc either way.
+    static func registerGrantsForHostGuarded(_ jump: UnsafeMutablePointer<jmp_buf>) -> Bool {
+        roc_guarded_roc_engine_register_grants(jump)
     }
 
     /// `version_for_host` (`roc_engine_version`). Every refcounted argument (list or box)

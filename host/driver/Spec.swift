@@ -139,7 +139,7 @@ extension Host {
                     let settled = await host.awaitWorkOrTimeout()
                     guard !Task.isCancelled else { return }
                     if !settled, window.host === host, host.canTurn() {
-                        host.emit("@\(line.k) fail worker jobs or file operations were still in flight after 30 s: \(host.work.summary)")
+                        host.emit("@\(line.k) fail worker jobs or file operations were still in flight after 30 s: \(host.serviceTable[8]?.jobSummary ?? "no worker pool")")
                         host.endSpec(1)
                     }
                 case .failed(let message, let located):

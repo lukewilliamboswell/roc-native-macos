@@ -1,7 +1,10 @@
-app [main] { pf: platform "../../../platform/main.roc" }
+app [grants, main] { pf: platform "../../../platform/main.roc" }
 
 import pf.Engine exposing [Elem, Signal]
+import pf.Grants
 import pf.Ui
+
+grants = Grants.none
 
 ## A stopwatch with laps and a three-second countdown. The watch uses
 ## a repeating interval, and the countdown uses a one-shot timer.

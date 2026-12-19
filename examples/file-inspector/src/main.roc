@@ -1,7 +1,10 @@
-app [main] { pf: platform "../../../platform/main.roc" }
+app [grants, main] { pf: platform "../../../platform/main.roc" }
 
 import pf.Engine exposing [Elem, File, Signal]
+import pf.Grants
 import pf.Ui
+
+grants = Grants.none
 
 ## A file inspector: pick files in an open panel or drop them from the
 ## Finder. The app holds each one as a handle (a `File`), never its bytes,
