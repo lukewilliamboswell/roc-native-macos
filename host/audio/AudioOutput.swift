@@ -76,7 +76,7 @@ enum AudioOutput {
     /// Under `ROC_AUDIO_DEVICE`, play to the output device of that name or
     /// UID; a name that matches none is a fatal error naming the outputs.
     static func choose(for engine: AVAudioEngine) {
-        guard let wanted = ProcessInfo.processInfo.environment["ROC_AUDIO_DEVICE"], !wanted.isEmpty else { return }
+        guard let wanted = Settings.current.audioDevice, !wanted.isEmpty else { return }
         let all = outputs()
         guard let id = all.first(where: { name($0) == wanted || uid($0) == wanted }) else {
             fatal("ROC_AUDIO_DEVICE names no output device \"\(wanted)\"; the outputs are \(all.map { "\"\(name($0))\"" }.joined(separator: ", "))")

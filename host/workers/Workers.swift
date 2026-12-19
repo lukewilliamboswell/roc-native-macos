@@ -182,7 +182,7 @@ extension UnsafeMutablePointer where Pointee == WorkerContext {
         pointee.head = link
         pointee.liveBytes += size
         pointee.liveCount += 1
-        if poisonAllocations { memset(payload, 0x5A, max(size, 1)) }
+        if Settings.poisonAllocations { memset(payload, 0x5A, max(size, 1)) }
         return payload
     }
 
@@ -522,7 +522,7 @@ final class WorkerThread {
                 if stopFlag.pointee == 0 { reply(self, .answered(order.id, outcome)) }
             }
         }
-        if Host.tracing { fputs("worker \(seq): ended; instance discarded (\(context.pointee.liveCount) allocations freed)\n", __stderrp) }
+        if Settings.current.trace { fputs("worker \(seq): ended; instance discarded (\(context.pointee.liveCount) allocations freed)\n", __stderrp) }
         discard()
         pthread_setspecific(workerKey, nil)
         context.deinitialize(count: 1)
@@ -608,7 +608,7 @@ final class WorkerThread {
     /// The call unwound: report why, and replace the instance.
     private func lost() -> JobOutcome {
         let outcome = JobOutcome.lost(context.pointee.fault, context.faultMessage)
-        if Host.tracing {
+        if Settings.current.trace {
             let why = context.pointee.fault == 0 ? "stopped" : WorkFault.of(context.pointee.fault).name
             fputs("worker \(seq): call unwound (\(why)); instance discarded, \(context.pointee.liveCount) allocations (\(context.pointee.liveBytes) bytes) freed\n", __stderrp)
         }
@@ -848,18 +848,11 @@ final class WorkPool {
     /// The longest a request may run (design.md: ten minutes).
     static let maxTimeoutMs: UInt32 = 600_000
 
-    /// The most bytes one job may append to its builders (`maxOutputBytes`,
-    /// 256 MiB by default; `ROC_MAX_OUTPUT_BYTES` lowers it).
-    static let maxOutputBytes: UInt64 = ProcessInfo.processInfo.environment["ROC_MAX_OUTPUT_BYTES"].flatMap { UInt64($0) } ?? 256 << 20
-
     /// How many worker threads run jobs at once: one per core but the
     /// main thread's (the UI keeps a core), at least one and at most eight
     /// (roc-signals' default `maxWorkers`). `ROC_WORKERS` sets it, as does
     /// a spec's `(worker-pool N)` before the first job.
-    var limit: Int = {
-        if let given = ProcessInfo.processInfo.environment["ROC_WORKERS"].flatMap({ Int($0) }), given >= 1 { return min(given, 64) }
-        return max(1, min(8, ProcessInfo.processInfo.activeProcessorCount - 1))
-    }()
+    var limit = Settings.current.workers
 
     var slots: [WorkerSlot] = []
     var queue: [WorkJob] = []
@@ -881,8 +874,6 @@ final class WorkPool {
 }
 
 extension Host {
-    static let tracing = ProcessInfo.processInfo.environment["ROC_TRACE"] != nil
-
     // MARK: FX 8
 
     /// `FX` kind 8, Work: `task:str input:u32+bytes n:u32 (token:u64 start:u64
@@ -1005,7 +996,7 @@ extension Host {
         slot.used = work.clock
         if mode == .prepare { slot.key = job.prepared!.key }
         let order = JobOrder(id: job.id, task: job.task, mode: mode, payload: job.payload, files: job.files,
-                             prepare: job.prepared?.prepare ?? [], prepareFiles: job.prepared?.files ?? [], maxOutput: WorkPool.maxOutputBytes)
+                             prepare: job.prepared?.prepare ?? [], prepareFiles: job.prepared?.files ?? [], maxOutput: Settings.current.maxOutputBytes)
         trace("work \(job.id) \(job.task): \(mode.name) on worker \(slot.worker.seq)")
         slot.worker.send(.run(order))
     }

@@ -29,8 +29,8 @@ public func rocAlloc(_ size: Int, _ alignment: Int) -> UnsafeMutableRawPointer {
     if posix_memalign(&out, align, max(size, 1)) != 0 || out == nil {
         fatal("out of memory allocating \(size) bytes")
     }
-    if poisonAllocations { memset(out!, 0x5A, max(size, 1)) }
-    if countAllocations {
+    if Settings.poisonAllocations { memset(out!, 0x5A, max(size, 1)) }
+    if Settings.countAllocations {
         pageHeap.allocations += 1
         pageHeap.bytes += size
     }
@@ -53,14 +53,6 @@ struct HeapCounts {
 
 var pageHeap = HeapCounts()
 
-/// Whether to count: only in a spec run, so a normal run pays one test of
-/// a constant per call.
-let countAllocations = driven
-
-/// `ROC_POISON=1` fills every new allocation with 'Z', to expose reads of
-/// uninitialized memory.
-let poisonAllocations = getenv("ROC_POISON") != nil
-
 @_cdecl("roc_dealloc")
 public func rocDealloc(_ ptr: UnsafeMutableRawPointer?, _ alignment: Int) {
     guard let ptr else { return }
@@ -71,7 +63,7 @@ public func rocDealloc(_ ptr: UnsafeMutableRawPointer?, _ alignment: Int) {
         if pthread_main_np() == 0 { fatal("a page file handle was released off the main thread") }
         if fileHandles.route(ptr) { return }
     }
-    if countAllocations { pageHeap.deallocations += 1 }
+    if Settings.countAllocations { pageHeap.deallocations += 1 }
     #if HOST_TEST
     let address = UInt(bitPattern: ptr)
     #endif
@@ -87,7 +79,7 @@ public func rocRealloc(_ ptr: UnsafeMutableRawPointer?, _ size: Int, _ alignment
     // Every allocation is 16-byte aligned by posix_memalign, and realloc
     // keeps malloc's 16-byte alignment, which covers every Roc layout here.
     guard let next = realloc(ptr, max(size, 1)) else { fatal("out of memory reallocating \(size) bytes") }
-    if countAllocations {
+    if Settings.countAllocations {
         pageHeap.reallocations += 1
         pageHeap.bytes += size
     }
@@ -125,9 +117,6 @@ private func text(_ bytes: UnsafePointer<UInt8>?, _ len: Int) -> String {
 /// alert's modal loop cannot re-enter Roc from a timer or queued event.
 var halted = false
 
-/// The test runner has no NSApplication to present an alert.
-var fatalAlerts = true
-
 /// Stop on an error: print it, show it in an alert (not in a spec run,
 /// which must never block), then exit non-zero. A Roc crash arrives here
 /// from inside a Roc call, so nothing after it calls Roc again.
@@ -135,7 +124,7 @@ func fatal(_ message: String) -> Never {
     fputs("roc-native-macos: \(message)\n", __stderrp)
     // A failing background task must not read or mutate the page's state.
     guard Thread.isMainThread else { exit(1) }
-    if !halted, fatalAlerts, !driven {
+    if !halted, Settings.current.alerts {
         halted = true
         let alert = NSAlert()
         alert.alertStyle = .critical

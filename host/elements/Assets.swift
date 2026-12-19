@@ -24,7 +24,7 @@ import AppKit
 enum Assets {
     /// The directories looked in, in order.
     static let searched: [String] = {
-        if let dir = ProcessInfo.processInfo.environment["ROC_ASSETS"] { return [dir] }
+        if let dir = Settings.current.assetsDir { return [dir] }
         let program = Bundle.main.executablePath.flatMap(resolved) ?? "."
         let dir = String(program[..<(program.lastIndex(of: "/") ?? program.endIndex)])
         let inApp = dir.hasSuffix(".app/Contents/MacOS")
@@ -55,7 +55,7 @@ enum Assets {
             return .missing("asset \"\(name)\" is not a name inside the app's assets/ directory (such as logo.png or icons/star.pdf)")
         }
         guard let directory else {
-            let looked = ProcessInfo.processInfo.environment["ROC_ASSETS"].map { ["ROC_ASSETS=\($0)"] } ?? searched
+            let looked = Settings.current.assetsDir.map { ["ROC_ASSETS=\($0)"] } ?? searched
             return .missing("asset \"\(name)\": the app has no assets directory (looked in \(looked.joined(separator: ", "))). Run the program from the app's directory, which holds assets/ beside src/, or set ROC_ASSETS to the app's assets directory.")
         }
         let path = "\(directory)/\(name)"

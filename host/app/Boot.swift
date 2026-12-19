@@ -47,10 +47,15 @@ struct Declarations {
 /// earlier run saved; `ROC_STORAGE_SUITE=<name>` gives a spec run a
 /// named `UserDefaults` suite, to check persistence across runs.
 enum LocalStorage {
-    private static let environment = ProcessInfo.processInfo.environment
-    private static let defaults: UserDefaults? =
-        environment["ROC_STORAGE_SUITE"].flatMap { UserDefaults(suiteName: $0) }
-        ?? (driven ? nil : UserDefaults.standard)
+    private static let defaults: UserDefaults? = {
+        let settings = Settings.current
+        switch settings.storage {
+        case .standard: return .standard
+        case .suite(let name):
+            return UserDefaults(suiteName: name) ?? (settings.storageFallback == .standard ? .standard : nil)
+        case .ephemeral: return nil
+        }
+    }()
     private static var memory: [String: String] = [:]
 
     static func get(_ key: String) -> String? { defaults.map { $0.string(forKey: key) } ?? memory[key] }
@@ -177,7 +182,7 @@ private func languages() -> [UInt8] {
 /// span, strictly ascending, at most 128 in all (the span is cut short
 /// before the 128th transition if it has more).
 private func zone(days: UInt16, at nowMs: Int64) -> [UInt8] {
-    let tz = driven ? NSTimeZone.default : TimeZone.current
+    let tz = Settings.current.timeZone
     let reach = Int64(days) * 86_400_000
     let fromMs = nowMs - reach
     var untilMs = nowMs + reach

@@ -51,7 +51,7 @@ final class Host: NSObject, NSTextFieldDelegate {
     /// The effects a spec holds for its steps to answer (Simulated.swift).
     var held: HeldEffects?
     /// `ROC_BENCH=1` timings (Bench.swift); nil when off.
-    let bench: Bench? = Bench.on ? Bench() : nil
+    let bench: Bench? = Settings.current.bench ? Bench() : nil
     /// Live document key declarations, in the order they were mounted.
     var documentKeys: [Node] = []
     /// Layout constraints the host made for a view, by view and purpose.
@@ -446,7 +446,7 @@ final class Host: NSObject, NSTextFieldDelegate {
 
     /// `ROC_TRACE=1` reports effect requests and cancellations on stderr.
     func trace(_ line: @autoclosure () -> String) {
-        if ProcessInfo.processInfo.environment["ROC_TRACE"] != nil { fputs(line() + "\n", __stderrp) }
+        if Settings.current.trace { fputs(line() + "\n", __stderrp) }
     }
 
     /// The attribute an element property row (`PROP`, `HPROP`) stands for.

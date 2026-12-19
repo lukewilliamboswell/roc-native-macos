@@ -41,11 +41,11 @@ enum SurfaceRenderer {
     /// `ROC_SURFACE_RENDERER` (`auto`, `metal` or `cg`), or a spec's
     /// `(renderer …)` step; a spec draws with Core Graphics unless told.
     static var choice: SurfaceRenderer = {
-        if let word = ProcessInfo.processInfo.environment["ROC_SURFACE_RENDERER"] {
+        if let word = Settings.current.surfaceRenderer {
             guard let chosen = named(word) else { fatal("ROC_SURFACE_RENDERER=\(word) is not auto, metal or cg") }
             return chosen
         }
-        return Host.scripted ? .cg : .auto
+        return Settings.current.frames == .manual ? .cg : .auto
     }()
 
     static func named(_ word: String) -> SurfaceRenderer? {
@@ -639,8 +639,8 @@ final class MetalSurface {
     /// the GPU is behind.
     @discardableResult
     func frame(_ scene: Tessellation, background: [Float], trail: Affine?, fade: Double, shaders: ShaderFrame? = nil, label: String = "", timing: Int = 0, aim: Double? = nil) -> Bool {
-        guard inFlight < MetalSurface.maxInFlight || Host.scripted else { return false }
-        guard awaiting < MetalSurface.maxAwaiting || Host.scripted else { return false }
+        guard inFlight < MetalSurface.maxInFlight || Settings.current.frames == .manual else { return false }
+        guard awaiting < MetalSurface.maxAwaiting || Settings.current.frames == .manual else { return false }
         guard let target, let commands = target.render(scene, background: background, trail: trail, fade: fade, shaders: shaders) else { return false }
         if let drawable = layer.nextDrawable() {
             target.copy(into: commands, drawable)
@@ -661,7 +661,7 @@ final class MetalSurface {
         }
         let shaded = shaders.map { $0.warp != nil || $0.composite != nil } ?? false
         let timed = timing
-        let printing = SurfaceDiagnostics.timing
+        let printing = Settings.current.surfaceTiming
         inFlight += 1
         commands.addCompletedHandler { [weak self] done in
             let failed = done.status == .error ? (done.error.map { AudioService.describe($0) } ?? "the GPU failed the frame") : nil

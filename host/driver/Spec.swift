@@ -3,11 +3,6 @@
 
 import AppKit
 
-/// Whether this run is driven by a spec's steps rather than a
-/// person. A driven run never shows an alert, takes focus or reads the
-/// person's saved storage.
-private(set) var driven = false
-
 /// The screen a spec's window is on, the same on every Mac: room for
 /// 1440 x 840 points of content (a 1440 x 900 screen less its menu bar and
 /// the window's title bar), or what a `(screen-size W H)` step gave
@@ -34,12 +29,10 @@ final class SpecSteps {
     /// carries over a reload.
     var clock: Int64 = 0
 
-    /// Read the launch arguments and the bounded input before AppKit mounts
+    /// Check the launch arguments and read bounded input before AppKit mounts
     /// a page. Spec input may come from a pipe, so a short read isn't EOF.
-    static func launch() -> SpecSteps? {
-        let args = Array(CommandLine.arguments.dropFirst())
+    static func launch(_ args: [String]) -> SpecSteps? {
         guard !args.isEmpty else { return nil }
-        fatalAlerts = false
         guard args.count == 2, args[0] == "--spec", !args[1].isEmpty, !args[1].hasPrefix("--") else {
             fatal("the program takes no arguments or exactly --spec DIR")
         }
@@ -48,7 +41,6 @@ final class SpecSteps {
             fatal("could not enter the spec directory \(Host.quote(args[1]))")
         }
         NSTimeZone.default = TimeZone(secondsFromGMT: 0)!
-        driven = true
 
         let limit = 1_048_576
         var bytes = [UInt8](repeating: 0, count: limit + 1)

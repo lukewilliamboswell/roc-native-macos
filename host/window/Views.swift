@@ -859,7 +859,7 @@ extension Host {
     /// the window the same way on any display.
     func windowRoom() -> NSSize {
         let unbounded = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-        if driven { return SpecScreen.room }
+        if Settings.current.screen == .virtual { return SpecScreen.room }
         guard let screen = window.screen else { return unbounded }
         return window.contentRect(forFrameRect: screen.visibleFrame).size
     }

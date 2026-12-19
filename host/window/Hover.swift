@@ -30,7 +30,7 @@ final class ContentView: NSView {
 
     // A spec run is driven by its steps alone (`move`, `hover`, `leave`),
     // never by wherever the person's pointer happens to be.
-    private var live: Bool { !Host.scripted }
+    private var live: Bool { Settings.current.pointer == .live }
 
     override func mouseMoved(with event: NSEvent) { if live { host?.pointer(at: event.locationInWindow, time: event.timestamp) } }
     override func mouseEntered(with event: NSEvent) { if live { host?.pointer(at: event.locationInWindow, time: event.timestamp) } }
@@ -38,8 +38,6 @@ final class ContentView: NSView {
 }
 
 extension Host {
-    static let scripted = driven
-
     /// The pointer is at `point`, in window coordinates, moved by an event
     /// at `time` (`systemUptime`; a driven move is now).
     func pointer(at point: NSPoint, time: Double = Bench.now()) {

@@ -203,11 +203,6 @@ enum FileOutcome {
 /// The host's file service: the job table (main thread only) and the queue
 /// jobs run on.
 final class Files {
-    /// The most bytes one read into the page or one digest covers, whatever
-    /// the app asks: the browser's `maxFileBytes` default (256 MiB).
-    /// `ROC_MAX_FILE_BYTES` lowers it, for checking `TooLarge`.
-    static let maxFileBytes: UInt64 = ProcessInfo.processInfo.environment["ROC_MAX_FILE_BYTES"].flatMap { UInt64($0) } ?? 256 << 20
-
     /// How much a worker reads at once, and between cancellation checks.
     static let chunk = 1 << 20
 
@@ -296,12 +291,12 @@ extension Host {
         case 11: // READ mode token start len max_bytes
             let mode = r.u8(), entry = resolve(r.u64()), start = r.u64(), len = r.u64(), maxBytes = r.u64()
             guard mode == 1 || mode == 2 else { fatal("read mode \(mode) is not 1 (bytes) or 2 (text)") }
-            if len > maxBytes || len > Files.maxFileBytes { return answer(id, .failed(Files.tooLarge)) }
+            if len > maxBytes || len > Settings.current.maxFileBytes { return answer(id, .failed(Files.tooLarge)) }
             run(id) { job in Files.read(entry, start, len, tag: mode == 1 ? 16 : 17, job) }
         case 13: // DIGEST algorithm token start len
             let algorithm = r.u8(), entry = resolve(r.u64()), start = r.u64(), len = r.u64()
             guard algorithm == 1 else { fatal("digest algorithm \(algorithm) is not 1 (SHA-256)") }
-            if len > Files.maxFileBytes { return answer(id, .failed(Files.tooLarge)) }
+            if len > Settings.current.maxFileBytes { return answer(id, .failed(Files.tooLarge)) }
             run(id) { job in Files.sha256(entry, start, len, job) }
         case 14: // URL token start len
             let entry = resolve(r.u64()), start = r.u64(), len = r.u64()
@@ -372,14 +367,15 @@ extension Host {
     func nextSave() {
         guard !files.saving, !files.saves.isEmpty else { return }
         let next = files.saves.removeFirst()
-        let env = ProcessInfo.processInfo.environment
-        if let dir = env["ROC_SAVE_DIR"] {
+        switch Settings.current.saves {
+        case .directory(let dir):
             write(next.entry, next.start, next.len, to: dir + "/" + next.name)
             return nextSave()
-        }
-        if driven {
+        case .skipped:
             say("save \(next.name): skipped (spec run without ROC_SAVE_DIR)")
             return nextSave()
+        case .panel:
+            break
         }
         files.saving = true
         let panel = NSSavePanel()

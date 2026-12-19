@@ -56,7 +56,7 @@ func corpusBytes(_ name: String) throws -> [UInt8] {
 @main
 enum Runner {
     static func main() {
-        fatalAlerts = false
+        Settings.start(allowsAlerts: false)
         let cases = GeneratedCases.all.sorted { $0.name < $1.name }
         var names = Set<String>()
         for test in cases + RunnerTests.selfChecks + RunnerTests.childCases where !names.insert(test.name).inserted {

@@ -464,7 +464,7 @@ extension MetalRenderer {
             }
             return known
         }
-        let compile = ShaderCompile(stage, source: source, params: params, renderer: self, now: Host.scripted)
+        let compile = ShaderCompile(stage, source: source, params: params, renderer: self, now: Settings.current.frames == .manual)
         if let done = compile.outcome {
             programs[key] = done
             return done
@@ -530,8 +530,6 @@ extension DrawingSurface {
 /// surface's frame every two seconds of frame time, as
 /// `DIR/LABEL-N.png` (docs/tool.adoc, "Environment variables").
 enum SurfaceDiagnostics {
-    static let timing = ProcessInfo.processInfo.environment["ROC_SURFACE_TIMING"] == "1"
-    static let shots = ProcessInfo.processInfo.environment["ROC_SURFACE_SHOTS"]
     static let every = 2.0
 
     /// A file name's safe form of a label.

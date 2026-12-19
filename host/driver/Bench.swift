@@ -11,7 +11,6 @@
 import AppKit
 
 final class Bench: NSObject {
-    static let on = getenv("ROC_BENCH") != nil
     static func now() -> Double { ProcessInfo.processInfo.systemUptime }
     /// When the process reached `main`, for the time to first display.
     static var launched = 0.0

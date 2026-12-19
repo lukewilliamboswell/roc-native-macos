@@ -34,6 +34,11 @@ source-path length can change. Check the differing bytes and undefined
 symbol set for any changed object and report the comparison in the pull
 request. Keep the specs and dumps intact.
 
+To add a host setting, add a field and parse it in `host/core/Settings.swift`.
+Add a case in `host/tests/SettingsTests.swift` that constructs settings from
+a literal environment and checks the default and override. Read the field
+from `Settings.current` in the subsystem that uses it.
+
 [#styling]
 == Add a look
 // spec: tests/apps/builders/tests/specs/styles-text.scm

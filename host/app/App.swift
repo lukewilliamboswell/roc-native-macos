@@ -13,7 +13,7 @@ import AppKit
 /// screen (`Host.windowRoom`).
 final class HostWindow: NSWindow {
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
-        driven ? frameRect : super.constrainFrameRect(frameRect, to: screen)
+        Settings.current.screen == .virtual ? frameRect : super.constrainFrameRect(frameRect, to: screen)
     }
 }
 
@@ -35,10 +35,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.title = spec == nil ? ProcessInfo.processInfo.processName : "Roc"
         // `ROC_APPEARANCE=dark` (or `light`) draws the app in that appearance
         // whatever the system's, to check both looks.
-        switch ProcessInfo.processInfo.environment["ROC_APPEARANCE"] {
-        case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
-        case "light": NSApp.appearance = NSAppearance(named: .aqua)
-        default: break
+        switch Settings.current.appearance {
+        case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
+        case .light: NSApp.appearance = NSAppearance(named: .aqua)
+        case .system: break
         }
         let host = Host(window: window)
         self.host = host

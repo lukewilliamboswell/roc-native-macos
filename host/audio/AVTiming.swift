@@ -23,9 +23,6 @@ import AppKit
 final class AVTiming {
     static let shared = AVTiming()
 
-    /// `ROC_AV_TIMING=1`: record from launch and print a summary every
-    /// `every` seconds on standard error.
-    static let reporting = ProcessInfo.processInfo.environment["ROC_AV_TIMING"] == "1"
     static let every = 5.0
     /// The level (0…1, as `audio.level` reads) a flash reaches.
     static let threshold: Float = 0.5
@@ -51,7 +48,7 @@ final class AVTiming {
         var gpuMs = -1.0
     }
 
-    private(set) var recording = AVTiming.reporting
+    private(set) var recording = Settings.current.avTiming
     private var frames = [Frame](repeating: Frame(), count: AVTiming.capacity)
     private var nextId = 1
     /// Frames due that the GPU was too far behind to draw.
@@ -74,7 +71,7 @@ final class AVTiming {
         nextId += 1
         let level = DrawingSurface.scalar("audio.level", at: drawnFor)
         frames[id % AVTiming.capacity] = Frame(id: id, label: label, tick: tick, target: target, drawnFor: drawnFor, level: level, centre: audio?.drawnCentre ?? -1, short: audio?.drawnShort ?? 0, metal: metal)
-        if AVTiming.reporting, !Host.scripted {
+        if Settings.current.avTiming, Settings.current.frames == .display {
             let now = Bench.now()
             if reportedAt == 0 { reportedAt = now }
             if now - reportedAt >= AVTiming.every {

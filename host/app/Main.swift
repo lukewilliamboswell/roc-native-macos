@@ -4,7 +4,9 @@ import AppKit
 struct Main {
     static func main() {
         Bench.launched = Bench.now()
-        let spec = SpecSteps.launch()
+        let arguments = Array(CommandLine.arguments.dropFirst())
+        Settings.start(spec: !arguments.isEmpty)
+        let spec = SpecSteps.launch(arguments)
         registerWorkers()
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)

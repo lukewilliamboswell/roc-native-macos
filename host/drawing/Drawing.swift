@@ -476,7 +476,12 @@ final class DrawingSurface: NSView {
     /// backing scale, except in a spec, which draws at 2 on any display
     /// (as `probe` renders Core Graphics), so a probe reads the same pixels
     /// on a 1x screen as on a Retina one.
-    private var drawingScale: Double { driven ? 2 : Double(window?.backingScaleFactor ?? 2) }
+    private var drawingScale: Double {
+        switch Settings.current.scale {
+        case .window: return Double(window?.backingScaleFactor ?? 2)
+        case .fixed(let scale): return Double(scale)
+        }
+    }
 
     private var marks: [SceneMark] = []
     /// Scene units in points: nil for `points`, else the fitted width and height.
@@ -945,7 +950,7 @@ final class DrawingSurface: NSView {
 
     /// `ROC_SURFACE_SHOTS`: this frame as a PNG, every two seconds of frame time.
     private func snapshotIfDue(at time: Double) {
-        guard let dir = SurfaceDiagnostics.shots, let target = metal?.target else { return }
+        guard let dir = Settings.current.surfaceShots, let target = metal?.target else { return }
         guard let due = nextShot else { nextShot = time + SurfaceDiagnostics.every; return }
         guard time >= due else { return }
         nextShot = time + SurfaceDiagnostics.every
@@ -1201,7 +1206,7 @@ final class FrameClock {
     static let shared = FrameClock()
 
     /// Whether frames come from `frame` steps rather than the display.
-    private(set) var manual = Host.scripted
+    private(set) var manual = Settings.current.frames == .manual
     /// The controlled clock's time, in seconds.
     private(set) var manualTime = 0.0
     /// The surfaces on the clock, in the order they started.
@@ -1424,7 +1429,7 @@ extension Host {
             // The rest of the spec needs a GPU: without one (or with
             // `ROC_SURFACE_RENDERER=cg`, to check this) the run ends here,
             // and the tool judges nothing after it.
-            let forced = ProcessInfo.processInfo.environment["ROC_SURFACE_RENDERER"] == "cg"
+            let forced = Settings.current.surfaceRenderer == "cg"
             guard MetalRenderer.device != nil, !forced else {
                 return .skipped(forced ? "ROC_SURFACE_RENDERER=cg" : "no Metal device")
             }

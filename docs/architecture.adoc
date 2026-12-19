@@ -88,6 +88,7 @@ error, not a silent skip.
 | `host/` | Generated Swift and C glue, the linker catalog and its provenance.
 | `host/abi/` | Roc entry points, the engine bridge and runtime symbols.
 | `host/app/` | App startup, the page engine and its command stream, nodes and templates.
+| `host/core/` | Startup configuration in `Settings`.
 | `host/window/` | AppKit views, frame layout, hover and key handling.
 | `host/elements/` | Native element implementations, starting with lists and assets.
 | `host/effects/` | Effect dispatch, HTTP, files and ports.
@@ -131,10 +132,10 @@ removed when that change lands.
 . Place every symbol Roc calls and every host export to Roc in
   `host/abi/` or the generated glue. Keep C signatures there so the
   whole ABI can be reviewed in one place.
-. Read the environment once into `Settings`. Keep all calls to
-  `getenv` and `ProcessInfo.processInfo.environment` in one file so
-  startup establishes one configuration for the host.
-  Applies from "Read the host's `ROC_*` variables once, into one Settings value".
+. Read `ROC_*` variables only in `Settings` and do it once before AppKit
+  or worker startup. Use its named properties for the defaults of a
+  `--spec` run. The worker file service reads the system's `TMPDIR` when
+  it needs a temporary file.
 . Give each `ui-NAME` a single file that owns everything the host knows
   about that element. Keep checks for the name and the view's class in
   that file so an element change has one place to go.

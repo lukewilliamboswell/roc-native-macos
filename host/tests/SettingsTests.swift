@@ -1,0 +1,80 @@
+import Foundation
+
+enum SettingsTests {
+    static let cases: [Case] = [
+        Case("SettingsTests.liveDefaults") {
+            let settings = Settings(environment: [:], activeProcessorCount: 4)
+            try check(!settings.trace && !settings.bench && !settings.poisonAllocations && !settings.countAllocations,
+                      "Default diagnostics or allocation checks were on.")
+            try check(settings.assetsDir == nil && settings.appearance == .system, "The app did not use its default assets and appearance.")
+            try check(settings.storage == .standard && settings.saves == .panel, "The app did not use standard storage and the save panel.")
+            try check(settings.maxFileBytes == 256 << 20 && settings.maxOutputBytes == 256 << 20, "The file or worker output ceiling was wrong.")
+            try check(settings.workers == 3, "The worker pool did not leave one core for the UI.")
+            try check(settings.surfaceRenderer == nil && !settings.surfaceTiming && settings.surfaceShots == nil
+                      && !settings.avTiming && settings.audioDevice == nil, "A media setting overrode the default.")
+            try check(settings.screen == .live && settings.alerts && settings.scale == .window
+                      && settings.pointer == .live && settings.frames == .display, "The host did not use live window defaults.")
+        },
+        Case("SettingsTests.specDefaults") {
+            let settings = Settings(environment: [:], spec: true)
+            try check(settings.countAllocations && !settings.poisonAllocations, "Specs did not count allocations independently of poisoning.")
+            try check(settings.screen == .virtual && settings.scale == .fixed(2), "Specs did not use a virtual screen at 2x.")
+            try check(settings.storage == .ephemeral && !settings.alerts && settings.saves == .skipped,
+                      "Specs could read saved data or block on a dialog.")
+            try check(settings.pointer == .scripted && settings.frames == .manual, "Specs did not use scripted input and manual frames.")
+        },
+        Case("SettingsTests.storageAndSaves") {
+            let environment = ["ROC_STORAGE_SUITE": "host-tests", "ROC_SAVE_DIR": "/tmp/test-saves"]
+            for spec in [false, true] {
+                let settings = Settings(environment: environment, spec: spec)
+                try check(settings.storage == .suite("host-tests") && settings.saves == .directory("/tmp/test-saves"),
+                          "The explicit storage suite or save directory lost precedence.")
+                try check(settings.storageFallback == (spec ? .ephemeral : .standard), "Suite fallback did not match the launch mode.")
+            }
+            let headless = Settings(environment: [:], allowsAlerts: false)
+            try check(!headless.alerts && headless.screen == .live, "Headless tests did not disable alerts independently of spec mode.")
+        },
+        Case("SettingsTests.workers") {
+            for (word, count) in [("1", 1), ("7", 7), ("64", 64), ("65", 64),
+                                  ("0", 3), ("-1", 3), ("bad", 3), ("", 3), ("18446744073709551615", 3)] {
+                let settings = Settings(environment: ["ROC_WORKERS": word], activeProcessorCount: 4)
+                try check(settings.workers == count, "The worker count for '\(word)' was \(settings.workers), expected \(count).")
+            }
+            try check(Settings(environment: [:], activeProcessorCount: 1).workers == 1, "A one-core Mac received no workers.")
+            try check(Settings(environment: [:], activeProcessorCount: 32).workers == 8, "The default worker count exceeded eight.")
+        },
+        Case("SettingsTests.byteLimits") {
+            let environment = ["ROC_MAX_FILE_BYTES": "0", "ROC_MAX_OUTPUT_BYTES": String(UInt64.max)]
+            let settings = Settings(environment: environment)
+            try check(settings.maxFileBytes == 0 && settings.maxOutputBytes == UInt64.max, "Byte limits lost their unsigned bounds.")
+            let reversed = Settings(environment: ["ROC_MAX_FILE_BYTES": "17", "ROC_MAX_OUTPUT_BYTES": "0"])
+            try check(reversed.maxFileBytes == 17 && reversed.maxOutputBytes == 0, "Byte limits lost valid overrides.")
+            for word in ["", "-1", "bad", "18446744073709551616"] {
+                let limits = Settings(environment: ["ROC_MAX_FILE_BYTES": word, "ROC_MAX_OUTPUT_BYTES": word])
+                try check(limits.maxFileBytes == 256 << 20 && limits.maxOutputBytes == 256 << 20,
+                          "Invalid byte limit '\(word)' did not fall back to 256 MiB.")
+            }
+        },
+        Case("SettingsTests.switchesAndNames") {
+            let settings = Settings(environment: [
+                "ROC_TRACE": "", "ROC_BENCH": "0", "ROC_POISON": "false", "ROC_APPEARANCE": "dark",
+                "ROC_ASSETS": "", "ROC_SURFACE_RENDERER": "invalid-renderer", "ROC_SURFACE_TIMING": "1",
+                "ROC_SURFACE_SHOTS": "/tmp/test-frames", "ROC_AV_TIMING": "1", "ROC_AUDIO_DEVICE": "unavailable-device",
+                "ROC_HOST_TOOLCHAIN": "irrelevant",
+            ])
+            try check(settings.trace && settings.bench && settings.poisonAllocations, "Presence-based switches required a specific value.")
+            try check(!settings.countAllocations && settings.appearance == .dark && settings.assetsDir == "",
+                      "The launch mode, dark appearance or empty asset override changed.")
+            try check(settings.surfaceRenderer == "invalid-renderer" && settings.audioDevice == "unavailable-device",
+                      "Settings did not defer renderer and audio-device validation to the subsystem.")
+            try check(settings.surfaceTiming && settings.avTiming && settings.surfaceShots == "/tmp/test-frames",
+                      "Timing or snapshot settings did not keep their overrides.")
+
+            let light = Settings(environment: ["ROC_APPEARANCE": "light", "ROC_SURFACE_TIMING": "true", "ROC_AV_TIMING": "0"])
+            try check(light.appearance == .light && !light.surfaceTiming && !light.avTiming,
+                      "Light appearance or exact-value timing switches changed.")
+            let invalid = Settings(environment: ["ROC_APPEARANCE": "Dark", "ROC_UNKNOWN": "1"])
+            try check(invalid.appearance == .system, "An unrecognised appearance did not fall back to the system.")
+        },
+    ]
+}
