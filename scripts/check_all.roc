@@ -1,7 +1,7 @@
 #!/usr/bin/env roc-stable
 app [main!] {
 	cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst",
-	roc: "nightly-2026-11-22-3350b1c",
+	roc: "0.1.0",
 }
 
 import cli.Cmd
@@ -20,7 +20,8 @@ import src/Repo
 ## stage, and `blueprint run check -- STAGE...` the named ones, in order.
 ##
 ## - `pins`: only the scripts pin a compiler, and they pin `roc-stable`
-##   (`roc-policy check`, from Blueprint.roc's `repository_policy`).
+##   (`roc-policy check` and `roc-policy check-pins` check the repository
+##   policy, script shebangs, headers and package URLs).
 ## - `engine`: the engine facades in platform/ are what the roc-signals
 ##   engine package `platform/main.roc` names gives
 ##   (`scripts/build.roc -- engine --check`).
@@ -157,6 +158,8 @@ tracked! = |paths| {
 pins! : () => Try(List(Str), _)
 pins! = || {
 	var $problems = run!("roc-policy", ["check", "--root", "."])?
+	# The pin walker also sees ignored files. Skip build products and local worktrees.
+	$problems = $problems.concat(run!("roc-policy", ["check-pins", "--root", ".", "--exclude", "build/**", "--exclude", ".claude/**"])?)
 	for path in Repo.stray_pins {
 		if Path.exists!(Path.utf8(path))? {
 			$problems = $problems.append("${path} pins a compiler; only the scripts under scripts/ may")

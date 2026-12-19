@@ -24,16 +24,16 @@
 # roc-policy and roc-docs have no x86_64-darwin build; Apple silicon
 # cross-compiles the Intel host, and CI's Intel jobs run the scripts with
 # `roc-stable` directly (.github/actions/setup-roc-tooling).
-app [config] { pf: platform "https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.13.0/DBtzmMfrSgt6nCGVAcZYCVPxWbhpqw3MXpm6sdQzMn4v.tar.zst" }
+app [config] { pf: platform "https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.15.0/5giAmGTfXJEHeG1gewGLv1fCGsF8cWowLJLkk7qij9di.tar.zst" }
 
 import pf.Recipes
 
 # The scripts' tooling compiler (`roc-stable`): every script's `roc` header
-# field names this release, and `check` fails until they match. It is the
-# same release roc-signals' scripts use.
-tooling = { compiler: "nightly-2026-11-22-3350b1c" }
+# field names this release, and `check` fails until they match. Take numbered
+# releases only, skipping release candidates.
+tooling = { compiler: "0.1.0" }
 
-roc_stable_program = Fetch("roc-stable", Recipes.roc_nightly(tooling.compiler))
+roc_stable_program = Fetch("roc-stable", Recipes.roc_release(tooling.compiler))
 
 # The compiler-pin rules `check`'s `pins` stage enforces with roc-policy,
 # roc-automation's source-policy utility: every script under scripts/ pins
@@ -60,7 +60,7 @@ config = [
 			# is a released roc-automation utility, locked by digest.
 			Programs([
 				roc_stable_program,
-				Fetch("roc-policy", Recipes.file("https://github.com/lukewilliamboswell/roc-automation/releases/download/tools-0.12.0/roc-policy-{system}")),
+				Fetch("roc-policy", Recipes.file("https://github.com/lukewilliamboswell/roc-automation/releases/download/tools-0.14.0/roc-policy-{system}")),
 			]),
 			# Every bundle the scripts depend on, including dependencies of
 			# dependencies: `roc-stable deps scripts/check_all.roc` lists them.
@@ -86,7 +86,7 @@ config = [
 	Environment(
 		"docs",
 		[
-			Programs([Fetch("roc-docs", Recipes.file("https://github.com/lukewilliamboswell/roc-automation/releases/download/tools-0.12.0/roc-docs-{system}"))]),
+			Programs([Fetch("roc-docs", Recipes.file("https://github.com/lukewilliamboswell/roc-automation/releases/download/tools-0.14.0/roc-docs-{system}"))]),
 			Expect(["sh", "realpath"]),
 		],
 	),
@@ -147,7 +147,7 @@ config = [
 	# `-- files VERSION DIR` and `-- summary VERSION DIR NOTES`.
 	Task("workflow", [Use("github"), Run(["scripts/workflow.roc", "--"])]),
 	# The manual, into .docs-out/: `site/` and roc-native-macos.pdf.
-	Task("docs", [Use("docs"), Run(["roc-docs", "build", "--workspace", ".", "--pdf-filename", "roc-native-macos.pdf", "--site-url", "https://lukewilliamboswell.github.io/roc-native-macos/"])]),
+	Task("docs", [Use("docs"), Run(["roc-docs", "build", "--workspace", ".", "--pdf-filename", "roc-native-macos.pdf", "--site-url", "https://lukewilliamboswell.github.io/roc-native-macos/", "--repository-url", "https://github.com/lukewilliamboswell/roc-native-macos"])]),
 	# The renderer's resolved path, for actions/blueprint-tool.
 	Task("docs-path", [Use("docs"), Run(["sh", "-c", "realpath \"$(command -v roc-docs)\""])]),
 ]

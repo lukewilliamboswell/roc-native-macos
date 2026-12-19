@@ -53,7 +53,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@acc5efdcd929b38e665cd3ae6e694d1c4887f9c7
+      - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@c554614bc0fe370558c10845ba94e9ef355fe11e
       # The latest final release (a bare version, never a prerelease, a draft
       # or a linker-inputs-* release) and nightly, unless the inputs name a
       # past pair; selection fails when no final release exists.
@@ -79,8 +79,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@acc5efdcd929b38e665cd3ae6e694d1c4887f9c7
-      - uses: lukewilliamboswell/roc-automation/actions/setup-roc-nightly@acc5efdcd929b38e665cd3ae6e694d1c4887f9c7
+      - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@c554614bc0fe370558c10845ba94e9ef355fe11e
+      - uses: lukewilliamboswell/roc-automation/actions/setup-roc-nightly@c554614bc0fe370558c10845ba94e9ef355fe11e
         with:
           nightly-tag: ${{ needs.select.outputs.nightly-tag }}
       - name: Report the compilers
@@ -113,7 +113,7 @@ jobs:
     permissions:
       issues: write
     steps:
-      - uses: lukewilliamboswell/roc-automation/actions/nightly-report@acc5efdcd929b38e665cd3ae6e694d1c4887f9c7
+      - uses: lukewilliamboswell/roc-automation/actions/nightly-report@c554614bc0fe370558c10845ba94e9ef355fe11e
         with:
           outcome: ${{ needs.test.outputs.outcome }}
           nightly-tag: ${{ needs.select.outputs.nightly-tag }}

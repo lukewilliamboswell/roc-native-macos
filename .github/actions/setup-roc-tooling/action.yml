@@ -1,9 +1,9 @@
 name: Set up the Roc compilers without Blueprint
 description: >-
   Install the scripts' tooling compiler as `roc-stable` (the release
-  Blueprint.roc's `tooling` names) and a Roc nightly as `roc`, both from
-  roc-lang/nightlies with their published SHA-256 checked, for a job on an
-  Intel Mac. Blueprint's dev environment is Apple silicon only: roc-policy and
+  Blueprint.roc's `tooling` names) from roc-lang/roc and a Roc nightly as
+  `roc` from roc-lang/nightlies. Verify both published SHA-256 digests.
+  Use this action for jobs on an Intel Mac. Blueprint's dev environment is Apple silicon only: roc-policy and
   roc-docs, which it locks, have no x86_64-darwin build. The Intel jobs run the
   scripts with these two compilers instead; every other program the scripts
   call (swiftc, libtool, nm, xcodebuild, curl, python3, shasum, git, zip,
@@ -26,7 +26,7 @@ runs:
         test -n "$tag" || { echo "::error::Blueprint.roc names no tooling compiler"; exit 1; }
         echo "tag=$tag" >> "$GITHUB_OUTPUT"
     - id: stable
-      uses: lukewilliamboswell/roc-automation/actions/setup-roc-nightly@acc5efdcd929b38e665cd3ae6e694d1c4887f9c7
+      uses: lukewilliamboswell/roc-automation/actions/setup-roc-nightly@c554614bc0fe370558c10845ba94e9ef355fe11e
       with:
         nightly-tag: ${{ steps.tooling.outputs.tag }}
     - name: Name it roc-stable
@@ -39,7 +39,7 @@ runs:
         ln -sf "$STABLE" "$RUNNER_TEMP/roc-stable/roc-stable"
         echo "$RUNNER_TEMP/roc-stable" >> "$GITHUB_PATH"
     # Installed last, so its `roc` comes first on PATH.
-    - uses: lukewilliamboswell/roc-automation/actions/setup-roc-nightly@acc5efdcd929b38e665cd3ae6e694d1c4887f9c7
+    - uses: lukewilliamboswell/roc-automation/actions/setup-roc-nightly@c554614bc0fe370558c10845ba94e9ef355fe11e
       with:
         nightly-tag: ${{ inputs.nightly-tag }}
     - name: Report the compilers

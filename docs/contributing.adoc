@@ -17,7 +17,7 @@ nightly, or 0.1.0 RC1. An Apple silicon Mac cross-compiles the Intel host as
 well; CI builds and runs everything on an Intel Mac too
 (xref:contributing.adoc#intel-macs[Intel Macs]). The repository follows
 https://github.com/lukewilliamboswell/roc-automation[roc-automation], and
-https://github.com/lukewilliamboswell/roc-blueprint[Blueprint] 0.13.0
+https://github.com/lukewilliamboswell/roc-blueprint[Blueprint] 0.15.0
 provides the rest of the environment.
 
 Xcode 26.3 can sit beside another Xcode. Download it from
@@ -54,7 +54,7 @@ Blueprint needs no install, but the host still needs Xcode 26.3:
 [source,sh]
 ----
 blueprint run run -- about
-nix run github:lukewilliamboswell/roc-blueprint/0.13.0 run run -- about
+nix run github:lukewilliamboswell/roc-blueprint/0.15.0 run run -- about
 ----
 
 [source,sh]
@@ -173,7 +173,7 @@ xref:apps.adoc#the-examples[The examples].
 | `blueprint run bundle` | the platform bundle, in `build/platform/` (see xref:contributing.adoc#the-bundle[The bundle])
 | `blueprint run release` | the release steps after the bundle: `tool`, `archive`, `test`, `notes` and `bump` (see xref:contributing.adoc#releasing[Releasing])
 | `blueprint run workflow` | the workflows' steps that ask GitHub or hand values to later steps (`scripts/workflow.roc`): `validate`, `select`, `download`, `files`, `summary`
-| `blueprint run docs` | this manual as a website, Markdown and `roc-native-macos.pdf`, in `.docs-out/`, with roc-automation's roc-docs renderer
+| `blueprint run docs` | this manual as a website, Markdown and `roc-native-macos.pdf`, in `.docs-out/`, with source links to this repository from roc-docs 0.14.0
 | `blueprint run tooling-version` | the scripts' compiler version
 |===
 
@@ -188,9 +188,10 @@ wide for the PDF page, so a manual change is checked by building it.
 glue, the examples and the `macos.roc` tool (`cli/`). It is never pinned: CI
 installs the nightly of the day, and a contributor installs a current nightly
 (or RC1) as `roc`.
-`roc-stable`, which `Blueprint.roc` pins to `nightly-2026-11-22-3350b1c`,
-runs the scripts under `scripts/`, and only those scripts name it in their
-headers (`roc: "<tag>"`). Format the scripts with `roc-stable fmt`.
+The scripts under `scripts/` run with `roc-stable`. Blueprint locks the
+latest numbered Roc release, currently 0.1.0. We skip release candidates.
+Only the scripts have a `roc: "0.1.0"` header. Format them with
+`roc-stable fmt`. See <<move-to-a-new-roc-release>> for the update steps.
 
 [#the-bundle]
 == The bundle
@@ -402,7 +403,7 @@ same one CI runs on `macos-15`, and in part on `macos-15-intel`
 |===
 | Stage | Checks
 
-| `pins` | `roc-policy check` (roc-automation's source-policy utility) with `repository_policy` from `Blueprint.roc`: the scripts pin `roc-stable`, nothing else pins a compiler, and every example's `src/main.roc` names `../../../platform/main.roc`
+| `pins` | `roc-policy check-pins --root .` checks script shebangs, headers and package URLs. `roc-policy check` applies `repository_policy` from `Blueprint.roc` so the scripts pin `roc-stable`, nothing else pins a compiler, and every example's `src/main.roc` names `../../../platform/main.roc`
 | `engine` | the engine facades `platform/{Engine,Layout,Wire,Worker}.roc` are what the engine package `platform/main.roc` names gives (`build -- engine --check`; xref:contributing.adoc#engine-package[The engine package])
 | `fmt` | `roc fmt --check` over the platform, glue, examples, matrix fixtures and tool, and `roc-stable fmt --check` over the scripts
 | `scripts` | the scripts' `expect` tests
@@ -487,6 +488,19 @@ A cost that turns out to be the compiler's is not patched here. It is
 reported to https://github.com/roc-lang/roc/issues[roc-lang/roc] as an issue
 with a standalone reproducer (in the issue, or a gist it links), and the
 workaround, wherever it lives, links that issue.
+
+[#move-to-a-new-roc-release]
+== Move to a new Roc release
+
+When roc-lang/roc publishes a numbered release, change the pin and the
+code it builds in one pull request.
+
+. Set `tooling.compiler` in `Blueprint.roc` to the release version and run
+  `blueprint update`. Review the download URLs and digests in `Blueprint.lock`.
+. Set the `roc:` header in every script under `scripts/` to that version.
+  Run `blueprint run check -- pins` to find any you missed.
+. Format the scripts with `roc-stable fmt` in the Blueprint environment.
+  Run `blueprint run check` and fix any failures before merging.
 
 [#releasing]
 == Releasing
