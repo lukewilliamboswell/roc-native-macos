@@ -48,7 +48,7 @@ mode flag and omit target names with `--growth`.
 
 `build` runs `roc build src/main.roc --target=arm64mac` and `--target=x64mac`,
 which write the program for Apple silicon and for Intel Macs, joins the two
-into one universal program, `.macos/program`, with no Apple tool, and puts it
+into one universal program under `.macos/` with no Apple tool, and puts it
 in a minimal `.app`, named for the app's `name` (by default `<name>.app`),
 with the app's xref:files.adoc#assets[assets and icon] and its
 xref:tool.adoc#metadata[metadata]. Each Mac runs its own half natively.
@@ -58,6 +58,48 @@ instead: a thin `.app`, about half the size, for that kind of Mac alone. An
 Apple silicon Mac runs an `x64mac` build under Rosetta; an Intel Mac cannot
 run an `arm64mac` one. `test` and `dev` build the program for the Mac they
 run on alone.
+
+[#when-a-value-is-set]
+== When a value is set
+
+Choose where a value belongs by when it needs to change.
+
+[cols="1,2,2",options="header"]
+|===
+| When | Where it comes from | When it changes
+| Build time | An import from `config/selected/` | Rebuild with another variant or edit its source files and rebuild.
+| Launch time | The process environment, such as `ROC_APPEARANCE` | Launch the same executable with another value.
+| Run time | App state, user choices and saved preferences | Change it while the app is running.
+|===
+
+With a `config/` directory, `build`, `run`, `test`, `package` and
+`ci package` accept `--config NAME`. Each defaults to `release` and
+prints `Using config NAME` to standard error before invoking Roc. This
+also applies to `test --check`, so its source check sees the same values as
+the build. `dev` prefers `dev` if it exists and otherwise uses `release`.
+If the app has no `config/`, omit `--config`.
+
+The tool stages the entire selection before installing it in
+`config/selected/`. An overlapping build that replaces the selection
+during compilation causes the first command to fail. Both universal
+slices must use the same selection. A program reading `config/selected/`
+directly can see a brief gap as the tool moves the previous selection
+aside and installs the new one. If a publisher is interrupted and leaves
+`config/.selected.lock/`, confirm no publisher is active. If
+`config/selected/` is absent and the lock contains `previous/`, restore
+`previous/` to `config/selected/` while the lock is still in place. Move
+the lock and any remaining backup aside before retrying.
+
+A configured package prepares its ZIP under `dist/` and publishes it with
+the app bundle under a single lock. If publication is interrupted, confirm
+no publisher is active, then check `.macos/.bundle.lock/` for the previous
+app and `dist/.package-*/previous.zip` for the previous ZIP. If the public
+app and ZIP already match, keep that pair. If publication stopped partway
+through, restore the previous outputs while the lock stays in place.
+Move the lock and its staging directories aside after recovery.
+
+See xref:develop.adoc#choose-a-build-variant[Choose a build variant] and
+xref:security.adoc#keep-secrets-out-of-builds[Keep secrets out of builds].
 
 [#build-profiles]
 == Build profiles

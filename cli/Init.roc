@@ -95,6 +95,7 @@ Init :: [].{
 			"  src/         the app: its program, store, window, panels, widgets and a worker",
 			"  logic/       its logic (lyrics, the queue, presets), pure Roc with its expect tests",
 			"  assets/      its images; assets/icon.png is its icon",
+			"  config/      its build variants, with release selected by default",
 			"  tests/       specs of what it does (tests/specs/, which `roc macos.roc test` checks),",
 			"               the files they use (tests/fixtures/) and roc-star suites for the",
 			"               logic (tests/star/, which `roc macos.roc star` runs)",
@@ -120,6 +121,8 @@ gitignore =
 	\\/*.app/
 	\\/dist/
 	\\/.roc-star/
+	\\/config/selected/
+	\\/config/.selected.*/
 	\\# Written by Roc's watcher when you run `roc src/main.roc` yourself.
 	\\/.zig-cache/
 	\\

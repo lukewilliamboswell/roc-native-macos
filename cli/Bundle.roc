@@ -9,6 +9,7 @@ import "../examples/starter/assets/icon.png" as scaffold_assets_icon_png : List(
 import "../examples/starter/assets/polymorphic-defunctionalization.lrc" as scaffold_assets_polymorphic_defunctionalization_lrc : Str
 import "../examples/starter/assets/polymorphic-defunctionalization.mp3" as scaffold_assets_polymorphic_defunctionalization_mp3 : List(U8)
 import "../examples/starter/assets/sync-test.wav" as scaffold_assets_sync_test_wav : List(U8)
+import "../examples/starter/config/release/build.txt" as scaffold_config_release_build_txt : Str
 import "../examples/starter/logic/Eq.roc" as scaffold_logic_eq_roc : Str
 import "../examples/starter/logic/Gallery.roc" as scaffold_logic_gallery_roc : Str
 import "../examples/starter/logic/JsonValue.roc" as scaffold_logic_jsonvalue_roc : Str
@@ -20,6 +21,7 @@ import "../examples/starter/logic/Preset.roc" as scaffold_logic_preset_roc : Str
 import "../examples/starter/logic/Queue.roc" as scaffold_logic_queue_roc : Str
 import "../examples/starter/logic/Scene.roc" as scaffold_logic_scene_roc : Str
 import "../examples/starter/logic/main.roc" as scaffold_logic_main_roc : Str
+import "../examples/starter/src/Build.roc" as scaffold_src_build_roc : Str
 import "../examples/starter/src/Editor.roc" as scaffold_src_editor_roc : Str
 import "../examples/starter/src/Export.roc" as scaffold_src_export_roc : Str
 import "../examples/starter/src/Media.roc" as scaffold_src_media_roc : Str
@@ -82,6 +84,7 @@ Bundle := [].{
 		{ path: "assets/polymorphic-defunctionalization.lrc", contents: Text(scaffold_assets_polymorphic_defunctionalization_lrc) },
 		{ path: "assets/polymorphic-defunctionalization.mp3", contents: Bytes(scaffold_assets_polymorphic_defunctionalization_mp3) },
 		{ path: "assets/sync-test.wav", contents: Bytes(scaffold_assets_sync_test_wav) },
+		{ path: "config/release/build.txt", contents: Text(scaffold_config_release_build_txt) },
 		{ path: "logic/Eq.roc", contents: Text(Scaffold.source(scaffold_logic_eq_roc, "#")) },
 		{ path: "logic/Gallery.roc", contents: Text(Scaffold.source(scaffold_logic_gallery_roc, "#")) },
 		{ path: "logic/JsonValue.roc", contents: Text(Scaffold.source(scaffold_logic_jsonvalue_roc, "#")) },
@@ -93,6 +96,7 @@ Bundle := [].{
 		{ path: "logic/Queue.roc", contents: Text(Scaffold.source(scaffold_logic_queue_roc, "#")) },
 		{ path: "logic/Scene.roc", contents: Text(Scaffold.source(scaffold_logic_scene_roc, "#")) },
 		{ path: "logic/main.roc", contents: Text(Scaffold.source(scaffold_logic_main_roc, "#")) },
+		{ path: "src/Build.roc", contents: Text(Scaffold.source(scaffold_src_build_roc, "#")) },
 		{ path: "src/Editor.roc", contents: Text(Scaffold.source(scaffold_src_editor_roc, "#")) },
 		{ path: "src/Export.roc", contents: Text(Scaffold.source(scaffold_src_export_roc, "#")) },
 		{ path: "src/Media.roc", contents: Text(Scaffold.source(scaffold_src_media_roc, "#")) },

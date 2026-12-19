@@ -185,7 +185,9 @@ in an empty directory and copy the file from there.
 platform carries everything the link needs, and Roc's linker signs the
 program ad hoc wherever it is built. Without the tool, name the Mac to
 build for yourself, since the platform's targets are macOS ones (`roc`
-builds for the machine it runs on by default):
+builds for the machine it runs on by default). If the app imports build
+variants, first put the files it should import in `config/selected/` as
+described in xref:develop.adoc#choose-a-build-variant[Choose a build variant].
 
 [source,sh]
 ----

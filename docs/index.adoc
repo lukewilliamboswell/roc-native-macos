@@ -48,6 +48,8 @@ include::services.adoc[leveloffset=+1]
 
 include::specs.adoc[leveloffset=+1]
 
+include::security.adoc[leveloffset=+1]
+
 include::contributing.adoc[leveloffset=+1]
 
 include::extending.adoc[leveloffset=+1]

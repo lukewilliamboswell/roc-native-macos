@@ -2,6 +2,7 @@
 app [main!] {
 	cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst",
 	roc: "0.1.0",
+	tool: "../cli/main.roc",
 }
 
 import cli.Cmd
@@ -9,6 +10,7 @@ import cli.OsStr
 import cli.Path
 import cli.Stderr
 import cli.Stdout
+import tool.VariantFiles
 
 ## The `run` task: start one example from the checkout, as `roc src/main.roc`
 ## from the example's directory, so it finds its `assets/` and reloads as
@@ -44,6 +46,8 @@ main! = |raw| {
 			return Err(Exit(1))
 		}
 	}
+	selection = VariantFiles.select_in!("examples/${name}", DevCmd, DefaultVariant)?
+	VariantFiles.verify!(selection)?
 	Stdout.line!("run: roc src/main.roc in examples/${name}")?
 	ran = Cmd.new("roc").args(["src/main.roc"]).cwd(Path.utf8("examples/${name}")).inherit_stdio().run!()?
 	match ran.status {

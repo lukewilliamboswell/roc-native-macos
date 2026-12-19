@@ -36,6 +36,7 @@ import Store
 ##   surface.
 ## - `logic/`: lyrics, the queue, presets and scenes, a package of pure Roc
 ##   with no platform.
+## - `config/release/`: the build-time settings embedded by default.
 ## - `assets/`: images the app draws; `assets/icon.png` is its icon.
 ## - `tests/`: specs of the app in `tests/specs/` (`roc macos.roc test`),
 ##   the files they use in `tests/fixtures/`, and roc-star suites for the

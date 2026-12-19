@@ -4,6 +4,7 @@ import logic.Library
 import logic.Prefs
 import logic.Queue
 import logic.Scene
+import Build
 import Editor
 import Export
 import Media
@@ -56,6 +57,7 @@ Player := [].{
 				Media.measuring(Store.cells.player.signal()),
 				Media.output({ reading: { output: Store.cells.output.signal(), offsets: Store.cells.offsets.signal() }.Signal.map(|s| s), heard: Store.output_heard }),
 			]
+				.concat(Player.timing_readout(Build.frame_timing))
 				.concat(Player.shortcuts())
 				.concat(Player.saving())
 				.concat(
@@ -68,6 +70,14 @@ Player := [].{
 					}),
 				),
 		)
+
+	## The build can include a readout of the visualizer's frame pacing.
+	timing_readout : [Off, On] -> List(Elem(ctx))
+	timing_readout = |timing|
+		match timing {
+			On => [Ui.text("Visualizer frame timing: display refresh", { style: Caption1 })]
+			Off => []
+		}
 
 	## The panel the switcher names, built only while it is open.
 	panel : Str -> Elem(Engine.StoreRoot(_))

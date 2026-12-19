@@ -374,6 +374,12 @@ jobs:
             entry=src/main.roc
             sed -i "s#platform \"https://[^\"]*/$bundle\"#platform \"$url\"#" "$dir/$entry"
             grep -q "platform \"$url\"" "$dir/$entry" || { echo "::error::$output does not name the release URL of $bundle"; exit 1; }
+            # A fresh archive carries variant sources. The portable tool
+            # selects release before either direct Roc build reads them.
+            if [ -d "$dir/config" ]; then
+              cp "$beginner/macos.roc" "$dir/macos.roc"
+              (cd "$dir" && roc macos.roc test --check --skip-expects)
+            fi
             for target in arm64mac x64mac; do
               echo "::group::$output for $target"
               # Match the speed profile in cli/BuildProfile.roc.

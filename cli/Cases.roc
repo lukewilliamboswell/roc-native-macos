@@ -9,16 +9,26 @@ import BuildProfile
 import Command
 import Spec
 import SpecRun
+import VariantFiles
 
 ## Select, validate and run the app's specs for `macos.roc test`.
 Cases := [].{
 
 	run! : Command.Tested => Try({}, _)
-	run! = |{ mode, specs, names, expects, profile }| {
-		entry = App.entry!()?
-		if mode == Parse {
-			return check!(entry, specs, names, expects)
+	run! = |chosen| {
+		selection = VariantFiles.select!(TestCmd, chosen.config)?
+		if chosen.mode == Parse {
+			return check!(App.entry!()?, chosen.specs, chosen.names, chosen.expects, selection)
 		}
+		App.prepare_stage!(selection)?
+		result = Cases.run_selected!(chosen, selection)
+		App.clean_stage!(selection)
+		result
+	}
+
+	run_selected! : Command.Tested, VariantFiles.Selection => Try({}, _)
+	run_selected! = |{ mode, specs, names, expects, profile, .. }, selection| {
+		entry = App.entry!()?
 		paths = select!(specs, names)?
 		# Refuse the whole named selection before running expects or rewriting any files.
 		if !names.is_empty() {
@@ -47,14 +57,14 @@ Cases := [].{
 			Stdout.line!("To lower allocation bounds, rerun this update with `--profile speed` and the same spec names and directory.")?
 		}
 		if expects == RunExpects {
-			test_expects!(entry, WarningsFail)?
+			test_expects!(entry, WarningsFail, selection)?
 		}
 		target = match App.system(System.target!()) {
 			Mac(own) => own
 			Other(system) => return Err(NotAMac({ command: "test", system, bundle: "" }))
 		}
 		# The specs run this Mac's own program: one build, not two.
-		{ program, .. } = App.compile!({ how: Native(target), profile })?
+		{ program, .. } = App.compile!({ how: Native(target), profile }, selection)?
 		root = Env.cwd!()?.display()
 		total = $cases.len()
 		rewrite = if update {
@@ -109,8 +119,8 @@ Cases := [].{
 }
 
 ## Check the app in stages that need only Roc and the app's files.
-check! : Str, Str, List(Str), [RunExpects, SkipExpects] => Try({}, _)
-check! = |entry, specs, names, expects| {
+check! : Str, Str, List(Str), [RunExpects, SkipExpects], VariantFiles.Selection => Try({}, _)
+check! = |entry, specs, names, expects, selection| {
 	if !Cmd.check_available!("roc") {
 		return Err(RocMissing)
 	}
@@ -118,12 +128,15 @@ check! = |entry, specs, names, expects| {
 		match stage {
 			Source => {
 				Stdout.line!("Checking the app's source: roc check ${entry}")?
-				checked = Cmd.new("roc").args(["check", entry].map(OsStr.from_str)).inherit_stdio().run!()?
+				VariantFiles.verify!(selection)?
+				result = Cmd.new("roc").args(["check", entry].map(OsStr.from_str)).inherit_stdio().run!()
+				VariantFiles.verify!(selection)?
+				checked = result?
 				if !roc_passed(checked.status, WarningsPass) {
 					return Err(CheckFailed(entry))
 				}
 			}
-			Expects => test_expects!(entry, WarningsPass)?
+			Expects => test_expects!(entry, WarningsPass, selection)?
 			AppInputs => {
 				Stdout.line!("Checking macos.json and the app icon.")?
 				_ = App.validate_app_inputs!()?
@@ -152,10 +165,13 @@ roc_passed : Cmd.ExitStatus, [WarningsFail, WarningsPass] -> Bool
 roc_passed = |status, warnings| status == Exited(0) or (warnings == WarningsPass and status == Exited(2))
 
 ## Run the app's expects with the compiler's report on the terminal.
-test_expects! : Str, [WarningsFail, WarningsPass] => Try({}, _)
-test_expects! = |entry, warnings| {
+test_expects! : Str, [WarningsFail, WarningsPass], VariantFiles.Selection => Try({}, _)
+test_expects! = |entry, warnings, selection| {
 	Stdout.line!("Running the expect tests: roc test ${entry}")?
-	tested = Cmd.new("roc").args(["test", entry].map(OsStr.from_str)).inherit_stdio().run!()?
+	VariantFiles.verify!(selection)?
+	result = Cmd.new("roc").args(["test", entry].map(OsStr.from_str)).inherit_stdio().run!()
+	VariantFiles.verify!(selection)?
+	tested = result?
 	if !roc_passed(tested.status, warnings) {
 		return Err(ExpectsFailed(entry))
 	}

@@ -9,6 +9,7 @@ import Init
 import Star
 import Ci
 import Package
+import VariantFiles
 
 ## The `macos.roc` tool: create, build, run, test and package a
 ## roc-native-macos app. A project runs it with the small `macos.roc` app
@@ -33,18 +34,31 @@ MacOS :: [].{
 	## a non-zero exit code (2 for a misused command line).
 	run! : List(OsStr.OsStr) => Try({}, [Exit(I32)])
 	run! = |raw| {
-		args = raw.map(OsStr.display).drop_if(|arg| arg == "--")
+		given = raw.map(OsStr.display)
+		args = if (given.first() == Ok("--")) given.drop_first(1) else given
 		outcome = match Command.parse(args) {
 			Ok(Help) => Stdout.line!(MacOS.usage)
 			Ok(CommandHelp(command)) => Stdout.line!(MacOS.command_usage(command))
 			Ok(Init(dir)) => Init.run!(dir)
-			Ok(Build(chosen)) => App.build!(chosen).map_ok(|_| {})
-			Ok(Run(chosen)) => App.run!(chosen)
+			Ok(Build(chosen)) => match VariantFiles.select!(BuildCmd, chosen.config) {
+				Ok(selection) => App.build!(chosen, selection)
+				Err(problem) => Err(problem)
+			}
+			Ok(Run(chosen)) => match VariantFiles.select!(RunCmd, chosen.config) {
+				Ok(selection) => App.run!(chosen, selection)
+				Err(problem) => Err(problem)
+			}
 			Ok(Dev) => App.dev!()
 			Ok(Test(chosen)) => Cases.run!(chosen)
 			Ok(Star(chosen)) => Star.run!(chosen)
-			Ok(Package(chosen)) => Package.run!(chosen, Package.environment!()).map_ok(|_| {})
-			Ok(CiPackage(chosen)) => Ci.package!(chosen)
+			Ok(Package(chosen)) => match VariantFiles.select!(PackageCmd, chosen.config) {
+				Ok(selection) => Package.run!(chosen, Package.environment!(), selection).map_ok(|_| {})
+				Err(problem) => Err(problem)
+			}
+			Ok(CiPackage(chosen)) => match VariantFiles.select!(CiPackageCmd, chosen.config) {
+				Ok(selection) => Ci.package!(chosen, selection)
+				Err(problem) => Err(problem)
+			}
 			Ok(CiRelease) => Ci.release!()
 			Err(problem) => Err(BadArguments(problem))
 		}
@@ -73,7 +87,7 @@ MacOS :: [].{
 		\\  roc macos.roc ci package       Package it in CI, signing it as the secrets allow.
 		\\  roc macos.roc ci release       Attach dist/*.zip to the pushed tag's GitHub release.
 		\\
-		\\build, run, test, package and ci package take --profile dev|size|speed.
+		\\build, run, test, package and ci package take --profile dev|size|speed and --config NAME.
 		\\
 		\\<name> is the app's directory, which holds src/main.roc. The app's metadata
 		\\is in macos.json there: its name, bundle identifier (by default
@@ -101,7 +115,8 @@ MacOS :: [].{
 				\\
 				\\DIR defaults to the current directory. init writes the app in src/ (its
 				\\store, window, widgets and a worker), its business logic as a package of
-				\\pure Roc in logic/, its icon in assets/, its tests in tests/ (specs of it
+				\\pure Roc in logic/, its icon in assets/, its build variants in config/,
+				\\its tests in tests/ (specs of it
 				\\in tests/specs/, the files they use in tests/fixtures/, and roc-star
 				\\suites for its logic in tests/star/), macos.json (the app's name,
 				\\identifier and version), .gitignore, and .github/workflows/release.yml,
@@ -111,7 +126,7 @@ MacOS :: [].{
 			"build" =>
 				\\Build the app as <name>.app, where <name> is the app's directory.
 				\\
-				\\Usage: roc macos.roc build [--target arm64mac|x64mac] [--profile dev|size|speed] [METADATA FLAGS]
+				\\Usage: roc macos.roc build [--target arm64mac|x64mac] [--profile dev|size|speed] [--config NAME] [METADATA FLAGS]
 				\\
 				\\Run from the app's directory, containing src/main.roc. It works
 				\\on macOS, Linux and Windows alike: the platform carries everything the link
@@ -122,6 +137,7 @@ MacOS :: [].{
 				\\app for that Mac alone. The build goes to .macos/, and then replaces
 				\\<name>.app. The default profile is speed (LLVM with --specialize=no).
 				\\Choose --profile dev for faster compilation or --profile size for a smaller app.
+				\\With config/ present, --config NAME selects the files the app imports, defaulting to release.
 				\\The app directory's assets/, if there is one, is copied into the
 				\\app, where Ui.asset_image finds its images. assets/icon.png (square, best
 				\\1024 by 1024 pixels) or assets/icon.icns becomes the app's icon.
@@ -132,7 +148,7 @@ MacOS :: [].{
 			"run" =>
 				\\Build the app and start it, with its output in this terminal.
 				\\
-				\\Usage: roc macos.roc run [--target arm64mac|x64mac] [--profile dev|size|speed] [METADATA FLAGS]
+				\\Usage: roc macos.roc run [--target arm64mac|x64mac] [--profile dev|size|speed] [--config NAME] [METADATA FLAGS]
 				\\
 				\\Run from the app's directory, on a Mac. It builds <name>.app
 				\\as build does, then runs the program inside it, so dbg
@@ -157,15 +173,18 @@ MacOS :: [].{
 				\\the .app, which dev does not make, so they do not apply here and dev takes
 				\\no metadata flags; run builds and starts the app as people will see it.
 				\\Variables such as ROC_APPEARANCE and ROC_TRACE reach the app as under run.
+				\\With config/ present, dev selects dev or falls back to release once at startup.
+				\\Restart dev after changing variant files.
 			"package" =>
 				\\Build the app, sign it, and zip it as dist/<name>-<version>.zip, to share.
 				\\
 				\\Usage: roc macos.roc package [--sign] [--notarize] [--target arm64mac|x64mac]
-				\\                            [--profile dev|size|speed] [METADATA FLAGS]
+				\\                            [--profile dev|size|speed] [--config NAME] [METADATA FLAGS]
 				\\
 				\\Run from the app's directory, on any system. It builds <name>.app as build
 				\\does (universal, or with --target for one Mac), using speed unless you
-				\\choose another profile, seals it with an ad hoc
+				\\choose another profile, selects config/release/ by default and refuses dev
+				\\or dev-* even with --config. It seals the build with an ad hoc
 				\\signature (with codesign on a Mac, or rcodesign anywhere, when either is on
 				\\PATH), and zips it with the program's execute
 				\\bit set. Whoever downloads an ad hoc zip approves the app once, in System
@@ -191,13 +210,14 @@ MacOS :: [].{
 			"ci" =>
 				\\Package the app in a CI run, and attach it to a GitHub release.
 				\\
-				\\Usage: roc macos.roc ci package [--target arm64mac|x64mac] [--profile dev|size|speed] [METADATA FLAGS]
+				\\Usage: roc macos.roc ci package [--target arm64mac|x64mac] [--profile dev|size|speed] [--config NAME] [METADATA FLAGS]
 				\\       roc macos.roc ci release
 				\\
 				\\The workflow init writes, .github/workflows/release.yml, runs these, so that
 				\\each of its steps is one command.
 				\\
-				\\ci package defaults to the speed profile. The version is --version, else
+				\\ci package defaults to the speed profile and release config, and refuses dev
+				\\or dev-* even with --config. The version is --version, else
 				\\RELEASE_VERSION, else the pushed tag without its v (v1.0.0-beta.1 is
 				\\1.0.0-beta.1). With MACOS_SIGN_P12_BASE64 (a .p12 certificate, base64) or
 				\\MACOS_SIGN_P12 or MACOS_SIGN_IDENTITY it signs with that Developer ID, and
@@ -216,7 +236,7 @@ MacOS :: [].{
 				\\Run the app's expect tests, then build the app and run its specs.
 				\\
 				\\Usage: roc macos.roc test [--update | --check | --metrics] [--profile dev|size|speed]
-				\\                          [--specs DIR] [--skip-expects] [NAME...]
+				\\                          [--config NAME] [--specs DIR] [--skip-expects] [NAME...]
 				\\
 				\\Run from the app's directory. It runs `roc test src/main.roc`, which runs
 				\\the expects of every module of the app and of the packages it names by
@@ -224,7 +244,8 @@ MacOS :: [].{
 				\\the app for that Mac with the dev profile and runs its specs. Use
 				\\--skip-expects to omit the expect tests.
 				\\
-				\\The default directory is tests/specs/. Use --specs DIR to choose another.
+				\\With config/ present, --config NAME selects the variant, defaulting to release.
+				\\The default spec directory is tests/specs/. Use --specs DIR to choose another.
 				\\Give names without .scm to select specs in the order you name them.
 				\\Each tests/specs/<name>.scm holds one spec, (test "name" (steps ...)): steps such as
 				\\(click (button "+")), which drive the app's real controls without taking

@@ -2,6 +2,7 @@
 app [main!] {
 	cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst",
 	roc: "0.1.0",
+	tool: "../cli/main.roc",
 }
 
 import cli.Cmd
@@ -11,6 +12,7 @@ import cli.OsStr
 import cli.Path
 import cli.Stderr
 import cli.Stdout
+import tool.VariantFiles
 import src/Bundle
 import src/Meta
 import src/Repo
@@ -415,7 +417,10 @@ build_each! = |work, url, bundle, apps| {
 		out_dir = Str.join_with(out.split_on("/").drop_last(1), "/")
 		Path.create_all!(Path.utf8(out_dir)) ? |error| "could not create ${out_dir}: ${Str.inspect(error)}"
 		args = ["build", entry, "--output=${out}"].concat(Repo.speed_flags)
-		step!(Cmd.new("roc").args(args.map(OsStr.from_str)).cwd(Path.utf8(project.dir)).env("XDG_CACHE_HOME", OsStr.from_str(cache)), "roc build ${project.output}/${entry} against ${url}")?
+		selection = VariantFiles.select_in!(project.dir, BuildCmd, DefaultVariant) ? |error| "could not select release config for ${project.output}: ${Str.inspect(error)}"
+		compiled = step!(Cmd.new("roc").args(args.map(OsStr.from_str)).cwd(Path.utf8(project.dir)).env("XDG_CACHE_HOME", OsStr.from_str(cache)), "roc build ${project.output}/${entry} against ${url}")
+		VariantFiles.verify!(selection) ? |_| "The config selection for ${project.output} changed during compilation."
+		compiled?
 	}
 	Ok({})
 }

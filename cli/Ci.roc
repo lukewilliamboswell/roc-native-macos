@@ -8,6 +8,7 @@ import Command
 import Meta
 import Package
 import Sign
+import VariantFiles
 
 ## `ci package` and `ci release`: what the release workflow `init` writes
 ## runs, so that each of its steps is one command and the decisions are here,
@@ -144,8 +145,8 @@ Ci := [].{
 	}
 
 	## `ci package`: package the app for a CI run.
-	package! : Command.Built => Try({}, _)
-	package! = |{ fields, how, profile }| {
+	package! : Command.Built, VariantFiles.Selection => Try({}, _)
+	package! = |{ fields, how, profile, config }, selection| {
 		actions = env!("GITHUB_ACTIONS") == "true"
 		chosen = Ci.version({ flag: fields.version, input: env!("RELEASE_VERSION"), ref_type: env!("GITHUB_REF_TYPE"), ref_name: env!("GITHUB_REF_NAME") })?
 		given = Package.environment!()
@@ -155,7 +156,7 @@ Ci := [].{
 		for text in notices {
 			Stdout.line!(Ci.notice(actions, text))?
 		}
-		outcome = prepare_and_package!({ fields: { ..fields, version: chosen }, sign, notarize, how, profile }, given, p12_base64, actions)
+		outcome = prepare_and_package!({ fields: { ..fields, version: chosen }, sign, notarize, how, profile, config }, given, p12_base64, actions, selection)
 		Package.forget_secrets!()
 		outcome.map_ok(|_| {})
 	}
@@ -195,8 +196,8 @@ Ci := [].{
 
 ## Decode the certificate, find or install rcodesign, choose the zip's time,
 ## and package.
-prepare_and_package! : Package.Options, Package.Environment, Str, Bool => Try({ zip : Str, meta : Meta.Resolved }, _)
-prepare_and_package! = |options, given, p12_base64, actions| {
+prepare_and_package! : Package.Options, Package.Environment, Str, Bool, VariantFiles.Selection => Try({ zip : Str, meta : Meta.Resolved }, _)
+prepare_and_package! = |options, given, p12_base64, actions, selection| {
 	p12 = if p12_base64.is_empty() {
 		given.p12
 	} else {
@@ -217,7 +218,7 @@ prepare_and_package! = |options, given, p12_base64, actions| {
 	} else {
 		given.source_date_epoch
 	}
-	Package.run!(options, { ..given, p12, rcodesign, source_date_epoch })
+	Package.run!(options, { ..given, p12, rcodesign, source_date_epoch }, selection)
 }
 
 ## Install the pinned rcodesign beside the run, checked against its SHA-256,

@@ -1,0 +1,19 @@
+= Security
+:form: explanation
+:audience: author
+
+[#keep-secrets-out-of-builds]
+== Keep secrets out of builds
+
+Roc embeds imported config files in the executable. Anyone who receives
+the app can recover those bytes. A developer's ignored `local.txt`
+keeps values out of git, while the contents can still reach the binary.
+
+Keep production passwords, signing keys and service credentials out of
+`config/`. Use build variants for public service URLs and feature flags.
+If an app needs an account credential, obtain it at run time through the
+service's authentication flow. The distribution process obtains signing
+credentials separately, as described in
+xref:ship.adoc#automate[Let GitHub release it].
+
+See xref:develop.adoc#choose-a-build-variant[Choose a build variant].

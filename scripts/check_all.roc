@@ -2,6 +2,7 @@
 app [main!] {
 	cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst",
 	roc: "0.1.0",
+	tool: "../cli/main.roc",
 }
 
 import cli.Cmd
@@ -12,6 +13,7 @@ import cli.OsStr
 import cli.Path
 import cli.Stderr
 import cli.Stdout
+import tool.VariantFiles
 import src/Manual
 import src/StarPins
 import src/Spec
@@ -38,7 +40,8 @@ import src/Repo
 ##   examples and manual links (`manual --update` writes the index includes).
 ## - `tool`: `cli/Bundle.roc` is what `scripts/src/Release.roc` generates for
 ##   a checkout (`tool --update` writes it), the shared modules under
-##   `scripts/src/` match the tool's, and `roc test` on the tool.
+##   `scripts/src/` match the tool's, `roc test` on the tool, and the
+##   launcher's variant selection tests.
 ## - `glue`: the committed glue in host/ is what `glue/SwiftGlue.roc`
 ##   generates with the `roc` on PATH (`scripts/build.roc -- glue --check`).
 ## - `build`: `scripts/build.roc`, with the pinned release as `roc`: the host
@@ -212,7 +215,7 @@ pins! = || {
 
 fmt! : Bool => Try(List(Str), _)
 fmt! = |colour| {
-	sources = tracked!(["platform", "glue", "examples", "bench", "cli", "tests/star", Repo.fixture_apps, Repo.matrix_fixtures])?.keep_if(|path| path.ends_with(".roc"))
+	sources = tracked!(["platform", "glue", "examples", "bench", "cli", "tests/star", "tests/tool", Repo.fixture_apps, Repo.matrix_fixtures])?.keep_if(|path| path.ends_with(".roc"))
 	var $checked = []
 	for path in sources {
 		match Repo.fmt_skip(path) {
@@ -247,7 +250,8 @@ tool! = |update| {
 			$problems = $problems.append("scripts/src/${name} differs from cli/${name}, which it must copy byte for byte: change cli/${name}, then copy it over")
 		}
 	}
-	Ok($problems.concat(run!("roc", ["test", "cli/main.roc"])?))
+	$problems = $problems.concat(run!("roc", ["test", "cli/main.roc"])?)
+	Ok($problems.concat(run!("python3", ["tests/tool/variants.py"])?))
 }
 
 ## Every spec in examples, bench harnesses, fixture apps and matrix fixtures parses, with
@@ -336,10 +340,15 @@ test! = || {
 	var $problems = run!("roc", ["test", "platform/main.roc"])?
 	for example in examples_found!()? {
 		dir = "examples/${example.name}"
+		selection = VariantFiles.select_in!(dir, TestCmd, DefaultVariant)?
 		$problems = $problems.concat(run!("roc", ["test", "${dir}/${example.entry}"])?)
+		VariantFiles.verify!(selection)?
 	}
 	for fixture in Release.fixtures(tracked!([Repo.fixture_apps])?) {
-		$problems = $problems.concat(run!("roc", ["test", "${Repo.fixture_apps}/${fixture.name}/${fixture.entry}"])?)
+		dir = "${Repo.fixture_apps}/${fixture.name}"
+		selection = VariantFiles.select_in!(dir, TestCmd, DefaultVariant)?
+		$problems = $problems.concat(run!("roc", ["test", "${dir}/${fixture.entry}"])?)
+		VariantFiles.verify!(selection)?
 	}
 	Ok($problems)
 }
@@ -473,7 +482,7 @@ app_specs! = |kind, update, colour| {
 		if specs.is_empty() {
 			$problems = $problems.append("Add a test spec under ${dir}/${Repo.specs}/ before running this app in the gate.")
 		}
-		$cases = $cases.concat(specs)
+		$cases = $cases.concat(specs.drop_if(|case| case.example == "builders" and case.name == "tests/specs/config-release.scm"))
 	}
 	note!("Running ${$cases.len().to_str()} specs${if (update) ", rewriting their dumps and allocation bounds" else ""}")
 	start = Monotonic.now!()
@@ -524,6 +533,40 @@ app_specs! = |kind, update, colour| {
 	}
 	if kind == Examples and !update and (only.is_empty() or only.contains("file-inspector")) {
 		$problems = $problems.concat(spec_stdin!()?)
+	}
+	if kind == Fixtures and (only.is_empty() or only.contains("builders")) {
+		$problems = $problems.concat(builder_variants!(update)?)
+	}
+	Ok($problems)
+}
+
+## Exercise config selection from macos.roc through compilation and each
+## spec. The dev fixture's ignored local file is copied from its template.
+builder_variants! : Bool => Try(List(Str), _)
+builder_variants! = |update| {
+	root = Env.cwd!()?.display()
+	dir = Path.utf8("${Repo.fixture_apps}/builders")
+	local = dir.join("config/dev/local.txt")
+	created = !Path.exists!(local)?
+	if created {
+		Path.copy!(dir.join("config/dev/local.example.txt"), local)?
+	}
+	command = Cmd.new("roc").cwd(dir)
+	var $problems = []
+	for (variant, specs, name) in [("dev", "tests/specs/dev", "config-dev"), ("release", "tests/specs", "config-release")] {
+		args = ["${root}/tests/tool/macos.roc", "test", "--config", variant, "--specs", specs, "--profile", "speed", "--skip-expects", name].concat(if (update) ["--update"] else [])
+		outcome = run_with!(command.args(args.map(OsStr.from_str)), "macos.roc test --config ${variant} ${name}")
+		match outcome {
+			Ok(problems) => {
+				$problems = $problems.concat(problems)
+			}
+			Err(error) => {
+				$problems = $problems.append("could not start macos.roc for builders: ${Str.inspect(error)}")
+			}
+		}
+	}
+	if created {
+		Path.delete!(local)?
 	}
 	Ok($problems)
 }

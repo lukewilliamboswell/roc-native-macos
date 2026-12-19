@@ -1,5 +1,6 @@
 import BuildProfile
 import Meta
+import Variant
 
 ## The command line accepted by `macos.roc` and its error messages.
 Command := [].{
@@ -9,10 +10,10 @@ Command := [].{
 
 	## What `build`, `run` and `ci package` were asked for: the metadata
 	## flags, the build profile and the target (universal or one Mac).
-	Built : { fields : Meta.Fields, how : BuildMode, profile : BuildProfile.Profile }
+	Built : { fields : Meta.Fields, how : BuildMode, profile : BuildProfile.Profile, config : Variant.Option }
 
 	## How to run the specs and which build to run them against.
-	Tested : { mode : TestMode, specs : Str, names : List(Str), expects : [RunExpects, SkipExpects], profile : BuildProfile.Profile }
+	Tested : { mode : TestMode, specs : Str, names : List(Str), expects : [RunExpects, SkipExpects], profile : BuildProfile.Profile, config : Variant.Option }
 
 	## How to handle the selected specs.
 	TestMode : [Judge, Update, Measure, Parse]
@@ -32,7 +33,7 @@ Command := [].{
 	mac_targets = ["arm64mac", "x64mac"]
 
 	## The metadata and signing flags for package.
-	PackageOptions : { fields : Meta.Fields, sign : Bool, notarize : Bool, how : BuildMode, profile : BuildProfile.Profile }
+	PackageOptions : { fields : Meta.Fields, sign : Bool, notarize : Bool, how : BuildMode, profile : BuildProfile.Profile, config : Variant.Option }
 
 	## The choice of roc-star runner.
 	StarMode : [Campaign({ seed : U64, runs : U64 }), Explore({ seconds : U64 }), Examples, Growth]
@@ -44,7 +45,7 @@ Command := [].{
 	StarError : [UnknownFlag(Str), MissingTimeValue, InvalidTimeValue(Str), ConflictingModes({ first : Str, second : Str }), TargetsNotAllowedForGrowth]
 
 	## Errors in the arguments to macos.roc.
-	ParseError : [UnknownCommand(Str), UnexpectedArguments({ command : Str, extra : List(Str) }), UnknownTarget(Str), StarProblem(StarError), TestProblem(TestError), UnknownProfile(Str), MissingProfileValue, DuplicateProfile]
+	ParseError : [UnknownCommand(Str), UnexpectedArguments({ command : Str, extra : List(Str) }), UnknownTarget(Str), StarProblem(StarError), TestProblem(TestError), UnknownProfile(Str), MissingProfileValue, DuplicateProfile, MissingConfigValue, DuplicateConfig]
 
 	## The command the arguments name.
 	parse : List(Str) -> Try(Request, ParseError)
@@ -55,10 +56,10 @@ Command := [].{
 			[command, "--help"] | [command, "-h"] if Command.commands.contains(command) => Ok(CommandHelp(command))
 			["init"] => Ok(Init("."))
 			["init", dir] if !dir.starts_with("-") => Ok(Init(dir))
-			["build", .. as rest] => Command.build_options("build", rest, Speed).map_ok(|{ fields, how, profile, .. }| Build({ fields, how, profile }))
-			["run", .. as rest] => Command.build_options("run", rest, Dev).map_ok(|{ fields, how, profile, .. }| Run({ fields, how, profile }))
+			["build", .. as rest] => Command.build_options("build", rest, Speed).map_ok(|{ fields, how, profile, config, .. }| Build({ fields, how, profile, config }))
+			["run", .. as rest] => Command.build_options("run", rest, Dev).map_ok(|{ fields, how, profile, config, .. }| Run({ fields, how, profile, config }))
 			["package", .. as rest] => Command.build_options("package", rest, Speed).map_ok(|chosen| Package(chosen))
-			["ci", "package", .. as rest] => Command.build_options("ci package", rest, Speed).map_ok(|{ fields, how, profile, .. }| CiPackage({ fields, how, profile }))
+			["ci", "package", .. as rest] => Command.build_options("ci package", rest, Speed).map_ok(|{ fields, how, profile, config, .. }| CiPackage({ fields, how, profile, config }))
 			["ci", "release"] => Ok(CiRelease)
 			["ci", "release", .. as extra] if extra.contains("--profile") => Err(UnexpectedArguments({ command: "ci release", extra }))
 			["dev"] => Ok(Dev)
@@ -87,6 +88,17 @@ Command := [].{
 			}
 		}
 
+	config_option : List(Str), Variant.Option -> Try({ config : Variant.Option, remaining : List(Str) }, ParseError)
+	config_option = |args, previous|
+		if previous != DefaultVariant {
+			Err(DuplicateConfig)
+		} else {
+			match args {
+				[value, .. as remaining] => Ok({ config: ConfigName(value), remaining })
+				_ => Err(MissingConfigValue)
+			}
+		}
+
 	build_options : Str, List(Str), BuildProfile.Profile -> Try(PackageOptions, ParseError)
 	build_options = |command, args, default|
 		Command.options(command, args, { ..nothing, profile: default }, Err(Default))
@@ -102,6 +114,10 @@ Command := [].{
 			["--profile", .. as rest] => {
 				{ profile, remaining } = Command.profile_option(rest, chosen)?
 				Command.test_options(remaining, { ..found, profile }, Ok(profile), has_specs)
+			}
+			["--config", .. as rest] => {
+				{ config, remaining } = Command.config_option(rest, found.config)?
+				Command.test_options(remaining, { ..found, config }, chosen, has_specs)
 			}
 			["--specs", ..] if has_specs => Err(TestProblem(DuplicateFlag("--specs")))
 			["--specs", specs, .. as rest] if !specs.is_empty() and !specs.starts_with("-") =>
@@ -159,6 +175,10 @@ Command := [].{
 			["--profile", .. as tail] => {
 				{ profile, remaining } = Command.profile_option(tail, chosen)?
 				Command.options(command, remaining, { ..found, profile }, Ok(profile))
+			}
+			["--config", .. as rest] => {
+				{ config, remaining } = Command.config_option(rest, found.config)?
+				Command.options(command, remaining, { ..found, config }, chosen)
 			}
 			["--sign", .. as rest] if packaging => Command.options(command, rest, { ..found, sign: Bool.True }, chosen)
 			["--notarize", .. as rest] if packaging => Command.options(command, rest, { ..found, notarize: Bool.True }, chosen)
@@ -237,6 +257,9 @@ Command := [].{
 	names : List(Str) -> Str
 	names = |items| Str.join_with(items.map(Command.quote), ", ")
 
+	variants : List(Str) -> Str
+	variants = |available| if (available.is_empty()) "there are no variants under config/" else "available variants are ${Command.names(available)}"
+
 	## How a command is used, for a misused command line.
 	synopsis : Str -> Str
 	synopsis = |command|
@@ -285,6 +308,8 @@ Command := [].{
 			TestProblem(error) => { code: 2, text: Command.explain_test(error) }
 			UnknownProfile(given) => { code: 2, text: "`--profile` accepts `dev`, `size`, or `speed`, and ${Command.quote(given)} is unknown." }
 			MissingProfileValue => { code: 2, text: "`--profile` needs `dev`, `size`, or `speed`." }
+			MissingConfigValue => { code: 2, text: "`--config` needs the name of a build variant." }
+			DuplicateConfig => { code: 2, text: "Use `--config` only once per command." }
 			DuplicateProfile => { code: 2, text: "Use `--profile` only once per command." }
 			UnknownTarget(given) => { code: 2, text: "--target is arm64mac (Apple silicon Macs) or x64mac (Intel Macs), not ${Command.quote(given)}: leave it out to build a universal app, which runs on both." }
 		}
@@ -354,6 +379,20 @@ Command := [].{
 			BadIcon(NotIcns) => { code: 1, text: "assets/icon.icns is not an .icns file, so it cannot be the app's icon: use a 1024 by 1024 pixel assets/icon.png instead." }
 			InitWouldOverwrite(path) => { code: 1, text: "${path} already exists, so init changed nothing: it only creates files that are not there yet. Choose a new directory, for example `roc macos.roc init my-app`." }
 			NoToolToCopy(dir) => { code: 1, text: "init copies macos.roc into the new app, but there is no macos.roc in this directory, so ${dir} was not created. Run init from the directory that holds macos.roc." }
+			InvalidVariant({ name, available }) => { code: 2, text: "Invalid config variant ${Command.quote(name)} (${Command.variants(available)})." }
+			UnknownVariant({ name, available }) => { code: 1, text: "Config variant ${Command.quote(name)} is unavailable (${Command.variants(available)})." }
+			DevelopmentVariant(name) => { code: 1, text: "Packaging refuses the development config variant ${Command.quote(name)}, so choose a shipping variant." }
+			UnsafeVariantFile(path) => { code: 1, text: "Config path ${Command.quote(path)} is unsafe or does not resolve to a file inside its variant." }
+			MissingVariantFiles(paths) => { code: 1, text: "Copy the matching example files to ${Command.names(paths)} before using this config variant." }
+			VariantIo(detail) => { code: 1, text: "Config selection failed (${Command.quote(detail)})." }
+			VariantBusy => { code: 1, text: "Another config selection holds config/.selected.lock, so retry after it finishes." }
+			UnmanagedSelection => { code: 1, text: "Move config/selected aside before building because it has no valid tool stamp." }
+			VariantRestoreFailed => { code: 1, text: "Could not restore config/selected from config/.selected.lock/previous after publication failed." }
+			BundleBusy => { code: 1, text: "Another build holds .macos/.bundle.lock, so retry after it publishes its outputs." }
+			PublicationDestination(path) => { code: 1, text: "Publication cannot replace ${Command.quote(path)} because its file type is unexpected." }
+			PublicationRestoreFailed(paths) => { code: 1, text: "Publication could not restore ${Command.names(paths)}, so recover the previous outputs while .macos/.bundle.lock is in place." }
+			PublicationCleanupFailed(path) => { code: 1, text: "The new outputs are in place, but publication could not clean up ${Command.quote(path)}." }
+			VariantReplaced(name) => { code: 1, text: "Another selection replaced config ${Command.quote(name)} during compilation, so rerun the command." }
 			other => { code: 1, text: "macos.roc stopped on an error it did not expect: ${Str.inspect(other)}" }
 		}
 	explain_test : TestError -> Str
@@ -379,16 +418,16 @@ Command := [].{
 
 ## No flags given.
 nothing : Command.PackageOptions
-nothing = { fields: Meta.none, sign: Bool.False, notarize: Bool.False, how: Universal, profile: Speed }
+nothing = { fields: Meta.none, sign: Bool.False, notarize: Bool.False, how: Universal, profile: Speed, config: DefaultVariant }
 
 ## The usual test runs every spec after the app's expects.
 default_test : Command.Tested
-default_test = { mode: Judge, specs: "tests/specs", names: [], expects: RunExpects, profile: Dev }
+default_test = { mode: Judge, specs: "tests/specs", names: [], expects: RunExpects, profile: Dev, config: DefaultVariant }
 
 ## Each command line names its command, with the defaults filled in.
 expect {
 	actual = [[], ["help"], ["init"], ["init", "my-app"], ["build"], ["run", "--id", "org.me.app", "--name", "My App"], ["dev"], ["test"], ["test", "--update"]].map(Command.parse)
-	expected = [Ok(Help), Ok(Help), Ok(Init(".")), Ok(Init("my-app")), Ok(Build({ fields: Meta.none, how: Universal, profile: Speed })), Ok(Run({ fields: { ..Meta.none, id: "org.me.app", name: "My App" }, how: Universal, profile: Dev })), Ok(Dev), Ok(Test(default_test)), Ok(Test({ ..default_test, mode: Update }))]
+	expected = [Ok(Help), Ok(Help), Ok(Init(".")), Ok(Init("my-app")), Ok(Build({ fields: Meta.none, how: Universal, profile: Speed, config: DefaultVariant })), Ok(Run({ fields: { ..Meta.none, id: "org.me.app", name: "My App" }, how: Universal, profile: Dev, config: DefaultVariant })), Ok(Dev), Ok(Test(default_test)), Ok(Test({ ..default_test, mode: Update }))]
 	actual == expected
 }
 
@@ -409,10 +448,10 @@ expect {
 expect {
 	actual = [["build", "--target", "x64mac"], ["run", "--target", "arm64mac", "--version", "1.2.0"], ["package", "--sign", "--target", "x64mac"], ["ci", "package", "--target", "arm64mac"], ["build", "--target", "x64v1mac"], ["build", "--target"], ["test", "--target", "x64mac"]].map(Command.parse)
 	expected = [
-		Ok(Build({ fields: Meta.none, how: Native("x64mac"), profile: Speed })),
-		Ok(Run({ fields: { ..Meta.none, version: "1.2.0" }, how: Native("arm64mac"), profile: Dev })),
+		Ok(Build({ fields: Meta.none, how: Native("x64mac"), profile: Speed, config: DefaultVariant })),
+		Ok(Run({ fields: { ..Meta.none, version: "1.2.0" }, how: Native("arm64mac"), profile: Dev, config: DefaultVariant })),
 		Ok(Package({ ..nothing, sign: Bool.True, how: Native("x64mac") })),
-		Ok(CiPackage({ fields: Meta.none, how: Native("arm64mac"), profile: Speed })),
+		Ok(CiPackage({ fields: Meta.none, how: Native("arm64mac"), profile: Speed, config: DefaultVariant })),
 		Err(UnknownTarget("x64v1mac")),
 		Err(UnexpectedArguments({ command: "build", extra: ["--target"] })),
 		Err(TestProblem(UnknownFlag("--target"))),
@@ -523,8 +562,8 @@ expect {
 expect {
 	actual = [["ci", "package"], ["ci", "package", "--version", "1.0.0-beta.1"], ["ci", "release"], ["ci", "package", "--sign"], ["ci", "release", "--draft"], ["ci"]].map(Command.parse)
 	expected = [
-		Ok(CiPackage({ fields: Meta.none, how: Universal, profile: Speed })),
-		Ok(CiPackage({ fields: { ..Meta.none, version: "1.0.0-beta.1" }, how: Universal, profile: Speed })),
+		Ok(CiPackage({ fields: Meta.none, how: Universal, profile: Speed, config: DefaultVariant })),
+		Ok(CiPackage({ fields: { ..Meta.none, version: "1.0.0-beta.1" }, how: Universal, profile: Speed, config: DefaultVariant })),
 		Ok(CiRelease),
 		Err(UnexpectedArguments({ command: "ci package", extra: ["--sign"] })),
 		Err(UnexpectedArguments({ command: "ci", extra: ["release", "--draft"] })),
@@ -561,10 +600,10 @@ expect {
 		["test", "--metrics", "--profile", "size"],
 	].map(Command.parse)
 	expected = [
-		Ok(Build({ fields: Meta.none, how: Native("arm64mac"), profile: Dev })),
-		Ok(Run({ fields: { ..Meta.none, name: "Example" }, how: Universal, profile: Speed })),
+		Ok(Build({ fields: Meta.none, how: Native("arm64mac"), profile: Dev, config: DefaultVariant })),
+		Ok(Run({ fields: { ..Meta.none, name: "Example" }, how: Universal, profile: Speed, config: DefaultVariant })),
 		Ok(Package({ ..nothing, fields: { ..Meta.none, version: "1.2.0" }, sign: Bool.True, profile: Size })),
-		Ok(CiPackage({ fields: { ..Meta.none, version: "1.2.0" }, how: Universal, profile: Dev })),
+		Ok(CiPackage({ fields: { ..Meta.none, version: "1.2.0" }, how: Universal, profile: Dev, config: DefaultVariant })),
 		Ok(Test({ ..default_test, profile: Speed, mode: Update })),
 		Ok(Test({ ..default_test, profile: Size, mode: Measure })),
 	]
@@ -672,4 +711,18 @@ expect {
 		{ code: 2, text: "test could not find \"increment.scm\", \"missing\" (available spec names without the .scm suffix are \"increment\")." },
 		{ code: 2, text: "Spec \"demo\" is a demo, which you can record for an example with `roc-stable scripts/record_demos.roc` from the platform checkout." },
 	]
+}
+
+## Config names keep their positions alongside profiles, flags and spec names.
+expect {
+	build = { fields: Meta.none, how: Native("arm64mac"), profile: Size, config: ConfigName("staging") }
+	Command.parse(["build", "--config", "staging", "--profile", "size", "--target", "arm64mac"]) == Ok(Build(build))
+		and Command.parse(["run", "--target", "arm64mac", "--profile", "size", "--config", "staging"]) == Ok(Run(build))
+		and Command.parse(["package", "--config", "staging", "--sign", "--target", "arm64mac", "--profile", "size"]) == Ok(Package({ ..nothing, how: build.how, profile: build.profile, config: build.config, sign: Bool.True }))
+		and Command.parse(["ci", "package", "--profile", "size", "--target", "arm64mac", "--config", "staging"]) == Ok(CiPackage(build))
+		and Command.parse(["test", "one", "--config", "staging", "--specs", "tests/live", "--skip-expects", "--check", "two"]) == Ok(Test({ ..default_test, mode: Parse, config: ConfigName("staging"), specs: "tests/live", expects: SkipExpects, names: ["one", "two"] }))
+		and Command.parse(["build", "--config", ""]) == Ok(Build({ ..build, how: Universal, profile: Speed, config: ConfigName("") }))
+		and Command.parse(["build", "--config", "--"]) == Ok(Build({ ..build, how: Universal, profile: Speed, config: ConfigName("--") }))
+		and Command.parse(["build", "--config"]) == Err(MissingConfigValue)
+		and Command.parse(["test", "--config", "dev", "one", "--config", "release"]) == Err(DuplicateConfig)
 }

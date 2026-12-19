@@ -2,6 +2,7 @@ app [main] { pf: platform "../../../../platform/main.roc" }
 
 import pf.Engine exposing [Elem]
 import pf.Ui
+import "../config/selected/build.txt" as caption : Str
 
 ## A gallery of the native controls and looks: tabs over four pages of
 ## labelled sections (controls, text, styles and shortcuts), a dropdown,
@@ -55,7 +56,7 @@ view = ||
 						{ spacing: 2 },
 						[
 							Ui.text("Gallery", { style: Title2, weight: Semibold }),
-							Ui.text("Controls, typography, colors, and shortcuts", theme.caption),
+							Ui.text(Engine.const(caption.trim()), theme.caption),
 						],
 					),
 				],

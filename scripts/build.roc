@@ -2,6 +2,7 @@
 app [main!] {
 	cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst",
 	roc: "0.1.0",
+	tool: "../cli/main.roc",
 }
 
 import cli.Cmd
@@ -10,6 +11,7 @@ import cli.OsStr
 import cli.Path
 import cli.Stderr
 import cli.Stdout
+import tool.VariantFiles
 import src/Build
 import src/Facade
 import src/HostSources
@@ -581,7 +583,10 @@ build_app! = |roc, dir, project, is_example| {
 	note!("building ${dir}")
 	# Match the default profile of `macos.roc build`.
 	args = ["build", main, "--output=${name}"].concat(Repo.speed_flags)
-	step!(Cmd.new(OsStr.from_str(roc)).args(args.map(OsStr.from_str)).cwd(Path.utf8(dir)), "${roc} build ${dir}/${main}")?
+	selection = VariantFiles.select_in!(dir, BuildCmd, DefaultVariant) ? |error| "could not select release config for ${dir}: ${Str.inspect(error)}"
+	compiled = step!(Cmd.new(OsStr.from_str(roc)).args(args.map(OsStr.from_str)).cwd(Path.utf8(dir)), "${roc} build ${dir}/${main}")
+	VariantFiles.verify!(selection) ? |_| "The config selection for ${dir} changed during compilation."
+	compiled?
 	if dir == "examples/counter" {
 		# Inspect the actual app after the linker's lazy archive selection.
 		symbols = capture!("nm", ["-U", "-j", "${dir}/${name}"])?

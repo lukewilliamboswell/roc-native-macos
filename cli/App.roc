@@ -2,6 +2,7 @@ import cli.Cmd
 import cli.Env
 import cli.OsStr
 import cli.Path
+import cli.Stderr
 import cli.Stdout
 import cli.System
 import BuildProfile
@@ -9,12 +10,13 @@ import Command
 import Icon
 import Meta
 import Universal
+import VariantFiles
 
 ## Build an app with Roc into `<name>.app`, and start it.
 ##
 ## `roc build --target=arm64mac` and `--target=x64mac` write the program for
 ## Apple silicon and for Intel Macs, and the tool joins the two into one
-## universal program, `.macos/program` (`Universal`), or with `--target`
+## universal program under `.macos/` (`Universal`), or with `--target`
 ## builds only the one, a thin program: the platform carries the
 ## Swift host for each and the linker's inputs, and Roc's linker signs each
 ## program (ad hoc), so this works the same on macOS, Linux and Windows. The
@@ -63,11 +65,11 @@ App := [].{
 			_ => Bool.True
 		}
 
-	## Build `.macos/program` from the app's root module: for
+	## Build the staged program from the app's root module: for
 	## this Mac's own target (`Native`), which `test` runs, or for every Mac
 	## (`Universal`), which `build` and `run` put in `<name>.app`.
-	compile! : Build => Try({ name : Str, program : Str }, _)
-	compile! = |{ how, profile }| {
+	compile! : Build, VariantFiles.Selection => Try({ name : Str, program : Str }, _)
+	compile! = |{ how, profile }, selection| {
 		entry = App.entry!()?
 		if !Cmd.check_available!("roc") {
 			return Err(RocMissing)
@@ -75,18 +77,19 @@ App := [].{
 		cwd = Env.cwd!()?.display()
 		name = App.app_name(App.last_part(cwd))
 		# The app's name can also be the name of a staged directory, such as assets.
-		program = "${App.work}/program"
-		Path.create_all!(Path.utf8(App.work))?
+		stage_dir = App.stage(selection)
+		program = "${stage_dir}/program"
+		Path.create_all!(Path.utf8(stage_dir))?
 		if Path.exists!(Path.utf8(program))? {
 			Path.delete!(Path.utf8(program))?
 		}
 		match how {
-			Native(target) => App.build_for!(entry, target, program, profile)?
+			Native(target) => App.build_for!(entry, target, program, profile, selection)?
 			Universal => {
 				var $slices = []
 				for target in Command.mac_targets {
-					thin = "${App.work}/${name}-${target}"
-					App.build_for!(entry, target, thin, profile)?
+					thin = "${stage_dir}/${name}-${target}"
+					App.build_for!(entry, target, thin, profile, selection)?
 					$slices = $slices.append(thin)
 				}
 				var $bytes = []
@@ -101,21 +104,48 @@ App := [].{
 				Path.write_bytes!(Path.utf8(program), universal)?
 			}
 		}
-		App.place_assets!("${App.work}/assets")?
+		App.place_assets!("${stage_dir}/assets")?
 		Ok({ name, program })
 	}
 
 	## Compile the app's root module for one target with the selected profile.
-	build_for! : Str, Str, Str, BuildProfile.Profile => Try({}, _)
-	build_for! = |entry, target, program, profile| {
+	build_for! : Str, Str, Str, BuildProfile.Profile, VariantFiles.Selection => Try({}, _)
+	build_for! = |entry, target, program, profile, selection| {
 		flags = BuildProfile.flags(profile)
 		Stdout.line!("Building ${entry} for ${target} (${BuildProfile.name(profile)}: ${Str.join_with(flags, " ")})...")?
 		args = ["build", entry, "--target=${target}", "--output=${program}"].concat(flags)
-		built = Cmd.new("roc").args(args.map(OsStr.from_str)).inherit_stdio().run!()?
-		if built.status != Exited(0) {
+		VariantFiles.verify!(selection)?
+		built = Cmd.new("roc").args(args.map(OsStr.from_str)).inherit_stdio().run!()
+		VariantFiles.verify!(selection)?
+		output = built?
+		if output.status != Exited(0) {
 			return Err(BuildFailed)
 		}
 		Ok({})
+	}
+
+	## Configured builds need private output too, since a second compiler
+	## can start while the first notices that it lost the selection.
+	stage : VariantFiles.Selection -> Str
+	stage = |selection| match selection {
+		NoSelection => App.work
+		Selected({ nonce, .. }) => "${App.work}/build-${nonce}"
+	}
+
+	prepare_stage! : VariantFiles.Selection => Try({}, _)
+	prepare_stage! = |selection| {
+		if selection != NoSelection {
+			Path.create_all!(Path.utf8(App.work))?
+			Path.create_dir!(Path.utf8(App.stage(selection)))?
+		}
+		Ok({})
+	}
+
+	clean_stage! : VariantFiles.Selection => {}
+	clean_stage! = |selection| {
+		if selection != NoSelection {
+			_ = Path.delete_all!(Path.utf8(App.stage(selection)))
+		}
 	}
 
 	## A target's name in a sentence.
@@ -187,47 +217,108 @@ App := [].{
 		Ok({ fields, icon })
 	}
 
-	## Build `<name>.app` from the app, universal or (`--target`) for one
-	## Mac, with the metadata `macos.json` gives and `flags` override, and
-	## say what it is.
-	build! : Command.Built => Try({ bundle : Str, name : Str, meta : Meta.Resolved }, _)
-	build! = |{ fields: flags, how, profile }| {
-		Meta.check(flags, Flag)?
-		{ fields, icon } = App.validate_app_inputs!()?
-		{ name, program } = App.compile!({ how, profile })?
+	Bundle : { bundle : Str, path : Str, name : Str, meta : Meta.Resolved }
+
+	## Build and publish `<name>.app`, universal or for one Mac.
+	build! : Command.Built, VariantFiles.Selection => Try({}, _)
+	build! = |chosen, selection| {
+		built = App.make_bundle!(chosen, selection)?
+		result = App.publish!(built, selection, Move)
+		App.clean_stage!(selection)
+		result
+	}
+
+	## Configured builds keep their bundle private until the caller finishes
+	## launching or packaging it, even if another command publishes its own.
+	make_bundle! : Command.Built, VariantFiles.Selection => Try(Bundle, _)
+	make_bundle! = |chosen, selection| {
+		Meta.check(chosen.fields, Flag)?
+		inputs = App.validate_app_inputs!()?
+		App.prepare_stage!(selection)?
+		result = App.bundle!(chosen, inputs, selection)
+		if result.is_err() {
+			App.clean_stage!(selection)
+		}
+		result
+	}
+
+	bundle! : Command.Built, { fields : Meta.Fields, icon : Icon.Checked }, VariantFiles.Selection => Try(Bundle, _)
+	bundle! = |{ fields: flags, how, profile, .. }, { fields, icon }, selection| {
+		{ name, program } = App.compile!({ how, profile }, selection)?
 		meta = Meta.resolve(Meta.over(flags, fields), name)
 		bundle = "${Meta.bundle_name(meta.name)}.app"
-		if Path.exists!(Path.utf8(bundle))? {
-			Path.delete_all!(Path.utf8(bundle))?
+		path = if (selection == NoSelection) bundle else "${App.stage(selection)}/${bundle}"
+		if Path.exists!(Path.utf8(path))? {
+			Path.delete_all!(Path.utf8(path))?
 		}
-		Path.create_all!(Path.utf8("${bundle}/Contents/MacOS"))?
-		Path.create_all!(Path.utf8("${bundle}/Contents/Resources"))?
-		Path.copy!(Path.utf8(program), Path.utf8("${bundle}/Contents/MacOS/${name}"))?
-		App.place_assets!("${bundle}/Contents/Resources/assets")?
+		Path.create_all!(Path.utf8("${path}/Contents/MacOS"))?
+		Path.create_all!(Path.utf8("${path}/Contents/Resources"))?
+		Path.copy!(Path.utf8(program), Path.utf8("${path}/Contents/MacOS/${name}"))?
+		App.place_assets!("${path}/Contents/Resources/assets")?
 		has_icon = match icon {
 			Icns(bytes) => {
-				Path.write_bytes!(Path.utf8("${bundle}/Contents/Resources/${Icon.bundled}"), bytes)?
+				Path.write_bytes!(Path.utf8("${path}/Contents/Resources/${Icon.bundled}"), bytes)?
 				Bool.True
 			}
 			NoIcon => Bool.False
 		}
-		Path.write_utf8!(Path.utf8("${bundle}/Contents/Info.plist"), App.info_plist(meta, name, has_icon))?
+		Path.write_utf8!(Path.utf8("${path}/Contents/Info.plist"), App.info_plist(meta, name, has_icon))?
 		Stdout.line!("Built ${bundle}: ${meta.name} ${meta.release} (${meta.id}), for ${App.built_for(how)} with macOS ${meta.minimum_macos} or later.")?
-		Ok({ bundle, name, meta })
+		Ok({ bundle, path, name, meta })
 	}
 
-	## Build `<name>.app` and run the program inside it, with its output in
-	## this terminal, until the app quits.
-	run! : Command.Built => Try({}, _)
-	run! = |chosen| {
-		{ bundle, name, .. } = App.build!(chosen)?
+	## Publish a complete public bundle. A running app retains its private
+	## copy so lookups relative to the executable remain stable until exit.
+	publish! : Bundle, VariantFiles.Selection, [Move, Copy] => Try({}, _)
+	publish! = |built, selection, operation| {
+		if selection == NoSelection {
+			return Ok({})
+		}
+		source = if operation == Copy {
+			dir = Path.utf8("${App.stage(selection)}/publish")
+			Path.create_dir!(dir)?
+			copy = dir.join(built.bundle)
+			Path.copy_dir!(Path.utf8(built.path), copy)?
+			copy
+		} else {
+			Path.utf8(built.path)
+		}
+		publish_outputs!(built.bundle, source, [])
+	}
+
+	## Make both public artifacts visible under one publication lock. The
+	## archive and its backup live on the same filesystem as its destination.
+	publish_package! : Bundle, { staged : Str, destination : Str, backup : Str } => Try({}, _)
+	publish_package! = |built, archive| {
+		output = {
+			source: Path.utf8(archive.staged),
+			destination: Path.utf8(archive.destination),
+			backup: Path.utf8(archive.backup),
+			kind: ArchiveFile,
+		}
+		publish_outputs!(built.bundle, Path.utf8(built.path), [output])
+	}
+
+	## Publish the bundle and run this build's program until the app quits.
+	run! : Command.Built, VariantFiles.Selection => Try({}, _)
+	run! = |chosen, selection| {
+		built = App.make_bundle!(chosen, selection)?
+		outcome = App.run_bundle!(chosen.how, built, selection)
+		App.clean_stage!(selection)
+		outcome
+	}
+
+	run_bundle! : Command.BuildMode, Bundle, VariantFiles.Selection => Try({}, _)
+	run_bundle! = |how, built, selection| {
+		App.publish!(built, selection, Copy)?
+		{ bundle, path, name, .. } = built
 		match App.system(System.target!()) {
-			Mac(own) if !App.runs_on(chosen.how, own) => return Err(NotThisMac({ bundle, mac: App.target_name(own), built: App.built_for(chosen.how) }))
+			Mac(own) if !App.runs_on(how, own) => return Err(NotThisMac({ bundle, mac: App.target_name(own), built: App.built_for(how) }))
 			Mac(_) => {}
 			Other(here) => return Err(NotAMac({ command: "run", system: here, bundle }))
 		}
 		Stdout.line!("Running ${bundle}. Quit it (Command-Q) to return here.")?
-		ran = Cmd.new(OsStr.from_str("${bundle}/Contents/MacOS/${name}")).inherit_stdio().run!()?
+		ran = Cmd.new(OsStr.from_str("${path}/Contents/MacOS/${name}")).inherit_stdio().run!()?
 		match ran.status {
 			Exited(0) => Ok({})
 			Exited(code) => Err(AppFailed("exited with code ${code.to_str()}"))
@@ -250,9 +341,14 @@ App := [].{
 		if !Cmd.check_available!("roc") {
 			return Err(RocMissing)
 		}
+		selection = VariantFiles.select!(DevCmd, DefaultVariant)?
+		if selection != NoSelection {
+			Stderr.line!("Restart dev after changing config files.")?
+		}
 		Path.create_all!(Path.utf8(App.work))?
 		Stdout.line!("Running ${entry} with `roc ${entry}`: it rebuilds when you save, and Command-R in the app shows the new code.")?
 		dev = App.dev_run(entry, Env.var_str!(OsStr.from_str("ROC_ASSETS")).is_ok())
+		VariantFiles.verify!(selection)?
 		ran = Cmd.new("roc")
 			.args(dev.args.map(OsStr.from_str))
 			.envs(dev.env.map(|(name, value)| (OsStr.from_str(name), OsStr.from_str(value))))
@@ -347,6 +443,86 @@ App := [].{
 	## Text as XML character data.
 	escape : Str -> Str
 	escape = |text| text.replace_each("&", "&amp;").replace_each("<", "&lt;").replace_each(">", "&gt;")
+}
+
+Publication : { source : Path.Path, destination : Path.Path, backup : Path.Path, kind : [AppDirectory, ArchiveFile] }
+
+## Hold the lock through both replacements, rollback and backup cleanup.
+publish_outputs! : Str, Path.Path, List(Publication) => Try({}, _)
+publish_outputs! = |bundle, source, additional| {
+	lock = Path.utf8("${App.work}/.bundle.lock")
+	match Path.create_dir!(lock) {
+		Err(PathErr(AlreadyExists, _)) => return Err(BundleBusy)
+		Err(problem) => return Err(problem)
+		Ok({}) => {}
+	}
+	output = { source, destination: Path.utf8(bundle), backup: lock.join(bundle), kind: AppDirectory }
+	match replace_outputs!([output].concat(additional)) {
+		Err(PublicationRestoreFailed(paths)) => Err(PublicationRestoreFailed(paths))
+		Err(problem) => {
+			_ = Path.delete_empty!(lock)
+			Err(problem)
+		}
+		Ok(backups) => {
+			for old in backups {
+				removed = if (old.kind == AppDirectory) Path.delete_all!(old.backup) else Path.delete!(old.backup)
+				removed ? |_| PublicationCleanupFailed(old.backup.display())
+			}
+			Path.delete_empty!(lock) ? |_| PublicationCleanupFailed(lock.display())
+			Ok({})
+		}
+	}
+}
+
+## Install in order and unwind in reverse on failure. Keep every old
+## artifact until the last replacement succeeds.
+replace_outputs! : List(Publication) => Try(List(Publication), _)
+replace_outputs! = |outputs| match outputs {
+	[] => Ok([])
+	[output, .. as rest] => {
+		{ source, destination, backup, kind } = output
+		present = match Path.type!(destination) {
+			Err(PathErr(NotFound, _)) => Bool.False
+			Err(problem) => return Err(problem)
+			Ok(IsDir) if kind == AppDirectory => Bool.True
+			Ok(IsFile) if kind == ArchiveFile => Bool.True
+			Ok(_) => return Err(PublicationDestination(destination.display()))
+		}
+		if present {
+			Path.rename!(destination, backup)?
+		}
+		installed = Path.rename!(source, destination)
+		outcome = match installed {
+			Ok({}) => replace_outputs!(rest)
+			Err(problem) => Err(problem)
+		}
+		match outcome {
+			Ok(backups) => Ok(if (present) backups.append(output) else backups)
+			Err(problem) => {
+				restored = restore_output!(output, present, installed.is_ok())
+				if restored.is_ok() {
+					Err(problem)
+				} else {
+					path = destination.display()
+					match problem {
+						PublicationRestoreFailed(paths) => Err(PublicationRestoreFailed(paths.append(path)))
+						_ => Err(PublicationRestoreFailed([path]))
+					}
+				}
+			}
+		}
+	}
+}
+
+restore_output! : Publication, Bool, Bool => Try({}, _)
+restore_output! = |{ source, destination, backup, .. }, present, installed| {
+	if installed {
+		Path.rename!(destination, source)?
+	}
+	if present {
+		Path.rename!(backup, destination)?
+	}
+	Ok({})
 }
 
 expect [App.app_name("My App"), App.app_name("counter"), App.app_name("todo_list"), App.app_name("..")] == ["my-app", "counter", "todo-list", "app"]

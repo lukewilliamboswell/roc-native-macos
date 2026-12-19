@@ -221,9 +221,10 @@ roc-native-android's `android.roc` and roc-signals' `signals.roc`):
 | `cli/MacOS.roc` | command dispatch and output, with exit code 2 for misuse
 | `cli/Command.roc` | pure command parsing, help and one-sentence failure explanations
 | `cli/Init.roc` | `init`: the starter scaffold (`examples/starter`), never overwriting a file
-| `cli/App.roc` | the app's root module (`src/main.roc`), and `build` and `run`: `roc build --target=arm64mac` and `--target=x64mac`, joined into the universal `.macos/program` (or with `--target` one of them alone), then `<name>.app` with its `Info.plist`
+| `cli/App.roc` | the app's root module (`src/main.roc`), and `build` and `run`: `roc build --target=arm64mac` and `--target=x64mac`, joined into the universal program under `.macos/` (or with `--target` one of them alone), then `<name>.app` with its `Info.plist`
 | `cli/Universal.roc` | the universal (fat) Mach-O file, written byte for byte as `lipo -create` writes it, with no Apple tool
-| `cli/Cases.roc` | `test`: `roc test` on the root module, then each `tests/specs/<name>.scm` but the demos run against `.macos/program`, built for this Mac's own target alone
+| `cli/Variant.roc`, `cli/VariantFiles.roc` | plan a build variant, stage its files under `config/` and verify its selection during compilation
+| `cli/Cases.roc` | `test`: `roc test` on the root module, then each `tests/specs/<name>.scm` but the demos run against the staged program, built for this Mac's own target alone
 | `cli/Star.roc` | `star`: build and run the app's roc-star correctness or performance suite
 | `cli/Spec.roc` | the spec language: parsing, lowering to the host's standard-input steps, judging what the host observed, and `--update`'s rewrite of the dumps and allocation bounds; pure, shared with the scripts
 | `cli/SpecRun.roc` | one spec run against a built program, shared with the scripts

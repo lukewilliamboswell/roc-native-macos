@@ -8,8 +8,9 @@ import star.Star
 import tool.Command
 import tool.Meta
 import tool.Universal
+import tool.Variant
 
-target = Star.suite([command_arguments, test_arguments, metadata_text, metadata_inputs, merge_programs])
+target = Star.suite([command_arguments, test_arguments, metadata_text, metadata_inputs, merge_programs, variant_names, variant_plans, variant_paths])
 
 ## Exercise both arbitrary argument vectors and arbitrary tails of known commands and options.
 command_arguments = Fuzz.target_with({
@@ -97,7 +98,7 @@ selects_specs = |{ order, choices }| {
 	second = Command.parse(["test"].concat(names.take_first(1)).concat(reordered).concat(names.drop_first(1)))
 	match first {
 		Ok(Test(chosen)) =>
-			first == second and chosen == { mode, profile, names: unique, specs: "tests/live", expects: SkipExpects } and Command.select_specs(chosen.names, known) == (if (!unknown.is_empty()) Err(UnknownSpecs({ unknown, known })) else Ok(if (unique.is_empty()) known else unique))
+			first == second and chosen == { mode, profile, names: unique, specs: "tests/live", expects: SkipExpects, config: DefaultVariant } and Command.select_specs(chosen.names, known) == (if (!unknown.is_empty()) Err(UnknownSpecs({ unknown, known })) else Ok(if (unique.is_empty()) known else unique))
 		_ => Bool.False
 	}
 }
@@ -227,3 +228,101 @@ preserves_programs = |lengths| {
 
 ## Adding one Intel byte can move the entire arm64 slice to the next page.
 expect preserves_programs({ intel: 12_288, arm: 257 }) and preserves_programs({ intel: 12_289, arm: 257 })
+
+variant_names = Fuzz.target_with({
+	name: "variant-names",
+	generator: Fuzz.str,
+	test: |text| if (valid_variant_name(text)) Fuzz.keep else crash "VariantName disagrees with the directory-name grammar",
+	show: Str.inspect,
+	examples: [
+		Fuzz.example({ name: "valid", revision: "1", make: || "dev-local_1" }),
+		Fuzz.example({ name: "empty", revision: "1", make: || "" }),
+		Fuzz.example({ name: "reserved", revision: "1", make: || "selected" }),
+		Fuzz.example({ name: "slash", revision: "1", make: || "a/b" }),
+		Fuzz.example({ name: "backslash", revision: "1", make: || "a\\b" }),
+		Fuzz.example({ name: "parent", revision: "1", make: || ".." }),
+		Fuzz.example({ name: "nul", revision: "1", make: || "a\u(0000)b" }),
+		Fuzz.example({ name: "too-long", revision: "1", make: || Str.join_with(List.repeat("z", 65), "") }),
+	],
+})
+
+valid_variant_name : Str -> Bool
+valid_variant_name = |text| {
+	bytes = text.to_utf8()
+	can_use = !bytes.is_empty()
+		and bytes.len() <= 64
+		and text != "selected"
+		and bytes.all(|byte| "abcdefghijklmnopqrstuvwxyz0123456789_-".to_utf8().contains(byte))
+	match (Variant.VariantName.from_str(text), Variant.VariantName.from_quote(text)) {
+		(Ok(name), Ok(quoted)) => can_use and name == quoted and name.to_str() == text and Str.inspect(name) == "VariantName(${text})"
+		(Err(_), Err(BadQuotedBytes(original))) => !can_use and original == text
+		_ => Bool.False
+	}
+}
+
+variant_plans = Fuzz.target_with({
+	name: "variant-plans",
+	generator: Fuzz.map2(Fuzz.u8, Fuzz.list(Fuzz.u8, 64), |kind, items| { kind, items }),
+	test: |input| if (plans_variants(input)) Fuzz.keep else crash "Variant.plan staged the wrong files or missed an example pair",
+	show: Str.inspect,
+	examples: [
+		Fuzz.example({ name: "release", revision: "1", make: || { kind: 0, items: [0, 0, 1, 2, 3] } }),
+		Fuzz.example({ name: "missing-copies", revision: "1", make: || { kind: 1, items: [1, 4, 4] } }),
+		Fuzz.example({ name: "package-dev", revision: "1", make: || { kind: 3, items: [2, 3] } }),
+		Fuzz.example({ name: "ci-package-dev-local", revision: "1", make: || { kind: 4, items: [2, 3] } }),
+	],
+})
+
+plans_variants : { kind : U8, items : List(U8) } -> Bool
+plans_variants = |{ kind, items }| {
+	(command, name, use_default) = [(BuildCmd, "release", Bool.True), (TestCmd, "release", Bool.False), (DevCmd, "dev", Bool.True), (PackageCmd, "dev", Bool.False), (CiPackageCmd, "dev-local", Bool.False)].get(kind.to_u64() % 5) ?? (RunCmd, "release", Bool.True)
+	directory = Variant.VariantName.from_str(name)
+	match directory {
+		Err(_) => Bool.False
+		Ok(variant) => {
+			wanted = if (use_default) DefaultVariant else Named(variant)
+			files = items.map(|byte| ["local.txt", "local.example.txt", "nested/readme.txt", ".DS_Store", "nested/other.example.txt", "nested/other.txt"].get(byte.to_u64() % 6) ?? "")
+			folder = "config/${name}"
+			unique = files.fold([], |seen, file| if (seen.contains(file)) seen else seen.append(file))
+			expected = unique.keep_if(|file| ["local.txt", "nested/readme.txt", "nested/other.txt"].contains(file))
+				.map(|file| { source: "${folder}/${file}", destination: "config/selected/${file}" })
+			missing = unique.keep_if(
+				|file| (file == "local.example.txt" and !files.contains("local.txt")) or (file == "nested/other.example.txt" and !files.contains("nested/other.txt")),
+			).map(|file| "${folder}/${file.replace_each(".example.", ".")}")
+			match Variant.plan({ command, requested: wanted, available: ["release", "dev", "dev-local"], files }) {
+				Err(DevelopmentVariant(a)) => (command == PackageCmd or command == CiPackageCmd) and a == name
+				Err(MissingVariantFiles(paths)) => command != PackageCmd and command != CiPackageCmd and !missing.is_empty() and missing == paths
+				Ok(Selected(plan)) => command != PackageCmd and command != CiPackageCmd and missing.is_empty() and plan.variant == variant and plan.files == expected
+				_ => Bool.False
+			}
+		}
+	}
+}
+
+variant_paths = Fuzz.target_with({
+	name: "variant-paths",
+	generator: Fuzz.list(Fuzz.str, 24),
+	test: |files| {
+		result = Variant.plan({ command: BuildCmd, requested: DefaultVariant, available: ["release"], files })
+		match result {
+			Ok(Selected(plan)) if plan.files.all(
+				|{ destination, source }| {
+					file = destination.drop_prefix("config/selected/")
+					destination.starts_with("config/selected/")
+						and !file.contains("\\")
+						and !file.split_on("/").any(|part| part.is_empty() or part == "." or part == "..")
+						and source == "config/release/${file}"
+						and files.contains(file)
+				},
+			) => Fuzz.keep
+			Err(UnsafeVariantFile(_)) | Err(MissingVariantFiles(_)) => Fuzz.keep
+			_ => crash "Variant.plan produced a path outside the selection"
+		}
+	},
+	show: Str.inspect,
+	examples: [
+		Fuzz.example({ name: "escape", revision: "1", make: || ["nested/../../x"] }),
+		Fuzz.example({ name: "absolute", revision: "1", make: || ["/outside"] }),
+		Fuzz.example({ name: "regular", revision: "1", make: || ["nested/build.txt", "paths.txt"] }),
+	],
+})

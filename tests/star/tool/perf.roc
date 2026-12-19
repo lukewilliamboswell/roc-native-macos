@@ -6,6 +6,7 @@ app [target] {
 import star.Bench
 import star.Star
 import tool.Universal
+import tool.Variant
 
 sizes : List(U64)
 sizes = [32_768, 65_536, 131_072, 262_144, 524_288, 1_048_576]
@@ -17,6 +18,14 @@ target = Star.suite([
 		setup: programs,
 		run: Universal.merge,
 		measure: Bench.input(|input| { bytes: input.fold(0, |total, program| total + program.len()) }),
+		max_growth: Linear,
+	}),
+	Bench.workload({
+		name: "variant-plan",
+		cases: [1024, 2048, 4096, 8192, 16_384, 32_768],
+		setup: variant_files,
+		run: Variant.plan,
+		measure: Bench.input(|input| { files: input.files.len() }),
 		max_growth: Linear,
 	}),
 ])
@@ -33,3 +42,11 @@ programs = |size| {
 expect sizes.all(
 	|size| Universal.merge(programs(size)).map_ok(|bytes| bytes.len()) == Ok(2 * size + 16_384),
 )
+
+variant_files : U64 -> { command : Variant.CommandKind, requested : Variant.Requested, available : List(Str), files : List(Str) }
+variant_files = |size| {
+	files = List.repeat({}, size).map_with_index(
+		|_, index| ["nested/file-${(index + 100_000).to_str()}.txt", "nested/file-${(index + 100_000).to_str()}.example.txt"],
+	).fold([], |all, pair| all.concat(pair))
+	{ command: BuildCmd, requested: DefaultVariant, available: ["release"], files }
+}

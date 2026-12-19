@@ -20,12 +20,14 @@ examples/*/*.app/
 # The starter's app and logic package (examples/starter)
 !examples/*/src/
 !examples/*/logic/
+!examples/*/config/
 # Fixture apps have the same source layout. Ignore their binaries and bundles.
 tests/apps/*/*
 !tests/apps/*/src/
 !tests/apps/*/assets/
 !tests/apps/*/tests/
 !tests/apps/*/logic/
+!tests/apps/*/config/
 !tests/apps/*/*.roc
 # The bench harnesses' binaries (bench/<name>/<name>), beside their sources
 bench/*/*
@@ -53,3 +55,8 @@ build/
 
 # macOS Finder metadata
 .DS_Store
+
+# Build variant selections and the builders fixture's local config.
+**/config/selected/
+**/config/.selected.*/
+/tests/apps/builders/config/dev/local.txt

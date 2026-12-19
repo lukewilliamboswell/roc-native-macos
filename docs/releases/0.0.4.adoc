@@ -49,6 +49,7 @@ allocation bounds.
 `macos.json` and the icon, on any system.
 
 A development reload no longer uses up file-handle slots.
+`config/<variant>/` and `--config` select values at build time.
 
 == For contributors
 

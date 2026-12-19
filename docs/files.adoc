@@ -49,7 +49,7 @@ no Apple tool is needed and it works from Linux and Windows; macOS scales the
 one image for the sizes it shows. For hand-tuned small sizes, make an
 `assets/icon.icns` with Apple's `iconutil` and use it instead (not both). The
 icon shows in the Finder and the Dock once the `.app` runs; a running bare
-program (`.macos/program`) has the generic icon.
+program under `.macos/` has the generic icon.
 
 Data files:: A file the app reads as data, such as a word list or a JSON
 table, is best compiled in: `import "data/words.txt" as words : Str` (or

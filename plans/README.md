@@ -8,13 +8,13 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-208 plans: 36 small, 129 medium, 43 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+207 plans: 36 small, 128 medium, 43 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 | Milestone | Plans | S | M | L |
 |---|---|---|---|---|
 | 1. Ground: toolchain, gate, tests, manual | 0 | 0 | 0 | 0 |
 | 2. Organise the host | 1 | 0 | 1 | 0 |
-| 3. Engine 0.10.0, grants, observatory | 37 | 6 | 27 | 4 |
+| 3. Engine 0.10.0, grants, observatory | 36 | 6 | 26 | 4 |
 | 4. Apps and native UI | 73 | 14 | 46 | 13 |
 | 5. Files, desktop and security | 34 | 8 | 22 | 4 |
 | 6. Workers, network and media | 41 | 6 | 23 | 12 |
@@ -46,7 +46,6 @@ The engine upgrade is the one large change everything after it assumes. Grants a
 | 32 | [Locate every kind of control in a spec, and aim `choose` and `files` at one](tooling/13-spec-locators-for-every-control.md) | tooling | M | 4 |
 | 33 | [Fire due timers when a spec's clock advances, and run chosen effects live](tooling/14-spec-clock-and-live-effects.md) | tooling | M | 2 |
 | 34 | [Take a screenshot in a spec, and one when a spec fails](tooling/15-spec-screenshots.md) | tooling | M | 1 |
-| 35 | [Select a build variant from `config/` with `--config`](tooling/10-build-variants.md) | tooling | M |  |
 | 36 | [Build an app against a replacement platform or compiler without editing it](tooling/11-replacement-platform-and-compiler.md) | tooling | S |  |
 | 37 | [Install the tool once with `roc install macos` and run it as `roc run macos`](tooling/12-install-the-tool.md) | tooling | M |  |
 | 38 | [Validate logs of real host runs against the Quint models](tooling/04-validate-host-logs-against-models.md) | tooling | M | 40 |

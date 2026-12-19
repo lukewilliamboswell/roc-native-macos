@@ -63,6 +63,51 @@ reloads.
 `roc macos.roc run` builds the real `.app` and is still how to check the app
 as people will see it.
 
+[#choose-a-build-variant]
+== Choose a build variant
+// stage: fixtures
+
+Music imports `config/selected/build.txt` in `src/Build.roc`. The
+release file contains `off`, which hides the visualizer's frame timing
+mode. Add a staging variant that shows it.
+
+[source,sh]
+----
+mkdir -p config/staging
+cp config/release/build.txt config/staging/build.txt
+printf 'on\n' > config/staging/build.txt
+roc macos.roc run --config staging
+----
+
+Commit `config/staging/build.txt`. The tool copies it to
+`config/selected/build.txt` before Roc compiles the app. Treat
+`config/selected/` as generated output and keep it out of git. To build
+without `macos.roc`, supply `config/selected/` yourself before invoking
+Roc directly.
+
+[cols="1,2,2",options="header"]
+|===
+| Command | With `--config NAME` | Default when `config/` exists
+| `build`, `run`, `test` (including `--check`) | Select `NAME` | `release`
+| `dev` | | `dev` if present, otherwise `release`
+| `package`, `ci package` | Select `NAME` except `dev` and `dev-*` | `release`
+|===
+
+Use 1 to 64 lowercase ASCII letters, digits, hyphens or underscores for a
+variant name. The name `selected` is reserved. An app without `config/`
+can be built with the command's usual flags and no `--config`.
+
+To set up a developer's own values, commit a template such as
+`config/dev/local.example.txt` and add `/config/dev/local.txt` to
+`.gitignore`. Copy the template to `local.txt` and edit that copy.
+The tool requires a filled file beside each template and copies only
+the filled file into the selection. Restart `dev` after editing variant
+files, since it selects them once at startup. Stop `dev` before another
+command selects a variant in the same checkout. Roc's watcher reads
+`config/selected/` on reload, so it can pick up the other command's
+selection. See xref:security.adoc#keep-secrets-out-of-builds[Keep secrets out of builds]
+before deciding what belongs in these files.
+
 [#use-a-package]
 == Use a package
 // spec: tests/apps/packages/tests/specs/dates.scm
