@@ -22,7 +22,8 @@ https://lukewilliamboswell.github.io/roc-native-macos/api/[API reference].
 
 Contributors changing the platform from a checkout can start with
 xref:contributing.adoc#build-the-platform[Contributing] and
-xref:architecture.adoc#how-it-fits-together[Architecture]. Maintainers
+xref:architecture.adoc#how-it-fits-together[Architecture] and look up
+allocations in xref:wire-numbers.adoc#allocating-wire-numbers[Wire numbers]. Maintainers
 publishing the platform can start with xref:releasing.adoc#releasing[Releasing].
 
 // BEGIN MANUAL INCLUDES
@@ -63,6 +64,8 @@ include::extending.adoc[leveloffset=+1]
 include::checking.adoc[leveloffset=+1]
 
 include::conventions.adoc[leveloffset=+1]
+
+include::wire-numbers.adoc[leveloffset=+1]
 
 include::architecture.adoc[leveloffset=+1]
 

@@ -59,6 +59,9 @@ notification free of tasks and allocation.
 == Add a service
 // stage: host-tests
 
+. Consult xref:wire-numbers.adoc#allocating-wire-numbers[Wire numbers] before choosing a
+  service kind, answer tag, handle kind or hosted function prefix. Record
+  the allocation there in the same pull request.
 . Implement `ServiceHandler` next to the native implementation. Give it
   the request kinds it owns and decode the request's operands in `start`.
 . Register the factory in `ServiceRegistry`. Arrange its cancel and

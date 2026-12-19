@@ -1,0 +1,201 @@
+= Wire numbers
+:form: reference
+:audience: contributor
+
+[#allocating-wire-numbers]
+== Allocating an identifier
+
+. Check the relevant table before taking a prefix or number.
+. Record the allocation here in the same pull request that takes it.
+. Keep a retired identifier beside its original meaning and never reassign it.
+
+The tables cover the macOS platform. They follow
+https://github.com/lukewilliamboswell/roc-native-windows/blob/main/docs/allocations.adoc[the Windows registry]
+where the platforms share a wire assignment. Check the payload and its
+meaning when porting a service, since each platform also has its own
+allocations. Review registry changes against both ends of the wire.
+
+[#hosted-function-prefixes]
+== Hosted function prefixes
+
+[cols="2,1,4",options="header"]
+|===
+| Prefix | Status | Owner
+| `roc_engine_*` | Active | Platform root entry points exported by `platform/main.roc`.
+| `roc_grant_register_*` | Active | Startup registration for `http`, `workers` and `audio`.
+| `roc_task_*` | Active | Task file effects `append`, `append_file`, `finish`, `mint`, `open`, `read` and `size`.
+| `roc_wait_*`, `roc_job_*`, `roc_stream_*` | Reserved | Worker waits, job inputs and streaming.
+| `roc_cmd_*`, `roc_pty_*`, `roc_tcp_*`, `roc_sqlite_*` | Reserved | Programs, interactive consoles, TCP and SQLite.
+| `roc_audio_*`, `roc_audio_decode_*`, `roc_device_*` | Reserved | PCM output, worker audio decoding and devices.
+| `roc_system_*`, `roc_surface_*` | Reserved | System services and drawing surfaces.
+| Other subsystem prefixes | Free |
+|===
+
+The grant table has a separate `U8` feature number space. In
+`host/core/GrantTable.swift` and `platform/GrantHost.roc`, 1 is HTTP, 2 is
+workers and 3 is audio. Other feature numbers are free. The registration
+status byte is 0 for success and 254 for `WrongContext`. That byte uses
+a separate encoding from the service answer tags.
+
+[#service-kinds]
+== Service kinds
+
+Requests (`SERVICE_FX`) and commands (`SERVICE_CMD`) share a `U16` kind
+space. See xref:architecture.adoc#effects-and-threads[Effects and threads]
+for framing and delivery.
+
+[cols="2,2,5",options="header"]
+|===
+| Kind | Status | Service
+| 1 | Active request | HTTP.
+| 2, 17 | Active requests | Local and session storage get, respectively.
+| 3, 4 | Active requests | Timer and interval, respectively.
+| 5, 6, 7, 20 | Retired | Browser-only popstate, connectivity, visibility and storage write failures, respectively.
+| 8 | Active request | Worker job.
+| 9, 10 | Retired | Port call and subscription, respectively.
+| 11, 13, 14 | Active requests | File read, digest and URL, respectively.
+| 12, 15 | Reserved | HTTP file bodies.
+| 16, 22 | Active requests | `Environment.media_changes` and `Environment.snapshot`, respectively.
+| 18 | Retired | Local storage changes from another tab. The former macOS host accepted the subscription without emitting updates.
+| 19, 64 | Reserved | Clipboard copy.
+| 40, 47 | Reserved | Folder listings.
+| 45, 46 | Reserved | Open a subdirectory or file, respectively.
+| 48 | Reserved | Folder path.
+| 49, 50 | Reserved | Create or open a folder bookmark, respectively.
+| 53–58 | Reserved | `create_dir`, `write_bytes`, `write_file`, `copy_file`, `rename_file` and `delete_file`, respectively.
+| 60 | Reserved | `pick_folder`.
+| 102, 103 | Active commands | Local storage set and remove, respectively.
+| 104, 105 | Active commands | Session storage set and remove, respectively.
+| 106 | Active command | Window title.
+| 107 | Active command | File save.
+| 184 | Reserved | `Worker.stream`.
+| 200–207 | Reserved | 200 `trash_file`, 201 `replace_file`, 202 `drag_out`, 203 `quick_look`, 204 `open_asset`, 205–207 file bookmarks.
+| 208–299 | Reserved | Desktop, windows, printing and menus. Includes 216–219 print, 231–233 `App.cancel_quit`, `App.quit`, `App.quit_now`, 234–237 login item, 241 `Canvas.copy_picture` and 261–265 additional clipboard operations.
+| 300–302 | Reserved | Telemetry.
+| 320, 321 | Reserved | Serial port and HID device watches, respectively.
+| 340 | Active command | Audio playback control.
+| 341–343 | Active requests | Audio events, status and analysis, respectively.
+| 344–346 | Reserved | Audio output devices, raster decode and raster binding, respectively.
+| 347 | Reserved | `Video.view` file binding.
+| 350–355 | Reserved | Page-side `System` services.
+| 356–399 | Reserved | Remaining worker and network services.
+| Other values | Free |
+|===
+
+[#service-answer-tags]
+== Service answer tags
+
+Each service answer carries a `U16` tag. The tag identifies the payload.
+The separate `terminal` byte is 0 for an update and 1 for the last frame.
+
+[cols="2,2,5",options="header"]
+|===
+| Tag | Status | Answer
+| 1, 2 | Active | HTTP response and failure, respectively.
+| 3, 4 | Active | Storage value found and missing, respectively.
+| 5 | Active | Timer or interval tick.
+| 6 | Web only | Popstate.
+| 7 | Active | HTTP or worker timeout.
+| 8, 9 | Web only | Connectivity and visibility updates, respectively.
+| 10, 11 | Active | Worker answer with handles and worker fault, respectively.
+| 12 | Allocated | Worker refusal. `WorkerRuntime` decodes this tag.
+| 13 | Active | File failure.
+| 14, 15 | Retired | Port answer or message, and port failure, respectively.
+| 16–19 | Active | File bytes, text, SHA-256 digest and URL, respectively.
+| 21 | Reserved | HTTP response with a file body.
+| 22 | Active | Environment media query match.
+| 23, 24 | Reserved | `open_asset` and `trash_file`, respectively.
+| 25 | Web only | Storage write failure.
+| 26 | Active | HTTP progress.
+| 27–28 | Reserved | `replace_file`.
+| 29–30 | Reserved | `drag_out`.
+| 31 | Active | Environment snapshot.
+| 32–33 | Reserved | `quick_look`.
+| 34–39 | Reserved | File and folder bookmarks.
+| 81–83 | Allocated | Environment snapshot failures. `Environment` decodes unsampled fact, timeout and refusal, respectively.
+| 84 | Allocated | Clock unavailable. `HostEffects` decodes this tag.
+| 192 | Reserved | `Worker.stream` update.
+| 240–244, 248–250 | Reserved | Notifications and printing, respectively.
+| 253 | Active | `NotGranted`. HTTP uses this tag with a denial sentence. Audio also recognizes it.
+| 254 | Reserved | `WrongContext` service answer. Grant registration already uses its own status byte with this same value.
+| 256–261, 265–266, 268–272, 274–276 | Reserved | Desktop services, including launch events, recent documents, opening in other apps, clipboard and login items.
+| 341–343 | Active | Audio events, status and analysis, respectively.
+| Other values | Free |
+|===
+
+[#wire-handle-kinds]
+== Handle kind numbers
+
+A handle kind is the `U8` in bits 16–23 of a `HandleTable` token. See
+xref:architecture-services.adoc#handle-kind-numbers[Handle token layout]
+for the slot and generation fields.
+
+[cols="1,2,4",options="header"]
+|===
+| Kind | Status | Resource
+| 0 | Invalid | The handle table starts kind allocation at 1.
+| 1 | Active | File or file builder.
+| 2 | Test only | Probe resource in `HandleTableModelTests`.
+| 24 | Reserved | TCP connection.
+| 80 | Reserved | Audio stream.
+| 81 | Reserved | Audio decoder.
+| 82 | Reserved | HID device.
+| 83 | Reserved | `Cmd` or `Pty` process.
+| 84 | Reserved | SQLite database.
+| 85 | Reserved | Serial port.
+| 86 | Reserved | Raster image.
+| Other values | Free |
+|===
+
+[#worker-fault-classes]
+== Worker fault classes
+
+A `WorkLost` answer (tag 11) carries one `U8` fault class. The Swift
+`WorkFault` in `host/workers/Workers.swift` and the Roc decoder in
+`platform/WorkerRuntime.roc` share these values.
+
+[cols="1,3",options="header"]
+|===
+| Code | Fault
+| 1 | `Contract`
+| 2 | `ResourceLimit`
+| 3 | `OutOfMemory`
+| 4 | `AppCrash`
+| 5 | `ExpectFailed`
+| 6 | `Unavailable`
+| 7 | `Executor`
+| 8 | `Internal`
+| Other values | Free
+|===
+
+[#boot-and-declaration-sections]
+== Boot and declaration sections
+
+`roc_engine_keys` returns declarations. `roc_engine_init` receives boot
+facts. Both use `tag:u8 len:u32 body:len`. Appendix B of
+https://github.com/lukewilliamboswell/roc-signals/blob/0.10.0/design.md[the roc-signals design]
+describes the engine framing. The table gives the macOS assignments.
+An environment snapshot includes the boot facts up through session
+storage and omits the engine's mount and startup sections.
+
+[cols="1,3,3,2",options="header"]
+|===
+| Tag | Declaration | Boot | Owner or status
+| 1 | — | Location | Platform
+| 2 | Local storage keys | Local storage pairs | Platform
+| 3 | — | Connectivity | Platform
+| 4 | — | Visibility | Platform
+| 5 | Ports | — | Retired
+| 6 | Media queries | Match flag per query | Platform
+| 7 | — | Current time | Platform
+| 8 | — | Entropy seed | Platform
+| 9 | — | Preferred languages | Platform
+| 10 | Time-zone span in days | Time-zone bounds and offsets | Platform
+| 11 | Session storage keys | Session storage pairs | Platform
+| 12 | Environment variable names | Environment values | Reserved
+| 13 | — | Mount root | Engine
+| 14 | Startup profile | Startup profile | Engine
+| 15 | Empty section when the app declares worker tasks | — | Platform
+| 16 | — | Launch files | Reserved
+| Other values | — | — | Free on macOS
+|===

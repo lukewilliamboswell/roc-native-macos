@@ -230,13 +230,12 @@ is answered. At shutdown the host drains any final releases after
 Bound:: The file kind allows 64 occupied slots, including slots waiting to
 be drained. A mint also needs space in the instance's 64-slot table. An
 event with more files than free slots delivers the ones that fit and counts
-the rest in `refused`. See xref:#handle-kind-numbers[Handle kind numbers]
+the rest in `refused`. See xref:#handle-kind-numbers[Handle token layout]
 for the token layout.
 Reads:: For `read_bytes` and `read_utf8`, a `len` over the request's
 `max_bytes` or the host's `maxFileBytes` (256 MiB, the browser default;
-`ROC_MAX_FILE_BYTES` lowers it) is `TooLarge`, unread. Text is
-sent as tag 17 and `FileInternal` checks its UTF-8. A file that went away or
-shrank is `Unreadable`.
+`ROC_MAX_FILE_BYTES` lowers it) is `TooLarge`, unread. `FileInternal` validates
+UTF-8 for text answers. A file that went away or shrank is `Unreadable`.
 Digests:: `sha256` is streamed through CommonCrypto (`CC_SHA256_Init`,
 `_Update`, `_Final`, in libcommonCrypto, which libSystem re-exports), so the
 range is never held whole. CommonCrypto rather than CryptoKit: three C
@@ -245,15 +244,16 @@ URLs:: `object_url` is a `file://` URL of the file, which an AppKit view can
 load directly. A range other than the whole file has no URL of its own
 natively and answers `Unavailable`; the browser's limit of 16
 ranges per handle does not apply.
-Saves:: For `File.save` (`SERVICE_CMD` 107), the handle is resolved while the batch is
+Saves:: For `File.save`, the handle is resolved while the batch is
 applied, then after it an `NSSavePanel` sheet opens with the suggested name
 (one at a time), and the range is copied off the main thread. As in the
 browser, Roc learns nothing of the outcome; it is reported on stderr.
 
-Each read, digest, URL request (kind 14) or save carries one handle in the
-service envelope. The body describes the byte range and any parameters
-such as a read limit or suggested file name. `host/effects/Files.swift`
-validates the handle and range before using the resource.
+Each read, digest, URL request or save carries one handle in the service
+envelope. The body describes the byte range and any parameters such as a
+read limit or suggested file name. `host/effects/Files.swift` validates
+the handle and range before using the resource. The service kinds and
+answer tags are listed in xref:wire-numbers.adoc#allocating-wire-numbers[Wire numbers].
 
 [#workers]
 == Workers
@@ -433,9 +433,10 @@ opened is closed when it returns (status 3 afterwards). Called outside a job
 (on the page's instance) any of them is a contract error that stops the app.
 
 [#handle-kind-numbers]
-=== Handle kind numbers
+=== Handle token layout
 
 In a handle's `U64` token, bits 0 through 15 hold the slot index plus one,
 bits 16 through 23 hold the kind, and bits 24 through 63 hold the slot
-generation. The first generation is 1 and token 0 is invalid. The file
-kind is 1, shared with roc-native-windows. The host tests also use kind 2.
+generation. The first generation is 1 and token 0 is invalid.
+See xref:wire-numbers.adoc#wire-handle-kinds[Handle kind numbers] for the
+allocated kinds.

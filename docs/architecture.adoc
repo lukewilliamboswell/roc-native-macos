@@ -355,20 +355,20 @@ envelope consists of a `u32` handle count, that many `u64` tokens, a
 
 The host checks each kind against
 xref:architecture-services.adoc#grant-sealing[the sealed grants].
+See xref:wire-numbers.adoc#service-kinds[Service kinds] and
+xref:wire-numbers.adoc#service-answer-tags[Service answer tags] for the
+platform allocations.
 
-[cols="1,2,2",options="header"]
+[cols="3,2",options="header"]
 |===
-| Kind | Service | Authority
+| Service | Authority
 
-| 1 | HTTP | `Grants.http` and the requested origin
-| 2, 17 | Local and session storage reads | Free
-| 3, 4 | Timer and interval | Free
-| 8 | Worker job | `Grants.workers`
-| 11, 13, 14 | File read, digest and URL | Free with a held file
-| 16, 22 | Media changes and environment snapshot | Free
-| 102–105 | Storage commands | Free
-| 106, 107 | Window title and file save | Free
-| 340–343 | Audio command and subscriptions | `Grants.audio`
+| HTTP | `Grants.http` and the requested origin
+| Worker job | `Grants.workers`
+| Audio command and subscriptions | `Grants.audio`
+| File read, digest and URL | Free with a held file
+| Local and session storage, timers, media changes, environment snapshot,
+window title and file save | Free
 |===
 
 An answer on the effect node uses the request id as its handler. Its
