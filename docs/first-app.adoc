@@ -79,7 +79,7 @@ Files and storage:: Files reach the app as handles, never bytes:
 `UserDefaults`: declare the keys in
 `Engine.program_store({ storage_keys: ["todos"] }, ...)`, read them at boot
 with `Engine.boot_storage` and write them with
-`Engine.command(StorageSet(key, text))`.
+`Engine.command(Engine.storage_set(Local, { key, value: text }))`.
 
 Images:: `Ui.image("star.fill", {})` draws an SF Symbol;
 `Ui.asset_image("logo.png", { width: Fixed(64), label: "Logo" })` draws an

@@ -43,9 +43,9 @@ Panels := [].{
 					|| Ui.text("The queue is empty. Drop songs on the picture, with their lyric files.", { style: Callout, color: TertiaryLabel }),
 					|| Ui.scroll(
 						{ opening_height: 160, spacing: 2 },
+						# Queue assigns a fresh id to each track, even for repeated files.
 						Engine.each(
-							held.map(Panels.rows),
-							|row| row.id.to_str(),
+							held.map(|q| Engine.Rows.distinct(Panels.rows(q), |row| row.id.to_str())),
 							|row| Panels.entry_row(row.item()),
 						),
 					),

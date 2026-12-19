@@ -63,7 +63,7 @@ final class HeldEffects {
 extension Host {
     /// In spec mode, hold an HTTP request, timer or interval instead of
     /// performing it; whether it was held.
-    func hold(id: UInt32, kind: UInt8, _ what: HeldEffect.Kind) -> Bool {
+    func hold(id: UInt32, kind: UInt16, _ what: HeldEffect.Kind) -> Bool {
         guard let held, let steps = specSteps, serviceTable[kind]?.holds(kind) == true else { return false }
         held.issued.append(HeldEffect(number: held.issued.count + 1, id: id, kind: what, issuedAt: steps.clock))
         trace("HELD \(id) as effect #\(held.issued.count)")
@@ -79,7 +79,7 @@ extension Host {
 
     /// A timer's or interval's tick at the virtual time.
     func tick(_ id: UInt32, at now: Int64, last: Bool) {
-        answer(id, timerPayload(at: now), last: last, as: .timer)
+        answer(id, timerPayload(at: now), last: last, timer: true)
     }
 
     /// The effect steps, or nil for a verb that is not one.

@@ -19,7 +19,7 @@ import Presets
 ## what the shaders are doing. `Gallery` plays an audio file the person
 ## chooses through any of twelve visualizations (`Presets`).
 main : Engine.Program(_)
-main = Engine.program_store({}, |_boot| store, |_boot| view()).with_ports(Audio.ports)
+main = Engine.program_store({}, |_boot| store, |_boot| view())
 
 store = Engine.store(
 	Visualizer,

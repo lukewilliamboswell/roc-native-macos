@@ -3,6 +3,7 @@ import Foundation
 /// These tests can discard frames behind the sanitizer runtime's back.
 enum UnsafeUnwind: String {
     case signalHandlerLongJump = "signal-handler _longjmp"
+    case workerLongJump = "worker fault _longjmp"
     case coroutineStackSwitch = "coroutine stack switch"
 }
 

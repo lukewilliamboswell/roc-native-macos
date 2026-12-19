@@ -45,9 +45,9 @@ Editor := [].{
 					|| Ui.text(Store.cells.editor.signal().map(Editor.problems_text), { style: Callout, color: Red, overflow: Wrap, width: Fill }),
 					|| Engine.text(""),
 				),
+				# A layer is edited by its position in the draft.
 				Engine.each(
-					editor.map(|e| e.draft.layers.map_with_index(|l, i| { index: i, layer: l })),
-					|row| row.index.to_str(),
+					editor.map(|e| e.draft.layers.map_with_index(|l, i| { index: i, layer: l })).map(Engine.Rows.by_position),
 					|row| Ui.vstack({ align: Fill }, [Editor.layer(row.item())]),
 				),
 				Ui.hstack(
@@ -152,9 +152,9 @@ Editor := [].{
 		Ui.vstack(
 			{ spacing: 4, align: Fill },
 			[
+				# The controls edit one mapping slot at a time.
 				Engine.each(
-					item.map(|r| r.layer.mappings.map_with_index(|m, i| { layer: r.index, at: i, mapping: m })),
-					|r| r.at.to_str(),
+					item.map(|r| r.layer.mappings.map_with_index(|m, i| { layer: r.index, at: i, mapping: m })).map(Engine.Rows.by_position),
 					|r| Editor.mapping(r.item()),
 				),
 				Ui.dropdown(
@@ -237,9 +237,9 @@ Editor := [].{
 				{ spacing: 6, align: Fill },
 				[
 					Ui.text("Shader params", { style: Subheadline, weight: Semibold }),
+					# The shader parameters are addressed by slot.
 					Engine.each(
-						Store.cells.editor.signal().map(|e| Editor.params_of(e.draft.shaders).map_with_index(|p, i| { index: i, param: p })),
-						|row| row.index.to_str(),
+						Store.cells.editor.signal().map(|e| Editor.params_of(e.draft.shaders).map_with_index(|p, i| { index: i, param: p })).map(Engine.Rows.by_position),
 						|row| Editor.param(row.item()),
 					),
 					Ui.vstack({ align: Fill }, [Widgets.section(Engine.const("Warp"), || Editor.source_area(Warp))]),

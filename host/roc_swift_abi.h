@@ -73,7 +73,7 @@ _Static_assert(offsetof(EventForHost, cmds) == 0, "EventForHost.cmds offset");
 _Static_assert(offsetof(EventForHost, state) == 24, "EventForHost.state offset");
 _Static_assert(offsetof(EventForHost, work) == 32, "EventForHost.work offset");
 
-typedef EventForHost FilesForHost;
+typedef EventForHost HandlesForHost;
 
 typedef EventForHost InitForHost;
 
@@ -90,8 +90,8 @@ void roc_crashed(const uint8_t *_Nullable bytes, size_t len);
 AskForHost roc_engine_ask(RocBox, RocList, RocList);
 void roc_engine_drop(RocBox, RocList, RocList);
 EventForHost roc_engine_event(RocBox, RocList, RocList, uint32_t, uint32_t, RocList);
-FilesForHost roc_engine_files(RocBox, RocList, RocList, uint32_t, uint32_t, RocList, RocList);
 void roc_engine_forget(RocBox);
+HandlesForHost roc_engine_handles(RocBox, RocList, RocList, uint32_t, uint32_t, RocList, RocList);
 InitForHost roc_engine_init(RocList);
 RocList roc_engine_keys(void);
 RocBox roc_engine_prepare(RocList, RocList);
@@ -133,15 +133,15 @@ static __attribute__((noinline)) bool roc_guarded_roc_engine_event(jmp_buf *_Non
     return true;
 }
 
-static __attribute__((noinline)) bool roc_guarded_roc_engine_files(jmp_buf *_Nonnull jump, FilesForHost *_Nonnull out, RocBox arg0, RocList arg1, RocList arg2, uint32_t arg3, uint32_t arg4, RocList arg5, RocList arg6) {
-    if (_setjmp(*jump) != 0) return false;
-    *out = roc_engine_files(arg0, arg1, arg2, arg3, arg4, arg5, arg6);
-    return true;
-}
-
 static __attribute__((noinline)) bool roc_guarded_roc_engine_forget(jmp_buf *_Nonnull jump, RocBox arg0) {
     if (_setjmp(*jump) != 0) return false;
     roc_engine_forget(arg0);
+    return true;
+}
+
+static __attribute__((noinline)) bool roc_guarded_roc_engine_handles(jmp_buf *_Nonnull jump, HandlesForHost *_Nonnull out, RocBox arg0, RocList arg1, RocList arg2, uint32_t arg3, uint32_t arg4, RocList arg5, RocList arg6) {
+    if (_setjmp(*jump) != 0) return false;
+    *out = roc_engine_handles(arg0, arg1, arg2, arg3, arg4, arg5, arg6);
     return true;
 }
 

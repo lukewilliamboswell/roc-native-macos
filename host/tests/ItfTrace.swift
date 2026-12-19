@@ -199,6 +199,18 @@ enum ReplayModels {
         HandleTableModelTests.model: .replay(HandleTableModelTests.replay),
         TurnQueueModelTests.model: .replay(TurnQueueModelTests.replay),
     ]
+    #if !CORE_TEST
+    private static let hostModels: [String: Model] = [
+        ServiceRequestsModelTests.model: .replay(ServiceRequestsModelTests.replay),
+    ]
+    #endif
+
+    private static func lookup(_ name: String) -> Model? {
+        #if !CORE_TEST
+        if let model = hostModels[name] { return model }
+        #endif
+        return models[name]
+    }
 
     // The worker checkpoints each step over stdout before touching the table.
     // The supervisor retains that context even if Swift exits or traps.
@@ -271,7 +283,7 @@ enum ReplayModels {
         let saved = URL(fileURLWithPath: "models/traces", isDirectory: true)
         for directory in directories {
             let name = directory.lastPathComponent
-            guard let model = models[name], try directory.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true else {
+            guard let model = lookup(name), try directory.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true else {
                 throw ItfProblem("Unknown model trace directory \(directory.path)")
             }
             let generated = try traces(in: directory)

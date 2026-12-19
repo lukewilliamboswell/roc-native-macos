@@ -28,6 +28,7 @@ enum HandleTableTests {
             try check(next == first, "The test must reuse the same slot.")
             try check(RocBoxU64.value(of: next) != stale, "The reused slot issued the same token.")
             try check(table.held(stale, as: .file) == nil, "The old token still resolves.")
+            try check(table.batchFile(stale) == nil, "A batch accepted a stale file token.")
             try check(table.held(RocBoxU64.value(of: next), as: .file) != nil, "The replacement token did not resolve.")
         },
         Case("HandleTableTests.fullAt64") {
@@ -63,9 +64,12 @@ enum HandleTableTests {
             let table = HandleTable()
             let box = try require(table.mint(file, as: .file), "Failed to mint a handle.")
             let token = RocBoxU64.value(of: box)
+            let other = try require(table.mint(file, as: .testOnly), "Failed to mint a non-file handle.")
+            try check(table.batchFile(RocBoxU64.value(of: other)) == nil, "A batch accepted the wrong handle kind.")
             let invalidTokens: [UInt64] = [0, token & ~0xffff, (token & ~0xffff) | 65, token & 0xff_ffff]
             for invalid in invalidTokens {
                 try check(table.held(invalid, as: .file) == nil, "Lookup accepted invalid token \(invalid).")
+                try check(table.batchFile(invalid) == nil, "A batch accepted an invalid file token.")
                 try check(!table.update(invalid, with: file, as: .file), "Update accepted invalid token \(invalid).")
             }
         },
@@ -123,32 +127,53 @@ enum HandleTableTests {
                 let box = elements.load(as: UnsafeMutableRawPointer.self)
                 var answer: [UInt8] = []
                 Wire.putU32(&answer, 1)
-                Wire.putU64(&answer, RocBoxU64.value(of: box))
-                // The Roc answer carries the token after dropping its only box.
+                let token = RocBoxU64.value(of: box)
+                Wire.putU64(&answer, token)
+                // Unboxing the last reference can retire the file before a
+                // hosted call receives the token, even in the same expression.
                 rocDealloc(RocBoxU64.allocation(of: box), RocBoxU64.alignment)
                 rocDealloc(elements - Int(ROC_BOX_U64_LIST_HEADER_BYTES), MemoryLayout<Int>.alignment)
-                return .ownedBytes(answer)
+                let worker = WorkerContext.job("file test").pointee.thread
+                let builder = RocHosted.hostedMint()
+                let copy = RocHosted.hostedMint()
+                defer {
+                    rocDealloc(RocBoxU64.allocation(of: builder), RocBoxU64.alignment)
+                    rocDealloc(RocBoxU64.allocation(of: copy), RocBoxU64.alignment)
+                }
+                let b = RocBoxU64.value(of: builder), to = RocBoxU64.value(of: copy)
+                guard worker.size(token) == 3, worker.read(token, 1, 2) == [2, 3],
+                      worker.read(token, 2, 2) == nil,
+                      worker.open(b, "copy", "", token, 2, 1) == 0,
+                      worker.appendFile(b, token, 0, 2) == 0,
+                      worker.finish(b, to) == 0, let bytes = worker.read(to, 0, 3)
+                else { return .ownedBytes(answer) }
+                return .ownedBytes(answer + bytes)
             }
             roc_test_engine_set_results(stub)
 
             let replied = DispatchSemaphore(value: 0)
-            let expectedFile = file
-            let result = Mutex((deliveredFile: false, drained: false))
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try Data([1, 2, 3]).write(to: url)
+            defer { try? FileManager.default.removeItem(at: url) }
+            let expectedFile = FileEntry(path: url.path, size: 3, name: "input", mime: "")
+            let result = Mutex((deliveredFile: false, copied: false, drained: false))
             let worker = WorkerThread(seq: 0) { worker, reply in
-                if case .answered(_, .done(_, let files, _)) = reply {
+                if case .answered(_, .done(let bytes, let files, _)) = reply {
                     let firstToken: UInt64 = (1 << 24) | (1 << 16) | 1
                     result.withLock {
                         $0.deliveredFile = files.count == 1 && files.first === expectedFile
+                        $0.copied = bytes == [3, 1, 2]
                         $0.drained = worker.table.liveCount == 0 && worker.table.batchFile(firstToken) == nil
                     }
                 }
                 replied.signal()
             }
-            worker.send(.run(JobOrder(id: 1, task: "file", mode: .work, payload: [], files: [file],
+            worker.send(.run(JobOrder(id: 1, task: "file", mode: .work, payload: [], files: [expectedFile],
                                       prepare: [], prepareFiles: [], maxOutput: 0)))
             worker.send(.exit)
             guard replied.wait(timeout: .now() + 5) == .success else { fatal("the worker test did not reply") }
             try check(result.withLock { $0.deliveredFile }, "The worker answer lost its retired file before copying the entry.")
+            try check(result.withLock { $0.copied }, "A worker could not read and copy a file retired during its call.")
             try check(result.withLock { $0.drained }, "The worker answer still held the token after draining.")
         },
         Case("HandleTableTests.drainReleasedOnce") {

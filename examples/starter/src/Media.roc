@@ -17,8 +17,7 @@ import logic.Eq
 ## The drawing surface reads the sound's measurements natively (the
 ## `audio.*` sources); Roc never relays them.
 ##
-## The program declares the session's ports: `src/main.roc`'s
-## `.with_ports(Audio.ports)`.
+## The platform supplies the audio service.
 Media := [].{
 
 	## What the player is doing, as the app shows it.
@@ -112,7 +111,7 @@ Media := [].{
 		Engine.on_post(commands, |sent| sent.map(Audio.send), Engine.ignore({})),
 		Engine.watch(
 			Engine.const({}),
-			|_| [Audio.events({})],
+			|_| [Audio.events()],
 			Engine.react_by(
 				reading,
 				|r, _, answer|

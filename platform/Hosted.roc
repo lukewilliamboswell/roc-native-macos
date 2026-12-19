@@ -1,20 +1,12 @@
 ## The hosted functions a worker task calls (design.md, "Workers"): the
 ## platform's closed vocabulary of synchronous effects on handles. They are
 ## not an app-extensible import table, and apps never call them directly.
-## Only `Effects.roc` imports this module: it hands them to the engine as a
+## Only `Effects.roc` imports this module: it hands them to the worker runtime as a
 ## record of lambdas with each job, and the engine's `File` and `Builder`
-## methods call them through the files and builders that carry it, and
-## decide every verdict from the facts these report. The engine itself
-## never imports them, so it builds as a package (`main-fuzz.roc`) too.
+## methods call them through the files and builders that carry it.
 ##
-## Each one is bound in the platform root (`main.roc`) and served by both
-## hosts: the Wasm host (`host/host.zig`) performs it through an import of
-## the worker script, which owns the browser objects behind the tokens, and
-## the native spec host (`host/spec.zig`) performs it in a job's child
-## process against the files a spec declares. Both
-## hosts refuse every one of them outside a job (a task's `run!`, or a
-## preparation's `prepare!`), with a classified contract error: page code
-## is pure and cannot call them. The `append!`, `append_file!` and
+## The platform root binds these functions to the Swift host. A worker
+## may call them while running a task or a preparation. The `append!`, `append_file!` and
 ## `finish!` statuses are 0 done, 1 over the job's output bound (`append!`
 ## only), 2 not an open builder, and 3 a builder the call that opened it
 ## has left behind.
@@ -25,7 +17,7 @@
 Hosted := [].{
 
 	## The `len` bytes at `start` of the file behind `token`: exactly `len`
-	## bytes, or none when the browser can no longer read the file. The list
+	## bytes, or an empty list when the host can no longer read the file. The list
 	## is fresh and owned by Roc.
 	read! : U64, U64, U64 => List(U8)
 

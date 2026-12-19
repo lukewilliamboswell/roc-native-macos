@@ -1,0 +1,16 @@
+(test "progress"
+  (steps
+    (fill (text-field) "https://example.com/")
+    (mark-metrics)
+    (click (button "Fetch"))
+    (expect-metric-delta effects_issued 1)
+    (stub-http "ok" :status 200 :body "Hello")
+    (http-progress 1 download 2 unknown)
+    (expect-visible (text "Fetching #1: 2 bytes"))
+    (expect-pending-effects 1)
+    (http-progress 1 download 4 5)
+    (expect-visible (text "Fetching #1: 4 bytes of 5 bytes"))
+    (expect-metric-delta effects_progress 2)
+    (run-effect 1)
+    (expect-visible (text "Hello"))
+    (expect-pending-effects 0)))

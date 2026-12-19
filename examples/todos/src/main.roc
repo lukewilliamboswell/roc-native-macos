@@ -94,7 +94,7 @@ view = || {
 			),
 
 			## Every change to the table after mount is saved.
-			Engine.watch_changes(todos.map(encode), |text| [Engine.command(StorageSet("todos", text))], Engine.ignore({})),
+			Engine.watch_changes(todos.map(encode), |text| [Engine.command(Engine.storage_set(Local, { key: "todos", value: text }))], Engine.ignore({})),
 			Ui.form(
 				{ on_submit: Engine.handle_by(adding(), |at, _| added(at)), align: Fill },
 				[
@@ -214,16 +214,16 @@ added = |{ title, next }|
 		]
 	}
 
-plan : [All, Open, Done] -> Engine.QueryPlan(U64, Todo, (U64, U64))
+plan : [All, Open, Done] -> Engine.QueryPlan(U64, Todo, U64)
 plan = |showing|
-	Engine.sort_by({
+	{
 		keep: |_, todo| match showing {
 			All => Bool.True
 			Open => !todo.done
 			Done => todo.done
 		},
 		sort: |key, _| key,
-	})
+	}
 
 remaining : Table(U64, Todo) -> Str
 remaining = |table|

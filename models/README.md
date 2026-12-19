@@ -1,6 +1,6 @@
 # Host state machine models
 
-Each Quint model describes one Swift type. Run the models and replay their
+Each Quint model describes a Swift host state machine. Run the models and replay their
 traces with `blueprint run test-models` after `npm ci --prefix models`.
 
 See [Model the host's state machines](../docs/checking.adoc#model-the-hosts-state-machines)

@@ -14,20 +14,18 @@ none of it; xref:ui.adoc#builders[the Ui reference] is theirs.
 ....
 flowchart TB
     App["app (Roc)"] -- "Ui / Engine" --> Engine["engine: roc-signals package, pure Roc"]
-    Engine -- "command stream (roc-signals wire protocol 23)" --> Host["Swift host: host/app/Host.swift"]
+    Engine -- "command stream (roc-signals wire protocol 26)" --> Host["Swift host: host/app/Host.swift"]
     Host --> Window["WindowHost: one per AppKit window"]
     Window --> Views["AppKit views"]
     Host -- "AppKit events, effect results: one engine turn each" --> Engine
 ....
 
-Engine:: roc-signals 0.8.0-rc2's standalone engine package, which
-`platform/main.roc` names as `engine`. `platform/Engine.roc`, `Layout.roc`,
-`Wire.roc` and `Worker.roc` are generated facades that re-expose the
-package's modules of the same names, since a platform cannot expose a
-package's module itself (xref:contributing.adoc#engine-package[The engine
-package]). The worker layer's platform side, `Files`, `Hosted` and
-`Effects`, is this platform's: it binds the job effects to the
-`roc_task_*` hosted functions.
+Engine:: `platform/main.roc` names the roc-signals 0.10.0 engine package
+as `engine`. It owns signals, turns and the protocol for issuing requests
+and commands. The platform supplies the services and their payloads.
+`Engine.roc` and `Layout.roc` are generated facades. `Wire.roc` and
+`Worker.roc` are maintained in the platform alongside the service modules
+(xref:contributing.adoc#engine-package[Updating the engine package]).
 
 Dates:: The platform and the packages fixture both name roc-time 0.6.1
 as `time`. `platform/Ui.roc` imports `time.GregorianDate` and tests it
@@ -35,18 +33,14 @@ with the engine table. A table can carry its `GregorianDate` directly as the que
 and the row value. The test-only `DateProbe` also requires this specific
 type at its boundary, so a different date type cannot pass the check.
 
-Platform root:: `platform/main.roc` is a trimmed copy of roc-signals' root,
-built on the package's `EngineHost`.
-It provides `roc_engine_keys`, `roc_engine_init`, `roc_engine_event`,
-`roc_engine_files` (a files-kind event, copied as is), `roc_engine_drop` and
-`roc_engine_version` for the page's instance, and `roc_engine_work`,
-`roc_engine_prepare`, `roc_engine_ask` and `roc_engine_forget` for worker
-instances (xref:architecture-services.adoc#workers[Workers]), with the `roc_task_*`
-hosted functions a job calls. It has no crypto, and its ports are the ones
-`platform/Audio.roc` declares (xref:architecture-services.adoc#ports[Ports]).
-`roc_engine_keys` returns the engine's declarations without roc-signals'
-section 12 (protocol facts): that CBOR item needs the cbor package and
-`ProtocolFacts`, and this host binds no roles from it.
+Platform root:: `platform/main.roc` binds `ProgramCore.driver` to the page
+entry points `roc_engine_version`, `roc_engine_keys`, `roc_engine_init`,
+`roc_engine_event`, `roc_engine_handles` and `roc_engine_drop`. A listener
+or service answer carrying handles supplies a byte record and an ordered
+list of boxes to `roc_engine_handles`. `WorkerRuntime` runs tasks through
+`roc_engine_work`, `roc_engine_prepare`, `roc_engine_ask` and
+`roc_engine_forget`. Workers call the `roc_task_*` hosted functions
+(xref:architecture-services.adoc#workers[Workers]).
 
 `Ui.roc`:: The native vocabulary apps use. Each builder is a plain
 `Engine.element` with a native element name (`ui-vstack`, `ui-button`,
@@ -55,21 +49,12 @@ plain attributes (`value`, `checked`, `enabled`), and its look as one
 attribute per prop (xref:architecture-views.adoc#looks[Looks]); the engine only
 allows its `value`/`checked` _props_ on HTML inputs.
 
-Swift host (`host/`):: Decodes the subset of the command stream the
-vocabulary produces:
-+
-* element, text and comment creation; attributes; listeners; text updates;
-* move, remove and clear;
-* row templates (`TEMPLATE`/`INST`) and their holes;
-* `FX` timers and intervals, and `CANCEL`;
-* `FX` HTTP (kind 1) through `URLSession`, with timeouts, cancellation and
-  transfer progress (see xref:architecture.adoc#effects-and-threads[Effects and threads]);
-* local storage, via `UserDefaults`, and session storage, in memory for the
-  life of the process;
-* files: handles, reads (`FX` 11), digests (13), URLs (14) and `SAVE` (see
-  xref:architecture-services.adoc#files[Files]);
-* ports: `PORT` commands and `FX` subscriptions (kind 10), served by native
-  services (xref:architecture-services.adoc#ports[Ports]).
+Swift host (`host/`):: Creates, moves and removes nodes, applies text and
+attributes, installs listeners and fills row templates. Service handlers
+implement timers, HTTP, local and session storage, files, workers,
+environment snapshots and audio. See
+xref:architecture.adoc#effects-and-threads[Effects and threads] for the
+wire format and cancellation rules.
 +
 One `Host` owns the page engine, node tree, event queue, effects and handle
 table. Each `WindowHost` owns a native window, its attached page and
@@ -98,7 +83,7 @@ error, not a silent skip.
 | `host/core/` | The wire reader and writer, keymaps and key tables, boot declarations, HTTP requests and failures, spec step parsing, `TurnQueue`, handle tables, worker preparation keys and startup settings.
 | `host/window/` | `WindowHost`, AppKit views, frame layout, hover and key handling.
 | `host/elements/` | Native element implementations, starting with lists and assets.
-| `host/effects/` | Effect dispatch, HTTP, files and ports.
+| `host/effects/` | Service dispatch, HTTP, files, storage and timers.
 | `host/workers/` | Worker instances, their pool and hosted effects.
 | `host/zig/` | The coroutine runtime, its zio dependency and the `zl.h` C interface.
 | `host/drawing/` | Drawing surfaces, Metal rendering, shaders and surface sources.
@@ -271,9 +256,14 @@ empty until "Let a worker job wait without holding a pool slot" fills it.
 
 == Boot and lifecycle
 
-Before mount the host reads the program's declarations (`roc_engine_keys`:
-storage keys, media queries, zone span, startup profile) and sends real boot
-facts (`host/app/Boot.swift`, design.md Appendix B "Boot"):
+Before mount, `roc_engine_keys` returns the declarations for the program.
+`ProgramCore` attaches sections 2 (local keys), 6 (media queries),
+10 (zone span) and 11 (session keys) with `EngineHost.with_declaration`.
+The engine supplies startup section 14. `host/core/Declarations.swift`
+decodes those sections once and checks their order. A declaration says
+what to collect. The corresponding boot facts come from `host/app/Boot.swift`.
+The engine reserves boot sections 13 and 14 for mounting and startup.
+`Engine.environment({})` samples the other facts again without remounting.
 
 [cols="1,3",options="header"]
 |===
@@ -316,6 +306,50 @@ step. The tool judges the observations against the spec.
 [#effects-and-threads]
 == Effects and threads
 
+Protocol 26 uses two service opcodes. Integers are little-endian. An
+envelope consists of a `u32` handle count, that many `u64` tokens, a
+`u32` byte count and exactly that many payload bytes.
+
+* `SERVICE_FX` (32) carries a `u32` request id, a `u16` service kind, a
+  `u32` progress period in milliseconds and the envelope.
+* `SERVICE_CMD` (33) carries a `u16` kind and the envelope. It runs while
+  applying the batch and has no answer.
+* `CANCEL` (14) closes the current use of the given `u32` request id.
+  The host rejects obsolete opcodes 13, 15, 16, 17, 19, 20 and 27.
+
+An answer on the effect node uses the request id as its handler. Its
+12-byte header is `32:u8 terminal:u8 tag:u16 nhandles:u32 length:u32`.
+The body follows the header. Handles travel separately, in the order the
+decoder consumes them. `terminal` is 0 for an update and 1 for the last
+frame. Only subscriptions and requests with progress enabled can send
+updates. A terminal frame closes the request before Roc can reuse its id.
+
+`ServiceTable` pairs each id with a sequence number. A delayed answer
+must still belong to that use of the id when it reaches the main actor
+and when its turn begins. Cancellation and teardown remove queued
+answers and release any handles Roc has yet to receive. The same check
+applies to storage reads posted for the next main-actor task.
+
+[mermaid]
+....
+sequenceDiagram
+    participant Page as Page engine
+    participant Host as Host on the main actor
+    participant HTTP as URLSession delegate queue
+    Page->>Host: SERVICE_FX id 7
+    Host->>HTTP: Start transfer A
+    HTTP-->>Host: Progress for A
+    Host->>Page: Update, terminal 0
+    HTTP-->>HTTP: Post completion for A
+    Page->>Host: CANCEL 7
+    Page->>Host: SERVICE_FX id 7
+    Host->>HTTP: Start transfer B
+    HTTP-->>Host: Deliver queued completion for A
+    Host->>Host: Discard A, id 7 now belongs to B
+    HTTP-->>Host: Completion for B
+    Host->>Page: Answer, terminal 1
+....
+
 Swift 6 checks the page's threading model at compile time. Its runtime also
 checks entry from Objective-C, where a selector or delegate callback can reach
 Swift without going through the Swift compiler.
@@ -346,9 +380,9 @@ flowchart LR
   can both reach the host during a batch. Layout runs after command
   application and can synchronously dispatch an event.
 . *Waiting happens at the edges.* URLSession delegates run on a private
-  serial queue and use `DispatchQueue.main.async` to hand encoded progress
-  or results to the main actor. File services and worker replies still
-  use this hop. A callback that fires on the main run loop uses
+  serial queue and use `MainActorFIFO` to deliver progress and results
+  in order. Worker replies use the same queue. File completions use
+  `DispatchQueue.main.async`. A callback on the main run loop uses
   `MainActor.assumeIsolated` when the SDK declares it `@Sendable`. Put
   delegates delivered on a background XPC queue, such as a
   `UNUserNotificationCenterDelegate`, on a nonisolated helper.
@@ -359,8 +393,8 @@ flowchart LR
   owns the view, even if a reload reused the window.
 . *Ordered callbacks share a queue.* Separate tasks can inherit different
   priorities. Their creation order does not guarantee delivery order.
-  `MainActorFIFO` appends startup opportunities, list and shader events
-  and Metal timing callbacks under a mutex. One scheduled task takes the
+  `MainActorFIFO` appends startup opportunities, service answers,
+  list and shader events and Metal timing callbacks under a mutex. One scheduled task takes the
   pending batch and releases the mutex before invoking any callback. Jobs
   posted during delivery wait for a later batch, even if a callback runs
   a nested event loop. A delivered event still enters `TurnQueue` through

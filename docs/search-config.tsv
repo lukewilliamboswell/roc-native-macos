@@ -61,29 +61,30 @@ term	api	drawing canvas	Ui/#Ui.surface	Ui.surface
 term	api	foreground layer	Ui/#Ui.overlay	Ui.overlay
 term	api	separator line	Ui/#Ui.divider	Ui.divider
 term	api	flexible space	Ui/#Ui.spacer	Ui.spacer
-term	api	typed effect protocol	Engine/#Engine.ask_of	Engine.ask_of
-term	api	unwrapped effect result	Engine/#Engine.raw	Engine.raw
+term	api	typed effect request	Engine/#Engine.Ask	Engine.Ask
+term	api	nonzero duration	Engine/#Engine.Milliseconds	Engine.Milliseconds
+term	api	keyed list	Engine/#Engine.Rows	Engine.Rows
+term	api	filter and sort rows	Engine/#Engine.QueryPlan	Engine.QueryPlan
 term	api	fire and forget effect	Engine/#Engine.command	Engine.command
 term	api	HTTP success body	Engine/#Engine.http_body	Engine.http_body
-term	api	browser environment facts (browser only)	Engine/#Engine.environment	Engine.environment
+term	api	refresh environment facts	Engine/#Engine.environment	Engine.environment
 term	api	platform facts	Engine/#Engine.Boot	Engine.Boot
 term	api	one-shot delay	Engine/#Engine.timer	Engine.timer
 term	api	repeating timer	Engine/#Engine.interval	Engine.interval
 term	api	follow-up turn	Engine/#Engine.again	Engine.again
-term	api	browser media query (browser only)	Engine/#Engine.media_changes	Engine.media_changes
-term	api	browser history traversal (browser only)	Engine/#Engine.popstate	Engine.popstate
+term	api	declared media query	Engine/#Engine.media_changes	Engine.media_changes
 term	api	read persistent preference	Engine/#Engine.storage_get	Engine.storage_get
 term	api	read session storage	Engine/#Engine.session_get	Engine.session_get
-term	api	browser storage notification (browser only)	Engine/#Engine.storage_changes	Engine.storage_changes
-term	api	browser storage error (browser only)	Engine/#Engine.storage_write_failures	Engine.storage_write_failures
-term	api	browser connectivity (browser only)	Engine/#Engine.online_changes	Engine.online_changes
-term	api	browser visibility (browser only)	Engine/#Engine.visibility_changes	Engine.visibility_changes
-term	api	file URL	Engine/#Engine.object_url	Engine.object_url
-term	api	file digest	Engine/#Engine.sha256	Engine.sha256
-term	api	binary file contents	Engine/#Engine.read_bytes	Engine.read_bytes
-term	api	plain text file contents	Engine/#Engine.read_utf8	Engine.read_utf8
-term	api	browser file upload (browser only)	Engine/#Engine.upload	Engine.upload
-term	api	browser file download (browser only)	Engine/#Engine.fetch	Engine.fetch
+term	api	write local or session data	Engine/#Engine.storage_set	Engine.storage_set
+term	api	remove stored value	Engine/#Engine.storage_remove	Engine.storage_remove
+term	api	file URL	Engine/#Engine.File	Engine.File
+term	api	file digest	Engine/#Engine.File	Engine.File
+term	api	binary file contents	Engine/#Engine.File	Engine.File
+term	api	plain text file contents	Engine/#Engine.File	Engine.File
+term	api	audio playback	Audio/#Audio.send	Audio.send
+term	api	audio events	Audio/#Audio.events	Audio.events
+term	api	audio status	Audio/#Audio.status	Audio.status
+term	api	audio measurements	Audio/#Audio.analysis	Audio.analysis
 term	api	network request	Engine/#Engine.http	Engine.http
 term	api	file handle	Engine/#Engine.File	Engine.File
 term	api	append to output file	Engine/#Engine.Builder	Engine.Builder

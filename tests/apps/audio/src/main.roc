@@ -12,7 +12,7 @@ import pf.Ui
 ## outside it, which is refused. The host plays and
 ## measures the file (`Audio`); the app keeps only the controls' state.
 main : Engine.Program(_)
-main = Engine.program_store({}, |_boot| store, |_boot| view()).with_ports(Audio.ports)
+main = Engine.program_store({}, |_boot| store, |_boot| view())
 
 ## Where playback stood when the host last said.
 idle : Audio.Status
@@ -126,7 +126,7 @@ view = || {
 			# The commands each press posted, sent in order.
 			Engine.on_post(cells.outbox.signal(), |commands| commands.map(Audio.send), Engine.ignore({})),
 			# What happened, and where playback stands, for the window's life.
-			Engine.watch(Engine.const({}), |_| [Audio.events({})], Engine.react_by(cells.ended.signal(), happened)),
+			Engine.watch(Engine.const({}), |_| [Audio.events()], Engine.react_by(cells.ended.signal(), happened)),
 			Engine.watch(
 				Engine.const({}),
 				|_| [Audio.status({ every_ms: 200 })],
@@ -240,7 +240,7 @@ sample = |track, path| [cells.track.set(track), cells.name.set(path), cells.even
 seeked : Str -> List(Engine.Write(_))
 seeked = |typed| send([Seek((I64.from_str(typed) ?? 0).max(0).to_u64_wrap())])
 
-happened : U64, {}, Try(Audio.Event, Audio.PortError) -> List(Engine.Write(_))
+happened : U64, {}, Try(Audio.Event, Audio.AudioError) -> List(Engine.Write(_))
 happened = |ended, _, result|
 	match result {
 		Ok(Loaded(l)) => [cells.event.set("Loaded: ${clock(l.duration_ms)}, ${l.sample_rate.to_str()} Hz, ${l.channels.to_str()} channel${if (l.channels == 1) "" else "s"}")]

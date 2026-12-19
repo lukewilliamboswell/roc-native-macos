@@ -8,12 +8,12 @@ enum HostSplitTests {
     }
 
     private final class SendDuringBatch: ServiceHandler {
-        let kinds: [UInt8] = [91]
+        let kinds: [UInt16] = [91]
         private weak var host: Host?
 
         init(_ host: Host) { self.host = host }
 
-        func start(id: UInt32, kind: UInt8, _ r: inout Reader) {
+        func start(id: UInt32, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
             let event = HostSplitTests.fromBatch
             host?.send(event.node, event.handler, event.payload)
         }
@@ -70,8 +70,8 @@ enum HostSplitTests {
     }
 
     private static func withMountCallback(in window: NSWindow? = nil, _ test: (Host) throws -> Void) throws {
-        // An ordinary native FX callback during mount, then STARTUP_ACK.
-        var stub = mountStub(batch: [0, 13, 1, 0, 0, 0, 91, 29])
+        // An ordinary native service callback during mount, then STARTUP_ACK.
+        var stub = mountStub(batch: [0] + ServiceTableTests.effect(1, kind: 91) + [29])
         stub.eventCall = { node, handler, payload in
             MainActor.assumeIsolated {
                 HostSplitTests.events.append(QueuedEvent(node: node, handler: handler, payload: payload.bytes))
@@ -92,10 +92,9 @@ enum HostSplitTests {
     }
 
     static func mountStub(batch: [UInt8] = [], state: RocBox? = UnsafeMutableRawPointer(bitPattern: 1)) -> EngineStubResults {
-        // The six required declaration sections, with no requested facts.
+        // The five required declaration sections, with no requested facts.
         let keys: [UInt8] = [
             2, 4, 0, 0, 0, 0, 0, 0, 0,
-            5, 4, 0, 0, 0, 0, 0, 0, 0,
             6, 4, 0, 0, 0, 0, 0, 0, 0,
             10, 2, 0, 0, 0, 0, 0,
             11, 4, 0, 0, 0, 0, 0, 0, 0,
@@ -103,15 +102,22 @@ enum HostSplitTests {
         ]
         var stub = EngineStubResults()
         stub.keys = .ownedBytes(keys)
-        stub.version = 23
+        stub.version = 26
         stub.`init` = InitForHost(cmds: .ownedBytes(batch), state: state, work: .empty)
         stub.event = EventForHost(cmds: .empty, state: state, work: .empty)
+        stub.handles = HandlesForHost(cmds: .empty, state: state, work: .empty)
         return stub
     }
 
     static let cases = [
+        Case("HostSplitTests.rejectsLegacyProtocol", fatalMessage: "engine speaks protocol 23, this host speaks 26") {
+            var stub = mountStub()
+            stub.version = 23
+            roc_test_engine_set_results(stub)
+            makeHost().start()
+        },
         Case("HostSplitTests.mountBatchDumpsWindow") {
-            // Protocol 23: element 1 under the root, followed by its text.
+            // Protocol 26: element 1 under the root, followed by its text.
             var batch: [UInt8] = [0, 8]
             for id: UInt32 in [1, 0, 0] { Wire.putU32(&batch, id) }
             batch.append(0)

@@ -183,9 +183,9 @@ Player := [].{
 					{ fill: TextBackground, border: Line({ color: Separator, width: 1 }), radius: 12, padding: All(4), width: Fill },
 					Ui.scroll(
 						{ opening_height: 190, height: Fixed(190), spacing: 2 },
+						# Keep the first preset if imported library data repeats an id.
 						Engine.each(
-							items,
-							|row| row.id,
+							items.map(|all| Engine.Rows.distinct(all, |row| row.id)),
 							|row| {
 								item = row.item()
 								Ui.hstack(
@@ -268,12 +268,12 @@ Player := [].{
 		[
 			Engine.watch_changes(
 				Store.cells.mine.signal().map(Library.to_storage),
-				|text| [Engine.command(StorageSet(Store.presets_key, text))],
+				|text| [Engine.command(Engine.storage_set(Local, { key: Store.presets_key, value: text }))],
 				Engine.ignore({}),
 			),
 			Engine.watch_changes(
 				{ lyrics: Store.cells.lyrics_on.signal(), lyric_size: Store.cells.lyric_size.signal(), chosen: Store.cells.chosen.signal(), volume: Store.cells.volume.signal(), eq: Store.cells.eq.signal(), offsets: Store.cells.offsets.signal() }.Signal.map(|s| Prefs.encode(Store.prefs(s))),
-				|text| [Engine.command(StorageSet(Store.prefs_key, text))],
+				|text| [Engine.command(Engine.storage_set(Local, { key: Store.prefs_key, value: text }))],
 				Engine.ignore({}),
 			),
 		]

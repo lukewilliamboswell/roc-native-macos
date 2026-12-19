@@ -13,7 +13,7 @@ store = Engine.store(
 	{
 		running: Engine.cell(Bool.False),
 		elapsed_ms: Engine.cell(0.I64),
-		last_tick: Engine.cell(0.I64),
+		last_tick: Engine.cell(Waiting),
 		laps: Engine.cell([]),
 	}.Engine.Cells,
 )
@@ -34,7 +34,7 @@ view = || {
 			Ui.hstack(
 				{ spacing: 12, distribution: FillEqually, width: Fill },
 				[
-					Ui.button("Reset", { on_press: Engine.handle(|_| [cells.running.set(Bool.False), cells.elapsed_ms.set(0), cells.last_tick.set(0), cells.laps.set([])]), size: Large, width: AtLeast(84) }),
+					Ui.button("Reset", { on_press: Engine.handle(|_| [cells.running.set(Bool.False), cells.elapsed_ms.set(0), cells.last_tick.set(Waiting), cells.laps.set([])]), size: Large, width: AtLeast(84) }),
 					Ui.button("Lap", { on_press: Engine.handle_by(cells.elapsed_ms.signal(), |at, _| [cells.laps.update(|held| held.append(at))]), enabled: running, size: Large, width: AtLeast(84) }),
 
 					## The prominent button: Return starts and stops the watch.
@@ -67,7 +67,8 @@ view = || {
 								],
 							),
 						),
-						Engine.each(laps.map(splits), |lap| lap.number.to_str(), |row| lap_row(row.item())),
+						# Lap numbers increase by one until reset.
+						Engine.each(laps.map(|times| Engine.Rows.distinct(splits(times), |lap| lap.number.to_str())), |row| lap_row(row.item())),
 					],
 				),
 			),
@@ -138,16 +139,16 @@ splits = |times| {
 
 ## Starting forgets the last tick, so the first tick after it only sets it.
 toggled : Bool -> List(Engine.Write(_))
-toggled = |on| [cells.running.set(!on), cells.last_tick.set(0)]
+toggled = |on| [cells.running.set(!on), cells.last_tick.set(Waiting)]
 
-## A tick adds the time since the previous one; the first tick after a
-## start only records when it came.
-ticked : I64, Bool, Try(I64, _) -> List(Engine.Write(_))
+## The first tick after a start only records its time. A tick at the
+## Unix epoch is a valid sample, including on a spec's virtual clock.
+ticked : [Waiting, At(I64)], Bool, Try(I64, _) -> List(Engine.Write(_))
 ticked = |last, _, result|
-	match result {
-		Ok(at_ms) if last == 0 => [cells.last_tick.set(at_ms)]
-		Ok(at_ms) => [cells.last_tick.set(at_ms), cells.elapsed_ms.update(|elapsed| elapsed + at_ms - last)]
-		_ => []
+	match (last, result) {
+		(Waiting, Ok(at_ms)) => [cells.last_tick.set(At(at_ms))]
+		(At(previous), Ok(at_ms)) => [cells.last_tick.set(At(at_ms)), cells.elapsed_ms.update(|elapsed| elapsed + at_ms - previous)]
+		(_, Err(_)) => []
 	}
 
 ## `m:ss.cc`

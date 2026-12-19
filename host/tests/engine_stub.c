@@ -57,9 +57,11 @@ EventForHost roc_engine_event(RocBox state, RocList commands, RocList work,
     return current.event;
 }
 
-FilesForHost roc_engine_files(RocBox state, RocList commands, RocList work,
+HandlesForHost roc_engine_handles(RocBox state, RocList commands, RocList work,
                               uint32_t node, uint32_t handler, RocList record_bytes, RocList handles) {
-    return record(ROC_TEST_FILES).files;
+    EngineStubResults current = record(ROC_TEST_HANDLES);
+    if (current.handlesCall) current.handlesCall(node, handler, record_bytes, handles);
+    return current.handles;
 }
 
 void roc_engine_forget(RocBox held) {
@@ -87,6 +89,12 @@ uint32_t roc_engine_version(void) {
 RocList roc_engine_work(RocList job, RocList handles) {
     EngineStubResults current = record(ROC_TEST_WORK);
     return current.workCall ? current.workCall(job, handles) : current.work;
+}
+
+RocList roc_test_worker_internal_fault(RocList job, RocList handles) {
+    static const uint8_t message[] = "internal: test worker invariant";
+    roc_crashed(message, sizeof(message) - 1);
+    return (RocList){0};
 }
 
 // The Swift test owns one counter per coroutine and reads it only after

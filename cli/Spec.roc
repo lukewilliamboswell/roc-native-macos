@@ -71,6 +71,7 @@ Spec := [].{
 		ExpectWorkers(List({ field : Str, count : I64 })),
 		StubHttp({ url : Str, status : I64, body : Str, headers : List((Str, Str)) }),
 		FailHttp({ kind : Str, detail : Str }),
+		HttpProgress({ number : I64, direction : Str, bytes : I64, total : Str }),
 		RunEffect(I64),
 		TickInterval(I64),
 		FireTimer(I64),
@@ -488,7 +489,7 @@ Spec := [].{
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "fill", "submit", "toggle", "select", "hover", "choose", "press", "files", "drop", "move", "leave", "sweep", "scroll", "phase", "stats", "window", "wait", "reload", "expect-dump", "expect-tree", "expect-visible", "expect-absent", "expect-text", "expect-checked", "expect-disabled", "expect-workers", "stub-http", "fail-http", "run-effect", "tick-interval", "fire-timer", "advance-time", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "mark-metrics", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "slide", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "fill", "submit", "toggle", "select", "hover", "choose", "press", "files", "drop", "move", "leave", "sweep", "scroll", "phase", "stats", "window", "wait", "reload", "expect-dump", "expect-tree", "expect-visible", "expect-absent", "expect-text", "expect-checked", "expect-disabled", "expect-workers", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "mark-metrics", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "slide", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -559,7 +560,6 @@ Spec := [].{
 		{ name: "set_checked", counters: [20] },
 		{ name: "bind_event", counters: [11] },
 		{ name: "registrations_released", counters: [43] },
-		{ name: "set_metadata", counters: [17] },
 		{ name: "patches_emitted", counters: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 41, 42, 48] },
 		{ name: "derived_calls_into_roc", counters: [21] },
 		{ name: "scopes_created", counters: [25] },
@@ -568,6 +568,7 @@ Spec := [].{
 		{ name: "each_key_hashes", counters: [28] },
 		{ name: "each_key_compares", counters: [29] },
 		{ name: "turns", counters: [30] },
+		{ name: "service_commands", counters: [40] },
 		{ name: "effects_issued", counters: [32] },
 		{ name: "effects_delivered", counters: [33] },
 		{ name: "effects_stale", counters: [34] },
@@ -882,6 +883,9 @@ step_form = |form, number| {
 		("fail-http", [Text(_, _), Sym(":kind", _), Sym(kind, _)]) if kind == "timeout" => FailHttp({ kind, detail: "" })
 		("fail-http", [Text(_, _), Sym(":kind", _), Sym(kind, _), Sym(":detail", _), Text(detail, _)]) if kind == "network" => FailHttp({ kind, detail })
 		("fail-http", _) => return usage("(fail-http \"label\" :kind network :detail \"message\") or (fail-http \"label\" :kind timeout)")
+		("http-progress", [Int(n, _), Sym(direction, _), Int(bytes, _), Int(total, _)]) if n >= 1 and (direction == "download" or direction == "upload") and bytes >= 0 and total >= 0 => HttpProgress({ number: n, direction, bytes, total: total.to_str() })
+		("http-progress", [Int(n, _), Sym(direction, _), Int(bytes, _), Sym("unknown", _)]) if n >= 1 and (direction == "download" or direction == "upload") and bytes >= 0 => HttpProgress({ number: n, direction, bytes, total: "unknown" })
+		("http-progress", _) => return usage("(http-progress N download|upload BYTES TOTAL|unknown), counting effects from 1 and bytes from 0")
 		("run-effect", [Int(n, _)]) if n >= 1 => RunEffect(n)
 		("run-effect", _) => return usage("(run-effect N), N counting the effects the app issued from 1")
 		("tick-interval", [Int(ms, _)]) if ms >= 1 => TickInterval(ms)
@@ -1211,6 +1215,7 @@ lowered = |op|
 		ExpectWorkers(_) => ["workers"]
 		StubHttp({ url, status, body, headers }) => ["stub-http", url, status.to_str(), body, headers.len().to_str()].concat(headers.join_map(|(n, v)| [n, v]))
 		FailHttp({ kind, detail }) => ["fail-http", kind, detail]
+		HttpProgress({ number, direction, bytes, total }) => ["http-progress", number.to_str(), direction, bytes.to_str(), total]
 		RunEffect(n) => ["run-effect", n.to_str()]
 		TickInterval(ms) => ["tick-interval", ms.to_str()]
 		FireTimer(ms) => ["fire-timer", ms.to_str()]
@@ -1973,6 +1978,16 @@ fetch =
 expect
 	Spec.parse(fetch).map_ok(Spec.lower)
 		== Ok("roc-spec 1\n0\ttime\t1000\n1\tclick\t1\tbutton\tFetch\n2\teffects\n3\tstub-http\t\t200\thi\t1\tcontent-type\ttext/plain\n4\trun-effect\t1\n5\teffects\n")
+
+## Progress uses the issued request number and does not consume a staged answer.
+expect
+	Spec.parse("(test \"x\" (steps (http-progress 2 upload 0 unknown) (http-progress 2 download 10 20)))").map_ok(Spec.lower)
+		== Ok("roc-spec 1\n0\ttime\t0\n1\thttp-progress\t2\tupload\t0\tunknown\n2\thttp-progress\t2\tdownload\t10\t20\n")
+
+expect ["0 upload 10 20", "1 up 10 20", "1 download -1 unknown", "1 upload 1 -1", "1 download 0 missing"].all(|args| Spec.parse("(test \"x\" (steps (http-progress ${args})))").is_err())
+
+expect Spec.parse("(test \"x\" (steps (expect-metric-delta service_commands 1)))").is_ok()
+expect Spec.parse("(test \"x\" (steps (expect-metric-delta set_metadata 1)))").is_err()
 
 ## Metrics are measured from the mark before them.
 expect {

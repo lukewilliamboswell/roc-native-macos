@@ -61,12 +61,6 @@ run! = |args| {
 
 	sanitizers = Build.host_test_sanitizers(mode, chosen)
 	match mode {
-		TraceDir(_) => {
-			for sanitizer in sanitizers {
-				core_test!(target, mode, sanitizer)?
-			}
-			return Ok({})
-		}
 		RunAll => core_test!(target, mode, sanitizers.first() ?? Plain)?
 		_ => {}
 	}

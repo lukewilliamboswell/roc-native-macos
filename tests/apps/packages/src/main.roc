@@ -41,6 +41,6 @@ row : State(ctx, GregorianDate) -> Elem(ctx)
 row = |date| Ui.text(date.signal().map(GregorianDate.to_text), {})
 
 ## A date is also the query key. The platform compares dates directly.
-plan : GregorianDate -> Engine.QueryPlan(U64, GregorianDate, (U64, U64))
+plan : GregorianDate -> Engine.QueryPlan(U64, GregorianDate, U64)
 plan = |start|
-	Engine.sort_by({ keep: |_, date| date.order_relative_to(start) != Before, sort: |key, _| key })
+	{ keep: |_, date| date.order_relative_to(start) != Before, sort: |key, _| key }

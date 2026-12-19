@@ -1,0 +1,305 @@
+app [target] {
+	engine: "https://github.com/lukewilliamboswell/roc-signals/releases/download/0.10.0/engine-DEgjeYswFwzf74NtPnnwgoTVc2rToDkrsjxUhHRS5nAF.tar.zst",
+	pf: "../../../build/star/platform/test.roc",
+	star: platform "https://github.com/lukewilliamboswell/roc-star/releases/download/0.10.0/HvZo5etN2kJru2755g1baLos2sRtLGWk4YAsX8k6Lokp.tar.zst",
+}
+
+import engine.EngineHost
+import pf.Boot
+import pf.Engine
+import pf.FileInternal
+import pf.FileWire
+import pf.HandleWire
+import pf.ServiceWire
+import pf.Wire
+import pf.WorkerRuntime
+import star.Fuzz
+import star.Star
+
+target = Star.suite([
+	Fuzz.target_with({
+		name: "boot-facts",
+		generator: boot_cases,
+		test: |case| check(boot_facts(case), "Boot facts or their wire validation changed"),
+		show: Str.inspect,
+		examples: [Fuzz.example({ name: "signed-facts-and-truncated-frame", revision: "1", make: || boot_example })],
+	}),
+	Fuzz.target_with({
+		name: "wire-strings",
+		generator: wire_cases,
+		test: |case| check(wire_strings(case), "A length-prefixed string decoded incorrectly"),
+		show: Str.inspect,
+		examples: [Fuzz.example({ name: "unicode-at-offset", revision: "1", make: || wire_example })],
+	}),
+	Fuzz.target_with({
+		name: "http-answers",
+		generator: http_cases,
+		test: |case| check(http_answers(case), "An HTTP answer did not match its frame"),
+		show: Str.inspect,
+		examples: [Fuzz.example({ name: "repeated-headers-and-truncated-head", revision: "1", make: || http_example })],
+	}),
+	Fuzz.target_with({
+		name: "worker-outcomes",
+		generator: Fuzz.bytes,
+		test: |bytes| check(worker_outcomes(bytes), "A worker outcome collided with a different answer"),
+		show: Str.inspect,
+		examples: [Fuzz.example({ name: "binary-reply", revision: "1", make: || [0.U8, 0, 255] })],
+	}),
+	Fuzz.target_with({
+		name: "worker-messages",
+		generator: message_cases,
+		test: |case| check(worker_messages(case), "A worker message lost data or reordered handles"),
+		show: Str.inspect,
+		examples: [Fuzz.example({ name: "three-ranges", revision: "1", make: || message_example })],
+	}),
+	Fuzz.target_with({
+		name: "worker-catalogue",
+		generator: catalogue_cases,
+		test: |case| check(worker_catalogue(case), "The worker catalogue accepted or rejected the wrong name"),
+		show: Str.inspect,
+		examples: [Fuzz.example({ name: "prepared-task-past-limit", revision: "1", make: || catalogue_example })],
+	}),
+])
+
+check : Bool, Str -> Fuzz.Outcome
+check = |ok, failure| if (ok) Fuzz.keep else crash failure
+
+text_pairs : Fuzz.Generator(List((Str, Str)))
+text_pairs = Fuzz.list(Fuzz.map2(Fuzz.str, Fuzz.str, |key, value| (key, value)), 24)
+
+BootCase : { text : Str, now : I64, seed_high : U64, seed_low : U64, local : List((Str, Str)), session : List((Str, Str)), mask : U8, arbitrary : List(U8) }
+
+boot_cases : Fuzz.Generator(BootCase)
+boot_cases = { text: Fuzz.str, now: Fuzz.i64, seed_high: Fuzz.u64, seed_low: Fuzz.u64, local: text_pairs, session: text_pairs, mask: Fuzz.u8, arbitrary: Fuzz.bytes }.Fuzz
+
+boot_facts : BootCase -> Bool
+boot_facts = |{ text, now, seed_high, seed_low, local, session, mask, arbitrary }| {
+	queries = ["(prefers-color-scheme: dark)", "(prefers-reduced-motion: reduce)"]
+	flag = |bit| mask.bitwise_and(bit) != 0
+	zone = Boot.zone_from({ name: "Test/Shifted", from_ms: -60_000, until_ms: 60_000, offsets: [{ from_ms: -60_000, minutes: -300 }, { from_ms: 0, minutes: -240 }] }) ?? crash "The test zone must be valid"
+	facts : Boot.Facts
+	facts = {
+		url: text,
+		now_ms: now,
+		seed: seed_high.to_u128().shl_wrap(64) + seed_low.to_u128(),
+		storage: if (flag(1)) local else [],
+		storage_available: flag(1),
+		session: if (flag(2)) session else [],
+		session_available: flag(2),
+		online: flag(4),
+		visible: flag(8),
+		media: [(queries.get(0) ?? "", flag(16)), (queries.get(1) ?? "", flag(32))],
+		languages: if (flag(64)) ["en-AU", "ja-JP"] else ["es"],
+		zone,
+	}
+	valid = Boot.write_environment(facts)
+	# Fuzz both arbitrary frames and the tail of a well-framed sample so that
+	# some malformed inputs reach the final sections.
+	Boot.read_environment(valid, queries) == Ok(facts)
+		and defined_boot_result(arbitrary, queries)
+		and defined_boot_result(valid.drop_last(1).concat(arbitrary), queries)
+		and Boot.read_environment(valid.drop_last(1), queries).is_err()
+}
+
+defined_boot_result : List(U8), List(Str) -> Bool
+defined_boot_result = |bytes, queries| match Boot.read_environment(bytes, queries) {
+	Ok(facts) => Boot.read_environment(Boot.write_environment(facts), queries) == Ok(facts)
+	Err(TrailingBytes) => True
+	Err(SectionError(detail)) => detail.tag > 0 and !detail.name.is_empty()
+}
+
+WireCase : { prefix : List(U8), text : Str, after : List(U8), offset : U64 }
+
+wire_cases : Fuzz.Generator(WireCase)
+wire_cases = { prefix: Fuzz.bytes, text: Fuzz.str, after: Fuzz.bytes, offset: Fuzz.u64 }.Fuzz
+
+wire_strings : WireCase -> Bool
+wire_strings = |{ prefix, text, after, offset }| {
+	at = prefix.len()
+	full = ServiceWire.put_str(prefix, text)
+	malformed = ServiceWire.put_u32(prefix, 1).append(255)
+	truncated = if text.is_empty() {
+		Err(ShortOperand)
+	} else {
+		Err(ShortText)
+	}
+	ServiceWire.get_str(full.concat(after), at) == Ok((text, at + 4 + text.count_utf8_bytes()))
+		and ServiceWire.get_str(full.drop_last(1), at) == truncated
+		and ServiceWire.get_str(malformed.concat(after), at) == Err(InvalidUtf8)
+		and ServiceWire.get_str([], offset) == Err(ShortOperand)
+}
+
+HttpCase : { status : U16, headers : List((Str, Str)), body : Str, payload : List(U8), tag : U16 }
+
+http_cases : Fuzz.Generator(HttpCase)
+http_cases = { status: Fuzz.u16, headers: text_pairs, body: Fuzz.str, payload: Fuzz.bytes, tag: Fuzz.u16 }.Fuzz
+
+http_answers : HttpCase -> Bool
+http_answers = |{ status, headers, body, payload, tag }| {
+	first = [status.to_u8_wrap(), status.shr_zf_wrap(8).to_u8_wrap()]
+	head = headers.fold(ServiceWire.put_u32(first, headers.len().to_u32_wrap()), |bytes, (name, value)| ServiceWire.put_str(ServiceWire.put_str(bytes, name), value))
+	complete = head.concat(body.to_utf8())
+	ServiceWire.response_head(complete) == Ok({ status, headers, end: head.len() })
+		and ServiceWire.http_answer(Answered({ tag: 1, payload: complete, handles: [] })) == Ok({ status, headers, body })
+		and ServiceWire.http_answer(Answered({ tag: 2, payload: body.to_utf8(), handles: [] })) == Err(Network(body))
+		and ServiceWire.http_answer(Answered({ tag: 7, payload: [], handles: [] })) == Err(Timeout)
+		and ServiceWire.http_answer(Refused) == Err(Refused)
+		and (
+			match ServiceWire.response_head(payload) {
+				Ok(parsed) => parsed.end <= payload.len()
+				Err(ShortStatus) => payload.len() < 2
+				Err(Wire(_)) => payload.len() >= 2
+			}
+		)
+		and (
+			match ServiceWire.http_answer(Answered({ tag, payload, handles: [] })) {
+				Ok(response) => tag == 1 and (
+					match ServiceWire.response_head(payload) {
+						Ok(parsed) => response.status == parsed.status and response.headers == parsed.headers and payload.drop_first(parsed.end) == response.body.to_utf8()
+						Err(_) => False
+					}
+				)
+				Err(Timeout) => tag == 7 and payload.is_empty()
+				Err(Refused) => False
+				Err(Network(_)) => tag != 7 or !payload.is_empty()
+			}
+		)
+		and (
+			match ServiceWire.http_answer(Answered({ tag: 1, payload, handles: [] })) {
+				Ok(_) | Err(Network(_)) => True
+				_ => False
+			}
+		)
+}
+
+## Observe worker outcomes through a real effect result turn. Comparing
+## each expected result detects changes to the frame tags and fault codes.
+worker_outcomes : List(U8) -> Bool
+worker_outcomes = |bytes| {
+	faults : List(WorkerRuntime.WorkFault)
+	faults = [Contract, ResourceLimit, OutOfMemory, AppCrash, ExpectFailed, Unavailable, Executor, Internal]
+	cases = faults.map_with_index(|fault, index| (11.U8, [(index + 1).to_u8_wrap()], Lost(fault)))
+	reply = ServiceWire.put_u32([], 0).concat(bytes)
+	(cases.concat([(7, [], Timeout), (12, [], Refused), (10, reply, Reply({ output: bytes, handles: [] }))])).all(
+		|(tag, body, expected)| worker_answer(tag, body) == Str.inspect(expected),
+	)
+}
+
+worker_answer : U8, List(U8) -> Str
+worker_answer = |tag, body| {
+	request = WorkerRuntime.request({ task: "suite/worker", input: [], handles: [], timeout_ms: 0, on_dispose: Stop, on_cancel: Stop, prepared: Unprepared, refusal: None })
+	view = |_| Engine.state(
+		"waiting",
+		|status| Engine.element(
+			"main",
+			[],
+			[
+				Engine.text_s(status.signal()),
+				Engine.watch_latest(
+					Engine.const({}),
+					|_| [EngineHost.make_ask(request, |raw| Ok(Str.inspect(WorkerRuntime.outcome(raw))))],
+					status.on_result(|_, _, result| result ?? crash "A worker outcome did not reach the reaction"),
+				),
+			],
+		),
+	)
+	driver = EngineHost.driver(EngineHost.program_raw({}, view))
+	(before, _, _) = (driver.init)([])
+	answer = ServiceWire.put_u32([32, 1, tag, 0, 0, 0, 0, 0], body.len().to_u32_wrap()).concat(body)
+	(_, commands, _) = (driver.event)(before, [], [], U32.highest, 1, answer)
+	text = ServiceWire.get_str(commands, 6) ?? crash "The worker reaction produced no text"
+	text.0
+}
+
+MessageCase : { note : Str, labels : List(Str), wanted : U8 }
+
+message_cases : Fuzz.Generator(MessageCase)
+message_cases = { note: Fuzz.str, labels: Fuzz.list(Fuzz.str, 12), wanted: Fuzz.u8 }.Fuzz
+
+Message : { note : Str, files : List(FileInternal.File) }
+
+worker_messages : MessageCase -> Bool
+worker_messages = |{ note, labels, wanted }| {
+	# Include two files even with empty entropy, so attachment order and
+	# wrong-kind rejection are always exercised.
+	files = labels.concat(["first.bin", "second.txt"]).map_with_index(
+		|name, index| {
+			handle = EngineHost.handle_from_box(Box.box(0x1010001 + index))
+			file = FileInternal.blob_snapshot(handle, { name, mime: "", size: 20 + index })
+			file.slice({ start: index, len: 7 }) ?? crash "The test file range must be valid"
+		},
+	)
+	value = { note, files }
+	sent = FileWire.encode_with_handles("suite/message", value) ?? crash "A small worker message could not be encoded"
+	expected = files.map(FileInternal.file_range)
+	handles = sent.handles.map(|held| held.handle)
+	attachments = HandleWire.on_page(handles)
+	back : Try(Message, Wire.Error)
+	back = FileWire.decode_with_held(sent.bytes, attachments)
+	wrong_kind = if (wanted == FileInternal.kind) 2 else wanted
+	back == Ok(value)
+		and handles == expected.map(|item| item.handle)
+		and sent.handles.map(|held| held.record) == expected.map(|item| ServiceWire.put_u64(ServiceWire.put_u64([], item.start), item.len))
+		and attachments.all(
+			|attachment| match HandleWire.take(attachment, wrong_kind) {
+				Err(WrongKind) => True
+				Ok(_) => False
+			},
+		)
+}
+
+CatalogueCase : { size : U64, duplicate : U64, prefix : Str, mode : U8 }
+
+catalogue_cases : Fuzz.Generator(CatalogueCase)
+catalogue_cases = { size: Fuzz.u64_in(0, 80), duplicate: Fuzz.u64_in(0, 80), prefix: Fuzz.str, mode: Fuzz.u8_in(0, 3) }.Fuzz
+
+worker_catalogue : CatalogueCase -> Bool
+worker_catalogue = |{ size: requested_size, duplicate, prefix, mode }| {
+	# Saved structured inputs can bypass the generator's range.
+	size = requested_size.min(80)
+	name : U64 -> Str
+	name = |index| "${prefix}/task/${index.to_str()}"
+	names = (0.U64).until(size).map(|index| name(if (mode != 0 and index == duplicate) 0 else index)).collect()
+	registration = |label| WorkerRuntime.registration(label, |bytes, _| bytes)
+	registrations = if mode >= 2 and !names.is_empty() {
+		# Prepared tasks count in the same ordering and share the namespace.
+		first = names.first() ?? crash "A nonempty catalogue must have a first name"
+		[WorkerRuntime.registration_prepared(first, names.drop_first(1), |_, _| crash "Listing registrations must never prepare a job")]
+	} else {
+		names.map(registration)
+	}
+	expected = if mode != 0 and duplicate > 0 and duplicate < size.min(64) {
+		Err(DuplicateTask(name(0)))
+	} else if size > 64 {
+		Err(TooManyTasks(name(if (mode != 0 and duplicate == 64) 0 else 64)))
+	} else {
+		Ok(names)
+	}
+	WorkerRuntime.catalogue(registrations) == expected
+}
+
+boot_example : BootCase
+boot_example = { text: "/é", now: -1, seed_high: 9, seed_low: 7, local: [("a", "")], session: [("β", "1")], mask: 95, arbitrary: [1, 255] }
+
+wire_example : WireCase
+wire_example = { prefix: [4, 1], text: "β", after: [7], offset: U64.highest }
+
+http_example : HttpCase
+http_example = { status: 204, headers: [("X-Item", ""), ("X-Item", "β")], body: "sample", payload: [200, 0, 1, 0, 0, 0, 255], tag: 1 }
+
+message_example : MessageCase
+message_example = { note: "worker", labels: ["λ"], wanted: 2 }
+
+catalogue_example : CatalogueCase
+catalogue_example = { size: 65, duplicate: 64, prefix: "overflow", mode: 2 }
+
+expect boot_facts(boot_example)
+expect wire_strings(wire_example)
+expect wire_strings({ prefix: [], text: "", after: [], offset: 0 })
+expect http_answers(http_example)
+expect worker_outcomes([0, 0, 255])
+expect worker_messages(message_example)
+expect worker_catalogue({ size: 64, duplicate: 0, prefix: "plain", mode: 0 })
+expect worker_catalogue(catalogue_example)
+expect worker_catalogue({ size: 65, duplicate: 63, prefix: "duplicate", mode: 3 })
+expect worker_catalogue({ ..catalogue_example, size: 1099511627841 })

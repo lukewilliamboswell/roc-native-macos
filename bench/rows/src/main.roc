@@ -52,6 +52,8 @@ view : Bool -> Elem(Engine.StoreRoot(_))
 view = |every| {
 	shown = cells.rows.signal().map2(cells.selected.signal(), picked)
 	ticking = cells.ticking.signal()
+	# Every tick applies the same update to the current table.
+	tick = [cells.rows.update(bump)]
 	Ui.vstack(
 		{ spacing: 12, align: Fill, width: AtLeast(520) },
 		[
@@ -59,8 +61,11 @@ view = |every| {
 				{ spacing: 8 },
 				[
 					Ui.image("magnifyingglass", { color: SecondaryLabel }),
-					Ui.text_field(cells.search.signal(), { placeholder: "Filter rows", on_input: Engine.handle(|typed| [cells.search.set(typed)]), bezel: Rounded, width: Fill }),
-					Ui.checkbox("Tick", { checked: ticking, on_change: Engine.handle(|on| [cells.ticking.set(on)]) }),
+					# Roc 0.1.0 needs these two Signal defaults supplied explicitly
+					# during lambda-set solving (https://github.com/roc-lang/roc/issues/13835
+					# and https://github.com/roc-lang/roc/issues/13898).
+					Ui.text_field(cells.search.signal(), { enabled: Engine.const(Bool.True), placeholder: "Filter rows", on_input: Engine.handle(|typed| [cells.search.set(typed)]), bezel: Rounded, width: Fill }),
+					Ui.checkbox("Tick", { enabled: Engine.const(Bool.True), checked: ticking, on_change: Engine.handle(|on| [cells.ticking.set(on)]) }),
 				],
 			),
 			if every {
@@ -80,7 +85,7 @@ view = |every| {
 			Engine.watch_latest(
 				ticking,
 				|on| if (on) [Engine.interval(100)] else [],
-				Engine.react(|_, result| if (result.is_ok()) [cells.rows.update(bump)] else []),
+				Engine.react(|_, result| if (result.is_ok()) tick else []),
 			),
 		],
 	)
@@ -121,10 +126,10 @@ describe = |shown|
 	}
 
 ## The rows whose name contains the filter text, in key order.
-plan : Str -> Engine.QueryPlan(U64, Item, (U64, U64))
+plan : Str -> Engine.QueryPlan(U64, Item, U64)
 plan = |query| {
 	needle = query.trim()
-	Engine.sort_by({ keep: |_, item| item.search.contains(needle), sort: |key, _| key })
+	{ keep: |_, item| item.search.contains(needle), sort: |key, _| key }
 }
 
 ## One tick: the first `ticked_rows` rows' values go up by one.

@@ -27,8 +27,8 @@ import src/Repo
 ## - `pins`: only the scripts pin a compiler, and they pin `roc-stable`
 ##   (`roc-policy check` and `roc-policy check-pins` check the repository
 ##   policy, script shebangs, headers and package URLs).
-## - `engine`: the engine facades in platform/ are what the roc-signals
-##   engine package `platform/main.roc` names gives
+## - `engine`: the Engine and Layout facades match the pinned roc-signals
+##   engine and the macOS service modules
 ##   (`scripts/build.roc -- engine --check`).
 ## - `fmt`: `roc fmt --check` over the platform, glue, examples, fixture apps
 ##   (`tests/apps/`), matrix fixtures (`tests/matrix/`) and the `macos.roc` tool (`cli/`), and

@@ -140,22 +140,22 @@ enum Roc {
         return roc_guarded_roc_engine_event(jump, &out, arg0, arg1, arg2, arg3, arg4, arg5) ? out : nil
     }
 
-    /// `files_for_host` (`roc_engine_files`). Every refcounted argument (list or box)
+    /// `handles_for_host` (`roc_engine_handles`). Every refcounted argument (list or box)
     /// moves into Roc: do not use or release it after the call. The
     /// result is owned by the caller; an opaque box in it can only be
     /// released by passing it back to Roc.
-    static func filesForHost(_ arg0: RocBox?, _ arg1: RocList, _ arg2: RocList, _ arg3: UInt32, _ arg4: UInt32, _ arg5: RocList, _ arg6: RocList) -> FilesForHost {
-        roc_engine_files(arg0, arg1, arg2, arg3, arg4, arg5, arg6)
+    static func handlesForHost(_ arg0: RocBox?, _ arg1: RocList, _ arg2: RocList, _ arg3: UInt32, _ arg4: UInt32, _ arg5: RocList, _ arg6: RocList) -> HandlesForHost {
+        roc_engine_handles(arg0, arg1, arg2, arg3, arg4, arg5, arg6)
     }
 
-    /// `files_for_host` under the jump point `jump` (`roc_guarded_roc_engine_files`):
-    /// as `filesForHost`, except that `roc_guard_unwind(jump)` from
+    /// `handles_for_host` under the jump point `jump` (`roc_guarded_roc_engine_handles`):
+    /// as `handlesForHost`, except that `roc_guard_unwind(jump)` from
     /// inside the call comes back here with no result (nil, or false),
     /// abandoning everything the call held. The arguments move into
     /// Roc either way.
-    static func filesForHostGuarded(_ jump: UnsafeMutablePointer<jmp_buf>, _ arg0: RocBox?, _ arg1: RocList, _ arg2: RocList, _ arg3: UInt32, _ arg4: UInt32, _ arg5: RocList, _ arg6: RocList) -> FilesForHost? {
-        var out: FilesForHost = FilesForHost()
-        return roc_guarded_roc_engine_files(jump, &out, arg0, arg1, arg2, arg3, arg4, arg5, arg6) ? out : nil
+    static func handlesForHostGuarded(_ jump: UnsafeMutablePointer<jmp_buf>, _ arg0: RocBox?, _ arg1: RocList, _ arg2: RocList, _ arg3: UInt32, _ arg4: UInt32, _ arg5: RocList, _ arg6: RocList) -> HandlesForHost? {
+        var out: HandlesForHost = HandlesForHost()
+        return roc_guarded_roc_engine_handles(jump, &out, arg0, arg1, arg2, arg3, arg4, arg5, arg6) ? out : nil
     }
 
     /// `init_for_host` (`roc_engine_init`). Every refcounted argument (list or box)

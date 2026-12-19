@@ -144,6 +144,7 @@ starts the numbering again; the clock carries over.
 
 | `(stub-http "label" :status 200 :body "…")` | stages the answer the next `run-effect` of an HTTP request gives: a status from 100 to 999 (200 by default), a body, `:headers (("name" "value") …)`, and with `:url "…"` the URL the request must have. One answer is staged at a time
 | `(fail-http "label" :kind network :detail "…")`, `(fail-http "label" :kind timeout)` | stages a failure instead: the network's message, or a timeout
+| `(http-progress N download BYTES TOTAL)` | delivers a sample to pending HTTP request `N` with progress enabled. Use `upload` for an upload, or `unknown` when the total is unknown. The request stays pending and any staged answer stays available
 | `(run-effect N)` | answers effect `N`, which must be pending: an HTTP request with the staged answer, a timer by firing it at the clock's time
 | `(tick-interval MS)` | ticks every live interval of that period, at the clock's time; fails when there is none
 | `(fire-timer MS)` | fires the first pending timer of that delay
@@ -200,7 +201,7 @@ counts again, so mark after it.
 
 The metrics are roc-signals': `rows_created`, `rows_removed`, `rows_reused`,
 `rows_updated`, `rows_moved`, `create_element`, `set_text`, `set_value`,
-`set_checked`, `bind_event`, `registrations_released`, `set_metadata`,
+`set_checked`, `bind_event`, `registrations_released`, `service_commands`,
 `patches_emitted`, `derived_calls_into_roc`, `scopes_created`,
 `scopes_disposed`, `dirty_source_roots`, `each_key_hashes`,
 `each_key_compares`, `turns`, the effect counts `effects_issued`,
@@ -209,7 +210,10 @@ The metrics are roc-signals': `rows_created`, `rows_removed`, `rows_reused`,
 `effects_progress`, `view_transitions`, `startup`, `startup_ack`,
 `startup_complete`, and `opportunity_commands`, `opportunity_requested`,
 `opportunity_cancelled`, `opportunity_delivered` and `opportunity_stale`.
-roc-signals' testing guide describes what each counts.
+`effects_issued` counts requests sent to services (`SERVICE_FX`).
+`service_commands` counts commands that need no answer (`SERVICE_CMD`).
+`derived_calls_into_roc` counts signal reads made to propagate changes.
+The roc-signals testing guide describes the other counters.
 
 [#allocations]
 == Allocations

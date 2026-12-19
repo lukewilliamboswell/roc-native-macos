@@ -140,6 +140,9 @@ cells = store.cells()
 
 # ------------------------------------------------------------------ view
 
+# Supply the enabled signals explicitly for Roc 0.1.0's lambda-set solver.
+# See https://github.com/roc-lang/roc/issues/13835 and https://github.com/roc-lang/roc/issues/13898.
+
 view : () -> Elem(Engine.StoreRoot(_))
 view = ||
 	Ui.vstack(
@@ -176,12 +179,12 @@ mandelbrot = || {
 			Ui.hstack(
 				{ spacing: 8 },
 				[
-					Ui.button("Draw", { on_press: Engine.handle_by({ v: cells.view.signal(), d: cells.detail.signal(), s: cells.serial.signal() }.Signal.map(|x| x), |x, _| draw(x.v, x.d, x.s)), role: Default }),
+					Ui.button("Draw", { enabled: Engine.const(Bool.True), on_press: Engine.handle_by({ v: cells.view.signal(), d: cells.detail.signal(), s: cells.serial.signal() }.Signal.map(|x| x), |x, _| draw(x.v, x.d, x.s)), role: Default }),
 					Ui.button("Cancel", { on_press: Engine.handle(|_| [cells.job.set(Idle), cells.status.set("Cancelled.")]), enabled: drawing }),
-					Ui.button("Zoom In", { on_press: Engine.handle_by({ v: cells.view.signal(), d: cells.detail.signal(), s: cells.serial.signal() }.Signal.map(|x| x), |x, _| draw(zoom(x.v), x.d, x.s)) }),
-					Ui.button("Reset", { on_press: Engine.handle_by({ d: cells.detail.signal(), s: cells.serial.signal() }.Signal.map(|x| x), |x, _| draw(home, x.d, x.s)) }),
+					Ui.button("Zoom In", { enabled: Engine.const(Bool.True), on_press: Engine.handle_by({ v: cells.view.signal(), d: cells.detail.signal(), s: cells.serial.signal() }.Signal.map(|x| x), |x, _| draw(zoom(x.v), x.d, x.s)) }),
+					Ui.button("Reset", { enabled: Engine.const(Bool.True), on_press: Engine.handle_by({ d: cells.detail.signal(), s: cells.serial.signal() }.Signal.map(|x| x), |x, _| draw(home, x.d, x.s)) }),
 					Ui.spacer(),
-					Ui.segmented(cells.detail.signal(), { choices: ["Fast", "Fine", "Extreme"], on_change: Engine.handle(|choice| [cells.detail.set(choice)]) }),
+					Ui.segmented(cells.detail.signal(), { enabled: Engine.const(Bool.True), choices: ["Fast", "Fine", "Extreme"], on_change: Engine.handle(|choice| [cells.detail.set(choice)]) }),
 				],
 			),
 			Ui.hstack(
@@ -237,7 +240,7 @@ lab = || {
 			Ui.hstack(
 				{ spacing: 8 },
 				[
-					Ui.button("Slow job", { on_press: Engine.handle_by(cells.serial.signal(), |n, _| [cells.serial.set(n + 1), cells.slow_run.set(Run(n + 1)), cells.slow_status.set("Running…")]), width: Fixed(110) }),
+					Ui.button("Slow job", { enabled: Engine.const(Bool.True), on_press: Engine.handle_by(cells.serial.signal(), |n, _| [cells.serial.set(n + 1), cells.slow_run.set(Run(n + 1)), cells.slow_status.set("Running…")]), width: Fixed(110) }),
 					Ui.button("Cancel", { on_press: Engine.handle(|_| [cells.slow_run.set(Still), cells.slow_status.set("Cancelled; the job finishes and its answer is dropped.")]), enabled: slow_running }),
 					Ui.text(cells.slow_status.signal(), { style: Callout, squeeze: Yield }),
 				],
@@ -317,7 +320,7 @@ lab_row = |label, on_press, shown|
 	Ui.hstack(
 		{ spacing: 8 },
 		[
-			Ui.button(label, { on_press, width: Fixed(110) }),
+			Ui.button(label, { enabled: Engine.const(Bool.True), on_press, width: Fixed(110) }),
 			Ui.text(shown, { style: Callout, squeeze: Yield }),
 		],
 	)
@@ -337,7 +340,7 @@ report_panel = || {
 					[
 						Ui.text(report.map(report_title), { style: Headline, squeeze: Yield, overflow: TruncateMiddle }),
 						Ui.spacer(),
-						Ui.button("Save Report…", { on_press: Engine.handle_by(report, |r, _| save(r)), icon: Symbol("square.and.arrow.down") }),
+						Ui.button("Save Report…", { enabled: Engine.const(Bool.True), on_press: Engine.handle_by(report, |r, _| save(r)), icon: Symbol("square.and.arrow.down") }),
 					],
 				),
 				Ui.text(report.map(report_text), { style: Callout, color: SecondaryLabel }),
@@ -345,7 +348,7 @@ report_panel = || {
 				Ui.hstack(
 					{ spacing: 8 },
 					[
-						Ui.text_field(cells.query.signal(), { placeholder: "Find lines containing…", on_input: Engine.handle(|text| [cells.query.set(text)]), width: Fixed(220) }),
+						Ui.text_field(cells.query.signal(), { enabled: Engine.const(Bool.True), placeholder: "Find lines containing…", on_input: Engine.handle(|text| [cells.query.set(text)]), width: Fixed(220) }),
 						Ui.text(cells.found.signal(), { style: Callout }),
 					],
 				),

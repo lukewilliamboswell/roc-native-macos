@@ -10,7 +10,15 @@ main = Engine.program(|| Engine.state("", view)).with_workers([count.registratio
 
 ## The same task is shared by independent resource sites.
 count : Worker.Task(Str, U64, Worker.Never)
-count = Worker.task({ name: "roc-native-macos.fixture/workers/count", run!: |text| Ok(text.split_on(" ").count_if(|word| !word.is_empty())) })
+count = Worker.task({
+	name: "roc-native-macos.fixture/workers/count",
+	run!: |text| {
+		if text == "internal:" {
+			crash "internal: deliberate worker fixture failure"
+		}
+		Ok(text.split_on(" ").count_if(|word| !word.is_empty()))
+	},
+})
 
 view : Engine.State(Engine.In(Engine.Root, Str), Str) -> Engine.Elem(Engine.In(Engine.Root, Str))
 view = |cell| {
@@ -35,5 +43,6 @@ when_status = |status| match status {
 	Unasked => "Conditional: skipped"
 	Working => "Conditional: working"
 	Answered(n) => "Conditional: ${n.to_str()}"
+	Lost(Internal) => "Conditional: internal fault"
 	_ => "Conditional: failed"
 }

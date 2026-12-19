@@ -1,19 +1,13 @@
 // The playback session behind `Audio` (platform/Audio.roc): one local file
 // played through AVAudioEngine (player → EQ → main mixer → output), with a
 // transport, a 10-band EQ and opt-in measurements (AudioAnalysis.swift),
-// served as typed ports (Ports.swift). docs/architecture-media.adoc, "Audio".
+// served as one command and three subscriptions. docs/architecture-media.adoc, "Audio".
 
 import AVFAudio
 import AppKit
 
-/// The ports `Audio.ports` declares, as this host serves them.
-enum AudioPorts {
-    static let command = "roc-native-macos/audio/command"
-    static let events = "roc-native-macos/audio/events"
-    static let status = "roc-native-macos/audio/status"
-    static let analysis = "roc-native-macos/audio/analysis"
-    /// How many events wait while the app is busy before more are refused.
-    static let eventBound: UInt32 = 64
+private enum AudioFailure: UInt8, Sendable {
+    case unsupported, corrupt, output
 }
 
 /// The transport's state, as `Audio.State` names it.
@@ -22,7 +16,7 @@ enum AudioState: String {
 }
 
 @MainActor
-final class AudioService: PortService {
+final class AudioService: ServiceHandler {
     weak var host: Host?
 
     // MARK: Settings
@@ -70,11 +64,26 @@ final class AudioService: PortService {
     private(set) var preamp: Float = 0
     private(set) var bypass = false
 
-    // Subscriptions: events, status (with its interval) and analysis.
-    private var eventSubs: [UInt32] = []
-    private var statusSubs: [UInt32: UInt32] = [:]
-    private var analysisSubs: [UInt32: UInt32] = [:]
-    private var lastSent: [UInt32: UInt64] = [:]
+    // Subscriptions keep their own pending data. Cancellation drops it,
+    // even if the engine immediately reuses the same request id.
+    private final class Feed {
+        let id: UInt32
+        let request: ServiceRequest
+        let kind: UInt16
+        let interval: UInt32
+        var waiting: [[UInt8]] = []
+        var lastSent: UInt64?
+        var cancelled = false
+
+        init(_ id: UInt32, _ request: ServiceRequest, _ kind: UInt16, _ interval: UInt32) {
+            self.id = id
+            self.request = request
+            self.kind = kind
+            self.interval = interval
+        }
+    }
+    private var feeds: [Feed] = []
+    private var scheduled = false
     private var statusTimer: Timer?
     private var analysisTimer: Timer?
     let surfaceSources = SurfaceSourceGroup()
@@ -107,75 +116,74 @@ final class AudioService: PortService {
         return eq
     }
 
-    var declarations: [PortDeclaration] {
-        [.command(AudioPorts.command), .every(AudioPorts.events, AudioPorts.eventBound), .latest(AudioPorts.status), .latest(AudioPorts.analysis)]
-    }
-
-    private var ports: PortHost? { host?.ports }
-
     // MARK: Commands
 
-    func command(port: String, _ message: PortMessage) {
-        guard let value = Json.parse(message.json), let (name, payload) = value.tag else { fatal("audio: a command that is not a tag: \(message.json)") }
-        host?.trace("audio: \(name)")
-        switch name {
-        case "Load":
-            guard let p = payload, let t = p["track"]?.uint64, let i = p["file"]?.fileIndex, i < message.files.count
-            else { fatal("audio: Load needs a track and a file: \(message.json)") }
-            let f = message.files[i]
+    let kinds: [UInt16] = [340, 341, 342, 343]
+    func allowsUpdates(_ kind: UInt16) -> Bool { (341...343).contains(kind) }
+
+    private static let commandNames = [
+        "Load", "LoadAsset", "Play", "Resume", "Pause", "Stop", "Seek",
+        "Volume", "Gain", "Preamp", "Bypass", "Flat", "VisualOffset", "Close",
+    ]
+
+    func command(kind: UInt16, handles: [UInt64], _ r: inout Reader) {
+        guard kind == 340 else { fatal("audio: service \(Int(kind)) is not a command") }
+        let op = r.u8()
+        guard handles.count == (op == 0 ? 1 : 0) else { fatal("audio: command \(op) has the wrong number of file handles") }
+        if Int(op) < Self.commandNames.count { host?.trace("audio: \(Self.commandNames[Int(op)])") }
+        switch op {
+        case 0: // Load
+            let t = r.u64(), start = r.u64(), length = r.u64()
             guard let host else { return }
-            let entry = host.resolve(f.token)
-            if f.start != 0 || f.len != entry.size {
-                refuse(track: t, "Unsupported", "a byte range of a file; give the whole file")
-                return
+            let entry = host.resolve(handles[0])
+            if start != 0 || length != entry.size {
+                refuse(track: t, "a byte range of a file; give the whole file")
+            } else {
+                load(track: t, path: entry.path, entry: entry)
             }
-            load(track: t, path: entry.path, entry: entry)
-        case "LoadAsset":
-            // A file the app ships in assets/, found as an asset image is;
-            // a name outside assets/, or nothing there, fails the load.
-            guard let p = payload, let t = p["track"]?.uint64, case .string(let name)? = p["path"]
-            else { fatal("audio: LoadAsset needs a track and a path: \(message.json)") }
-            switch Assets.lookup(name) {
+        case 1: // LoadAsset
+            let t = r.u64()
+            switch Assets.lookup(r.str()) {
             case .found(let path): load(track: t, path: path, entry: nil)
-            case .missing(let why): refuse(track: t, "Unsupported", why)
+            case .missing(let why): refuse(track: t, why)
             }
-        case "Play": play()
-        case "Resume": if state == .paused { play() }
-        case "Pause": pause()
-        case "Stop": stop()
-        case "Seek":
-            guard let ms = payload?.uint64 else { fatal("audio: Seek needs milliseconds: \(message.json)") }
-            seek(ms: ms)
-        case "Volume":
-            guard let v = payload?.double else { fatal("audio: Volume needs a number: \(message.json)") }
-            if !v.isNaN { volume = min(max(Float(v), 0), 1) }
+        case 2: play()
+        case 3: if state == .paused { play() }
+        case 4: pause()
+        case 5: stop()
+        case 6: seek(ms: r.u64())
+        case 7: // Volume
+            let v = Float(bitPattern: r.u32())
+            if !v.isNaN { volume = min(max(v, 0), 1) }
             engine?.mainMixerNode.outputVolume = volume
             publishStatus()
-        case "Gain":
-            guard let b = payload?["band"]?.uint64, let db = payload?["db"]?.double else { fatal("audio: Gain needs a band and dB: \(message.json)") }
-            guard b < UInt64(gains.count) else { fatal("audio: Gain names band \(b); the EQ has bands 0 to \(gains.count - 1)") }
-            if !db.isNaN { gains[Int(b)] = min(max(Float(db), AudioService.gainRange.lowerBound), AudioService.gainRange.upperBound) }
+        case 8: // Gain
+            let b = Int(r.u8()), db = Float(bitPattern: r.u32())
+            guard b < gains.count else { fatal("audio: Gain names band \(b); the EQ has bands 0 to \(gains.count - 1)") }
+            if !db.isNaN { gains[b] = min(max(db, AudioService.gainRange.lowerBound), AudioService.gainRange.upperBound) }
             applyEq()
-        case "Preamp":
-            guard let db = payload?.double else { fatal("audio: Preamp needs dB: \(message.json)") }
-            if !db.isNaN { preamp = min(max(Float(db), AudioService.preampRange.lowerBound), AudioService.preampRange.upperBound) }
+        case 9: // Preamp
+            let db = Float(bitPattern: r.u32())
+            if !db.isNaN { preamp = min(max(db, AudioService.preampRange.lowerBound), AudioService.preampRange.upperBound) }
             applyEq()
-        case "Bypass":
-            guard case .bool(let on)? = payload else { fatal("audio: Bypass needs a Bool: \(message.json)") }
-            bypass = on
+        case 10: // Bypass
+            let flag = r.u8()
+            guard flag <= 1 else { fatal("audio: Bypass needs a Bool") }
+            bypass = flag == 1
             applyEq()
-        case "Flat":
+        case 11: // Flat
             gains = gains.map { _ in 0 }
             preamp = 0
             applyEq()
-        case "VisualOffset":
-            guard let ms = payload?.double else { fatal("audio: VisualOffset needs milliseconds: \(message.json)") }
+        case 12: // VisualOffset
+            let ms = Double(Float(bitPattern: r.u32()))
             if !ms.isNaN { visualOffsetMs = min(max(ms, AudioService.visualOffsetRange.lowerBound), AudioService.visualOffsetRange.upperBound) }
             surfaceSources.changed()
             publishStatus()
-        case "Close": close()
-        default: fatal("audio: unknown command \(name)")
+        case 13: close()
+        default: fatal("audio: unknown command \(op)")
         }
+        guard r.done else { fatal("audio: command \(op) has extra operands") }
     }
 
     /// The EQ as set: a change takes effect at the next render and never
@@ -192,8 +200,8 @@ final class AudioService: PortService {
     }
 
     /// A load that cannot start: the source is let go of, as a new load
-    /// does, and it fails with `tag` and `why`.
-    private func refuse(track t: UInt64, _ tag: String, _ why: String) {
+    /// does, and the app learns why it is unsupported.
+    private func refuse(track t: UInt64, _ why: String) {
         newGeneration()
         player.stop()
         track = t
@@ -204,7 +212,7 @@ final class AudioService: PortService {
         pendingMs = nil
         state = .idle
         publishStatus()
-        event("Failed", fields: [("track", u64(t)), ("error", JsonText.tag(tag, JsonText.string(why)))])
+        failed(t, .unsupported, why)
     }
 
     /// Open the file at `path` as the new source: a file the app was given
@@ -229,7 +237,7 @@ final class AudioService: PortService {
         // still capture `self` strongly here (#ImplicitStrongCapture).
         queue.async { [weak self] in
             var opened: AVAudioFile?
-            var failure = (tag: "Corrupt", why: "the file holds no audio")
+            var failure = (tag: AudioFailure.corrupt, why: "the file holds no audio")
             do { opened = try AVAudioFile(forReading: url) } catch { failure = AudioService.openFailure(error) }
             Task { @MainActor [weak self] in
                 self?.loaded(gen, opened, failure)
@@ -238,26 +246,32 @@ final class AudioService: PortService {
     }
 
     /// The opened file, if its load is still the current one.
-    private func loaded(_ gen: UInt64, _ opened: AVAudioFile?, _ failure: (tag: String, why: String)) {
+    private func loaded(_ gen: UInt64, _ opened: AVAudioFile?, _ failure: (tag: AudioFailure, why: String)) {
         guard gen == generation, state == .loading, let host, host.canTurn() else { return }
         guard let f = opened, f.length > 0 else {
             state = .idle
             entry = nil
             publishStatus()
-            event("Failed", fields: [("track", u64(track)), ("error", JsonText.tag(failure.tag, JsonText.string(failure.why)))])
+            failed(track, failure.tag, failure.why)
             return
         }
         do { try prepare(f.processingFormat) } catch {
             state = .idle
             entry = nil
             publishStatus()
-            event("Failed", fields: [("track", u64(track)), ("error", JsonText.tag("Output", JsonText.string(AudioService.describe(error))))])
+            failed(track, .output, AudioService.describe(error))
             return
         }
         file = f
         applyEq()
         let format = f.processingFormat
-        event("Loaded", fields: [("track", u64(track)), ("duration_ms", u64(ms(f.length))), ("frames", u64(UInt64(f.length))), ("sample_rate", "\(Int(format.sampleRate))"), ("channels", "\(format.channelCount)")])
+        var bytes: [UInt8] = [0]
+        Wire.putU64(&bytes, track)
+        Wire.putU64(&bytes, ms(f.length))
+        Wire.putU64(&bytes, UInt64(f.length))
+        Wire.putU32(&bytes, UInt32(format.sampleRate))
+        Wire.putU32(&bytes, format.channelCount)
+        event(bytes)
         cursor = pendingMs.map { min(Int64((Double($0) * format.sampleRate / 1000).rounded(.down)), f.length) } ?? 0
         pendingMs = nil
         state = .stopped
@@ -419,7 +433,9 @@ final class AudioService: PortService {
         state = .ended
         anchor()
         endings += 1
-        event("Ended", fields: [("track", u64(track))])
+        var bytes: [UInt8] = [2]
+        Wire.putU64(&bytes, track)
+        event(bytes)
         publishStatus()
     }
 
@@ -431,7 +447,7 @@ final class AudioService: PortService {
     private func ensureRunning() {
         guard let engine, !engine.isRunning else { return }
         do { engine.prepare(); try engine.start() } catch {
-            event("Failed", fields: [("track", u64(track)), ("error", JsonText.tag("Output", JsonText.string(AudioService.describe(error))))])
+            failed(track, .output, AudioService.describe(error))
         }
     }
 
@@ -528,7 +544,7 @@ final class AudioService: PortService {
     /// Whether a consumer holds the analysis: a Roc subscription, or a
     /// native source sampled within the last second. Under the manual clock,
     /// whose time only the script moves, only a subscription holds it.
-    private var consumed: Bool { !analysisSubs.isEmpty || (!manual && Bench.now() - nativeLease < 1) }
+    private var consumed: Bool { feeds.contains { $0.kind == 343 } || (!manual && Bench.now() - nativeLease < 1) }
 
     func updateAnalysis() {
         guard consumed, engine != nil else {
@@ -645,28 +661,35 @@ final class AudioService: PortService {
 
     // MARK: Subscriptions
 
-    func subscribe(id: UInt32, port: String, _ message: PortMessage) {
-        let every = Json.parse(message.json)?["every_ms"]?.uint64.map { UInt32(min(max($0, 16), 60_000)) } ?? 200
-        switch port {
-        case AudioPorts.events: eventSubs.append(id)
-        case AudioPorts.status:
-            statusSubs[id] = every
-            ports?.emit(id, json: statusJson())
-            startTimers()
-        case AudioPorts.analysis:
-            analysisSubs[id] = every
-            updateAnalysis()
-            startTimers()
-        default: fatal("audio: no subscription \(port)")
+    func start(id: UInt32, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
+        guard (341...343).contains(kind), handles.isEmpty, progressMS == 0 else {
+            fatal("audio: invalid subscription for service \(Int(kind))")
         }
+        let interval: UInt32 = kind == 341 ? 0 : min(max(r.u32(), 16), 60_000)
+        guard r.done else { fatal("audio: subscription \(Int(kind)) has extra operands") }
+        guard let request = host?.request(id) else { fatal("audio: subscription has no live request") }
+        let feed = Feed(id, request, kind, interval)
+        feeds.append(feed)
+        if kind == 342 { enqueue(feed, statusBytes()) }
+        if kind == 343 { updateAnalysis() }
+        startTimers()
     }
 
-    func unsubscribe(id: UInt32) {
-        eventSubs.removeAll { $0 == id }
-        statusSubs.removeValue(forKey: id)
-        if analysisSubs.removeValue(forKey: id) != nil { updateAnalysis() }
-        lastSent.removeValue(forKey: id)
+    func cancel(_ id: UInt32) -> Bool {
+        guard let index = feeds.firstIndex(where: { $0.id == id }) else { return false }
+        let feed = feeds.remove(at: index)
+        feed.cancelled = true
+        if feed.kind == 343 { updateAnalysis() }
         startTimers()
+        return true
+    }
+
+    private func interval(_ kind: UInt16) -> UInt32? {
+        var smallest: UInt32?
+        for feed in feeds where feed.kind == kind {
+            smallest = min(smallest ?? feed.interval, feed.interval)
+        }
+        return smallest
     }
 
     /// Status while playing and snapshots while measured, each at the
@@ -676,13 +699,13 @@ final class AudioService: PortService {
         statusTimer?.invalidate(); statusTimer = nil
         analysisTimer?.invalidate(); analysisTimer = nil
         if manual || state != .playing { return }
-        if let every = statusSubs.values.min() {
+        if let every = interval(342) {
             statusTimer = Timer(timeInterval: Double(every) / 1000, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.tick() }
             }
             RunLoop.main.add(statusTimer!, forMode: .common)
         }
-        if let every = analysisSubs.values.min() {
+        if let every = interval(343) {
             analysisTimer = Timer(timeInterval: Double(every) / 1000, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.publishSnapshot() }
             }
@@ -696,75 +719,114 @@ final class AudioService: PortService {
     }
 
     func publishStatus() {
-        guard let ports else { return }
         if state != .playing { statusTimer?.invalidate(); statusTimer = nil; analysisTimer?.invalidate(); analysisTimer = nil }
-        let json = statusJson()
-        for id in statusSubs.keys.sorted() { ports.emit(id, json: json) }
+        guard feeds.contains(where: { $0.kind == 342 }) else { return }
+        let bytes = statusBytes()
+        for feed in feeds where feed.kind == 342 { enqueue(feed, bytes) }
     }
 
-    /// The newest snapshot of the current generation, to each analysis
-    /// subscriber that has not had it: a slow app gets the latest only.
+    /// Only the newest unsent window matters to a slow subscriber.
     func publishSnapshot() {
-        guard let ports, let snap = audibleSnapshot(at: Bench.now()) else { return }
-        for id in analysisSubs.keys.sorted() where lastSent[id] != snap.seq {
-            lastSent[id] = snap.seq
-            ports.emit(id, json: snapshotJson(snap))
+        guard let snap = audibleSnapshot(at: Bench.now()) else { return }
+        for feed in feeds where feed.kind == 343 && feed.lastSent != snap.seq {
+            feed.lastSent = snap.seq
+            enqueue(feed, snapshotBytes(snap))
         }
     }
 
-    private func event(_ name: String, fields: [(String, String)]) {
-        guard let ports else { return }
-        let json = JsonText.tag(name, JsonText.object(fields))
-        for id in eventSubs where !ports.emit(id, json: json) {
-            host?.say("audio: an event for subscription \(id) was refused: \(AudioPorts.eventBound) are waiting")
+    private func event(_ bytes: [UInt8]) {
+        for feed in feeds where feed.kind == 341 { enqueue(feed, bytes) }
+    }
+
+    private func failed(_ t: UInt64, _ error: AudioFailure, _ why: String) {
+        var bytes: [UInt8] = [1]
+        Wire.putU64(&bytes, t)
+        bytes.append(error.rawValue)
+        Wire.putStr(&bytes, why)
+        event(bytes)
+    }
+
+    /// Events keep their order, up to 64 pending. Status and analysis each
+    /// keep one value. The next drain runs outside the current engine turn.
+    private func enqueue(_ feed: Feed, _ body: [UInt8]) {
+        if feed.kind == 341 {
+            guard feed.waiting.count < 64 else {
+                host?.say("audio: an event for subscription \(feed.id) was refused: 64 are waiting")
+                return
+            }
+            feed.waiting.append(body)
+        } else {
+            feed.waiting = [body]
+        }
+        if !scheduled {
+            scheduled = true
+            MainActorFIFO.shared.post { [weak self] in self?.flush() }
         }
     }
 
-    func statusJson() -> String {
-        let eqJson = JsonText.object([
-            ("bypass", bypass ? "true" : "false"),
-            ("preamp_db", JsonText.number(preamp)),
-            ("gains_db", JsonText.array(gains.map { JsonText.number($0) })),
-        ])
-        return JsonText.object([
-            ("track", u64(track)),
-            ("generation", u64(generation)),
-            ("state", JsonText.string(state.rawValue)),
-            ("position_ms", u64(ms(frame()))),
-            ("duration_ms", u64(ms(durationFrames))),
-            ("volume", JsonText.number(volume)),
-            ("latency_ms", JsonText.number(Float(outputLatency * 1000))),
-            ("visual_offset_ms", JsonText.number(Float(visualOffsetMs))),
-            ("output", outputJson()),
-            ("eq", eqJson),
-        ])
+    private func flush() {
+        guard let host, host.canTurn() else { return }
+        if host.turnQueue.applying {
+            MainActorFIFO.shared.post { [weak self] in self?.flush() }
+            return
+        }
+        scheduled = false
+        for feed in feeds {
+            // Keep undelivered frames in the queue while Roc handles each
+            // answer. Frames appended during delivery wait for the next drain.
+            let count = feed.waiting.count
+            for _ in 0..<count {
+                // An earlier answer may have cancelled or replaced this feed.
+                guard !feed.cancelled, host.canTurn() else { break }
+                let bytes = feed.waiting.removeFirst()
+                host.answer(feed.request, tag: feed.kind, bytes, last: false)
+            }
+        }
     }
 
-    /// The output device's name and UID (`AudioOutput`), empty under the
-    /// manual clock or before the engine starts. Read when the status is
-    /// sent, so a change of device shows in the next one.
-    private func outputJson() -> String {
+    /// Fixed transport fields, ten EQ gains, then two UTF-8 device names.
+    func statusBytes() -> [UInt8] {
+        var bytes: [UInt8] = []
+        Wire.putU64(&bytes, track)
+        Wire.putU64(&bytes, generation)
+        switch state {
+        case .idle: bytes.append(0)
+        case .loading: bytes.append(1)
+        case .stopped: bytes.append(2)
+        case .playing: bytes.append(3)
+        case .paused: bytes.append(4)
+        case .ended: bytes.append(5)
+        }
+        Wire.putU64(&bytes, ms(frame()))
+        Wire.putU64(&bytes, ms(durationFrames))
+        Wire.putU32(&bytes, volume.bitPattern)
+        Wire.putU32(&bytes, Float(outputLatency * 1000).bitPattern)
+        Wire.putU32(&bytes, Float(visualOffsetMs).bitPattern)
+        bytes.append(bypass ? 1 : 0)
+        Wire.putU32(&bytes, preamp.bitPattern)
+        for gain in gains { Wire.putU32(&bytes, gain.bitPattern) }
         var name = "", uid = ""
         if let engine, !manual {
             let d = AudioOutput.device(of: engine)
             name = AudioOutput.name(d)
             uid = AudioOutput.uid(d)
         }
-        return JsonText.object([("name", JsonText.string(name)), ("uid", JsonText.string(uid))])
+        Wire.putStr(&bytes, name)
+        Wire.putStr(&bytes, uid)
+        return bytes
     }
 
-    func snapshotJson(_ s: AudioSnapshot) -> String {
-        JsonText.object([
-            ("track", u64(track)),
-            ("at_ms", JsonText.number(s.atMs)),
-            ("rms_db", JsonText.number(s.rmsDb)),
-            ("peak_db", JsonText.number(s.peakDb)),
-            ("bands_db", JsonText.array(s.bandsDb.map { JsonText.number($0) })),
-            ("envelope", JsonText.object([("min", JsonText.array(s.envelopeMin.map { JsonText.number($0) })), ("max", JsonText.array(s.envelopeMax.map { JsonText.number($0) }))])),
-        ])
+    func snapshotBytes(_ s: AudioSnapshot) -> [UInt8] {
+        var bytes: [UInt8] = []
+        Wire.putU64(&bytes, track)
+        Wire.putU64(&bytes, s.atMs.bitPattern)
+        Wire.putU32(&bytes, s.rmsDb.bitPattern)
+        Wire.putU32(&bytes, s.peakDb.bitPattern)
+        for v in s.bandsDb { Wire.putU32(&bytes, v.bitPattern) }
+        for v in s.envelopeMin { Wire.putU32(&bytes, v.bitPattern) }
+        for v in s.envelopeMax { Wire.putU32(&bytes, v.bitPattern) }
+        return bytes
     }
-
-    private func u64(_ v: UInt64) -> String { JsonText.string(String(v)) }
 
     // MARK: Teardown (quit and reload)
 
@@ -778,7 +840,8 @@ final class AudioService: PortService {
         engine = nil
         file = nil
         entry = nil
-        eventSubs.removeAll(); statusSubs.removeAll(); analysisSubs.removeAll()
+        for feed in feeds { feed.cancelled = true }
+        feeds.removeAll()
         state = .idle
         surfaceSources.unregister()
     }
@@ -854,7 +917,7 @@ final class AudioService: PortService {
     /// run of digits), named by its four-character code. `typ?` and `fmt?`
     /// are formats the decoder does not play; anything else is a file that is
     /// not the audio it claims to be.
-    nonisolated static func openFailure(_ error: Error) -> (tag: String, why: String) {
+    nonisolated private static func openFailure(_ error: Error) -> (tag: AudioFailure, why: String) {
         var best: [UInt8] = [], run: [UInt8] = []
         for c in Array(describe(error).utf8) + [0x20] {
             if (c >= 0x30 && c <= 0x39) || (c == 0x2d && run.isEmpty) { run.append(c) } else {
@@ -862,15 +925,15 @@ final class AudioService: PortService {
                 run = []
             }
         }
-        guard let code = Int(String(decoding: best, as: UTF8.self)), code >= -2147483648, code <= 4294967295 else { return ("Corrupt", "the file did not open as audio") }
+        guard let code = Int(String(decoding: best, as: UTF8.self)), code >= -2147483648, code <= 4294967295 else { return (.corrupt, "the file did not open as audio") }
         let u = UInt32(truncatingIfNeeded: code)
         let bytes = [u >> 24, u >> 16, u >> 8, u].map { UInt8(truncatingIfNeeded: $0) }
         let fourCC = bytes.allSatisfy { $0 >= 0x20 && $0 < 0x7f } ? "'" + String(decoding: bytes, as: UTF8.self) + "'" : String(code)
         switch fourCC {
-        case "'typ?'": return ("Unsupported", "not a file type the decoder plays (\(fourCC))")
-        case "'fmt?'": return ("Unsupported", "a data format the decoder does not play (\(fourCC))")
-        case "'dta?'": return ("Corrupt", "the file's data is not valid audio (\(fourCC))")
-        default: return ("Corrupt", "the file did not open as audio (Core Audio \(fourCC))")
+        case "'typ?'": return (.unsupported, "not a file type the decoder plays (\(fourCC))")
+        case "'fmt?'": return (.unsupported, "a data format the decoder does not play (\(fourCC))")
+        case "'dta?'": return (.corrupt, "the file's data is not valid audio (\(fourCC))")
+        default: return (.corrupt, "the file did not open as audio (Core Audio \(fourCC))")
         }
     }
 

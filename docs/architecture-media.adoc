@@ -358,10 +358,17 @@ surface's bitmaps.
 [#audio]
 == Audio
 
-The playback session (`host/audio/Audio.swift`) serves `platform/Audio.roc`'s four
-ports: `roc-native-macos/audio/command` (a command), `…/events` (a
-subscription, `Every(64)`), `…/status` and `…/analysis` (subscriptions,
-`Latest`). The API is in xref:services.adoc#audio[the effects and services reference].
+`AudioService` in `host/audio/Audio.swift` registers four service kinds.
+`Audio.send` writes `SERVICE_CMD` 340 with an operation byte and typed
+operands. `Load` sends its file handle separately in the envelope.
+`SERVICE_FX` opens subscriptions for playback events (341), status (342)
+and analysis (343). Each reply has its subscription's tag and `terminal`
+set to zero. `MainActorFIFO` delivers the pending data after the batch.
+Each event subscriber keeps up to 64 events in order. A full queue
+refuses the next event and reports it on stderr. Status and analysis keep
+only the newest unsent value. Cancellation discards that subscription's
+pending data even if the engine immediately reuses its id.
+The API is in xref:services.adoc#audio[the effects and services reference].
 
 [mermaid]
 ....
@@ -381,9 +388,8 @@ old graph scheduled can reach the new one.
 Loading:: `Load` copies the file's entry, and `LoadAsset` resolves its path
 with the asset lookup (`Assets.lookup`, the one `Ui.asset_image` uses, here
 reporting rather than stopping on a name outside `assets/` or a missing
-file); either opens the file as an `AVAudioFile` on the file jobs' queue, off the main thread; the result hops back with
-`DispatchQueue.main.async` and is kept only if no later command superseded
-it. Core Audio's status codes name the error (`typ?` and `fmt?` are
+file). Both open the `AVAudioFile` on the file jobs' queue. A main-actor
+task keeps the result only if no later command superseded it. Core Audio's status codes name the error (`typ?` and `fmt?` are
 `Unsupported`, anything else `Corrupt`).
 Generations:: Every load, seek, stop and restart is a new generation. Each
 scheduled segment's `.dataPlayedBack` completion captures its generation and

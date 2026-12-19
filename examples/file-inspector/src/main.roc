@@ -80,9 +80,9 @@ view = || {
 					Ui.vstack(
 						{ spacing: 4, align: Fill },
 						[
+							# The same file can occur more than once, once in each slot.
 							Engine.each(
-								files.map(|held| held.map_with_index(|file, index| { file, index })),
-								|item| item.index.to_str(),
+								files.map(|held| held.map_with_index(|file, index| { file, index })).map(Engine.Rows.by_position),
 								|row| {
 									item = row.item()
 									Ui.hstack(

@@ -1,21 +1,16 @@
-import engine.EngineHost
+import FileInternal
 import Hosted
 
-## The platform's hosted effects for a worker job, as the engine takes
-## them (`EngineHost.JobEffects`): the one place outside the platform root
-## that reaches `Hosted.roc`. The platform hands this record to the engine when
-## it starts a job, a preparation or a question, and to `Files.build!`;
-## the files and builders made in that call carry it, so their effects are
-## methods while the engine's modules stay free of hosted functions and can
-## be built as a package (`main-fuzz.roc`) for the fuzz targets.
+## The file operations the worker runtime, files and builders use.
+## This record wraps the hosted calls so their users can carry the effects
+## as values and tests can provide pure implementations.
 ##
 ## Not exposed to apps. Each effect is a lambda that calls the hosted
 ## function, so no bare hosted function is stored as a value.
 Effects := [].{
 
-	## The job effects both hosts serve (design.md, "Workers"); each refuses
-	## outside a job.
-	job : EngineHost.JobEffects
+	## The synchronous worker effects served by the macOS host.
+	job : FileInternal.JobEffects
 	job = {
 		read!: |token, start, len| Hosted.read!(token, start, len),
 		size!: |token| Hosted.size!(token),

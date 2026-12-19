@@ -5,7 +5,6 @@ app [main] {
 }
 # end::app-header[]
 
-import pf.Audio
 import pf.Engine
 import Export
 import Player
@@ -51,4 +50,3 @@ main : Engine.Program(_)
 main =
 	Engine.program_store({ storage_keys: [Store.presets_key, Store.prefs_key] }, Store.start, |_boot| Player.view())
 		.with_workers([Export.task.registration()])
-		.with_ports(Audio.ports)

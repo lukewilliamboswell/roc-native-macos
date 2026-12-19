@@ -23,7 +23,7 @@
     ; TODO(slow-lambda-sets): 212 with specialization enabled. Re-record when speed drops --specialize=no (cli/BuildProfile.roc).
     ; The conditional backlight adds six allocations with measurement off.
 
-    (expect-allocations-at-most 884)
+    (expect-allocations-at-most 669)
     (expect-dump (window :width 640 :height 595
                    (vstack :views 1
                      (vstack :views 6

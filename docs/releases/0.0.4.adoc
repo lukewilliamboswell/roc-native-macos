@@ -12,6 +12,13 @@ The about, gallery, player and visualizer examples are now test fixtures
 and have left the examples archive. The starter is the app that plays
 audio and draws on a surface.
 
+Engine 0.10.0 uses wire protocol 26. To migrate an app, pass `Engine.Rows`
+to `Engine.each` and replace `Engine.sort_by` with a `{ keep, sort }` plan.
+Interval periods use `Engine.Milliseconds`. For storage writes use
+`Engine.storage_set` and `Engine.storage_remove`. Audio uses native services,
+so remove `Audio.ports` and `.with_ports` and call `Audio.events()`.
+`Engine.fetch`, `upload` and browser-only subscriptions have been removed.
+
 The tool stages its executable at `.macos/program` so that an app named
 `assets` can ship files alongside it. The executable in the app bundle
 keeps the app's name.

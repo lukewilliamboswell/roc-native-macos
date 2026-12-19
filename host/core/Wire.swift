@@ -24,6 +24,15 @@ enum Wire {
         bytes.append(contentsOf: utf8)
     }
 
+    static func serviceAnswer(tag: UInt16, _ body: [UInt8], handleCount: Int, last: Bool) -> [UInt8] {
+        var bytes: [UInt8] = [32, last ? 1 : 0]
+        putU16(&bytes, tag)
+        putU32(&bytes, UInt32(handleCount))
+        putU32(&bytes, UInt32(body.count))
+        bytes.append(contentsOf: body)
+        return bytes
+    }
+
     private static func put(_ bytes: inout [UInt8], _ value: UInt64, count: Int) {
         for i in 0..<count {
             bytes.append(UInt8(truncatingIfNeeded: value >> (8 * i)))

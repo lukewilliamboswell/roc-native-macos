@@ -1,8 +1,8 @@
-// HTTP requests (`FX` kind 1), performed off the main thread by URLSession.
+// HTTP requests (service kind 1), performed off the main thread by URLSession.
 //
 // The threading model (docs/architecture.adoc, "Effects and threads"):
 //
-// - Roc runs only on the main thread. The FX operands are decoded there into
+// - Roc runs only on the main thread. The request operands are decoded there into
 //   `HttpRequest`, a plain Swift value; nothing Roc owns leaves the thread.
 // - URLSession performs the request. Its delegate runs on `queue`, a private
 //   serial OperationQueue. State that queue owns (`transfers`) is touched only
@@ -10,7 +10,7 @@
 //   The two meet in exactly two places: main hands a task over with
 //   `queue.addOperation` (which also resumes it, so no callback can precede
 //   the hand-over), and the queue hands a finished, fully encoded result
-//   payload (`[UInt8]`) back with `DispatchQueue.main.async`.
+//   payload (`[UInt8]`) back through the main-actor FIFO.
 // - On the main thread a payload enters Roc only if its id is still tracked
 //   by the same task: CANCEL, a timeout and teardown untrack first, so a late
 //   completion is dropped before it reaches the engine. It enters through
@@ -63,8 +63,8 @@ extension Host {
         return transport
     }
 
-    func startHttp(id: UInt32, _ r: inout Reader) {
-        let request = HttpRequest(&r)
+    func startHttp(id: UInt32, progressMS: UInt32, _ r: inout Reader) {
+        let request = HttpRequest(&r, progressMS: progressMS)
         if hold(id: id, kind: 1, .http(request)) { return }
         let flight = HttpFlight(id: id, progressMs: request.progressMs)
         flights[id] = flight
@@ -73,12 +73,18 @@ extension Host {
             // Answered one task later, through the same tracked path, so a
             // CANCEL later in this batch still stops it.
             let failure = HttpFailure("not an absolute http(s) URL: \(request.url)")
-            DispatchQueue.main.async { self.finishHttp(id: id, task: nil, failure.payload) }
+            MainActorFIFO.shared.post { [weak self, weak flight] in
+                guard let self, let flight, self.flights[id] === flight else { return }
+                self.finishHttp(id: id, task: nil, failure.payload)
+            }
             return
         }
         if request.timeoutMs > 0 {
-            let timer = Timer(timeInterval: Double(request.timeoutMs) / 1000, repeats: false) { [weak self] _ in
-                MainActor.assumeIsolated { self?.expireHttp(id: id) }
+            let timer = Timer(timeInterval: Double(request.timeoutMs) / 1000, repeats: false) { [weak self, weak flight] _ in
+                MainActor.assumeIsolated {
+                    guard let self, let flight, self.flights[id] === flight else { return }
+                    self.expireHttp(id: id)
+                }
             }
             RunLoop.main.add(timer, forMode: .common)
             flight.timeout = timer
@@ -200,17 +206,14 @@ final class HttpTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable
 
     private func deliver(_ transfer: Transfer, _ task: URLSessionTask, _ payload: [UInt8]) {
         let id = transfer.id
-        DispatchQueue.main.async { self.finished(id, task, payload) }
+        MainActorFIFO.shared.post { self.finished(id, task, payload) }
     }
 
     private func report(_ transfer: Transfer, _ task: URLSessionTask, direction: UInt8, done: UInt64, total: UInt64?) {
         guard transfer.progress else { return }
-        var payload: [UInt8] = [26, direction]
-        Wire.putU64(&payload, done)
-        payload.append(total == nil ? 0 : 1)
-        Wire.putU64(&payload, total ?? 0)
+        let payload = httpProgress(direction: direction, done: done, total: total)
         let id = transfer.id
-        DispatchQueue.main.async { self.progressed(id, task, payload) }
+        MainActorFIFO.shared.post { self.progressed(id, task, payload) }
     }
 
     // MARK: URLSession delegate (on `queue`)
@@ -308,16 +311,28 @@ func httpPayload(_ response: HTTPURLResponse, _ body: Data) -> [UInt8] {
     return payload
 }
 
+/// Result tag 26: direction, completed bytes and optional total.
+func httpProgress(direction: UInt8, done: UInt64, total: UInt64?) -> [UInt8] {
+    var payload: [UInt8] = [26, direction]
+    Wire.putU64(&payload, done)
+    payload.append(total == nil ? 0 : 1)
+    Wire.putU64(&payload, total ?? 0)
+    return payload
+}
+
 final class HttpHandler: ServiceHandler {
-    let kinds: [UInt8] = [1]
+    let kinds: [UInt16] = [1]
     private weak var host: Host?
 
     init(_ host: Host) { self.host = host }
 
-    func start(id: UInt32, kind: UInt8, _ r: inout Reader) { host?.startHttp(id: id, &r) }
+    func start(id: UInt32, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
+        guard handles.isEmpty else { fatal("an HTTP request expects no handles") }
+        host?.startHttp(id: id, progressMS: progressMS, &r)
+    }
     func cancel(_ id: UInt32) -> Bool { host?.cancelHttp(id: id) ?? false }
     func teardown() { host?.cancelAllHttp() }
-    func holds(_ kind: UInt8) -> Bool { kinds.contains(kind) }
+    func holds(_ kind: UInt16) -> Bool { kinds.contains(kind) }
 
     func specStep(_ line: SpecSteps.Line, host: Host) -> Host.Performed? {
         guard line.k > 0, let held = host.held, let steps = host.specSteps else { return nil }
@@ -338,6 +353,18 @@ final class HttpHandler: ServiceHandler {
         case "fail-http":
             if held.staged != nil { return .failed("an answer is already staged, and no run-effect has used it", nil) }
             held.staged = (url: "", payload: f.first == "timeout" ? [7] : HttpFailure(f.count > 1 ? f[1] : "").payload)
+        case "http-progress":
+            guard f.count == 4, let number = Int(f[0]), number >= 1, number <= held.issued.count,
+                  let done = UInt64(f[2]), let direction = ["upload": UInt8(1), "download": 2][f[1]] else {
+                return .failed("http-progress is malformed", nil)
+            }
+            let effect = held.issued[number - 1]
+            guard effect.state == .pending, case .http(let request) = effect.kind, request.progressMs > 0 else {
+                return .failed("effect #\(number) is not a pending HTTP request with progress", nil)
+            }
+            let total = UInt64(f[3])
+            guard f[3] == "unknown" || total != nil else { return .failed("http-progress total is malformed", nil) }
+            host.answer(effect.id, httpProgress(direction: direction, done: done, total: total), last: false)
         case "advance-time":
             // An HTTP request whose timeout has passed times out, in issue order.
             for effect in held.issued where effect.state == .pending {

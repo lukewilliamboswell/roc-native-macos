@@ -14,21 +14,20 @@ enum HttpRequestTests {
         Wire.putStr(&bytes, body)
         Wire.putU32(&bytes, UInt32.max)
         bytes += [1, 2]
-        Wire.putU32(&bytes, 20)
         return bytes
     }
 
     static let cases: [Case] = [
         Case("HttpRequestTests.emptyHeaders") {
             var reader = Reader(requestBytes(method: "GET", headers: [], body: ""))
-            let request = HttpRequest(&reader)
+            let request = HttpRequest(&reader, progressMS: 20)
             let url = try require(request.urlRequest(), "A valid HTTPS request did not decode.")
             try check(reader.done && request.headers.isEmpty && request.body.isEmpty, "Expected an empty header list and body.")
             try check(url.httpMethod == "GET" && url.httpBody == nil, "Decoded the wrong request method or body.")
         },
         Case("HttpRequestTests.headerAndBody") {
             var reader = Reader(requestBytes(method: "POST", headers: [("Content-Type", "text/plain")], body: "Roc 🐦"))
-            let request = HttpRequest(&reader)
+            let request = HttpRequest(&reader, progressMS: 20)
             let url = try require(request.urlRequest(), "A valid HTTPS request did not decode.")
             try check(reader.done && request.timeoutMs == 600_000 && request.progressMs == 20, "The timeout or progress did not decode.")
             try check(url.httpMethod == "POST" && url.httpBody == Data("Roc 🐦".utf8), "The POST body did not decode.")
@@ -37,7 +36,7 @@ enum HttpRequestTests {
         },
         Case("HttpRequestTests.truncatedRequest", fatalMessage: "command stream truncated") {
             var reader = Reader(Array(requestBytes(method: "GET", headers: [], body: "").dropLast()))
-            _ = HttpRequest(&reader)
+            _ = HttpRequest(&reader, progressMS: 20)
         },
         Case("HttpRequestTests.failurePayload") {
             try check(HttpFailure("Offline 🐦").payload == [2] + Array("Offline 🐦".utf8), "Wrote an incorrect failure payload.")

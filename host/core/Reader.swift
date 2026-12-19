@@ -3,7 +3,8 @@ struct Reader {
     private(set) var at = 0
     init(_ bytes: [UInt8]) { self.bytes = bytes }
 
-    var done: Bool { at >= bytes.count }
+    var remaining: Int { bytes.count - at }
+    var done: Bool { remaining == 0 }
 
     mutating func u8() -> UInt8 {
         guard at < bytes.count else { fatal("command stream truncated") }

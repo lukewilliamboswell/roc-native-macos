@@ -7,9 +7,9 @@ enum RunnerTests {
             var calls = [EngineStubCall](repeating: ROC_TEST_ASK, count: 4097)
             try check(roc_test_engine_calls(&calls, calls.count) == 0, "The call log was not empty.")
             var results = EngineStubResults()
-            results.version = 23
+            results.version = 26
             roc_test_engine_set_results(results)
-            try check(Roc.versionForHost() == 23, "The stub did not return the configured result.")
+            try check(Roc.versionForHost() == 26, "The stub did not return the configured result.")
             for _ in 1..<calls.count { _ = Roc.keysForHost() }
             let count = calls.count
             try check(roc_test_engine_calls(&calls, count) == 4096, "The call log did not stop at 4,096 entries.")

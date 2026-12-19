@@ -243,11 +243,16 @@ not a node per row; see `bench/rows/README.adoc`.
 [#keys]
 == Keys
 
-The host decodes the keymaps the engine renders (property rows 4 and 5) and
-matches an AppKit key event as roc-signals' design.md specifies: entries
-restricted to outside text entry, exact matches in order, then physical-key
-fallbacks (`KeyK`), then `every`. Ctrl, Alt and Meta match exactly; Shift
-exactly except for a punctuation or symbol chord; one ASCII letter without
+The engine renders keymaps in property rows 4 and 5. The five modifier
+characters are `C` (Control), `A` (Option), `S` (Shift), `M` (Meta) and
+`P` (primary). On macOS primary matches Command. The `heard` modifier byte
+preserves the matched chord, with bit value 16 for primary. For example,
+`Ui.command("n")` matches Command-N and ignores Control-N.
+
+The host tries entries restricted to outside text entry, exact matches
+in order, physical-key fallbacks (`KeyK`), then `every`. Control, Option
+and Command match exactly, as does Shift except for punctuation and symbol
+chords. A single ASCII letter matches regardless of
 case. The nearest element at or above the focused view whose keymap hears
 the key gets a kind-4 payload. Failing that, the most recently mounted
 document handler (`Engine.on_document_key`, `Ui.shortcut`) that hears it

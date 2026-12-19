@@ -123,7 +123,7 @@ extension Host {
     /// then release the engine (`roc_engine_drop`) once. No turn runs after it.
     func stop() {
         guard !halted, !turnQueue.retired else { return }
-        turnQueue.retire()
+        retireTurns()
         if turnDepth > 0 {
             stopPending = true
         } else {
@@ -148,7 +148,7 @@ extension Host {
     func retire() {
         guard !turnQueue.retired else { return }
         precondition(turnDepth == 0, "reload must wait for the running turn")
-        turnQueue.retire()
+        retireTurns()
         teardown()
         engine.abandon()
         pageHandles.discard()

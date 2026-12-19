@@ -237,9 +237,9 @@ shortcuts = || {
 				),
 				Ui.list(
 					{ opening_height: 80, height: Fixed(80) },
+					# The two action labels are distinct.
 					Engine.each(
-						Engine.const(["Count a press", "Reset the count"]),
-						|label| label,
+						Engine.const(Engine.Rows.distinct(["Count a press", "Reset the count"], |label| label)),
 						|row|
 							Ui.row(
 								{ on_select: Engine.handle_by(row.item(), |label, _| if (label == "Count a press") [cells.presses.update(|n| n + 1)] else [cells.presses.set(0)]) },
@@ -258,5 +258,8 @@ summary = |notes| {
 	chars = notes.count_utf8_bytes()
 	"${lines.to_str()} lines, ${chars.to_str()} bytes"
 }
+
+## A platform program can check its default page without a running host.
+expect Engine.mounts(Engine.program(|| Engine.text("mount probe"))) > 0
 
 expect summary("a\nb") == "2 lines, 3 bytes"

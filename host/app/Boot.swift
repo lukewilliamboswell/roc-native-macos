@@ -37,32 +37,18 @@ enum LocalStorage {
     }
 }
 
-/// Session storage lasts for the process: STORAGE ops 3 and 4 write here,
-/// FX 17 and boot section 11 read it back.
+/// Session storage lasts for the process. Commands 104 and 105 write here,
+/// while service 17 and boot section 11 read it back.
 @MainActor
 enum SessionStorage {
     static var values: [String: String] = [:]
-}
-
-extension Host {
-    /// STORAGE `op key [value]`: 1/2 local set/remove (`LocalStorage`), 3/4
-    /// session set/remove.
-    func storage(_ op: UInt8, _ key: String, _ r: inout Reader) {
-        switch op {
-        case 1: LocalStorage.set(key, r.str())
-        case 2: LocalStorage.remove(key)
-        case 3: SessionStorage.values[key] = r.str()
-        case 4: SessionStorage.values.removeValue(forKey: key)
-        default: fatal("STORAGE op \(op) is not supported by this host")
-        }
-    }
 }
 
 // MARK: - Boot sections (roc_engine_init)
 
 /// The boot bytes: sections 1–4, 6–11, 13 and 14 in ascending tag order.
 @MainActor
-func bootBytes(_ d: Declarations, now: Date = Date()) -> [UInt8] {
+func bootBytes(_ d: Declarations, now: Date = Date(), mounting: Bool = true) -> [UInt8] {
     var out: [UInt8] = []
     func section(_ tag: UInt8, _ body: [UInt8]) {
         out.append(tag)
@@ -95,6 +81,7 @@ func bootBytes(_ d: Declarations, now: Date = Date()) -> [UInt8] {
     section(9, languages())
     section(10, zone(days: d.zoneDays, at: nowMs))
     section(11, pairs(d.sessionKeys) { SessionStorage.values[$0] })
+    guard mounting else { return out }
     section(13, mountRoot(d.startup))
     // Profile 0 is the one byte; profile 1 mounts fresh, letting Roc pick
     // the entry from the pathname (or its fallback).
@@ -122,7 +109,7 @@ private func mountRoot(_ startup: [UInt8]) -> [UInt8] {
 
 /// The few media queries the system answers directly; any other is false.
 @MainActor
-private func mediaMatches(_ query: String) -> Bool {
+func mediaMatches(_ query: String) -> Bool {
     let q = query.lowercased().filter { $0 != " " }
     // The system-wide setting (what a browser reports), not this window's.
     let dark = UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark"

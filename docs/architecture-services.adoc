@@ -3,7 +3,7 @@
 :audience: contributor
 
 Contributors can read how the host runs effect jobs and worker tasks,
-and how it hands apps assets, files and typed ports. The services share
+and how apps get assets and files. The services share
 the dispatch and answer paths in
 xref:architecture.adoc#effects-and-threads[Effects and threads].
 
@@ -85,12 +85,12 @@ request is replaced in place and delivered by one sampling timer every
 report, so none follows the final result. `Receiving` counts decoded bytes;
 its total is `Known` only for a `Content-Length` without a
 `Content-Encoding`. `Sending` reports a request body.
-Not yet:: Kind 15 (a response body as a file) and kind 12 (a file as the
-body) need the file heap; they remain a clear fatal error.
+The macOS API handles text requests and responses. An app gets a local
+file through a picker or a drop target.
 
 == File jobs
 
-Reads (`FX` 11), digests (13) and saves follow the same rules on a
+Reads (`SERVICE_FX` 11), digests (13) and saves follow the same rules on a
 concurrent `DispatchQueue` (`host/effects/Files.swift`); `Host.files.jobs` plays the
 part of `Host.flights`. A job checks its atomic cancellation flag
 between 1 MiB chunks, so `CANCEL` (an inspected file superseded, or its site
@@ -113,13 +113,13 @@ Handles:: The host keeps each file as a `FileEntry` (absolute path, size,
 name and a media type from a short extension table, `""` when unknown) under
 a token, and mints a `Box(U64)` holding the token in the page's handle table.
 The event carries the file record `minted:u32 refused:u32 (size:u64 name:str
-type:str)*` and a `List(Box(U64))` of the handles into `roc_engine_files`.
+type:str)*` and a `List(Box(U64))` of the handles into `roc_engine_handles`.
 A non-sandboxed app needs no security-scoped bookmark.
 Release:: Roc owns the boxes. When the last `File` holding one goes, Roc
 frees it with `roc_dealloc(payload - 8)`. `roc_dealloc` offers every address
 to the table first (one range check), as host.zig's `blobs.route` does, and
-the table retires the slot. The host can still resolve a file named by an
-`FX` or `SAVE` command emitted in the same turn. After applying the batch
+the table retires the slot. The host can still resolve a file named by a
+`SERVICE_FX` or `SERVICE_CMD` in the same turn. After applying the batch
 and resolving its effects, the host drains the retired slots. It calls
 each resource's `released()` on the main thread and makes its slot
 available again. A request holds the same immutable `FileEntry` until it
@@ -132,8 +132,8 @@ the rest in `refused`. See xref:#handle-kind-numbers[Handle kind numbers]
 for the token layout.
 Reads:: For `read_bytes` and `read_utf8`, a `len` over the request's
 `max_bytes` or the host's `maxFileBytes` (256 MiB, the browser default;
-`ROC_MAX_FILE_BYTES` lowers it) is `FileFailed(TooLarge)`, unread. Text is
-sent as tag 17 and the engine checks its UTF-8. A file that went away or
+`ROC_MAX_FILE_BYTES` lowers it) is `TooLarge`, unread. Text is
+sent as tag 17 and `FileInternal` checks its UTF-8. A file that went away or
 shrank is `Unreadable`.
 Digests:: `sha256` is streamed through CommonCrypto (`CC_SHA256_Init`,
 `_Update`, `_Final`, in libcommonCrypto, which libSystem re-exports), so the
@@ -141,57 +141,25 @@ range is never held whole. CommonCrypto rather than CryptoKit: three C
 symbols in a library already linked, against a new Swift framework.
 URLs:: `object_url` is a `file://` URL of the file, which an AppKit view can
 load directly. A range other than the whole file has no URL of its own
-natively and answers `FileFailed(Unavailable)`; the browser's limit of 16
+natively and answers `Unavailable`; the browser's limit of 16
 ranges per handle does not apply.
-Saves:: For `File.save` (`SAVE`), the handle is resolved while the batch is
+Saves:: For `File.save` (`SERVICE_CMD` 107), the handle is resolved while the batch is
 applied, then after it an `NSSavePanel` sheet opens with the suggested name
 (one at a time), and the range is copied off the main thread. As in the
 browser, Roc learns nothing of the outcome; it is reported on stderr.
 
-Not built: uploads (`FX` 12), fetched files (`FX` 15) and pasted files.
-
-[#ports]
-== Ports
-
-A typed port (roc-signals' `Port`) is the engine's supported bridge for a
-service the platform does not model itself: in a browser the page's
-JavaScript supplies it, here a native service in the host. The engine does
-the typing: a port's values cross as JSON in roc-signals' `PortJson` format,
-derived from the app's types, with an `Engine.File` as a marker
-(`{"$file":N}`) that names a file token carried beside the text. Nothing in
-the engine is changed for it.
-
-Declarations:: `Program.with_ports` puts the ports in declaration section 5
-(`n:u32 (name:str kind:u8 delivery:u8 bound:u32)*`). At mount, before the
-mount batch is applied, the host checks every declared port against the
-services it has (`PortHost.declare`, `host/effects/Ports.swift`): a port it does not
-serve, or serves in another shape, is a fatal error, as the browser runtime
-refuses to mount a page whose handlers do not match.
-Commands:: `PORT` (opcode 19, `port:str message`) reaches the service while
-the batch is applied, on the main thread, in stream order with the batch's
-other commands. A message is `json:str nblobs:u32 (len:u32 bytes)* nfiles:u32
-(token:u64 start:u64 len:u64)*`; the service resolves a file token through
-the handle table then and there and keeps its own copy of the `FileEntry`.
-`UNSENT` (27), a command nested past the format's bound, is reported on
-stderr, as the browser reports it to the console.
-Subscriptions:: `FX` kind 10 (`port:str message`) opens one under the
-effect's id, and `CANCEL` (the site disposed, or a `watch_latest` moving on)
-ends it: the service is told, and nothing more is delivered to it. A service
-emits a message as JSON (`PortHost.emit`); it waits in the host by the
-port's declared delivery, `Latest` keeping only the newest, `Every(n)` up to
-`n` and refusing more, and each is delivered as result tag 14 (`json:str
-nblobs:u32 nfiles:u32`, no files), one turn each, from the main queue: never
-inside a batch, and never to a subscription that ended while it waited.
-`PortFailed(Closed)` (tag 15, class 3) ends one from the host's side.
-Calls:: `FX` kind 9 is a fatal error: no service is a call.
-Teardown:: quit and reload call every service's `teardown`, after the open
-subscriptions are forgotten.
+Each read, digest, URL request (kind 14) or save carries one handle in the
+service envelope. The body describes the byte range and any parameters
+such as a read limit or suggested file name. `host/effects/Files.swift`
+validates the handle and range before using the resource.
 
 [#workers]
 == Workers
 
-A task's job (`FX` 8, roc-signals design.md "Workers" and "Prepared
-state") runs in a _worker instance_: the app's own compiled module, entered
+`WorkerRuntime` builds the task catalogue and checks job names.
+`SERVICE_FX` 8 carries a task name, input, one range per attached file,
+timeout, cancellation policy and optional preparation. A job runs in a
+_worker instance_ of the app's own compiled module, entered
 through `roc_engine_work`, `roc_engine_prepare`, `roc_engine_ask` and
 `roc_engine_forget` on a worker thread (`host/workers/Workers.swift`). The page's
 instance never runs a job, and a worker instance never mounts.
@@ -201,11 +169,11 @@ xref:conventions.adoc#the-models[handle lifetime rules] as the page's.
 [mermaid]
 ....
 flowchart LR
-    Page["page instance (main thread)"] -- "FX 8: task, input bytes, file tokens" --> Pool["WorkPool (main thread)"]
+    Page["page instance (main thread)"] -- "SERVICE_FX 8: task, input bytes, file tokens" --> Pool["WorkPool (main thread)"]
     Pool -- "JobOrder: bytes + FileEntry" --> W1["worker thread 1: instance, heap, handle table"]
     Pool -- "JobOrder" --> W2["worker thread 2 …"]
     W1 -- "JobOutcome: answer bytes + FileEntry, or a fault" --> Pool
-    Pool -- "result tag 10 / 11 / 7 through Host.answer" --> Page
+    Pool -- "result tag 10 / 11 / 7 / 12 through Host.answer" --> Page
 ....
 
 [#worker-stack]
@@ -241,18 +209,17 @@ and a page handle reaching a worker is a fatal error.
 Its prepared state:: The `Box(Kept)` `roc_engine_prepare` returns, which the
 thread passes to `roc_engine_ask` and back, and to `roc_engine_forget`.
 
-Roc's reference counts are not atomic, and never need to be: no Roc value
-is reachable from two threads. A job crosses to the worker as a `JobOrder`
-(the payload bytes `name:str input:rest`, and the job's files as
-`FileEntry` values: a path and a size); the worker builds the Roc lists and
-mints its own handles for those files on its thread. The answer,
-`n:u32 (token:u64)*n output:rest`, is copied out, the instance's tokens
-resolved to `FileEntry` values, and the Roc list released, all on the
-worker thread; the main thread gets bytes and `FileEntry` values and mints
-the page's handles when it calls `Host.answer` with result tag 10.
-The form that carries handles calls `roc_engine_files`. The byte-only
-form calls `roc_engine_event`. When the page has no free slots for an answer's files
-the job is `WorkLost(ResourceLimit)` and nothing is minted.
+No Roc value crosses between instances. A `JobOrder` carries bytes and
+`FileEntry` values. The worker builds Roc lists and mints its own handles
+on its thread. Before the reply leaves the thread, the worker resolves its
+tokens to file entries, copies the output bytes and releases the Roc list.
+The main actor checks that the job is still live and mints page handles.
+A successful answer (tag 10) carries the count, size, name and media type
+of the returned files followed by the output bytes. `Host.answer` sends
+those bytes and the ordered handles through `roc_engine_handles`, or just
+the bytes through `roc_engine_event` when there are no files. If the
+answer would exceed the page's available slots, the job reports
+`Lost(ResourceLimit)` and mints nothing.
 
 Each worker thread has a 64 MiB stack (reserved, not committed): a job
 recurses through the payload codec, up to 128 levels of the app's data, and
@@ -304,8 +271,8 @@ calls the Roc symbol directly. Anything that must end the call
 `roc_guard_unwind`s (`_longjmp`) back to it from the runtime symbol or
 hosted function that met it:
 
-* `roc_crashed`: the class from the message (`contract:`, `resource_limit:`,
-  otherwise `app_crash`), and up to 512 bytes of it;
+* `roc_crashed` distinguishes the prefixes `contract:`, `resource_limit:`
+  and `internal:`. Other crashes are `app_crash`. It records up to 512 bytes.
 * `roc_expect_failed` (`expect_failed`), and an allocation that fails
   (`out_of_memory`);
 * a job holding more than 64 handles (`resource_limit`), or a builder whose
@@ -316,9 +283,11 @@ The thread then frees the instance's whole heap, drops its prepared state
 and discards its handle table. Discard calls `released()` on the worker
 thread for each resource in a live slot or a slot still waiting to be
 drained. The next job runs in a fresh instance on the same thread (a
-stopped thread ends instead). The job is answered
-`WorkLost(class)` (tag 11), and `roc worker fault [class] in task "…": …` is
-printed. The page's instance and every other worker are untouched.
+stopped thread ends instead). A lost job returns tag 11 and one fault
+byte. Class 8, `Internal`, identifies an internal invariant failure. The
+platform reports `Lost(Internal)` to the app and prints the fault and task
+name. Timeout uses tag 7 and refusal uses tag 12. Other workers and the
+page can continue.
 
 Why unwinding is safe::
 +

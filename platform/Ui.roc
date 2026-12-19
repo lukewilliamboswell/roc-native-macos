@@ -352,8 +352,8 @@ Ui := [].{
 	## ```roc
 	## Ui.table_list({}, cells.contacts, { query: cells.search.signal(), plan }, |key, contact| row(key, contact))
 	## ```
-	table_list : ListProps, Engine.Cell(st, Engine.Table(k, v)), ListView(Engine.In(ctx, Engine.Window), q, k, v, s), (Signal(Engine.Row(Engine.In(ctx, Engine.Window), k), k), Engine.State(Engine.Row(Engine.In(ctx, Engine.Window), k), v) -> Elem(Engine.Row(Engine.In(ctx, Engine.Window), k))) -> Elem(ctx)
-		where [ctx.store : () -> Engine.Reach(ctx, st), k.is_eq : k, k -> Bool, k.to_hash : k, Hasher -> Hasher, q.is_eq : q, q -> Bool]
+	table_list : ListProps, Engine.Cell(st, Engine.Table(k, v)), ListView(Engine.In(ctx, Engine.Window), q, k, v, s), (Signal(Engine.ViewRow(Engine.In(ctx, Engine.Window), k), k), Engine.State(Engine.ViewRow(Engine.In(ctx, Engine.Window), k), v) -> Elem(Engine.ViewRow(Engine.In(ctx, Engine.Window), k))) -> Elem(ctx)
+		where [ctx.store : () -> Engine.Reach(ctx, st), k.is_eq : k, k -> Bool, k.to_hash : k, Hasher -> Hasher, q.is_eq : q, q -> Bool, s.order_relative_to : s, s -> [Before, Same, After]]
 	table_list = |props, table, view, template|
 		Engine.state(
 			first_window,
@@ -631,7 +631,7 @@ Ui := [].{
 		vstack(
 			{ spacing: props.spacing, align: Fill },
 			[
-				hstack({ width: Fill }, [spacer(), segmented(selected, { choices: props.choices, on_change: props.on_change, size: props.size }), spacer()]),
+				hstack({ width: Fill }, [spacer(), segmented(selected, { choices: props.choices, on_change: props.on_change, size: props.size, enabled: Engine.const(Bool.True) }), spacer()]),
 				Engine.switch(selected, props.choices, props.page),
 			],
 		)
@@ -762,7 +762,7 @@ Ui := [].{
 	## The chord of Command and `key` (a lower-case letter, or a key name
 	## such as `"Enter"`).
 	command : Str -> Engine.Chord
-	command = |key| Engine.Chord.plain(key).with_meta()
+	command = |key| Engine.Chord.plain(key).primary()
 
 	## The chord of `key` with no modifiers, such as `"Escape"`.
 	plain_key : Str -> Engine.Chord
@@ -781,7 +781,7 @@ Ui := [].{
 
 	## A button titled `title` that opens an open panel; `on_files`
 	## receives the chosen file handles together. The picker allows multiple
-	## selections. Read the files with a request such as `Engine.read_utf8`.
+	## selections. Read the files with the file's `read_utf8` request.
 	file_button : Signal(ctx, Str), FileButtonProps(ctx) -> Elem(ctx)
 	file_button = |title, props|
 		Engine.element(

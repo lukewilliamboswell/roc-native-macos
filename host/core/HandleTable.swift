@@ -133,11 +133,30 @@ final class HandleTable {
         return entries[index].resource
     }
 
-    /// Resolve file tokens already emitted in the current engine batch or
-    /// worker answer. Roc can drop their last box before returning them.
-    func batchFileResource(_ token: UInt64) -> HeldResource? {
-        guard let index = slot(token, as: .file) else { return nil }
+    /// Resolve tokens emitted in the current batch or worker answer. Roc
+    /// can drop the last box before returning the batch that names it.
+    func batchResource(_ token: UInt64) -> HeldResource? {
+        guard let kind = HandleKind.of(token), let index = slot(token, as: kind) else { return nil }
         return entries[index].resource
+    }
+
+    func batchFileResource(_ token: UInt64) -> HeldResource? {
+        guard HandleKind.of(token) == .file else { return nil }
+        return batchResource(token)
+    }
+
+    /// The host minted this box for a frame that never entered Roc. Free
+    /// that slot now, leaving Roc's batch-retired boxes for the batch drain.
+    func releaseUnsent(_ box: UnsafeMutableRawPointer) {
+        let ptr = RocBoxU64.allocation(of: box)
+        let offset = ptr - table
+        guard contains(ptr), offset % RocBoxU64.stride == 0 else { fatal("cannot release an unsent handle outside the page table") }
+        let index = offset / RocBoxU64.stride
+        let slot = entries[index]
+        guard slot.resource != nil, !slot.retired, RocBoxU64.value(of: box) == slot.token else {
+            fatal("cannot release an unsent handle that is not live")
+        }
+        _ = release(index)
     }
 
     /// Replace the resource owned by a live slot without changing the token.

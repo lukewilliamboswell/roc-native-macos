@@ -1,10 +1,32 @@
+/// The identity of one use of an id. A service captures this before posting
+/// a reply, so a late callback cannot answer a later use of the same id.
+struct ServiceRequest: Equatable, Sendable {
+    let id: UInt32
+    let sequence: UInt64
+}
+
+struct ServiceDelivery: Equatable {
+    let request: ServiceRequest
+    let last: Bool
+    let handles: [UnsafeMutableRawPointer]
+    let timer: Bool
+}
+
 // Synchronous callbacks can reenter the host while it is in a turn.
 struct QueuedEvent: Equatable {
     let node: UInt32
     let handler: UInt32
     let payload: [UInt8]
+    let service: ServiceDelivery?
 
-    static let startupAcknowledgement = QueuedEvent(node: Wire.effectNode, handler: 0, payload: [254])
+    init(node: UInt32, handler: UInt32, payload: [UInt8], service: ServiceDelivery? = nil) {
+        self.node = node
+        self.handler = handler
+        self.payload = payload
+        self.service = service
+    }
+
+    @MainActor static let startupAcknowledgement = QueuedEvent(node: Wire.effectNode, handler: 0, payload: [254])
 }
 
 @MainActor
@@ -24,7 +46,22 @@ final class TurnQueue {
         return .queued
     }
 
-    /// Mount and files-kind turns run directly. The caller retries a deferred
+    func enqueue(_ event: QueuedEvent) {
+        precondition(!retired, "cannot enqueue a turn on a retired page")
+        queued.append(event)
+    }
+
+    func removeServiceEvents(for request: ServiceRequest?) -> [QueuedEvent] {
+        var removed: [QueuedEvent] = []
+        queued.removeAll { event in
+            guard let delivery = event.service, request == nil || request == delivery.request else { return false }
+            removed.append(event)
+            return true
+        }
+        return removed
+    }
+
+    /// Mount and handles-kind turns run directly. The caller retries a deferred
     /// files turn on the main queue, before minting any handles for it.
     func sendDirect() -> Disposition {
         if retired { return .dropped }
@@ -43,7 +80,7 @@ final class TurnQueue {
 
     func acknowledge() {
         guard !retired else { return }
-        queued.insert(.startupAcknowledgement, at: 0)
+        queued.replaceSubrange(0..<0, with: [.startupAcknowledgement])
     }
 
     func drain() -> QueuedEvent? {

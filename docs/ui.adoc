@@ -102,8 +102,8 @@ Follow a builder's name to its exact Roc type in the API reference.
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.spacer[`spacer`] | `() -> Elem(ctx)` | empty space that grows; spacers in one stack share it equally
 |===
 
-`tabs` builds only the shown page. Switching disposes the old page, with any
-state inside it.
+`tabs` keeps its segmented control enabled and builds only the selected
+page. Switching disposes the old page and its local state.
 
 == Props
 
@@ -566,6 +566,28 @@ area of its own, so that part scrolls, not the window, as the starter's
 panels do.
 
 == Lists
+
+`Engine.each` takes a signal of `Engine.Rows`. Choose a key that identifies
+the item across insertions and moves. For example, the stopwatch assigns
+each lap a unique number, so it builds `Engine.Rows.distinct(splits(times),
+|lap| lap.number.to_str())`. This keeps the first item for each key.
+When a duplicate is an error, use `Engine.Rows.from_list(items, key_of)`
+and handle `Err(DuplicateKey(key))`. Use `Engine.Rows.by_position(items)`
+only when identity follows the position.
+
+A table view's `plan` function takes the query and returns an
+`Engine.QueryPlan` record. `keep` selects rows and `sort` returns an
+ordered value. Rows with the same sort value keep the order their keys
+entered the table. The contacts example matches the search text and
+orders matches by id.
+
+[source,roc]
+----
+plan = |query| {
+    needle = lower(query.trim())
+    { keep: |_, contact| contact.search.contains(needle), sort: |key, _| key }
+}
+----
 
 Both the query and row value can be package types. For example, use
 `time.GregorianDate` to filter rows by the first date to display. See

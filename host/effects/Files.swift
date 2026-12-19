@@ -130,7 +130,7 @@ extension Host {
         var head: [UInt8] = []
         Wire.putU32(&head, UInt32(boxes.count)); Wire.putU32(&head, UInt32(entries.count - boxes.count))
         trace("files \(type): \(boxes.count) minted, \(entries.count - boxes.count) refused, \(pageHandles.liveCount(of: .file)) live")
-        apply { engine.files(node: id, handler: handler, record: head + record, handles: boxes) }
+        apply { engine.handles(node: id, handler: handler, record: head + record, handles: boxes) }
     }
 
     /// A regular file's entry, or nil (a folder, or a file that cannot be read).
@@ -155,7 +155,7 @@ extension Host {
         releaseWorkStates(released)
     }
 
-    // MARK: Effects (FX 11, 13, 14)
+    // MARK: File effects (11, 13, 14)
 
     /// The file a request names: a token the host does not hold is the
     /// runtime's contract fault, as in the browser host.
@@ -164,27 +164,28 @@ extension Host {
         return entry
     }
 
-    func fileEffect(id: UInt32, kind: UInt8, _ r: inout Reader) {
+    func fileEffect(id: UInt32, kind: UInt16, token: UInt64, _ r: inout Reader) {
+        let entry = resolve(token)
         switch kind {
-        case 11: // READ mode token start len max_bytes
-            let mode = r.u8(), entry = resolve(r.u64()), start = r.u64(), len = r.u64(), maxBytes = r.u64()
+        case 11: // READ mode start len max_bytes
+            let mode = r.u8(), start = r.u64(), len = r.u64(), maxBytes = r.u64()
             guard mode == 1 || mode == 2 else { fatal("read mode \(mode) is not 1 (bytes) or 2 (text)") }
             if len > maxBytes || len > Settings.current.maxFileBytes { return answer(id, .failed(Files.tooLarge)) }
             run(id) { job in Files.read(entry, start, len, tag: mode == 1 ? 16 : 17, job) }
-        case 13: // DIGEST algorithm token start len
-            let algorithm = r.u8(), entry = resolve(r.u64()), start = r.u64(), len = r.u64()
+        case 13: // DIGEST algorithm start len
+            let algorithm = r.u8(), start = r.u64(), len = r.u64()
             guard algorithm == 1 else { fatal("digest algorithm \(algorithm) is not 1 (SHA-256)") }
             if len > Settings.current.maxFileBytes { return answer(id, .failed(Files.tooLarge)) }
             run(id) { job in Files.sha256(entry, start, len, job) }
-        case 14: // URL token start len
-            let entry = resolve(r.u64()), start = r.u64(), len = r.u64()
+        case 14: // URL start len
+            let start = r.u64(), len = r.u64()
             // A file:// URL shows the whole file; a range of one has no URL
             // of its own natively.
             if start != 0 || len != entry.size { return answer(id, .failed(Files.unavailable)) }
             let url = NSURL(fileURLWithPath: entry.path).absoluteString ?? ""
             answer(id, .bytes([19] + Array(url.utf8)))
         default:
-            fatal("effect kind \(kind) is not supported by this host")
+            fatal("effect kind \(Int(kind)) is not supported by this host")
         }
     }
 
@@ -462,13 +463,22 @@ func mimeType(_ ext: String) -> String {
 }
 
 final class FileHandler: ServiceHandler {
-    let kinds: [UInt8] = [11, 13, 14]
+    let kinds: [UInt16] = [11, 13, 14, 107]
     private weak var host: Host?
 
     init(_ host: Host) { self.host = host }
 
-    func start(id: UInt32, kind: UInt8, _ r: inout Reader) {
-        host?.fileEffect(id: id, kind: kind, &r)
+    func start(id: UInt32, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
+        guard kind != 107 else { fatal("effect kind \(Int(kind)) is not supported by this host") }
+        guard handles.count == 1, progressMS == 0 else { fatal("a file request expects one handle and no progress") }
+        host?.fileEffect(id: id, kind: kind, token: handles[0], &r)
+    }
+
+    func command(kind: UInt16, handles: [UInt64], _ r: inout Reader) {
+        guard kind == 107 else { fatal("service command kind \(Int(kind)) is not supported by this host") }
+        guard handles.count == 1 else { fatal("a file save expects one handle") }
+        let start = r.u64(), len = r.u64(), name = r.str()
+        host?.save(token: handles[0], start: start, len: len, name: name)
     }
 
     func cancel(_ id: UInt32) -> Bool { host?.cancelFileJob(id) ?? false }
@@ -476,5 +486,6 @@ final class FileHandler: ServiceHandler {
     func teardown() {
         guard let host else { return }
         for id in Array(host.files.jobs.keys) { host.cancelFileJob(id) }
+        host.files.saves.removeAll()
     }
 }

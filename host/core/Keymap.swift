@@ -1,10 +1,10 @@
-/// A decoded keymap: `(p|k)(a|o)(C|-)(A|-)(S|-)(M|-)<len>:<key>` entries,
+/// A decoded keymap: `(p|k)(a|o)(C|-)(A|-)(S|-)(M|-)(P|-)<len>:<key>` entries,
 /// then an optional `a*` or `o*` (every).
 struct Keymap {
     struct Entry {
         let prevent: Bool
         let outside: Bool
-        let mods: UInt8  // Ctrl 1, Alt 2, Shift 4, Meta 8
+        let mods: UInt8  // Ctrl 1, Alt 2, Shift 4, Meta 8, Primary 16
         let key: String
     }
 
@@ -25,18 +25,18 @@ struct Keymap {
                 }
                 return
             }
-            guard b.count - i >= 8 else { bad() }
+            guard b.count - i >= 9 else { bad() }
             let prevent: Bool
             switch b[i] { case UInt8(ascii: "p"): prevent = true; case UInt8(ascii: "k"): prevent = false; default: bad() }
             let outside: Bool
             switch b[i + 1] { case UInt8(ascii: "a"): outside = false; case UInt8(ascii: "o"): outside = true; default: bad() }
             var mods: UInt8 = 0
-            let letters: [(UInt8, UInt8)] = [(UInt8(ascii: "C"), 1), (UInt8(ascii: "A"), 2), (UInt8(ascii: "S"), 4), (UInt8(ascii: "M"), 8)]
+            let letters: [(UInt8, UInt8)] = [(UInt8(ascii: "C"), 1), (UInt8(ascii: "A"), 2), (UInt8(ascii: "S"), 4), (UInt8(ascii: "M"), 8), (UInt8(ascii: "P"), 16)]
             for (offset, (letter, bit)) in letters.enumerated() {
                 let c = b[i + 2 + offset]
                 if c == letter { mods |= bit } else if c != UInt8(ascii: "-") { bad() }
             }
-            i += 6
+            i += 7
             var length = 0
             let digitsStart = i
             while i < b.count, b[i] >= 48, b[i] <= 57 {
@@ -73,7 +73,8 @@ struct Keymap {
     static func modsMatch(_ e: Entry, _ flags: UInt8) -> Bool {
         let ignoreShift = isPunctuationOrSymbol(e.key)
         let mask: UInt8 = ignoreShift ? 1 | 2 | 8 : 15
-        return e.mods & mask == flags & mask
+        let required = e.mods | ((e.mods & 16) >> 1)  // Primary is Command.
+        return required & mask == flags & mask
     }
 
     static func isPunctuationOrSymbol(_ key: String) -> Bool {

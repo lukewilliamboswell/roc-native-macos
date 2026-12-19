@@ -14,8 +14,8 @@ struct HttpRequest {
     let progressMs: UInt32
 
     /// `method:str url:str n:u32 (name:str value:str)* body:str timeout_ms:u32
-    /// cache:u8 credentials:u8 progress_ms:u32`
-    init(_ r: inout Reader) {
+    /// cache:u8 credentials:u8`
+    init(_ r: inout Reader, progressMS: UInt32) {
         method = r.str()
         url = r.str()
         headers = (0..<r.u32()).map { _ in (r.str(), r.str()) }
@@ -23,10 +23,10 @@ struct HttpRequest {
         timeoutMs = min(r.u32(), maxHttpTimeoutMs)
         cache = r.u8()
         credentials = r.u8()
-        progressMs = r.u32()
-        if !(1...5).contains(cache) { fatal("FX http: cache policy \(cache) is not 1-5") }
-        if !(1...2).contains(credentials) { fatal("FX http: credentials policy \(credentials) is not 1-2") }
-        if progressMs != 0 && progressMs < 16 { fatal("FX http: progress_ms \(progressMs) is neither 0 nor at least 16") }
+        progressMs = progressMS
+        if !(1...5).contains(cache) { fatal("HTTP service: cache policy \(cache) is not 1-5") }
+        if !(1...2).contains(credentials) { fatal("HTTP service: credentials policy \(credentials) is not 1-2") }
+        if progressMs != 0 && progressMs < 16 { fatal("HTTP service: progress_ms \(progressMs) is neither 0 nor at least 16") }
     }
 
     /// The URLRequest, or nil when the URL is not an absolute http(s) URL.

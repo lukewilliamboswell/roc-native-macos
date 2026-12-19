@@ -30,13 +30,12 @@ final class EngineInstance {
     /// Mount with the boot facts the declarations ask for; returns the
     /// mount batch.
     func mount(now: Date = Date()) -> [UInt8] {
-        let d = declarations()
-        declaredPorts = d.ports
-        return take(Roc.initForHost(.ownedBytes(bootBytes(d, now: now))))
+        bootDeclarations = declarations()
+        return take(Roc.initForHost(.ownedBytes(bootBytes(bootDeclarations, now: now))))
     }
 
-    /// The ports the program declared, read at mount.
-    private(set) var declaredPorts: [PortDeclaration] = []
+    /// The immutable facts requested by the program, read at mount.
+    private(set) var bootDeclarations = Declarations()
 
     /// Teardown (`roc_engine_drop`), once: the state and both buffers move
     /// into Roc. Later calls do nothing.
@@ -69,12 +68,12 @@ final class EngineInstance {
         return take(Roc.eventForHost(current, cmds, work, node, handler, .ownedBytes(payload)))
     }
 
-    /// A files-kind turn: the file record and the handles minted for it
+    /// A handles-kind turn: the record and the handles minted for it
     /// move into Roc with the state and both buffers.
-    func files(node: UInt32, handler: UInt32, record: [UInt8], handles: [UnsafeMutableRawPointer]) -> [UInt8] {
+    func handles(node: UInt32, handler: UInt32, record: [UInt8], handles: [UnsafeMutableRawPointer]) -> [UInt8] {
         guard let current = state else { fatal("event before mount") }
         state = nil
-        return take(Roc.filesForHost(current, cmds, work, node, handler, .ownedBytes(record), .ownedBoxesU64(handles)))
+        return take(Roc.handlesForHost(current, cmds, work, node, handler, .ownedBytes(record), .ownedBoxesU64(handles)))
     }
 
     private func take(_ step: InitForHost) -> [UInt8] {

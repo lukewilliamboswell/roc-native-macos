@@ -504,7 +504,7 @@ glue! = |roc, check| {
 	}
 }
 
-## Regenerate the engine facades, `platform/{Engine,Layout,Wire,Worker}.roc`,
+## Regenerate the engine facades, `platform/{Engine,Layout}.roc`,
 ## from the engine package `platform/main.roc` names (`scripts/src/Facade.roc`),
 ## or check that the committed ones are current. The package is downloaded
 ## once into `build/engine-package`; `roc` verifies the same URL's hash
@@ -524,7 +524,15 @@ engine! = |check| {
 	}
 	var $stale = []
 	for name in Facade.modules {
-		text = Facade.source_of(name, read!("${source}/${name}.roc")?, url) ? |_| "${source}/${name}.roc has no `${name} := [].{` block"
+		var $inputs = []
+		for entry in Facade.sources(name) {
+			root = if (entry.upstream) source else "platform"
+			$inputs = $inputs.append({ source: entry, text: read!("${root}/${entry.module_name}.roc")? })
+		}
+		text = Facade.source_of(name, $inputs, url) ? |error| match error {
+			NoBlock(module_name) => "${module_name}.roc has no `${module_name} := [].{` block"
+			NoMember({ module_name, member }) => "${module_name}.roc has no facade member `${member}`"
+		}
 		path = "platform/${name}.roc"
 		if check {
 			if (Path.read_utf8!(Path.utf8(path)) ?? "") != text {

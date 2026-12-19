@@ -47,8 +47,9 @@ with Node.js 18 or later and `npm ci --prefix models`.
     `host/RocGlueWorkers.swift`, from
     `glue/SwiftGlue.roc`: `blueprint run build -- glue`. Extend SwiftGlue
     for a new shape rather than encoding a Roc value by hand in Swift;
-  - the engine facades, `platform/{Engine,Layout,Wire,Worker}.roc`:
-    `blueprint run build -- engine`;
+  - the engine facades, `platform/{Engine,Layout}.roc`:
+    `blueprint run build -- engine`. The platform owns `Wire.roc` and
+    `Worker.roc` as handwritten modules;
   - `cli/Bundle.roc`, which embeds the starter as `init`'s scaffold:
     `blueprint run check -- tool --update`. The scaffold omits lines
     that mark the start or end of a manual listing.

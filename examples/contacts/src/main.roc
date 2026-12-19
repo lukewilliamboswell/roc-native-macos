@@ -166,10 +166,10 @@ field = |shown, read|
 
 ## The rows whose name or city contains the search text, ignoring ASCII
 ## case, in id order.
-plan : Str -> Engine.QueryPlan(U64, Contact, (U64, U64))
+plan : Str -> Engine.QueryPlan(U64, Contact, U64)
 plan = |query| {
 	needle = lower(query.trim())
-	Engine.sort_by({ keep: |_, contact| contact.search.contains(needle), sort: |key, _| key })
+	{ keep: |_, contact| contact.search.contains(needle), sort: |key, _| key }
 }
 
 matching : Table(U64, Contact), Str -> Str

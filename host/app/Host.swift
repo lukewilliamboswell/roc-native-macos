@@ -5,7 +5,7 @@
 // roc-signals): this host decodes the subset the `Ui` vocabulary produces,
 // keeps a small node tree mirroring what the engine built, and gives each
 // `ui-*` element a live AppKit view. AppKit events go back into the engine
-// as turns (`roc_engine_event`), and timers requested with `FX` come back as
+// as turns (`roc_engine_event`), and timers requested with `SERVICE_FX` come back as
 // effect results.
 //
 // The host owns three things between calls, exactly as the roc-signals Wasm
@@ -38,11 +38,7 @@ final class Host: NSObject, NSTextFieldDelegate {
     let files = Files()
     /// Worker threads and the jobs they run (Workers.swift).
     let work = WorkPool()
-    /// The program's ports and the native services behind them (Ports.swift).
-    let ports = PortHost()
-    private(set) var handlers: [ServiceHandler] = []
-    private(set) var serviceTable: [UInt8: ServiceHandler] = [:]
-    private(set) var teardownHandlers: [ServiceHandler] = []
+    private(set) var serviceTable: ServiceTable!
     var byView: [ObjectIdentifier: Node] = [:]
     /// Nodes whose view needs its children or text refreshed after a batch.
     var dirty: [Node] = []
@@ -80,7 +76,7 @@ final class Host: NSObject, NSTextFieldDelegate {
         windowHost.attach(self, root: root, stack: stack)
         // The app's root element fills the window.
         for (name, value) in [("spacing", "12"), ("padding", "20 20 20 20"), ("align", "fill")] { setAttr(root, name, value) }
-        (handlers, serviceTable, teardownHandlers) = services.build(for: self)
+        serviceTable = services.build(for: self)
     }
 
     var primaryWindow: WindowHost { windows[0] }
@@ -108,17 +104,11 @@ final class Host: NSObject, NSTextFieldDelegate {
         guard directTurn() == .run else { return }
         activatePage(self)
         let v = engine.version
-        if v != 23 { fatal("engine speaks protocol \(v), this host speaks 23") }
+        if v != 26 { fatal("engine speaks protocol \(v), this host speaks 26") }
         bench?.begin(.mount)
         // A spec mounts at its virtual clock's time.
         let now = specSteps.map { Date(timeIntervalSince1970: Double($0.clock) / 1000) } ?? Date()
-        timed(.mount) {
-            let batch = engine.mount(now: now)
-            // The ports are checked before the mount batch, which may
-            // already subscribe to them, is applied.
-            ports.declare(engine.declaredPorts)
-            return batch
-        }
+        timed(.mount) { engine.mount(now: now) }
         guard !turnQueue.retired else { return }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in
             guard let self, let window = self.window(for: event.window) else { return event }
@@ -129,8 +119,13 @@ final class Host: NSObject, NSTextFieldDelegate {
     // MARK: Turns
 
     func canTurn() -> Bool {
-        if halted || engine.dropped { turnQueue.retire() }
+        if halted || engine.dropped { retireTurns() }
         return !turnQueue.retired
+    }
+
+    func retireTurns() {
+        dropServiceDeliveries()
+        turnQueue.retire()
     }
 
     func directTurn() -> TurnQueue.Disposition {
@@ -170,10 +165,25 @@ final class Host: NSObject, NSTextFieldDelegate {
     }
 
     /// The events queued while a turn ran, one turn each.
-    private func drain() {
+    func drain() {
         while canTurn(), let event = turnQueue.drain() {
-            bench?.begin(.event)
-            run(event, as: .event)
+            guard let delivery = event.service else {
+                bench?.begin(.event)
+                run(event, as: .event)
+                continue
+            }
+            // Cancel and teardown remove queued frames before this point.
+            precondition(canDeliver(delivery))
+            finishDelivery(delivery)
+            let timing: Bench.Kind = delivery.timer ? .timer : .event
+            bench?.begin(timing)
+            if delivery.handles.isEmpty {
+                run(event, as: timing)
+            } else {
+                timed(timing) {
+                    engine.handles(node: event.node, handler: event.handler, record: event.payload, handles: delivery.handles)
+                }
+            }
         }
     }
 
@@ -394,21 +404,10 @@ final class Host: NSObject, NSTextFieldDelegate {
                     n.text = t
                 }
                 markText(n)
-            case 13: // FX id kind ...
-                let id = r.u32(), kind = r.u8()
-                trace("FX id \(id) kind \(kind)")
-                effect(id: id, kind: kind, &r)
             case 14: // CANCEL id
                 let id = r.u32()
                 trace("CANCEL id \(id)")
                 cancelEffect(id: id)
-            case 15: // NAV mode url
-                _ = r.u8(); _ = r.str()
-            case 16: // STORAGE op key [value]
-                let op = r.u8(), key = r.str()
-                storage(op, key, &r)
-            case 17: // TITLE text
-                window(of: root).window.title = r.str()
             case 18: // REF op node ...
                 let op = r.u8(), target = refs[r.u32()]
                 switch op {
@@ -419,11 +418,6 @@ final class Host: NSObject, NSTextFieldDelegate {
                 if [1, 3, 5].contains(op), let target, let view = target.view {
                     window(of: target).window.makeFirstResponder(view)
                 }
-            case 19: // PORT port message (Ports.swift)
-                ports.command(&r)
-            case 20: // SAVE token start len name
-                let token = r.u64(), start = r.u64(), len = r.u64(), name = r.str()
-                save(token: token, start: start, len: len, name: name)
             case 21: // PROP node prop value
                 let n = node(r.u32()), prop = r.u8(), value = r.str()
                 setAttr(n, Host.propertyName(prop), value)
@@ -449,9 +443,6 @@ final class Host: NSObject, NSTextFieldDelegate {
                 n.id = id
                 nodes[id] = n
                 insert(n, parent: parent, before: before)
-            case 27: // UNSENT port reason: a command nested past the port format's bound
-                let port = r.str(), reason = r.u8()
-                say("port \(port): a command was not sent (reason \(reason): its value nests more than 512 deep)")
             case 28: // STARTUP mode entry
                 _ = r.u8(); _ = r.u32()
             case 29: // STARTUP_ACK
@@ -461,6 +452,15 @@ final class Host: NSObject, NSTextFieldDelegate {
             case 31: // OPPORTUNITY action generation
                 let action = r.u8(), generation = r.u64()
                 if action == 1 { opportunities.append(generation) }
+            case 32: // SERVICE_FX id kind progress_ms handles body
+                let id = r.u32(), kind = r.u16(), progressMS = r.u32()
+                trace("SERVICE_FX id \(id) kind \(Int(kind))")
+                var envelope = serviceEnvelope(&r)
+                effect(id: id, kind: kind, progressMS: progressMS, handles: envelope.handles, &envelope.body)
+            case 33: // SERVICE_CMD kind handles body
+                let kind = r.u16()
+                var envelope = serviceEnvelope(&r)
+                serviceCommand(kind: kind, handles: envelope.handles, &envelope.body)
             default:
                 fatal("command \(op) is not supported by this host")
             }
@@ -470,6 +470,11 @@ final class Host: NSObject, NSTextFieldDelegate {
         bench?.applied()
         if layout { sync() }
         if acknowledge { turnQueue.acknowledge() }
+        // Direct turns do not drain ordinary callbacks. Give a service
+        // reply queued during such a turn a chance to run after the batch.
+        if turnQueue.queued.contains(where: { $0.service != nil }) {
+            MainActorFIFO.shared.post { [weak self] in self?.drain() }
+        }
         for generation in opportunities {
             MainActorFIFO.shared.post { [weak self] in
                 guard let self, self.canTurn() else { return }

@@ -182,7 +182,7 @@ func fatal(_ message: String) -> Never {
     let wasHalted = haltFlag.exchange(true, ordering: .relaxed)
     if !wasHalted {
         MainActor.assumeIsolated {
-            livePage?.turnQueue.retire()
+            livePage?.retireTurns()
             if Settings.current.alerts { showFatalAlert(message) }
         }
     }

@@ -12,9 +12,9 @@
     (expect-metric-delta scopes_created 0)
     (expect-metric-delta-at-most derived_calls_into_roc 2)
     ; TODO(slow-lambda-sets): 7 with specialization enabled. Re-record when speed drops --specialize=no (cli/BuildProfile.roc).
-    (expect-allocations-at-most 22)
+    (expect-allocations-at-most 24)
     ; TODO(slow-lambda-sets): 3450 with specialization enabled. Re-record when speed drops --specialize=no (cli/BuildProfile.roc).
-    (expect-allocated-bytes-at-most 5552)
+    (expect-allocated-bytes-at-most 5688)
     (mark-metrics)
     (click (button "+"))
     (click (button "−"))

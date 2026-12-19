@@ -35,7 +35,7 @@ import AppKit
 
 /// Why a job has no answer (design.md, Appendix B, result tag 11).
 enum WorkFault {
-    case contract, resourceLimit, outOfMemory, appCrash, expectFailed, unavailable, executor
+    case contract, resourceLimit, outOfMemory, appCrash, expectFailed, unavailable, executor, `internal`
 
     /// The class's code on the wire.
     var rawValue: UInt8 {
@@ -47,6 +47,7 @@ enum WorkFault {
         case .expectFailed: return 5
         case .unavailable: return 6
         case .executor: return 7
+        case .internal: return 8
         }
     }
 
@@ -59,6 +60,7 @@ enum WorkFault {
         case 4: return .appCrash
         case 5: return .expectFailed
         case 6: return .unavailable
+        case 8: return .internal
         default: return .executor
         }
     }
@@ -72,6 +74,7 @@ enum WorkFault {
         case .expectFailed: return "expect_failed"
         case .unavailable: return "unavailable"
         case .executor: return "executor"
+        case .internal: return "internal"
         }
     }
 }
@@ -258,8 +261,8 @@ extension UnsafeMutablePointer where Pointee == WorkerContext {
     }
 
     /// The class a crash message names (design.md, "Error Containment"):
-    /// `contract:` and `resource_limit:` crashes are those classes; any other
-    /// crash is `app_crash`.
+    /// Explicit contract, resource-limit and internal crashes keep their
+    /// class. Other crashes are app crashes.
     private func classify(_ text: UnsafeMutablePointer<UInt8>, _ len: Int) -> WorkFault {
         func starts(_ prefix: StaticString) -> Bool {
             let n = prefix.utf8CodeUnitCount
@@ -267,6 +270,7 @@ extension UnsafeMutablePointer where Pointee == WorkerContext {
         }
         if starts("contract:") { return .contract }
         if starts("resource_limit:") { return .resourceLimit }
+        if starts("internal:") { return .internal }
         return .appCrash
     }
 
@@ -679,15 +683,18 @@ final class WorkerThread: @unchecked Sendable {
         return b.isOpen ? nil : 2
     }
 
+    // Extracting a file token can retire its last box before the hosted
+    // call. Resolve file inputs until this turn drains, as for answers.
+    // Builders and output slots still need live handles.
     func read(_ token: UInt64, _ start: UInt64, _ len: UInt64) -> [UInt8]? {
-        guard let entry = table.held(token, as: .file) as? FileEntry, start <= entry.size, len <= entry.size - start else { return nil }
+        guard let entry = table.batchFile(token), start <= entry.size, len <= entry.size - start else { return nil }
         var bytes: [UInt8] = []
         bytes.reserveCapacity(Int(len))
         return Files.chunks(entry, start, len, nil, { bytes.append(contentsOf: $0) }).isDone ? bytes : nil
     }
 
     func size(_ token: UInt64) -> UInt64 {
-        (table.held(token, as: .file) as? FileEntry)?.size ?? 0
+        table.batchFile(token)?.size ?? 0
     }
 
     func mintEmpty() -> UnsafeMutableRawPointer? { table.mint(EmptyFileHandle(), as: .file) }
@@ -698,7 +705,7 @@ final class WorkerThread: @unchecked Sendable {
         guard let (temp, stream) = TempFile.create() else { return nil }
         let builder = Builder(temp: temp, stream: stream, name: name, mime: mime)
         if from != 0 {
-            guard let source = table.held(from, as: .file) as? FileEntry, start <= source.size, len <= source.size - start else { return 2 }
+            guard let source = table.batchFile(from), start <= source.size, len <= source.size - start else { return 2 }
             if !builder.append(source, start, len) { return nil }
         }
         table.update(token, with: builder, as: .file)
@@ -718,7 +725,7 @@ final class WorkerThread: @unchecked Sendable {
     func appendFile(_ token: UInt64, _ file: UInt64, _ start: UInt64, _ len: UInt64) -> UInt8? {
         if let status = refusal(token) { return status }
         guard let b = table.held(token, as: .file) as? Builder,
-              let source = table.held(file, as: .file) as? FileEntry, start <= source.size, len <= source.size - start
+              let source = table.batchFile(file), start <= source.size, len <= source.size - start
         else { return 2 }
         return b.append(source, start, len) ? 0 : nil
     }
@@ -795,7 +802,8 @@ enum RocHosted: RocHostedFunctions {
 /// One job in flight, on the main thread.
 @MainActor
 final class WorkJob {
-    let id: UInt32
+    let request: ServiceRequest
+    var id: UInt32 { request.id }
     let task: String
     let payload: [UInt8]
     let files: [FileEntry]
@@ -811,8 +819,8 @@ final class WorkJob {
     var timer: Timer?
     var finishing = false
 
-    init(id: UInt32, task: String, payload: [UInt8], files: [FileEntry], prepared: (key: PrepKey, prepare: [UInt8], files: [FileEntry])?, finish: Bool, timeoutMs: UInt32) {
-        self.id = id
+    init(request: ServiceRequest, task: String, payload: [UInt8], files: [FileEntry], prepared: (key: PrepKey, prepare: [UInt8], files: [FileEntry])?, finish: Bool, timeoutMs: UInt32) {
+        self.request = request
         self.task = task
         self.payload = payload
         self.files = files
@@ -870,21 +878,24 @@ final class WorkPool {
 }
 
 extension Host {
-    // MARK: FX 8
+    // MARK: Worker service 8
 
-    /// `FX` kind 8, Work: `task:str input:u32+bytes n:u32 (token:u64 start:u64
-    /// len:u64)*n timeout_ms:u32 cancel:u8 prepared:u8 [prep:str input_len:u32
-    /// input_files:u32]`. The files are resolved now, while the handles the
-    /// batch released still name them, and cross whole, as `FileEntry`s.
-    func startWork(id: UInt32, _ r: inout Reader) {
+    /// Work takes `task:str input:u32+bytes n:u32 (start:u64 len:u64)*n
+    /// timeout_ms:u32 cancel:u8 prepared:u8 [prep:str input_len:u32 input_files:u32]`.
+    /// Resolve the envelope's handles now and send the files as `FileEntry`s.
+    func startWork(id: UInt32, handles: [UInt64], _ r: inout Reader) {
+        guard let request = request(id) else { return }
         let task = r.str()
         let input = r.raw(Int(r.u32()))
         let count = Int(r.u32())
+        guard count == handles.count else { fatal("worker request has a different number of file ranges and handles") }
         var files: [FileEntry] = []
         var ranges: [UInt64] = []
-        for _ in 0..<count {
-            let token = r.u64(), start = r.u64(), len = r.u64()
-            files.append(resolve(token))
+        for token in handles {
+            let start = r.u64(), len = r.u64()
+            let entry = resolve(token)
+            guard start <= entry.size, len <= entry.size - start else { fatal("worker request has an out-of-bounds file range") }
+            files.append(entry)
             ranges += [token, start, len]
         }
         let timeout = min(r.u32(), WorkPool.maxTimeoutMs), cancel = r.u8(), flag = r.u8()
@@ -894,7 +905,7 @@ extension Host {
         let job: WorkJob
         switch flag {
         case 0:
-            job = WorkJob(id: id, task: task, payload: taskPrefix + input, files: files, prepared: nil, finish: cancel == 2, timeoutMs: timeout)
+            job = WorkJob(request: request, task: task, payload: taskPrefix + input, files: files, prepared: nil, finish: cancel == 2, timeoutMs: timeout)
         case 1:
             let prep = r.str()
             let initLen = Int(r.u32()), initFiles = Int(r.u32())
@@ -904,7 +915,7 @@ extension Host {
             var prepPayload: [UInt8] = []
             Wire.putStr(&prepPayload, prep)
             prepPayload += initBytes
-            job = WorkJob(id: id, task: task, payload: taskPrefix + input[initLen...], files: Array(files[initFiles...]),
+            job = WorkJob(request: request, task: task, payload: taskPrefix + input[initLen...], files: Array(files[initFiles...]),
                           prepared: (key, prepPayload, Array(files[..<initFiles])), finish: cancel == 2, timeoutMs: timeout)
         default:
             fatal("contract: work request flag \(flag) is not 0 or 1")
@@ -978,7 +989,7 @@ extension Host {
         work.serial += 1
         work.spawned += 1
         let worker = WorkerThread(seq: work.serial) { [weak self] worker, reply in
-            DispatchQueue.main.async { self?.workerReplied(worker, reply) }
+            MainActorFIFO.shared.post { self?.workerReplied(worker, reply) }
         }
         let slot = WorkerSlot(worker)
         work.slots.append(slot)
@@ -1027,7 +1038,7 @@ extension Host {
                 if current {
                     work.answered += 1
                     trace("work \(id) \(job.task): answered in \(ms) ms (\(output.count) bytes, \(files.count) files)")
-                    deliverWork(id, output, files)
+                    deliverWork(job.request, output, files)
                 } else {
                     work.dropped += 1
                     trace("work \(id) \(job.task): finished after it was cancelled; answer dropped")
@@ -1039,7 +1050,7 @@ extension Host {
                 let fault = WorkFault.of(code)
                 if current {
                     say("roc worker fault [\(fault.name)] in task \"\(job.task)\": \(message)")
-                    answer(id, [11, fault.rawValue], last: true)
+                    answer(job.request, tag: 11, [fault.rawValue], last: true)
                 } else {
                     work.dropped += 1
                     trace("work \(id) \(job.task): lost [\(fault.name)] after it was cancelled; dropped")
@@ -1053,32 +1064,23 @@ extension Host {
         }
     }
 
-    /// Deliver a job's answer as result tag 10: through `roc_engine_files`
-    /// with the page's new handles for its files, or as a plain result when
-    /// it holds none. With no room for its files the job is lost to a
-    /// resource limit and nothing is minted.
-    func deliverWork(_ id: UInt32, _ output: [UInt8], _ files: [FileEntry]) {
-        var head: [UInt8] = [10]
-        Wire.putU32(&head, UInt32(files.count))
-        if files.isEmpty { return answer(id, head + output, last: true) }
-        switch directTurn() {
-        case .run: break
-        case .deferred:
-            DispatchQueue.main.async { self.deliverWork(id, output, files) }
-            return
-        default: return
-        }
+    /// Deliver a job's output and snapshots. Any boxes minted before a
+    /// cancellation belong to the frame until it reaches Roc.
+    func deliverWork(_ request: ServiceRequest, _ output: [UInt8], _ files: [FileEntry]) {
+        guard self.request(request.id) == request else { return }
         let free = pageHandles.free(of: .file)
         guard free >= files.count else {
-            say("roc worker fault [resource_limit] in work \(id): the job answered with \(files.count) files and the page has room for \(free)")
-            return answer(id, [11, WorkFault.resourceLimit.rawValue], last: true)
+            say("roc worker fault [resource_limit] in work \(request.id): the job answered with \(files.count) files and the page has room for \(free)")
+            return answer(request, tag: 11, [WorkFault.resourceLimit.rawValue], last: true)
         }
+        var body: [UInt8] = []
+        Wire.putU32(&body, UInt32(files.count))
         var boxes: [UnsafeMutableRawPointer] = []
         for file in files {
             boxes.append(pageHandles.mint(file, as: .file)!)
-            Wire.putU64(&head, file.size); Wire.putStr(&head, file.name); Wire.putStr(&head, file.mime)
+            Wire.putU64(&body, file.size); Wire.putStr(&body, file.name); Wire.putStr(&body, file.mime)
         }
-        answer(id, record: head + output, handles: boxes, last: true)
+        answer(request, tag: 10, body + output, handles: boxes, last: true)
     }
 
     // MARK: Cancellation, timeouts, teardown
@@ -1121,7 +1123,7 @@ extension Host {
         if let index = work.queue.firstIndex(where: { $0 === job }) { work.queue.remove(at: index) }
         if let slot = job.slot { stopWorker(slot, "timed out") }
         trace("work \(job.id) \(job.task): timed out")
-        answer(job.id, [7], last: true)
+        answer(job.request, tag: 7, [], last: true)
         pumpWork()
     }
 
@@ -1179,12 +1181,15 @@ extension Host {
 }
 
 final class WorkHandler: ServiceHandler {
-    let kinds: [UInt8] = [8]
+    let kinds: [UInt16] = [8]
     private weak var host: Host?
 
     init(_ host: Host) { self.host = host }
 
-    func start(id: UInt32, kind: UInt8, _ r: inout Reader) { host?.startWork(id: id, &r) }
+    func start(id: UInt32, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
+        guard progressMS == 0 else { fatal("a worker request expects no progress") }
+        host?.startWork(id: id, handles: handles, &r)
+    }
     func cancel(_ id: UInt32) -> Bool { host?.cancelWork(id) ?? false }
     func teardown() { host?.teardownWorkers() }
 

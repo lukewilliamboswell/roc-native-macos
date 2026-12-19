@@ -19,7 +19,7 @@ the Xcode tools. The stages run in the order shown.
 | Stage | Checks
 
 | `pins` | `roc-policy check-pins --root .` checks script shebangs, headers and package URLs. `roc-policy check` applies `repository_policy` from `Blueprint.roc` so the scripts pin `roc-stable`, nothing else pins a compiler, the examples name `../../../platform/main.roc` and the fixture apps name `../../../../platform/main.roc`. The stage checks all shared xref:develop.adoc#use-a-package[package URLs] against the platform roots, licence notices, SBOM, manual and app headers. It checks every suite against the roc-star release in `Blueprint.roc`
-| `engine` | the engine facades `platform/{Engine,Layout,Wire,Worker}.roc` are what the engine package `platform/main.roc` names gives (`build -- engine --check`; xref:contributing.adoc#engine-package[The engine package])
+| `engine` | `build -- engine --check` verifies the generated `platform/Engine.roc` and `platform/Layout.roc` against the package and the platform modules that supply their exports (xref:contributing.adoc#engine-package[Updating the engine package])
 | `fmt` | `roc fmt --check` over the platform, glue, examples, fixture apps, matrix fixtures, roc-star suites and tool, and `roc-stable fmt --check` over the scripts
 | `scripts` | the scripts' `expect` tests
 | `specs` | every spec under `examples/`, `bench/`, `tests/apps/` and `tests/matrix/` parses
@@ -88,6 +88,10 @@ when you expose a module or rename an entry.
 
 | `turn_queue` for `TurnQueue` in `host/core/TurnQueue.swift`
 | One turn runs at a time. Queued events preserve arrival order and startup acknowledgment goes first. Retirement drops all events. Ordinary sends drain the queue before settling. The mount witness leaves its acknowledgment for the next ordinary send.
+| Replay only
+
+| `service_requests` for `Host` and `ServiceTable` in `host/effects/Effects.swift`
+| Cancellation, teardown and id reuse drop late frames. Only subscriptions and progress-enabled requests receive updates. Frames keep their production order and end with at most one final frame. Dropped frames release their handles.
 | Replay only
 |===
 
@@ -190,8 +194,9 @@ Attributes arrive in any order:: A template row's views are made and then
 given every attribute from a dictionary, so a host handler must not depend
 on another attribute having been applied first. `title-display` is
 reapplied after any title, bezel or size change for this reason.
-No `Str` order:: `Str` has no ordering in RC1, so `Engine.sort_by` cannot
-sort rows by a name; `contacts` sorts by key.
+Ordering a query:: The `sort` function of an `Engine.QueryPlan` returns
+a value with `order_relative_to`. The contacts example uses the numeric
+key.
 Erased calls can borrow their captures:: Every site is an erased closure
 (the state crosses to the host in a `Box`), and an erased call reads its
 captures borrowed when the call is in tail position or the result holds
@@ -216,6 +221,13 @@ it; `contains` and `insert` do not. Building a table with `Table.insert`
 in a loop was quadratic for this reason (the table's change record) until
 roc-signals 0.8.0-rc2; keep `Dict.update` off the engine's write paths
 (https://github.com/roc-lang/roc/issues/13377[roc-lang/roc#13377]).
+Table order is total:: In roc-signals 0.10.0 a `QueryPlan` supplies `keep`
+and `sort` functions. Equal sort values retain the order in which the
+keys entered the table. A manual tie-breaker is optional.
+Service bytes have a boundary:: Keep handles in the envelope, separate
+from the service body. Read the declared number of bytes into a bounded
+`Reader`. Reject trailing bytes and unused handles. A handler must never
+consume the next command while decoding the current one.
 A bundle is fetched only over https, or http to localhost:: Roc rejects a
 local `.tar.zst` path as a platform and an absolute platform path, and
 accepts plain `http` only for `localhost`, `127.0.0.1` and `[::1]`. It

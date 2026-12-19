@@ -274,12 +274,12 @@ Store := [Music].{
 	}
 
 	## Why a file read failed, for people.
-	read_problem : _ -> Str
+	read_problem : Engine.FileError -> Str
 	read_problem = |why|
 		match why {
-			FileFailed(TooLarge) => "it is too large for a lyric file"
-			FileFailed(_) => "the file could not be read"
-			_ => "it is not UTF-8 text"
+			TooLarge => "it is too large for a lyric file"
+			InvalidUtf8 => "it is not UTF-8 text"
+			_ => "the file could not be read"
 		}
 
 	## The current song changed (or the queue emptied): reset the position

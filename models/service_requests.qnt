@@ -1,0 +1,328 @@
+// Host and ServiceTable in host/effects/Effects.swift, protocol 26.
+// External producers post in FIFO order. The main actor accepts a frame
+// into TurnQueue while it is applying a batch, and a turn drains that queue.
+module service_requests_rules {
+  const IDS: int
+  const POSTED_BOUND: int
+
+  // A slot is vacant (0), in flight (1), or closed (2). Kind 1 stands
+  // for an HTTP request with progress enabled, and kind 4 is a subscription.
+  type Slot = { phase: int, epoch: int, kind: int }
+  type Frame = { id: int, epoch: int, kind: int, serial: int,
+    terminal: bool, tag: int, nhandles: int }
+  type State = {
+    slots: List[Slot], epoch: int, serial: int, closed: bool,
+    posted: List[Frame], samples: List[Frame], queued: List[Frame], held: int,
+    log: List[Frame], cancelled: List[(int, int)], teardownAt: int,
+  }
+  var state: State
+
+  pure val kinds = Set(1, 2, 3, 4, 8, 11)
+  val ids = 1.to(IDS)
+  pure def updates(kind: int): bool = kind == 1 or kind == 4
+  pure def slot(s: State, id: int): Slot = s.slots[id - 1]
+  pure def active(s: State, id: int): bool = slot(s, id).phase == 1
+  pure def current(s: State, f: Frame): bool =
+    not(s.closed) and active(s, f.id) and slot(s, f.id).epoch == f.epoch
+  pure def belongs(f: Frame, epoch: int): bool = f.epoch == epoch
+  pure def keep(fs: List[Frame], pred: (Frame) => bool): List[Frame] =
+    fs.foldl(List(), (out, f) => if (pred(f)) out.append(f) else out)
+  pure def every(fs: List[Frame], pred: (Frame) => bool): bool =
+    fs.indices().forall(i => pred(fs[i]))
+  pure def handles(fs: List[Frame]): int = fs.foldl(0, (count, f) => count + f.nhandles)
+
+  action init = state' = {
+    slots: 0.range(IDS).foldl(List(), (slots, _) => slots.append({ phase: 0, epoch: 0, kind: 0 })),
+    epoch: 0, serial: 0, closed: false, posted: List(), samples: List(), queued: List(),
+    held: 0, log: List(), cancelled: List(), teardownAt: -1
+  }
+
+  pure def start(s: State, id: int, kind: int): State = {
+    ...s, epoch: s.epoch + 1,
+    slots: s.slots.replaceAt(id - 1, { phase: 1, epoch: s.epoch + 1, kind: kind })
+  }
+  action effect(id, kind) = all {
+    not(state.closed) and not(active(state, id)),
+    state' = start(state, id, kind),
+  }
+
+  pure def close(s: State, id: int): State = {
+    val old = slot(s, id)
+    val dropped = keep(s.queued, f => belongs(f, old.epoch))
+    {
+      ...s, slots: s.slots.replaceAt(id - 1, { ...old, phase: 2 }),
+      queued: keep(s.queued, f => not(belongs(f, old.epoch))),
+      samples: keep(s.samples, f => not(belongs(f, old.epoch))),
+      held: s.held - handles(dropped)
+    }
+  }
+  pure def cancel(s: State, id: int): State =
+    if (active(s, id)) {
+      ...close(s, id),
+      cancelled: s.cancelled.append((slot(s, id).epoch, s.log.length()))
+    } else s
+  action cancelEffect(id) = state' = cancel(state, id)
+
+  action teardownEffects = all {
+    not(state.closed),
+    val ended = 0.range(IDS).foldl(state, (s, i) => cancel(s, i + 1))
+    state' = { ...ended, closed: true, teardownAt: state.log.length() },
+  }
+
+  def frame(id: int, terminal: bool, tag: int, nhandles: int): Frame = {
+    id: id, epoch: slot(state, id).epoch, kind: slot(state, id).kind,
+    serial: state.serial + 1, terminal: terminal, tag: tag, nhandles: nhandles
+  }
+  pure def enqueue(s: State, f: Frame): State =
+    if (current(s, f)) {
+      ...s, queued: s.queued.append(f), held: s.held + f.nhandles
+    } else s
+
+  action emit(f) = state' = enqueue({ ...state, serial: f.serial }, f)
+  action post(f) = all {
+    state.posted.length() < POSTED_BOUND,
+    state' = { ...state, serial: f.serial, posted: state.posted.append(f) },
+  }
+  pure def unsample(s: State, epoch: int): State = {
+    ...s, samples: keep(s.samples, f => not(belongs(f, epoch)))
+  }
+
+  pure def receiveFrame(s: State, f: Frame): State =
+    if (f.tag == 26 and current(s, f)) {
+      // Reports delivered by the delegate replace an earlier report until
+      // the progress timer samples the latest one.
+      val replaced = unsample(s, f.epoch)
+      { ...replaced, samples: replaced.samples.append(f) }
+    } else enqueue(if (f.tag == 1) unsample(s, f.epoch) else s, f)
+
+  action receive(tag) = all {
+    state.posted.length() > 0,
+    {
+      val f = state.posted[0]
+      all {
+        f.tag == tag,
+        state' = receiveFrame({ ...state, posted: state.posted.tail() }, f),
+      }
+    },
+  }
+
+  action fire(id) = {
+    val kind = slot(state, id).kind
+    all {
+      active(state, id) and (kind == 3 or kind == 4),
+      emit(frame(id, kind == 3, 5, 0)),
+    }
+  }
+  action expireHttp(id) = all {
+    active(state, id) and slot(state, id).kind == 1,
+    val f = frame(id, true, 7, 0)
+    state' = enqueue(unsample({ ...state, serial: f.serial }, f.epoch), f),
+  }
+  action deliverHandles(id, terminal, nhandles) = all {
+    active(state, id) and (terminal or updates(slot(state, id).kind)),
+    every(state.posted.concat(state.samples), f => f.epoch != slot(state, id).epoch),
+    emit(frame(id, terminal, 16, nhandles)),
+  }
+
+  // A producer can post even after cancellation or reuse. Its captured
+  // identity is required for replay of crossings from a real run.
+  action postCrossing(id, epoch, kind, terminal, tag, nhandles) = {
+    val latest = slot(state, id)
+    all {
+      epoch > 0 and (epoch < latest.epoch or (epoch == latest.epoch and kind == latest.kind)),
+      post({ ...frame(id, terminal, tag, nhandles), epoch: epoch, kind: kind }),
+    }
+  }
+  action progressHttpPosted(id, epoch) = postCrossing(id, epoch, 1, false, 26, 0)
+  action finishHttpPosted(id, epoch) = postCrossing(id, epoch, 1, true, 1, 0)
+  action deliverWorkPosted(id, epoch, nhandles) = postCrossing(id, epoch, 8, true, 10, nhandles)
+  action storageAnswerPosted(id) = all {
+    active(state, id) and slot(state, id).kind == 2,
+    post(frame(id, true, 3, 0)),
+  }
+
+  // The delivered halves run on the main actor. Only a current request
+  // can mint handles and enter TurnQueue.
+  action progressHttp(id) = {
+    val samples = keep(state.samples, f => f.id == id)
+    all {
+      samples.length() == 1,
+      val f = samples[0]
+      state' = enqueue(unsample(state, f.epoch), f),
+    }
+  }
+  action finishHttp = receive(1)
+  action deliverWork = receive(10)
+  action progressHttpDelivered = receive(26)
+  action finishHttpDelivered = finishHttp
+  action deliverWorkDelivered = deliverWork
+  action storageAnswer = receive(3)
+
+  // A turn can return CANCEL and SERVICE_FX for the same id before
+  // the host drains queued frames. Zero means the turn returns no commands.
+  pure def deliver(s: State, f: Frame): State =
+    if (current(s, f)) {
+      val answered = { ...s, log: s.log.append(f) }
+      if (f.terminal) close(answered, f.id) else answered
+    } else s
+
+  action turn(id, kind) = all {
+    id == 0 or not(state.closed),
+    val afterBatch = if (id == 0) state else start(cancel(state, id), id, kind)
+    state' = afterBatch.queued.foldl({ ...afterBatch, queued: List(), held: 0 }, deliver),
+  }
+
+  action step = any {
+    nondet id = ids.oneOf()
+    nondet kind = kinds.oneOf()
+    effect(id, kind),
+    nondet id = ids.oneOf()
+    cancelEffect(id),
+    teardownEffects,
+    nondet id = ids.oneOf()
+    fire(id),
+    nondet id = ids.oneOf()
+    nondet epoch = Set(slot(state, id).epoch).oneOf()
+    progressHttpPosted(id, epoch),
+    progressHttpDelivered,
+    nondet id = ids.oneOf()
+    progressHttp(id),
+    nondet id = ids.oneOf()
+    nondet epoch = Set(slot(state, id).epoch).oneOf()
+    finishHttpPosted(id, epoch),
+    finishHttpDelivered,
+    nondet id = ids.oneOf()
+    expireHttp(id),
+    nondet id = ids.oneOf()
+    nondet epoch = Set(slot(state, id).epoch).oneOf()
+    nondet nhandles = Set(0, 1, 2).oneOf()
+    deliverWorkPosted(id, epoch, nhandles),
+    deliverWorkDelivered,
+    nondet id = ids.oneOf()
+    storageAnswerPosted(id),
+    storageAnswer,
+    nondet id = ids.oneOf()
+    nondet terminal = Set(false, true).oneOf()
+    nondet nhandles = Set(1, 2).oneOf()
+    deliverHandles(id, terminal, nhandles),
+    nondet id = ids.union(Set(0)).oneOf()
+    nondet kind = kinds.oneOf()
+    turn(id, kind),
+  }
+
+  val invNoAnswerAfterCancel = state.cancelled.indices().forall(i => {
+    val c = state.cancelled[i]
+    every(state.log.slice(c._2, state.log.length()), f => f.epoch != c._1)
+  })
+  val invNoAnswerAfterTeardown = state.closed implies
+    state.slots.indices().forall(i => state.slots[i].phase != 1) and
+    state.queued.length() == 0 and state.log.length() == state.teardownAt
+  val invFinalEndsRequest = state.log.indices().forall(i =>
+    state.log[i].terminal implies
+      every(state.log.slice(i + 1, state.log.length()), f => f.epoch != state.log[i].epoch))
+  val invUpdatesAllowed = every(state.log, f => f.terminal or updates(f.kind))
+  val invNoAnswerAfterReuse = state.log.indices().forall(i =>
+    every(state.log.slice(i + 1, state.log.length()), f =>
+      f.id == state.log[i].id implies f.epoch >= state.log[i].epoch))
+  val invNoHandleLeak = state.held == handles(state.queued) and
+    every(state.queued, f => current(state, f))
+  val invOrdered = state.log.indices().forall(i =>
+    every(state.log.slice(i + 1, state.log.length()), f =>
+      f.epoch == state.log[i].epoch implies f.serial > state.log[i].serial))
+  val allInvariants = and {
+    invNoAnswerAfterCancel, invNoAnswerAfterTeardown, invFinalEndsRequest,
+    invUpdatesAllowed, invNoAnswerAfterReuse, invNoHandleLeak, invOrdered,
+    state.posted.length() <= POSTED_BOUND,
+  }
+
+  // Capture snapshot layout: bounds first, then the use and frame counters
+  // and the closed bit, three integers per slot, and the length-prefixed
+  // posted frames, sampled reports and turn queue. A frame uses (id, use, kind, serial, terminal, tag, nhandles).
+  // The engine log and cancellation history belong to the replay window.
+  pure def bit(n: bool): int = if (n) 1 else 0
+  pure def encodeFrames(fs: List[Frame]): List[int] =
+    fs.foldl(List(fs.length()), (out, f) => out.concat(
+      List(f.id, f.epoch, f.kind, f.serial, bit(f.terminal), f.tag, f.nhandles)))
+  pure def decodeFrames(data: List[int], startAt: int): List[Frame] =
+    0.range(data[startAt]).foldl(List(), (fs, i) => {
+      val p = startAt + 1 + i * 7
+      fs.append({ id: data[p], epoch: data[p + 1], kind: data[p + 2],
+        serial: data[p + 3], terminal: data[p + 4] == 1,
+        tag: data[p + 5], nhandles: data[p + 6] })
+    })
+  val snapshot = state.slots.foldl(
+    List(IDS, POSTED_BOUND, state.epoch, state.serial, bit(state.closed)),
+    (out, r) => out.concat(List(r.phase, r.epoch, r.kind)))
+    .concat(encodeFrames(state.posted)).concat(encodeFrames(state.samples))
+    .concat(encodeFrames(state.queued))
+  def matches(data) = snapshot == data
+  action restore(data) = {
+    val p = 5 + IDS * 3
+    all {
+      data.length() >= p + 3 and data[0] == IDS and data[1] == POSTED_BOUND,
+      {
+        val posted = decodeFrames(data, p)
+        val samples = decodeFrames(data, p + 1 + posted.length() * 7)
+        val queued = decodeFrames(data, p + 2 + (posted.length() + samples.length()) * 7)
+        all {
+          data.length() == p + 3 + (posted.length() + samples.length() + queued.length()) * 7,
+          state' = {
+            slots: 0.range(IDS).foldl(List(), (slots, i) => {
+              val j = 5 + i * 3
+              slots.append({ phase: data[j], epoch: data[j + 1], kind: data[j + 2] })
+            }),
+            epoch: data[2], serial: data[3], closed: data[4] == 1,
+            posted: posted, samples: samples, queued: queued, held: handles(queued),
+            log: List(), cancelled: List(), teardownAt: if (data[4] == 1) 0 else -1
+          },
+        }
+      },
+    }
+  }
+}
+
+module service_requests {
+  import service_requests_rules(IDS = 3, POSTED_BOUND = 4).*
+
+  run progressCancelDropTest = init
+    .then(effect(1, 1)).then(progressHttpPosted(1, 1)).then(progressHttpDelivered)
+    .then(progressHttpPosted(1, 1)).then(progressHttpDelivered).then(progressHttp(1))
+    .then(turn(0, 1)).then(cancelEffect(1)).then(effect(1, 1)).then(finishHttpPosted(1, 1))
+    .then(finishHttpDelivered).then(turn(0, 1))
+    .expect(state.log.foldl(List(), (out, f) => out.append(f.tag)) == List(26) and state.log[0].serial == 2 and allInvariants)
+
+  run intervalTickCancelTest = init
+    .then(effect(1, 4)).then(fire(1)).then(fire(1)).then(turn(0, 1))
+    .then(fire(1)).then(turn(1, 3))
+    .expect(state.log.foldl(List(), (out, f) => out.append(f.serial)) == List(1, 2)
+      and slot(state, 1) == { phase: 1, epoch: 2, kind: 3 } and allInvariants)
+
+  run storageCancelReuseTest = init
+    .then(effect(1, 2)).then(storageAnswerPosted(1)).then(cancelEffect(1))
+    .then(effect(1, 2)).then(storageAnswerPosted(1)).then(storageAnswer)
+    .then(storageAnswer).then(turn(0, 1))
+    .expect(state.log.length() == 1 and state.log[0].epoch == 2 and allInvariants)
+
+  run jobFilesRaceCancelTest = init
+    .then(effect(1, 8)).then(deliverWorkPosted(1, 1, 2)).then(deliverWorkDelivered)
+    .expect(state.held == 2)
+    .then(cancelEffect(1)).expect(state.held == 0)
+    .then(deliverWorkPosted(1, 1, 2)).then(deliverWorkDelivered)
+    .then(turn(0, 1)).expect(state.log == List() and state.held == 0 and allInvariants)
+
+  run teardownMixedInFlightTest = init
+    .then(effect(1, 3)).then(effect(2, 4)).then(effect(3, 1))
+    .then(fire(1)).then(deliverHandles(2, false, 2)).then(progressHttpPosted(3, 3))
+    .then(teardownEffects).then(progressHttpDelivered).then(turn(0, 1))
+    .expect(state.closed and state.log == List() and state.held == 0 and allInvariants)
+
+  run snapshotRoundTripTest = {
+    val data = List(3, 4, 2, 3, 0, 1, 1, 1, 1, 2, 4, 0, 0, 0,
+      1, 1, 1, 1, 2, 1, 1, 0,
+      1, 1, 1, 1, 1, 0, 26, 0,
+      1, 2, 2, 4, 3, 0, 16, 2)
+    restore(data).expect(matches(data) and allInvariants)
+      .then(finishHttpDelivered).then(turn(0, 1))
+      .expect(state.samples == List() and state.log.length() == 2 and allInvariants)
+  }
+}
