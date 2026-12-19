@@ -88,7 +88,7 @@ error, not a silent skip.
 | `host/` | Generated Swift and C glue, the linker catalog and its provenance.
 | `host/abi/` | Roc entry points, the engine bridge and runtime symbols.
 | `host/app/` | App startup, the page engine and its command stream, nodes and templates.
-| `host/core/` | Startup configuration in `Settings`.
+| `host/core/` | The wire reader and writer, keymaps and key tables, boot declarations, HTTP requests and failures, spec step parsing, handle tables, worker preparation keys and startup settings.
 | `host/window/` | AppKit views, frame layout, hover and key handling.
 | `host/elements/` | Native element implementations, starting with lists and assets.
 | `host/effects/` | Effect dispatch, HTTP, files and ports.
@@ -129,7 +129,6 @@ removed when that change lands.
 . Limit `host/core/` to Foundation, Synchronization and generated glue.
   Pass time, environment and screen information as values so the core
   can compile and run without AppKit.
-  Applies from "Collect the AppKit-free logic in host/core and compile it alone".
 . Place every symbol Roc calls and every host export to Roc in
   `host/abi/` or the generated glue. Keep C signatures there so the
   whole ABI can be reviewed in one place.

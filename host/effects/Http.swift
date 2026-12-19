@@ -26,79 +26,8 @@ import Foundation
 /// `Network(...)` and the transfer is stopped.
 let maxHttpBodyBytes = 16 << 20
 
-/// The engine already caps `timeout_ms` at 600 s; the host caps it again.
-let maxHttpTimeoutMs: UInt32 = 600_000
-
 /// Fetch's redirect limit.
 let maxHttpRedirects = 20
-
-// MARK: - The request, as plain Swift data
-
-struct HttpRequest {
-    let method: String
-    let url: String
-    let headers: [(String, String)]
-    let body: String
-    let timeoutMs: UInt32
-    let cache: UInt8
-    let credentials: UInt8
-    let progressMs: UInt32
-
-    /// `method:str url:str n:u32 (name:str value:str)* body:str timeout_ms:u32
-    /// cache:u8 credentials:u8 progress_ms:u32`
-    init(_ r: inout Reader) {
-        method = r.str()
-        url = r.str()
-        headers = (0..<r.u32()).map { _ in (r.str(), r.str()) }
-        body = r.str()
-        timeoutMs = min(r.u32(), maxHttpTimeoutMs)
-        cache = r.u8()
-        credentials = r.u8()
-        progressMs = r.u32()
-        if !(1...5).contains(cache) { fatal("FX http: cache policy \(cache) is not 1-5") }
-        if !(1...2).contains(credentials) { fatal("FX http: credentials policy \(credentials) is not 1-2") }
-        if progressMs != 0 && progressMs < 16 { fatal("FX http: progress_ms \(progressMs) is neither 0 nor at least 16") }
-    }
-
-    /// The URLRequest, or nil when the URL is not an absolute http(s) URL.
-    ///
-    /// cache: Default → useProtocolCachePolicy; NoStore → reload ignoring the
-    /// cache, and the response is not stored (see `willCacheResponse`);
-    /// Reload → reload ignoring the cache (the response is stored); NoCache →
-    /// reload ignoring the cache (URLSession has no conditional revalidation
-    /// policy, so this is stricter than Fetch's); ForceCache →
-    /// returnCacheDataElseLoad.
-    ///
-    /// credentials: a native app has no page origin, so every request is
-    /// cross-origin: SameOrigin sends and stores no cookies
-    /// (`httpShouldHandleCookies = false`); Include uses the shared cookie
-    /// store.
-    func urlRequest() -> URLRequest? {
-        guard let u = URL(string: url), let scheme = u.scheme?.lowercased(), scheme == "http" || scheme == "https", u.host != nil else {
-            return nil
-        }
-        var q = URLRequest(url: u)
-        q.httpMethod = method
-        for (name, value) in headers { q.addValue(value, forHTTPHeaderField: name) }
-        if method != "GET" && method != "HEAD" && !body.isEmpty { q.httpBody = Data(body.utf8) }
-        switch cache {
-        case 1: q.cachePolicy = .useProtocolCachePolicy
-        case 5: q.cachePolicy = .returnCacheDataElseLoad
-        default: q.cachePolicy = .reloadIgnoringLocalCacheData
-        }
-        q.httpShouldHandleCookies = credentials == 2
-        // URLSession's own idle timeout; the request's `timeout_ms` is the
-        // host's timer, so it answers `Timeout` exactly when asked.
-        q.timeoutInterval = Double(maxHttpTimeoutMs) / 1000
-        return q
-    }
-}
-
-struct HttpFailure {
-    let message: String
-    init(_ message: String) { self.message = message }
-    var payload: [UInt8] { [2] + Array(message.utf8) }
-}
 
 // MARK: - The main thread's side
 
@@ -275,9 +204,9 @@ final class HttpTransport: NSObject, URLSessionDataDelegate {
     private func report(_ transfer: Transfer, _ task: URLSessionTask, direction: UInt8, done: UInt64, total: UInt64?) {
         guard transfer.progress else { return }
         var payload: [UInt8] = [26, direction]
-        payload.append(u64: done)
+        Wire.putU64(&payload, done)
         payload.append(total == nil ? 0 : 1)
-        payload.append(u64: total ?? 0)
+        Wire.putU64(&payload, total ?? 0)
         let id = transfer.id
         DispatchQueue.main.async { self.progressed(id, task, payload) }
     }
@@ -360,32 +289,21 @@ final class HttpTransport: NSObject, URLSessionDataDelegate {
 func httpPayload(_ response: HTTPURLResponse, _ body: Data) -> [UInt8] {
     var payload: [UInt8] = [1]
     let status = UInt16(clamping: response.statusCode)
-    payload.append(UInt8(status & 0xff))
-    payload.append(UInt8(status >> 8))
+    Wire.putU16(&payload, status)
     var headers: [(String, String)] = []
     for (key, value) in response.allHeaderFields {
         headers.append((String(describing: key).lowercased(), String(describing: value)))
     }
     headers.sort { $0.0 < $1.0 }
-    payload.append(u32: UInt32(headers.count))
+    Wire.putU32(&payload, UInt32(headers.count))
     for (name, value) in headers {
-        payload.append(str: name)
-        payload.append(str: value)
+        Wire.putStr(&payload, name)
+        Wire.putStr(&payload, value)
     }
     var bytes = body[...]
     if bytes.starts(with: [0xEF, 0xBB, 0xBF]) { bytes = bytes.dropFirst(3) }
     payload.append(contentsOf: String(decoding: bytes, as: UTF8.self).utf8)
     return payload
-}
-
-extension Array where Element == UInt8 {
-    mutating func append(u32 v: UInt32) { for i in 0..<4 { append(UInt8(truncatingIfNeeded: v >> (8 * UInt32(i)))) } }
-    mutating func append(u64 v: UInt64) { for i in 0..<8 { append(UInt8(truncatingIfNeeded: v >> (8 * UInt64(i)))) } }
-    mutating func append(str s: String) {
-        let utf8 = Array(s.utf8)
-        append(u32: UInt32(utf8.count))
-        append(contentsOf: utf8)
-    }
 }
 
 final class HttpHandler: ServiceHandler {
@@ -409,9 +327,10 @@ final class HttpHandler: ServiceHandler {
             var headers: [(String, String)] = []
             for i in 0..<n { headers.append((f[4 + 2 * i].lowercased(), f[5 + 2 * i])) }
             headers.sort { $0.0 < $1.0 }
-            var payload: [UInt8] = [1, UInt8(status & 0xff), UInt8(status >> 8)]
-            payload.append(u32: UInt32(headers.count))
-            for (name, value) in headers { payload.append(str: name); payload.append(str: value) }
+            var payload: [UInt8] = [1]
+            Wire.putU16(&payload, status)
+            Wire.putU32(&payload, UInt32(headers.count))
+            for (name, value) in headers { Wire.putStr(&payload, name); Wire.putStr(&payload, value) }
             payload.append(contentsOf: Array(f[2].utf8))
             held.staged = (url: f[0], payload: payload)
         case "fail-http":

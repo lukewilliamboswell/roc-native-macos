@@ -191,12 +191,24 @@ require_toolchain! = || {
 	Ok({})
 }
 
+## Verify the core's imports and typecheck it without the AppKit host.
+check_core! : () => Try({}, Str)
+check_core! = || {
+	sources = HostSources.collect!("host/core", [])?
+	for path in sources {
+		Build.core_import_check(path, read!(path)?)?
+	}
+	args = ["-typecheck"].concat(Build.core_swift_args(sources))
+	step!(Cmd.new("swiftc").args(args.map(OsStr.from_str)), "swiftc -typecheck (the AppKit-free host core)")
+}
+
 ## Build each target's host unless its recorded fingerprint is this
 ## checkout's.
 host! : () => Try(Str, Str)
 host! = || {
 	sources = swift_sources!()?
 	require_toolchain!()?
+	check_core!()?
 	{ version, audit_note } = ZigBuild.check!(env!("ROC_HOST_TOOLCHAIN", ""))?
 	for target in Build.host_targets {
 		fingerprint = host_fingerprint!(target, sources, version)?
@@ -255,6 +267,7 @@ reproduce! : () => Try({}, Str)
 reproduce! = || {
 	sources = swift_sources!()?
 	require_toolchain!()?
+	check_core!()?
 	{ version, .. } = ZigBuild.check!(env!("ROC_HOST_TOOLCHAIN", ""))?
 	for target in Build.host_targets {
 		fingerprint = host_fingerprint!(target, sources, version)?

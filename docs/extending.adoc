@@ -16,6 +16,13 @@ host build on the parent commit and on the move, with the pinned toolchain
 in each checkout. Save the object hashes outside the checkouts so both
 lists are available for comparison.
 
+Put decoding, encoding and bookkeeping that can run without AppKit in
+`host/core/`. Use `Wire` to write little-endian fields and pass any
+inputs from the app as values. The build reports the file and module
+when a core import falls outside Foundation and Synchronization. Its
+standalone Swift typecheck reports any reference to a declaration
+outside the core, generated Roc ABI or test shim.
+
 [source,sh]
 ----
 # From the checkout of the parent commit

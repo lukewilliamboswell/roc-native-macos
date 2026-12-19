@@ -1,0 +1,64 @@
+import Foundation
+
+/// The engine already caps `timeout_ms` at 600 s; the host caps it again.
+let maxHttpTimeoutMs: UInt32 = 600_000
+
+struct HttpRequest {
+    let method: String
+    let url: String
+    let headers: [(String, String)]
+    let body: String
+    let timeoutMs: UInt32
+    let cache: UInt8
+    let credentials: UInt8
+    let progressMs: UInt32
+
+    /// `method:str url:str n:u32 (name:str value:str)* body:str timeout_ms:u32
+    /// cache:u8 credentials:u8 progress_ms:u32`
+    init(_ r: inout Reader) {
+        method = r.str()
+        url = r.str()
+        headers = (0..<r.u32()).map { _ in (r.str(), r.str()) }
+        body = r.str()
+        timeoutMs = min(r.u32(), maxHttpTimeoutMs)
+        cache = r.u8()
+        credentials = r.u8()
+        progressMs = r.u32()
+        if !(1...5).contains(cache) { fatal("FX http: cache policy \(cache) is not 1-5") }
+        if !(1...2).contains(credentials) { fatal("FX http: credentials policy \(credentials) is not 1-2") }
+        if progressMs != 0 && progressMs < 16 { fatal("FX http: progress_ms \(progressMs) is neither 0 nor at least 16") }
+    }
+
+    /// The URLRequest, or nil when the URL is not an absolute http(s) URL.
+    ///
+    /// cache: Default → useProtocolCachePolicy; NoStore → reload ignoring the
+    /// cache, and the response is not stored (see `willCacheResponse`);
+    /// Reload → reload ignoring the cache (the response is stored); NoCache →
+    /// reload ignoring the cache (URLSession has no conditional revalidation
+    /// policy, so this is stricter than Fetch's); ForceCache →
+    /// returnCacheDataElseLoad.
+    ///
+    /// credentials: a native app has no page origin, so every request is
+    /// cross-origin: SameOrigin sends and stores no cookies
+    /// (`httpShouldHandleCookies = false`); Include uses the shared cookie
+    /// store.
+    func urlRequest() -> URLRequest? {
+        guard let u = URL(string: url), let scheme = u.scheme?.lowercased(), scheme == "http" || scheme == "https", u.host != nil else {
+            return nil
+        }
+        var q = URLRequest(url: u)
+        q.httpMethod = method
+        for (name, value) in headers { q.addValue(value, forHTTPHeaderField: name) }
+        if method != "GET" && method != "HEAD" && !body.isEmpty { q.httpBody = Data(body.utf8) }
+        switch cache {
+        case 1: q.cachePolicy = .useProtocolCachePolicy
+        case 5: q.cachePolicy = .returnCacheDataElseLoad
+        default: q.cachePolicy = .reloadIgnoringLocalCacheData
+        }
+        q.httpShouldHandleCookies = credentials == 2
+        // URLSession's own idle timeout; the request's `timeout_ms` is the
+        // host's timer, so it answers `Timeout` exactly when asked.
+        q.timeoutInterval = Double(maxHttpTimeoutMs) / 1000
+        return q
+    }
+}

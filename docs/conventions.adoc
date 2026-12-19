@@ -27,8 +27,8 @@ the Xcode tools. The stages run in the order shown.
 | `tool` | `cli/Bundle.roc` is current (`tool --update` writes it), `scripts/src/{BuildProfile,Icon,Meta,Spec,SpecRun}.roc` copy the tool's, and `roc test cli/main.roc`
 | `glue` | the committed glue is what `glue/SwiftGlue.roc` generates with the `roc` on PATH (`build -- glue --check`)
 | `build` | `scripts/build.roc` with the `roc` on PATH
-| `host-tests` | Native Zig runtime tests through `zl.h` and Swift host unit tests with a stub engine in plain, Thread Sanitizer and Address Sanitizer builds (xref:checking.adoc#testing-the-host[Testing the host])
-| `models` | Quint witnesses, simulated invariants and trace replay against the Swift host with seed 1 (xref:checking.adoc#model-the-hosts-state-machines[Model the host's state machines])
+| `host-tests` | Standalone Swift core tests, native Zig runtime tests through `zl.h` and Swift host unit tests with a stub engine in plain, Thread Sanitizer and Address Sanitizer builds (xref:checking.adoc#testing-the-host[Testing the host])
+| `models` | Quint witnesses, simulated invariants and trace replay against the standalone Swift core with seed 1 (xref:checking.adoc#model-the-hosts-state-machines[Model the host's state machines])
 | `test` | `roc test` on `platform/main.roc`, every fixture app and every example (its `src/main.roc`, with the starter's logic package)
 | `star` | `roc check` and `roc test` on all roc-star suites, plus seeded correctness campaigns and growth ceilings where the runner is available (xref:checking.adoc#check-pure-roc[Check pure Roc with roc-star])
 | `examples` | example layout, public feature coverage and generated tables in xref:examples.adoc#the-examples[The examples], then all example specs against the `speed` build (`--opt=speed --specialize=no`), with allocation bounds judged
@@ -82,7 +82,7 @@ when you expose a module or rename an entry.
 |===
 | Model and Swift type | Invariants | Coverage
 
-| `handle_table` for `HandleTable` in `host/effects/Files.swift`
+| `handle_table` for `HandleTable` in `host/core/HandleTable.swift`
 | The live count agrees with occupied slots. A stale token never resolves. A released entry stays available until the drain. The slot cannot be reused before that drain. Occupancy stays within capacity.
 | Replay only
 |===
@@ -112,6 +112,7 @@ the responsibilities of each directory.
 * `host/zig/` holds the worker runtime, `include/zl.h`, the build recipe and the zio pin.
 * `host/abi/` holds the Roc ABI and runtime.
 * `host/app/` holds app startup, the page engine and command handling.
+* `host/core/` holds AppKit-free wire formats, parsing, configuration and bookkeeping.
 * `host/window/` holds AppKit views, frame layout and input handling.
 * `host/elements/` holds element implementations.
 * `host/effects/` holds effect dispatch and services.

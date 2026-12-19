@@ -1,5 +1,11 @@
 enum DeclarationsTests {
     static let cases: [Case] = [
+        Case("DeclarationsTests.unknownSection", fatalMessage: "declaration section 99 is not supported by this host") {
+            _ = Declarations([99, 0, 0, 0, 0])
+        },
+        Case("DeclarationsTests.truncatedSection", fatalMessage: "command stream truncated") {
+            _ = Declarations([2, 5, 0, 0, 0, 0, 0, 0, 0])
+        },
         Case("DeclarationsTests.recordedTodosBoot") {
             let declarations = Declarations(try corpusBytes("todos-declarations.bin"))
             try check(declarations.localKeys == ["todos"], "The to-do list's storage key was not decoded.")

@@ -8,7 +8,7 @@ import star.Star
 import scripts.Repo
 import scripts.Build
 
-target = Star.suite([header_reader, pin_drift, worker_build])
+target = Star.suite([header_reader, pin_drift, worker_build, core_imports])
 
 ## Generate lists of package names and URLs, interleaved with comment text.
 ## A second parse leaves the map open and must report the line where it ends.
@@ -197,3 +197,48 @@ worker_archive = |choice, bytes| {
 	revised = files.map_with_index(|file, i| if (i == index) { ..file, sha256: "changed" } else file)
 	original != fingerprint("0.17.2", files) and original != fingerprint("0.17.1", revised)
 }
+
+## Interleave generated declarations with comments and literals carrying decoy imports.
+core_imports = Fuzz.target_with({
+	name: "core-swift-imports",
+	generator: Fuzz.list(Fuzz.u8, 40),
+	test: |choices| {
+		path = "host/core/Probe.swift"
+		modules = ["Foundation", "Synchronization", "AppKit", "Metal"]
+		names = choices.map(|choice| modules.get((choice % 4).to_u64()) ?? "")
+		before = "// import CoreGraphics\n/* import AppKit /* nested */ import Metal */ let decoy = #\"import Network\"#\n"
+		lines = names.map_with_index(
+			|name, index| {
+				if (choices.get(index) ?? 0) % 8 < 4 {
+					"import ${name}"
+				} else {
+					"internal import struct /* module */ ${name}.Example"
+				}
+			},
+		)
+		bare_regex = choices.len() % 2 != 0
+		literal = if !bare_regex {
+			"\n_ = ##/import Network \" /# \\/## end/##\n"
+		} else {
+			"\n_ = /import Network\"/\n"
+		}
+		inactive = "#if swift(>=999)\nlet future = (\n#endif\n"
+		source = Str.concat(Str.concat(before, Str.concat(literal, inactive)), Str.join_with(lines, Str.concat(literal, "\n\"\"\"\nimport Dispatch\n\"\"\"\n")))
+		expected = match names.find_first(|name| name != "Foundation" and name != "Synchronization") {
+			Ok(name) => Err("${path} imports ${Str.inspect(name)}, but the host core allows only Foundation and Synchronization.")
+			Err(_) => Ok({})
+		}
+		if Build.core_import_check_mode(path, source, bare_regex) == expected {
+			Fuzz.keep
+		} else {
+			crash "The Swift import check disagrees with the generated declarations"
+		}
+	},
+	show: Str.inspect,
+	examples: [
+		Fuzz.example({ name: "decoys-only", revision: "2", make: || [] }),
+		Fuzz.example({ name: "allowed-and-scoped", revision: "2", make: || [0, 5, 1, 4] }),
+		Fuzz.example({ name: "first-forbidden-import", revision: "2", make: || [0, 1, 6, 3] }),
+		Fuzz.example({ name: "bare-pattern-before-import", revision: "1", make: || [3] }),
+	],
+})

@@ -437,7 +437,7 @@ final class Host: NSObject, NSTextFieldDelegate {
         for generation in opportunities {
             DispatchQueue.main.async {
                 var payload: [UInt8] = [255]
-                for i in 0..<8 { payload.append(UInt8(truncatingIfNeeded: generation >> (8 * UInt64(i)))) }
+                Wire.putU64(&payload, generation)
                 self.send(EngineInstance.effectNode, 0, payload)
             }
         }

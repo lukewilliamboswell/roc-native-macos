@@ -125,7 +125,7 @@ extension Host {
 
     /// A string, quoted with the escapes a spec reads.
     static func quote(_ s: String) -> String {
-        "\"" + s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"").replacingOccurrences(of: "\n", with: "\\n").replacingOccurrences(of: "\t", with: "\\t") + "\""
+        SpecSteps.quote(s)
     }
 
     /// A value as a bare word when it is one (`secondary-label`,

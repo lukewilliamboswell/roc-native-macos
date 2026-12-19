@@ -1,4 +1,4 @@
-// HandleTable in host/effects/Files.swift. Tokens are (index, generation, kind).
+// HandleTable in host/core/HandleTable.swift. Tokens are (index, generation, kind).
 // Each successful mint or replacement gives the slot a new resource identity.
 module handle_table_rules {
   const CAPACITY: int

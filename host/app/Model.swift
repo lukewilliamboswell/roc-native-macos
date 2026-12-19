@@ -1,49 +1,6 @@
-// The command stream reader, and the node tree mirroring what the engine built.
+// The node tree mirroring what the engine built.
 
 import AppKit
-
-// MARK: - Reading the command stream
-
-struct Reader {
-    let bytes: [UInt8]
-    var at = 0
-    init(_ bytes: [UInt8]) { self.bytes = bytes }
-
-    var done: Bool { at >= bytes.count }
-
-    mutating func u8() -> UInt8 {
-        guard at < bytes.count else { fatal("command stream truncated") }
-        defer { at += 1 }
-        return bytes[at]
-    }
-    mutating func u16() -> UInt16 { UInt16(u8()) | UInt16(u8()) << 8 }
-    mutating func u32() -> UInt32 {
-        var v: UInt32 = 0
-        for i in 0..<4 { v |= UInt32(u8()) << (8 * UInt32(i)) }
-        return v
-    }
-    mutating func u64() -> UInt64 {
-        var v: UInt64 = 0
-        for i in 0..<8 { v |= UInt64(u8()) << (8 * UInt64(i)) }
-        return v
-    }
-    mutating func raw(_ n: Int) -> [UInt8] {
-        guard at + n <= bytes.count else { fatal("command stream truncated") }
-        defer { at += n }
-        return Array(bytes[at..<at + n])
-    }
-    mutating func str() -> String { String(decoding: raw(Int(u32())), as: UTF8.self) }
-
-    /// `namespace:u8 [uri:str] prefix:str local:str`; the host uses the local name.
-    mutating func expandedName() -> String {
-        if u8() == 4 { _ = str() }
-        _ = str()
-        return str()
-    }
-
-    /// `presence:u8 [value:str]`: nil when absent.
-    mutating func presence() -> String? { u8() == 1 ? str() : nil }
-}
 
 // MARK: - The node tree
 

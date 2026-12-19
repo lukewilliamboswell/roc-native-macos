@@ -154,7 +154,7 @@ private final class TimerHandler: ServiceHandler {
 
 func timerPayload(at now: Int64) -> [UInt8] {
     var payload: [UInt8] = [5]
-    for i in 0..<8 { payload.append(UInt8(truncatingIfNeeded: now >> (8 * Int64(i)))) }
+    Wire.putI64(&payload, now)
     return payload
 }
 

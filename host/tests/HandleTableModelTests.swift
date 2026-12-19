@@ -5,6 +5,21 @@ enum HandleTableModelTests {
     private static let simulationCapacity = 3
 
     static let cases: [Case] = [
+        Case("HandleTableModelTests.batchLookupIncludesOnlyFilesBeforeDrain") {
+            let table = HandleTable(capacity: 2)
+            let file = Resource(1), other = Resource(2)
+            let fileBox = try require(table.mint(file, as: .file), "Failed to mint the file.")
+            let otherBox = try require(table.mint(other, as: .testOnly), "Failed to mint the other resource.")
+            let fileToken = RocBoxU64.value(of: fileBox), otherToken = RocBoxU64.value(of: otherBox)
+            try check(table.route(RocBoxU64.allocation(of: fileBox)), "Failed to retire the file.")
+            try check(table.route(RocBoxU64.allocation(of: otherBox)), "Failed to retire the other resource.")
+            try check(table.held(fileToken, as: .file) == nil, "Ordinary lookup accepted a retired file.")
+            try check(table.batchFileResource(fileToken) === file, "The batch could not resolve the retired file.")
+            try check(table.batchFileResource(otherToken) == nil, "The batch resolved a retired non-file resource.")
+            try check(table.drainReleased() == [fileToken, otherToken], "The resources did not drain in order.")
+            try check(table.batchFileResource(fileToken) == nil && file.calls == 1 && other.calls == 1,
+                      "The drain did not release both resources and invalidate the file token.")
+        },
         Case("HandleTableModelTests.fullTableTest", fullTableTest),
         Case("HandleTableModelTests.staleAfterReuseTest", staleAfterReuseTest),
         Case("HandleTableModelTests.wrongKindTest", wrongKindTest),

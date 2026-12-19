@@ -166,18 +166,28 @@ Build := [].{
 		Address => { dir: "build/host-tests/asan", swift_flags: ["-sanitize=address", "-D", "HOST_TEST_ASAN"], clang_flags: ["-fsanitize=address"], runtime: [("ASAN_OPTIONS", "abort_on_error=1")] }
 	}
 
+	## The files used by both the standalone typecheck and the core test runner.
+	core_swift_args : List(Str) -> List(Str)
+	core_swift_args = |sources|
+		["-parse-as-library", "-import-objc-header", "host/roc_swift_abi.h", "host/RocGlueCore.swift", "host/tests/CoreShim.swift"].concat(sources)
+
 	## Compile the test module from the repository root. The test bridge
 	## includes the real generated header and declares the engine stub.
 	host_test_args : { target : HostTarget, host_sources : List(Str), test_sources : List(Str), sanitizer : Sanitizer } -> List(Str)
 	host_test_args = |{ target, host_sources, test_sources, sanitizer }| {
 		sources = host_sources.drop_if(|path| path.ends_with("/Main.swift")).concat(test_sources)
 		build = Build.host_test_build(sanitizer)
-		# Inline C imported through the bridge needs its own instrumentation.
-		bridge_flags = build.clang_flags.map(|flag| ["-Xcc", flag]).join()
-		flags = if (sanitizer == Plain) [] else build.swift_flags.concat(bridge_flags).concat(["-D", "HOST_TEST_SANITIZED"])
 		# One Swift frontend reads the test module once per configuration.
 		# Keep -Onone for the sanitizer reports and the debugger.
-		["-target", target.swift, "-Onone", "-g", "-whole-module-optimization", "-parse-as-library", "-import-objc-header", "host/tests/EngineStub.h", "-D", "HOST_TEST", "-o", "${build.dir}/runner", "${build.dir}/engine_stub.o", "${build.dir}/zig/lib/libzl.a"].concat(flags).concat(sources.sort_with(Build.compare))
+		["-target", target.swift, "-Onone", "-g", "-whole-module-optimization", "-parse-as-library", "-import-objc-header", "host/tests/EngineStub.h", "-D", "HOST_TEST", "-o", "${build.dir}/runner", "${build.dir}/engine_stub.o", "${build.dir}/zig/lib/libzl.a"].concat(Build.host_test_flags(sanitizer)).concat(sources.sort_with(Build.compare))
+	}
+
+	## Inline C imported through either bridge needs its own instrumentation.
+	host_test_flags : Sanitizer -> List(Str)
+	host_test_flags = |sanitizer| {
+		build = Build.host_test_build(sanitizer)
+		bridge_flags = build.clang_flags.map(|flag| ["-Xcc", flag]).join()
+		if (sanitizer == Plain) [] else build.swift_flags.concat(bridge_flags).concat(["-D", "HOST_TEST_SANITIZED"])
 	}
 
 	## Generate one suite list, independent of directory enumeration order.
@@ -385,6 +395,351 @@ Build := [].{
 			}
 		}
 		Ok({})
+	}
+
+	## Check Swift import declarations without mistaking literal data for code.
+	core_import_check : Str, Str -> Try({}, Str)
+	core_import_check = |path, source| Build.core_import_check_mode(path, source, Bool.False)
+
+	## Bare-slash regex literals become the default in Swift 6.
+	core_import_check_mode : Str, Str, Bool -> Try({}, Str)
+	core_import_check_mode = |path, source, bare_regex| {
+		bytes = source.to_utf8()
+		var $at = if (bytes.take_first(3) == [0xef, 0xbb, 0xbf]) 3 else 0
+		var $previous = ""
+		while $at < bytes.len() {
+			(token, next) = Build.swift_token(bytes, $at, $previous, bare_regex)
+			$at = next
+			# Swift also accepts the keyword as a member name or an argument label.
+			# Look at the label's colon so unbalanced inactive branches cannot hide imports.
+			if token == "import" and $previous != "." {
+				(first, after) = Build.swift_token(bytes, $at, token, bare_regex)
+				(second, end) = Build.swift_token(bytes, after, first, bare_regex)
+				if first != ":" and second != ":" {
+					scoped = ["typealias", "struct", "class", "enum", "protocol", "let", "var", "func"].contains(first)
+					(imported, past_import) = if scoped {
+						(second, end)
+					} else {
+						(first, after)
+					}
+					$at = past_import
+					name = imported.drop_prefix("`").drop_suffix("`")
+					if name != "Foundation" and name != "Synchronization" {
+						return Err("${path} imports ${Str.inspect(name)}, but the host core allows only Foundation and Synchronization.")
+					}
+					$previous = imported
+				} else {
+					$previous = token
+				}
+			} else {
+				$previous = token
+			}
+		}
+		Ok({})
+	}
+
+	swift_token : List(U8), U64, Str, Bool -> (Str, U64)
+	swift_token = |bytes, start, previous, bare_regex| {
+		var $at = start
+		var $new_line = Bool.False
+		while $at < bytes.len() {
+			b = bytes.get($at) ?? 0
+			end = Build.swift_comment_end(bytes, $at)
+			if end > $at {
+				comment = bytes.sublist({ start: $at, len: end - $at })
+				$new_line = $new_line or comment.any(Build.swift_newline)
+				$at = end
+			} else if Build.swift_nbsp(bytes, $at) {
+				$at = $at + 2
+			} else if Build.swift_space(b) {
+				$new_line = $new_line or Build.swift_newline(b)
+				$at = $at + 1
+			} else {
+				literal_end = Build.swift_literal_end(bytes, $at, previous, $new_line, bare_regex)
+				if literal_end > $at {
+					# Keep a token boundary between code on either side of a literal.
+					return ("\"", literal_end)
+				}
+				begin = $at
+				$at = $at + 1
+				if b == '`' {
+					while $at < bytes.len() and bytes.get($at) != Ok('`') and !Build.swift_newline(bytes.get($at) ?? 0) {
+						$at = $at + 1
+					}
+					if bytes.get($at) == Ok('`') {
+						$at = $at + 1
+					}
+				} else {
+					operator_width = Build.swift_operator_width(bytes, begin, Bool.False)
+					if operator_width > 0 {
+						$at = begin + operator_width
+						var $width = Build.swift_operator_width(bytes, $at, Bool.True)
+						while $width > 0 and (b == '.' or bytes.get($at) != Ok('.')) and Build.swift_comment_end(bytes, $at) == $at {
+							$at = $at + $width
+							$width = Build.swift_operator_width(bytes, $at, Bool.True)
+						}
+					} else if Build.swift_word_byte(b) {
+						while Build.swift_word_byte(bytes.get($at) ?? 0) and !Build.swift_nbsp(bytes, $at) and Build.swift_operator_width(bytes, $at, Bool.False) == 0 {
+							$at = $at + 1
+						}
+					}
+				}
+				return (Str.from_utf8_lossy(bytes.sublist({ start: begin, len: $at - begin })), $at)
+			}
+		}
+		("", $at)
+	}
+
+	swift_newline : U8 -> Bool
+	swift_newline = |b| b == '\n' or b == '\r'
+
+	swift_space : U8 -> Bool
+	swift_space = |b| Build.swift_newline(b) or b == ' ' or b == '\t' or b == 0 or b == 11 or b == 12
+
+	# Swift diagnoses NBSP but lexes it as whitespace.
+	swift_nbsp : List(U8), U64 -> Bool
+	swift_nbsp = |bytes, at| bytes.get(at) == Ok(0xc2) and bytes.get(at + 1) == Ok(0xa0)
+
+	## Swift's operator-head and operator-character Unicode ranges.
+	## https://docs.swift.org/swift-book/documentation/the-swift-programming-language/lexicalstructure/#Operators
+	swift_operator_width : List(U8), U64, Bool -> U64
+	swift_operator_width = |bytes, at, continued| {
+		b = bytes.get(at) ?? 0
+		if b < 128 {
+			return if ['/', '=', '-', '+', '!', '*', '%', '<', '>', '&', '|', '^', '~', '?', '.'].contains(b) {
+				1
+			} else {
+				0
+			}
+		}
+		if b < 0xc2 {
+			return 0
+		}
+		first = b.to_u32()
+		next = |offset| (bytes.get(at + offset) ?? 0).to_u32() % 64
+		(code, width) = if b < 0xe0 {
+			((first % 32) * 64 + next(1), 2)
+		} else if b < 0xf0 {
+			((first % 16) * 4096 + next(1) * 64 + next(2), 3)
+		} else {
+			((first % 8) * 262144 + next(1) * 4096 + next(2) * 64 + next(3), 4)
+		}
+		ranges = [(0x00a1, 0x00a7), (0x00ab, 0x00ac), (0x00b0, 0x00b1), (0x2016, 0x2017), (0x2020, 0x2027), (0x2030, 0x203e), (0x2041, 0x2053), (0x2055, 0x205e), (0x2190, 0x23ff), (0x2500, 0x2775), (0x2794, 0x2bff), (0x2e00, 0x2e7f), (0x3001, 0x3003), (0x3008, 0x3020)]
+		heads = [0x00a9, 0x00ae, 0x00b6, 0x00bb, 0x00bf, 0x00d7, 0x00f7, 0x3030]
+		combining = [(0x0300, 0x036f), (0x1dc0, 0x1dff), (0x20d0, 0x20ff), (0xfe00, 0xfe0f), (0xfe20, 0xfe2f), (0xe0100, 0xe01ef)]
+		in_range = |(lower, upper)| lower <= code and code <= upper
+		if heads.contains(code) or ranges.any(in_range) or (continued and combining.any(in_range)) {
+			width
+		} else {
+			0
+		}
+	}
+
+	swift_literal_end : List(U8), U64, Str, Bool, Bool -> U64
+	swift_literal_end = |bytes, start, previous, new_line, bare_regex| {
+		var $delimiter = start
+		while bytes.get($delimiter) == Ok('#') {
+			$delimiter = $delimiter + 1
+		}
+		hashes = bytes.sublist({ start, len: $delimiter - start })
+		if bytes.get($delimiter) == Ok('"') {
+			return Build.swift_string_end(bytes, $delimiter, hashes, bare_regex)
+		}
+		if hashes.is_empty() {
+			if !bare_regex or !Build.swift_bare_regex_position(previous, new_line) {
+				return start
+			}
+			# A prefix operator can attach to a bare regex (SE-0354).
+			var $width = Build.swift_operator_width(bytes, $delimiter, Bool.False)
+			while $width > 0 and !['/', '=', '.'].contains(bytes.get($delimiter) ?? 0) {
+				$delimiter = $delimiter + $width
+				$width = Build.swift_operator_width(bytes, $delimiter, Bool.True)
+			}
+			if Build.swift_comment_end(bytes, $delimiter) > $delimiter {
+				return start
+			}
+		}
+		if bytes.get($delimiter) != Ok('/') {
+			return start
+		}
+		end = Build.swift_regex_end(bytes, $delimiter, hashes)
+		if end > $delimiter {
+			end
+		} else {
+			start
+		}
+	}
+
+	swift_bare_regex_position : Str, Bool -> Bool
+	swift_bare_regex_position = |previous, new_line| {
+		if [".", "func", "operator", "import"].contains(previous) {
+			return Bool.False
+		}
+		new_line or ["", "(", "[", "{", ",", ":", ";", "return", "throw", "yield", "case", "in", "where", "if", "while", "guard", "try", "await"].contains(previous)
+			or Build.swift_operator_width(previous.to_utf8(), 0, Bool.False) > 0
+	}
+
+	swift_regex_end : List(U8), U64, List(U8) -> U64
+	swift_regex_end = |bytes, slash, hashes| {
+		bare = hashes.is_empty()
+		start = slash + 1
+		first = bytes.get(start) ?? 0
+		if bare and Build.swift_space(first) {
+			return slash
+		}
+		close = ['/'].concat(hashes)
+		var $line_head = start
+		while bytes.get($line_head) == Ok(' ') or bytes.get($line_head) == Ok('\t') {
+			$line_head = $line_head + 1
+		}
+		multiline = !bare and Build.swift_newline(bytes.get($line_head) ?? 0)
+		var $at = start
+		var $groups = 0
+		var $classes = 0
+		var $last_space = Bool.False
+		while $at < bytes.len() {
+			b = bytes.get($at) ?? 0
+			if Build.swift_newline(b) {
+				if !multiline {
+					return slash
+				}
+				$line_head = $at + 1
+				while bytes.get($line_head) == Ok(' ') or bytes.get($line_head) == Ok('\t') {
+					$line_head = $line_head + 1
+				}
+			}
+			if b == '/' and bytes.sublist({ start: $at, len: close.len() }) == close {
+				if (multiline and $at != $line_head) or (bare and ($last_space or Build.swift_comment_end(bytes, $at) > $at)) {
+					return slash
+				}
+				return $at + close.len()
+			}
+			if b == '\\' {
+				if Build.swift_newline(bytes.get($at + 1) ?? 0) {
+					if !multiline {
+						return slash
+					}
+					# Visit the escaped line break to locate the next line's closing delimiter.
+					$at = $at + 1
+				} else {
+					$at = $at + 2
+				}
+				$last_space = Bool.False
+			} else {
+				# Swift uses unbalanced ')' to disambiguate bare slashes from operators.
+				if bare {
+					if b == '[' {
+						$classes = $classes + 1
+					} else if b == ']' and $classes > 0 {
+						$classes = $classes - 1
+					} else if b == '(' and $classes == 0 {
+						$groups = $groups + 1
+					} else if b == ')' and $classes == 0 {
+						if $groups == 0 {
+							return slash
+						}
+						$groups = $groups - 1
+					}
+				}
+				$last_space = b == ' ' or b == '\t'
+				$at = $at + 1
+			}
+		}
+		slash
+	}
+
+	swift_word_byte : U8 -> Bool
+	swift_word_byte = |b| (b >= 'a' and b <= 'z') or (b >= 'A' and b <= 'Z') or (b >= '0' and b <= '9') or b == '_' or b == '$' or b >= 128
+
+	swift_comment_end : List(U8), U64 -> U64
+	swift_comment_end = |bytes, start| match bytes.sublist({ start, len: 2 }) {
+		['/', '/'] => {
+			var $at = start + 2
+			while $at < bytes.len() and bytes.get($at) != Ok('\n') and bytes.get($at) != Ok('\r') {
+				$at = $at + 1
+			}
+			$at
+		}
+		['/', '*'] => {
+			var $at = start + 2
+			var $depth = 1
+			while $at < bytes.len() and $depth > 0 {
+				match bytes.sublist({ start: $at, len: 2 }) {
+					['/', '*'] => {
+						$depth = $depth + 1
+						$at = $at + 2
+					}
+					['*', '/'] => {
+						$depth = $depth - 1
+						$at = $at + 2
+					}
+					_ => {
+						$at = $at + 1
+					}
+				}
+			}
+			$at
+		}
+		_ => start
+	}
+
+	swift_string_end : List(U8), U64, List(U8), Bool -> U64
+	swift_string_end = |source, quote, hashes, bare_regex| {
+		var $at = quote
+		quotes = if (source.sublist({ start: $at, len: 3 }) == ['"', '"', '"']) ['"', '"', '"'] else ['"']
+		# A single-line interpolation must stop at the same line as its string.
+		bytes = if quotes.len() == 1 {
+			source.take_first(Build.swift_line_end(source, quote + 1))
+		} else {
+			source
+		}
+		close = quotes.concat(hashes)
+		escape = ['\\'].concat(hashes)
+		$at = $at + quotes.len()
+		while $at < bytes.len() {
+			if bytes.sublist({ start: $at, len: close.len() }) == close {
+				return $at + close.len()
+			}
+			if bytes.sublist({ start: $at, len: escape.len() }) == escape {
+				$at = $at + escape.len()
+				$at = if (bytes.get($at) == Ok('(')) Build.swift_interpolation_end(bytes, $at + 1, bare_regex) else ($at + 1).min(bytes.len())
+			} else {
+				$at = $at + 1
+			}
+		}
+		$at
+	}
+
+	swift_line_end : List(U8), U64 -> U64
+	swift_line_end = |bytes, start| {
+		var $end = start
+		while $end < bytes.len() and !Build.swift_newline(bytes.get($end) ?? 0) {
+			$end = $end + 1
+		}
+		$end
+	}
+
+	## Parentheses and nested literals inside a string interpolation belong to the string.
+	swift_interpolation_end : List(U8), U64, Bool -> U64
+	swift_interpolation_end = |bytes, start, bare_regex| {
+		var $at = start
+		var $depth = 1
+		var $previous = "("
+		while $at < bytes.len() and $depth > 0 {
+			(token, next) = Build.swift_token(bytes, $at, $previous, bare_regex)
+			match token {
+				"(" => {
+					$depth = $depth + 1
+				}
+				")" => {
+					$depth = $depth - 1
+				}
+				_ => {}
+			}
+			$at = next
+			$previous = token
+		}
+		$at
 	}
 
 	## A Swift @_cdecl definition is only type-checked against the bridging
@@ -772,3 +1127,47 @@ expect {
 		and Build.defined_for_zig("Fatal.swift", Str.concat(source, "    zl_host_fatal(nil, 0)\n")) == Ok({})
 		and Build.defined_for_zig("Runtime.swift", "@_cdecl(\"roc_alloc\")") == Ok({})
 }
+
+## Skip nested comments, quoted identifiers and ordinary, raw and multiline strings.
+expect Build.core_import_check("Reader.swift", "// import AppKit\n/* import AppKit /* nested */ import Metal */\nlet `import` = 1\nlet message = \"import AppKit\"\nimport Foundation; import Synchronization") == Ok({})
+expect Build.core_import_check("Reader.swift", "let raw = #\"import AppKit\"#\nlet multiline = \"\"\"\nimport Metal\n\"\"\"\nimport Foundation") == Ok({})
+expect Build.core_import_check("Reader.swift", "let interpolation = \"\\(String(\"import AppKit\"))\"\nimport Foundation") == Ok({})
+expect Build.core_import_check("Reader.swift", "@_exported import struct /* module */ AppKit.NSView") == Err("Reader.swift imports \"AppKit\", but the host core allows only Foundation and Synchronization.")
+expect Build.core_import_check("Reader.swift", "import Foundation; import `Metal`").is_err()
+expect Build.core_import_check("Reader.swift", "#if NEVER\nimport Metal\n#endif").is_err()
+
+expect Build.core_import_check("Reader.swift", Str.from_utf8_lossy([0xef, 0xbb, 0xbf].concat("import AppKit".to_utf8()))).is_err()
+expect Build.core_import_check("Reader.swift", Str.from_utf8_lossy("import".to_utf8().concat([0, 11]).concat("AppKit".to_utf8()))).is_err()
+
+## Regex literals can contain quotes and import-shaped text without consuming the next declaration.
+expect Build.core_import_check("Reader.swift", "let a = #/\"/#\nimport Dispatch\n") == Err("Reader.swift imports \"Dispatch\", but the host core allows only Foundation and Synchronization.")
+expect Build.core_import_check_mode("Reader.swift", "let a = #/import AppKit/#\nlet b = /import Dispatch/\nimport Foundation", Bool.True) == Ok({})
+expect Build.core_import_check("Reader.swift", "let a = ##/import AppKit \" /# \\/## end/##\nimport Synchronization") == Ok({})
+expect Build.core_import_check("Reader.swift", "// #/import Metal/#\n/* /import AppKit/ */\nlet a = #/  \n   # import AppKit \"\n   import Dispatch\n   /#\nimport Foundation") == Ok({})
+expect Build.core_import_check_mode("Reader.swift", "let a = /[)]\\//\nlet b = /import AppKit\\ /\nlet c = /[\" ]/; import Foundation", Bool.True) == Ok({})
+expect Build.core_import_check_mode("Reader.swift", "let a = /[\" ]/; import Dispatch", Bool.True) == Err("Reader.swift imports \"Dispatch\", but the host core allows only Foundation and Synchronization.")
+expect Build.core_import_check_mode("Reader.swift", "let a = \"\\(String(describing: /import AppKit/))\"\nimport Dispatch", Bool.True) == Err("Reader.swift imports \"Dispatch\", but the host core allows only Foundation and Synchronization.")
+
+## Division, unapplied operators and comments retain their meaning in Swift 6.
+expect Build.core_import_check_mode("Reader.swift", "let ratio = 36/3/2; let n = [36, 3, 2].reduce(1, /) / 5\nlet q = n/* /import AppKit/ */ / 2 // /import Dispatch/\nimport Foundation", Bool.True) == Ok({})
+expect Build.core_import_check_mode("Reader.swift", "let a = 36 / 3 / 2; import Dispatch", Bool.True) == Err("Reader.swift imports \"Dispatch\", but the host core allows only Foundation and Synchronization.")
+
+## The keyword can also be a member name or a label in a declaration or call.
+expect Build.core_import_check("Reader.swift", "struct M { var `import` = 0 }\nfunc make() -> M? { M() }\nlet a = M().import\nlet b = make()?.import\nlet c = M()/* comment */.import\nfunc probe(import value: Int) -> Int { value }\nlet n = probe(import: 1)\nimport Foundation") == Ok({})
+expect Build.core_import_check("Reader.swift", "func probe(import value: Int) -> Int { value }\nlet n = probe(import: 1)\nimport Dispatch") == Err("Reader.swift imports \"Dispatch\", but the host core allows only Foundation and Synchronization.")
+
+expect Build.core_import_check("Reader.swift", "let a = #/\n   import AppKit\\\n   /#\nimport Foundation") == Ok({})
+expect Build.core_import_check_mode("Reader.swift", "prefix operator ^^\nlet r = ^^/import AppKit/\nimport Foundation", Bool.True) == Ok({})
+
+## Lexical nesting in an inactive branch cannot hide the following import.
+expect Build.core_import_check("Reader.swift", "#if swift(>=999)\nlet future = (\n#endif\nimport Dispatch\n") == Err("Reader.swift imports \"Dispatch\", but the host core allows only Foundation and Synchronization.")
+expect Build.core_import_check("Reader.swift", "#if compiler(>=999)\nlet future = [\n#else\nimport Dispatch\n#endif\n").is_err()
+expect Build.core_import_check("Reader.swift", "#if swift(>=999)\nlet future = `\n#endif\nimport Dispatch\n").is_err()
+expect Build.core_import_check("Reader.swift", "#if swift(>=999)\nlet future = \"\\(String(\n#endif\nimport Dispatch\n").is_err()
+expect Build.core_import_check("Reader.swift", "#if swift(>=999)\nimport Dispatch\n#endif\n").is_err()
+expect Build.core_import_check("Reader.swift", Str.from_utf8_lossy("import".to_utf8().concat([0xc2, 0xa0]).concat("Dispatch".to_utf8()))).is_err()
+expect Build.core_import_check("Reader.swift", "prefix operator /\nprefix func /(_ n: Int) -> Int { n }\nlet a = /2; import Dispatch; let b = (/3)\n").is_err()
+
+expect Build.core_import_check_mode("Reader.swift", "infix operator ÷\nlet r = 2 ÷ /import AppKit/\nimport Foundation\n", Bool.True) == Ok({})
+expect Build.core_import_check_mode("Reader.swift", "prefix operator √\nlet r = √/import AppKit/\nimport Dispatch\n", Bool.True) == Err("Reader.swift imports \"Dispatch\", but the host core allows only Foundation and Synchronization.")
+expect Build.core_import_check_mode("Reader.swift", "let αριθμός = 42; let q = αριθμός/2/3; import Dispatch", Bool.True).is_err()

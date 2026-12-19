@@ -56,12 +56,24 @@ run! = |args| {
 	xcode = Cmd.new("xcodebuild").args(["-version"]).capture!() ?? ""
 	swift = Cmd.new("swiftc").args(["--version"]).capture!() ?? ""
 	_ = Build.toolchain_check(pin, Build.toolchain_found(xcode, swift), "")?
-	_ = ZigBuild.check!("")?
 	machine = (Cmd.new("uname").args(["-m"]).capture!() ?? "").trim()
 	target = Build.host_targets.find_first(|t| t.swift.starts_with("${machine}-")) ? |_| "Unsupported host architecture ${Str.inspect(machine)}."
 
+	sanitizers = Build.host_test_sanitizers(mode, chosen)
+	match mode {
+		TraceDir(_) => {
+			for sanitizer in sanitizers {
+				core_test!(target, mode, sanitizer)?
+			}
+			return Ok({})
+		}
+		RunAll => core_test!(target, mode, sanitizers.first() ?? Plain)?
+		_ => {}
+	}
+
+	_ = ZigBuild.check!("")?
 	host_sources = HostSources.collect!("host", ["host/tests", "host/zig"])?
-	test_sources = HostSources.collect!("host/tests", [])?
+	test_sources = HostSources.collect!("host/tests", [])?.drop_if(|path| path == "host/tests/CoreShim.swift")
 	var $names = []
 	for path in test_sources {
 		name = path.drop_prefix("host/tests/").drop_suffix(".swift")
@@ -76,7 +88,7 @@ run! = |args| {
 		return Err("No Swift test suites were found in host/tests/.")
 	}
 	generated = Build.cases_swift($names) ? |DuplicateSuiteName(name)| "Duplicate host test suite ${name}."
-	for sanitizer in Build.host_test_sanitizers(mode, chosen) {
+	for sanitizer in sanitizers {
 		test_build!(target, host_sources, test_sources, generated, mode, sanitizer)?
 	}
 	Ok({})
@@ -100,6 +112,32 @@ test_build! = |target, host_sources, test_sources, generated, mode, sanitizer| {
 	step!(Cmd.new("xcrun").args(clang_args.map(OsStr.from_str)), "Compiling the stub engine in ${dir}")?
 	swift_args = Build.host_test_args({ target, host_sources, test_sources: sources, sanitizer })
 	step!(Cmd.new("swiftc").args(swift_args.map(OsStr.from_str)), "Compiling the Swift host tests in ${dir}")?
+	run_tests!(output, runtime, mode)
+}
+
+## Link the core with its own test runner and the generated ABI alone. Whole-module
+## optimization removes the unused generated wrappers that call into Roc.
+core_test! : Build.HostTarget, Build.Mode, Build.Sanitizer => Try({}, Str)
+core_test! = |target, mode, sanitizer| {
+	{ dir, runtime, .. } = Build.host_test_build(sanitizer)
+	output = "${dir}/core-runner"
+	registry = "${dir}/CoreCases.swift"
+	suites = ["DeclarationsTests", "HandleTableModelTests", "HttpRequestTests", "KeymapTests", "ReaderTests", "SettingsTests", "SpecStepsTests", "WireTests"]
+	generated = Build.cases_swift(suites) ? |DuplicateSuiteName(name)| "Duplicate core test suite ${name}."
+	Path.create_all!(Path.utf8(dir)) ? |_| "Could not create ${dir}."
+	Path.write_utf8!(Path.utf8(registry), generated) ? |_| "Could not write ${registry}."
+	sources = HostSources.collect!("host/core", [])?
+	test_sources = ["host/tests/Runner.swift", "host/tests/ItfTrace.swift", registry].concat(suites.map(|suite| "host/tests/${suite}.swift"))
+	args = ["-target", target.swift, "-O", "-whole-module-optimization", "-D", "HOST_TEST", "-D", "CORE_TEST", "-o", output, "-Xlinker", "-dead_strip"]
+		.concat(Build.host_test_flags(sanitizer))
+		.concat(Build.core_swift_args(sources))
+		.concat(test_sources)
+	step!(Cmd.new("swiftc").args(args.map(OsStr.from_str)), "Compiling the standalone Swift core tests in ${dir}")?
+	run_tests!(output, runtime, mode)
+}
+
+run_tests! : Str, List((Str, Str)), Build.Mode => Try({}, Str)
+run_tests! = |output, runtime, mode| {
 	runner = runtime.fold(Cmd.new(OsStr.from_str(output)), |command, (name, value)| command.env(OsStr.from_str(name), OsStr.from_str(value)))
 	selected = match mode {
 		RunAll => runner
@@ -110,7 +148,7 @@ test_build! = |target, host_sources, test_sources, generated, mode, sanitizer| {
 	if mode == RunAll {
 		Stdout.line!("RUN ${output}") ? |_| "Could not print the runner path."
 	}
-	step!(selected, "Running the Swift host tests in ${dir}")
+	step!(selected, "Running ${output}")
 }
 
 step! : Cmd.Command, Str => Try({}, Str)

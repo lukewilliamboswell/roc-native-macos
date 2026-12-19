@@ -879,6 +879,10 @@
           "evidence": "`protocol witness table for Swift.ObjectIdentifier : Swift.Hashable in Swift`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$sSQ2eeoiySbx_xtFZTj",
+          "evidence": "Dispatch thunk for `static Swift.Equatable.== infix(A, A) -> Swift.Bool` (swiftlang/swift, stdlib/public/core/Equatable.swift), used for PortDeclaration and PrepKey comparisons across files in host/effects/Ports.swift and host/workers/Workers.swift"
+        },
+        {
           "name": "_$sSQ2eeoiySbx_xtFZTq",
           "evidence": "`method descriptor for static Swift.Equatable.== infix(A, A) -> Swift.Bool`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },

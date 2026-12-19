@@ -2,44 +2,6 @@
 
 import AppKit
 
-// MARK: - Declarations (roc_engine_keys)
-
-/// What the program declared it reads at boot (design.md, Appendix B, Boot):
-/// sections 2, 5, 6, 10, 11 and 14 as `tag:u8 len:u32 body`. Section 12
-/// (protocol facts) is not appended by this platform's root.
-struct Declarations {
-    var localKeys: [String] = []
-    var mediaQueries: [String] = []
-    var zoneDays: UInt16 = 0
-    var sessionKeys: [String] = []
-    /// The whole section 14 body: profile 0 is `[0]`; profile 1 carries the
-    /// declared mount root, which the boot's section 13 must then match.
-    var startup: [UInt8] = [0]
-    /// Section 5: the ports the program declares (Ports.swift).
-    var ports: [PortDeclaration] = []
-
-    init(_ bytes: [UInt8]) {
-        var r = Reader(bytes)
-        var seen: [UInt8] = []
-        while !r.done {
-            let tag = r.u8()
-            var body = Reader(r.raw(Int(r.u32())))
-            seen.append(tag)
-            switch tag {
-            case 2: localKeys = (0..<body.u32()).map { _ in body.str() }
-            case 5: ports = (0..<body.u32()).map { _ in PortDeclaration(name: body.str(), kind: body.u8(), delivery: body.u8(), bound: body.u32()) }
-            case 6: mediaQueries = (0..<body.u32()).map { _ in body.str() }
-            case 10: zoneDays = body.u16()
-            case 11: sessionKeys = (0..<body.u32()).map { _ in body.str() }
-            case 14: startup = body.bytes; continue
-            default: fatal("declaration section \(tag) is not supported by this host")
-            }
-            if !body.done { fatal("declaration section \(tag) has trailing bytes") }
-        }
-        if seen != [2, 5, 6, 10, 11, 14] { fatal("unexpected declaration sections \(seen)") }
-    }
-}
-
 // MARK: - Local and session storage
 
 /// Local storage persists in `UserDefaults`. A spec run
@@ -101,28 +63,28 @@ func bootBytes(_ d: Declarations, now: Date = Date()) -> [UInt8] {
     var out: [UInt8] = []
     func section(_ tag: UInt8, _ body: [UInt8]) {
         out.append(tag)
-        put32(&out, UInt32(body.count))
+        Wire.putU32(&out, UInt32(body.count))
         out += body
     }
     func pairs(_ keys: [String], _ read: (String) -> String?) -> [UInt8] {
         // Only keys that exist; a key declared twice is read twice.
         let found = keys.compactMap { k in read(k).map { (k, $0) } }
         var b: [UInt8] = [1]
-        put32(&b, UInt32(found.count))
-        for (k, v) in found { putStr(&b, k); putStr(&b, v) }
+        Wire.putU32(&b, UInt32(found.count))
+        for (k, v) in found { Wire.putStr(&b, k); Wire.putStr(&b, v) }
         return b
     }
     let nowMs = Int64((now.timeIntervalSince1970 * 1000).rounded(.down))
 
     var url: [UInt8] = []
-    putStr(&url, "/")
+    Wire.putStr(&url, "/")
     section(1, url)
     section(2, pairs(d.localKeys) { LocalStorage.get($0) })
     section(3, [1])  // online
     section(4, [1])  // visible
     section(6, d.mediaQueries.map { mediaMatches($0) ? 1 : 0 })
     var time: [UInt8] = []
-    put64(&time, UInt64(bitPattern: nowMs))
+    Wire.putI64(&time, nowMs)
     section(7, time)
     var seed = [UInt8](repeating: 0, count: 16)
     arc4random_buf(&seed, 16)
@@ -142,15 +104,15 @@ func bootBytes(_ d: Declarations, now: Date = Date()) -> [UInt8] {
 private func mountRoot(_ startup: [UInt8]) -> [UInt8] {
     if startup.first == 1 {
         var r = Reader(startup)
-        r.at = 1
+        _ = r.u8()
         let start = r.at
         if r.u8() == 4 { _ = r.str() }
         _ = r.str(); _ = r.str()
         return Array(startup[start..<r.at])
     }
     var b: [UInt8] = [0]
-    putStr(&b, "")
-    putStr(&b, "div")
+    Wire.putStr(&b, "")
+    Wire.putStr(&b, "div")
     return b
 }
 
@@ -172,8 +134,8 @@ private func languages() -> [UInt8] {
     tags = Array(tags.prefix(16))
     if tags.isEmpty { tags = ["en-US"] }
     var b: [UInt8] = []
-    put32(&b, UInt32(tags.count))
-    for t in tags { putStr(&b, t) }
+    Wire.putU32(&b, UInt32(tags.count))
+    for t in tags { Wire.putStr(&b, t) }
     return b
 }
 
@@ -204,26 +166,13 @@ private func zone(days: UInt16, at nowMs: Int64) -> [UInt8] {
     var name = tz.identifier
     if name.utf8.count > 64 { name = "" }
     var b: [UInt8] = []
-    putStr(&b, name)
-    put64(&b, UInt64(bitPattern: fromMs))
-    put64(&b, UInt64(bitPattern: untilMs))
-    put32(&b, UInt32(offsets.count))
+    Wire.putStr(&b, name)
+    Wire.putI64(&b, fromMs)
+    Wire.putI64(&b, untilMs)
+    Wire.putU32(&b, UInt32(offsets.count))
     for (ms, m) in offsets {
-        put64(&b, UInt64(bitPattern: ms))
-        put32(&b, UInt32(bitPattern: m))
+        Wire.putI64(&b, ms)
+        Wire.putU32(&b, UInt32(bitPattern: m))
     }
     return b
-}
-
-func put32(_ b: inout [UInt8], _ v: UInt32) {
-    for i in 0..<4 { b.append(UInt8(truncatingIfNeeded: v >> (8 * UInt32(i)))) }
-}
-
-func put64(_ b: inout [UInt8], _ v: UInt64) {
-    for i in 0..<8 { b.append(UInt8(truncatingIfNeeded: v >> (8 * UInt64(i)))) }
-}
-
-func putStr(_ b: inout [UInt8], _ s: String) {
-    put32(&b, UInt32(s.utf8.count))
-    b += Array(s.utf8)
 }

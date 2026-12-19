@@ -116,18 +116,17 @@ enum ServiceTableTests {
         Case("ServiceTableTests.unfiredSubscriptionsConsumeOperands") {
             let host = makeHost()
             defer { host.retire() }
-            var batch = Bytes()
-            batch.bytes = [0, 13]
-            batch.u32(31)
-            batch.bytes.append(16)
-            batch.str("(prefers-color-scheme: dark)")
-            batch.bytes.append(13)
-            batch.u32(32)
-            batch.bytes.append(18)
-            batch.str("key")
-            batch.bytes.append(17)
-            batch.str("Next command")
-            host.apply(batch.bytes, layout: false)
+            var batch: [UInt8] = [0, 13]
+            Wire.putU32(&batch, 31)
+            batch.append(16)
+            Wire.putStr(&batch, "(prefers-color-scheme: dark)")
+            batch.append(13)
+            Wire.putU32(&batch, 32)
+            batch.append(18)
+            Wire.putStr(&batch, "key")
+            batch.append(17)
+            Wire.putStr(&batch, "Next command")
+            host.apply(batch, layout: false)
             try check(host.window.title == "Next command", "The next command did not start after the subscription operands.")
         },
         Case("ServiceTableTests.lifecycleOrder") {

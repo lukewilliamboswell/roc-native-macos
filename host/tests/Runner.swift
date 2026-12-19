@@ -55,11 +55,19 @@ func corpusBytes(_ name: String) throws -> [UInt8] {
 
 @main
 enum Runner {
+    #if CORE_TEST
+    private static let selfChecks: [Case] = []
+    private static let childCases: [Case] = []
+    #else
+    private static let selfChecks = RunnerTests.selfChecks
+    private static let childCases = RunnerTests.childCases
+    #endif
+
     static func main() {
         Settings.start(allowsAlerts: false)
         let cases = GeneratedCases.all.sorted { $0.name < $1.name }
         var names = Set<String>()
-        for test in cases + RunnerTests.selfChecks + RunnerTests.childCases where !names.insert(test.name).inserted {
+        for test in cases + selfChecks + childCases where !names.insert(test.name).inserted {
             die("Duplicate host test case \(test.name).")
         }
 
@@ -88,7 +96,9 @@ enum Runner {
                 continue
             }
             #endif
+            #if !CORE_TEST
             roc_test_engine_reset()
+            #endif
             do {
                 try test.run(inProcess: arguments.first == "--case")
                 print("PASS \(test.name)")
@@ -106,7 +116,7 @@ enum Runner {
     private static func select(_ cases: [Case], _ arguments: [String]) -> [Case] {
         switch arguments {
         case []:
-            return (cases + RunnerTests.selfChecks).sorted { $0.name < $1.name }
+            return (cases + selfChecks).sorted { $0.name < $1.name }
         case ["--list"]:
             for test in cases { print(test.name) }
             return []
@@ -119,7 +129,7 @@ enum Runner {
                     return matches
                 }
                 if arguments[0] == "--case" {
-                    let available = cases + RunnerTests.childCases
+                    let available = cases + childCases
                     guard let test = available.first(where: { $0.name == name }) else {
                         die("No host test case named '\(name)'.")
                     }

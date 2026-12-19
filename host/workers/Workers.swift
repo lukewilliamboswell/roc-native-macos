@@ -790,18 +790,6 @@ enum RocHosted: RocHostedFunctions {
 
 // MARK: - The pool, on the main thread
 
-/// The state of a preparation a worker may hold: the preparation's name, its
-/// input's bytes and the page's handles and ranges of its files. A job over
-/// an equal key may run on the worker that holds it.
-struct PrepKey: Equatable {
-    let name: String
-    let initBytes: [UInt8]
-    /// `token, start, len` for each of the preparation's files.
-    let ranges: [UInt64]
-
-    func names(_ token: UInt64) -> Bool { stride(from: 0, to: ranges.count, by: 3).contains { ranges[$0] == token } }
-}
-
 /// One job in flight, on the main thread.
 final class WorkJob {
     let id: UInt32
@@ -896,18 +884,23 @@ extension Host {
         }
         let timeout = min(r.u32(), WorkPool.maxTimeoutMs), cancel = r.u8(), flag = r.u8()
         guard cancel == 1 || cancel == 2 else { fatal("contract: work request cancel policy \(cancel) is not 1 or 2") }
+        var taskPrefix: [UInt8] = []
+        Wire.putStr(&taskPrefix, task)
         let job: WorkJob
         switch flag {
         case 0:
-            job = WorkJob(id: id, task: task, payload: encodeStr(task) + input, files: files, prepared: nil, finish: cancel == 2, timeoutMs: timeout)
+            job = WorkJob(id: id, task: task, payload: taskPrefix + input, files: files, prepared: nil, finish: cancel == 2, timeoutMs: timeout)
         case 1:
             let prep = r.str()
             let initLen = Int(r.u32()), initFiles = Int(r.u32())
             guard initLen <= input.count, initFiles <= count else { fatal("contract: malformed preparation operands for worker task \(task)") }
             let initBytes = Array(input[..<initLen])
             let key = PrepKey(name: prep, initBytes: initBytes, ranges: Array(ranges[..<(3 * initFiles)]))
-            job = WorkJob(id: id, task: task, payload: encodeStr(task) + input[initLen...], files: Array(files[initFiles...]),
-                          prepared: (key, encodeStr(prep) + initBytes, Array(files[..<initFiles])), finish: cancel == 2, timeoutMs: timeout)
+            var prepPayload: [UInt8] = []
+            Wire.putStr(&prepPayload, prep)
+            prepPayload += initBytes
+            job = WorkJob(id: id, task: task, payload: taskPrefix + input[initLen...], files: Array(files[initFiles...]),
+                          prepared: (key, prepPayload, Array(files[..<initFiles])), finish: cancel == 2, timeoutMs: timeout)
         default:
             fatal("contract: work request flag \(flag) is not 0 or 1")
         }
@@ -921,12 +914,6 @@ extension Host {
         trace("work \(id) \(task): queued (\(job.files.count) files\(job.prepared.map { ", preparation \($0.key.name)" } ?? ""))")
         // After the batch: a CANCEL later in it still wins over a free worker.
         pumpSoon()
-    }
-
-    private func encodeStr(_ s: String) -> [UInt8] {
-        var b = Bytes()
-        b.str(s)
-        return b.bytes
     }
 
     // MARK: Placement
@@ -1064,10 +1051,9 @@ extension Host {
     /// it holds none. With no room for its files the job is lost to a
     /// resource limit and nothing is minted.
     func deliverWork(_ id: UInt32, _ output: [UInt8], _ files: [FileEntry]) {
-        var head = Bytes()
-        head.bytes = [10]
-        head.u32(UInt32(files.count))
-        if files.isEmpty { return answer(id, head.bytes + output, last: true) }
+        var head: [UInt8] = [10]
+        Wire.putU32(&head, UInt32(files.count))
+        if files.isEmpty { return answer(id, head + output, last: true) }
         if applying {
             DispatchQueue.main.async { self.deliverWork(id, output, files) }
             return
@@ -1081,9 +1067,9 @@ extension Host {
         var boxes: [UnsafeMutableRawPointer] = []
         for file in files {
             boxes.append(pageHandles.mint(file, as: .file)!)
-            head.u64(file.size); head.str(file.name); head.str(file.mime)
+            Wire.putU64(&head, file.size); Wire.putStr(&head, file.name); Wire.putStr(&head, file.mime)
         }
-        answer(id, record: head.bytes + output, handles: boxes, last: true)
+        answer(id, record: head + output, handles: boxes, last: true)
     }
 
     // MARK: Cancellation, timeouts, teardown

@@ -5,15 +5,7 @@ import AppKit
 
 // MARK: - Declarations
 
-/// A port the program declares (declaration section 5): its name, its shape
-/// (1 command, 2 call, 3 subscription) and, for a subscription, how its
-/// undelivered messages wait (delivery 1 `Every(bound)`, 2 `Latest`).
-struct PortDeclaration: Equatable {
-    let name: String
-    let kind: UInt8
-    let delivery: UInt8
-    let bound: UInt32
-
+extension PortDeclaration {
     static func command(_ name: String) -> PortDeclaration { PortDeclaration(name: name, kind: 1, delivery: 0, bound: 0) }
     static func latest(_ name: String) -> PortDeclaration { PortDeclaration(name: name, kind: 3, delivery: 2, bound: 1) }
     static func every(_ name: String, _ n: UInt32) -> PortDeclaration { PortDeclaration(name: name, kind: 3, delivery: 1, bound: n) }
@@ -136,9 +128,9 @@ final class PortHost {
     func emit(_ id: UInt32, json: String) -> Bool {
         guard var o = open[id] else { return false }
         var payload: [UInt8] = [14]
-        putStr(&payload, json)
-        put32(&payload, 0)  // no blobs
-        put32(&payload, 0)  // no files
+        Wire.putStr(&payload, json)
+        Wire.putU32(&payload, 0)  // no blobs
+        Wire.putU32(&payload, 0)  // no files
         if o.delivery == 2 {
             o.waiting = [payload]
         } else {

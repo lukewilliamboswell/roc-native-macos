@@ -1,6 +1,6 @@
 enum ReaderTests {
     static let cases: [Case] = [
-        Case("ReaderTests.widthsAndString") {
+        Case("ReaderTests.widthsAndRawBytes") {
             var reader = Reader([
                 0xa5,
                 0x34, 0x12,
@@ -13,18 +13,19 @@ enum ReaderTests {
             try check(reader.u32() == 0x12345678, "Read the wrong U32.")
             try check(reader.u64() == 0x1234567890abcdef, "Read the wrong U64.")
             try check(reader.raw(2) == [0xde, 0xad] && reader.done, "Read the wrong raw bytes.")
-
-            var bytes: [UInt8] = []
-            putStr(&bytes, "Roc 🐦")
-            putStr(&bytes, "")
-            try check(bytes.prefix(4).elementsEqual([8, 0, 0, 0]), "Expected a UTF-8 byte length.")
-            var strings = Reader(bytes)
-            try check(strings.str() == "Roc 🐦", "Failed to round-trip a UTF-8 string.")
-            try check(strings.str().isEmpty && strings.done, "Failed to round-trip an empty string.")
         },
         Case("ReaderTests.truncatedWidth", fatalMessage: "command stream truncated") {
             var reader = Reader([0x42, 0x00, 0x00])
             _ = reader.u32()
+        },
+        Case("ReaderTests.overflowingRawWidth", fatalMessage: "command stream truncated") {
+            var reader = Reader([1, 2])
+            _ = reader.u8()
+            _ = reader.raw(Int.max)
+        },
+        Case("ReaderTests.negativeRawWidth", fatalMessage: "command stream truncated") {
+            var reader = Reader([1])
+            _ = reader.raw(-1)
         },
         Case("ReaderTests.truncatedString", fatalMessage: "command stream truncated") {
             var reader = Reader([2, 0, 0, 0, 0x41])

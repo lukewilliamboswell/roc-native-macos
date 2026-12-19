@@ -80,19 +80,19 @@ enum HandleTableTests {
             let resource = ReleaseProbe()
             let box = try require(pageHandles.mint(resource, as: .testOnly), "Failed to mint a page resource.")
             let token = RocBoxU64.value(of: box)
-            var keys = Bytes()
+            var keys: [UInt8] = []
             for tag: UInt8 in [2, 5, 6, 10, 11, 14] {
-                keys.bytes.append(tag)
+                keys.append(tag)
                 let length: UInt32 = switch tag {
                 case 10: 2
                 case 14: 1
                 default: 4
                 }
-                keys.u32(length)
-                keys.bytes += Array(repeating: 0, count: Int(length))
+                Wire.putU32(&keys, length)
+                keys += Array(repeating: 0, count: Int(length))
             }
             var stub = EngineStubResults()
-            stub.keys = .ownedBytes(keys.bytes)
+            stub.keys = .ownedBytes(keys)
             defer { stub.keys.releaseBytes() }
             stub.`init` = InitForHost(cmds: .empty, state: box, work: .empty)
             stub.dropCall = { state, commands, work in
@@ -125,13 +125,13 @@ enum HandleTableTests {
                 job.releaseBytes()
                 guard handles.length == 1, let elements = handles.elements else { return .empty }
                 let box = elements.load(as: UnsafeMutableRawPointer.self)
-                var answer = Bytes()
-                answer.u32(1)
-                answer.u64(RocBoxU64.value(of: box))
+                var answer: [UInt8] = []
+                Wire.putU32(&answer, 1)
+                Wire.putU64(&answer, RocBoxU64.value(of: box))
                 // The Roc answer carries the token after dropping its only box.
                 rocDealloc(RocBoxU64.allocation(of: box), RocBoxU64.alignment)
                 rocDealloc(elements - Int(ROC_BOX_U64_LIST_HEADER_BYTES), MemoryLayout<Int>.alignment)
-                return .ownedBytes(answer.bytes)
+                return .ownedBytes(answer)
             }
             roc_test_engine_set_results(stub)
 
