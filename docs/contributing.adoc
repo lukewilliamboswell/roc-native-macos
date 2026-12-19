@@ -169,6 +169,7 @@ xref:apps.adoc#the-examples[The examples].
 | `blueprint run build` | `scripts/build.roc`: host, stubs and every example; `build -- counter` for one, `build -- glue` to regenerate the glue
 | `blueprint run link-inputs` | `scripts/link_inputs.roc`, the producer of the linker-input release: `-- build DIR`, `-- stubs DIR`, `-- fingerprint`
 | `blueprint run run` | `scripts/run.roc`: `run -- NAME` starts one example from its directory (`roc src/main.roc`), building the host first when it is missing
+| `blueprint run test-host` | compile and run the Swift host unit tests, or use `-- --list` and `-- --filter NAME` to list or select cases
 | `blueprint run test` | `roc test` on the platform root and every example
 | `blueprint run examples` | every example's specs; `examples -- --update` rewrites their dumps and lowers their allocation bounds
 | `blueprint run bundle` | the platform bundle, in `build/platform/` (see xref:contributing.adoc#the-bundle[The bundle])
@@ -396,6 +397,37 @@ depends on the network; the file-inspector demo drops files from
 `/usr/share/dict`, so no local path shows in its tile. Its frames are left in
 `build/demos/<example>/`. Review a new GIF before committing it.
 
+[#testing-the-host]
+== Testing the host
+
+A change to host behaviour that an app spec cannot reach needs a unit
+test. Run the same stage as the gate without a window or a Roc app.
+The Blueprint task also lists cases and selects them by substring.
+
+[source,sh]
+----
+blueprint run check -- host-tests
+blueprint run test-host -- --list
+blueprint run test-host -- --filter HandleTable
+----
+
+Put the cases for a subject in `host/tests/<Subject>Tests.swift`.
+Give the file an enum of the same name with `static let cases: [Case]`
+and name each case `Suite.case`. Use `try check` for assertions. Keep
+recorded bytes under `host/tests/corpus/` with their origin. The script
+discovers suites in the flat test directory, generates
+`build/host-tests/Cases.swift`, and compiles the tests with the Swift host
+using the pinned Xcode. The test runner replaces the app's `Main.swift`
+and a C stub provides the engine entry points. Neither ships in the host.
+
+For a call that must stop the host, give the case a `fatalMessage`.
+The runner starts itself with `--case Suite.case` and disables alerts in
+both processes. The child must exit 1 within ten seconds and write a
+`roc-native-macos:` diagnostic containing that message to standard error.
+A crash, timeout or normal return fails the test. Run
+`build/host-tests/runner --case Suite.case` from the checkout root to
+inspect that child directly.
+
 == The check gate
 
 `blueprint run check` (`scripts/check_all.roc`) is the pull-request gate, the
@@ -414,6 +446,7 @@ same one CI runs on `macos-15`, and in part on `macos-15-intel`
 | `tool` | `cli/Bundle.roc` is current (`tool --update` writes it), `scripts/src/{Spec,SpecRun}.roc` copy the tool's, and `roc test cli/main.roc`
 | `glue` | the committed glue is what `glue/SwiftGlue.roc` generates with the `roc` on PATH (`build -- glue --check`)
 | `build` | `scripts/build.roc` with the `roc` on PATH
+| `host-tests` | Swift host unit tests on this Mac with a stub engine (<<testing-the-host,Testing the host>>)
 | `test` | `roc test` on `platform/main.roc` and every example (its `src/main.roc`, with the starter's logic package), and for an example with `tests/fuzz/main.roc` (the starter) its roc-fuzz build and `check` on every target
 | `examples` | every example's specs
 | `bench` | every harness under `bench/`, built and run at a token size (`bench/<name>/run.sh --smoke`) so it never goes stale, failing unless the run does what it measures; then its specs, `bench/<name>/tests/specs/*.scm`, which count a turn's work with the same bounds at two sizes: a hover or a cooling timer at N=20 and N=60 cells, a tick writing 3 rows and a selection at 2,000 and 200,000 rows. The harnesses' timing ratios are reported as diagnostics and never fail
@@ -437,7 +470,7 @@ Intel runner, `macos-15-intel`, with the hosts the `host` job
 cross-compiled:
 
 * `ci.yml`'s `Check on an Intel Mac` job runs `scripts/check_all.roc --
-  scripts tool glue build test examples matrix bundle`: the glue the Intel `roc`
+  scripts tool glue build host-tests test examples matrix bundle`: the glue the Intel `roc`
   generates (identical to Apple silicon's), the stub audit of both hosts and
   of the Intel `roc`'s own run shims, every example's `expect`s, every
   example built natively and its specs run, the counter's through

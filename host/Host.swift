@@ -328,7 +328,7 @@ final class Host: NSObject, NSTextFieldDelegate {
                 markChildren(parent)
             case 7: // TEMPLATE tpl len bytes
                 let tpl = r.u32()
-                templates[tpl] = decodeTemplate(r.raw(Int(r.u32())))
+                templates[tpl] = Host.decodeTemplate(r.raw(Int(r.u32())))
             case 8: // ELEM node parent before name container
                 let id = r.u32(), parent = r.u32(), before = r.u32(), name = r.expandedName()
                 _ = r.u8()

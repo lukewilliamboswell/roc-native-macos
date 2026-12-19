@@ -144,4 +144,4 @@ jobs:
         with:
           name: libhost
           path: platform/targets
-      - run: roc-stable scripts/check_all.roc -- scripts tool glue build test examples matrix bundle
+      - run: roc-stable scripts/check_all.roc -- scripts tool glue build host-tests test examples matrix bundle

@@ -1,0 +1,84 @@
+#include "EngineStub.h"
+
+#include <pthread.h>
+#include <string.h>
+
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+static EngineStubCall calls[4096];
+static size_t count;
+static EngineStubResults results;
+
+void roc_test_engine_set_results(EngineStubResults next) {
+    pthread_mutex_lock(&lock);
+    results = next;
+    pthread_mutex_unlock(&lock);
+}
+
+void roc_test_engine_reset(void) {
+    pthread_mutex_lock(&lock);
+    count = 0;
+    results = (EngineStubResults){0};
+    pthread_mutex_unlock(&lock);
+}
+
+size_t roc_test_engine_calls(EngineStubCall *out, size_t capacity) {
+    pthread_mutex_lock(&lock);
+    size_t copied = count < capacity ? count : capacity;
+    if (out && copied) {
+        memcpy(out, calls, copied * sizeof(*out));
+    }
+    pthread_mutex_unlock(&lock);
+    return copied;
+}
+
+static EngineStubResults record(EngineStubCall call) {
+    pthread_mutex_lock(&lock);
+    if (count < sizeof(calls) / sizeof(*calls)) {
+        calls[count++] = call;
+    }
+    EngineStubResults current = results;
+    pthread_mutex_unlock(&lock);
+    return current;
+}
+
+AskForHost roc_engine_ask(RocBox state, RocList commands, RocList request) {
+    return record(ROC_TEST_ASK).ask;
+}
+
+void roc_engine_drop(RocBox state, RocList commands, RocList work) {
+    record(ROC_TEST_DROP);
+}
+
+EventForHost roc_engine_event(RocBox state, RocList commands, RocList work,
+                              uint32_t node, uint32_t handler, RocList payload) {
+    return record(ROC_TEST_EVENT).event;
+}
+
+FilesForHost roc_engine_files(RocBox state, RocList commands, RocList work,
+                              uint32_t node, uint32_t handler, RocList record_bytes, RocList handles) {
+    return record(ROC_TEST_FILES).files;
+}
+
+void roc_engine_forget(RocBox held) {
+    record(ROC_TEST_FORGET);
+}
+
+InitForHost roc_engine_init(RocList boot) {
+    return record(ROC_TEST_INIT).init;
+}
+
+RocList roc_engine_keys(void) {
+    return record(ROC_TEST_KEYS).keys;
+}
+
+RocBox roc_engine_prepare(RocList job, RocList handles) {
+    return record(ROC_TEST_PREPARE).prepare;
+}
+
+uint32_t roc_engine_version(void) {
+    return record(ROC_TEST_VERSION).version;
+}
+
+RocList roc_engine_work(RocList job, RocList handles) {
+    return record(ROC_TEST_WORK).work;
+}

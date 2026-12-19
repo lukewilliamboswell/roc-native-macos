@@ -1,0 +1,38 @@
+// The test bridging header imports the same engine ABI as the shipped host.
+#ifndef ROC_TEST_ENGINE_STUB_H
+#define ROC_TEST_ENGINE_STUB_H
+
+#include "../roc_swift_abi.h"
+
+typedef enum {
+    ROC_TEST_ASK,
+    ROC_TEST_DROP,
+    ROC_TEST_EVENT,
+    ROC_TEST_FILES,
+    ROC_TEST_FORGET,
+    ROC_TEST_INIT,
+    ROC_TEST_KEYS,
+    ROC_TEST_PREPARE,
+    ROC_TEST_VERSION,
+    ROC_TEST_WORK,
+} EngineStubCall;
+
+typedef struct {
+    AskForHost ask;
+    EventForHost event;
+    FilesForHost files;
+    InitForHost init;
+    RocList keys;
+    RocBox prepare;
+    uint32_t version;
+    RocList work;
+} EngineStubResults;
+
+// Stored results are borrowed. The test owns any memory they reference.
+void roc_test_engine_set_results(EngineStubResults results);
+void roc_test_engine_reset(void);
+
+// Copy the first recorded calls into a caller-owned buffer.
+size_t roc_test_engine_calls(EngineStubCall *_Nullable out, size_t capacity);
+
+#endif

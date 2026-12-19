@@ -39,6 +39,7 @@ import src/Repo
 ## - `build`: `scripts/build.roc`, with the pinned release as `roc`: the host
 ##   (reused when its fingerprint matches), the linker inputs and every
 ##   example.
+## - `host-tests`: the Swift host unit tests with a stub Roc engine.
 ## - `test`: `roc test` on the platform root and on every example (its
 ##   `src/main.roc`, which also runs its logic package's
 ##   `expect`s), and for an example with `tests/fuzz/main.roc`, the roc-fuzz build
@@ -136,6 +137,7 @@ run_stage! = |stage, update, colour|
 		"specs" => specs!()
 		"glue" => run!("roc-stable", ["scripts/build.roc", "--", "glue", "--check"])
 		"build" => build!()
+		"host-tests" => run!("roc-stable", ["scripts/host_tests.roc", "--"])
 		"test" => test!()
 		"examples" => examples!(update, colour)
 		"bench" => bench!(update)

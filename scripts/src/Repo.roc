@@ -4,7 +4,7 @@ Repo := [].{
 
 	## The check's stages, in the order a full run takes them.
 	stages : List(Str)
-	stages = ["pins", "engine", "fmt", "scripts", "specs", "tool", "glue", "build", "test", "examples", "bench", "matrix", "bundle"]
+	stages = ["pins", "engine", "fmt", "scripts", "specs", "tool", "glue", "build", "host-tests", "test", "examples", "bench", "matrix", "bundle"]
 
 	## The stages named on the command line, or every stage when none is.
 	## `--update` is an option of the tool, examples and matrix stages, not a
@@ -103,7 +103,7 @@ Repo := [].{
 
 	## Every script, whose `expect`s the scripts stage runs.
 	scripts : List(Str)
-	scripts = ["scripts/check_all.roc", "scripts/build.roc", "scripts/link_inputs.roc", "scripts/bundle.roc", "scripts/release.roc", "scripts/record_demos.roc", "scripts/workflow.roc", "scripts/audio_fixtures.roc", "scripts/lower_spec.roc", "scripts/run.roc"]
+	scripts = ["scripts/check_all.roc", "scripts/build.roc", "scripts/link_inputs.roc", "scripts/bundle.roc", "scripts/release.roc", "scripts/record_demos.roc", "scripts/workflow.roc", "scripts/audio_fixtures.roc", "scripts/lower_spec.roc", "scripts/run.roc", "scripts/host_tests.roc"]
 
 	## Files that would pin a compiler for the whole repository, which the
 	## model forbids: only the scripts' headers name one.

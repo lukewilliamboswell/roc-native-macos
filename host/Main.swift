@@ -1,0 +1,22 @@
+import AppKit
+
+@main
+struct Main {
+    static func main() {
+        Bench.launched = Bench.now()
+        let app = NSApplication.shared
+        app.setActivationPolicy(.regular)
+        let menu = NSMenu()
+        let item = NSMenuItem()
+        item.submenu = NSMenu()
+        let delegate = AppDelegate()
+        if AppDelegate.reloads {
+            item.submenu?.addItem(withTitle: "Reload", action: #selector(AppDelegate.reloadEngine(_:)), keyEquivalent: "r").target = delegate
+        }
+        item.submenu?.addItem(withTitle: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        menu.addItem(item)
+        app.mainMenu = menu
+        app.delegate = delegate
+        app.run()
+    }
+}

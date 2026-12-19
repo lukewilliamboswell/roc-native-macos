@@ -1,0 +1,176 @@
+import Foundation
+
+struct Case {
+    let name: String
+    let fatalMessage: String?
+    let file: StaticString
+    let line: UInt
+    let body: () throws -> Void
+
+    init(_ name: String, fatalMessage: String? = nil, file: StaticString = #filePath,
+         line: UInt = #line, _ body: @escaping () throws -> Void) {
+        self.name = name
+        self.fatalMessage = fatalMessage
+        self.file = file
+        self.line = line
+        self.body = body
+    }
+
+    func run(inProcess: Bool) throws {
+        if !inProcess, let fatalMessage {
+            try ChildRun.run(["--case", name]).checkFatal(fatalMessage, file: file, line: line)
+        } else {
+            try body()
+        }
+    }
+}
+
+struct CheckFailure: Error {
+    let message: String
+    let file: StaticString
+    let line: UInt
+}
+
+func check(_ condition: Bool, _ message: String, file: StaticString = #filePath, line: UInt = #line) throws {
+    if !condition { throw CheckFailure(message: message, file: file, line: line) }
+}
+
+func require<T>(_ value: T?, _ message: String, file: StaticString = #filePath, line: UInt = #line) throws -> T {
+    guard let value else { throw CheckFailure(message: message, file: file, line: line) }
+    return value
+}
+
+func corpusBytes(_ name: String) throws -> [UInt8] {
+    let directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("corpus")
+    return Array(try Data(contentsOf: directory.appendingPathComponent(name)))
+}
+
+@main
+enum Runner {
+    static func main() {
+        fatalAlerts = false
+        let cases = GeneratedCases.all.sorted { $0.name < $1.name }
+        var names = Set<String>()
+        for test in cases + RunnerTests.selfChecks + RunnerTests.childCases where !names.insert(test.name).inserted {
+            die("Duplicate host test case \(test.name).")
+        }
+
+        let arguments = Array(CommandLine.arguments.dropFirst())
+        var failed = false
+        for test in select(cases, arguments) {
+            roc_test_engine_reset()
+            do {
+                try test.run(inProcess: arguments.first == "--case")
+                print("PASS \(test.name)")
+            } catch let error as CheckFailure {
+                fputs("FAIL \(error.file):\(error.line): \(test.name): \(error.message)\n", stderr)
+                failed = true
+            } catch {
+                fputs("FAIL \(test.file):\(test.line): \(test.name): \(error)\n", stderr)
+                failed = true
+            }
+        }
+        if failed { exit(1) }
+    }
+
+    private static func select(_ cases: [Case], _ arguments: [String]) -> [Case] {
+        switch arguments {
+        case []:
+            return (cases + RunnerTests.selfChecks).sorted { $0.name < $1.name }
+        case ["--list"]:
+            for test in cases { print(test.name) }
+            return []
+        default:
+            if arguments.count == 2 {
+                let name = arguments[1]
+                if arguments[0] == "--filter" {
+                    let matches = cases.filter { $0.name.contains(name) }
+                    if matches.isEmpty { die("No host test cases match '\(name)'.") }
+                    return matches
+                }
+                if arguments[0] == "--case" {
+                    let available = cases + RunnerTests.childCases
+                    guard let test = available.first(where: { $0.name == name }) else {
+                        die("No host test case named '\(name)'.")
+                    }
+                    return [test]
+                }
+            }
+            die("Usage: runner [--list | --filter substring | --case Suite.case].")
+        }
+    }
+
+    private static func die(_ message: String) -> Never {
+        fputs(message + "\n", stderr)
+        exit(1)
+    }
+}
+
+struct ChildRun {
+    let reason: Process.TerminationReason
+    let status: Int32
+    let errorText: String
+    let timedOut: Bool
+
+    static func run(_ arguments: [String], timeout: TimeInterval = 10,
+                    executable: URL = URL(fileURLWithPath: CommandLine.arguments[0])) throws -> ChildRun {
+        let child = Process()
+        child.executableURL = executable
+        child.arguments = arguments
+        child.standardOutput = FileHandle.nullDevice
+        let pipe = Pipe()
+        child.standardError = pipe
+        let fd = pipe.fileHandleForReading.fileDescriptor
+        guard fcntl(fd, F_SETFL, O_NONBLOCK) != -1 else { throw posixError() }
+        try child.run()
+        defer {
+            if child.isRunning { kill(child.processIdentifier, SIGKILL) }
+        }
+
+        let deadline = (DispatchTime.now() + timeout).uptimeNanoseconds
+        var bytes: [UInt8] = []
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        var stderrOpen = true
+        var timedOut = false
+        // Drain as the child runs. A descendant can keep stderr open after it exits.
+        while child.isRunning || stderrOpen {
+            let now = DispatchTime.now().uptimeNanoseconds
+            if now >= deadline {
+                timedOut = true
+                if child.isRunning { kill(child.processIdentifier, SIGKILL) }
+                break
+            }
+            let interval = Int32(min(50, (deadline - now) / 1_000_000 + 1))
+            var descriptor = pollfd(fd: stderrOpen ? fd : -1, events: Int16(POLLIN), revents: 0)
+            let ready = poll(&descriptor, 1, interval)
+            if ready < 0 && errno != EINTR { throw posixError() }
+            if ready <= 0 { continue }
+            let length = read(fd, &buffer, buffer.count)
+            if length > 0 {
+                bytes.append(contentsOf: buffer.prefix(length))
+            } else if length == 0 {
+                stderrOpen = false
+            } else if errno != EINTR && errno != EAGAIN {
+                throw posixError()
+            }
+        }
+        child.waitUntilExit()
+        return ChildRun(reason: child.terminationReason, status: child.terminationStatus,
+                        errorText: String(decoding: bytes, as: UTF8.self), timedOut: timedOut)
+    }
+
+    private static func posixError() -> POSIXError {
+        POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+    }
+
+    func checkFatal(_ message: String, file: StaticString = #filePath, line: UInt = #line) throws {
+        try check(!timedOut, "Child timed out.", file: file, line: line)
+        try check(reason == .exit, "Child terminated by signal \(status).\n\(errorText)", file: file, line: line)
+        try check(status == 1, "Child exited \(status), expected 1.\n\(errorText)", file: file, line: line)
+        let prefix = "roc-native-macos: "
+        let found = errorText.split(separator: "\n").contains {
+            $0.hasPrefix(prefix) && $0.dropFirst(prefix.count).contains(message)
+        }
+        try check(found, "Missing host fatal message '\(message)' on stderr.\n\(errorText)", file: file, line: line)
+    }
+}

@@ -5,7 +5,7 @@ import AppKit
 extension Host {
     // MARK: Templates
 
-    func decodeTemplate(_ bytes: [UInt8]) -> Template {
+    static func decodeTemplate(_ bytes: [UInt8]) -> Template {
         var r = Reader(bytes)
         func node() -> Node {
             switch r.u8() {
