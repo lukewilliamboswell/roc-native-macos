@@ -7,6 +7,7 @@ import cli.System
 import App
 import BuildProfile
 import Command
+import Observing
 import Spec
 import SpecRun
 import VariantFiles
@@ -22,14 +23,27 @@ Cases := [].{
 			replacements = App.replacement_args!(entry, chosen.override)?
 			return check!(entry, chosen.specs, chosen.names, chosen.expects, replacements, selection)
 		}
-		App.prepare_stage!(selection)?
-		result = Cases.run_selected!(chosen, selection)
-		App.clean_stage!(selection)
-		result
+		if chosen.observing == Unrecorded {
+			App.prepare_stage!(selection)?
+			result = Cases.run_selected!(chosen, selection, App.stage(selection))
+			App.clean_stage!(selection)
+			return result
+		}
+		work = Path.utf8(App.work)
+		recording_dir!(work)?
+		stage = Env.create_temp_dir_in!(work, "spec-run-") ? |_| RecordingDirectory(App.work)
+		result = Cases.run_selected!(chosen, selection, stage.display())
+		cleaned = if Path.is_dir!(work) == Ok(Bool.True) {
+			Path.delete_all!(stage)
+		} else {
+			Err(RecordingDirectory(App.work))
+		}
+		result?
+		cleaned
 	}
 
-	run_selected! : Command.Tested, VariantFiles.Selection => Try({}, _)
-	run_selected! = |{ mode, specs, names, expects, profile, override, .. }, selection| {
+	run_selected! : Command.Tested, VariantFiles.Selection, Str => Try({}, _)
+	run_selected! = |{ mode, specs, names, expects, profile, override, observing, .. }, selection, stage| {
 		entry = App.entry!()?
 		paths = select!(specs, names)?
 		# Refuse the whole named selection before running expects or rewriting any files.
@@ -39,6 +53,9 @@ Cases := [].{
 		var $cases = []
 		for path in paths {
 			if !names.is_empty() or !SpecRun.is_demo!(path.display()) {
+				if observing != Unrecorded {
+					_ = recording_name(path)?
+				}
 				$cases = $cases.append(path)
 			}
 		}
@@ -67,8 +84,9 @@ Cases := [].{
 			Other(system) => return Err(NotAMac({ command: "test", system, bundle: "" }))
 		}
 		# The specs run this Mac's own program: one build, not two.
-		{ program, .. } = App.compile!(entry, { how: Native(target), profile }, replacements, selection)?
-		root = Env.cwd!()?.display()
+		{ program, .. } = App.compile_in!(entry, { how: Native(target), profile }, replacements, selection, stage)?
+		root = Path.canonicalize!(Path.utf8("."))?.display()
+		executable = Path.absolute!(Path.utf8(program))?.display()
 		total = $cases.len()
 		rewrite = if update {
 			if (bounds == Judged) ", rewriting their dumps and allocation bounds" else ", rewriting their dumps"
@@ -80,7 +98,8 @@ Cases := [].{
 		var $reported = 0.U64
 		for path in $cases {
 			spec = path.display()
-			{ outcome, reported } = SpecRun.run_at!({ program: "${root}/${program}", dir: root, spec, update, bounds, metrics, args: [], env: [] }, path)?
+			run = { program: executable, dir: root, spec, update, bounds, metrics, args: [], env: [("ROC_HOST_OBSERVE", "")] }
+			{ capture, result: { outcome, reported, .. } } = run_one!(run, path, observing)?
 			match outcome {
 				Measured(lines) => {
 					Stdout.line!("MEASURE ${spec}")?
@@ -98,12 +117,18 @@ Cases := [].{
 					$failed = $failed.append(spec)
 				}
 			}
+			if !capture.is_empty() {
+				Stdout.line!("  Observatory: ${capture}")?
+			}
 			for line in reported {
 				Stdout.line!("  ${line}")?
 			}
 			$reported = $reported + reported.len()
 		}
 		if metrics {
+			if observing != Unrecorded and !$failed.is_empty() {
+				return Err(MeasurementsFailed({ failed: $failed, total }))
+			}
 			Stdout.line!("Measured ${total.to_str()} specs. Keep the same spec names and directory when rerunning with `--profile speed --metrics` to measure allocation bounds or `--profile speed --update` to lower them.")?
 			return Ok({})
 		}
@@ -119,6 +144,111 @@ Cases := [].{
 		}
 		Stdout.line!("${summary}${skipped}")
 	}
+}
+
+## Parse the source before touching an earlier capture, then run that same source.
+run_one! : SpecRun.Run, Path.Path, Observing.Observing => Try({ capture : Str, result : SpecRun.Result }, _)
+run_one! = |run, path, observing| {
+	if observing == Unrecorded {
+		return Ok({ capture: "", result: SpecRun.run_at!(run, path)? })
+	}
+	source = Path.read_utf8!(path)?
+	parsed = match Spec.parse(source) {
+		Ok(good) => good
+		Err(problem) => return Ok({ capture: "", result: { outcome: Failed([SpecRun.located(run.spec, problem)]), reported: [], stderr: "" } })
+	}
+	name = recording_name(path)?
+	spec_path = Path.absolute!(path)?
+	work = "${run.dir}/${App.work}"
+	directory = "${work}/specs/${name}"
+	for component in [work, "${work}/specs", directory] {
+		recording_dir!(Path.utf8(component))?
+	}
+	# Resolve only real directory entries. Anchor relative cleanup and the
+	# lock in this directory even if a parent is replaced while the app runs.
+	Env.set_cwd!(Path.utf8(directory)) ? |_| RecordingDirectory(directory)
+	result = if Env.cwd!().map_ok(Path.display) == Ok(directory) {
+		run_recording!(run, spec_path, source, parsed, observing, directory)
+	} else {
+		Err(RecordingDirectory(directory))
+	}
+	Env.set_cwd!(Path.utf8(run.dir)) ? |_| RecordingDirectory(run.dir)
+	result
+}
+
+recording_name : Path.Path -> Try(Str, [RecordingSpecName(Str)])
+recording_name = |path| {
+	filename = Path.filename(path).map_ok(Path.display) ?? ""
+	name = filename.drop_suffix(".scm")
+	if ["", ".", ".."].contains(name) {
+		return Err(RecordingSpecName(filename))
+	}
+	Ok(name)
+}
+
+recording_dir! : Path.Path => Try({}, _)
+recording_dir! = |path| {
+	match Path.create_dir!(path) {
+		Ok({}) => Ok({})
+		Err(PathErr(AlreadyExists, _)) =>
+			if Path.is_dir!(path)? {
+				Ok({})
+			} else {
+				Err(RecordingDirectory(path.display()))
+			}
+		Err(problem) => Err(problem)
+	}
+}
+
+run_recording! : SpecRun.Run, Path.Path, Str, Spec.Parsed, Observing.Observing, Str => Try({ capture : Str, result : SpecRun.Result }, _)
+run_recording! = |run, path, source, parsed, observing, directory| {
+	lock = Path.utf8(".observe.lock")
+	match Path.create_dir!(lock) {
+		Err(PathErr(AlreadyExists, _)) => return Err(RecordingBusy(directory))
+		Err(problem) => return Err(problem)
+		Ok({}) => {}
+	}
+	ran = record!(run, path, source, parsed, observing, directory)
+	unlocked = Path.delete_empty!(lock)
+	recorded = ran?
+	unlocked?
+	Ok(recorded)
+}
+
+record! : SpecRun.Run, Path.Path, Str, Spec.Parsed, Observing.Observing, Str => Try({ capture : Str, result : SpecRun.Result }, _)
+record! = |run, path, source, parsed, observing, directory| {
+	capture = "${directory}/observatory.db"
+	var $previous = []
+	for leaf in ["observatory.db-shm", "observatory.db-wal", "observatory.db"] {
+		old = Path.utf8(leaf)
+		match Path.type!(old) {
+			Ok(IsFile) => {
+				$previous = $previous.append(old)
+			}
+			Err(PathErr(NotFound, _)) => {}
+			Err(problem) => return Err(problem)
+			Ok(_) => return Err(RecordingFile("${directory}/${leaf}"))
+		}
+	}
+	for old in $previous {
+		Path.delete!(old)?
+	}
+	setting = match Observing.host_variable(Observing.with_destination(observing, capture)) {
+		Set(value) => value
+		Cleared => ""
+	}
+	result = SpecRun.run_parsed!({ ..run, env: [("ROC_HOST_OBSERVE", setting)] }, path, source, parsed)?
+	present = Path.is_file!(Path.utf8("observatory.db"))?
+	complete = present and "\n${result.stderr}".contains("\nroc-native-macos: observatory recorded to ${capture}\n")
+	if complete {
+		return Ok({ capture, result })
+	}
+	report = "${run.spec}: the observatory did not complete the recording at ${capture}"
+	problems = match result.outcome {
+		Failed(lines) => lines.append(report)
+		_ => [report].concat(SpecRun.tail(result.stderr))
+	}
+	Ok({ capture: if (present) capture else "", result: { ..result, outcome: Failed(problems) } })
 }
 
 ## Check the app in stages that need only Roc and the app's files.

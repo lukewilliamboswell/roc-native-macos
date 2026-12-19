@@ -17,9 +17,9 @@ and `macos.json`:
 
 | `roc run macos init [DIR]` | create an app in `DIR`, or in this directory; it never overwrites a file
 | `roc run macos build` | build `<name>.app`, universal, on any system; `--target arm64mac` or `--target x64mac` builds it for that Mac alone
-| `roc run macos run` | build the app and start it, on a Mac; it takes `--target` as `build` does
-| `roc run macos dev` | start the app with `roc src/main.roc`, which reloads it as you save, on a Mac; no `.app`, so `macos.json` and the icon do not apply (xref:develop.adoc#hot-reloading[Hot reloading])
-| `roc run macos test [NAME...]` | run the app's `expect` tests, then build the app for this Mac and run its specs. Use `--skip-expects` to run the specs alone or `--specs DIR` to pick a directory in place of `tests/specs/`. Use `--check` on any system to type-check the source, run the expects, check `macos.json` and the icon, and parse specs. See xref:test.adoc#run-app-tests[Run an app's tests].
+| `roc run macos run [--observe[=SETTINGS]]` | build the app and start it, on a Mac; it takes `--target` as `build` does
+| `roc run macos dev [--observe[=SETTINGS]]` | start the app with `roc src/main.roc`, which reloads it as you save, on a Mac; no `.app`, so `macos.json` and the icon do not apply (xref:develop.adoc#hot-reloading[Hot reloading])
+| `roc run macos test [--observe[=SETTINGS]] [NAME...]` | run the app's `expect` tests, then build the app for this Mac and run its specs. Use `--skip-expects` to run the specs alone or `--specs DIR` to pick a directory in place of `tests/specs/`. Use `--check` on any system to type-check the source, run the expects, check `macos.json` and the icon, and parse specs. See xref:test.adoc#run-app-tests[Run an app's tests].
 | `roc run macos star` | run the app's roc-star suites on Apple silicon Macs, Linux x64 or Windows x64. On Intel Macs, run `roc check` and `roc test` on both suite files. See xref:test.adoc#fuzz-the-logic[Check the logic with roc-star].
 | `roc run macos package` | build the app, sign it and zip it as `dist/<name>-<version>.zip`, on any system; `--sign` and `--notarize` sign it with a Developer ID, and `--target` packages one Mac's build as `dist/<name>-<version>-<target>.zip` (see xref:ship.adoc#ship-your-app[Ship your app])
 | `roc run macos ci package`, `ci release` | what the release workflow runs: package the app as the secrets allow, and attach the zip to the pushed tag's GitHub release (see xref:ship.adoc#automate[Let GitHub release it])
@@ -243,6 +243,23 @@ standard error and opens normally.
 [#recording-options]
 === Recording settings
 
+Use `--observe` with `dev`, `run` or `test` to record with the defaults,
+or use `--observe=SETTINGS` to choose the settings below. Quote the flag
+as one argument if a destination contains spaces.
+
+* `dev` puts captures in `.macos/observatory/` by default. A capture
+  continues through hot reloads.
+* `run` uses the bundled app's default directory in Application Support.
+* `test` writes `.macos/specs/<name>/observatory.db` for each runnable spec
+  and prints the capture path beneath its result when a file was created.
+  The name is the filename without `.scm`. It accepts `--metrics` alongside
+  `--observe` and exits with an error if the recording cannot complete.
+  Use `--check` and `--update` in separate invocations. With no `--observe`,
+  `test` clears
+  `ROC_HOST_OBSERVE` before starting the app.
+
+Relative `to=PATH` values on `dev` and `run` start at the app's directory.
+
 An unset or empty `ROC_HOST_OBSERVE` disables recording. Use `1` for
 the defaults or a comma-separated list of settings. On the app's own
 command line, `--host-observe` selects the defaults and
@@ -254,6 +271,7 @@ distribution ignores both forms and the variable.
 | Setting | Effect
 | `summary` | Records ticks, turns, threads and diagnostics
 | `standard` | Also enables state-machine transitions. This is the default.
+| `full` | Requests full detail. It currently records the same families as `standard` and labels the capture `full`.
 | `lossless` | Waits for room in the buffer. By default the app drops and counts records when the buffer is full.
 | `max=N` | Stops after the first batch that exceeds N MiB. The range is 1 through 1,048,576 and the default is 2,048.
 | `to=PATH` | Uses a new file or an existing directory. This setting consumes the rest of the value, including commas, and must come last.

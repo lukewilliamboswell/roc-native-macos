@@ -36,19 +36,24 @@ SpecRun := [].{
 	}
 
 	## The result of the run and the measurements of any bounds it did not judge.
-	Result : { outcome : Outcome, reported : List(Str) }
+	Result : { outcome : Outcome, reported : List(Str), stderr : Str }
 
 	run! : Run => Try(Result, _)
 	run! = |run| SpecRun.run_at!(run, Path.utf8("${run.dir}/${run.spec}"))
 
 	## Run with a spec path as seen by the tool. The app starts in dir.
 	run_at! : Run, Path.Path => Try(Result, _)
-	run_at! = |{ program, dir, spec, update, bounds, metrics, args, env }, path| {
+	run_at! = |run, path| {
 		source = Path.read_utf8!(path)?
-		parsed = match Spec.parse(source) {
-			Ok(p) => p
-			Err(problem) => return Ok({ outcome: Failed([SpecRun.located(spec, problem)]), reported: [] })
+		match Spec.parse(source) {
+			Ok(parsed) => SpecRun.run_parsed!(run, path, source, parsed)
+			Err(problem) => Ok({ outcome: Failed([SpecRun.located(run.spec, problem)]), reported: [], stderr: "" })
 		}
+	}
+
+	## Run the same parsed source that the caller validated before preparing outputs.
+	run_parsed! : Run, Path.Path, Str, Spec.Parsed => Try(Result, _)
+	run_parsed! = |{ program, dir, spec, update, bounds, metrics, args, env }, path, source, parsed| {
 		command = Cmd.new(OsStr.from_str(program))
 			.args(SpecRun.arguments(args).map(OsStr.from_str))
 			.cwd(Path.utf8(dir))
@@ -57,12 +62,13 @@ SpecRun := [].{
 			.timeout(Duration.seconds(120))
 		output = match command.run!() {
 			Ok(done) => done
-			Err(CmdErr(error)) => return Ok({ outcome: Failed(["${spec}: the app did not finish: ${Str.inspect(error)}"]), reported: [] })
-			Err(Interrupted) => return Ok({ outcome: Failed(["${spec}: interrupted"]), reported: [] })
+			Err(CmdErr(error)) => return Ok({ outcome: Failed(["${spec}: the app did not finish: ${Str.inspect(error)}"]), reported: [], stderr: "" })
+			Err(Interrupted) => return Ok({ outcome: Failed(["${spec}: interrupted"]), reported: [], stderr: "" })
 		}
+		stderr = Str.from_utf8_lossy(output.stderr_bytes)
 		run = Spec.read_run(Str.from_utf8_lossy(output.stdout_bytes))
 		if metrics and output.status == Exited(0) {
-			return Ok({ outcome: Measured(Spec.measure(parsed, run).map(|{ pos, text }| SpecRun.located(spec, { pos, message: text }))), reported: [] })
+			return Ok({ outcome: Measured(Spec.measure(parsed, run).map(|{ pos, text }| SpecRun.located(spec, { pos, message: text }))), reported: [], stderr })
 		}
 		(judged, wrote) = if update and output.status == Exited(0) {
 			rewritten = Spec.update(source, parsed, run, bounds)
@@ -74,7 +80,7 @@ SpecRun := [].{
 						Path.write_utf8!(path, rewritten)?
 						(again, Bool.True)
 					}
-					Err(problem) => return Ok({ outcome: Failed([SpecRun.located(spec, { ..problem, message: "could not record the updated spec because ${problem.message}" })]), reported: [] })
+					Err(problem) => return Ok({ outcome: Failed([SpecRun.located(spec, { ..problem, message: "could not record the updated spec because ${problem.message}" })]), reported: [], stderr })
 				}
 			}
 		} else {
@@ -90,9 +96,9 @@ SpecRun := [].{
 		outcome = if all.is_empty() {
 			if (wrote) Updated else Passed
 		} else {
-			Failed(all.concat(SpecRun.tail(Str.from_utf8_lossy(output.stderr_bytes))))
+			Failed(all.concat(SpecRun.tail(stderr)))
 		}
-		Ok({ outcome, reported: reported.map(|line| SpecRun.located(spec, line)) })
+		Ok({ outcome, reported: reported.map(|line| SpecRun.located(spec, line)), stderr })
 	}
 
 	## The app starts in its own directory. A launcher such as Roc can

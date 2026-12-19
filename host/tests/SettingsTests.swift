@@ -5,7 +5,7 @@ enum SettingsTests {
     static let cases: [Case] = [
         Case("SettingsTests.observation") {
             let key = "ROC_HOST_OBSERVE"
-            for raw in ["", "1", "summary", "standard", "max=1", "max=1048576", "lossless", "to=some,file.db"] {
+            for raw in ["", "1", "summary", "standard", "full", "max=1", "max=1048576", "lossless", "to=some,file.db"] {
                 let parsed = try Settings.observation(environment: [key: raw], arguments: ["--spec", "here"])
                 try check(parsed.arguments == ["--spec", "here"] && (parsed.options == nil) == raw.isEmpty,
                           "Unexpected recorder setting for \(raw).")
@@ -19,7 +19,11 @@ enum SettingsTests {
             try check(explicit.options == Settings.Observation(detail: .summary, lossless: true, maxMiB: 7,
                                                               destination: "é=,max=2,") && explicit.arguments == ["--spec", "/"],
                       "Recorder did not preserve the path or argument precedence.")
-            for raw in ["full", "bogus", "1,summary", "standard,summary", "summary,summary", "standard,standard",
+            let combiningPath = "\u{301}x, --full"
+            let full = try Settings.observation(environment: [key: "full,lossless,to=" + combiningPath], arguments: [])
+            try check(full.options == Settings.Observation(detail: .full, lossless: true, destination: combiningPath),
+                      "Recorder lost the bytes after to=.")
+            for raw in ["standard,full", "full,full", "bogus", "1,summary", "standard,summary", "summary,summary", "standard,standard",
                         "lossless,lossless", "max=1,max=2", "max=", "max=0", "max=1048577", "max=１２", "max=+1",
                         "max=-1", "max=1000000000000000000000", "max=1x", "to=", "to=\0", "summary,", ",", ",standard"] {
                 do {

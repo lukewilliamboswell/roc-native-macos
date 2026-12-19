@@ -97,13 +97,13 @@ final class Observe: Sendable {
     }
 
     func handleTable(_ owner: String) -> HandleTable.Record? {
-        guard detail == .standard else { return nil }
+        guard detail != .summary else { return nil }
         let instance = "\(owner)-\(nextID())"
         return { [self] action, args in step("handle_table", instance, action, args) }
     }
 
     func step(_ model: String, _ instance: String, _ action: String, _ args: [Int64]) {
-        guard detail == .standard else { return }
+        guard detail != .summary else { return }
         let thread = Self.threadID()
         let encoded = args.map { String($0) }.joined(separator: " ")
         let record = ObserveRecord([thread, now(), context(thread)], [model, instance, action, encoded])

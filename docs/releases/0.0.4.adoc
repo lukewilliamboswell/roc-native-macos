@@ -79,6 +79,9 @@ allocation bounds.
 `test --check` now type-checks the app, runs its `expect`s and checks
 `macos.json` and the icon, on any system.
 
+`roc run macos dev`, `run` and `test` take `--observe`, with the settings
+`ROC_HOST_OBSERVE` takes.
+
 A development reload no longer uses up file-handle slots.
 `config/<variant>/` and `--config` select values at build time.
 

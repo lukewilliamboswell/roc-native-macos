@@ -57,7 +57,7 @@ enum ObserveTests {
         Case("ObserveTests.sqliteFramesAndJoins") {
             try inDirectory { directory in
                 try check(!ObserveSchema.create.contains("\""), "A schema identifier is double quoted.")
-                let recording = try record(.init(lossless: true, destination: directory + "/'錄,音.db"))
+                let recording = try record(.init(detail: .full, lossless: true, destination: directory + "/'錄,音.db"))
                 defer { recording.writer.stop() }
                 let tick = ObserveTick(recording, window: recording.nextID())
                 let turn = tick.beginTurn()
@@ -86,6 +86,7 @@ enum ObserveTests {
                     ("SELECT value FROM metadata WHERE key='final_state'", "complete"),
                     ("SELECT value FROM metadata WHERE key='clean_shutdown'", "1"),
                     ("SELECT value FROM metadata WHERE key='pressure'", "wait"),
+                    ("SELECT value FROM metadata WHERE key='detail'", "full"),
                     ("SELECT COUNT(*) FROM gaps", "0"),
                     ("SELECT name FROM threads WHERE exited_ns=3", "worker-8"),
                     ("SELECT COUNT(*) FROM threads WHERE name='ui'", "1"),
@@ -107,6 +108,29 @@ enum ObserveTests {
                 let truncated = try require(try query(db, "SELECT message FROM logs WHERE kind='notice'"), "Log was lost.")
                 try check(truncated.utf8.count <= 16 * 1024 && truncated.hasSuffix("... [truncated]") &&
                           !truncated.contains("\u{fffd}"), "Truncation split a UTF-8 scalar or exceeded the limit.")
+            }
+        },
+        Case("ObserveTests.handleTableDetail") {
+            try inDirectory { directory in
+                for (detail, snapshots, steps) in [
+                    (Settings.Observation.Detail.summary, "0", "0"),
+                    (.standard, "1", "1"),
+                    (.full, "1", "1"),
+                ] {
+                    let recording = try record(.init(detail: detail, lossless: true,
+                                                     destination: directory + "/\(detail.rawValue).db"))
+                    defer { recording.writer.stop() }
+                    let table = HandleTable(record: recording.handleTable("page"))
+                    let file = FileEntry(path: "/example.txt", size: 1, name: "example.txt", mime: "text/plain")
+                    _ = try require(table.mint(file, as: .file), "Could not mint a handle.")
+                    try check(recording.writer.stop() == .complete, "Recording failed.")
+                    let db = try SqliteLibrary(path: recording.output.path, flags: SqliteLibrary.reader)
+                    try check(try query(db, "SELECT COUNT(*) FROM transitions WHERE model='handle_table' AND kind='snapshot'") == snapshots,
+                              "Wrong handle-table snapshot count for \(detail).")
+                    try check(try query(db, "SELECT COUNT(*) FROM transitions WHERE model='handle_table' AND kind='step' AND action='mint'") == steps,
+                              "Wrong handle-table mint count for \(detail).")
+                    table.discard()
+                }
             }
         },
         Case("ObserveTests.classifyTurns") {

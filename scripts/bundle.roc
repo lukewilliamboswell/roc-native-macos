@@ -202,6 +202,7 @@ first_steps! = |root, dir, base_url, bundle| {
 		shown = "roc run macos ${Str.join_with(args, " ")} (in ${cwd}/)"
 		step!(isolated_roc(dir).args(["run", "macos"].concat(args).map(OsStr.from_str)).cwd(Path.utf8("${dir}/${cwd}")), shown) ? |_| "${shown} failed against the bundle"
 	}
+	observed_specs!(root, dir)?
 	alternate_specs!(dir)?
 	counter_override!(root, dir, "${base_url}/${bundle}")
 }
@@ -239,6 +240,56 @@ counter_override! = |root, dir, url| {
 		return Err("${shown} changed Counter's src/main.roc")
 	}
 	note!(stderr.split_on("\n").first() ?? "")
+	Ok({})
+}
+
+## Exercise the installed tool and inspect each spec's own capture.
+observed_specs! : Str, Str => Try({}, Str)
+observed_specs! = |root, dir| {
+	app_dir = "${dir}/my-app"
+	command = isolated_roc(dir).cwd(Path.utf8(app_dir))
+	# An invalid inherited setting would fail the host if plain test leaked it.
+	shown = "roc run macos test --skip-expects (with an inherited ROC_HOST_OBSERVE)"
+	step!(command.env("ROC_HOST_OBSERVE", "invalid").args(["run", "macos", "test", "--skip-expects"]), shown) ? |_| "test did not clear the inherited recorder setting"
+
+	shown_recording = "roc run macos test --observe=lossless"
+	note!("RUN ${shown_recording}")
+	recorded = command.args(["run", "macos", "test", "--observe=lossless"]).run!() ? |_| "${shown_recording} could not start"
+	output = Str.from_utf8_lossy(recorded.stdout_bytes)
+	if recorded.status != Exited(0) {
+		return Err("${shown_recording} failed:\n${output}\n${Str.from_utf8_lossy(recorded.stderr_bytes)}")
+	}
+	specs_dir = "${app_dir}/tests/specs"
+	paths = Path.list!(Path.utf8(specs_dir)) ? |_| "could not list the starter specs"
+	specs = SpecRun.names(paths.keep_oks(Path.filename).map(Path.display))
+	for file in specs {
+		if !SpecRun.is_demo!("${specs_dir}/${file}") {
+			name = file.drop_suffix(".scm")
+			capture = "${app_dir}/.macos/specs/${name}/observatory.db"
+			if !output.contains("PASS tests/specs/${file}\n  Observatory: ${capture}\n") {
+				return Err("${shown_recording} did not report ${capture} below its spec")
+			}
+			check_observed!(capture, "wait\nstandard\ncomplete\n")?
+		}
+	}
+
+	# The second recording must replace an earlier file and retain full detail.
+	step!(command.args(["run", "macos", "test", "--metrics", "--skip-expects", "--observe=full,lossless", "presets"]), "roc run macos test --metrics --observe=full,lossless presets") ? |_| "test could not record a second run of presets"
+	check_observed!("${app_dir}/.macos/specs/presets/observatory.db", "wait\nfull\ncomplete\n")?
+	probe = Cmd.new("python3")
+		.env("ROC_CACHE_DIR", OsStr.from_str("${dir}/cache"))
+		.env("ROC_INSTALL_DIR", OsStr.from_str("${dir}/install"))
+		.args(["${root}/tests/tool/spec_recording.py", app_dir, "roc", "run", "macos"].map(OsStr.from_str))
+	step!(probe, "Exercise spec recording paths and overlapping runs").map_err(|_| "the spec recording regression check failed")
+}
+
+check_observed! : Str, Str => Try({}, Str)
+check_observed! = |capture, expected| {
+	sql = "SELECT value FROM metadata WHERE key IN ('pressure', 'detail', 'final_state') ORDER BY CASE key WHEN 'pressure' THEN 1 WHEN 'detail' THEN 2 ELSE 3 END;"
+	read = Cmd.new("sqlite3").args(["-batch", "-bail", "-readonly", capture, sql].map(OsStr.from_str)).run!() ? |_| "could not read ${capture}"
+	if read.status != Exited(0) or Str.from_utf8_lossy(read.stdout_bytes) != expected {
+		return Err("unexpected recording metadata in ${capture}: ${Str.from_utf8_lossy(read.stdout_bytes)}${Str.from_utf8_lossy(read.stderr_bytes)}")
+	}
 	Ok({})
 }
 
@@ -446,11 +497,12 @@ assets_app! = |root, dir, url| {
 	launcher =
 		\\#!/bin/sh
 		\\case "$*" in
-		\\  'run macos dev --spec .')
-		\\    exec "$SPEC_TEST_ROC" run macos dev --platform ../../bundle-stage/main.roc ;;
+		\\  'run macos dev --observe=lossless --spec .')
+		\\    exec "$SPEC_TEST_ROC" run macos dev --observe=lossless --platform ../../bundle-stage/main.roc ;;
 		\\  '--replace-dep '*)
 		\\    case "$PWD" in */.macos) ;; *) exit 2 ;; esac
 		\\    test "$ROC_ASSETS" = ../assets || exit 2
+		\\    test "$ROC_HOST_OBSERVE" = lossless,to=observatory/ || exit 2
 		\\    test "$#" = 4 && test "$2" = "$SPEC_TEST_PLATFORM" && test "$4" = ../src/main.roc || exit 2
 		\\    case "$3" in /*) ;; *) exit 2 ;; esac
 		\\    test "$3" -ef "$SPEC_TEST_REPLACEMENT" || exit 2
@@ -461,7 +513,7 @@ assets_app! = |root, dir, url| {
 		\\esac
 	Path.write_utf8!(Path.utf8(shim), launcher.concat("\n")) ? |error| "could not write ${shim}: ${Str.inspect(error)}"
 	step!(Cmd.new("chmod").args(["+x", OsStr.from_str(shim)]), "chmod +x ${shim}") ? |_| "could not make the dev test launcher executable"
-	note!("RUN roc run macos dev (in ${name}/) with ${spec}")
+	note!("RUN roc run macos dev --observe=lossless (in ${name}/) with ${spec}")
 	passes!(
 		{
 			program: shim,
@@ -470,11 +522,16 @@ assets_app! = |root, dir, url| {
 			update: Bool.False,
 			bounds: Judged,
 			metrics: Bool.False,
-			args: ["run", "macos", "dev"],
+			args: ["run", "macos", "dev", "--observe=lossless"],
 			env: [("ROC_CACHE_DIR", "${dir}/cache"), ("ROC_INSTALL_DIR", "${dir}/install"), ("PATH", "${shim_dir}:${path}"), ("SPEC_TEST_ROC", compiler.trim()), ("SPEC_TEST_PLATFORM", url), ("SPEC_TEST_REPLACEMENT", "${root}/build/bundle-stage/main.roc")],
 		},
-		"roc run macos dev (in ${name}/)",
-	)
+		"roc run macos dev --observe=lossless (in ${name}/)",
+	)?
+	captures = Path.list!(Path.utf8("${app_dir}/.macos/observatory")) ? |_| "dev did not create its observatory directory"
+	match captures.keep_if(|capture| capture.display().ends_with(".db")) {
+		[capture] => check_observed!(capture.display(), "wait\nstandard\ncomplete\n")
+		_ => Err("dev did not leave exactly one capture")
+	}
 }
 
 ## A spec run that must pass, or the reason it did not.

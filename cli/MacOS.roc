@@ -33,9 +33,14 @@ MacOS :: [].{
 	## a non-zero exit code (2 for a misused command line).
 	run! : List(OsStr.OsStr) => Try({}, [Exit(I32)])
 	run! = |raw| {
-		given = raw.map(OsStr.display)
-		args = if (given.first() == Ok("--")) given.drop_first(1) else given
-		outcome = match Command.parse(args) {
+		parsed = match MacOS.decode(raw) {
+			Ok(given) => {
+				args = if (given.first() == Ok("--")) given.drop_first(1) else given
+				Command.parse(args)
+			}
+			Err(problem) => Err(problem)
+		}
+		outcome = match parsed {
 			Ok(request) => MacOS.execute!(request)
 			Err(problem) => Err(BadArguments(problem))
 		}
@@ -48,6 +53,23 @@ MacOS :: [].{
 			}
 		}
 	}
+
+	decode : List(OsStr.OsStr) -> Try(List(Str), [InvalidArgumentEncoding])
+	decode = |raw| {
+		var $args = []
+		for item in raw {
+			text = OsStr.to_str_try(item) ? |_| InvalidArgumentEncoding
+			if text.to_utf8().contains(0) {
+				return Err(InvalidArgumentEncoding)
+			}
+			$args = $args.append(text)
+		}
+		Ok($args)
+	}
+
+	expect MacOS.decode([OsStr.unix_bytes([0xFF])]) == Err(InvalidArgumentEncoding)
+	expect MacOS.decode([OsStr.from_str("a\u(0000)b")]) == Err(InvalidArgumentEncoding)
+	expect MacOS.decode([OsStr.unix("--observe=to=β,  --"), OsStr.utf8("run")]) == Ok(["--observe=to=β,  --", "run"])
 
 	execute! : Command.Request => Try({}, _)
 	execute! = |request| {
@@ -63,11 +85,11 @@ MacOS :: [].{
 				Ok(selection) => App.build!(chosen, selection)
 				Err(problem) => Err(problem)
 			}
-			Run(chosen) => match VariantFiles.select!(RunCmd, chosen.config) {
-				Ok(selection) => App.run!(chosen, selection)
+			Run({ build, observing }) => match VariantFiles.select!(RunCmd, build.config) {
+				Ok(selection) => App.run!(build, selection, observing)
 				Err(problem) => Err(problem)
 			}
-			Dev(override) => App.dev!(override)
+			Dev({ override, observing }) => App.dev!(override, observing)
 			Test(chosen) => Cases.run!(chosen)
 			Star(chosen) => Star.run!(chosen)
 			Package(chosen) => match VariantFiles.select!(PackageCmd, chosen.config) {
@@ -159,17 +181,18 @@ MacOS :: [].{
 			"run" =>
 				\\Build the app and start it, with its output in this terminal.
 				\\
-				\\Usage: ${Command.tool_name} run [--platform PLATFORM] [--target arm64mac|x64mac] [--profile dev|size|speed] [--config NAME] [METADATA FLAGS]
+				\\Usage: ${Command.tool_name} run [--observe[=SETTINGS]] [--platform PLATFORM] [--target arm64mac|x64mac] [--profile dev|size|speed] [--config NAME] [METADATA FLAGS]
 				\\
 				\\Run from the app's directory, on a Mac. It builds <name>.app
 				\\as build does, then runs the program inside it, so dbg
 				\\output and crash reports appear here. Quit the app to return. It takes the
 				\\flags build takes and defaults to the dev profile. An Apple silicon Mac runs
 				\\an x64mac build under Rosetta.
+				\\Use --observe to record to the app's Application Support directory.
 			"dev" =>
 				\\Start the app with hot reloading, with its output in this terminal.
 				\\
-				\\Usage: ${Command.tool_name} dev [--platform PLATFORM]
+				\\Usage: ${Command.tool_name} dev [--observe[=SETTINGS]] [--platform PLATFORM]
 				\\
 				\\Run from the app's directory, on a Mac. It runs
 				\\`roc src/main.roc`, from .macos/:
@@ -186,6 +209,7 @@ MacOS :: [].{
 				\\Variables such as ROC_APPEARANCE and ROC_TRACE reach the app as under run.
 				\\With config/ present, dev selects dev or falls back to release once at startup.
 				\\Restart dev after changing variant files.
+				\\Use --observe to record to .macos/observatory/.
 			"package" =>
 				\\Build the app, sign it, and zip it as dist/<name>-<version>.zip, to share.
 				\\
@@ -246,7 +270,7 @@ MacOS :: [].{
 			"test" =>
 				\\Run the app's expect tests, then build the app and run its specs.
 				\\
-				\\Usage: ${Command.tool_name} test [--platform PLATFORM] [--update | --check | --metrics] [--profile dev|size|speed]
+				\\Usage: ${Command.tool_name} test [--observe[=SETTINGS]] [--platform PLATFORM] [--update | --check | --metrics] [--profile dev|size|speed]
 				\\                          [--config NAME] [--specs DIR] [--skip-expects] [NAME...]
 				\\
 				\\Run from the app's directory. It runs `roc test src/main.roc`, which runs
@@ -269,6 +293,8 @@ MacOS :: [].{
 				\\bound the app beat. Review the change before committing it. --metrics prints
 				\\the profile and each spec's measurements. Use --profile speed --metrics
 				\\to set allocation bounds.
+				\\Use --observe to record one capture per spec under .macos/specs/.
+				\\It combines with --metrics and chooses the destination for each spec.
 				\\
 				\\On any system, --check type-checks the source, runs the expect tests (unless
 				\\--skip-expects), validates macos.json and the icon, then parses the selected

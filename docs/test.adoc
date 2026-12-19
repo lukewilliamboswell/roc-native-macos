@@ -104,6 +104,31 @@ add `--skip-expects` to skip that stage.
 
 See xref:specs.adoc#steps[The spec reference] for all steps, locators and expectations.
 
+[#record-a-spec-run]
+== Record a spec run
+// spec: examples/counter/tests/specs/increment.scm
+
+From the Counter example's directory, run the increment spec with recording.
+
+[source,shell]
+----
+roc run macos test --observe increment
+sqlite3 .macos/specs/increment/observatory.db '.tables'
+----
+
+The tool prints the capture path beneath the spec result when a file was
+created. After a spec parses, its next recorded run replaces the earlier
+capture. If that capture is still recording, wait for its run to finish
+before starting another. If an interrupted run leaves an empty
+`.observe.lock` directory beside the database, remove that directory
+only after the tool and its app have both stopped. The directories under
+`.macos` used for captures must be real directories.
+Use `--observe=lossless` to wait for the recorder when its buffer fills.
+You can combine recording with `--metrics`. An incomplete recording fails
+the spec in either mode.
+See xref:observatory.adoc#check-a-capture[Check that a capture is complete]
+for queries to inspect the file.
+
 [#test-something-that-waits]
 == Test something that waits
 // spec: examples/stopwatch/tests/specs/countdown.scm

@@ -10,6 +10,7 @@ import Command
 import Icon
 import InfoPlist
 import Meta
+import Observing
 import PlatformOverride
 import Universal
 import VariantFiles
@@ -106,14 +107,18 @@ App := [].{
 	## this Mac's own target (`Native`), which `test` runs, or for every Mac
 	## (`Universal`), which `build` and `run` put in `<name>.app`.
 	compile! : Str, Build, List(Str), VariantFiles.Selection => Try({ name : Str, program : Str }, _)
-	compile! = |entry, { how, profile }, replacements, selection| {
+	compile! = |entry, build, replacements, selection|
+		App.compile_in!(entry, build, replacements, selection, App.stage(selection))
+
+	## Compile into a stage that the caller owns, separate from other invocations.
+	compile_in! : Str, Build, List(Str), VariantFiles.Selection, Str => Try({ name : Str, program : Str }, _)
+	compile_in! = |entry, { how, profile }, replacements, selection, stage_dir| {
 		if !Cmd.check_available!("roc") {
 			return Err(RocMissing)
 		}
 		cwd = Env.cwd!()?.display()
 		name = App.app_name(App.last_part(cwd))
 		# The app's name can also be the name of a staged directory, such as assets.
-		stage_dir = App.stage(selection)
 		program = "${stage_dir}/program"
 		Path.create_all!(Path.utf8(stage_dir))?
 		if Path.exists!(Path.utf8(program))? {
@@ -338,16 +343,16 @@ App := [].{
 	}
 
 	## Publish the bundle and run this build's program until the app quits.
-	run! : Command.Built, VariantFiles.Selection => Try({}, _)
-	run! = |chosen, selection| {
+	run! : Command.Built, VariantFiles.Selection, Observing.Observing => Try({}, _)
+	run! = |chosen, selection, observing| {
 		built = App.make_bundle!(chosen, selection, AllowDevVariables)?
-		outcome = App.run_bundle!(chosen.how, built, selection)
+		outcome = App.run_bundle!(chosen.how, built, selection, observing)
 		App.clean_stage!(selection)
 		outcome
 	}
 
-	run_bundle! : Command.BuildMode, Bundle, VariantFiles.Selection => Try({}, _)
-	run_bundle! = |how, built, selection| {
+	run_bundle! : Command.BuildMode, Bundle, VariantFiles.Selection, Observing.Observing => Try({}, _)
+	run_bundle! = |how, built, selection, observing| {
 		App.publish!(built, selection, Copy)?
 		{ bundle, path, name, .. } = built
 		match App.system(System.target!()) {
@@ -356,7 +361,8 @@ App := [].{
 			Other(here) => return Err(NotAMac({ command: "run", system: here, bundle }))
 		}
 		Stdout.line!("Running ${bundle}. Quit it (Command-Q) to return here.")?
-		ran = Cmd.new(OsStr.from_str("${path}/Contents/MacOS/${name}")).inherit_stdio().run!()?
+		command = Cmd.new(OsStr.from_str("${path}/Contents/MacOS/${name}")).inherit_stdio()
+		ran = App.observe_command(command, observing).run!()?
 		match ran.status {
 			Exited(0) => Ok({})
 			Exited(code) => Err(AppFailed("exited with code ${code.to_str()}"))
@@ -369,8 +375,8 @@ App := [].{
 	## the new code in, for Command-R (*Reload*) to remount. The bare program
 	## finds the app's `assets/`; `macos.json` and the icon belong to the
 	## `.app`, which this does not make.
-	dev! : PlatformOverride.Choice => Try({}, _)
-	dev! = |override| {
+	dev! : PlatformOverride.Choice, Observing.Observing => Try({}, _)
+	dev! = |override, observing| {
 		entry = App.entry!()?
 		match App.system(System.target!()) {
 			Mac(_) => {}
@@ -388,18 +394,33 @@ App := [].{
 		Stdout.line!("Running ${entry} with `roc ${entry}`: it rebuilds when you save, and Command-R in the app shows the new code.")?
 		dev = App.dev_run(entry, Env.var_str!(OsStr.from_str("ROC_ASSETS")).is_ok(), replacements)
 		VariantFiles.verify!(selection)?
-		ran = Cmd.new("roc")
+		recording = match observing {
+			Recorded({ to: DefaultPath, .. }) => {
+				Path.create_all!(Path.utf8("${App.work}/observatory"))?
+				Observing.with_destination(observing, "observatory/")
+			}
+			Recorded({ to: At(path), .. } as settings) if !path.starts_with("/") => Recorded({ ..settings, to: At("../${path}") })
+			_ => observing
+		}
+		command = Cmd.new("roc")
 			.args(dev.args.map(OsStr.from_str))
 			.envs(dev.env.map(|(name, value)| (OsStr.from_str(name), OsStr.from_str(value))))
 			.cwd(Path.utf8(dev.dir))
 			.inherit_stdio()
-			.run!()?
+		ran = App.observe_command(command, recording).run!()?
 		match ran.status {
 			Exited(0) => Ok({})
 			Exited(code) => Err(DevFailed({ how: "exited with code ${code.to_str()}", code, entry }))
 			Signaled(signal) => Err(DevFailed({ how: "stopped on signal ${signal.to_str()}", code: 128 + signal, entry }))
 		}
 	}
+
+	observe_command : Cmd.Command, Observing.Observing -> Cmd.Command
+	observe_command = |command, observing|
+		match Observing.host_variable(observing) {
+			Set(value) => command.env("ROC_HOST_OBSERVE", OsStr.from_str(value))
+			Cleared => command
+		}
 
 	## How `dev` runs the app's `entry`: from the build directory, so the
 	## directory Roc's watcher makes in its working directory (`.zig-cache/`,

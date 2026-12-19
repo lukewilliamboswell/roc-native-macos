@@ -1,7 +1,7 @@
 // Parse the one recorder setting before starting any page or worker.
 extension Settings {
     struct Observation: Sendable, Equatable {
-        enum Detail: String, Sendable { case summary, standard }
+        enum Detail: String, Sendable { case summary, standard, full }
 
         var detail: Detail = .standard
         var lossless = false
@@ -10,7 +10,7 @@ extension Settings {
     }
 
     struct InvalidObservation: Error {
-        let message = "Use ROC_HOST_OBSERVE or --host-observe with 1 or a comma-separated list of summary or standard, lossless, max=1 through 1048576 and a final to=PATH, each at most once."
+        let message = "Use ROC_HOST_OBSERVE or --host-observe with 1 or a comma-separated list of summary, standard or full, lossless, max=1 through 1048576 and a final to=PATH, each at most once."
     }
 
     /// The flag takes precedence over the environment, even if that value
@@ -34,18 +34,19 @@ extension Settings {
         if text == "1" { return (result, rest) }
         var detailSet = false
         var limitSet = false
-        var tail = text[...]
+        // The delimiter and prefix are ASCII; the path may start with a combining mark.
+        var tail = Array(text.utf8)[...]
         while true {
             // A path can contain commas, including a trailing one.
-            if tail.hasPrefix("to=") {
-                let path = String(tail.dropFirst(3))
+            if tail.starts(with: "to=".utf8) {
+                let path = String(decoding: tail.dropFirst(3), as: UTF8.self)
                 guard !path.isEmpty, !path.utf8.contains(0) else { throw InvalidObservation() }
                 result.destination = path
                 break
             }
-            let comma = tail.firstIndex(of: ",")
-            let word = tail[..<(comma ?? tail.endIndex)]
-            if let level = Observation.Detail(rawValue: String(word)), !detailSet {
+            let comma = tail.firstIndex(of: 44)
+            let word = String(decoding: tail[..<(comma ?? tail.endIndex)], as: UTF8.self)
+            if let level = Observation.Detail(rawValue: word), !detailSet {
                 result.detail = level
                 detailSet = true
             } else if word == "lossless", !result.lossless {

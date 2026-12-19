@@ -28,7 +28,7 @@ capture path are also stored.
 |===
 | Key | Meaning
 | `schema_version`, `platform` | `3` and `macos`
-| `detail` | `summary` or `standard`
+| `detail` | `summary`, `standard` or `full`
 | `pressure` | `drop` counts losses when the writer falls behind. `wait` waits for space and can increase measured durations.
 | `sqlite_version` | System SQLite version used for writing
 | `clock_source` | `clock_gettime_nsec_np(CLOCK_UPTIME_RAW)`
@@ -109,7 +109,7 @@ up to 16 KiB, including any truncation marker. A zero byte appears as `\0`.
 [#capture-transitions]
 == Transitions
 
-At standard detail, `transitions.seq` orders recorded state changes.
+At standard and full detail, `transitions.seq` orders recorded state changes.
 `thread_id`, `at_ns` and `turn_id` have the same meaning as in `logs`.
 `model` and `instance` name the machine and instance. `kind` is `step`
 with the model's `action` or `snapshot` with an empty action. `args` holds

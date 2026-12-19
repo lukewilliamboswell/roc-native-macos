@@ -103,7 +103,7 @@ selects_specs = |{ order, choices }| {
 	second = Command.parse(["test"].concat(names.take_first(1)).concat(reordered).concat(names.drop_first(1)))
 	match first {
 		Ok(Test(chosen)) =>
-			first == second and chosen == { mode, profile, names: unique, specs: "tests/live", expects: SkipExpects, config: DefaultVariant, override: DefaultPlatform } and Command.select_specs(chosen.names, known) == (if (!unknown.is_empty()) Err(UnknownSpecs({ unknown, known })) else Ok(if (unique.is_empty()) known else unique))
+			first == second and chosen == { mode, profile, names: unique, specs: "tests/live", expects: SkipExpects, config: DefaultVariant, override: DefaultPlatform, observing: Unrecorded } and Command.select_specs(chosen.names, known) == (if (!unknown.is_empty()) Err(UnknownSpecs({ unknown, known })) else Ok(if (unique.is_empty()) known else unique))
 		_ => Bool.False
 	}
 }

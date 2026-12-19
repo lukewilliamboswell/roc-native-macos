@@ -14,13 +14,15 @@ failures and the executable and capture paths before sharing the file.
 // spec: examples/contacts/tests/specs/search-select.scm
 
 Use the Contacts example to find out how much work a keystroke does over
-10,000 contacts. From the repository root, build the app and run its
-executable with the recorder enabled.
+10,000 contacts. With the tool installed and the
+xref:contributing.adoc#build-the-platform[platform built for this checkout],
+enter the example from the repository root and start a recorded development
+session.
 
 [source,shell]
 ----
-blueprint run build -- contacts
-ROC_HOST_OBSERVE=1 examples/contacts/contacts
+cd examples/contacts
+roc run macos dev --observe
 ----
 
 Contacts starts with a generated directory. Type `ada` in *Search names
@@ -45,8 +47,11 @@ look up `sync_ns` for that tick. It already includes `layout_ns`. A tick
 can contain several turns and share one layout pass among them.
 
 To pick the output name in advance, start with a fresh path in an existing
-directory. The xref:tool.adoc#recording-options[recording settings] also
-apply to `--host-observe` on the app's own command line.
+directory. The xref:tool.adoc#recording-options[recording settings] apply
+to `--observe`, to `--host-observe` on the app's own command line and to
+`ROC_HOST_OBSERVE` when starting a built program by hand. Run the next
+example from the repository root after building Contacts with
+`blueprint run build -- contacts`.
 
 [source,shell]
 ----
