@@ -13,7 +13,7 @@ final class EngineInstance {
     private var work = RocList.empty
     private(set) var dropped = false
 
-    static let effectNode: UInt32 = 0xffff_ffff
+    static let effectNode = Wire.effectNode
 
     var version: UInt32 { Roc.versionForHost() }
 
@@ -47,8 +47,6 @@ final class EngineInstance {
         Roc.dropForHost(current, cmds, work)
         cmds = .empty
         work = .empty
-        // The final Roc releases have no following batch to drain them.
-        _ = pageHandles.drainReleased()
     }
 
     /// Reload's retirement: the engine takes no more turns, and its state

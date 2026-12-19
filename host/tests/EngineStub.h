@@ -27,6 +27,7 @@ typedef struct {
     uint32_t version;
     RocList work;
     RocList (*_Nullable workCall)(RocList job, RocList handles);
+    void (*_Nullable eventCall)(uint32_t node, uint32_t handler, RocList payload);
     void (*_Nullable dropCall)(RocBox state, RocList commands, RocList work);
 } EngineStubResults;
 

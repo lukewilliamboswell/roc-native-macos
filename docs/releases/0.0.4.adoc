@@ -48,6 +48,8 @@ allocation bounds.
 `test --check` now type-checks the app, runs its `expect`s and checks
 `macos.json` and the icon, on any system.
 
+A development reload no longer uses up file-handle slots.
+
 == For contributors
 
 Building the platform from source needs Zig 0.17.1.

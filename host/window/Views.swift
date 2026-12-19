@@ -308,7 +308,7 @@ extension Host {
 
     func setAttr(_ n: Node, _ name: String, _ value: String?) {
         if let value { n.attrs[name] = value } else { n.attrs.removeValue(forKey: name) }
-        if !Host.paintOnly(name) { relayout = true }
+        if !Host.paintOnly(name) { window(of: n).relayout = true }
         applyAttr(n, name, value)
     }
 
@@ -858,24 +858,6 @@ extension Host {
 
     func markText(_ n: Node) { markChildren(n) }
 
-    /// The most content the window may show: its screen's visible frame
-    /// (less the menu bar and the Dock) less the title bar. A spec's window
-    /// is on a virtual screen instead (`SpecScreen`), so the same steps size
-    /// the window the same way on any display.
-    func windowRoom() -> NSSize {
-        let unbounded = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-        if Settings.current.screen == .virtual { return SpecScreen.room }
-        guard let screen = window.screen else { return unbounded }
-        return window.contentRect(forFrameRect: screen.visibleFrame).size
-    }
-
-    /// Size the window again for the room it has now: after it moves to
-    /// another screen, or a screen's arrangement or resolution changes.
-    func refit() {
-        relayout = true
-        sync()
-    }
-
     /// Bring every view touched by the batch up to date: a text-bearing
     /// control shows its subtree's text, a stack arranges its children's
     /// views, a list applies its row changes. Then size the window: to fit
@@ -886,8 +868,6 @@ extension Host {
     /// it: measuring the window rebuilds a constraint solver over every
     /// view, which at 10,000 views takes seconds.
     func sync() {
-        guard relayout || !dirty.isEmpty else { return }
-        relayout = false
         // Deepest first, so a stack is arranged after the stacks inside it
         // have decided whether they are framed and how big they are; one
         // that changes marks its parent, which a later round arranges.
@@ -908,59 +888,12 @@ extension Host {
                 owners.append((depth, owner))
             }
             owners.sort { $0.depth > $1.depth }
-            for (_, owner) in owners { refresh(owner) }
+            for (_, owner) in owners {
+                window(of: owner).relayout = true
+                refresh(owner)
+            }
         }
-        var unsettled: [Box] = []
-        let flexibleNow = layoutPass(root, &unsettled)
-        if let content = window.contentView {
-            // Twice: the first pass gives wrapping labels their widths, and
-            // with them their heights (`Label`).
-            content.layoutSubtreeIfNeeded()
-            content.layoutSubtreeIfNeeded()
-            // What the content needs, measured on the page's document
-            // alone; the window gives it that, within the room its screen
-            // has, and the page scrolls what does not fit.
-            let fit = document.fittingSize
-            let current = content.frame.size
-            let room = windowRoom()
-            let height = flexibleNow && flexible ? max(fit.height, current.height) : fit.height
-            let size = NSSize(width: min(max(fit.width, window.contentLayoutRect.width), room.width), height: min(height, room.height))
-            window.contentMinSize = NSSize(width: min(fit.width, room.width), height: min(fit.height, room.height))
-            if size != current { window.setContentSize(size) }        }
-        // The window now has room for each new scroll area's opening
-        // height; from here on the window decides it.
-        for box in unsettled {
-            box.settled = true
-            constraints[ObjectIdentifier(box)]?["opening"]?.priority = .init(49)
-        }
-        flexible = flexibleNow
-    }
-
-    /// Whether `n` holds a scroll area or list outside any other one. A
-    /// vertical stack that does, and whose distribution is `gravity`, fills
-    /// its height (`.fill`), so the scroll area, which hugs least, takes the
-    /// slack; so does a stack with a child that fills along it. Any other
-    /// keeps its children at their natural sizes (`.gravityAreas`).
-    func layoutPass(_ n: Node, _ unsettled: inout [Box]) -> Bool {
-        if let box = n.view as? Box {
-            if !box.settled { unsettled.append(box) }
-            return true
-        }
-        var any = false
-        for child in n.children where child.name != nil {
-            if layoutPass(child, &unsettled) { any = true }
-        }
-        if let stack = n.view as? NSStackView, (n.attrs["distribution"] ?? "gravity") == "gravity" {
-            // A child that fills along the stack (a spacer, or a `fill`
-            // width in a horizontal stack, height in a vertical one) takes
-            // the stack's spare room: the stack fills (`.fill`) and the
-            // child, which hugs least, grows.
-            let along = stack.orientation == .vertical ? "height" : "width"
-            let grows = n.children.compactMap(shownNode).contains { $0.name == "ui-spacer" || ($0.attrs[along] ?? "auto").hasPrefix("fill") }
-            let distribution: NSStackView.Distribution = grows || (any && stack.orientation == .vertical) ? .fill : .gravityAreas
-            if stack.distribution != distribution { stack.distribution = distribution }
-        }
-        return any
+        for window in windows where window.relayout { window.measure() }
     }
 
     func refresh(_ owner: Node) {

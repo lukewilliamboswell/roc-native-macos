@@ -1061,11 +1061,13 @@ extension Host {
         var head: [UInt8] = [10]
         Wire.putU32(&head, UInt32(files.count))
         if files.isEmpty { return answer(id, head + output, last: true) }
-        if applying {
+        switch directTurn() {
+        case .run: break
+        case .deferred:
             DispatchQueue.main.async { self.deliverWork(id, output, files) }
             return
+        default: return
         }
-        if halted || engine.dropped { return }
         let free = pageHandles.free(of: .file)
         guard free >= files.count else {
             say("roc worker fault [resource_limit] in work \(id): the job answered with \(files.count) files and the page has room for \(free)")

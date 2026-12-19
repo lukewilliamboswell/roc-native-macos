@@ -7,7 +7,7 @@ import AppKit
 extension Host {
     /// An AppKit key event in the window; true when a keymap that heard it
     /// prevents its default (AppKit then never sees it).
-    func key(_ event: NSEvent) -> Bool {
+    func key(_ event: NSEvent, in owner: WindowHost) -> Bool {
         guard let name = Host.keyName(event) else { return false }
         var flags: UInt8 = 0
         let m = event.modifierFlags
@@ -16,6 +16,7 @@ extension Host {
         if m.contains(.shift) { flags |= 4 }
         if m.contains(.command) { flags |= 8 }
         if event.type == .keyDown, event.isARepeat { flags |= 16 }
+        let window = owner.window
         var inText = false
         var view = window.firstResponder as? NSView
         if let text = window.firstResponder as? NSTextView {
@@ -26,13 +27,13 @@ extension Host {
         }
         while let v = view, byView[ObjectIdentifier(v)] == nil { view = v.superview }
         let target = view.flatMap { byView[ObjectIdentifier($0)] }
-        return deliverKey(down: event.type == .keyDown, key: name, code: Keymap.keyCode(event.keyCode), flags: flags, target: target, inText: inText)
+        return deliverKey(down: event.type == .keyDown, key: name, code: Keymap.keyCode(event.keyCode), flags: flags, target: target, inText: inText, in: owner)
     }
 
     /// Dispatch a key: the nearest element at or above `target` whose key
     /// handler's keymap hears it, otherwise the most recently mounted
     /// document handler that hears it. Returns whether it is prevented.
-    func deliverKey(down: Bool, key: String, code: String, flags: UInt8, target: Node?, inText: Bool) -> Bool {
+    func deliverKey(down: Bool, key: String, code: String, flags: UInt8, target: Node?, inText: Bool, in owner: WindowHost) -> Bool {
         let type = down ? "keydown" : "keyup"
         let mapName = down ? "keymap-down" : "keymap-up"
         func hears(_ n: Node, document: Bool) -> Bool? {
@@ -55,7 +56,7 @@ extension Host {
             if let prevent = hears(n, document: false) { return prevent }
             cursor = n.parent
         }
-        for n in documentKeys.reversed() {
+        for n in documentKeys.reversed() where window(of: n) === owner {
             if let prevent = hears(n, document: true) { return prevent }
         }
         return false

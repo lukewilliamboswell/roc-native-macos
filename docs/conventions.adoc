@@ -85,6 +85,10 @@ when you expose a module or rename an entry.
 | `handle_table` for `HandleTable` in `host/core/HandleTable.swift`
 | The live count agrees with occupied slots. A stale token never resolves. A released entry stays available until the drain. The slot cannot be reused before that drain. Occupancy stays within capacity.
 | Replay only
+
+| `turn_queue` for `TurnQueue` in `host/core/TurnQueue.swift`
+| One turn runs at a time. Queued events preserve arrival order and startup acknowledgment goes first. Retirement drops all events. Ordinary sends drain the queue before settling. The mount witness leaves its acknowledgment for the next ordinary send.
+| Replay only
 |===
 
 [#two-compilers]

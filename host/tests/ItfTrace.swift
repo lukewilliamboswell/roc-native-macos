@@ -197,6 +197,7 @@ enum ReplayModels {
 
     private static let models: [String: Model] = [
         HandleTableModelTests.model: .replay(HandleTableModelTests.replay),
+        TurnQueueModelTests.model: .replay(TurnQueueModelTests.replay),
     ]
 
     // The worker checkpoints each step over stdout before touching the table.

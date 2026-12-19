@@ -22,7 +22,10 @@ import AppKit
 @MainActor
 final class Host: NSObject, NSTextFieldDelegate {
     let engine = EngineInstance()
-    let window: NSWindow
+    let turnQueue = TurnQueue()
+    let pageHandles = HandleTable()
+    private let pageHandleRange: PageHandleRange
+    let windows: [WindowHost]
     let root = Node(.element("ui-vstack"))
     var nodes: [UInt32: Node] = [:]
     var refs: [UInt32: Node] = [:]
@@ -43,11 +46,6 @@ final class Host: NSObject, NSTextFieldDelegate {
     var byView: [ObjectIdentifier: Node] = [:]
     /// Nodes whose view needs its children or text refreshed after a batch.
     var dirty: [Node] = []
-    var applying = false
-    var queued: [(UInt32, UInt32, [UInt8])] = []
-    /// The nodes under the pointer that listen for `hover`, outermost first
-    /// (Hover.swift).
-    var hovered: [Node] = []
     /// The spec this run performs (Spec.swift); nil otherwise.
     var specSteps: SpecSteps?
     /// The effects a spec holds for its steps to answer (Simulated.swift).
@@ -61,76 +59,54 @@ final class Host: NSObject, NSTextFieldDelegate {
     /// Views a framed stack places by frame (Frames.swift): their size
     /// constraints are kept but inactive.
     var framedViews = Set<ObjectIdentifier>()
-    /// Whether the last sync found a scroll area or list (the window then
-    /// stops growing to fit its content).
-    var flexible = false
-    /// Whether an attribute that can move or resize a view changed since
-    /// the last layout pass (`sync`).
-    var relayout = false
-    /// The window's page: a scroll view over the document that holds the
-    /// root stack, which scrolls only when the window is smaller than its
-    /// content needs (a screen too small for it).
-    let page = NSScrollView()
-    let document = FlippedView()
     var keyMonitor: Any?
+    var stopPending = false
+    private(set) var turnDepth = 0
+    private var callingEngine = false
 
-    init(window: NSWindow, services: ServiceRegistry = .builtIn) {
-        self.window = window
+    convenience init(window: NSWindow, services: ServiceRegistry = .builtIn) {
+        self.init(windowHost: WindowHost(window), services: services)
+    }
+
+    init(windowHost: WindowHost, services: ServiceRegistry = .builtIn) {
+        windows = [windowHost]
+        pageHandleRange = PageHandleRange(pageHandles)
         super.init()
         root.id = 0
         nodes[0] = root
         let stack = NSStackView()
         stack.orientation = .vertical
         root.view = stack
+        windowHost.attach(self, root: root, stack: stack)
         // The app's root element fills the window.
         for (name, value) in [("spacing", "12"), ("padding", "20 20 20 20"), ("align", "fill")] { setAttr(root, name, value) }
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        let content = ContentView()
-        content.host = self
-        // The root stack fills the page's document, which fills the window
-        // and grows past it only when the content needs more than the
-        // window has: on a screen too small for the content, the page
-        // scrolls rather than cut it off (`sync`).
-        page.hasVerticalScroller = true
-        page.hasHorizontalScroller = true
-        page.autohidesScrollers = true
-        page.drawsBackground = false
-        page.translatesAutoresizingMaskIntoConstraints = false
-        document.translatesAutoresizingMaskIntoConstraints = false
-        document.addSubview(stack)
-        page.documentView = document
-        content.addSubview(page)
-        let clip = page.contentView
-        let fillWidth = document.widthAnchor.constraint(equalTo: clip.widthAnchor)
-        let fillHeight = document.heightAnchor.constraint(equalTo: clip.heightAnchor)
-        // Below the priority that holds a window's size (500, what
-        // AppKit calls windowSizeStayPut), so filling never resizes the
-        // window, and so below a view's resistance to compression (750):
-        // what cannot shrink makes the document taller than the window,
-        // and the page scrolls it.
-        fillWidth.priority = .init(490)
-        fillHeight.priority = .init(490)
-        NSLayoutConstraint.activate([
-            page.topAnchor.constraint(equalTo: content.topAnchor),
-            page.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-            page.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            page.bottomAnchor.constraint(equalTo: content.bottomAnchor),
-            document.topAnchor.constraint(equalTo: clip.topAnchor),
-            document.leadingAnchor.constraint(equalTo: clip.leadingAnchor),
-            document.widthAnchor.constraint(greaterThanOrEqualTo: clip.widthAnchor),
-            document.heightAnchor.constraint(greaterThanOrEqualTo: clip.heightAnchor),
-            fillWidth, fillHeight,
-            stack.topAnchor.constraint(equalTo: document.topAnchor),
-            stack.leadingAnchor.constraint(equalTo: document.leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: document.trailingAnchor),
-            stack.bottomAnchor.constraint(equalTo: document.bottomAnchor),
-            document.widthAnchor.constraint(greaterThanOrEqualToConstant: 320),
-        ])
-        window.contentView = content
         (handlers, serviceTable, teardownHandlers) = services.build(for: self)
     }
 
+    var primaryWindow: WindowHost { windows[0] }
+
+    func window(of node: Node) -> WindowHost {
+        if windows.count == 1 { return primaryWindow }
+        var cursor: Node? = node
+        while let current = cursor {
+            if let window = windows.first(where: { owner in
+                guard let root = owner.root else { return false }
+                return ObjectIdentifier(root) == ObjectIdentifier(current)
+            }) { return window }
+            cursor = current.parent
+        }
+        return primaryWindow
+    }
+
+    func window(for window: NSWindow?) -> WindowHost? {
+        guard let window else { return nil }
+        let id = ObjectIdentifier(window)
+        return windows.first { ObjectIdentifier($0.window) == id }
+    }
+
     func start() {
+        guard directTurn() == .run else { return }
+        activatePage(self)
         let v = engine.version
         if v != 23 { fatal("engine speaks protocol \(v), this host speaks 23") }
         bench?.begin(.mount)
@@ -143,41 +119,61 @@ final class Host: NSObject, NSTextFieldDelegate {
             ports.declare(engine.declaredPorts)
             return batch
         }
+        guard !turnQueue.retired else { return }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in
-            guard let self, event.window === self.window else { return event }
-            return self.key(event) ? nil : event
+            guard let self, let window = self.window(for: event.window) else { return event }
+            return self.key(event, in: window) ? nil : event
         }
     }
 
     // MARK: Turns
 
+    private func canTurn() -> Bool {
+        if halted || engine.dropped { turnQueue.retire() }
+        return !turnQueue.retired
+    }
+
+    func directTurn() -> TurnQueue.Disposition {
+        guard canTurn() else { return .dropped }
+        return turnQueue.sendDirect()
+    }
+
     func send(_ node: UInt32, _ handler: UInt32, _ payload: [UInt8], as kind: Bench.Kind = .event) {
-        if halted || engine.dropped { return }
-        if applying { queued.append((node, handler, payload)); return }
+        guard canTurn() else { return }
+        let event = QueuedEvent(node: node, handler: handler, payload: payload)
+        guard turnQueue.send(event) == .run else { return }
         bench?.begin(kind)
-        timed(kind) { engine.event(node: node, handler: handler, payload: payload) }
+        run(event, as: kind)
         drain()
     }
 
     /// Several events, one engine turn each and in order, with one layout
-    /// pass after the last: a pointer move that leaves one element and
-    /// enters another lays the window out once.
-    func send(_ events: [(UInt32, UInt32, [UInt8])], as kind: Bench.Kind) {
-        if halted || engine.dropped || events.isEmpty { return }
-        if applying { queued.append(contentsOf: events); return }
+    /// pass after the last: a pointer move can both leave and enter a view.
+    func send(_ events: [QueuedEvent], as kind: Bench.Kind) {
+        guard canTurn(), let first = events.first else { return }
+        if turnQueue.send(first) == .queued {
+            for event in events.dropFirst() { _ = turnQueue.send(event) }
+            return
+        }
         bench?.begin(kind)
-        for (i, (node, handler, payload)) in events.enumerated() {
-            timed(kind, layout: i == events.count - 1) { engine.event(node: node, handler: handler, payload: payload) }
+        for (i, event) in events.enumerated() {
+            guard canTurn() else { return }
+            run(event, as: kind, layout: i == events.count - 1)
         }
         drain()
     }
 
-    /// The events queued while a batch was being applied, one turn each.
+    private func run(_ event: QueuedEvent, as kind: Bench.Kind, layout: Bool = true) {
+        timed(kind, layout: layout) {
+            engine.event(node: event.node, handler: event.handler, payload: event.payload)
+        }
+    }
+
+    /// The events queued while a turn ran, one turn each.
     private func drain() {
-        while !queued.isEmpty {
-            let (n, h, p) = queued.removeFirst()
+        while canTurn(), let event = turnQueue.drain() {
             bench?.begin(.event)
-            timed(.event) { engine.event(node: n, handler: h, payload: p) }
+            run(event, as: .event)
         }
     }
 
@@ -213,19 +209,50 @@ final class Host: NSObject, NSTextFieldDelegate {
     /// Run one engine call and apply its batch, laying the window out unless
     /// `layout` is false (a later turn will); `ROC_TRACE=1` reports how long
     /// each half took, and `ROC_BENCH=1` records each phase (Bench.swift).
-    func timed(_ kind: Bench.Kind = .event, layout: Bool = true, _ call: () -> [UInt8]) {
-        let start = Bench.now()
-        let batch = call()
-        let engineDone = Bench.now()
-        bench?.engine(engineDone - start)
-        apply(batch, layout: layout)
-        if layout { bench?.end(self) }
-        trace("turn: engine \(Int((engineDone - start) * 1000)) ms, host \(Int((Bench.now() - engineDone) * 1000)) ms, \(batch.count) bytes")
+    private func timed(_ kind: Bench.Kind = .event, layout: Bool = true, _ call: () -> [UInt8]) {
+        withinTurn {
+            let start = Bench.now()
+            let batch = callEngine(call)
+            let engineDone = Bench.now()
+            bench?.engine(engineDone - start)
+            applyBatch(batch, layout: layout)
+            if layout, !turnQueue.retired { bench?.end(self) }
+            trace("turn: engine \(Int((engineDone - start) * 1000)) ms, host \(Int((Bench.now() - engineDone) * 1000)) ms, \(batch.count) bytes")
+        }
+    }
+
+    /// Layout may synchronously run another turn after the engine has
+    /// returned. Teardown waits for those nested turns and layouts to finish.
+    private func withinTurn(_ perform: () -> Void) {
+        turnDepth += 1
+        defer {
+            turnDepth -= 1
+            if turnDepth == 0, stopPending { finishStop() }
+        }
+        perform()
+    }
+
+    private func callEngine(_ call: () -> [UInt8]) -> [UInt8] {
+        precondition(!callingEngine, "cannot enter a running page engine")
+        callingEngine = true
+        defer { callingEngine = false }
+        return call()
     }
 
     // MARK: The batch
 
+    func apply(_ call: () -> [UInt8], layout: Bool = true) {
+        withinTurn { applyBatch(callEngine(call), layout: layout) }
+    }
+
+    #if HOST_TEST
     func apply(_ batch: [UInt8], layout: Bool = true) {
+        apply({ batch }, layout: layout)
+    }
+    #endif
+
+    private func applyBatch(_ batch: [UInt8], layout: Bool) {
+        guard !turnQueue.retired else { return }
         // File handles Roc released during the call are dropped once the
         // batch, whose commands may still name them, has been applied.
         defer { releaseHandles() }
@@ -233,13 +260,13 @@ final class Host: NSObject, NSTextFieldDelegate {
             if layout, !dirty.isEmpty { sync() }
             return
         }
-        applying = true
+        turnQueue.beginApply()
         var r = Reader(batch)
         let flags = r.u8()
         if flags > 1 { fatal("unknown batch flags \(flags)") }
         var acknowledge = false
         var opportunities: [UInt64] = []
-        while !r.done {
+        while !r.done, !turnQueue.retired {
             let op = r.u8()
             switch op {
             case 1: // INST node parent before tpl holes...
@@ -350,7 +377,12 @@ final class Host: NSObject, NSTextFieldDelegate {
             case 11: // LISTEN node handler type kind policies
                 let n = node(r.u32()), handler = r.u32(), type = r.str(), kind = r.u8()
                 let policies = r.u32()
-                if kind == 4, policies & 16 != 0, !documentKeys.contains(where: { $0 === n }) { documentKeys.append(n) }
+                if kind == 4, policies & 16 != 0 {
+                    let identity = ObjectIdentifier(n)
+                    if !documentKeys.contains(where: { ObjectIdentifier($0) == identity }) {
+                        documentKeys.append(n)
+                    }
+                }
                 n.listeners[type] = (handler, kind, policies)
             case 12: // SETTEXT node text
                 let n = node(r.u32()), t = r.str()
@@ -376,7 +408,7 @@ final class Host: NSObject, NSTextFieldDelegate {
                 let op = r.u8(), key = r.str()
                 storage(op, key, &r)
             case 17: // TITLE text
-                window.title = r.str()
+                window(of: root).window.title = r.str()
             case 18: // REF op node ...
                 let op = r.u8(), target = refs[r.u32()]
                 switch op {
@@ -384,7 +416,9 @@ final class Host: NSObject, NSTextFieldDelegate {
                 case 7: for _ in 0..<2 { if r.u8() == 3 { _ = r.u32() } }; _ = r.u8()
                 default: break
                 }
-                if [1, 3, 5].contains(op), let view = target?.view { window.makeFirstResponder(view) }
+                if [1, 3, 5].contains(op), let target, let view = target.view {
+                    window(of: target).window.makeFirstResponder(view)
+                }
             case 19: // PORT port message (Ports.swift)
                 ports.command(&r)
             case 20: // SAVE token start len name
@@ -431,10 +465,11 @@ final class Host: NSObject, NSTextFieldDelegate {
                 fatal("command \(op) is not supported by this host")
             }
         }
-        applying = false
+        turnQueue.endApply()
+        guard !turnQueue.retired else { return }
         bench?.applied()
         if layout { sync() }
-        if acknowledge { queued.insert((EngineInstance.effectNode, 0, [254]), at: 0) }
+        if acknowledge { turnQueue.acknowledge() }
         for generation in opportunities {
             DispatchQueue.main.async {
                 var payload: [UInt8] = [255]
@@ -475,9 +510,10 @@ final class Host: NSObject, NSTextFieldDelegate {
 
     func remove(_ n: Node) {
         let parent = n.parent
+        let window = window(of: n)
         (parent?.view as? ListBox)?.removed(n)
         n.detach()
-        forget(n)
+        forget(n, in: window)
         if let parent { markChildren(parent) }
     }
 
@@ -505,7 +541,8 @@ final class Host: NSObject, NSTextFieldDelegate {
 
     /// Drop a removed subtree's ids and views from the host's indexes. Its
     /// nodes let go of their parents, which they hold strongly.
-    func forget(_ n: Node) {
+    func forget(_ n: Node, in owner: WindowHost? = nil) {
+        let window = owner ?? window(of: n)
         n.walk { d in
             d.parent = nil
             if let id = d.id, nodes[id] === d { nodes.removeValue(forKey: id) }
@@ -517,7 +554,7 @@ final class Host: NSObject, NSTextFieldDelegate {
                 v.removeFromSuperview()
             }
             if !documentKeys.isEmpty { documentKeys.removeAll { $0 === d } }
-            if !hovered.isEmpty { hovered.removeAll { $0 === d } }
+            window.forgetHover(d)
         }
         // Swift 6.3 emits typed-throws runtime calls for `refs.filter`.
         // Pinned Swift 6.2.4 emits no extra imports. Recheck at the next pin.

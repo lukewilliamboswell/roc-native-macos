@@ -10,7 +10,7 @@ import AppKit
 /// shortens a tall window). In a spec the window keeps the size the host
 /// gives it, within the room the spec's `(screen-size W H)` sets; otherwise
 /// it is constrained as any window is, and the host keeps it within its
-/// screen (`Host.windowRoom`).
+/// screen (`WindowHost.windowRoom`).
 @MainActor
 final class HostWindow: NSWindow {
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
@@ -56,18 +56,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             window.makeKeyAndOrderFront(nil)
             NSApp.activate()
             // Sized again for the screen it is shown on.
-            host.refit()
+            host.primaryWindow.refit()
         }
         window.delegate = self
         host.bench?.shown(host)
     }
 
     /// The window moved to another screen, or the screens changed: the
-    /// window keeps within the room it now has (`Host.windowRoom`).
+    /// window keeps within the room it now has (`WindowHost.windowRoom`).
     /// After the change, between turns: AppKit may report it from inside
     /// a resize the host itself made.
-    func windowDidChangeScreen(_ note: Notification) { DispatchQueue.main.async { self.host?.refit() } }
-    func applicationDidChangeScreenParameters(_ note: Notification) { DispatchQueue.main.async { self.host?.refit() } }
+    func windowDidChangeScreen(_ note: Notification) {
+        guard let window = note.object as? NSWindow else { return }
+        DispatchQueue.main.async { self.host?.window(for: window)?.refit() }
+    }
+
+    func applicationDidChangeScreenParameters(_ note: Notification) {
+        DispatchQueue.main.async { self.host?.windows.forEach { $0.refit() } }
+    }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { true }
 
@@ -81,9 +87,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// newest code hot reloading has loaded (docs/develop.adoc, "Reload as you save").
     @discardableResult
     func reload() -> Host? {
-        guard let old = host, !halted else { return nil }
+        guard let old = host, !halted, !old.turnQueue.retired else { return nil }
+        if old.turnDepth > 0 {
+            DispatchQueue.main.async { [weak self, weak old] in
+                if let self, let old, self.host === old { self.reload() }
+            }
+            return nil
+        }
+        let window = old.primaryWindow
         old.retire()
-        let fresh = Host(window: old.window)
+        let fresh = Host(windowHost: window)
         host = fresh
         if let spec = old.specSteps { fresh.drive(spec) }
         fresh.start()
@@ -103,9 +116,21 @@ extension Host {
     /// Teardown: cancel every effect in flight,
     /// then release the engine (`roc_engine_drop`) once. No turn runs after it.
     func stop() {
-        guard !halted, !engine.dropped else { return }
+        guard !halted, !turnQueue.retired else { return }
+        turnQueue.retire()
+        if turnDepth > 0 {
+            stopPending = true
+        } else {
+            finishStop()
+        }
+    }
+
+    func finishStop() {
+        stopPending = false
         teardown()
         engine.drop()
+        pageHandles.discard()
+        deactivatePage(self)
         trace("DROP")
     }
 
@@ -115,9 +140,13 @@ extension Host {
     /// different `Store` than the state was built with; leaking one state
     /// per reload is the safe trade in development.
     func retire() {
-        guard !engine.dropped else { return }
+        guard !turnQueue.retired else { return }
+        precondition(turnDepth == 0, "reload must wait for the running turn")
+        turnQueue.retire()
         teardown()
         engine.abandon()
+        pageHandles.discard()
+        deactivatePage(self)
     }
 
     private func teardown() {
@@ -125,6 +154,10 @@ extension Host {
         bench?.teardown(self)
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
+        for window in windows { window.detach() }
+        NSLayoutConstraint.deactivate(constraints.values.flatMap { $0.values })
+        constraints.removeAll()
+        framedViews.removeAll()
         // Nodes hold their parents strongly. Break the cycles before release.
         root.walk { $0.parent = nil }
     }

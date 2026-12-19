@@ -15,7 +15,8 @@ none of it; xref:ui.adoc#builders[the Ui reference] is theirs.
 flowchart TB
     App["app (Roc)"] -- "Ui / Engine" --> Engine["engine: roc-signals package, pure Roc"]
     Engine -- "command stream (roc-signals wire protocol 23)" --> Host["Swift host: host/app/Host.swift"]
-    Host --> Views["AppKit views"]
+    Host --> Window["WindowHost: one per AppKit window"]
+    Window --> Views["AppKit views"]
     Host -- "AppKit events, effect results: one engine turn each" --> Engine
 ....
 
@@ -70,7 +71,13 @@ vocabulary produces:
 * ports: `PORT` commands and `FX` subscriptions (kind 10), served by native
   services (xref:architecture-services.adoc#ports[Ports]).
 +
-It keeps a node tree mirroring what the engine built and gives each `ui-*`
+One `Host` owns the page engine, node tree, event queue, effects and handle
+table. Each `WindowHost` owns a native window, its attached page and
+document, its layout state and the pointer's hover chain. The app creates
+one window today. `Host` routes each node to its window and groups layout
+work by window. Its one key monitor routes by the window on the AppKit event.
+
+The node tree mirrors what the engine built and gives each `ui-*`
 element one AppKit view (`ui-hover` lends its place to its child's). It routes AppKit actions back as turns: `click`,
 `input`, `change`, `submit`, a list row's `select`, a windowed list's `window` (text `start count`), key events, `hover` (text `enter` or `leave`), and the
 files-kind `change` and `drop`. Any other command or effect is a clear fatal
@@ -88,8 +95,8 @@ error, not a silent skip.
 | `host/` | Generated Swift and C glue, the linker catalog and its provenance.
 | `host/abi/` | Roc entry points, the engine bridge and runtime symbols.
 | `host/app/` | App startup, the page engine and its command stream, nodes and templates.
-| `host/core/` | The wire reader and writer, keymaps and key tables, boot declarations, HTTP requests and failures, spec step parsing, handle tables, worker preparation keys and startup settings.
-| `host/window/` | AppKit views, frame layout, hover and key handling.
+| `host/core/` | The wire reader and writer, keymaps and key tables, boot declarations, HTTP requests and failures, spec step parsing, `TurnQueue`, handle tables, worker preparation keys and startup settings.
+| `host/window/` | `WindowHost`, AppKit views, frame layout, hover and key handling.
 | `host/elements/` | Native element implementations, starting with lists and assets.
 | `host/effects/` | Effect dispatch, HTTP, files and ports.
 | `host/workers/` | Worker instances, their pool and hosted effects.
@@ -294,6 +301,11 @@ error prints the message and exits with status 1. Interactive runs also
 show an alert. Its modal loop runs no turns, so a timer cannot re-enter Roc
 after a crash. `dbg` prints to stderr.
 
+A development reload retires the old host and discards its handle resources.
+The new engine mounts in the same window with a fresh page and an empty
+64-slot handle table. The abandoned engine never runs again, since a hot
+reload can change the layout of the store it would have to release.
+
 An app launched with `--spec DIR` enters that directory before mounting
 the page and reads its lowered steps from standard input. On the main
 thread, the driver applies the steps to the AppKit controls and emits
@@ -311,7 +323,7 @@ Swift without going through the Swift compiler.
 [mermaid]
 ....
 flowchart LR
-    AppKit["AppKit events, display link, main run-loop timers"] --> Page["Main actor: Host, engine, views, services and spec driver"]
+    AppKit["AppKit events, display link, main run-loop timers"] --> Page["Main actor: Host, WindowHost, TurnQueue, engine, services and spec driver"]
     Page -->|"Request and task identity"| HTTP["URLSession delegate queue"]
     HTTP -->|"Task identity and encoded bytes"| Page
     Page -->|"FileEntry and job parameters"| Files["File job queue"]
@@ -328,10 +340,11 @@ flowchart LR
   `ServiceRegistry` assigns one handler to each request kind. Unknown or
   duplicate kinds are fatal errors.
 . *A turn is synchronous.* Engine entry points, `Host.send`, `apply`,
-  `sync` and service entry points have no suspension points. The
-  `Host.send` queue still defers events received while applying a batch.
-  AppKit may call the host synchronously while a control is updated, and
-  code that runs a nested run loop can deliver queued work mid-batch.
+  `sync` and service entry points have no suspension points.
+  `TurnQueue` queues events that arrive during command application.
+  Synchronous AppKit callbacks and work delivered by a nested run loop
+  can both reach the host during a batch. Layout runs after command
+  application and can synchronously dispatch an event.
 . *Waiting happens at the edges.* URLSession delegates run on a private
   serial queue and use `DispatchQueue.main.async` to hand encoded progress
   or results to the main actor. File work and Metal completion handlers
@@ -345,7 +358,8 @@ flowchart LR
   xref:conventions.adoc#the-models[handle table model] checks the lifetime
   of a slot across release and the end of the turn.
 . *Synchronous callers share protected state.* The temporary-file registry
-  uses `Synchronization.Mutex`. The halt flag and cancellation flags use
+  and the registry of page handle addresses use `Synchronization.Mutex`.
+  The halt flag and cancellation flags use
   `Synchronization.Atomic`. Workers release locks before entering Roc.
   The real-time render callback must never spin or wait.
 . *Main-actor cleanup is explicit.* On the macOS 15.0 floor, `deinit` is
@@ -361,3 +375,30 @@ flowchart LR
   hosted calls on its own stack, and returns bytes and file entries to the
   page. See xref:architecture-services.adoc#workers[Workers] for the
   instance lifecycle.
+
+`Host.send` enters a turn through the queue and drains after it, in arrival
+order. Startup acknowledgment goes at the front of the queue after
+layout finishes. Mount and files-kind turns use `sendDirect`. A files-kind turn that arrives
+while another turn runs posts itself for later. Direct turns leave
+queued events for the next ordinary send. Retiring the queue discards
+all pending events and drops future sends.
+
+[mermaid]
+....
+stateDiagram-v2
+    [*] --> Idle
+    Idle --> Applying : send / beginApply
+    Idle --> Applying : sendDirect / beginApply
+    Applying --> Applying : send queues an event
+    Applying --> Applying : sendDirect defers
+    Applying --> Draining : endApply after send
+    Applying --> Idle : endApply after sendDirect
+    Draining --> Draining : acknowledge queues first
+    Idle --> Idle : acknowledge after a direct turn
+    Draining --> Applying : drain an event / beginApply
+    Draining --> Idle : drain finds the queue empty
+    Idle --> Retired : retire
+    Applying --> Retired : retire
+    Draining --> Retired : retire
+    Retired --> Retired : drop further sends
+....

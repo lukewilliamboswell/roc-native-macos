@@ -86,9 +86,9 @@ final class Bench: NSObject {
         var t = Bench.now()
         current.layout += t - mark
         if current.layout > 0.0005 { structureChanged = true }
-        if host.window.isVisible {
-            let drawing = host.window.viewsNeedDisplay
-            host.window.displayIfNeeded()
+        if host.primaryWindow.window.isVisible {
+            let drawing = host.primaryWindow.window.viewsNeedDisplay
+            host.primaryWindow.window.displayIfNeeded()
             current.display = Bench.now() - t
             if drawing { draws.append(Bench.now()) }
         }
@@ -134,7 +134,7 @@ final class Bench: NSObject {
         panel.hasShadow = false
         panel.ignoresMouseEvents = true
         panel.contentView = label
-        host.window.addChildWindow(panel, ordered: .above)
+        host.primaryWindow.window.addChildWindow(panel, ordered: .above)
         hud = label
         let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self, weak host] _ in
             MainActor.assumeIsolated {
@@ -151,7 +151,7 @@ final class Bench: NSObject {
         hudTimer?.invalidate()
         hudTimer = nil
         if let panel = hud?.window {
-            host.window.removeChildWindow(panel)
+            host.primaryWindow.window.removeChildWindow(panel)
             panel.orderOut(nil)
         }
         hud = nil
@@ -169,7 +169,7 @@ final class Bench: NSObject {
             structureChanged = false
             views = 0
             func count(_ v: NSView) { views += 1; for s in v.subviews { count(s) } }
-            if let content = host.window.contentView { count(content) }
+            if let content = host.primaryWindow.window.contentView { count(content) }
             targets = 0
             host.root.walk { if $0.listeners["hover"] != nil { self.targets += 1 } }
         }
@@ -191,7 +191,7 @@ final class Bench: NSObject {
         label.sizeToFit()
         let size = label.frame.size
         // The content area's top-right corner, below the title bar.
-        let content = host.window.contentLayoutRect, window = host.window.frame
+        let content = host.primaryWindow.window.contentLayoutRect, window = host.primaryWindow.window.frame
         panel.setFrame(NSRect(x: window.origin.x + content.origin.x + content.size.width - size.width - 8,
                               y: window.origin.y + content.origin.y + content.size.height - size.height - 8,
                               width: size.width, height: size.height), display: true)
@@ -219,12 +219,12 @@ final class Bench: NSObject {
     /// The window has just been ordered front: lay it out and draw it, and
     /// note how long after launch it was on screen.
     func shown(_ host: Host) {
-        guard let content = host.window.contentView else { return }
+        guard let content = host.primaryWindow.window.contentView else { return }
         var t = Bench.now()
         content.layoutSubtreeIfNeeded()
         firstDisplay.layout = Bench.now() - t
         t = Bench.now()
-        host.window.displayIfNeeded()
+        host.primaryWindow.window.displayIfNeeded()
         firstDisplay.display = Bench.now() - t
         firstShown = Bench.now() - Bench.launched
         startHUD(host)
@@ -235,11 +235,11 @@ final class Bench: NSObject {
     func report(_ host: Host) {
         var views = 0
         func count(_ v: NSView) { views += 1; for s in v.subviews { count(s) } }
-        if let content = host.window.contentView { count(content) }
+        if let content = host.primaryWindow.window.contentView { count(content) }
         var usage = rusage()
         getrusage(RUSAGE_SELF, &usage)
         let rss = Double(usage.ru_maxrss) / 1_048_576  // bytes on macOS
-        let size = host.window.contentView?.frame.size ?? .zero
+        let size = host.primaryWindow.window.contentView?.frame.size ?? .zero
         print("bench: views \(views) window \(Int(size.width))x\(Int(size.height)) rss-peak-mb \(f1(rss)) timers-peak \(peakTimers) timers-live \(host.timers.count)")
         if let list = host.firstList() {
             // The first list: the table's rows, the rows the host holds

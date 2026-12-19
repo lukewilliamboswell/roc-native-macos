@@ -1,5 +1,7 @@
 /// Little-endian encoding for the command stream, events and effect results.
 enum Wire {
+    static let effectNode = UInt32.max
+
     static func putU16(_ bytes: inout [UInt8], _ value: UInt16) {
         put(&bytes, UInt64(value), count: 2)
     }

@@ -1,0 +1,173 @@
+import AppKit
+
+/// The view tree's attachment, input and layout state for one native window.
+@MainActor
+final class WindowHost {
+    let window: NSWindow
+    private(set) weak var host: Host?
+    private(set) weak var root: Node?
+    private var content: ContentView?
+    private var attachmentConstraints: [NSLayoutConstraint] = []
+    var hovered: [Node] = []
+    /// Whether the last sync found a scroll area or list (the window then
+    /// stops growing to fit its content).
+    var flexible = false
+    /// Whether an attribute that can move or resize a view changed since
+    /// the last layout pass (`sync`).
+    var relayout = false
+    /// The window's page: a scroll view over the document that holds the
+    /// root stack, which scrolls only when the window is smaller than its
+    /// content needs (a screen too small for it).
+    private(set) var page = NSScrollView()
+    private(set) var document = FlippedView()
+
+    init(_ window: NSWindow) {
+        self.window = window
+    }
+
+    /// A reload uses the same window, with the new host's root and views.
+    func attach(_ host: Host, root: Node, stack: NSStackView) {
+        precondition(self.host == nil)
+        self.host = host
+        self.root = root
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        let content = ContentView()
+        content.windowHost = self
+        // The root stack fills the page's document, which fills the window
+        // and grows past it only when the content needs more than the
+        // window has: on a screen too small for the content, the page
+        // scrolls rather than cut it off (`sync`).
+        page.hasVerticalScroller = true
+        page.hasHorizontalScroller = true
+        page.autohidesScrollers = true
+        page.drawsBackground = false
+        page.translatesAutoresizingMaskIntoConstraints = false
+        document.translatesAutoresizingMaskIntoConstraints = false
+        document.addSubview(stack)
+        page.documentView = document
+        content.addSubview(page)
+        let clip = page.contentView
+        let fillWidth = document.widthAnchor.constraint(equalTo: clip.widthAnchor)
+        let fillHeight = document.heightAnchor.constraint(equalTo: clip.heightAnchor)
+        // Below the priority that holds a window's size (500, what
+        // AppKit calls windowSizeStayPut), so filling never resizes the
+        // window, and so below a view's resistance to compression (750):
+        // what cannot shrink makes the document taller than the window,
+        // and the page scrolls it.
+        fillWidth.priority = .init(490)
+        fillHeight.priority = .init(490)
+        attachmentConstraints = [
+            page.topAnchor.constraint(equalTo: content.topAnchor),
+            page.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            page.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            page.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            document.topAnchor.constraint(equalTo: clip.topAnchor),
+            document.leadingAnchor.constraint(equalTo: clip.leadingAnchor),
+            document.widthAnchor.constraint(greaterThanOrEqualTo: clip.widthAnchor),
+            document.heightAnchor.constraint(greaterThanOrEqualTo: clip.heightAnchor),
+            fillWidth, fillHeight,
+            stack.topAnchor.constraint(equalTo: document.topAnchor),
+            stack.leadingAnchor.constraint(equalTo: document.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: document.trailingAnchor),
+            stack.bottomAnchor.constraint(equalTo: document.bottomAnchor),
+            document.widthAnchor.constraint(greaterThanOrEqualToConstant: 320),
+        ]
+        NSLayoutConstraint.activate(attachmentConstraints)
+        window.contentView = content
+        self.content = content
+    }
+
+    func detach() {
+        content?.windowHost = nil
+        NSLayoutConstraint.deactivate(attachmentConstraints)
+        attachmentConstraints.removeAll()
+        root?.view?.removeFromSuperview()
+        content = nil
+        hovered.removeAll()
+        flexible = false
+        relayout = false
+        host = nil
+        root = nil
+        page = NSScrollView()
+        document = FlippedView()
+    }
+
+    func forgetHover(_ node: Node) {
+        if !hovered.isEmpty { hovered.removeAll { $0 === node } }
+    }
+
+    /// The most content the window may show: its screen's visible frame
+    /// (less the menu bar and the Dock) less the title bar. A spec's window
+    /// is on a virtual screen instead (`SpecScreen`), so the same steps size
+    /// the window the same way on any display.
+    func windowRoom() -> NSSize {
+        let unbounded = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        if Settings.current.screen == .virtual { return SpecScreen.room }
+        guard let screen = window.screen else { return unbounded }
+        return window.contentRect(forFrameRect: screen.visibleFrame).size
+    }
+
+    /// Size the window again for the room it has now: after it moves to
+    /// another screen, or a screen's arrangement or resolution changes.
+    func refit() {
+        relayout = true
+        host?.sync()
+    }
+
+    func measure() {
+        guard let root, let host else { return }
+        relayout = false
+        var unsettled: [Box] = []
+        let flexibleNow = layoutPass(root, host, &unsettled)
+        if let content {
+            // Twice: the first pass gives wrapping labels their widths, and
+            // with them their heights (`Label`).
+            content.layoutSubtreeIfNeeded()
+            content.layoutSubtreeIfNeeded()
+            // What the content needs, measured on the page's document
+            // alone; the window gives it that, within the room its screen
+            // has, and the page scrolls what does not fit.
+            let fit = document.fittingSize
+            let current = content.frame.size
+            let room = windowRoom()
+            let height = flexibleNow && flexible ? max(fit.height, current.height) : fit.height
+            let size = NSSize(width: min(max(fit.width, window.contentLayoutRect.width), room.width), height: min(height, room.height))
+            window.contentMinSize = NSSize(width: min(fit.width, room.width), height: min(fit.height, room.height))
+            if size != current { window.setContentSize(size) }
+        }
+        // The window now has room for each new scroll area's opening
+        // height; from here on the window decides it.
+        for box in unsettled {
+            box.settled = true
+            host.constraints[ObjectIdentifier(box)]?["opening"]?.priority = .init(49)
+        }
+        flexible = flexibleNow
+    }
+
+    /// Whether `n` holds a scroll area or list outside any other one. A
+    /// vertical stack that does, and whose distribution is `gravity`, fills
+    /// its height (`.fill`), so the scroll area, which hugs least, takes the
+    /// slack; so does a stack with a child that fills along it. Any other
+    /// keeps its children at their natural sizes (`.gravityAreas`).
+    private func layoutPass(_ n: Node, _ host: Host, _ unsettled: inout [Box]) -> Bool {
+        if let box = n.view as? Box {
+            if !box.settled { unsettled.append(box) }
+            return true
+        }
+        var any = false
+        for child in n.children where child.name != nil {
+            if layoutPass(child, host, &unsettled) { any = true }
+        }
+        if let stack = n.view as? NSStackView, (n.attrs["distribution"] ?? "gravity") == "gravity" {
+            // A child that fills along the stack (a spacer, or a `fill`
+            // width in a horizontal stack, height in a vertical one) takes
+            // the stack's spare room: the stack fills (`.fill`) and the
+            // child, which hugs least, grows.
+            let along = stack.orientation == .vertical ? "height" : "width"
+            let grows = n.children.compactMap(host.shownNode).contains { $0.name == "ui-spacer" || ($0.attrs[along] ?? "auto").hasPrefix("fill") }
+            let distribution: NSStackView.Distribution = grows || (any && stack.orientation == .vertical) ? .fill : .gravityAreas
+            if stack.distribution != distribution { stack.distribution = distribution }
+        }
+        return any
+    }
+}

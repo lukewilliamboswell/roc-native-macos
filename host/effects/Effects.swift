@@ -85,8 +85,7 @@ extension Host {
 
     /// A worker's answer with handles minted for the page between batches.
     func answer(_ id: UInt32, record: [UInt8], handles: [UnsafeMutableRawPointer], last: Bool) {
-        guard !halted, !engine.dropped else { return }
-        apply(engine.files(node: EngineInstance.effectNode, handler: id, record: record, handles: handles))
+        apply { engine.files(node: EngineInstance.effectNode, handler: id, record: record, handles: handles) }
     }
 
     func serviceSpecStep(_ line: SpecSteps.Line) -> Performed? {

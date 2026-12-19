@@ -6,18 +6,34 @@ import AppKit
 /// The pointer, keys and lists as a spec's steps drive them (Spec.swift).
 extension Host {
     /// `moves` pointer moves along the line from (x0, y0) to (x1, y1), one
-    /// every `ms` milliseconds, as a steady hand would make (`v` is x0, y0,
-    /// x1, y1, moves, ms); `done` runs after the last.
-    func sweep(_ v: [Double], then done: @escaping () -> Void) {
+    /// every `ms` milliseconds (`v` is x0, y0, x1, y1, moves, ms).
+    /// After the last move or a reload, continue on the window's live host.
+    func sweep(_ v: [Double], then done: @escaping (Host) -> Void) {
         let moves = Int(v[4]), interval = v[5] / 1000, began = Bench.now()
+        let window = primaryWindow
+        func finish() {
+            // A reload requested by the last pointer turn can be waiting on
+            // the main queue. Resolve the owner after that reload can run.
+            DispatchQueue.main.async {
+                guard let owner = window.host, !owner.turnQueue.retired else { return }
+                done(owner)
+            }
+        }
         func move(_ i: Int) {
+            guard !turnQueue.retired, let owner = window.host,
+                  ObjectIdentifier(owner) == ObjectIdentifier(self) else {
+                finish()
+                return
+            }
             let t = moves == 1 ? 1 : Double(i) / Double(moves - 1)
-            pointer(at: windowPoint(NSPoint(x: v[0] + (v[2] - v[0]) * t, y: v[1] + (v[3] - v[1]) * t)))
-            if i + 1 < moves {
+            window.pointer(at: window.windowPoint(NSPoint(x: v[0] + (v[2] - v[0]) * t, y: v[1] + (v[3] - v[1]) * t)))
+            if turnQueue.retired {
+                finish()
+            } else if i + 1 < moves {
                 DispatchQueue.main.asyncAfter(deadline: .now() + interval) { move(i + 1) }
             } else {
                 say("sweep: \(moves) moves in \(Int((Bench.now() - began) * 1000)) ms (planned \(Int(Double(moves - 1) * interval * 1000)) ms)")
-                done()
+                finish()
             }
         }
         move(0)
@@ -40,8 +56,8 @@ extension Host {
             }
         }
         let code = Keymap.asciiLetter(name).map { "Key" + String(UnicodeScalar($0 - 0x20)) } ?? Keymap.asciiDigit(name).map { "Digit" + String(UnicodeScalar($0)) } ?? name
-        let prevented = deliverKey(down: true, key: name, code: code, flags: flags, target: nil, inText: false)
-        _ = deliverKey(down: false, key: name, code: code, flags: flags, target: nil, inText: false)
+        let prevented = deliverKey(down: true, key: name, code: code, flags: flags, target: nil, inText: false, in: primaryWindow)
+        _ = deliverKey(down: false, key: name, code: code, flags: flags, target: nil, inText: false, in: primaryWindow)
         return prevented
     }
 
@@ -51,13 +67,6 @@ extension Host {
     static func point(_ text: String) -> NSPoint? {
         let v = text.split(separator: ",").compactMap { Double(String($0)) }
         return v.count == 2 ? NSPoint(x: v[0], y: v[1]) : nil
-    }
-
-    /// A point of the content view, from its top-left corner, in window
-    /// coordinates.
-    func windowPoint(_ p: NSPoint) -> NSPoint {
-        guard let content = window.contentView else { return p }
-        return content.convert(NSPoint(x: p.x, y: content.isFlipped ? p.y : content.bounds.height - p.y), to: nil)
     }
 
     /// The first list's view, found without walking its rows.
@@ -76,6 +85,15 @@ extension Host {
         return found
     }
 
+}
+
+extension WindowHost {
+    /// A point of the content view, from its top-left corner, in window
+    /// coordinates.
+    func windowPoint(_ p: NSPoint) -> NSPoint {
+        guard let content = window.contentView else { return p }
+        return content.convert(NSPoint(x: p.x, y: content.isFlipped ? p.y : content.bounds.height - p.y), to: nil)
+    }
 }
 
 extension Node {

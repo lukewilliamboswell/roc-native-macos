@@ -56,19 +56,6 @@ extension HandleTable {
     }
 }
 
-typealias PageHandles = HandleTable
-
-/// The page instance's handles, offered every address it deallocates.
-@MainActor var pageHandles: PageHandles { pageHandleStorage }
-
-// The process owns this table. Off-actor code can inspect only its fixed
-// address range. Mutation and resource lookup use the main-actor accessor.
-nonisolated(unsafe) private let pageHandleStorage = PageHandles()
-
-func isPageHandle(_ address: UnsafeMutableRawPointer) -> Bool {
-    pageHandleStorage.contains(address)
-}
-
 // MARK: - Jobs off the main thread
 
 /// One read, digest or save in flight. The worker reads `isCancelled`
@@ -118,9 +105,12 @@ extension Host {
     /// (`change` or `drop`) at `target`: mint a handle for each file that
     /// fits, and send the file record and the handles as one turn.
     func deliverFiles(_ paths: [String], type: String, at target: Node) {
-        if applying {
+        switch directTurn() {
+        case .run: break
+        case .deferred:
             DispatchQueue.main.async { self.deliverFiles(paths, type: type, at: target) }
             return
+        default: return
         }
         let entries = paths.compactMap(fileEntry)
         guard !entries.isEmpty else { return }  // no files: no dispatch
@@ -140,7 +130,7 @@ extension Host {
         var head: [UInt8] = []
         Wire.putU32(&head, UInt32(boxes.count)); Wire.putU32(&head, UInt32(entries.count - boxes.count))
         trace("files \(type): \(boxes.count) minted, \(entries.count - boxes.count) refused, \(pageHandles.liveCount(of: .file)) live")
-        apply(engine.files(node: id, handler: handler, record: head + record, handles: boxes))
+        apply { engine.files(node: id, handler: handler, record: head + record, handles: boxes) }
     }
 
     /// A regular file's entry, or nil (a folder, or a file that cannot be read).
@@ -253,7 +243,7 @@ extension Host {
     /// Show the save panel for the next waiting save. A spec run never
     /// opens one: with `ROC_SAVE_DIR` it writes there, otherwise it skips.
     func nextSave() {
-        guard !files.saving, !files.saves.isEmpty else { return }
+        guard !turnQueue.retired, !files.saving, !files.saves.isEmpty else { return }
         let next = files.saves.removeFirst()
         switch Settings.current.saves {
         case .directory(let dir):
@@ -268,8 +258,9 @@ extension Host {
         files.saving = true
         let panel = NSSavePanel()
         panel.nameFieldStringValue = next.name
-        panel.beginSheetModal(for: window) { response in
+        panel.beginSheetModal(for: window(of: root).window) { response in
             self.files.saving = false
+            guard !self.turnQueue.retired else { return }
             if response == .OK, let path = (panel.url as NSURL?)?.path { self.write(next.entry, next.start, next.len, to: path) }
             self.nextSave()
         }
@@ -304,12 +295,12 @@ extension Host {
     /// Ask for files in an open panel, as a sheet on the window, and deliver
     /// the chosen ones as a `change` event.
     @objc func pickFiles(_ sender: NSButton) {
-        guard let n = byView[ObjectIdentifier(sender)] else { return }
+        guard !turnQueue.retired, let n = byView[ObjectIdentifier(sender)] else { return }
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = true
-        panel.beginSheetModal(for: window) { response in
+        panel.beginSheetModal(for: window(of: n).window) { response in
             guard response == .OK else { return }
             self.deliverFiles(panel.urls.compactMap { ($0 as NSURL).path }, type: "change", at: n)
         }

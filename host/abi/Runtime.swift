@@ -20,6 +20,50 @@ struct WorkerRuntimeHooks {
 // Zero-initialized storage. Written once on main, before workers can start.
 nonisolated(unsafe) var workerRuntimeHooks: WorkerRuntimeHooks?
 
+/// The active page is selected when it mounts. Stop leaves it selected
+/// through the final Roc call, and reload abandons it before selecting another.
+@MainActor private weak var livePage: Host?
+
+@MainActor func activatePage(_ host: Host) {
+    precondition(livePage == nil, "another page is still active")
+    livePage = host
+}
+
+@MainActor func deactivatePage(_ host: Host) {
+    if livePage === host { livePage = nil }
+}
+
+/// Workers can reject page addresses without reading a main-actor object.
+/// Register the address range for the whole storage lifetime, including
+/// while a callback still retains a retired host.
+private let pageHandleRanges = Mutex<[Int: Int]>([:])
+
+final class PageHandleRange {
+    // Keeping the table alive ties deregistration to the allocation lifetime.
+    private let table: HandleTable
+    private let start: Int
+
+    init(_ table: HandleTable) {
+        self.table = table
+        start = Int(bitPattern: table.slots)
+        pageHandleRanges.withLock { $0[start] = table.slotBytes }
+    }
+
+    deinit {
+        pageHandleRanges.withLock { $0[start] = nil }
+    }
+}
+
+func isPageHandle(_ ptr: UnsafeMutableRawPointer) -> Bool {
+    let address = Int(bitPattern: ptr)
+    return pageHandleRanges.withLock { ranges in
+        ranges.contains { start, bytes in
+            let offset = address &- start
+            return offset >= 0 && offset < bytes
+        }
+    }
+}
+
 // MARK: - Runtime symbols Roc calls
 
 @_cdecl("roc_alloc")
@@ -65,7 +109,11 @@ public func rocDealloc(_ ptr: UnsafeMutableRawPointer?, _ alignment: Int) {
         // The C entry point is already on main. Carry the checked address
         // through the synchronous actor assertion as a Sendable value.
         let address = UInt(bitPattern: ptr)
-        if MainActor.assumeIsolated({ pageHandles.route(UnsafeMutableRawPointer(bitPattern: address)!) }) { return }
+        let routed = MainActor.assumeIsolated {
+            livePage?.pageHandles.route(UnsafeMutableRawPointer(bitPattern: address)!) == true
+        }
+        guard routed else { fatal("a handle from an inactive page was released") }
+        return
     }
     if Settings.countAllocations { MainActor.assumeIsolated { pageHeap.deallocations += 1 } }
     #if HOST_TEST
@@ -132,8 +180,11 @@ func fatal(_ message: String) -> Never {
     // A failing background task must not read or mutate the page's state.
     guard Thread.isMainThread else { exit(1) }
     let wasHalted = haltFlag.exchange(true, ordering: .relaxed)
-    if !wasHalted, Settings.current.alerts {
-        MainActor.assumeIsolated { showFatalAlert(message) }
+    if !wasHalted {
+        MainActor.assumeIsolated {
+            livePage?.turnQueue.retire()
+            if Settings.current.alerts { showFatalAlert(message) }
+        }
     }
     exit(1)
 }

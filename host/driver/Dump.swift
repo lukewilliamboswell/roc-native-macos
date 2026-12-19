@@ -9,10 +9,11 @@ enum DumpItem {
     case form(String)
 }
 
-extension Host {
+extension WindowHost {
     /// The window and its view tree, one node a line, as the tool reads it
     /// (cli/Spec.roc): `(window :width 360 :height 237 (vstack :views 1 …))`.
     func dumpWindow() -> [String] {
+        guard let root else { return [] }
         let size = window.contentView?.frame.size ?? .zero
         // A window too small for its content scrolls it: the content's own
         // size follows the window's, in whichever dimension it scrolls.
@@ -23,7 +24,7 @@ extension Host {
         tree(root, 1, &out)
         // The absolute path shown by a view can affect its natural size.
         // Preserve measurements for dumps whose size does not depend on it.
-        if let specSteps, out.contains(where: { specSteps.normalize($0) != $0 }) {
+        if let specSteps = host?.specSteps, out.contains(where: { specSteps.normalize($0) != $0 }) {
             out[0] = "(window :width _ :height _\(wider)\(taller)"
         }
         out[out.count - 1] += ")"
@@ -124,6 +125,9 @@ extension Host {
         return changed.joined()
     }
 
+}
+
+extension Host {
     /// A string, quoted with the escapes a spec reads.
     static func quote(_ s: String) -> String {
         SpecSteps.quote(s)

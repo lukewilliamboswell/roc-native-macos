@@ -70,6 +70,10 @@ enum HandleTableTests {
             }
         },
         Case("HandleTableTests.pageDeallocKeepsBatchFile") {
+            let host = HostSplitTests.makeHost()
+            activatePage(host)
+            defer { host.retire() }
+            let pageHandles = host.pageHandles
             let box = try require(pageHandles.mint(file, as: .file), "Failed to mint a page file.")
             let token = RocBoxU64.value(of: box)
             rocDealloc(RocBoxU64.allocation(of: box), RocBoxU64.alignment)
@@ -79,22 +83,13 @@ enum HandleTableTests {
             try check(pageHandles.batchFile(token) == nil, "The page batch path resolved a drained token.")
         },
         Case("HandleTableTests.pageDropDrainsFinalHandle") {
+            let host = HostSplitTests.makeHost()
+            defer { host.retire() }
+            let pageHandles = host.pageHandles
             let resource = ReleaseProbe()
             let box = try require(pageHandles.mint(resource, as: .testOnly), "Failed to mint a page resource.")
             let token = RocBoxU64.value(of: box)
-            var keys: [UInt8] = []
-            for tag: UInt8 in [2, 5, 6, 10, 11, 14] {
-                keys.append(tag)
-                let length: UInt32 = switch tag {
-                case 10: 2
-                case 14: 1
-                default: 4
-                }
-                Wire.putU32(&keys, length)
-                keys += Array(repeating: 0, count: Int(length))
-            }
-            var stub = EngineStubResults()
-            stub.keys = .ownedBytes(keys)
+            var stub = HostSplitTests.mountStub(state: box)
             defer { stub.keys.releaseBytes() }
             stub.`init` = InitForHost(cmds: .empty, state: box, work: .empty)
             stub.dropCall = { state, commands, work in
@@ -104,19 +99,18 @@ enum HandleTableTests {
                 rocDealloc(RocBoxU64.allocation(of: state), RocBoxU64.alignment)
             }
             roc_test_engine_set_results(stub)
-            let engine = EngineInstance()
-            _ = engine.mount()
+            host.start()
             try check(resource.calls == 0, "A mounted engine lost its state handle.")
-            engine.drop()
+            host.stop()
             let releasedAtDrop = resource.calls
             let pendingAfterDrop = pageHandles.drainReleased()
-            engine.drop()
-            var calls = [EngineStubCall](repeating: ROC_TEST_ASK, count: 4)
+            host.stop()
+            var calls = [EngineStubCall](repeating: ROC_TEST_ASK, count: 5)
             let count = roc_test_engine_calls(&calls, calls.count)
             try check(releasedAtDrop == 1 && pendingAfterDrop.isEmpty,
                       "Engine drop left a released handle waiting for another turn.")
             try check(resource.calls == 1 && pageHandles.held(token, as: .testOnly) == nil &&
-                      Array(calls.prefix(count)) == [ROC_TEST_KEYS, ROC_TEST_INIT, ROC_TEST_DROP],
+                      Array(calls.prefix(count)) == [ROC_TEST_VERSION, ROC_TEST_KEYS, ROC_TEST_INIT, ROC_TEST_DROP],
                       "Repeated teardown released the resource again or kept its token.")
         },
         Case("HandleTableTests.workerAnswerKeepsRetiredFileUntilDrain") {

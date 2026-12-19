@@ -6,7 +6,7 @@ import AppKit
 /// The screen a spec's window is on, the same on every Mac: room for
 /// 1440 x 840 points of content (a 1440 x 900 screen less its menu bar and
 /// the window's title bar), or what a `(screen-size W H)` step gave
-/// (Views.swift, `windowRoom`). It outlives a reload, as a screen would.
+/// (WindowHost.swift, `windowRoom`). It outlives a reload, as a screen would.
 @MainActor
 enum SpecScreen {
     static var room = NSSize(width: 1440, height: 840)
@@ -225,7 +225,7 @@ extension Host {
             while let c = cursor, c.listeners["hover"] == nil { cursor = c.parent }
             guard let target = cursor, let view = shownView(target) else { return .failed("\(Host.describe(Host.locator(f).0)) is not inside anything that listens for hover", nil) }
             let b = view.bounds
-            pointer(at: view.convert(NSPoint(x: b.origin.x + b.size.width / 2, y: b.origin.y + b.size.height / 2), to: nil))
+            window(of: target).pointer(at: view.convert(NSPoint(x: b.origin.x + b.size.width / 2, y: b.origin.y + b.size.height / 2), to: nil))
         case "choose":
             let arg = f.first ?? ""
             var controls: [Node] = []
@@ -275,21 +275,22 @@ extension Host {
             slid(s)
         case "move":
             guard f.count == 2, let x = Double(f[0]), let y = Double(f[1]) else { return .failed("move needs x and y", nil) }
-            pointer(at: windowPoint(NSPoint(x: x, y: y)))
+            let window = primaryWindow
+            window.pointer(at: window.windowPoint(NSPoint(x: x, y: y)))
         case "leave":
-            pointerLeft()
+            primaryWindow.pointerLeft()
         case "sweep":
             let v = f.compactMap { Double($0) }
             guard v.count == 6, v[4] >= 1 else { return .failed("sweep needs x0 y0 x1 y1 moves ms", nil) }
             guard let steps = specSteps else { return .failed("sweep outside a spec", nil) }
-            sweep(v) { self.run(spec: steps) }
+            sweep(v) { $0.run(spec: steps) }
             return .handedOver
         case "scroll":
             guard let box = firstList(), let k = Int(f.first ?? ""), k >= 0, k < max(box.table.numberOfRows, 1) else { return .failed("no list row \(f.first ?? "") to scroll to", nil) }
             bench?.begin(.scroll)
             bench?.engine(0)
             box.scroll(toRow: k)
-            window.contentView?.layoutSubtreeIfNeeded()
+            primaryWindow.window.contentView?.layoutSubtreeIfNeeded()
             bench?.end(self)
         case "phase":
             guard let bench else { return .failed("phase needs ROC_BENCH=1", nil) }
@@ -298,7 +299,7 @@ extension Host {
             guard let bench else { return .failed("stats needs ROC_BENCH=1", nil) }
             bench.report(self)
         case "window":
-            say("window \(window.windowNumber)")
+            say("window \(primaryWindow.window.windowNumber)")
         case "wait":
             return .wait(Double(f.first ?? "") ?? 0)
         case "reload":
@@ -308,7 +309,7 @@ extension Host {
         case "dump":
             // The window as an S-expression, a node a line (Dump.swift).
             emit("@\(line.k) obs")
-            for l in dumpWindow() { emit("|" + l) }
+            for l in primaryWindow.dumpWindow() { emit("|" + l) }
         case "tree":
             // The one node a locator finds, as an S-expression.
             let (parts, _) = Host.locator(f)
@@ -316,7 +317,7 @@ extension Host {
             emit("@\(line.k) obs")
             if found.nodes.count == 1 {
                 var out: [String] = []
-                tree(found.nodes[0], 0, &out)
+                window(of: found.nodes[0]).tree(found.nodes[0], 0, &out)
                 for l in out { emit("|" + l) }
             } else {
                 emit("|count \(found.nodes.count)")

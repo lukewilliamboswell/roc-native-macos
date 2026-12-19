@@ -18,7 +18,7 @@ import AppKit
 /// The window's content view: the one tracking area every hover comes from.
 @MainActor
 final class ContentView: NSView {
-    weak var host: Host?
+    weak var windowHost: WindowHost?
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -33,16 +33,16 @@ final class ContentView: NSView {
     // never by wherever the person's pointer happens to be.
     private var live: Bool { Settings.current.pointer == .live }
 
-    override func mouseMoved(with event: NSEvent) { if live { host?.pointer(at: event.locationInWindow, time: event.timestamp) } }
-    override func mouseEntered(with event: NSEvent) { if live { host?.pointer(at: event.locationInWindow, time: event.timestamp) } }
-    override func mouseExited(with event: NSEvent) { if live { host?.pointerLeft() } }
+    override func mouseMoved(with event: NSEvent) { if live { windowHost?.pointer(at: event.locationInWindow, time: event.timestamp) } }
+    override func mouseEntered(with event: NSEvent) { if live { windowHost?.pointer(at: event.locationInWindow, time: event.timestamp) } }
+    override func mouseExited(with event: NSEvent) { if live { windowHost?.pointerLeft() } }
 }
 
-extension Host {
+extension WindowHost {
     /// The pointer is at `point`, in window coordinates, moved by an event
     /// at `time` (`systemUptime`; a driven move is now).
     func pointer(at point: NSPoint, time: Double = Bench.now()) {
-        bench?.moved(time)
+        host?.bench?.moved(time)
         guard let content = window.contentView, let frame = content.superview else { return }
         let hit = content.hitTest(frame.convert(point, from: nil))
         hover(chain(under: hit), time: time)
@@ -57,7 +57,7 @@ extension Host {
         var cursor = view
         var node: Node?
         while let v = cursor, node == nil {
-            node = byView[ObjectIdentifier(v)]
+            node = host?.byView[ObjectIdentifier(v)]
             cursor = v.superview
         }
         var chain: [Node] = []
@@ -74,19 +74,23 @@ extension Host {
         var kept = 0
         while kept < hovered.count, kept < next.count, hovered[kept] === next[kept] { kept += 1 }
         if kept == hovered.count, kept == next.count { return }
-        var events: [(UInt32, UInt32, [UInt8])] = []
+        guard let host, !host.turnQueue.retired else { return }
+        var events: [QueuedEvent] = []
         func event(_ n: Node, _ word: String) {
-            guard let listener = n.listeners["hover"], let id = route(n) else { return }
-            events.append((id, listener.handler, Array(word.utf8)))
+            guard let listener = n.listeners["hover"], let id = host.route(n) else { return }
+            events.append(QueuedEvent(node: id, handler: listener.handler, payload: Array(word.utf8)))
         }
         var i = hovered.count
         while i > kept { i -= 1; event(hovered[i], "leave") }
         for j in kept..<next.count { event(next[j], "enter") }
         hovered = next
-        if !events.isEmpty { bench?.eventTime = time }
-        send(events, as: .hover)
+        if !events.isEmpty { host.bench?.eventTime = time }
+        host.send(events, as: .hover)
     }
 
+}
+
+extension Host {
     /// The node whose view shows `n` in its parent: `n`, or for a viewless
     /// `ui-hover`, its element child's (`nil` without one).
     func shownNode(_ n: Node) -> Node? {

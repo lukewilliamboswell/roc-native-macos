@@ -128,7 +128,7 @@ enum ServiceTableTests {
             batch.append(17)
             Wire.putStr(&batch, "Next command")
             host.apply(batch, layout: false)
-            try check(host.window.title == "Next command", "The next command did not start after the subscription operands.")
+            try check(host.primaryWindow.window.title == "Next command", "The next command did not start after the subscription operands.")
         },
         Case("ServiceTableTests.lifecycleOrder") {
             var events: [String] = []

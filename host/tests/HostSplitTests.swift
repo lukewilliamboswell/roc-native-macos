@@ -1,0 +1,275 @@
+import AppKit
+
+@MainActor
+enum HostSplitTests {
+    private final class ReleaseProbe: HeldResource {
+        private(set) var releases = 0
+        func released() { releases += 1 }
+    }
+
+    private final class SendDuringBatch: ServiceHandler {
+        let kinds: [UInt8] = [91]
+        private weak var host: Host?
+
+        init(_ host: Host) { self.host = host }
+
+        func start(id: UInt32, kind: UInt8, _ r: inout Reader) {
+            let event = HostSplitTests.fromBatch
+            host?.send(event.node, event.handler, event.payload)
+        }
+    }
+
+    private final class ResizeWindow: NSWindow {
+        var onResize: (() -> Void)?
+
+        override func setContentSize(_ size: NSSize) {
+            super.setContentSize(size)
+            let callback = onResize
+            onResize = nil
+            callback?()
+        }
+    }
+
+    private final class SweepProbe: NSView {
+        var moves = 0
+        var onHit: (() -> Void)?
+
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            moves += 1
+            onHit?()
+            return self
+        }
+    }
+
+    private static func observeSweep(_ host: Host) throws -> SweepProbe {
+        let content = try require(host.primaryWindow.window.contentView, "The window has no content view.")
+        let probe = SweepProbe(frame: content.bounds)
+        content.addSubview(probe)
+        return probe
+    }
+
+    private static func waitForSweep(_ completed: () -> Bool) {
+        let deadline = Date(timeIntervalSinceNow: 3)
+        while !completed(), Date() < deadline {
+            RunLoop.current.run(until: min(deadline, Date(timeIntervalSinceNow: 0.01)))
+        }
+    }
+
+    private static var events: [QueuedEvent] = []
+    private static let fromBatch = QueuedEvent(node: 7, handler: 3, payload: [44])
+    private static let fromLayout = QueuedEvent(node: 8, handler: 4, payload: [45])
+    private static let nextSend = QueuedEvent(node: 9, handler: 5, payload: [55])
+    private static let ack = QueuedEvent(node: UInt32.max, handler: 0, payload: [254])
+
+    static func makeHost(window: NSWindow? = nil, services: ServiceRegistry = ServiceRegistry()) -> Host {
+        _ = NSApplication.shared
+        let window = window ?? NSWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 200),
+                                       styleMask: [.titled], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        return Host(window: window, services: services)
+    }
+
+    private static func withMountCallback(in window: NSWindow? = nil, _ test: (Host) throws -> Void) throws {
+        // An ordinary native FX callback during mount, then STARTUP_ACK.
+        var stub = mountStub(batch: [0, 13, 1, 0, 0, 0, 91, 29])
+        stub.eventCall = { node, handler, payload in
+            MainActor.assumeIsolated {
+                HostSplitTests.events.append(QueuedEvent(node: node, handler: handler, payload: payload.bytes))
+            }
+            payload.releaseBytes()
+        }
+        defer {
+            stub.keys.releaseBytes()
+            stub.`init`.cmds.releaseBytes()
+            events.removeAll()
+        }
+        roc_test_engine_set_results(stub)
+        var services = ServiceRegistry()
+        services.register(SendDuringBatch.init)
+        let host = makeHost(window: window, services: services)
+        defer { host.stop() }
+        try test(host)
+    }
+
+    static func mountStub(batch: [UInt8] = [], state: RocBox? = UnsafeMutableRawPointer(bitPattern: 1)) -> EngineStubResults {
+        // The six required declaration sections, with no requested facts.
+        let keys: [UInt8] = [
+            2, 4, 0, 0, 0, 0, 0, 0, 0,
+            5, 4, 0, 0, 0, 0, 0, 0, 0,
+            6, 4, 0, 0, 0, 0, 0, 0, 0,
+            10, 2, 0, 0, 0, 0, 0,
+            11, 4, 0, 0, 0, 0, 0, 0, 0,
+            14, 1, 0, 0, 0, 0,
+        ]
+        var stub = EngineStubResults()
+        stub.keys = .ownedBytes(keys)
+        stub.version = 23
+        stub.`init` = InitForHost(cmds: .ownedBytes(batch), state: state, work: .empty)
+        stub.event = EventForHost(cmds: .empty, state: state, work: .empty)
+        return stub
+    }
+
+    static let cases = [
+        Case("HostSplitTests.mountBatchDumpsWindow") {
+            // Protocol 23: element 1 under the root, followed by its text.
+            var batch: [UInt8] = [0, 8]
+            for id: UInt32 in [1, 0, 0] { Wire.putU32(&batch, id) }
+            batch.append(0)
+            Wire.putStr(&batch, "")
+            Wire.putStr(&batch, "ui-text")
+            batch += [0, 12]
+            Wire.putU32(&batch, 1)
+            Wire.putStr(&batch, "Mounted from Roc")
+            let stub = mountStub(batch: batch)
+            defer {
+                stub.keys.releaseBytes()
+                stub.`init`.cmds.releaseBytes()
+            }
+            roc_test_engine_set_results(stub)
+            let host = makeHost()
+            defer { host.stop() }
+            host.start()
+            let owner = host.primaryWindow
+            try check(owner.root === host.root && host.window(of: host.node(1)) === owner,
+                      "The mounted node did not belong to its window.")
+            owner.window.setContentSize(NSSize(width: 480, height: 300))
+            owner.window.contentView?.layoutSubtreeIfNeeded()
+            let dump = owner.dumpWindow()
+            try check(dump == ["(window :width 480 :height 300", "  (vstack :views 1", "    (text \"Mounted from Roc\")))"],
+                      "The mounted window had this dump. \(dump)")
+        },
+        Case("HostSplitTests.reloadReattachesWithFreshHandles") {
+            let stub = mountStub(batch: [0, 29])
+            defer {
+                stub.keys.releaseBytes()
+                stub.`init`.cmds.releaseBytes()
+            }
+            roc_test_engine_set_results(stub)
+            let app = AppDelegate(spec: nil)
+            let old = makeHost()
+            app.host = old
+            old.start()
+            let owner = old.primaryWindow
+            let oldPage = owner.page
+            let oldContent = try require(owner.window.contentView as? ContentView, "The window has no content.")
+            let resource = ReleaseProbe()
+            for _ in 0..<64 {
+                _ = try require(old.pageHandles.mint(resource, as: .file), "Could not fill the old handle table.")
+            }
+            try check(old.pageHandles.free(of: .file) == 0, "The old handle table was not full.")
+            let fresh = try require(app.reload(), "The delegate did not reload the engine.")
+            defer { fresh.stop() }
+            try check(old.engine.dropped && old.turnQueue.retired && old.turnQueue.queued.isEmpty,
+                      "Reload left the old host running or queued.")
+            try check(oldContent.windowHost == nil && owner.host === fresh && owner.root === fresh.root &&
+                      fresh.primaryWindow === owner && owner.page !== oldPage &&
+                      owner.window.contentView !== oldContent,
+                      "Reload did not attach fresh views to the same window.")
+            try check(old.pageHandles !== fresh.pageHandles && fresh.pageHandles.free(of: .file) == 64 &&
+                      old.pageHandles.liveCount == 0 && resource.releases == 64,
+                      "Reload failed to release old resources and start with 64 free slots.")
+            let box = try require(fresh.pageHandles.mint(resource, as: .file), "The fresh page could not mint a handle.")
+            let token = RocBoxU64.value(of: box)
+            rocDealloc(RocBoxU64.allocation(of: box), RocBoxU64.alignment)
+            try check(fresh.pageHandles.drainReleased() == [token],
+                      "Roc's deallocator did not route to the fresh host.")
+            old.send(1, 1, [])
+            var calls = [EngineStubCall](repeating: ROC_TEST_ASK, count: 8)
+            let count = roc_test_engine_calls(&calls, calls.count)
+            try check(Array(calls.prefix(count)) == [ROC_TEST_VERSION, ROC_TEST_KEYS, ROC_TEST_INIT,
+                                                    ROC_TEST_VERSION, ROC_TEST_KEYS, ROC_TEST_INIT],
+                      "Reload ran the abandoned engine again.")
+        },
+        Case("HostSplitTests.mountCallbackAndAcknowledgementOrder") {
+            try withMountCallback { host in
+                host.start()
+                try check(events.isEmpty && host.turnQueue.queued == [ack, fromBatch],
+                          "Mount drained its direct turn or reordered its acknowledgment.")
+                host.send(nextSend.node, nextSend.handler, nextSend.payload)
+                try check(events == [nextSend, ack, fromBatch] && host.turnQueue.queued.isEmpty,
+                          "The next ordinary turn did not drain the mount acknowledgment and callback in order.")
+            }
+        },
+        Case("HostSplitTests.layoutCallbackRunsBeforeMountAcknowledgement") {
+            _ = NSApplication.shared
+            let window = ResizeWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 200),
+                                      styleMask: [.titled], backing: .buffered, defer: true)
+            try withMountCallback(in: window) { host in
+                window.onResize = { host.send(fromLayout.node, fromLayout.handler, fromLayout.payload) }
+                host.start()
+                try check(events == [fromLayout, fromBatch] && host.turnQueue.queued == [ack],
+                          "A synchronous layout callback did not run and drain before mount acknowledged.")
+                host.send(nextSend.node, nextSend.handler, nextSend.payload)
+                try check(events == [fromLayout, fromBatch, nextSend, ack] && host.turnQueue.queued.isEmpty,
+                          "The mount acknowledgment did not follow the next ordinary send.")
+            }
+        },
+        Case("HostSplitTests.sweepCompletesOnItsHost") {
+            let stub = mountStub()
+            defer { stub.keys.releaseBytes() }
+            roc_test_engine_set_results(stub)
+            let host = makeHost()
+            host.start()
+            defer { host.stop() }
+            let probe = try observeSweep(host)
+            var completions: [Host] = []
+            host.sweep([1, 1, 2, 2, 2, 1]) { completions.append($0) }
+            waitForSweep { !completions.isEmpty }
+            try check(probe.moves == 2 && completions.count == 1 && completions.first === host,
+                      "The sweep did not deliver both moves and complete once on its host.")
+        },
+        Case("HostSplitTests.reloadHandsOffSweepWithoutStaleMoves") {
+            let stub = mountStub()
+            defer { stub.keys.releaseBytes() }
+            roc_test_engine_set_results(stub)
+            let app = AppDelegate(spec: nil)
+            let old = makeHost()
+            app.host = old
+            old.start()
+            let oldProbe = try observeSweep(old)
+            var completions: [Host] = []
+            old.sweep([1, 1, 2, 2, 2, 1]) { completions.append($0) }
+            let fresh = try require(app.reload(), "The delegate did not reload the engine.")
+            defer { fresh.stop() }
+            let freshProbe = try observeSweep(fresh)
+            waitForSweep { !completions.isEmpty }
+            try check(oldProbe.moves == 1 && freshProbe.moves == 0 &&
+                      completions.count == 1 && completions.first === fresh,
+                      "Reload did not stop the old moves and hand off completion once to the fresh host.")
+        },
+        Case("HostSplitTests.sweepCompletesAfterReloadRequestedByLastMove") {
+            let stub = mountStub()
+            defer { stub.keys.releaseBytes() }
+            roc_test_engine_set_results(stub)
+            let app = AppDelegate(spec: nil)
+            let old = makeHost()
+            app.host = old
+            old.start()
+            defer { app.host?.stop() }
+            let probe = try observeSweep(old)
+            // A reload requested while an engine turn is active runs later
+            // on the main queue. Reproduce that order in the last hit test.
+            probe.onHit = { DispatchQueue.main.async { app.reloadEngine(nil) } }
+            var completions: [Host] = []
+            old.sweep([1, 1, 2, 2, 1, 1]) { completions.append($0) }
+            waitForSweep { !completions.isEmpty }
+            let fresh = try require(app.host, "The window has no host after the last move.")
+            try check(fresh !== old && probe.moves == 1 &&
+                      completions.count == 1 && completions.first === fresh,
+                      "The last move did not hand off completion once after the pending reload.")
+        },
+        Case("HostSplitTests.rejectsInactiveHandle", fatalMessage: "a handle from an inactive page was released") {
+            let stub = mountStub()
+            roc_test_engine_set_results(stub)
+            let app = AppDelegate(spec: nil)
+            let old = makeHost()
+            app.host = old
+            old.start()
+            let box = try require(old.pageHandles.mint(ReleaseProbe(), as: .file), "Could not mint the old handle.")
+            _ = try require(app.reload(), "The delegate did not reload the engine.")
+            withExtendedLifetime(old) {
+                rocDealloc(RocBoxU64.allocation(of: box), RocBoxU64.alignment)
+            }
+        },
+    ]
+}

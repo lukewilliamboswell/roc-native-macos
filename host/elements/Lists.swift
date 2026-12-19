@@ -282,7 +282,7 @@ final class ListBox: Box, NSTableViewDataSource, NSTableViewDelegate {
     }
 
     func tableViewSelectionDidChange(_ note: Notification) {
-        guard !quiet, !host.applying else { return }
+        guard !quiet, !host.turnQueue.applying else { return }
         let at = table.selectedRow
         guard at >= 0 else { return }
         if let n = node(at: at) {
