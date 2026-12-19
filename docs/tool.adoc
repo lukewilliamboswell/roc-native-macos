@@ -28,6 +28,23 @@ and `macos.json`:
 `<name>` is the app's directory. `roc macos.roc COMMAND --help` describes a
 command, and every failure is explained in a sentence.
 
+Pass `--platform PLATFORM` to `build`, `run`, `dev`, `test` (including
+`--check`), or `package` to use another platform for that command. Give
+an `https://` URL, an `http://localhost` bundle URL, or a path to a
+`platform/main.roc` file. Relative paths start at the directory where
+you run the tool. Roc requires any original local platform file to exist
+so it can resolve the source for `--replace-dep`. The tool reports the
+replacement on standard error.
+
+`init [DIR] --platform PLATFORM` writes the bundle URL or a path relative
+to the new `src/` directory into the scaffold's `src/main.roc`. It resolves
+existing symlinks when computing that reference. Roc requires the URL or
+path in the header to be a plain string literal and rejects unsupported
+control characters, including bidirectional controls. `ci package`
+and `ci release` refuse `--platform` so published apps use the platform
+declared in the app's header. See
+xref:develop.adoc#try-another-platform-or-compiler[Try another platform or compiler].
+
 Supply spec names without `.scm`. Test runs the named specs in the order
 given, running each once. With no names it selects every spec in the
 directory and skips demos. Choose at most one mode flag. `--update`

@@ -87,7 +87,7 @@ Package := [].{
 			"" => Archive.default_time
 			text => U64.from_str(text) ? |_| BadSourceDateEpoch(text)
 		}
-		built = App.make_bundle!({ fields: options.fields, how: options.how, profile: options.profile, config: options.config }, selection)?
+		built = App.make_bundle!({ fields: options.fields, how: options.how, profile: options.profile, config: options.config, override: options.override }, selection)?
 		completed = package_bundle!(built, selection, options, { here, choice, notary, password, seconds, rcodesign: environment.rcodesign })
 		Package.forget_secrets!()
 		App.clean_stage!(selection)

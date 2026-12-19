@@ -4,6 +4,7 @@ import cli.Stdout
 import App
 import Bundle
 import Meta
+import PlatformOverride
 import Workflow
 
 ## `init [DIR]`: create an app in `DIR` (by default, this directory): the
@@ -18,14 +19,14 @@ Init :: [].{
 	Step : { path : Str, contents : [Text(Str), Bytes(List(U8)), CopyOf(Str)] }
 
 	## Every file `init` writes into `dir`, for the app whose name is `name`.
-	## The app's root module names the release's platform.
-	plan : Str, Str -> List(Step)
-	plan = |dir, name| {
+	## The app's root module names the chosen platform.
+	plan : Str, Str, Str -> List(Step)
+	plan = |dir, name, reference| {
 		tool = if (dir == ".") [] else [{ path: "macos.roc", contents: CopyOf("macos.roc") }]
 		scaffold = Bundle.scaffold.map(
 			|file|
 				match file.contents {
-					Text(text) if file.path == App.nested_entry => { path: file.path, contents: Text(Init.with_platform(text, Bundle.platform_url)) }
+					Text(text) if file.path == App.nested_entry => { path: file.path, contents: Text(Init.with_platform(text, reference)) }
 					Text(text) => { path: file.path, contents: Text(text) }
 					Bytes(bytes) => { path: file.path, contents: Bytes(bytes) }
 				},
@@ -39,10 +40,11 @@ Init :: [].{
 
 	## Create the app, after checking that no file it writes already exists
 	## and, for a new directory, that there is a `macos.roc` here to copy.
-	run! : Str => Try({}, _)
-	run! = |dir| {
+	run! : { dir : Str, override : PlatformOverride.Choice } => Try({}, _)
+	run! = |{ dir, override }| {
 		location = if (dir == ".") Env.cwd!()?.display() else dir.drop_suffix("/")
-		steps = Init.plan(dir, App.app_name(App.last_part(location)))
+		reference = Init.platform_reference!(dir, override)?
+		steps = Init.plan(dir, App.app_name(App.last_part(location)), reference)
 		for step in steps {
 			target = Init.place(dir, step.path)
 			if Path.exists!(Path.utf8(target))? {
@@ -67,6 +69,23 @@ Init :: [].{
 		Stdout.line!(Init.summary(dir))?
 		Ok({})
 	}
+
+	## Roc requires a local header path relative to the module that names it.
+	platform_reference! : Str, PlatformOverride.Choice => Try(Str, _)
+	platform_reference! = |dir, override|
+		match override {
+			DefaultPlatform => Ok(Bundle.platform_url)
+			ReplacePlatform(value) => {
+				reference = if PlatformOverride.is_url(value) {
+					value
+				} else {
+					directory = resolve_path!(Path.absolute!(Path.utf8(Init.place(dir, "src")))?)?
+					target = resolve_path!(Path.absolute!(Path.utf8(value))?)?
+					PlatformOverride.relative_path(directory.display(), target.display(), App.path_style(directory)) ? |_| NoRelativePlatform(value)
+				}
+				if (PlatformOverride.can_declare(reference)) Ok(reference) else Err(InvalidPlatformSource(value))
+			}
+		}
 
 	## Where a file of the app goes when the app is created in `dir`.
 	place : Str, Str -> Str
@@ -114,6 +133,20 @@ Init :: [].{
 	}
 }
 
+## Resolve existing ancestors through the filesystem. The scaffold and
+## its src directory may not exist yet, so append their names afterwards.
+resolve_path! : Path.Path => Try(Path.Path, _)
+resolve_path! = |path|
+	match Path.canonicalize!(path) {
+		Ok(resolved) => Ok(resolved)
+		Err(PathErr(NotFound, _)) as missing =>
+			match (Path.parent(path), Path.filename(path)) {
+				(Ok(parent), Ok(name)) => resolve_path!(parent).map_ok(|resolved| resolved.join(name.display()))
+				_ => missing
+			}
+		Err(problem) => Err(problem)
+	}
+
 gitignore =
 	\\# Written by `roc macos.roc`: the build directory, the app and its zip,
 	\\# and roc-star's corpus and reports.
@@ -137,8 +170,8 @@ expect {
 ## Every plan writes the app in src/, its logic package, suites, icon,
 ## specs and the `.gitignore`.
 expect {
-	new = Init.plan("my-app", "my-app").map(|step| step.path)
-	here = Init.plan(".", "my-app").map(|step| step.path)
+	new = Init.plan("my-app", "my-app", Bundle.platform_url).map(|step| step.path)
+	here = Init.plan(".", "my-app", Bundle.platform_url).map(|step| step.path)
 	new.first() == Ok("macos.roc")
 		and new.drop_first(1) == here
 		and ["src/main.roc", "logic/main.roc", "tests/star/correctness.roc", "tests/star/perf.roc", "assets/icon.png", ".gitignore", "macos.json", ".github/workflows/release.yml"].all(|path| here.contains(path))
@@ -148,7 +181,7 @@ expect {
 ## The app's root module names the release's platform; the suites keep
 ## roc-star's, and the icon is written as the bytes it is.
 expect {
-	steps = Init.plan(".", "my-app")
+	steps = Init.plan(".", "my-app", Bundle.platform_url)
 	contents = |path| steps.keep_if(|step| step.path == path).first().map_ok(|step| step.contents)
 	root = match contents("src/main.roc") {
 		Ok(Text(text)) => text.contains("pf: platform \"${Bundle.platform_url}\"")
@@ -167,14 +200,14 @@ expect {
 
 ## The starter metadata names the app.
 expect {
-	starter = Init.plan(".", "my-app").keep_if(|step| step.path == "macos.json").first().map_ok(|step| step.contents)
+	starter = Init.plan(".", "my-app", Bundle.platform_url).keep_if(|step| step.path == "macos.json").first().map_ok(|step| step.contents)
 	starter == Ok(Text(Meta.starter("my-app"))) and Meta.starter("my-app").contains("\"id\": \"com.example.my-app\"")
 }
 
 expect [Init.place("my-app/", "main.roc"), Init.place(".", "tests/specs/a.scm")] == ["my-app/main.roc", "tests/specs/a.scm"]
 
 ## The generated checkout and release scaffolds both remove manual tags.
-expect Init.plan(".", "example").all(
+expect Init.plan(".", "example", Bundle.platform_url).all(
 	|step|
 		match step.contents {
 			Text(text) if step.path.ends_with(".roc") => !text.contains("# tag::") and !text.contains("# end::")

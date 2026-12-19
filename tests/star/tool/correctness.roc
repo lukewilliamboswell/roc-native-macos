@@ -7,10 +7,11 @@ import star.Fuzz
 import star.Star
 import tool.Command
 import tool.Meta
+import tool.PlatformOverride
 import tool.Universal
 import tool.Variant
 
-target = Star.suite([command_arguments, test_arguments, metadata_text, metadata_inputs, merge_programs, variant_names, variant_plans, variant_paths])
+target = Star.suite([command_arguments, test_arguments, metadata_text, metadata_inputs, merge_programs, variant_names, variant_plans, variant_paths, platform_replacements])
 
 ## Exercise both arbitrary argument vectors and arbitrary tails of known commands and options.
 command_arguments = Fuzz.target_with({
@@ -98,7 +99,7 @@ selects_specs = |{ order, choices }| {
 	second = Command.parse(["test"].concat(names.take_first(1)).concat(reordered).concat(names.drop_first(1)))
 	match first {
 		Ok(Test(chosen)) =>
-			first == second and chosen == { mode, profile, names: unique, specs: "tests/live", expects: SkipExpects, config: DefaultVariant } and Command.select_specs(chosen.names, known) == (if (!unknown.is_empty()) Err(UnknownSpecs({ unknown, known })) else Ok(if (unique.is_empty()) known else unique))
+			first == second and chosen == { mode, profile, names: unique, specs: "tests/live", expects: SkipExpects, config: DefaultVariant, override: DefaultPlatform } and Command.select_specs(chosen.names, known) == (if (!unknown.is_empty()) Err(UnknownSpecs({ unknown, known })) else Ok(if (unique.is_empty()) known else unique))
 		_ => Bool.False
 	}
 }
@@ -324,5 +325,35 @@ variant_paths = Fuzz.target_with({
 		Fuzz.example({ name: "escape", revision: "1", make: || ["nested/../../x"] }),
 		Fuzz.example({ name: "absolute", revision: "1", make: || ["/outside"] }),
 		Fuzz.example({ name: "regular", revision: "1", make: || ["nested/build.txt", "paths.txt"] }),
+	],
+})
+
+platform_replacements = Fuzz.target_with({
+	name: "platform-replacement",
+	generator: Fuzz.map2(Fuzz.str, Fuzz.str, |header, replacement| { header, replacement }),
+	test: |{ header, replacement }| {
+		new = if (replacement.is_empty()) "../candidate/main.roc" else replacement
+		choice = ReplacePlatform(new)
+		old = "old path/${Str.from_utf8_lossy(header.to_utf8().keep_if(|b| b >= 'a' and b <= 'z'))}/main.roc"
+		dependencies = "{\r\n pf: # platform \"ignored\"\r\n platform \"${old}\",\r\n pkg: \"../pkg.roc\",\r\n}"
+		plain = "app [main!] ${dependencies}"
+		constructors = "app [main, Color.*] ${dependencies}\nColor := [Red, Blue]"
+		invalid = plain.replace_each(old, "control\u(000B)/main.roc")
+		actual = PlatformOverride.args({ header, override: choice })
+		expected = PlatformOverride.source(header).map_ok(|declared| ["--replace-dep", declared, new])
+		if actual == expected
+			and [plain, constructors].all(|valid| PlatformOverride.args({ header: valid, override: choice }) == Ok(["--replace-dep", old, new]))
+			and [plain.drop_suffix("}"), invalid].all(|malformed| PlatformOverride.args({ header: malformed, override: choice }) == Err(NoPlatformInHeader)) {
+			Fuzz.keep
+		} else {
+			crash "Platform replacement did not preserve the declared source or reject a truncated header"
+		}
+	},
+	show: Str.inspect,
+	examples: [
+		Fuzz.example({ name: "empty", revision: "1", make: || { header: "", replacement: "" } }),
+		Fuzz.example({ name: "multiline-url", revision: "1", make: || { header: "app [main!] {\n pf: platform \"https://example.com/from.tar.zst\"\n}", replacement: "http://localhost:8787/to.tar.zst" } }),
+		Fuzz.example({ name: "comment-and-string", revision: "1", make: || { header: "# app [main] { pf: platform \"not it\" }\napp [main] { pkg: \"platform ./not-it.roc\" }", replacement: "../with spaces/main.roc" } }),
+		Fuzz.example({ name: "truncated", revision: "1", make: || { header: "app [main] { pf: platform \"../missing", replacement: "../platform/main.roc" } }),
 	],
 })

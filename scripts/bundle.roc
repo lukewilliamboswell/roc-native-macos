@@ -49,8 +49,10 @@ import src/SpecRun
 ## specs, through the tool, checks that its bundle holds the assets
 ## and an icon made from `assets/icon.png`, and runs a case on the program
 ## inside the bundle, which must find its images in `Contents/Resources`.
-## Last, it runs that case under `roc macos.roc dev`, whose bare program
-## must find them in `assets/` of the app's directory.
+## It also builds the unchanged Counter against the served bundle with
+## `--platform`. Last, it runs the assets case under `roc macos.roc dev`
+## with a relative local replacement, where the bare program must find
+## its images in `assets/` of the app's directory.
 ##
 ## The package compiler is the `roc` on PATH.
 main! : List(OsStr) => Try({}, _)
@@ -133,7 +135,7 @@ consumer_test! = |root, out, bundle| {
 		.spawn!()?
 	result = match served!(server) {
 		Ok(port) =>
-			match first_steps!(root, dir, "http://localhost:${port.to_str()}") {
+			match first_steps!(root, dir, "http://localhost:${port.to_str()}", bundle) {
 				Ok({}) =>
 					match package_app!(dir) {
 						Ok({}) => assets_app!(root, dir, "http://localhost:${port.to_str()}/${bundle}")
@@ -147,7 +149,7 @@ consumer_test! = |root, out, bundle| {
 	server.close!() ?? {}
 	match result {
 		Ok({}) => {
-			note!("bundle: macos.roc created, built, tested and packaged the starter app, and built, tested and ran under dev ${Bundle.assets_fixture} with its assets, against the served bundle")
+			note!("bundle: macos.roc created, built, tested and packaged the starter app, built unchanged Counter against the served bundle, and built, tested and ran under dev ${Bundle.assets_fixture} with its assets")
 			Ok({})
 		}
 		Err(problem) => {
@@ -168,8 +170,8 @@ served! = |server|
 
 ## `roc macos.roc init my-app`, then the portable check, `build`, both test profiles and `star --check`
 ## with the tool and the platform fetched from `base_url`.
-first_steps! : Str, Str, Str => Try({}, Str)
-first_steps! = |root, dir, base_url| {
+first_steps! : Str, Str, Str, Str => Try({}, Str)
+first_steps! = |root, dir, base_url, bundle| {
 	served_dir = "${dir}/served"
 	cache = "${dir}/cache"
 	step!(Cmd.new("roc-stable").args(["${root}/scripts/release.roc", "--", "tool", Bundle.test_version, served_dir, "--base-url", base_url].map(OsStr.from_str)), "scripts/release.roc -- tool ${Bundle.test_version} build/bundle-test/served --base-url ${base_url}") ? |_| "the macos.roc tool could not be made"
@@ -180,7 +182,42 @@ first_steps! = |root, dir, base_url| {
 		shown = "roc macos.roc ${Str.join_with(args, " ")}${if (cwd.is_empty()) "" else " (in ${cwd}/)"}"
 		step!(Cmd.new("roc").args(["macos.roc"].concat(args).map(OsStr.from_str)).cwd(Path.utf8(if (cwd.is_empty()) dir else "${dir}/${cwd}")).env("XDG_CACHE_HOME", OsStr.from_str(cache)), shown) ? |_| "${shown} failed against the bundle"
 	}
-	alternate_specs!(dir, cache)
+	alternate_specs!(dir, cache)?
+	counter_override!(root, dir, "${base_url}/${bundle}")
+}
+
+## Counter's local declaration resolves to this deliberately broken
+## platform. A successful build proves Roc loaded the served replacement.
+counter_override! : Str, Str, Str => Try({}, Str)
+counter_override! = |root, dir, url| {
+	tree = "${dir}/counter-consumer"
+	app_dir = "${tree}/examples/counter"
+	entry = Path.utf8("${app_dir}/src/main.roc")
+	cache = "${dir}/cache"
+	for sub in ["examples/counter/src", "platform"] {
+		Path.create_all!(Path.utf8("${tree}/${sub}")) ? |_| "could not create Counter's ${sub} directory"
+	}
+	source = Path.utf8("${root}/examples/counter/src/main.roc")
+	Path.copy!(source, entry) ? |_| "could not copy Counter's source"
+	Path.write_utf8!(Path.utf8("${tree}/platform/main.roc"), "This is not Counter's platform.") ? |_| "could not create the original platform for Counter"
+	shown = "roc macos.roc build --platform ${url} (in counter/)"
+	note!("RUN ${shown}")
+	result = Cmd.new("roc")
+		.args(["${dir}/macos.roc", "build", "--platform", url].map(OsStr.from_str))
+		.cwd(Path.utf8(app_dir))
+		.env("XDG_CACHE_HOME", OsStr.from_str(cache))
+		.run!() ? |_| "${shown} could not start"
+	stderr = Str.from_utf8_lossy(result.stderr_bytes)
+	if result.status != Exited(0) or !(stderr.starts_with("Using replacement platform \"${url}\".")) {
+		return Err("${shown} did not build and report the replacement:\n${stderr}\n${Str.from_utf8_lossy(result.stdout_bytes)}")
+	}
+	original = Path.read_bytes!(source) ? |_| "could not read the original Counter source"
+	after = Path.read_bytes!(entry) ? |_| "could not read Counter's built source"
+	if original != after {
+		return Err("${shown} changed Counter's src/main.roc")
+	}
+	note!(stderr.split_on("\n").first() ?? "")
+	Ok({})
 }
 
 ## Run a single spec out of a separate directory while keeping the app's cwd.
@@ -341,7 +378,7 @@ assets_app! = |root, dir, url| {
 	note!("RUN ${name}.app/Contents/MacOS/${name} with ${spec}")
 	passes!({ program: "${app_dir}/${name}.app/Contents/MacOS/${name}", dir: app_dir, spec, update: Bool.False, bounds: Judged, metrics: Bool.False, args: [], env: [] }, "${name}.app's own program")?
 	# Give only the app's inner Roc invocation the host argument. The
-	# published tool still receives exactly `macos.roc dev`.
+	# published tool receives a local path relative to the app directory.
 	shim_dir = "${app_dir}/.macos/spec-launcher"
 	shim = "${shim_dir}/roc"
 	compiler = Cmd.new("sh").args(["-c", "command -v roc"]).capture!() ? |error| "could not find Roc for the dev check: ${Str.inspect(error)}"
@@ -351,10 +388,13 @@ assets_app! = |root, dir, url| {
 		\\#!/bin/sh
 		\\case "$*" in
 		\\  'macos.roc dev --spec .')
-		\\    exec "$SPEC_TEST_ROC" macos.roc dev ;;
-		\\  '../src/main.roc')
+		\\    exec "$SPEC_TEST_ROC" macos.roc dev --platform ../../bundle-stage/main.roc ;;
+		\\  '--replace-dep '*)
 		\\    case "$PWD" in */.macos) ;; *) exit 2 ;; esac
 		\\    test "$ROC_ASSETS" = ../assets || exit 2
+		\\    test "$#" = 4 && test "$2" = "$SPEC_TEST_PLATFORM" && test "$4" = ../src/main.roc || exit 2
+		\\    case "$3" in /*) ;; *) exit 2 ;; esac
+		\\    test "$3" -ef "$SPEC_TEST_REPLACEMENT" || exit 2
 		\\    exec "$SPEC_TEST_ROC" "$@" --spec . ;;
 		\\  *)
 		\\    printf 'Unexpected dev test arguments: %s\n' "$*" >&2
@@ -372,7 +412,7 @@ assets_app! = |root, dir, url| {
 			bounds: Judged,
 			metrics: Bool.False,
 			args: ["macos.roc", "dev"],
-			env: [("XDG_CACHE_HOME", cache), ("PATH", "${shim_dir}:${path}"), ("SPEC_TEST_ROC", compiler.trim())],
+			env: [("XDG_CACHE_HOME", cache), ("PATH", "${shim_dir}:${path}"), ("SPEC_TEST_ROC", compiler.trim()), ("SPEC_TEST_PLATFORM", url), ("SPEC_TEST_REPLACEMENT", "${root}/build/bundle-stage/main.roc")],
 		},
 		"roc macos.roc dev (in ${name}/)",
 	)

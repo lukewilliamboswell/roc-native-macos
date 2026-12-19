@@ -1,19 +1,20 @@
 import BuildProfile
 import Meta
+import PlatformOverride
 import Variant
 
 ## The command line accepted by `macos.roc` and its error messages.
 Command := [].{
 
 	## What the user asked for.
-	Request : [Help, CommandHelp(Str), Init(Str), Build(Built), Run(Built), Dev, Test(Tested), Star(StarOptions), Package(PackageOptions), CiPackage(Built), CiRelease]
+	Request : [Help, CommandHelp(Str), Init({ dir : Str, override : PlatformOverride.Choice }), Build(Built), Run(Built), Dev(PlatformOverride.Choice), Test(Tested), Star(StarOptions), Package(PackageOptions), CiPackage(Built), CiRelease]
 
 	## What `build`, `run` and `ci package` were asked for: the metadata
 	## flags, the build profile and the target (universal or one Mac).
-	Built : { fields : Meta.Fields, how : BuildMode, profile : BuildProfile.Profile, config : Variant.Option }
+	Built : { fields : Meta.Fields, how : BuildMode, profile : BuildProfile.Profile, config : Variant.Option, override : PlatformOverride.Choice }
 
 	## How to run the specs and which build to run them against.
-	Tested : { mode : TestMode, specs : Str, names : List(Str), expects : [RunExpects, SkipExpects], profile : BuildProfile.Profile, config : Variant.Option }
+	Tested : { mode : TestMode, specs : Str, names : List(Str), expects : [RunExpects, SkipExpects], profile : BuildProfile.Profile, config : Variant.Option, override : PlatformOverride.Choice }
 
 	## How to handle the selected specs.
 	TestMode : [Judge, Update, Measure, Parse]
@@ -33,7 +34,7 @@ Command := [].{
 	mac_targets = ["arm64mac", "x64mac"]
 
 	## The metadata and signing flags for package.
-	PackageOptions : { fields : Meta.Fields, sign : Bool, notarize : Bool, how : BuildMode, profile : BuildProfile.Profile, config : Variant.Option }
+	PackageOptions : { fields : Meta.Fields, sign : Bool, notarize : Bool, how : BuildMode, profile : BuildProfile.Profile, config : Variant.Option, override : PlatformOverride.Choice }
 
 	## The choice of roc-star runner.
 	StarMode : [Campaign({ seed : U64, runs : U64 }), Explore({ seconds : U64 }), Examples, Growth]
@@ -45,7 +46,7 @@ Command := [].{
 	StarError : [UnknownFlag(Str), MissingTimeValue, InvalidTimeValue(Str), ConflictingModes({ first : Str, second : Str }), TargetsNotAllowedForGrowth]
 
 	## Errors in the arguments to macos.roc.
-	ParseError : [UnknownCommand(Str), UnexpectedArguments({ command : Str, extra : List(Str) }), UnknownTarget(Str), StarProblem(StarError), TestProblem(TestError), UnknownProfile(Str), MissingProfileValue, DuplicateProfile, MissingConfigValue, DuplicateConfig]
+	ParseError : [UnknownCommand(Str), UnexpectedArguments({ command : Str, extra : List(Str) }), UnknownTarget(Str), StarProblem(StarError), TestProblem(TestError), UnknownProfile(Str), MissingProfileValue, DuplicateProfile, MissingConfigValue, DuplicateConfig, InvalidPlatform, DuplicatePlatform]
 
 	## The command the arguments name.
 	parse : List(Str) -> Try(Request, ParseError)
@@ -54,20 +55,63 @@ Command := [].{
 			[] => Ok(Help)
 			["help", ..] | ["--help", ..] | ["-h", ..] => Ok(Help)
 			[command, "--help"] | [command, "-h"] if Command.commands.contains(command) => Ok(CommandHelp(command))
-			["init"] => Ok(Init("."))
-			["init", dir] if !dir.starts_with("-") => Ok(Init(dir))
-			["build", .. as rest] => Command.build_options("build", rest, Speed).map_ok(|{ fields, how, profile, config, .. }| Build({ fields, how, profile, config }))
-			["run", .. as rest] => Command.build_options("run", rest, Dev).map_ok(|{ fields, how, profile, config, .. }| Run({ fields, how, profile, config }))
+			["init", .. as rest] => Command.init_options(rest, "", DefaultPlatform, rest)
+			["build", .. as rest] => Command.build_options("build", rest, Speed).map_ok(|{ fields, how, profile, config, override, .. }| Build({ fields, how, profile, config, override }))
+			["run", .. as rest] => Command.build_options("run", rest, Dev).map_ok(|{ fields, how, profile, config, override, .. }| Run({ fields, how, profile, config, override }))
 			["package", .. as rest] => Command.build_options("package", rest, Speed).map_ok(|chosen| Package(chosen))
-			["ci", "package", .. as rest] => Command.build_options("ci package", rest, Speed).map_ok(|{ fields, how, profile, config, .. }| CiPackage({ fields, how, profile, config }))
+			["ci", "package", .. as extra] if extra.contains("--platform") => Err(UnexpectedArguments({ command: "ci package", extra }))
+			["ci", "package", .. as rest] => Command.build_options("ci package", rest, Speed).map_ok(|{ fields, how, profile, config, override, .. }| CiPackage({ fields, how, profile, config, override }))
 			["ci", "release"] => Ok(CiRelease)
-			["ci", "release", .. as extra] if extra.contains("--profile") => Err(UnexpectedArguments({ command: "ci release", extra }))
-			["dev"] => Ok(Dev)
+			["ci", "release", .. as extra] if extra.contains("--profile") or extra.contains("--platform") => Err(UnexpectedArguments({ command: "ci release", extra }))
+			["dev"] => Ok(Dev(DefaultPlatform))
+			["dev", "--platform", .. as rest] => Command.dev_options(rest, DefaultPlatform)
 			["test", .. as rest] => Command.parse_test_args(rest).map_ok(|chosen| Test(chosen))
 			["star", .. as extra] if extra.contains("--profile") => Err(UnexpectedArguments({ command: "star", extra }))
 			["star", .. as rest] => Command.parse_star(rest).map_ok(|chosen| Star(chosen)).map_err(|problem| StarProblem(problem))
 			[command, .. as extra] if Command.commands.contains(command) => Err(UnexpectedArguments({ command, extra }))
 			[command, ..] => Err(UnknownCommand(command))
+		}
+
+	platform_override : Request -> PlatformOverride.Choice
+	platform_override = |request|
+		match request {
+			Init({ override, .. }) => override
+			Build({ override, .. }) | Run({ override, .. }) | Package({ override, .. }) | Test({ override, .. }) => override
+			Dev(override) => override
+			_ => DefaultPlatform
+		}
+
+	init_options : List(Str), Str, PlatformOverride.Choice, List(Str) -> Try(Request, ParseError)
+	init_options = |args, dir, override, original|
+		match args {
+			[] => Ok(Init({ dir: if (dir.is_empty()) "." else dir, override }))
+			["--platform", .. as rest] => {
+				{ override: chosen, remaining } = Command.platform_option(rest, override)?
+				Command.init_options(remaining, dir, chosen, original)
+			}
+			[value, .. as rest] if dir.is_empty() and !value.is_empty() and !value.starts_with("-") => Command.init_options(rest, value, override, original)
+			_ => Err(UnexpectedArguments({ command: "init", extra: original }))
+		}
+
+	dev_options : List(Str), PlatformOverride.Choice -> Try(Request, ParseError)
+	dev_options = |args, previous| {
+		{ override, remaining } = Command.platform_option(args, previous)?
+		match remaining {
+			[] => Ok(Dev(override))
+			["--platform", .. as rest] => Command.dev_options(rest, override)
+			extra => Err(UnexpectedArguments({ command: "dev", extra }))
+		}
+	}
+
+	platform_option : List(Str), PlatformOverride.Choice -> Try({ override : PlatformOverride.Choice, remaining : List(Str) }, ParseError)
+	platform_option = |args, previous|
+		if previous != DefaultPlatform {
+			Err(DuplicatePlatform)
+		} else {
+			match args {
+				[value, .. as remaining] if !value.trim().is_empty() and !value.starts_with("--") => Ok({ override: ReplacePlatform(value), remaining })
+				_ => Err(InvalidPlatform)
+			}
 		}
 
 	## Consume the value of a profile option at its position in the command line.
@@ -114,6 +158,10 @@ Command := [].{
 			["--profile", .. as rest] => {
 				{ profile, remaining } = Command.profile_option(rest, chosen)?
 				Command.test_options(remaining, { ..found, profile }, Ok(profile), has_specs)
+			}
+			["--platform", .. as rest] => {
+				{ override, remaining } = Command.platform_option(rest, found.override)?
+				Command.test_options(remaining, { ..found, override }, chosen, has_specs)
 			}
 			["--config", .. as rest] => {
 				{ config, remaining } = Command.config_option(rest, found.config)?
@@ -175,6 +223,10 @@ Command := [].{
 			["--profile", .. as tail] => {
 				{ profile, remaining } = Command.profile_option(tail, chosen)?
 				Command.options(command, remaining, { ..found, profile }, Ok(profile))
+			}
+			["--platform", .. as rest] => {
+				{ override, remaining } = Command.platform_option(rest, found.override)?
+				Command.options(command, remaining, { ..found, override }, chosen)
 			}
 			["--config", .. as rest] => {
 				{ config, remaining } = Command.config_option(rest, found.config)?
@@ -264,12 +316,12 @@ Command := [].{
 	synopsis : Str -> Str
 	synopsis = |command|
 		match command {
-			"init" => "Use it as `roc macos.roc init [DIR]`."
-			"dev" => "Use it as `roc macos.roc dev`, with no arguments; `roc macos.roc dev --help` describes it."
-			"build" | "run" => "Use it as `roc macos.roc ${command} [--target arm64mac|x64mac] [--profile dev|size|speed] [METADATA FLAGS]`; `roc macos.roc ${command} --help` lists the flags."
-			"package" => "Use it as `roc macos.roc package [--sign] [--notarize] [--target arm64mac|x64mac] [--profile dev|size|speed] [METADATA FLAGS]`; `roc macos.roc package --help` lists the flags."
+			"init" => "Use it as `roc macos.roc init [DIR] [--platform PLATFORM]`."
+			"dev" => "Use it as `roc macos.roc dev [--platform PLATFORM]`; `roc macos.roc dev --help` describes it."
+			"build" | "run" => "Use it as `roc macos.roc ${command} [--platform PLATFORM] [--target arm64mac|x64mac] [--profile dev|size|speed] [METADATA FLAGS]`; `roc macos.roc ${command} --help` lists the flags."
+			"package" => "Use it as `roc macos.roc package [--platform PLATFORM] [--sign] [--notarize] [--target arm64mac|x64mac] [--profile dev|size|speed] [METADATA FLAGS]`; `roc macos.roc package --help` lists the flags."
 			"ci" | "ci package" => "Use it as `roc macos.roc ci package [--target arm64mac|x64mac] [--profile dev|size|speed] [METADATA FLAGS]` or `roc macos.roc ci release`; ci decides how to sign from the secrets that are set. `roc macos.roc ci --help` describes them."
-			"test" => "Use it as `roc macos.roc test [--update | --check | --metrics] [--profile dev|size|speed] [--specs DIR] [--skip-expects] [NAME...]`."
+			"test" => "Use it as `roc macos.roc test [--platform PLATFORM] [--update | --check | --metrics] [--profile dev|size|speed] [--specs DIR] [--skip-expects] [NAME...]`."
 			"star" => "Use it as `roc macos.roc star [--check | --time SECONDS] [TARGET...]` or `roc macos.roc star --growth`."
 			_ => "`roc macos.roc help` describes it."
 		}
@@ -301,6 +353,10 @@ Command := [].{
 	explain = |problem|
 		match problem {
 			UnknownCommand(command) => { code: 2, text: "There is no command ${Command.quote(command)}. The commands are init, build, run, dev, test, star, package and ci; `roc macos.roc help` describes them." }
+			UnexpectedArguments({ command, extra }) if ["ci package", "ci release"].contains(command) and extra.contains("--platform") =>
+				{ code: 2, text: "`roc macos.roc ${command}` refuses `--platform` so released apps use the platform declared in src/main.roc." }
+			InvalidPlatform => { code: 2, text: "`--platform` needs a bundle URL or a path to platform/main.roc." }
+			DuplicatePlatform => { code: 2, text: "Use `--platform` only once per command." }
 			UnexpectedArguments({ command, extra }) if ["init", "dev", "star", "ci release"].contains(command) and extra.contains("--profile") =>
 				{ code: 2, text: "`roc macos.roc ${command}` does not accept `--profile`." }
 			UnexpectedArguments({ command, extra }) => { code: 2, text: "${command} does not take ${Str.join_with(extra.map(Command.quote), " ")}. ${Command.synopsis(command)}" }
@@ -345,6 +401,9 @@ Command := [].{
 			NoRepository => { code: 1, text: "ci release needs GITHUB_REPOSITORY, the owner/name of the repository whose release it adds to, which GitHub Actions sets." }
 			GhMissing => { code: 1, text: "ci release uploads with GitHub's gh, which is not on PATH: install it (GitHub's runners have it)." }
 			LinkInBundle(path) => { code: 1, text: "${path} is a symbolic link, which package does not zip: copy the file it names into assets/ instead." }
+			NoPlatformInHeader => { code: 1, text: "Declare a platform in the app header of src/main.roc to use `--platform`." }
+			InvalidPlatformSource(value) => { code: 1, text: "Roc requires a plain platform URL or path without escapes, interpolation or unsupported control characters, so init cannot write ${Command.quote(value)}." }
+			NoRelativePlatform(path) => { code: 1, text: "The platform ${Command.quote(path)} cannot be written as a relative path from the new app's src directory." }
 			NoMainRoc => { code: 1, text: "There is no src/main.roc here, so there is no app to build. Run this from your app's directory, or create an app with `roc macos.roc init my-app`." }
 			ExpectsFailed(entry) => { code: 1, text: "roc test ${entry} failed, so the specs did not run: its report is above. Fix the expect, or the code it checks, and run test again." }
 			NoStarSuite(path) => { code: 1, text: "There is no ${path} here, so star has no suite to run." }
@@ -418,16 +477,16 @@ Command := [].{
 
 ## No flags given.
 nothing : Command.PackageOptions
-nothing = { fields: Meta.none, sign: Bool.False, notarize: Bool.False, how: Universal, profile: Speed, config: DefaultVariant }
+nothing = { fields: Meta.none, sign: Bool.False, notarize: Bool.False, how: Universal, profile: Speed, config: DefaultVariant, override: DefaultPlatform }
 
 ## The usual test runs every spec after the app's expects.
 default_test : Command.Tested
-default_test = { mode: Judge, specs: "tests/specs", names: [], expects: RunExpects, profile: Dev, config: DefaultVariant }
+default_test = { mode: Judge, specs: "tests/specs", names: [], expects: RunExpects, profile: Dev, config: DefaultVariant, override: DefaultPlatform }
 
 ## Each command line names its command, with the defaults filled in.
 expect {
 	actual = [[], ["help"], ["init"], ["init", "my-app"], ["build"], ["run", "--id", "org.me.app", "--name", "My App"], ["dev"], ["test"], ["test", "--update"]].map(Command.parse)
-	expected = [Ok(Help), Ok(Help), Ok(Init(".")), Ok(Init("my-app")), Ok(Build({ fields: Meta.none, how: Universal, profile: Speed, config: DefaultVariant })), Ok(Run({ fields: { ..Meta.none, id: "org.me.app", name: "My App" }, how: Universal, profile: Dev, config: DefaultVariant })), Ok(Dev), Ok(Test(default_test)), Ok(Test({ ..default_test, mode: Update }))]
+	expected = [Ok(Help), Ok(Help), Ok(Init({ dir: ".", override: DefaultPlatform })), Ok(Init({ dir: "my-app", override: DefaultPlatform })), Ok(Build({ fields: Meta.none, how: Universal, profile: Speed, config: DefaultVariant, override: DefaultPlatform })), Ok(Run({ fields: { ..Meta.none, id: "org.me.app", name: "My App" }, how: Universal, profile: Dev, config: DefaultVariant, override: DefaultPlatform })), Ok(Dev(DefaultPlatform)), Ok(Test(default_test)), Ok(Test({ ..default_test, mode: Update }))]
 	actual == expected
 }
 
@@ -448,10 +507,10 @@ expect {
 expect {
 	actual = [["build", "--target", "x64mac"], ["run", "--target", "arm64mac", "--version", "1.2.0"], ["package", "--sign", "--target", "x64mac"], ["ci", "package", "--target", "arm64mac"], ["build", "--target", "x64v1mac"], ["build", "--target"], ["test", "--target", "x64mac"]].map(Command.parse)
 	expected = [
-		Ok(Build({ fields: Meta.none, how: Native("x64mac"), profile: Speed, config: DefaultVariant })),
-		Ok(Run({ fields: { ..Meta.none, version: "1.2.0" }, how: Native("arm64mac"), profile: Dev, config: DefaultVariant })),
+		Ok(Build({ fields: Meta.none, how: Native("x64mac"), profile: Speed, config: DefaultVariant, override: DefaultPlatform })),
+		Ok(Run({ fields: { ..Meta.none, version: "1.2.0" }, how: Native("arm64mac"), profile: Dev, config: DefaultVariant, override: DefaultPlatform })),
 		Ok(Package({ ..nothing, sign: Bool.True, how: Native("x64mac") })),
-		Ok(CiPackage({ fields: Meta.none, how: Native("arm64mac"), profile: Speed, config: DefaultVariant })),
+		Ok(CiPackage({ fields: Meta.none, how: Native("arm64mac"), profile: Speed, config: DefaultVariant, override: DefaultPlatform })),
 		Err(UnknownTarget("x64v1mac")),
 		Err(UnexpectedArguments({ command: "build", extra: ["--target"] })),
 		Err(TestProblem(UnknownFlag("--target"))),
@@ -562,8 +621,8 @@ expect {
 expect {
 	actual = [["ci", "package"], ["ci", "package", "--version", "1.0.0-beta.1"], ["ci", "release"], ["ci", "package", "--sign"], ["ci", "release", "--draft"], ["ci"]].map(Command.parse)
 	expected = [
-		Ok(CiPackage({ fields: Meta.none, how: Universal, profile: Speed, config: DefaultVariant })),
-		Ok(CiPackage({ fields: { ..Meta.none, version: "1.0.0-beta.1" }, how: Universal, profile: Speed, config: DefaultVariant })),
+		Ok(CiPackage({ fields: Meta.none, how: Universal, profile: Speed, config: DefaultVariant, override: DefaultPlatform })),
+		Ok(CiPackage({ fields: { ..Meta.none, version: "1.0.0-beta.1" }, how: Universal, profile: Speed, config: DefaultVariant, override: DefaultPlatform })),
 		Ok(CiRelease),
 		Err(UnexpectedArguments({ command: "ci package", extra: ["--sign"] })),
 		Err(UnexpectedArguments({ command: "ci", extra: ["release", "--draft"] })),
@@ -600,10 +659,10 @@ expect {
 		["test", "--metrics", "--profile", "size"],
 	].map(Command.parse)
 	expected = [
-		Ok(Build({ fields: Meta.none, how: Native("arm64mac"), profile: Dev, config: DefaultVariant })),
-		Ok(Run({ fields: { ..Meta.none, name: "Example" }, how: Universal, profile: Speed, config: DefaultVariant })),
+		Ok(Build({ fields: Meta.none, how: Native("arm64mac"), profile: Dev, config: DefaultVariant, override: DefaultPlatform })),
+		Ok(Run({ fields: { ..Meta.none, name: "Example" }, how: Universal, profile: Speed, config: DefaultVariant, override: DefaultPlatform })),
 		Ok(Package({ ..nothing, fields: { ..Meta.none, version: "1.2.0" }, sign: Bool.True, profile: Size })),
-		Ok(CiPackage({ fields: { ..Meta.none, version: "1.2.0" }, how: Universal, profile: Dev, config: DefaultVariant })),
+		Ok(CiPackage({ fields: { ..Meta.none, version: "1.2.0" }, how: Universal, profile: Dev, config: DefaultVariant, override: DefaultPlatform })),
 		Ok(Test({ ..default_test, profile: Speed, mode: Update })),
 		Ok(Test({ ..default_test, profile: Size, mode: Measure })),
 	]
@@ -715,7 +774,7 @@ expect {
 
 ## Config names keep their positions alongside profiles, flags and spec names.
 expect {
-	build = { fields: Meta.none, how: Native("arm64mac"), profile: Size, config: ConfigName("staging") }
+	build = { fields: Meta.none, how: Native("arm64mac"), profile: Size, config: ConfigName("staging"), override: DefaultPlatform }
 	Command.parse(["build", "--config", "staging", "--profile", "size", "--target", "arm64mac"]) == Ok(Build(build))
 		and Command.parse(["run", "--target", "arm64mac", "--profile", "size", "--config", "staging"]) == Ok(Run(build))
 		and Command.parse(["package", "--config", "staging", "--sign", "--target", "arm64mac", "--profile", "size"]) == Ok(Package({ ..nothing, how: build.how, profile: build.profile, config: build.config, sign: Bool.True }))
@@ -725,4 +784,31 @@ expect {
 		and Command.parse(["build", "--config", "--"]) == Ok(Build({ ..build, how: Universal, profile: Speed, config: ConfigName("--") }))
 		and Command.parse(["build", "--config"]) == Err(MissingConfigValue)
 		and Command.parse(["test", "--config", "dev", "one", "--config", "release"]) == Err(DuplicateConfig)
+}
+
+expect {
+	value = "../candidate/platform/main.roc"
+	override = ReplacePlatform(value)
+	options = ["--platform", value]
+	build = { fields: Meta.none, how: Universal, profile: Speed, config: DefaultVariant, override }
+	Command.parse(["build"].concat(options)) == Ok(Build(build))
+		and Command.parse(["run"].concat(options)) == Ok(Run({ ..build, profile: Dev }))
+		and Command.parse(["dev"].concat(options)) == Ok(Dev(override))
+		and Command.parse(["test", "--check", "--config", "dev"].concat(options)) == Ok(Test({ ..default_test, mode: Parse, override, config: ConfigName("dev") }))
+		and Command.parse(["package"].concat(options)) == Ok(Package({ ..nothing, override }))
+		and Command.parse(["init"].concat(options).append("new-app")) == Ok(Init({ dir: "new-app", override }))
+		and Command.parse(["init", "new-app"].concat(options)) == Ok(Init({ dir: "new-app", override }))
+		and ["build", "run", "dev", "test", "package", "init"].all(
+			|cmd| Command.parse([cmd, "--platform", ""]) == Err(InvalidPlatform)
+				and Command.parse([cmd, "--platform"]) == Err(InvalidPlatform)
+				and Command.parse([cmd].concat(options).concat(options)) == Err(DuplicatePlatform),
+		)
+		and ["package", "release"].all(
+			|cmd| {
+				args = ["ci", cmd].concat(options)
+				problem = UnexpectedArguments({ command: "ci ${cmd}", extra: options })
+				Command.parse(args) == Err(problem)
+					and Command.explain(problem) == { code: 2, text: "`roc macos.roc ci ${cmd}` refuses `--platform` so released apps use the platform declared in src/main.roc." }
+			},
+		)
 }

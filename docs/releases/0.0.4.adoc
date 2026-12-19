@@ -62,6 +62,10 @@ allocation bounds.
 A development reload no longer uses up file-handle slots.
 `config/<variant>/` and `--config` select values at build time.
 
+`--platform PLATFORM` on `build`, `run`, `dev`, `test` and `package`
+uses another platform for that invocation. On `init`, it writes the
+specified platform into the new app's header.
+
 == For contributors
 
 Building the platform from source needs Zig 0.17.1.

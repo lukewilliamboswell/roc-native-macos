@@ -251,7 +251,8 @@ tool! = |update| {
 		}
 	}
 	$problems = $problems.concat(run!("roc", ["test", "cli/main.roc"])?)
-	Ok($problems.concat(run!("python3", ["tests/tool/variants.py"])?))
+	$problems = $problems.concat(run!("python3", ["tests/tool/variants.py"])?)
+	Ok($problems.concat(run!("python3", ["tests/tool/platform_override.py"])?))
 }
 
 ## Every spec in examples, bench harnesses, fixture apps and matrix fixtures parses, with

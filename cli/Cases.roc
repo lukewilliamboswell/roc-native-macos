@@ -18,7 +18,9 @@ Cases := [].{
 	run! = |chosen| {
 		selection = VariantFiles.select!(TestCmd, chosen.config)?
 		if chosen.mode == Parse {
-			return check!(App.entry!()?, chosen.specs, chosen.names, chosen.expects, selection)
+			entry = App.entry!()?
+			replacements = App.replacement_args!(entry, chosen.override)?
+			return check!(entry, chosen.specs, chosen.names, chosen.expects, replacements, selection)
 		}
 		App.prepare_stage!(selection)?
 		result = Cases.run_selected!(chosen, selection)
@@ -27,7 +29,7 @@ Cases := [].{
 	}
 
 	run_selected! : Command.Tested, VariantFiles.Selection => Try({}, _)
-	run_selected! = |{ mode, specs, names, expects, profile, .. }, selection| {
+	run_selected! = |{ mode, specs, names, expects, profile, override, .. }, selection| {
 		entry = App.entry!()?
 		paths = select!(specs, names)?
 		# Refuse the whole named selection before running expects or rewriting any files.
@@ -46,6 +48,7 @@ Cases := [].{
 		if !Cmd.check_available!("roc") {
 			return Err(RocMissing)
 		}
+		replacements = App.replacement_args!(entry, override)?
 		update = mode == Update
 		metrics = mode == Measure
 		profile_name = BuildProfile.name(profile)
@@ -57,14 +60,14 @@ Cases := [].{
 			Stdout.line!("To lower allocation bounds, rerun this update with `--profile speed` and the same spec names and directory.")?
 		}
 		if expects == RunExpects {
-			test_expects!(entry, WarningsFail, selection)?
+			test_expects!(entry, WarningsFail, replacements, selection)?
 		}
 		target = match App.system(System.target!()) {
 			Mac(own) => own
 			Other(system) => return Err(NotAMac({ command: "test", system, bundle: "" }))
 		}
 		# The specs run this Mac's own program: one build, not two.
-		{ program, .. } = App.compile!({ how: Native(target), profile }, selection)?
+		{ program, .. } = App.compile!(entry, { how: Native(target), profile }, replacements, selection)?
 		root = Env.cwd!()?.display()
 		total = $cases.len()
 		rewrite = if update {
@@ -119,8 +122,8 @@ Cases := [].{
 }
 
 ## Check the app in stages that need only Roc and the app's files.
-check! : Str, Str, List(Str), [RunExpects, SkipExpects], VariantFiles.Selection => Try({}, _)
-check! = |entry, specs, names, expects, selection| {
+check! : Str, Str, List(Str), [RunExpects, SkipExpects], List(Str), VariantFiles.Selection => Try({}, _)
+check! = |entry, specs, names, expects, replacements, selection| {
 	if !Cmd.check_available!("roc") {
 		return Err(RocMissing)
 	}
@@ -129,14 +132,14 @@ check! = |entry, specs, names, expects, selection| {
 			Source => {
 				Stdout.line!("Checking the app's source: roc check ${entry}")?
 				VariantFiles.verify!(selection)?
-				result = Cmd.new("roc").args(["check", entry].map(OsStr.from_str)).inherit_stdio().run!()
+				result = Cmd.new("roc").args(["check", entry].concat(replacements).map(OsStr.from_str)).inherit_stdio().run!()
 				VariantFiles.verify!(selection)?
 				checked = result?
 				if !roc_passed(checked.status, WarningsPass) {
 					return Err(CheckFailed(entry))
 				}
 			}
-			Expects => test_expects!(entry, WarningsPass, selection)?
+			Expects => test_expects!(entry, WarningsPass, replacements, selection)?
 			AppInputs => {
 				Stdout.line!("Checking macos.json and the app icon.")?
 				_ = App.validate_app_inputs!()?
@@ -165,11 +168,11 @@ roc_passed : Cmd.ExitStatus, [WarningsFail, WarningsPass] -> Bool
 roc_passed = |status, warnings| status == Exited(0) or (warnings == WarningsPass and status == Exited(2))
 
 ## Run the app's expects with the compiler's report on the terminal.
-test_expects! : Str, [WarningsFail, WarningsPass], VariantFiles.Selection => Try({}, _)
-test_expects! = |entry, warnings, selection| {
+test_expects! : Str, [WarningsFail, WarningsPass], List(Str), VariantFiles.Selection => Try({}, _)
+test_expects! = |entry, warnings, replacements, selection| {
 	Stdout.line!("Running the expect tests: roc test ${entry}")?
 	VariantFiles.verify!(selection)?
-	result = Cmd.new("roc").args(["test", entry].map(OsStr.from_str)).inherit_stdio().run!()
+	result = Cmd.new("roc").args(["test", entry].concat(replacements).map(OsStr.from_str)).inherit_stdio().run!()
 	VariantFiles.verify!(selection)?
 	tested = result?
 	if !roc_passed(tested.status, warnings) {

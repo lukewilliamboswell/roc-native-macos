@@ -33,16 +33,24 @@ build`, `roc macos.roc test` (the starter's `expect`s and specs)
 and `roc macos.roc star --check` (its roc-star examples) in
 `build/bundle-test/my-app/`, and packages it twice. It also builds and tests
 the `tests/apps/assets` fixture through the tool and runs its spec under
-`roc macos.roc dev`. The `bundle` stage of `check` does the same with
-`--prebuilt`. The empty cache means basic-cli and the platform's own
+`roc macos.roc dev` with a local replacement. It builds Counter against
+the served bundle with `--platform`, checks the tool's replacement line,
+and verifies that Counter's source is byte-identical after building. The
+`bundle` stage of `check` does the same with `--prebuilt`. The empty cache means basic-cli and the platform's own
 dependency (roc-parser) are downloaded from GitHub on every run.
 
 To build an app outside the checkout against a local bundle, serve
-`build/platform` and name the localhost URL in the app's header. The bundle's
-name is its content hash, so the URL changes whenever the bundle does. An app can also name a checkout's platform by a relative
-path, `platform "../roc-native-macos/platform/main.roc"`, once
-`blueprint run build -- --platform` has built its native inputs; Roc rejects an
-absolute platform path.
+`build/platform` and pass `--platform http://localhost:PORT/<hash>.tar.zst`
+to `roc macos.roc build`. The bundle's name is its content hash, so the
+URL changes whenever the bundle does. For a local checkout, pass
+`--platform ../roc-native-macos/platform/main.roc` once
+`blueprint run build -- --platform` has built its native inputs. The tool
+passes the header's declared URL or local path as the source to replace.
+It resolves the original local path from the app's `src/` directory and
+collapses `.` and `..` before looking up the file, matching Roc's header
+resolution. It resolves local replacements from the app's directory
+using filesystem path semantics, including symlinks. It passes both paths
+to Roc as absolute paths so `dev` can run from `.macos/`.
 
 A release publishes the bundle under
 `releases/download/<version>/<hash>.tar.zst`; see

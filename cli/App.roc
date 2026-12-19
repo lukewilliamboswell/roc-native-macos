@@ -9,6 +9,7 @@ import BuildProfile
 import Command
 import Icon
 import Meta
+import PlatformOverride
 import Universal
 import VariantFiles
 
@@ -44,6 +45,41 @@ App := [].{
 	entry_of : Bool -> Try(Str, [NoMainRoc])
 	entry_of = |exists| if (exists) Ok(App.nested_entry) else Err(NoMainRoc)
 
+	platform_source : Str -> Try(Str, [NoPlatformInHeader])
+	platform_source = PlatformOverride.source
+
+	replace_args : { header : Str, override : PlatformOverride.Choice } -> Try(List(Str), [NoPlatformInHeader])
+	replace_args = PlatformOverride.args
+
+	## Roc normalizes a declared path before matching it against OLD. A NEW
+	## path keeps its filesystem meaning, including any symlink before `..`.
+	## Resolve both before dev changes cwd.
+	replacement_args! : Str, PlatformOverride.Choice => Try(List(Str), _)
+	replacement_args! = |entry, override|
+		match override {
+			DefaultPlatform => Ok([])
+			ReplacePlatform(replacement) => {
+				path = Path.utf8(entry)
+				header = Path.read_utf8!(path)?
+				declared = App.platform_source(header)?
+				old = if PlatformOverride.is_url(declared) {
+					declared
+				} else {
+					parent = Path.parent(path) ? |_| NoPlatformInHeader
+					absolute = Path.absolute!(parent.join(declared))?
+					PlatformOverride.lexical_path(absolute.display(), App.path_style(absolute))
+				}
+				new = if (PlatformOverride.is_url(replacement)) replacement else Path.absolute!(Path.utf8(replacement))?.display()
+				Ok(["--replace-dep", old, new])
+			}
+		}
+
+	path_style : Path.Path -> PlatformOverride.PathStyle
+	path_style = |path| match Path.to_raw(path) {
+		WindowsU16s(_) => Windows
+		_ => Posix
+	}
+
 	## What Mac to build for and how Roc compiles it.
 	Build : { how : Command.BuildMode, profile : BuildProfile.Profile }
 
@@ -68,9 +104,8 @@ App := [].{
 	## Build the staged program from the app's root module: for
 	## this Mac's own target (`Native`), which `test` runs, or for every Mac
 	## (`Universal`), which `build` and `run` put in `<name>.app`.
-	compile! : Build, VariantFiles.Selection => Try({ name : Str, program : Str }, _)
-	compile! = |{ how, profile }, selection| {
-		entry = App.entry!()?
+	compile! : Str, Build, List(Str), VariantFiles.Selection => Try({ name : Str, program : Str }, _)
+	compile! = |entry, { how, profile }, replacements, selection| {
 		if !Cmd.check_available!("roc") {
 			return Err(RocMissing)
 		}
@@ -84,12 +119,12 @@ App := [].{
 			Path.delete!(Path.utf8(program))?
 		}
 		match how {
-			Native(target) => App.build_for!(entry, target, program, profile, selection)?
+			Native(target) => App.build_for!(entry, target, program, profile, replacements, selection)?
 			Universal => {
 				var $slices = []
 				for target in Command.mac_targets {
 					thin = "${stage_dir}/${name}-${target}"
-					App.build_for!(entry, target, thin, profile, selection)?
+					App.build_for!(entry, target, thin, profile, replacements, selection)?
 					$slices = $slices.append(thin)
 				}
 				var $bytes = []
@@ -109,11 +144,11 @@ App := [].{
 	}
 
 	## Compile the app's root module for one target with the selected profile.
-	build_for! : Str, Str, Str, BuildProfile.Profile, VariantFiles.Selection => Try({}, _)
-	build_for! = |entry, target, program, profile, selection| {
+	build_for! : Str, Str, Str, BuildProfile.Profile, List(Str), VariantFiles.Selection => Try({}, _)
+	build_for! = |entry, target, program, profile, replacements, selection| {
 		flags = BuildProfile.flags(profile)
 		Stdout.line!("Building ${entry} for ${target} (${BuildProfile.name(profile)}: ${Str.join_with(flags, " ")})...")?
-		args = ["build", entry, "--target=${target}", "--output=${program}"].concat(flags)
+		args = ["build", entry, "--target=${target}", "--output=${program}"].concat(flags).concat(replacements)
 		VariantFiles.verify!(selection)?
 		built = Cmd.new("roc").args(args.map(OsStr.from_str)).inherit_stdio().run!()
 		VariantFiles.verify!(selection)?
@@ -243,8 +278,10 @@ App := [].{
 	}
 
 	bundle! : Command.Built, { fields : Meta.Fields, icon : Icon.Checked }, VariantFiles.Selection => Try(Bundle, _)
-	bundle! = |{ fields: flags, how, profile, .. }, { fields, icon }, selection| {
-		{ name, program } = App.compile!({ how, profile }, selection)?
+	bundle! = |{ fields: flags, how, profile, override, .. }, { fields, icon }, selection| {
+		entry = App.entry!()?
+		replacements = App.replacement_args!(entry, override)?
+		{ name, program } = App.compile!(entry, { how, profile }, replacements, selection)?
 		meta = Meta.resolve(Meta.over(flags, fields), name)
 		bundle = "${Meta.bundle_name(meta.name)}.app"
 		path = if (selection == NoSelection) bundle else "${App.stage(selection)}/${bundle}"
@@ -331,8 +368,8 @@ App := [].{
 	## the new code in, for Command-R (*Reload*) to remount. The bare program
 	## finds the app's `assets/`; `macos.json` and the icon belong to the
 	## `.app`, which this does not make.
-	dev! : () => Try({}, _)
-	dev! = || {
+	dev! : PlatformOverride.Choice => Try({}, _)
+	dev! = |override| {
 		entry = App.entry!()?
 		match App.system(System.target!()) {
 			Mac(_) => {}
@@ -341,13 +378,14 @@ App := [].{
 		if !Cmd.check_available!("roc") {
 			return Err(RocMissing)
 		}
+		replacements = App.replacement_args!(entry, override)?
 		selection = VariantFiles.select!(DevCmd, DefaultVariant)?
 		if selection != NoSelection {
 			Stderr.line!("Restart dev after changing config files.")?
 		}
 		Path.create_all!(Path.utf8(App.work))?
 		Stdout.line!("Running ${entry} with `roc ${entry}`: it rebuilds when you save, and Command-R in the app shows the new code.")?
-		dev = App.dev_run(entry, Env.var_str!(OsStr.from_str("ROC_ASSETS")).is_ok())
+		dev = App.dev_run(entry, Env.var_str!(OsStr.from_str("ROC_ASSETS")).is_ok(), replacements)
 		VariantFiles.verify!(selection)?
 		ran = Cmd.new("roc")
 			.args(dev.args.map(OsStr.from_str))
@@ -367,10 +405,10 @@ App := [].{
 	## for the list of files it watches) lands in `.macos/`, not in the
 	## app's directory. The app then looks for its images in `../assets`, the
 	## app's `assets/`, unless `ROC_ASSETS` already says where they are.
-	dev_run : Str, Bool -> { dir : Str, args : List(Str), env : List((Str, Str)) }
-	dev_run = |entry, assets_set| {
+	dev_run : Str, Bool, List(Str) -> { dir : Str, args : List(Str), env : List((Str, Str)) }
+	dev_run = |entry, assets_set, replacements| {
 		dir: App.work,
-		args: ["../${entry}"],
+		args: replacements.append("../${entry}"),
 		env: if (assets_set) [] else [("ROC_ASSETS", "../${App.assets}")],
 	}
 
@@ -564,4 +602,17 @@ expect {
 ## `dev` runs `roc ../src/main.roc` from `.macos/`, so Roc's `.zig-cache/`
 ## lands there, and points the app at its `assets/` unless `ROC_ASSETS` is
 ## set.
-expect [App.dev_run("src/main.roc", Bool.False), App.dev_run("src/main.roc", Bool.True)] == [{ dir: ".macos", args: ["../src/main.roc"], env: [("ROC_ASSETS", "../assets")] }, { dir: ".macos", args: ["../src/main.roc"], env: [] }]
+expect [App.dev_run("src/main.roc", Bool.False, []), App.dev_run("src/main.roc", Bool.True, [])] == [{ dir: ".macos", args: ["../src/main.roc"], env: [("ROC_ASSETS", "../assets")] }, { dir: ".macos", args: ["../src/main.roc"], env: [] }]
+
+## Preserve the declaration in the pure arguments and put compiler flags
+## before the app entry in dev, since arguments after it reach the app.
+expect {
+	header = "# platform \"ignore this\"\napp [main!] {\n pkg: \"../logic/main.roc\",\n ui: platform\n \"../current/main.roc\",\n}\n"
+	next = ReplacePlatform("/checkout/candidate/main.roc")
+	expected = ["--replace-dep", "../current/main.roc", "/checkout/candidate/main.roc"]
+	App.platform_source(header) == Ok("../current/main.roc")
+		and App.replace_args({ header, override: next }) == Ok(expected)
+		and App.replace_args({ header: "", override: DefaultPlatform }) == Ok([])
+		and App.replace_args({ header: "app [main!] { pkg: \"../logic/main.roc\" }", override: next }) == Err(NoPlatformInHeader)
+		and App.dev_run("src/main.roc", Bool.False, expected).args == expected.append("../src/main.roc")
+}

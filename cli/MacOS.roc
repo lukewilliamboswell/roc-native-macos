@@ -37,29 +37,7 @@ MacOS :: [].{
 		given = raw.map(OsStr.display)
 		args = if (given.first() == Ok("--")) given.drop_first(1) else given
 		outcome = match Command.parse(args) {
-			Ok(Help) => Stdout.line!(MacOS.usage)
-			Ok(CommandHelp(command)) => Stdout.line!(MacOS.command_usage(command))
-			Ok(Init(dir)) => Init.run!(dir)
-			Ok(Build(chosen)) => match VariantFiles.select!(BuildCmd, chosen.config) {
-				Ok(selection) => App.build!(chosen, selection)
-				Err(problem) => Err(problem)
-			}
-			Ok(Run(chosen)) => match VariantFiles.select!(RunCmd, chosen.config) {
-				Ok(selection) => App.run!(chosen, selection)
-				Err(problem) => Err(problem)
-			}
-			Ok(Dev) => App.dev!()
-			Ok(Test(chosen)) => Cases.run!(chosen)
-			Ok(Star(chosen)) => Star.run!(chosen)
-			Ok(Package(chosen)) => match VariantFiles.select!(PackageCmd, chosen.config) {
-				Ok(selection) => Package.run!(chosen, Package.environment!(), selection).map_ok(|_| {})
-				Err(problem) => Err(problem)
-			}
-			Ok(CiPackage(chosen)) => match VariantFiles.select!(CiPackageCmd, chosen.config) {
-				Ok(selection) => Ci.package!(chosen, selection)
-				Err(problem) => Err(problem)
-			}
-			Ok(CiRelease) => Ci.release!()
+			Ok(request) => MacOS.execute!(request)
 			Err(problem) => Err(BadArguments(problem))
 		}
 		match outcome {
@@ -69,6 +47,39 @@ MacOS :: [].{
 				Stderr.line!(text) ?? {}
 				Err(Exit(code))
 			}
+		}
+	}
+
+	execute! : Command.Request => Try({}, _)
+	execute! = |request| {
+		match Command.platform_override(request) {
+			ReplacePlatform(value) => Stderr.line!("Using replacement platform ${Command.quote(value)}.")?
+			DefaultPlatform => {}
+		}
+		match request {
+			Help => Stdout.line!(MacOS.usage)
+			CommandHelp(command) => Stdout.line!(MacOS.command_usage(command))
+			Init(chosen) => Init.run!(chosen)
+			Build(chosen) => match VariantFiles.select!(BuildCmd, chosen.config) {
+				Ok(selection) => App.build!(chosen, selection)
+				Err(problem) => Err(problem)
+			}
+			Run(chosen) => match VariantFiles.select!(RunCmd, chosen.config) {
+				Ok(selection) => App.run!(chosen, selection)
+				Err(problem) => Err(problem)
+			}
+			Dev(override) => App.dev!(override)
+			Test(chosen) => Cases.run!(chosen)
+			Star(chosen) => Star.run!(chosen)
+			Package(chosen) => match VariantFiles.select!(PackageCmd, chosen.config) {
+				Ok(selection) => Package.run!(chosen, Package.environment!(), selection).map_ok(|_| {})
+				Err(problem) => Err(problem)
+			}
+			CiPackage(chosen) => match VariantFiles.select!(CiPackageCmd, chosen.config) {
+				Ok(selection) => Ci.package!(chosen, selection)
+				Err(problem) => Err(problem)
+			}
+			CiRelease => Ci.release!()
 		}
 	}
 
@@ -88,6 +99,7 @@ MacOS :: [].{
 		\\  roc macos.roc ci release       Attach dist/*.zip to the pushed tag's GitHub release.
 		\\
 		\\build, run, test, package and ci package take --profile dev|size|speed and --config NAME.
+		\\init, build, run, dev, test and package take --platform PLATFORM.
 		\\
 		\\<name> is the app's directory, which holds src/main.roc. The app's metadata
 		\\is in macos.json there: its name, bundle identifier (by default
@@ -111,7 +123,7 @@ MacOS :: [].{
 			"init" =>
 				\\Create an app to build on: a music player with its tests.
 				\\
-				\\Usage: roc macos.roc init [DIR]
+				\\Usage: roc macos.roc init [DIR] [--platform PLATFORM]
 				\\
 				\\DIR defaults to the current directory. init writes the app in src/ (its
 				\\store, window, widgets and a worker), its business logic as a package of
@@ -122,11 +134,12 @@ MacOS :: [].{
 				\\identifier and version), .gitignore, and .github/workflows/release.yml,
 				\\which packages the app on GitHub when you push a tag such as v1.0.0. It
 				\\never overwrites a file. Keep macos.roc in the directory you run init
-				\\from; a new app gets a copy.
+				\\from; a new app gets a copy. --platform writes a bundle URL or local platform
+				\\path into the new src/main.roc.
 			"build" =>
 				\\Build the app as <name>.app, where <name> is the app's directory.
 				\\
-				\\Usage: roc macos.roc build [--target arm64mac|x64mac] [--profile dev|size|speed] [--config NAME] [METADATA FLAGS]
+				\\Usage: roc macos.roc build [--platform PLATFORM] [--target arm64mac|x64mac] [--profile dev|size|speed] [--config NAME] [METADATA FLAGS]
 				\\
 				\\Run from the app's directory, containing src/main.roc. It works
 				\\on macOS, Linux and Windows alike: the platform carries everything the link
@@ -148,7 +161,7 @@ MacOS :: [].{
 			"run" =>
 				\\Build the app and start it, with its output in this terminal.
 				\\
-				\\Usage: roc macos.roc run [--target arm64mac|x64mac] [--profile dev|size|speed] [--config NAME] [METADATA FLAGS]
+				\\Usage: roc macos.roc run [--platform PLATFORM] [--target arm64mac|x64mac] [--profile dev|size|speed] [--config NAME] [METADATA FLAGS]
 				\\
 				\\Run from the app's directory, on a Mac. It builds <name>.app
 				\\as build does, then runs the program inside it, so dbg
@@ -158,7 +171,7 @@ MacOS :: [].{
 			"dev" =>
 				\\Start the app with hot reloading, with its output in this terminal.
 				\\
-				\\Usage: roc macos.roc dev
+				\\Usage: roc macos.roc dev [--platform PLATFORM]
 				\\
 				\\Run from the app's directory, on a Mac. It runs
 				\\`roc src/main.roc`, from .macos/:
@@ -178,7 +191,7 @@ MacOS :: [].{
 			"package" =>
 				\\Build the app, sign it, and zip it as dist/<name>-<version>.zip, to share.
 				\\
-				\\Usage: roc macos.roc package [--sign] [--notarize] [--target arm64mac|x64mac]
+				\\Usage: roc macos.roc package [--platform PLATFORM] [--sign] [--notarize] [--target arm64mac|x64mac]
 				\\                            [--profile dev|size|speed] [--config NAME] [METADATA FLAGS]
 				\\
 				\\Run from the app's directory, on any system. It builds <name>.app as build
@@ -235,7 +248,7 @@ MacOS :: [].{
 			"test" =>
 				\\Run the app's expect tests, then build the app and run its specs.
 				\\
-				\\Usage: roc macos.roc test [--update | --check | --metrics] [--profile dev|size|speed]
+				\\Usage: roc macos.roc test [--platform PLATFORM] [--update | --check | --metrics] [--profile dev|size|speed]
 				\\                          [--config NAME] [--specs DIR] [--skip-expects] [NAME...]
 				\\
 				\\Run from the app's directory. It runs `roc test src/main.roc`, which runs
@@ -282,7 +295,12 @@ MacOS :: [].{
 				\\${Command.star_platforms} Intel Macs check and test both suites with Roc.
 			_ => return MacOS.usage
 		}
-		"${description}\n\nThis is roc-native-macos ${Bundle.version}, tested with Roc ${Bundle.roc_version}."
+		replacement = if ["build", "run", "dev", "test", "package"].contains(command) {
+			"\n\n--platform uses a bundle URL or a local platform/main.roc for this command."
+		} else {
+			""
+		}
+		"${description}${replacement}\n\nThis is roc-native-macos ${Bundle.version}, tested with Roc ${Bundle.roc_version}."
 	}
 
 	## Explain failures using the release and output directory of this tool.

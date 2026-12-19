@@ -146,7 +146,7 @@ Ci := [].{
 
 	## `ci package`: package the app for a CI run.
 	package! : Command.Built, VariantFiles.Selection => Try({}, _)
-	package! = |{ fields, how, profile, config }, selection| {
+	package! = |{ fields, how, profile, config, .. }, selection| {
 		actions = env!("GITHUB_ACTIONS") == "true"
 		chosen = Ci.version({ flag: fields.version, input: env!("RELEASE_VERSION"), ref_type: env!("GITHUB_REF_TYPE"), ref_name: env!("GITHUB_REF_NAME") })?
 		given = Package.environment!()
@@ -156,7 +156,7 @@ Ci := [].{
 		for text in notices {
 			Stdout.line!(Ci.notice(actions, text))?
 		}
-		outcome = prepare_and_package!({ fields: { ..fields, version: chosen }, sign, notarize, how, profile, config }, given, p12_base64, actions, selection)
+		outcome = prepare_and_package!({ fields: { ..fields, version: chosen }, sign, notarize, how, profile, config, override: DefaultPlatform }, given, p12_base64, actions, selection)
 		Package.forget_secrets!()
 		outcome.map_ok(|_| {})
 	}
