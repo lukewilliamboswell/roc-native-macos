@@ -32,9 +32,20 @@ library declares it. The evidence is limited to:
   swift-corelibs-libdispatch), LLVM and clang; and
 - the C and POSIX standards and the manual pages they are documented in.
 
-A Swift symbol's evidence names the declaration it mangles. That name comes
-from the open-source Swift demangler, run on the catalog's own mangled names,
-and the declaration is in the open-source module the catalog names.
+A Swift symbol's evidence names its open-source declaration. The Swift
+demangler identifies the declaration from the mangled name. The compiler
+can supply that name as an undefined reference in a probe compiled from
+our own source.
+
+The declaration's source directory and build definition establish its
+library. The Swift ABI mangles `_Concurrency` declarations such as
+`MainActor` and `Actor` under `Swift`, the same namespace as `Error` and
+`_typeName(_:qualified:)`. In swiftlang/swift, `stdlib/public/Concurrency`
+supplies `libswift_Concurrency`, `stdlib/public/core` supplies
+`libswiftCore`, and `stdlib/public/Synchronization` supplies
+`libswiftSynchronization` for types mangled under `Synchronization`. The
+concurrency runtime's C entry points name their library explicitly in
+`SWIFT_EXPORT_FROM` declarations in `include/swift/Runtime/Concurrency.h`.
 
 ## What is never read
 

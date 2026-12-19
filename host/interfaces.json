@@ -1009,6 +1009,10 @@
           "evidence": "`Swift.KEY_TYPE_OF_DICTIONARY_VIOLATES_HASHABLE_REQUIREMENTS(Any.Type) -> Swift.Never`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$ss5ErrorMp",
+          "evidence": "`protocol descriptor for Swift.Error` (swiftlang/swift, stdlib/public/core/ErrorType.swift)"
+        },
+        {
           "name": "_$ss5Int32VMn",
           "evidence": "`nominal type descriptor for Swift.Int32`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
@@ -1143,6 +1147,10 @@
         {
           "name": "_$ss7UnicodeO6ScalarV10propertiesAD10PropertiesVvg",
           "evidence": "`Swift.Unicode.Scalar.properties.getter : Swift.Unicode.Scalar.Properties`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$ss9_typeName_9qualifiedSSypXp_SbtF",
+          "evidence": "`Swift._typeName(_:qualified:)` (swiftlang/swift, stdlib/public/core/Misc.swift)"
         },
         {
           "name": "_$sypN",
@@ -1791,6 +1799,62 @@
         {
           "name": "_$sSo8NSObjectC10ObjectiveCE2eeoiySbAB_ABtFZ",
           "evidence": "`static (extension in ObjectiveC):__C.NSObject.== infix(__C.NSObject, __C.NSObject) -> Swift.Bool`, a declaration of Swift's ObjectiveC overlay (swiftlang/swift, stdlib/public/Darwin/ObjectiveC), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        }
+      ]
+    },
+    {
+      "name": "libswift_Concurrency",
+      "path": "usr/lib/libswift_Concurrency.tbd",
+      "install_name": "/usr/lib/swift/libswift_Concurrency.dylib",
+      "evidence": "swiftlang/swift release/6.2, stdlib/public/Concurrency/CMakeLists.txt builds swift_Concurrency as IS_STDLIB, and CMakeLists.txt sets SWIFT_DARWIN_STDLIB_INSTALL_NAME_DIR to /usr/lib/swift.",
+      "symbols": [
+        {
+          "name": "_$sScA15unownedExecutorScevgTj",
+          "evidence": "`dispatch thunk of Swift.Actor.unownedExecutor.getter` (swiftlang/swift, stdlib/public/Concurrency/Actor.swift)"
+        },
+        {
+          "name": "_$sScM6sharedScMvgZ",
+          "evidence": "`static Swift.MainActor.shared.getter` (swiftlang/swift, stdlib/public/Concurrency/MainActor.swift)"
+        },
+        {
+          "name": "_$sScMMa",
+          "evidence": "`type metadata accessor for Swift.MainActor` (swiftlang/swift, stdlib/public/Concurrency/MainActor.swift)"
+        },
+        {
+          "name": "_$sScMScAsWP",
+          "evidence": "`protocol witness table for Swift.MainActor : Swift.Actor` (swiftlang/swift, stdlib/public/Concurrency/MainActor.swift, the actor declaration, and Actor.swift, the Actor protocol)"
+        },
+        {
+          "name": "_swift_task_getMainExecutor",
+          "evidence": "`swift_task_getMainExecutor` (swiftlang/swift, include/swift/Runtime/Concurrency.h, SWIFT_EXPORT_FROM(swift_Concurrency))"
+        },
+        {
+          "name": "_swift_task_isCurrentExecutor",
+          "evidence": "`swift_task_isCurrentExecutor` (swiftlang/swift, include/swift/Runtime/Concurrency.h, SWIFT_EXPORT_FROM(swift_Concurrency))"
+        },
+        {
+          "name": "_swift_task_reportUnexpectedExecutor",
+          "evidence": "`swift_task_reportUnexpectedExecutor` (swiftlang/swift, include/swift/Runtime/Concurrency.h, SWIFT_EXPORT_FROM(swift_Concurrency))"
+        }
+      ]
+    },
+    {
+      "name": "libswiftSynchronization",
+      "path": "usr/lib/libswiftSynchronization.tbd",
+      "install_name": "/usr/lib/swift/libswiftSynchronization.dylib",
+      "evidence": "swiftlang/swift release/6.2, stdlib/public/Synchronization/CMakeLists.txt builds swiftSynchronization as IS_STDLIB, and CMakeLists.txt sets SWIFT_DARWIN_STDLIB_INSTALL_NAME_DIR to /usr/lib/swift.",
+      "symbols": [
+        {
+          "name": "_$s15Synchronization5MutexVMn",
+          "evidence": "`nominal type descriptor for Synchronization.Mutex` (swiftlang/swift, stdlib/public/Synchronization/Mutex/Mutex.swift)"
+        },
+        {
+          "name": "_$s15Synchronization5_CellVMn",
+          "evidence": "`nominal type descriptor for Synchronization._Cell`, the value storage of Mutex (swiftlang/swift, stdlib/public/Synchronization/Cell.swift and Mutex/Mutex.swift)"
+        },
+        {
+          "name": "_$s15Synchronization6AtomicVMn",
+          "evidence": "`nominal type descriptor for Synchronization.Atomic` (swiftlang/swift, stdlib/public/Synchronization/Atomics/Atomic.swift)"
         }
       ]
     },

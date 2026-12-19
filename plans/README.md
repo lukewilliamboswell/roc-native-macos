@@ -8,12 +8,12 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-221 plans: 43 small, 132 medium, 46 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+220 plans: 42 small, 132 medium, 46 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 | Milestone | Plans | S | M | L |
 |---|---|---|---|---|
 | 1. Ground: toolchain, gate, tests, manual | 3 | 2 | 1 | 0 |
-| 2. Organise the host | 10 | 4 | 3 | 3 |
+| 2. Organise the host | 9 | 3 | 3 | 3 |
 | 3. Engine 0.10.0, grants, observatory | 38 | 7 | 27 | 4 |
 | 4. Apps and native UI | 73 | 14 | 46 | 13 |
 | 5. Files, desktop and security | 34 | 8 | 22 | 4 |
@@ -36,7 +36,6 @@ The host's settings, dispatch seam, AppKit-free core and Swift 6 mode land befor
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
-| 19 | [Add the Swift concurrency runtime to the linker catalog](host-refactor/07-concurrency-runtime-in-catalog.md) | host-refactor | S | 1 |
 | 20 | [Build the Zig worker runtime on zio into libhost.a](host-refactor/19-zig-worker-runtime.md) | host-refactor | L | 4 |
 | 21 | [Read the host's ROC_* variables once, into one Settings value](host-refactor/04-settings-read-once.md) | host-refactor | M | 7 |
 | 22 | [Give the host's handle table a kind for each resource](foundation/04-handle-kinds.md) | foundation | S | 6 |

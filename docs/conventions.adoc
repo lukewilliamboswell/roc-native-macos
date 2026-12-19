@@ -130,6 +130,12 @@ paths, for example,
 The build also checks that Swift produces one object per source, so file
 names that resolve to the same object on disk fail before archiving.
 Symbolic links in the source tree are rejected.
+Swift concurrency:: The linker catalog covers Swift 6's run-time main-actor
+isolation checks, `MainActor.assumeIsolated`, and the type descriptors used
+by `Synchronization.Mutex` and `Synchronization.Atomic`. Add any new symbol
+to `host/interfaces.json`, with its library and source evidence, in the
+pull request that first uses the construct requiring it. See
+xref:architecture-build.adoc#linker-inputs[Linker inputs].
 List capacity encoding:: In `capacity_or_alloc_ptr` a list stores
 `capacity << 1`, and the low bit marks a seamless slice. A host that stores
 the raw length makes every odd-length payload read as a slice with a bogus

@@ -150,6 +150,15 @@ of the architecture it links. The catalog (schema 3) names its targets in
 exports it for that target alone. The platform bundle carries these
 generated stubs, never an SDK file.
 
+The catalog includes `libswift_Concurrency` for main-actor isolation
+checks and `libswiftSynchronization` for `Mutex` and `Atomic`. Swift's ABI
+mangles actor types such as `MainActor` under `Swift`, the same module
+name it uses for core types. The source directory and build definition in
+swiftlang/swift establish library ownership. `stdlib/public/Concurrency`
+supplies the concurrency library, `stdlib/public/Synchronization` supplies
+the synchronization library, and `stdlib/public/core` supplies
+`libswiftCore`.
+
 The stubs are an external linker input with a release of their own, as
 roc-automation's "Publish linker inputs from a pull request" describes.
 `scripts/link_inputs.roc` (the `link-inputs` task) writes them, with the
