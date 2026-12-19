@@ -1,0 +1,139 @@
+= Test and check a change
+:form: how-to
+:audience: contributor
+
+Contributors can follow these steps to drive an app unattended, write
+its specs and demos, and check the Swift host.
+
+[#driving-an-app]
+== Drive an app
+// spec: examples/todos/tests/specs/add-toggle-filter.scm
+// spec: examples/http-fetch/tests/specs/answer.scm
+
+A spec drives the real controls through the same action methods AppKit
+calls. Its steps and the `ROC_*` variables are app-author material, listed
+in xref:specs.adoc#steps[Steps] and
+xref:tool.adoc#environment-variables[Environment variables]; when the host's
+steps or variables change, update the corresponding reference. To drive an example built in
+a checkout by hand, lower a spec's text with `scripts/lower_spec.roc` into
+`ROC_SPEC`; `(live-effects)` lets its requests and timers run for real:
+
+[source,sh]
+----
+ROC_SPEC="$(roc-stable scripts/lower_spec.roc -- '(test "t" (steps (fill (text-field) "Buy milk") (submit (text-field)) (expect-dump _)))')" \
+  ./examples/todos/todos
+ROC_TRACE=1 ROC_SPEC="$(roc-stable scripts/lower_spec.roc -- '(test "t" (setup (live-effects)) (steps (fill (text-field) "https://example.com") (submit (text-field)) (wait 3000) (expect-dump _)))')" \
+  ./examples/http-fetch/http-fetch
+----
+
+The run prints each expectation's observation on standard output (`@3 obs`,
+then its lines). The bench harnesses drive their timed sessions the same way.
+
+[#specs]
+== Write and check specs
+// spec: examples/counter/tests/specs/increment.scm
+
+Every example, fixture app and bench harness keeps its tests as an app does, under
+`tests/`: its specs in `tests/specs/<name>.scm`
+(xref:test.adoc#test-an-app[Test an app]), the files they open or drop in
+`tests/fixtures/`, named relative to the example, and, for the starter, its
+roc-fuzz targets in `tests/fuzz/main.roc`. Every example has at least one
+spec that is not a demo. `blueprint run examples` runs each spec from the example's
+directory against the built app (`EXAMPLES="todos workers"` runs only
+those examples'), with a 120-second deadline. A new example needs a spec:
+write it with `(expect-dump _)` where a dump helps, run
+`blueprint run examples -- --update`, and review the dumps it wrote before
+committing them. The `specs` stage of `check` parses every spec, on any
+system. The examples' specs and an app's (`macos.roc test`) are run by the
+same modules, `cli/Spec.roc` and `cli/SpecRun.roc`, which the scripts copy
+byte for byte, so `roc macos.roc test` in an example's directory runs the
+same specs.
+
+An app that exists only for the checks is a fixture. Put it in
+`tests/apps/<name>/` with the same layout and at least one test spec.
+The ordinary build builds these apps alongside the examples. Their root
+modules name `../../../../platform/main.roc`. For the assets fixture,
+the executable is `tests/apps/assets/assets-fixture` because `assets/`
+already holds its images. Fixtures have no demos or README tiles.
+
+Run `blueprint run check -- fixtures` for all their specs. Set
+`FIXTURES="audio surface"` to select just those apps. An unknown name or
+an app with no test specs fails the stage. Record changes with
+`blueprint run check -- fixtures --update` and review the dumps.
+
+A fixture used only to test build options belongs under `tests/matrix/`.
+Only the `matrix` stage builds and runs `tests/matrix/arith`.
+Use `blueprint run check -- matrix --update` to record its dumps.
+
+[#demos]
+== Record a demo
+// stage: scripts
+
+The README's tiles, `docs/images/<example>.gif`, are recorded from the
+built examples. An example's demo is its one spec written `(demo "name" …)`
+in place of `(test "name" …)`, conventionally `tests/specs/demo.scm`: the
+same grammar, whose first step is `(window)` and whose `(live-effects)` lets
+timers tick and requests go out in real time, paced with `wait` so a person
+can follow it. Its timing is real, so the form, not the file's name, marks
+it: `macos.roc test`, `blueprint run examples` and the release's tests skip
+every `(demo …)` (`SpecRun.is_demo!`), the `specs` stage parses it with the
+rest, and `scripts/record_demos.roc` finds it by the same rule and runs it
+from the example's directory, as a spec runs.
+After `blueprint run build`:
+
+[source,sh]
+----
+roc-stable scripts/record_demos.roc                   # every example with a demo
+roc-stable scripts/record_demos.roc -- counter todos  # the named ones
+----
+
+`scripts/record_demos.roc` runs each example with its steps in the light
+appearance, reads the window's number from its `(window)` step,
+and takes a frame of that window every 100 ms with
+`screencapture -l<number> -o -x` until the spec ends. A capture names the
+window, so the app never needs focus and windows above it never show.
+ffmpeg then scales the frames to 400 pixels wide on the window's backdrop,
+drops repeated frames and frames caught mid-resize, and writes a looping GIF
+with one palette; it prints each GIF's size, frame count and length. Keep a
+tile under 400 KB.
+
+Recording needs ffmpeg on PATH and the Screen Recording permission for the
+terminal (System Settings, Privacy & Security), so it is not part of the
+check gate; its pure parts (`scripts/src/Demo.roc`) are tested in the
+`scripts` stage. While it records it serves the checkout at
+`http://127.0.0.1:8737/`, which the http-fetch demo fetches so it never
+depends on the network; the file-inspector demo drops files from
+`/usr/share/dict`, so no local path shows in its tile. Its frames are left in
+`build/demos/<example>/`. Review a new GIF before committing it.
+
+[#testing-the-host]
+== Testing the host
+// stage: host-tests
+
+A change to host behaviour that an app spec cannot reach needs a unit
+test. Run the same stage as the gate without a window or a Roc app.
+The Blueprint task also lists cases and selects them by substring.
+
+[source,sh]
+----
+blueprint run check -- host-tests
+blueprint run test-host -- --list
+blueprint run test-host -- --filter HandleTable
+----
+
+Put the cases for a subject in `host/tests/<Subject>Tests.swift`.
+Give the file an enum of the same name with `static let cases: [Case]`
+and name each case `Suite.case`. Use `try check` for assertions. Keep
+recorded bytes under `host/tests/corpus/` with their origin. The script
+discovers suites in the flat test directory, generates
+`build/host-tests/Cases.swift`, and compiles the tests with the Swift host
+using the pinned Xcode. The test runner replaces the app's `Main.swift`
+and a C stub provides the engine entry points. Neither ships in the host.
+
+For a call that must stop the host, give the case a `fatalMessage`.
+The runner starts itself with `--case Suite.case` and disables alerts in
+both processes. The child must exit 1 within ten seconds and write a
+`roc-native-macos:` diagnostic containing that message to standard error.
+A crash, timeout or normal return fails the test. Run
+`build/host-tests/runner --case Suite.case` from the checkout root to
+inspect that child directly.

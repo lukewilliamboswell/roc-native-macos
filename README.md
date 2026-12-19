@@ -36,19 +36,8 @@ cd my-app
 roc macos.roc run
 ```
 
-`init` writes a project to build on: a music player with a visualizer and
-lyrics (drop songs and their `.lrc` files in, choose a preset, press Play,
-and follow the words with Command-L), with its app in `src/`, its logic
-(lyrics, the queue, presets) as a package of pure Roc in `logic/`,
-[roc-fuzz](https://github.com/lukewilliamboswell/roc-fuzz) targets for that
-logic and specs of what it does in `tests/`, and an icon. `run` builds
-`my-app.app` and starts it. While you edit it, `roc macos.roc dev` runs the
-app with hot reloading: it rebuilds as you save, and Command-R shows the new
-code. `roc macos.roc build` builds the app on any system, `roc macos.roc
-test` runs its `expect` tests and specs, and `roc macos.roc fuzz` its fuzz
-targets. `roc macos.roc package` zips the app for people to
-download, signed and notarized with a Developer ID if you have one, and the
-workflow `init` writes does that on GitHub when you push a tag ([Ship your app](https://lukewilliamboswell.github.io/roc-native-macos/apps.html#ship-your-app)).
+[Get started](https://lukewilliamboswell.github.io/roc-native-macos/get-started.html)
+shows how to change and test the music player that `init` creates.
 
 An app can be as small as one module, `src/main.roc`, as this counter is:
 
@@ -84,17 +73,18 @@ view = |count|
 	)
 ```
 
-[Build an app](https://lukewilliamboswell.github.io/roc-native-macos/apps.html) covers the tool, writing an app, testing it
-with specs, and shipping it. [The `Ui` reference](https://lukewilliamboswell.github.io/roc-native-macos/ui.html) lists
-every builder with its signature, what it draws and the events it sends.
-Both are chapters of [the manual](https://lukewilliamboswell.github.io/roc-native-macos/)
-([PDF](https://lukewilliamboswell.github.io/roc-native-macos/roc-native-macos.pdf)).
+[Write an app](https://lukewilliamboswell.github.io/roc-native-macos/first-app.html)
+walks through the counter. Look up commands in the
+[tool reference](https://lukewilliamboswell.github.io/roc-native-macos/tool.html)
+and controls in the [Ui reference](https://lukewilliamboswell.github.io/roc-native-macos/ui.html).
+Read the [manual online](https://lukewilliamboswell.github.io/roc-native-macos/)
+or [download the PDF](https://lukewilliamboswell.github.io/roc-native-macos/roc-native-macos.pdf).
 
 ## Examples
 
 Each example is a complete app. To try one, download the examples archive
 from the [latest release](https://github.com/lukewilliamboswell/roc-native-macos/releases/latest)
-and run it with `macos.roc`, as [Try an example](https://lukewilliamboswell.github.io/roc-native-macos/apps.html#try-an-example)
+and run it with `macos.roc`, as [Try an example](https://lukewilliamboswell.github.io/roc-native-macos/get-started.html#try-an-example)
 describes. It needs only Roc: no checkout, Xcode or Swift. Building the
 examples from a checkout builds the platform from source, which is for
 contributors.
@@ -115,8 +105,7 @@ contributors.
 </tr>
 </table>
 
-[What each example shows](https://lukewilliamboswell.github.io/roc-native-macos/apps.html#the-examples) lists the API each one
-uses.
+[What each example shows](https://lukewilliamboswell.github.io/roc-native-macos/examples.html#the-examples) lists each app's controls and the code to learn from.
 
 ## Contributing
 

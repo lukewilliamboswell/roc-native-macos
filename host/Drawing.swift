@@ -22,7 +22,7 @@
 // by the time since that frame, then the scene over it, and shows it as the
 // layer's contents. They are at most `historyPixels` pixels each, at the
 // backing scale or below it for a large surface, and are let go when the
-// surface leaves its window (docs/architecture.adoc, "Drawing surfaces").
+// surface leaves its window (docs/architecture-media.adoc, "Drawing surfaces").
 
 import AppKit
 import QuartzCore
@@ -133,7 +133,7 @@ enum Scene {
         }
 
         func fail(_ why: String) -> Never {
-            fatal("surface scene line \(number) (\(words.first ?? "empty")): \(why) (docs/architecture.adoc, \"Drawing surfaces\")")
+            fatal("surface scene line \(number) (\(words.first ?? "empty")): \(why) (docs/architecture-media.adoc, \"Drawing surfaces\")")
         }
 
         mutating func word(_ what: String) -> String {
@@ -1373,7 +1373,7 @@ final class Overlay: NSView {
 // MARK: - Spec steps
 
 extension Host {
-    /// A spec's drawing steps and expectations (cli/Spec.roc, docs/apps.adoc);
+    /// A spec's drawing steps and expectations (cli/Spec.roc, docs/specs.adoc);
     /// nil for a verb that is not one of them.
     func drawingStep(_ line: SpecSteps.Line) -> Performed? {
         let clock = FrameClock.shared

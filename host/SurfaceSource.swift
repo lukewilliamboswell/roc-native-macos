@@ -8,8 +8,8 @@
 // value, so a display-paced surface follows it without a turn of the engine.
 //
 // This file stands alone: it needs only Foundation and the host's `fatal`,
-// so a native service can depend on it without the rest of the host (docs/architecture.adoc,
-// "Surface sources").
+// so a native service can depend on it without the rest of the host
+// (docs/architecture-media.adoc, "Surface sources").
 
 import Foundation
 

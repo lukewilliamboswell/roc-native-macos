@@ -1,0 +1,379 @@
+= The spec reference
+:form: reference
+:audience: author
+
+App authors can look up the forms, locators and expectations accepted in
+`tests/specs/`, and the fixture files those specs use.
+
+[#dumps]
+== Dumps
+
+The window is an S-expression too. `(expect-dump TREE)` expects the whole
+window, `(window :width W :height H …)` and every view in it, a node a line:
+each node is its kind (`vstack`, `button`, `text`, `list` and so on), then
+what it shows (a title, a text, a field's value), then keywords for what
+differs from the usual (`:color secondary-label`, `:enabled #f`,
+`:checked #t`, `:views 3`), then the nodes it holds. A list shows its
+visible rows and `(more)` when there are others. `(expect-tree LOCATOR
+TREE)` expects the one node a locator finds, such as
+`(expect-tree (list-row "Ada A. Liskov") (row :views 2 (image _) _))`.
+
+A spec's window is on the same virtual screen on every Mac, with room for
+1440 × 840 points of content (a 1440 × 900 screen less its menu bar and
+title bar), whatever display the run has; `(screen-size W H)` gives it
+another. Content that needs more room than the window has scrolls, and the
+window's node then says how big the content is:
+`(window :width 600 :height 400 :content-height 912 …)`.
+
+The comparison is node by node. `_` matches anything, a node or a word, so
+a hand-written tree can say only what matters. A `:width` or `:height`
+(and a `:content-width` or `:content-height`) may differ by up to 4
+points, since sizes depend on the system's fonts.
+Where a dump holds the app's directory (a file's URL, say), the directory is
+written `<app>`, and the window's size, which depends on it, `_`. A
+mismatch names the first node that differs by its path, its kind and place
+among its parent's nodes from 1:
+
+----
+tests/specs/increment.scm:11:5: at window/vstack#1/vstack#1/hstack#3/button#2: expected "Rest", saw "Reset"
+----
+
+`roc macos.roc test --update` rewrites each `expect-dump` with what the app
+shows now, a node a line from where the tree starts, and nothing else: an
+`expect-tree`, like any other expectation, is never rewritten. Write
+`(expect-dump _)` for it to fill in, and review the change before you commit
+it.
+
+[#locators]
+== Locators
+
+A step finds what it acts on as a person would, by what it shows. An action
+must find exactly one thing, and fails otherwise, naming the nearest texts
+of that kind; an expectation reports how many it found.
+
+[cols="1,3",options="header"]
+|===
+| Locator | Finds
+
+| `(button "Save")` | the button with that title
+| `(checkbox "Done")` | the checkbox with that title
+| `(text "Ready")` | the innermost element showing exactly that text: a text, a button's title, a text field's value
+| `(text-field)`, `(text-field "Search")` | every text field, or the one with that placeholder
+| `(text-area)`, `(text-area "Notes")` | likewise for text areas
+| `(list-row "Ada")`, `(list-row 3)` | the list row holding an element whose text is exactly that (built to be searched, if the list has not shown it yet), or the k-th row from 1 of the one list
+| `(hover-target 3)` | the k-th element, from 1 in tree order, that listens for hover
+| `(slider 6)` | the k-th slider, from 1 in tree order
+| `(surface "Visualizer")` | the drawing surface with that label
+| `(button "Remove" 2)` | the k-th, from 1 in tree order, of several buttons, checkboxes or texts with that title or text
+| `(within OUTER INNER)` | INNER, looked for inside the one thing OUTER finds
+|===
+
+[#steps]
+== Steps
+
+Steps run 100 ms apart.
+
+[cols="1,3",options="header"]
+|===
+| Step | Does
+
+| `(click LOC)` | clicks the button (a checkbox toggles); a disabled one fails the step
+| `(fill LOC "text")` | sets a text field's or a text area's text, as typing it would
+| `(submit LOC)` | submits the text field's form, as Return does
+| `(toggle LOC)` | toggles the checkbox
+| `(choose "title")` | chooses the item or segment of the one dropdown or segmented control that offers it
+| `(select LOC)` | selects a list row, as a click does: `(list-row "text")` or `(list-row K)`
+| `(slide LOC VALUE)` | moves a slider, `(slider K)`, to that value, as a drag ending there would
+| `(scroll K)` | scrolls the first list so that its row `K` (from 0) is at the top
+| `(press "cmd+shift+n")` | presses a key, delivered as if nothing had focus; the modifiers are `cmd`, `shift`, `ctrl` and `alt` (or `opt`). With `:heard true` (or `false`) it also expects the app to have handled the key, or not
+| `(files "path" …)` | gives files as if picked on the one file button or drop zone, with no panel; paths are relative to the app's directory
+| `(drop "path" …)` | gives files as if dropped on the one drop zone
+| `(hover LOC)` | moves the pointer to the middle of the nearest `Ui.hover` at or around what LOC finds
+| `(move X Y)` | moves the pointer to that point of the window's content, in points from its top-left corner
+| `(leave)` | moves the pointer out of the window
+| `(sweep X0 Y0 X1 Y1 MOVES MS)` | moves the pointer along a line in `MOVES` steps, one every `MS`; the next step follows the last move
+| `(stats)`, `(phase "name")` | with `ROC_BENCH=1`, print the timings so far, and report the operations from here on apart, as `event/<name>` and so on
+| `(window)` | prints `window <number>` on standard error, for `screencapture -l<number>`
+| `(wait MS)` | waits
+| `(reload)` | reloads as Command-R does (xref:develop.adoc#hot-reloading[Hot reloading]): a fresh engine and view tree in the same window; the steps after it drive the fresh one
+|===
+
+The pointer steps drive the same hit test the mouse does, and a driven run
+ignores the real mouse, so where your pointer happens to be never changes a
+run. A spec ends after its last step, through the same teardown as quitting.
+
+[#expectations]
+== Expectations
+
+[cols="1,3",options="header"]
+|===
+| Expectation | Holds when
+
+| `(expect-text LOC "text")` | the one thing LOC finds shows exactly that text: a button's or checkbox's title, a field's value, a dropdown's chosen item, a progress bar's `3/8`, or a text
+| `(expect-visible LOC)` | LOC finds exactly one thing
+| `(expect-absent LOC)` | LOC finds nothing
+| `(expect-checked LOC true)` | the checkbox is checked (`false`: unchecked)
+| `(expect-disabled LOC true)` | the control is disabled (`false`: enabled)
+| `(expect-workers …)` | the worker pool's counts it names, such as `:answered 8`, are these
+| `(expect-dump (window …))` | the window and its view tree are this tree (xref:specs.adoc#dumps[Dumps])
+| `(expect-tree LOC (kind …))` | the one node LOC finds is this tree
+|===
+
+`expect-workers` names any of the pool's counts: `:limit`, `:live`,
+`:running`, `:queued`, `:started`, `:answered`, `:lost`, `:stopped`,
+`:timed-out` and `:dropped`.
+
+[#effects-in-a-spec]
+== Effects
+
+In a spec nothing the app asks of the outside world happens on its own.
+HTTP requests, timers (`Engine.timer`) and intervals (`Engine.interval`) are
+held, numbered from 1 in the order the window issued them, and the spec
+answers them; the clock is virtual, starting at `(initial-time MS)` (0, the
+start of 1970, by default), and only `advance-time` moves it, so a stopwatch
+or a timeout reads the same time on every run. Worker jobs and file reads
+run for real: `(await-work)` waits for every one in flight, and
+`(worker-pool 1)` runs jobs one at a time, so they finish in the order they
+started. Storage reads answer by themselves, as they always do. A reload
+starts the numbering again; the clock carries over.
+
+[cols="1,3",options="header"]
+|===
+| Step | Does
+
+| `(stub-http "label" :status 200 :body "…")` | stages the answer the next `run-effect` of an HTTP request gives: a status from 100 to 999 (200 by default), a body, `:headers (("name" "value") …)`, and with `:url "…"` the URL the request must have. One answer is staged at a time
+| `(fail-http "label" :kind network :detail "…")`, `(fail-http "label" :kind timeout)` | stages a failure instead: the network's message, or a timeout
+| `(run-effect N)` | answers effect `N`, which must be pending: an HTTP request with the staged answer, a timer by firing it at the clock's time
+| `(tick-interval MS)` | ticks every live interval of that period, at the clock's time; fails when there is none
+| `(fire-timer MS)` | fires the first pending timer of that delay
+| `(advance-time MS)` | moves the clock on; an HTTP request whose timeout has passed answers `Timeout`, in issue order
+| `(await-work)` | waits for every worker job and file operation in flight, at most 30 seconds
+|===
+
+[cols="1,3",options="header"]
+|===
+| Expectation | Holds when
+
+| `(expect-pending-effects N)` | `N` HTTP requests, timers, worker jobs and file operations are waiting to be answered (intervals are not counted: see `expect-interval`)
+| `(expect-interval MS N)` | `N` intervals of that period are live
+| `(expect-request N :method "GET" :url "…")` | effect `N` is an HTTP request with those fields, any of `:method`, `:url`, `:body` and `:timeout` (in milliseconds, 0 for none)
+| `(expect-cancelled N)` | the app cancelled effect `N`
+|===
+
+[source,scheme]
+----
+(test "a refused connection says why"
+  (steps
+    (fill (text-field) "http://127.0.0.1:9/")
+    (click (button "Fetch"))
+    (expect-request 1 :method "GET" :url "http://127.0.0.1:9/")
+    (fail-http "refused" :kind network :detail "Could not connect to the server.")
+    (run-effect 1)
+    (expect-text (text "#1: Could not connect to the server.") "#1: Could not connect to the server.")
+    (expect-pending-effects 0)))
+----
+
+[#work-metrics]
+== Work metrics
+
+The engine counts the work each turn does, and returns the counts with it.
+`(mark-metrics)` notes them, and each later
+`(expect-metric-delta METRIC N)` expects a metric to have changed by
+exactly `N` since, `(expect-metric-delta-at-most METRIC N)` by at most
+`N`. Expect structural work exactly, since it is what the window shows, and
+bound incidental work, such as how many of the app's functions ran, with
+`-at-most`, so that a faster engine does not fail the spec. With no mark
+before it, a change is measured from the window's mount. A reload starts the
+counts again, so mark after it.
+
+[source,scheme]
+----
+(test "a click writes one text"
+  (steps
+    (mark-metrics)
+    (click (button "+"))
+    (expect-metric-delta set_text 1)
+    (expect-metric-delta create_element 0)
+    (expect-metric-delta-at-most derived_calls_into_roc 2)))
+----
+
+The metrics are roc-signals': `rows_created`, `rows_removed`, `rows_reused`,
+`rows_updated`, `rows_moved`, `create_element`, `set_text`, `set_value`,
+`set_checked`, `bind_event`, `registrations_released`, `set_metadata`,
+`patches_emitted`, `derived_calls_into_roc`, `scopes_created`,
+`scopes_disposed`, `dirty_source_roots`, `each_key_hashes`,
+`each_key_compares`, `turns`, the effect counts `effects_issued`,
+`effects_delivered`, `effects_stale`, `effects_refused`,
+`effects_cancelled`, `effects_reparented`, `effects_skipped` and
+`effects_progress`, `view_transitions`, `startup`, `startup_ack`,
+`startup_complete`, and `opportunity_commands`, `opportunity_requested`,
+`opportunity_cancelled`, `opportunity_delivered` and `opportunity_stale`.
+roc-signals' testing guide describes what each counts.
+
+[#allocations]
+== Allocations
+
+A Roc app's memory is reference counted, and a value nobody else holds is
+updated in place: appending to a list, writing a record's field or a
+table's row reuses the memory it had. A change that makes a value shared,
+such as keeping an old copy around or passing it where it is held, turns
+that in-place update into a copy, which shows up as allocations and nothing
+else: the app still looks the same and is only slower. So the allocations
+a step makes are worth guarding, the way a test guards what it shows.
+
+While a spec runs, the platform counts the page instance's calls of
+`roc_alloc`, `roc_realloc` and `roc_dealloc`, and the bytes the
+allocations and reallocations asked for. A worker job's heap is not
+counted. They are metrics like the engine's, measured from a
+`(mark-metrics)` (or, with none, from the window's mount):
+
+[cols="1,3",options="header"]
+|===
+| Metric | Counts
+
+| `allocations` | `roc_alloc` calls
+| `reallocations` | `roc_realloc` calls (a list growing past its capacity)
+| `deallocations` | `roc_dealloc` calls
+| `live_allocations` | allocations less deallocations: what is still held
+| `allocated_bytes` | the bytes allocations and reallocations asked for
+|===
+
+[cols="1,3",options="header"]
+|===
+| Expectation | Holds when
+
+| `(expect-allocations-at-most N)` | at most `N` allocations since the mark
+| `(expect-allocated-bytes-at-most N)` | at most `N` bytes asked for since the mark
+| `(expect-no-new-live-allocations)` | no more is held than at the mark: the steps since leave nothing behind
+| `(expect-metric-delta-at-most allocations N)` | the same as the first, and so for every metric above
+|===
+
+[source,scheme]
+----
+(test "work"
+  (steps
+    (mark-metrics)
+    (click (button "+"))
+    (expect-allocations-at-most 12)
+    (expect-allocated-bytes-at-most 900)
+    (expect-no-new-live-allocations)))
+----
+
+The workflow is a ratchet:
+
+. *Measure.* `roc macos.roc test --metrics` runs every spec and prints, for
+  each step that expects a metric, every allocation metric and each work
+  metric that changed, since its mark; and for the whole run since mount.
+  It judges nothing.
+. *Set a bound.* Write `(expect-allocations-at-most N)` with what it
+  measured, after the steps you care about, such as a click or a tick.
+. *Ratchet down.* When a change makes the app allocate less, `roc
+  macos.roc test --update` lowers each allocation bound (of `allocations`,
+  `reallocations` or `allocated_bytes`) to what the run measured, along
+  with the dumps; review the diff and commit it. It never raises a bound: a
+  run that allocates more fails, saying how many it saw against the bound,
+  and either the app or the bound is then wrong on purpose.
+
+The counts depend on the Roc compiler as much as on the app: another
+version can make more or fewer allocations for the same code. A spec's
+bounds hold for the toolchain the app is tested with (this release names
+it); when you move to another compiler, measure again and set them anew.
+
+[#setup]
+== Setup
+
+[cols="1,3",options="header"]
+|===
+| Setup | Does
+
+| `(worker-pool N)` | at most `N` worker threads, so a spec runs alike on any machine
+| `(initial-time MS)` | the virtual clock at mount, in milliseconds since 1970 (0 by default); the boot facts and every tick read it
+| `(local-storage "key" "value")` | a pair in local storage at mount, which starts empty
+| `(live-effects)` | performs HTTP requests, timers and intervals for real, on the real clock, instead of holding them for the steps: for a demo, never a spec meant to pass the same way every time
+| `(audio-clock manual)` | renders the playback session offline on a manual clock, which only `(render MS)` moves (xref:specs.adoc#surfaces-and-audio[Drawing surfaces and audio])
+|===
+
+[#surfaces-and-audio]
+== Drawing surfaces and audio
+
+In a spec, display-paced surfaces draw only on `frame` steps, on a clock
+that starts at 0 and moves only when a step moves it, and the synthetic
+sources move only on `step-source`; the same steps draw the same frames on
+any Mac. A spec draws with Core Graphics unless `(renderer metal)` says
+otherwise, and a Mac with no Metal device draws with Core Graphics then too,
+so the pixels a spec probes are the same either way. A surface's shaders
+(xref:ui.adoc#shaders[Shaders]) are the exception: they run only with
+Metal, so a spec that probes them starts `(require-metal) (renderer metal)`,
+and another with `(renderer cg)` checks what the surface draws without them;
+a spec compiles them before its next step, and its dump shows each shaded
+surface's `:shader running`, `failed` or `fallback`. `expect-probe` draws at
+2 pixels a point, whatever the screen, so probe away from the edges of
+shapes. A dump shows each surface with its size, pacing and trail, and the
+last frame's scene: the space it maps from and each figure's points in scene
+units, each transform, save and restore, as `(surface "Visualizer" :width
+428 :height 160 :pacing display :ticking #t (space :fit 640.0 160.0 :scale
+0.669 :offset 0.0 26.5) (stroke green 3.0 0.0,20.0 …))`.
+
+With `(audio-clock manual)` in the setup, the playback session (`Audio`)
+renders offline at 48 kHz, never to a speaker, and only `render` moves it,
+so its reports are the same on every run. The WAV files under
+`tests/apps/audio/tests/fixtures/` in the platform checkout come from
+`scripts/audio_fixtures.roc`.
+
+[cols="1,3",options="header"]
+|===
+| Step | Does
+
+| `(frame)`, `(frame MS)` | moves the frame clock on by `MS` milliseconds (a 60 Hz refresh, 16.667, if none), and draws one frame on every display-paced surface
+| `(frame-clock display)`, `(frame-clock manual)` | draws display-paced surfaces at the display's refresh from here on, with the synthetic sources moving with time (for a demo), or back to `frame` steps
+| `(step-source "synthetic.wave")`, `(step-source "synthetic.level" N)` | moves a synthetic source on by one step (or `N`), an eighth of a cycle
+| `(repaint)` | redraws every surface now, as AppKit may at any time, without a new frame
+| `(window-size W H)` | sets the window's content size, in points, within the room its screen has (the window then fits its content again on the next turn, as it always does)
+| `(screen-size W H)` | puts the window on a screen with room for `W` by `H` points of content, in place of the spec's usual 1440 by 840 (xref:specs.adoc#dumps[Dumps]), and fits it again
+| `(renderer metal)`, `(renderer cg)`, `(renderer auto)` | draws display-paced surfaces with Metal (Core Graphics on a Mac without a device), with Core Graphics (a spec's default), or with Metal where there is a device, from here on
+| `(require-metal)` | ends the spec here, passing, on a Mac without a Metal device (or with `ROC_SURFACE_RENDERER=cg`), so the steps after it, which need shaders to run, are judged only where they can
+| `(bench-surfaces N)` | draws `N` trail frames offscreen at three sizes with each renderer, then each surface running shaders `N` times at 1600 × 1000, 2560 × 1664 and 2880 × 1800 pixels, and prints the time a frame (the shaders' GPU time alone) on standard error; it measures this Mac, so it is reported and never judged
+| `(render MS)` | with `(audio-clock manual)`, renders `MS` of output, pausing whenever the measurements fall behind so that every chunk is measured (none dropped, so the same steps measure the same windows on every run), then publishes the status and the newest measurement
+| `(stall-analysis true)`, `(stall-analysis false)` | stops and restarts the analysis worker taking chunks, as a worker that falls behind would
+| `(require-av-timing)` | ends the spec here, passing, unless `ROC_AV_TIMING=1`: the steps after it play to the real output and draw at the display's pace (xref:test.adoc#av-sync[Measure audio/visual sync])
+| `(mark-av-timing)` | starts the audio/visual timing report again from now
+|===
+
+[cols="1,3",options="header"]
+|===
+| Expectation | Holds when
+
+| `(expect-probe (surface "label") X Y :r 100 :g 0 :b 0 :a 50)` | the surface shows that colour at that point, in points from its top-left corner, as whole percentages of red, green, blue and opacity; any of the four, each exactly or within `:tolerance N` percentage points (below)
+| `(expect-surfaces :shown 1 :ticking 1 :time "200.0")` | that many surfaces are shown and on the frame clock, and the clock is at that time in milliseconds; any of the three
+| `(expect-audio-status :state "Playing" :position 200 :duration 500 …)` | the transport: `:state` (`Idle`, `Stopped`, `Playing`, `Paused`, `Ended`), `:position` and `:duration` in ms, `:track`, how many times it has `:ended`, and whether the `:analysis` runs
+| `(expect-tone HZ DBFS)`, `(expect-tone HZ silent)` | the `HZ` component of the last render's output is at that level, in whole dBFS (a full-scale sine is 0)
+| `(expect-eq :bypass false :preamp 0 :bands "0 0 0 -12 0 0 0 0 0 0" :volume 100)` | the EQ as it applies: bypass, the preamp and each band's gain in whole dB, and the volume in percent
+| `(expect-snapshot :present true :at "267.0" :rate 44100 :rms -20 :peak -14 :finite true :loudest "7 -20, 18 -20")` | the newest measurement: its time in ms, sample rate, RMS and peak level in dB, whether every value is finite, and its two loudest bands above -60 dB with their levels (`"none"` if no band is); `:present false` when there is none yet
+| `(expect-history :count 5 :bound 32 :first "46.4" :last "139.3" :current true :ordered true :waiting 0 :slots 4 :skipped false)` | the measurements kept: how many of the bound, the first's and last's times (`"-"` when empty), whether all are of the current source position and in order, and the analysis ring's chunks waiting of its slots, and whether older ones were skipped
+| `(expect-sources :waveform "1024 -0.20 0.20" :level "0.67" …)` | what a drawing surface would read now from each `audio.*` source: a series' count, least and greatest value, a number, or `"none"` (the sources are below)
+| `(expect-av-offset :mean-within 30 :p95-within 45 :lead-at-most 15 :matched-at-least 10)` | since the mark, each click heard matched to the flash the busiest display-paced surface showed for it, in milliseconds (positive: the picture trails): the mean offset's size, the 95th percentile and the largest of the offsets' sizes (`:max-within`), how far the earliest flash led its click, and how many clicks had a flash; bounds, not values
+| `(expect-frame-pacing :dropped-at-most 3 :p99-at-most 25)` | that surface's refreshes missed between display-link ticks, frames the GPU was too far behind to draw (`:skipped-at-most`), the 99th percentile of the time between frames presented, in milliseconds, the 99th percentile of the GPU's time a frame (`:gpu-p99-at-most`), and how many frames were drawn (`:frames-at-least`)
+|===
+
+`expect-sources` names any of the sources `:waveform`, `:left`, `:right`,
+`:bands`, `:level`, `:bass`, `:mids` and `:treble`.
+
+A spec draws every surface at twice its size in points, whatever the
+display's backing scale, so a probe reads the same pixels on a 1× screen
+as on a Retina one. Probe well inside a shape, not on its edge, where
+smoothing decides the colour. Core Graphics draws the same pixels on every
+Mac, so its probes match exactly; Metal's shaders may round a unit or two
+differently on another GPU, so a shader's probe names a `:tolerance`, such
+as `:tolerance 3`. The named colours (`orange`, `red`, …) are the
+system's, which macOS releases change (macOS 26's orange is not macOS
+15's): probe the channels a test means, such as `:r 100 :a 100` for an
+orange pen, or draw with an explicit colour.
+
+[#the-spec-protocol]
+== The spec protocol
+
+`ROC_SPEC` holds the steps the tool lowered from a spec, one line each; the
+platform performs them and prints one tagged observation per expectation on
+standard output (`@3 obs`, then `|count 1`, `|text 2`, or a dump's tree a
+node a line), which the tool compares. The app's own output, such as `dbg`, goes to standard error, which
+a failure shows the end of.

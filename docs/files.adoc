@@ -1,0 +1,68 @@
+= Work with files and folders
+:form: how-to
+:audience: author
+
+App authors can use this guide to ship files an app reads or displays and
+give the app an icon.
+
+[#assets]
+== Ship assets and an icon with an app
+// spec: tests/apps/assets/tests/specs/switch.scm
+
+The Music example ships `examples/starter/assets/icon.png` with the app.
+In the checkout, the `tests/apps/assets` fixture shows how an app loads
+different shipped images.
+
+Everything an app ships lives in its directory. Put images and other files
+in an `assets/` directory at its top, beside `src/`:
+
+----
+my-app/
+  src/main.roc
+  assets/
+    icon.png        the app's icon
+    logo.png
+    icons/star.pdf
+  tests/
+----
+
+Images:: `Ui.asset_image(name, props)` draws `assets/<name>`: a PNG, JPEG,
+PDF (drawn as vectors at any size) or any other file AppKit reads as an
+image. The name may name a subdirectory (`"icons/star.pdf"`), but never leave
+`assets/`. The name is a signal, so `shown.signal()` switches the image. An
+image's natural size is its size in points (a PNG's pixels, unless it records
+a resolution); bind one side, `{ width: Fixed(64) }`, and the other follows
+its aspect ratio; bind both and `scaling` (`Fit`, `Fill`, `Stretch` or
+`Original`) fits it to the frame. Give it a `label` for VoiceOver unless it is
+decorative. For a square PNG, see `examples/starter/assets/icon.png`.
+
+Missing assets:: An asset is read when
+it is first shown and kept for the rest of the run. A name that is not in
+`assets/`, or a file that is not an image, stops the app with an alert (and a
+line on standard error) naming the asset and the directory it looked in,
+never a blank view.
+
+The icon:: `assets/icon.png` becomes the app's icon: a square PNG, best 1024 by
+1024 pixels with the transparent margin macOS icons have (16, 32, 64, 128,
+256 and 512 pixels also work). `build` wraps it in `AppIcon.icns` itself, so
+no Apple tool is needed and it works from Linux and Windows; macOS scales the
+one image for the sizes it shows. For hand-tuned small sizes, make an
+`assets/icon.icns` with Apple's `iconutil` and use it instead (not both). The
+icon shows in the Finder and the Dock once the `.app` runs; a running bare
+program (`.macos/program`) has the generic icon.
+
+Data files:: A file the app reads as data, such as a word list or a JSON
+table, is best compiled in: `import "data/words.txt" as words : Str` (or
+`: List(U8)`) at the top of a module makes it a value, with nothing to find
+at run time. The path is relative to the module, so such files can live
+anywhere in the app's directory.
+
+Where they go:: `build` copies `assets/` into
+`<name>.app/Contents/Resources/assets/`, and beside the program it tests,
+`.macos/assets/`. The program looks in `ROC_ASSETS` when that is set, then in
+the `.app` it is in, then in `assets/` beside itself, and a bare program last
+in `assets/` of the directory it was started in, which is how
+`roc src/main.roc`, run from the app's directory, finds them. So copy the whole `.app` to share it; a bare program moved away
+from its assets needs `ROC_ASSETS`.
+The assets are plain files in the bundle: the program's ad hoc signature does
+not cover them, as it does not cover `Info.plist`.

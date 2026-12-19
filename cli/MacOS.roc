@@ -143,7 +143,7 @@ MacOS :: [].{
 		\\runs on Apple silicon and Intel Macs with macOS 15 or later, so run, dev and the
 		\\specs work only there; fuzz runs on Apple silicon Macs and Linux x64.
 		\\This is roc-native-macos ${Bundle.version}, tested with Roc ${Bundle.roc_version}.
-		\\Documentation: https://lukewilliamboswell.github.io/roc-native-macos/apps.html
+		\\Documentation: https://lukewilliamboswell.github.io/roc-native-macos/get-started.html
 
 	## Describe one command, without looking at the app or building anything.
 	command_usage : Str -> Str

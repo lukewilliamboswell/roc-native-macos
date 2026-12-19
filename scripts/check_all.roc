@@ -12,6 +12,7 @@ import cli.OsStr
 import cli.Path
 import cli.Stderr
 import cli.Stdout
+import src/Manual
 import src/SpecRun
 import src/Release
 import src/Repo
@@ -31,6 +32,8 @@ import src/Repo
 ## - `scripts`: the scripts' `expect` tests.
 ## - `specs`: every spec in examples, bench harnesses and both fixture trees parses
 ##   (`Spec.parse`), on any system, demos (`(demo …)`) included.
+## - `manual`: the chapter table, chapter headers, included chapters, task
+##   examples and manual links (`manual --update` writes the index includes).
 ## - `tool`: `cli/Bundle.roc` is what `scripts/src/Release.roc` generates for
 ##   a checkout (`tool --update` writes it), `scripts/src/Spec.roc` and
 ##   `SpecRun.roc` are copies of the tool's, and `roc test` on the tool.
@@ -137,6 +140,7 @@ run_stage! = |stage, update, colour|
 		"tool" => tool!(update)
 		"scripts" => scripts!()
 		"specs" => specs!()
+		"manual" => manual!(update)
 		"glue" => run!("roc-stable", ["scripts/build.roc", "--", "glue", "--check"])
 		"build" => build!()
 		"host-tests" => run!("roc-stable", ["scripts/host_tests.roc", "--"])
@@ -229,6 +233,56 @@ specs! = || {
 	}
 	note!("${found.len().to_str()} specs parsed")
 	Ok($problems)
+}
+
+## Check the manual using repository text and the same view of files as fmt.
+manual! : Bool => Try(List(Str), _)
+manual! = |update| {
+	var $files = []
+	for path in tracked!([])? {
+		local = Path.utf8(path)
+		if Path.exists!(local)? {
+			bytes = Path.read_bytes!(local)?
+			match Str.from_utf8(bytes) {
+				Ok(text) => {
+					$files = $files.append({ path, text })
+				}
+				Err(_) => {
+					if Manual.is_chapter(path) or path == "docs/index.adoc" {
+						return Ok(["${path} needs valid UTF-8."])
+					}
+				}
+			}
+		}
+	}
+	# A chapter can be new to the checkout, but its evidence must be tracked.
+	indexed = Cmd.new("git").args(["ls-files", "--cached", "-z", "--", "examples", "tests/apps"]).capture!()?
+	var $tracked_specs = []
+	for path in indexed.split_on("\u(0000)").keep_if(|path| path.ends_with(".scm")) {
+		if Path.is_file!(Path.utf8(path)) ?? Bool.False {
+			$tracked_specs = $tracked_specs.append(path)
+		}
+	}
+	input = { files: $files, stages: Repo.stages, tracked_specs: $tracked_specs }
+	if !update {
+		return Ok(Manual.check(input))
+	}
+	table = Manual.read_table(Manual.content($files, "docs/conventions.adoc"))
+	if !table.problems.is_empty() {
+		return Ok(table.problems)
+	}
+	present = $files.map(|file| file.path).keep_if(Manual.is_chapter)
+	index = Manual.content($files, "docs/index.adoc")
+	match Manual.update_index(table.rows, { present, index }) {
+		Err(MissingIncludesMarker) => Ok(Manual.check(input))
+		Ok(generated) => {
+			if generated != index {
+				Path.write_utf8!(Path.utf8("docs/index.adoc"), generated)?
+				note!("wrote docs/index.adoc")
+			}
+			Ok(Manual.check({ ..input, files: $files.map(|file| if (file.path == "docs/index.adoc") { ..file, text: generated } else file) }))
+		}
+	}
 }
 
 build! : () => Try(List(Str), _)

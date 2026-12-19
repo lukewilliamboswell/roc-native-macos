@@ -1,0 +1,256 @@
+= Conventions and the gate
+:form: reference
+:audience: contributor
+
+Contributors can look up the gate stages, development tools, directory
+layout and rules for changes to the platform and its manual.
+
+[#the-check-gate]
+== The check gate
+
+`blueprint run check` (`scripts/check_all.roc`) is the pull-request gate, the
+same one CI runs on `macos-15`, and in part on `macos-15-intel`
+(xref:contributing.adoc#intel-macs[Intel Macs]). Its stages, in order:
+
+[cols="1,3",options="header"]
+|===
+| Stage | Checks
+
+| `pins` | `roc-policy check-pins --root .` checks script shebangs, headers and package URLs. `roc-policy check` applies `repository_policy` from `Blueprint.roc` so the scripts pin `roc-stable`, nothing else pins a compiler, and the examples name `../../../platform/main.roc` and the fixture apps name `../../../../platform/main.roc`
+| `engine` | the engine facades `platform/{Engine,Layout,Wire,Worker}.roc` are what the engine package `platform/main.roc` names gives (`build -- engine --check`; xref:contributing.adoc#engine-package[The engine package])
+| `fmt` | `roc fmt --check` over the platform, glue, examples, fixture apps, matrix fixtures and tool, and `roc-stable fmt --check` over the scripts
+| `scripts` | the scripts' `expect` tests
+| `specs` | every spec under `examples/`, `bench/`, `tests/apps/` and `tests/matrix/` parses
+| `manual` | the chapter map, headers, index includes, task evidence and manual references (`manual --update` writes the index includes)
+| `tool` | `cli/Bundle.roc` is current (`tool --update` writes it), `scripts/src/{Spec,SpecRun}.roc` copy the tool's, and `roc test cli/main.roc`
+| `glue` | the committed glue is what `glue/SwiftGlue.roc` generates with the `roc` on PATH (`build -- glue --check`)
+| `build` | `scripts/build.roc` with the `roc` on PATH
+| `host-tests` | Swift host unit tests on this Mac with a stub engine (xref:checking.adoc#testing-the-host[Testing the host])
+| `test` | `roc test` on `platform/main.roc`, every fixture app and every example (its `src/main.roc`, with the starter's logic package), and for an example with `tests/fuzz/main.roc` (the starter) its roc-fuzz build and `check` on every target
+| `examples` | every example's specs
+| `fixtures` | the specs of the apps in `tests/apps/`, optionally selected with `FIXTURES`
+| `bench` | every harness under `bench/`, built and run at a token size (`bench/<name>/run.sh --smoke`) so it never goes stale, failing unless the run does what it measures; then its specs, `bench/<name>/tests/specs/*.scm`, which count a turn's work with the same bounds at two sizes: a hover or a cooling timer at N=20 and N=60 cells, a tick writing 3 rows and a selection at 2,000 and 200,000 rows. The harnesses' timing ratios are reported as diagnostics and never fail
+| `matrix` | every build an author can ask `roc build` for, of the fixture `tests/matrix/arith` (the library calls 128-bit, `Dec` and float arithmetic lower to, at every count its Next button reaches) and `examples/workers` (worker threads, and a crashed job's unwind): each built with every `--opt` (`speed`, `size`, `dev`, `interpreter`) and `--specialize` (`yes`, `no`) for this Mac's own target and run against its specs (`arith`'s `rows` and `highest`, `workers`' `crash`; `matrix --update` rewrites their dumps from the first build), then `arith` with every `--opt` but `interpreter` (which builds only for the native target) for the other Mac targets, each linked, and run too where this Mac runs it: `x64v1mac` under Rosetta on Apple silicon, natively on an Intel Mac. Programs go to `build/matrix/`. It takes about 10 minutes on an M-series Mac, most of it `workers` with `--specialize=yes` (`TODO(slow-lambda-sets)`). A missing system symbol fails here first, so take it into `host/interfaces.json` with its evidence
+| `bundle` | the bundle from the `build` stage's inputs, and its consumer test: `macos.roc` `init`, `build`, `test`, `fuzz --check` and `ci package` against it
+|===
+
+`check -- STAGE...` runs only the named stages. On a terminal the result
+words (`PASS`, `FAIL`, `SKIP`, `passed`, `failed`) are coloured; `NO_COLOR`
+or a redirected output leaves them plain, and the word is always printed.
+
+[#blueprint-tasks]
+== Blueprint tasks
+
+[cols="2,3",options="header"]
+|===
+| Task | Does
+
+| `blueprint run check` | the pull-request gate; `check -- STAGE...` runs the named stages
+| `blueprint run build` | `scripts/build.roc`: host, stubs, examples and fixture apps; `build -- counter` for one, `build -- glue` to regenerate the glue
+| `blueprint run link-inputs` | `scripts/link_inputs.roc`, the producer of the linker-input release: `-- build DIR`, `-- stubs DIR`, `-- fingerprint`
+| `blueprint run run` | `scripts/run.roc`: `run -- NAME` starts one example from its directory (`roc src/main.roc`), building the host first when it is missing
+| `blueprint run test-host` | compile and run the Swift host unit tests, or use `-- --list` and `-- --filter NAME` to list or select cases
+| `blueprint run test` | `roc test` on the platform root, every example and every fixture app
+| `blueprint run examples` | every example's specs; `examples -- --update` rewrites their dumps and lowers their allocation bounds
+| `blueprint run bundle` | the platform bundle, in `build/platform/` (see xref:architecture-build.adoc#the-bundle[The bundle])
+| `blueprint run release` | the release steps after the bundle: `tool`, `archive`, `test`, `notes` and `bump` (see xref:releasing.adoc#releasing[Releasing])
+| `blueprint run workflow` | the workflows' steps that ask GitHub or hand values to later steps (`scripts/workflow.roc`): `validate`, `select`, `download`, `files`, `summary`
+| `blueprint run docs` | this manual as a website, Markdown and `roc-native-macos.pdf`, in `.docs-out/`, with source links to this repository from roc-docs 0.14.0
+| `blueprint run tooling-version` | the scripts' compiler version
+|===
+
+`.github/workflows/docs.yml` runs `blueprint run docs` on every pull request
+and deploys `.docs-out/site` to GitHub Pages from `main`. The renderer takes
+a subset of AsciiDoc and refuses what it cannot render, such as a table too
+wide for the PDF page, so a manual change is checked by building it.
+
+[#two-compilers]
+== Two compilers
+
+`Blueprint.roc` pins the latest numbered Roc release, currently 0.1.0,
+under two names in `dev`. We skip release candidates. The scripts run
+with `roc-stable`. They call `roc` to check, build and test the platform,
+glue, examples and tool. Only scripts have a `roc: "0.1.0"` header.
+Format them with `roc-stable fmt`. See xref:releasing.adoc#move-to-a-new-roc-release[Move to a new Roc release].
+
+The separate `nightly` environment expects a compiler installed as
+`roc-nightly` for reproducing upstream regressions. The daily
+xref:releasing.adoc#nightly-compatibility[compatibility report] installs its own nightly
+as `roc` outside the pinned development environment.
+
+[#where-things-go]
+== Where things go
+
+The xref:architecture.adoc#host-directories[host directory layout] gives
+the responsibilities of each directory after the source move.
+
+* `host/` keeps the generated glue, linker catalog and provenance.
+* `host/abi/` holds the Roc ABI and runtime.
+* `host/app/` holds app startup, the page engine and command handling.
+* `host/window/` holds AppKit views, frame layout and input handling.
+* `host/elements/` holds element implementations.
+* `host/effects/` holds effect dispatch and services.
+* `host/workers/` holds worker instances, their pool and hosted effects.
+* `host/drawing/` holds rendering, shaders and surface sources.
+* `host/audio/` holds audio output, analysis and timing.
+* `host/driver/` holds specs, simulation, scripts, dumps and bench instrumentation.
+
+[#findings]
+== Constraints to build with
+
+These hold for the compilers and the host as they are; each is a rule to
+follow when changing the platform.
+
+Host Swift filenames:: Every host source needs a unique file name across
+subdirectories, ignoring ASCII case. A collision reports the conflicting
+paths, for example,
+“Every host Swift source needs a unique file name, but "host/Views.swift",
+"host/window/views.swift" match "Views.swift" when ASCII case is ignored.”
+The build also checks that Swift produces one object per source, so file
+names that resolve to the same object on disk fail before archiving.
+Symbolic links in the source tree are rejected.
+List capacity encoding:: In `capacity_or_alloc_ptr` a list stores
+`capacity << 1`, and the low bit marks a seamless slice. A host that stores
+the raw length makes every odd-length payload read as a slice with a bogus
+allocation pointer. Build lists only with SwiftGlue's helpers.
+Handles in host memory:: Roc frees a `Box(U64)` at its payload minus 8 with
+alignment 8, where the glue's layout facts put it, so a box minted in a host
+table (not from `roc_alloc`) is released through `roc_dealloc`, as the
+browser host's blob heap is. A list of such boxes needs the 16-byte header
+(element count, then refcount), which Roc reads when it releases a seamless
+slice of the list; the 8-byte header of a byte list is wrong for it.
+Single-field record builder:: `{ a: Engine.cell(…) }.Engine.Cells` with one
+field is unimplemented in RC1-era compilers, but `roc build` compiles it to a
+runtime error instead of failing. `roc test` reports it; give a store at
+least two cells.
+`watch` and `watch_latest`:: `watch` never cancels what it issued; a
+start/stop effect such as an interval needs `watch_latest`.
+Keywords and arity:: `app` is a keyword, so it cannot name a variable or a
+record field. A function with no arguments is written `() -> T` in
+annotations and `|| ...` in definitions, as `Ui.divider : () -> Elem(ctx)`
+is.
+Props records:: A nominal record of `??` defaulted fields as an argument
+(`Ui.vstack({ align: Fill }, kids)`) takes every default for `{}` and for the
+fields a literal omits, for every field type `Ui` uses, inside a `map` lambda
+and through `Engine.const` too. An unannotated value such as
+`card = { padding: All(4) }` is inferred as its own closed record and takes
+no defaults: passing it where `Ui.BoxProps` is expected fails to type-check,
+so themes are annotated (`card : Ui.BoxProps`).
+A text literal is a constant signal:: `Signal` has `from_quote` and
+`from_interpolation`, so `Ui.text("Hi", {})` and `Ui.text("${count} left", {})`
+need no `Engine.const`, but a `Str` held in a name does.
+Attributes arrive in any order:: A template row's views are made and then
+given every attribute from a dictionary, so a host handler must not depend
+on another attribute having been applied first. `title-display` is
+reapplied after any title, bezel or size change for this reason.
+No `Str` order:: `Str` has no ordering in RC1, so `Engine.sort_by` cannot
+sort rows by a name; `contacts` sorts by key.
+Erased calls can borrow their captures:: Every site is an erased closure
+(the state crosses to the host in a `Box`), and an erased call reads its
+captures borrowed when the call is in tail position or the result holds
+exactly one function. A site's block is then shared, and rebuilding it
+copies its child list: with 10,000 sites in one block, a 2.4 MB copy and
+most of a 2.5 ms hover turn. roc-signals avoids both since 0.8.0-rc2
+(`Core.call` keeps a site call out of tail position, and `Inst` has a
+`Spare` variant; https://github.com/roc-lang/roc/issues/13374[roc-lang/roc#13374]). Mount was
+quadratic, also the compiler's doing
+(https://github.com/roc-lang/roc/issues/13421[roc-lang/roc#13421]), until the same release
+mounted each node kind in a function of its own.
+Take a large value apart with `match`:: In optimized builds a record or
+tuple taken apart by a destructuring statement (`{ rows, record } = table`,
+`(root2, out, tx2) = call(..)`) or a parameter pattern (`|{ t }| t`) keeps
+its refcounted parts shared until the function returns, so an update of one
+copies it. `match table { { rows, record } => .. }` moves them. Every table
+write copied the table's rows, and a `table_view` its columns, until
+roc-signals 0.8.0-rc2 (https://github.com/roc-lang/roc/issues/13376[roc-lang/roc#13376]).
+`Dict.update` can copy the dictionary:: In some programs a dictionary
+grown with `Dict.update` is shared when it grows, so each update copies
+it; `contains` and `insert` do not. Building a table with `Table.insert`
+in a loop was quadratic for this reason (the table's change record) until
+roc-signals 0.8.0-rc2; keep `Dict.update` off the engine's write paths
+(https://github.com/roc-lang/roc/issues/13377[roc-lang/roc#13377]).
+A bundle is fetched only over https, or http to localhost:: Roc rejects a
+local `.tar.zst` path as a platform and an absolute platform path, and
+accepts plain `http` only for `localhost`, `127.0.0.1` and `[::1]`. It
+connects to `localhost` on the first loopback address it resolves to, `::1`
+on macOS, so serve a bundle on `::` (`--bind ::`), which serves both.
+The same inputs bundle to the same name:: `libhost.a` is byte-reproducible
+(each object compiled to a fixed relative path under `build/host`, since
+Swift hashes an object's output path into its `__swift_modhash`; every
+path relative; `libtool -static -D` over the sorted objects with
+`ZERO_AR_DATE=1`), so rebuilding the platform from the same commit names the
+same bundle.
+
+[#add-to-the-manual]
+== Add to the manual
+
+Choose a chapter before writing a section. The table gives the chapter titles,
+forms, audiences and book order, including chapters whose files are still to
+be created.
+
+[cols="1,2,1,1",options="header"]
+|===
+|File |Title |Form |Audience
+|docs/get-started.adoc |Get started |tutorial |author
+|docs/first-app.adoc |Write an app |tutorial |author
+|docs/develop.adoc |Build and run while you work |how-to |author
+|docs/windows.adoc |Lay out windows, sheets and panes |how-to |author
+|docs/lists.adoc |Show lists, tables and trees |how-to |author
+|docs/controls.adoc |Use controls and build forms |how-to |author
+|docs/commands.adoc |Give an app commands, menus and toolbars |how-to |author
+|docs/files.adoc |Work with files and folders |how-to |author
+|docs/connections.adoc |Connect to servers, databases and devices |how-to |author
+|docs/background.adoc |Run timers, workers and other programs |how-to |author
+|docs/media.adoc |Draw, play sound and show video |how-to |author
+|docs/visualize.adoc |Show data in plots, charts, maps and tables |how-to |author
+|docs/desktop.adoc |Work with the desktop |how-to |author
+|docs/accessibility.adoc |Make an app accessible |how-to |author
+|docs/grants.adoc |Declare what an app may do |how-to |author
+|docs/test.adoc |Test an app |how-to |author
+|docs/observatory.adoc |Record and read performance |how-to |author
+|docs/ship.adoc |Ship your app |how-to |author
+|docs/examples.adoc |The examples |reference |author
+|docs/tool.adoc |The `macos.roc` reference |reference |author
+|docs/ui.adoc |The Ui reference |reference |author
+|docs/services.adoc |The effects and services reference |reference |author
+|docs/data.adoc |The data, chart and form modules |reference |author
+|docs/specs.adoc |The spec reference |reference |author
+|docs/captures.adoc |The capture reference |reference |author
+|docs/security.adoc |Security |explanation |author
+|docs/contributing.adoc |Contributing |how-to |contributor
+|docs/extending.adoc |Extend the platform |how-to |contributor
+|docs/checking.adoc |Test and check a change |how-to |contributor
+|docs/conventions.adoc |Conventions and the gate |reference |contributor
+|docs/wire-numbers.adoc |Wire numbers |reference |contributor
+|docs/architecture.adoc |Architecture |explanation |contributor
+|docs/architecture-views.adoc |How views are drawn |explanation |contributor
+|docs/architecture-media.adoc |How surfaces, sound and video work |explanation |contributor
+|docs/architecture-services.adoc |How effects, files and workers run |explanation |contributor
+|docs/architecture-build.adoc |How the platform is built and linked |explanation |contributor
+|docs/releasing.adoc |Releasing |how-to |maintainer
+|===
+
+. Name the reader and what they need. A tutorial leads to a first success,
+  a how-to guides a task, a reference provides facts to look up, and an
+  explanation helps readers understand a choice.
+. Pick the chapter by form and audience. Give a task a heading that asks
+  the reader to do it. Order reference sections by the interface. Put a
+  design reason in the architecture chapter for its subsystem, or in
+  `docs/security.adoc` for app authors.
+. When a chapter has no file, create it with the title, `:form:` and
+  `:audience:` from its row. Open with a paragraph that names its reader
+  and purpose. Run `blueprint run check -- manual --update` to regenerate
+  the index includes.
+. Base a how-to on an example, or use a fixture app under `tests/apps/`
+  when the examples do not reach the case. Include Roc listings from the
+  app, and add a standalone `// spec: PATH` comment to each task section
+  naming its tracked spec. Use `// stage: NAME` when a gate stage is the
+  evidence. Link each example-based task from its row in
+  xref:examples.adoc#the-examples[The examples].
+. Give every tutorial or how-to section and every section linked from
+  another file an explicit `[#id]`. Keep an existing id when a section
+  moves or changes title.
+. Add a row for a task family or interface only when the existing chapters
+  do not cover it.
+. Put pending work in an issue or under `plans/`. Record a release change
+  in `docs/releases/<version>.adoc`.

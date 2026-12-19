@@ -1,5 +1,5 @@
 // A spec's steps for the playback session, so a spec drives and measures it
-// without speakers (cli/Spec.roc, docs/apps.adoc, "Steps").
+// without speakers (cli/Spec.roc, docs/specs.adoc, "Steps").
 
 import AppKit
 

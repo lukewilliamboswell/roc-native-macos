@@ -196,7 +196,7 @@ Build := [].{
 	## Where someone who wants to run the examples, not change the platform,
 	## is sent: a release's examples archive, which needs no Xcode.
 	examples_archive_url : Str
-	examples_archive_url = "https://lukewilliamboswell.github.io/roc-native-macos/apps.html#try-an-example"
+	examples_archive_url = "https://lukewilliamboswell.github.io/roc-native-macos/get-started.html#try-an-example"
 
 	## The pinned toolchain: the `default:` of the action's `xcode`,
 	## `version`, `build` and `swift` inputs.

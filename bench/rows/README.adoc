@@ -32,7 +32,7 @@ It is a harness, not an example. The gate's `bench` stage builds it and runs
 each phase ran and the list holds all 200 rows again once the filter is
 cleared. Then the specs beside it, `tests/specs/rows-2000.scm` and
 `tests/specs/rows-200000.scm`, count the work with the same bounds at both
-sizes (docs/apps.adoc, "Work metrics"): the mount
+sizes (docs/specs.adoc, "Work metrics"): the mount
 creates at most 150 rows (one window), five ticks of the interval, each
 writing three rows, update at most 15 rows and emit at most 15 commands,
 and selecting a row does one turn and one command. A table that drew every
@@ -121,7 +121,7 @@ The list keeps the view's window in an `Engine.state` of its own and the
 host moves it as the list scrolls; the engine tells the host how many rows
 the view keeps (`table_view_counted`, engine patch 0006), so the table is
 sized for every row while only the window's rows (55 to 100 here) exist as
-nodes. See docs/architecture.adoc, Lists.
+nodes. See docs/architecture-views.adoc, "Lists".
 
 Same machine, 2026-11-23, load average 7 to 11; engine patches 0001–0003
 and 0006 (measured before 0004 and 0005, as patch 0007; see <<combined>>

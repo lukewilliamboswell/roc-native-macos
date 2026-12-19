@@ -1,0 +1,60 @@
+= Extend the platform
+:form: how-to
+:audience: contributor
+
+Contributors can follow these steps to change the Swift host or add a
+look to the platform.
+
+[#change-the-host]
+== Change the host
+// stage: build
+
+Find the owner of the code in xref:architecture.adoc#host-directories[The
+directories] and follow the xref:architecture.adoc#host-standing-rules[standing
+rules]. Keep a move in its own commit. To review it, run the reproducible
+host build on the parent commit and on the move, with the pinned toolchain
+in each checkout. Save the object hashes outside the checkouts so both
+lists are available for comparison.
+
+[source,sh]
+----
+# From the checkout of the parent commit
+blueprint run build -- host --reproduce
+shasum -a 256 build/host-arm64mac/*.o build/host-x64mac/*.o > /tmp/host-parent.sha256
+
+# From the checkout of the move commit
+blueprint run build -- host --reproduce
+shasum -a 256 build/host-arm64mac/*.o build/host-x64mac/*.o > /tmp/host-move.sha256
+
+diff -u /tmp/host-parent.sha256 /tmp/host-move.sha256
+----
+
+Every hash should match on each target except `Drawing.o`, whose
+source-path length can change. Check the differing bytes and undefined
+symbol set for any changed object and report the comparison in the pull
+request. Keep the specs and dumps intact.
+
+[#styling]
+== Add a look
+// spec: tests/apps/builders/tests/specs/styles-text.scm
+
+Apps style elements through props records in AppKit's own vocabulary; the
+API is in xref:ui.adoc#ui-looks[the Ui reference] and the attribute grammar and
+AppKit mapping in xref:architecture-views.adoc#looks[Looks]. Adding a look:
+
+. a defaulted field on the props type in `Ui.roc` whose type is a tag union
+  (or a number with a real native default), with a "platform decides" tag
+  such as `Auto` or `Standard` rather than a magic zero;
+. a word function outside the `Ui := [].{ … }` block, and an `expect` for
+  its words;
+. an `applyAttr` case in `host/Views.swift` that parses the word and calls
+  `fatal` on anything else, independent of the order attributes arrive in
+  (a template row applies them in dictionary order);
+. any new AppKit symbol in `host/interfaces.json`, by documented ownership;
+  watch for Swift type metadata (a stored `NSEdgeInsets` or `[CGFloat]`
+  needs the `CoreGraphics.CGFloat` type descriptor, whose exporting
+  library on macOS 15 still needs admissible evidence).
+. a row in `docs/ui.adoc` and `docs/architecture-views.adoc`.
+
+Check both appearances with `ROC_APPEARANCE=dark` and a screenshot
+(`window`, then `screencapture -l<number> -o`).

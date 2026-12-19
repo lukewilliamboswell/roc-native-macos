@@ -143,11 +143,11 @@
         },
         {
           "name": "__longjmp",
-          "evidence": "_longjmp, POSIX.1 (man 3 setjmp), in libSystem's libsystem_platform: unwinding a worker instance's call to its jump point on a crash, fault or stop (roc_guard_unwind; docs/architecture.adoc, \"Workers\")"
+          "evidence": "_longjmp, POSIX.1 (man 3 setjmp), in libSystem's libsystem_platform: unwinding a worker instance's call to its jump point on a crash, fault or stop (roc_guard_unwind; docs/architecture-services.adoc, \"Workers\")"
         },
         {
           "name": "__setjmp",
-          "evidence": "_setjmp, POSIX.1 (man 3 setjmp), in libSystem's libsystem_platform: the jump point a guarded call into a worker instance takes (the roc_guarded_* trampolines glue/SwiftGlue.roc generates; docs/architecture.adoc, \"Workers\")"
+          "evidence": "_setjmp, POSIX.1 (man 3 setjmp), in libSystem's libsystem_platform: the jump point a guarded call into a worker instance takes (the roc_guarded_* trampolines glue/SwiftGlue.roc generates; docs/architecture-services.adoc, \"Workers\")"
         },
         {
           "name": "__tlv_bootstrap",

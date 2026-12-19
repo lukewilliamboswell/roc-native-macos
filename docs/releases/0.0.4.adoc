@@ -15,6 +15,10 @@ The tool stages its executable at `.macos/program` so that an app named
 `assets` can ship files alongside it. The executable in the app bundle
 keeps the app's name.
 
+The manual is organised by task. Start at the
+[front page](https://lukewilliamboswell.github.io/roc-native-macos/).
+The former `apps.html` page has been removed.
+
 == For contributors
 
 The scripts run on Roc 0.1.0 with roc-blueprint 0.15.0 and roc-automation

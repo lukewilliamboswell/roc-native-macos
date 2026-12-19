@@ -150,7 +150,7 @@ App := [].{
 
 	## Copy the app's `assets/` to `dir`, replacing what was there. The
 	## program looks for `assets/` beside it, or in the `.app`'s
-	## `Contents/Resources/` (`docs/ui.adoc`, "Assets").
+	## `Contents/Resources/` (`docs/files.adoc`, "Ship assets and an icon with an app").
 	place_assets! : Str => Try({}, _)
 	place_assets! = |dir| {
 		destination = Path.utf8(dir)

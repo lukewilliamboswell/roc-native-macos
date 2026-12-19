@@ -53,7 +53,7 @@ import Engine exposing [Elem, Handler, HandlerOf, Signal]
 ## | `spacer` | `ui-spacer` | flexible empty `NSView` |
 ##
 ## Every prop crosses as one attribute, always sent, so its default lives
-## only here; `docs/architecture.adoc` lists the attribute grammar.
+## only here; `docs/architecture-views.adoc` lists the attribute grammar.
 Ui := [].{
 
 	# --- Shared looks ---
@@ -1413,7 +1413,7 @@ shader_error = |line|
 		_ => { stage: Warp, line: 0, column: 0, message: line }
 	}
 
-## A scene, one mark per line (docs/architecture.adoc, "Drawing surfaces").
+## A scene, one mark per line (docs/architecture-media.adoc, "Drawing surfaces").
 scene_text : List(Ui.Mark) -> Str
 scene_text = |marks| Str.join_with(marks.map(mark_line), "\n")
 

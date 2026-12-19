@@ -2,6 +2,20 @@
 ## platform bundle carries, and how the consumer test names the bundle.
 Bundle := [].{
 
+	## In both versions of cli/Bundle.roc, strip listing tags only from
+	## Roc modules and spec sources. Keep all asset text and bytes intact.
+	scaffold_contents : Str, Str, Bool -> Str
+	scaffold_contents = |path, alias, binary|
+		if binary {
+			"Bytes(${alias})"
+		} else if path.ends_with(".roc") {
+			"Text(Scaffold.source(${alias}, \"#\"))"
+		} else if path.ends_with(".scm") {
+			"Text(Scaffold.source(${alias}, \";\"))"
+		} else {
+			"Text(${alias})"
+		}
+
 	## What `scripts/bundle.roc` was asked to do. `output_dir` is relative to
 	## the checkout unless it starts with `/`.
 	Options : { output_dir : Str, prebuilt : Bool, test : Bool }
@@ -235,3 +249,6 @@ expect {
 
 ## An Intel Mac takes every first step but `fuzz`.
 expect Bundle.first_steps_on("x86_64").map(|step| step.args) == [["init", "my-app"], ["build"], ["test"]] and Bundle.first_steps_on("arm64") == Bundle.first_steps
+
+## Neither binary files nor prose use the source listing filter.
+expect Bundle.scaffold_contents("icon.png", "a", Bool.True) == "Bytes(a)" and Bundle.scaffold_contents("lyrics.txt", "b", Bool.False) == "Text(b)"

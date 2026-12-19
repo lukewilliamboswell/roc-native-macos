@@ -19,7 +19,7 @@
 // source (header, params and the app's text) while the renderer lives.
 // Nothing here calls the engine: a surface reports its status through its
 // `shader` event, which the host delivers after the frame, on the main run
-// loop (docs/architecture.adoc, "Surface shaders").
+// loop (docs/architecture-media.adoc, "Surface shaders").
 
 import AppKit
 import Metal
@@ -528,7 +528,7 @@ extension DrawingSurface {
 /// `ROC_SURFACE_TIMING=1` prints each Metal surface's GPU time a frame
 /// every two seconds; `ROC_SURFACE_SHOTS=DIR` writes a PNG of each Metal
 /// surface's frame every two seconds of frame time, as
-/// `DIR/LABEL-N.png` (docs/apps.adoc, "The environment").
+/// `DIR/LABEL-N.png` (docs/tool.adoc, "Environment variables").
 enum SurfaceDiagnostics {
     static let timing = ProcessInfo.processInfo.environment["ROC_SURFACE_TIMING"] == "1"
     static let shots = ProcessInfo.processInfo.environment["ROC_SURFACE_SHOTS"]

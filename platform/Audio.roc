@@ -2,7 +2,7 @@ import engine.Port
 import Engine
 
 ## One local audio file played natively: a transport, a 10-band EQ and
-## opt-in measurements of the signal (docs/ui.adoc, "Audio").
+## opt-in measurements of the signal (docs/services.adoc, "Audio").
 ##
 ## The host's playback session (`host/Audio.swift`) serves these as typed
 ## ports, roc-signals' `Port`, in place of a page's JavaScript. An app that

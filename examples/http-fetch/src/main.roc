@@ -78,7 +78,9 @@ view = || {
 					cells.preview.signal().map(|p| { style: Callout, design: Monospaced, overflow: WrapUpTo(8), width: Fill, color: if (p.is_empty()) TertiaryLabel else Label }),
 				),
 			),
+			# tag::http-watch[]
 			Engine.watch_latest(request, plan, Engine.react(answered).with_progress({ every_ms: 100 }, Engine.react_progress(receiving))),
+			# end::http-watch[]
 		],
 	)
 }

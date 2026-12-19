@@ -103,6 +103,7 @@ one_line = |text| {
 
 # ------------------------------------------------------------------ presets
 
+# tag::json-round-trip[]
 ## Any JSON value encodes to text that parses back to it.
 json_round_trip = Fuzz.target_with({
 	name: "json-round-trip",
@@ -118,6 +119,8 @@ json_round_trip = Fuzz.target_with({
 		Fuzz.example({ name: "deep", revision: "1", make: || Str.repeat("[", 40) }),
 	],
 })
+
+# end::json-round-trip[]
 
 ## Any text a listener imports is refused with at least one field, or is a
 ## valid preset that saves and reads back unchanged.

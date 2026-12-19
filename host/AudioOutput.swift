@@ -3,7 +3,7 @@
 // `Audio.Status` (an app keeps a visual offset per device), its latency
 // parts, for the timing harness's report (AVTiming.swift), and, under
 // `ROC_AUDIO_DEVICE`, choosing a device other than the system's default
-// output (docs/architecture.adoc, "Audio/visual timing").
+// output (docs/architecture-media.adoc, "Audio").
 
 import AVFAudio
 import CoreAudio

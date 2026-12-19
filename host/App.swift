@@ -71,7 +71,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// mount a fresh one in the same window, as a browser reloads a page.
     /// Local and session storage carry over; everything else starts again.
     /// Under `roc main.roc` the mount is a Roc entry point, so it runs the
-    /// newest code hot reloading has loaded (docs/apps.adoc, "Hot reloading").
+    /// newest code hot reloading has loaded (docs/develop.adoc, "Reload as you save").
     @discardableResult
     func reload() -> Host? {
         guard let old = host, !halted else { return nil }

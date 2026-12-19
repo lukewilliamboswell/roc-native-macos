@@ -1,7 +1,7 @@
 // Live measurements of a playback session's signal: a tap after the EQ and
 // before the output volume, copied into preallocated storage, analysed with
 // Accelerate on a native worker thread, published as a bounded history of
-// timestamped snapshots (docs/architecture.adoc, "Audio analysis").
+// timestamped snapshots (docs/architecture-media.adoc, "Audio").
 
 import AVFAudio
 import Accelerate

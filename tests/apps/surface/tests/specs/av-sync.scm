@@ -3,8 +3,8 @@
 ; harness (host/AVTiming.swift) matches each click as it is heard to the
 ; flash as it is presented. It plays to a speaker and draws at the
 ; display's pace, so it runs only with ROC_AV_TIMING=1 (and a Metal device);
-; elsewhere it passes at (require-av-timing). docs/apps.adoc, "Measure
-; audio/visual sync".
+; elsewhere it passes at (require-av-timing). See
+; docs/test.adoc, "Measure audio/visual sync".
 (test "av-sync"
   (steps
     (require-av-timing)

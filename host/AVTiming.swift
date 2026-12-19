@@ -1,7 +1,7 @@
 // The audio/visual timing harness: how far each flash a drawing surface
 // shows is from the click that caused it, and how evenly its frames come
-// (docs/architecture.adoc, "Audio/visual timing"; docs/apps.adoc, "Measure
-// audio/visual sync").
+// (docs/architecture-media.adoc, "Audio" and
+// docs/test.adoc, "Measure audio/visual sync").
 //
 // Everything here runs on the main thread. The audio side records, under
 // the analysis lock, each tapped buffer's render stamp (its first frame's

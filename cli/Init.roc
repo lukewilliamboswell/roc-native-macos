@@ -169,3 +169,12 @@ expect {
 }
 
 expect [Init.place("my-app/", "main.roc"), Init.place(".", "tests/specs/a.scm")] == ["my-app/main.roc", "tests/specs/a.scm"]
+
+## The generated checkout and release scaffolds both remove manual tags.
+expect Init.plan(".", "example").all(
+	|step|
+		match step.contents {
+			Text(text) if step.path.ends_with(".roc") => !text.contains("# tag::") and !text.contains("# end::")
+			_ => Bool.True
+		},
+)

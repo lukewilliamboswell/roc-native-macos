@@ -1,0 +1,208 @@
+[#ship-your-app]
+= Ship your app
+:form: how-to
+:audience: author
+
+App authors can follow these steps to package an app for others and set
+up GitHub to release it.
+
+[#package-app]
+== Package your app
+// stage: bundle
+
+`roc macos.roc package` builds the app and writes
+`dist/<name>-<version>.zip`, the file people download. It works on macOS,
+Linux and Windows. How freely the app then opens on another Mac depends on
+who signed it, in three tiers: share it with friends, distribute it with a
+Developer ID, and let GitHub do either when you push a tag.
+
+The zip holds `<name>.app` with each entry's Unix mode set by the tool
+(directories and the program 0755, other files 0644), so the program keeps
+its execute bit whichever system made the zip: a zip made on Windows, or by
+many tools, loses it, and macOS then will not launch the app. The same app
+always makes the same zip, byte for byte: its entries are sorted and carry
+one time, 1980-01-01, or `SOURCE_DATE_EPOCH` when it is set. The files are
+compressed with DEFLATE (by https://github.com/lukewilliamboswell/roc-zip[roc-zip]),
+so the counter's zip is about 1 MB, a little smaller than `zip -9` makes.
+
+[#share-with-friends]
+== Share it with friends
+// stage: bundle
+
+With no Apple account, `package` seals the app ad hoc:
+
+[source,sh]
+----
+roc macos.roc package --version 1.0.0
+----
+
+Roc's linker signs only the program, so `package` signs the whole bundle,
+which covers its `Info.plist` and resources too: with `codesign` on a Mac,
+or with https://github.com/indygreg/apple-platform-rs/releases[`rcodesign`]
+(apple-codesign, on any system) when it is on your PATH. Without either, it
+zips the app unsealed and says so.
+
+An ad hoc app downloaded to another Mac is quarantined, and the first time
+it is opened macOS says it cannot check it for malicious software. Whoever
+downloaded it approves it once: they open it, choose Done, then choose Open
+Anyway in System Settings > Privacy & Security (on macOS 14 and earlier,
+Control-click the app and choose Open). From a terminal, this clears the
+quarantine instead:
+
+[source,sh]
+----
+xattr -dr com.apple.quarantine counter.app
+----
+
+[#distribute]
+== Distribute it with a Developer ID
+// stage: bundle
+
+An app signed with a Developer ID and notarized by Apple opens on any Mac
+with no warning. That takes a membership of the
+https://developer.apple.com/programs/[Apple Developer Program] (US$99 a
+year), and two things from it:
+
+* A *Developer ID Application certificate*. The account holder creates it in
+  Xcode (Settings > Accounts > Manage Certificates > + > Developer ID
+  Application), or at developer.apple.com under Certificates, IDs &
+  Profiles. Keychain Access then exports it, with its private key, as a
+  `.p12` file protected by a password.
+* An *App Store Connect API key*, for notarization: in App Store Connect,
+  Users and Access > Integrations > App Store Connect API, generate a team
+  key with the Developer role. Note its Issuer ID and Key ID, and download
+  its `AuthKey_<id>.p8` file, which Apple offers only once.
+
+`package --sign` signs the app with the certificate, with the hardened
+runtime and a secure timestamp. `package --notarize` also signs it, sends
+the zip to Apple's notary service, waits for its answer (usually a few
+minutes), staples the ticket to the app and zips it again. The tool reads
+the credentials from the environment, never from its command line, and
+writes any it must pass to a signing tool to `.macos/secrets/`, readable by
+you alone, which it removes when it finishes:
+
+[cols="1,3",options="header"]
+|===
+| Variable | What it is
+
+| `MACOS_SIGN_IDENTITY` | on a Mac, the certificate's name in your keychain, such as `Developer ID Application: Jane Doe (TEAMID)`; `codesign` signs with it and `notarytool` notarizes
+| `MACOS_SIGN_P12` | anywhere, the path of the certificate's `.p12` file; `rcodesign` signs and notarizes with it
+| `MACOS_SIGN_P12_PASSWORD` | the `.p12` file's password
+| `MACOS_NOTARY_ISSUER` | the API key's Issuer ID
+| `MACOS_NOTARY_KEY_ID` | the API key's Key ID
+| `MACOS_NOTARY_KEY` | the `.p8` file's path, or its contents
+| `MACOS_SIGN_TOOL` | `codesign` or `rcodesign`, to choose the tool when both are here
+|===
+
+On a Mac, with the certificate in your keychain:
+
+[source,sh]
+----
+export MACOS_SIGN_IDENTITY="Developer ID Application: Jane Doe (TEAMID)"
+export MACOS_NOTARY_ISSUER=… MACOS_NOTARY_KEY_ID=… MACOS_NOTARY_KEY=~/keys/AuthKey_ABC123.p8
+roc macos.roc package --version 1.0.0 --notarize
+----
+
+On Linux or Windows, the same with `MACOS_SIGN_P12` and
+`MACOS_SIGN_P12_PASSWORD` in place of `MACOS_SIGN_IDENTITY`, and `rcodesign`
+on your PATH. The app needs no entitlements under the hardened runtime: Roc
+compiles it ahead of time, so it makes no executable memory, and it is not
+sandboxed, so it needs none to reach the network or the files a person picks.
+
+[#automate]
+== Let GitHub release it
+// stage: bundle
+
+`init` writes `.github/workflows/release.yml`. Push a tag and it releases
+the app:
+
+[source,sh]
+----
+git tag v1.0.0
+git push origin v1.0.0
+----
+
+Each of its steps is one command: the workflow runs the app's `expect`
+tests and specs on a macOS runner (`roc macos.roc test`) and, when
+it has `tests/fuzz/main.roc`, its fuzz targets' examples
+(`roc macos.roc fuzz --check`), then packages the app on
+Linux (`roc macos.roc ci package`), and attaches `<name>-1.0.0.zip` to the
+tag's GitHub release, creating the release if there is none
+(`roc macos.roc ci release`). A tag with a suffix, such as `v1.0.0-beta.1`,
+makes `<name>-1.0.0-beta.1.zip` and a GitHub pre-release; the app's
+`Info.plist` says 1.0.0.
+
+`ci package` is `package` deciding for itself, so that the workflow needs no
+script: the version is the tag without its `v` (or the version "Run
+workflow" was given, as `RELEASE_VERSION`); it signs or notarizes according
+to which secrets are set, and says in the run's summary which are missing;
+it decodes the certificate to a file only the job can read, removed
+afterwards; it installs a pinned `rcodesign`, checked against its SHA-256,
+when it signs with a certificate; and the zip's entries carry the last
+commit's time. `roc macos.roc ci --help` describes it. With no secrets it
+seals the app ad hoc. To sign
+and notarize it, add these secrets to the repository (Settings > Secrets
+and variables > Actions), or to its `release` environment (Settings >
+Environments), which the packaging job runs in and which you can limit to
+tags or to a reviewer's approval:
+
+[cols="1,3",options="header"]
+|===
+| Secret | What it is
+
+| `MACOS_SIGN_P12_BASE64` | the certificate's `.p12` file, base64-encoded, as `base64 -i developer-id.p12` prints it
+| `MACOS_SIGN_P12_PASSWORD` | its password
+| `MACOS_NOTARY_ISSUER` | the API key's Issuer ID
+| `MACOS_NOTARY_KEY_ID` | the API key's Key ID
+| `MACOS_NOTARY_KEY` | the `.p8` file's contents
+|===
+
+With only the first two, the app is signed but not notarized; some of the
+notary secrets without the rest is refused. The workflow installs the Roc
+release the platform was tested with. Every action is pinned by its
+full commit SHA. The
+jobs that see the secrets have a read-only token, and the one job that
+writes the release sees no secret. "Run workflow" on the Actions tab
+packages a version you give as a workflow artifact, and publishes nothing.
+If the app is not at the repository's root, move the workflow to the root's
+`.github/workflows/` and set its `APP_DIR` to the app's directory. Specs
+need a macOS runner, which costs more minutes in a private repository;
+to skip them, delete the `test` job and the package job's `needs: test`.
+For an app made before the tool wrote the workflow, run `roc macos.roc init`
+in an empty directory and copy the file from there.
+
+[#without-the-tool]
+== Build without the tool
+// stage: matrix
+
+`roc macos.roc build` works the same on macOS, Linux and Windows: the
+platform carries everything the link needs, and Roc's linker signs the
+program ad hoc wherever it is built. Without the tool, name the Mac to
+build for yourself, since the platform's targets are macOS ones (`roc`
+builds for the machine it runs on by default):
+
+[source,sh]
+----
+roc build src/main.roc --target=arm64mac   # Apple silicon
+roc build src/main.roc --target=x64mac     # Intel
+----
+
+`roc build` makes one program for one Mac, as `roc macos.roc build --target`
+does; `roc macos.roc build` makes both and joins them into a universal one. On an Intel Mac, `roc src/main.roc` and a
+bare `roc build` need no `--target`. A machine whose CPU does not report
+x86-64-v3 (an Intel virtual machine, say, or Rosetta) gets Roc's baseline
+target, `x64v1mac`, which the platform supports too.
+
+Every `--opt` and `--specialize` works, for every target: `--opt=speed`
+(Roc's default), `--opt=size` (the tool's, for now), `--opt=dev` and
+`--opt=interpreter`, each with `--specialize=yes` or `--specialize=no`. Each
+combination links with the platform alone and runs the same app, with the
+same results. `--opt=interpreter` builds only for the Mac `roc` runs on, as
+Roc allows; `--opt=dev` cross-compiles like the others. Run an `x64mac`
+program on an Intel Mac, not under Rosetta, which does not offer the
+x86-64-v3 instructions it is built for (`x64v1mac` runs under Rosetta).
+
+A `.app` copied to a Mac from elsewhere (downloaded, or built on Linux or
+Windows) may be quarantined by Gatekeeper, which then refuses to open it.
+Clear that before you open it, as
+xref:ship.adoc#share-with-friends[Share it with friends] shows.

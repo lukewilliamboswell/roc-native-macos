@@ -1,7 +1,9 @@
+# tag::app-header[]
 app [main] {
 	logic: "../logic/main.roc",
 	pf: platform "../../../platform/main.roc",
 }
+# end::app-header[]
 
 import pf.Audio
 import pf.Engine
@@ -20,7 +22,7 @@ import Store
 ## `src/Media.roc` and `src/Visual.roc` are the only modules that speak to
 ## them, through the platform's `Audio` session and `Ui.surface`.
 ##
-## Where things are (the platform manual's "Build an app" says more):
+## Where things are (the platform manual's "Get started" says more):
 ##
 ## - `src/main.roc`: this file, the program: its store, its view and its
 ##   workers. The header names the platform (`pf`) and the logic package.

@@ -1,0 +1,231 @@
+[#get-started]
+= Get started
+:form: tutorial
+:audience: author
+
+This tutorial takes app authors from Roc and a downloaded release to a
+running Music app made by `init`, with a change you can try and test.
+
+[#create-and-run-starter]
+== Create and run the starter
+// spec: examples/starter/tests/specs/transport.scm
+
+Install https://github.com/roc-lang/roc/releases/tag/0.1.0[Roc 0.1.0] as
+`roc` on your PATH on macOS, Linux or Windows. The
+https://github.com/lukewilliamboswell/roc-native-macos/issues/14[nightly compatibility report]
+checks the latest Roc nightly each day.
+The platform carries the prebuilt Swift host and its
+linker inputs. The app is universal by default: it runs on Apple silicon and
+Intel Macs with macOS 15 or later.
+
+Download `macos.roc`, the tool for creating, building, running and testing an
+app, and create one:
+
+[source,sh]
+----
+curl -LO https://github.com/lukewilliamboswell/roc-native-macos/releases/latest/download/macos.roc
+roc macos.roc init my-app
+cd my-app
+roc macos.roc run
+----
+
+`init` writes a project to build on, not a minimal one (the
+xref:examples.adoc#the-examples[examples] are smaller): a music player with a
+visualizer and lyrics that shows how a real app is laid out. Drop songs
+into its window with their `.lrc` or `.txt` lyrics, choose a visualizer
+preset, press Play, and turn on Lyrics (Command-L) to follow the words over
+the picture; it has a queue, an EQ, and a preset editor whose presets are
+saved, imported and exported as JSON. Its queue starts with a default song,
+_Polymorphic Defunctionalization Through Lambda Set Specialization_ by Luke
+Boswell, with timed lyrics, so it plays something at once; the song is
+licensed under CC BY 4.0, and `assets/CREDITS.md` carries its credit into
+the app (delete the song and `Store.default` to ship without it). It plays through
+the platform's `Audio` session and draws on a `Ui.surface` (see
+xref:get-started.adoc#starter-seams[Where the starter meets the platform]). `init` also
+writes a copy of `macos.roc`, its metadata
+in `macos.json`, a `.gitignore` and a release workflow in
+`.github/workflows/release.yml` (see xref:ship.adoc#ship-your-app[Ship your
+app]). It is the repository's `starter` example. `run` builds `my-app.app`
+and starts it, with its output (`dbg`, a crash report) in the terminal.
+While you work on it, start it with `roc macos.roc dev` instead: it runs
+`roc src/main.roc`, which starts the app straight from the compiler and
+loads each edit you save into it, and Command-R in the app shows the new
+code (xref:develop.adoc#hot-reloading[Hot reloading]).
+
+[#layout]
+=== How an app is laid out
+
+----
+my-app/
+  src/main.roc       the program: its store, window and workers
+  src/Store.roc      shared state, and the decisions that change it
+  src/Player.roc     the window, composed from the store and the panels
+  src/Words.roc      the lyrics over the picture, and reading lyric files
+  src/Panels.roc     the queue and EQ panels
+  src/Editor.roc     the preset editor panel
+  src/Widgets.roc    reusable widgets, which know nothing of the store
+  src/Export.roc     a worker task, and the site that asks for its jobs
+  src/Media.roc      the audio session: commands out, events in
+  src/Visual.roc     the drawing surface: a scene in, a picture out
+  logic/             lyrics, the queue, presets and scenes: pure Roc, no platform
+  assets/            its icon, the default song and its lyrics, and their credits
+  tests/specs/       specs of the app: what its controls do, run by `test`
+  tests/fixtures/    the songs, lyrics and preset files the specs use
+  tests/fuzz/main.roc  roc-fuzz targets for the logic package, run by `fuzz`
+  macos.json         the app's name, bundle identifier and version
+----
+
+Every module opens with a `##` comment saying what belongs in it and how to
+extend it (a panel, a widget, a worker, a layer kind, a fuzz target): read
+it before changing the module. xref:get-started.adoc#work-on-the-starter[Work on
+the starter] says how its state flows, how presets and shaders work, and
+how to ship it without the default song.
+
+[#starter-seams]
+=== Where the starter meets the platform
+
+Roc owns the player's queue, controls, presets and lyrics; the platform
+owns decoding, the EQ's processing, the audio clock, the measurements and
+the drawing. Only `src/Media.roc` and `src/Visual.roc` speak to those:
+`Media` sends `Audio` commands from an outbox and hears its events and
+status (whose position times the lyrics), and `Visual` turns a preset's
+scene (`logic/Scene.roc`) into a display-paced `Ui.surface` with a trail,
+under a `Ui.overlay` whose foreground holds the lyrics, so the words never
+enter the trail. The surface reads the measurements (`audio.waveform`,
+`audio.bands`, `audio.level` and the rest) natively, so the picture moves
+without Roc running each frame. A preset may carry its own Metal shaders
+(xref:ui.adoc#shaders[Shaders]) with params bound to the sound: fifteen
+built-ins, twelve of them shaded presets, with
+Orb Garden the default, and each preset's layers its Core Graphics
+fallback, where the window says "Simple visuals". The editor shows a
+preset's params as sliders and its shaders as text, compiled as you type. Its specs drive both on the manual audio
+and frame clocks.
+
+The app's root module is `src/main.roc`, whose header names the platform by
+its release URL, and the logic package by its path. The checkout example
+below uses the platform's path instead of the release URL:
+
+[source,roc]
+----
+include::../examples/starter/src/main.roc[tag=app-header]
+----
+
+`logic/main.roc` is a package header, `package [Lyrics, Preset, Queue, ...] {}`,
+so the app imports `logic.Lyrics`; the logic cannot import the platform, which keeps
+it testable with `expect` and fuzzable on any system. `macos.json`,
+`assets/` and `tests/` stay at the top of the app's directory; the
+tool reads the root module from `src/main.roc` alone. Each release's notes give the platform's URL, so an app
+can also be written and built without the tool (see
+xref:ship.adoc#without-the-tool[Without the tool]).
+
+[#work-on-the-starter]
+== Work on the starter
+// spec: examples/starter/tests/specs/fallback.scm
+
+How state flows:: A view runs once, when the window opens. An event runs a
+handler, which returns writes; the engine applies them and wakes only the
+views that read what changed.
++
+* State more than one part of the window shares lives in the store
+  (`src/Store.roc`): the queue, the player, the EQ, the preset library, the
+  editor's draft and the lyrics choice. It changes only through decisions,
+  pure functions that return writes, tested with
+  `Store.store.after(writes).read(cell)`.
+* State one piece of the view cares about is local to it, in
+  `Engine.state(initial, |s| ...)`, as a folding section's is; it starts
+  again when that piece is rebuilt.
+* A value that follows from state is not state: `signal.map(...)`, or
+  `Engine.derive` when it is costly or read in several places.
+* Effects (reading a lyric file, saving, a worker job, a player command) are
+  asked for by sites that watch a signal (`Engine.watch_latest`,
+  `Engine.watch_changes`, `Engine.on_post`), and their answers come back as
+  writes (`Engine.react`). Decisions post player commands to the `media`
+  outbox with `Store.send`, at most once a turn; `Media.session` sends them.
+* Rules that need no window go in `logic/`, tested with `expect` and
+  fuzzed. `src/` imports `logic`, never the other way round.
+
+The rules the player keeps:: Each lives in one place. The lyrics choice
+belongs to the player, and survives changing song or preset and a relaunch
+(`logic/Prefs.roc`). A lyric file is read for one queue entry, so a read
+that finishes after the listener moved on never shows on another song. The
+line shown follows the playback position alone (`Store.overlay`), and
+`Media.boundary` sets a timer for the next one. The editor's draft is always
+a valid preset: text that is not lists the fields that need attention, and
+the picture keeps the last valid draft. The picture's sync offset belongs to
+the audio output: the EQ panel's Picture sync sets it for the output
+playing, and Sync Test plays `assets/sync-test.wav` under a ring that
+flashes on each click, to set it by (a flash before its click wants a
+positive offset). The queue holds at most 60 songs, leaving 4 of the
+platform's 64 file handles for lyric and preset files being read.
+
+Presets and shaders:: A preset (`logic/Preset.roc`) is a versioned JSON
+document: a background, ordered layers each with mappings from a sound
+feature to a property, feedback, and optionally its own Metal shaders. A
+layer kind or a mapping target is added in `Preset.roc` and drawn in
+`logic/Scene.roc`, as `Preset.roc`'s opening comment lists; the editor
+offers whatever `Preset.kinds` and `Preset.properties` list. A shader is a
+warp, a composite or both, each one Metal function, `float4 warp(Frame f,
+Params p)` or `float4 composite(Frame f, Params p)`, with up to 16 params it
+reads as `p.NAME`, each fixed or following a sound feature
+(xref:ui.adoc#shaders[Shaders] has the `Frame`, the helpers and the limits).
+Write one in the editor's Warp or Composite area: it draws as you type, and
+a stage that does not compile is named with its line while the surface keeps
+the last good one. Where shaders do not run, the preset's layers and
+feedback are the whole picture, and the window says "Simple visuals". A
+built-in preset is a value in `logic/Library.roc` (or `logic/Gallery.roc`,
+which holds twelve shaded ones to read) added to `Library.builtins`;
+`Library.default` is the one a first launch shows.
+
+The default song:: _Polymorphic Defunctionalization Through Lambda Set
+Specialization_ by Luke Boswell, a song about the PLDI 2023 paper
+https://doi.org/10.1145/3591260[Better Defunctionalization through Lambda
+Set Specialization], is licensed under CC BY 4.0, not under the app's own
+licence: keep `assets/CREDITS.md` with it. Its lyrics and liner notes are at
+https://gist.github.com/lukewilliamboswell/be88b49154f602495f2821a01f995d1f.
+To ship without it, follow `Store.default`'s comment in `src/Store.roc`:
+delete the two `assets/polymorphic-defunctionalization.*` files, their
+credit, and `Store.default`, and start the queue empty.
+
+[#change-and-test-starter]
+=== Change and test the starter
+
+On a Mac, run `ROC_SURFACE_RENDERER=cg roc macos.roc dev` to start the app
+with Core Graphics. Choose Plasma Weave and check that "Simple visuals"
+appears above the preset list. In `src/Player.roc`, change the label to
+"Basic visuals" and save. Once the terminal reports the new generation,
+press Command-R in the app and choose Plasma Weave again to see your change.
+
+Change the label back, then run `roc macos.roc test` to run the starter's
+logic tests and specs. The `fallback` spec checks for "Simple visuals"
+with the Core Graphics renderer. See xref:test.adoc#test-an-app[Test an app]
+for how to change a spec alongside an app.
+
+[#try-an-example]
+== Try an example
+// spec: examples/todos/tests/specs/add-toggle-filter.scm
+
+Each release attaches `roc-native-macos-examples-<version>.zip`: every
+example, each with its header naming that release, and the specs it was
+tested with. Download it from the
+https://github.com/lukewilliamboswell/roc-native-macos/releases[release],
+unzip it beside `macos.roc` and run an example from its directory:
+
+[source,sh]
+----
+unzip roc-native-macos-examples-<version>.zip
+cd roc-native-macos-examples-<version>/examples/todos
+roc ../../../macos.roc run
+----
+
+This is the way to run the examples: they build against the release's
+prebuilt host, so they need only Roc, and no Xcode. The examples in a
+checkout of the repository build the platform from source, which needs one
+exact Xcode and is for people changing the platform
+(xref:contributing.adoc#build-the-platform[Build the platform]).
+
+Every example is laid out as `init` writes an app, with its root module in
+`src/main.roc`. To start your own app from a one-module example, copy its
+`src/main.roc` over the one `init` wrote, and delete the `src/` modules it
+no longer imports. A copy from the archive already names the release; a copy
+of an example read on GitHub names the platform by a path in this repository
+(`../../../platform/main.roc`), so keep `init`'s platform line instead.

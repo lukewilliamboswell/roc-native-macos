@@ -9,17 +9,60 @@ It is new: a fresh take on UI for productivity apps that puts ideas matured
 across other Roc platforms to the test. Consider it experimental until more
 people have used it and given feedback on the approach.
 
-App authors need only Roc and a release: start with
-xref:apps.adoc#get-started[Build an app], then look things up in
-xref:ui.adoc#builders[the Ui reference]. Contributors, who change the
-platform itself from a checkout, start with
-xref:contributing.adoc#build-the-platform[Contributing] and
-xref:architecture.adoc#how-it-fits-together[Architecture].
+App authors need only Roc and a release. xref:get-started.adoc#get-started[Get
+started] takes you from nothing to a running app with `macos.roc`, the tool
+each release publishes. You can write, test and share the app from a
+downloaded release without a checkout, Xcode, Swift or an Apple SDK.
+Look up a command or setting in xref:tool.adoc#the-tool[the macos.roc reference],
+a builder in xref:ui.adoc#builders[the Ui reference], an effect in
+xref:services.adoc#effects[the effects and services reference], or a test
+step in xref:specs.adoc#steps[the spec reference].
 
-include::apps.adoc[leveloffset=+1]
+Contributors changing the platform from a checkout can start with
+xref:contributing.adoc#build-the-platform[Contributing] and
+xref:architecture.adoc#how-it-fits-together[Architecture]. Maintainers
+publishing the platform can start with xref:releasing.adoc#releasing[Releasing].
+
+// BEGIN MANUAL INCLUDES
+include::get-started.adoc[leveloffset=+1]
+
+include::first-app.adoc[leveloffset=+1]
+
+include::develop.adoc[leveloffset=+1]
+
+include::files.adoc[leveloffset=+1]
+
+include::test.adoc[leveloffset=+1]
+
+include::ship.adoc[leveloffset=+1]
+
+include::examples.adoc[leveloffset=+1]
+
+include::tool.adoc[leveloffset=+1]
 
 include::ui.adoc[leveloffset=+1]
 
-include::architecture.adoc[leveloffset=+1]
+include::services.adoc[leveloffset=+1]
+
+include::specs.adoc[leveloffset=+1]
 
 include::contributing.adoc[leveloffset=+1]
+
+include::extending.adoc[leveloffset=+1]
+
+include::checking.adoc[leveloffset=+1]
+
+include::conventions.adoc[leveloffset=+1]
+
+include::architecture.adoc[leveloffset=+1]
+
+include::architecture-views.adoc[leveloffset=+1]
+
+include::architecture-media.adoc[leveloffset=+1]
+
+include::architecture-services.adoc[leveloffset=+1]
+
+include::architecture-build.adoc[leveloffset=+1]
+
+include::releasing.adoc[leveloffset=+1]
+// END MANUAL INCLUDES

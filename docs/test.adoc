@@ -1,0 +1,162 @@
+[#test-an-app]
+= Test an app
+:form: how-to
+:audience: author
+
+This chapter shows app authors how to run behaviour specs and `expect`
+tests, fuzz pure Roc logic and measure audio/visual timing.
+
+[#run-app-tests]
+== Run an app's tests
+// spec: examples/counter/tests/specs/increment.scm
+
+Try these steps from the Counter example's directory.
+
+`roc test src/main.roc` runs the app's `expect` tests: those of every
+module of the app, and of the packages its header names by path, such as
+`logic/`. It works on any system, and also reports the single-field record
+builder (`{ a: Engine.cell(…) }.Engine.Cells`), which builds but fails at run
+time. Give a store at least two cells. See the `expect` tests in
+`examples/todos` for an app that exercises its logic this way. Keep decisions
+(functions that return a store's writes) and logic pure, and test them there: `Store.store.after(writes).read(cell)` is the
+state after the writes, with no window.
+
+`roc macos.roc test` runs those `expect` tests, then the app's specs: each
+`tests/specs/<name>.scm` holds one behaviour spec, steps a person could take
+and what the app should then show. Files a spec opens or drops live in
+`tests/fixtures/`, and its steps name them relative to the app's directory,
+as `(files "tests/fixtures/song.wav")`. A spec written `(demo "name" …)` in
+place of `(test "name" …)` is a demo: the same grammar, usually with
+`(live-effects)` and real `wait`s, to show the app or record it. `test
+--check` parses a demo, and `test` never runs one, since its timing is
+real.
+
+[source,scheme]
+----
+; Each click is one engine turn: three up and one down leave 2.
+(test "increment"
+  (steps
+    (expect-visible (text "0"))
+    (click (button "+"))
+    (click (button "+"))
+    (click (button "+"))
+    (click (button "−"))
+    (expect-visible (text "2"))
+    (expect-absent (text "0"))
+    (expect-dump (window :width 360 :height 261
+                   (vstack :views 1
+                     (vstack :views 3
+                       (text "Counter" :color secondary-label :text-style headline)
+                       (box :border line:1:separator
+                         (text "2" :design monospaced-digits :font-size 72 :weight medium))
+                       (hstack :views 3
+                         (button "−")
+                         (button "Reset")
+                         (button "+"))))))))
+----
+
+The platform performs each step on the app's real controls, through the same
+action methods AppKit calls, without taking keyboard focus, opening a panel
+or showing the crash alert, and prints what each expectation looks at; the
+tool compares, and a failure names the spec's file, line and column:
+
+----
+FAIL tests/specs/increment.scm
+  tests/specs/increment.scm:9:5: expected one (text "3"), saw none; the nearest are "2", "+", "−"
+----
+
+A spec is one `(test "name" …)` form: an optional `(setup …)`, then
+`(steps …)` with at least one step, run in order from a fresh window. `;`
+starts a comment. Strings know the escapes `\n`, `\t`, `\"` and `\\`.
+`roc macos.roc test --check` parses every spec without building or running
+the app, on any system, and the spec's mistakes are reported where they are,
+as its failures are.
+
+See xref:specs.adoc#steps[The spec reference] for all steps, locators and expectations.
+
+[#fuzz-the-logic]
+== Fuzz the logic
+// stage: test
+
+https://github.com/lukewilliamboswell/roc-fuzz[roc-fuzz] checks a property
+of pure Roc code against inputs it generates and mutates, with coverage
+feedback. In Music, `tests/fuzz/main.roc` is an app on roc-fuzz's platform
+that imports the logic package as `src/main.roc` does and declares its targets with
+`Fuzz.suite`: `lrc_parse`, `lrc_round_trip`, `json_round_trip`,
+`preset_decode`, `preset_round_trip` and `queue_invariants`.
+The JSON target keeps generated inputs that parse and checks that they
+survive encoding and parsing again:
+
+[source,roc]
+----
+include::../examples/starter/tests/fuzz/main.roc[tag=json-round-trip]
+----
+
+`roc macos.roc fuzz` builds it with `roc build --fuzz tests/fuzz/main.roc` into
+`.macos/fuzz` and runs each target in turn for 10 seconds, keeping the
+inputs worth revisiting in `.roc-fuzz/corpus/<target>`;
+`roc macos.roc fuzz lrc-parse --time 300` runs one target for longer, and
+`roc macos.roc fuzz --check` runs only the examples each target declares,
+quickly, as the release workflow does. A failure prints its report and
+leaves the failing input under `.roc-fuzz/`, which
+`.macos/fuzz --target=NAME replay INPUT` runs again; roc-fuzz's
+https://lukewilliamboswell.github.io/roc-fuzz/[manual] covers minimizing it
+and keeping it as an example. roc-fuzz runs on Apple silicon Macs and Linux
+x64. Saved and mutated inputs bypass a generator's bounds, so a property
+states its preconditions again and returns `Fuzz.reject` outside them.
+
+[#av-sync]
+== Measure audio/visual sync
+// spec: tests/apps/surface/tests/specs/av-sync.scm
+
+A visualization should move with what the listener hears. The platform
+measures it end to end. The starter's Sync Test plays
+`assets/sync-test.wav`, a 5 ms burst every 500 ms, through a preset that
+flashes with the level. The host times each click as it is heard and each
+flash as it reaches the screen.
+
+* *Heard*: the render time stamp of the buffer that holds the click's first
+  sample (its host time, from the measuring tap's render notification), plus
+  the click's place in that buffer at the source's rate, plus the output's
+  latency (`latency_ms`: the larger of AVAudioEngine's
+  `outputNode.presentationLatency` and Core Audio's device and stream
+  latency).
+* *Seen*: the presented time (`CAMetalDrawable.addPresentedHandler`) of the
+  first frame presented at or after the first frame whose `audio.level`
+  reaches 0.5. Core Graphics has no presented time, so its frames count as
+  seen at their display-link target.
+
+The offset is seen less heard. The platform's `tests/apps/surface` fixture
+uses the same track in `tests/fixtures/sync-clicks.wav`. Its spec measures
+the offset on the real clock, so it
+runs only with `ROC_AV_TIMING=1`, and passes at `(require-av-timing)`
+otherwise:
+
+[source,scheme]
+----
+(test "av-sync"
+  (steps
+    (require-av-timing)
+    (require-metal)
+    (renderer metal)
+    (frame-clock display)
+    (choose "Gallery")
+    (choose "Sync Test")
+    (files "tests/fixtures/sync-clicks.wav")
+    (wait 500)
+    (mark-av-timing)
+    (wait 6000)
+    (expect-av-offset :mean-within 30 :p95-within 45 :lead-at-most 15 :matched-at-least 10)
+    (expect-frame-pacing :dropped-at-most 6 :p99-at-most 25)))
+----
+
+An app run with `ROC_AV_TIMING=1` (no spec) prints the same report on
+standard error every five seconds: the clicks and flashes matched, the
+offsets' mean, 95th percentile and extremes, every offset, the output
+(its name and each part of its latency), how far behind its window's
+centre each frame was seen, how far behind its display-link target each
+frame was presented, and the frame pacing and GPU time. `ROC_AUDIO_DEVICE`
+plays to another output, to measure it there. A measurement says what the
+system reports; only a camera and a speaker can say what a person sees and
+hears, so a release is also checked by eye
+(xref:releasing.adoc#av-sync-by-hand[Audio/visual sync by hand]).

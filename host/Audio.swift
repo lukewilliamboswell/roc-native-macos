@@ -1,7 +1,7 @@
 // The playback session behind `Audio` (platform/Audio.roc): one local file
 // played through AVAudioEngine (player → EQ → main mixer → output), with a
 // transport, a 10-band EQ and opt-in measurements (AudioAnalysis.swift),
-// served as typed ports (Ports.swift). docs/architecture.adoc, "Audio".
+// served as typed ports (Ports.swift). docs/architecture-media.adoc, "Audio".
 
 import AVFAudio
 import AppKit

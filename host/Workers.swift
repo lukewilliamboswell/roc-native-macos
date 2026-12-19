@@ -1,5 +1,5 @@
 // Workers (roc-signals design.md, "Workers" and "Prepared state";
-// docs/architecture.adoc, "Workers").
+// docs/architecture-services.adoc, "Workers").
 //
 // A task's job runs in a worker instance: the same compiled module the page
 // runs, entered through the worker entry points (`roc_engine_work`,
@@ -26,7 +26,7 @@
 // the runtime symbol or hosted function that met it, and the host then
 // frees the instance's whole heap and table and starts a fresh instance for
 // the next job. The page's instance and every other worker are untouched.
-// docs/architecture.adoc states why unwinding is safe.
+// docs/architecture-services.adoc states why unwinding is safe.
 
 import AppKit
 

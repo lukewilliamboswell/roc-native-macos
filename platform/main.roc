@@ -13,7 +13,7 @@
 ## events (`roc_engine_files`), and so are a worker instance's
 ## (`roc_engine_work`, `roc_engine_prepare`, `roc_engine_ask`,
 ## `roc_engine_forget`), which the host runs on its worker threads, one Roc
-## instance per thread (docs/architecture.adoc, "Workers"). A job's hosted
+## instance per thread (docs/architecture-services.adoc, "Workers"). A job's hosted
 ## effects (`Hosted.roc`, reached only through `Effects.roc` and `Files.roc`)
 ## are the platform's `roc_task_*` functions. There are no ports or crypto
 ## keys, and the declarations (`roc_engine_keys`) cross without roc-signals'

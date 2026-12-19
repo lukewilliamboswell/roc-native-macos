@@ -3,6 +3,7 @@ app [main] { pf: platform "../../../platform/main.roc" }
 import pf.Engine exposing [Elem, In, Root, State]
 import pf.Ui
 
+# tag::counter-view[]
 ## A counter: one piece of local state and three buttons that change it.
 main : Engine.Program
 main = Engine.program(|| Engine.state(0, view))
@@ -29,3 +30,4 @@ view = |count|
 			),
 		],
 	)
+# end::counter-view[]

@@ -4,15 +4,15 @@ This directory holds the plan for the work that lands on the `integration` branc
 
 A plan is deleted in the change that implements it, and its row leaves the table below. When the work is done this directory is gone.
 
-Where a plan names a chapter of the manual and [the manual's map](foundation/11-organise-the-manual.md) puts that section elsewhere, the map is right: a plan was written against the tree of its day, and whoever implements it writes the section at its row in the map.
+Where a plan names a chapter of the manual and [the manual's map](../docs/conventions.adoc#add-to-the-manual) puts that section elsewhere, the map is right: a plan was written against the tree of its day, and whoever implements it writes the section at its row in the map.
 
 ## The order
 
-230 plans: 46 small, 136 medium, 48 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+229 plans: 46 small, 136 medium, 47 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 | Milestone | Plans | S | M | L |
 |---|---|---|---|---|
-| 1. Ground: toolchain, gate, tests, manual | 12 | 5 | 5 | 2 |
+| 1. Ground: toolchain, gate, tests, manual | 11 | 5 | 5 | 1 |
 | 2. Organise the host | 10 | 4 | 3 | 3 |
 | 3. Engine 0.10.0, grants, observatory | 38 | 7 | 27 | 4 |
 | 4. Apps and native UI | 73 | 14 | 46 | 13 |
@@ -35,7 +35,6 @@ Organise the manual so every later issue writes to the chapters it creates. The 
 | 13 | [Run the host's unit tests under Thread Sanitizer and Address Sanitizer](tooling/05-host-tests-under-sanitizers.md) | tooling | S |  |
 | 14 | [Run a spec from standard input, with its output and exit code as the verdict](foundation/07-spec-from-stdin.md) | foundation | M | 1 |
 | 15 | [Publish a searchable API reference at /api/](foundation/03-api-reference.md) | foundation | S |  |
-| 16 | [Organise the manual into one chapter per purpose and check it in the gate](foundation/11-organise-the-manual.md) | foundation | L | 1 |
 | 17 | [Run named specs, or another directory of specs, with `macos.roc test`](tooling/07-test-named-specs.md) | tooling | S |  |
 | 18 | [Make `macos.roc test --check` check the source and run the expects](tooling/08-test-check-on-any-system.md) | tooling | S |  |
 

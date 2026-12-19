@@ -321,7 +321,7 @@ extension Host {
     /// Apply one attribute to the live control. A control's own state
     /// (`value`, `checked`) is only written when it differs, so an edit in
     /// progress is not disturbed by the engine echoing it back. Look
-    /// attributes use the closed grammar in docs/architecture.adoc; a word
+    /// attributes use the closed grammar in docs/architecture-views.adoc; a word
     /// outside it is a fatal error.
     func applyAttr(_ n: Node, _ name: String, _ value: String?) {
         // Drawing surfaces and overlays (Drawing.swift).
@@ -547,7 +547,7 @@ extension Host {
         control.selectedSegment = -1
     }
 
-    // MARK: Look grammar (docs/architecture.adoc)
+    // MARK: Look grammar (docs/architecture-views.adoc)
 
     /// A whole number of points.
     static func points(_ text: String, _ what: String) -> CGFloat {

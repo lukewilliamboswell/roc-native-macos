@@ -1,0 +1,340 @@
+= How effects, files and workers run
+:form: explanation
+:audience: contributor
+
+Contributors can read how the host runs effect jobs and worker tasks,
+and how it hands apps assets, files and typed ports.
+
+[#assets]
+== Assets
+
+An app's assets are the files of `assets/` beside its `src/`
+(xref:files.adoc#assets[Assets and the icon]). They are delivered as files,
+not compiled into the program: `macos.roc build` copies the directory into
+`<name>.app/Contents/Resources/assets/` and to `.macos/assets/` beside the
+program `test` runs, and `scripts/build.roc` copies a repository example's
+into its `.app` (the bare `examples/<name>/<name>` finds `assets/` beside
+it). Copying files works from any system, keeps images out of the binary and
+out of the engine's attribute strings, and is how AppKit loads images anyway.
+Data an app reads as values is better compiled in with Roc's
+`import "file" as x : Str`, which needs no host support.
+
+Lookup (`Assets`, `host/Assets.swift`):: The directory is decided once:
+`ROC_ASSETS` if set (the release tests run bare programs away from their
+examples), else `Contents/Resources/assets` when the program (`Bundle.main.executablePath`,
+resolved with `realpath`) is in `<x>.app/Contents/MacOS`, else `assets/`
+beside the program. A name with an empty, `.` or `..` component, a missing
+directory or file, and a file `NSImage` cannot read are each a fatal error
+naming the asset and where the host looked. Images are read synchronously on
+the main thread when first shown and kept by name for the process's life.
+`Picture`:: Its intrinsic size is the image's size in points, hugged and
+resisted at 750; a width-to-height constraint at the image's ratio, priority
+760, makes a frame bound on one side follow the aspect ratio. It draws in
+`draw(_:)`, so `fill` can crop, which `NSImageView`'s scalings cannot. A
+dump prints the name, the first representation's pixel size (a PDF's is its
+size in points) and the frame.
+The icon:: `CFBundleIconFile` names `Contents/Resources/AppIcon.icns`.
+`cli/Icon.roc` makes it from a square PNG with no Apple tool: an `.icns` is
+`icns`, a big-endian length, then entries of an OSType, a length and data,
+and since macOS 10.7 an entry (`ic10` for 1024 pixels, `ic09` 512, …,
+`icp4` 16) may hold a PNG as it is. One entry is enough: macOS scales it,
+and `iconutil` writes the same layout for a one-image set. `scripts/build.roc`
+only copies an `assets/icon.icns`.
+Signing:: Roc's linker signs the program ad hoc; nothing seals the bundle's
+resources (`_CodeSignature/CodeResources`), as before. Gatekeeper's
+quarantine applies to a downloaded `.app` whatever it holds.
+
+[#http]
+== HTTP
+
+Timeout:: `timeout_ms` (0 = none, capped at 600 s by the engine and again by
+the host) is a main-thread `Timer`. On expiry the id is untracked, the task
+cancelled and `Timeout` (tag 7) delivered. URLSession's own idle timeout is
+set to the same 600 s cap and, if it fires, is a `Network` error.
+Body size:: The host reads at most 16 MiB (`maxHttpBodyBytes`) of a response
+body, checked against `Content-Length` and as bytes arrive. Past it the
+transfer is stopped and answered `Network("response body is larger than the
+host's … limit")`. The protocol sets no limit for a text body.
+Text:: The body crosses as tag 1's `body:rest`, which the engine requires to
+be UTF-8. As Fetch's `text()` does, the host decodes it as UTF-8 with
+replacement (U+FFFD) and drops a leading BOM, whatever the `charset`. Header
+names are lowercased and sorted, as Fetch's `Headers` iterates them.
+URLs and redirects:: Only absolute `http(s)` URLs are fetched (there is no
+page to resolve a relative one against); anything else is `Network`.
+Redirects are followed to `http(s)` only, at most 20 times (URLSession stops
+a loop sooner, at 16); otherwise `Network`.
+Request body:: Sent only for a method other than `GET`/`HEAD` and a
+non-empty body, as roc-signals' runtime does.
+Cache:: `Default` → `useProtocolCachePolicy`; `NoStore` →
+`reloadIgnoringLocalCacheData`, and the response is not stored
+(`willCacheResponse` answers nil); `Reload` → `reloadIgnoringLocalCacheData`;
+`NoCache` → `reloadIgnoringLocalCacheData` too (URLSession has no
+conditional-revalidation policy, so this is stricter than Fetch's);
+`ForceCache` → `returnCacheDataElseLoad`.
+Credentials:: A native app has no page origin, so every request is
+cross-origin: `SameOrigin` sends and stores no cookies
+(`httpShouldHandleCookies = false`), `Include` uses the shared cookie store.
+Authentication challenges get URLSession's default handling.
+Progress:: Progress (tag 26) is reported only when the engine asked for it
+(`progress_ms > 0`, which it sets only for a site with a progress handler).
+The queue posts each count to the main thread; there one waiting report per
+request is replaced in place and delivered by one sampling timer every
+`progress_ms`. Completion, cancellation and timeout discard a waiting
+report, so none follows the final result. `Receiving` counts decoded bytes;
+its total is `Known` only for a `Content-Length` without a
+`Content-Encoding`. `Sending` reports a request body.
+Not yet:: Kind 15 (a response body as a file) and kind 12 (a file as the
+body) need the file heap; they remain a clear fatal error.
+
+== File jobs
+
+Reads (`FX` 11), digests (13) and saves follow the same rules on a
+concurrent `DispatchQueue` (`host/Files.swift`); `Host.files.jobs` plays the
+part of `Host.flights`. A job checks its cancellation flag (an
+`os_unfair_lock`ed `Bool`, the only state shared with the main thread)
+between 1 MiB chunks, so `CANCEL` (an inspected file superseded, or its site
+disposed) stops a long digest at the next chunk, and its completion is
+dropped. The handle table is touched only on the main thread; `roc_dealloc`
+reaching it from another thread is a fatal error.
+
+[#files]
+== Files
+
+A file the user gives the app reaches Roc as a handle, never as bytes, as in
+roc-signals (design.md, "Files"). `Ui.file_button(label, handler)` opens an
+`NSOpenPanel` (several files may be chosen) and delivers a files-kind
+`change` event; `Ui.drop_zone(label, handler)` is an `NSView` registered for
+dragged file URLs and delivers `drop`. Both take an `Engine.FilesHandler`,
+whose payload is `Received` (`{ files : List(File), refused : U64 }`).
+Folders and unreadable paths are left out; no files means no event.
+
+Handles:: The host keeps each file as a `FileEntry` (absolute path, size,
+name and a media type from a short extension table, `""` when unknown) under
+a token, and mints a `Box(U64)` holding the token in a fixed table of 64
+slots laid out as the glue reports `Box(U64)`. The event carries the file
+record `minted:u32 refused:u32 (size:u64 name:str type:str)*` and a
+`List(Box(U64))` of the handles into `roc_engine_files`. Tokens encode
+generation, kind and slot as `resources.zig` does, so a stale token never
+resolves. A non-sandboxed app needs no security-scoped bookmark.
+Release:: Roc owns the boxes. When the last `File` holding one goes, Roc
+frees it with `roc_dealloc(payload - 8)`. `roc_dealloc` offers every address
+to the table first (one range check), as host.zig's `blobs.route` does, and
+the table retires the slot instead of freeing it. After the batch has been
+applied (its `FX` and `SAVE` commands, which may name a handle Roc dropped in
+the same turn, have resolved their entries), the host drains the retired
+slots and drops their entries. A request keeps its own copy of the entry
+until it is answered.
+Bound:: 64 live handles, as in the browser host. An event with more files
+than free slots delivers the ones that fit and counts the rest in `refused`.
+Retired slots count until they are drained.
+Reads:: For `read_bytes` and `read_utf8`, a `len` over the request's
+`max_bytes` or the host's `maxFileBytes` (256 MiB, the browser default;
+`ROC_MAX_FILE_BYTES` lowers it) is `FileFailed(TooLarge)`, unread. Text is
+sent as tag 17 and the engine checks its UTF-8. A file that went away or
+shrank is `Unreadable`.
+Digests:: `sha256` is streamed through CommonCrypto (`CC_SHA256_Init`,
+`_Update`, `_Final`, in libcommonCrypto, which libSystem re-exports), so the
+range is never held whole. CommonCrypto rather than CryptoKit: three C
+symbols in a library already linked, against a new Swift framework.
+URLs:: `object_url` is a `file://` URL of the file, which an AppKit view can
+load directly. A range other than the whole file has no URL of its own
+natively and answers `FileFailed(Unavailable)`; the browser's limit of 16
+ranges per handle does not apply.
+Saves:: For `File.save` (`SAVE`), the handle is resolved while the batch is
+applied, then after it an `NSSavePanel` sheet opens with the suggested name
+(one at a time), and the range is copied off the main thread. As in the
+browser, Roc learns nothing of the outcome; it is reported on stderr.
+
+Not built: uploads (`FX` 12), fetched files (`FX` 15) and pasted files.
+
+[#ports]
+== Ports
+
+A typed port (roc-signals' `Port`) is the engine's supported bridge for a
+service the platform does not model itself: in a browser the page's
+JavaScript supplies it, here a native service in the host. The engine does
+the typing: a port's values cross as JSON in roc-signals' `PortJson` format,
+derived from the app's types, with an `Engine.File` as a marker
+(`{"$file":N}`) that names a file token carried beside the text. Nothing in
+the engine is changed for it.
+
+Declarations:: `Program.with_ports` puts the ports in declaration section 5
+(`n:u32 (name:str kind:u8 delivery:u8 bound:u32)*`). At mount, before the
+mount batch is applied, the host checks every declared port against the
+services it has (`PortHost.declare`, `host/Ports.swift`): a port it does not
+serve, or serves in another shape, is a fatal error, as the browser runtime
+refuses to mount a page whose handlers do not match.
+Commands:: `PORT` (opcode 19, `port:str message`) reaches the service while
+the batch is applied, on the main thread, in stream order with the batch's
+other commands. A message is `json:str nblobs:u32 (len:u32 bytes)* nfiles:u32
+(token:u64 start:u64 len:u64)*`; the service resolves a file token through
+the handle table then and there and keeps its own copy of the `FileEntry`.
+`UNSENT` (27), a command nested past the format's bound, is reported on
+stderr, as the browser reports it to the console.
+Subscriptions:: `FX` kind 10 (`port:str message`) opens one under the
+effect's id, and `CANCEL` (the site disposed, or a `watch_latest` moving on)
+ends it: the service is told, and nothing more is delivered to it. A service
+emits a message as JSON (`PortHost.emit`); it waits in the host by the
+port's declared delivery, `Latest` keeping only the newest, `Every(n)` up to
+`n` and refusing more, and each is delivered as result tag 14 (`json:str
+nblobs:u32 nfiles:u32`, no files), one turn each, from the main queue: never
+inside a batch, and never to a subscription that ended while it waited.
+`PortFailed(Closed)` (tag 15, class 3) ends one from the host's side.
+Calls:: `FX` kind 9 is a fatal error: no service is a call.
+Teardown:: quit and reload call every service's `teardown`, after the open
+subscriptions are forgotten.
+
+[#workers]
+== Workers
+
+A task's job (`FX` 8, roc-signals design.md "Workers" and "Prepared
+state") runs in a _worker instance_: the app's own compiled module, entered
+through `roc_engine_work`, `roc_engine_prepare`, `roc_engine_ask` and
+`roc_engine_forget` on a worker thread (`host/Workers.swift`). The page's
+instance never runs a job, and a worker instance never mounts.
+
+[mermaid]
+....
+flowchart LR
+    Page["page instance (main thread)"] -- "FX 8: task, input bytes, file tokens" --> Pool["WorkPool (main thread)"]
+    Pool -- "JobOrder: bytes + FileEntry" --> W1["worker thread 1: instance, heap, handle table"]
+    Pool -- "JobOrder" --> W2["worker thread 2 …"]
+    W1 -- "JobOutcome: answer bytes + FileEntry, or a fault" --> Pool
+    Pool -- "result tag 10 / 11 / 7 through Host.send" --> Page
+....
+
+=== Instances, heaps and threads
+
+Each worker thread holds one instance at a time, and an instance is three
+things only that thread touches:
+
+Its heap:: Every allocation Roc makes on that thread. `roc_alloc`,
+`roc_dealloc` and `roc_realloc` are process-wide symbols; each looks up the
+calling thread's `WorkerContext` (`pthread_getspecific`, set only by worker
+threads; nil on the main thread, which keeps the plain allocator). A worker
+allocation carries a 32-byte link before what Roc sees (previous, next,
+size, header size), so the instance's live allocations form one list that
+can be freed at once.
+Its handle table:: A `HandleTable` of 64 `Box(U64)` slots, like the page's.
+`roc_dealloc` on a worker thread offers an address to that thread's table
+only, and a page handle reaching a worker is a fatal error.
+Its prepared state:: The `Box(Kept)` `roc_engine_prepare` returns, which the
+thread passes to `roc_engine_ask` and back, and to `roc_engine_forget`.
+
+Roc's reference counts are not atomic, and never need to be: no Roc value
+is reachable from two threads. A job crosses to the worker as a `JobOrder`
+(the payload bytes `name:str input:rest`, and the job's files as
+`FileEntry` values: a path and a size); the worker builds the Roc lists and
+mints its own handles for those files on its thread. The answer,
+`n:u32 (token:u64)*n output:rest`, is copied out, the instance's tokens
+resolved to `FileEntry` values, and the Roc list released, all on the
+worker thread; the main thread gets bytes and `FileEntry` values and mints
+the page's handles when it delivers result tag 10 through
+`roc_engine_files` on the effect node (with no files, through
+`roc_engine_event`). When the page has no free slots for an answer's files
+the job is `WorkLost(ResourceLimit)` and nothing is minted.
+
+Each worker thread has a 64 MiB stack (reserved, not committed): a job
+recurses through the payload codec, up to 128 levels of the app's data, and
+a secondary thread's default stack is 512 KiB.
+
+=== The pool
+
+`WorkPool` (main thread only) holds the worker slots, the jobs waiting for
+one, and every job in flight by id, as `Host.flights` does for HTTP.
+
+Size:: One worker per core but one, from 1 to 8:
+`max(1, min(8, activeProcessorCount - 1))`. The main thread keeps a core for
+AppKit and the page's turns, so a full pool never starves the UI; 8 is
+roc-signals' default `maxWorkers`; the engine's in-flight bound (32 by
+default) bounds the queue. Workers start when a job needs one. `ROC_WORKERS=N`
+sets the size, as does a spec's `(worker-pool N)` setup.
+Placement:: As roc-signals' pool: a job of a preparation's task runs on an
+idle worker that holds its state (`ask`), or waits for a busy one that does;
+any other job takes an idle worker holding nothing, a new worker while the
+pool has room, or the least recently used idle holder, whose state it
+replaces (`prepare`). A state is keyed by the preparation's name, its input
+bytes and the page tokens and ranges of its files; when the page releases
+one of those files every state keyed on it is let go (`forget`).
+Stale answers:: The main thread decides whether an answer exists. A reply
+counts only from a worker still in the pool, for the job it was given, and
+enters Roc only while the job's id is still tracked by that job; `CANCEL`, a
+timeout and teardown untrack the id first.
+Cancellation:: `CANCEL` of a waiting job drops it. A running job with
+`on_cancel: Stop` has its worker stopped: the slot leaves the pool at once
+(a new worker takes its place when a job needs one), the thread's stop flag
+is set, and the job unwinds at its next allocation or hosted call. With
+`on_cancel: Finish` the job runs on and its answer is dropped, so the worker
+and its prepared state are kept, until its timeout or ten minutes after it
+was performed, when its worker is stopped. `on_dispose` is the engine's and
+does not reach the host.
+Timeouts:: A main-thread `Timer` per job (`timeout_ms`, capped at 600 s):
+the id is untracked, the job dropped or its worker stopped, a finishing one
+included, and `Timeout` (tag 7) delivered.
+Teardown:: `Host.stop` stops every worker and drops every job; nothing is
+delivered after it, and the temporary files builders wrote are removed.
+
+[#containment]
+=== Containment
+
+Every call into a worker instance goes through a guarded call that
+glue/SwiftGlue.roc generates (`Roc.workForHostGuarded` and so on): a C
+function, `roc_guarded_<symbol>`, that takes a jump point with `_setjmp` and
+calls the Roc symbol directly. Anything that must end the call
+`roc_guard_unwind`s (`_longjmp`) back to it from the runtime symbol or
+hosted function that met it:
+
+* `roc_crashed`: the class from the message (`contract:`, `resource_limit:`,
+  otherwise `app_crash`), and up to 512 bytes of it;
+* `roc_expect_failed` (`expect_failed`), and an allocation that fails
+  (`out_of_memory`);
+* a job holding more than 64 handles (`resource_limit`), or a builder whose
+  temporary file cannot be written (`executor`);
+* a stop request (no class: the job's answer was already dropped).
+
+The thread then frees the instance's whole heap, drops its prepared state
+and replaces its handle table, so the next job runs in a fresh instance on
+the same thread (a stopped thread ends instead). The job is answered
+`WorkLost(class)` (tag 11), and `roc worker fault [class] in task "…": …` is
+printed. The page's instance and every other worker are untouched.
+
+Why unwinding is safe::
++
+. *Only the abandoned call's own state is skipped.* The frames between the
+  jump point and the unwind are Roc's and the one runtime symbol or hosted
+  function that unwinds. Roc frames own no resources but heap allocations,
+  which are all in the instance's list and are all freed; Roc code takes no
+  locks and touches no shared mutable memory (its constants are static data,
+  never written). The host frames that unwind hold no lock and no Swift
+  access in progress; at worst a Swift temporary's release is skipped, a
+  leak, never corruption. The jump point's frame is C, never inlined into
+  Swift.
+. *Nothing outside the instance can refer to what is freed.* No Roc value
+  crosses threads, and the handle table, the only host structure Roc
+  pointers reach, is replaced with the heap. Files the instance's handles
+  named are `FileEntry` values; a builder's temporary file is removed when
+  the last entry naming it goes.
+. *An unwind happens only inside a guarded call on its own thread.* Each
+  path checks the context's `inCall` flag; outside a call (a host bug) it
+  stops the app instead. The page's instance has no context, so a crash
+  there still stops the app, as before.
+. *A stop never interrupts the host.* The stop flag is read only where the
+  host already is (an allocation or hosted call), before it does anything,
+  so a stop never lands inside `malloc` or a file write. The cost: a job
+  that computes without allocating or calling an effect runs on until it
+  next does or ends; its worker has already left the pool, so it holds no
+  slot and its answer is dropped.
+
+=== Hosted effects
+
+The `roc_task_*` functions (`Hosted.roc`, reached through `Effects.roc` and
+`Files.roc`) run synchronously on the worker thread, inside the job's call:
+`read` reads a range of a file the job holds into a fresh list (empty when
+the file can no longer be read), `size` gives a file's size, `mint` a fresh
+handle, and a builder (`open`, `append`, `append_file`, `finish`) writes a
+temporary file in `TMPDIR`. `append` counts against the job's output bound
+(256 MiB; `ROC_MAX_OUTPUT_BYTES` lowers it) and answers 1 past it;
+`append_file` and `start_from` copy the file's range and do not count.
+`finish` makes the builder a file the answer may hold. Every builder a call
+opened is closed when it returns (status 3 afterwards). Called outside a job
+(on the page's instance) any of them is a contract error that stops the app.

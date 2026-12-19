@@ -9,11 +9,11 @@ are the rules for anyone changing it, a person or an agent. The manual in
 ## The gate
 
 `blueprint run check`, with Roc 0.1.0 pinned in `Blueprint.roc`, is the
-gate CI runs on `macos-15`: compiler pins, generated files, formatting,
+gate CI runs on `macos-15`: compiler pins, generated files, formatting, the manual,
 `expect` tests, the build, specs for examples, fixture apps and bench harnesses,
 the build matrix, and the platform bundle driven through `macos.roc` as an
 author would. Run it before you open a pull request; its stages are listed
-in `docs/contributing.adoc` ("The check gate").
+in `docs/conventions.adoc` ("The check gate").
 
 ## Invariants
 
@@ -36,7 +36,8 @@ in `docs/contributing.adoc` ("The check gate").
   hops back with `DispatchQueue.main.async`. A worker's entry points run
   only on that worker's thread, through their guarded calls, and only bytes
   and `FileEntry` values cross between instances
-  (`docs/architecture.adoc`, "Effects and threads" and "Workers").
+  (`docs/architecture.adoc`, "Effects and threads", and
+  `docs/architecture-services.adoc`, "Workers").
 - **Generated files are regenerated, never hand-edited**, so they always
   match their generator, and the check fails when they do not:
   - the glue, `host/roc_swift_abi.h` and `host/RocGlue.swift`, from
@@ -45,7 +46,10 @@ in `docs/contributing.adoc` ("The check gate").
   - the engine facades, `platform/{Engine,Layout,Wire,Worker}.roc`:
     `blueprint run build -- engine`;
   - `cli/Bundle.roc`, which embeds the starter as `init`'s scaffold:
-    `blueprint run check -- tool --update`;
+    `blueprint run check -- tool --update`. The scaffold omits lines
+    that mark the start or end of a manual listing.
+  - the chapter includes in `docs/index.adoc` from the chapter table
+    and the files present, via `blueprint run check -- manual --update`;
   - `scripts/src/Spec.roc` and `scripts/src/SpecRun.roc` are byte-identical
     copies of `cli/Spec.roc` and `cli/SpecRun.roc`: change those, then copy.
 - **The engine is not patched here.** It is roc-signals' engine package,
@@ -75,11 +79,11 @@ in `docs/contributing.adoc` ("The check gate").
   `blueprint run examples -- --update` and its diff reviewed.
 - What `macos.roc init` writes is `examples/starter`, every tracked file of
   it: change the scaffold there, then regenerate `cli/Bundle.roc`.
-- Documentation in the manual, one chapter a file: `docs/apps.adoc` and
-  `docs/ui.adoc` for app authors, `docs/architecture.adoc` and
-  `docs/contributing.adoc` for contributors. `README.md` is the app
-  author's landing page, short and needing no checkout; `CONTRIBUTING.md`
-  only points into the manual. Follow-up work goes in issues.
+- Each chapter is a file directly under `docs/`. Declare one form and one
+  audience in its header. See "Add to the manual" in `docs/conventions.adoc`
+  to choose a chapter for a new section. `README.md` is the app author's
+  landing page, short and needing no checkout. `CONTRIBUTING.md` only points
+  into the manual. Follow-up work goes in issues.
 - Planned work in `plans/`, one file a change, in the order
   `plans/README.md` gives. The change that implements a plan deletes its
   file and its row there, so the directory is empty when the work is done.
@@ -88,11 +92,14 @@ in `docs/contributing.adoc` ("The check gate").
 
 - Before 1.0, breaking changes are fine: no compatibility paths, and a line
   in the next release's notes.
-- Keep the docs in step in the same commit: `docs/ui.adoc` with
-  `platform/Ui.roc`, and `docs/apps.adoc` with the tool, the starter, the
-  spec grammar or the host's `ROC_*` variables.
+- Keep the docs in step in the same commit. Update `docs/ui.adoc` with
+  `platform/Ui.roc`, `docs/services.adoc` with the platform's other
+  modules, `docs/tool.adoc` with commands, `macos.json` or the host's
+  `ROC_*` variables, `docs/specs.adoc` with the spec grammar,
+  `docs/get-started.adoc` with the starter and `docs/examples.adoc`
+  with an example.
 - Pin no compiler outside `scripts/`, whose scripts pin the `roc-stable`
-  release `Blueprint.roc` names (`docs/contributing.adoc`, "Two compilers").
+  release `Blueprint.roc` names (`docs/conventions.adoc`, "Two compilers").
 - Do not commit build outputs (`examples/<name>/<name>`, `platform/targets/`,
   `build/`) or `.blueprint/`.
 - Do not commit or push unless asked.

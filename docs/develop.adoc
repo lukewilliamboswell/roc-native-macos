@@ -1,0 +1,98 @@
+= Build and run while you work
+:form: how-to
+:audience: author
+
+App authors can use these tasks to run a development build, reload it on
+save and recover from common mistakes.
+
+[#hot-reloading]
+== Reload as you save
+// spec: examples/stopwatch/tests/specs/reload.scm
+
+Try this with Stopwatch from the examples archive. Its `reload` spec
+checks what happens to the stopwatch state when the engine mounts again.
+
+On a Mac, `roc macos.roc dev`, run from the app's directory,
+starts the app for hot reloading. It runs `roc src/main.roc` (you can run
+that yourself, and `roc run src/main.roc` is the same), which compiles the app with Roc's fast
+development backend and starts it straight from the compiler, with no
+`.app`. Roc also watches the root module and every module and local package
+it imports.
+When you save a change that compiles, Roc rebuilds the app in the background
+and loads the new code into the running program; a change that does not
+compile prints its errors and leaves the running code alone. Quit the app to
+return to the terminal.
+
+[source,sh]
+----
+cd examples/stopwatch
+roc ../../../macos.roc dev
+----
+
+`dev` runs it from the build directory, `.macos/`, because Roc's watcher
+makes a `.zig-cache/` directory in the directory it runs in, for the list of
+files it watches (https://github.com/roc-lang/roc/issues/13420[roc-lang/roc#13420]); run yourself, `roc src/main.roc` makes it where you run it,
+and the `.gitignore` `init` writes leaves it out. The bare program finds its
+images in `assets/` of the app's directory, as the `.app` does: `dev` sets
+`ROC_ASSETS` to it, unless you have. `macos.json` and the icon belong to the
+`.app`, which `dev` does not make, so they do not apply and `dev` takes none
+of the metadata flags; `roc macos.roc run` shows the app as people will see
+it.
+
+What reloads:: Roc swaps the code in at the next call into the app, but this
+platform's window keeps the views and the state it mounted with the old
+code, so the old code still answers its buttons. Press Command-R (*Reload*
+in the app menu) to see the change: it drops the window's engine and mounts
+a fresh one, which runs the newest code. If Command-R comes before Roc has
+finished the rebuild, which the terminal reports as `hot reload generation
+N accepted by host`, press it again.
+What survives a reload:: Local and session storage, and the window. The
+state, the view tree, and every timer, request, file job and worker job in
+flight start again, as when a browser reloads a page.
+Limits:: Change the state's types (an `Engine.state`'s value, a store's
+cells) only with Command-R right after saving: until then the new code is
+handed the state the old code built. A change to the platform's interface
+asks you to restart `roc macos.roc dev`. A reload keeps the old state's memory
+rather than release it with code that may describe it differently, which is
+harmless while you develop. *Reload* appears only in a bare program, such as
+the one `roc src/main.roc` runs, never in an `.app`.
+Compiler:: Use Roc 0.1.0. `roc --opt=interpreter
+src/main.roc` runs the app too, but only the default development backend hot
+reloads.
+
+`roc macos.roc run` builds the real `.app` and is still how to check the app
+as people will see it.
+
+[#gotchas]
+== Recover from common mistakes
+// stage: test
+
+* A store needs at least two cells: a single-field record builder,
+  `{ a: Engine.cell(0) }.Engine.Cells`, builds but fails at run time.
+  `roc test` reports it.
+* Post to an outbox at most once a turn: a decision that sends several
+  commands sends one list.
+* `Engine.watch` and `Engine.watch_changes` never cancel what they asked
+  for. Anything that must stop or restart when its value changes (an
+  interval, a timer, a file read a newer one supersedes) belongs under
+  `Engine.watch_latest`.
+* A builder's text is a signal. A literal works as one; a `Str` value needs
+  `Engine.const(value)`, and state needs `.signal()` or `.map`. A signal
+  from outside a local state or a row enters it with `.lift()`.
+* A dropdown's `choices` and a slider's `range` are fixed when it is built:
+  a list that changes is an `Engine.each` of buttons.
+* An `Engine.each` row's template builds a single element: a widget with
+  local state, an `Engine.when` or a `switch` is not one, so wrap it in a
+  stack.
+* A helper whose parameter is a signal used at two types needs a type
+  annotation; without one the compiler reports two incompatible `map`
+  methods.
+* Roc does not allow shadowing, and a type module's own functions are in
+  scope throughout it, so a local cannot reuse one's name. A type module
+  cannot hold a type of its own name (`Preset.Preset`), nor be named after
+  a builtin. `app` and `where` are keywords. A function with no arguments
+  is `() -> T` in annotations and `|| ...` in definitions.
+* A local package such as `logic/` cannot import the platform: code that
+  needs `pf.` belongs in `src/`.
+* Hot reloading keeps the state the old code built until Command-R: after
+  changing a cell's or a state's type, press Command-R before anything else.
