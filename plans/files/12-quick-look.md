@@ -3,20 +3,20 @@ title: Preview files in Quick Look
 area: files
 kind: feature
 size: M
-depends_on: ["Take roc-signals engine 0.10.0 and own the platform's services", "Put the file picker, drop zone and Save behind Grants.files", "Hold files by descriptor and raise the handle cap to 4096", "Check host state machines with Quint models in the gate", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate"]
+depends_on: ["Take roc-signals engine 0.10.0 and own the platform's services", "Put the file picker, drop zone and Save behind Grants.files", "Hold files by descriptor and raise the handle cap to 4096", "Open several windows over one store with Ui.windows", "Check host state machines with Quint models in the gate", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate"]
 needs_roc_signals_release: no
-touches: [platform/Files.roc, host/QuickLook.swift, host/Files.swift, host/Effects.swift, host/Simulated.swift, host/Spec.swift, host/Dump.swift, cli/Spec.roc, scripts/src/Spec.roc, models/quick_look.qnt, host/tests/QuickLookModelTests.swift, models/README.md, tests/star/files, docs/ui.adoc, docs/specs.adoc, docs/architecture-services.adoc, examples/checksum, tests/apps/files, docs/files.adoc]
+touches: [platform/Files.roc, platform/FileInternal.roc, host/effects/QuickLook.swift, host/effects/Files.swift, host/effects/FileService.swift, host/effects/Effects.swift, host/core/Requests.swift, host/window/WindowHost.swift, host/driver/Simulated.swift, host/driver/Spec.swift, host/driver/Dump.swift, cli/Spec.roc, scripts/src/Spec.roc, models/quick_look.qnt, host/tests/QuickLookModelTests.swift, tests/star/files/, examples/checksum, tests/apps/files, docs/services.adoc, docs/files.adoc, docs/specs.adoc, docs/architecture-services.adoc, docs/conventions.adoc, docs/wire-numbers.adoc, docs/search-config.tsv]
 ---
 
-An app can show the files it holds in the Quick Look panel, the preview a Mac user gets by pressing Space in Finder: a PDF, an image, a movie or a spreadsheet, drawn by macOS with no decoder in the app. Today an app can show a file only as far as it can draw it: `Engine.object_url` gives a URL (`host/Files.swift:310`) and nothing in `platform/Ui.roc` displays a document from one. Windows has no equivalent.
+An app can show the files it holds in the Quick Look panel (PDFs, images, movies, documents) without embedding decoders. Today an app can display only files it draws itself, because `Engine.object_url` returns a file URL with no document view in `platform/Ui.roc`. Windows has no equivalent.
 
 ## Proposed API
 
-Added to `Files`:
+Added to `platform/Files.roc` (backed by `platform/FileInternal.roc`):
 
 ```roc
 	## `NotPreviewable` means none of the files can be shown: the list
-	## is empty, or every file is a range of a file.
+	## is empty, or every file is a slice or temporary file with no path.
 	QuickLookError : [NotGranted, NotPreviewable, Unavailable, Refused]
 
 	## Show these files in the Quick Look panel, the first one first.
@@ -41,69 +41,81 @@ Engine.watch_latest(
 )
 ```
 
-A request that lasts as long as the panel maps onto how a Mac app uses it: Space sets the cell, Space again clears it, and moving the selection while the panel is up sets it to another file.
+Keeping the ask open while the panel is visible maps directly to macOS interaction: pressing Space opens or closes the panel, and moving selection while open swaps items in place.
 
 ## Host work
 
-The panel is `QLPreviewPanel`, one shared panel for the whole app. The host takes part in the way Apple documents: an object in the window's responder chain answers `acceptsPreviewPanelControl(_:)` with true while a request is open, becomes the panel's data source in `beginPreviewPanelControl(_:)`, and lets go in `endPreviewPanelControl(_:)`. All of it runs on the main thread.
+`quick_look` uses `SERVICE_FX` `203` (recorded in `docs/wire-numbers.adoc`) with `Authority.grant(.files, denied: .answer([253]))` (`NotGranted` byte `253`) in `ServiceTable`. Its wire format:
 
-- The request is a new service kind whose handles are the files. The host keeps a copy of each entry for as long as the panel may show it.
-- The data source answers the number of files and, for each, an `NSURL` of the file's current path (`fcntl(F_GETPATH)`); Apple declares `NSURL` to be a preview item. A range of a file is left out, since a URL names the whole file.
-- A request from a site that already has one open replaces the entries and calls `reloadData()`, so the panel stays up while the user arrows through a list.
-- `CANCEL` orders the panel out. When the user closes the panel the host answers `Closed`.
-- With no key window to take control of the panel, the answer is `Unavailable`.
+- Request: `nhandles` (`>= 1` handle tokens in the `SERVICE_FX` header) and body `count:u32` (matching `nhandles`).
+- Answer (`terminal = 1`): success tag `32` (empty body for `Closed`), or error tag `33` with `u8` reason code (`1` `NotPreviewable`, `2` `Unavailable`, `3` `Refused`, plus envelope tag `253` `NotGranted`).
 
-The class is in the Quick Look UI framework, which is part of Quartz. The host does not link it. It loads `/System/Library/Frameworks/Quartz.framework` with `NSBundle` the first time a preview is asked for and finds the class by name, so no symbol joins `host/interfaces.json` and an app that never previews pays nothing at launch. The data source methods are declared in the host under their documented selectors.
+Before sending, Roc refuses an empty list (`[]`) as `NotPreviewable` without calling the host.
 
-The security work should confirm that a sandboxed app can preview a file it was granted by a panel or a drop; Apple's pages do not say.
+On `@MainActor` inside `QuickLook` (`host/effects/QuickLook.swift`):
+
+1. Find the active/key `WindowHost` (`host.windows.first(where: { $0.window.isKeyWindow }) ?? host.windows.first`). If no window is key/open, answer `Unavailable` one task later via `Requests`.
+2. Resolve each `Engine.File` handle: retain copies of whole-file `FileEntry` values whose `fcntl(fd, F_GETPATH)` returns a valid path (omitting byte slices and unbacked entries). If zero previewable entries remain, answer `NotPreviewable`.
+3. Lazily load `/System/Library/Frameworks/Quartz.framework` via `Bundle(path: ...)` on first use (never statically `import Quartz`) and resolve `QLPreviewPanel` via `NSClassFromString` (`sharedPreviewPanel`), so no Quartz symbol joins `host/interfaces.json` and apps without Quick Look pay no launch cost. If the bundle or class fails to load, answer `Unavailable`.
+4. `HostWindow` (`host/window/WindowHost.swift`) implements `@objc func acceptsPreviewPanelControl(_ panel: AnyObject!) -> Bool`, `@objc func beginPreviewPanelControl(_ panel: AnyObject!)`, and `@objc func endPreviewPanelControl(_ panel: AnyObject!)` directly so Quick Look works even when `firstResponder === window`. A `@MainActor` `NSObject` data source and delegate exposes `@objc(numberOfPreviewItemsInPreviewPanel:) func numberOfPreviewItems(in panel: AnyObject) -> Int`, `@objc(previewPanel:previewItemAtIndex:) func previewPanel(_ panel: AnyObject, previewItemAt index: Int) -> AnyObject` (returning `NSURL(fileURLWithPath:)` via `F_GETPATH`), and `@objc func windowWillClose(_ notification: Notification)`, wired onto the shared panel via KVC (`setValue(_:forKey:)` for `"dataSource"` and `"delegate"`) without static `import Quartz`.
+5. A new ask from the same site replaces the active entries and calls `reloadData()` (via selector) without closing the panel (`supersede`).
+6. Implement `@objc func windowWillClose(_ notification: Notification)` on the KVC-wired `QLPreviewPanel` delegate (requiring zero new `host/interfaces.json` symbols, avoiding uncataloged `_NSWindowWillCloseNotification`) so user dismissal emits `Closed` reliably, while `endPreviewPanelControl(_:)` always clears `dataSource` and `delegate` via KVC (`nil`) when control ends (whether from dismissal or focus loss). `CANCEL`, window close, or `teardown` suppresses the delegate's close answer for that ask, orders the panel out (`orderOut(nil)`), releases panel control cleanly (`endPreviewPanelControl`), and drops/answers per `models/quick_look.qnt`.
+
+`security/06-app-sandbox.md` confirms that user-selected files via panels or drops remain previewable in `QLPreviewPanel` under App Sandbox.
 
 ## Modelling
 
-Quint. This issue adds `models/quick_look.qnt`, for one shared panel that the user, the engine and the window can each close.
+Quint. Adds `models/quick_look.qnt` for the shared panel controlled by user, engine, and window:
 
-- State: `panel` (hidden, or shown with the entries it has), `control` (whether the host's window has the panel), `asks` (open, answered, cancelled), and the page's handles for the entries.
-- Actions: `askPreview`, `supersede`, `engineCancel`, `beginControl`, `endControl`, `userCloses`, `windowCloses`, `rocRelease`.
-- Invariants: `invOneAnswerPerAsk`; `invNoAnswerAfterCancel`; `invPanelShowsOpenAsk` (a shown panel's entries belong to a request that is still open); `invEntriesHeld` (every entry the panel can show is held by the host, whatever Roc released); `invControlBalanced` (each `beginControl` is matched by one `endControl`).
-- Witness runs to keep: `spaceTogglesTest`, `selectionMoveReloadsTest`, `userClosesThenAsksAgainTest`, `windowClosesWhileShownTest`, `releaseWhileShownTest`.
-- `host/tests/QuickLookModelTests.swift` replays the model's traces, restates the witness runs as cases of the same names and runs a seeded walk, with a stand-in for the panel.
-
-Replay only: every transition is on the main thread. The panel's control methods, its data source and its close all run there, and the host hands the panel URLs, so no read of the host's runs on the file queue for it.
+- State: `panel` (hidden or shown with entries), `control` (which `WindowHost` holds panel control), `asks` (open, answered, cancelled), and `pageHandles`.
+- Actions: `askPreview`, `supersede`, `engineCancel`, `beginControl`, `endControl`, `userCloses`, `windowCloses`, and `rocRelease`.
+- Invariants: `invOneAnswerPerAsk`, `invNoAnswerAfterCancel`, `invPanelShowsOpenAsk`, `invEntriesHeld` (panel entries stay retained across `rocRelease`), and `invControlBalanced` (every `beginControl` pairs with one `endControl`).
+- Witnesses: `spaceTogglesTest`, `selectionMoveReloadsTest`, `userClosesThenAsksAgainTest`, `windowClosesWhileShownTest`, `releaseWhileShownTest`.
+- `host/tests/QuickLookModelTests.swift` replays traces and witnesses against `QuickLook` with a panel stand-in. Replay only (`@MainActor` transitions).
 
 roc-star. The `files` family gains:
 
-- `tests/star/files/correctness.roc`, target `quick-look-wire`. An empty list is refused as `NotPreviewable` and not sent; any other request carries its handles in order; the answer's decoder is total.
-- `tests/star/files/perf.roc`, workload `quick look request`: building the request for 16 to 4096 files is `Linear`.
+- `tests/star/files/correctness.roc`, target `quick-look-wire`: `[]` fails with `NotPreviewable` before sending, non-empty requests carry handles in exact order, and answer decoding is total.
+- `tests/star/files/perf.roc`, workload `quick look request`: building requests across 16 to 4,096 files declares `max_growth: Linear`.
 
 ## Tests
 
-A spec run never loads Quartz or shows the panel. An open preview is a held effect, and the dump shows it as a line under the window, `(quick-look "hello.txt" "photo.jpg")`. `(close-quick-look)` answers `Closed`.
+Spec runs never load Quartz or open `QLPreviewPanel`. An open preview is a held effect in `Simulated.swift`, shown in window dumps as `(quick-look "hello.txt" "photo.jpg")`, and closed via `(close-quick-look)` answering `Closed`.
 
-Checksum's specs cover Space on a row, the arrow keys moving the preview to the next row, and Space again closing it. A cancel from a disposed site and `NotPreviewable` are specs of the fixture `tests/apps/files`. The pull request lists a check by hand of a PDF, an image and a text file in the real panel.
+- Checksum (`examples/checksum`) adds specs for Space toggling preview and arrow keys advancing selection while open.
+- `tests/apps/files` tests `NotPreviewable` (empty list and slice-only list), `CANCEL` on site disposal, and window close.
+- Manual PR check verifies previewing a PDF, image, and text file in the live panel, and verifies Space, Escape, and Red-X dismissal all emit `Closed` cleanly on macOS 15.
 
 ## Documentation
 
-`docs/files.adoc`, "Work with files and folders", is the how-to chapter.
-
-- `docs/ui.adoc`, "Effects", the Files entry (reference): `Files.quick_look`, that the request lasts as long as the panel, and what cannot be previewed.
-- `docs/files.adoc`, "Preview a file with Space" (how-to): the cell Space toggles, the site that follows the selection and the reaction to `Closed`, taken from Checksum.
-- `docs/specs.adoc`, the spec steps (reference): the dump's `quick-look` line and the `close-quick-look` step.
-- `docs/architecture-services.adoc`, "Files" (explanation): panel control, the framework loaded on first use and why it is not a linker input, and the model.
-- `models/README.md`: the new model's row.
+- `docs/services.adoc` ("Files", reference): document `Files.quick_look`, `QuickLookError`, open-request semantics, and non-previewable cases.
+- `docs/files.adoc` ("Preview a file with Space", how-to): show Checksum's Space toggle, `watch_latest` site, and `Closed` reaction.
+- `docs/specs.adoc` (reference): document `(quick-look …)` dump output and `(close-quick-look)`.
+- `docs/architecture-services.adoc` ("Files", explanation): explain responder-chain panel control, lazy `NSBundle` loading of `Quartz.framework`, and `models/quick_look.qnt`.
+- `docs/conventions.adoc` ("The models", reference): register `models/quick_look.qnt`.
+- `docs/wire-numbers.adoc`: record `SERVICE_FX` `203` (`quick_look`) and answer tags `32`, `33`.
+- `docs/search-config.tsv`: add `quick_look`, `QuickLookError`.
 - Release notes: "`Files.quick_look` shows files in the Quick Look panel."
 
 ## Examples
 
-Checksum (`examples/checksum`) previews the selected file with Space, as Finder does, so a user can look at the installer or the document they are about to trust without leaving the app. The arrow keys move the selection and the panel follows.
+Checksum (`examples/checksum`) opens Quick Look on Space and tracks selection changes with arrow keys via `watch_latest`. Comments explain why keeping the ask open binds panel lifetime to state and why moving selection replaces items without closing the panel.
 
-The new code is a cell, a `watch_latest` site and a reaction. Its comments say why the request stays open while the panel is up, and why the site, and not a handler, owns the panel: when the selection moves the site asks again and the panel swaps files without closing. A reader learns how to tie a system panel's life to a piece of state.
+## Decisions
 
-## Open questions
+- **Load `Quartz.framework` lazily via `NSBundle` instead of linking**: Load `Quartz.framework` at runtime on first `quick_look` call without static `import Quartz`, wiring `@objc` data-source selectors (`numberOfPreviewItemsInPreviewPanel:`, `previewPanel:previewItemAtIndex:`) via KVC rather than adding Quick Look UI symbols to `host/interfaces.json`. Apple's docs name the framework without identifying the backing binary cleanly for `host/PROVENANCE.md`, and lazy loading keeps launch cost zero for apps that never preview.
+- **Implement preview-panel control on `HostWindow` and `windowWillClose(_:)` on the KVC-wired delegate**: Putting `acceptsPreviewPanelControl`/`beginPreviewPanelControl`/`endPreviewPanelControl` on `HostWindow` ensures Quick Look works when `firstResponder === window`, and implementing `@objc func windowWillClose(_ notification: Notification)` on the KVC-wired `QLPreviewPanel` delegate distinguishes actual user dismissal (emitting `Closed`) from focus-change `endPreviewPanelControl` calls while still clearing `dataSource`/`delegate` in `endPreviewPanelControl(_:)` and requiring zero new `host/interfaces.json` symbols (avoiding uncataloged `_NSWindowWillCloseNotification`).
 
-- Load Quartz on first use, or link it. I recommend loading it. Linking needs a catalog entry that names the library owning `QLPreviewPanel`, and Apple's pages name the framework (Quick Look UI, under Quartz) without saying which binary exports the class; `host/PROVENANCE.md` would need that settled from public evidence first.
+## Acceptance Criteria
+
+- [ ] `Files.quick_look` and `QuickLookError` refuse `[]` (`NotPreviewable`) in Roc before sending over `SERVICE_FX` `203` (answer tags `32`, `33` recorded in `docs/wire-numbers.adoc`).
+- [ ] `host/effects/QuickLook.swift` and `HostWindow` (`host/window/WindowHost.swift`) enforce `Authority.grant(.files, denied: .answer([253]))`, load `Quartz.framework` lazily without static `import Quartz`, expose `@objc` `numberOfPreviewItemsInPreviewPanel:`, `previewPanel:previewItemAtIndex:`, and `windowWillClose(_:)` on the KVC-wired `QLPreviewPanel` data source/delegate (requiring zero new `host/interfaces.json` symbols), implement `acceptsPreviewPanelControl`/`beginPreviewPanelControl`/`endPreviewPanelControl` on `HostWindow` (clearing `dataSource`/`delegate` in `endPreviewPanelControl(_:)`), filter slices/unbacked files (`NotPreviewable`), and handle `supersede`, `CANCEL`, and window close cleanly (with manual macOS 15 verification that Space, Escape, and Red-X dismissal all emit `Closed`).
+- [ ] `models/quick_look.qnt` (`invOneAnswerPerAsk`, `invNoAnswerAfterCancel`, `invPanelShowsOpenAsk`, `invEntriesHeld`, `invControlBalanced`), `host/tests/QuickLookModelTests.swift` (plain/ASan/TSan), and `tests/star/files/{correctness,perf}.roc` (`quick-look-wire`, `max_growth: Linear`) pass.
+- [ ] `(close-quick-look)` specs pass in `examples/checksum` and `tests/apps/files`; `blueprint run check` and `blueprint run docs` pass.
 
 ## References
 
-- Windows: none.
+- Windows precedent: none.
 - https://developer.apple.com/documentation/quicklookui/qlpreviewpanel
 - https://developer.apple.com/documentation/quicklookui/qlpreviewpaneldatasource
 - https://developer.apple.com/documentation/quicklookui/qlpreviewitem

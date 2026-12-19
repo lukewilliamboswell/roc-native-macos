@@ -330,12 +330,30 @@ roc-docs reports no warnings apart from these failures, so there is nothing to p
 
 `scripts/src/Manual.roc` holds the rules as pure functions that take file contents and answer one sentence per problem, as `Repo.example_problems` does in "Set the bar for examples and check its layout rules in the gate". `scripts/check_all.roc` runs them as the stage `manual`, after `specs`:
 
-1. The table in `docs/conventions.adoc`, "Add to the manual", parses as the map: a file, a title, a form (`tutorial`, `how-to`, `reference` or `explanation`) and an audience (`author`, `contributor` or `maintainer`) a row. Authors' rows come first, then contributors', then the maintainer's, and within an audience the forms come in that order.
-2. Every `docs/*.adoc` but `index.adoc` is a row of the table, its header gives the row's title, `:form:` and `:audience:`, and it has text after its header.
-3. `docs/index.adoc` includes each chapter file present once, with `leveloffset=+1`, in the table's order. `--update` writes those lines.
+```roc
+## A chapter declared in `docs/conventions.adoc`'s "Add to the manual" table.
+ChapterRow := {
+	file : Str,
+	title : Str,
+	form : [Tutorial, HowTo, Reference, Explanation],
+	audience : [Author, Contributor, Maintainer],
+}
+
+## Check the entire manual layout, chapter headers, index ordering, tutorial/how-to includes, and cross-references.
+check : ManualInput -> List(Str)
+
+## Regenerate `docs/index.adoc` include lines from the ordered chapter table, present chapter paths, and current index text.
+update_index : List(ChapterRow), { present : List(Str), index : Str } -> Try(Str, [MissingIncludesMarker])
+```
+
+The six pure checks `Manual.check` enforces:
+
+1. The table in `docs/conventions.adoc`, "Add to the manual", parses as the map: a file, a title, a form (`tutorial`, `how-to`, `reference` or `explanation`) and an audience (`author`, `contributor` or `maintainer`) a row. Authors' rows come first, then contributors', then the maintainer's, and within an audience the forms come in that order. Duplicate chapter paths or invalid `:form:`/`:audience:` labels fail with one sentence naming the row.
+2. Every `docs/*.adoc` but `index.adoc` is a row of the table, its header gives the row's title, `:form:` and `:audience:`, and it has non-whitespace text after its header.
+3. `docs/index.adoc` includes each chapter file present once, with `leveloffset=+1`, in the table's order. `--update` writes those lines (and fails with `MissingIncludesMarker` if `docs/index.adoc` has no valid include region).
 4. In a tutorial or how-to chapter every `==` section has an explicit `[#id]` and a `// spec: PATH` line naming a tracked spec under `examples/` or `tests/apps/`, or a `// stage: NAME` line naming a gate stage when no spec can exercise the task (signing and notarizing, for one). A `[source,roc]` block there is an `include::` from `examples/` or `tests/apps/`. A spec listing may be an include too, and need not be.
 5. Every `xref:<chapter>.adoc#<id>` in the manual names a chapter file that exists; roc-docs then checks the id.
-6. Every `https://lukewilliamboswell.github.io/roc-native-macos/<page>.html#<id>` in a tracked file names a chapter and an explicit id in it, and every `docs/<chapter>.adoc, "<Section>"` in a tracked file names a chapter and a heading in it.
+6. Every `https://lukewilliamboswell.github.io/roc-native-macos/<page>.html#<id>` in a tracked file names a chapter and an explicit id in it, and every `docs/<chapter>.adoc, "<Section>"` in a tracked file names a chapter and a heading in it (skipping `docs/search-config.tsv` `document` rows only after updating them to the new chapter URLs).
 
 The rule a contributor follows is the text beside the table in "Add to the manual":
 
@@ -372,7 +390,7 @@ This issue is the documentation change. What it adds beyond moved text:
 
 ## Examples
 
-`docs/examples.adoc` is the examples table. It has a row for each of the nine apps in the examples archive and no row for a fixture. A row gives the app's name and directory, what a person uses it for, its keys, what its code teaches, and links to the tutorial or how-tos written against it. The examples area's drafts fill the rows; the homes they give are:
+`docs/examples.adoc` is the examples table. It has a row for each of the ten apps in the examples archive and no row for a fixture. A row gives the app's name and directory, what a person uses it for, its keys, what its code teaches, and links to the tutorial or how-tos written against it. The examples area's drafts fill the rows; the homes they give are:
 
 | App | Its tutorial or first how-to |
 |---|---|
@@ -384,21 +402,30 @@ This issue is the documentation change. What it adds beyond moved text:
 | Checksum (`examples/checksum`) | `docs/files.adoc`, "Work with files the user gives the app" |
 | Releases (`examples/releases`) | `docs/connections.adoc`, "Fetch from a web API"; `docs/develop.adoc`, "Read declared environment variables" |
 | Mandelbrot (`examples/mandelbrot`) | `docs/background.adoc`, "Do slow work off the main thread" |
+| AppKit Gallery (`examples/design-system`) | `docs/ui.adoc` and `docs/examples.adoc`, live macOS design system gallery |
 | Harbourline (`examples/business-dashboard`) | `docs/visualize.adoc`, the whole chapter |
 
 This issue changes two apps' sources. Counter and Music gain tag comments around the regions the two tutorials show. No app gains a feature.
 
 A how-to that shows a contrived case includes its code from one of the nineteen fixture apps under `tests/apps/` (`assets`, `builders`, `audio`, `surface`, `files`, `http`, `workers`, `menus`, `windows`, `menubar`, `grants`, `sandbox`, `sqlite`, `tcp`, `cmd`, `system`, `video`, `viz`, `packages`), as the TCP how-tos do from `tests/apps/tcp/src/`. A fixture has no row in the table.
 
-## Open questions
+## Decisions
 
-- Tag comments in `examples/starter` reach every new app, because `init` writes every tracked file of the starter. I recommend the generator of `cli/Bundle.roc` drops lines that are only `# tag::…[]` or `# end::…[]`, and `AGENTS.md` says so in the sentence about the scaffold. The other choice is to leave them in as ordinary comments.
-- roc-docs publishes a chapter that `index.adoc` does not include, and with `--site-url` it publishes a link to a chapter that does not exist. Rules 3 and 5 catch both here. Should roc-docs refuse them for every project? I recommend reporting both to roc-automation and keeping the rules either way, since rule 3 also checks the order.
-- Should the `manual` stage also run `roc-docs build` where the program exists, so `blueprint run check` on Apple silicon fails on a broken `xref:` id? Today that failure comes from the separate Documentation workflow. I recommend leaving the renderer to `docs.yml`: a pull request gets both results, and the gate stays the same on both architectures.
+- **Strip `# tag::...[]` and `# end::...[]` lines when generating `cli/Bundle.roc`**: Have `scripts/src/Bundle.roc` strip lines consisting solely of AsciiDoc tag comments when embedding `examples/starter`, and document that rule in `AGENTS.md`, so scaffolded author apps stay clean while manual tutorials continue compiling directly from `examples/starter`.
+- **Keep Rules 3 and 5 in `scripts/src/Manual.roc` alongside reporting upstream**: Report missing-include and dangling-chapter gaps to `roc-automation`'s `roc-docs`, while retaining Rules 3 and 5 in `Manual.roc` so chapter order and cross-chapter checks stay enforced in the gate.
+- **Keep `roc-docs build` in `docs.yml` rather than `check`'s `manual` stage**: Run `Manual.check` (pure text) in `blueprint run check -- manual` on both Apple silicon and Intel Macs, and run `blueprint run docs` in `.github/workflows/docs.yml` on `macos-15` where `roc-docs` exists.
+
+## Acceptance Criteria
+
+- [ ] `docs/apps.adoc` is deleted, all 21 chapters with existing content (18 new files + updated `docs/{ui,architecture,contributing}.adoc`) declare `:form:` and `:audience:`, all explicit `[#id]` targets stay intact, and `docs/search-config.tsv` / `README.md` / `CONTRIBUTING.md` / `AGENTS.md` / `cli/MacOS.roc` / `scripts/` / `examples/starter/` links are updated.
+- [ ] `docs/conventions.adoc` defines the 37-row "Add to the manual" map and the 7 contributor rules; `docs/index.adoc` includes are generated via `blueprint run check -- manual --update`; `cli/Bundle.roc` is regenerated via `blueprint run check -- tool --update` with `# tag::...[]` lines stripped.
+- [ ] `scripts/src/Manual.roc` implements `Manual.check` and `Manual.update_index` for all 6 rules, wired into `scripts/check_all.roc` as the `manual` stage.
+- [ ] `expect`s with `##` doc comments in `scripts/src/Manual.roc` verify all passing and failing rule cases (malformed table, ordering, missing header/body, missing `include::`, untracked `// spec:`, stale `apps.adoc`/`apps.html`, implicit id, missing heading, and `--update` round-trip).
+- [ ] `blueprint run check -- manual`, `blueprint run check -- scripts`, `blueprint run docs`, and `blueprint run check` pass, and the line-diff check confirms zero lost manual text.
 
 ## References
 
 - This repository: `docs/index.adoc:12-25`; `docs/apps.adoc` (headings at the lines in the tables); `docs/ui.adoc:616-849`; `docs/architecture.adoc`; `docs/contributing.adoc:395-423` (the gate's stages) and `:580`; `README.md`; `CONTRIBUTING.md`; `AGENTS.md:16`, `:31`, `:39`, `:75-79`, `:88-92`; `Blueprint.roc:24`, `:83-90`, `:150`; `.github/workflows/docs.yml`; `scripts/check_all.roc:127-143`; `cli/MacOS.roc:146`; `scripts/src/Build.roc:140`; `examples/starter/src/main.roc:23`.
 - roc-automation: `docs/documentation.adoc` ("Give each page one purpose", "Write for the shared renderer", "One manual, several audiences", "Keep documentation current", "Keep the README short"), `docs/roc-docs.adoc` ("Build a manual", "Source formats and links"), `docs/examples.adoc` ("What an example is for"); the `roc-docs-aarch64-darwin` program of release `tools-0.14.0`.
-- roc-native-windows: `docs/index.adoc:105-129`, which includes thirteen chapters, four of them guides named by task family (`docs/guide-shells-and-grids.adoc`, `docs/guide-forms-and-formatting.adoc`, `docs/guide-graphics-charts-maps.adoc`, `docs/guide-desktop-integration.adoc`), and `docs/allocations.adoc`, the precedent for the wire-numbers chapter.
+- Windows precedent (`roc-native-windows`): `roc-native-windows/docs/index.adoc:105-129`, which includes thirteen chapters, four of them guides named by task family (`roc-native-windows/docs/guide-shells-and-grids.adoc`, `roc-native-windows/docs/guide-forms-and-formatting.adoc`, `roc-native-windows/docs/guide-graphics-charts-maps.adoc`, `roc-native-windows/docs/guide-desktop-integration.adoc`), and `roc-native-windows/docs/allocations.adoc`, the precedent for the wire-numbers chapter.
 - Drafts whose chapters or sections this map places: "Write the accessibility chapter and the contract every builder must meet", "Add a security chapter that states what grants protect and what they do not", "Record the platform's wire numbers in one chapter of the manual", "Set the bar for examples and check its layout rules in the gate", "Publish a searchable API reference at /api/", "Build the Zig worker runtime on zio into libhost.a", "Let a worker job wait without holding a pool slot", "Record ticks and turns to a SQLite capture with ROC_HOST_OBSERVE".

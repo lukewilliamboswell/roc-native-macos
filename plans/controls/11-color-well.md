@@ -5,10 +5,10 @@ kind: feature
 size: M
 depends_on: ["Check pure Roc with roc-star correctness and performance suites"]
 needs_roc_signals_release: no
-touches: [platform/Ui.roc, platform/UiWords.roc, host/Views.swift, host/Dump.swift, host/Spec.swift, host/interfaces.json, cli/Spec.roc, scripts/src/Spec.roc, tests/star/controls, docs/ui.adoc, docs/controls.adoc, docs/architecture-views.adoc, docs/specs.adoc, examples/starter, tests/apps/builders, cli/Bundle.roc]
+touches: [platform/Ui.roc, platform/UiWords.roc, host/window/Views.swift, host/app/Host.swift, host/app/App.swift, host/driver/Dump.swift, host/driver/Spec.swift, host/interfaces.json, cli/Spec.roc, scripts/src/Spec.roc, tests/star/controls/, docs/ui.adoc, docs/controls.adoc, docs/architecture-views.adoc, docs/specs.adoc, docs/search-config.tsv, examples/starter, tests/apps/builders, cli/Bundle.roc]
 ---
 
-An author can let the user choose a colour with the system's colour well and colour picker, and use the result wherever a `Ui.Color` goes. Today an app can name colours but not ask for one: `Ui.Color` has the semantic colours and `Adaptive({ light, dark })` of two `0xRRGGBB` values (`platform/Ui.roc:109-142`), no builder returns a colour, and `NSColorWell` is not in `host/interfaces.json`. Music's preset editor shows a layer's palette as "Custom" when its colours match no named palette, and has no way to make one: choosing "Custom" keeps the colours the layer had (`examples/starter/src/Editor.roc:123`, `examples/starter/logic/Library.roc:119`). Windows has no colour control in `roc-native-windows/platform/Ui.roc`; this is an AppKit addition.
+An author can let the user choose a colour with the system's colour well and colour picker, and use the result wherever a `Ui.Color` goes. Today an app can name colours but not ask for one: `Ui.Color` has semantic colours and `Adaptive({ light, dark })` of two `0xRRGGBB` values (`platform/Ui.roc:109-142`), no builder returns a colour, and `NSColorWell` is not in `host/interfaces.json`. Music's preset editor shows a layer's palette as "Custom" when its colours match no named palette, and has no way to make one (`examples/starter/src/Editor.roc:123`, `examples/starter/logic/Library.roc:119`).
 
 ## Proposed API
 
@@ -17,7 +17,7 @@ An author can let the user choose a colour with the system's colour well and col
 ## colour panel, `Minimal` opens a popover of swatches, `Expanded` has both.
 ColorWellStyle : [Standard, Minimal, Expanded]
 
-## A colour well; `on_change` receives the chosen colour as `0xRRGGBB`.
+## A colour well; `on_change` receives the chosen sRGB colour as `0xRRGGBB`.
 ColorWellProps(ctx) := {
 	label : Signal(ctx, Str),
 	on_change : HandlerOf(ctx, U32),
@@ -26,7 +26,7 @@ ColorWellProps(ctx) := {
 	size : ControlSize ?? Regular,
 }
 
-## A colour well showing `value`, an sRGB colour as `0xRRGGBB`.
+## A colour well showing `value`, an sRGB colour as `0xRRGGBB` (high byte ignored).
 color_well : Signal(ctx, U32), ColorWellProps(ctx) -> Elem(ctx)
 ```
 
@@ -36,54 +36,71 @@ Ui.color_well(cells.trace.signal(), { label: "Layer colour", on_change: Engine.h
 trace_color = cells.trace.signal().map(|rgb| Adaptive({ light: rgb, dark: rgb }))
 ```
 
-The value is the `U32` that `Adaptive` already takes, so a chosen colour needs no conversion. It has no alpha: the well is made with `supportsAlpha` off, and `Ui.Color` has no alpha to carry one.
+`UiWords.parse_hex6 : Str -> Try(U32, [InvalidHex6(Str)])` decodes the host's six-hex-digit payload; `Ui.roc` crashes naming `Ui.color_well` if the host sends malformed text. `Ui.hex6` masks to the low 24 bits (`0x00ffffff`), so any bits in the top byte are ignored cleanly. `supportsAlpha` is off, and `Ui.Color` carries no alpha.
 
 ## Host work
 
-`ui-color-well` is an `NSColorWell`. Its attributes are `value`, six hexadecimal digits in the form `Ui.hex6` writes (`platform/Ui.roc:1273-1279`) and `Host.color` already reads inside `adaptive:` (`host/Views.swift:665-703`); `style`; `label`; and the shared `size` and `enabled` (`host/Views.swift:471-480`). Its action, a new `colorChanged(_:)`, converts the well's colour to sRGB, puts the engine's colour back, and dispatches `change` with six digits. `Ui.roc` parses them and crashes with the text if the host sent anything else. A colour the user picks outside sRGB is converted, so the app always receives a colour it can draw.
+All host work runs `@MainActor` on the main thread (`host/window/Views.swift`, `host/app/Host.swift`, `host/driver/`, or per-kind files under `host/elements/` once the `ElementKind` split lands).
 
-Dragging in the colour panel sends the action continuously, and each is a turn, as a slider's drag is (`host/Views.swift:236-238`).
+`ui-color-well` is an `NSColorWell` configured with `supportsAlpha = false`. Its attributes are:
 
-The colour panel is one window the whole app shares, and AppKit owns it. The host deactivates a well before its node is removed and on reload (`host/App.swift:76-85`), so the panel never targets a view that is gone. A driven run never clicks a well, so no panel opens and nothing takes focus (`host/Spec.swift:6-8`).
+- `value` (`paintOnly`): six lowercase hex digits read by `Host.rgb` (`host/window/Views.swift`); an invalid string is a `fatal` error. Applied only when the formatted hex differs from the well's current sRGB color.
+- `style`: maps `"standard"` -> `.default` (`NSColorWell.Style.default`, not `.standard`), `"minimal"` -> `.minimal`, `"expanded"` -> `.expanded`; any other word is `fatal`.
+- `label` (`paintOnly`): calls `setAccessibilityLabel`.
+- `size` and `enabled`: reuse `NSControl` cases.
 
-Everything runs on the main thread. The catalog gains `_OBJC_CLASS_$_NSColorWell` in AppKit; `NSColor` and `NSColorSpace` are already there. `NSColorWell.Style` is macOS 13 and `supportsAlpha` macOS 14, both below the host's macOS 15 floor (`scripts/src/Build.roc:54`).
+**sRGB gamut conversion and clamping**: `colorChanged(_:)` converts `sender.color` via `usingColorSpace(.sRGB)` (converting Display P3, extended sRGB, grayscale, CMYK, and named catalog colors). Because wide-gamut colors like Display P3 produce out-of-range extended-sRGB components (such as `red = 1.093`, `green = -0.227`), check each component (`redComponent`, `greenComponent`, `blueComponent`) with `isFinite`, clamp each to `0.0...1.0`, and round `Int((c * 255.0).rounded())` before formatting `%02x%02x%02x`. If `usingColorSpace(.sRGB)` returns `nil` (for example on a pattern color), restore the engine's `value` and return without dispatching. Always restore the engine's `value` onto `sender.color` before dispatching `change` with the six-digit hex string.
 
-`host/Dump.swift` prints `(color-well "Layer colour" :value 34c759)`. The pull request records what VoiceOver says for the well.
+Dragging in the colour panel sends the action continuously, and each step runs a turn, like `Ui.slider`.
 
-The line references here are to today's layout. Once "Give each element kind one file for its view, attributes and events" and "Move each element kind's dump and spec steps beside its view" have landed, each element in this issue is one file under `host/elements/`.
+**Shared `NSColorPanel` lifecycle**: The colour panel is shared across the process. Call `well.deactivate()` before removing `ui-color-well` in `Host.forget`, on `AppDelegate.reload()`, and on `Host.stop()` so the panel never holds a dangling target. Driven runs (`ROC_SPEC`) never activate `NSColorWell` or open `NSColorPanel`.
+
+Catalog (`host/interfaces.json`): add `_OBJC_CLASS_$_NSColorWell` in AppKit (`/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit`) with Apple developer documentation as evidence (`_OBJC_CLASS_$_NSColor` and `_OBJC_CLASS_$_NSColorSpace` are already present). `NSColorWell.Style` (macOS 13) and `supportsAlpha` (macOS 14) are within the host's macOS 15 floor.
+
+`host/driver/Dump.swift` prints `(color-well "Layer colour" :value 34c759)` (with `:enabled #f` when disabled).
 
 ## Modelling
 
-Quint: none. The well shows the colour it was last sent; a change is put back and dispatched in one action method. The shared colour panel is AppKit's state, and the host's one rule about it, deactivate before removal, is a host unit test that removes an active well.
+Quint: none. The well displays the last `value` attribute sent and restores/dispatches inside one `@MainActor` action. Deactivating an active well before removal is verified by a host unit test (`host/tests/`).
 
-roc-star: `tests/star/controls/correctness.roc` gains the target `colour-words`. It generates a `U32` and a string of up to eight bytes. It holds that parsing `hex6(n)` gives `n` with its top byte cleared; that a string parses only when it is exactly six hexadecimal digits; and that upper and lower case digits parse to the same value. No performance workload: six digits is constant work.
+roc-star: `tests/star/controls/correctness.roc` adds target `colour-words`, generating `U32` values (covering `0`, `0xFFFFFF`, `0xFF000000`, `U32.max`) and arbitrary strings up to 16 bytes (including `"#ff9500"`, 5/7-digit strings, non-hex characters, uppercase hex). Asserts `parse_hex6(hex6(n)) == Ok(Bitwise.and(n, 0xffffff))`, `parse_hex6` accepts only 6 ASCII hex digits, and uppercase/lowercase parse identically. No performance workload: 6-digit encoding/decoding is constant time.
 
 ## Tests
 
-Spec grammar, in `cli/Spec.roc` and its copy: `(color-well "Layer colour")` locates by label, and `(pick (color-well "Layer colour") "ff9500")` sets the well's colour and calls its action, as choosing in the panel would. `expect-text` reads the six digits through `Host.shown` (`host/Spec.swift:483-493`). `ui-color-well` joins `Host.controls` (`host/Spec.swift:351`).
+Spec grammar, in `cli/Spec.roc` (copied byte-identically to `scripts/src/Spec.roc`):
 
-The Music spec opens the editor, picks a colour for a layer and expects the layer's palette to read "Custom". The fixture `tests/apps/builders` has a well of each style and a disabled one, beside a text that shows the six digits.
+- `(color-well "Layer colour")` locates by `label` (plus `(color-well)` and `(color-well K)`).
+- `(pick (color-well "Layer colour") "ff9500")` validates 6 hex digits in `Spec.roc` at parse time (rejecting invalid hex strings with a clear position error), sets the well's sRGB color, and invokes `colorChanged(_:)` directly without opening `NSColorPanel`.
+- `expect-text` reads the formatted six hex digits via `Host.shown`; `ui-color-well` joins `Host.controls` for `expect-disabled`.
+- Host unit tests (`host/tests/`): verify P3/out-of-gamut `NSColor` conversion clamps cleanly to `0x00..0xFF` without overflow, `usingColorSpace(.sRGB) == nil` restores engine color without dispatching, and `deactivate()` runs on removal/reload of an active well.
+- `platform/UiWords.roc` adds `##`-documented `expect`s for `parse_hex6` (happy and negative paths).
+- Specs: Music opens the preset editor, picks a layer colour, and expects its palette dropdown to read `"Custom"`. `tests/apps/builders` covers all three `ColorWellStyle` variants and a disabled well beside a text readout.
 
 ## Documentation
 
-- `docs/ui.adoc`, "Builders" and "Props" (reference): a row for the builder and the three styles. It says the value is sRGB with no alpha, how to use it as an `Adaptive` colour, that a chosen colour does not follow dark mode unless the app keeps two, that the colour panel is shared by every well in the app, and what VoiceOver is given.
-- `docs/controls.adoc` gains "Let the user choose a colour" (how-to): hold the colour as a `U32`, show it in a well, and draw with it. Its code is Music's preset editor, and it links to the reference.
-- `docs/architecture-views.adoc`, "The vocabulary on the wire" (reference): the row and the six-digit word.
-- `docs/specs.adoc`, "Locators" and "Steps" (reference): the locator and `pick`.
+- `docs/ui.adoc`, "Builders" and "Props" (reference): `color_well`, `ColorWellProps`, and `ColorWellStyle`. State that values are alpha-free sRGB (`0xRRGGBB`), show `Adaptive` usage, note that `NSColorPanel` is shared across wells, and document VoiceOver readout.
+- `docs/controls.adoc`: add "Let the user choose a colour" (how-to, against Music's preset editor with `// spec:` and `include::`): store `U32`, bind `color_well`, and convert to `Adaptive`.
+- `docs/architecture-views.adoc`, "The vocabulary on the wire" (reference): add `ui-color-well` and the six-digit `value`/`change` format.
+- `docs/specs.adoc`, "Locators" and "Steps" (reference): add `(color-well ...)` and `(pick ...)`.
+- `docs/search-config.tsv`: add `term` rows for `Ui.color_well` and `Ui.ColorWellStyle`.
 - Release notes: "New: `Ui.color_well`."
 
 ## Examples
 
-Home: Music (`examples/starter`), in its preset editor. A layer row gains a colour well for each of the layer's colours, beside the palette dropdown (`examples/starter/src/Editor.roc:123`). Changing one makes the palette "Custom", so a listener can make a palette where today they can only choose one. `cli/Bundle.roc` is regenerated.
+Home: Music (`examples/starter`), adding `Ui.color_well` controls to each layer in `Editor.roc:123` so users can customize layer colours directly (making `"Custom"` reachable rather than read-only). Regenerate `cli/Bundle.roc` with `blueprint run check -- tool --update`. No README changes.
 
-What a reader learns from the new code: that a colour the user picks is an ordinary value in the store, and that a named palette is found again by comparing colours. The comment beside the wells says why "Custom" is computed and never stored.
+## Decisions
 
-No README changes.
+- **Keep `U32` (`0xRRGGBB`) for `color_well`**: Reuse the `U32` representation `Adaptive` already takes rather than wrapping an opaque `Rgb` type; all 24 low bits are valid sRGB values (`Ui.hex6` masks out top bits).
+- **Omit alpha channel**: Set `supportsAlpha = false` because `Ui.Color` has no alpha representation.
 
-## Open questions
+## Acceptance Criteria
 
-- Should the value be a named type, such as an opaque `Rgb`, in place of a bare `U32`? I recommend the `U32`. `Adaptive` already takes one, and a new type would need a conversion at both ends for no check it could make: every `U32`'s low 24 bits are a colour.
-- Should the well offer alpha? I recommend no. `Ui.Color` carries no alpha, so the app could not draw with it.
+- [ ] `platform/Ui.roc` exports `ColorWellStyle`, `ColorWellProps`, and `color_well`, and `platform/UiWords.roc` implements `parse_hex6` with `##`-documented positive and negative `expect`s.
+- [ ] Host implements `ui-color-well` under `@MainActor` with `supportsAlpha = false`, wide-gamut sRGB conversion + `[0.0, 1.0]` finite clamping, and `well.deactivate()` on node removal, `reload()`, and `Host.stop()`.
+- [ ] `host/interfaces.json` adds `_OBJC_CLASS_$_NSColorWell` with AppKit Apple documentation evidence.
+- [ ] `tests/star/controls/correctness.roc` (`colour-words`), host unit tests (out-of-gamut P3 clamping, `deactivate()` on removal), and `cli/Spec.roc` (`scripts/src/Spec.roc`) + Music + `tests/apps/builders` specs pass.
+- [ ] `cli/Bundle.roc` is regenerated, `docs/{ui,controls,architecture-views,specs}.adoc` and `docs/search-config.tsv` are updated, and `blueprint run check` passes.
 
 ## References
 

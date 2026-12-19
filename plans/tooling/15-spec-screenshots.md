@@ -5,10 +5,10 @@ kind: feature
 size: M
 depends_on: ["Check pure Roc with roc-star correctness and performance suites"]
 needs_roc_signals_release: no
-touches: [examples/*/tests/specs, examples/*/README.md, tests/apps/surface, host/Spec.swift, host/Capture.swift (new), host/Drawing.swift, host/SurfaceShaders.swift, cli/Spec.roc, cli/SpecRun.roc, cli/Cases.roc, cli/MacOS.roc, scripts/src/Spec.roc, scripts/src/SpecRun.roc, docs/specs.adoc, docs/test.adoc, docs/tool.adoc, docs/contributing.adoc]
+touches: [examples/*/tests/specs, examples/*/README.md, tests/apps/surface, host/driver/Spec.swift, host/driver/Capture.swift (new), host/drawing/Drawing.swift, host/drawing/SurfaceShaders.swift, host/drawing/SurfaceMetal.swift, cli/Spec.roc, cli/SpecRun.roc, cli/Cases.roc, cli/MacOS.roc, scripts/src/Spec.roc, scripts/src/SpecRun.roc, docs/specs.adoc, docs/test.adoc, docs/tool.adoc, docs/extending.adoc]
 ---
 
-A spec writes a PNG of the window at any step with `(screenshot "after-add")`, and `roc macos.roc test --screenshot-on-failure` leaves a picture of the window as it stood when a step failed. The app draws the picture itself, so it needs no Screen Recording permission, no focus and no other program, and it works on a CI runner. Today a spec can only print the window's number with `(window)` (`host/Spec.swift:297-298`) for someone to run `screencapture -l<number>` by hand, which is how the manual says to check both appearances (`docs/contributing.adoc:686-687`). A failed spec reports text alone: the mismatch and the last twelve lines of standard error (`cli/SpecRun.roc:111-117`).
+A spec writes a PNG of the window at any step with `(screenshot "after-add")`, and `roc macos.roc test --screenshot-on-failure` leaves a picture of the window as it stood when a step failed. The app draws the picture itself, so it needs no Screen Recording permission, no focus and no other program, and it works on a CI runner. Today a spec can only print the window's number with `(window)` (`host/driver/Spec.swift`) for someone to run `screencapture -l<number>` by hand, which is how the manual checks both appearances (`docs/extending.adoc`, "Add a look"). A failed spec reports text alone: the mismatch and the last twelve lines of standard error (`cli/SpecRun.roc:111-117`).
 
 ## Proposed API
 
@@ -24,46 +24,69 @@ A spec writes a PNG of the window at any step with `(screenshot "after-add")`, a
 roc macos.roc test --screenshot-on-failure
 ```
 
-`(screenshot "name")` writes `.macos/specs/<spec>/<name>.png`, and the tool prints the path. A name holds letters, digits, `-` and `_`, and a name used twice in one spec is a parse error. With `--screenshot-on-failure`, a step the host cannot take, or the last step of a spec the tool judges failed, leaves `.macos/specs/<spec>/failure.png`, and the `FAIL` report names it.
+```roc
+## Validated screenshot name: 1 to 64 ASCII letters, digits, '-' or '_', never "failure".
+ShotName :: Str.{
+	from_str : Str -> Try(ShotName, [EmptyName, ReservedName, BadShotChar(U8), TooLong])
+	from_quote : Str -> Try(ShotName, [BadQuotedBytes(Str)])
+	to_inspect : ShotName -> Str
+	is_eq : _
+}
 
-A screenshot is a record for a person to look at. It is never compared: a dump or a probe is the check (`docs/specs.adoc`, "Dumps"), since pixels change with the system's fonts and macOS release. Windows has the same step, the same flag and the same rule (`roc-native-windows/docs/spec-runner.adoc:818-827`). Its `(screenshot (window "Title") "name")` form waits for this platform to have more than one window.
+## Failure screenshot mode for `test` and `SpecRun.Run`.
+FailureShot : [NoFailureShot, SaveFailureShot]
+```
+
+`(screenshot "name")` writes `.macos/specs/<spec>/<name>.png`, and the tool prints the path. A valid name holds 1 to 64 bytes of ASCII letters, digits, `-`, and `_`, never `"failure"` (reserved for `--screenshot-on-failure`), and a name used twice in one spec is a parse error. With `--screenshot-on-failure`, a step the host cannot take, or the last step of a spec the tool judges failed, leaves `.macos/specs/<spec>/failure.png`, and the `FAIL` report names it. `Cases` clears `.macos/specs/<spec>/` before each spec run so stale images from earlier runs never linger.
+
+A screenshot is a record for a person to look at. It is never compared automatically: a dump or a probe is the check (`docs/specs.adoc`, "Dumps"), since pixels change with system fonts and macOS releases. Windows has the same step, flag, and rule (`roc-native-windows/docs/spec-runner.adoc`); `(screenshot (window "Title") "name")` waits for multi-window support.
 
 ## Host work
 
-A new `host/Capture.swift`, main thread only, used only under `ROC_SPEC`.
+A new `host/driver/Capture.swift`, `@MainActor` only, active only under `ROC_SPEC`:
 
-- The picture is the window's content view, drawn with `NSView.bitmapImageRepForCachingDisplay(in:)` and `cacheDisplay(in:to:)` after a `layoutSubtreeIfNeeded()`, then encoded with `NSBitmapImageRep.representation(using: .png, properties: [:])`, as `ROC_SURFACE_SHOTS` already encodes a surface's frame (`host/SurfaceShaders.swift:565`). The title bar is not in it.
-- `cacheDisplay` draws views. It does not see a layer whose contents were set directly, and two kinds of drawing surface do that: one with a trail shows its history bitmap as `layer.contents` (`host/Drawing.swift:997-1008`), and a Metal surface presents through its own layer. So after the views are drawn, the capture draws each drawing surface's latest frame over that surface's rectangle, from the `CGImage` the surface already keeps (`host/Drawing.swift:501`) or the Metal texture `ROC_SURFACE_SHOTS` reads back.
-- Pixels are at the window's backing scale. A spec's window is on a virtual screen (`host/Spec.swift:16-18`), so the size in points is the same on every Mac, and the pixel size differs between a 1× and a 2× display.
-- The directory comes from a setup line in `ROC_SPEC`, the variable that already carries a run's steps and setup (`cli/Spec.roc:188-196`, `host/Spec.swift:97-117`): the tool writes `0<TAB>out<TAB><dir>` at the head of every run. No variable is new. A `screenshot` step in a run without that line is a fatal error that says so. A file that cannot be written fails the step with the system's message.
-- The failure picture is taken in the two places a run ends early: the `.failed` case of `Host.run(spec:)` (`host/Spec.swift:151-158`) and the 30-second `await-work` timeout (`host/Spec.swift:142-144`). A spec the tool judges failed after it ran to the end has its last frame taken at `@done`, when the run's setup holds the line `0<TAB>failure-shot`, which `--screenshot-on-failure` adds.
+- The picture is the window's content view, drawn with `NSView.bitmapImageRepForCachingDisplay(in:)` and `cacheDisplay(in:to:)` after `layoutSubtreeIfNeeded()`, then encoded with `NSBitmapImageRep.representation(using: .png, properties: [:])`, as `ROC_SURFACE_SHOTS` already encodes a surface's frame (`host/drawing/SurfaceShaders.swift:565`). A zero-sized content view fails the step cleanly with `@k fail cannot capture zero-sized window`.
+- `cacheDisplay` draws views but skips layers whose `contents` were set directly: drawing surfaces with trails (`layer.contents`, `host/drawing/Drawing.swift:997-1008`) and Metal surfaces (`host/drawing/SurfaceMetal.swift`). After `cacheDisplay`, `Capture.swift` composites each visible drawing surface's latest frame over its rectangle in the bitmap from the surface's `CGImage` (`host/drawing/Drawing.swift:501`) or Metal texture readback.
+- Pixels are at the window's backing scale. A spec's window is on a virtual screen (`host/driver/Spec.swift`), so point size matches across Macs while pixel size tracks 1x vs 2x displays.
+- The output directory comes from a setup line in `ROC_SPEC`: `cli/Spec.roc` (`Spec.lower_with`) writes `0\tout\t<dir>` (with path escaping) at the head of every run, and `0\tfailure-shot` when `--screenshot-on-failure` is active (`scripts/src/Spec.roc` and `scripts/src/SpecRun.roc` kept byte-identical to `cli/`). A `(screenshot ...)` step in a run without `0\tout` fails with `@k fail screenshot requires an output directory`. If creating `.macos/specs/<spec>/` or writing the PNG fails, `(screenshot ...)` fails the step with the system's error message; for `--screenshot-on-failure`, write errors print a warning on stderr and preserve the original failure report.
+- Failure capture runs in the two places a run ends early: `.failed` in `Host.run(spec:)` (`host/driver/Spec.swift`) and the 30-second `await-work` timeout. When `0\tfailure-shot` is present in `ROC_SPEC`, the host also writes `failure.png` when reaching `@done`; `SpecRun` deletes `failure.png` if `Spec.judge` passes so `failure.png` remains on disk only when `Failed(...)` is returned.
 
-No new system symbol is expected: `NSBitmapImageRep` and its PNG encoding are linked today. The build's audit says so if `cacheDisplay` pulls one in, and it then joins `host/interfaces.json` under AppKit.
+No new system symbol is expected: `NSBitmapImageRep` and PNG encoding are already linked. If `cacheDisplay` pulls in an AppKit selector or symbol, it joins `host/interfaces.json` under AppKit with its Apple documentation reference.
 
 ## Modelling
 
-Quint: none. A capture is one synchronous call on the main thread between two steps, and nothing interleaves with it.
+Quint: none. A capture is one synchronous `@MainActor` call between two steps, with nothing interleaving.
 
-roc-star: `tests/star/spec/correctness.roc` gains a target for screenshot names. Any name the parser accepts is one safe path component, with no `/` and no `..`, and a spec that uses a name twice is refused.
+roc-star: `tests/star/spec/correctness.roc` gains a target for `ShotName` and duplicate screenshot names. Any name accepted by `ShotName.from_str` or `ShotName.from_quote` is 1 to 64 safe path bytes (`[A-Za-z0-9_-]`, not `"failure"`, no `/`, `\`, `..`, or NUL), `to_inspect` formats a concise summary, and a spec naming the same shot twice is refused at parse time.
 
 ## Tests
 
-One spec of Music (`examples/starter`) takes a screenshot, and the `examples` stage checks that the file exists, starts with the PNG signature and has the window's size in points times the backing scale. The fixture `tests/apps/surface`, which takes over the visualizer's cases, gets one under `(renderer cg)` with a trail and one under `(require-metal) (renderer metal)`, each followed by an `expect-probe` of the same point, and a check that the PNG's pixel there is not transparent. A spec that fails on purpose, run with `--screenshot-on-failure` by the consumer test, must leave `failure.png`.
+`cli/Spec.roc` `expect`s cover valid/invalid `ShotName`s via `from_str` and `from_quote` (empty, `"failure"`, `"../x"`, `"a/b"`, >64 bytes, duplicate names) and `ShotName.to_inspect`. One spec of Music (`examples/starter`) takes a screenshot, and the `examples` stage checks that the PNG exists, starts with the 8-byte PNG signature, and has dimensions equal to window points times backing scale. The fixture `tests/apps/surface` runs one shot under `(renderer cg)` with a trail and one under `(require-metal) (renderer metal)`, each followed by `expect-probe` at the same point, checking that the PNG pixel there is non-transparent. A deliberately failing spec run with `--screenshot-on-failure` in the bundle consumer test leaves `failure.png` while a passing spec leaves none.
 
 ## Documentation
 
-- `docs/specs.adoc`: the `screenshot` row in "Steps" (reference); `docs/test.adoc`: a short how-to, "Take a screenshot", saying where files go, that the title bar is not in them, that pixel size follows the display's scale, and that a screenshot is never compared; `docs/tool.adoc`, "Commands": the flag in the `test` row.
-- `docs/contributing.adoc`, "Add a look" (today "Styling"): the `screencapture` instruction (`docs/contributing.adoc:686-687` today) becomes a `(screenshot)` step run in both appearances.
+- `docs/specs.adoc`, "Steps" (reference): `screenshot` row and valid name rules.
+- `docs/test.adoc` (how-to): add "Take a screenshot" covering `.macos/specs/<spec>/`, content-only bounds, display scaling, `--screenshot-on-failure`, and why screenshots are never diffed in tests.
+- `docs/tool.adoc`, "Commands" (reference): `--screenshot-on-failure` on `test`.
+- `docs/extending.adoc`, "Add a look" (how-to): replace `screencapture -l` instructions with a `(screenshot)` step run in both appearances.
 - Release notes: "`(screenshot "name")` in a spec, and `test --screenshot-on-failure`."
 
 ## Examples
 
-All nine apps. The picture in each app's `README.md` comes from a `(screenshot …)` step in one of its own specs, so a test run refreshes it; Music (`examples/starter`) is first. `docs/contributing.adoc` says how the pictures are refreshed, and a README says nothing about it. No app's code changes. The drawing-surface cases are in the fixture `tests/apps/surface`.
+All nine apps. The picture in each app's `README.md` comes from a `(screenshot ...)` step in one of its own specs, refreshed into `docs/images/` by the repo docs/examples script (`docs/extending.adoc` explains the refresh); Music (`examples/starter`) is first. No app's source changes, and drawing-surface compositing is tested in `tests/apps/surface`.
 
-## Open questions
+## Decisions
 
-- The title bar. `screencapture -l` includes it and the README's tiles show it. `cacheDisplay` on the content view's superview would draw it, but that view's class is AppKit's own. I'd ship content only and decide the title bar with the recording command.
-- Whether `--update` should refresh screenshots kept beside the specs. I'd keep them out of version control: `.macos/` is ignored, and a committed picture nobody compares goes stale.
+- **Capture content view only**: Exclude the window title bar so `Capture.swift` uses `NSView.bitmapImageRepForCachingDisplay(in:)` without touching private AppKit window-frame view classes.
+- **Keep `.macos/specs/` untracked**: Screenshots are never committed beside `.scm` specs; `.macos/` remains git-ignored so uncompared images do not bloat commits or go stale.
+- **Delete `failure.png` on pass**: When `0\tfailure-shot` captures at `@done`, `SpecRun` removes `failure.png` whenever `Spec.judge` passes so `.macos/specs/<spec>/failure.png` exists if and only if the spec failed.
+
+## Acceptance Criteria
+
+- [ ] `cli/Spec.roc` / `SpecRun.roc` (copied byte-identically to `scripts/src/`) validate `ShotName` (`from_str`, `from_quote`, `to_inspect`, `is_eq : _`, `[A-Za-z0-9_-]{1,64}`, not `"failure"`, unique per spec), support `--screenshot-on-failure`, clear `.macos/specs/<spec>/` before each run, and keep `failure.png` only on failed specs.
+- [ ] `host/driver/Capture.swift` renders the content view plus CG trail and Metal surface layers into a PNG at the window's backing scale, handles zero-sized views and I/O failures without crashing, and captures on early failures, `await-work` timeouts, and `@done` under `0\tfailure-shot`.
+- [ ] `tests/star/spec/correctness.roc` verifies `ShotName` path safety and duplicate rejection; `examples/starter`, `tests/apps/surface`, and consumer failure-shot tests pass.
+- [ ] `docs/specs.adoc`, `docs/test.adoc`, `docs/tool.adoc`, and `docs/extending.adoc` are updated; `blueprint run check` passes.
 
 ## References
 

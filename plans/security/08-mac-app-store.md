@@ -8,57 +8,63 @@ needs_roc_signals_release: no
 touches: [docs/ship.adoc, docs/security.adoc]
 ---
 
-An app author who wants their app in the Mac App Store learns from the manual exactly what to do with a packaged app, and the maintainers learn what the tool must write for it. Today `package` produces a zip signed ad hoc or with a Developer ID and notarized (`cli/Package.roc:60`, `cli/Sign.roc:85-88`), which is the form for distribution outside the store. The store takes a sandboxed app, signed with a different identity, inside an installer package, and none of that exists here.
+An app author preparing for Mac App Store distribution learns from the manual every step required beyond `macos.roc package`, and the maintainers learn which gaps require follow-up issues in the tool or host. Today `macos.roc package` writes a zip signed ad hoc or with Developer ID (`cli/Package.roc`, `cli/Sign.roc`) for direct distribution outside the store, whereas the Mac App Store requires a sandboxed app signed with an Apple Distribution identity inside a signed installer package.
 
-This issue is a trial submission and a written answer. It adds no feature. Its output is a section of the manual and the issues for whatever the tool lacks.
+This issue is a trial submission and documentation update; it adds no runtime code or CLI flags directly.
 
 ## Host work
 
-Take one sandboxed example through a submission to App Store Connect, as far as TestFlight processing, and record each step and each refusal. What Apple's documentation says is needed, to be confirmed by doing it:
+Take one sandboxed app (`examples/releases`) through an App Store Connect submission up to TestFlight processing under a private team bundle ID, recording every step and any Apple refusal.
 
-- The App Sandbox, which "Let an app opt in to the App Sandbox" provides.
-- A signature from an "Apple Distribution" identity, with two more entitlements in the file: `com.apple.application-identifier` and `com.apple.developer.team-identifier`.
-- A provisioning profile at `Contents/embedded.provisionprofile`.
-- An installer package made with `productbuild --sign <identity> --component <app> /Applications <pkg>` and signed with a "3rd Party Mac Developer Installer" identity.
-- An upload with Transporter or `altool`.
-- In `Info.plist`: `LSApplicationCategoryType`, which `macos.json` already has as `category` (`cli/Meta.roc:29`), and `ITSAppUsesNonExemptEncryption`, which Apple says may be `NO` for an app that only makes HTTPS connections through URLSession.
-- No `com.apple.quarantine` attribute on any file in the app.
-- An icon in every size the store asks for.
+Explicit security and build invariants verified during the trial:
 
-Questions the trial answers:
+- `Info.plist` (`cli/App.roc`) and `.entitlements` (`cli/Entitlements.roc`) remain pure Roc XML-escaped generators that run on Linux, Windows, and macOS (`macos.roc build` / `package`), while store-only Apple tooling (`productbuild`, Transporter, `altool`) is documented as macOS-only unless `rcodesign` supports installer signing.
+- Store builds require `com.apple.security.app-sandbox` (`sandbox` in `macos.json`), retain `Settings.current` lockout of `ROC_*` development variables (`RocDevelopmentVariables` absent, per `security/03-ignore-development-variables.md`), and keep `ServiceTable` `Authority` checks (`NotGranted` `253` and `.stop`) active in the host.
+- Store packaging also requires Apple Distribution signing with `com.apple.application-identifier` and `com.apple.developer.team-identifier` plus `Contents/embedded.provisionprofile`, an installer package built with `productbuild --sign <identity> --component <app> /Applications <pkg>` and signed with a "3rd Party Mac Developer Installer" identity, upload via Transporter or `altool`, `LSApplicationCategoryType` (`category` in `cli/Meta.roc`) and `ITSAppUsesNonExemptEncryption` (`NO` for apps using only standard HTTPS via `URLSession`), zero `com.apple.quarantine` extended attributes on bundle files, and all required store icon sizes.
 
-1. Does App Store Connect accept a program whose load command records the macOS 11.0 SDK? Roc's linker writes the deployment version as the SDK version (roc-lang/roc `src/target/mod.zig:180`). Apple's published minimum-SDK rules name iOS, iPadOS, tvOS, visionOS and watchOS, and say nothing of macOS.
-2. Does the store's automated check for private API pass? Every system symbol the host links is in `host/interfaces.json` with its evidence, so a refusal names an entry to review.
-3. Can the installer package be written and signed from Linux or Windows? `macos.roc build` and `package` only write files and run `roc` and a signer. If `rcodesign` 0.29.0 cannot sign a flat package with an installer identity, a store build needs a Mac, and the manual says so.
-4. Which App Transport Security exceptions need a written justification in review? Apple says a per-host `NSExceptionAllowsInsecureHTTPLoads` does.
-5. Does the app need the hardened runtime as well as the sandbox, and does a store build keep the `RocDevelopmentVariables` rule from "Make a Developer ID app ignore the ROC_ development variables"? It should lock them, as a Developer ID build does.
+**Prerequisite before submission: update `LC_BUILD_VERSION.sdk`.** Roc's linker (`src/target/mod.zig`) currently stamps `LC_BUILD_VERSION.sdk = 11.0`, which triggers a guaranteed `ITMS-90725` App Store Connect rejection because Apple requires binaries submitted to the store to record a current minimum macOS SDK version. Before running the trial submission, resolve this prerequisite via either an upstream `roc-lang/roc` change passing `-platform_version macos <minos> <sdk>` (setting `sdk` to the pinned Xcode SDK while keeping `minos` at the deployment target) or a post-link Mach-O `LC_BUILD_VERSION.sdk` version stamp step applied before signing (verified with `otool -l` or `vtool -show-build`).
 
-No thread, entry point or system symbol is new in this issue. A feature it leads to states its own.
+Four remaining concrete questions to settle and record in the issue and follow-up issues:
+
+1. Does Apple's automated private-API check pass cleanly with all symbols in `host/interfaces.json`? (Any flagged symbol triggers a reviewed catalog/host follow-up.)
+2. Can `rcodesign` 0.29.0 sign a flat installer `.pkg` on Linux/Windows, or does store packaging require macOS `productbuild`?
+3. Do any App Transport Security `NSExceptionAllowsInsecureHTTPLoads` entries require written review justification?
+4. Does a store submission require hardened runtime alongside App Sandbox, and does `Settings.current` confirm `ROC_*` development variables stay disabled?
+
+Any tool gaps uncovered (such as `--store` packaging, `ITSAppUsesNonExemptEncryption`, store identifier entitlements in `tests/star/tool/correctness.roc`, or a `bundle` stage check for `com.apple.quarantine`) become dedicated follow-up issues.
 
 ## Modelling
 
-Quint. This issue adds no state machine, names no model and changes none: it is a trial and a manual section.
+Quint. None: this is a trial submission and documentation plan.
 
-roc-star. This issue adds no Roc. If it leads to a store entitlements file, the `entitlements` target in `tests/star/tool/correctness.roc` gains the two identifier entitlements in the issue that writes them.
+roc-star. None directly (any store entitlements extension to `tests/star/tool/correctness.roc` lands in its own follow-up issue).
 
 ## Tests
 
-None in the gate: a submission needs an Apple Developer account, a distribution certificate and App Store Connect, which CI does not have. The trial's commands and Apple's responses are recorded in the issue. Checks that need no account, such as the absence of the quarantine attribute in a packaged app, go into the `bundle` stage in the follow-up that needs them.
+No gate test can submit to App Store Connect because CI has no Apple Developer account or distribution certificate. Every command run during the trial and Apple's exact responses are recorded in the issue; local checks that need no account (such as verifying zero `com.apple.quarantine` xattrs in `bundle`) are filed as follow-up checks.
 
 ## Documentation
 
-- `docs/ship.adoc` gains "Submit to the Mac App Store", a how-to: the steps that work with the tool's output and Apple's own tools on a Mac, each command in full, and which steps the tool does not do. A step that cannot be done at all is said plainly, with a link to its issue.
-- `docs/security.adoc`, "The App Sandbox", explanation: one paragraph on what the store's review adds to the sandbox and what it does not check.
+- `docs/ship.adoc` ("Submit to the Mac App Store", how-to): full step-by-step commands combining `macos.roc` output with Apple's tools on macOS, including verifying/updating `LC_BUILD_VERSION.sdk` (avoiding `ITMS-90725`), noting explicitly which steps must run on macOS, and linking follow-up issues for missing tool automation.
+- `docs/security.adoc` ("The App Sandbox", explanation): one paragraph stating what App Store review validates on top of the App Sandbox (private API, entitlements, encryption declaration) and what it does not guarantee.
 - Release notes: "The manual says how to submit a sandboxed app to the Mac App Store."
 
 ## Examples
 
-This ships with no example and no fixture. The trial submits Releases (`examples/releases`), the sandboxed app, under a bundle identifier that belongs to the maintainer's team and is not committed. Nothing is released to the store's public listing, and Releases itself does not change.
+None committed. The trial submits `examples/releases` under a temporary private bundle ID without publishing to the store or modifying `examples/releases` source.
 
-## Open questions
+## Decisions
 
-- Whether the tool should build the store package itself. I recommend deciding after the trial: a `package --store` that writes the entitlements and runs `productbuild` on a Mac is small, and a package writer that works on Linux is not.
-- Whether a store build is a goal before 1.0. I recommend the manual section now and the tool support only if an author asks for it.
+- **Treat updating `LC_BUILD_VERSION.sdk` as a concrete prerequisite before App Store submission**: Because Roc's current `LC_BUILD_VERSION.sdk = 11.0` triggers a guaranteed `ITMS-90725` rejection on App Store Connect, require either an upstream `roc-lang/roc` `-platform_version macos <minos> <sdk>` fix or a post-link Mach-O SDK version stamp before signing rather than treating SDK 11.0 acceptance as an open trial question.
+- **Defer `package --store` automation until after the trial**: Record the exact manual macOS submission steps first and file a scoped follow-up only after measuring which steps `rcodesign` vs `productbuild` require.
+- **Ship documentation before 1.0**: Provide the complete Mac App Store submission guide now and defer automated `.pkg` generation until requested by app authors.
+
+## Acceptance Criteria
+
+- [ ] Prerequisite `LC_BUILD_VERSION.sdk` update (via upstream `roc-lang/roc` `-platform_version macos <minos> <sdk>` or a post-link Mach-O SDK version stamp applied before signing and verified with `otool -l` / `vtool -show-build`) is in place so the binary clears App Store Connect's `ITMS-90725` minimum SDK check.
+- [ ] Trial submission of sandboxed `examples/releases` reaches TestFlight processing (or records every Apple refusal) with concrete answers to all four remaining trial questions (private API scan against `host/interfaces.json`, `rcodesign` vs `productbuild`, ATS justification, and hardened runtime / `RocDevelopmentVariables` lockout).
+- [ ] Follow-up issues are filed for every discovered tool/host gap (`LC_BUILD_VERSION.sdk` upstream/tool integration if stamped post-link, `ITSAppUsesNonExemptEncryption`, store entitlements, `com.apple.quarantine` check in `bundle`, and optional `--store` flag).
+- [ ] `docs/ship.adoc` ("Submit to the Mac App Store") and `docs/security.adoc` ("The App Sandbox") document the complete workflow, macOS-only vs cross-OS boundaries, and threat boundaries; `blueprint run check` and `blueprint run docs` pass.
 
 ## References
 
@@ -67,4 +73,4 @@ This ships with no example and no fixture. The trial submits Releases (`examples
 - https://developer.apple.com/documentation/security/app-sandbox
 - https://developer.apple.com/documentation/security/complying-with-encryption-export-regulations
 - https://developer.apple.com/news/upcoming-requirements/
-- roc-native-windows has no store packaging; its `docs/security.adoc` ("Process isolation") leaves OS isolation to the deployer.
+- roc-native-windows: `docs/security.adoc` ("Process isolation") has no store packaging counterpart.

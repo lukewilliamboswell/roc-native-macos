@@ -5,10 +5,10 @@ kind: feature
 size: M
 depends_on: ["Check pure Roc with roc-star correctness and performance suites"]
 needs_roc_signals_release: no
-touches: [cli/Variant.roc (new), cli/App.roc, cli/Cases.roc, cli/Package.roc, cli/MacOS.roc, cli/Init.roc, tests/apps/builders, examples/starter, cli/Bundle.roc (regenerated), scripts/check_all.roc, docs/tool.adoc, docs/develop.adoc, docs/security.adoc, docs/get-started.adoc]
+touches: [cli/Variant.roc (new), cli/App.roc, cli/Cases.roc, cli/Package.roc, cli/Command.roc, cli/MacOS.roc, cli/Init.roc, tests/apps/builders, examples/starter, cli/Bundle.roc (regenerated), scripts/check_all.roc, docs/tool.adoc, docs/develop.adoc, docs/security.adoc, docs/get-started.adoc]
 ---
 
-An app can have a release build, a staging build and a developer's own build that differ in a service address or a feature flag, with the values checked when the app compiles. Roc has no conditional import, so the tool decides which file sits at the path the app imports: it copies `config/<variant>/` to `config/selected/` before it runs `roc`. Today the tool has no such step (no file under `cli/` mentions `config/`), and the manual offers only `import "data/words.txt" as words : Str` for one fixed file (`docs/apps.adoc:430-434`). An author who wants a staging server edits the source and remembers to edit it back.
+An app can have a release build, a staging build and a developer's own build that differ in a service address or a feature flag, with the values checked when the app compiles. Roc has no conditional import, so the tool decides which file sits at the path the app imports: it copies `config/<variant>/` to `config/selected/` before it runs `roc`. Today the tool has no such step (no file under `cli/` mentions `config/`), and the manual offers only `import "data/words.txt" as words : Str` for one fixed file (`docs/files.adoc`). An author who wants a staging server edits the source and remembers to edit it back.
 
 ## Proposed API
 
@@ -49,21 +49,44 @@ parse = |text|
 	}
 ```
 
-The rules are the Windows tool's (`roc-native-windows/docs/apps.adoc`, "Choose a build variant"), unchanged because they are file copying and fit any system:
+The rules follow the Windows tool (`roc-native-windows/docs/apps.adoc`, "Choose a build variant"), using only file operations so builds run on macOS, Linux, and Windows:
 
-- `build`, `run`, `test` and `package` use `release` unless `--config` names another; `dev` uses `dev` when `config/dev/` exists. Each prints `Using config <name>`.
-- `package` and `ci package` refuse a variant named `dev` or starting with `dev-`.
-- A file named `<name>.example.<ext>` stands for a git-ignored `<name>.<ext>` beside it. When that file is missing the tool stops before Roc runs and says to copy the example.
-- An app with no `config/` directory is built as today, and `--config` is refused for it.
-- `init`'s `.gitignore` (`cli/Init.roc:116-125`) gains `/config/selected/`.
-
-The Windows example returns a `Bool`; the sketch above returns a tag, as the style guide asks of a closed set.
+- `build`, `run`, `test`, and `package` use `release` unless `--config NAME` names another; `dev` uses `dev` when `config/dev/` exists (otherwise `release` if `config/` exists). Each prints `Using config <name>` on stderr.
+- `package` and `ci package` refuse a variant named `dev` or starting with `dev-` with a one-sentence error in `Command.explain`.
+- A file named `<name>.example.<ext>` requires a git-ignored `<name>.<ext>` beside it and is not copied into `config/selected/`. When `<name>.<ext>` is missing, the tool stops before `roc` runs and names the missing copy.
+- An app with no `config/` directory builds as today, and passing `--config` fails in one sentence.
+- Passing `--config` with an empty name, path separators, `..`, `"selected"`, or a directory absent from `config/` fails in one sentence listing the variants present.
+- `init`'s `.gitignore` (`cli/Init.roc:116-125`) adds `/config/selected/`.
 
 ## Tool work
 
-A new pure module `cli/Variant.roc` plans the copy as a list of steps (which variant, which files, which examples are unfilled), and one effect performs it into a stage and then replaces `config/selected/` whole, as `select_variant!` does on Windows (`roc-native-windows/cli/windows.roc:655-703`). The universal build runs `roc build` twice (`cli/App.roc:135`), both against one selection. A stamp in `config/selected/` names the build that wrote it, and a build that finds another's stamp when Roc returns fails and asks to build again, so a program never mixes two variants.
+A new pure module `cli/Variant.roc` validates variant names and plans the selection before any file moves:
 
-Everything is file writing and `roc`, so it works from Linux and Windows.
+```roc
+## Validated variant directory name (1 to 64 ASCII [a-z0-9_-], never "selected").
+VariantName :: Str.{
+	from_str : Str -> Try(VariantName, [EmptyVariant, ReservedVariant, BadVariantChar(U8), TooLong])
+	from_quote : Str -> Try(VariantName, [BadQuotedBytes(Str)])
+	to_str : VariantName -> Str
+	to_inspect : VariantName -> Str
+	is_eq : _
+}
+
+CommandKind : [BuildCmd, RunCmd, DevCmd, TestCmd, PackageCmd, CiPackageCmd]
+
+SelectionPlan : {
+	variant : VariantName,
+	files : List({ source : Str, destination : Str }),
+	stamp : Str,
+}
+
+plan : { command : CommandKind, requested : [DefaultVariant, Named(VariantName)], available : List(Str), files : List(Str) } -> Try([NoConfig, Selected(SelectionPlan)], _)
+```
+
+- `Variant.plan` checks: (1) reject `Named(_)` when `available` is empty; (2) reject `dev` / `dev-*` for `PackageCmd` and `CiPackageCmd`; (3) verify every `<name>.example.<ext>` has `<name>.<ext>` present; (4) exclude `.example.` files and `.DS_Store` from `files`; (5) reject symlinks escaping `config/<variant>/` so no file outside the variant tree is copied.
+- One effect stages the variant files and a `.macos-variant` stamp (`<variant>\t<nonce>`) into a fresh temp directory under `config/.selected.tmp-<nonce>` and replaces `config/selected/` atomically.
+- The universal build runs `roc build` twice (`cli/App.roc:135`), both against one selection. After `roc` finishes, the tool reads `config/selected/.macos-variant`; if another concurrent build replaced `config/selected/` mid-compile, it fails with a one-sentence `Command.explain` error rather than merging slices from two variants.
+- Pure file operations and `roc` only: works identically on Linux, Windows, and macOS.
 
 ## Host work
 
@@ -73,25 +96,35 @@ None.
 
 Quint: none. This issue changes no host code.
 
-roc-star: `tests/star/tool/correctness.roc` gains a target for `Variant`'s plan. For any set of file names under `config/` and any requested variant, the plan copies each of the variant's files once, writes nowhere but `config/selected/`, names every unfilled example, and never plans a `dev` or `dev-*` variant for `package`. `tests/star/tool/perf.roc` gains a workload: planning is `Linear` in the number of files.
+roc-star: `tests/star/tool/correctness.roc` gains a target for `Variant.plan`, `VariantName.from_str`, and `VariantName.from_quote`. For any set of file names under `config/` and any requested variant, `VariantName` rejects `/`, `\`, `..`, NUL, and `"selected"` (`from_quote` matches `from_str`, and `to_inspect` formats a concise summary); the plan copies each non-example file once, writes nowhere outside `config/selected/`, names every missing `<name>.<ext>`, never plans `dev` or `dev-*` for `PackageCmd` or `CiPackageCmd`, and never crashes on arbitrary paths. `tests/star/tool/perf.roc` gains a `Bench.workload` proving `Variant.plan` is `Linear` in the number of files (using a `Dict`/`Set` lookup for `.example.` matching, never pairwise `O(N^2)`).
 
 ## Tests
 
-`expect`s in `Variant.roc` for the default, a named variant, the `dev-` refusal, an unfilled example and no `config/`. The fixture app `tests/apps/builders` gains a `config/` directory with a `release` and a `dev` variant and one spec for each, which the gate runs with the variant the spec is for. A third run starts two builds of different variants at once and expects one to fail on the stamp.
+`expect`s in `Variant.roc` cover `DefaultVariant`, `Named`, `dev`/`dev-*` refusal, missing `<name>.<ext>`, invalid variant names via `from_str` and `from_quote` (`""`, `"../x"`, `"selected"`), `VariantName.to_inspect`, symlink escape rejection, and `NoConfig`. The fixture `tests/apps/builders` gains a `config/` directory with `release` and `dev` variants and one spec for each, which the gate runs with `--config`. A host/tool test starts two overlapping variant selections against the same directory and confirms the stamp mismatch stops cleanly with a one-sentence error.
 
 ## Documentation
 
-- Three new sections: `docs/tool.adoc`, "When a value is set" (explanation, with a table of build time, launch time and run time), `docs/develop.adoc`, "Choose a build variant" (a how-to that adds a `staging` variant to Music, with the rules above as its reference table), and `docs/security.adoc`, "Keep secrets out of builds" (explanation: an imported file is readable by anyone holding the program, so production keys never go in one). The project layout in `docs/get-started.adoc` gains `config/`.
+- `docs/tool.adoc`: "When a value is set" (explanation, with a table of build time, launch time, and run time).
+- `docs/develop.adoc`: "Choose a build variant" (how-to adding a `staging` variant to Music, with the selection rules table).
+- `docs/security.adoc`: "Keep secrets out of builds" (explanation: imported config files are embedded in the binary, so production secrets never go in `config/`).
+- `docs/get-started.adoc`: add `config/` to the project layout.
 - Release notes: "`config/<variant>/` and `--config` select values at build time."
 
 ## Examples
 
-Music (`examples/starter`) gains one variant with a use a developer would recognise: `config/release/`, the default, leaves the frame-timing readout over its visuals off. The comments in its file and at the import say what a variant is for, why the value is fixed at build time, and what to add for a second that turns the readout on. Adding a `staging` variant is a how-to in `docs/develop.adoc`, written against Music, and Music's `README.md` links to it. Music is what `init` writes, so `cli/Bundle.roc` is regenerated. Contrived cases, a `dev` variant among them, are in the `config/` directory of the fixture `tests/apps/builders`.
+Music (`examples/starter`) gains `config/release/` (leaving the frame-timing readout `Off`), with comments explaining build-time selection and how to add a `staging` or `dev` variant (`docs/develop.adoc` walks through adding `staging`). Music is the `init` scaffold, so `cli/Bundle.roc` is regenerated (`blueprint run check -- tool --update`). Edge cases (`dev` variant, `.example.` check) live in `tests/apps/builders`.
 
-## Open questions
+## Decisions
 
-- What `dev` does when a file under `config/dev/` changes. `dev` runs `roc src/main.roc`, whose watcher reloads on a saved module (`docs/apps.adoc:505-510`); the tool is not in that loop, so it cannot copy again before each rebuild as Windows does. I'd copy once at start, say so, and ask for a restart of `dev` to change variant values. Whether Roc's watcher follows an `import "file" as` path is unverified.
-- Whether specs default to `release`. I'd follow Windows: `test` uses the committed `release` variant unless `--config` is given, so a spec sees the same values on every machine.
+- **Copy `config/dev/` once at `dev` start**: `dev` runs `roc src/main.roc`, whose watcher reloads edited modules without invoking the tool (`docs/develop.adoc`, "Reload as you save"). Copying `config/dev/` once at start avoids hooking Roc's watcher; the tool notes at startup that changing variant files requires restarting `dev`.
+- **`test` defaults to `config/release/`**: Unless `--config` is passed, `test` selects `release` so specs see identical committed values on every developer and CI machine.
+
+## Acceptance Criteria
+
+- [ ] `cli/Variant.roc` validates `VariantName` (`from_str`, `from_quote`, `to_str`, `to_inspect`, `is_eq : _`, `1..64` `[a-z0-9_-]`, rejecting `"selected"`, `/`, `..`, NUL), plans selections in `O(N)` (`Linear`), enforces `<name>.example.<ext>` pairs, rejects `dev`/`dev-*` for `package`/`ci package`, and verifies `.macos-variant` stamps after builds.
+- [ ] `--config` works on `build`, `run`, `test`, and `package` without calling any macOS program (cross-OS `macos.roc build` works on Linux/Windows), `dev` selects `config/dev/` once at startup, and `Command.explain` reports all errors in one sentence.
+- [ ] `tests/star/tool/correctness.roc` and `tests/star/tool/perf.roc` (`max_growth: Linear`) pass; `cli/Variant.roc` `expect`s, `tests/apps/builders` variant specs, and stamp-conflict tests pass.
+- [ ] `examples/starter` and `cli/Bundle.roc` are updated; `docs/tool.adoc`, `docs/develop.adoc`, `docs/security.adoc`, and `docs/get-started.adoc` are updated; `blueprint run check` passes.
 
 ## References
 

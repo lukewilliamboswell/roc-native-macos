@@ -27,7 +27,18 @@ It runs no native program and needs no Mac. The first failing stage ends it with
 
 ## Tool work
 
-`Cases.run!`'s check branch calls `roc check` and `roc test` before it parses. The metadata and icon checks move out of `App.build!` into a function both call, so one home holds each rule. `MacOS.explain` gains `CheckFailed(entry)` for a failed `roc check`. `cli/Workflow.roc` can then run `test --check` in the Linux packaging job before `ci package`, which costs no macOS minutes.
+```roc
+## Validate `macos.json` and `assets/` icon requirements shared by `build` and `test --check`.
+validate_app_inputs! : Str => Try({ fields : Meta.Fields, icon : Icon.Checked }, _)
+```
+
+`Cases.run!`'s `Parse` (`--check`) branch:
+1. Verifies `roc` is available (`RocMissing`) and runs `roc check src/main.roc` (`CheckFailed(entry)` on non-zero exit; warnings print through without failing `--check`).
+2. Unless `--skip-expects` is passed, runs `roc test src/main.roc` (`ExpectsFailed(entry)` on failure).
+3. Calls the shared `validate_app_inputs!` extracted from `App.build!` (`cli/App.roc:169-217`), checking `macos.json` and the `assets/` icon identically to `build`.
+4. Parses every `.scm` spec in `specs` dir (or named specs if passed via M1 #17, failing cleanly on `UnknownSpecs` or missing directory), demos included (`SpecsInvalid`).
+
+The entire `--check` pipeline invokes only `roc` and pure Roc checks—zero macOS binaries (`swiftc`, `libtool`, `xcodebuild`, `rcodesign`, or app executables)—so it runs identically on Linux and Windows. `MacOS.explain` gains `CheckFailed(entry)` as a single sentence. `cli/Workflow.roc` adds `roc macos.roc test --check` in the Linux packaging job before `ci package` (using `--skip-expects` if `expects` already ran in the `test` job, or running full `--check`), and `cli/Bundle.roc` is regenerated via `blueprint run check -- tool --update`.
 
 ## Host work
 
@@ -41,7 +52,7 @@ roc-star: `tests/star/tool/correctness.roc` gains a target for the shared metada
 
 ## Tests
 
-`expect`s for the stage order and the new sentence. The cross-compile jobs of `release.yml` (Linux and Windows, no checkout) run `roc macos.roc test --check` in the app `init` wrote and expect exit 0, then break `macos.json` and expect the metadata sentence.
+Top-level `expect`s (with `##` doc comments) for the 4-stage `--check` plan, `--skip-expects` interaction, `CheckFailed` sentence in `MacOS.explain`, and shared `Meta`/`Icon` validation. The cross-compile jobs of `release.yml` (Linux and Windows, no checkout) run `roc macos.roc test --check` in the app `init` wrote and expect exit 0, then break `macos.json` and expect the metadata sentence (exiting non-zero without invoking any macOS binary).
 
 ## Documentation
 
@@ -52,9 +63,17 @@ roc-star: `tests/star/tool/correctness.roc` gains a target for the shared metada
 
 No app's code changes. The workflow `init` writes with Music (`examples/starter`) runs `test --check` in its Linux job.
 
-## Open questions
+## Decisions
 
-- Whether a `roc check` warning fails `--check`. I'd fail on errors only and print warnings: Windows treats warnings as errors in its own repository's check (`roc-native-windows/docs/contributing.adoc:81`), which is a contributor's rule, and an author can't always fix a warning that comes from a dependency or a newer compiler.
+- **Fail `test --check` on `roc check` errors only, not compiler warnings**: Print compiler warnings from `roc check` without failing `--check`, failing only on non-zero exit status. Authors cannot always eliminate warnings emitted by external packages or newer compilers, whereas repository CI enforces strict warning rules on platform code separately.
+
+## Acceptance Criteria
+
+- [ ] `Cases.run!` `Parse` (`--check`) executes `roc check src/main.roc`, `roc test src/main.roc` (unless `--skip-expects`), shared `Meta`/`Icon` validation (`validate_app_inputs!`), and spec parsing (`--specs DIR` and named specs supported) without invoking any macOS binary.
+- [ ] `App.build!` and `Cases.run!` share one `Meta`/`Icon` validator with zero duplicated rules; `MacOS.explain` includes a one-sentence `CheckFailed(entry)`.
+- [ ] `cli/Workflow.roc` and `examples/starter/.github/workflows/release.yml` run `roc macos.roc test --check` in the Linux job, and `cli/Bundle.roc` is regenerated via `blueprint run check -- tool --update`.
+- [ ] `expect`s with `##` doc comments cover stage order, `--skip-expects`, and `CheckFailed`; `tests/star/tool/correctness.roc` verifies `build` and `test --check` metadata verdicts match identically for generated `macos.json` inputs.
+- [ ] Linux and Windows cross-compile CI jobs pass `test --check` on `init` output and reject invalid `macos.json`; `docs/tool.adoc`, `docs/test.adoc`, and `docs/ship.adoc` are updated; `blueprint run check` passes.
 
 ## References
 

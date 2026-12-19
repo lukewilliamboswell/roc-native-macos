@@ -3,12 +3,12 @@ title: Open serial ports from a worker job
 area: media
 kind: feature
 size: L
-depends_on: [Let a worker job wait without holding a pool slot, "Give a job's handles kinds, caps and a close when the job ends", Send a process or connection between the page and a job, Add Grants and refuse services an app did not declare, "Take roc-signals engine 0.10.0 and own the platform's services", "Move about, gallery, player and visualizer to tests/apps as fixtures", Check host state machines with Quint models in the gate, Validate logs of real host runs against the Quint models, Check pure Roc with roc-star correctness and performance suites]
+depends_on: [Let a worker job wait without holding a pool slot, "Give a job's handles kinds, caps and a close when the job ends", Send a process or connection between the page and a job, "Split Workers.swift so a hosted effect family is one file", Add Grants and refuse services an app did not declare, "Take roc-signals engine 0.10.0 and own the platform's services", "Move about, gallery, player and visualizer to tests/apps as fixtures", Check host state machines with Quint models in the gate, Validate logs of real host runs against the Quint models, Check pure Roc with roc-star correctness and performance suites]
 needs_roc_signals_release: no
-touches: [platform/Serial.roc, platform/DeviceHost.roc, platform/DeviceWire.roc, platform/Grants.roc, platform/GrantHost.roc, platform/main.roc, glue/SwiftGlue.roc, host/RocGlue.swift, host/roc_swift_abi.h, host/Serial.swift, host/zig/src/devices.zig, host/Devices.swift, host/DeviceScript.swift, host/Grants.swift, host/Workers.swift, host/Spec.swift, host/interfaces.json, host/tests/, models/serial_ports.qnt, tests/star/devices/, cli/Spec.roc, scripts/src/Spec.roc, docs/ui.adoc, docs/connections.adoc, docs/architecture-media.adoc, docs/architecture-build.adoc, docs/specs.adoc, docs/wire-numbers.adoc, docs/releasing.adoc, docs/security.adoc, tests/apps/system]
+touches: [platform/Serial.roc, platform/DeviceHost.roc (new), platform/DeviceWire.roc (new), platform/Grants.roc, platform/GrantHost.roc, platform/Entitlements.roc, platform/main.roc, cli/Entitlements.roc, glue/SwiftGlue.roc, host/RocGlueCore.swift, host/RocGlueDevices.swift, host/roc_swift_abi.h, host/effects/Serial.swift (new), host/zig/src/devices.zig (new), host/effects/Devices.swift (new), host/driver/DeviceScript.swift (new), host/app/Grants.swift, host/core/GrantTable.swift, host/workers/, host/driver/Spec.swift, host/interfaces.json, host/tests/SerialPortsModelTests.swift (new), models/serial_ports.qnt, tests/star/devices/, cli/Spec.roc, scripts/src/Spec.roc, docs/services.adoc, docs/connections.adoc, docs/architecture-media.adoc, docs/architecture-build.adoc, docs/specs.adoc, docs/wire-numbers.adoc, docs/releasing.adoc, docs/security.adoc, docs/search-config.tsv, docs/releases/, tests/apps/system]
 ---
 
-An app can talk to a microcontroller or a lab instrument over a serial port: list the ports, open one with its baud rate and framing, and exchange bytes from a worker job. Today a job can only compute and use the seven file effects (`platform/Hosted.roc:24-62`), the host links no IOKit (`host/interfaces.json`), and nothing opens a device file. Windows has `Serial`, scoped by `Grants.serial`.
+An app can talk to a microcontroller or a lab instrument over a serial port: list the ports, open one with its baud rate and framing, and exchange bytes from a worker job. Today a job has no device access (`host/interfaces.json` links no IOKit) and cannot wait on serial descriptors. Windows has `Serial`, scoped by `Grants.serial`.
 
 ## Proposed API
 
@@ -18,6 +18,10 @@ Serial := [].{
 	## `Disconnected` closes the port; `TimedOut` leaves it open. `Busy`:
 	## another program holds the port. `TooLarge`: over 1 MiB in one call.
 	Error : [Closed, InvalidSettings, Disconnected, TimedOut, Busy, TooLarge, Unavailable, NotGranted, WrongContext]
+
+	## `BadUtf8`: a line held invalid UTF-8 bytes. `TooLarge`: a line without
+	## an ending passed 1 MiB.
+	LineError : [BadUtf8, Closed, InvalidSettings, Disconnected, TimedOut, Busy, TooLarge, Unavailable, NotGranted, WrongContext]
 
 	Usb : { vendor_id : U16, product_id : U16, serial_number : [NoSerialNumber, SerialNumber(Str)] }
 
@@ -31,8 +35,8 @@ Serial := [].{
 		manufacturer : [UnknownManufacturer, Manufacturer(Str)],
 	}
 
-	## 115200 baud, 8N1, by default. Any baud rate the driver accepts.
-	## The read timeout is 1 to 600,000 ms.
+	## 115200 baud, 8N1, 1,000 ms read timeout by default.
+	## `read_timeout_ms` is 1 to 600,000 ms; `baud` must be >= 1.
 	OpenProps := {
 		path : Str,
 		baud : U32 ?? 115_200,
@@ -49,10 +53,18 @@ Serial := [].{
 	## moves it. The last copy to go closes it.
 	Port :: { ... }.{
 
-		## Between one byte and `max` bytes, waiting up to the read timeout.
+		## Between 1 byte and `max` (1..1_048_576 bytes), waiting up to the read timeout.
 		read! : Port, U32 => Try(List(U8), Error)
 
-		## Every byte, or an error.
+		## Read lazily in chunks of up to 64 KiB until the port closes.
+		## Any other error (such as `TimedOut` or `Disconnected`) is the last item.
+		chunks : Port -> Stream(Try(List(U8), Error))
+
+		## Read lazily a line at a time, without `\n` or `\r\n`. A line is at
+		## most 1 MiB (`TooLarge`), and invalid UTF-8 answers `BadUtf8`.
+		lines : Port -> Stream(Try(Str, LineError))
+
+		## Write every byte (up to 1 MiB), or fail. Empty write returns Ok({}).
 		write! : Port, List(U8) => Try({}, Error)
 
 		set_lines! : Port, Lines => Try({}, Error)
@@ -61,6 +73,14 @@ Serial := [].{
 		flush! : Port => Try({}, Error)
 
 		close! : Port => Try({}, Error)
+
+		is_eq : _
+		to_inspect : Port -> Str
+
+		## How a `Port` is written to and read from a job's request or answer
+		## (`HandleWire`, handle kind 85).
+		encoder_for : encoding -> (Port, state -> Try(state, err))
+		parser_for : encoding -> (state -> Try({ value : Port, rest : state }, err))
 	}
 
 	## In a job: the ports the grant covers.
@@ -86,17 +106,11 @@ probe = Worker.task({
 })
 ```
 
-The module follows Windows' (`platform/Serial.roc` there). It differs where the operating systems do:
+The module follows Windows (`platform/Serial.roc` in `roc-native-windows`): `/dev/cu.…` callout paths replace `COM` names, `Usb` bundles VID/PID/serial into one tag, `stop_bits` omits `OnePointFive` (`termios` has only 1 or 2 stop bits), and `watch_ports` is `watch_devices` renamed. `chunks` and `lines` are additive pure-Roc `Stream.custom` views built on `read!` (ending cleanly on `Closed` and yielding any other error as the final item, with `lines` stripping `\n`/`\r\n`, decoding via `Str.from_utf8`, and capping unterminated lines at 1 MiB). `to_inspect` returns an opaque summary (such as `"Serial.Port"`) without exposing raw handle tokens, and `is_eq`, `encoder_for`, and `parser_for` wire `Port` through `platform/HandleWire.roc` (`HandleKind.serial = 85`, `Sending.moves`).
 
-- A port is named by its callout path, `/dev/cu.…`, where Windows has `COM3`. The description carries USB identifiers as one `Usb` record, present or not, in place of three separate maybe-fields.
-- `stop_bits` has no `OnePointFive`: `termios` has one bit for "two stop bits" and nothing else.
-- `watch_ports` is Windows' `watch_devices`, renamed for what it watches.
-- Windows' `chunks` stream is left for a follow-up on top of "Stream updates from a worker task to the page".
-
-The grant is added here to `Grants`, which "Add Grants and refuse services an app did not declare" introduces with HTTP alone:
+`Grants.serial` joins `platform/Grants.roc` and `platform/GrantHost.roc`:
 
 ```roc
-## platform/Grants.roc
 SerialPorts : [
 	AnyPort,
 	Named(List(Str)),
@@ -107,96 +121,92 @@ SerialPorts : [
 serial : { ports : SerialPorts } -> Grant
 ```
 
-`Named` takes callout paths, as Windows' takes `COM` names (`platform/Grants.roc`, `serial` there). The USB form is new, because macOS names a USB port after its serial number or its socket (`cu.usbmodem1101` moves when the cable does), so a path is a poor thing to ship in an app.
+`Named` validates every path in `GrantHost` (`check`/`seal`): non-empty, canonical `/dev/cu.*` callout path (rejecting empty lists, duplicates, relative paths, `..`, NUL bytes, and `/dev/tty.*`).
 
 ## Host work
 
-*Discovery.* The I/O Registry's `IOSerialBSDClient` services, each with its callout device path (`kIOCalloutDeviceKey`). A search up the registry from each finds `idVendor`, `idProduct`, the product and vendor names and the serial number when a USB device is behind it. The grant filters the list in the host, at listing, at each change and again at open. The host uses the callout device and never the dial-in one (`/dev/tty.…`), which waits for a carrier signal that most devices never raise.
+*Discovery & grant checks.* IOKit enumerates `IOSerialBSDClient` services using callout device paths (`kIOCalloutDeviceKey`), walking parent registry entries for `idVendor`, `idProduct`, product/vendor strings, and serial number. `GrantTable` filters ports at `list_ports!`, `watch_ports`, and `open!`, returning `NotGranted` (`253`) when `Grants.serial` is absent or does not match the port.
 
-*Opening.* `open` with `O_RDWR | O_NOCTTY | O_NONBLOCK`, then `ioctl(TIOCEXCL)` so no other program opens it (a port someone else holds is `Busy`), `tcgetattr`, `cfmakeraw`, the framing and flow-control bits, and `tcsetattr`. A standard baud rate goes through `cfsetspeed`; any other through the `IOSSIOSPEED` ioctl. A rate or framing the driver refuses is `InvalidSettings`. Opening a port raises DTR, which resets many boards; the manual says so.
+*Opening & validation.* Reject `baud == 0` or `read_timeout_ms` outside `1...600_000` with `InvalidSettings` (validated both in Roc and host). Open callout device with `O_RDWR | O_NOCTTY | O_NONBLOCK`, acquire exclusive access via `ioctl(fd, TIOCEXCL)` (`EBUSY` -> `Busy`), and configure `tcgetattr`, `cfmakeraw`, framing/flow-control bits, `tcsetattr`, and `cfsetspeed` (falling back to `IOSSIOSPEED` for non-standard rates; `InvalidSettings` on `EINVAL`/`ENOTSUP`). Opening raises DTR (documented in `docs/services.adoc`).
 
-*I/O.* The descriptor stays non-blocking. Each open port has one event of the worker runtime, and a Dispatch read source and a Dispatch write source on its descriptor, on a serial queue the port table owns. A source's handler sets the event and suspends the source, and a call that would block resumes the source for its direction before it parks, so a port with unread bytes and no reader wakes nothing.
+*Non-blocking I/O, Zig `zl_event_wait`, and bounded buffers.*
+- Hosted functions in `platform/DeviceHost.roc` (`roc_device_*` in `docs/wire-numbers.adoc`) route through Zig (`host/zig/src/devices.zig`), returning `WrongContext` (`254`) off a task job and pinning the `HandleTable` slot (`HandleKind.serial = 85`, `moves` sharing, cap `32` per job and `256` per app) across every operation.
+- `read!(max)` validates `1...1_048_576` in Roc (`TooLarge`/`InvalidSettings` before hosted call) and caps reads at `1 MiB`; `write!(bytes)` returns `TooLarge` above `1 MiB` and `Ok({})` immediately on `[]`.
+- Each open port uses one ARC-managed `ZlEvent` (reusing the shared `host/workers/ZlEvent.swift` defined in `workers/03` instead of re-defining it) and Dispatch read/write sources on a serial port-table `DispatchQueue`. Both the port resource and every `DispatchSource` / unplug callback retain `ZlEvent`, so `close()` can never free `zl_event` while an in-flight callback calls `zl_event_set`. Mutable port state is guarded by `Synchronization.Mutex<State>` instead of raw inline `os_unfair_lock`. Sources fire, call `zl_event_set(event)`, and suspend themselves; `read!`/`write!` resume the needed source before calling `zl_event_wait(event, remainingMs)`. If a macOS USB-serial driver ever fails `EVFILT_READ` kqueue notifications in testing, a single `poll()` monitor thread wakes the same `ZlEvent` without changing the Zig/Roc interface.
+- `flush!` polls `TIOCOUTQ` with `zl_sleep(2)` until `0` (avoiding un-cancellable `tcdrain`), and `set_lines!` uses `TIOCMGET`/`TIOCMSET` synchronously.
+- An unplug wakes parked calls either via read/write errors (`ENXIO`/`EIO`/EOF `0`) or via the IOKit termination notification calling `zl_event_set(event)` on matching open ports, returning `Disconnected` and closing the port.
 
-The calls that wait are Zig, as every hosted function that parks is ("Let a worker job wait without holding a pool slot"). `DeviceHost` joins the list in `glue/SwiftGlue.roc` of hosted modules the Zig runtime defines, and `host/zig/src/devices.zig` defines its symbols. A call pins the port's slot in the job's handle table, then asks a Swift function in `host/Serial.swift` to try the `read` or the `write`, which returns at once. When that would block, the call parks with `zl_event_wait(event, deadline)`, the deadline being what is left of its timeout, and tries again when the wait returns. A parked job holds no executor and may resume on another executor thread. A stop makes the wait return 1, and the call unwinds to the job's guard and never returns to Roc.
+*Closing.* `close()` cancels both `DispatchSource`s, explicitly `resume()`ing any suspended source before `cancel()` (required by libdispatch to avoid assertions), flushes unsent output via `tcflush(fd, TCOFLUSH)` so closing never blocks on stalled flow control, calls `close(fd)` once inside the dispatch cancellation barrier after both cancellation handlers run, and drops the port's reference to `ZlEvent` (which frees the underlying `zl_event` only once all callbacks and waiters have released it).
 
-`read!` waits up to the read timeout and answers what has arrived, up to `max` and 1 MiB. `write!` goes on until every byte is taken. `flush!` looks at the output queue (`TIOCOUTQ`) and parks with `zl_sleep(2)` between looks until it is empty, since `tcdrain` blocks its thread and nothing can stop it. `set_lines!` is `TIOCMGET` and `TIOCMSET` and waits for nothing, so in Zig it is one call to a Swift function, as `open!` is.
+*`watch_ports`.* `IOServiceAddMatchingNotification` on a private dispatch queue forwards arrivals/removals to `@MainActor` (`SERVICE_FX` `320`, `.grant(.serial(...), denied: .answer([253]))`, `TooManyWatches` > 16, queue capped at 64 events). `IONotificationPortDestroy` cleans up on teardown.
 
-An unplug reaches a parked call two ways. The read source fires, and the `read` that follows fails. The watch below also sets the event of every open port on the device that left. Whichever comes first, the call answers `Disconnected` and the port is closed.
-
-*Closing.* A close cancels the port's two sources, and the descriptor is closed once both cancellation handlers have run, which `dispatch_source_create(3)` requires of a source on a descriptor. That is on the port table's queue, so no job and no executor waits for a close. The last close of a terminal device sends any output still queued (`man 4 termios`, "Closing a Terminal Device File"), and a device that has stopped reading would hold the queue there, so the handler discards unsent output with `tcflush` first. A job that wants its bytes sent calls `flush!` before it lets the port go.
-
-*Changes.* `IOServiceAddMatchingNotification` for arriving and terminated serial services, on a notification port bound to a private dispatch queue; each change hops to the main thread and is delivered to `watch_ports` as a non-final frame of its service request (kind 320, Windows' number for it), up to 64 waiting.
-
-*Handles.* An open port is a host resource of its own kind, one that moves when sent, closed when Roc drops it or the job holding it ends. It travels in a job's answer and in the next job's input. Without that a port lives only as long as one job, and a monitor that shows bytes as they arrive can't keep it open between reads. Windows moves it the same way (`docs/architecture.adoc`, "A handle sent between page and job moves" there).
-
-*Limits.* 1 MiB a call, 32 open ports a job and 256 an app, as Windows.
-
-*The catalog.* IOKit is a new library (`/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit`), which telemetry and HID also need: whichever lands first adds it. This issue needs `IOServiceMatching`, `IOServiceGetMatchingServices`, `IOServiceAddMatchingNotification`, `IONotificationPortCreate`, `IONotificationPortSetDispatchQueue`, `IOIteratorNext`, `IORegistryEntryCreateCFProperty`, `IORegistryEntrySearchCFProperty` and `IOObjectRelease`. libSystem gains `ioctl`, `tcgetattr`, `tcsetattr`, `tcflush`, `cfmakeraw` and `cfsetspeed`; `open`, `read`, `write` and `close` may already be there. The symbols the build's audit names for `DispatchSource`'s read and write sources join libdispatch's and libswiftDispatch's entries, with swift-corelibs-libdispatch as evidence, unless "Run other programs from a worker task with `Cmd`" has added them.
-
-*The bundle.* Nothing. An app outside the sandbox needs no entitlement and no `Info.plist` key to open a serial device, and macOS shows no consent prompt.
+*Catalog (`host/interfaces.json`) and App Sandbox entitlements.* `IOKit`: `IOServiceMatching`, `IOServiceGetMatchingServices`, `IOServiceAddMatchingNotification`, `IONotificationPortCreate`, `IONotificationPortDestroy`, `IONotificationPortSetDispatchQueue`, `IOIteratorNext`, `IORegistryEntryCreateCFProperty`, `IORegistryEntrySearchCFProperty`, `IOObjectRelease`. `libSystem`: `ioctl`, `tcgetattr`, `tcsetattr`, `tcflush`, `cfmakeraw`, `cfsetspeed`, `open`, `read`, `write`, `close` (man pages / POSIX). `libdispatch`/`libswiftDispatch`: read/write `DispatchSource` symbols if not already cataloged by `Cmd` (`apple-oss-distributions/libdispatch`, `swift-corelibs-libdispatch`). Under App Sandbox, `cli/Entitlements.roc` and `platform/Entitlements.roc` map `Grants.serial` (`"serial"` in `macos.json`'s `sandbox` list) to `com.apple.security.device.serial` (no `Info.plist` key is required for wired USB/serial ports). Bluetooth serial ports (`/dev/cu.*` backed by Bluetooth RFCOMM) additionally require `com.apple.security.device.bluetooth` under App Sandbox.
 
 ## Modelling
 
-*Quint.* `models/serial_ports.qnt` models two ports, two jobs and the page. Its state is each port's device (present, unplugged), its descriptor (closed, open), its owner (nobody, the page, a job), the call in flight on it (none, reading, writing, flushing) and each job (running, parked, stopping, ended), with the port's event (clear, set), its count of calls in flight and the watch's queue of changes. The actions carry the host's names: `open`, `read`, `park`, `wake`, `resume`, `readReady`, `readTimedOut`, `write`, `close`, `sendToJob`, `answerToPage`, `dropHandle`, `stopJob`, `jobEnded`, `unplug`, `replug` and `deliverChange`. A wait has the steps `models/worker_pool.qnt` gives one: `park` when a call would block, `wake` where the port's event is set, and `resume` when the job runs again, with the cause the wait returned. `readReady` and `readTimedOut` are the two answers a read gives after its last `resume`. The invariants:
+*Quint.* `models/serial_ports.qnt` (`module serial_ports_rules`, `const` bounds `PORTS`, `JOBS`, `MAX_CHANGES = 64`, `step = any { nondet ... }` without `lastAction`, `allInvariants`) models two ports, two jobs, and the page. State: device presence, descriptor (`closed`, `open`), owner (`none`, `page`, `job`), active call (`none`, `reading`, `writing`, `flushing`), job phase, port `zl_event`, in-flight pin count, and watch queue. Actions: `open`, `read`, `park`, `wake`, `resume`, `readReady`, `readTimedOut`, `write`, `close`, `sendToJob`, `answerToPage`, `dropHandle`, `stopJob`, `jobEnded`, `unplug`, `replug`, and `deliverChange`. Invariants:
 
-- `close` is called on a descriptor exactly once, whichever of `close!`, the last drop, the job's end or an unplug comes first;
-- a port has one owner at a time, and a call names a port only from its owner;
-- no call starts on a closed descriptor, and a descriptor number is never used after its close;
-- a parked job resumes on a stop, on its deadline, on a `wake` from a source or on an unplug, and a `wake` before the `park` is not lost;
-- a port with a call in flight is pinned: a `dropHandle` during the call closes nothing until the call ends, and then closes the port once;
-- a port the grant doesn't cover is never listed, opened or reported as a change;
-- the watch delivers changes in the order they happened, and none after it is cancelled.
+- `close(fd)` runs once per open, whichever of `close!`, drop, job exit, or unplug arrives first, never while pinned by an in-flight call;
+- single exclusive owner at all times (`moves` semantics);
+- no I/O starts on a closed descriptor;
+- parked jobs resume on stop, timeout, source `wake`, or `unplug`, with sticky `wake` never lost;
+- ungranted ports are never listed, opened, or watched;
+- watch events preserve order and stop on cancel.
 
-Witness runs to keep: an unplug while a read is parked, a handle dropped while its read is parked, a `wake` that arrives before its `park`, a stop while a write is half done, a handle answered to the page while its job is stopped, and an unplug and replug that reuse the path. `host/tests/SerialPortsModelTests.swift` replays the traces the model generates against the real port table over a pseudo-terminal pair, which needs no device, restates each witness as a case of the same name, and runs a seeded walk.
+Witnesses: `unplugWhileReadParkedTest`, `dropHandleWhileReadParkedTest`, `wakeBeforeParkTest`, `stopMidWriteTest`, `answerHandleWhileJobStoppedTest`, and `unplugReplugSamePathTest`. `host/tests/SerialPortsModelTests.swift` replays traces against the real port table over a PTY pair, restates all six witnesses, and runs a seeded walk.
 
-A port is used from jobs on the executors and watched from two queues, so the model is also validated from real runs:
+Capture validation (`ROC_HOST_OBSERVE=lossless`):
+1. Executors record `open`, `read`, `park`, `resume`, `readReady`, `readTimedOut`, `write`, `close`, `dropHandle`, and `sendToJob`. Port-table queue records `wake`. `@MainActor` records `answerToPage`, `stopJob`, `jobEnded`, `deliverChange`. Watch queue records `unplug`, `replug`, and unplug `wake`.
+2. Split crossings: `wake` -> `resume`, and `unplug`/`replug` -> `deliverChange` (allowing I/O to observe `Disconnected` ahead of the notification); handle moves record via `models/handle_table.qnt`.
+3. `restore` and `matches` are defined against the `const` bounds.
+4. Captures come from `tests/apps/system` serial specs, the PTY `host/tests/` job test, and a threaded device-change test.
 
-1. The executor running the job records `open`, `read`, `park`, `resume`, `readReady`, `readTimedOut`, `write`, `close` and `dropHandle`, inside the job's guarded call, and `sendToJob` when the job takes an order that carries a port. A `park` and its `resume` may come from two executors, and the sequence number orders them. The port table's queue records `wake` when a source fires. The main thread records `answerToPage`, `stopJob`, `jobEnded` and `deliverChange`. The watch's queue records `unplug` and `replug` when IOKit's notification arrives, and the `wake` an unplug sends. The arguments are a port's number in the order the host first saw it, a job's number and a count of bytes.
-2. Two crossings are split. A wake is `wake` where the event is set and `resume` where the job runs again, as in the worker pool's model. A device change is `unplug` or `replug` on the watch's queue, and `deliverChange` on the main thread. A call can meet the missing device before the notification does, so the rules let a read or a write answer `Disconnected` on any open port, and `unplug` is the moment the host is told. The handle's move between a job and the page is split in `models/handle_table.qnt`, and this model records only who holds the port once the move is done. Each of these threads may wait under `lossless`.
-3. The rules take the numbers of ports and jobs and the 64 changes that may wait as constants, and the model defines `restore` and `matches`.
-4. Captures come from the serial specs of the system fixture app, `tests/apps/system`, where the jobs run on the real executors and a transcript stands in for the port and sets its event where a source would, and from the pseudo-terminal case in `host/tests/`, which runs two jobs on real descriptors. No CI Mac has a port to unplug, so a threaded case posts device changes from a second queue.
-
-*roc-star.* `tests/star/devices/correctness.roc` adds targets for `Serial`, over the staged platform. Every `OpenProps` encodes to bytes the suite's own decoder reads back to the same settings. A read timeout outside 1 to 600,000 ms and a `max` over 1 MiB are refused before any hosted call. Any bytes decode as a port list or an error and never crash. A grant with a relative path, a repeated port or an empty list fails `Grants.check`. `tests/star/devices/perf.roc` decodes lists of 16 to 1,024 ports with `max_growth: Linear`.
+*roc-star.* `tests/star/devices/correctness.roc`: `OpenProps` round-trips; `read_timeout_ms` outside `1..600_000`, `baud == 0`, and `read! max` outside `1..1_048_576` reject before hosted calls; arbitrary bytes decode safely; `Grants.serial` rejects empty `Named`, relative paths, `..`, `/dev/tty.*`, and duplicates; `Port.chunks` ends cleanly on `Closed` and yields any other `Error` once as its final item; `Port.lines` is invariant to chunk boundaries, strips `\r\n` and `\n`, emits a trailing partial line on `Closed`, rejects invalid UTF-8 with `BadUtf8`, and caps unterminated lines at 1 MiB (`TooLarge`); `Port` round-trips through `HandleWire` (`encoder_for`/`parser_for`, `is_eq`), rejects mismatched kinds (`WrongKind`), and `to_inspect` omits raw handle tokens. `tests/star/devices/perf.roc` decodes `16..1_024` ports and splits `64 KiB..16 MiB` of 80-byte lines across chunks, each with `max_growth: Linear`.
 
 ## Tests
 
-A spec never opens a real device. `(device-fixture "tests/fixtures/echo.device")` in the setup loads one simulated port from a transcript, in Windows' format (`docs/spec-runner.adoc`, "Simulate connections and processes" there): a first line `serial /dev/cu.fixture`, then `write`, `read`, `lines`, `flush`, `timeout` and `disconnect` lines in order. `(device-change serial "/dev/cu.fixture" removed)` unplugs it. The fixture sits behind the grant check, so a spec can't grant what the app didn't.
-
-The specs cover an echo, a read that parks while `(expect-workers :waiting 1)` holds and a second job computes, a read that times out and leaves the port open, an unplug mid-read, a port outside the grant, a second open answering `Busy`, and `watch_ports` hearing an arrival. They are specs of a serial screen in the fixture app `tests/apps/system`: a list of the granted ports, the settings of one, the lines it receives and a field to send one. "Answer clocks, regional settings and a machine identifier with `System`" creates that app, and this issue creates it if it lands first.
-
-Host tests over a pseudo-terminal pair cover the wait itself. A read parked on one end resumes when the other end writes. A port closed while its sources are suspended still closes its descriptor, once. A handle dropped while its read is parked is closed when the read ends. A stopped job's parked read never returns to Roc.
-
-A release check by hand with a USB serial adapter and a loopback wire joins `docs/releasing.adoc`. It is the only run in which a real serial driver's descriptor feeds a Dispatch source.
+- Spec fixtures: `(device-fixture "tests/fixtures/echo.device")` (`serial /dev/cu.fixture` transcript) and `(device-change serial "/dev/cu.fixture" removed)` behind `Grants.serial` (`cli/Spec.roc`, `scripts/src/Spec.roc`, `host/driver/DeviceScript.swift`, `host/driver/Spec.swift`).
+- `tests/apps/system` specs cover echo, parked read with `(expect-workers :waiting 1)`, timeout leaving port open, unplug mid-read, ungranted port (`NotGranted`), busy port (`Busy`), and `watch_ports` arrival.
+- `host/tests/` PTY tests verify `DispatchSource` wakeup on real descriptors, safe suspended-source cancellation, pin across drop while parked, and stopped job unwind.
+- `docs/releasing.adoc` includes a manual USB-serial loopback check.
 
 ## Documentation
 
-- `docs/ui.adoc` gains "Serial ports" after "Workers" (reference): the grant and its three forms, the defaults (115200 baud, 8N1, a one-second read), the limits, each error and whether it leaves the port open, that a close discards bytes not yet sent and `flush!` waits for them, and that opening a port raises DTR and may reset a board.
-- `docs/connections.adoc` gains "Talk to a serial device" (how-to): declare the grant, open the port in a task, read lines and keep the port between jobs. Its code is the serial screen of `tests/apps/system`, which the gate runs, and it links to the reference.
-- `docs/architecture-media.adoc` gains a "Devices" section (explanation): discovery, the callout-device rule, how a call parks at the port's event and what sets it, the handle's life and its pin, and the fixture seam, with a Mermaid state diagram of a port from its open to its one close. `docs/architecture-build.adoc`, "Linker inputs: no Apple SDK files": IOKit joins the list of libraries.
-- `docs/security.adoc` (explanation), the chapter "Add a security chapter that states what grants protect and what they do not" adds: what `Grants.serial` allows and that the host checks it at listing, at each change and at open.
-- `docs/specs.adoc` (reference): the fixture format under "Setup" and the `device-change` step under "Steps".
-- `docs/wire-numbers.adoc` (reference): service kind 320, the prefix of the device hosted functions and the port's handle kind.
-- `docs/releasing.adoc` (how-to): the loopback check.
+- `docs/services.adoc` gains "Serial ports" (reference): `Grants.serial` (`AnyPort`, `Named`, `UsbDevices`), `com.apple.security.device.serial` under App Sandbox (plus `com.apple.security.device.bluetooth` for Bluetooth `/dev/cu.*` serial ports), defaults (`115200 8N1`, `1000 ms`), bounds (`1 MiB`, `32`/`256` ports, `1..600_000 ms`), `Port` methods (`read!`, `chunks`, `lines`, `write!`, `set_lines!`, `flush!`, `close!`, `to_inspect`, `is_eq`, and `HandleWire` move codecs), `LineError` and `Error` tags (`NotGranted` `253`, `WrongContext` `254`, `Disconnected`, `TimedOut`, `Busy`, `TooLarge`, `InvalidSettings`, `BadUtf8`), `tcflush` on close vs `flush!`, and DTR on open.
+- `docs/connections.adoc` gains "Talk to a serial device" (how-to) quoting `tests/apps/system` and noting App Sandbox entitlements (`com.apple.security.device.serial`, plus `com.apple.security.device.bluetooth` for Bluetooth `/dev/cu.*` ports).
+- `docs/architecture-media.adoc` gains "Devices" (explanation): IOKit discovery, callout paths, Dispatch sources + shared `ZlEvent` (`host/workers/ZlEvent.swift`) + `Synchronization.Mutex<State>` + `zl_event_wait`, pin/close barrier, and Mermaid state diagram. `docs/architecture-build.adoc`: `IOKit` + `termios` provenance.
+- `docs/security.adoc`: `Grants.serial` enforcement at list, watch, and open, plus `com.apple.security.device.serial` (and `com.apple.security.device.bluetooth` for Bluetooth `/dev/cu.*` ports) under App Sandbox.
+- `docs/specs.adoc`: `serial` fixture format and `device-change`.
+- `docs/wire-numbers.adoc`: `SERVICE_FX` `320`, `roc_device_` prefix, `HandleKind` `85`. `docs/search-config.tsv`: `Serial.list_ports!`, `Serial.open!`, `Serial.watch_ports`. `docs/releasing.adoc`: loopback check.
 - Release notes: "`Serial` lists, opens and exchanges bytes with the serial ports `Grants.serial` names, from a worker job."
 
 ## Examples
 
-This issue ships with a fixture and no example. None of the nine apps talks to a device, and an example a reader can only run with an adapter plugged in teaches little to the reader who has none. The feature's screen is in `tests/apps/system`, the fixture for what the machine reports.
+Ships with `tests/apps/system` (pure line-splitter has `expect`s covering split chunks, empty chunks, and partial lines).
 
-An author still has code to read. The fixture's screen is small and commented, and the how-to in the manual quotes it: why the port is opened in a task, how a line is cut from bytes that arrive in pieces, and how the handle is sent back so that the port stays open between jobs. Cutting lines is pure, and the `expect`s beside it cover a line split across two chunks, an empty chunk and a line with no ending yet; the gate's `test` stage runs them with the fixture's others.
+## Decisions
 
-## Open questions
+- **Validate `DispatchSource` on PTYs and real USB-serial hardware, keeping a `poll` monitor fallback**: Test `EVFILT_READ` on PTYs in `host/tests/` and real adapters in the release check; if any macOS serial driver omits kqueue notifications, run one background `poll` monitor setting `zl_event_set` with no API change.
+- **No wildcard patterns in `Grants.serial` `Named`**: Use `UsbDevices` for dynamic USB callout paths and keep `Named` exact `/dev/cu.*` paths.
+- **Expose Bluetooth serial ports as `NotUsb`**: Allow `AnyPort` and `Named` to match Bluetooth `/dev/cu.*` services without special-casing them, documenting that Bluetooth `/dev/cu.*` ports additionally require `com.apple.security.device.bluetooth` under App Sandbox.
+- **Map `Grants.serial` to `com.apple.security.device.serial` under App Sandbox**: Add the `serial` row to `cli/Entitlements.roc` and `platform/Entitlements.roc` so sandboxed apps receive the required serial-port entitlement.
+- **Reuse shared `host/workers/ZlEvent.swift` and `Synchronization.Mutex<State>`**: Reuse the shared ARC-managed `ZlEvent` defined in `workers/03` and retain it in both the port resource and in-flight `DispatchSource`/unplug callbacks so `close()` never frees `zl_event` racing `zl_event_set`, and guard mutable state with `Synchronization.Mutex<State>` rather than raw inline `os_unfair_lock`.
+- **Assign `HandleKind` `85` (`serial`)**: Reserve `85` in `docs/wire-numbers.adoc` beside `80..84`.
 
-- Does a Dispatch read source fire for a serial device's descriptor on macOS 15? The source rests on the kernel's read filter, which had gaps for terminal devices in older releases, and "Run an interactive program in a pseudo-terminal with `Pty`" asks the same of a pseudo-terminal. It was not verified. Recommendation: the pseudo-terminal case in `host/tests/` checks it first, and the check by hand settles it for a real driver. If a source does not fire, one host thread watches every open port with `select` and sets the events, and nothing else in this issue changes.
-- Should `Named` accept a pattern, such as `/dev/cu.usbserial-*`? Recommendation: no. `UsbDevices` covers the case with something the device itself states, and a pattern is one more thing to get wrong in a grant.
-- Bluetooth serial ports (`/dev/cu.Bluetooth-Incoming-Port` and paired devices) appear in the registry as serial services. Recommendation: list them as `NotUsb` and let `Named` or `AnyPort` grant them; don't special-case them.
+## Acceptance Criteria
+
+- [ ] `platform/Serial.roc`, `platform/DeviceHost.roc`, `platform/DeviceWire.roc`, `platform/Grants.roc`, `platform/GrantHost.roc`, `cli/Entitlements.roc`, and `platform/Entitlements.roc` define `Serial` (including `LineError`, `Port.chunks`, `Port.lines`, `Port.to_inspect`, derived `is_eq : _`, and `HandleWire` `encoder_for`/`parser_for` for kind `85`), `Grants.serial`, App Sandbox mapping (`serial` -> `com.apple.security.device.serial`), pure bounds/path validation, `SERVICE_FX` `320`, `roc_device_` hosted symbols, and `HandleKind` `85` in `docs/wire-numbers.adoc`.
+- [ ] `host/zig/src/devices.zig` and `host/effects/Serial.swift` enforce `Grants.serial` (`253`), `WrongContext` (`254`), `1 MiB` I/O caps, `32`/`256` handle caps, lifetime safety via the shared `host/workers/ZlEvent.swift` across `DispatchSource`/unplug callbacks, `Synchronization.Mutex<State>` (no raw inline `os_unfair_lock`), `DispatchSource` suspend/resume/cancel-barrier `fd` close with `tcflush`, unplug wakeups, regenerated `host/RocGlueCore.swift` / `host/RocGlueDevices.swift`, and `host/interfaces.json` catalog provenance.
+- [ ] `models/serial_ports.qnt` passes `quint parse`, `quint typecheck`, `quint test` (all 6 witnesses), and `quint run --invariant=allInvariants --mbt`; `host/tests/SerialPortsModelTests.swift` (with PTY wakeup/cancel/pin tests) and `blueprint run check -- models` pass.
+- [ ] `tests/star/devices/{correctness,perf}.roc` and `tests/apps/system` serial specs pass.
+- [ ] `docs/services.adoc`, `docs/connections.adoc`, `docs/architecture-media.adoc`, `docs/architecture-build.adoc`, `docs/security.adoc`, `docs/specs.adoc`, `docs/wire-numbers.adoc`, `docs/releasing.adoc`, and `docs/search-config.tsv` are updated and pass `blueprint run check` and `blueprint run docs`.
 
 ## References
 
-- Windows precedent: `platform/Serial.roc`, `platform/DeviceWire.roc`, `platform/Grants.roc` (`serial`), `host/src/effects/devices/`, `docs/security.adoc` ("Serial ports and HID collections"), `docs/architecture.adoc` ("Databases and peripherals"), `examples/device-configurator` in roc-native-windows.
+- Windows precedent: `platform/Serial.roc`, `platform/DeviceWire.roc`, `platform/Grants.roc` (`serial`), `host/src/effects/devices/`, `docs/security.adoc`, `docs/architecture.adoc`, `examples/device-configurator` in `roc-native-windows`.
 - https://developer.apple.com/library/archive/documentation/DeviceDrivers/Conceptual/WorkingWSerial/WWSerial_SerialDevs/SerialDevices.html
 - https://developer.apple.com/documentation/iokit/1514494-ioservicematching
 - https://developer.apple.com/documentation/iokit/1514362-ioserviceaddmatchingnotification
 - https://developer.apple.com/documentation/iokit/1514537-ioregistryentrysearchcfproperty
 - https://developer.apple.com/documentation/iokit/kiocalloutdevicekey
-- `man 4 termios`, `man 3 tcsetattr`, `man 3 cfsetspeed`, and `man 3 dispatch_source_create` for read and write sources and the rule that a descriptor is closed in the cancellation handler.
+- `man 4 termios`, `man 3 tcsetattr`, `man 3 cfsetspeed`, `man 3 dispatch_source_create`.

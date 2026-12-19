@@ -3,35 +3,34 @@ title: Record opened files in the system's recent documents
 area: desktop
 kind: feature
 size: M
-depends_on: ["Deliver the URLs and files macOS asks an app to open", "Declare an app's commands and menus with Ui.menu_bar", "Record the platform's wire numbers in one chapter of the manual", "Check pure Roc with roc-star correctness and performance suites"]
+depends_on: ["Deliver the URLs and files macOS asks an app to open", "Declare an app's commands and menus with Ui.menu_bar", "Put the file picker, drop zone and Save behind Grants.files", "Hold files by descriptor and raise the handle cap to 4096", "Record the platform's wire numbers in one chapter of the manual", "Check pure Roc with roc-star correctness and performance suites", "Reopen a chosen file after a relaunch with a bookmark"]
 needs_roc_signals_release: no
-touches: [platform/Launch.roc, host/Launch.swift, host/Simulated.swift, host/Spec.swift, host/interfaces.json, cli/Spec.roc, scripts/src/Spec.roc, docs/ui.adoc, docs/specs.adoc, docs/wire-numbers.adoc, tests/star/launch/, docs/desktop.adoc, docs/index.adoc, examples/checksum]
+touches: [platform/Launch.roc, host/effects/Launch.swift, host/effects/Effects.swift, host/driver/Simulated.swift, host/driver/Spec.swift, host/interfaces.json, cli/Spec.roc, scripts/src/Spec.roc, docs/services.adoc, docs/ui.adoc, docs/specs.adoc, docs/wire-numbers.adoc, docs/architecture-services.adoc, docs/desktop.adoc, docs/index.adoc, docs/search-config.tsv, tests/star/launch/, examples/checksum]
 ---
 
-An app can tell macOS which files the user opened in it, and get them back as handles on a later launch, which is what a File > Open Recent menu is built from. Today a file handle lasts only for the run: the host keeps each file's path in a table in memory (`docs/architecture.adoc`, "Files"), nothing records a file with the system, and there is no File menu (`host/App.swift:130-139`).
+An app can record files the user opened into macOS's shared recent documents list, read back the still-existing recent files as handles for a File > Open Recent menu, and clear the list. Today file handles live only for the current process run (`docs/architecture-services.adoc`, "Files") and nothing writes to `NSDocumentController`.
 
 ## Proposed API
 
-Added to `Launch`, beside the events that deliver an opened file.
+Added to `Launch`, beside `Launch.events`:
 
 ```roc
-	## Add a file to the app's recent documents, or move it to the top.
-	## A slice of a file is `NotWholeFile`. Requires `Grants.files`.
+	## Record a whole file in macOS's recent documents list (or promote it
+	## to the top). Slices answer `NotWholeFile`. Requires `Grants.files`.
 	note_recent : Engine.File -> Engine.Ask({}, [NotGranted, NotWholeFile, FileGone, Refused])
 
-	## The app's recent documents that still exist, newest first, as
-	## handles. `refused` counts those past the app's handle limit.
+	## Return up to 64 existing regular files from the app's recent
+	## documents list, newest first, as handles. `refused` counts files
+	## past the app's free handle slots. Requires `Grants.files`.
 	read_recents : () -> Engine.Ask(Engine.Received, [NotGranted, Refused])
 
-	## Empty the list.
+	## Clear the app's recent documents list. Requires `Grants.files`.
 	clear_recents : () -> Engine.Ask({}, [NotGranted, Refused])
 ```
 
 ```roc
-# Where a file is inspected.
 Engine.on_post(cells.inspected.signal(), |file| [Launch.note_recent(file)], Engine.ignore({}))
 
-# The menu's list, read at mount and again after each note.
 Engine.watch(
 	cells.noted.signal(),
 	|_| [Launch.read_recents()],
@@ -48,68 +47,81 @@ open_recent = Ui.menu(
 )
 ```
 
-The app builds the submenu itself, from the handles `read_recents` answers, with the items of "Declare an app's commands and menus with Ui.menu_bar". Choosing an item runs the app's own command with a handle it already holds, so there is no new event. Where macOS itself offers a recent file, as the Dock icon's menu may, the choice arrives as `FilesOpened`, like a file opened from Finder.
-
-Windows has no counterpart: nothing in its platform or host records recent files. The functions live in `Launch` because a recent document is something the system hands back to the app, and one module then owns that flow.
+The app builds the Open Recent submenu itself using `Ui.menu` and `Engine.each` ("Declare an app's commands and menus with Ui.menu_bar"). Choosing an item runs the app's own command with the handle already held; choosing a recent document from the Dock icon's menu arrives through `Launch.events` as `FilesOpened`.
 
 ## Host work
 
-In `host/Launch.swift`, on the main thread.
+In `host/effects/Launch.swift` on `@MainActor`, registering three `SERVICE_FX` (`32`) kinds in `ServiceTable` with `Authority.grant(.files, denied: .answer([253]))`:
 
-`note_recent` resolves the token to its `FileEntry` and calls `NSDocumentController.shared.noteNewRecentDocumentURL(_:)` with the file's URL. `read_recents` reads `recentDocumentURLs`, drops the ones that no longer exist, and mints handles through the path a drop takes (`host/Files.swift:237-262`). `clear_recents` calls `clearRecentDocuments(_:)`. macOS keeps the list for the bundle identifier, and the maximum length is the system's.
+| Function | `kind` (`UInt16`) | Body | Answer tags (`terminal = 1`) |
+|---|---|---|---|
+| `note_recent` | `225` | 1 file handle | `257` `RecentOk`, `259` `RecentError(u8)` (`1` `FileGone`) |
+| `read_recents` | `226` | empty | `258` `RecentFiles` (`refused:u32` + handles + records) |
+| `clear_recents` | `227` | empty | `257` `RecentOk` |
 
-The host builds no menu. The menu bar issue has no item the system fills, so the submenu is ordinary app items over a list in a cell, and it changes when the app reads the list again. Each `read_recents` mints fresh handles, and the app releases the ones it replaces, as it does for any file it stops showing.
+For `note_recent`, Roc rejects slices locally (`NotWholeFile`). Host resolves the `FileEntry`, queries its current path via `fcntl(fd, F_GETPATH)` + `stat` (`FileGone` if unlinked or not a regular file), and calls `NSDocumentController.shared.noteNewRecentDocumentURL(NSURL(fileURLWithPath: path))` (persistent across launches when bundled with `CFBundleIdentifier` and matching `CFBundleDocumentTypes` in `Info.plist`, which `noteNewRecentDocumentURL` requires in general, not just for the Dock menu).
 
-The three requests take new service kinds beside `Launch.events`, recorded in the allocations chapter.
+For `read_recents`, the host reads `NSDocumentController.shared.recentDocumentURLs` (capped at 64 entries) and filters to `isFileURL`:
 
-The app is not sandboxed (`cli/Sign.roc:14-16`), so a recorded path can be opened again as it is. Under a sandbox a recent document would need a security-scoped bookmark, which is "Reopen a chosen file after a relaunch with a bookmark".
+- In unsandboxed apps, the host opens regular files directly via `fileEntry(_:)` (skipping deleted files, broken symlinks, and directories).
+- Under App Sandbox, `NSDocumentController.shared.recentDocumentURLs` returns plain file URLs with no security-scoped access across relaunches, so opening them directly fails with `EPERM`. Sandboxed `read_recents` therefore matches each URL against stored security-scoped file bookmarks in `BookmarkStore` (from `security/07-file-bookmarks.md`) to resolve and open the file with an active `ScopedAccess` (skipping entries that lack a matching bookmark or whose bookmark fails to resolve). In addition, `docs/desktop.adoc` and `docs/services.adoc` document clearly that sandboxed Open Recent pairs `Launch.note_recent` with `Files.bookmark` + `LocalStorage` so bookmarks are recorded when files are opened.
 
-`host/interfaces.json` gains the AppKit class `NSDocumentController`. No new library. The bundle declares nothing new, and the user is asked nothing.
+The host mints handles up to `pageHandles.free` (counting remaining regular files in `refused`), and answers tag `258` via `Host.answer`. Each `read_recents` mints fresh handles; replacing the app's list cell releases old handles on `drainReleased()`.
+
+For `clear_recents`, the host calls `NSDocumentController.shared.clearRecentDocuments(nil)` and answers `RecentOk`.
+
+All three schedule via `Host.post` so `CANCEL` in the same batch drops delivery (and retires any freshly minted `read_recents` handles without leaking slots).
+
+`host/interfaces.json` adds AppKit `NSDocumentController` (with Apple doc provenance). No `Info.plist` key or user prompt is required.
 
 ## Modelling
 
-Quint: none. The list is the system's and the host keeps no copy of it: each request reads or changes it once and answers. The handles a read mints are owned as every file handle is, which `models/handle_table.qnt` covers, and a file chosen from the Dock's menu enters the queue `models/pending_events.qnt` already covers.
+Quint: none. The host keeps no mirror of `NSDocumentController.shared.recentDocumentURLs`; each request is a single `SERVICE_FX` turn covered by `models/service_requests.qnt`, minted handles are covered by `models/handle_table.qnt`, and Dock-menu opens enter `models/pending_events.qnt`.
 
-roc-star: this issue extends `tests/star/launch/`. `correctness.roc` gains: the three requests encode to bytes a decoder in the suite reads back, with the file's token in the handle list for `note_recent`; the answer decoders answer a tag for any bytes. `perf.roc` gains nothing: the system bounds the list, so no input grows.
+roc-star: extends `tests/star/launch/`. `correctness.roc` verifies wire encode/decode for `note_recent`, `read_recents`, and `clear_recents`, local `NotWholeFile` refusal on slices, and total answer decoding (bounded list, no new `perf.roc` workload needed).
 
-Checksum's `logic/` package gains `Recents.roc`, which turns the recent files into menu rows, and suites over it:
-
-- `examples/checksum/tests/star/correctness.roc`: for any list of recent files, the rows keep the files' order, number at most ten, and two files with one name get titles that differ.
-- `examples/checksum/tests/star/perf.roc`: building the rows is `Linear` in files.
+Checksum's `logic/Recents.roc` maps recent files into menu rows; `examples/checksum/tests/star/correctness.roc` checks that rows preserve newest-first order, cap at 10 entries, and disambiguate duplicate filenames (e.g., parent folder suffix), with `examples/checksum/tests/star/perf.roc` verifying `max_growth: Linear` over 1 to 64 files.
 
 ## Tests
 
-In a spec the recent list is the host's own, in memory and empty at mount, so a run never reads or changes the user's list. `(recent-file "tests/fixtures/a.csv")` in setup puts a file on it, and `(expect-recents "a.csv" "b.csv")` checks its names in order. The submenu is driven with the menu bar issue's `menu` step.
+Spec mode isolates `NSDocumentController` behind an in-memory recent list (empty at mount) so specs never read or mutate the developer's macOS recents:
 
-A spec in Checksum opens two files, expects both in the list and in the Open Recent submenu, chooses the first from the submenu, and clears the menu. A second spec starts with a recent file whose fixture has been removed and expects it left out.
+- `(recent-file "tests/fixtures/a.csv")` in setup seeds a recent file path.
+- `(expect-recents "a.csv" "b.csv")` asserts current recent filenames in newest-first order.
+
+Checksum specs verify opening two files populates Open Recent, picking the first from the submenu re-verifies it, Clear Menu empties it, missing/deleted recent files are filtered out on `read_recents`, and missing `Grants.files` answers `NotGranted`.
 
 ## Documentation
 
-`docs/desktop.adoc` is the "Work with the desktop" how-to chapter this area adds. The first of its issues to land creates it and includes it in `docs/index.adoc` at its row in the chapter map.
+- `docs/desktop.adoc`, "Add an Open Recent menu" (how-to): call `note_recent`, refresh via `read_recents`, render with `Engine.each`, release old handles cleanly, note that `document_types` (`CFBundleDocumentTypes`) in `macos.json` plus `--bundle` are required for `noteNewRecentDocumentURL` to record and persist recents (not just for Dock menus), and document how sandboxed apps pair `note_recent` with `Files.bookmark` + `LocalStorage` (backed by `BookmarkStore` matching in `read_recents`) to avoid App Sandbox `EPERM` across relaunches.
+- `docs/services.adoc` ("Launch") and `platform/Launch.roc` doc comments: document `note_recent` (including the `CFBundleDocumentTypes` requirement), `read_recents` (64-item cap, missing-file filtering, handle minting, and App Sandbox `BookmarkStore` / `Files.bookmark` pairing), `clear_recents`, and `Grants.files`.
+- `docs/specs.adoc`, "Setup" and "Expectations": document `recent-file` and `expect-recents`.
+- `docs/wire-numbers.adoc`: record `SERVICE_FX` `225..227` and answer tags `257..259`.
+- `docs/search-config.tsv`: add `note_recent`, `read_recents`, `clear_recents`.
 
-
-- `docs/desktop.adoc`, "Add an Open Recent menu" (how-to): note each document, read the list at mount and after each note, build the submenu with `Engine.each`, and release the handles a new read replaces, with Checksum as the code. It walks through verifying two files, quitting, and reopening one from the menu, and says to develop with `roc macos.roc dev --bundle`, since a bare program has no bundle identifier and so no lasting list.
-- `platform/Launch.roc`, doc comments (reference): the three functions, that macOS keeps the list for the bundle identifier and bounds its length, that a file that no longer exists is left out, and that each read mints handles.
-- `docs/specs.adoc`, "Setup" and "Expectations" (reference): the two lines.
-- `docs/wire-numbers.adoc`, "Service kinds" (reference): the three kinds.
-
-Release notes: "`Launch` records recent documents with the system and reads them back as file handles."
+Release notes: "`Launch` adds `note_recent`, `read_recents`, and `clear_recents` behind `Grants.files`."
 
 ## Examples
 
-Checksum (`examples/checksum`) carries it. Each file a person verifies joins File > Open Recent, newest first, with Clear Menu at the foot, and the list is there the next time the app starts, so checking the same download again after fetching it anew is one menu choice.
+Checksum (`examples/checksum`) records each verified file via `Launch.note_recent` and maintains File > Open Recent (up to 10 items plus Clear Menu), commenting the cell update that releases replaced file handles. Checksum's `README.md` adds a link to the how-to.
 
-A reader learns from the code how a menu is built from a list in a cell, and where the handles of a replaced list are released; a comment marks that line, since it is the one an author forgets. Checksum's `README.md` gains one line that links to the how-to.
+## Decisions
 
-## Open questions
+- **Build Open Recent from Roc menu items rather than an AppKit-managed submenu**: Keeping menu items in Roc preserves unified command/handle ownership and lets the app control truncation, duplicate-name disambiguation, and Clear Menu behavior.
+- **Keep `note_recent` explicit rather than auto-noting every picked/dropped file**: Only the app knows which files represent user documents vs one-off helper imports.
+- **Back sandboxed `read_recents` with `BookmarkStore` matching and document bookmark pairing**: Under App Sandbox, `NSDocumentController.shared.recentDocumentURLs` lacks security scope across relaunches and fails direct `open()` with `EPERM`. Matching recent URLs against `BookmarkStore` (and documenting that sandboxed Open Recent pairs `note_recent` with `Files.bookmark` + `LocalStorage`) keeps `read_recents` functional inside sandboxed apps without weakening sandbox boundaries.
+- **Require and document `CFBundleDocumentTypes` for `noteNewRecentDocumentURL` in general**: `NSDocumentController.noteNewRecentDocumentURL` relies on matching `CFBundleDocumentTypes` (`document_types` in `macos.json`) to record recent documents at all, not only for the Dock recent-documents menu; document this requirement upfront in `docs/desktop.adoc` and `docs/services.adoc`.
 
-- Whether the host should offer a submenu the system fills, as AppKit's own Open Recent is. I recommend no: it would be the one menu whose items the app does not build, and the app needs the handles anyway to open a file.
-- Whether noting should be automatic for every file an open panel or a drop delivers. I recommend leaving it to the app: only the app knows which files are documents and which are imports.
-- Whether the Dock icon's menu also lists these files, and whether that needs the bundle to declare a matching document type. Apple's reference for these calls does not say. Check on a built bundle and document what happens.
+## Acceptance Criteria
+
+- [ ] `platform/Launch.roc` exposes `note_recent`, `read_recents : () -> ...`, and `clear_recents : () -> ...`, refusing slices locally with `NotWholeFile`.
+- [ ] `host/effects/Launch.swift` registers `SERVICE_FX` `225..227` with `Authority.grant(.files, denied: .answer([253]))`, verifies descriptors via `F_GETPATH` + `stat`, caps `read_recents` at 64 entries, backs sandboxed `read_recents` by matching `recentDocumentURLs` against security-scoped bookmarks in `BookmarkStore` (avoiding App Sandbox `EPERM` across relaunches), skips non-regular/missing files, mints handles safely with `CANCEL` cleanup, and answers tags `257..259`.
+- [ ] `host/interfaces.json` adds `NSDocumentController` with Apple doc provenance; `blueprint run build -- host --reproduce` passes.
+- [ ] `tests/star/launch/correctness.roc`, `examples/checksum/tests/star/{correctness,perf}.roc` (`max_growth: Linear`), and Checksum Open Recent specs pass.
+- [ ] `docs/desktop.adoc` and `docs/services.adoc` (documenting `CFBundleDocumentTypes` as required for `noteNewRecentDocumentURL` in general and sandboxed `Files.bookmark` + `LocalStorage` / `BookmarkStore` pairing), `docs/specs.adoc`, `docs/wire-numbers.adoc`, and `docs/search-config.tsv` are updated; `blueprint run check` and `blueprint run docs` pass.
 
 ## References
 
-- Windows: none.
 - https://developer.apple.com/documentation/appkit/nsdocumentcontroller
 - https://developer.apple.com/documentation/appkit/nsdocumentcontroller/notenewrecentdocumenturl(_:)
 - https://developer.apple.com/documentation/appkit/nsdocumentcontroller/recentdocumenturls

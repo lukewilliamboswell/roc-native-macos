@@ -5,7 +5,7 @@ kind: feature
 size: M
 depends_on: ["Record ticks and turns to a SQLite capture with ROC_HOST_OBSERVE", "Check pure Roc with roc-star correctness and performance suites"]
 needs_roc_signals_release: no
-touches: [cli/MacOS.roc, cli/Observing.roc (new), cli/App.roc, cli/Cases.roc, cli/Bundle.roc (regenerated), tests/star/tool-args/ (new), docs/observatory.adoc, docs/tool.adoc, docs/test.adoc]
+touches: [cli/Command.roc, cli/MacOS.roc, cli/Observing.roc (new), cli/App.roc, cli/Cases.roc, cli/Bundle.roc (regenerated), tests/star/tool-args/ (new), docs/observatory.adoc, docs/tool.adoc, docs/test.adoc]
 ---
 
 An author records a session with the tool they already use:
@@ -30,44 +30,76 @@ roc macos.roc test --observe=lossless           # as the gate records them
 ```
 
 `--observe` takes the settings `ROC_HOST_OBSERVE` takes, in the same words
-and the same order rule (`to=PATH` last). There is one flag and one
-variable behind it. The tool parses the settings, so a mistyped one fails
-in the tool with a sentence that lists them, before anything is built.
+and the same order rule (`to=PATH` last, consuming everything after `to=`
+verbatim so paths with commas, spaces, or `--` work unchanged). There is one
+flag and one variable behind it. The tool parses the settings, so a mistyped,
+conflicting, or out-of-range one fails in the tool with one sentence from
+`Command.explain` that lists the valid settings, before anything is built.
 
-In the tool the request is a value with closed sets as tag unions:
+In the tool the request is a value with closed sets as tag unions and a
+nominal defaulted `Settings` record:
 
 ```roc
-## What a launched app records.
-Observing : [Unrecorded, Recorded(Settings)]
-
-Settings : {
+Observing := [].{
 	## Which families are recorded.
-	detail : [Summary, Standard, Full],
+	Detail : [Summary, Standard, Full]
 	## What a producer does when the buffer is full.
-	pressure : [Drop, Wait],
+	Pressure : [Drop, Wait]
 	## Where the capture goes.
-	to : [DefaultPath, At(Str)],
+	Destination : [DefaultPath, At(Str)]
+
+	## Options for a recorded launch.
+	Settings := {
+		detail : Detail ?? Standard,
+		pressure : Pressure ?? Drop,
+		max_mib : U32 ?? 2048,
+		to : Destination ?? DefaultPath,
+	}
+
+	## What a launched app records.
+	Observing : [Unrecorded, Recorded(Settings)]
+
+	ParseError : [
+		UnknownSetting(Str),
+		ConflictingSetting(Str),
+		InvalidLimit(Str),
+		EmptyPath,
+		EmptySettings,
+	]
+
+	## The settings a bare `--observe` asks for.
+	default : Settings
+	default = {}
+
+	## Read the text after `--observe=`.
+	parse : Str -> Try(Settings, ParseError)
+
+	## The value of `ROC_HOST_OBSERVE` for a launch, if it sets one.
+	host_variable : Observing -> [Set(Str), Cleared]
 }
-
-## The settings a bare `--observe` asks for.
-default : Settings
-
-## Read the text after `--observe=`.
-parse : Str -> Try(Settings, [UnknownSetting(Str), PathNotLast, EmptyPath])
-
-## The value of `ROC_HOST_OBSERVE` for a launch, if it sets one.
-host_variable : Observing -> [Set(Str), Cleared]
 ```
 
 ```roc
-match Observing.parse("lossless,to=build/a.db") {
+match Observing.parse("lossless,max=512,to=build/a.db") {
 	Ok(settings) => Ok(Dev({ observing: Recorded(settings) }))
 	Err(problem) => Err(BadObserve(problem))
 }
 ```
 
+Parsing rules (`Observing.parse`):
+- Scan comma-separated tokens from left to right; once a token starts with
+  `to=`, the substring after `to=` through the end of the input is the path
+  verbatim (failing with `EmptyPath` if empty).
+- Empty input (`--observe=`) fails with `EmptySettings`.
+- `1` sets defaults; specifying two distinct detail levels (`summary,full`)
+  or repeating `max=` fails with `ConflictingSetting`.
+- `max=N` requires an integer `1 <= N <= 1_048_576`; `0`, negative numbers,
+  non-digits, or overflow fail with `InvalidLimit`.
+- Invalid UTF-8 or NUL bytes in CLI arguments are rejected at argument decoding
+  before `Observing.parse`.
+
 `Run`, `Dev` and `Test` each gain an `observing : Observing` field in
-`MacOS.Command`. The Windows tool carries the same choice as a `Str` that
+`Command.Command` (`cli/Command.roc`). The Windows tool carries the same choice as a `Str` that
 is `""`, `"1"` or a path (`cli/windows.roc:49-51` there), with the detail in
 a second variable. Here the tags say which case it is, a path is never
 confused with a word, and the mode travels with the request.
@@ -78,24 +110,27 @@ None in the host. The tool only sets `ROC_HOST_OBSERVE` for the process it
 starts:
 
 - `dev` already passes an environment to `roc src/main.roc`
-  (`cli/App.roc:267-272`). With no `to=`, `--observe` adds
+  (`cli/App.roc`, `dev_run`). With no `to=`, `--observe` adds
   `to=<app>/.macos/observatory`, a directory the tool creates and the host
   names a file in. A reload stays in one process on macOS, so one capture
   spans every reload and the tool needs no `-2.db` naming, unlike Windows,
   where Ctrl+R relaunches.
 - `run` starts `<bundle>/Contents/MacOS/<name>` with inherited standard
-  streams (`cli/App.roc:241`). With no `to=` the host picks its default
+  streams (`cli/App.roc`, `run!`). With no `to=` the host picks its default
   path, under Application Support for the app's bundle identifier, where a
   shipped copy would put it.
 - `test --observe` gives each spec run its own
   `to=<app>/.macos/specs/<spec name>/observatory.db` through the `env` field
-  `SpecRun.Run` already has (`cli/SpecRun.roc:26`), removes that file first
+  `SpecRun.Run` already has (`cli/SpecRun.roc`), removes that file first
   because a capture never overwrites, and prints the path under the spec's
   `PASS` or `FAIL` line. A `to=` on `test` is refused, since each spec needs
-  its own file. Without `--observe` the tool clears an inherited
-  `ROC_HOST_OBSERVE`, so a test run never records by accident. `--observe`
-  combines with `--metrics` and with no other flag; `--check --observe` is
-  refused in a sentence by `MacOS.explain`, since `--check` starts no app.
+  its own file. Without `--observe`, the tool passes
+  `("ROC_HOST_OBSERVE", "")` in `SpecRun.Run.env` so an inherited shell
+  `ROC_HOST_OBSERVE` never records a test run by accident. `--observe`
+  combines with `--metrics` and with no other flag; `--check --observe` and
+  `--update --observe` are refused in one sentence by `Command.explain`, since
+  `--check` starts no app and `--update` rewrites spec expectations rather
+  than benchmarking.
 
 `cli/SpecRun.roc` does not change, so its copy in `scripts/src/` does not
 either. `build` and `package` take no `--observe`: they start nothing.
@@ -110,27 +145,30 @@ tests hand the same text to the same parser in the host.
 Quint: none. The tool sets one variable for the process it starts and the
 host's recorder does not change.
 
-roc-star: `tests/star/tool-args/correctness.roc` checks `MacOS.parse` and
+roc-star: `tests/star/tool-args/correctness.roc` checks `Command.parse` and
 `Observing.parse` over generated argument lists and setting lists, with
 examples for each command and setting. Its properties: parsing never
 crashes; every `Command` renders to arguments that parse back to the same
 value; a path after `to=` comes back byte for byte, including one that
-holds commas, is the word `lossless` or starts with `--`; the text
-`host_variable` sets parses back to the same `Settings`, so the tool and
-the host cannot disagree on a mode; and `host_variable` answers `Cleared`
-for `Unrecorded` and for nothing else. `tests/star/tool-args/perf.roc` is a
-`Bench.workload` over the number of arguments, bounded `Linear`.
+holds commas, is the word `lossless`, or starts with `--`; conflicting settings,
+`max=0`, empty `to=`, and empty `--observe=` always produce their exact error
+tags; the text `host_variable` sets parses back to the same `Settings`, so the
+tool and the host cannot disagree on a mode; and `host_variable` answers
+`Cleared` for `Unrecorded` and for nothing else.
+`tests/star/tool-args/perf.roc` is a `Bench.workload` over the number of
+arguments and setting length, bounded `Linear`.
 
 ## Tests
 
-`expect`s in `cli/MacOS.roc` and `cli/Observing.roc` cover parsing
-(`dev --observe`, `dev --observe=full,lossless`,
+`expect`s in `cli/Command.roc` and `cli/Observing.roc` cover parsing
+(`dev --observe`, `dev --observe=full,lossless,max=512`,
 `dev --observe=to=build/a.db`, `run --observe --target arm64mac`,
 `test --observe`, `test --metrics --observe`, `test --check --observe`,
-`test --observe=to=x.db`, `dev --observe=loseless`) and `host_variable`'s
-answer for each. The `bundle` stage of `blueprint run check`, which drives
-`macos.roc` as an author would, runs `test --observe=lossless` on the
-scaffolded app and checks that each spec left a capture whose `pressure`
+`test --update --observe`, `test --observe=to=x.db`, `dev --observe=loseless`,
+`dev --observe=summary,full`, `dev --observe=max=0`, `dev --observe=`) and
+`host_variable`'s answer for each. The `bundle` stage of `blueprint run check`,
+which drives `macos.roc` as an author would, runs `test --observe=lossless` on
+the scaffolded app and checks that each spec left a capture whose `pressure`
 is `wait`. Those are driven specs with stubbed effects, so nothing real is
 needed. `cli/Bundle.roc` is regenerated if the starter's files change.
 
@@ -153,21 +191,23 @@ needed. `cli/Bundle.roc` is regenerated if the starter's files change.
 Contacts (`examples/contacts`) is the subject of the how-to. No app's code
 changes, and nothing is added to a README.
 
-## Open questions
+## Decisions
 
-- Should `test --observe` build as every other test run does?
-  Recommendation: yes, with `--opt=dev`, which `run`, `test` and `dev`
-  use. A capture should measure what the specs measure. An author who
-  wants the timings of a shipped build records the app `build` made, with
-  the variable.
-- `--observe=to=PATH` reads oddly. The alternative is a second flag,
-  `--observe-to PATH`. Recommendation: keep one flag whose text is the
-  variable's value, so there is one grammar to learn and to test.
+- **Build mode for `test --observe`**: `test --observe` builds with `--opt=dev` like every other `test` run so captures measure the same code paths as specs; authors measuring release performance run the output of `macos.roc build` with `ROC_HOST_OBSERVE`.
+- **Single `--observe` flag**: Keep one `--observe[=SETTINGS]` flag matching `ROC_HOST_OBSERVE` verbatim rather than adding `--observe-to PATH`, so users and scripts learn and test a single grammar.
+
+## Acceptance Criteria
+
+- [ ] `cli/Observing.roc` defines `Detail`, `Pressure`, `Destination`, `Settings :=` (with `??` defaults including `max_mib : U32 ?? 2048`), `Observing`, `ParseError`, `default`, `parse`, and `host_variable`, rejecting unknown, conflicting, empty, or out-of-range settings before building.
+- [ ] `cli/Command.roc`, `cli/MacOS.roc`, `cli/App.roc`, and `cli/Cases.roc` support `--observe[=SETTINGS]` on `dev`, `run`, and `test`, refuse `test --observe=to=...`, `--check --observe`, and `--update --observe` with one-sentence `Command.explain` errors, and pass `("ROC_HOST_OBSERVE", "")` when `test` runs without `--observe`.
+- [ ] `tests/star/tool-args/correctness.roc` and `tests/star/tool-args/perf.roc` (`max_growth: Linear`) pass under `blueprint run check -- star`, verifying round-trips for paths containing commas, `lossless`, or `--`, plus all negative parse cases.
+- [ ] `expect` tests in `cli/Command.roc` and `cli/Observing.roc` pass, and the `bundle` stage runs `test --observe=lossless` on the scaffolded starter and verifies `pressure = 'wait'`.
+- [ ] `docs/observatory.adoc`, `docs/tool.adoc`, and `docs/test.adoc` are updated and pass `blueprint run check -- manual` and `blueprint run docs`.
 
 ## References
 
 - Windows precedent: `cli/windows.roc` (`DevOptions`, `TestOptions`,
   `observe_default`, `launch!`, `observe_path`, `run_scenario!`);
   `docs/observatory.adoc` ("Turn on recording").
-- This repository: `cli/MacOS.roc`, `cli/App.roc`, `cli/Cases.roc`,
-  `cli/SpecRun.roc`.
+- This repository: `cli/Command.roc`, `cli/MacOS.roc`, `cli/App.roc`,
+  `cli/Cases.roc`, `cli/SpecRun.roc`.

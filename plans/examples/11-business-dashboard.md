@@ -3,79 +3,118 @@ title: Add Harbourline, the one example that reads data from plots, maps and tab
 area: examples
 kind: feature
 size: L
-depends_on: ["Set the bar for examples and check its layout rules in the gate", "Check pure Roc with roc-star correctness and performance suites", "Port the plot, comparison and scorecard planners"]
+depends_on: ["Set the bar for examples and check its layout rules in the gate", "Check pure Roc with roc-star correctness and performance suites", "Port the plot, comparison and scorecard planners", "Add Grants and refuse services an app did not declare"]
 needs_roc_signals_release: no
-touches: [examples/business-dashboard (new), docs/images/business-dashboard.gif, docs/visualize.adoc, docs/examples.adoc, docs/ui.adoc, README.md, scripts/star.roc, sbom/examples.json]
+touches: [examples/business-dashboard (new), docs/images/business-dashboard.gif, docs/images/business-dashboard.png, docs/visualize.adoc, docs/examples.adoc, docs/data.adoc, README.md, scripts/star.roc, sbom/examples.json]
 ---
 
-Harbourline is the only new example this roadmap adds, and the maintainer has agreed to it. The user runs three refrigerated depots for thirteen weeks: they read orders, capacity, service and money from plots and tables, choose a response to each week's incident, and are judged on three targets at the quarter's end. It is a port of the Windows example of that name (`examples/business-dashboard` in roc-native-windows: 3,701 lines in `src/`, 725 in `logic/`, eight specs, a README and a roc-star suite). No example here draws a chart today; `Ui.surface` is used for the starter's visuals alone.
+Harbourline is the single new example this roadmap adds (`examples/business-dashboard`), adapted from the Windows example of the same name. The user operates three refrigerated port depots (`NorthQuay`, `SouthPier`, `EastDock`) across a 13-week quarter: reading weekly demand, capacity, service level, handoffs, financial ledger, and territory performance, choosing one response to each week's operational incident, and hitting three end-of-quarter scorecard targets. No other example holds quantitative series, maps, and financial ledgers, so Harbourline carries the platform's visualization and reporting stack without turning the other eight apps into fixtures.
 
-## Why a new example
+## What this shell issue builds and module boundaries
 
-A new example has to show that no existing one can carry its features without a contrived screen. The visualization work is some twenty issues: plans, 27 plot constructors, diagrams, charts on a canvas, a map, a plot paired with its table, exports and forms. Each needs quantities to compare, and none of the other eight apps has any: a to-do list, an address book, a clock, a file verifier, a release list, a fractal and a music player hold no numbers a person analyses. One chart bolted onto each would be eight fixtures.
+This issue owns the shell, the pure `logic/` package, the deterministic fixture dataset, fallback data tables, and the `tests/star/` suite. Each visualization issue owns adding its plots, charts, map, exports, or form controls into the corresponding screen once both exist (whichever lands second wires the screen):
 
-One data app carries all of it, so the three apps that area proposed become one:
+| Screen / capability | Harbourline shell (this issue) | Added by visualization / feature issue |
+|---|---|---|
+| Window, 7-screen `Ui.tabs` (`Weekly`, `Drivers`, `Service`, `Finance`, `Handoffs`, `Evidence`, `Territories`), week advance, incident `Ui.radio_group` / choice, scorecard bar, fallback tables | Owned here | None |
+| `Weekly`, `Drivers`, `Service`, `Evidence` plots (`Plots`, `ComparisonPlots`, `Scorecards`) | Fallback `Ui.table_list` / summary rows | "Show a Viz.Plan on a surface with Viz.view" |
+| `Handoffs` flow/tree/roadmap diagrams | Fallback route & handoff table | "Port Diagrams and add the roc-graph-layout package" + "Show a Viz.Plan on a surface with Viz.view" |
+| `Finance` (`Charts.line_chart` with brush zoom, `Charts.bar_chart` spending, `Charts.histogram`, per-depot `Charts.sparkline`) & `"Inspect depot"` `Charts.bar_chart` | Fallback ledger & depot tables | "Port Charts on Canvas" |
+| `Territories` (`GeoMap.map` choropleth by `service_bps`, depot `ProportionalSymbols`, lasso total, `Quantile`/`EqualInterval` switch) | Territory table + `logic/Geography.roc` polygon dataset | "Port GeoMap on Canvas" |
+| Linked `Canvas.with_table` / `Viz.table` / `Charts.chart_card` selection and `Edit > Copy` (`Canvas.copy_picture`, adding `Grants.clipboard` and `Grants.files`) | Independent tables | "Pair a canvas with a data table, and copy or export it" |
+| `"Propose an investment"` form (`Forms.number_field`, date picker, category `combo_box`, `Forms.Check`) | Basic placeholder / validation hook in `logic/Ledger.roc` | "Build Forms fields, masked input and wizards on AppKit controls" |
+| Label-measured `Service` layout in a worker job (`Text.measure_labels!`, adding `Grants.workers`) | Heuristic width / fallback table | "Measure label widths in a worker job" |
+| Frozen `Reports.freeze` / CSV export, SVG/PNG/PDF export (adding `Grants.files`), multi-page Print | In-memory snapshot in `logic/` | "Port Radix, Evidence, Reports, MarkIds and Geometry", "Export a drawing surface as a PNG or PDF file", "Print a view or export it as PDF", "Print a document of several pages" |
 
-- `examples/ledger`, a personal finance tracker, was for charts on a canvas, a currency field and a form. Harbourline has a ledger already (`logic/Ledger.roc` and the `finance` spec on Windows). Its Finance screen takes the balance line the user brushes to zoom, spending by category as bars, the histogram of order values and a sparkline for each depot. Its "Propose an investment" form takes the currency amount, the date and the category.
-- `examples/atlas`, a sales territory map, was for `GeoMap`. Harbourline's depots serve regions, so a Territories screen shades each region by service level, marks the depots, totals a lassoed group of regions, and switches classification. The table of regions beside it zooms the map to a row.
-- The accessibility area's chart with named regions is any of its plots.
+## Data schema, `grants`, and `logic/` package
 
-## What it carries
-
-| Feature | From |
-|---|---|
-| The quarter's rules, under test before any screen exists | "Port the plot, comparison and scorecard planners" (ports `logic/` and `tests/star/correctness.roc`) |
-| The weekly screens: each plot beside its table | "Show a Viz.Plan on a surface with Viz.view", "Pair a canvas with a data table, and copy or export it" |
-| Flow and handoff diagrams | "Port Diagrams and add the roc-graph-layout package" |
-| Finance: line, bars, histogram, sparklines; the investment form | "Port Charts on Canvas", "Add Canvas for layered, zoomable, pickable drawings in world coordinates", "Build Forms fields, masked input and wizards on AppKit controls" |
-| Territories | "Port GeoMap on Canvas" |
-| The response to a week's incident chosen from a radio group | "Add Ui.toggle_switch, Ui.radio_group and a mixed state for checkboxes" |
-| Print… and Export as PDF… for the screen in view | "Print a mounted view and export it as PDF" |
-| Export as PDF, PNG, SVG and CSV; a frozen report with its sources; Print Review… | "Export a drawing surface as a PNG or PDF file", "Port the Viz plan model, ChartCore and SVG export", "Port Radix, FixedPoint, Evidence, Reports, MarkIds and Geometry", "Print a document of several pages" |
-| Long customer names shortened to fit; money and counts in the user's format | "Measure label widths in a worker job", "Port Format with its locale presets", "Report the user's number and currency conventions to Format" |
-| Marks reached by the keyboard and read by VoiceOver | "Reach a surface's pickable marks from the keyboard and VoiceOver", "Describe a drawing surface and its regions to VoiceOver" |
-
-Its job is layout: a week's plans are laid out in a job that asks the host for label widths, so the page never measures text. Printing is this app's, for every example.
-
-It does not take live system readings, a database file the user opens, or a second window.
-
-A use in the table above is written by whichever of its two issues lands second: this one where the feature exists by then, the feature's issue where this app does. The earlier of the two covers itself in its fixture, and both say so.
+- Header and grants: `app [main, grants] { logic: "../logic/main.roc", pf: platform "../../../platform/main.roc" }` with `grants = Grants.none` in this shell issue (checked with `expect Grants.check(grants) == Ok({})`). Later feature issues extend Harbourline's `grants` export as they wire their capabilities into `examples/business-dashboard`: "Measure label widths in a worker job" adds `Grants.workers`, "Export a drawing surface as a PNG or PDF file" adds `Grants.files`, and "Pair a canvas with a data table, and copy or export it" adds `Grants.clipboard` and `Grants.files`.
+- `logic/main.roc` (`package [Harbourline, Ledger, Geography] {}`, zero `pf.` imports so `tests/star/` compiles cleanly on `roc-star`'s platform; `src/` adapts exact scaled integer amounts to builtin `Dec`, `Plots`, `Charts`, `GeoMap`, and `Reports` at the screen boundary):
+  - `logic/Harbourline.roc`:
+    - `DepotId : [NorthQuay, SouthPier, EastDock]`
+    - `Screen : [Weekly, Drivers, Service, Finance, Handoffs, Evidence, Territories]`
+    - `IncidentKind : [CompressorFault, PortDelay, ColdSnap, CustomsHold, PowerSag, RouteClosure]`
+    - `ResponseChoice : [OvertimeShift, RerouteLoad, RentReefer, HoldInventory]`
+    - `DepotWeek := { depot : DepotId, demand_cases : U64, capacity_cases : U64, fulfilled_cases : U64, revenue_cents : I128, cost_cents : I128, on_time_bps : U32 }`
+    - `WeekRecord := { week : U8, depots : List(DepotWeek), incident : IncidentKind, prompt : Str }` (`1..=13`)
+    - `QuarterTarget := { service_bps_min : U32, margin_bps_min : U32, max_spoilage_cases : U64 }`
+    - `QuarterState := { week : U8, history : List(WeekRecord), pending_response : [Undecided, Chosen(ResponseChoice)], outcome : [InProgress, Passed, Missed(List(Str))] }`
+    - Pure transitions and checks: `initial_quarter : () -> QuarterState` (deterministic 13-week baseline dataset with no runtime randomness, network, or disk dependency), `choose_response`, `advance_week : QuarterState -> Try(QuarterState, [NeedResponse, QuarterComplete])`, `scorecard`, `reconcile_week : WeekRecord -> Try({}, [CapacityMismatch, NegativeDemand])`.
+  - `logic/Ledger.roc`:
+    - `Money := { cents : I128 }` with `ratio_half_even : { num : I128, den : I128, scale : U32 } -> Try(I128, [DivisionByZero, Overflow])` (never `F64` for money).
+    - `Category : [ColdStorage, Linehaul, PortFees, Maintenance, CapitalInvest]`
+    - `Posting := { id : U64, week : U8, depot : DepotId, category : Category, amount_cents : I128, note : Str }`
+    - `Commitment := { week : U8, depot : DepotId, category : Category, amount_cents : I128, status : [Proposed, Committed] }`
+    - `propose_investment : List(Commitment), { week : U8, depot : DepotId, category : Category, amount_cents : I128 } -> Try(List(Commitment), [NonPositiveAmount, UnknownWeek])`
+    - `reconcile_ledger : List(Posting), List(Commitment) -> { balance_cents : I128, by_category : List({ category : Category, total_cents : I128 }), route_totals : List({ depot : DepotId, total_cents : I128 }) }`
+  - `logic/Geography.roc`:
+    - `TerritoryId := Str`
+    - `Territory := { id : TerritoryId, name : Str, depot : DepotId, service_bps : U32, demand_cases : U64, polygons : List(List({ x : F32, y : F32 })), label_at : { x : F32, y : F32 } }`
+    - `territories : List(Territory)`: deterministic simplified Natural Earth regional polygons (15 territories across the three depot regions, ~2,400 total finite vertices, zero empty polygons).
+    - `classify_services : List(Territory), [EqualInterval(U8), Quantile(U8)] -> List({ id : TerritoryId, class_index : U8 })` (deterministic regardless of input territory order).
+    - `lasso_total : List(Territory), List(TerritoryId) -> { count : U64, demand_cases : U64, weighted_service_bps : U32 }` (deduplicates selected IDs via `Dict` so repeated IDs never double-count).
+- Tables in `src/` render rows via `Engine.Rows.from_list` / `distinct` keyed by `(week, depot)`, `posting.id`, or `territory.id`.
+- `assets/icon.png` (1024x1024 PNG), `assets/CREDITS.md` (crediting Natural Earth public domain geometry), `sbom/examples.json` entry, `macos.json` (`"Harbourline"`), and `README.md` (at most 40 lines).
 
 ## Host work
 
-None of its own.
+None.
 
 ## Modelling
 
 Quint: none. The app adds no host state machine.
 
-roc-star, over `logic/`, which holds `Harbourline` (the quarter: demand, capacity, incidents, the three targets) and `Ledger` (money):
+roc-star, over `logic/` (registered in `scripts/star.roc`):
 
-- `examples/business-dashboard/tests/star/correctness.roc` is the Windows suite, ported. Its one target, `harbourline`, checks from arbitrary bytes that a comparison's reconciliation holds for any signs and row order, with missing and withheld values kept out of sight; that signed ratios round half-even at every scale; that a mark keeps its identity when its rows are shuffled, hash collisions included; that a projection agrees with integer arithmetic on narrow and overflowing domains; that a hierarchy and a flow diagram keep their shape and reject a cycle or contradictory pins; and that posted route totals and commitments agree with an independent ledger (`examples/business-dashboard/tests/star/correctness.roc:17-535` there, with eleven saved examples at `:521-531`). Added here: a region's class is the same under any order of the regions; a lasso's total is the sum of its regions.
-- `examples/business-dashboard/tests/star/perf.roc`: advancing a quarter of 13 to 208 weeks, `max_growth: Linear`; classifying 250 to 8,000 regions, `NLogN`.
+- `examples/business-dashboard/tests/star/correctness.roc`:
+  - Quarter reconciliation invariants hold across arbitrary row signs, depot permutations, and withheld/missing observations;
+  - `Ledger.ratio_half_even` agrees with exact rational half-even rounding across scales and refuses `den == 0` (`DivisionByZero`) or `I128` overflow (`Overflow`);
+  - `Ledger.propose_investment` refuses `amount_cents <= 0` and `week == 0` or `week > 13`; `reconcile_ledger` route and category totals match independent summation;
+  - `Harbourline.advance_week` refuses advancing without a chosen response (`NeedResponse`) and refuses advancing past week 13 (`QuarterComplete`); scorecard basis points stay in `0..=10_000`;
+  - `Geography.classify_services` returns identical `class_index` per territory under any permutation of the input list; `lasso_total` equals the deduplicated sum of selected territory demands;
+  - Plus the ported Windows mark-identity, projection, and hierarchy/cycle-rejection properties over `Viz`/`Plots` inputs built from `logic/`.
+- `examples/business-dashboard/tests/star/perf.roc`:
+  - `advance_quarter` over 13 to 208 weeks (`max_growth: Linear`);
+  - `reconcile_ledger` over 250 to 8,000 postings (`max_growth: Linear`);
+  - `classify_services` over 250 to 8,000 territories (`max_growth: NLogN`);
+  - `expect` bounds verifying output lengths.
 
 ## Tests
 
-The eight Windows specs, re-recorded: `weekly`, `drivers`, `service`, `finance`, `investment`, `handoffs`, `evidence`, `validation`. New: `territories`, `keyboard`, `demo.scm`. Screens the app never shows, such as a plot of each constructor with empty data, go to `tests/apps/viz`.
+- Shell specs (built with this issue, portable, with no `(renderer metal)`): `weekly`, `drivers`, `service`, `validation` (refuses advancing week without choosing a response, refuses invalid investment amount), `keyboard` (tab navigation and incident choice via keys), and `demo.scm` (recording `docs/images/business-dashboard.gif` for root `README.md` only and `docs/images/business-dashboard.png` via `(screenshot ...)` for `examples/business-dashboard/README.md` and `docs/visualize.adoc`).
+- Screen specs added/updated as each visualization issue wires its screen: `finance` ("Port Charts on Canvas"), `handoffs` ("Port Diagrams and add the roc-graph-layout package" / "Show a Viz.Plan on a surface with Viz.view"), `evidence` ("Show a Viz.Plan on a surface with Viz.view" / "Port Radix, Evidence, Reports, MarkIds and Geometry"), `territories` ("Port GeoMap on Canvas"), `investment` ("Build Forms fields, masked input and wizards on AppKit controls").
+- Contrived empty-data / edge-case screens for all 27 plot constructors live in `tests/apps/viz`, not Harbourline.
+- Unit `expect`s with `##` doc comments in `logic/{Harbourline,Ledger,Geography}.roc` and `src/main.roc` (`roc test`).
 
 ## Documentation
 
-- `examples/business-dashboard/README.md`, short: what the quarter asks of the user, its picture, the two commands that run it, a link to the how-to. Windows' README is a long walkthrough; here that text is the manual's. Map geometry from Natural Earth is credited in `assets/CREDITS.md` and listed in `sbom/examples.json`.
-- `docs/visualize.adoc`, the visualization chapter the pure-roc issues add, owns the how-tos, each written against this app: "Show a plot beside its table", "Export a report", "Shade a map". If that chapter does not exist yet, the first how-to creates it at its row in the chapter map.
-- `docs/ui.adoc` (reference): the visualization sections link to those how-tos.
-- `docs/examples.adoc` (reference): the app's row, with what it is for, its keys and a link to the how-to.
-- `README.md`: the tile.
-- Release notes: "A new example, Harbourline, shows plots, diagrams, charts, a map and exports in one app."
+- `examples/business-dashboard/README.md`, short (at most 40 lines): what the quarter asks of the user, `docs/images/business-dashboard.png`, run/test commands, link to `docs/visualize.adoc`, and Natural Earth credit pointer (`assets/CREDITS.md`).
+- `docs/visualize.adoc`: how-tos written against Harbourline screens (`"Show a plot beside its table"`, `"Export a report"`, `"Shade a map and choose its classes"`).
+- `docs/data.adoc` (reference for `Viz`, `Plots`, `Diagrams`, `Canvas`, `Charts`, `GeoMap`, `Reports`, `Forms`) and `docs/ui.adoc` (`Ui.surface` / `Ui.layered_surface`) link to `docs/visualize.adoc`.
+- `docs/examples.adoc` (reference): Harbourline row with purpose, keys, what its code teaches, and link to `docs/visualize.adoc`.
+- `README.md`: adds the Harbourline tile (`docs/images/business-dashboard.gif`).
+- Release notes: "New example `business-dashboard` (Harbourline) demonstrates plots, diagrams, charts, maps, reports, and multi-tab data tables."
 
 ## Examples
 
-This is the example, Harbourline (`examples/business-dashboard`). Its code teaches turning data into a plan and showing it beside its table, with comments on each screen that say which question the plot answers and why that plot was chosen. The work is split. This issue owns the shell and the data: the window and the move between screens, the week's advance and the incident's response, `logic/` and its suite, the tables, the icon and README, and the specs of those. Each visualization issue owns the chart code of its screen and writes it into the shell: "Show a Viz.Plan on a surface with Viz.view" the weekly plots, and the diagrams, charts, map, paired tables, exports, measured labels and form issues one screen or one command each. Until the first plot lands the app shows its tables alone.
+This is the example, Harbourline (`examples/business-dashboard`). Its code teaches turning quantitative operational data into plans, plots, charts, maps, and paired tables, with comments on each screen explaining which decision the view supports.
 
-## Open questions
+## Decisions
 
-- The map's size. The geometry's size as Roc source was not measured. If the Territories screen pushes the app's build time or size past what `tests/cost/` allows, the map stays in `bench/atlas` and this app goes without it.
+- **Ship simplified Natural Earth geometry directly in `logic/Geography.roc`**: Include a deterministic 15-territory simplified polygon dataset (~2,400 total vertices) in `logic/Geography.roc` with Natural Earth credited in `assets/CREDITS.md` and `sbom/examples.json`. This keeps Harbourline self-contained, stays well under the 65,536-point frame limit, keeps source size compact (~60 KiB), and leaves large multi-thousand-vertex stress coastlines in `bench/atlas` (`tests/cost/` records build timings without failing on valid map apps).
+- **Keep `logic/` free of `pf.` imports using integer `Money` cents and basis points**: `logic/{Harbourline,Ledger,Geography}.roc` run under both `platform/main.roc` and `roc-star`, using exact `I128` cents and basis points (`0..=10_000`); `src/` adapts them to builtin `Dec` (for `Reports` and `Forms`) and `Viz`/`Plots`/`Charts`/`GeoMap` inputs.
+- **Export `Grants.none` in the shell issue; add capability grants with their feature issues**: Keep `grants = Grants.none` while Harbourline renders pure Roc views, and update `grants` incrementally as capabilities land ("Measure label widths in a worker job" adds `Grants.workers`, "Export a drawing surface as a PNG or PDF file" adds `Grants.files`, and "Pair a canvas with a data table, and copy or export it" adds `Grants.clipboard` and `Grants.files`).
+
+## Acceptance Criteria
+
+- [ ] `examples/business-dashboard/logic/{Harbourline,Ledger,Geography}.roc` (zero `pf.` imports) implement the 13-week x 3-depot deterministic dataset, exact integer `Money` / half-even ratio ledger, and 15-territory geometry/classification/lasso helpers with `##`-documented `expect`s.
+- [ ] `examples/business-dashboard/src/main.roc` exports `grants = Grants.none`, implements the 7-screen `Ui.tabs` shell (`Weekly`, `Drivers`, `Service`, `Finance`, `Handoffs`, `Evidence`, `Territories`), week advance + incident response, scorecard targets, and `Engine.Rows.from_list` tables, with clear integration points for `Viz.view`, `Diagrams`, `Charts`, `GeoMap`, `Canvas.with_table`, `Forms`, and `Text.measure_labels!`.
+- [ ] `examples/business-dashboard/{macos.json,README.md,assets/icon.png,assets/CREDITS.md}` and `sbom/examples.json` pass `Repo.example_problems` (README <= 40 lines, icon 1024x1024 PNG).
+- [ ] `examples/business-dashboard/tests/star/correctness.roc` and `perf.roc` (`advance_quarter` `Linear`, `reconcile_ledger` `Linear`, `classify_services` `NLogN`) pass under `scripts/star.roc` and `macos.roc star`.
+- [ ] Shell specs (`weekly`, `drivers`, `service`, `validation`, `keyboard`, `demo`) pass under `blueprint run check -- examples` (at least one portable spec), refreshing `docs/images/business-dashboard.{gif,png}`.
+- [ ] `docs/visualize.adoc`, `docs/data.adoc`, `docs/examples.adoc`, and `README.md` are updated and pass `blueprint run check -- manual`, `blueprint run docs`, and `blueprint run check`.
 
 ## References
 
-- roc-native-windows: `examples/business-dashboard/README.md`, `logic/Harbourline.roc`, `logic/Ledger.roc`, `tests/specs/`, `tests/star/correctness.roc`.
-- Natural Earth, terms of use: https://www.naturalearthdata.com/about/terms-of-use/
+- Windows precedent (`roc-native-windows`): `examples/business-dashboard/README.md`, `logic/Harbourline.roc`, `logic/Ledger.roc`, `tests/specs/`, `tests/star/correctness.roc`.
+- Natural Earth terms of use: https://www.naturalearthdata.com/about/terms-of-use/

@@ -5,10 +5,10 @@ kind: feature
 size: L
 depends_on: ["Add Ui.secure_field, Ui.search_field and Ui.combo_box", "Check host state machines with Quint models in the gate", "Unit-test the Swift host in the check gate", "Check pure Roc with roc-star correctness and performance suites"]
 needs_roc_signals_release: no
-touches: [platform/Ui.roc, platform/UiWords.roc, host/TextEditing.swift (new), host/Views.swift, host/Host.swift, host/Dump.swift, host/Spec.swift, host/interfaces.json, models/text_field.qnt (new), host/tests/TextFieldModelTests.swift (new), tests/star/controls, cli/Spec.roc, scripts/src/Spec.roc, docs/ui.adoc, docs/controls.adoc, docs/architecture-views.adoc, docs/conventions.adoc, docs/specs.adoc, tests/apps/builders]
+touches: [platform/Ui.roc, platform/UiWords.roc, host/elements/TextEditing.swift (new), host/window/Views.swift, host/window/WindowHost.swift, host/app/Host.swift, host/driver/Dump.swift, host/driver/Spec.swift, host/interfaces.json, models/text_field.qnt (new), host/tests/TextFieldModelTests.swift (new), tests/star/controls/, cli/Spec.roc, scripts/src/Spec.roc, docs/ui.adoc, docs/controls.adoc, docs/architecture-views.adoc, docs/conventions.adoc, docs/specs.adoc, docs/search-config.tsv, tests/apps/builders]
 ---
 
-An author can reformat a text field while the user types in it and say where the caret goes: a phone number gains its spaces and the caret stays after the digit just typed. A user composing Japanese, or an accent with a dead key, never loses the composition to an app's update. Today neither holds. The host sets a field's `stringValue` whenever it differs from the engine's value (`host/Views.swift:437-438`), and Apple documents that setting `stringValue` on a control that is being edited aborts the edit, so the caret and any marked text are lost. The one event a field sends is `input` with the whole text (`host/Views.swift:1081-1084`), and `TextFieldProps` has no prop for a caret (`platform/Ui.roc:474-484`). A handler that leaves its value as it was causes no write at all, because the engine sends an attribute only when its value changes (`platform/Engine.roc:521-524`), so the field keeps showing text the app refused.
+An author can reformat a text field while the user types in it and place the caret: a phone number gains its spaces and the caret stays after the digit just typed. A user composing Japanese, Korean, or a dead-key accent never loses their marked text to an app update. Today neither holds. The host sets a field's `stringValue` whenever it differs from the engine's value (`host/window/Views.swift:437-438`), which AppKit documents aborts any active edit and destroys both the selection and IME marked text. The only event is `input` with the text alone (`host/window/Views.swift:1081-1084`), and a handler that leaves its value unchanged emits no attribute delta (`platform/Engine.roc`), leaving refused text visible on screen.
 
 ## Proposed API
 
@@ -32,13 +32,26 @@ CaretFieldProps(ctx) := {
 	## ignores it pins the caret where `state` has it.
 	on_select : HandlerOf(ctx, TextRange),
 	placeholder : Str ?? "",
-	# enabled, bezel, size, width, height and squeeze as `TextFieldProps`
+	enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
+	bezel : [Square, Rounded] ?? Square,
+	size : ControlSize ?? Regular,
+	width : Length ?? AtLeast(220),
+	height : Length ?? Auto,
+	squeeze : Squeeze ?? Standard,
 }
 
 ## A single-line text field showing `state`: its text and, while the user
 ## is editing it, its selection. After `on_edit` or `on_select` has run,
 ## the field shows what `state` then holds.
 caret_field : Signal(ctx, TextState), CaretFieldProps(ctx) -> Elem(ctx)
+```
+
+Pure wire codecs live in `platform/UiWords.roc`:
+
+```roc
+text_range_word : TextRange -> Str
+parse_text_range : Str -> Try(TextRange, [InvalidTextRange(Str)])
+parse_text_state : Str -> Try(TextState, [InvalidTextState(Str)])
 ```
 
 ```roc
@@ -52,94 +65,95 @@ Ui.caret_field(
 )
 ```
 
-Every text control changes with no new prop: `Ui.text_field`, `Ui.text_area`, `Ui.secure_field`, `Ui.search_field` and `Ui.combo_box`. After an edit a control shows its app's value, so an edit the app refuses no longer stays on screen. Text an input method is composing is not sent until it is committed. An app's update keeps the caret and the composition. This is a breaking change with no switch.
+Every text control changes with no switch: `Ui.text_field`, `Ui.text_area`, `Ui.secure_field`, `Ui.search_field`, and `Ui.combo_box`. After an edit each control shows its app's value, composed IME text is never sent until committed, and app updates preserve caret position and active composition.
 
-The selection is a second builder and not a new shape for `Ui.text_field`. One field whose value always carried a selection would put a `TextState` in the store for every field of every app, run a turn for every caret move, and pin the caret of any app that ignored `on_select`. A selection belongs in an app's state only when the app sets it, which a mask does and a name field does not. An optional prop on `Ui.text_field` cannot do it either: the edit must arrive as one event with the text and the selection together, so the handler's payload and the subject's type both differ. Neither builder is the old form of the other. Both are the same element in the host.
+`caret_field` is a separate builder from `Ui.text_field` so ordinary fields do not store `TextState` or run turns on every cursor move.
 
-Windows has this as a `selection_range` attribute and an `on_selection_change` event on its `text_edit` primitive (`roc-native-windows/platform/AdvancedPrimitives.roc:548-567`), and its masked field resets the range to `Unset` after every event so that the same caret asked twice counts as a change (`roc-native-windows/platform/FormsMask.roc:252-306`). Here the host reconciles the field after every turn the field starts, so no `Unset` is needed. Windows' range is `anchor` and `focus` (`roc-native-windows/platform/Primitive.roc:482-489`); AppKit's `selectedRange` has no direction, so the range here is `start` and `end`. Offsets count Unicode scalars on both.
+Windows has `selection_range` (`anchor`/`focus`) on `text_edit` (`roc-native-windows/platform/AdvancedPrimitives.roc:548-567`, `roc-native-windows/platform/FormsMask.roc:252-306`). AppKit `selectedRange` is undirected (`start`..`end`). Both platforms count offsets in Unicode scalars.
 
 ## Host work
 
-An `NSTextField` has no selection of its own. While it is first responder the window lends it the field editor, one `NSTextView` shared by every field in the window, and the selection is that view's `selectedRange`. `currentEditor()` returns the editor, or `nil` when the field is not being edited. The editor makes the field its delegate, which the key handler already relies on (`host/Keys.swift:144-145`).
+All host work runs `@MainActor` on the main thread (`host/elements/TextEditing.swift`, `host/window/Views.swift`, `host/app/Host.swift`, `host/driver/`).
 
-A new `host/TextEditing.swift` holds the rules. For each text control it keeps `told`, the text and selection the engine last heard in an event or last wrote, and `waiting`, which is set when a write found marked text.
+An `NSTextField` delegates active editing to the window's shared field editor (`currentEditor()`, an `NSTextView`, or `nil` when unfocused); `ui-text-area`'s `NSTextView` is its own editor. `host/elements/TextEditing.swift` owns the editing state machine across all text controls (`ui-text-field` including `caret_field`, `ui-text-area`, `ui-secure-field`, `ui-search-field`, `ui-combo-box`). For each text control node, it tracks `told` (last text/selection agreed with the engine) and `waiting` (whether an incoming batch was deferred due to marked text).
 
-A caret field is a `ui-text-field` with a `selection` attribute that listens for `edit` and `select` in place of `input`.
+**UTF-16 (`NSRange`) vs Unicode scalar vs UTF-8 offset conversion**:
+- AppKit `NSTextView.selectedRange()` and `setSelectedRange(_:)` operate in **UTF-16 code units** (`NSRange`), while Roc `Str` stores **UTF-8 bytes** and `TextRange` counts **Unicode scalars** (for example, `"😀"` is 1 scalar, 2 UTF-16 code units, and 4 UTF-8 bytes; `"e\u{0301}"` is 2 scalars, 2 UTF-16 units, 1 grapheme cluster).
+- `TextEditing` translates explicitly between UTF-16 `NSRange` and scalar offsets using Swift `String.UTF16View` and `String.UnicodeScalarView` indices:
+  - Outgoing (`NSRange` -> scalars): clamp `location` and `location + length` to `[0, utf16.count]`, step through `String.Index(utf16Offset:in:)` (falling back to nearest scalar boundary if an `NSRange` lands inside a surrogate pair), and count distance in `text.unicodeScalars`.
+  - Incoming (`TextRange` scalars -> `NSRange`): normalize `lo = min(start, end)`, `hi = max(start, end)`, clamp both to `[0, text.unicodeScalars.count]` (handling empty `""` -> `(0, 0)` cleanly), convert to `utf16` offsets, and expand any endpoint landing inside a composed character sequence (`NSString.rangeOfComposedCharacterSequence(at:)`) to the sequence boundary so AppKit never splits a base character from combining marks or breaks surrogate pairs.
 
-- `edit` is sent from `controlTextDidChange` (`host/Views.swift:1081-1084`) when the editor holds no marked text and its text differs from `told`. Its payload is the selection as `start,end`, a line break, then the text. A payload `Ui.roc` cannot read is a crash that names `Ui.caret_field`, as a malformed window is for `Ui.table_list` (`platform/Ui.roc:357`). Every other text control sends `input` with the text alone, under the same two conditions.
-- `select` carries `start,end`. The host observes `NSTextView.didChangeSelectionNotification` and sends `select` when the notifying view is the editor of a caret field, holds no marked text, shows the text `told` has, and has a range `told` does not. One keystroke is therefore one `edit`.
+**Events (`edit`, `select`, `input`)**:
+- `controlTextDidChange` (and `NSTextViewDelegate.textDidChange` for `ui-text-area`): if `editor.hasMarkedText()` is true, return immediately and dispatch nothing. Otherwise, if the editor text differs from `told.text`, update `told` and dispatch `edit` (`"start,end\n" + text`) for a `caret_field` (listening for `edit`/`select`) or `input` (`text`) for all other text controls. This unifies the clear-button and combo-box once-only checks.
+- `NSTextView.didChangeSelectionNotification` (observed via selector-based `NotificationCenter.default.addObserver(_:selector:name:object:)` and removed in `deinit` / `Host.forget`): ignore unless the notifying `NSTextView` is the active editor (or `ui-text-area` view) of a `caret_field`, `!applyingHostWrite`, `!editor.hasMarkedText()`, `editor.string == told.text`, and the converted scalar range differs from `told.selection`. That guarantees one keystroke produces one `edit` with no spurious `select`.
 
-The host converts between AppKit's UTF-16 offsets and scalars.
+**Batching and post-turn reconcile**:
+`value` and `selection` attributes record onto the node and mark it dirty for reconciliation once after `Host.apply` finishes and once after any turn started by that field (even if the batch emitted zero attributes, snapping back a refused edit). Reconcile runs three branches:
 
-`value` and `selection` arrive in either order inside a batch, so `applyAttr` only records them and marks the field. The host reconciles each marked field once: after the batch is applied (`host/Host.swift:434-436`), and after the turn of any event the field itself sent, even when that turn's batch names no attribute.
+1. **Not being edited (`editor == nil`)**: write `field.stringValue` if it differs from engine `value`; retain `selection` attribute for focus start.
+2. **IME composition active (`editor.hasMarkedText()`)**: write nothing and set `waiting = true`. When a later `controlTextDidChange`/`textDidChange` finds `!hasMarkedText()`, dispatch the committed edit first so the engine hears it before `reconcile` applies the deferred write. Also reconcile a `waiting` field on `didChangeSelectionNotification` (once `!hasMarkedText()`) and `controlTextDidEndEditing`.
+3. **Editing without marked text**: bracketed by `applyingHostWrite = true` so notifications send nothing, when `editor.string != engineValue`: save `let savedTypingAttributes = editor.typingAttributes`, replace text via `editor.string = engineValue` (never `field.stringValue`), restore `editor.typingAttributes = savedTypingAttributes` (AppKit resets `typingAttributes` to default styling when `editor.string` becomes empty `""`, so restoring them keeps the field's font and color intact for subsequent typing), and clear `editor.undoManager?.removeAllActions()` on text replacement (leaving Undo intact when the engine accepted typed text unchanged). For `NSSearchField`, call `editor.didChangeText()` (still guarded by `applyingHostWrite = true`) and sync the search field cell so `NSSearchFieldCell`'s clear (`×`) button appears or hides accurately when populated or cleared programmatically. Then set `editor.setSelectedRange(targetNSRange)` (`caret_field` uses clamped/aligned `selection`; other text controls preserve distance from the end in UTF-16/grapheme boundaries), call `editor.scrollRangeToVisible(targetNSRange)`, and update `told`.
 
-1. The field is not being edited. The host sets `stringValue` when it differs, as today, and keeps the selection attribute for when editing begins.
-2. The editor holds marked text. The host writes nothing and sets `waiting`.
-3. Otherwise the host replaces the editor's text if it differs, sets the selected range, scrolls it into view, and sets `told` to what the field now shows. A flag is up while it does, so its own notifications send nothing.
-
-In step 3 a caret field takes the `selection` attribute. The host orders the pair, clamps it to the text, and moves an offset inside a composed character sequence to the sequence's end, because `setSelectedRange(_:)` requires a range that does not split a base character from its marks. Any other text control keeps its caret the same distance from the end of the text, so a character the app refuses leaves the caret where it was. The host writes through the editor and never through `stringValue` while the field is being edited.
-
-The editor answers `hasMarkedText()`. While it is true the host sends no event and writes nothing. When a later `controlTextDidChange` finds no marked text, the host sends the event if the text differs from `told`, and the reconcile after that turn applies what was waiting, so the engine has heard the committed text before its own update lands. The host also reconciles a waiting field on the selection notification and on `controlTextDidEndEditing`.
-
-The same rules cover `ui-text-area`, whose `NSTextView` is its own editor (`host/Views.swift:430-431`, `1102-1105`), and the three fields from "Add Ui.secure_field, Ui.search_field and Ui.combo_box". That issue's two once-only rules, for a search field's clear button and a combo box's chosen suggestion, become this one: `input` is sent when the text differs from `told`. `Ui.caret_field` is the plain field only, and a secure field's text still never reaches a dump.
-
-A write that replaces the text cannot be undone, so after it the host empties the editor's undo manager with `removeAllActions()`. An edit the app takes as typed causes no write and leaves AppKit's Undo alone. Undo and Redo are edits, and the host sends the event for them.
-
-No engine change is needed: the reconcile after a turn is the host's. Everything runs on the main thread. The catalog gains `_NSTextViewDidChangeSelectionNotification` in AppKit and `_OBJC_CLASS_$_NSNotificationCenter` in Foundation, each with Apple's page as evidence, and any Swift overlay symbol the build's audit names for the observer call.
-
-The line references here are to today's layout. Once "Give each element kind one file for its view, attributes and events" has landed, these rules sit beside the text field's file under `host/elements/`.
+Catalog (`host/interfaces.json`): add `_NSTextViewDidChangeSelectionNotification` in AppKit and `_OBJC_CLASS_$_NSNotificationCenter` in Foundation with Apple developer documentation as evidence (using selector-based `addObserver(_:selector:name:object:)` avoids Swift overlay closure symbols).
 
 ## Modelling
 
-Quint: `models/text_field.qnt` models one text control between the user, the input method and the engine. It is replay only: every transition is on the main thread.
+Quint: `models/text_field.qnt` (`module text_field_rules` with `const` bounds imported by `module text_field`, `step = any { nondet ... }` without `lastAction`, and `allInvariants`) models one text control across user edits, IME marked text, and engine turns (replay only: `@MainActor`).
 
-- State: the engine's `value` and `selection` attributes; the editor's text, its selection and whether it holds marked text; whether the field is being edited; `told`; `waiting`; the attributes of the current batch not yet reconciled; the events sent.
-- Actions, named as the host's: `applyValue`, `applySelection`, `reconcile`; `controlTextDidChange`, answered by `engineAccepts`, `engineRewrites` or `engineIgnores`; `selectionDidChange`; `setMarkedText`, `unmarkText`, `cancelMarkedText`; `beginEditing`, `endEditing`; `engineWrites`, a turn the field did not start; `removeNode`. `step` calls each inside `any { … }`, with `nondet` values named as the action's parameters.
-- Invariants: `invNoWriteWhileMarked`. `invSettledShowsEngine`, with no marked text, nothing unreconciled and no turn running, the editor's text is the engine's value, and a caret field being edited has the engine's selection, clamped. `invNoComposingTextSent`. `invOneEventPerEdit`, each edit that ends with no marked text sends one event, and a host write sends none. `invWaitingNeverDropped`, `waiting` is cleared only by a reconcile that wrote or by `removeNode`.
-- Witness runs to keep: `acceptedEditWritesNothingTest`, `rewriteSetsCaretTest`, `ignoredEditSnapsBackTest`, `selectionBeforeValueInBatchTest`, `caretMoveCorrectedByAppTest`, `writeWaitsForCompositionTest`, `commitIsHeardBeforeWaitingWriteTest`, `cancelledCompositionAppliesWaitingWriteTest`, `timerWriteWhileEditingTest`, `removedWhileComposingTest`.
+- State: `valueAttr`, `selectionAttr`, `editorText`, `editorSel`, `hasMarkedText`, `editing`, `told`, `waiting`, `pendingReconcile`, `eventsSent`.
+- Actions: `applyValue`, `applySelection`, `reconcile`, `controlTextDidChange`, `engineAccepts`, `engineRewrites`, `engineIgnores`, `selectionDidChange`, `setMarkedText`, `unmarkText`, `cancelMarkedText`, `beginEditing`, `endEditing`, `engineWrites`, `removeNode`.
+- Invariants: `invNoWriteWhileMarked`, `invSettledShowsEngine`, `invNoComposingTextSent`, `invOneEventPerEdit`, `invWaitingNeverDropped`.
+- Witness runs: `acceptedEditWritesNothingTest`, `rewriteSetsCaretTest`, `ignoredEditSnapsBackTest`, `selectionBeforeValueInBatchTest`, `caretMoveCorrectedByAppTest`, `writeWaitsForCompositionTest`, `commitIsHeardBeforeWaitingWriteTest`, `cancelledCompositionAppliesWaitingWriteTest`, `timerWriteWhileEditingTest`, `removedWhileComposingTest`.
 
-`host/tests/TextFieldModelTests.swift` builds a real `NSTextField` in an off-screen window and makes it first responder so that it has its editor. It replays the traces the model generates, restates the witness runs as cases of the same names, and runs a seeded walk. It also pins four things Apple's pages leave open: that `controlTextDidChange` is sent when marked text changes, is committed and is cancelled; that setting the editor's `string` and range leaves the field first responder; that `removeAllActions()` leaves Command-Z with nothing to undo; and that a secure field's, a search field's and a combo box's editors answer the same calls.
+`host/tests/TextFieldModelTests.swift` builds real `NSTextField` (plain, secure, search, combo), `NSTextView`, and `caret_field` controls in an off-screen window (`makeFirstResponder`), replays generated Quint traces and all 10 witnesses, runs a seeded walk, and verifies: UTF-16 surrogate-pair/combining-mark clamping, `hasMarkedText()` protection, `controlTextDidChange` during marked-text edits/commit/cancel, `removeAllActions()` after rewrites, preservation of `editor.typingAttributes` across programmatic `editor.string = ""` and non-empty writes, `NSSearchFieldCell`'s clear (`×`) button staying in sync via guarded `editor.didChangeText()` / cell update when cleared programmatically (without emitting a spurious `input`), and that setting `editor.string` + `selectedRange` keeps first-responder status.
 
-roc-star: `platform/UiWords.roc` gains the selection word and the two payload decoders. `tests/star/controls/correctness.roc` gains the target `text-states`. It generates a `TextState` whose text ranges over multi-byte scalars, digits, commas and line breaks. It holds that decoding the payload the host would send gives the state back, and that a payload with no line break, a missing comma or an offset that is not a number is refused. `tests/star/controls/perf.roc` gains the workload `edit payloads`, decoding texts of 16 to 4096 bytes, with `max_growth: Linear`.
+roc-star: `platform/UiWords.roc` implements `text_range_word`, `parse_text_range`, and `parse_text_state` (`##`-documented `expect`s for valid/reversed/empty/malformed cases).
+
+- `tests/star/controls/correctness.roc`: add target `text-states`, generating `TextState` with multi-byte scalars, emoji surrogate pairs, commas, and line breaks. Verify `parse_text_state("${text_range_word(s.selection)}\n${s.text}") == Ok(s)` and refusal of payloads missing a newline, missing a comma, or containing non-numeric offsets.
+- `tests/star/controls/perf.roc`: add workload `edit payloads` decoding 16 to 4096 bytes with `max_growth: Linear`.
 
 ## Tests
 
-Spec grammar, in `cli/Spec.roc` and its copy:
+Spec grammar, in `cli/Spec.roc` (copied byte-identically to `scripts/src/Spec.roc`):
 
-- `(type LOC "text")` makes the field first responder in the driven window, which is never key, and inserts the text at the selection through the editor, as a keystroke or a paste does.
-- `(select-text LOC START END)` sets the editor's selection, as a click or a drag does.
-- `(compose LOC "text")` sets marked text, and with an empty text cancels it. `(commit LOC "text")` replaces the marked text with committed text.
-- `(expect-text-range LOC START END)` reads the editor's selection in scalars.
-- `fill` keeps its meaning (`host/Spec.swift:189-202`): it replaces the whole text, now through the path `type` uses.
-- A dump prints `(text-field "0412 345 678" :selection (4 4))` for a caret field that is first responder. No other control's dump changes, so no recorded dump is recorded again.
-
-The fixture `tests/apps/builders` gets four fields and their specs.
-
-- A caret field that groups digits in fours. Typing `12345` shows `1234 5` with the caret at 6. Selecting 2 to 2 and typing `9` shows `1293 45` with the caret at 3.
-- A caret field that keeps digits only, and a text field that upper-cases. Typing in the middle of either leaves the caret where a user expects it.
-- A text field holding `abc` beside a button that clears it. With `に` composed after the `c`, clicking the button changes nothing on screen, and cancelling the composition then empties the field.
-
-The pull request lists a check by hand with a Japanese and a Korean input source, a dead key, the press-and-hold accent menu, the emoji picker and dictation, and of Undo before and after a rewrite.
+- `(type LOC "text")`: makes the field first responder inside the driven window (without making the window key) and inserts text at the selection through the editor.
+- `(select-text LOC START END)`: validates `0 <= START`, `0 <= END` in `Spec.roc`; sets the editor's scalar selection.
+- `(compose LOC "text")` (sets marked text; `""` cancels it) and `(commit LOC "text")` (commits marked text).
+- `(expect-text-range LOC START END)`: reads editor selection in Unicode scalars.
+- `fill` uses the same editor path as `type`.
+- Dumps (`host/driver/Dump.swift`) print `(text-field "0412 345 678" :selection (4 4))` when a `caret_field` is first responder; other text controls' dumps do not change.
+- `tests/apps/builders`: adds four fields/specs testing digit grouping (`12345` -> `1234 5` caret `6`, mid-string insert `9` -> `1293 45` caret `3`), digit filtering + uppercase transform caret preservation, and IME composition (`に` after `abc`) blocking an engine clear until composition cancels.
+- Release walkthrough (`docs/releasing.adoc`, "Checks by hand"): add manual verification with Japanese/Korean IME, dead keys, press-and-hold accents, emoji picker, dictation, and Undo before/after rewrites.
 
 ## Documentation
 
-- `docs/ui.adoc`, "Builders", "Props" and "Events" (reference): `caret_field`, `TextRange` and `TextState`. The paragraph on a control's state (`docs/ui.adoc:540-543`) says that a text control shows its app's value after every edit; that text being composed is not sent until it is committed; that offsets count Unicode scalars; that an ignored `on_select` pins the caret; and what a rewrite does to Undo.
-- `docs/controls.adoc` gains "Format text as the user types" (how-to): hold a `TextState`, rewrite it in `on_edit`, and say where the caret goes. Its code groups digits in fours, and it links to the reference.
-- `docs/architecture-views.adoc`, "The vocabulary on the wire" (reference): the `selection` attribute and the `edit` and `select` events with their payloads. A new section "Text editing" after "Keys" (explanation) describes the field editor, `told`, the reconcile after a turn and the marked-text rule, with a Mermaid sequence diagram of one refused keystroke. `docs/conventions.adoc`, "The models" (reference): a row for `models/text_field.qnt`.
-- `docs/specs.adoc`, "Steps", "Expectations" and "Dumps" (reference): the four steps, `expect-text-range` and the `:selection` form.
+- `docs/ui.adoc`, "Builders", "Props", and "Events" (reference): `caret_field`, `CaretFieldProps`, `TextRange`, `caret_at`, `TextState`. Update state ownership (`docs/ui.adoc:540-543`): every text control reflects app state after edits, defers writes/events while composing marked text, counts `TextRange` in Unicode scalars, pins ignored `on_select`, and clears Undo on rewrites.
+- `docs/controls.adoc`: add "Format text as the user types" (how-to, against `tests/apps/builders` with `// spec:` and `include::`): hold `TextState`, rewrite in `on_edit`, and update caret offset.
+- `docs/architecture-views.adoc`, "The vocabulary on the wire" and new section "Text editing" (explanation with Mermaid sequence diagram): `selection`, `edit`, `select`, `NSTextView` field editor, UTF-16 <-> scalar translation, `told`, post-turn reconcile, `typingAttributes` preservation across programmatic writes, guarded `NSSearchField` clear-button synchronization, and `hasMarkedText()` protection.
+- `docs/conventions.adoc`, "The models" (reference): add `models/text_field.qnt` (replay only).
+- `docs/specs.adoc`, "Steps", "Expectations", and "Dumps" (reference): `type`, `select-text`, `compose`, `commit`, `expect-text-range`, and `:selection`.
+- `docs/search-config.tsv`: add `term` rows for `Ui.caret_field`, `Ui.caret_at`, `Ui.TextRange`, and `Ui.TextState`.
 - Release notes: "New: `Ui.caret_field`. Changed: every text control shows its app's value after an edit, sends composed text only once it is committed, and keeps its caret and its composition when the app updates it."
 
 ## Examples
 
-No example gains a caret field here, and the builder ships with the fixture `tests/apps/builders`. Its use in an app is the phone number in the editor of Contacts (`examples/contacts`), which "Build Forms fields, masked input and wizards on AppKit controls" adds as a masked field over this builder.
+No example adds `caret_field` directly here (`Forms` masked input adds it to Contacts later). Every existing text control across the examples inherits marked-text protection and refused-edit snapback automatically.
 
-Every text control in the nine apps gets the behaviour change with no change to its source. A person sees it first in Contacts: typing Korean or Japanese into the search field while the list updates.
+## Decisions
 
-## Open questions
+- **Buffer marked text until committed**: Do not emit `input`/`edit` while `hasMarkedText()` is true, keeping app state free of half-composed syllables (matching Windows).
+- **Clear Undo manager on host rewrites**: Call `removeAllActions()` when replacing `editor.string` so Command-Z does not replay rejected edits that immediately re-trigger rewrites.
+- **Preserve `typingAttributes` and sync `NSSearchField` on programmatic writes**: AppKit resets `editor.typingAttributes` when `editor.string` becomes empty, so saving and restoring `typingAttributes` keeps the field's styling intact; for `NSSearchField`, calling `editor.didChangeText()` (under `applyingHostWrite = true`) and updating the cell keeps `NSSearchFieldCell`'s clear (`×`) button synchronized when cleared programmatically without firing a feedback event.
+- **Count `TextRange` in Unicode scalars**: Match Windows `FormsMask.roc` scalar offsets at the Roc API and convert cleanly to/from AppKit's UTF-16 `NSRange` in `TextEditing.swift`.
 
-- Should an app hear text that is still being composed? I recommend no. A value the app holds is then always text the user has entered, and a mask never sees half a syllable. Windows does the same (`roc-native-windows/host/crates/host-scene/src/text_edit.rs:1138-1199`). The cost is that a live search in Korean or Japanese updates when a syllable is committed.
-- Should a rewrite keep Undo? I recommend emptying the history. Making the host's write an undoable edit would have Undo step back through text the app rewrites again as it reappears, unless AppKit groups the keystroke with the rewrite, which Apple's pages don't say.
-- Unicode scalars or UTF-8 bytes for offsets? I recommend scalars. They are Windows' unit, and its mask counts them (`roc-native-windows/platform/FormsMask.roc:252-306`), so a port of that mask takes the same numbers. Bytes are cheaper to slice in Roc.
+## Acceptance Criteria
+
+- [ ] `platform/Ui.roc` exports `TextRange`, `caret_at`, `TextState`, `CaretFieldProps`, and `caret_field`, and `platform/UiWords.roc` implements `text_range_word`, `parse_text_range`, and `parse_text_state` with `##`-documented `expect`s.
+- [ ] `host/elements/TextEditing.swift`, `host/window/Views.swift`, and `host/app/Host.swift` enforce `hasMarkedText()` protection, UTF-16 <-> scalar offset translation with `rangeOfComposedCharacterSequence(at:)`, post-turn reconciliation across all text controls, `removeAllActions()` on rewrites, `editor.typingAttributes` save/restore around programmatic `editor.string` writes, and guarded `editor.didChangeText()` / cell sync for `NSSearchField` clear (`×`) button accuracy under `@MainActor`.
+- [ ] `host/interfaces.json` adds `_NSTextViewDidChangeSelectionNotification` and `_OBJC_CLASS_$_NSNotificationCenter` with Apple documentation evidence.
+- [ ] `models/text_field.qnt` passes `quint parse`, `quint typecheck`, `quint test` (all 10 witnesses), and `quint run --invariant=allInvariants --mbt`; `host/tests/TextFieldModelTests.swift` passes (including `typingAttributes` preservation and `NSSearchField` clear-button sync checks) under plain, ASan, and TSan `host-tests`.
+- [ ] `tests/star/controls/{correctness,perf}.roc` verify `text-states` and `Linear` `edit payloads` growth; `cli/Spec.roc` (`scripts/src/Spec.roc`) and `tests/apps/builders` specs pass.
+- [ ] `docs/{ui,controls,architecture-views,conventions,specs,releasing}.adoc` and `docs/search-config.tsv` are updated; `blueprint run check` passes.
 
 ## References
 

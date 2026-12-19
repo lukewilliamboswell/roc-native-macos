@@ -5,17 +5,17 @@ kind: refactor
 size: M
 depends_on: ["Record layout passes, effects and worker jobs in a capture", "Record Roc allocations per turn and worker job in a capture", "Record surface frames and audio/visual timing in a capture", "Print a capture's summary when the app exits", "Unit-test the Swift host in the check gate", "Read the host's ROC_* variables once, into one Settings value", "Report turns, layout and effects to observers through one probe"]
 needs_roc_signals_release: no
-touches: [host/Host.swift, host/Bench.swift, host/AVTiming.swift, host/SurfaceMetal.swift, host/SurfaceShaders.swift, host/Workers.swift, host/Runtime.swift, host/Hover.swift, host/Spec.swift, host/Script.swift, host/Audio.swift, host/App.swift, host/Observe.swift, scripts/check_all.roc, docs/architecture.adoc, docs/tool.adoc, docs/specs.adoc]
+touches: [host/app/Host.swift, host/app/App.swift, host/app/Main.swift, host/core/Settings.swift, host/core/Probe.swift, host/core/HostClock.swift, host/driver/Bench.swift, host/audio/AVTiming.swift, host/drawing/SurfaceMetal.swift, host/drawing/SurfaceShaders.swift, host/workers/Workers.swift, host/abi/Runtime.swift, host/window/Hover.swift, host/driver/Spec.swift, host/driver/Script.swift, host/audio/Audio.swift, host/effects/Http.swift, host/observe/Observe.swift, scripts/check_all.roc, docs/architecture.adoc, docs/tool.adoc, docs/specs.adoc]
 ---
 
 An author has one answer to "how do I see what my app is doing": record it.
 The older switches stay for what a capture cannot do, live text while the
 app runs, and stop measuring the same things a second way. Today a turn is
 timed twice when `ROC_BENCH` and `ROC_TRACE` are both set
-(`host/Host.swift:216-224`), the host's clock is a `Double` of seconds read
-through `Bench.now()` at 37 sites in 11 files, a worker job's duration
-comes from the wall clock (`host/Workers.swift:1014`), and `trace` reads the
-environment on every call (`host/Host.swift:448-450`).
+(`host/app/Host.swift`), the host's clock was `Bench.now()` (`Double`
+seconds) at 37 sites in 11 files, a worker job's duration
+came from the wall clock (`host/workers/Workers.swift`), and `trace` read the
+environment on every call (`host/app/Host.swift`).
 
 ## Host work
 
@@ -23,43 +23,44 @@ Each switch, and what happens to it:
 
 | Switch | Today | After |
 |---|---|---|
-| `ROC_TRACE=1` | lines on standard error from about 28 call sites in 7 files | stays, as live text. Its lines are never copied into a capture, because they hold URLs (`host/Http.swift:133`), which a capture must not. |
-| `ROC_BENCH=1` | its own samples per operation, a panel in the window, and the `(stats)` and `(phase)` spec steps (`host/Bench.swift`) | the panel and the two steps stay and read the recorder's timing points. `Bench` keeps no clock and no timing code of its own. |
-| `ROC_SURFACE_TIMING=1` | mean and worst GPU time every 2 seconds (`host/SurfaceMetal.swift:692-706`) | stays, as live text while tuning a shader, printed from the frame record the capture also gets. |
-| `ROC_AV_TIMING=1` | a ring of 4,096 frames, a line every 5 seconds, and the gate of the sync specs (`host/AVTiming.swift:28-35`) | stays. The ring is filled from the same frame record. |
-| `ROC_POISON=1` | fills each block with 0x5A (`host/Runtime.swift:54`) | unchanged, and named in a capture's `metadata`. |
-| spec allocation counts | `countAllocations`, on only under `ROC_SPEC` (`host/Runtime.swift:50`) | already one tally with the capture, from "Record Roc allocations per turn and worker job in a capture". |
+| `ROC_TRACE=1` | lines on standard error from about 28 call sites in 7 files | stays, as live text via the `Probe` observer (`Settings.tracing`). Its lines are never copied into a capture, because they hold URLs (`host/effects/Http.swift`), which a capture must not. |
+| `ROC_BENCH=1` | its own samples per operation, a panel in the window, and the `(stats)` and `(phase)` spec steps (`host/driver/Bench.swift`) | the panel and the two steps stay and read the recorder's / `Probe`'s timing points (`Settings.bench`). `Bench` keeps no clock and no timing code of its own. |
+| `ROC_SURFACE_TIMING=1` | mean and worst GPU time every 2 seconds (`host/drawing/SurfaceMetal.swift`) | stays, as live text while tuning a shader, printed from the frame record the capture also gets. |
+| `ROC_AV_TIMING=1` | a ring of 4,096 frames, a line every 5 seconds, and the gate of the sync specs (`host/audio/AVTiming.swift`) | stays. The ring is filled from the same frame record. |
+| `ROC_POISON=1` | fills each block with 0x5A (`host/abi/Runtime.swift`) | unchanged (`Settings.poisonAllocations`), and named in a capture's `metadata`. |
+| spec allocation counts | `countAllocations`, on only under `ROC_SPEC` (`host/abi/Runtime.swift`) | already one tally with the capture (`07-allocation-totals.md`). |
 
 Two host-refactor issues do part of this, and this issue depends on both.
-"Read the host's ROC_* variables once, into one Settings value" removes the
-per-call read and `Host.tracing` (`host/Workers.swift:863`). "Report turns,
-layout and effects to observers through one probe" gives the host one clock
-in nanoseconds in place of `Bench.now()`, and makes `Bench` an observer.
-What is left for this issue:
+"Read the host's ROC_* variables once, into one Settings value" (`host/core/Settings.swift`,
+locked in Developer ID bundles by `security/03`) removes the per-call reads
+and `Host.tracing` (`host/workers/Workers.swift`). "Report turns, layout and
+effects to observers through one probe" (`host/core/Probe.swift`) gives the
+host one monotonic nanosecond clock (`HostClock.now()` in
+`host/core/HostClock.swift`, backed by `clock_gettime_nsec_np(CLOCK_UPTIME_RAW)`),
+and makes `Bench` an observer. What is left for this issue:
 
 - One measurement. The bench panel, the `(stats)` and `(phase)` steps, the
-  trace's turn line and the frame reports read the durations the recorder
-  takes, and keep no timing of their own. The bench's forced
-  `displayIfNeeded` (`host/Bench.swift:90`) stays behind `ROC_BENCH`, since
+  trace's turn line and the frame reports read the durations the recorder /
+  `Probe` takes, and keep no timing of their own. `Bench`'s forced
+  `displayIfNeeded` (`host/driver/Bench.swift`) stays behind `ROC_BENCH`, since
   forcing a draw changes what is measured, and a capture's `metadata`
-  records that it was on.
-- No wall clock. Durations that used `Date()` (`host/Workers.swift:794`,
-  `:1014`) use the host's clock.
+  records `forced_display = '1'` when it was on.
+- No wall clock for durations. Durations that used `Date()` (`performed`,
+  `endBy`, `workerReplied` in `host/workers/Workers.swift`) use `HostClock.now()`.
 - One switch for the recorder. Detail, sampling, the buffer's size, the
-  waiting mode and the signpost sink are settings of `ROC_HOST_OBSERVE`, as
-  "Record ticks and turns to a SQLite capture with ROC_HOST_OBSERVE" defines
-  them. This issue checks that no other variable or flag of the recorder's
-  exists, in the host, the tool or the scripts, and that the gate, the
-  bench harnesses and the host's unit tests all ask in those words.
-  The budget sentry is among them: it is the `sentry` setting, and
-  `sentry,to=none` is a sentry with no capture.
+  waiting mode, budget sentry, and signposts are settings of `ROC_HOST_OBSERVE`,
+  as `02`–`15` define them. A gate check in `scripts/check_all.roc` verifies
+  that no second recorder variable or flag (`ROC_OBSERVE_*`, `--host-observe-*`),
+  no `Bench.now()` clock calls, and no `Date()` duration diffs exist in
+  `host/`, `cli/`, or `scripts/`.
 
 Everything here runs where it runs today: the timing scope on the main
-thread, a job's times on its worker thread.
+thread (`@MainActor`), a job's times on its worker thread/coroutine (using
+`HostClock.now()` outside Roc calls).
 
 The `bench:` lines a `(stats)` step prints keep their text and their place
 on standard output, so the harnesses' `run.sh` scripts read them unchanged
-(`bench/grid/run.sh:77`, `:110`).
+(`bench/grid/run.sh`).
 
 ## Modelling
 
@@ -99,19 +100,23 @@ recorder variable or flag and fails when it finds one.
 None. No author-visible feature is added, no app's code changes, and the
 bench harnesses are harnesses.
 
-## Open questions
+## Decisions
 
-- Remove `ROC_TRACE` once a capture holds everything it prints?
-  Recommendation: keep it. Its lines carry URLs and file job details that
-  a capture leaves out on purpose, and it works with no file to open.
-- Remove the bench panel? Recommendation: keep it for the harnesses. It
-  shows latency while the pointer moves, which a capture shows only
-  afterwards.
+- **Keep `ROC_TRACE=1` as live stderr output**: Keep `ROC_TRACE` for live diagnostics containing URLs and file paths that captures intentionally omit for privacy, without duplicating timing logic.
+- **Keep the `ROC_BENCH=1` HUD**: Keep the live bench HUD for interactive stress tests (`LIVE=1`) where live pointer latency must be seen during movement rather than post-run.
+
+## Acceptance Criteria
+
+- [ ] `Bench` (`host/driver/Bench.swift`), `ROC_TRACE`, `SurfaceMetal`, and `AVTiming` consume timing and frame data from `Probe` (`host/core/Probe.swift`), `HostClock.now()` (`host/core/HostClock.swift`), and the shared recorder points with zero duplicate clocks or `Bench.now()` calls.
+- [ ] All worker job duration measurements in `host/workers/Workers.swift` use `HostClock.now()` instead of `Date()`; `metadata` records `forced_display = '1'` when `ROC_BENCH` forces `displayIfNeeded`.
+- [ ] `scripts/check_all.roc` verifies zero occurrences of `ROC_OBSERVE_*`, `--host-observe-*`, `Bench.now`, or `Date()` duration diffs across `host/`, `cli/`, and `scripts/`.
+- [ ] `bench` stage (`bench/grid` and `bench/rows` `--smoke`) passes and asserts that `(stats)` percentiles agree with percentiles queried from a recorded `bench/grid` capture's `ticks`.
+- [ ] `docs/tool.adoc`, `docs/specs.adoc`, and `docs/architecture.adoc` are updated and pass `blueprint run check -- manual` and `blueprint run docs`.
 
 ## References
 
-- This repository: `host/Bench.swift`, `host/AVTiming.swift`,
-  `docs/apps.adoc` today ("Under the hood", "Environment variables"),
+- This repository: `host/driver/Bench.swift`, `host/audio/AVTiming.swift`,
+  `docs/tool.adoc` ("Environment variables"), `docs/specs.adoc` ("The spec protocol"),
   `bench/grid/README.adoc`, `bench/rows/README.adoc`.
 - Windows precedent: `host/src/work.rs` (`Span`, one set of spans read by
   the recorder, the sentry and `expect-work`); `host/src/observe/config.rs`

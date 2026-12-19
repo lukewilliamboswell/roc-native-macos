@@ -5,16 +5,16 @@ kind: feature
 size: M
 depends_on: [Check host state machines with Quint models in the gate, Unit-test the Swift host in the check gate, Check pure Roc with roc-star correctness and performance suites]
 needs_roc_signals_release: no
-touches: [host/Media.swift (new), host/Boot.swift, host/Effects.swift, host/Hover.swift, host/Spec.swift, host/Simulated.swift, host/interfaces.json, models/media_queries.qnt (new), cli/Spec.roc, cli/SpecRun.roc, scripts/src/Spec.roc, scripts/src/SpecRun.roc, tests/star/spec, tests/apps/builders, docs/ui.adoc, docs/specs.adoc, docs/tool.adoc, docs/architecture.adoc, docs/accessibility.adoc, docs/contributing.adoc, host/tests/MediaQueriesModelTests.swift (new), examples/starter, cli/Bundle.roc]
+touches: [platform/Environment.roc, host/core/MediaQueries.swift (new), host/effects/Media.swift (new), host/app/Boot.swift, host/effects/Effects.swift, host/window/Hover.swift, host/driver/Spec.swift, host/driver/Simulated.swift, host/interfaces.json, models/media_queries.qnt (new), cli/Spec.roc, cli/SpecRun.roc, scripts/src/Spec.roc, scripts/src/SpecRun.roc, tests/star/spec, tests/apps/builders, docs/services.adoc, docs/wire-numbers.adoc, docs/specs.adoc, docs/tool.adoc, docs/architecture.adoc, docs/accessibility.adoc, docs/releasing.adoc, docs/conventions.adoc, host/tests/MediaQueriesModelTests.swift (new), examples/starter, cli/Bundle.roc]
 ---
 
-An app can read whether the user has dark mode, Increase contrast, Reduce motion or Reduce transparency on, at launch and each time one changes, so a music player can hold its visual still and a chart can pick a second set of colours. The engine's media-query channel already carries this: a program declares queries in `ProgramProps.media`, reads them with `Engine.boot_media`, and follows them with `Engine.media_changes` (`platform/Engine.roc:459-460`, `981-983`). The host answers two queries and reports no changes. `mediaMatches` knows `(prefers-color-scheme: dark)` and `light` and calls every other query false (`host/Boot.swift:152-162`), and a `media_changes` subscription is read and dropped (`host/Effects.swift:45-46`).
+An app can read whether the user has dark mode, Increase contrast, Reduce motion, Reduce transparency, or Invert colours enabled, at launch and whenever one changes, so a music player can hold its visual still and a chart can pick a high-contrast palette. Under Engine 0.10.0, `ProgramProps.media` declares queries, `Engine.boot_media` reads them at boot, and `Environment.media_changes` / `Environment.snapshot` (`platform/Environment.roc`) follow changes. Today the host answers only two queries and reports no changes (`host/app/Boot.swift`, `host/effects/Effects.swift`).
 
-Three more defects sit in the same lines:
+Three defects sit in the same paths:
 
-- The colour scheme is read from the user default `AppleInterfaceStyle`, so `ROC_APPEARANCE=dark` draws the app dark (`host/App.swift:30-36`) while the app is told the scheme is light.
-- A spec reads the real setting of the Mac it runs on. An app that branches on the scheme records a different dump on a dark Mac.
-- `Engine.environment`, the request for these facts after launch, is one of the effects the host reads and never answers (`host/Effects.swift:35-36`), so an app that asks waits for ever.
+- The colour scheme reads `UserDefaults.standard.string(forKey: "AppleInterfaceStyle")`, so `ROC_APPEARANCE=dark` draws the app dark (`host/app/App.swift`) while telling Roc the scheme is light.
+- Specs read the host Mac's live settings, so an app branching on scheme produces different dumps on dark and light Macs.
+- `Environment.snapshot` (`SERVICE_FX` kind `22`) is dropped without answering (`host/effects/Effects.swift`), so callers hang forever.
 
 ## Proposed API
 
@@ -42,7 +42,7 @@ A declared query the host does not know stops the app at launch with one sentenc
 
 ### In a spec
 
-A driven run never reads the Mac's settings. The engine's own spec grammar already has the forms (roc-signals 0.8.0-rc2 `design.md`, "Layout and media steps"), and this platform takes them unchanged:
+A driven run never reads the Mac's settings. The engine's own spec grammar already has the forms (roc-signals 0.10.0 `design.md`, "Layout and media steps"), and this platform takes them unchanged:
 
 ```scheme
 (test "the visual holds still under Reduce motion"
@@ -54,66 +54,72 @@ A driven run never reads the Mac's settings. The engine's own spec grammar alrea
     (expect-absent (button "Show motion"))))
 ```
 
-`(initial-media "QUERY" true|false)` in setup gives a declared query's value at boot; one not named is false. `(set-media "QUERY" true|false)` answers its subscriptions. Both refuse a query the app did not declare. `set-media` changes what the app is told and leaves the appearance the host draws in alone; `ROC_APPEARANCE` still sets that. Setup reaches the host as `initial-time` and `local-storage` do (`cli/Spec.roc:716-719`, `host/Spec.swift:104`).
+`(initial-media "QUERY" true|false)` in setup gives a declared query's value at boot; one not named is false. `(set-media "QUERY" true|false)` answers its subscriptions. Both refuse a query the app did not declare. `set-media` changes what the app is told and leaves the appearance the host draws in alone; `ROC_APPEARANCE` still sets that. Setup reaches the host as `initial-time` and `local-storage` do (`cli/Spec.roc`, `host/driver/Spec.swift`).
 
 ## Host work
 
-- One type, `MediaQueries` in a new `host/Media.swift`, answers a query at boot and holds the subscriptions. Its methods carry the model's action names, and it reads the system through a struct of facts a test can set. The scheme is `NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua])`, which follows the system and `ROC_APPEARANCE` alike. The other four read `NSWorkspace.shared`: `accessibilityDisplayShouldIncreaseContrast`, `accessibilityDisplayShouldReduceMotion`, `accessibilityDisplayShouldReduceTransparency` and `accessibilityDisplayShouldInvertColors`.
-- A `media_changes` subscription (effect kind 16, `query:str`) is kept until the engine cancels it. When a query's answer changes, the host sends result tag 22 with the new `matches:u8`, once for a change, on the main thread through `send`, as every effect answer goes.
-- Two sources of change. The window's content view (`ContentView`, `host/Hover.swift`) overrides `viewDidChangeEffectiveAppearance()`, as `Surface` already does to redraw (`host/Views.swift:156-159`). And the host observes `NSWorkspace.accessibilityDisplayOptionsDidChangeNotification` on `NSWorkspace.shared.notificationCenter`, delivered to the main queue. Each re-reads the subscribed queries and sends those whose answer differs from the last one sent.
-- `Engine.environment` (effect kind 22) is answered one task later with result tag 31: boot sections 1 to 4 and 6 to 11, written by the code `host/Boot.swift:112-127` already has, without the mount root. Kind 22 leaves the list of effects the host never answers.
+- The pure state machine `MediaQueries` lives in `host/core/MediaQueries.swift` (Foundation-only, passing `Build.core_import_check`) behind a `MediaFacts` struct so `MediaQueriesModelTests` can drive it without AppKit. AppKit observation and service registration live in `host/effects/Media.swift`.
+- `NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua])` supplies colour scheme (following both System Settings and `ROC_APPEARANCE`, which `App.swift` applies before `Host.start()`). The other four read `NSWorkspace.shared`: `accessibilityDisplayShouldIncreaseContrast`, `accessibilityDisplayShouldReduceMotion`, `accessibilityDisplayShouldReduceTransparency`, and `accessibilityDisplayShouldInvertColors`.
+- Under Engine 0.10.0 (`ServiceTable`, `Authority.free`), `media_changes` (`SERVICE_FX` kind `16`, `query:str`) activates kind `16` (and kind `22` below) in `docs/wire-numbers.adoc` and `platform/Environment.roc`. Subscriptions stay open until `cancelEffect` or `teardownEffects`. Non-final updates send `Host.answer` with `terminal = 0`, `tag = 22`, `matches:u8` on `@MainActor`.
+- To handle a setting flip between boot and subscription mount, `MediaQueries` snapshots `booted[query]` when writing section 6 of `Boot`. When `subscribe(id, query)` arrives, if the current `settings[query]` already differs from `booted[query]`, `subscribe` sets `lastSent = booted[query]` and immediately posts the current value on the next turn/async hop so the app never misses a transition across boot.
+- Two coalesced sources of change: `ContentView.viewDidChangeEffectiveAppearance()` (`host/window/Hover.swift`) and `NSWorkspace.shared.notificationCenter` observing `NSWorkspace.accessibilityDisplayOptionsDidChangeNotification` on `.main`. Multiple windows firing `viewDidChangeEffectiveAppearance()` in one run-loop pass coalesce so `deliverChange()` runs at most once per change.
+- `Environment.snapshot` (`SERVICE_FX` kind `22`) answers on `@MainActor` with `terminal = 1`, `tag = 31` containing boot sections 1–4 and 6–11 (`host/app/Boot.swift`) without the mount root. On `reload()`, the retired `Host` clears its subscriptions (`cancelAll`), and in-flight hops re-check `Requests` / `Host` liveness so stale answers never reach a new instance.
 
-Catalog: the class `NSWorkspace` and the constant `NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification` join AppKit's entry in `host/interfaces.json`, each with its documentation page as evidence. `NSAppearance` and its two names are there already (`host/interfaces.json:1812-1817`, `1900`). The build's audit names the exact set.
-
-This is written against the pinned engine, protocol 23. "Take roc-signals engine 0.10.0 and own the platform's services" moves media changes and the environment snapshot into the platform's own `Environment` module, which keeps the same numbers on Windows: service kinds 16 and 22 and answer 22 (`roc-native-windows/platform/Environment.roc:12-22`), with `media_changes : Str -> Engine.Ask(Bool, [Refused])` unchanged (`:48`). So the two issues can land in either order. What this issue adds, the answers from AppKit, the two sources of change and the spec forms, is the same under both; only the envelope around an answer differs.
+Catalog (`host/interfaces.json`, per `host/PROVENANCE.md`): `_OBJC_CLASS_$_NSWorkspace` and `_NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification` join AppKit's entry with Apple developer documentation pages as evidence (plus any Swift overlay helper symbols reported by `nm -u` during `blueprint run build -- host`). `NSAppearance` and its names are already in `host/interfaces.json`.
 
 ## Modelling
 
-Quint: `models/media_queries.qnt`, under "Check host state machines with Quint models in the gate". It is replay only: every transition is on the main thread. The observer is registered on the main queue and the view's appearance callback runs there, so no host code runs on the thread the system posts from. The system changing a setting is the model's environment, the action `settingChanged`, and the host records nothing for it.
+Quint: `models/media_queries.qnt`, replay only: every transition runs on `@MainActor` (`NSWorkspace` notification is registered on `.main`, and `viewDidChangeEffectiveAppearance()` runs on `@MainActor`). System setting changes enter as environment action `settingChanged`.
 
-- Bounds are constants of `module media_queries_rules`: three queries and four subscription ids in simulation; the host's real bound is the engine's 32 declared queries.
-- State: `settings`, the system's current answer for each query; `subs`, the live subscriptions, each with its query and `lastSent`; `inFlight`, the change notifications posted and not yet run on the main queue; `sent`, the answers given to the engine in order; `booted`, the answers the last boot carried.
-- Actions, with `MediaQueries`' method names: `boot` (reads `settings` into section 6), `subscribe(id, query)` for effect kind 16, `cancelEffect(id)`, `settingChanged(query)` (flips a setting and adds to `inFlight`), `deliverChange` (re-reads every subscribed query and sends what differs), `environment(id)` for kind 22, `reload`, and `cancelAll` at teardown. `step` calls each one directly inside `any { … }`, with every `nondet` named as the parameter it fills.
-- Invariants, joined in `allInvariants`. `invNoAnswerAfterCancel`: nothing is sent for a cancelled or torn-down subscription. `invNoRepeat`: two answers in a row for one subscription differ. `invFirstChangeDiffersFromBoot`: a subscription's first answer differs from the value boot gave for its query. `invCurrentAtRest`: with `inFlight` empty, every subscription's `lastSent`, or its boot value when nothing was sent, equals `settings`. `invUndeclaredRefused`: a query outside the declared set is never subscribed.
-- Witness runs to keep: `toggleTwiceBeforeDeliveryTest` (on then off before delivery sends nothing), `changeRacesCancelTest`, `changeDuringReloadTest` (the new boot carries the new value and no stale answer follows), `twoSubsOneQueryTest`, `environmentAfterChangeTest`.
-- Host test: `host/tests/MediaQueriesModelTests.swift`. It replays the model's generated traces against `MediaQueries`, setting the facts struct where a step is `settingChanged` and comparing `sent` with the trace; it restates the five witnesses as cases of the same names; and it runs a seeded walk at 32 queries.
+- Bounds are constants of `module media_queries_rules`: three queries and four subscription ids in simulation (real host cap: 32 declared queries).
+- State: `settings`, `subs` (`query`, `lastSent`), `inFlight`, `sent`, `booted`.
+- Actions matching `MediaQueries` methods: `boot`, `subscribe(id, query)`, `cancelEffect(id)`, `settingChanged(query)`, `deliverChange`, `environment(id)`, `reload`, `cancelAll`. `step` calls each directly inside `any { … }` with matching `nondet` names.
+- Invariants in `allInvariants`: `invNoAnswerAfterCancel`, `invNoRepeat`, `invFirstChangeDiffersFromBoot`, `invCurrentAtRest`, `invUndeclaredRefused`.
+- Witnesses: `toggleTwiceBeforeDeliveryTest`, `changeRacesCancelTest`, `changeDuringReloadTest`, `changeBetweenBootAndSubscribeTest`, `twoSubsOneQueryTest`, `environmentAfterChangeTest`.
+- Host test: `host/tests/MediaQueriesModelTests.swift` replays generated traces against `MediaQueries`, verifies all six witnesses, and runs a 32-query seeded walk.
 
-roc-star: `tests/star/spec/correctness.roc` gains a target `media-forms`. `initial-media`, `set-media` and `expect-media-subscriptions` with a generated query string print and parse back to themselves; a query over 256 bytes or an empty one is refused, as the engine's own limit is; a setup with the same query twice is refused. No performance workload: a program declares at most 32 queries, so the cost has a small fixed bound. No platform Roc changes.
+roc-star: `tests/star/spec/correctness.roc` gains target `media-forms`. `initial-media`, `set-media`, and `expect-media-subscriptions` with generated query strings round-trip through print/parse; queries empty or over 256 bytes and duplicate queries in setup are refused with clear position errors. No performance workload is needed because declared queries are capped at 32.
 
 ## Tests
 
-A driven run never reads the Mac's settings and never observes the system's notifications. Its answers come from the spec's setup and its `set-media` steps, so the gate gives the same result on a dark Mac and a light one.
+A driven run never reads the Mac's settings or observes `NSWorkspace`, reading strictly from spec setup and `set-media`.
 
-- Music (`examples/starter`): the spec above, which checks the app is told at boot and again on a change.
-- `tests/apps/builders` declares all ten queries and shows each as a line of text. Specs cover every query's boot value, a `set-media` change for each, a subscription cancelled when its site goes, and `Engine.environment` answered with the setup's media values.
-- A second program in `tests/apps/builders` that declares `(min-width: 600px)` is expected to stop at launch with the one sentence.
-- `cli/Spec.roc` parses the three forms, with `expect`s for their mistakes, and is copied to `scripts/src/Spec.roc`; `cli/SpecRun.roc` likewise if the setup record crosses it.
+- Music (`examples/starter`): the spec above verifying boot and live change behavior.
+- `tests/apps/builders`: declares all ten queries, displays each, tests boot values, `set-media` updates, subscription cancellation, and `Environment.snapshot`.
+- A second fixture in `tests/apps/builders` declaring `(min-width: 600px)` stops at launch with the fatal sentence naming the query and supported queries.
+- `cli/Spec.roc` and `cli/SpecRun.roc` have `expect`s for valid and invalid forms and are copied byte-identically to `scripts/src/`.
 
 ## Documentation
 
-- `docs/ui.adoc`, reference: "The environment at launch" (lines 827-834) gains the table of queries, what each follows in System Settings, that changes are reported, and that an unknown query stops the app.
-- `docs/specs.adoc`, reference: "Setup" gains `initial-media`, "Steps" gains `set-media` and "Expectations" gains `expect-media-subscriptions`. `docs/tool.adoc`, reference: "Environment variables" says that `ROC_APPEARANCE` (`docs/apps.adoc:1052` today) also sets the scheme the app is told. No variable is added.
-- `docs/architecture.adoc`, explanation: the boot table's media row, effect kinds 16 and 22 among those the host answers, and the two sources of change, with a Mermaid sequence diagram from System Settings through the main queue to the engine's subscription.
-- `docs/accessibility.adoc`, how-to: "Follow the user's settings" gains the steps to declare a query, read it at boot and follow its changes, with Music's Reduce motion as the worked case.
-- `docs/contributing.adoc`, how-to: "Accessibility by hand" gains a step: switch each of the four settings in System Settings while Music plays and watch it follow.
-- An author is told that a query must be declared, that at most 32 can be, and that a spec's value is false unless the setup says otherwise.
-- Release notes: "The host answers the colour-scheme, contrast, reduced-motion, reduced-transparency and inverted-colours media queries and reports their changes. `Engine.environment` is answered. A declared query the host does not know now stops the app at launch."
+- `docs/services.adoc` (reference, "The environment at launch"): add the supported queries table, what System Settings toggle each follows, live change reporting, and fatal behavior for unknown queries.
+- `docs/wire-numbers.adoc`: move service kinds `16` and `22` (answer tags `22` and `31`) from retired to active under `Environment`.
+- `docs/specs.adoc` (reference): "Setup" gains `initial-media`, "Steps" gains `set-media`, "Expectations" gains `expect-media-subscriptions`. `docs/tool.adoc` ("Environment variables") notes `ROC_APPEARANCE` also sets the reported colour scheme.
+- `docs/architecture.adoc` (explanation): update Boot table media row, `ServiceTable` kinds `16` and `22`, and Mermaid sequence diagram from System Settings through `.main` to `Environment.media_changes`.
+- `docs/accessibility.adoc` (how-to): `[#follow-system-settings]` walks through declaring, reading at boot, and subscribing to changes, using Music's Reduce motion as the example.
+- `docs/releasing.adoc` ("Checks by hand" > `[#accessibility-by-hand]`): add a step toggling all four settings in System Settings while Music plays. `docs/conventions.adoc` ("The models"): add `models/media_queries.qnt`.
+- Release notes: "The host answers the colour-scheme, contrast, reduced-motion, reduced-transparency and inverted-colours media queries and reports their changes (`Environment.media_changes`, `Environment.snapshot`). An unknown declared query now stops the app at launch."
 
 ## Examples
 
-Music (`examples/starter`) shows this, and no new example is needed. Its visual is drawn at the display's pace whatever the user's Reduce motion setting (`examples/starter/src/Visual.roc:47`, `pacing: Engine.const(Display)`). It declares `(prefers-reduced-motion: reduce)`, and while the query is true its surface is paced `OnDemand`, so the picture holds still, and a "Show motion" button lets the user ask for the animation anyway. A user who has asked the system for less motion gets it without finding a setting in the app.
+Music (`examples/starter`) declares `(prefers-reduced-motion: reduce)`, paces its visual `OnDemand` while true, and offers a `"Show motion"` toggle. Comments explain the declaration in `main`, the boot read, and the watch site. `cli/Bundle.roc` is regenerated via `blueprint run check -- tool --update`. (`accessibility/12` replaces the raw query string with `SystemFacts`.)
 
-The new code is three short pieces, each with a comment a reader can follow: the declaration in `main`, the boot read that decides the first frame, and the effect site that follows changes. Music is what `macos.roc init` writes, so every new project starts with the pattern, and `cli/Bundle.roc` is regenerated. "Add SystemFacts, typed system settings read from the media queries" then replaces the query string with the typed record.
+## Decisions
 
-## Open questions
+- **Omit Differentiate without Colour from CSS media queries**: It has no standard CSS query, the builder contract forbids colour-only state, and charts use `(prefers-contrast: more)`.
+- **Omit display-scale queries such as `(min-resolution: 2dppx)`**: Surfaces draw in points and the host selects backing scale automatically.
+- **Keep unknown declared queries fatal at launch**: Matches `AGENTS.md` (no silent skips) and catches misspelt queries immediately instead of silently returning false.
 
-- Differentiate without colour has no CSS media query. Should the host answer an invented one? I recommend leaving it out. The builder contract already says no control tells anything by colour alone, and an app that draws a chart can follow `(prefers-contrast: more)`.
-- Should the host answer a display-scale query such as `(min-resolution: 2dppx)`? I recommend not until an app needs it. A surface is drawn in points and the host picks the backing scale; nothing an author writes today depends on it.
-- Should an unknown declared query be fatal, as proposed, or stay false? Fatal breaks an app that shares its program with a web host and declares a width query. If that case is real, the alternative is false plus one line on standard error.
+## Acceptance Criteria
+
+- [ ] `host/core/MediaQueries.swift` (Foundation-only, passing `Build.core_import_check`), `host/effects/Media.swift`, `host/app/Boot.swift`, `host/effects/Effects.swift`, and `host/window/Hover.swift` implement all 10 queries (using `NSApp.effectiveAppearance` + `NSWorkspace.shared`), coalesced live updates, boot-to-subscribe delta delivery, `SERVICE_FX` kinds `16`/`22` (`Authority.free`, tags `22`/`31`), and fatal unknown-query errors.
+- [ ] `host/interfaces.json` records `_OBJC_CLASS_$_NSWorkspace` and `_NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification` with Apple docs evidence per `host/PROVENANCE.md`, and `blueprint run build -- host` passes symbol audit.
+- [ ] `models/media_queries.qnt` passes `quint test` and `quint run --mbt` (all 5 invariants and 6 witnesses including `changeBetweenBootAndSubscribeTest`), and `host/tests/MediaQueriesModelTests.swift` replays them cleanly in plain, ASan, and TSan builds.
+- [ ] `cli/Spec.roc` and `cli/SpecRun.roc` (copied byte-identically to `scripts/src/`) + `tests/star/spec/correctness.roc` (`media-forms`) support `initial-media`, `set-media`, and `expect-media-subscriptions`.
+- [ ] `examples/starter` (`cli/Bundle.roc` regenerated), `tests/apps/builders`, `docs/{services,wire-numbers,specs,tool,architecture,accessibility,releasing,conventions}.adoc`, and `blueprint run check` pass.
 
 ## References
 
-- roc-signals 0.8.0-rc2 `design.md`: "Connectivity, visibility and media"; Appendix B, effect kinds 16 and 22 and result tags 22 and 31; "Layout and media steps".
+- roc-signals 0.10.0 `design.md`: "Connectivity, visibility and media"; Appendix B, effect kinds 16 and 22 and result tags 22 and 31; "Layout and media steps".
 - `roc-native-windows/platform/SystemFacts.roc`, `roc-native-windows/platform/Environment.roc`, `roc-native-windows/docs/ui.adoc` (system facts on `Ui.window`).
 - https://developer.apple.com/documentation/appkit/nsworkspace/accessibilitydisplayoptionsdidchangenotification
 - https://developer.apple.com/documentation/appkit/nsworkspace/accessibilitydisplayshouldincreasecontrast

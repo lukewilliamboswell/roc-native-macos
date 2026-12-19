@@ -5,26 +5,30 @@ kind: feature
 size: M
 depends_on: ["Show a status item with a menu in the menu bar", "Split Host into the app's engine side and a WindowHost per window"]
 needs_roc_signals_release: no
-touches: [platform/Ui.roc, host/StatusItem.swift, host/Host.swift, host/Views.swift, host/Spec.swift, host/Dump.swift, host/interfaces.json, docs/ui.adoc, docs/specs.adoc, docs/architecture-views.adoc, models/status_items.qnt, host/tests/, cli/Spec.roc, scripts/src/Spec.roc, examples/stopwatch]
+touches: [platform/Ui.roc, host/elements/StatusItemKind.swift, host/app/Host.swift, host/window/Layout.swift, host/window/Keys.swift, host/driver/Spec.swift, host/driver/Dump.swift, host/interfaces.json, docs/ui.adoc, docs/specs.adoc, docs/architecture-views.adoc, docs/desktop.adoc, docs/search-config.tsv, models/status_items.qnt, host/tests/StatusItemsModelTests.swift, cli/Spec.roc, scripts/src/Spec.roc, examples/stopwatch]
 ---
 
-A status item can open a small panel of the app's own controls under the menu bar, for a readout with its controls or a short form, where a menu can hold only items. After "Show a status item with a menu in the menu bar" an item's content is a menu or a press handler, and every other element the app builds lands in its one window (`host/App.swift:23-39`).
+A status item can open an `NSPopover` holding arbitrary Roc controls below the menu bar, supporting live readouts, buttons, and forms where a menu only holds menu items. Today `StatusItemContent` supports only `Menu` and `Press`, and layout roots live solely in `WindowHost` (`host/window/WindowHost.swift`).
 
 ## Proposed API
 
-`StatusItemContent` gains a third tag:
+`StatusItemContent` in `platform/Ui.roc` adds a third tag:
 
 ```roc
-	## How a popover closes: `Transient` closes on a click anywhere
-	## else, `Sticky` stays until the item is clicked again.
+	## How a popover closes: `Transient` closes on a click outside the
+	## popover, `Sticky` stays open until the status item is clicked again.
 	PopoverDismissal : [Transient, Sticky]
 
-	## A popover's content sizes it, within these bounds, in points.
+	## Open-state event delivered to `PopoverProps.on_open_change`.
+	PopoverChange : [Opened, Closed]
+
+	## Popover sizing and dismissal behavior. `width` and `height` bound
+	## content layout in points (`Auto` sizes to content).
 	PopoverProps(ctx) := {
 		width : Length ?? Auto,
 		height : Length ?? Auto,
 		dismissal : PopoverDismissal ?? Transient,
-		on_open_change : [Ignore, Run(HandlerOf(ctx, [Opened, Closed]))] ?? Ignore,
+		on_open_change : [Ignore, Run(HandlerOf(ctx, PopoverChange))] ?? Ignore,
 	}
 
 	StatusItemContent(ctx) : [
@@ -41,62 +45,79 @@ Ui.status_item(
 )
 ```
 
-Windows has no popover on its tray; its closest thing is the app showing its window at the cursor. This is new, for a pattern macOS menu bar apps use often.
-
 ## Host work
 
-The popover's element is the `ui-status-item` node's one child. The host builds its views as it builds any subtree, but hosts them in an `NSPopover` whose `contentViewController` owns the subtree's root view. A click on the item's button calls `show(relativeTo:of:preferredEdge:)` against the button, and a second click closes it. `Transient` maps to `NSPopover.Behavior.transient` and `Sticky` to `applicationDefined`. The popover's delegate reports `Opened` and `Closed` as an event at the node. All of it is on the main thread.
+In `host/elements/StatusItemKind.swift` and `host/window/Layout.swift`, on `@MainActor`:
 
-Today the host lays out one tree and sizes one window to it (`docs/ui.adoc`, "The window"). A popover is a second root: its content is measured on its own and sets `contentSize`, within `width` and `height`. This is why the issue depends on "Split Host into the app's engine side and a WindowHost per window", which is where the host first lays out more than one root.
+The popover's child `Elem` mounts as the `ui-status-item` node's single child. `StatusItemEntry` holds an `NSPopover` and an `NSViewController` owning that subtree's root view. Its layout runs independently through the multi-root layout pipeline (`host/window/Layout.swift`), measuring the subtree within `width` and `height` (clamped between `80` points minimum width / `40` points minimum height and the active screen's `visibleFrame` bounds; non-positive, non-finite, or `max < min` sizes clamp safely with `max` raised to `min`).
 
-A node removed while its popover is open closes the popover first and reports nothing to the removed node. A reload closes every popover.
+When the popover is closed (`!popover.isShown`), dirty subtree updates record `needsLayout = true` without triggering off-screen AppKit constraint solves on every timer tick; layout runs right before `show(relativeTo:of:preferredEdge:)` opens the popover and on turns while open.
 
-Controls in a popover behave as in a window: their events are turns, and focus moves into the popover when it opens.
+Clicking the status item button toggles the popover cleanly while handling all four classic AppKit menu-bar popover pitfalls:
 
-`host/interfaces.json` gains the AppKit classes `NSPopover` and `NSViewController`. No new library. The bundle declares nothing and the user is asked nothing.
+1. **Notched/crowded menu bar guard**: Before calling `popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)`, verify `button.window != nil` (a status item clipped behind a MacBook notch or crowded menu bar has a `nil` button window, where `show(relativeTo:of:preferredEdge:)` throws or opens at a bogus screen origin).
+2. **Activation and cross-app `.transient` dismissal**: When opening outside spec mode (`!driven`), call `NSApp.activate()` so text inputs inside the popover can become key (especially in `.accessory` menu bar apps). For `Transient` (`NSPopover.Behavior.transient`), also install an `NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown])` while the popover is shown to call `popover.performClose(nil)` when the user clicks in another app, removing the monitor on `popoverDidClose`, unmount, `reload()`, and `teardownEffects` so it never leaks. `Sticky` maps to `.applicationDefined` with no global monitor.
+3. **Prevent re-click bounce on `mouseDown`/`mouseUp`**: Clicking the status item button while a `.transient` popover is open otherwise closes the popover on `mouseDown` and immediately re-opens it on `mouseUp`. Configure the status item button with `sendAction(on: [.leftMouseDown])` (or track the closing event number / `popoverShouldClose` suppression) so one click on the status item while open closes the popover without bouncing back open.
+4. **Key, focus, and edit routing for `_NSPopoverWindow`**: Register the popover's window (`popover.contentViewController?.view.window`, i.e. `_NSPopoverWindow`) in `Host`'s window/key routing on `popoverDidShow` (and unregister on `popoverDidClose`/unmount) so `Host.keyMonitor`, `Ui.shortcut`, `REF` focus, and `Ui.edit_command` treat controls inside the popover identically to a host window.
+
+`NSPopoverDelegate` (`popoverDidShow`, `popoverDidClose`) dispatches `Opened` / `Closed` via `TurnQueue.send` (queuing cleanly if a batch is applying). Controls inside the popover participate in keyboard focus, shortcuts, edit commands, and `TurnQueue` turns identically to a window.
+
+If a control inside the popover triggers a turn that unmounts the `ui-status-item` (or triggers `reload()` / `teardownEffects`), `StatusItemKind` marks `closingFromHost = true`, clears `popover.delegate = nil`, closes the popover, clears `contentViewController = nil`, and never dispatches `Closed` to the removed node (`invNoEventToRemovedNode`).
+
+`host/interfaces.json` adds AppKit `NSPopover` and `NSViewController` (with Apple doc provenance). No `Info.plist` key or entitlement is needed.
 
 ## Modelling
 
-Quint: this issue extends `models/status_items.qnt` with the popover.
+Quint: extends `models/status_items.qnt` with popover lifecycle and re-entrant unmount.
 
-- State added: for each item with a popover, whether it is open, and `reported`, the open changes sent to its node in order.
-- Actions added: `clickItem(item)`, `clickElsewhere` and `controlEvent(item)` for a control inside the popover. The existing `unmount`, `reload` and `teardown` can now run with a popover open.
-- Invariants: `reported` alternates `Opened` and `Closed` and starts with `Opened`; a `Transient` popover is closed after `clickElsewhere` and a `Sticky` one stays open; no control inside a popover delivers an event while the popover is closed; an `unmount` or `reload` with a popover open leaves none open and sends the removed node nothing.
-- Witness runs: `openCloseOpenTest`; `unmountWhileOpenTest`; `stickyStaysOpenTest`; `submitClosesTest`, a handler inside the popover removes the item and the popover closes once.
+- State added: per `Popover` status item, `popoverOpen` boolean and `reported` sequence of `[Opened, Closed]` events.
+- Actions added: `clickItem(item)`, `clickElsewhere`, `controlEvent(item)`; existing `unmount`, `reload`, and `teardown` also close any open popover.
+- Invariants: `invOpenedClosedAlternates` (`reported` starts with `Opened` and strictly alternates), `invTransientClosesOnClickElsewhere`, `invStickyIgnoresClickElsewhere`, `invNoControlEventWhenClosed`, `invNoEventToRemovedNode` (unmount or reload leaves no popover open and emits nothing to the removed node).
+- Witness runs: `openCloseOpenTest`, `unmountWhileOpenTest`, `stickyStaysOpenTest`, `submitClosesTest` (control inside popover unmounts the status item).
 
-`host/tests/StatusItemsModelTests.swift` gains the same actions and witnesses, over a recording popover.
+`host/tests/StatusItemsModelTests.swift` adds these actions and witnesses over a recording popover double. Replay-only: all popover delegate callbacks and turns run on `@MainActor`.
 
-The additions are replay only: every transition is on the main thread, where AppKit calls the popover's delegate.
-
-roc-star: none. The builder adds one content tag and four props with no logic, and `expect`s in `Ui.roc` cover the attribute words. Stopwatch's popover shows state its `logic/` already computes, so the example adds no pure function either.
+roc-star: none. `PopoverProps` adds four defaulted props and one content tag with zero branching logic; `expect`s in `platform/Ui.roc` cover attribute encoding.
 
 ## Tests
 
-`(click (status-item))` opens and closes the popover in a spec. Locators search an open popover's content as they search the window's, and a dump shows the content under its status item, with `open` or `closed`. `(click-away)` is a new step that stands for a click outside the popover.
+Spec steps and dump updates in `cli/{Spec,SpecRun}.roc`, `scripts/src/{Spec,SpecRun}.roc`, `host/driver/{Spec,Dump}.swift`:
 
-A spec in Stopwatch opens the popover, presses Start in it, advances the clock and expects the readout, then clicks away and expects it closed. A second spec stops the clock from the window while the popover is open, which unmounts the status item.
+- `(click (status-item))` toggles the popover; `(click-away)` simulates an external click (closing `Transient`, keeping `Sticky` open).
+- Locators resolve controls inside an open popover just like window controls.
+- `(expect-dump ...)` includes the status item's popover subtree with `open` or `closed`.
+
+Stopwatch specs open the popover, press Start, advance the spec clock, verify the readout updates, click away (`click-away`), and verify unmount while the popover is open from the window. Host unit tests also cover `button.window == nil` safe no-op, `.transient` global mouse monitor install/removal, re-click bounce suppression, and `_NSPopoverWindow` registration for `Host.keyMonitor`/`Ui.shortcut`/`REF` focus/`Ui.edit_command`.
 
 ## Documentation
 
-- `docs/ui.adoc`, "The menu bar" (reference): the third content tag and its props, that a popover is laid out on its own and sized by its content within `width` and `height`, what `Transient` and `Sticky` do, that its content is mounted with the status item and keeps its state while closed, and that a status item has a menu or a popover and never both.
-- `docs/desktop.adoc`, "Show state in the menu bar" (how-to): a part that replaces the item's menu with a popover of controls, with Stopwatch as the code.
-- `docs/specs.adoc`, "Steps" and "Dumps" (reference): `click-away`, and how a popover appears in a dump.
-- `docs/architecture-views.adoc`, "Layout" (explanation): the second root and how it is measured.
+- `docs/ui.adoc`, "The menu bar": document `Popover`, `PopoverProps`, `PopoverDismissal`, `PopoverChange`, layout bounds, mounted state retention while closed, and mutual exclusion with `Menu`.
+- `docs/desktop.adoc`, "Show state in the menu bar": add a section replacing the status menu with a popover of live controls using Stopwatch.
+- `docs/specs.adoc`, "Steps" and "Dumps": document `click-away` and popover dump output.
+- `docs/architecture-views.adoc`, "Layout": document multi-root popover measurement, closed-popover layout deferral, `closingFromHost` re-entrancy guard, `button.window != nil` guard, `NSApp.activate()` + `.transient` global click monitor, `.leftMouseDown` bounce prevention, and `_NSPopoverWindow` key/focus/edit registration.
+- `docs/search-config.tsv`: add `PopoverProps` / `PopoverDismissal`.
 
-Release notes: "`Ui.status_item` can show a popover of the app's own controls."
+Release notes: "`Ui.status_item` can show a `Popover` of native controls."
 
 ## Examples
 
-Stopwatch (`examples/stopwatch`) carries it. A click on its time in the menu bar opens a popover with the large readout, Start or Stop, Lap and Reset, and the last lap, so a person can run the clock without bringing the window forward. The popover replaces the status menu of "Show a status item with a menu in the menu bar", and Show Stopwatch and Quit move to a pull-down button at its foot.
+Stopwatch (`examples/stopwatch`) replaces its status menu with a popover showing the large readout, Start/Stop, Lap, Reset, last lap, and a pull-down button for Show Stopwatch and Quit. The readout reuses the exact same view function as the window over shared cells.
 
-A reader learns from the code that a popover's content is ordinary elements over the same cells as the window, with nothing copied: the readout in the popover and the one in the window are the same function called twice. Stopwatch's `README.md` needs no new line.
+## Decisions
 
-## Open questions
+- **Omit a programmatic `open` signal on `PopoverProps`**: Click toggling plus `Transient`/`Sticky` dismissal covers standard menu bar popovers without forcing the app to mirror AppKit's open/close state.
+- **Handle AppKit status-item popover quirks directly in `StatusItemKind`**: Guard `button.window != nil`, activate via `NSApp.activate()` + install/remove a global mouse monitor for cross-app `.transient` dismissal, toggle on `.leftMouseDown` (or event-number tracking) to prevent re-click bounce, and register `_NSPopoverWindow` with `Host` so shortcuts, focus, and edit commands work inside popovers.
 
-- Whether the app should be able to open and close the popover itself, with an `open` signal. I recommend adding it only when an app needs it: the click covers the usual case, and a signal makes the app keep state AppKit already keeps.
+## Acceptance Criteria
+
+- [ ] `platform/Ui.roc` exposes `PopoverDismissal`, `PopoverChange`, `PopoverProps`, and `StatusItemContent.Popover`.
+- [ ] `host/elements/StatusItemKind.swift`, `host/app/Host.swift`, `host/window/Keys.swift`, and `host/window/Layout.swift` host the popover subtree in `NSPopover` + `NSViewController`, guard `button.window != nil`, call `NSApp.activate()` on open (outside `driven` specs), install and remove an `NSEvent` global mouse monitor for `.transient` dismissal, prevent re-click bounce on `mouseDown`/`mouseUp`, register `_NSPopoverWindow` in `Host` key/focus/edit routing (`Host.keyMonitor`, `Ui.shortcut`, `REF` focus, `Ui.edit_command`), clamp layout sizes safely, skip off-screen layout passes while closed, dispatch `Opened`/`Closed` and control events through `TurnQueue.send`, and guard `unmount`/`reload`/`teardown` with `closingFromHost` so removed nodes receive no `Closed` event.
+- [ ] `host/interfaces.json` adds `NSPopover` and `NSViewController` with Apple doc provenance; `blueprint run build -- host --reproduce` passes.
+- [ ] `models/status_items.qnt` (all popover invariants and 4 witnesses) and `host/tests/StatusItemsModelTests.swift` pass in plain, ASan, and TSan runs.
+- [ ] `platform/Ui.roc` `expect`s and Stopwatch popover specs (`click`, `click-away`, unmount while open) pass.
+- [ ] `docs/ui.adoc`, `docs/desktop.adoc`, `docs/specs.adoc`, `docs/architecture-views.adoc`, and `docs/search-config.tsv` are updated; `blueprint run check` and `blueprint run docs` pass.
 
 ## References
 
-- Windows: none; `platform/Tray.roc` has a menu only.
 - https://developer.apple.com/documentation/appkit/nspopover
 - https://developer.apple.com/documentation/appkit/nsstatusitem/button

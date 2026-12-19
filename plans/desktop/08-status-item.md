@@ -3,27 +3,26 @@ title: Show a status item with a menu in the menu bar
 area: desktop
 kind: feature
 size: M
-depends_on: ["Declare an app's commands and menus with Ui.menu_bar", "Add Grants and refuse services an app did not declare", "Check host state machines with Quint models in the gate", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate"]
+depends_on: ["Declare an app's commands and menus with Ui.menu_bar", "Add Grants and refuse services an app did not declare", "Check host state machines with Quint models in the gate", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate", "Give each element kind one file for its view, attributes and events"]
 needs_roc_signals_release: no
-touches: [platform/Ui.roc, host/StatusItem.swift, host/Views.swift, host/Spec.swift, host/Dump.swift, host/interfaces.json, cli/Spec.roc, scripts/src/Spec.roc, docs/ui.adoc, docs/specs.adoc, docs/architecture-views.adoc, models/status_items.qnt, host/tests/, examples/stopwatch, docs/desktop.adoc, docs/index.adoc]
+touches: [platform/Ui.roc, platform/Grants.roc, platform/GrantHost.roc, host/app/Grants.swift, host/elements/StatusItemKind.swift, host/elements/StatusItemMenus.swift, host/driver/Spec.swift, host/driver/Dump.swift, host/interfaces.json, cli/Spec.roc, scripts/src/Spec.roc, docs/ui.adoc, docs/grants.adoc, docs/specs.adoc, docs/architecture-views.adoc, docs/desktop.adoc, docs/index.adoc, docs/search-config.tsv, models/status_items.qnt, host/tests/StatusItemsModelTests.swift, examples/stopwatch]
 ---
 
-An app can put an item in the right of the menu bar, with an icon or a short title that follows its state, and a menu that opens when it is clicked. Today the host makes one window and an application menu holding Reload and Quit, and nothing else (`host/App.swift:23-28`, `host/App.swift:130-139`), and an element the host does not know is a fatal error (`host/Views.swift:291-292`).
+An app can place an item in the right side of the macOS menu bar, showing a monochrome template icon and optional short title driven by signals, and either opening a menu or handling a click. Today the host builds only the main window and application menu (`host/app/App.swift`) and rejects unknown elements (`host/elements/`).
 
 ## Proposed API
 
 Added to `Ui`.
 
 ```roc
-	## What a status item draws: an SF Symbol, or an image from the
-	## app's `assets/` drawn as a template, so the menu bar tints it for
-	## light and dark.
+	## What a status item draws: an SF Symbol, or an image from `assets/`
+	## drawn as a template image so the menu bar tints it for light and dark.
 	StatusIcon : [Symbol(Str), Asset(Str)]
 
-	## A status item. `title` sits beside the icon and is usually empty.
-	## `tooltip` shows on hover and names the item to VoiceOver. `key`
-	## tells this item from the app's others, so macOS remembers where
-	## the user dragged each one.
+	## A status item. `title` sits beside the icon (kept short; menu bar
+	## space is bounded). `tooltip` shows on hover and names the item to
+	## VoiceOver. `key` (1 to 64 UTF-8 bytes, distinct among mounted status
+	## items) lets macOS remember the item's user-dragged position.
 	StatusItemProps(ctx) := {
 		icon : Signal(ctx, StatusIcon),
 		title : Signal(ctx, Str) ?? Engine.const(""),
@@ -32,15 +31,22 @@ Added to `Ui`.
 	}
 
 	## What a click on the item does: open a menu of these items, or
-	## run a handler.
+	## run a press handler.
 	StatusItemContent(ctx) : [
 		Menu(List(Elem(ctx))),
 		Press(HandlerOf(ctx, Engine.Click)),
 	]
 
 	## An item in the menu bar for as long as this element is mounted.
-	## It takes no room in the window. Requires `Grants.status_item`.
+	## Takes no space in the window. Requires `Grants.status_item`.
 	status_item : StatusItemProps(ctx), StatusItemContent(ctx) -> Elem(ctx)
+```
+
+In `platform/Grants.roc`:
+
+```roc
+	## Allow mounting `Ui.status_item` entries in the macOS menu bar.
+	status_item : Grant
 ```
 
 ```roc
@@ -54,76 +60,88 @@ Ui.status_item(
 )
 ```
 
-The menu's items are the elements "Declare an app's commands and menus with Ui.menu_bar" defines: `Ui.menu_action`, `Ui.menu_toggle`, a nested `Ui.menu` and `Ui.menu_separator`. A status item's menu is built from the same items as the menu bar's, and one `Ui.Command` value can sit in both.
+Menu items reuse the builders from "Declare an app's commands and menus with Ui.menu_bar" (`Ui.menu_action`, `Ui.menu_toggle`, nested `Ui.menu`, `Ui.menu_separator`), so one `Ui.Command` value can drive a window button, the menu bar, and a status item menu.
 
-Windows attaches the tray to the window (`tray: Tray({ … })` on `Ui.window`) and reports four pointer events, leaving the app to open the menu. Here the item is an element of its own and the click is not reported when there is a menu. A status item belongs to the app, and on macOS a click on it opens its menu: AppKit does that itself once the item has one. The content is one tag, so an item cannot have both a menu and a press handler, which AppKit would not honour anyway.
-
-Windows' `icon: AppIcon` is dropped. A full-colour app icon is the wrong thing in the macOS menu bar, which draws monochrome template images.
+Unlike Windows (`tray: Tray({ ... })` on `Ui.window`), a macOS status item belongs to the app as an element of its own (`Ui.status_item`), `Menu` opens natively through AppKit without reporting separate pointer clicks, and `AppIcon` is omitted because macOS menu bar items draw monochrome template images rather than full-colour app icons.
 
 ## Host work
 
-The element is `ui-status-item`. In the view tree it is a hidden `NSView` that takes no room, as `ui-shortcut` is (`host/Views.swift:262-265`). Beside it a new `host/StatusItem.swift` holds an `NSStatusItem` from `NSStatusBar.system.statusItem(withLength:)` with variable length, for as long as the node lives; the status bar does not retain the item, so the node must. Removing the node calls `removeStatusItem`, after `cancelTracking()` on its menu when that menu is open. Teardown and reload remove every item. Which node owns which item is kept in a value type, `StatusItems`, with the status bar behind a protocol, so a host test can drive it. Two mounted items with the same `key` stop the app with an error naming the key.
+`StatusItemKind` (`host/elements/StatusItemKind.swift`, `@MainActor`, conforming to `ElementKind` for `"ui-status-item"`) manages viewless status-item nodes (`make(_ n: Node) -> NSView?` returns `nil`, taking zero layout room).
 
-Attributes set the item's `button`: `symbol` or `asset` for the image, with `isTemplate` set, then `title` and `tooltip`. `key` becomes `autosaveName`. An asset name that is not in `assets/` stops the app with an error naming it, as `asset_image` does.
+At mount (`make`), `StatusItemKind`:
 
-With `Menu`, the element's children are the menu bar issue's item elements, and the host builds an `NSMenu` from them with that issue's code (`host/Menus.swift`) and assigns it to `statusItem.menu`. An item's handler runs as a turn on the main thread, like any click. With `Press`, the button's target and action deliver a `click` event at the node.
+- Checks `Grants.has(.statusItem)`, calling `fatal("Ui.status_item requires Grants.status_item in grants")` if missing (matching `Grants.files` on `ui-file-button`).
+- Validates `key` is 1..64 UTF-8 bytes without control characters or newlines and is not already mounted by another live `ui-status-item` node (calling `fatal` naming the duplicate or invalid key).
+- Requests an `NSStatusItem` via `StatusItems` (a value/coordinator layer behind a `StatusBar` protocol so `host/tests/StatusItemsModelTests.swift` runs without touching the live menu bar) calling `NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)` and retaining the `NSStatusItem` on the entry for the node's lifetime.
 
-Everything runs on the main thread. `host/interfaces.json` gains the AppKit class `NSStatusBar`, and `NSStatusItem` if the audit names it. No new library.
+Attribute updates apply on `@MainActor`:
 
-The bundle declares nothing and the user is asked nothing. The user can hold Command and drag the item to reorder it.
+- `icon`: `symbol:<name>` loads `NSImage(systemSymbolName:accessibilityDescription:)` with `isTemplate = true` (calling `fatal("unknown status item symbol \(name)")` if `nil`); `asset:<name>` loads from `assets/` with `isTemplate = true` (calling `fatal` naming the missing asset, matching `Picture`).
+- `title`: normalizes `\r` and `\n` to spaces and caps display text at 128 UTF-8 bytes (truncating cleanly at a scalar boundary if exceeded) before assigning `button.title`.
+- `tooltip`: sets `button.toolTip` and VoiceOver accessibility label.
+- `key`: sets `statusItem.autosaveName = key`.
 
-Closing the window still quits the app (`host/App.swift:65`), which removes the item. Keeping the app and its item alive with the window off screen is "Hide a window without closing it, and show it again", and an app with no Dock icon is "Build menu bar apps that have no Dock icon".
+With `Menu`, child elements build an `NSMenu` using `StatusItemMenus.swift` (sharing the menu-item builder helpers from `host/app/Menus.swift`) and assign `statusItem.menu`. With `Press`, `statusItem.menu` is `nil` and the button's `target`/`action` dispatch a `"click"` turn on `@MainActor` through `TurnQueue.send` (looking up the `Node` via `StatusItems` rather than `byView`, since `make` returns `nil`).
+
+Because AppKit runs a nested tracking loop while an `NSMenu` is open—and `TurnQueue` can still run turns from timers or async answers during tracking—removing a `ui-status-item` node must first call `menu.cancelTracking()`, clear `statusItem.menu = nil` and button `target`/`action`, and call `NSStatusBar.system.removeStatusItem(item)` so no late AppKit event targets a removed node. `teardownEffects` and `AppDelegate.reload()` call `StatusItems.removeAll()`.
+
+`host/interfaces.json` adds AppKit `NSStatusBar` (and `NSStatusItem` / `NSStatusBarButton` if named by `nm -u` audit) with Apple doc provenance. No `Info.plist` key or entitlement is needed.
 
 ## Modelling
 
-Quint: `models/status_items.qnt` covers the items in the menu bar against the nodes that own them. A menu stays open while turns run, because an effect's answer hops to the main queue and that queue is served during menu tracking, so a turn can remove a node whose menu the user is looking at.
+Quint: `models/status_items.qnt` models `ui-status-item` ownership, menu tracking, and `TurnQueue` re-entrancy.
 
-- State: `nodes`, the mounted `ui-status-item` nodes with their keys; `items`, the system's items with the node each belongs to; `tracking`, the item whose menu is open, or none; `generation`, the engine's; `events`, each choice or press with the node and generation it went to.
-- Actions, named as `StatusItems`' transitions are: `mount(node, key)`, `unmount(node)`, `openMenu(item)`, `choose(item, entry)`, `closeMenu`, `press(item)`, `reload` and `teardown`.
-- Invariants: every item has exactly one mounted node and every mounted node one item, so nothing is left in the menu bar; no two items share a key; a choice or press is delivered only to a node mounted in the current generation; the open menu's item always exists; after `teardown` there are no items.
-- Witness runs: `unmountWhileMenuOpenTest`, the menu closes and the later choice delivers nothing; `reloadWhileMenuOpenTest`; `duplicateKeyTest`, the second mount is refused; `remountSameKeyTest`, an item removed and mounted again under its key is one item.
+- State: `nodes` (mounted `ui-status-item` nodes with keys), `items` (active `NSStatusItem` entries mapped to nodes), `tracking` (optional item whose menu is open), `generation`, `events` (dispatched menu choices or presses with node and generation).
+- Actions matching `StatusItems` transitions: `mount(node, key)`, `unmount(node)`, `openMenu(item)`, `choose(item, entry)`, `closeMenu`, `press(item)`, `reload`, `teardown`.
+- Invariants: `invBijectionNodesAndItems` (1:1 correspondence while mounted), `invUniqueKeys`, `invEventsOnlyToLiveNodeInCurrentGen`, `invOpenMenuItemExists`, `invTeardownRemovesAllItems`.
+- Witness runs: `unmountWhileMenuOpenTest` (menu tracking cancels and late choice delivers nothing), `reloadWhileMenuOpenTest`, `duplicateKeyTest`, `remountSameKeyTest`.
 
-`host/tests/StatusItemsModelTests.swift` replays traces the model generates, restates the witness runs as cases of the same name, and runs a seeded walk, over a recording status bar.
+`host/tests/StatusItemsModelTests.swift` replays Quint-generated traces, restates the witnesses, and runs a seeded walk over a recording `StatusBar` double. Replay-only: all menu tracking and turns run on `@MainActor`.
 
-The model is replay only: every transition is on the main thread. AppKit tracks a menu and sends its actions there, and a turn that runs while a menu is open runs there too.
-
-roc-star: none for the platform. `Ui.status_item` maps four props to attributes and has no logic whose answer or cost depends on its input; `expect`s in `Ui.roc` cover the attribute words. The item's title is pure text, so Stopwatch's `Clock`, which "Polish stopwatch into a stopwatch and a timer" adds to `logic/`, gains `Clock.short`. `examples/stopwatch/tests/star/correctness.roc` gains: `Clock.short` of any elapsed time is at most 8 bytes, parses back to that time rounded down to the second, and never shortens as time grows by a second. It adds no workload: the text has a fixed bound.
+roc-star: none for `platform/Ui.roc` (`status_item` maps four props to element attributes; `expect`s in `platform/Ui.roc` cover attribute serialization). Stopwatch's `logic/Clock.roc` adds `Clock.short`, and `examples/stopwatch/tests/star/correctness.roc` verifies that `Clock.short` is at most 8 bytes for any duration, parses back to the elapsed seconds, and is monotonic (fixed <= 8 byte output, no `perf.roc` workload needed).
 
 ## Tests
 
-A spec really creates the item, since a status item needs no permission, and drives it without the pointer.
+Spec steps and locators in `cli/{Spec,SpecRun}.roc`, `scripts/src/{Spec,SpecRun}.roc`, `host/driver/Spec.swift`, and `host/driver/Dump.swift`:
 
-- `(status-item)` is a new locator, or `(status-item "key")` when there are several. `(expect-text (status-item) "0:42")` checks its title, and `(click (status-item))` runs a `Press` handler.
-- `(menu (status-item) "Lap")` chooses an item of its menu: the menu bar issue's `menu` step, with the status item as the root of the path.
-- A dump lists each status item after the window, with its symbol or asset, title, tooltip and menu.
+- `(status-item)` or `(status-item "key")` locates a status item; `(expect-text (status-item) "0:42")` checks its title; `(click (status-item))` triggers a `Press` handler.
+- `(menu (status-item) "Lap")` chooses an item from its menu.
+- `(expect-dump ...)` lists each status item after windows with its icon, title, tooltip, and menu.
 
-A spec in Stopwatch starts the watch from the status menu, advances the clock and expects the title, and takes a lap from the menu. A second spec unmounts the item while its menu is open.
+Stopwatch specs cover starting the timer from the status menu, advancing the clock and verifying the status title, taking a lap from the menu, and unmounting the status item while its menu is open. `tests/apps/grants` checks that mounting `Ui.status_item` without `Grants.status_item` fails with a one-sentence fatal error.
 
 ## Documentation
 
-`docs/desktop.adoc` is the "Work with the desktop" how-to chapter this area adds. The first of its issues to land creates it and includes it in `docs/index.adoc` at its row in the chapter map.
+- `docs/ui.adoc`, "Builders" and "The menu bar" (reference): document `Ui.status_item`, `StatusItemProps`, `StatusItemContent`, `StatusIcon` (template tinting), lifecycle tied to mount, unique `key` requirement, and `Grants.status_item`.
+- `docs/desktop.adoc`, "Show state in the menu bar" (how-to): wire a signal-driven title and shared `Ui.Command` menu items using Stopwatch, noting why menu bar titles should stay compact.
+- `docs/grants.adoc`: add `Grants.status_item`.
+- `docs/specs.adoc`, "Locators", "Steps", and "Dumps": document `(status-item)`, `(menu (status-item) ...)`, and dump format.
+- `docs/architecture-views.adoc`, "The vocabulary on the wire": document `StatusItemKind`, attributes, events, `NSStatusItem` ownership, and menu-tracking cancellation.
+- `docs/search-config.tsv`: add `Ui.status_item` and `Grants.status_item`.
 
-- `docs/ui.adoc`, "Builders" (reference): `status_item` in the table. A new section, "The menu bar", after "The window" (reference): the props, the two content tags, that the icon is a template image the menu bar tints, that the item lives exactly as long as its element is mounted, and that `key` must be distinct.
-- `docs/desktop.adoc`, "Show state in the menu bar" (how-to): add an item whose title follows a signal and whose menu reuses the window's commands, with Stopwatch as the code. It walks through starting the watch, switching to another app and taking a lap from the menu bar, and says to keep the title short because the menu bar drops items when it runs out of room.
-- `docs/specs.adoc`, "Locators" and "Steps" (reference): the locator and the `menu` step's new root.
-- `docs/architecture-views.adoc`, "The vocabulary on the wire" (explanation): the element, its attributes and its events, and who owns the `NSStatusItem`.
-
-Release notes: "`Ui.status_item` puts an item with a menu in the menu bar, behind `Grants.status_item`."
+Release notes: "`Ui.status_item` puts an item with a menu or press handler in the menu bar behind `Grants.status_item`."
 
 ## Examples
 
-Stopwatch (`examples/stopwatch`) carries it. While a clock runs, its time shows in the menu bar beside a stopwatch symbol, so a person timing a task can work in another app and still see it. The item's menu has Start or Stop, Lap and Reset, the same `Ui.Command` values the window's buttons use.
+Stopwatch (`examples/stopwatch`) shows elapsed time beside a `stopwatch` SF Symbol in the menu bar, reusing the same `Ui.Command` values (`Start`/`Stop`, `Lap`, `Reset`) used by its window controls. Comments show how to omit the title for an icon-only item. Stopwatch's `README.md` adds a link to the how-to.
 
-A reader learns from the code how one command value serves a button, a menu bar item and a status menu, and how a status item's title is a signal like any other text. Comments say what to change for an icon with no title. Stopwatch's `README.md` gains one line that links to the how-to. Stopwatch's `logic/Clock` comes from "Polish stopwatch into a stopwatch and a timer", and whichever of the two issues lands second adds the item.
+## Decisions
 
-## Open questions
+- **Omit click reporting when `StatusItemContent` is `Menu(...)`**: AppKit opens an assigned `NSMenu` directly on mouse-down before an application handler runs; apps needing click-only behavior use `Press(...)`.
+- **Keep `Grants.status_item`**: Requiring `Grants.status_item` keeps capability declarations explicit in `grants` and consistent with `Grants.tray` on Windows.
 
-- Whether a click with a menu should also be reported, as Windows reports `Click` and `ContextMenu`. I recommend no: AppKit opens the menu before any handler could run, and an app that wants to act on a click uses `Press`.
-- Whether the grant is needed. macOS asks the user nothing for a status item. I recommend keeping `Grants.status_item` for parity with `Grants.tray`; the decision belongs to "Add Grants and refuse services an app did not declare".
+## Acceptance Criteria
+
+- [ ] `platform/Ui.roc` and `platform/Grants.roc` expose `StatusIcon`, `StatusItemProps`, `StatusItemContent`, `status_item`, and `Grants.status_item`.
+- [ ] `host/elements/StatusItemKind.swift` and `host/elements/StatusItemMenus.swift` implement `ElementKind` for `"ui-status-item"`, enforce `Grants.has(.statusItem)` and unique `key` (1..64 bytes), cap `title` at 128 UTF-8 bytes, stop via `fatal` on missing assets or unknown SF Symbols, retain/remove `NSStatusItem` on mount/unmount/reload/teardown, cancel open menu tracking before removal, and dispatch `Press` / menu selections through `TurnQueue.send`.
+- [ ] `host/interfaces.json` adds `NSStatusBar` (and any `nm -u`-reported status-item symbols) with Apple doc provenance; `blueprint run build -- host --reproduce` passes.
+- [ ] `models/status_items.qnt` (all 5 invariants and 4 witnesses) and `host/tests/StatusItemsModelTests.swift` pass in plain, ASan, and TSan runs.
+- [ ] `platform/Ui.roc` `expect`s, `examples/stopwatch/tests/star/correctness.roc`, Stopwatch specs, and missing-grant fatal check pass.
+- [ ] `docs/ui.adoc`, `docs/desktop.adoc`, `docs/grants.adoc`, `docs/specs.adoc`, `docs/architecture-views.adoc`, and `docs/search-config.tsv` are updated; `blueprint run check` and `blueprint run docs` pass.
 
 ## References
 
-- Windows: `platform/Tray.roc`, `host/src/tray.rs`, `host/crates/host-desktop/src/tray_replay.rs`, `docs/guide-desktop-integration.adoc` ("System tray icon and menu").
+- Windows precedent: `roc-native-windows/platform/Tray.roc`, `roc-native-windows/host/src/tray.rs`, `roc-native-windows/host/crates/host-desktop/src/tray_replay.rs`.
 - https://developer.apple.com/documentation/appkit/nsstatusitem
-- https://developer.apple.com/documentation/appkit/nsstatusbar/statusitem(withlength:) for the retention rule.
+- https://developer.apple.com/documentation/appkit/nsstatusbar/statusitem(withlength:)
 - https://developer.apple.com/documentation/appkit/nsstatusitem/autosavename-swift.property

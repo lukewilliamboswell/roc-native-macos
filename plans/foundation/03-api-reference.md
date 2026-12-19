@@ -33,7 +33,7 @@ The Swift host does not change. The work is one Blueprint task, one search file 
    term	api	Ui.button	Ui/#Ui.button	push button action press click
    ```
 
-   The four chapter pages exist on the published site under those names.
+   The four chapter pages exist on the published site under those names (and when M1 #16 "Organise the manual into one chapter per purpose and check it in the gate" deletes `docs/apps.adoc` and splits the manual, #16 updates these `document` rows to the split `.html`/`.adoc` chapter paths).
 3. In `docs.yml`, run `blueprint run docs-api` after `blueprint run docs`, so the reference is uploaded in the same Pages artifact under `api/`. The build job already runs on `macos-15`, where the `dev` environment can be realised.
 4. Link the reference from `docs/index.adoc` and from the README's getting-started section.
 
@@ -45,14 +45,16 @@ roc-star: no suite, because the issue adds no Roc logic. `docs/search-config.tsv
 
 ## Tests
 
-`docs.yml` runs on every pull request, so a change to `platform/Ui.roc` that breaks `roc docs` fails review there. The check gate does not need a new stage. The step's only network use is fetching the engine package, which every build already does.
+`docs.yml` runs on every pull request, so a change to `platform/Ui.roc` or `docs/search-config.tsv` that breaks `roc docs` fails review there. Verify the generated `.docs-out/site/api/index.html` and module pages exist locally via `blueprint run docs-api`, and verify every `term` row anchor resolves in the generated HTML. The check gate does not need a new stage. The step's only network use is fetching the engine package, which every build already does.
 
 ## Documentation
 
+Note: pre-M1 #16 sections in `docs/contributing.adoc` ("Blueprint tasks") move to `docs/conventions.adoc` in M1 #16 (`11-organise-the-manual.md`, governed by `plans/README.md`).
+
 - `docs/index.adoc`: a link to the reference in the opening paragraph, beside the links to the chapters (lines 13-17). The generated pages are reference, organised like the modules.
-- `docs/conventions.adoc`, "Blueprint tasks", reference: a row for `docs-api`, and a sentence saying that a new exposed module or a renamed entry needs its `term` rows revisited.
+- `docs/contributing.adoc` (post-#16: `docs/conventions.adoc`), "Blueprint tasks", reference: a row for `docs-api`, and a sentence saying that a new exposed module or a renamed entry needs its `term` rows revisited.
 - `README.md`: the getting-started section links the reference.
-- `docs/ui.adoc` stays the reference for behaviour, defaults and limits, and links to the generated entry for each builder's exact type. The reference is generated from doc comments, so a doc comment in `platform/Ui.roc` that only repeats the type gains a sentence on what the control does.
+- `docs/ui.adoc` stays the reference for behaviour, defaults and limits, and links to the generated entry for each builder's exact type. The reference is generated from doc comments, so any doc comment in `platform/Ui.roc` that only repeats the type gains a concrete behavior/contract sentence (units, defaults, and bounds) without leaking internal wire/host terms.
 
 Release note: "The API reference is published with search at `/api/`."
 
@@ -60,10 +62,18 @@ Release note: "The API reference is published with search at `/api/`."
 
 No home among the nine apps and no fixture: no app's code changes. An app's `README.md` stays a front door and links to its manual chapter; the manual links to the reference entries by the anchors above.
 
-## Open questions
+## Decisions
 
-- Which entries get `term` rows first? I recommend one row per `Ui` builder and one per effect in `Engine`, `Files` and `Worker`, then adding rows when a search someone tried found nothing.
-- Versioned references per release? roc-automation 0.14.0 has `actions/restore-release-docs` for that. I recommend publishing `main` only for now, since the manual does the same.
+- **Seed `term` rows for every `Ui` builder and primary effect**: Populate `docs/search-config.tsv` with one `term` row per `Ui` builder and one per effect in `Engine`, `Files`, and `Worker`, expanding synonyms as missing search terms appear.
+- **Publish `main` only without per-release versioned snapshots**: Deploy `/api/` from `main` alongside the manual rather than using `actions/restore-release-docs`, keeping docs deployment unified until versioned manual snapshots are adopted.
+
+## Acceptance Criteria
+
+- [ ] `Blueprint.roc` defines `Task("docs-api", [Use("dev"), Run(["roc", "docs", "--output=.docs-out/site/api", "--search-config=docs/search-config.tsv", "platform/main.roc"])])`.
+- [ ] `docs/search-config.tsv` contains valid tab-delimited `document` rows matching current manual pages and `term` rows for every `Ui` builder and `Engine`/`Files`/`Worker` effect, each pointing to an existing `#Module.symbol` anchor.
+- [ ] `.github/workflows/docs.yml` runs `blueprint run docs-api` after `blueprint run docs` so `/api/` publishes in the GitHub Pages artifact.
+- [ ] `docs/index.adoc`, `README.md`, `docs/ui.adoc`, `docs/contributing.adoc` (post-#16: `docs/conventions.adoc`), and `platform/Ui.roc` doc comments are updated cleanly.
+- [ ] `blueprint run docs` and `blueprint run docs-api` succeed locally on macOS with zero `roc docs` errors.
 
 ## References
 

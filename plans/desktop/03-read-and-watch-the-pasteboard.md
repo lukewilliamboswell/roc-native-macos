@@ -5,12 +5,12 @@ kind: feature
 size: M
 depends_on: ["Copy text, HTML, images and files to the pasteboard", "Add Grants and refuse services an app did not declare", "Check host state machines with Quint models in the gate", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate", "Record the platform's wire numbers in one chapter of the manual"]
 needs_roc_signals_release: no
-touches: [platform/Clipboard.roc, host/Pasteboard.swift, host/Files.swift, host/Simulated.swift, host/Spec.swift, host/interfaces.json, cli/Spec.roc, scripts/src/Spec.roc, docs/ui.adoc, docs/specs.adoc, docs/wire-numbers.adoc, docs/architecture.adoc, models/pasteboard_watch.qnt, host/tests/, tests/star/clipboard/, docs/desktop.adoc, docs/index.adoc, docs/architecture-services.adoc, examples/checksum, tests/apps/files]
+touches: [platform/Clipboard.roc, platform/Grants.roc, platform/GrantHost.roc, host/app/Grants.swift, host/effects/Pasteboard.swift, host/effects/Files.swift, host/driver/Simulated.swift, host/driver/Spec.swift, host/interfaces.json, cli/Spec.roc, scripts/src/Spec.roc, docs/services.adoc, docs/ui.adoc, docs/specs.adoc, docs/wire-numbers.adoc, docs/architecture-services.adoc, docs/grants.adoc, docs/search-config.tsv, models/pasteboard_watch.qnt, host/tests/PasteboardWatchModelTests.swift, tests/star/clipboard/, docs/desktop.adoc, docs/index.adoc, examples/checksum, tests/apps/files]
 ---
 
-An app can read text, an image or files from the general pasteboard, and follow what kinds of content arrive on it, which is what a "Paste image" button needs, or an app that offers to use what the user just copied. Today the host reads a pasteboard only for a drag (`host/Files.swift:458`), and the manual lists pasted files as not built (`docs/ui.adoc:649`, `docs/architecture.adoc:884`).
+An app can read text, an image, or files from the general pasteboard, and subscribe to content types arriving on it, which supports a "Paste image" button or offering a "Check Copied Text" action when text arrives on the pasteboard. Today the host reads a pasteboard only during drag-and-drop (`host/effects/Files.swift`, `DropZoneView`), and the manual lists pasted files as unimplemented (`docs/ui.adoc`, `docs/architecture-services.adoc`).
 
-This is the app reading the pasteboard on its own initiative. Command-V in a text field is AppKit's, and a Paste menu command belongs with the Edit menu.
+This covers programmatic pasteboard reads initiated by the app. Command-V in a text field stays AppKit's responder action, and a Paste menu command belongs with the Edit menu.
 
 ## Proposed API
 
@@ -18,32 +18,48 @@ Added to `Clipboard`. Every function requires `Grants.clipboard_read`.
 
 ```roc
 	## A kind of content the pasteboard offers.
-	Format : [PlainText, Html, Image, Files, Other(Str)]
+	Format := [PlainText, Html, Image, Files, Other(Str)].{
+		is_eq : _
+		to_hash : _
+	}
+
+	## Who placed the latest pasteboard contents.
+	WrittenBy : [ThisApp, AnotherApp]
 
 	## One change of the pasteboard: the system's change count, the
-	## kinds of content now on it, and whether this app's own copy put
-	## it there. It carries no content.
-	Change : { count : U64, formats : List(Format), written_by : [ThisApp, AnotherApp] }
+	## kinds of content now on it (at most 32), and whether this app's
+	## own copy put it there. Carries no content.
+	Change : { count : U64, formats : List(Format), written_by : WrittenBy }
 
-	## `Denied` means the user has turned pasteboard access off for this
-	## app in System Settings, or declined the system's alert. `Empty`
-	## means the pasteboard holds nothing of the kind asked for.
-	ReadError : [NotGranted, Denied, Empty, TooLarge, Refused]
+	## `Denied` means the user denied pasteboard access in System Settings
+	## or the system's pasteboard alert. `Empty` means nothing of the
+	## requested kind is on the pasteboard.
+	ReadError : [NotGranted, Denied, Empty, TooLarge, InvalidUtf8, Refused]
 
-	## The pasteboard's plain text, at most 1 MiB.
+	## Error for `read_image`, adding `InvalidImage` when image data
+	## cannot be decoded or re-encoded as PNG.
+	ReadImageError : [NotGranted, Denied, Empty, TooLarge, InvalidImage, Refused]
+
+	## The pasteboard's plain text, at most 1 MiB (1,048,576 UTF-8 bytes).
 	read_text : () -> Engine.Ask(Str, ReadError)
 
 	## The pasteboard's image as a PNG file, at most 32 MiB encoded.
-	read_image : () -> Engine.Ask(Engine.File, [NotGranted, Denied, Empty, TooLarge, InvalidImage, Refused])
+	read_image : () -> Engine.Ask(Engine.File, ReadImageError)
 
-	## The files on the pasteboard, as handles. `refused` counts those
-	## past the app's handle limit.
+	## Regular files on the pasteboard as handles. `refused` counts files
+	## past the app's free handle slots.
 	read_files : () -> Engine.Ask(Engine.Received, ReadError)
 
-	## Every change of the pasteboard while the site that asked is
-	## mounted. Content marked concealed or transient by the app that
-	## wrote it is never reported.
+	## Every pasteboard change while the asking site is mounted. Changes
+	## marked concealed or transient by the writing app are skipped.
 	watch_changes : () -> Engine.Ask(Change, [NotGranted, Refused])
+```
+
+In `platform/Grants.roc`:
+
+```roc
+	## Allow reading the general pasteboard and watching its change count.
+	clipboard_read : Grant
 ```
 
 ```roc
@@ -57,95 +73,109 @@ Engine.watch(
 )
 ```
 
-The shape is Windows', with these changes.
+The shape adapts Windows' `Clipboard` API to macOS:
 
-`Summary` becomes `Change`, and its `sequence : U32` becomes `count : U64`, which is `NSPasteboard.changeCount`. `owner_app` becomes `written_by`. macOS does not say which app wrote the pasteboard, but the host knows its own writes, so a history app can skip its own copies. Windows' clipboard history does that by comparing the next text it sees with the text it copied (`History.suppress_next_text`).
-
-`read_image` answers an `Engine.File` holding PNG where Windows answers a `Ui.Raster`. This platform has no raster type, and a file handle is how it already hands an app bytes it should not hold in the page.
-
-`read_files` is new, for the same reason `copy_files` is.
-
-`Denied` is new. macOS 15.4 added `NSPasteboard.accessBehavior`, which says whether the system asks the user, always allows or always denies this app's own reads of the general pasteboard. Apple's documentation describes the alert and the per-app setting; I could not confirm which macOS releases show the alert by default, so the host treats it as something that may or may not appear.
-
-The functions take no arguments, as the style guide asks; Windows' take `{}`.
+- `Summary` becomes `Change`, `sequence : U32` becomes `count : U64` (`NSPasteboard.changeCount`), and `owner_app` becomes `written_by : [ThisApp, AnotherApp]`. macOS does not reveal the external owner app, so the host compares `changeCount` against `lastOwnCount` from its own writes.
+- `read_image` returns an `Engine.File` holding PNG bytes instead of a `Ui.Raster`, matching how this platform passes large byte payloads out of the page.
+- `read_files` complements `copy_files` for file URLs on the pasteboard.
+- `Denied` handles `NSPasteboard.accessBehavior` (added in macOS 15.4). Because the platform deployment target is macOS 15.0, the host guards the property with `#available(macOS 15.4, *)`, treating macOS 15.0–15.3 as allowed unless a read itself returns empty while the type is present.
+- Zero-argument functions take `()`, never `{}`.
 
 ## Host work
 
-All of it runs on the main thread in `host/Pasteboard.swift`.
+All pasteboard access runs on `@MainActor` in `host/effects/Pasteboard.swift`, gated by `Authority.grant(.clipboardRead, denied: .answer([253]))` in `ServiceTable`.
 
-A read first checks `accessBehavior`: `alwaysDeny` answers `Denied` without touching the pasteboard. Otherwise it reads `string(forType: .string)`, or the first of `.png` and `.tiff` re-encoded as PNG with `NSBitmapImageRep`, or `readObjects(forClasses: [NSURL.self])` filtered to file URLs. A read under `ask` may show the system's alert; if the read then returns nothing while `types` says the content is there, the answer is `Denied`. An image is written to a temporary file and minted as a file handle, as a worker's built file is (`host/Workers.swift:270`), and removed when the handle is released. Files go through the same entry and minting path a drop uses (`host/Files.swift:237-262`).
+The four `SERVICE_FX` (`32`) kinds and `Host.answer` tags (`terminal = 1` for reads, `terminal = 0` for `watch_changes`):
 
-macOS has no notification for pasteboard changes, so `watch_changes` polls. While at least one subscription is open, a main-thread `Timer` compares `changeCount` every 250 ms and, when it moved, sends one `Change` built from `types` alone, which reads no content. `written_by` is `ThisApp` when the count equals the one the host recorded after its own last write, and `AnotherApp` otherwise. A subscription reports changes from the moment it opens: the first comparison is against the count at that moment. A change whose types include `org.nspasteboard.ConcealedType` or `org.nspasteboard.TransientType` is skipped; those are the markers password managers set, and they stand in for the privacy formats Windows' watcher honours. The timer stops when the last subscription is cancelled.
+| Function | `kind` (`UInt16`) | Success answer tag & body | Error tag |
+|---|---|---|---|
+| `read_text` | `262` | `268`: `text:str` | `271` (`reason:u8`) |
+| `read_image` | `263` | `269`: `0` bytes + 1 file handle | `271` (`reason:u8`) |
+| `watch_changes` | `264` | `270`: `count:u64 written_by:u8 nformats:u32 (kind:u8 [other:str])*` | None |
+| `read_files` | `265` | `272`: `refused:u32` + file handles + records | `271` (`reason:u8`) |
 
-The comparison lives in a small value type, `PasteboardWatch`, that takes the count and the types as inputs and holds no AppKit object, so a host test can drive it.
+Error `reason:u8` codes on tag `271`: `1` `Denied`, `2` `Empty`, `3` `TooLarge`, `4` `InvalidImage`, `5` `InvalidUtf8`.
 
-The requests are service requests with Windows' kinds 262 to 264 and answer tags 268 to 271 where the payload is the same; `read_files` takes a new kind, and `Change` gains a byte for `written_by` where Windows writes the owner's name. All are recorded in the allocations chapter. An image or file answer carries its handles in the frame's handle list.
+Reads check `accessBehavior` first under `#available(macOS 15.4, *)`: `.alwaysDeny` answers `Denied` immediately without touching pasteboard data. Otherwise:
 
-`host/interfaces.json` needs no new class beyond `NSPasteboard`. No new library.
+`read_text` checks `.string` in `pasteboard.types` and answers `Empty` if missing. It reads `string(forType: .string)`, answering `Denied` if `nil` while `.string` is in `types` (indicating the user declined the system prompt). UTF-8 bytes exceeding `1_048_576` answer `TooLarge`, and `Clipboard.roc` validates UTF-8 via `Str.from_utf8` (`InvalidUtf8`).
 
-Nothing is declared in the bundle. The user may be asked by the system's own pasteboard alert, which the app cannot word or suppress.
+`read_image` checks `.png` or `.tiff` in `pasteboard.types` and answers `Empty` if neither is present. It reads `Data`, converts TIFF (or validates PNG) to PNG bytes using `NSBitmapImageRep` off `@MainActor` on a utility queue, checks `<= 33_554_432` bytes (`TooLarge`) and non-empty dimensions (`InvalidImage`), writes a `TempFile` (removed when the handle releases), and hops back to `@MainActor` to re-check `Requests` cancellation, mint the `Engine.File` handle, and answer tag `269` (retiring the handle immediately if the request was cancelled before delivery).
+
+`read_files` checks `.fileURL` in `types` (`Empty` if absent), calls `readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])`, filters to regular files via `fileEntry(_:)` (skipping directories and unreadable paths; answering `Denied` if `types` included `.fileURL` and `readObjects` returned `nil`, or `Empty` if all objects were non-regular files), and mints up to `pageHandles.free` handles, putting overflow in `refused`.
+
+All reads dispatch via `Host.post` (`Task { @MainActor in ... }`) so a `CANCEL` in the same batch cancels before answering.
+
+Because macOS has no pasteboard change notification, `watch_changes` polls `NSPasteboard.general.changeCount` on a 250 ms main-thread `Timer` while at least one subscription is active. When `changeCount` changes, `PasteboardWatch` (an AppKit-free value type taking `count` and `[String]` UTI names so unit tests can drive it directly) inspects `types`:
+
+- If `org.nspasteboard.ConcealedType` or `org.nspasteboard.TransientType` is present, it updates `seen` and emits nothing.
+- Otherwise it maps known UTIs to `PlainText`, `Html`, `Image`, `Files`, and deduplicates `Other(uti)` (truncating UTI strings to 128 UTF-8 bytes and capping `formats` at 32 items per change so an adversarial pasteboard cannot bloat a turn).
+- `written_by` is `ThisApp` when `count == lastOwnCount`, else `AnotherApp`.
+
+A new subscription records the current `changeCount` as its baseline (`seen`) so it never delivers stale pre-subscription changes. The timer stops immediately when the last subscription is cancelled, on `teardownEffects`, and on `reload()`.
+
+`host/interfaces.json` needs no new class beyond `NSPasteboard` (added in "Copy text, HTML, images and files to the pasteboard"); the build's `nm -u` audit verifies any `NSPasteboardReadingOptionKey` or `accessBehavior` selector symbols against AppKit docs. No `Info.plist` key is added.
 
 ## Modelling
 
-Quint: `models/pasteboard_watch.qnt` covers the watcher against writes, the app's own among them.
+Quint: `models/pasteboard_watch.qnt` covers `PasteboardWatch` against external writes, app writes, subscriptions, cancellation, and reload.
 
-- State: `count`, the pasteboard's change count; `mark`, whether the latest write is plain or concealed; `ownCount`, the count after the host's last write; `seen`, the count the watcher last compared; `subs`, the open subscriptions; `timer`, running or stopped; `reports`, the changes sent.
-- Actions, named as `PasteboardWatch`'s transitions are: `otherWrites(mark)`, `ownWrite`, `poll`, `subscribe`, `cancel` and `reload`.
-- Invariants: the timer runs exactly when `subs` is above zero; reported counts strictly increase, so no change is sent twice; no report carries a concealed or transient change; a report says `ThisApp` only when its count is `ownCount`; a subscription never reports a change older than itself.
-- Witness runs: `coalesceTest`, three writes between two polls give one report; `ownThenOtherTest`, the app's copy followed by another app's before the poll gives one report saying `AnotherApp`; `concealedThenPlainTest`; `lastCancelStopsTimerTest`.
+- State: `count`, `mark` (`Plain` or `Concealed`), `ownCount`, `seen`, `subs` (active subscription IDs with baseline count), `timer` (`Running` or `Stopped`), `reports` (delivered changes), `generation`.
+- Actions matching `PasteboardWatch` transitions: `otherWrites(mark)`, `ownWrite`, `poll`, `subscribe`, `cancel`, and `reload`.
+- Invariants: `invTimerMatchesSubs` (timer runs iff `subs` is non-empty); `invReportsStrictlyIncrease` (never delivers the same count twice); `invNeverReportsConcealed`; `invThisAppMatchesOwnCount`; `invNoStaleChange` (a subscription only receives changes strictly newer than its subscribe baseline).
+- Witness runs: `coalesceTest` (three writes between two polls deliver one report), `ownThenOtherTest` (own write followed by external write before poll reports `AnotherApp`), `concealedThenPlainTest`, `lastCancelStopsTimerTest`.
 
-The model takes the host's write and its reading of the count as one step. AppKit cannot promise that across processes, so another app's write landing between the two would be labelled `ThisApp`; the model states that assumption in a comment.
+The model treats an app write and reading `changeCount` as atomic; an external process writing in the microsecond between `writeObjects` and reading `changeCount` is documented as an explicit environment boundary assumption.
 
-`host/tests/PasteboardWatchModelTests.swift` replays traces the model generates, restates the witness runs as cases of the same name, and runs a seeded walk, over a private pasteboard.
+`host/tests/PasteboardWatchModelTests.swift` replays Quint-generated traces, restates the four witnesses, and runs a seeded walk over a private pasteboard. Replay-only: every transition runs on `@MainActor`.
 
-The model is replay only: every transition is on the main thread. The poll is a main-thread timer, the host's own writes run in a turn, and another app's write is an input the host sees only at its next poll, so real runs add no order the replay lacks.
+roc-star: extends `tests/star/clipboard/`. `correctness.roc` checks that `Change` round-trips through wire encode/decode (preserving up to 32 formats including `Other(name)`), and that all read/watch decoders are total over arbitrary bytes. `perf.roc` measures `Change` decoding over 1 to 32 formats with `max_growth: Linear`.
 
-roc-star: this issue extends `tests/star/clipboard/`. `correctness.roc` gains: a `Change` decodes from the bytes a writer in the suite produced, with an unknown type name surviving as `Other(name)`; the decoder answers a tag for any bytes. `perf.roc` gains the decoder over 1 to 64 formats with `max_growth: Linear`.
-
-Checksum's use of the watcher is one pure decision, whether a change is worth reading, in its `logic/` package. `examples/checksum/tests/star/correctness.roc` gains: for any sequence of changes, a change written by `ThisApp` or one that offers no plain text is never read, and text that is not 64 hexadecimal digits after trimming never fills the Expected field. It adds no workload: the decision reads two fields of one record.
+Checksum's `logic/` module gains pure functions determining whether a `Change` should reveal the "Check Copied Text" action (`written_by == AnotherApp` and `PlainText` present in `formats`, never auto-calling `read_text`) and whether text read after the user clicks that action is a 64-hex-digit digest. `examples/checksum/tests/star/correctness.roc` checks that `ThisApp` changes and changes without `PlainText` never show the offer, and non-64-hex strings never populate the Expected field (constant cost, no `perf.roc` workload needed).
 
 ## Tests
 
-Specs use the private pasteboard "Copy text, HTML, images and files to the pasteboard" adds, so reads and the watcher run their real code against it.
+Specs drive the real `PasteboardService` against the private spec pasteboard (`NSPasteboard.withUniqueName()`):
 
-- `(set-clipboard "text")` and `(set-clipboard-files "path" …)` put content on it, as another app would. A watcher sees the change at once: in a spec the poll runs when a step changes the pasteboard and never on a timer.
-- `(set-clipboard-concealed "text")` writes text with the concealed marker.
-- `(clipboard-access denied)` makes reads answer `Denied`; `allowed` restores them.
+- `(set-clipboard "text")` and `(set-clipboard-files "path" ...)` write as another app and trigger `watch_changes` deterministically on the step (no 250 ms timer flake).
+- `(set-clipboard-concealed "text")` writes with `org.nspasteboard.ConcealedType`.
+- `(clipboard-access denied)` / `(clipboard-access allowed)` simulate `accessBehavior` denial and allowance.
 
-The pasteboard screen of the fixture `tests/apps/files` has a spec that covers a read of each kind, `Empty`, `TooLarge` with a lowered bound, a concealed change that is not reported, the app's own copy reported as `ThisApp`, and the watcher stopping when its site is disposed (`expect-cancelled`).
-
-A spec in Checksum sets a digest on the pasteboard and expects the offer to use it, then copies a row's digest with Copy SHA-256 and expects no offer.
+`tests/apps/files` exercises reads of text, PNG, and files, `Empty`, `TooLarge` (under lowered bound / oversized input), `InvalidImage` / `InvalidUtf8` negative cases, concealed-change filtering, `ThisApp` labeling, `NotGranted`, and `watch_changes` teardown (`expect-cancelled`). Checksum's spec sets a digest on the private pasteboard and expects the "Check Copied Text" button to appear without issuing an automatic `read_text`, clicks it to read and fill Expected, and copies a row's digest expecting no self-offer. `expect`s in `platform/Clipboard.roc` verify all wire codecs.
 
 ## Documentation
 
-`docs/desktop.adoc` is the "Work with the desktop" how-to chapter this area adds. The first of its issues to land creates it and includes it in `docs/index.adoc` at its row in the chapter map.
+- `docs/desktop.adoc`, "Use what the user copied" (how-to): watch changes, filter by `written_by` and `formats`, reveal a user-triggered action ("Check Copied Text"), and call `read_text` on click, using Checksum as the code. Documents macOS 15.4+ Pasteboard Privacy behavior clearly: under the default `NSPasteboard.accessBehavior == .ask`, reading pasteboard data programmatically displays a system paste alert, so apps must never auto-call `Clipboard.read_*` directly from `watch_changes` (which would pop a paste alert every time the user copies in any other app); instead, reveal a button or gate any opportunistic read on `accessBehavior == .alwaysAllow`.
+- `docs/services.adoc`, "Clipboard" (reference), and `platform/Clipboard.roc` doc comments: document `watch_changes` (250 ms poll, coalescing, 32-format cap, concealed/transient skip, `written_by`), `Denied`, 1 MiB / 32 MiB bounds, `InvalidUtf8`, and temp PNG file handles.
+- `docs/ui.adoc` ("Events") and `docs/architecture-services.adoc` ("Files" / "Clipboard"): replace the "pasted files not built" notes with `Clipboard.read_files` and explain `PasteboardWatch` and `accessBehavior` availability guarding.
+- `docs/grants.adoc`: add `Grants.clipboard_read`.
+- `docs/specs.adoc`, "Steps": document the four pasteboard spec steps.
+- `docs/wire-numbers.adoc`: record `SERVICE_FX` `262..265` and answer tags `268..272`.
+- `docs/search-config.tsv`: add `Clipboard` read/watch terms.
 
-- `docs/desktop.adoc`, "Use what the user copied" (how-to): subscribe to changes, decide from `formats` and `written_by` whether to read, read, and offer the result, with Checksum's copied digest as the code. It says when a read can raise the system's pasteboard alert and how to keep reads to moments the user expects.
-- `platform/Clipboard.roc`, doc comments (reference): that the watcher polls every 250 ms and coalesces writes between polls; that a `Change` carries no content; that concealed and transient content is skipped; what `written_by` means; `Denied`; the 1 MiB and 32 MiB bounds; and that an image arrives as a PNG file handle.
-- `docs/ui.adoc`, "Events" (reference): the line that says pasted files are not built (`docs/ui.adoc:649`) points at `read_files`.
-- `docs/specs.adoc`, "Steps" (reference): the four steps.
-- `docs/architecture.adoc`, "Effects and threads" (explanation): the poll, the timer's lifetime and why a subscription never reports a change older than itself. The "not built" line of `docs/architecture-services.adoc`, "Files" (`docs/architecture.adoc:884` today) is corrected.
-- `docs/wire-numbers.adoc`, "Service kinds" and "Service answer tags" (reference): 262 to 264, 268 to 271 and the new kind.
-
-Release notes: "`Clipboard` reads text, images and files and watches for changes, behind `Grants.clipboard_read`."
+Release notes: "`Clipboard` reads text, images, and files and watches for changes behind `Grants.clipboard_read`."
 
 ## Examples
 
-Checksum (`examples/checksum`) carries it. A person copies the SHA-256 from a download page and switches to Checksum, and the app offers "Use copied SHA-256" beside the Expected field, so the digest need not be pasted. The app watches the pasteboard while its window is mounted, reads only a change that offers plain text and that another app wrote, and offers the text only when it is a digest. Its own Copy SHA-256 never comes back as an offer, which is what `written_by` is for.
+Checksum (`examples/checksum`) watches `Clipboard.watch_changes()` while mounted. When another app copies `PlainText`, Checksum does **not** auto-call `Clipboard.read_text()` (which on macOS 15.4+ with default `accessBehavior == .ask` would pop a system paste alert on every copy in other apps); instead it reveals a "Check Copied Text" action beside the Expected field and calls `Clipboard.read_text()` only when the user clicks it (filling Expected if the text is 64 hex digits, or showing a brief non-digest note). Its own Copy SHA-256 carries `written_by: ThisApp` and is ignored. The decision lives in `logic/` and is tested without AppKit. Image reads, file reads, concealed filtering, and `Denied` are tested in `tests/apps/files`. Checksum's `README.md` adds one link to the how-to.
 
-A reader learns the three steps from the code, with comments on each: watch for a `Change`, decide without reading, then read. The decision is a pure function in `logic/`, so it is tested without a pasteboard.
+## Decisions
 
-Image and file reads, a concealed change and a denied read ship with the fixture `tests/apps/files` and no example. Windows shows these calls in a clipboard history app; that app is not added here, because the nine examples are settled and a history's menu bar form has no home among them. Checksum's `README.md` gains one line that links to the how-to.
+- **Poll every 250 ms**: `NSPasteboard.changeCount` is a single cheap ObjC read and 250 ms reacts promptly without waking the main thread unnecessarily.
+- **Avoid macOS 15.4+ Pasteboard Privacy prompt storms by reading on user click**: Because macOS 15.4+ defaults `NSPasteboard.accessBehavior` to `.ask`, auto-calling `Clipboard.read_text()` from `watch_changes` pops a system paste alert whenever the user copies in any other app. Keep `read_*` callable from any effect plan so apps retain flexibility (for example explicit buttons or gating opportunistic reads on `.alwaysAllow`), make Checksum call `read_text()` only when the user clicks "Check Copied Text", and document this rule prominently in `docs/desktop.adoc`.
 
-## Open questions
+## Acceptance Criteria
 
-- The poll interval. I recommend 250 ms: a change count comparison is one message send, and a history app wants changes promptly.
-- Whether a read under `ask` should be refused unless it comes from a user's action, to avoid the alert appearing unprompted. I recommend no rule in the host: the app decides when to read, and the system already asks.
+- [ ] `platform/Clipboard.roc` and `platform/Grants.roc` expose `Format` (`is_eq : _`, `to_hash : _`), `Change`, `ReadError`, `ReadImageError`, `read_text`, `read_image`, `read_files`, `watch_changes`, and `Grants.clipboard_read`, validating UTF-8 with `Str.from_utf8` and using `()` for zero-arg calls.
+- [ ] `host/effects/Pasteboard.swift` registers kinds `262..265` with `Authority.grant(.clipboardRead, denied: .answer([253]))`, guards `accessBehavior` under `#available(macOS 15.4, *)`, caps text at 1 MiB, PNG at 32 MiB, and `formats` at 32 entries, skips concealed/transient writes, and stops the 250 ms timer on last cancel, teardown, or reload.
+- [ ] `models/pasteboard_watch.qnt` (all 5 invariants and 4 witnesses) and `host/tests/PasteboardWatchModelTests.swift` pass in plain, ASan, and TSan runs.
+- [ ] `tests/star/clipboard/{correctness,perf}.roc` (`max_growth: Linear`), `examples/checksum/tests/star/correctness.roc`, `tests/apps/files` pasteboard read/watch specs, and Checksum specs (showing "Check Copied Text" on `PlainText` without auto-reading, then calling `read_text` on user click) pass.
+- [ ] `docs/desktop.adoc` (clearly documenting macOS 15.4+ Pasteboard Privacy behavior and why apps do not auto-read from `watch_changes`), `docs/services.adoc`, `docs/ui.adoc`, `docs/grants.adoc`, `docs/specs.adoc`, `docs/architecture-services.adoc`, `docs/wire-numbers.adoc`, and `docs/search-config.tsv` are updated; `blueprint run check` and `blueprint run docs` pass.
 
 ## References
 
-- Windows: `platform/Clipboard.roc` (`watch_changes`, `read_text`, `read_image`, `Summary`), `host/src/clipboard/read.rs`, `platform/Grants.roc` (`clipboard_read`).
+- Windows precedent: `roc-native-windows/platform/Clipboard.roc` (`watch_changes`, `read_text`, `read_image`, `Summary`), `roc-native-windows/host/src/clipboard/read.rs`, `roc-native-windows/platform/Grants.roc` (`clipboard_read`).
 - https://developer.apple.com/documentation/appkit/nspasteboard/changecount
 - https://developer.apple.com/documentation/appkit/nspasteboard/accessbehavior-swift.enum
 - https://developer.apple.com/documentation/appkit/nspasteboard/readobjects(forclasses:options:)
-- http://nspasteboard.org/ for the concealed and transient markers, a convention among Mac apps and not an Apple API.
+- http://nspasteboard.org/ (concealed and transient pasteboard marker conventions)

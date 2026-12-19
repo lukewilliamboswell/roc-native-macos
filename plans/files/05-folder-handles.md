@@ -3,47 +3,55 @@ title: "Add folder handles: choose a folder, list it and open its children"
 area: files
 kind: feature
 size: L
-depends_on: ["Hold files by descriptor and raise the handle cap to 4096", "Open the files panel from a menu or shortcut with `Files.pick_files`", "Take roc-signals engine 0.10.0 and own the platform's services", "Put the file picker, drop zone and Save behind Grants.files", "Check host state machines with Quint models in the gate", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate"]
+depends_on: ["Hold files by descriptor and raise the handle cap to 4096", "Open the files panel from a menu or shortcut with `Files.pick_files`", "Take roc-signals engine 0.10.0 and own the platform's services", "Put the file picker, drop zone and Save behind Grants.files", "Give each element kind one file for its view, attributes and events", "Check host state machines with Quint models in the gate", "Validate logs of real host runs against the Quint models", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate"]
 needs_roc_signals_release: no
-touches: [platform/Files.roc, platform/Ui.roc, host/Files.swift, host/Folders.swift, host/Effects.swift, host/Simulated.swift, host/Spec.swift, host/Dump.swift, host/interfaces.json, cli/Spec.roc, scripts/src/Spec.roc, docs/ui.adoc, docs/specs.adoc, docs/architecture-services.adoc, models/file_capabilities.qnt, host/tests/FileCapabilitiesModelTests.swift, tests/star/files, models/README.md, examples/checksum, tests/apps/files, docs/files.adoc]
+touches: [platform/Files.roc, platform/FileInternal.roc, platform/Ui.roc, host/effects/Files.swift, host/effects/Folders.swift, host/effects/FileService.swift, host/effects/Effects.swift, host/core/HandleTable.swift, host/core/Requests.swift, host/elements/FolderButtonKind.swift, host/elements/DropZoneKind.swift, host/window/WindowHost.swift, host/driver/Simulated.swift, host/driver/Spec.swift, host/driver/Dump.swift, host/interfaces.json, host/PROVENANCE.md, cli/Spec.roc, scripts/src/Spec.roc, models/file_capabilities.qnt, host/tests/FileCapabilitiesModelTests.swift, tests/star/files/, examples/checksum, tests/apps/files, docs/ui.adoc, docs/services.adoc, docs/files.adoc, docs/specs.adoc, docs/architecture-services.adoc, docs/conventions.adoc, docs/wire-numbers.adoc, docs/search-config.tsv]
 ---
 
-An app can let the user choose a folder, list what is in it a page at a time, and open the files and folders inside it. That is what a photo importer, a project browser or a batch converter starts from. Today the platform has no folder at all: the open panel refuses directories (`host/Files.swift:426`), and a folder that is picked or dropped is left out of the event (`host/Files.swift:263-271`, `docs/ui.adoc:641-642`).
+An app can let the user choose a folder, list its contents a page at a time, and open files and subfolders inside it. Today the platform has no folder handles: `NSOpenPanel` refuses directories, and dropped directories are skipped in `deliverFiles`.
 
 ## Proposed API
 
-Added to `Files`:
+In `platform/FileInternal.roc` (with `platform/Files.roc` re-exporting `Folder : FileInternal.Folder` and the error/props/result types so `FileInternal` and `Files` never circularly import or lock `Engine.File`'s handle token):
 
 ```roc
-	## A folder the user chose, or a folder inside one. It names the
-	## folder itself, so it survives the folder being renamed or moved.
-	Folder :: { … }.{
-		## The folder's own name, without its location.
+	## A folder the user chose, or a folder inside one. Backed by an open
+	## directory descriptor, so it survives the folder being renamed or moved.
+	Folder :: Engine.File.{
+		## The folder's own name, without its parent path.
 		name : Folder -> Str
 
-		is_eq : Folder, Folder -> Bool
+		is_eq : _
+		to_hash : _
+		to_inspect : Folder -> Str
 
-		## The folder's files and subfolders, ordered by the bytes of
+		## The folder's files and subfolders, ordered by UTF-8 bytes of
 		## their names, one page at a time.
 		children : Folder, FolderChildrenProps -> Engine.Ask(FolderChildren, FolderListError)
 
-		## The folder's files alone, one page at a time.
+		## The folder's regular files alone, one page at a time.
 		files : Folder, FolderFilesProps -> Engine.Ask(FolderListing, FolderListError)
 
-		## The file at a `/`-separated path inside the folder.
+		## The regular file at a relative `/`-separated path inside the folder.
 		file : Folder, Str -> Engine.Ask(Engine.File, FolderOpenError)
 
-		## The folder at a `/`-separated path inside the folder.
+		## The subfolder at a relative `/`-separated path inside the folder.
 		subdirectory : Folder, Str -> Engine.Ask(Folder, FolderOpenError)
 
-		## Where the folder is now, for display.
+		## Where the folder currently lives on disk, for display.
 		path : Folder -> Engine.Ask(Str, [NotGranted, Unavailable, Refused])
 	}
+```
+
+Added to `platform/Files.roc` (re-exporting `Folder : FileInternal.Folder`):
+
+```roc
+	Folder : FileInternal.Folder
 
 	FolderChild : [ChildFile(Engine.File), ChildFolder(Folder)]
 
-	## `limit` is 1 to 256. `hidden` decides names that start with `.`
-	## and entries macOS marks hidden.
+	## `limit` is clamped to `1..256` in Roc before sending.
+	## `hidden` controls entries starting with `.` or flagged hidden by macOS.
 	FolderChildrenProps := {
 		limit : U16 ?? 64,
 		after : [FromStart, After(Str)] ?? FromStart,
@@ -56,16 +64,14 @@ Added to `Files`:
 		hidden : [Skip, List] ?? Skip,
 	}
 
-	## One page. With `More`, ask again with `After(name)` of the last
-	## child. `skipped` counts symbolic links and entries that could not
-	## be read, which are never listed.
+	## One page. When `rest` is `More`, ask again with `After(last_name)`.
+	## `skipped` counts symbolic links and unreadable entries, which are never listed.
 	FolderChildren : { children : List(FolderChild), rest : [Complete, More], skipped : U64 }
 
 	FolderListing : { files : List(Engine.File), rest : [Complete, More], skipped : U64 }
 
-	## `TimedOut` is a listing that took more than 10 seconds.
-	## `TooManyHandles` is a page with more children than the app has
-	## free slots; ask for fewer.
+	## `TimedOut` is a listing exceeding 10 seconds. `TooManyHandles` means
+	## the page needs more handle slots than remain in `pageHandles`.
 	FolderListError : [NotGranted, TooManyHandles, Unavailable, TimedOut, Refused]
 
 	FolderOpenError : [NotGranted, NotFound, InvalidName, TooManyHandles, Unavailable, TimedOut, Refused]
@@ -76,7 +82,7 @@ Added to `Files`:
 	pick_folder : () -> Engine.Ask(PickFolderResult, [NotGranted, TooManyHandles, Unavailable, Refused])
 ```
 
-Added to `Ui`:
+Added to `platform/Ui.roc`:
 
 ```roc
 	## A button that opens the panel for choosing one folder.
@@ -96,12 +102,18 @@ Added to `Ui`:
 		on_drop : Engine.FilesHandler(ctx),
 		## What happens to folders dropped on the zone.
 		on_folders : [Ignore, Receive(HandlerOf(ctx, List(Files.Folder)))] ?? Ignore,
-		…
+		padding : Insets ?? All(16),
+		radius : U32 ?? 10,
+		width : Length ?? Fill,
+		height : Length ?? Auto,
 	}
 ```
 
 ```roc
-Ui.folder_button("Choose Folder…", { on_folder: Engine.handle(|folder| [cells.folder.set(Chosen(folder))]) })
+Ui.folder_button(
+	Engine.const("Choose Folder…"),
+	{ on_folder: Engine.handle(|folder| [cells.folder.set(Chosen(folder))]) },
+)
 
 Engine.watch_latest(
 	cells.folder.signal(),
@@ -116,91 +128,92 @@ Engine.watch_latest(
 )
 ```
 
-The methods, their names, the paging and the two defaults are Windows'. The changes:
+Key design alignments:
 
-- `FolderChildren` says `rest : [Complete, More]` and counts `skipped`. Windows' `completeness` holds two Bools.
-- Names are ordered by their UTF-8 bytes, where Windows orders by UTF-16. The order is only what makes `After` well defined; an app sorts for display itself.
-- `hidden` is new. Finder leaves `.DS_Store` in most folders a person opens, and nobody expects to see it.
-- `on_folder` receives the `Folder`. Windows' handler receives `FolderChosen` or `FolderRefused(Unavailable)`; here a button whose folder cannot be opened sends nothing, as a cancelled panel does.
-- `on_folders` on a drop zone is new. Dropping a folder on an app is ordinary on a Mac, and today it does nothing.
-- `pick_folder` takes no argument, as the style guide asks; Windows' takes `{}`.
-
-A package such as `Notes.app` or a `.rtfd` document is a directory, so it is listed as a `ChildFolder`. A `Folder` is not sendable to a worker task here, where Windows' is: a job on this platform has no effect that takes one.
+- `FolderChildren` and `FolderListing` use closed tag `rest : [Complete, More]` (replacing Windows' pair of `Bool`s) and count `skipped`.
+- Entries sort by raw UTF-8 bytes so `After(cursor)` is deterministic; apps sort for display in Roc.
+- `hidden : [Skip, List]` defaults to `Skip` so Finder metadata (`.DS_Store`) stays hidden by default.
+- `pick_folder` takes `()` rather than `{}` per the Roc style guide.
+- Packages (`.app`, `.rtfd`) are directories on disk and list as `ChildFolder`.
+- `Folder` handles stay on the page and are not sendable to worker jobs.
+- `RelativePath` validation in `FileInternal.roc` enforces `validate_relative_path`: non-empty, `<= 1024` UTF-8 bytes, no NUL (`\0`) or `\`, no leading/trailing `/`, and no `/`-separated segment equal to `""`, `"."`, or `".."`, rejecting invalid paths as `InvalidName` before sending.
 
 ## Host work
 
-A folder is held as Windows holds it: `Folder` wraps a `File` whose entry in the host's table is a directory. It is handle kind 1 and counts against the file limit. A read, digest or URL asked of a directory entry answers `FileFailed(Unavailable)`, and a folder request given a file's entry answers `Unavailable`. The entry owns a descriptor opened with `open(O_RDONLY | O_DIRECTORY)` and the folder's name.
+A `Folder` is handle kind `1` (`HandleKind.file`), counting toward the 4,096 page limit and backed by an open directory `HeldDescriptor` (`open(resolved, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)`). Calling a file read/digest/URL on a directory handle answers `Unavailable`, and calling a folder request on a file handle answers `Unavailable`.
 
-The panel is the open panel with `canChooseDirectories` set, `canChooseFiles` cleared and one selection. `ui-folder-button` is a push button like `ui-file-button`, and both it and `pick_folder` (Windows' kind 60) reach the same function, on the main thread. A drop zone sorts what is dropped: regular files go to `drop` as now, directories to a new `dropfolders` event the zone listens for when `on_folders` is `Receive`.
+`FolderButtonKind` (`host/elements/FolderButtonKind.swift`) and `pick_folder` (`SERVICE_FX` kind `60`) share the `WindowHost` panel queue (`NSOpenPanel` with `canChooseDirectories = true`, `canChooseFiles = false`, `allowsMultipleSelection = false`). `FolderButtonKind.make` checks `Grants.has(.files)` and stops via `fatal` if missing. `DropZoneKind` routes regular files to `drop` and directories to `dropfolders` when `on_folders` is `Receive`.
 
-Listing (Windows' kinds 40 and 47) runs on `Files.queue`. It reads the whole directory with `fdopendir` and `readdir`, up to 65,536 entries as on Windows, takes each entry's kind, size and times with `fstatat(AT_SYMLINK_NOFOLLOW)`, sorts the names, and returns the page after the cursor. The handles are minted on the main thread when the page is delivered, all or none.
+In `ServiceTable`, kinds `40`, `45..48`, and `60` carry `Authority.grant(.files, denied: .answer([253]))` (`NotGranted` byte `253`).
 
-A listed child holds no descriptor. Its entry records the folder's descriptor, the child's name and what `fstatat` reported (device, inode, size, modification time). The first read opens it with `openat(O_NOFOLLOW)` under the folder and compares; a mismatch is `Unreadable`. A page of 256 files therefore costs 256 slots and no descriptors.
+Listing (`40` and `47`) runs on `Files.queue`. It duplicates the folder descriptor (`dup(folderFD)` -> `fdopendir(dupFD)` with `defer { closedir(dir) }` so `closedir` never closes the `HeldDescriptor`'s `fd`). It scans entries skipping `.` and `..`, calls `fstatat(folderFD, name, &st, AT_SYMLINK_NOFOLLOW)` on each entry (counting symlinks, non-regular/non-dir types, and stat errors in `skipped`), halts with `Unavailable` if the directory exceeds `65,536` entries so memory remains bounded, filters `hidden`, sorts by UTF-8 bytes, slices from `After(cursor)` up to clamped `limit` (`1..256`), and hops back to `@MainActor` to mint all child handles atomically (or answer `TooManyHandles` if `pageHandles.free` is insufficient).
 
-`file` and `subdirectory` (kinds 46 and 45) open each segment of the path under the one before it with `openat(O_NOFOLLOW)`, so a symbolic link is never followed and a path cannot leave the folder. A segment that is a link answers `NotFound`, as a missing one does. Roc refuses an empty segment, `.`, `..` and a leading `/` as `InvalidName` before sending, and the host checks again. `path` (kind 48) is `fcntl(F_GETPATH)`.
+A listed `ChildFile` stores a strong reference to its parent folder's `HeldDescriptor`, its child name, and `(dev, ino, size, mtime)` from `fstatat`—costing a handle slot (`<= 256` per page) and zero extra descriptors until first read. Dropping the parent `Folder` handle keeps the folder descriptor alive as long as any unopened lazy child entry references it. First read opens the child with `openat(folderFD, name, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)` and compares `fstat` against the recorded `(dev, ino, size, mtime)` (`Unreadable` on mismatch or symlink).
 
-A main-thread timer answers `TimedOut` after 10 seconds and the late result is dropped, by the rule HTTP timeouts follow (`docs/architecture.adoc`, "Effects and threads"). Folders on network volumes can take that long, and so can an iCloud Drive folder whose listing macOS has to fetch first: Apple's TN3150 names enumerating a directory as a common trigger. A child file whose content is not downloaded is listed like any other and fetched when first read.
+For `file` (`46`) and `subdirectory` (`45`), the host re-validates the relative path and walks each segment from `folderFD` with `openat(currentFD, seg, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)`, closing intermediate descriptors via `defer` and adding `O_DIRECTORY` on every directory segment. Symlink segments fail with `ELOOP` and map to `NotFound` (`IsLink` in captures). `path` (`48`) resolves via `fcntl(folderFD, F_GETPATH)`.
 
-`host/interfaces.json` gains `fdopendir`, `readdir`, `closedir` and `fstatat` in libSystem, with the `$INODE64` names x86-64 uses for them. `openat` is in the catalog.
+A `@MainActor` timer answers `TimedOut` after 10 s (for network/iCloud directories) and drops any late worker result cleanly without minting handles.
 
-A sandboxed app needs `com.apple.security.files.user-selected.read-write`, the entitlement "Let an app opt in to the App Sandbox" writes for `Grants.files`. Apple documents that access to a chosen folder extends to everything inside it, so the children need no grant of their own.
+`host/interfaces.json` and `host/PROVENANCE.md` add `fdopendir`, `readdir`, `closedir`, `fstatat`, and `dup` in `libSystem` (POSIX man pages), plus `fdopendir$INODE64`, `readdir$INODE64`, and `fstatat$INODE64` (`"only": ["x86_64-macos"]`). `openat` is already in the catalog.
+
+Under App Sandbox (`com.apple.security.files.user-selected.read-write`), access granted to a chosen folder covers all descendants inside it.
 
 ## Modelling
 
-Quint. This issue adds `models/file_capabilities.qnt`, laid out as `roc-native-windows/models/file_capabilities.qnt` is, for what a folder handle may reach.
+Quint. Adds `models/file_capabilities.qnt`:
 
-- State: a small tree with a chosen folder, a subfolder, files in each, a hidden file, a symbolic link to a file and one to a directory, and a sibling folder the user never chose; `handles`, each a file or a folder with the folder it was granted under; `lazy` (listed children not yet opened, each with the stamp its listing took); `listings` and `opens` in flight with their timers.
-- Actions: `pickFolder`, `dropFolder`, `folderChildren`, `folderFiles`, `folderOpenFile`, `folderOpenSubdirectory`, `listingPosted`, `listingComplete`, `listingTimeout`, `openPosted`, `openComplete`, `childFirstRead`, and for other programs `envSwapChildForLink`, `envReplaceChild`, `envRenameFolder`.
-- Invariants: `invScopedAuthority` (no handle names a symbolic link or anything outside the folder it was granted under, and the sibling folder is never read); `invPagingCoversOnce` (pages asked for with `After(last)` list every child that did not change exactly once, in order); `invPageAllOrNone` (a page mints all its children or none); `invNoAnswerAfterTimeout`; `invLazyChildSnapshotOrUnreadable` (a child replaced between its listing and its first read is `Unreadable`); `invNoStaleHandleAccess`.
-- Witness runs to keep: `twoPageListingTest`, `traversalRejectedTest`, `listingTimeoutThenLateResultTest`, `pageExceedsFreeSlotsTest`, `renamedFolderStillListsTest`. Each action that looks at the disk has a pair that ends in one state, the first with the `env` step written out and the second with the finding alone: `linkSwappedInRejectedTest` and `linkFoundAtOpenTest` for `openPosted`, `linkSwappedInSkippedTest` and `linkFoundAtListingTest` for `listingPosted`, `childReplacedUnreadableTest` and `stampDiffersFoundAtFirstReadTest` for `childFirstRead`.
-- `host/tests/FileCapabilitiesModelTests.swift` replays the model's traces, restates the witness runs as cases of the same names and runs a seeded walk, over the folder code in a temporary directory with real symbolic links. An `env` step in a trace is the driver arranging that directory before the next host call, and no call of its own.
+- State: filesystem tree (chosen folder, subfolder, files, hidden file, file/dir symlinks, unchosen sibling folder), `handles` with grant root, `lazy` child entries with stamps, and in-flight `listings` / `opens` with timers.
+- Actions: `pickFolder`, `dropFolder`, `folderChildren`, `folderFiles`, `folderOpenFile`, `folderOpenSubdirectory`, `listingPosted(listing, found)`, `listingComplete`, `listingTimeout`, `openPosted(open, found)`, `openComplete`, `childFirstRead(child, found)`, plus `envSwapChildForLink`, `envReplaceChild`, `envRenameFolder`.
+- Invariants: `invScopedAuthority` (no handle ever references a symlink or escapes the chosen folder), `invPagingCoversOnce`, `invPageAllOrNone`, `invNoAnswerAfterTimeout`, `invLazyChildSnapshotOrUnreadable`, `invNoStaleHandleAccess`.
+- Witnesses: `twoPageListingTest`, `traversalRejectedTest`, `listingTimeoutThenLateResultTest`, `pageExceedsFreeSlotsTest`, `renamedFolderStillListsTest`, plus matched pairs (`linkSwappedInRejectedTest`/`linkFoundAtOpenTest`, `linkSwappedInSkippedTest`/`linkFoundAtListingTest`, `childReplacedUnreadableTest`/`stampDiffersFoundAtFirstReadTest`).
+- `host/tests/FileCapabilitiesModelTests.swift` replays traces and witnesses against `Folders` in a temp directory with real symlinks.
 
-The model is validated from captures, because listings and opens run on the file queue (`host/Files.swift:219`) against a timer on the main thread. `pickFolder`, `dropFolder`, the four asks and `listingTimeout` are recorded on the main thread. The file queue records `listingPosted` or `openPosted`, with what it found, before it hops; the main thread records `listingComplete` or `openComplete` when the hop runs and the answer is delivered or dropped. `childFirstRead` is recorded by the thread that opens the child. Every thread here may wait for the recorder, so nothing is handed off through a ring. The model takes the page limit, the scan limit and the handle limit as constants and defines `restore` and `matches`. Captures come from the folder specs of Checksum (`examples/checksum`) and of `tests/apps/files`.
-
-No capture holds an `env` action. Each action that looks records its finding, and the model's action takes the finding as a parameter and brings the tree into agreement with it before taking the host's step.
-
-- `envSwapChildForLink` is seen by `listingPosted`, which records how many children it listed and how many it skipped as links, and by `openPosted`, which records `Opened`, `Missing`, `IsLink`, `NotThatKind` or `Failed`. `IsLink` and `Missing` both answer `NotFound`, and `invScopedAuthority` is about the first, so the host records them apart.
-- `envReplaceChild` is seen by `childFirstRead`, which records `Matches`, `StampDiffers`, `IsLink` or `Missing`. The last three all answer `Unreadable`, so here too the host records more than Roc is told.
-- `envRenameFolder` has no action that looks: a listing goes through the folder's descriptor, and `path` reports whatever `F_GETPATH` answers without comparing it. The action stays for `renamedFolderStillListsTest`.
+Capture validation: `@MainActor` records `pickFolder`, `dropFolder`, asks, `listingTimeout`, `listingComplete`, and `openComplete`. `Files.queue` records `listingPosted` and `openPosted` (`Opened | Missing | IsLink | NotThatKind | Failed`) before hopping; `childFirstRead` records `Matches | StampDiffers | IsLink | Missing` on first open. `restore` and `matches` take page limit, scan limit, and handle limit as constants. Captures come from `examples/checksum` and `tests/apps/files`.
 
 roc-star. The `files` family gains:
 
-- `tests/star/files/correctness.roc`, target `folder-paths`. For any string, the path check accepts it exactly when it is at most 1024 bytes, has no NUL and no leading `/`, and none of its `/`-separated segments is empty, `.` or `..`. The suite's saved examples are also the table `FileCapabilitiesModelTests` runs against the host's own check, so the two cannot drift.
-- Target `folder-wire`: each request reads back to its props, including an `After` cursor holding any name; the listing decoder is total, and a decoded page holds exactly the handles the answer carried, in order.
-- `tests/star/files/perf.roc`, workloads `path check` (`Linear` in the path's bytes) and `listing answer` (`Linear` from 16 to 256 children).
-- `examples/checksum/tests/star/correctness.roc` gains a property over `logic/Verdict`: matching a listing against a checksum list gives every file exactly one verdict and reports a listed name with no file once.
+- `tests/star/files/correctness.roc`, target `folder-paths`: checks `validate_relative_path` (`<= 1024` UTF-8 bytes, no `\0` or `\`, no leading/trailing `/`, no empty/`.`/`..` segment), sharing exported vectors with `FileCapabilitiesModelTests`; and target `folder-wire`: verifies request round-trips (including `After` cursors), `limit` clamping `1..256`, total listing decoding, exact child handle ordering, and `Folder.to_inspect` formatting the folder name without exposing internal descriptor or handle numbers.
+- `tests/star/files/perf.roc`, workloads `path check` (`max_growth: Linear` in bytes) and `listing answer` (`max_growth: Linear` across 16..256 children).
+- `examples/checksum/tests/star/correctness.roc`: `logic/Verdict` assigns every file one verdict and reports missing files once.
 
 ## Tests
 
-Specs give a fixture directory with Windows' step: `(folder "tests/fixtures/release")` answers the one folder button or pending folder pick, `(folder)` cancels it, and `(drop "tests/fixtures/release")` on a zone that receives folders delivers one. Listing and opening run the production code against the fixture. A held listing with `(advance-time 10000)` reaches `TimedOut`.
+Spec steps `(folder "tests/fixtures/release")`, `(folder)` (cancel), `(drop "tests/fixtures/release")` (when `on_folders` is `Receive`), and `(advance-time 10000)` (`TimedOut`) exercise real listing/opening code against fixtures.
 
-Checksum's specs cover a folder chosen, a folder dropped, and a release whose listing takes two pages. The cases that need no task are specs of the fixture `tests/apps/files`: a hidden file skipped and listed, a symbolic link counted in `skipped`, `file("../x")` answering `InvalidName`, a page asked for with too few free handles, and the timeout.
+Checksum specs test chosen folder, dropped folder, and multi-page listing. `tests/apps/files` tests `hidden: Skip`/`List`, symlinks counted in `skipped`, `file("../x")` -> `InvalidName`, `TooManyHandles`, `limit` clamping (`0` -> `1`, `300` -> `256`), and `TimedOut`.
 
 ## Documentation
 
-`docs/files.adoc`, "Work with files and folders", is the how-to chapter.
-
-- `docs/ui.adoc` (reference): `folder_button` and `FolderButtonProps` in the element and props tables, `on_folders` in the `DropZoneProps` row, and a new Folders entry in "Effects": the limits (256 a page, 65,536 entries scanned, 10 seconds), what is skipped, that a package is a folder, and that a `Folder` follows a rename.
-- `docs/files.adoc`, "List a folder a page at a time" (how-to): the loop that asks again with `After(name)` while `rest` is `More`, taken from Checksum, and how to walk into a subfolder.
-- `docs/specs.adoc`, the spec steps (reference): the `folder` step.
-- `docs/architecture-services.adoc`, a new "Folders" section after "Files" (explanation): the entry, the lazy child, the kinds on the wire, the path rule and the model. A Mermaid flowchart shows how a path is opened one segment at a time under the folder's descriptor.
-- `models/README.md`: the new model's row.
+- `docs/ui.adoc` (reference): document `folder_button`, `FolderButtonProps`, and `DropZoneProps.on_folders`.
+- `docs/services.adoc` ("Files", reference): document `Files.Folder` (including `to_inspect`), `FolderChildrenProps`, `FolderFilesProps`, `FolderChildren`, `FolderListing`, `pick_folder`, limits (`1..256` page, `65,536` scan, `10 s` timeout), `skipped`, package folders, and move persistence.
+- `docs/files.adoc` ("List a folder a page at a time", how-to): show paging with `After(last)` while `rest` is `More` and descending into subfolders using Checksum.
+- `docs/specs.adoc` (reference): document `(folder …)`.
+- `docs/architecture-services.adoc` ("Folders", explanation): explain directory descriptors, lazy child entries, wire kinds, path traversal checks, and `models/file_capabilities.qnt` with a Mermaid flowchart of component-by-component `openat(O_NOFOLLOW)`.
+- `docs/conventions.adoc` ("The models", reference): register `models/file_capabilities.qnt`.
+- `docs/wire-numbers.adoc`: confirm kinds `40, 45..48, 60`.
+- `docs/search-config.tsv`: add `Folder`, `folder_button`, `FolderButtonProps`, `pick_folder`.
 - Release notes: "`Ui.folder_button`, `Files.pick_folder` and a drop zone's `on_folders` give an app a `Files.Folder`, which lists and opens what is inside it."
 
 ## Examples
 
-Checksum (`examples/checksum`) verifies a folder, which becomes its main use. The user chooses or drops an unpacked release, the app reads the `SHA256SUMS` inside it, lists the folder a page at a time, and marks each file Matches, Does not match, Not listed or Missing.
+Checksum (`examples/checksum`) verifies unpacked release folders: users pick or drop a folder, Checksum reads `SHA256SUMS`, pages children (`limit: 64`), and classifies files into `Matches`, `Does not match`, `Not listed`, or `Missing`. Comments explain paging, `skipped`, and descending into subfolders.
 
-The new code is the paging site and the match in `logic/Verdict`. The site's comments say why the app asks for 64 children at a time, what `skipped` counts and how the app reports it, and what to change to walk subfolders. A reader takes away the shape of every folder walk on this platform: ask, handle a page, ask again from the last name.
+## Decisions
 
-## Open questions
+- **Keep `files` beside `children`**: Retain `Folder.files` as a convenience sibling to `Folder.children` for Windows parity, omitting subdirectories cleanly on the host.
+- **Classify macOS packages as `ChildFolder`**: Report `.app` and `.rtfd` bundles as `ChildFolder` because they are directories on disk; apps wishing Finder-style treatment can inspect suffixes in Roc.
 
-- Whether `files` should exist beside `children`. I recommend keeping both for parity; `files` is `children` with the folders left out.
-- Whether a package should be a `ChildFile`. I recommend `ChildFolder`: it is what the file system says, and an app that wants Finder's view can test the name's extension.
+## Acceptance Criteria
+
+- [ ] `Files.Folder` (`is_eq : _`, `to_hash : _`, `to_inspect : Folder -> Str`, `rest : [Complete, More]`), `Ui.folder_button`, `DropZoneProps.on_folders`, `pick_folder : () -> ...`, `validate_relative_path`, and `limit` clamping (`1..256`) match the Roc style guide.
+- [ ] `host/effects/Folders.swift`, `host/elements/FolderButtonKind.swift`, and `host/effects/FileService.swift` enforce `Authority.grant(.files, denied: .answer([253]))`, `dup`/`fdopendir`/`closedir`, `65,536` scan bound, `fstatat(AT_SYMLINK_NOFOLLOW)`, per-component `openat(O_NOFOLLOW)` traversal, lazy child strong ref to parent `HeldDescriptor`, atomic page handle minting (`TooManyHandles`), and `10 s` `TimedOut`.
+- [ ] `host/interfaces.json` and `host/PROVENANCE.md` add `fdopendir`, `readdir`, `closedir`, `fstatat`, `dup`, and `x86_64-macos` `$INODE64` entries with POSIX evidence.
+- [ ] `models/file_capabilities.qnt`, `host/tests/FileCapabilitiesModelTests.swift` (plain/ASan/TSan), capture validation, and `tests/star/files/{correctness,perf}.roc` + `examples/checksum/tests/star/correctness.roc` pass.
+- [ ] Specs in `examples/checksum` and `tests/apps/files` pass; `blueprint run check` and `blueprint run docs` pass.
 
 ## References
 
-- Windows: `platform/FilesInternal.roc` (`Folder`, `FolderChild`, the props and errors, kinds 40 and 45 to 48, `pick_folder_kind = 60`), `platform/Ui.roc` (`folder_button`), `host/src/effects/folders.rs` (`MAX_RESULTS`, `MAX_SCANNED`, `TIMEOUT_MS`), `roc-native-windows/models/file_capabilities.qnt`, `docs/ui.adoc` ("File pickers and drops"), `docs/spec-runner.adoc` (`folder`), `examples/files`.
+- Windows precedent: `platform/FilesInternal.roc` (`Folder`, `FolderChild`, kinds `40, 45..48, 60`), `platform/Ui.roc` (`folder_button`), `host/src/effects/folders.rs`, `roc-native-windows/models/file_capabilities.qnt`.
 - https://developer.apple.com/documentation/appkit/nsopenpanel
 - https://developer.apple.com/documentation/security/accessing-files-from-the-macos-app-sandbox
 - https://developer.apple.com/documentation/technotes/tn3150-getting-ready-for-data-less-files

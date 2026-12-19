@@ -3,36 +3,37 @@ title: Deliver the URLs and files macOS asks an app to open
 area: desktop
 kind: feature
 size: M
-depends_on: ["Declare URL schemes and document types in `macos.json`", "Take roc-signals engine 0.10.0 and own the platform's services", "Add Grants and refuse services an app did not declare", "Check host state machines with Quint models in the gate", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate", "Record the platform's wire numbers in one chapter of the manual"]
+depends_on: ["Declare URL schemes and document types in `macos.json`", "Take roc-signals engine 0.10.0 and own the platform's services", "Add Grants and refuse services an app did not declare", "Put the file picker, drop zone and Save behind Grants.files", "Check host state machines with Quint models in the gate", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate", "Record the platform's wire numbers in one chapter of the manual"]
 needs_roc_signals_release: no
-touches: [platform/Launch.roc, platform/main.roc, host/App.swift, host/Launch.swift, host/Files.swift, host/Simulated.swift, host/Spec.swift, cli/Spec.roc, scripts/src/Spec.roc, docs/ui.adoc, docs/specs.adoc, docs/wire-numbers.adoc, docs/architecture.adoc, models/pending_events.qnt, host/tests/, tests/star/launch/, examples/todos, docs/desktop.adoc, docs/index.adoc, examples/checksum]
+touches: [platform/Launch.roc, platform/main.roc, host/app/App.swift, host/app/Host.swift, host/effects/Launch.swift, host/effects/Effects.swift, host/effects/Files.swift, host/driver/Simulated.swift, host/driver/Spec.swift, cli/Spec.roc, scripts/src/Spec.roc, docs/services.adoc, docs/ui.adoc, docs/specs.adoc, docs/wire-numbers.adoc, docs/architecture-services.adoc, docs/desktop.adoc, docs/index.adoc, docs/search-config.tsv, models/pending_events.qnt, host/tests/PendingEventsModelTests.swift, tests/star/launch/, examples/todos, examples/checksum]
 ---
 
-An app learns when the system asks it to open something: a `roc-todos://task/42` link, a file double-clicked in Finder or dropped on its Dock icon, or a click on its Dock icon while it is running. Today the app delegate implements none of this (`host/App.swift:20-92` has no `application(_:open:)`), so macOS starts the app and the request is lost, and the boot facts always give the location `/` (`host/Boot.swift:112-114`).
+An app learns when macOS asks it to open a `roc-todos://task/42` link, double-clicked or Dock-dropped files, or a Dock icon click while running. Today `AppDelegate` implements neither `application(_:open:)` nor `applicationShouldHandleReopen(_:hasVisibleWindows:)` (`host/app/App.swift`), so macOS launches the app and drops the request, while boot facts always pass location `/` (`host/app/Boot.swift`).
 
 ## Proposed API
 
 ```roc
-## What the system asked the app to do, at launch or while it runs.
+## What macOS asked the app to open, at launch or while running.
 Launch := [].{
 
-	## - `UrlOpened(url)`: a link with one of the app's URL schemes, at
-	##   most 4,096 bytes. A longer one is dropped.
-	## - `FilesOpened(received)`: files the user opened with the app, as
-	##   handles; `refused` counts those past the app's handle limit.
-	## - `Reopened(windows)`: the user opened the app again while it was
-	##   running, from Finder or the Dock. `NoneVisible` means it has no
-	##   window on screen or in the Dock.
+	## Whether the app has any non-hidden window on screen or in the Dock.
+	WindowPresence : [Visible, NoneVisible]
+
+	## - `UrlOpened(url)`: a link matching one of the bundle's URL schemes,
+	##   at most 4,096 UTF-8 bytes (longer URLs are dropped).
+	## - `FilesOpened(received)`: regular files the user opened with the app,
+	##   as handles (`Grants.files` required to mint handles); `refused`
+	##   counts files past the app's free handle slots.
+	## - `Reopened(windows)`: the user activated the running app from Finder
+	##   or the Dock.
 	Event : [
 		UrlOpened(Str),
 		FilesOpened(Engine.Received),
-		Reopened([Visible, NoneVisible]),
+		Reopened(WindowPresence),
 	]
 
-	## Every event from the time the app started, in order, while the
-	## site that asked is mounted. An event that arrived before the site
-	## mounted, such as the link that launched the app, is delivered
-	## first. Files require `Grants.files`.
+	## Deliver every buffered and subsequent open event in arrival order while
+	## the asking site is mounted. Cold-launch requests arrive first.
 	events : () -> Engine.Ask(Event, [Refused])
 }
 ```
@@ -50,86 +51,92 @@ Engine.watch(
 )
 ```
 
-This replaces Windows' `SingleInstance`, and little of that module survives. Windows needs a grant, a named mutex and `WM_COPYDATA` to forward a second launch to the first process. macOS already runs one instance of an app for each user: opening it again activates the one that is running and sends it the request. So there is no `Grants.single_instance` and no `app_id`, and the module is named for what is left, the events.
-
-Windows also splits a launch in two, the cold one in the boot facts (`Engine.boot_url`, `boot.launch_files`) and the warm one in `SingleInstance.activations`. After "Take roc-signals engine 0.10.0 and own the platform's services" the platform owns `Boot` and could port Windows' launch section, which that issue leaves to this one. I keep one subscription. Both requests arrive through the same AppKit call, Apple documents that call's timing against launch for files only, and a queue is correct whenever it arrives. An app then has one code path.
-
-`Reopened` is Windows' activation with no URL and no files, named.
+This replaces Windows' `SingleInstance` without `Grants.single_instance` or `app_id`. macOS launches a single process per user by default and routes subsequent Finder/Dock activations to the running instance, so no mutex or `WM_COPYDATA` forwarding is required. Unlike Windows, cold-launch URLs and files do not duplicate into `Boot` facts (`Engine.boot_url` / `boot.launch_files`): both cold and warm launches arrive through the same AppKit delegate callback, so buffering into `Launch.events` gives apps a single code path.
 
 ## Host work
 
-`AppDelegate` gains `application(_:open:)` and `applicationShouldHandleReopen(_:hasVisibleWindows:)`. Both are called on the main thread. AppKit calls the first before `applicationDidFinishLaunching` when a link or file launched the app, which is before the host exists (`host/App.swift:23-39`), so the delegate appends each request to a queue in a new `host/Launch.swift`. The queue holds at most 16 events. One that arrives when it is full is dropped, with a line on standard error. The queue is a value type, `PendingEvents`, with no AppKit in it, and it holds URLs: a file's handle is minted when its event is delivered, so a dropped event leaks none.
+`AppDelegate` implements `application(_:open:)` and `applicationShouldHandleReopen(_:hasVisibleWindows:)` on `@MainActor`. Because AppKit may call `application(_:open:)` during launch before `Host` mounts (`host/app/App.swift`), `AppDelegate` holds a `PendingEvents<PendingOpen>` value type (`host/effects/Launch.swift`, AppKit-free so host tests drive it directly) with a hard cap of 16 queued items. When full, the newest incoming event is dropped with a one-line stderr warning. The queue stores raw `URL` values rather than open file descriptors or handles, so dropped or unsubscribed cold-launch events leak zero handles or descriptors.
 
-`Launch.events` is a service request that stays open, with Windows' single-instance kind 224 and answer tag 256, recorded in the allocations chapter; each event is a non-final frame. When the engine opens it, the host delivers the queue in order, one turn each through `Host.send`, and from then on delivers each event as it arrives. A reload (`host/App.swift:75-85`) starts a fresh subscription, which sees only later events.
+`Launch.events` registers in `ServiceTable` (`host/effects/Effects.swift`) with `Authority.free` as a streaming `SERVICE_FX` (`32`) subscription (`kind` `224`, `Host.answer` tag `256` with `terminal = 0` for each event frame). Note that `Launch.events` itself does not require `Grants.files` so URL-only and `Reopened` apps work without file access; instead, `FilesOpened` checks `Grants.has(.files)` at delivery time (`invNoHandleWithoutGrant`). If `Grants.files` is absent, zero handles are minted and the file delivery is dropped with a stderr diagnostic naming `Grants.files`.
 
-A file URL becomes a `FileEntry` and a minted handle by the path a drop already takes (`host/Files.swift:237-262`), and the answer carries the handles in the service frame's handle list. Folders and unreadable paths are left out. Any other URL is delivered as text if its scheme is one the bundle declares, read from the main bundle's `CFBundleURLTypes`, and dropped otherwise.
+When `Launch.events` subscribes, `PendingEvents` drains buffered items FIFO, one `@MainActor` turn per event through `TurnQueue`, then delivers subsequent requests immediately as they arrive.
 
-`applicationShouldHandleReopen` queues `Reopened` and returns `false`, so AppKit does nothing of its own. Showing a window in response is the app's decision.
+For custom URLs (`!url.isFileURL`), the host validates UTF-8 byte count `<= 4,096` and parses via `URLComponents`. It checks the lowercased scheme against `Bundle.main.infoDictionary["CFBundleURLTypes"]` (case-insensitive per RFC 3986). Unrecognized schemes, malformed URLs, or oversized URLs are dropped with a stderr log and never reach Roc. Payload: subtype `1` (`UrlOpened`) + `url:str`.
 
-No new catalog symbols are expected: both are delegate methods the host implements. The build's audit confirms it.
+For file URLs (`url.isFileURL`), the host checks `Grants.has(.files)`, resolves regular files through `fileEntry(_:)` (`host/effects/Files.swift`, skipping directories, non-regular files, and unreadable paths), mints up to `pageHandles.free` handles (putting overflow in `refused`), and sends subtype `2` (`FilesOpened`) + `refused:u32` + handle list + file records. If all passed URLs are directories or unreadable, no empty event is sent.
 
-The bundle must declare the schemes and document types, which "Declare URL schemes and document types in `macos.json`" writes. The user is asked nothing. A bare program (`roc macos.roc dev`, or a spec run) has no `Info.plist`, so the system never sends it a request; specs simulate them.
+For Dock reopen clicks, `applicationShouldHandleReopen(_:hasVisibleWindows:)` queries `hasVisibleWindows` (matching visible `WindowHost` windows) and queues `Reopened(.Visible)` or `Reopened(.NoneVisible)` (subtype `3`). It does **not** unconditionally return `false`:
 
-`macos.roc run` starts the program inside the bundle directly (`cli/App.roc:241`). macOS may not have registered a bundle it has never opened, so a link might not reach an app started that way until the bundle has been opened once from Finder or with `open`.
+- Return `true` when any non-hidden (`visibility == Visible`) `WindowHost` window has `isMiniaturized == true`, so clicking the Dock icon un-minimizes it as macOS users expect.
+- Return `true` when no `Launch.events` subscriber is mounted and no host window is intentionally `visibility: Hidden`, preserving default AppKit reopen behavior for apps that never subscribe to `Launch.events`.
+- Return `false` otherwise (no miniaturized non-hidden window, and either a `Launch.events` subscriber is mounted or a window is intentionally `visibility: Hidden`), so AppKit does not auto-create or reveal hidden windows behind the app's `visibility` signal.
+
+On `AppDelegate.reload()`, `PendingEvents.reload()` bumps the generation and drops any prior subscription ID so the new engine receives only events arriving after reload (never replaying cold-launch events). On `teardownEffects` or subscription `CANCEL`, `PendingEvents` detaches the subscription cleanly.
+
+No new `host/interfaces.json` symbols are needed (both methods are `NSApplicationDelegate` implementations). Bare `dev` runs and specs have no `Info.plist` scheme list; specs simulate requests directly, and developers test real Finder/URL routing with `macos.roc dev --bundle`.
 
 ## Modelling
 
-Quint: `models/pending_events.qnt` covers the queue between the system's requests and the app's subscription. "Deliver notification clicks and action buttons to the app" and "Record opened files in the system's recent documents" reuse the type and the model.
+Quint: `models/pending_events.qnt` models `PendingEvents` between system arrivals and the active subscription. ("Deliver notification clicks and action buttons to the app" and "Record opened files in the system's recent documents" share this type and model.)
 
-- State: `phase`, one of launching, running and torn down; `queue`, at most 16 events; `sub`, the open subscription's generation or none; `delivered`, each event with the generation it went to; `dropped`; `minted`, the handles made.
-- Actions, named as `PendingEvents`' transitions are: `arrive(event)`, `finishLaunching`, `subscribe`, `deliverNext`, `cancel`, `reload` and `teardown`.
-- Invariants: the queue never holds more than 16; events are delivered in the order they arrived, each at most once; no event goes to a cancelled subscription or to an engine an earlier reload replaced; an event that arrives while a subscription is open is delivered, and the queue is empty once every pending delivery has run; handles are minted only for delivered events.
-- Witness runs: `launchUrlTest`, a URL that arrives before `finishLaunching` is the first thing a later subscription hears; `overflowTest`, 17 arrivals with no subscription deliver 16 and drop one; `reloadTest`, an event after a reload goes to the new subscription alone; `cancelThenArriveTest`, an event with no subscription waits for the next one.
+- State: `phase` (`Launching`, `Running`, `TornDown`), `queue` (sequence of at most 16 items), `sub` (optional `(subId, generation)`), `delivered` (sequence of `(event, generation)`), `dropped` count, `minted` handles.
+- Actions matching `PendingEvents` transitions: `arrive(event)`, `finishLaunching`, `subscribe`, `deliverNext`, `cancel`, `reload`, and `teardown`.
+- Invariants: `invBoundedQueue` (`queue.length() <= 16`), `invFifoNoDuplicates`, `invNoDeliveryToCancelledOrOldGen`, `invQueueDrainsWhenSubscribed`, `invHandlesMintedOnlyOnDelivery`, and `invNoHandleWithoutGrant` (when `hasFilesGrant == false`, `minted == 0`).
+- Witness runs: `launchUrlTest` (pre-launch URL delivered first on subscribe), `overflowTest` (17 queued items drop the 17th), `reloadTest` (post-reload arrival goes only to new generation), `cancelThenArriveTest`.
 
-`host/tests/PendingEventsModelTests.swift` replays traces the model generates, restates the witness runs as cases of the same name, and runs a seeded walk.
+`host/tests/PendingEventsModelTests.swift` replays Quint-generated traces, restates the witnesses, and runs a seeded walk. Replay-only: AppKit calls both delegate methods on `@MainActor`.
 
-The model is replay only: every transition is on the main thread. AppKit calls both delegate methods there, and the notification issue's delegate hops to the main thread before it touches the queue.
+roc-star: new family `tests/star/launch/` over `Launch`. `correctness.roc` checks that `Event` wire encoding/decoding round-trips `UrlOpened`, `FilesOpened`, and `Reopened`, rejects URLs > 4,096 bytes (`UrlOpened` never decodes past 4,096), validates UTF-8 via `Str.from_utf8`, and keeps the decoder total over arbitrary bytes. `perf.roc` checks `max_growth: Linear` in URL length (up to 4,096 bytes) and file count (up to 256 files).
 
-roc-star: a new family, `tests/star/launch/`, over the staged `Launch` module. `correctness.roc`: an `Event` decodes from the bytes a writer in the suite produced; a URL over 4,096 bytes never decodes to `UrlOpened`; the decoder answers a tag for any bytes. `perf.roc`: decoding is `Linear` in the URL's bytes and in the number of files.
-
-`examples/todos` gains a `logic/` package with `Link.roc`, the parser for its own links, and suites over it:
-
-- `examples/todos/tests/star/correctness.roc`: `Link.parse(Link.to_str(id))` answers `Ok(id)` for every task id, and `Link.parse` answers a value or an error for any text and never names a task the text does not spell.
-- `examples/todos/tests/star/perf.roc`: `Link.parse` is `Linear` in the text's bytes.
+`examples/todos` adds `logic/Link.roc` (opaque `TaskId` / explicit error union `[UnknownScheme, MalformedPath, BadTaskId]`) and `examples/todos/tests/star/{correctness,perf}.roc`: `Link.parse(Link.to_str(id)) == Ok(id)` for all valid IDs, total refusal on arbitrary text, and `max_growth: Linear` in URL byte length.
 
 ## Tests
 
-Setup lines queue a request before mount, as a launching link does: `(launch-url "roc-todos://task/42")` and `(launch-file "tests/fixtures/a.csv")`. Steps deliver one to the running app: `(open-url "…")`, `(open-files "path" …)` and `(reopen)`. These are Windows' `launch-url`, `launch-file` and `second-instance`, with the last split by what it carries. The steps enter the same `PendingEvents` the delegate fills, so a spec runs the real queue and needs no LaunchServices.
+Spec setup and step additions in `cli/{Spec,SpecRun}.roc` (copied to `scripts/src/`), `host/driver/Spec.swift`, and `host/driver/Simulated.swift` all feed directly into `PendingEvents`:
 
-Specs cover a URL at launch, a URL while running, a file at launch and a second while running, more files than free handles, and `reopen`.
+- Setup: `(launch-url "roc-todos://task/42")` and `(launch-file "tests/fixtures/a.csv")` queue cold-launch requests before mount.
+- Steps: `(open-url "...")`, `(open-files "path" ...)` (and `:scratch` support if needed), and `(reopen)` deliver requests to the running app.
+
+Specs cover cold-launch URL, warm URL, cold-launch file + warm file, handle-cap overflow (`refused > 0`), missing `Grants.files` refusing file handle minting, `(reopen)` bringing a hidden window back, and host unit tests verify `applicationShouldHandleReopen` returns `true` for miniaturized non-hidden windows and for unsubscribed non-hidden apps while returning `false` for intentionally hidden windows.
 
 ## Documentation
 
-`docs/desktop.adoc` is the "Work with the desktop" how-to chapter this area adds. The first of its issues to land creates it and includes it in `docs/index.adoc` at its row in the chapter map.
+- `docs/desktop.adoc`, "Open files and links from Finder" (how-to): declare `url_schemes` / `document_types` in `macos.json`, subscribe with `Launch.events`, and handle `UrlOpened`, `FilesOpened`, and `Reopened` using Checksum and To-Do as code. Notes `macos.roc dev --bundle` and Finder registration.
+- `docs/services.adoc`, "Launch" (reference), and `platform/Launch.roc` doc comments: document `Event`, `WindowPresence`, cold-launch buffering, 16-event queue cap, 4,096-byte URL limit, regular-file filtering, and `Grants.files` requirement for `FilesOpened`.
+- `docs/ui.adoc` ("Environment at launch"): point to `Launch.events` for launch URLs and files.
+- `docs/specs.adoc`, "Setup" and "Steps": document the five launch lines.
+- `docs/architecture-services.adoc`, "Launch" (explanation): delegate timing, `PendingEvents`, why handles mint at delivery, and Mermaid sequence diagram of cold-launch buffering.
+- `docs/wire-numbers.adoc`: record `SERVICE_FX` `224` and answer tag `256`.
+- `docs/search-config.tsv`: add `Launch.events`.
 
-- `docs/desktop.adoc`, "Open files and links from Finder" (how-to): declare a document type or a scheme in `macos.json`, subscribe with `Launch.events`, and handle each event, with Checksum's opened files and To-Do's task links as the code. It walks through Open With on a download, dragging files onto the Dock icon, and `open roc-todos://task/3` from a terminal. It says to develop with `roc macos.roc dev --bundle` ("Develop inside an app bundle with `macos.roc dev --bundle`"), because a bare program receives no requests, and that a bundle may need opening once from Finder before macOS routes links to it.
-- `platform/Launch.roc`, doc comments (reference): the three events, that one subscription hears the launch request and every later one, the queue of 16 and what is dropped, the 4,096-byte bound on a URL, that folders are left out, and that a second launch of the app arrives here because macOS runs one instance.
-- `docs/ui.adoc`, "The environment at launch" (reference): a pointer to `Launch.events` for the link or file that started the app.
-- `docs/specs.adoc`, "Setup" and "Steps" (reference): the two setup lines and three steps.
-- `docs/architecture.adoc`, "Boot and lifecycle" (explanation): the delegate methods, the queue, and why handles are minted at delivery, with a Mermaid sequence diagram of a request that arrives before the engine exists and is delivered when the subscription opens.
-- `docs/wire-numbers.adoc`, "Service kinds" and "Service answer tags" (reference): 224 and 256.
-
-Release notes: "New module `Launch`: an app hears the URLs and files macOS asks it to open, and a click on its Dock icon."
+Release notes: "New module `Launch`: handle URLs and files opened by macOS and Dock reopen clicks."
 
 ## Examples
 
-Two apps carry it.
+- Checksum (`examples/checksum`): routes `FilesOpened` into the same `logic/` verification path used by `Ui.file_button` and `Ui.drop_zone`, handling cold-launch "Open With" and Dock drops.
+- To-Do (`examples/todos`): parses `roc-todos://task/<id>` via `logic/Link.roc` to select the task, or shows an inline note if the task ID does not exist.
 
-- Checksum (`examples/checksum`) verifies what Finder hands it. A person chooses Open With > Checksum on a download, or drags files onto the app's Dock icon, and the files are verified as if dropped on the window; a second file opened while the app runs joins the list. The code shows that an opened file and a dropped file reach the same function, and its comments say why there is one subscription for the launch request and later ones.
-- To-Do (`examples/todos`) gives each task a link. Opening `roc-todos://task/<id>` from Notes or a terminal brings To-Do forward with the task selected, and a link to a task that was deleted says so in the window. The parser for the link is `logic/Link.roc`, which a reader copies for a scheme of their own.
+Stopwatch adopts `Reopened` once "Hide a window without closing it, and show it again" lands. Each example's `README.md` adds a link to the how-to.
 
-`Reopened` has no use in either app, since both quit when their window closes; Stopwatch uses it once "Hide a window without closing it, and show it again" lets it keep running with its window hidden. Each app's `README.md` gains one line that links to the how-to.
+## Decisions
 
-## Open questions
+- **Deliver cold and warm opens through one `Launch.events` subscription**: Buffering pre-mount AppKit `open:` calls in `PendingEvents` avoids duplicating launch facts in `Boot` (`boot_url` / `launch_files`) and gives apps one code path.
+- **Keep `Launch.events` as a `SERVICE_FX` subscription**: Using a service subscription aligns with Windows `SingleInstance.activations` and needs no engine root-ingress changes.
+- **Allow multiple instances via `open -n` or direct binary launch**: macOS handles single-instance activation natively for `.app` launches; blocking explicit `open -n` launches fights user intent.
+- **Return `true` from `applicationShouldHandleReopen` for miniaturized non-hidden windows and unsubscribed non-hidden apps**: Returning `false` unconditionally breaks standard Dock un-minimize and default reopen behavior in apps without a `Launch.events` subscriber. Returning `false` only when no non-hidden window is miniaturized and either a subscriber is mounted or a window is intentionally `Hidden` keeps both Dock un-minimize and `WindowProps.visibility` intact.
+- **Keep `macos.roc run` spawning `Contents/MacOS/<name>` directly**: Direct execution preserves inherited stdio and exit codes; authors testing LaunchServices URL routing use Finder or `open` once to register the bundle.
 
-- Whether the request that launched the app should also be a boot fact, as on Windows (`Engine.boot_url`, `boot.launch_files`). I recommend no: it would give an app two places to look for the same thing. If a link must shape the first frame, add the boot fact later and keep the event.
-- Whether these events should enter through the engine's root ingress (`EngineHost.with_root_ingress`) in place of a subscription. I recommend the subscription, which is the shape of Windows' `SingleInstance.activations` and needs nothing the upgrade does not already provide to the host.
-- Whether the host should stop a second process started with `open -n` or by running the program directly. I recommend no: it is what the user asked for, and Windows' forwarding has no native equivalent to imitate.
-- Whether `run` should start the bundle with `open -W` so the system registers it. I recommend trying it when this lands; `run` is Mac-only, so it may call a macOS program.
+## Acceptance Criteria
+
+- [ ] `platform/Launch.roc` exposes `WindowPresence`, `Event`, and `events : () -> Engine.Ask(Event, [Refused])`, enforcing UTF-8 decoding (`Str.from_utf8`) and the 4,096-byte URL limit.
+- [ ] `host/effects/Launch.swift` (`PendingEvents`) buffers up to 16 cold-launch events before `Host` mounts, validates URL schemes against `CFBundleURLTypes`, checks `Grants.files` before minting handles, queues `Reopened` from `applicationShouldHandleReopen` (returning `true` when any non-hidden window is `isMiniaturized`, or when no `Launch.events` subscriber is mounted and no window is intentionally `Hidden`), drops late deliveries across `reload`/`cancel`, and sends `SERVICE_FX` `224` / tag `256` frames via `Host.answer`.
+- [ ] `models/pending_events.qnt` (all 6 invariants and 4 witnesses) and `host/tests/PendingEventsModelTests.swift` pass in plain, ASan, and TSan runs.
+- [ ] `tests/star/launch/{correctness,perf}.roc` (`max_growth: Linear`), `examples/todos/tests/star/{correctness,perf}.roc`, and specs for To-Do, Checksum, and launch setup/steps pass.
+- [ ] `docs/desktop.adoc`, `docs/services.adoc`, `docs/ui.adoc`, `docs/specs.adoc`, `docs/architecture-services.adoc`, `docs/wire-numbers.adoc`, and `docs/search-config.tsv` are updated; `blueprint run check` and `blueprint run docs` pass.
 
 ## References
 
-- Windows: `platform/SingleInstance.roc`, `platform/Boot.roc` (`Facts.launch_files`, `boot_url`), `host/src/single_instance.rs`, `host/crates/host-desktop/src/launch.rs`, `docs/guide-desktop-integration.adoc` ("Single-instance activation, custom URLs, and launch files").
+- Windows precedent: `roc-native-windows/platform/SingleInstance.roc`, `roc-native-windows/platform/Boot.roc` (`Facts.launch_files`, `boot_url`), `roc-native-windows/host/src/single_instance.rs`, `roc-native-windows/docs/guide-desktop-integration.adoc`.
 - https://developer.apple.com/documentation/appkit/nsapplicationdelegate/application(_:open:)
-- https://developer.apple.com/documentation/appkit/nsapplicationdelegate/applicationdidfinishlaunching(_:) for the order of the two calls at launch.
+- https://developer.apple.com/documentation/appkit/nsapplicationdelegate/applicationdidfinishlaunching(_:)
 - https://developer.apple.com/documentation/appkit/nsapplicationdelegate/applicationshouldhandlereopen(_:hasvisiblewindows:)

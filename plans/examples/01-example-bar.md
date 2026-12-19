@@ -70,6 +70,7 @@ What each example's code teaches, and the how-to written against it:
 | Releases | Read a project's releases | One HTTP request: built, cancelled, decoded, and every failure turned into a sentence |
 | Mandelbrot | Explore a fractal | Work off the main thread: a task asked once a band, data answered, a new view cancelling the old |
 | Music | Play songs | A whole app in modules, the one module where audio meets the platform, and a user's file handed to a job |
+| AppKit Gallery | Browse native macOS controls and appearances | Every native AppKit widget, window material, title bar style, collection, layout, sheet, popover, and accessibility pattern together with `Grants.none` |
 | Harbourline | Run a quarter from data | Turning data into a plan and showing it beside its table |
 
 The two scaffolds differ in one place. `init` writes the `macos.json` of the app it creates (`cli/Init.roc:35`), so `examples/starter` tracks none, and neither does `examples/counter`, which `init --simple` writes (commit `150b707` on the `init-simple` branch; the tooling area reports it merged and released in 0.0.3, and it is not on `integration`). `release -- archive` writes one for each archived copy. Every tracked file of a scaffold reaches a new author's project, its README included, so a change to either regenerates `cli/Bundle.roc`. A scaffold's README is written for the author of the new app, and its comments matter most of all: they are the first thing that author edits around.
@@ -78,12 +79,25 @@ The two scaffolds differ in one place. `init` writes the `macos.json` of the app
 
 None. The scripts change:
 
-- `.gitignore` stops ignoring `examples/*/macos.json`.
-- `scripts/build.roc` builds each example's `.app` itself (`scripts/build.roc:519-540`); it takes the name, identifier and version from the example's `macos.json`, as `macos.roc build` does (`cli/App.roc:188-201`), so a checkout's build and the tool's agree.
-- The `examples` stage (`scripts/check_all.roc:320-331`) gains a layout check before it runs specs. `Repo.example_problems` takes the tracked paths of one example and answers a sentence for each missing part: `README.md`, `macos.json`, `assets/icon.png`, a demo, a spec that is not a demo, a spec that `Spec.portable` accepts (until that function exists, a spec with no `(renderer metal)` in its setup), and either `logic/main.roc` with `tests/star/correctness.roc` or an entry in `Repo.single_module_examples`. It also counts the README's lines against rule 14, looks for a link into the manual, and names a module whose first definition has no doc comment.
-- Coverage is checked beside the layout check, by `Repo.coverage_problems` in the same stage. It reads three things: the names each author-facing module exposes, from the module's header; every `<Module>.<name>` used in `examples/*/src/*.roc`; and `Repo.fixture_only`, a list of `{ name, fixture, reason }`. It answers a sentence for an exposed name with neither a use nor an entry, for an entry an example now uses, and for an entry whose fixture does not use the name. From the same reading it writes the "Uses" column of the manual's examples table between two marker lines, with the stage's existing `--update`, and fails when the table differs, as `cli/Bundle.roc` is held to the starter. It adds no flag and no variable. It sees names, so a new tag of an existing type is outside it.
-- `Repo.examples_below_bar` lists the examples that do not pass yet, so this issue merges with the gate green. Each polish issue removes its example from the list, and the list is deleted when it is empty.
-- The archive already copies every tracked file of an example but its demo (`scripts/release.roc:203-212`), so READMEs, icons and `macos.json` files ship once they are tracked. The archive's own README (`scripts/release.roc:222-262`) gains a table of the examples with each one's first sentence and a link to the manual.
+- `.gitignore` stops ignoring `examples/*/macos.json` while continuing to ignore built executables and `.app` bundles under `examples/`.
+- `scripts/build.roc` builds each example's `.app` itself (`scripts/build.roc:519-540`); it takes the name, identifier and version from the example's `macos.json`, as `macos.roc build` does (`cli/App.roc:188-201`), failing with a clear error if `macos.json` is malformed or missing required fields, so a checkout's build and the tool's agree.
+- The `examples` stage (`scripts/check_all.roc:320-331`) runs layout and coverage checks before it runs specs, backed by typed checks in `scripts/src/Repo.roc`:
+
+```roc
+## One feature exposed by the platform that lives in a fixture instead of an example.
+FixtureOnly := { name : Str, fixture : Str, reason : Str }
+
+## Check one example's directory against the example bar rules.
+example_problems : ExampleFiles -> List(Str)
+
+## Check exposed platform symbols against example uses and `fixture_only` in O(N) over source files.
+coverage_problems : CoverageInput -> List(Str)
+```
+
+- `Repo.example_problems` reads the tracked paths and contents of one example and returns one sentence for each missing or invalid part: missing `README.md`, `macos.json`, `assets/icon.png` (must be 1024x1024 PNG), `tests/specs/demo.scm`, a non-demo `(test ...)` spec, a spec accepted by `Spec.portable` (until that function exists, a spec with no `(renderer metal)` in its setup), or `logic/main.roc` with `tests/star/correctness.roc` (unless listed in `Repo.single_module_examples`). It enforces Rule 14 (`README.md` at most 40 lines after trailing newline trim, non-empty first paragraph, link to manual) and Rule 13 (top-level `##` doc comment on the first definition in `src/*.roc` and `logic/*.roc` after `#` file header comments).
+- `Repo.coverage_problems` parses the exposed identifiers from each author-facing module's header (`platform/Ui.roc` and effect modules) and scans `examples/*/src/*.roc` and `tests/apps/*/src/*.roc` in a single O(N) pass into a `Set(Str)` (`Dict`), then checks coverage without pairwise scans. It returns one sentence for each exposed name with neither a use nor an entry in `Repo.fixture_only`, for each duplicate or stale `fixture_only` entry now used by an example, and for each entry whose fixture does not call the name. From the same reading it updates the "Uses" column of the manual's examples table between two marker lines under the stage's existing `--update`, and fails when the table differs.
+- `Repo.examples_below_bar` lists the examples that do not pass yet so this issue lands with the gate green. `examples!` fails if any listed example now passes with zero problems (preventing the list from going stale); each polish issue removes its example, and the list is deleted once empty.
+- The archive already copies every tracked file of an example except its demo (`scripts/release.roc:203-212`), so READMEs, icons and `macos.json` files ship once they are tracked. The archive's own README (`scripts/release.roc:222-262`) gains a table of the examples with each one's first sentence and a link to the manual.
 
 ## Modelling
 
@@ -97,24 +111,34 @@ roc-star: this issue adds no suite. It makes a `logic/` package and a correctnes
 
 ## Documentation
 
-The manual follows roc-automation's `docs/documentation.adoc`: one chapter a file, each text one of tutorial, how-to, reference or explanation.
+The manual follows roc-automation's `docs/documentation.adoc`: one chapter a file, each text one of tutorial, how-to, reference or explanation. Note: pre-M1 #16 chapters (`docs/contributing.adoc`, `docs/apps.adoc`) map to the post-#16 destinations (`docs/conventions.adoc`, `docs/checking.adoc`, `docs/examples.adoc`, `docs/ship.adoc`) per `plans/foundation/11-organise-the-manual.md` and `plans/README.md`.
 
-- `docs/conventions.adoc`: a new section, "What an example is" (reference), with the directory and the sixteen rules, and one paragraph of explanation on how one problem an app reconciles "focused" with "few". `docs/contributing.adoc`, "Driving an app" > "Specs" keeps its paragraph on fixtures and points at `tests/apps/`. "Demos" says a demo follows the manual's walkthrough. `docs/conventions.adoc`, "The check gate" describes the layout check in the `examples` row (reference).
-- `docs/examples.adoc` (reference): a table of app, what it is for, its keys, a link to the how-to written against it, and a generated column, "Uses", of the builders and effects its source calls. Below it a second generated table lists the fixture-only features with their reasons, from `Repo.fixture_only`. The list of builders each example uses goes; `docs/ui.adoc` is the reference for builders. Each polish issue adds or revises one how-to in the task-family chapter that owns its task and names it in its own Documentation section.
-- `AGENTS.md`, "Where things go": one bullet, that an example is an app with a short README and commented code, and that a test screen goes in `tests/apps/`.
+- `docs/contributing.adoc` (post-#16: `docs/conventions.adoc`, "What an example is" and "The check gate"): add the directory layout, the sixteen rules, one paragraph explaining how problem-focused apps stay both focused and few, and the `examples` stage's layout/coverage checks.
+- `docs/contributing.adoc` (post-#16: `docs/checking.adoc`, "Specs" and "Demos"): keep the fixture paragraph pointing at `tests/apps/`, and note that a demo follows the manual's walkthrough.
+- `docs/apps.adoc`, "The examples" (post-#16: `docs/examples.adoc`): replace the per-example builder prose with a table of app, purpose, keys, manual walkthrough link, and generated "Uses" column, plus a second generated table of `Repo.fixture_only` entries; `docs/ui.adoc` stays the builder reference. Each polish issue adds or revises one how-to in the task-family chapter that owns its task.
+- `AGENTS.md`, "Where things go": add one bullet stating that an example is an app with a short README and commented code, and test screens live in `tests/apps/`.
 - `README.md`: the grid shows every example, the starter included, and each tile links to the example's README.
 - Release notes: "Each example in the archive has a README, an icon and its metadata."
 
 ## Examples
 
-Every example is held to this bar, and none changes in this issue. The polish issues bring each one up to it: "Polish counter into the smallest complete app", "Polish todos into a to-do list a person would keep", "Polish contacts into an address book", "Polish stopwatch into a stopwatch and a timer", "Give the starter a README and a place in the examples grid", "Replace file-inspector with Checksum, an app that verifies downloads", "Replace http-fetch with Releases, a browser of a project's releases" and "Replace workers with Mandelbrot, a fractal explorer". "Move about, gallery, player and visualizer to tests/apps as fixtures" takes the four test screens out, which leaves eight examples where there are twelve. Under rule 12 the roadmap adds one, "Add Harbourline, the one example that reads data from plots, maps and tables". No example has a README today. These issues create them, short. A feature issue adds its walkthrough to the manual, and adds to the example the commented code that uses the feature; it adds no section to a README.
+Every example is held to this bar, and none changes in this issue. The polish issues bring each one up to it: "Polish counter into the smallest complete app", "Polish todos into a to-do list a person would keep", "Polish contacts into an address book", "Polish stopwatch into a stopwatch and a timer", "Give the starter a README and a place in the examples grid", "Replace file-inspector with Checksum, an app that verifies downloads", "Replace http-fetch with Releases, a browser of a project's releases" and "Replace workers with Mandelbrot, a fractal explorer". "Move about, gallery, player and visualizer to tests/apps as fixtures" takes the four test screens out, which leaves eight examples where there are twelve. Under rule 12 the roadmap adds two examples: "Add AppKit Gallery, a macOS design system showing every native control" (at the end of Milestone 4, parallel to Windows' `examples/fluent`) and "Add Harbourline, the one example that reads data from plots, maps and tables". No example has a README today. These issues create them, short. A feature issue adds its walkthrough to the manual, and adds to the example the commented code that uses the feature; it adds no section to a README.
 
-## Open questions
+## Decisions
 
-- Should a release attach built apps for people with no Roc? I recommend no for now. A downloaded app needs a Developer ID signature and notarization to open without a warning (`docs/ship.adoc`, "Distribute it with a Developer ID"), and the release workflow holds no certificate. The archive needs only Roc, on any system.
+- **No prebuilt unsigned `.app` binaries in releases**: Releases ship the examples archive (`roc` builds on any OS) rather than prebuilt `.app` zips. Unsigned/un-notarized `.app` downloads trigger macOS Gatekeeper warnings (`docs/apps.adoc:1154`, post-#16 `docs/ship.adoc`), and the release workflow holds no Developer ID certificate.
+
+## Acceptance Criteria
+
+- [ ] `.gitignore` permits `examples/*/macos.json` while keeping built binaries and `.app` bundles ignored.
+- [ ] `scripts/build.roc` reads `examples/<name>/macos.json` (matching `cli/App.roc` validation) to populate `.app` metadata.
+- [ ] `Repo.example_problems` and `Repo.coverage_problems` are implemented in `scripts/src/Repo.roc` (single O(N) source scan) and enforced by `scripts/check_all.roc` in the `examples` stage, with `examples -- --update` updating the manual's "Uses" and `fixture_only` tables.
+- [ ] `Repo.examples_below_bar` fails the `examples` stage if an example listed there passes all checks (no stale exceptions).
+- [ ] `expect`s with `##` doc comments in `scripts/src/Repo.roc` verify all passing and failing cases of `example_problems` and `coverage_problems` (41-line README, missing doc comment, unportable-only specs, missing `logic/`, unused exposed symbol, stale `fixture_only`, single-module exemption).
+- [ ] `docs/` (pre-#16 and post-#16 destinations), `AGENTS.md`, and `README.md` reflect the example bar; `blueprint run check` passes.
 
 ## References
 
 - roc-automation: `docs/examples.adoc` ("What an example is for"), `docs/documentation.adoc` ("Keep the README short", "Give each page one purpose").
-- roc-native-windows: `examples/*/README.md`, `examples/*/logic/main.roc`, `examples/*/tests/star/correctness.roc`, `docs/apps.adoc` ("Choose an example"), `docs/contributing.adoc` ("Review the example windows", "Check pure app logic with roc-star", "Refresh the README recordings"), `scripts/build.roc:26` (`star_examples`) and `:38-49` (`test_apps`).
+- Windows precedent (`roc-native-windows`): `roc-native-windows/examples/*/README.md`, `roc-native-windows/examples/*/logic/main.roc`, `roc-native-windows/examples/*/tests/star/correctness.roc`, `roc-native-windows/docs/apps.adoc` ("Choose an example"), `roc-native-windows/docs/contributing.adoc` ("Review the example windows", "Check pure app logic with roc-star", "Refresh the README recordings"), `roc-native-windows/scripts/build.roc:26` (`star_examples`) and `:38-49` (`test_apps`).
 - This repository: `docs/contributing.adoc:143-159` and `:331-354`, `docs/apps.adoc:447-497`, `scripts/check_all.roc:309-331`, `scripts/src/Release.roc:83-96`.

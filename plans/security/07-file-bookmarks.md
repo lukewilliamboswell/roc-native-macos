@@ -3,53 +3,55 @@ title: Reopen a chosen file after a relaunch with a bookmark
 area: security
 kind: feature
 size: M
-depends_on: ["Put the file picker, drop zone and Save behind Grants.files", "Take roc-signals engine 0.10.0 and own the platform's services", "Let an app opt in to the App Sandbox", "Check host state machines with Quint models in the gate", "Validate logs of real host runs against the Quint models", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate"]
+depends_on: ["Put the file picker, drop zone and Save behind Grants.files", "Take roc-signals engine 0.10.0 and own the platform's services", "Let an app opt in to the App Sandbox", "Hold files by descriptor and raise the handle cap to 4096", "Check host state machines with Quint models in the gate", "Validate logs of real host runs against the Quint models", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate"]
 needs_roc_signals_release: no
-touches: [platform/Files.roc, platform/FilesInternal.roc, host/Files.swift, host/Bookmarks.swift, host/Grants.swift, host/tests/BookmarksModelTests.swift, cli/Entitlements.roc, platform/Entitlements.roc, models/bookmarks.qnt, tests/star/files/, examples/starter, tests/apps/sandbox, cli/Bundle.roc, docs/files.adoc, docs/ui.adoc, docs/architecture-services.adoc, docs/security.adoc]
+touches: [platform/Files.roc, platform/FileInternal.roc, host/core/BookmarkStore.swift, host/effects/Bookmarks.swift, host/effects/Files.swift, host/effects/FileService.swift, host/effects/Effects.swift, host/app/Grants.swift, host/app/Boot.swift, host/driver/Spec.swift, host/tests/BookmarksModelTests.swift, cli/Entitlements.roc, platform/Entitlements.roc, models/bookmarks.qnt, tests/star/files/, examples/starter, tests/apps/sandbox, tests/apps/files, cli/Bundle.roc, docs/files.adoc, docs/services.adoc, docs/architecture-services.adoc, docs/security.adoc, docs/conventions.adoc, docs/wire-numbers.adoc, docs/search-config.tsv]
 ---
 
-An app can remember a file the person chose and open it again the next time it runs, without asking them to pick it again. A music player keeps its queue, and an editor reopens its last document. This works the same in a sandboxed app, where a bookmark is the only way to get back to a file.
+An app can remember a file the user chose and reopen it across launches without showing another open panel. Music keeps its playlist queue, and an editor reopens its last document. This works identically under the App Sandbox, where security-scoped bookmarks are the only mechanism for persisting access to user-selected files.
 
-Today a file exists for an app only as a handle minted when the person picks or drops it (`host/Files.swift:237-261`). Handles do not survive the process, and the app has no path to open. The host notes that a non-sandboxed app needs no security-scoped bookmark (`host/Files.swift:31-32`), which is true only because it never reopens anything.
+Today handles do not outlive the process, and the app receives no path it can open later.
 
 ## Proposed API
 
-```roc
-Files := [].{
+Added to `platform/Files.roc` (backed by `platform/FileInternal.roc`):
 
-	## A token that reopens one file the person chose, in a later run of
-	## the app. Keep its text in local storage. It names a record the host
-	## holds and carries no path.
+```roc
+	## A token that reopens one file the user chose, in a later run of
+	## the app. Store `to_str` output in local storage; it names a record
+	## held by the host and carries no path.
 	Bookmark :: Str.{
-		## Check text read back from storage.
+		## Validate text read back from storage (`bm-` + 32 lower-case hex digits).
 		from_str : Str -> Try(Bookmark, [InvalidBookmark])
 
 		to_str : Bookmark -> Str
+
+		## Redacted debug representation (`"Files.Bookmark(<redacted>)"`),
+		## never printing raw opaque bookmark token bytes.
+		to_inspect : Bookmark -> Str
+
+		is_eq : _
+		to_hash : _
 	}
 
-	## Why a file could not be remembered: the app lacks `Grants.files`,
-	## the handle is a slice of a file or a file a worker built, the app
-	## already holds 256 bookmarks, or the host could not run the request.
+	## Why a file could not be remembered: missing `Grants.files`,
+	## non-whole/temporary/asset/folder handle, 256-bookmark ceiling, or
+	## host refusal.
 	RememberError : [NotGranted, NotWholeFile, TooManyBookmarks, Unavailable, Refused]
 
-	## Why a bookmark opened no file: the app lacks `Grants.files`, the
-	## host holds no such bookmark, the file was deleted, its volume is not
-	## mounted, or the page has no free file handle.
+	## Why a bookmark opened no file.
 	ReopenError : [NotGranted, UnknownBookmark, FileGone, Unavailable, Refused]
 
-	## Remember a file the app holds.
+	## Remember a whole user-chosen file the app holds.
 	bookmark : Engine.File -> Engine.Ask(Bookmark, RememberError)
 
-	## Open a remembered file. A file that was moved or renamed on the same
-	## volume is still found.
-	open_bookmark : Bookmark -> Engine.Ask(Engine.File, ReopenError)
+	## Open a remembered file. Finds files moved or renamed on the same
+	## volume.
+	open_file_bookmark : Bookmark -> Engine.Ask(Engine.File, ReopenError)
 
 	## Forget a remembered file. Forgetting an unknown bookmark succeeds.
 	forget_bookmark : Bookmark -> Engine.Ask({}, [NotGranted, Refused])
-}
 ```
-
-A site that remembers the song the person last chose, in the shape `roc-native-windows/examples/files/src/main.roc:662-666` uses for its asks:
 
 ```roc
 Engine.watch_latest(
@@ -65,79 +67,89 @@ Engine.watch_latest(
 )
 ```
 
-The names follow Windows, where `Folder.bookmark` and `Files.open_bookmark` do this for a folder and a bookmark is a host-made `bm-<hex>` token (`roc-native-windows/platform/FilesInternal.roc:49-56`, `:159-169`, `:339-349`). Three things differ. Windows bookmarks folders only, and this bookmarks a file, which is what a player's queue and an editor's last document are. `forget_bookmark` and the bound of 256 are added because the host's records would otherwise only grow. The error tags split Windows' `NotFound` into `UnknownBookmark` and `FileGone`, which lead an app to different actions.
+Names align with Windows (`Bookmark`, `bm-<hex>` tokens, `Files.bookmark`), while reserving `Files.open_bookmark` for folders (`files/07-folder-bookmarks.md`, matching Windows) and naming the file opener `Files.open_file_bookmark` so folder code ported from Windows compiles unchanged. `Bookmark.to_inspect` returns `"Files.Bookmark(<redacted>)"` so `inspect` and `dbg` never leak opaque capability tokens into logs; `Bookmark` intentionally omits `from_quote` because bookmarks are runtime-minted tokens restored from storage via `from_str`, never compile-time string literals. `forget_bookmark` and the 256-record cap prevent unbounded store growth, and `FileGone` separates missing files on disk from `UnknownBookmark`.
 
 ## Host work
 
-The three requests are service requests, which the platform has once "Take roc-signals engine 0.10.0 and own the platform's services" lands (`EngineHost.service_ask`); the pinned 0.8.0-rc2 has none. Each is an entry in the host's service table with the authority `files` and an answer of `NotGranted`, so the grant is checked on the main thread before the handler runs. The handler decodes the request there and does the work on the file queue (`host/Files.swift:219`), since making and resolving a bookmark reads the disk. The answer returns to the main thread, where a reopened file's handle is minted and the result enters Roc as one turn through `Host.send`.
+The three requests use `SERVICE_FX` kinds `205`, `206`, and `207` (recorded in `docs/wire-numbers.adoc`) with `Authority.grant(.files, denied: .answer([253]))` (`NotGranted` byte `253`) in `ServiceTable`:
 
-A new `host/Bookmarks.swift` keeps the records: token to bookmark data, in a `UserDefaults` suite of its own, apart from the app's local storage keys (`host/Boot.swift:49-70`). A spec run keeps them in memory, as it keeps local storage, and they carry over a `(reload)`. A token is `bm-` and 32 hex digits from `arc4random_buf`. The record table is a value type with no AppKit in it, and only the main thread reads or writes it: the file queue makes and resolves bookmark data and hands the result back.
+| Function | `kind` (`UInt16`) | Request | Answer (`terminal = 1`) |
+|---|---|---|---|
+| `bookmark` | `205` | `nhandles = 1` (`file_token:u64`), empty body | tag `34` (`token:str`); tag `35` + `u8` (`1` `NotWholeFile`, `2` `TooManyBookmarks`, `3` `Unavailable`, `4` `Refused`) |
+| `open_file_bookmark` | `206` | `token:str` | tag `36` (`nhandles = 1`, `size:u64 name:str mime:str`); tag `37` + `u8` (`1` `UnknownBookmark`, `2` `FileGone`, `3` `Unavailable`, `4` `Refused`, plus `5` `WrongKind` in `files/07`) |
+| `forget_bookmark` | `207` | `token:str` | tag `38` (empty body `{}`); tag `39` + `u8` (`1` `Refused`) |
 
-`bookmark` asks `NSURL` for bookmark data. In a sandboxed process it passes `withSecurityScope` and `securityScopeAllowOnlyReadAccess`, since a handle only reads. Outside a sandbox it passes no option, because Apple documents the security scope as for apps that adopt the sandbox.
+All three also map envelope tag `253` to `NotGranted`.
 
-`open_bookmark` resolves the data. When the system reports it stale, the host makes it again and replaces the record. In a sandboxed process it then calls `startAccessingSecurityScopedResource`, which a resolved bookmark needs and a freshly picked file does not, and the access rule from "Let an app opt in to the App Sandbox" gives the access up when the file's last holder goes.
+`BookmarkStore` (`host/core/BookmarkStore.swift`, AppKit-free value type) maps `bm-<32 hex>` tokens (generated via `arc4random_buf`) to `(kind: .file, data: Data, canonicalKey: FileIdentity)` inside a dedicated `UserDefaults` suite separate from `Engine` local storage (`host/app/Boot.swift`). Spec runs keep `BookmarkStore` in memory across `(reload)`. Only `@MainActor` reads or mutates `BookmarkStore`; bookmark creation and resolution run on `Files.queue`.
 
-A sandboxed app needs `com.apple.security.files.bookmarks.app-scope`, so the `files` row of `cli/Entitlements.roc` gains it.
+- For `bookmark` (`205`), the host rejects byte slices (`start != 0 || len != entry.size`), `TempFile` entries (worker outputs and promised drops), packaged assets (`isAsset`), and directories (`Folder`) with `NotWholeFile`. It resolves the current path via `fcntl(fd, F_GETPATH)`. If `BookmarkStore` already holds a `.file` record for the same canonical `(dev, ino)` identity, it returns the existing token without consuming another slot. If `BookmarkStore.count >= 256`, it answers `TooManyBookmarks`. Otherwise on `Files.queue` it builds `NSURL.bookmarkData(options: ...)` with `[.withSecurityScope]` when sandboxed (never `.securityScopeAllowOnlyReadAccess`, so reopened files can still be saved back via `Files.replace_file`) and `[]` outside the sandbox, then inserts on `@MainActor`.
+- For `open_file_bookmark` (`206`), the host looks up the token on `@MainActor` (`UnknownBookmark` if missing), reserves 1 slot in `pageHandles` (`Refused` / `TooManyHandles` if full), and resolves the bookmark data on `Files.queue` with `[.withSecurityScope, .withoutUI, .withoutMounting]` when sandboxed (and `[.withoutUI, .withoutMounting]` outside the sandbox; omitting `.withSecurityScope` during sandboxed resolution causes `startAccessingSecurityScopedResource()` to always return `false`).
+  - If resolution fails because the file or volume is missing/revoked, it leaves the record in `BookmarkStore` (so removable volumes can reconnect until the app calls `forget_bookmark`), releases the reserved slot, and answers `FileGone`.
+  - Immediately after resolution succeeds in a sandboxed process, **before** checking `isStale`, rebuilding bookmark data, or opening the file, the host calls `url.startAccessingSecurityScopedResource()` on that exact resolved `URL` instance (returning `Unavailable` and releasing the reserved slot on `false`). Starting access before stale refresh is required so rebuilding stale bookmark data does not fail with `NSFileReadNoPermissionError` (`257`).
+  - If macOS reports `isStale == true`, it rebuilds fresh bookmark data on `Files.queue` (with `[.withSecurityScope]` when sandboxed, `[]` outside the sandbox) while security-scoped access is active.
+  - It opens the regular file descriptor (`open(path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)` + `fstat` `S_ISREG`); if opening or validation fails, it releases security-scoped access on `@MainActor` via `MainActorHop.post` (`url.stopAccessingSecurityScopedResource()`, preserving `security/06`'s `invGiveUpOnMainThread`), releases the reserved slot on `@MainActor`, and answers `FileGone` / `Unavailable`.
+  - On `@MainActor`, if the token was concurrently removed by `forget_bookmark` while the resolve was in flight (`invForgetRevokes`), it calls `url.stopAccessingSecurityScopedResource()` on that exact `URL` object, closes the opened descriptor, releases the reserved handle slot, and answers `UnknownBookmark` (never re-inserting refreshed data). Otherwise it updates `BookmarkStore` when refreshed, wraps that exact resolved `URL` in `ScopedAccess` per `files/01` and `security/06` (`Synchronization.Mutex`-guarded canonical-URL deduplication, stopping synchronously on `Thread.isMainThread` and via `MainActorHop.post` off-main across every error, cancel, forget, or release path), and mints the handle into the reserved slot.
+- For `forget_bookmark` (`207`), the host removes the token from `BookmarkStore` on `@MainActor` and answers `{}` (idempotent for unknown tokens).
 
-Limits: 256 bookmarks an app, and the page's file handle cap (`host/Files.swift:47`), past which `open_bookmark` answers `Refused`.
-
-The bookmark calls are `NSURL` messages and the option constants are numbers, so nothing is expected to join `host/interfaces.json`. If the build's audit names a symbol, it joins with its page in Apple's documentation as evidence.
+Under App Sandbox, `cli/Entitlements.roc` and `platform/Entitlements.roc` add `com.apple.security.files.bookmarks.app-scope` to the `files` entitlement row. Bookmark `NSURL` selectors and option flags use Foundation APIs already in `host/interfaces.json` (any new symbol surfaced by the build audit joins with Apple documentation evidence).
 
 ## Modelling
 
-Quint. `models/bookmarks.qnt` is new, and this issue writes it. "Bookmark a folder so an app can reopen it in a later launch" extends it. It covers one state machine, the records against the handles and the file system, after the bookmark part of `roc-native-windows/models/file_capabilities.qnt`. Its state is the records (token to file, with a stale mark), the page's handles, each file's place (present, moved, deleted, or on a volume that is not mounted), the requests in flight on the file queue, and whether the app holds `Grants.files`. Its actions carry the host's names: `bookmark`, `openBookmark`, `forgetBookmark`, `finishOnFileQueue`, `deliverAnswer`, `releaseHandle`, `relaunch`, `reload`, and the environment's `moveFile`, `deleteFile`, `unmountVolume` and `markStale`. `step` calls each directly. Its invariants:
+Quint. Adds `models/bookmarks.qnt` (later extended by `files/07-folder-bookmarks.md`):
 
-- `invBookmarkOpensItsFile`: a bookmark opens the file it was made from, or no file.
-- `invNoRecordWithoutGrant`: an app without `Grants.files` has no record and opens none.
-- `invForgetRevokes`: after `forgetBookmark` is answered, opening that token answers `UnknownBookmark`, whatever was in flight.
-- `invRecordCeiling`: the records never exceed the bound, and a refused `bookmark` leaves them unchanged.
-- `invTokensNeverReused`: a token that was forgotten is never issued again, and a token the host did not issue opens nothing.
-- `invRelaunchKeepsRecordsOnly`: a relaunch clears every handle and keeps every record.
+- State: `records` (token -> file + stale flag, capped at `MAX_RECORDS`), `pageHandles`, filesystem places (`Present | Moved | Deleted | Unmounted`), in-flight requests on `Files.queue`, and `hasFilesGrant`.
+- Actions: `bookmark`, `openBookmark`, `forgetBookmark`, `finishOnFileQueue(req, found)`, `deliverAnswer`, `releaseHandle`, `relaunch`, `reload`, plus `moveFile`, `deleteFile`, `unmountVolume`, `markStale`.
+- Invariants: `invBookmarkOpensItsFile`, `invNoRecordWithoutGrant`, `invForgetRevokes` (`openBookmark` after `forgetBookmark` answers `UnknownBookmark`, including in-flight stale refreshes), `invRecordCeiling`, `invTokensNeverReused`, `invRelaunchKeepsRecordsOnly`.
+- Witnesses: `bookmarkRelaunchReopenTest`, `forgedTokenOpensNothingTest`, `forgetRacesOpenTest`, `staleRecordIsRemadeTest`, `recordCeilingRefusalTest`.
+- `host/tests/BookmarksModelTests.swift` replays traces and witnesses against `BookmarkStore` + `Bookmarks` in a temporary directory.
 
-Witness runs: `bookmarkRelaunchReopenTest`, `forgedTokenOpensNothingTest`, `forgetRacesOpenTest`, `staleRecordIsRemadeTest`, `recordCeilingRefusalTest`. `host/tests/BookmarksModelTests.swift` replays the model's traces against the record table with temporary files, moving and deleting them where the model's environment does, restates each witness run as a case of the same name, and runs a seeded walk.
+Capture validation: `@MainActor` records `bookmark`, `openBookmark`, `forgetBookmark`, `deliverAnswer`, `releaseHandle`, and `reload`; `Files.queue` records `finishOnFileQueue` (`Made | Found | Stale | Gone | NotMounted`) before hopping (`deliverAnswer` is the crossing pair). `restore` and `matches` take record cap (`256`) and handle cap (`4096` / sim `2`) as constants. Captures come from Music (`examples/starter`) and `tests/apps/sandbox`.
 
-Making and resolving a bookmark run on the file queue (`host/Files.swift:219`), so the model is also validated from real runs:
+roc-star. The `files` family gains:
 
-- The host records each transition through `Observe.transition`, with a record's index, a handle's index and an outcome as integers. `bookmark`, `openBookmark`, `forgetBookmark`, `deliverAnswer`, `releaseHandle` and `reload` are recorded on the main thread. `finishOnFileQueue` is recorded on the file queue, with what the system answered: made, found, stale, gone or not mounted.
-- The request's answer is the one crossing, and it is two actions: the file queue records `finishOnFileQueue` and then hops, and the main thread records `deliverAnswer` when the hop runs and only then changes the record table. A `forgetBookmark` between the two is the race `invForgetRevokes` is about.
-- No thread here must never wait, so nothing is handed off through a ring.
-- A real run does not record the environment. What a file did shows only as the outcome `finishOnFileQueue` carries, and `moveFile`, `deleteFile`, `unmountVolume` and `markStale` stay for the generated traces.
-- The model takes the record bound and the handle cap as constants, 256 and the page's cap in a real run and 3 and 2 in simulation. It defines `restore`, from a snapshot of the records and handles, which is also how a capture begins after a relaunch, and `matches`.
-- The captures come from Music's specs, where the queue is reopened after a `(reload)`, forgotten, and opened with a forged token; and from the packaged run of `tests/apps/sandbox`, which reopens a file inside the container.
-
-roc-star. A `tests/star/files/` family gains a target in `correctness.roc`, `bookmark-tokens`, over generated text and generated answer bytes. Its properties: `Bookmark.from_str(mark.to_str())` is `Ok(mark)`; `from_str` accepts exactly `bm-` followed by 32 lower-case hex digits and refuses every other string; and any byte string decodes to one of the answer's tags or to `Refused`, with no crash. `perf.roc` gains one workload, `from_str` over strings of 35 bytes to 64 KiB, with `max_growth: Linear`; the length check comes first, so the measured cost should be flat.
+- `tests/star/files/correctness.roc`, target `bookmark-tokens`: `Bookmark.from_str(mark.to_str()) == Ok(mark)`, accepts iff `bm-` + 32 lower-case hex digits, `Bookmark.to_inspect(mark) == "Files.Bookmark(<redacted>)"` (never exposing the underlying token), and answer decoders are total across arbitrary bytes.
+- `tests/star/files/perf.roc`, workload `from_str`: parsing strings from `35` bytes to `64 KiB` declares `max_growth: Linear` (length check first makes cost constant).
 
 ## Tests
 
-Three specs of Music cover it with no real library. One hands the app a fixture song from `tests/fixtures/`, reloads, and expects the song's name back in the queue with no `files` step. One stores a well-formed bookmark the host never issued and expects the song shown as missing, through `UnknownBookmark`. One forgets a song and reloads. A spec's records live in memory, so no run leaves anything on the machine.
-
-The sandboxed path is a spec of the fixture `tests/apps/sandbox`: bookmark a file inside the app's container, reload, reopen it.
+- Music (`examples/starter`) specs cover bookmarking a fixture song, `(reload)` reopening it without `(files …)`, a forged well-formed token hitting `UnknownBookmark`, and forgetting a song across `(reload)`.
+- `tests/apps/sandbox` tests bookmarking, reopening, saving back via `Files.replace_file` (confirming read-write security scope without `.securityScopeAllowOnlyReadAccess`), and refreshing a stale bookmark under App Sandbox (`com.apple.security.files.bookmarks.app-scope`).
+- `tests/apps/files` tests `NotWholeFile` on a slice and on a packaged asset, and `TooManyBookmarks` past `256` (including deduplication of the same file).
 
 ## Documentation
 
-- `docs/files.adoc` gains "Reopen a file the next time the app launches": store the token, reopen at boot, show a file that is gone and forget it, taken from Music's queue.
-- `docs/ui.adoc`, "Files", reference: the three calls, each error tag, the bound of 256, and that a moved file is found and a deleted one is `FileGone`. "Grants" says bookmarks are part of `Grants.files` and names the sandbox entitlement.
-- `docs/architecture-services.adoc`, "Files", explanation: the record table, where it is stored, the two kinds of bookmark data, and a Mermaid diagram of a request from the main thread to the file queue and back.
-- `docs/security.adoc`, "Trust boundaries and threat model", explanation: a bookmark is authority that outlives a run, how an app revokes it, and which settings domain a person deletes to remove them all.
-- Release notes: "`Files.bookmark` and `Files.open_bookmark` reopen a chosen file in a later run."
+- `docs/files.adoc` ("Reopen a file the next time the app launches", how-to): store `mark.to_str()`, reopen at launch, handle `FileGone`, and call `forget_bookmark`, using Music's queue.
+- `docs/services.adoc` ("Files" and "Grants", reference): document `Bookmark` (`from_str`, `to_str`, redacted `to_inspect`, and why `from_quote` is omitted), `bookmark`, `open_file_bookmark`, `forget_bookmark`, error tags, 256 cap, and `com.apple.security.files.bookmarks.app-scope`.
+- `docs/architecture-services.adoc` ("Files", explanation): describe `BookmarkStore`, read-write `.withSecurityScope` creation/resolution, starting security-scoped access before `isStale` refresh, balanced `stopAccessingSecurityScopedResource()` on the exact `URL`, stale refresh vs `forget_bookmark` race, and a Mermaid sequence diagram across `@MainActor` and `Files.queue`.
+- `docs/security.adoc` ("Trust boundaries and threat model", explanation): explain persistent bookmark authority, revocation via `forget_bookmark`, and resetting the `UserDefaults` bookmark suite.
+- `docs/conventions.adoc` ("The models", reference): register `models/bookmarks.qnt`.
+- `docs/wire-numbers.adoc`: record `SERVICE_FX` `205..207` and answer tags `34..39`.
+- `docs/search-config.tsv`: add `Bookmark`, `bookmark`, `open_file_bookmark`, `forget_bookmark`.
+- Release notes: "`Files.bookmark` and `Files.open_file_bookmark` reopen a chosen file in a later launch."
 
 ## Examples
 
-Music (`examples/starter`) reopens its queue at launch, so a person who added six songs yesterday finds them today. A song whose file was deleted shows as missing, with a button that forgets it. `cli/Bundle.roc` is regenerated.
+Music (`examples/starter`) persists its queue tokens in local storage, reopens them at launch, and offers a Forget action on `FileGone` rows without losing remaining tracks. Comments explain that tokens hold no path, belong solely to this app, and are revoked via `forget_bookmark`. `cli/Bundle.roc` is regenerated, and `examples/starter/README.md` notes queue persistence and links to `docs/files.adoc`.
 
-The new code keeps each song's token in local storage beside the queue, reopens the tokens at boot, and handles `FileGone` for one song without losing the rest. Its comments say what a token is and is not: it carries no path, it means nothing to another app, and `forget_bookmark` is how the app gives the access back. `examples/starter/README.md` says in one sentence that the app remembers its queue and links to the how-to.
+## Decisions
 
-Checksum (`examples/checksum`) shows the folder case, its Recent list, under "Bookmark a folder so an app can reopen it in a later launch". The sandboxed path has no example: Music is unsandboxed, so `tests/apps/sandbox` carries it.
+- **Redact `Bookmark.to_inspect` and omit `from_quote`**: Return `"Files.Bookmark(<redacted>)"` from `to_inspect` so `dbg` output never leaks capability tokens into logs, and omit `from_quote` because bookmark tokens are minted at runtime by the host rather than authored as compile-time literals.
+- **Keep the dependency on `security/06-app-sandbox.md`**: Land file bookmarks after `ScopedAccess` and the sandbox entitlement (`com.apple.security.files.bookmarks.app-scope`) exist so resolved security-scoped bookmarks follow one tested access-release rule from day one.
+- **Name the file opener `Files.open_file_bookmark`**: Reserve `Files.open_bookmark` for folders (`files/07-folder-bookmarks.md`) to match Windows (`Folder.bookmark` / `Files.open_bookmark`) and avoid renaming an exported symbol six changes later.
+- **Create and resolve sandboxed bookmarks with read-write `.withSecurityScope`, starting access before stale refresh**: Omit `.securityScopeAllowOnlyReadAccess` at creation so reopened files remain writable via `Files.replace_file`, pass `[.withSecurityScope, .withoutUI, .withoutMounting]` at resolution so `startAccessingSecurityScopedResource()` succeeds, call `startAccessingSecurityScopedResource()` immediately after resolution before checking `isStale` (preventing `NSFileReadNoPermissionError` 257 on refresh), and balance `stopAccessingSecurityScopedResource()` on that exact `URL` object on `@MainActor` (via `MainActorHop.post` on `Files.queue` failure or through `ScopedAccess` per `files/01` and `security/06`) across every error, cancel, forget, and release path.
 
-## Open questions
+## Acceptance Criteria
 
-- Whether a reopened file needs the sandbox issue first. The security scope and the entitlement do, and the rest does not. I recommend keeping the dependency, so the access rule exists when the first resolved bookmark needs it; if the sandbox slips, the unsandboxed half can land alone with that part left to it.
+- [ ] `Files.Bookmark` (`from_str`, `to_str`, redacted `to_inspect : Bookmark -> Str` returning `"Files.Bookmark(<redacted>)"`, no `from_quote`, `is_eq : _`, `to_hash : _`), `Files.bookmark`, `Files.open_file_bookmark`, `Files.forget_bookmark`, `RememberError`, and `ReopenError` are exposed over `SERVICE_FX` kinds `205..207` (answer tags `34..39` recorded in `docs/wire-numbers.adoc`) with `Authority.grant(.files, denied: .answer([253]))`.
+- [ ] `host/core/BookmarkStore.swift`, `host/effects/Bookmarks.swift`, and `cli/Entitlements.roc`/`platform/Entitlements.roc` (`com.apple.security.files.bookmarks.app-scope`) enforce the 256-record cap with canonical file deduplication, `NotWholeFile` rejections, sandboxed creation with `[.withSecurityScope]` (no `.securityScopeAllowOnlyReadAccess`), sandboxed resolution with `[.withSecurityScope, .withoutUI, .withoutMounting]`, `startAccessingSecurityScopedResource()` immediately after resolution before `isStale` refresh, stale refresh skipping forgotten tokens, and balanced `stopAccessingSecurityScopedResource()` on the exact resolved `URL` on `@MainActor` (via `MainActorHop.post` for `Files.queue` errors or through `ScopedAccess` per `files/01` and `security/06`) across every error, cancel, forget, and handle-release path.
+- [ ] `models/bookmarks.qnt`, `host/tests/BookmarksModelTests.swift` (plain/ASan/TSan), capture validation, and `tests/star/files/{correctness,perf}.roc` (`bookmark-tokens`, `from_str`) pass.
+- [ ] Specs in `examples/starter` (with `cli/Bundle.roc` regenerated), `tests/apps/sandbox`, and `tests/apps/files` pass; `blueprint run check` and `blueprint run docs` pass.
 
 ## References
 
-- `roc-native-windows/models/file_capabilities.qnt` (`folderBookmark`, `openBookmark`, `invBookmarkAuthorityBounded`, `bookmarkSaveAndReopenTest`), as precedent.
-- roc-native-windows: `platform/Files.roc:29-31`, `platform/FilesInternal.roc` (`Bookmark`, `BookmarkError`, `folder_bookmark_kind`, `open_bookmark_kind`), `docs/security.adoc` ("Files and folders"), `docs/architecture.adoc` ("Start with the user's choice": an API that keeps a choice across launches must say how it is revoked).
+- `roc-native-windows/models/file_capabilities.qnt` (`folderBookmark`, `openBookmark`, `invBookmarkAuthorityBounded`, `bookmarkSaveAndReopenTest`).
+- roc-native-windows: `platform/Files.roc`, `platform/FilesInternal.roc`, `docs/security.adoc` ("Files and folders"), `docs/architecture.adoc` ("Start with the user's choice").
 - https://developer.apple.com/documentation/security/accessing-files-from-the-macos-app-sandbox
 - https://developer.apple.com/documentation/foundation/nsurl/bookmarkcreationoptions/withsecurityscope
 - https://developer.apple.com/documentation/foundation/nsurl/startaccessingsecurityscopedresource()
-- https://developer.apple.com/library/archive/documentation/Miscellaneous/Reference/EntitlementKeyReference/Chapters/EnablingAppSandbox.html ("Enabling Security-Scoped Bookmark and URL Access")

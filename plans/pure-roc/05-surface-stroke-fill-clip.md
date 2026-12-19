@@ -5,10 +5,10 @@ kind: feature
 size: M
 depends_on: ["Draw text on a drawing surface"]
 needs_roc_signals_release: no
-touches: [platform/Ui.roc, host/Drawing.swift, host/SurfaceMetal.swift, docs/ui.adoc, docs/architecture-media.adoc, tests/star/ui, tests/apps/surface]
+touches: [platform/Ui.roc, host/drawing/Drawing.swift, host/drawing/SurfaceMetal.swift, host/elements/SurfaceKind.swift, docs/ui.adoc, docs/architecture-media.adoc, docs/search-config.tsv, tests/star/ui, tests/apps/surface]
 ---
 
-An app can draw a dashed forecast line, a bar with square corners, a country with a lake cut out of it, and a plot whose lines stop at the plot's edge. Today a pen is a colour and a width and every stroke has round joins and caps (`platform/Ui.roc:860-863`, `host/Drawing.swift:417-418`), a fill uses the nonzero rule in both renderers (`host/SurfaceMetal.swift:16-21`), and a scene has no clip (`platform/Ui.roc:871-881`). Windows layers carry all four (`platform/Primitive.roc:1767-1808` there), and `Viz`, `Charts` and `GeoMap` use them.
+An app can draw a dashed forecast line, a bar with square corners, a country with a lake cut out of it, and a plot whose lines stop at the plot's edge. Today a pen is a colour and a width and every stroke has round joins and caps (`platform/Ui.roc:860-863`, `host/drawing/Drawing.swift`), a fill uses the nonzero rule in both renderers (`host/drawing/SurfaceMetal.swift:16-21`), and a scene has no clip (`platform/Ui.roc:871-881`). `roc-native-windows` layers carry all four (`roc-native-windows/platform/Primitive.roc:1767-1808`), and `Viz`, `Charts` and `GeoMap` use them.
 
 ## Proposed API
 
@@ -48,17 +48,22 @@ Mark : [
 
 `Pen` becomes a nominal record with defaulted fields. A pen written today as `{ color: Green, width: Value(2) }` still compiles and draws the same, since the defaults are today's round joins and caps.
 
-Windows sets these per layer, with a `dash_palette` and an index per mark because its columns are sent as buffers (`platform/Primitive.roc:1767-1808` there). A macOS scene is a list of marks, so each stroke carries its own pen. Windows' `StrokeScaling : [World, Screen]` is `Scaling` here, the type the text mark already uses. A clip is a rectangle: Windows clips a layer to a rectangle too, and a rectangle is what a plot area and a map viewport need.
+Windows sets these per layer, with a `dash_palette` and an index per mark because its columns are sent as buffers (`roc-native-windows/platform/Primitive.roc:1767-1808`). A macOS scene is a list of marks, so each stroke carries its own pen. Windows' `StrokeScaling : [World, Screen]` is `Scaling` here, the type the text mark already uses. A clip is a rectangle: Windows clips a layer to a rectangle too, and a rectangle is what a plot area and a map viewport need.
 
 Gradient fills and rounded rectangles are left out. A translucent fill needs no new colour: `Opacity` already multiplies what follows it (`platform/Ui.roc:866-870`).
 
 ## Host work
 
-The wire line for a stroke gains four words after the width (`join cap scaling dash…`), and two marks are new: `fill-evenodd` and `clip X Y W H`. `Scene.parse` reads them (`host/Drawing.swift:82-120`); a dash list of more than 16 lengths, a negative length, or all zeros is a scene error naming the line.
+The wire line for a stroke gains four fields after the width (`join cap scaling dash…`), and two marks are new: `fill-evenodd` and `clip X Y W H`. `Scene.parse` reads them (`host/drawing/Drawing.swift`) and enforces these bounds:
 
-Core Graphics renderer (`host/Drawing.swift:395-436`): `NSBezierPath.lineJoinStyle`, `lineCapStyle`, `setLineDash(_:count:phase:)`, `windingRule = .evenOdd` and `addClip()` on a rectangle path. `Save` and `Restore` already save the graphics state, which holds the clip. With `Constant` the path is transformed first and stroked at the identity scale, so the width and dashes are in points.
+- A `Dashed` list must have `1..16` lengths (`[]` or `> 16` is a scene error); every length must be finite and `>= 0`, the sum of lengths must be `> 0`, and `phase` must be finite (`NaN`/`Inf` is a scene error).
+- `Clip` requires finite coordinates (`±maxCoordinate`) with `width >= 0` and `height >= 0` (zero width or height produces an empty clip until `Restore`, never a crash; negative dimensions are a scene error).
+- `Scene.parse` caps `Save` nesting at 64 (`saveDepth <= 64`) so pathological scenes cannot overflow Core Graphics or Metal state stacks, and rejects unmatched `Restore` (`depth == 0`) or unclosed `Save` when `Clip` is active.
+- `Scene.parse` tracks a `hasNonAxisAlignedTransform` flag on each `Save` stack frame: `Rotate` or `Matrix` with `b != 0 || c != 0` sets the flag for the current frame, and `Restore` pops it back. Reaching a `Clip` while the current frame's flag is set is a scene error in both renderers (`Save -> Rotate -> Restore -> Clip` is allowed; `Rotate -> Clip` and `Save -> Rotate -> Clip` fail with a scene error naming the line).
 
-Metal renderer (`host/SurfaceMetal.swift`): a stroke is tessellated into quads and round disks today (`host/SurfaceMetal.swift:16-21`). Miter and bevel joins and butt and square caps are new tessellation cases; a dash splits the flattened polyline into runs before tessellation; an even-odd fill writes the stencil with invert in place of increment and decrement (`host/SurfaceMetal.swift:157`). A clip is the scissor rectangle, which is exact only when the transform has no rotation or skew. So a `Clip` reached while a `Rotate` or a `Matrix` with a nonzero `b` or `c` is in force is a scene error in both renderers. The parser can tell from the marks alone, without their values.
+Core Graphics renderer (`host/drawing/Drawing.swift`): `NSBezierPath.lineJoinStyle`, `lineCapStyle`, `miterLimit = 10.0`, `setLineDash(_:count:phase:)`, `windingRule = .evenOdd`, and `NSBezierPath(rect:).addClip()`. `Save` and `Restore` already save the graphics state, which holds the clip. With `Constant`, the path is transformed first and stroked at the identity scale (guarded against singular matrices where `det == 0`), so width and dashes stay in points.
+
+Metal renderer (`host/drawing/SurfaceMetal.swift`): a stroke is tessellated into quads and round disks today (`host/drawing/SurfaceMetal.swift:16-21`). Miter (capped at `miterLimit = 10.0`, falling back to bevel past the limit so acute vertices never spike) and bevel joins and butt and square caps are new tessellation cases; a dash splits the flattened polyline into runs before tessellation (bounded cleanly against tiny dash sums); an even-odd fill writes the stencil with `MTLStencilOperation.invert` (`stencilWriteMask = 0x01`) in place of increment and decrement (`host/drawing/SurfaceMetal.swift:157`). A clip maps the axis-aligned rectangle through the current transform into the Metal `MTLScissorRect` (clamped to the target texture bounds, setting a `0x0` scissor if outside).
 
 No class or symbol is new: `NSBezierPath` is in `host/interfaces.json` already. Everything runs on the main thread.
 
@@ -66,23 +71,25 @@ No class or symbol is new: `NSBezierPath` is in `host/interfaces.json` already. 
 
 Quint: this issue adds no state machine. The clip is part of the graphics state `Save` and `Restore` already nest, and a frame is still a function of the scene.
 
-roc-star: `tests/star/ui/correctness.roc` grows with the marks. The generated-scene round trip covers the new pen fields, `FillEvenOdd` and `Clip`; a second target checks the scene rules in Roc before the host sees them: every `Clip` has a matching `Restore`, and `Ui.roc`'s encoder writes dash lengths the host accepts. `perf.roc` keeps `scene_text` `Linear` in marks with dashed pens.
+roc-star: `tests/star/ui/correctness.roc` grows with the marks. The generated-scene round trip covers `Pen` (`join`, `cap`, `dash`, `scaling`), `FillEvenOdd`, and `Clip`; a second target checks dash invariants (`1..16` lengths, finite non-negative lengths, positive sum, finite phase), balanced `Save`/`Restore` pairing, and the non-axis-aligned `Clip` rule in pure Roc before the host sees them. `perf.roc` keeps `scene_text` `Linear` in marks with dashed pens over 64 to 65,536 marks.
 
 ## Tests
 
-The two renderers must draw the same frame (`docs/architecture.adoc:387-390`), so each case runs once with `(renderer cg)` and once with `(renderer metal)` where a GPU exists, and probes the same pixels:
+The two renderers must draw the same frame (`docs/architecture-media.adoc`, "Drawing surfaces"), so each case runs once with `(renderer cg)` and once with `(renderer metal)` where a GPU exists, and probes the same pixels:
 
 - A dashed horizontal line: a pixel in a run is the pen's colour and a pixel in a gap is the background.
 - A square with a square hole drawn as one `Path`: the hole is background with `FillEvenOdd` and filled with `Fill`.
-- A polyline that leaves a `Clip`: a pixel on the line outside the area is background.
-- A miter join at a right angle fills the outer corner pixel, and a round join leaves it.
-- A `Clip` after a `Rotate` expects the scene error.
+- A polyline that leaves a `Clip`: a pixel on the line outside the area is background; a zero-area `Clip` draws nothing until `Restore`; `Save -> Rotate -> Restore -> Clip` succeeds.
+- A miter join at a right angle fills the outer corner pixel, and a round join leaves it; an acute miter past `10.0` falls back identically to bevel in both renderers.
+- A `Clip` after a `Rotate` expects the scene error, as do `[]` or 17-length dashes and negative dash lengths.
 - A constant-width pen under `Scale(4, 4)` is as wide as it is unscaled.
+- `host/tests/SurfaceMarkTests.swift` exercises `Scene.parse` bounds (dash length counts `0`/`17`, negative/NaN dash, `Save` depth `65`, `Save -> Rotate -> Restore -> Clip` vs `Rotate -> Clip`, and singular matrix under `Constant` pen).
 
 ## Documentation
 
-- `docs/ui.adoc`, "Drawing" (reference): the pen's fields with their defaults, `FillEvenOdd`, `Clip` and the rule about rotation.
-- `docs/architecture-media.adoc`, "Drawing surfaces" (reference): the wire words. Under "Renderers" (explanation): how Metal dashes and clips.
+- `docs/ui.adoc`, "Drawing" (reference): `Pen` fields with their defaults, `Join`, `Cap`, `Dash` (`1..16` lengths, positive sum), `FillEvenOdd`, `Clip` (64-level `Save` cap, axis-aligned transform requirement), and miter limit `10.0`.
+- `docs/architecture-media.adoc`, "Drawing surfaces" (reference): the wire words. Under "Renderers" (explanation): how Metal tessellates joins/caps, splits dashes, inverts stencil bits for even-odd, and maps `Clip` to `MTLScissorRect`.
+- `docs/search-config.tsv`: add `term` rows for `Join`, `Cap`, `Dash`, `FillEvenOdd`, and `Clip`.
 - Release note: "`Ui.Pen` has `join`, `cap`, `dash` and `scaling`; new marks `FillEvenOdd` and `Clip`."
 
 ## Examples
@@ -91,10 +98,17 @@ This ships with a fixture and no example of its own. `tests/apps/surface` gains 
 
 Harbourline (`examples/business-dashboard`) is the first app to use them, through `Viz.view`: its forecast lines are dashed, its plots clip to their frames, and the regions on its Territories screen have holes.
 
-## Open questions
+## Decisions
 
-- Should `Clip` take any `Shape`? Recommendation: no. A rectangle maps to the scissor on Metal and keeps the renderers identical; a shaped clip needs a second stencil plane and no port in this area uses one.
-- Should gradients be added now? Recommendation: no. Windows uses `fill_gradient` once in the modules ported here, for the fade under a sparkline (`platform/Charts.roc:154` there), and a flat translucent fill reads as well at that size.
+- Limit `Clip` to axis-aligned rectangles (`Clip(Area)`) rather than clipping by arbitrary `Shape`s so Metal maps clips directly to `MTLScissorRect` and matches Core Graphics without a second stencil plane.
+- Omit gradient fills and represent sparkline fades with flat translucent fills via `Opacity`; `roc-native-windows` uses `fill_gradient` only once (`roc-native-windows/platform/Charts.roc:154`).
+
+## Acceptance Criteria
+
+- [ ] `platform/Ui.roc` defines `Join`, `Cap`, `Dash`, defaulted `Pen` (`RoundJoin`, `RoundCap`, `Solid`, `WithScene`), `Mark.FillEvenOdd(Shape, Color)`, and `Mark.Clip(Area)`, preserving source compatibility for existing `{ color, width }` pens.
+- [ ] `host/drawing/Drawing.swift` (`Scene.parse` and CG) and `host/drawing/SurfaceMetal.swift` enforce dash bounds (`1..16` finite non-negative lengths, positive sum), `Save` depth `<= 64`, per-frame `Rotate`/skew rejection before `Clip`, `miterLimit = 10.0`, Metal `invert` stencil for `FillEvenOdd`, and `MTLScissorRect` clamping.
+- [ ] `tests/star/ui/{correctness,perf}.roc` (`max_growth: Linear`), `host/tests/SurfaceMarkTests.swift`, and `tests/apps/surface` specs under both `(renderer cg)` and `(renderer metal)` pass.
+- [ ] `docs/ui.adoc`, `docs/architecture-media.adoc`, `docs/search-config.tsv`, and release notes are updated, and `blueprint run check` and `blueprint run docs` pass.
 
 ## References
 

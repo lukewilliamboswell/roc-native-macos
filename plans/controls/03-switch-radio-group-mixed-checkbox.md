@@ -5,10 +5,10 @@ kind: feature
 size: M
 depends_on: ["Identify a choice by key, and hand slider and choice handlers typed values", "Locate every kind of control in a spec, and aim `choose` and `files` at one", "Check pure Roc with roc-star correctness and performance suites"]
 needs_roc_signals_release: no
-touches: [platform/Ui.roc, platform/UiWords.roc, host/Views.swift, host/Dump.swift, host/Spec.swift, host/interfaces.json, cli/Spec.roc, scripts/src/Spec.roc, tests/star/controls, docs/ui.adoc, docs/lists.adoc, docs/architecture-views.adoc, docs/specs.adoc, examples/todos, tests/apps/builders]
+touches: [platform/Ui.roc, platform/UiWords.roc, host/window/Views.swift, host/driver/Dump.swift, host/driver/Spec.swift, host/interfaces.json, cli/Spec.roc, scripts/src/Spec.roc, tests/star/controls/, docs/ui.adoc, docs/lists.adoc, docs/architecture-views.adoc, docs/specs.adoc, docs/search-config.tsv, examples/todos, tests/apps/builders]
 ---
 
-An author can show a setting as a switch, offer a few exclusive choices as radio buttons, and show a "select all" checkbox with a dash when only some of its items are checked. Today the only two-state control is `Ui.checkbox`, whose `checked` is a `Signal(ctx, Bool)` (`platform/Ui.roc:526-534`), and the host reads its attribute as on or off (`host/Views.swift:448-449`). The only choice controls are `dropdown` and `segmented` (`platform/Ui.roc:589-595`). `makeView` has no case for a switch or a radio group (`host/Views.swift:195-293`).
+An author can show a setting as a switch, offer a few exclusive choices as radio buttons, and show a "select all" checkbox with a dash when only some of its items are checked. Today the only two-state control is `Ui.checkbox`, whose `checked` is a `Signal(ctx, Bool)` (`platform/Ui.roc:526-534`), and the host reads its attribute as on or off (`host/window/Views.swift:448-449`). The only choice controls are `dropdown` and `segmented` (`platform/Ui.roc:589-595`). `makeView` has no case for a switch or a radio group (`host/window/Views.swift:195-293`).
 
 ## Proposed API
 
@@ -28,13 +28,13 @@ toggle_switch : Signal(ctx, Str), ToggleSwitchProps(ctx) -> Elem(ctx)
 ## What an aggregate checkbox shows.
 CheckState : [Unchecked, Checked, Mixed]
 
-## The state for `items`: `Checked` when every one is, `Unchecked` when
-## none is or the list is empty, otherwise `Mixed`.
+## The state for `items`: `Checked` when every one is `Bool.True`,
+## `Unchecked` when none is or the list is empty, otherwise `Mixed`.
 check_state : List(Bool) -> CheckState
 
 ## A checkbox that stands for several items. Derive `state` from them;
-## `on_change` receives `True` from `Unchecked` or `Mixed` and `False` from
-## `Checked`, to apply to all of them.
+## `on_change` receives `Bool.True` from `Unchecked` or `Mixed` and
+## `Bool.False` from `Checked`, to apply to all of them.
 AggregateCheckboxProps(ctx) := {
 	state : Signal(ctx, CheckState),
 	on_change : HandlerOf(ctx, Bool),
@@ -59,69 +59,74 @@ RadioGroupProps(ctx) := {
 radio_group : Signal(ctx, Str), RadioGroupProps(ctx) -> Elem(ctx)
 ```
 
+Pure wire helpers live in `platform/UiWords.roc`:
+
+```roc
+check_state_word : CheckState -> Str
+parse_check_state : Str -> Try(CheckState, [InvalidCheckState(Str)])
+```
+
 ```roc
 Ui.aggregate_checkbox("Mark all as done", { state: todos.map(|items| Ui.check_state(items.map(|t| t.done))), on_change: Engine.handle(|done| [cells.todos.update(|table| mark_all(table, done))]) })
 
 Ui.radio_group(cells.method.signal(), { label: "Method", choices: Ui.choices(["GET", "HEAD"]), on_change: Engine.handle(|key| [cells.method.set(key)]) })
 ```
 
-`toggle_switch`, `aggregate_checkbox` and `CheckState` keep their Windows names and props (`roc-native-windows/platform/Ui.roc:1269-1305`). `check_state` is new: Windows leaves the derivation to each app. The switch differs in one way: the Windows control draws its title, and `NSSwitch` has none, so the first argument here is the accessible name only. `checked` stays a `Bool`, as `checkbox` has it on both platforms.
-
-`radio_group` differs from Windows, where the group takes a list of `Radio` values that each have a label signal and an `enabled` signal (`roc-native-windows/platform/Ui.roc:1510-1541`). Here it has the shape of `dropdown` and `segmented`, the selected key first and `choices` in the props, so an author can swap one for another. A radio that is disabled on its own is left out.
+`toggle_switch`, `aggregate_checkbox`, and `CheckState` keep their Windows names and props (`roc-native-windows/platform/Ui.roc:1269-1305`), with `check_state` added to derive `CheckState`. Because `NSSwitch` draws no text label, `toggle_switch`'s first argument is its accessible name only. `radio_group` follows `ChoiceProps` (`dropdown`/`segmented`) rather than per-radio `enabled` signals. `radio_group` uses `choice_labels_word` and `choice_value_word` from `UiWords` and crashes naming `Ui.radio_group` if the host returns an out-of-range index.
 
 ## Host work
 
-Three element names, all handled on the main thread.
+All three element kinds run `@MainActor` on the main thread (`host/window/Views.swift`, `host/driver/Dump.swift`, `host/driver/Spec.swift`, or per-kind files under `host/elements/` once the `ElementKind` split lands).
 
-`ui-switch` is an `NSSwitch` whose action is a new `switched(_:)`. It reads the new state, puts the engine's state back as `toggled` does (`host/Views.swift:1054-1060`), and dispatches `change` with the flag. Its `checked` attribute needs its own `applyAttr` case, because the existing one matches `NSButton` (`host/Views.swift:448`) and `NSSwitch` is an `NSControl`. The shared `size` and `enabled` cases apply to it (`host/Views.swift:471-480`). The `label` attribute sets `setAccessibilityLabel`. Apple documents that the switch sends its action on a click, a drag or the keyboard.
+- `ui-switch` (`NSSwitch`): attributes `checked` (`"true"`/`"false"`, own `applyAttr` case because `NSSwitch` is an `NSControl` rather than an `NSButton`), `label` (`paintOnly` -> `setAccessibilityLabel`), `size`, and `enabled`. Action `switched(_:)` reads `sender.state == .on`, restores the engine's `checked` state, and dispatches `change` with the boolean flag.
+- `ui-checkbox` (mixed state): `checked` accepts `"mixed"` beside `"true"` and `"false"` (anything else is `fatal`). Because AppKit coerces `.mixed` to `.on` unless `allowsMixedState` is already true, set `button.allowsMixedState = (value == "mixed")` *before* assigning `button.state = .mixed` (or `.on` / `.off`). `toggled(_:)` ignores AppKit's state transition and computes `let next = (n.attrs["checked"] != "true")`, restoring the engine's state (`.on`/`.off`/`.mixed`) before dispatching `change` (`Engine.on_checked`).
+- `ui-radio-group` (`RadioGroup` `NSStackView` subclass): builds one `NSButton(radioButtonWithTitle:target:action:)` per line of `choices` (empty `choices` yields zero radio buttons cleanly), sets `orientation` from `direction` (`"vertical"`/`"horizontal"`, `fatal` otherwise), propagates `enabled` and `size` to every child radio button, sets `accessibilityRole = .radioGroup` and `accessibilityLabel` from `label`, and selects index `value` (`"none"` or out-of-range leaves all buttons `.off`). Clicking a button restores all buttons to the engine's index and dispatches `change` with the clicked 0-based index string.
 
-`ui-checkbox` gains a third word for `checked`, `mixed`. The host sets `allowsMixedState` and the `.mixed` state for it. `toggled` stops reading the state AppKit moved the button to, which for a three-state button can be the dash, and computes the request from the engine's attribute: `true` unless the attribute is `true`. A plain checkbox gets the answer it gets today. The event stays a Bool, so `Engine.on_checked` serves both builders.
+Catalog (`host/interfaces.json`): add `_OBJC_CLASS_$_NSSwitch` and `_NSAccessibilityRadioGroupRole` in AppKit (`/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit`) with Apple developer documentation as evidence (`_OBJC_CLASS_$_NSStackView`, `_OBJC_METACLASS_$_NSStackView`, and `_OBJC_CLASS_$_NSButton` are already present).
 
-`ui-radio-group` is a host subclass of `NSStackView` that holds one `NSButton(radioButtonWithTitle:target:action:)` per label of its `choices` attribute. `value` is the selected position or `none`, as in "Identify a choice by key, and hand slider and choice handlers typed values". The action puts every button back to the engine's choice and dispatches `change` with the clicked position. Apple states on the `NSMatrix` page that radio buttons sharing a superview and an action form a group. The group's view sets the radio group role and the `label`, so VoiceOver is given the group's name before each button's title and state.
-
-The catalog gains `_OBJC_CLASS_$_NSSwitch` and `_NSAccessibilityRadioGroupRole`, both in AppKit. `NSStackView`'s class and metaclass are already there.
-
-`host/Dump.swift` prints `(switch "Wi-Fi" :checked #t)`, `:checked mixed` for a dash (`host/Dump.swift:80`), and `(radio-group "Method" :items ("GET" "HEAD") :selected "GET")` in the form a segmented control has (`host/Dump.swift:75-78`).
-
-The line references here are to today's layout. Once "Give each element kind one file for its view, attributes and events" and "Move each element kind's dump and spec steps beside its view" have landed, each element in this issue is one file under `host/elements/`.
+`host/driver/Dump.swift` prints `(switch "Wi-Fi" :checked #t)`, `(checkbox "Mark all as done" :checked mixed)`, and `(radio-group "Method" :items ("GET" "HEAD") :selected "GET")` (with `:enabled #f` when disabled).
 
 ## Modelling
 
-Quint: none. Each of the three controls shows the attribute it was last sent and keeps no state of its own; a click is put back and dispatched inside one action method, on the main thread, with nothing to interleave. The aggregate checkbox's request is a function of the attribute alone.
+Quint: none. Each control renders the last attribute received, restores engine state, and dispatches synchronously inside one `@MainActor` action.
 
-roc-star: `tests/star/controls/correctness.roc` gains the target `check-states`. It generates a list of `Bool`s of up to 64 items. It holds that `check_state` is `Checked` exactly when the list is non-empty and all true, and `Unchecked` exactly when none is true; that the `CheckState` word decodes back to the same tag; and that the request the host is specified to send (`True` unless `Checked`), applied to every item of a non-empty list, gives a list whose state is `Checked` after `True` and `Unchecked` after `False`, never `Mixed`. The radio group adds no target: its position and key functions are the ones `choice-keys` covers. `tests/star/controls/perf.roc` gains the workload `check states`, over 16 to 4096 items, with `max_growth: Linear`.
+roc-star: `tests/star/controls/correctness.roc` adds target `check-states`: generates `List(Bool)` up to 64 items and arbitrary strings, verifying `check_state` returns `Checked` iff non-empty and all true, `Unchecked` iff empty or none true, and `Mixed` otherwise; `parse_check_state(check_state_word(s)) == Ok(s)` and invalid strings return `Err(InvalidCheckState(...))`; and applying the host request (`next = state != Checked`) uniformly to a non-empty list yields `Checked` after `True` and `Unchecked` after `False`, never `Mixed`. `tests/star/controls/perf.roc` adds workload `check states` over 16 to 4096 items with `max_growth: Linear`.
 
 ## Tests
 
-Spec grammar, in `cli/Spec.roc` and its copy:
+Spec grammar, in `cli/Spec.roc` (copied byte-identically to `scripts/src/Spec.roc`):
 
-- `(switch "Wi-Fi")` and `(radio-group "Method")` locate by label. `(checkbox "Mark all as done")` already locates by title.
-- `(toggle LOC)` and `(expect-checked LOC true)` accept a switch. `expect-checked` accepts `mixed` (`cli/Spec.roc:790`), and the host's `find` step reports it (`host/Spec.swift:330`).
-- `(choose (radio-group "Method") "HEAD")` uses the aimed form of `choose`, and `(expect-text (radio-group "Method") "HEAD")` reads the selected label through `Host.shown` (`host/Spec.swift:483-493`).
-- `ui-switch` and `ui-radio-group` join `Host.controls` (`host/Spec.swift:351`) for `expect-disabled`.
-
-A step calls the same action method a click does, so no spec needs a pointer. The To-Do spec checks one task, expects `mixed`, toggles the aggregate checkbox and expects every task done. The fixture `tests/apps/builders` has a switch, a disabled switch, and a vertical and a horizontal radio group; its spec toggles and chooses each.
+- `(switch "Wi-Fi")` and `(radio-group "Method")` locate by `label` (plus `(kind)` and `(kind K)` forms).
+- `(toggle LOC)` and `(expect-checked LOC true|false|mixed)` support `ui-switch` and `ui-checkbox` (including `mixed` on `ui-checkbox`; `expect-checked ... mixed` on `ui-switch` or `ui-disclosure` is valid syntax checking `find`'s `|checked` value).
+- `(choose (radio-group "Method") "HEAD")` uses the aimed `choose` form, and `(expect-text (radio-group "Method") "HEAD")` reads the selected label via `Host.shown`.
+- `ui-switch` joins `Host.controls`; `ui-radio-group` (`NSStackView`, not `NSControl`) checks `n.attrs["enabled"] == "false"` (or child radio buttons' `isEnabled`) in `find` so `expect-disabled` works on radio groups as well.
+- Specs: To-Do checks one task, expects `mixed`, toggles "Mark all as done", and expects all tasks checked. `tests/apps/builders` covers an enabled and disabled switch, vertical and horizontal radio groups (including unmatched key / empty selection), and an aggregate checkbox across all three states.
 
 ## Documentation
 
-- `docs/ui.adoc`, "Builders", "Props" and "Events" (reference): rows for the three. It says a switch draws no title, that an aggregate checkbox never reports `Mixed`, that a key no choice has leaves every radio off, and what VoiceOver is given for each, as "Write the accessibility chapter and the contract every builder must meet" asks.
-- `docs/lists.adoc` gains "Act on every row at once" (how-to): compute a `CheckState` from the rows with `Ui.check_state`, and set every row in the handler. Its code is To-Do's, and it links to the reference.
-- `docs/architecture-views.adoc`, "The vocabulary on the wire" (reference): three rows, and the `mixed` word for `checked`.
-- `docs/specs.adoc`, "Locators", "Steps" and "Expectations" (reference): the two locators and `mixed`.
+- `docs/ui.adoc`, "Builders", "Props", and "Events" (reference): `toggle_switch`, `aggregate_checkbox`, `CheckState`, `check_state`, `radio_group`, `RadioGroupProps`. State that `toggle_switch` renders no visible label, `aggregate_checkbox` sends `Bool.True`/`Bool.False` (never `Mixed`), unmatched keys leave all radio buttons unselected, and what VoiceOver reads for each.
+- `docs/lists.adoc`: add "Act on every row at once" (how-to, against To-Do with `// spec:` and `include::`): compute `CheckState` via `Ui.check_state` and update all rows in `on_change`.
+- `docs/architecture-views.adoc`, "The vocabulary on the wire" (reference): add `ui-switch`, `ui-radio-group`, and `mixed` for `checked`.
+- `docs/specs.adoc`, "Locators", "Steps", and "Expectations" (reference): `(switch ...)`, `(radio-group ...)`, and `mixed`.
+- `docs/search-config.tsv`: add `term` rows for `Ui.toggle_switch`, `Ui.aggregate_checkbox`, `Ui.check_state`, `Ui.CheckState`, and `Ui.radio_group`.
 - Release notes: "New: `Ui.toggle_switch`, `Ui.radio_group`, `Ui.aggregate_checkbox`."
 
 ## Examples
 
-Home for the aggregate checkbox: To-Do (`examples/todos`). It gains "Mark all as done" above the list, which shows a dash while some tasks are open. The app already has a checkbox on each row (`examples/todos/src/main.roc:167`).
+Home for `aggregate_checkbox`: To-Do (`examples/todos`), adding "Mark all as done" derived via `Ui.check_state` above the list. Home for `toggle_switch`: Stopwatch (`examples/stopwatch`, "Chime at zero" on Timer tab). Home for `radio_group`: Harbourline (`examples/business-dashboard`, incident response). Each example use is written by whichever plan lands second; `tests/apps/builders` covers all three immediately. No README changes.
 
-What a reader learns from the new code: that state which follows from a list is computed and never stored. The checkbox's state is `Ui.check_state` over the rows, and the comment beside it says why the store has no cell for it.
+## Decisions
 
-The switch's home is Stopwatch (`examples/stopwatch`): the Timer tab's "Chime at zero" setting, with the text at the leading edge of its row and the switch at the trailing edge. The radio group's home is Harbourline (`examples/business-dashboard`), where it chooses the response to a week's incident. Those parts of the two apps are built by "Play short sounds over the playback session" and "Add Harbourline, the one example that reads data from plots, maps and tables", so the second of each pair to land writes the use. This issue covers both controls in the fixture `tests/apps/builders`. No README changes.
+- **Keep `toggle_switch` label-free visually**: Follow `NSSwitch` directly and compose an adjacent `Ui.text` in an `Ui.hstack` (leading text, trailing switch) rather than baking a label into the control.
+- **Keep `RadioGroupProps.choices` uniform (`List(Choice)`)**: Omit per-radio `enabled` signals so `radio_group` shares `ChoiceProps`'s exact choice shape and swaps cleanly with `dropdown` or `segmented`.
 
-## Open questions
+## Acceptance Criteria
 
-- Should `toggle_switch` draw a title, to match Windows? I recommend no. AppKit's switch has no title, and macOS settings put the text at the leading edge of the row and the switch at the trailing edge, which a stack already does.
-- Should a single radio be able to be disabled? I recommend no. No app here needs it, and it would add a per-choice attribute to a control that otherwise shares `ChoiceProps`' shape.
+- [ ] `platform/Ui.roc` exports `ToggleSwitchProps`, `toggle_switch`, `CheckState`, `check_state`, `AggregateCheckboxProps`, `aggregate_checkbox`, `RadioGroupProps`, and `radio_group`, and `platform/UiWords.roc` implements `check_state_word` and `parse_check_state` with `##`-documented `expect`s.
+- [ ] Host implements `ui-switch`, `ui-checkbox` (`allowsMixedState` set before `.mixed`, `next = checked != "true"`), and `ui-radio-group` (`NSStackView` + `.radioGroup` accessibility role + child `enabled`/`size`) under `@MainActor`.
+- [ ] `host/interfaces.json` adds `_OBJC_CLASS_$_NSSwitch` and `_NSAccessibilityRadioGroupRole` with AppKit Apple documentation evidence.
+- [ ] `tests/star/controls/{correctness,perf}.roc` verify `check-states` and `Linear` `check states` growth; `cli/Spec.roc` (`scripts/src/Spec.roc`), `host/driver/Dump.swift`, and `host/driver/Spec.swift` support `(switch ...)`, `(radio-group ...)`, `mixed`, and `expect-disabled` on radio groups.
+- [ ] To-Do and `tests/apps/builders` specs pass, `docs/{ui,lists,architecture-views,specs}.adoc` and `docs/search-config.tsv` are updated, and `blueprint run check` passes.
 
 ## References
 

@@ -5,10 +5,10 @@ kind: feature
 size: M
 depends_on: ["Check pure Roc with roc-star correctness and performance suites"]
 needs_roc_signals_release: no
-touches: [platform/Ui.roc, platform/UiWords.roc, host/Views.swift, host/Dump.swift, host/Spec.swift, host/interfaces.json, cli/Spec.roc, scripts/src/Spec.roc, tests/star/controls, docs/ui.adoc, docs/lists.adoc, docs/architecture-views.adoc, docs/specs.adoc, examples/contacts, tests/apps/builders]
+touches: [platform/Ui.roc, platform/UiWords.roc, host/window/Views.swift, host/driver/Dump.swift, host/driver/Spec.swift, host/interfaces.json, cli/Spec.roc, scripts/src/Spec.roc, tests/star/controls/, docs/ui.adoc, docs/lists.adoc, docs/architecture-views.adoc, docs/specs.adoc, docs/search-config.tsv, examples/contacts, tests/apps/builders]
 ---
 
-An author can take a password in a field that hides it, give a list a search field with the system's magnifying glass and clear button, and offer a text field that suggests values. Today the one single-line input is `Ui.text_field`, an `NSTextField` (`platform/Ui.roc:474-506`, `host/Views.swift:217-220`), and `makeView` has no case for the other three (`host/Views.swift:195-293`). `examples/contacts` builds its search box by hand, a magnifying-glass image beside a rounded text field (`examples/contacts/src/main.roc:40-41`).
+An author can take a password in a field that hides it, give a list a search field with the system's magnifying glass and clear button, and offer a text field that suggests values. Today the only single-line input is `Ui.text_field`, an `NSTextField` (`platform/Ui.roc:474-506`, `host/window/Views.swift:217-220`), and `makeView` has no case for the other three (`host/window/Views.swift:195-293`). `examples/contacts` builds its search box by hand, a magnifying-glass image beside a rounded text field (`examples/contacts/src/main.roc:40-41`).
 
 ## Proposed API
 
@@ -33,9 +33,13 @@ SearchFieldProps(ctx) := {
 	label : Signal(ctx, Str),
 	on_input : Handler(ctx),
 	placeholder : Str ?? "",
-	# enabled, size, width and squeeze as above
+	enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
+	size : ControlSize ?? Regular,
+	width : Length ?? AtLeast(220),
+	squeeze : Squeeze ?? Standard,
 }
 
+## A search field holding `value`, with a search icon and clear button.
 search_field : Signal(ctx, Str), SearchFieldProps(ctx) -> Elem(ctx)
 
 ## A text field with a list of suggested values. The user may type any
@@ -45,9 +49,13 @@ ComboBoxProps(ctx) := {
 	suggestions : Signal(ctx, List(Str)),
 	on_input : Handler(ctx),
 	placeholder : Str ?? "",
-	# enabled, size, width and squeeze as above
+	enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
+	size : ControlSize ?? Regular,
+	width : Length ?? AtLeast(220),
+	squeeze : Squeeze ?? Standard,
 }
 
+## A combo box showing `value` with autocomplete suggestions.
 combo_box : Signal(ctx, Str), ComboBoxProps(ctx) -> Elem(ctx)
 ```
 
@@ -55,65 +63,77 @@ combo_box : Signal(ctx, Str), ComboBoxProps(ctx) -> Elem(ctx)
 Ui.search_field(cells.search.signal(), { label: "Search contacts", on_input: Engine.handle(|typed| [cells.search.set(typed)]) })
 ```
 
-`label` names each field to VoiceOver and to specs and draws nothing. An empty `placeholder` leaves the field's default. Return in any of the three submits the enclosing `Ui.form`, as it does in a text field (`host/Views.swift:1086-1090`).
+`label` names each field to VoiceOver and to specs and draws nothing (`paintOnly`). An empty `placeholder` clears the placeholder hint. Return in any of the three submits the enclosing `Ui.form` (`host/window/Views.swift:1086-1090`).
 
-Three choices differ from Windows.
+Three design choices differ from Windows:
 
-- Windows makes a password field with `input_mode: Password` on `text_field` and offers a reveal button (`roc-native-windows/platform/Ui.roc:442-467`). AppKit has a separate class, and the host decides a view's class once from the element's name (`host/Views.swift:191-195`), so this is a separate builder. `NSSecureTextField` has no reveal button, and none is added.
-- Windows calls the search control `search_box` and gives it `on_submit` (`roc-native-windows/platform/Ui.roc:1229-1248`). Here it is `search_field`, after `text_field` and `NSSearchField`, and it submits its form.
-- Windows' `combo_box` selects one of a fixed list (`roc-native-windows/platform/Ui.roc:1454-1482`). That control is `Ui.dropdown` here. `Ui.combo_box` is AppKit's combo box, whose value is free text. A Windows `combo_box` call doesn't compile against these props, so a port fails loudly.
+- Windows makes a password field with `input_mode: Password` on `text_field` and offers a reveal button (`roc-native-windows/platform/Ui.roc:442-467`). AppKit has a separate class, and the host chooses a view's class once from the element name, so `secure_field` is a separate builder with `NSSecureTextField` and no reveal button.
+- Windows calls the search control `search_box` with `on_submit` (`roc-native-windows/platform/Ui.roc:1229-1248`). Here `search_field` follows `text_field` and `NSSearchField` and submits its form.
+- Windows' `combo_box` selects from a fixed list (`roc-native-windows/platform/Ui.roc:1454-1482`, which is `Ui.dropdown` here). `Ui.combo_box` is AppKit's free-text `NSComboBox`.
 
 ## Host work
 
-`ui-secure-field` is an `NSSecureTextField`, `ui-search-field` an `NSSearchField`, `ui-combo-box` an `NSComboBox`. All three are `NSTextField` subclasses with the host as delegate, so the existing cases for `value`, `placeholder`, `size` and `enabled` apply (`host/Views.swift:437-440`, `471-480`), and `controlTextDidChange` already sends `input` with the whole text (`host/Views.swift:1081-1084`). Each sets `setAccessibilityLabel` from `label`. Everything runs on the main thread.
+All host work runs `@MainActor` on the main thread (`host/window/Views.swift`, `host/driver/Dump.swift`, `host/driver/Spec.swift`, or per-kind files under `host/elements/` once the `ElementKind` split lands).
 
-The subclassing has three hazards, and each needs a guard keyed on the element's name:
+`ui-secure-field` is an `NSSecureTextField`, `ui-search-field` an `NSSearchField`, and `ui-combo-box` an `NSComboBox`. All three are `NSTextField` subclasses with the host (or kind) as delegate, so `value`, `placeholder`, `size`, and `enabled` apply and `controlTextDidChange` sends `input` with the full text. Each sets `setAccessibilityLabel` from `label`.
 
-- `host/Dump.swift:85-86` prints any other `NSTextField`'s string, and `Host.shown` returns it (`host/Spec.swift:488`). A secure field prints `(secure-field "Password" :filled #t)` and shows the empty text, so a password never reaches a recorded dump or a failure message. AppKit's accessibility API has a secure text field subrole for this control; the pull request confirms with VoiceOver that typed characters are not spoken.
-- The search field's clear button may empty the text without the delegate's edit notification. The host also sets the field's action and sends `input` from it when the text differs from the `value` attribute, so the app hears a clear exactly once whichever route reports it.
-- Choosing a suggestion is reported by `comboBoxSelectionDidChange(_:)`. The host conforms to `NSComboBoxDelegate` and sends `input` with the chosen item's text, again only when it differs from the `value` attribute.
+Because all three inherit from `NSTextField`, every `NSTextField` switch in `Views.swift`, `Dump.swift`, and `Spec.swift` checks the element name (`n.name`) and guards three behaviors:
 
-The combo box's `suggestions` attribute is one suggestion a line, parsed by `Host.choices` (`host/Views.swift:537-540`). The host replaces the items with `removeAllItems()` and `addItems(withObjectValues:)` and sets `completes`, so typing completes to the first match.
+- Secret redaction (`ui-secure-field`): `host/driver/Dump.swift` prints `(secure-field "Password" :filled #t)` (or `:filled #f` when `stringValue.isEmpty`) and `Host.shown` returns `""` so password text never enters a dump or failure message. `Observe` records only byte counts and never `value`/`input` strings in SQLite captures (`observatory/02`). Verify with VoiceOver that characters typed into `ui-secure-field` are spoken as bullets rather than plaintext.
+- Search clear button (`ui-search-field`): clicking `NSSearchField`'s cancel button can clear the field via its action without firing `controlTextDidChange`. Set `searchField.target` and `searchField.action` to a handler that dispatches `input` only when `field.stringValue != (n.attrs["value"] ?? "")` (and keep `control(_:textView:doCommandBy:)` returning `true` for `insertNewline` to submit the enclosing form without duplicate `input` events), so clearing fires `input("")` once regardless of route.
+- Combo box selection (`ui-combo-box`): conform to `NSComboBoxDelegate` and implement `comboBoxSelectionDidChange(_:)`. Because AppKit updates `indexOfSelectedItem` before `stringValue` in that callback, read `comboBox.itemObjectValue(at: idx) as? String ?? comboBox.stringValue` for `idx >= 0` and dispatch `input` only when it differs from `n.attrs["value"] ?? ""`. When `suggestions` arrives, parse via `Host.choices`, call `removeAllItems()`, and if non-empty call `addItems(withObjectValues:)`, setting `completes = true` and `usesDataSource = false`.
 
-The catalog gains `_OBJC_CLASS_$_NSSecureTextField`, `_OBJC_CLASS_$_NSSearchField` and `_OBJC_CLASS_$_NSComboBox`, all in AppKit.
+Catalog (`host/interfaces.json`): add `_OBJC_CLASS_$_NSSecureTextField`, `_OBJC_CLASS_$_NSSearchField`, and `_OBJC_CLASS_$_NSComboBox` in AppKit (`/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit`) with Apple developer documentation as evidence.
 
-"Report and set a text field's selection, and never write over marked text" builds on these three fields. It changes how the host writes every text control and when a control sends `input`: after an edit, once, when the text differs from what the engine last heard and no text is being composed. The two once-only rules above are cases of that rule, and that issue replaces the `value` attribute in them with what the engine last heard. Nothing else here changes: the three builders, their props and the secure field's dump stay as they are, and no selection is offered on any of the three.
+"Report and set a text field's selection, and never write over marked text" updates all three fields cleanly to use `TextEditing`'s `told` + `hasMarkedText()` protection while leaving their builders, props, and `:filled` dump redaction unchanged.
 
-Limits: no recent-searches menu on the search field, and no reveal button on the secure field. A secure field's text still crosses to the app as an attribute and an event, like any field's, so "Record ticks and turns to a SQLite capture with ROC_HOST_OBSERVE" must leave a `ui-secure-field`'s `value` and `input` text out of a capture.
-
-The line references here are to today's layout. Once "Give each element kind one file for its view, attributes and events" and "Move each element kind's dump and spec steps beside its view" have landed, each element in this issue is one file under `host/elements/`.
+Limits: no recent-searches menu on `search_field`, and no reveal button on `secure_field`.
 
 ## Modelling
 
-Quint: none. The fields keep no host state beyond AppKit's own editing state, and each edit is one `input` event sent from the main thread. The rule that a clear is sent once is a comparison with the `value` attribute. `models/text_field.qnt`, which "Report and set a text field's selection, and never write over marked text" adds, covers these three with every other text control.
+Quint: none. These fields keep no host state outside AppKit's editing session and compare against `value` on the main thread. `models/text_field.qnt` (added by "Report and set a text field's selection, and never write over marked text") models marked-text and echo protection for all text controls including these three.
 
-roc-star: the `suggestions` attribute is a list joined by newlines, so a suggestion containing a newline would arrive as two. `UiWords.lines` replaces a line break inside an item with a space before joining. `tests/star/controls/correctness.roc` gains the target `line-lists`: it generates lists of strings over an alphabet that includes `\n` and `\r`, and holds that splitting the word on newlines gives as many items as the list has, and the same items when none held a line break. `tests/star/controls/perf.roc` gains the workload `suggestion lines`, encoding 16 to 4096 suggestions of 12 bytes, with `max_growth: Linear`.
+roc-star: `UiWords.lines` sanitizes `List(Str)` by replacing `\n` and `\r` with spaces and filtering empty items (matching `Host.choices`'s newline splitting) so suggestions never split across lines or leave trailing blank items.
+
+- `tests/star/controls/correctness.roc`: add target `line-lists`, generating `List(Str)` over bytes containing `\n`, `\r`, and empty strings. Verify that splitting `UiWords.lines(xs)` on `\n` (when non-empty) equals the count of non-empty items in `xs`, contains no `\n`/`\r`, and returns clean non-empty lists unchanged.
+- `tests/star/controls/perf.roc`: add workload `suggestion lines` encoding 16 to 4096 12-byte suggestions with `max_growth: Linear`.
 
 ## Tests
 
-Spec grammar, in `cli/Spec.roc` and its copy: `(secure-field "Password")`, `(search-field "Search contacts")` and `(combo-box "City")` locate by label. `fill` and `submit` accept all three (`host/Spec.swift:189-206`). `(choose (combo-box "City") "Paris")` picks a suggestion without opening the list, and `(clear (search-field "Search contacts"))` does what the clear button does. `expect-text` on a secure field is a spec error that says its text is never shown; `expect-tree` shows `:filled`.
+Spec grammar, in `cli/Spec.roc` (copied byte-identically to `scripts/src/Spec.roc`):
 
-The Contacts spec fills the search field, expects the filtered rows, clears it and expects them all back. The fixture `tests/apps/builders` has a secure field and a combo box. Its spec fills the secure field and expects the dump to say `:filled #t`, then chooses a suggestion and fills a value outside the list.
+- `(secure-field "Password")`, `(search-field "Search contacts")`, and `(combo-box "City")` locate by `label` (plus `(kind)` and `(kind K)` forms).
+- `fill` and `submit` accept all three; `Host.controls` (`host/driver/Spec.swift`) includes `"ui-secure-field"`, `"ui-search-field"`, and `"ui-combo-box"` for `expect-disabled`.
+- `(choose (combo-box "City") "Paris")` picks a matching suggestion without opening the popup list (failing with candidate suggestions if absent).
+- `(clear (search-field "Search contacts"))` clears the text and triggers the clear action.
+- `expect-text` targeting a `secure-field` fails with an explicit spec error stating its text is never exposed (`expect-tree` inspects `:filled`).
+- Specs: Contacts fills the search field, expects filtered rows, clears it, and expects all rows back. `tests/apps/builders` tests a secure field (`:filled #t` / `:filled #f`, disabled state, `expect-text` refusal) and a combo box (choosing a suggestion and filling custom text outside `suggestions`).
+- `platform/UiWords.roc` keeps `##`-documented `expect`s for `UiWords.lines`.
 
 ## Documentation
 
-- `docs/ui.adoc`, "Builders", "Props" and "Events" (reference): rows for the three. It says a secure field's text is in the app's own state like any other and is kept out of dumps, that a search field reports a clear as the empty text, that a combo box accepts text outside its suggestions, and what VoiceOver is given for each.
-- `docs/lists.adoc` gains "Filter a list from a search field" (how-to): hold the query in a cell, give it to the list, and let a clear arrive as the empty text. Its code is Contacts', and it links to the reference.
-- `docs/architecture-views.adoc`, "The vocabulary on the wire" (reference): three rows, and the rule that a host case for `NSTextField` names the element when a subclass differs.
-- `docs/specs.adoc`, "Dumps", "Locators" and "Steps" (reference): the three locators, `clear`, and the `:filled` form.
+- `docs/ui.adoc`, "Builders", "Props", and "Events" (reference): document `secure_field`, `search_field`, and `combo_box`, noting secret dump redaction, empty-string clear behavior, free-text input outside `suggestions`, and VoiceOver behavior.
+- `docs/lists.adoc`: add "Filter a list from a search field" (how-to, against Contacts with `// spec:` and `include::`): hold the query in a cell and handle clear as `""` through `on_input`.
+- `docs/architecture-views.adoc`, "The vocabulary on the wire" (reference): add the three elements and the rule that `NSTextField` subclass handling checks element kind.
+- `docs/specs.adoc`, "Dumps", "Locators", and "Steps" (reference): document the three locators, `clear`, and `:filled`.
+- `docs/search-config.tsv`: add `term` rows for `Ui.secure_field`, `Ui.search_field`, and `Ui.combo_box`.
 - Release notes: "New: `Ui.secure_field`, `Ui.search_field`, `Ui.combo_box`."
 
 ## Examples
 
-Home for the search field: Contacts (`examples/contacts`). Its hand-built search box, an image beside a rounded text field (`examples/contacts/src/main.roc:40-41`), becomes `Ui.search_field`, which brings the clear button and Escape to clear.
+Home for `search_field`: Contacts (`examples/contacts`), replacing its hand-built search field (`examples/contacts/src/main.roc:40-41`). `combo_box` lands in Contacts' contact editor ("City" field), and `secure_field` lands in Releases (`examples/releases`) for a GitHub token (whichever lands second writes the example use; `tests/apps/builders` covers all three immediately). No README changes.
 
-What a reader learns from the new code: that a search field is one builder, and that a clear arrives as the empty text through the handler typing uses, so the app has no second path for it.
+## Decisions
 
-The combo box's home is the same app: "City" in the contact editor, which suggests the cities already in the address book and accepts a new one. The secure field's home is Releases (`examples/releases`), where a GitHub access token raises the request limit and is sent in the `Authorization` header. The editor is built by "Polish contacts into an address book" and Releases by "Replace http-fetch with Releases, a browser of a project's releases", so the second of each pair to land writes the use. This issue covers both controls in the fixture `tests/apps/builders`. No README changes.
+- **Keep `combo_box` for AppKit's free-text `NSComboBox`**: Keep AppKit's and Apple HIG's name rather than renaming to `suggest_field`; fixed-list selection is already `Ui.dropdown`, and the incompatible `ComboBoxProps` record prevents silent misports from Windows.
 
-## Open questions
+## Acceptance Criteria
 
-- Is `combo_box` the right name, given the Windows builder of that name selects only? I recommend keeping it. It is AppKit's and the Human Interface Guidelines' name for this control, and the props differ enough that a mistaken port doesn't compile.
+- [ ] `platform/Ui.roc` exports `SecureFieldProps`, `secure_field`, `SearchFieldProps`, `search_field`, `ComboBoxProps`, and `combo_box`, and `platform/UiWords.roc` implements `lines` with `##`-documented `expect`s.
+- [ ] Host implements `ui-secure-field` (redacted dumps/shown/captures), `ui-search-field` (clear button single-fire `input`), and `ui-combo-box` (`comboBoxSelectionDidChange` reading `itemObjectValue(at:)` and `completes = true`) under `@MainActor`.
+- [ ] `host/interfaces.json` adds `_OBJC_CLASS_$_NSSecureTextField`, `_OBJC_CLASS_$_NSSearchField`, and `_OBJC_CLASS_$_NSComboBox` with AppKit Apple documentation evidence.
+- [ ] `cli/Spec.roc` (byte-identical copy in `scripts/src/Spec.roc`) and `host/driver/Spec.swift` support the three locators, `clear`, `choose` on `combo-box`, `Host.controls` membership, and `expect-text` refusal on `secure-field`.
+- [ ] `tests/star/controls/{correctness,perf}.roc` verify `line-lists` and `Linear` `suggestion lines` growth; Contacts and `tests/apps/builders` specs pass; `docs/{ui,lists,architecture-views,specs}.adoc` and `docs/search-config.tsv` are updated; `blueprint run check` passes.
 
 ## References
 

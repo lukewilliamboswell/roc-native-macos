@@ -3,23 +3,24 @@ title: Print a document of several pages
 area: desktop
 kind: feature
 size: M
-depends_on: ["Print a mounted view and export it as PDF"]
+depends_on: ["Print a mounted view and export it as PDF", "Hold files by descriptor and raise the handle cap to 4096"]
 needs_roc_signals_release: no
-touches: [platform/Print.roc, host/Print.swift, host/Simulated.swift, host/Spec.swift, cli/Spec.roc, scripts/src/Spec.roc, docs/ui.adoc, docs/wire-numbers.adoc, docs/specs.adoc, docs/architecture.adoc, models/print_job.qnt, host/tests/, tests/star/print/, docs/desktop.adoc, examples/business-dashboard, tests/apps/windows]
+touches: [platform/Print.roc, host/effects/Print.swift, host/interfaces.json, host/driver/Simulated.swift, host/driver/Spec.swift, cli/Spec.roc, scripts/src/Spec.roc, docs/services.adoc, docs/ui.adoc, docs/wire-numbers.adoc, docs/specs.adoc, docs/architecture-services.adoc, docs/desktop.adoc, docs/search-config.tsv, models/print_job.qnt, host/tests/PrintJobModelTests.swift, tests/star/print/, tests/apps/windows]
 ---
 
-An app can print a report whose pages it chooses one by one: a cover built as one view, a chart as another, an image it holds as a third. After "Print a mounted view and export it as PDF" a job is one view, cut into pages wherever AppKit's pagination puts the breaks.
+An app can print or export a multi-page report built from an ordered list of mounted targets and held image files, such as a cover view, a chart view, and a photo. Today `Print` renders only a single view and lets AppKit's pagination break it across pages.
 
 ## Proposed API
 
 Added to `Print`.
 
 ```roc
-	## One page: a mounted element named with `Print.target`, scaled to
-	## fit the page, or an image file the app holds.
+	## One page in a multi-page document: a mounted element marked with
+	## `Print.target` (scaled to fit the page), or a whole image file handle
+	## (at most 32 MiB, scaled to fit inside margins).
 	Page : [Target(Str), Image(Engine.File)]
 
-	## A job of up to 256 pages, in order.
+	## A document of 1 to 256 pages, in order.
 	PagesProps := {
 		title : Str,
 		pages : List(Page),
@@ -28,12 +29,44 @@ Added to `Print`.
 		appearance : Appearance ?? LightPaper,
 	}
 
-	## Open the print panel for these pages. More than 256 answers
-	## `TooManyPages` without opening it.
-	pages : PagesProps -> Engine.Ask(Printed, [NotGranted, Cancelled, TargetNotFound, InvalidImage, TooManyPages({ limit : U32 }), Failed, Refused])
+	## Multi-page print errors. `NoPages` and `TooManyPages` are checked
+	## locally in Roc before sending.
+	PagesError : [
+		NotGranted,
+		Cancelled,
+		NoPages,
+		TooManyPages({ limit : U32 }),
+		TargetNotFound,
+		NotWholeFile,
+		FileGone,
+		InvalidImage,
+		TooLarge,
+		InvalidOptions(OptionProblem),
+		Failed,
+		Refused,
+	]
 
-	## The same pages as a PDF file, with no panel.
-	export_pages_pdf : PagesProps -> Engine.Ask(Engine.File, [NotGranted, TargetNotFound, InvalidImage, TooManyPages({ limit : U32 }), Failed, Refused])
+	## Multi-page PDF export errors.
+	ExportPagesError : [
+		NotGranted,
+		NoPages,
+		TooManyPages({ limit : U32 }),
+		TargetNotFound,
+		NotWholeFile,
+		FileGone,
+		InvalidImage,
+		TooLarge,
+		TooManyHandles,
+		InvalidOptions(OptionProblem),
+		Failed,
+		Refused,
+	]
+
+	## Open the print panel for 1 to 256 pages.
+	pages : PagesProps -> Engine.Ask(Printed, PagesError)
+
+	## Render 1 to 256 pages as a temporary PDF file named `"<title>.pdf"`.
+	export_pages_pdf : PagesProps -> Engine.Ask(Engine.File, ExportPagesError)
 ```
 
 ```roc
@@ -43,74 +76,73 @@ Print.pages({
 })
 ```
 
-This is Windows' `Print.pages` with its 256-page bound. `SceneRef` becomes `Target`, to match `Print.view`. `RasterRgba`, raw pixels passed inline, becomes `Image(Engine.File)`: on this platform an app's bytes travel as file handles, a picked PNG or JPEG is already one, and a worker can build one with `Files.build!`. `scale` is dropped, since each page fits its paper.
+Pure Roc checks `pages` before sending: empty `[]` answers `NoPages`, `> 256` answers `TooManyPages({ limit: 256 })`, any `Target(name)` with invalid `name` (empty or `> 128` bytes) answers `InvalidOptions`, any `Image(file)` slice answers `NotWholeFile`, and invalid `title` / `margins` answer `InvalidOptions`.
 
 ## Host work
 
-In `host/Print.swift`, on the main thread.
+In `host/effects/Print.swift` on `@MainActor`, registering `Print.pages` (`SERVICE_FX` `217`) and `Print.export_pages_pdf` (`SERVICE_FX` `219`) in `ServiceTable` with `Authority.grant(.print, denied: .answer([253]))`, reusing answer tags `248`, `249`, and `250` (with error codes extended: `5` `InvalidImage`, `6` `FileGone`, `7` `TooLarge`).
 
-When the request starts, the host captures each page: a target's view is recorded as PDF data with `dataWithPDF(inside:)`, under the `LightPaper` appearance rule of "Print a mounted view and export it as PDF", and an image file is read and decoded with `NSImage`, at most 32 MiB each. A file that does not decode answers `InvalidImage`, and a missing target `TargetNotFound`, before any panel opens. Capturing first means the job prints what was on screen when the user asked, even if the window changes while the panel is up.
+When the request begins:
 
-A private `NSView` subclass then stands for the document. It answers `knowsPageRange(_:)` with the page count and `rectForPage(_:)` with one page-sized rectangle each, and its `draw(_:)` draws that page's capture, scaled to fit inside the margins and centred. The operation, the sheet, the answer and the PDF export are that issue's.
+- Image file tokens travel in `nhandles` and resolve while the request is decoded (`export_pages_pdf` also reserves one free `pageHandles` slot up front, answering `TooManyHandles` if none).
+- `PrintService` resolves and captures every unique `Target(name)` once (if 0 or >= 2 mounted nodes carry `name`, or bounds are `<= 0`, answers `TargetNotFound` or `Failed` before any panel opens; if the same unique `Target` appears multiple times in `pages`, its captured PDF data is reused rather than re-rendered). Target capture uses `dataWithPDF(inside:)` under the `LightPaper` and Core Graphics surface rules of "Print a mounted view and export it as PDF", immediately restoring appearance/renderer once capture finishes.
+- Each `Image(file)` verifies `fcntl(fd, F_GETPATH)` + `stat` (`FileGone` if unlinked/missing), checks file size `<= 33_554_432` bytes (`TooLarge`), and decodes via `NSImage` (`InvalidImage` if undecodable or zero pixel size).
+- Capturing before opening the panel guarantees the job prints the snapshot from request start even if the app mutates or unmounts views while the user inspects the print panel.
+- A private flipped `NSView` subclass (`PagesPrintDocumentView`, `isFlipped == true`) implements `knowsPageRange(_:)` (`1...pages.count`), `rectForPage(_:)`, and `draw(_:)`, rendering each page's captured `NSPDFImageRep` or `NSImage` centered and aspect-fit inside the page margins using `draw(in:from:operation:fraction:respectFlipped:hints:)` with `respectFlipped: true` so pages are never printed upside down in the flipped view.
+- For sheet attachment in `Print.pages`, the host attaches to the `WindowHost` of the first `Target` page (or `NSApp.mainWindow ?? host.windows.first?.window` when all pages are `Image`).
 
-The 256-page bound is checked in Roc, which answers `TooManyPages` as a local refusal without sending the request, as Windows does. The host checks it again.
-
-The image files' tokens travel in the request's handle list and are resolved while the request is performed. `Print.pages` is Windows' kind 217, and `export_pages_pdf` takes a new kind, recorded in the allocations chapter.
-
-No catalog change is expected beyond that issue's. The bundle and the user see nothing new.
+`host/interfaces.json` adds `_OBJC_CLASS_$_NSPDFImageRep` under AppKit (with `https://developer.apple.com/documentation/appkit/nspdfimagerep` as provenance, if not already added in `desktop/12-print-a-view.md`). No `Info.plist` key or user prompt is required beyond "Print a mounted view and export it as PDF".
 
 ## Modelling
 
-Quint: this issue extends `models/print_job.qnt` with capture.
+Quint: extends `models/print_job.qnt` with upfront page capture.
 
-- State added: `captured`, the pages taken when the request started; `targets`, each named element mounted or not.
+- State added: `captured` (sequence of captured pages), `targets` (map of named elements to mounted state).
 - Actions added: `startPages(pages)`, `captureAll`, `captureFails(page)`, and `unmountTarget(name)` after capture.
-- Invariants: no panel opens until every page is captured; a request with a missing target or an undecodable image is answered before any panel opens; what prints is `captured`, whatever is unmounted or changed afterwards; a job of more than 256 pages never starts.
-- Witness runs: `threePagesTest`; `missingTargetTest`; `unmountAfterCaptureTest`, the job still prints three pages; `badImageTest`.
+- Invariants: `invNoPanelUntilAllCaptured`, `invMissingOrBadPageFailsBeforePanel`, `invPrintsCapturedSnapshot` (subsequent unmounts never alter or abort a captured multi-page job), `invPagesWithinCap` (`1 <= pages.length() <= 256`).
+- Witness runs: `threePagesTest`, `missingTargetTest`, `unmountAfterCaptureTest` (prints all 3 captured pages after target unmount), `badImageTest`.
 
-`host/tests/PrintJobModelTests.swift` gains the same actions and witnesses.
+`host/tests/PrintJobModelTests.swift` adds these actions and witnesses. Replay-only: every capture and draw runs on `@MainActor`.
 
-The additions are replay only: every transition is on the main thread, where views are captured.
+roc-star: extends `tests/star/print/`.
 
-roc-star: this issue extends `tests/star/print/`.
-
-`correctness.roc` gains:
-
-- A generated list of pages, targets and images mixed, encodes to bytes and a handle list from which a decoder in the suite rebuilds the same pages in the same order, each image matched to its own token.
-- 256 pages build a request, and 257 answer `TooManyPages({ limit: 256 })` with none built.
-- An empty list is refused.
-
-`perf.roc` is new with this issue: encoding `PagesProps` is `Linear` in pages, over 16, 32, 64, 128 and 256 pages.
+- `correctness.roc`: mixed `[Target, Image]` lists (1..256 pages) round-trip through wire encode/decode preserving order and matching each `Image` to its handle slot index; `[]` answers `NoPages` and `257` pages answer `TooManyPages({ limit: 256 })` with zero requests built; `Image` slice answers `NotWholeFile`.
+- `perf.roc`: encoding `PagesProps` has `max_growth: Linear` across 16, 32, 64, 128, and 256 pages.
 
 ## Tests
 
-The `stub-print` and `expect-printed` of "Print a mounted view and export it as PDF" cover this request too. A spec in the fixture `tests/apps/windows` prints three pages (two targets and an image file) and expects `:pages 3`, exports the same pages, prints an undecodable file, and asks for 257 pages.
-
-A spec in Harbourline prints the quarter's review and expects its page count.
+Reuses `(stub-print ...)` and `(expect-printed ...)` from "Print a mounted view and export it as PDF". `tests/apps/windows` tests printing 3 mixed pages (`Target`, `Target`, `Image`), exporting 3 pages, unmounting a target after capture starts, undecodable image (`InvalidImage`), `[]` (`NoPages`), `257` pages (`TooManyPages`), and `NotGranted`.
 
 ## Documentation
 
-- `docs/desktop.adoc`, "Print a view or save it as a PDF" (how-to): a part on documents of several pages, which builds a list of pages from mounted elements and image files, with Harbourline's Print Review as the code. It says this is how to print a long table: one mounted page of rows at a time.
-- `platform/Print.roc`, doc comments (reference): that each page is scaled to fit its paper, that the pages are captured when the request starts, the 256-page limit and the 32 MiB bound on an image.
-- `docs/wire-numbers.adoc`, "Service kinds" (reference): 217 and the new kind.
+- `docs/desktop.adoc`, "Print a view or save it as a PDF": add a section on multi-page documents and printing paginated tables with `Print.pages`, including the worked page-list code from `tests/apps/windows`.
+- `docs/services.adoc` ("Print") and `platform/Print.roc` doc comments: document `Page`, `PagesProps`, `PagesError`, `ExportPagesError`, upfront snapshot capture, 1..256 page bounds, and 32 MiB image cap.
+- `docs/wire-numbers.adoc`: record `SERVICE_FX` `217` and `219`.
+- `docs/search-config.tsv`: add `Print.pages` and `Print.export_pages_pdf`.
 
-`docs/specs.adoc` needs no new steps.
-
-Release notes: "`Print.pages` prints a document of up to 256 pages, each a mounted element or an image file."
+Release notes: "`Print.pages` and `Print.export_pages_pdf` print or export documents of up to 256 mounted targets and image files."
 
 ## Examples
 
-Harbourline (`examples/business-dashboard`) carries it, and no other app prints. Print Review… prints the quarter as a document, a cover with the headline figures, then one page for each plot, map and table of the review, each a mounted element scaled to its page. The use is written by whichever of this issue and "Add Harbourline, the one example that reads data from plots, maps and tables" lands second, and until then this issue is covered by its fixture.
+None in Milestone 5; multi-page printing and image pages are covered by `tests/apps/windows` (and Harbourline adopts `Print.pages` for "Print Review…" when it lands in Milestone 7).
 
-A reader learns from Harbourline's code how a page list is built from named elements in reading order. An image page (`Image(Engine.File)`) has no use in the app and is covered by the spec of the fixture `tests/apps/windows`. Harbourline's `README.md` gains no more than a line that links to the how-to.
+## Decisions
 
-## Open questions
+- **Capture pages upfront into memory rather than streaming during draw**: Capping documents at 256 pages (reusing duplicate targets) and images at 32 MiB keeps memory bounded while isolating the print job from mid-panel UI edits; streaming capture can be added later without changing the public API.
+- **Draw `NSPDFImageRep` and `NSImage` with `respectFlipped: true` in flipped `PagesPrintDocumentView` and catalog `_OBJC_CLASS_$_NSPDFImageRep`**: Flipping the multi-page view keeps page geometry top-down while `draw(in:from:operation:fraction:respectFlipped:hints:)` with `respectFlipped: true` prevents inverted output, and `_OBJC_CLASS_$_NSPDFImageRep` is explicitly catalogued in `host/interfaces.json`.
 
-- Whether `pages` should stream captures page by page to bound memory. I recommend not yet: 256 captures of vector PDF data are small, and the 32 MiB bound applies to each image.
+## Acceptance Criteria
+
+- [ ] `platform/Print.roc` exposes `Page`, `PagesProps`, `PagesError`, `ExportPagesError`, `pages`, and `export_pages_pdf`, rejecting `[]` (`NoPages`), `> 256` (`TooManyPages({ limit: 256 })`), slices (`NotWholeFile`), and invalid options locally before sending `SERVICE_FX` `217` / `219`.
+- [ ] `host/effects/Print.swift` captures unique targets once (and decodes `<= 32 MiB` images) on `@MainActor` before opening any print panel, restores appearance/renderer immediately after capture, attaches the sheet to the first target's window (or main/first window), and renders all captured pages in order inside flipped `PagesPrintDocumentView` using `draw(in:from:operation:fraction:respectFlipped:hints:)` with `respectFlipped: true`.
+- [ ] `host/interfaces.json` includes `_OBJC_CLASS_$_NSPDFImageRep` with Apple doc provenance; `blueprint run build -- host --reproduce` passes.
+- [ ] `models/print_job.qnt` (all multi-page invariants and 4 witnesses) and `host/tests/PrintJobModelTests.swift` pass in plain, ASan, and TSan runs.
+- [ ] `tests/star/print/{correctness,perf}.roc` (`max_growth: Linear`) and `tests/apps/windows` multi-page specs pass.
+- [ ] `docs/desktop.adoc`, `docs/services.adoc`, `docs/wire-numbers.adoc`, and `docs/search-config.tsv` are updated; `blueprint run check` and `blueprint run docs` pass.
 
 ## References
 
-- Windows: `platform/Print.roc` (`PagesPrintProps`, `PageContent`, the `TooManyPages` local refusal), `host/src/print.rs`.
+- Windows precedent: `roc-native-windows/platform/Print.roc` (`PagesPrintProps`, `PageContent`, `TooManyPages`), `roc-native-windows/host/src/print.rs`.
 - https://developer.apple.com/documentation/appkit/nsview/knowspagerange(_:)
 - https://developer.apple.com/documentation/appkit/nsview/rectforpage(_:)
 - https://developer.apple.com/documentation/appkit/nsview/datawithpdf(inside:)

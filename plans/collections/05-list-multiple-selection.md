@@ -5,10 +5,10 @@ kind: feature
 size: M
 depends_on: ["Let the app own which list row is selected", "Take roc-signals engine 0.10.0 and own the platform's services", "Give every app the standard App, File, Edit, View, Window and Help menus", "Check host state machines with Quint models in the gate", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate"]
 needs_roc_signals_release: no
-touches: [platform/Ui.roc, host/Lists.swift, host/Views.swift, host/Spec.swift, host/Dump.swift, cli/Spec.roc, cli/SpecRun.roc, scripts/src/Spec.roc, scripts/src/SpecRun.roc, examples/contacts, bench/rows, docs/ui.adoc, docs/lists.adoc, docs/architecture-views.adoc, docs/specs.adoc, platform/ListWords.roc, models/list_selection.qnt, tests/star/collections, examples/contacts/logic, examples/contacts/tests/star, host/tests/ListSelectionModelTests.swift]
+touches: [platform/Ui.roc, platform/ListWords.roc, host/elements/Rows.swift, host/elements/Lists.swift, host/app/Host.swift, host/window/Views.swift, host/driver/Spec.swift, host/driver/Dump.swift, cli/Spec.roc, cli/SpecRun.roc, scripts/src/Spec.roc, scripts/src/SpecRun.roc, examples/contacts, examples/contacts/logic, examples/contacts/tests/star, bench/rows, tests/apps/builders, docs/ui.adoc, docs/lists.adoc, docs/architecture-views.adoc, docs/specs.adoc, docs/search-config.tsv, models/list_selection.qnt, tests/star/collections, host/tests/ListSelectionModelTests.swift]
 ---
 
-A user can Command-click and Shift-click rows of a list to select several, and choose Select All. The app holds the set of selected keys and each row says whether it is in it. Today the host never turns on `allowsMultipleSelection`, and a row's `select` event carries no payload (`host/Lists.swift:283-294`).
+A user can Command-click and Shift-click rows of a list to select several, and choose Edit > Select All. The app holds the set of selected keys and each row reads whether it belongs to that set. Today `ListBox` never sets `allowsMultipleSelection`, and a row's `select` event carries no change kind (`host/elements/Lists.swift`).
 
 ## Proposed API
 
@@ -18,20 +18,25 @@ A user can Command-click and Shift-click rows of a list to select several, and c
 SelectChange : [Replaced, Added, Removed]
 
 RowProps(ctx) := {
-	selected : Signal(ctx, [Selected, Unselected]),
+	selected : Signal(ctx, RowSelection),
 	on_select : HandlerOf(ctx, SelectChange),
-	# and the fields it has
+	on_activate : [Ignored, Handled(Handler(ctx))] ?? Ignored,
+	spacing : U32 ?? 8,
+	padding : Insets ?? Zero,
+	align : VerticalAlign ?? Center,
+}
+
+## Multi-selection options on a list.
+ManySelection(ctx) := {
+	on_select_all : [Ignored, Handled(Handler(ctx))] ?? Ignored,
 }
 
 ## How many rows a list lets the user select.
-ListSelection(ctx) : [
-	One,
-	Many({ on_select_all : [Ignored, Handled(Handler(ctx))] }),
-]
+ListSelection(ctx) : [One, Many(ManySelection(ctx))]
 
 ListProps(ctx) := {
 	selection : ListSelection(ctx) ?? One,
-	# and the fields it has
+	# and existing ListProps(ctx) fields
 }
 ```
 
@@ -56,71 +61,85 @@ row = |key, contact|
 	)
 ```
 
-In a list of `One`, every event is `Replaced`, so a single-selection app ignores the payload.
+In a list with `selection: One`, every `on_select` event carries `Replaced`, so single-selection handlers can ignore the payload.
 
-Windows' `list_view` hands the app the whole set of selected keys on each change (roc-native-windows `platform/Ui.roc:1926-1929`), which it can do because the app gave it every row. Its `data_grid`, which holds a window as this list does, reports one key at a time with a separate `on_toggle_all` (roc-native-windows `platform/FluentDataGrid.roc:747-753`). This follows the data grid: the list reports each row that changed, to that row's own handler, and Select All is its own event.
+Unlike `roc-native-windows/platform/Ui.roc:1926-1929`, where `list_view` receives the whole set of keys, a windowed macOS table follows `roc-native-windows/platform/FluentDataGrid.roc:747-753`: it sends one typed `SelectChange` to each changed row's handler and keeps `on_select_all` as a separate list event.
+
+## Wire encoding (`platform/ListWords.roc`)
+
+- `selection_mode_word : ListSelection(ctx) -> Str`: `One` -> `"one"`, `Many(_)` -> `"many"`.
+- `parse_select_change : Str -> Try(SelectChange, [BadSelectChange(Str)])`: `"replaced"` -> `Ok(Replaced)`, `"added"` -> `Ok(Added)`, `"removed"` -> `Ok(Removed)`, anything else -> `Err(BadSelectChange(s))`.
 
 ## Host work
 
-`selection` crosses as an attribute, `one` or `many`, which sets `allowsMultipleSelection`. `on_select`'s payload is the word `replaced`, `added` or `removed`.
+- `selection` attribute on `ui-list`: `"one"` or `"many"` (`fatal` on any other value). Sets `table.allowsMultipleSelection`. In `"one"` mode, two held rows with `selected == "true"` stays a `fatal` error; in `"many"` mode, any subset of held rows may be `"true"`.
+- Selection diffing (`tableViewSelectionDidChange`): Guarded by `!quiet && !host.applying`. Compare AppKit's new `table.selectedRowIndexes` against the held rows whose `selected` attribute is `"true"`:
+  - `newSet.isEmpty`: send `deselect` on `ui-list` (if `on_deselect` is `Handled`).
+  - `newSet.count == 1` and click was a plain replace (not Command-click adding/removing while keeping others): send `replaced` at that row.
+  - Otherwise, emit `removed` for each held row that left `selected` and `added` for each held row that joined `selected`, batched through `Host.send(_ events:as:)` (`host/app/Host.swift` / `TurnQueue`) so each event is one turn in order with a single `sync` layout pass after the last.
+  - Immediately restore `table.selectedRowIndexes` under `quiet = true` to match current `selected` attributes until the engine's turns update them.
+- Shift-click range & 10,000-row cap:
+  - `RowModel` tracks `anchorRow: Int?` (the last plain-clicked or Command-clicked held row). If `anchorRow` scrolls out of the window, is deleted, or stops being selectable, `anchorRow` becomes `nil`, and a subsequent Shift-click acts as a plain click (`replaced`).
+  - When a Shift-click spans rows outside the held window, compute the clamped range `[low...high]` toward `clicked`: if `clicked >= anchor`, `low = max(anchor, clicked - 9_999)` and `high = clicked`; if `clicked < anchor`, `low = clicked` and `high = min(anchor, clicked + 9_999)`. Cap is 10,000 rows (`maxRangeRows = 10_000`).
+  - Request a window covering `[low...high]` via `window` event (superseding any earlier pending range request if the user Shift-clicks again before the window arrives), and once `finish(_:)` holds those rows, dispatch `added` for held rows in `[low...high]` not already `selected` (skipping non-selectable section headers). Rows materialized only as `LazyRow` nodes cost 1 small node each and zero views until scrolled into sight.
+- Off-window selected rows: Rows scrolled out of the window leave AppKit's `selectedRowIndexes` while remaining in the app's `Table`; when scrolled back into the window, `finish(_:)` restores their highlight from `selected`.
+- Select All: `selectAll(_:)` on `ListBox` (reached from Edit > Select All in `menus/01-standard-menus.md`) selects nothing in AppKit itself and dispatches `select-all` on `ui-list` even when the list is empty (`total == 0`). With `on_select_all: Ignored`, nothing changes.
 
-When AppKit's selection changes, the host compares it with the rows that say `Selected`:
-
-- exactly one row selected: `replaced` at that row;
-- none: `deselect` on the list, as before;
-- otherwise `added` at each row that joined and `removed` at each that left, sent together as one turn each with one layout pass after the last (`Host.send`, `host/Host.swift:165-173`).
-
-Then the table's selection goes back to what the rows say, and the engine's answers move it.
-
-The engine draws only the window's rows, and the host can name only those. Three rules follow.
-
-- A Shift-click whose range reaches past the window first asks the engine for a window that covers the range, with the `window` event the list already sends (`host/Lists.swift:131-145`), and sends `added` once the rows are held. Rows that wait to be built are hole values, so a range of 5,000 rows costs 5,000 small nodes and no views. The range is cut at 10,000 rows, nearest the clicked row.
-- Rows that leave the window drop out of AppKit's selection. The app's set still holds their keys, and they are highlighted again when they return. A Shift-click extends from the last row clicked only while the window still holds that row; otherwise it is a plain click and sends `replaced`.
-- Select All selects nothing in the host. The list answers `selectAll(_:)` by sending `select-all`, and the app decides: usually it puts every key its query keeps into its set. With `Ignored` the menu item does nothing.
-
-The cost is the rows that changed: one turn each. With `Engine.keyed_table` each turn evaluates one drawn row. On the engine pinned today a row's `selected` is a mapped signal, so each of those turns would evaluate every drawn row; that is why this waits for the engine upgrade. Select All reaches the table through the Edit menu, which the app does not have yet: its menu bar holds Reload and Quit (`host/App.swift:130-139`).
-
-Everything runs on the main thread. No catalog change.
+With `Engine.keyed_table`, each `added`/`removed` turn evaluates only the one row whose state changed. Everything runs on `@MainActor`. No `host/interfaces.json` changes.
 
 ## Modelling
 
-Quint. This issue extends `models/list_selection.qnt` to many rows.
+Quint. Extend `models/list_selection.qnt` to multi-row selection.
 
-- State added: `mode`, one or many; `anchor`, the row a Shift-click extends from, or none; `range`, a Shift-click's range that waits for its rows.
-- Actions added: `userCommandClick`, `userShiftClick`, `rangeAsksWindow`, `engineWindow` answering it, `sendRange`, `userSelectAll`, and `windowDropsRows`, where held rows leave and take their highlight with them.
-- Invariants added: `invEventsAreTheDifference`, the events of one change are exactly the rows whose highlight differs from what they want, each once, and no row gets both `added` and `removed`; `invAddedAtHeldRow`, `added` is sent only at a held row, so a range is sent after its window arrives; `invRangeBounded`, a range is at most 10,000 rows; `invAnchorHeld`, the anchor is a held row or none; `invSelectAllSelectsNothing`, Select All changes no highlight by itself.
-- Witness runs: `shiftPastWindowTest`, `commandClickRemovesTest`, `selectAllIgnoredTest`, and `anchorScrolledAwayTest`, where a Shift-click after the anchor left the window is a plain click.
+- State added: `mode` (`One` | `Many`), `anchor` (`None` | index), `pendingRange` (`None` | `{ low, high, clicked }`).
+- Actions added: `userCommandClick`, `userShiftClick`, `rangeAsksWindow`, `engineWindow`, `sendRange`, `userSelectAll`, `windowDropsRows`.
+- Invariants added:
+  - `invEventsAreTheDifference`: dispatched `added`/`removed`/`replaced` events equal the symmetric difference between AppKit's `highlight` and held `wants`, with at most one event per row.
+  - `invAddedAtHeldRow`: `added` fires only for rows currently held in `rows`.
+  - `invRangeBounded`: `pendingRange` width never exceeds `10_000` (`high - low + 1 <= 10_000`) and always includes `clicked`.
+  - `invAnchorHeld`: `anchor` is `None` or inside the held window.
+  - `invSelectAllSelectsNothing`: `userSelectAll` changes `highlight` only via subsequent engine `selected` updates.
+- Witness runs: `shiftPastWindowTest`, `commandClickRemovesTest`, `selectAllIgnoredTest`, `anchorScrolledAwayTest`, `reverseShiftClampedTest` (`clicked < anchor` over `> 10_000` rows).
 
-`host/tests/ListSelectionModelTests.swift` gains these actions and runs. Replay only: every transition is on the main thread.
+Host replay test: `host/tests/ListSelectionModelTests.swift` adds multi-select traces, all five witnesses, and a seeded walk on `ListBox` (`@MainActor`).
 
-roc-star. `tests/star/collections/correctness.roc` gains `select-change-words`: the decoder accepts exactly `replaced`, `added` and `removed`. `examples/contacts/tests/star/correctness.roc` gains a state-machine target over `Book.apply_change`: any sequence of `Replaced`, `Added` and `Removed` leaves the set a plain list-based reference leaves, a key is never held twice, and `Removed` of an absent key changes nothing. `examples/contacts/tests/star/perf.roc` gains `apply 1 change`, which must not grow with the size of the set, and `select all shown`, the keys a search keeps, linear in contacts.
+roc-star.
+
+- `tests/star/collections/correctness.roc`: `select-change-words` verifies `selection_mode_word` and `parse_select_change` round-trip and error cases.
+- `examples/contacts/tests/star/correctness.roc`: state-machine property on `Book.apply_change` comparing against a list-based reference across random sequences of `Replaced`, `Added`, and `Removed` (no duplicate keys; removing an absent key is a no-op).
+- `examples/contacts/tests/star/perf.roc`: `apply 1 change` (`max_growth: Constant` / `Logarithmic`) and `select all shown` (`max_growth: Linear` in contacts).
 
 ## Tests
 
-`(select LOC :command)` and `(select LOC :shift)` click a row with that modifier, and `(select-all)` chooses Select All in the one list. `(expect-selected LOC true)` reads each row. A spec in Contacts selects a range, removes one row from it and expects the count shown. A `bench/rows` spec Shift-clicks from row 1 to row 3,000 at 200,000 rows and bounds the rows created at the range plus one window, and a second spec asks for a range of 50,000 and expects 10,000 selected.
+Extend `(select LOC)` in `cli/{Spec,SpecRun}.roc` and `scripts/src/{Spec,SpecRun}.roc` with optional `:command` and `:shift` modifiers, and add `(select-all)` for the single list. `(expect-selected LOC true|false)` works per row. Contacts' spec selects a range, removes one item with Command-click, and verifies the summary count. `tests/apps/builders` covers `selection: Many({})` with `Ignored` Select All and empty-list Select All. `bench/rows` adds a spec Shift-clicking row 1 to row 3,000 at 200,000 rows (bounding created nodes to the range plus one window), and a second spec Shift-clicking 50,000 rows and expecting `10_000` selected.
 
 ## Documentation
 
-- `docs/ui.adoc`, "Lists" (reference): `ListSelection`, `SelectChange` and `on_select_all`. The limits go here: `on_select` carries a payload, a range is one turn per row and is cut at 10,000 rows, rows outside the window stay in the app's set though AppKit no longer highlights them, and Select All does nothing until the app handles it. "Events" gains `select-all`.
-- `docs/lists.adoc`, "Show rows in a table" (how-to) gains the step "Select several rows": the set of keys in a table cell, `Engine.keyed_table`, and the three changes.
-- `docs/architecture-views.adoc`, "Lists" (explanation): how a range that reaches past the window asks for its rows first.
-- `docs/specs.adoc` (reference): the steps.
+- `docs/ui.adoc`, "Lists" and "Events" (reference): `SelectChange`, `ManySelection`, `ListSelection`, `on_select_all`, `select-all`, the 10,000-row Shift-range cap, anchor scope, and off-window key retention. Add `SelectChange`, `ManySelection`, `ListSelection` to `docs/search-config.tsv`.
+- `docs/lists.adoc`, "Show rows in a table" (how-to): add "Select several rows" covering `Engine.keyed_table` and `SelectChange`.
+- `docs/architecture-views.adoc`, "Lists" and "The vocabulary on the wire" (explanation & reference): multi-row diffing, `Host.send` turn batching, cross-window Shift-click fetch, `selection` attribute, and `select` / `select-all` wire formats.
+- `docs/specs.adoc` (reference): `(select LOC :command|:shift)` and `(select-all)`.
 - Release note: "Lists select several rows with `selection: Many(..)`; a row's `on_select` now receives a `SelectChange`."
 
 ## Examples
 
-Home: Contacts (`examples/contacts`). The user selects several contacts, sees "3 contacts selected" in place of the card, and deletes them together; Command-A selects every contact the search shows. A reader learns from the new code how a set of keys is held, how one row's change is applied to it, and why Select All is the app's decision. `README.md` gains nothing.
+Home: Contacts (`examples/contacts`). Users can select multiple contacts, see "3 contacts selected" in the detail pane, delete them together, and press Command-A to select all matching contacts. `bench/rows` covers the cross-window 10,000-row Shift-range cap.
 
-The range past the window is checked in `bench/rows`, which has the rows for it.
+## Decisions
 
-## Open questions
+- Emit one `on_select` event per changed row rather than a single list event of text keys: Typed row handlers keep the app's key type out of wire strings and unify single- and multi-selection handlers; `Engine.keyed_table` keeps each turn's cost at one row, and capping Shift ranges at 10,000 rows bounds worst-case turns.
+- Cap Shift-click ranges at 10,000 rows nearest the clicked row: A Shift-click from row 0 to row 200,000 must not materialize 200,000 nodes; 10,000 matches a large mounted `Ui.list` and keeps range selection predictable.
 
-- One event per changed row, or one event on the list that carries every changed key as text? I recommend one per row. Keys keep their types and never cross as text, the single-selection handler is the same handler, and the cost follows the rows changed. The price is that a range of 300 rows is 300 turns, and a watcher of the selection cell sees each step.
-- Is 10,000 the right cut for a range? It bounds a drag of the scroller followed by a Shift-click at about the cost of mounting a `Ui.list` of that size. I recommend it, with the number written in the manual.
+## Acceptance Criteria
+
+- [ ] `platform/Ui.roc` defines `SelectChange`, `ManySelection(ctx)`, `ListSelection(ctx)`, and `ListProps(ctx).selection`; `platform/ListWords.roc` encodes `selection` and decodes `SelectChange` safely.
+- [ ] `host/elements/{Rows,Lists}.swift` support `allowsMultipleSelection`, compute minimal `replaced`/`added`/`removed` diffs via `Host.send`, clamp Shift ranges to `<= 10_000` rows nearest the click, drop stale anchors cleanly, and route `selectAll(_:)` to `select-all` without self-selecting.
+- [ ] `models/list_selection.qnt` passes `quint test` and `quint run --mbt` (all multi-select invariants and 5 witnesses), and `host/tests/ListSelectionModelTests.swift` passes plain, ASan, and TSan runs.
+- [ ] `tests/star/collections/correctness.roc`, `examples/contacts/tests/star/{correctness,perf}.roc`, `cli/Spec*.roc` + `scripts/src/Spec*.roc`, Contacts specs, `tests/apps/builders` specs, and `bench/rows` 3,000/50,000-row Shift-select specs pass.
+- [ ] `docs/ui.adoc`, `docs/lists.adoc`, `docs/architecture-views.adoc`, `docs/specs.adoc`, `docs/search-config.tsv`, release notes, `blueprint run docs`, and `blueprint run check` pass.
 
 ## References
 
-- roc-native-windows `platform/Ui.roc:1926-1952`, `platform/FluentDataGrid.roc:747-761`.
-- roc-signals `engine/Engine.roc` at 0.10.0: `keyed_table`, `Selection.select`.
-- https://developer.apple.com/documentation/appkit/nstableview/allowsmultipleselection
-- https://developer.apple.com/documentation/appkit/nstableviewdelegate
+- `roc-native-windows/platform/Ui.roc:1926-1952`, `roc-native-windows/platform/FluentDataGrid.roc:747-761` (Windows precedent).
+- `platform/Engine.roc` (`keyed_table`), `host/app/Host.swift` (`Host.send`), `host/elements/Lists.swift`.
+- `https://developer.apple.com/documentation/appkit/nstableview/allowsmultipleselection`, `https://developer.apple.com/documentation/appkit/nstableviewdelegate`.

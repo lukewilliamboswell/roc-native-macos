@@ -3,16 +3,16 @@ title: Open the files panel from a menu or shortcut with `Files.pick_files`
 area: files
 kind: feature
 size: M
-depends_on: ["Take roc-signals engine 0.10.0 and own the platform's services", "Put the file picker, drop zone and Save behind Grants.files", "Add accepted file types and a selection mode to `Ui.file_button`", "Check host state machines with Quint models in the gate", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate"]
+depends_on: ["Take roc-signals engine 0.10.0 and own the platform's services", "Put the file picker, drop zone and Save behind Grants.files", "Add accepted file types and a selection mode to `Ui.file_button`", "Hold files by descriptor and raise the handle cap to 4096", "Check host state machines with Quint models in the gate", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate"]
 needs_roc_signals_release: no
-touches: [platform/Files.roc, host/Files.swift, host/Effects.swift, host/Simulated.swift, host/Spec.swift, cli/Spec.roc, scripts/src/Spec.roc, docs/ui.adoc, docs/specs.adoc, docs/architecture-services.adoc, models/file_panels.qnt, host/tests/FilePanelsModelTests.swift, tests/star/files, models/README.md, examples/checksum, tests/apps/files, docs/files.adoc]
+touches: [platform/Files.roc, platform/FileInternal.roc, host/effects/Files.swift, host/effects/FileService.swift, host/effects/Effects.swift, host/core/Requests.swift, host/window/WindowHost.swift, host/driver/Simulated.swift, host/driver/Spec.swift, cli/Spec.roc, scripts/src/Spec.roc, models/file_panels.qnt, host/tests/FilePanelsModelTests.swift, tests/star/files/, examples/checksum, tests/apps/files, docs/services.adoc, docs/files.adoc, docs/specs.adoc, docs/architecture-services.adoc, docs/conventions.adoc, docs/search-config.tsv]
 ---
 
-An app can open the files panel from any effect plan, such as a File > Open command or Command-O, and it learns when the user cancels. Today a panel opens only when a `Ui.file_button` is pressed (`host/Files.swift:412-432`), and a cancelled panel sends nothing (`host/Files.swift:429`), so an app cannot tell "still choosing" from "gave up".
+An app can open the files panel from any effect plan, such as `File > Open` or Command-O, and distinguish chosen files from user cancellation. Today a panel opens only from `Ui.file_button`, and cancelling sends nothing so the app cannot tell "still choosing" from "canceled".
 
 ## Proposed API
 
-Added to `Files`:
+Added to `platform/Files.roc` (backed by `platform/FileInternal.roc`):
 
 ```roc
 	## What the files panel offers.
@@ -24,8 +24,8 @@ Added to `Files`:
 	## The user chose files, or closed the panel without choosing.
 	PickFilesResult : [PickedFiles(Engine.Received), Canceled]
 
-	## Open the files panel as a sheet on the window. `Unavailable` means
-	## the host had no window to show it on. Requires `Grants.files`.
+	## Open the files panel as a sheet on the active window. `Unavailable`
+	## means no window is available to present it. Requires `Grants.files`.
 	pick_files : PickFilesProps -> Engine.Ask(PickFilesResult, [NotGranted, Unavailable, Refused])
 ```
 
@@ -41,74 +41,77 @@ Engine.on_post(
 )
 ```
 
-The names and the result are Windows'. `types` replaces Windows' `filters` for the reason the file button's issue gives. `Ui.file_button` stays: it is the control a person can see and press, and it needs no plan.
+The API matches Windows (`PickFilesProps`, `PickFilesResult`, `pick_files`), using `types : List(FileType)` instead of `filters`. `Ui.file_button` remains for visible controls needing no effect plan.
 
 ## Host work
 
-`pick_files` is a service request with Windows' kind 59 and the payload `multiple:u8 n:u32 (type:str)*n`. It is performed on the main thread after its batch is applied, by the same function `pickFiles` uses once that takes its options as values.
+`pick_files` is a `SERVICE_FX` request (`kind 59`, payload `multiple:u8 n:u32 (type:str)*n`) with `Authority.grant(.files, denied: .answer([253]))` (`NotGranted` byte `253`) in `ServiceTable` (`host/effects/Effects.swift`).
 
-The panel is an `NSOpenPanel` shown with `beginSheetModal(for:completionHandler:)`. Its completion runs on the main thread and the answer enters the engine as one turn. Chosen files become entries and handles exactly as a button's do (`deliverFiles`, `host/Files.swift:237`): the files that fit are minted and the rest are counted in `refused`. The handles travel in the answer's handle list. A cancelled panel answers `Canceled`.
+On `@MainActor` inside `FileService` (`host/effects/FileService.swift`):
 
-A window shows one sheet at a time, so a second pick, or a pick while a save panel is up, waits its turn in the queue saves already use (`host/Files.swift:224-226`).
+1. Find the key/active `WindowHost` (`host.windows.first(where: { $0.window.isKeyWindow }) ?? host.windows.first`). If no window is open, answer `Unavailable` one task later via `Host.post` / `Requests`.
+2. Queue the pick in that `WindowHost`'s sheet queue behind any open or queued panel (`NSOpenPanel` / `NSSavePanel` / `folder_button`).
+3. When shown, configure `NSOpenPanel` (`allowsMultipleSelection`, `allowedContentTypes` via `UTTypeReference` sharing helper logic with `FileButtonKind`) and call `beginSheetModal(for: windowHost.window)`.
+4. On completion on `@MainActor`:
+   - If `CANCEL` arrived before completion or while queued, close the panel (`panel.cancel(nil)`) and drop the answer (`invNoAnswerAfterCancel`).
+   - If the target `WindowHost` closed while the panel was queued or open, answer `Unavailable`.
+   - On `.OK`, open descriptors and mint handles via `deliverFiles` (surplus past `pageHandles.free` or unreadable paths count in `Received.refused`) and answer `PickedFiles` with handles attached to the 12-byte envelope.
+   - On `.cancel`, answer `Canceled`.
 
-The request's policy is Windows' for pickers: disposing its site sends `CANCEL`, and the host then closes the panel with `cancel(_:)` and delivers nothing.
-
-No new symbol is needed; `NSOpenPanel` is in the catalog.
-
-A sandboxed app needs `com.apple.security.files.user-selected.read-write`, the entitlement "Let an app opt in to the App Sandbox" writes for `Grants.files`. Apple documents that the panel runs out of process and that choosing a file adds it to the app's sandbox, so nothing else changes.
+`NSOpenPanel` is already in `host/interfaces.json`. Under App Sandbox (`com.apple.security.files.user-selected.read-write`), the out-of-process panel grants read access to user-chosen files automatically.
 
 ## Modelling
 
-Quint. This issue adds `models/file_panels.qnt`, the queue that lets a window show one panel at a time.
+Quint. Adds `models/file_panels.qnt` for the per-window sheet queue:
 
-- State: `queue` (requests waiting for the window: a file button's press, a pick ask, a save), `shown` (the one panel up, or none), `pending` (asks not yet answered), `cancelled` (asks the engine cancelled), and `answers` (what each ask was told).
-- Actions: `pressFileButton`, `askPick`, `queueSave`, `showNext`, `userChoose`, `userCancel`, `engineCancel` (of an ask that is queued or shown) and `closeWindow`.
-- Invariants: `invSinglePanel` (at most one panel is shown); `invOneAnswerPerAsk`; `invNoAnswerAfterCancel`; `invQueueOrder` (panels are shown in the order they were asked for); `invIdleMeansEmpty` (no panel shown and no turn pending implies an empty queue, so no request is stranded).
-- Witness runs to keep: `cancelWhileShownTest`, `cancelWhileQueuedTest`, `pickBehindSaveTest`, `closeWindowWithQueueTest`.
-- `host/tests/FilePanelsModelTests.swift` replays the model's traces, restates the witness runs as cases of the same names and runs a seeded walk, with a stand-in for the panel so the test shows no window.
-
-Replay only: every transition is on the main thread. A panel's completion handler runs there, and so does the queue. "Report a save's outcome with `Files.save_file`" adds a write on the file queue, and the model is validated from captures from that issue on.
-
-The answer's handles are minted by `deliverFiles`, which `models/handle_table.qnt` covers.
+- State: `queue` (queued `file_button`, `pick_files`, and saves), `shown` (at most one active panel), `pending` asks, `cancelled` asks, and `answers`.
+- Actions: `pressFileButton`, `askPick`, `queueSave`, `showNext`, `userChoose`, `userCancel`, `engineCancel` (while queued or shown), and `closeWindow`.
+- Invariants: `invSinglePanel`, `invOneAnswerPerAsk`, `invNoAnswerAfterCancel`, `invQueueOrder`, `invIdleMeansEmpty` (idle window implies empty queue).
+- Witnesses: `cancelWhileShownTest`, `cancelWhileQueuedTest`, `pickBehindSaveTest`, `closeWindowWithQueueTest`.
+- `host/tests/FilePanelsModelTests.swift` replays generated traces and witnesses against `FileService`'s queue using a panel stand-in. Replay only (`@MainActor` transitions).
 
 roc-star. The `files` family gains:
 
-- `tests/star/files/correctness.roc`, target `pick-files-wire`. The bytes `pick_files` sends read back to the same selection and types with the decoder the suite holds. The answer's decoder is total: for any bytes and any number of handles it answers a value or a contract error and never crashes, and `PickedFiles` holds exactly the handles the answer carried.
-- `tests/star/files/perf.roc`, workload `pick answer`: decoding an answer of 64 to 4096 handles is `Linear`.
+- `tests/star/files/correctness.roc`, target `pick-files-wire`: request encoding round-trips `selection` and `types`; answer decoding is total over arbitrary bytes/handle counts and preserves handle order in `PickedFiles`.
+- `tests/star/files/perf.roc`, workload `pick answer`: decoding `PickedFiles` across 64 to 4,096 handles declares `max_growth: Linear`.
 
 ## Tests
 
-A spec run never opens a panel. A pending pick is a held effect, as an HTTP request is (`host/Simulated.swift`), and two steps answer it:
+A spec never opens `NSOpenPanel`. Pending `pick_files` requests are held effects in `Simulated.swift` answered by:
 
-- `(files "path" …)` answers the one pending pick when no file button is its target. With a pending pick and a file button both present, the step names which with a locator.
-- `(cancel-pick)` answers it `Canceled`.
+- `(files "path" …)` (targets the sole pending pick when no `file_button` is the target, or uses a locator when both exist),
+- `(cancel-pick)` (answers `Canceled`).
 
-`(expect-pending-effects N)` counts a pending pick. Checksum's specs cover a pick from Command-O and a cancel that leaves the list as it was. A pick whose site is disposed while it waits is a spec of the fixture `tests/apps/files`.
+`(expect-pending-effects N)` counts pending picks. Checksum (`examples/checksum`) adds specs for Command-O pick and cancel; `tests/apps/files` tests site disposal (`CANCEL`) while queued/shown and multiple-panel queueing.
 
 ## Documentation
 
-`docs/files.adoc`, "Work with files and folders", is the how-to chapter.
-
-- `docs/ui.adoc`, "Effects", the Files entry (reference): `Files.pick_files`, its two results and three errors.
-- `docs/files.adoc`, "Open files from a menu command or a shortcut" (how-to): the cell, the site and the reaction, taken from Checksum, with when to use a request and when `Ui.file_button`.
-- `docs/specs.adoc`, the spec steps (reference): `files` answering a pending pick, and `cancel-pick`.
-- `docs/architecture-services.adoc`, "Files" (explanation): the service kind and its payload, and the panel queue with its model.
-- `models/README.md`: the new model's row.
+- `docs/services.adoc` ("Files", reference): document `Files.pick_files`, `PickFilesProps`, `PickFilesResult`, and error tags (`NotGranted`, `Unavailable`, `Refused`).
+- `docs/files.adoc` ("Open files from a menu command or a shortcut", how-to): show Checksum's Command-O cell, site, and reaction, contrasting `pick_files` with `Ui.file_button`.
+- `docs/specs.adoc` (reference): document `(files …)` targeting pending picks and `(cancel-pick)`.
+- `docs/architecture-services.adoc` ("Files", explanation): document kind `59`, wire payload, and the per-window panel queue.
+- `docs/conventions.adoc` ("The models", reference): register `models/file_panels.qnt`.
+- `docs/search-config.tsv`: add `pick_files`, `PickFilesProps`, `PickFilesResult`.
 - Release notes: "`Files.pick_files` opens the files panel from an effect plan and reports a cancel."
 
 ## Examples
 
-Checksum (`examples/checksum`) gains Open… on Command-O with `Ui.shortcut`, which is how a Mac user expects to add files without reaching for the mouse. When the standard menus land it is the File menu's Open… item.
+Checksum (`examples/checksum`) binds Command-O with `Ui.shortcut` to trigger `Files.pick_files` and routes chosen handles into the same verification pipeline used by `Ui.drop_zone` and `Ui.paste_files`. Comments explain why cancelling makes no store change and why `Err` sets a status notice.
 
-The new code is a cell the shortcut writes, a site that asks, and a reaction with three arms. Its comments say why a cancel changes nothing, why a failure to open the panel is shown and not ignored, and that the files arrive through the same function a drop uses, so a reader sees one path for every way files come in.
+## Decisions
 
-## Open questions
+- **Omit `message` and `prompt` panel strings initially**: Leave `NSSavePanel.message` and `prompt` out of `PickFilesProps` until an app needs custom dialog text; Windows has neither, and both can be added later as defaulted `?? ""` fields without breaking callers.
 
-- Whether to offer the panel's `message` and `prompt` (the text above the browser and the title of its default button). I recommend leaving them out until an app asks: Windows has neither, and both can be added as defaulted fields.
+## Acceptance Criteria
+
+- [ ] `Files.pick_files`, `PickFilesProps`, and `PickFilesResult` are exposed in `platform/Files.roc` / `platform/FileInternal.roc` over `SERVICE_FX` `59` with total decoding.
+- [ ] `FileService` enforces `Authority.grant(.files, denied: .answer([253]))`, queues panels per `WindowHost` (`Unavailable` when no window exists), cancels cleanly on `CANCEL` or window close, and mints handles via `deliverFiles`.
+- [ ] `models/file_panels.qnt` (`invSinglePanel`, `invOneAnswerPerAsk`, `invNoAnswerAfterCancel`, `invQueueOrder`, `invIdleMeansEmpty`), `host/tests/FilePanelsModelTests.swift`, and `tests/star/files/{correctness,perf}.roc` (`pick-files-wire`, `max_growth: Linear`) pass.
+- [ ] `(files …)` / `(cancel-pick)` specs pass in `examples/checksum` and `tests/apps/files`; `blueprint run check` and `blueprint run docs` pass.
 
 ## References
 
-- Windows: `platform/Files.roc` (`pick_files`), `platform/FilesInternal.roc` (`PickFilesProps`, `PickFilesResult`, `pick_files_kind = 59`, `one_shot_policy`), `host/src/effects/pickers.rs`, `docs/spec-runner.adoc` (`files`).
+- Windows precedent: `platform/Files.roc` (`pick_files`), `platform/FilesInternal.roc` (`PickFilesProps`, `PickFilesResult`, `pick_files_kind = 59`, `one_shot_policy`), `host/src/effects/pickers.rs`, `docs/spec-runner.adoc` (`files`).
 - roc-signals `design.md`, "Entry selection and replacement" (`File.open`).
 - https://developer.apple.com/documentation/appkit/nsopenpanel
 - https://developer.apple.com/documentation/appkit/nssavepanel (`beginSheetModal(for:completionHandler:)`)

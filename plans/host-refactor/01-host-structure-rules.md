@@ -18,7 +18,7 @@ No Swift code changes; six comments are reworded, which changes no object. The r
 2. A refactor changes no spec and no dump. A symbol the audit names is a decision made in the pull request that meets it, and the catalog is not fixed. If the construct is the clearest way to write the code and the symbol has admissible evidence, the symbol joins `host/interfaces.json` with that evidence in a reviewed edit. If the evidence is missing, the code uses another construct, and a comment names the symbol and says the evidence is what is missing. A construct is never chosen only to keep the catalog short.
 3. Every host source has its own file name, whatever its directory, because `swiftc` names each object and each private declaration by the file's name.
 4. The generated glue and the catalog stay at `host/`: `roc_swift_abi.h`, `RocGlue.swift`, `interfaces.json` and `PROVENANCE.md`. The glue task writes the first two there, and the linker-input fingerprint names the last two by path (`scripts/src/LinkInputs.roc:58`).
-5. Code under `host/core/` imports Foundation and the generated glue and nothing else. Time, the environment and the screen arrive as values.
+5. Code under `host/core/` imports Foundation, Synchronization and the generated glue and nothing else. Time, the environment and the screen arrive as values.
 6. Every symbol Roc calls, and every symbol the host exports to Roc, is defined under `host/abi/` or in the generated glue. Nothing else spells a C signature.
 7. The environment is read once, into `Settings`. No other file calls `getenv` or `ProcessInfo.processInfo.environment`.
 8. One element kind, one file. Everything the host knows about `ui-NAME` is in that file, and nothing outside it tests for the name or for the view's class.
@@ -79,9 +79,11 @@ None; the manual builds. The figures in rule 1 come from compiling a copy of the
 
 ## Documentation
 
+Note: pre-M1 #16 sections in `docs/contributing.adoc` move to `docs/extending.adoc` ("Change the host") and `docs/conventions.adoc` ("Where things go") in M1 #16 (`11-organise-the-manual.md`, governed by `plans/README.md`).
+
 - `docs/architecture.adoc`, new section "Host structure" after "How it fits together" (explanation), with three subsections. "The directories" is a table of each directory under `host/` and what it owns; it starts as the layout the move creates, and each later refactor updates its row in its own pull request. "Standing rules" is the list above, each rule with its reason. "Where Swift concurrency is not used" is rule 11.5's list; "Adopt Swift 6 mode and the main actor as the page's threading model" fills it, and it links to the workers' section "Why a job is not an `async` function" for the worker's case.
-- `docs/contributing.adoc`, new section "Change the host" (how-to): find the directory, keep the rules, and run the object comparison a move's reviewer runs.
-- `docs/conventions.adoc`, "Where things go" (reference): one line for each directory under `host/`, linking to the explanation.
+- `docs/contributing.adoc` (post-#16: `docs/extending.adoc`), new section "Change the host" (how-to): find the directory, keep the rules, and run the object comparison a move's reviewer runs.
+- `docs/contributing.adoc` (post-#16: `docs/conventions.adoc`), "Where things go" (reference): one line for each directory under `host/`, linking to the explanation.
 - `AGENTS.md`: one line under "Where things go" that points at "Host structure". The invariants are not reworded here.
 - No line in the release notes: an author sees no change.
 
@@ -89,9 +91,16 @@ None; the manual builds. The figures in rule 1 come from compiling a copy of the
 
 No home among the nine apps and no fixture: no code changes.
 
-## Open questions
+## Decisions
 
-- Whether the rules live in the manual or in `AGENTS.md`. I recommend the manual, with a pointer from `AGENTS.md`, which already says the manual holds the detail.
+- **Put host rules in the manual with an `AGENTS.md` pointer**: Keep the full 13-rule specification and directory table in `docs/architecture.adoc` ("Host structure") and add a one-line pointer under "Where things go" in `AGENTS.md`, matching `AGENTS.md`'s existing rule that `docs/` holds the detail.
+
+## Acceptance Criteria
+
+- [ ] `docs/architecture.adoc` contains "Host structure" with "The directories", "Standing rules" (all 13 rules, marking rules 5 and 7–13 with `from <issue title>` until landed), and "Where Swift concurrency is not used".
+- [ ] `docs/contributing.adoc` (post-#16: `docs/extending.adoc` and `docs/conventions.adoc`) documents "Change the host" and the host directory pointers under "Where things go", and `AGENTS.md` links to "Host structure".
+- [ ] The six comments in `host/` (`Views.swift:94-95`, `Frames.swift:51-52`, `Bench.swift:33-35`, `Host.swift:522-523`, `Lists.swift:37-39`, `Drawing.swift:1470-1471`) are updated per the measured verdicts without changing object output.
+- [ ] `blueprint run docs` and `blueprint run build -- host --reproduce` pass cleanly.
 
 ## References
 

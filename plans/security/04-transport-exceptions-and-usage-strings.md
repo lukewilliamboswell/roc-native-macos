@@ -3,14 +3,14 @@ title: Write App Transport Security exceptions and usage strings from macos.json
 area: security
 kind: tooling
 size: M
-depends_on: ["Add Grants and refuse services an app did not declare", "Check pure Roc with roc-star correctness and performance suites"]
+depends_on: ["Add Grants and refuse services an app did not declare", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate"]
 needs_roc_signals_release: no
-touches: [cli/Meta.roc, cli/App.roc, cli/MacOS.roc, host/Grants.swift, host/tests/GrantsModelTests.swift, host/tests/HttpOriginTests.swift, models/grants.qnt, tests/star/tool/, tests/apps/http, scripts/bundle.roc, docs/tool.adoc, docs/grants.adoc, docs/architecture-services.adoc, docs/ui.adoc]
+touches: [cli/Meta.roc, cli/App.roc, cli/MacOS.roc, host/core/GrantTable.swift, host/app/Grants.swift, host/tests/GrantsModelTests.swift, host/tests/HttpOriginTests.swift, models/grants.qnt, tests/star/tool/, tests/apps/http, docs/tool.adoc, docs/grants.adoc, docs/services.adoc, docs/architecture-services.adoc]
 ---
 
-An app author names in `macos.json` the hosts the app reaches over plain HTTP and the sentence macOS shows when it asks a person for consent, and the tool writes both into `Info.plist`. Today the tool writes nine fixed keys and three optional ones (`cli/App.roc:330-355`) and has no way to say either.
+An app author names in `macos.json` the hosts the app reaches over plain HTTP and the sentence macOS shows when requesting user consent, and `macos.roc` writes both into `Info.plist`. Today `cli/App.roc` writes fixed bundle keys plus three optional metadata strings and emits neither App Transport Security (ATS) exceptions nor usage strings.
 
-Plain HTTP probably does not work at all today. The manual says any absolute `http` URL is fetched (`docs/architecture.adoc`, "HTTP", "URLs and redirects"), but App Transport Security requires HTTPS of every URLSession load in an app linked against the macOS 10.11 SDK or later, and Roc's linker records macOS 11.0 as the SDK of every program (roc-lang/roc `src/target/mod.zig:180`, passed as `-platform_version macos` in `src/cli/linker.zig`). Nobody has measured it: every HTTP spec holds its request, so none reaches URLSession (`host/Simulated.swift:64-76`).
+App Transport Security blocks plain `http://` `URLSession` loads in apps linked against macOS 10.11+ SDKs (Roc's linker records macOS 11.0 via `-platform_version macos`). Because existing HTTP specs run against held responses in `Simulated.swift`, plain HTTP behavior on macOS must be measured directly before finalizing loopback defaults.
 
 ## Proposed API
 
@@ -27,65 +27,107 @@ Two optional fields in `macos.json`:
 }
 ```
 
-`insecure_http_hosts` lists at most 64 hosts the app may load over `http://`. Each is an ASCII DNS name or an IPv4 address, with no scheme, port or path. The tool writes one `NSExceptionDomains` entry per host with `NSExceptionAllowsInsecureHTTPLoads` true, under `NSAppTransportSecurity`. Apple's documentation says that from macOS 14 an IP address needs its own entry there. "Give HTTP a `NotGranted` tag, header rules and redirects a spec can drive" names the same field, and this issue is where it is built.
+In `cli/Meta.roc` and `cli/App.roc` (pure Roc, keeping `macos.roc build` functional on Linux and Windows without calling macOS binaries):
 
-`usage` holds the sentences macOS shows in a consent alert. This issue adds one key, `local_network`, written as `NSLocalNetworkUsageDescription`. From macOS 15 an app's first connection to an address on the local network raises that alert, and the sentence tells the person why. A later feature that needs consent, such as a microphone, adds its key to the same object.
+```roc
+	## A host allowed to load over plain `http://`: an ASCII DNS name or
+	## strict dotted IPv4 address (no scheme, port, userinfo, path,
+	## wildcard, or leading-zero octets), matching `GrantHost`'s host rule.
+	InsecureHost :: Str.{
+		from_str : Str -> Try(InsecureHost, [InvalidInsecureHost(Str)])
+		from_quote : Str -> Try(InsecureHost, [BadQuotedBytes(Str)])
+		to_str : InsecureHost -> Str
+		to_inspect : InsecureHost -> Str
+		is_eq : _
+		to_hash : _
+	}
 
-Windows has no counterpart. Its `Grants.http` is the whole declaration, because Windows asks nothing more. On macOS the bundle must say these things before the app runs, and `macos.roc build` cannot ask the app: it only writes files and runs `roc`, and `roc` has no command that prints a value an app exports.
+	## macOS privacy usage descriptions written into Info.plist.
+	UsageStrings := {
+		local_network : Str ?? "",
+	}
+```
+
+Schema validation rules in `cli/Meta.roc`:
+
+- `insecure_http_hosts`: JSON array of 0 to 64 strings (`> 64` fails with `MetaTooManyHosts`; non-array or non-string element fails with `MetaNotTextList`; duplicate canonical hosts detected in O(N) via `Dict` fail with `MetaDuplicateHost`). Each host uses the exact ASCII DNS / strict IPv4 grammar from `GrantHost` (canonical lower-cased, single trailing dot stripped), rejecting schemes, ports, paths, spaces, wildcards (`*`), brackets, NUL, and non-ASCII bytes.
+- `usage`: JSON object allowing known usage keys (`"local_network"` here; unknown keys fail with `MetaUnknownUsageKey`, duplicate keys with `MetaDuplicate`, non-string values with `MetaNotText`). A present `local_network` string must be `1..1024` UTF-8 bytes without control characters (`< 0x20` or `0x7F`); empty or over-long values fail `Meta.check` with `BadField`.
+- `App.escape` escapes `&`, `<`, `>`, `"`, and `'` (`&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;`) in all emitted `Info.plist` keys and strings.
+- For each `InsecureHost`, `App.info_plist` writes under `NSAppTransportSecurity` -> `NSExceptionDomains` -> `<host>`: `NSExceptionAllowsInsecureHTTPLoads: true` and `NSIncludesSubdomains: false` (explicitly preventing subdomain widening). When `usage.local_network` is non-empty, it writes `NSLocalNetworkUsageDescription`. When neither field is set, `App.info_plist` output is byte-identical to today.
+- Every validation error maps to a single sentence in `MacOS.explain`.
+
+Windows has no counterpart because Windows enforces HTTP grants directly without bundle-level ATS declarations.
 
 ## Host work
 
-Measure first, on a Mac, from a built `.app` and from the bare program: a `GET` to `http://example.com/`, to a listener on `http://127.0.0.1:<port>/`, on `http://localhost:<port>/`, and on a local network address. Record which loads App Transport Security refuses and when the local network alert appears. The result decides three things.
+### Measurement on macOS
 
-1. Whether a loopback origin needs an entry. If it does, the tool writes one for `127.0.0.1` and `localhost` by default, since a loopback server is the common development case.
-2. What a bare program can do. It has no `Info.plist`, so it can carry no exception. If plain HTTP to a public host is refused there, the manual says so and points to `roc macos.roc run`, which runs the program inside its `.app`.
-3. What the manual's "HTTP" section says about plain HTTP today, which is corrected either way.
+Measure on a real Mac, from both a built `.app` and a bare program, a `GET` to `http://example.com/`, `http://127.0.0.1:<port>/`, `http://localhost:<port>/`, and a local-network address:
 
-`cli/Meta.roc` decodes `insecure_http_hosts` and `usage` once into validated types, with a sentence in `MacOS.explain` for each refusal. `macos.json` values must all be text today (`cli/Meta.roc:78`), so this needs lists and one nested object. "Declare URL schemes and document types in `macos.json`" needs the same, and whichever lands first adds it. `App.info_plist` writes the keys. This is file writing only, so it works on Linux and Windows.
+1. Determine whether loopback (`127.0.0.1` / `localhost`) requires an ATS exception; if it does, `App.info_plist` writes loopback exceptions only when `insecure_http_hosts` or development defaults ask, or documents the exact rule.
+2. Document what a bare program (which lacks an `Info.plist`) can load over plain `http://`, pointing authors to `macos.roc run` (inside `<name>.app`) when ATS blocks bare runs.
+3. Align `docs/architecture-services.adoc` ("HTTP") with the measured ATS behavior.
 
-In the host, after the grants are sealed and only when the program runs from an `.app`, `host/Grants.swift` reads `NSAppTransportSecurity` from the bundle's info dictionary on the main thread. For each granted `http://` origin that the measurement showed needs an exception and that has none, the host stops with one sentence: `Grants.http lists http://printer.example.com, which App Transport Security refuses; add "printer.example.com" to insecure_http_hosts in macos.json`. An exception with no matching origin is left alone, because the grant is the narrower of the two. The comparison is a pure function of the sealed table and a dictionary, `GrantTable.missingExceptions`, so a unit test calls it with no bundle.
+### Cross-check at launch
 
-Nothing joins `host/interfaces.json`: the dictionary is read through `NSBundle`, which the host already uses.
+In `host/core/GrantTable.swift`, add one pure AppKit-free function:
+
+```swift
+extension GrantTable {
+    /// Returns granted `http://` hosts missing an `NSExceptionAllowsInsecureHTTPLoads`
+    /// entry in `atsDict` (excluding hosts macOS exempts by measurement, if any).
+    func missingExceptions(atsDict: [String: Any]?) -> [String]
+}
+```
+
+On `@MainActor` inside `Grants.seal` (`host/app/Grants.swift`), only when running inside a `.app` bundle (`Bundle.main.bundleURL.pathExtension == "app"`), read `Bundle.main.infoDictionary?["NSAppTransportSecurity"] as? [String: Any]` and call `table.missingExceptions(atsDict:)`. If any granted `http://` host lacks an exception, stop via `fatal`:
+`Grants.http lists http://<host>, which App Transport Security refuses; add "<host>" to insecure_http_hosts in macos.json`.
+
+Extra `insecure_http_hosts` entries without a matching `Grants.http` origin are harmless and remain blocked at runtime by `ServiceTable` / `GrantTable.admits` (`NotGranted` `253` / HTTP refusal), because `Grants.http` is the narrower authority boundary.
+
+No symbol joins `host/interfaces.json`: `Bundle.main.infoDictionary` uses Foundation APIs already in the catalog.
 
 ## Modelling
 
-Quint. This issue adds no state machine: the cross-check is one pass over two values that are fixed before the window opens. It becomes one more way the `seal` action of `models/grants.qnt` can end in `refuse`, which `invSealedBeforeFirstWindow` already covers, with a witness `missingTransportExceptionStopsTest`. That model stays replay only: every transition is on the main thread. `host/tests/GrantsModelTests.swift` gains the case of the same name, and `host/tests/HttpOriginTests.swift` gains plain cases for `missingExceptions`: an `http://` origin with and without its entry, an `https://` origin, and an entry with no origin.
+Quint. Adds no new state machine: `seal` in `models/grants.qnt` gains one more `refuse` condition (a granted `http://` host missing its ATS exception in `.app` mode), covered by `invSealedBeforeFirstWindow`. Adds witness `missingTransportExceptionStopsTest` and its replay case in `host/tests/GrantsModelTests.swift`. `host/tests/HttpOriginTests.swift` tests `GrantTable.missingExceptions` over `http://` (with and without exception, subdomain mismatch, malformed dict types), `https://`, and extra unused exceptions.
 
-roc-star. `tests/star/tool/correctness.roc` gains a target, `transport-hosts`, over generated host text and usage sentences. Its properties:
+roc-star. `tests/star/tool/correctness.roc` adds target `transport-hosts`:
 
-- a host `Meta` accepts is a host `Grants.http` accepts inside an origin, with the same canonical form, so the two grammars cannot drift apart;
-- text with a scheme, a port, a path, a space or a non-ASCII byte is refused, and so is a 65th host;
-- every accepted host appears exactly once in the plist, and a plist written with neither field is byte-identical to the one written today;
-- a usage sentence holding `&`, `<` or `>` appears escaped.
+- Every host accepted by `Meta` (`InsecureHost.from_str` and `InsecureHost.from_quote`) matches the canonical host accepted by `GrantHost` inside an origin (`Grants.http`), preventing grammar drift, and `InsecureHost.to_inspect` formats a readable summary.
+- Schemes, ports, paths, wildcards, whitespace, control bytes, non-ASCII bytes, and a 65th host are refused; unknown `usage` keys and empty/control `local_network` strings are refused.
+- Every accepted host appears once under `NSExceptionDomains` with `NSIncludesSubdomains` `<false/>`, XML-escaped cleanly (`&`, `<`, `>`, `"`, `'`), and a manifest without `insecure_http_hosts`/`usage` produces byte-identical `Info.plist` output.
 
-`tests/star/tool/perf.roc` gains one workload: `Meta.from_json` followed by `App.info_plist` over 1 to 64 hosts, with `max_growth: Linear`.
+`tests/star/tool/perf.roc` adds workload `Meta.from_json` + `App.info_plist` across 1 to 64 hosts with `max_growth: Linear`.
 
 ## Tests
 
-`expect`s in `cli/Meta.roc` pin one accepted file and the sentence for each refusal, and `expect`s in `cli/App.roc` pin the exact plist text for one host and one usage sentence.
-
-The launch check has the host tests above and one run in the gate's `bundle` stage. `tests/apps/http` grants `http://127.0.0.1:9` and gains a `macos.json` that lists the host. The stage builds its `.app` twice, with the file and with the host removed from it, and the second must stop with the sentence. No request is made, so the gate needs no network.
-
-The measurement is recorded in the pull request with the macOS version it ran on. If it shows that a loopback listener loads, `tests/apps/http` gains a spec against a listener the gate starts, using the live HTTP that "Fire due timers when a spec's clock advances, and run chosen effects live" adds.
+- `expect`s in `cli/Meta.roc` and `cli/App.roc` pin valid parsing, `InsecureHost.from_quote` / `to_inspect`, error messages, XML escaping, and `Info.plist` output.
+- In `bundle` stage (`scripts/check_all.roc`): `tests/apps/http` adds a `macos.json` listing `127.0.0.1` in `insecure_http_hosts`, builds `.app` with it (launches cleanly) and with the host removed (must exit via `fatal` with the launch sentence). No network access occurs.
+- `host/tests/GrantsModelTests.swift` and `host/tests/HttpOriginTests.swift` pass in plain, ASan, and TSan builds.
 
 ## Documentation
 
-- `docs/tool.adoc`, "Commands", "`macos.json`", reference: both fields, their limits and the sentence for each refusal.
-- `docs/grants.adoc`, "Select grants", how-to: one step for an app that grants an `http://` origin (add the host to `insecure_http_hosts`, and what launch prints when it is missing), and one for an app that reaches a local address (`usage.local_network`).
-- `docs/ui.adoc`, "Grants", reference: the `http` entry says an `http://` origin also needs its host in `macos.json`, and links to the metadata table.
-- `docs/architecture-services.adoc`, "HTTP", "URLs and redirects", explanation: what App Transport Security allows, from the measurement, and what a bare program can load.
+- `docs/tool.adoc` ("Commands", "`macos.json`", reference): document `insecure_http_hosts` (max 64, grammar, `NSIncludesSubdomains: false`) and `usage.local_network`, plus `MacOS.explain` sentences.
+- `docs/grants.adoc` ("Select grants", how-to): add steps for granting an `http://` origin and adding `usage.local_network`.
+- `docs/services.adoc` ("Grants", reference): note that `http://` origins in `Grants.http` also require matching `insecure_http_hosts` entries in `macos.json`.
+- `docs/architecture-services.adoc` ("HTTP", "URLs and redirects", explanation): record measured ATS and bare-binary behavior.
 - Release notes: "An app that grants an `http://` origin lists its host in `insecure_http_hosts` in `macos.json`."
 
 ## Examples
 
-This ships with a fixture and no example. None of the nine apps uses plain HTTP or reaches a device on the local network: Releases (`examples/releases`) talks to `https://api.github.com` alone. The fixture is `tests/apps/http`, whose loopback origin is the case the fields exist for, and it is the only app here with `insecure_http_hosts` in its `macos.json`.
+This ships with the fixture `tests/apps/http` rather than an example app: Releases (`examples/releases`) uses HTTPS (`https://api.github.com`) only.
 
-If an app that talks to a local device joins the set later, its `macos.json` lists the device's host and a `usage.local_network` sentence, with a comment in its `grants` that points at both.
+## Decisions
 
-## Open questions
+- **Keep `http://` origins in `Grants.http` with ATS cross-check**: Support `http://` origins alongside `insecure_http_hosts` because local-network hardware commonly lacks TLS certificates, while catching missing ATS plist entries at `.app` launch.
+- **Per-host `NSExceptionDomains` only, never `NSAllowsLocalNetworking`**: Emit explicit per-host exception dictionaries with `NSIncludesSubdomains: false` instead of a blanket `NSAllowsLocalNetworking` flag so ATS scope matches `Grants.http` per host.
 
-- Whether to accept `http://` origins in `Grants.http` at all. I recommend keeping them, as Windows does, with this cross-check, since a device on a local network often has no certificate.
-- Whether to offer `NSAllowsLocalNetworking` as one switch in place of per-address entries. I recommend per-address entries only. They name what the app reaches, as the grant does.
+## Acceptance Criteria
+
+- [ ] `cli/Meta.roc` and `cli/App.roc` expose `InsecureHost` (including `from_str`, `from_quote`, `to_str`, `to_inspect`, `is_eq : _`, `to_hash : _`), parse and validate `insecure_http_hosts` (0..64 hosts matching `GrantHost`'s DNS/IPv4 grammar, `Dict` deduplication) and `usage.local_network` (rejecting unknown keys, empty, control chars, `> 1024` bytes), escaping XML cleanly (`&`, `<`, `>`, `"`, `'`) on all OSes (Linux/Windows/macOS).
+- [ ] `GrantTable.missingExceptions(atsDict:)` (`host/core/GrantTable.swift`) and `Grants.seal` (`host/app/Grants.swift`) stop via `fatal` when a `.app` bundle grants an `http://` origin missing from `NSExceptionDomains` while leaving extra exceptions blocked by `NotGranted` (`253`).
+- [ ] `models/grants.qnt` (`missingTransportExceptionStopsTest`), `host/tests/GrantsModelTests.swift`, and `host/tests/HttpOriginTests.swift` pass in plain, ASan, and TSan builds.
+- [ ] `tests/star/tool/{correctness,perf}.roc` (`transport-hosts` and `max_growth: Linear` over 1..64 hosts), `tests/apps/http` launch checks in `bundle`, `blueprint run check`, and `blueprint run docs` pass.
 
 ## References
 
@@ -93,4 +135,4 @@ If an app that talks to a local device joins the set later, its `macos.json` lis
 - https://developer.apple.com/documentation/bundleresources/information-property-list/nsapptransportsecurity/nsallowslocalnetworking
 - https://developer.apple.com/documentation/security/preventing-insecure-network-connections
 - https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy
-- roc-lang/roc: `src/target/mod.zig:180` (`linker_version = "11.0"`), `src/cli/linker.zig` (`-platform_version macos`, with the deployment version as the SDK version).
+- roc-lang/roc: `src/target/mod.zig:180` (`linker_version = "11.0"`), `src/cli/linker.zig` (`-platform_version macos`).

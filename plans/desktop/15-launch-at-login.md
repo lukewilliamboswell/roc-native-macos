@@ -5,39 +5,45 @@ kind: feature
 size: M
 depends_on: ["Take roc-signals engine 0.10.0 and own the platform's services", "Record the platform's wire numbers in one chapter of the manual", "Add Grants and refuse services an app did not declare", "Check host state machines with Quint models in the gate", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate", "Validate logs of real host runs against the Quint models", "Develop inside an app bundle with `macos.roc dev --bundle`"]
 needs_roc_signals_release: no
-touches: [platform/LoginItem.roc, platform/main.roc, host/LoginItem.swift, host/Simulated.swift, host/Spec.swift, host/interfaces.json, cli/Spec.roc, scripts/src/Spec.roc, docs/ui.adoc, docs/specs.adoc, docs/architecture-build.adoc, docs/wire-numbers.adoc, docs/architecture.adoc, models/login_item.qnt, host/tests/, tests/star/login_item/, docs/desktop.adoc, docs/index.adoc, tests/apps/menubar]
+touches: [platform/LoginItem.roc, platform/Grants.roc, platform/GrantHost.roc, platform/main.roc, host/app/Grants.swift, host/effects/LoginItem.swift, host/effects/Effects.swift, host/driver/Simulated.swift, host/driver/Spec.swift, host/interfaces.json, cli/Spec.roc, scripts/src/Spec.roc, docs/services.adoc, docs/ui.adoc, docs/grants.adoc, docs/specs.adoc, docs/architecture-build.adoc, docs/wire-numbers.adoc, docs/architecture-services.adoc, models/login_item.qnt, host/tests/LoginItemModelTests.swift, tests/star/login_item/, docs/desktop.adoc, docs/index.adoc, docs/search-config.tsv, tests/apps/menubar]
 ---
 
-An app can offer a "Launch at login" setting that works: it registers itself with macOS as a login item, reads back whether the user has since turned that off, and removes itself. Today nothing in the host touches login items, and the Service Management framework is not among the libraries it links (`host/interfaces.json`).
+An app can register itself with macOS to launch at login, read back whether the user later disabled it in System Settings, unregister itself, and open System Settings to Login Items. Today nothing in the host uses `ServiceManagement` (`host/interfaces.json`).
 
 ## Proposed API
 
 ```roc
-## Whether macOS starts this app when the user logs in. Requires
-## `Grants.login_item`.
+## Register the app to start at login. Requires `Grants.login_item`.
 LoginItem := [].{
 
 	## `NeedsApproval` means the app is registered and the user must
-	## allow it under Login Items in System Settings before it runs.
+	## approve it under System Settings > Login Items before it launches.
 	State : [Off, On, NeedsApproval]
 
-	## `NoBundle` means the program is not running from an `.app`,
-	## which is what macOS registers.
+	## `NoBundle` means the program is not running from an `.app` bundle
+	## with a `CFBundleIdentifier`.
 	Error : [NotGranted, NoBundle, Failed, Refused]
 
-	## The state now. Read it when showing the setting: the user can
-	## change it in System Settings at any time.
+	## Read the current login-item state from macOS without caching it,
+	## because the user can change it in System Settings at any time.
 	read : () -> Engine.Ask(State, Error)
 
-	## Register the app, and answer the state that results.
+	## Register the app as a login item and return the resulting state.
 	enable : () -> Engine.Ask(State, Error)
 
-	## Remove the registration, and answer the state that results.
+	## Unregister the app and return the resulting state.
 	disable : () -> Engine.Ask(State, Error)
 
-	## Open System Settings at Login Items, for a `NeedsApproval` state.
-	open_settings : () -> Engine.Ask({}, [NotGranted, Refused])
+	## Open System Settings at Login Items (helpful for `NeedsApproval`).
+	open_settings : () -> Engine.Ask({}, [NotGranted, NoBundle, Failed, Refused])
 }
+```
+
+In `platform/Grants.roc`:
+
+```roc
+	## Allow querying and registering this app as a macOS login item.
+	login_item : Grant
 ```
 
 ```roc
@@ -54,73 +60,91 @@ Engine.on_post(
 )
 ```
 
-Windows has no module for this. The state is read from the system and never stored by the app, because the user can switch a login item off outside the app; `enable` and `disable` answer the state so the setting's checkbox follows what macOS did.
-
 ## Host work
 
-A new `host/LoginItem.swift` uses `SMAppService.mainApp`, which is in macOS 13 and later; the platform's floor is 15 (`cli/Meta.roc:53-54`).
+`LoginItemService` (`host/effects/LoginItem.swift`, `@MainActor`) wraps `ServiceManagement` behind a `LoginRegistration` protocol (`LiveLoginRegistration` and `SimulatedLoginRegistration`) and registers in `ServiceTable` (`host/effects/Effects.swift`) with `Authority.grant(.loginItem, denied: .answer([253]))`.
 
-`read` maps `status`: `notRegistered` to `Off`, `enabled` to `On`, `requiresApproval` to `NeedsApproval`, and `notFound` to the error `Failed`. `enable` calls `register()` and `disable` calls `unregister()`; a thrown error answers `Failed`, except "already registered", which reads the status and answers it. `open_settings` calls `SMAppService.openSystemSettingsLoginItems()`.
+`SERVICE_FX` (`32`) kinds and `Host.answer` tags (`terminal = 1`):
 
-Apple does not document which thread these calls need or how long they take. They talk to a system service, so the host runs them on one serial utility queue with nothing of Roc's in hand, and hops back with `DispatchQueue.main.async` to answer through `Host.send`. The queue is serial so that an `enable` followed at once by a `disable` reaches the system in that order. The four requests take new service kinds, recorded in the allocations chapter; Windows has none to keep. The framework sits behind a protocol, `LoginRegistration`, whose second implementation is the simulated one a spec uses.
+| Function | `kind` (`UInt16`) | Body | Answer tags |
+|---|---|---|---|
+| `read` | `234` | empty | `274` `LoginState(u8)`, `276` `LoginError(u8)` |
+| `enable` | `235` | empty | `274` `LoginState(u8)`, `276` `LoginError(u8)` |
+| `disable` | `236` | empty | `274` `LoginState(u8)`, `276` `LoginError(u8)` |
+| `open_settings` | `237` | empty | `275` `LoginOk`, `276` `LoginError(u8)` |
 
-As with notifications, a bare program answers `NoBundle` without calling the framework.
+`LoginState` bytes: `0` `Off`, `1` `On`, `2` `NeedsApproval`. `LoginError` bytes: `1` `NoBundle`, `2` `Failed`.
 
-ServiceManagement joins `host/interfaces.json` as a library, in the form the catalog's other frameworks take: its install name, with Apple's documentation page for the framework (https://developer.apple.com/documentation/servicemanagement) as the evidence. Its one symbol is the class `SMAppService`, with its documentation page as evidence.
+Every `LoginItemService` method checks `Bundle.main.bundleURL.pathExtension == "app" && Bundle.main.bundleIdentifier != nil` before calling `SMAppService`, so unbundled runs (`macos.roc dev`) answer `NoBundle`.
 
-The bundle declares nothing. macOS lists the app under Login Items in System Settings, where the user can turn it off.
+`read`, `enable`, and `disable` execute on a dedicated serial `DispatchQueue(label: "roc-native-macos.login-item", qos: .utility)` holding no Roc state, so rapid `enable` followed by `disable` reaches `SMAppService` strictly in order without blocking `@MainActor`. Results copy to plain Swift values, hop via `Task { @MainActor in ... }`, re-check `Requests` cancellation/reload, and answer via `Host.answer`.
+
+`LiveLoginRegistration` imports `ServiceManagement` and calls `SMAppService.mainApp` directly in Swift (never using untyped `NSObject.perform` or hand-cast `objc_msgSend` function pointers for `registerAndReturnError:` / `unregisterAndReturnError:`, which is arm64 ABI undefined behavior). To avoid pulling in extra Swift enum witness symbols, map `SMAppService.mainApp.status.rawValue` directly (`0` `.notRegistered` -> `Off`, `1` `.enabled` -> `On`, `2` `.requiresApproval` -> `NeedsApproval`, `3` `.notFound` -> `Failed`). `enable` calls `try SMAppService.mainApp.register()`; an `alreadyRegistered` error (`kSMErrorAlreadyRegistered`) reads `status.rawValue` and answers `On` / `NeedsApproval` rather than `Failed`, while signature/system errors (such as an unsigned `.app`) map to `Failed`. `disable` calls `try SMAppService.mainApp.unregister()` and treats "not registered" cleanly by reading `status.rawValue`. `open_settings` calls `SMAppService.openSystemSettingsLoginItems()` on `@MainActor` (returning `Ok({})` via `Host.post`, or `Failed` if unsupported).
+
+`ServiceManagement` joins `host/interfaces.json` with install name `/System/Library/Frameworks/ServiceManagement.framework/Versions/A/ServiceManagement` (evidence: `https://developer.apple.com/documentation/servicemanagement`) and the exact documented symbols emitted by the direct Swift `SMAppService.mainApp` calls as confirmed by the build's `nm -u` audit (`_OBJC_CLASS_$_SMAppService` and any documented public symbols reported, each citing its `developer.apple.com` page per `host/PROVENANCE.md`). No `Info.plist` key or entitlement is needed.
 
 ## Modelling
 
-Quint: `models/login_item.qnt` covers requests in flight on the utility queue against each other.
+Quint: `models/login_item.qnt` models serialized utility-queue execution against cancellation and reload.
 
-- State: `queue`, the calls waiting in order; `running`, the call in progress; `inFlight`, the results posted on the utility queue and not yet run on the main thread; `asks`, the open requests; `last`, the state the system last reported; `answers`, each with the ask it went to.
-- Actions, with the host's names: `read(ask)`, `enable(ask)`, `disable(ask)`, `runNext(ask)`, `finishPosted(ask, state)`, `finishArrives(ask)`, `cancel(ask)` and `reload`. What the user did in System Settings reaches the model only as the `state` a call reports.
-- Invariants: calls run in the order they were asked, one at a time; each ask is answered at most once and never after a cancel or reload; an ask's answer is the state its own call posted; a call that has begun always finishes, cancelled or not, so the queue never stalls.
-- Witness runs: `enableThenDisableTest`; `userTurnsOffBehindAppTest`, a later `read` answers `Off`; `needsApprovalTest`; `alreadyRegisteredTest`, an `enable` when on answers `On` and no error; `reloadWithCallRunningTest`.
+- State: `queue` (FIFO pending calls), `running` (active call on utility queue), `inFlight` (results posted from utility queue awaiting `@MainActor` hop), `asks` (open requests), `last` (system state), `answers`.
+- Actions matching host transitions: `read(ask)`, `enable(ask)`, `disable(ask)`, `runNext(ask)`, `finishPosted(ask, state)`, `finishArrives(ask)`, `cancel(ask)`, `reload`.
+- Invariants: `invFifoExecution` (at most one active call, started in FIFO arrival order), `invAtMostOneAnswerPerAsk`, `invNoAnswerAfterCancelOrReload`, `invAnswerMatchesPostedState`, `invStartedCallAlwaysFinishes` (queue never stalls even when cancelled).
+- Witness runs: `enableThenDisableTest`, `userTurnsOffBehindAppTest`, `needsApprovalTest`, `alreadyRegisteredTest`, `reloadWithCallRunningTest`.
 
-`host/tests/LoginItemModelTests.swift` replays traces the model generates, restates the witness runs as cases of the same name, and runs a seeded walk, over the simulated registration.
+`host/tests/LoginItemModelTests.swift` replays Quint-generated traces, restates the five witnesses, and runs a seeded walk over `SimulatedLoginRegistration`.
 
-The calls run on a utility queue, so the model is also validated from real runs, as "Validate logs of real host runs against the Quint models" sets out.
+Real-run capture validation ("Validate logs of real host runs against the Quint models"):
 
-- The host records `read`, `enable`, `disable`, `cancel`, `reload` and `finishArrives` on the main thread, and `runNext` and `finishPosted` on the utility queue, the second before the hop.
-- The one crossing is split in two, `finishPosted` and `finishArrives`. No thread here must never wait, so nothing is handed off through a ring.
-- The model takes its bound, the open asks, as a constant and defines `restore` and `matches`. A state is recorded as 0, 1 or 2.
-- Captures come from the specs of the fixture `tests/apps/menubar`, whose simulated registration runs its calls on the same serial queue the real one uses, and from the host test's threaded cases.
+- Main-thread actions (`read`, `enable`, `disable`, `cancel`, `reload`, `finishArrives`) record on `@MainActor`.
+- Utility-queue actions (`runNext`, `finishPosted`) record on the serial queue (`finishPosted` before the hop).
+- `models/login_item.qnt` defines `restore`, `matches`, and integer state codes (`0, 1, 2`), bounded by `maxAsks`. Captures come from `tests/apps/menubar` specs (whose `SimulatedLoginRegistration` runs on the same serial utility queue) and threaded host tests.
 
-roc-star: a new family, `tests/star/login_item/`, with `correctness.roc` alone: a `State` and each error decode from the bytes a writer in the suite produced, and the decoder answers a tag for any bytes. There is no `perf.roc`: every request and answer is a few bytes of fixed size.
+roc-star: new family `tests/star/login_item/` (`correctness.roc` only, fixed-size payloads so no `perf.roc`): `State` and `Error` decoders round-trip all valid wire bytes and stay total over arbitrary byte lists.
 
 ## Tests
 
-A spec uses the simulated registration, which starts `Off`. `(login-item on)`, `(login-item needs-approval)` and `(login-item off)` set it, in setup or as a step, as the user would in System Settings. `(stub-login-item failed)` makes the next `enable` or `disable` answer `Failed`. `(expect-login-item on)` checks it.
+Spec mode runs `SimulatedLoginRegistration` starting at `Off`:
 
-The fixture `tests/apps/menubar` gains an "Open at Login" item in its status menu, and its spec covers enabling, a state changed behind the app's back and read again, a failure, and disabling.
+- `(login-item on)`, `(login-item needs-approval)`, and `(login-item off)` set simulated system state in setup or steps.
+- `(stub-login-item failed)` forces the next `enable` or `disable` to answer `Failed`.
+- `(expect-login-item on)` / `off` / `needs-approval` asserts the current simulated registration state.
+
+`tests/apps/menubar` adds "Open at Login" in its status menu and specs covering `enable`, external change read back by `read`, `NeedsApproval` + `open_settings`, `(stub-login-item failed)`, `disable`, `NoBundle`, and `NotGranted`.
 
 ## Documentation
 
-`docs/desktop.adoc` is the "Work with the desktop" how-to chapter this area adds. The first of its issues to land creates it and includes it in `docs/index.adoc` at its row in the chapter map.
+- `docs/desktop.adoc`, "Open at login" (how-to): reflect live `State` rather than caching a preference, toggle via `enable`/`disable`, link `open_settings` for `NeedsApproval`, and use `macos.roc dev --bundle` to test bundled registration (`tests/apps/menubar`).
+- `docs/services.adoc` ("LoginItem") and `platform/LoginItem.roc` doc comments: document `State`, `Error`, `NoBundle`, live reads, and `Grants.login_item`.
+- `docs/grants.adoc`: add `Grants.login_item`.
+- `docs/specs.adoc`, "Setup", "Steps", and "Expectations": document the login-item spec directives.
+- `docs/architecture-services.adoc` ("LoginItem") and `docs/architecture-build.adoc`: document the serial utility queue, direct Swift `SMAppService.mainApp` calls (`status.rawValue` and why untyped `NSObject.perform`/`objc_msgSend` casts are forbidden), and Mermaid sequence diagram of `enable` followed by `disable`.
+- `docs/wire-numbers.adoc`: record `SERVICE_FX` `234..237` and answer tags `274..276`.
+- `docs/search-config.tsv`: add `LoginItem` entries.
 
-
-- `docs/desktop.adoc`, "Open at login" (how-to): show the setting from the state the system reports, switch it with `enable` and `disable`, and send the user to System Settings when the state is `NeedsApproval`, with the code shown in the chapter because no example registers itself. It says to develop with `roc macos.roc dev --bundle`, because a bare program answers `NoBundle`.
-- `platform/LoginItem.roc`, doc comments (reference): the four functions, that the state is read whenever the setting is shown and never stored, and that the user can remove the login item in System Settings at any time.
-- `docs/specs.adoc`, "Steps" and "Expectations" (reference): the three lines.
-- `docs/architecture.adoc`, "Effects and threads" (explanation): the serial queue and the hop back, with a Mermaid sequence diagram of an `enable` followed at once by a `disable`. `docs/architecture-build.adoc`, "Linker inputs: no Apple SDK files" (explanation): ServiceManagement joins the libraries.
-- `docs/wire-numbers.adoc`, "Service kinds" (reference): the four kinds.
-
-Release notes: "New module `LoginItem`: an app can register itself to start at login, behind `Grants.login_item`."
+Release notes: "New module `LoginItem`: register or check launch-at-login status behind `Grants.login_item`."
 
 ## Examples
 
-None. This issue ships with the fixture `tests/apps/menubar` and no example. The apps that open at login are the ones that live in the menu bar, and none of the nine is one; a stopwatch or an address book that started itself at login would be a nuisance. The how-to in `docs/desktop.adoc` carries the code a reader copies, taken from the fixture the gate runs.
+Covered by `tests/apps/menubar` (and `docs/desktop.adoc` includes its source). None of the nine examples registers itself at login so user environments stay clean.
 
-## Open questions
+## Decisions
 
-- Whether an ad hoc signed bundle can register. `package` seals ad hoc without a Developer ID (`cli/Sign.roc:5-10`), and Apple's reference states no signing requirement. Try an ad hoc and a Developer ID bundle first; if one fails, name the failure in `Error`.
-- Whether an app launched at login should start with its window hidden. I recommend leaving that to "Build menu bar apps that have no Dock icon": the apps that want login launch are mostly menu bar apps, which already start with no window.
+- **Call `SMAppService.mainApp` directly in Swift using `status.rawValue`**: Direct Swift calls avoid the arm64 ABI undefined behavior of untyped `NSObject.perform` or hand-cast `objc_msgSend` calls to `registerAndReturnError:`/`unregisterAndReturnError:`, while switching on `status.rawValue` keeps linked symbols minimal and cleanly catalogued in `host/interfaces.json`.
+- **Support both ad-hoc and Developer ID `.app` bundles; map signature failures to `Failed`**: `SMAppService.mainApp` registers both ad-hoc and Developer ID bundles locally on macOS 15+ without special entitlements, while unsigned or invalidly signed bundles return a system error mapped cleanly to `Failed`.
+- **Keep launch-at-login window visibility controlled by `presence: "menu_bar"` and `WindowProps.visibility`**: Menu bar apps already mount hidden without separate launch-at-login flags.
+
+## Acceptance Criteria
+
+- [ ] `platform/LoginItem.roc` and `platform/Grants.roc` expose `State`, `Error`, `read`, `enable`, `disable`, `open_settings`, and `Grants.login_item`, using `()` for all zero-argument functions.
+- [ ] `host/effects/LoginItem.swift` registers `SERVICE_FX` `234..237` with `Authority.grant(.loginItem, denied: .answer([253]))`, guards `SMAppService` with `.app` + `CFBundleIdentifier` check (`NoBundle`), calls `SMAppService.mainApp` directly in Swift using `status.rawValue` (never untyped `NSObject.perform`/`objc_msgSend` casts), runs `read`/`enable`/`disable` on a serial `.utility` queue, checks `Requests` cancellation after `@MainActor` hops, and answers via `Host.answer` tags `274..276`.
+- [ ] `host/interfaces.json` adds `ServiceManagement` (`SMAppService`) with Apple doc provenance per `host/PROVENANCE.md`; `blueprint run build -- host --reproduce` passes.
+- [ ] `models/login_item.qnt` (all 5 invariants, 5 witnesses, `restore`/`matches`), `host/tests/LoginItemModelTests.swift`, and capture validation on `tests/apps/menubar` pass in plain, ASan, and TSan runs.
+- [ ] `tests/star/login_item/correctness.roc` and `tests/apps/menubar` login-item specs pass.
+- [ ] `docs/desktop.adoc`, `docs/services.adoc`, `docs/grants.adoc`, `docs/specs.adoc`, `docs/architecture-services.adoc`, `docs/architecture-build.adoc`, `docs/wire-numbers.adoc`, and `docs/search-config.tsv` are updated; `blueprint run check` and `blueprint run docs` pass.
 
 ## References
 
-- Windows: none.
 - https://developer.apple.com/documentation/servicemanagement/smappservice
 - https://developer.apple.com/documentation/servicemanagement/smappservice/register()
 - https://developer.apple.com/documentation/servicemanagement/smappservice/status-swift.enum

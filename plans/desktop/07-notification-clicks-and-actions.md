@@ -5,46 +5,53 @@ kind: feature
 size: M
 depends_on: ["Post notifications with the user's permission", "Deliver the URLs and files macOS asks an app to open"]
 needs_roc_signals_release: no
-touches: [platform/Notifications.roc, host/Notifications.swift, host/App.swift, host/Simulated.swift, host/Spec.swift, host/interfaces.json, cli/Spec.roc, scripts/src/Spec.roc, docs/ui.adoc, docs/specs.adoc, docs/wire-numbers.adoc, docs/architecture.adoc, models/notifications.qnt, models/pending_events.qnt, host/tests/, tests/star/notifications/, examples/stopwatch, docs/desktop.adoc]
+touches: [platform/Notifications.roc, host/effects/Notifications.swift, host/app/App.swift, host/driver/Simulated.swift, host/driver/Spec.swift, host/interfaces.json, cli/Spec.roc, scripts/src/Spec.roc, docs/services.adoc, docs/ui.adoc, docs/specs.adoc, docs/wire-numbers.adoc, docs/architecture-services.adoc, docs/desktop.adoc, docs/search-config.tsv, models/notifications.qnt, models/pending_events.qnt, host/tests/NotificationsModelTests.swift, tests/star/notifications/, examples/stopwatch]
 ---
 
-A notification can carry up to five buttons, and the app learns when the user clicks one, clicks the notification itself, or dismisses it, including when the click is what starts the app. After "Post notifications with the user's permission" a notification is shown and nothing comes back: that issue's delegate only decides presentation.
+A notification can carry up to five action buttons, and the app learns when the user clicks a button, clicks the notification body, or closes the notification, including when that click launches the app. Today `Notifications` only posts notifications and sets presentation options (`willPresent`) with no click or action delivery.
 
 ## Proposed API
 
 Added to `Notifications`.
 
 ```roc
-	## What clicking the button does to the app's windows: bring the app
-	## forward, or leave it where it is and only tell it.
+	## Whether clicking the button brings the app forward or keeps it in
+	## the background.
 	Activation : [Foreground, Background]
 
-	## A button on a notification. `id` comes back when it is clicked.
+	## Visual prominence for an action button.
+	Emphasis : [Standard, Destructive]
+
+	## A button on a notification. `id` (1 to 64 bytes of `[A-Za-z0-9._-]`)
+	## returns in `Event.Activated` when clicked. `label` is 1 to 128
+	## UTF-8 bytes without NUL.
 	Action := {
 		id : Str,
 		label : Str,
 		activation : Activation ?? Foreground,
-		emphasis : [Standard, Destructive] ?? Standard,
+		emphasis : Emphasis ?? Standard,
 	}
+
+	## What triggered `Activated`.
+	Trigger : [Body, Button(Str)]
 
 	## What the user did with a notification the app posted.
 	##
-	## - `Activated`: a click on the notification (`Body`) or on one of
-	##   its buttons (`Button(id)`), with the notification's `payload`.
-	## - `Dismissed`: the user closed it with its close button. A
-	##   notification that timed out or was swiped away is not reported.
+	## - `Activated`: click on the notification body or one of its buttons,
+	##   carrying the notification's `payload`.
+	## - `Dismissed`: the user explicitly closed the notification. Automatic
+	##   expiry or swipe-to-Notification-Center is not reported by macOS.
 	Event : [
-		Activated({ tag : Str, group : Str, action : [Body, Button(Str)], payload : Str }),
+		Activated({ tag : Str, group : Str, action : Trigger, payload : Str }),
 		Dismissed({ tag : Str, group : Str }),
 	]
 
-	## Every event while the site that asked is mounted. An event that
-	## arrived before the site mounted, such as the click that started
-	## the app, is delivered first.
+	## Deliver buffered and live notification events while the asking site
+	## is mounted. Cold-launch clicks arrive first. Requires `Grants.notifications`.
 	events : () -> Engine.Ask(Event, [NotGranted, NoBundle, Refused])
 ```
 
-`Props` gains `actions : List(Action) ?? []`, and `Field` gains `ActionId`, `ActionLabel`, `TooManyActions` and `DuplicateActionId`.
+`Props` adds `actions : List(Action) ?? []`, and `Field` adds `ActionId`, `ActionLabel`, `TooManyActions`, and `DuplicateActionId`.
 
 ```roc
 Engine.watch(
@@ -58,73 +65,86 @@ Engine.watch(
 )
 ```
 
-`Action`, `Event` and `events` keep Windows' shapes, so an app's handler reads the same. `Dismissed` loses its `reason`: macOS reports one kind of dismissal, the explicit one, where Windows tells a user's cancel from a timeout. `emphasis` is added for macOS's destructive button style.
-
-An author lists the buttons on the notification, as on Windows. macOS wants them registered beforehand as a category; the host does that, and the author never names a category.
+`Notifications.roc` validates `actions` locally before building a request: at most 5 actions (`TooManyActions`), every `id` 1..64 bytes of `[A-Za-z0-9._-]` (`ActionId`), every `label` 1..128 UTF-8 bytes with no NUL (`ActionLabel`), and no duplicate `id` checked via `Dict` (`DuplicateActionId`). Errors follow fixed field order `[Title, Subtitle, Body, Tag, Group, Payload, TooManyActions, ActionId, ActionLabel, DuplicateActionId]`.
 
 ## Host work
 
-In `host/Notifications.swift`.
+In `host/effects/Notifications.swift` (all notification center calls guarded by the `.app` + `CFBundleIdentifier` bundle check from "Post notifications with the user's permission"):
 
-For a notification with actions, the host makes a `UNNotificationCategory` whose identifier is a digest of the actions' ids, labels and options, with one `UNNotificationAction` each: `.foreground` for `Foreground`, `.destructive` for `Destructive`. `setNotificationCategories` replaces everything registered before, so the host registers a union. It reads the registered set with `getNotificationCategories` once, the first time a notification has actions, and keeps it in memory; sends that arrive while that read is in flight wait for it. From then on it adds the new category to the set in memory, registers the whole set, and only then adds the request. Two sends therefore never each register a set that lacks the other's category. Every category has the `.customDismissAction` option, so a dismissal is reported. The content's `categoryIdentifier` names the category.
+When `send` has actions, the host builds a deterministic `UNNotificationCategory` identifier (SHA-256 hex digest of the canonical actions list) with `.customDismissAction` enabled and each `Action` mapped to a `UNNotificationAction` whose raw identifier is prefixed (`"btn:" + action.id`) so no user `id` can collide with `UNNotificationDefaultActionIdentifier` or `UNNotificationDismissActionIdentifier`. Options map `Foreground` -> `.foreground` and `Destructive` -> `.destructive`.
 
-The delegate gains `userNotificationCenter(_:didReceive:withCompletionHandler:)`. It copies the request identifier, thread identifier, action identifier and payload into a Swift value, calls the completion handler, and hops to the main queue. `UNNotificationDefaultActionIdentifier` becomes `Body`, `UNNotificationDismissActionIdentifier` becomes `Dismissed`, and any other identifier becomes `Button(id)`.
+Because `setNotificationCategories` replaces all registered categories, the host reads `getNotificationCategories` once on first need (queuing concurrent action-bearing `send`s while that read is in flight), merges the new category into the in-memory set, persists the action descriptors under a bounded `UserDefaults.standard` table (at most 64 most recent categories, LRU-evicted) so buttons on notifications outliving a launch re-register in `applicationWillFinishLaunching`, calls `setNotificationCategories(union)`, and only then calls `add(_:)`.
 
-Events wait in a `PendingEvents` queue of at most 16, the type "Deliver the URLs and files macOS asks an app to open" adds, until the engine opens the `events` subscription, then go in order, one turn each through `Host.send`. `events` is Windows' kind 211, with answer tags 242 and 243, a request that stays open, and each event is a non-final frame. This is how a click that launched the app reaches it: the delegate is set in `applicationWillFinishLaunching`, the response arrives during launch, and the subscription opens at mount.
+`nonisolated func userNotificationCenter(_:didReceive:withCompletionHandler:)` lives on the dedicated `nonisolated` `Sendable` `NotificationCenterDelegate` helper (installed on bundled apps in `applicationWillFinishLaunching`, avoiding Swift 6 `exit 133` traps on UserNotifications' background XPC queue). Because Objective-C's `completionHandler: @escaping () -> Void` is non-`@Sendable` and fails to compile under Swift 6 if captured directly in a `@Sendable` closure or `Task`, wrap it in `nonisolated final class OnceCompletion: @unchecked Sendable` backed by `Synchronization.Mutex<(() -> Void)?>` whose `callOnce()` atomically takes the closure (`nil`ing the slot under the mutex) and invokes it at most once (safe because `UserNotifications` allows calling the completion handler once from any thread). Inside the `nonisolated` callback, extract plain `Sendable` strings (`tag`, `group`, `actionId`, and `userInfo["payload"] as? String ?? ""`), wrap `completionHandler` in `OnceCompletion`, and hop to `@MainActor` via `MainActorHop.post`. On `@MainActor`, `UNNotificationDefaultActionIdentifier` maps to `Body`, `UNNotificationDismissActionIdentifier` maps to `Dismissed`, and `"btn:" + id` strips the prefix into `Button(id)`.
 
-A `Background` action does not bring the app forward. If the app was not running, macOS starts it to deliver the response, and the window still opens as on any launch; keeping it off screen is the `visibility` prop of "Hide a window without closing it, and show it again".
+Events queue into a `PendingEvents<NotificationEvent>` (cap 16, reused from "Deliver the URLs and files macOS asks an app to open") until `Notifications.events` (`SERVICE_FX` `kind` `211`, `Authority.grant(.notifications, denied: .answer([253]))`, `Host.answer` `terminal = 0` tags `242` `Activated` and `243` `Dismissed`) subscribes. Cold-launch clicks queued during `applicationWillFinishLaunching` drain FIFO, one `@MainActor` turn each through `TurnQueue`. `once.callOnce()` is invoked **after** the `@MainActor` delivery turn finishes (rather than before Roc runs, so background actions finish their Roc turn before macOS finishes handling the notification response), with a fallback timeout and `quit`/`teardown` flush also calling `once.callOnce()` so `completionHandler` always runs **exactly once** even if no subscriber mounts or the app exits first. `reload()`, `CANCEL`, and `teardownEffects` drop old subscription generations so late deliveries never reach the new engine.
 
-`host/interfaces.json` gains, under UserNotifications, the classes `UNNotificationAction` and `UNNotificationCategory` and the constants `UNNotificationDefaultActionIdentifier` and `UNNotificationDismissActionIdentifier`.
+Cold-launch window suppression for `Background` actions: when a `Background` action launches a closed app, macOS starts the process without activating it, while window creation still follows `WindowProps.visibility` ("Hide a window without closing it, and show it again"). An app whose window defaults to `Visible` will still order a window open behind the active app unless it starts with `visibility: Hidden` (for example a menu-bar app or a window whose initial visibility stays hidden until explicitly shown). This behavior is documented explicitly in `docs/services.adoc` and `docs/desktop.adoc`.
 
-The bundle declares nothing more, and the user is asked nothing more.
+`host/interfaces.json` adds under `UserNotifications`: `UNNotificationAction`, `UNNotificationCategory`, `UNNotificationDefaultActionIdentifier`, and `UNNotificationDismissActionIdentifier` (each citing its `developer.apple.com` page).
 
 ## Modelling
 
-Quint: this issue extends `models/notifications.qnt` with categories and responses, and its event queue is the one `models/pending_events.qnt` already covers.
+Quint: extends `models/notifications.qnt` with category registration and response callbacks (`models/pending_events.qnt` already covers the queue).
 
-- State added: `registered`, the categories the centre holds; `known`, the host's copy in memory; `responses`, each click or dismissal the centre reported with how many times its completion handler was called; `running`, whether the app is launching, running or quitting.
-- Actions added, with the host's names: `sendWithActions(ask, tag, category)`, `categoriesPosted`, `categoriesArrive`, `registerUnion(category)`, `responsePosted(tag, action)`, `responseArrives`, `launchByClick` and `quit`.
-- Invariants: when a request with actions is added, its category is in `registered`; a category once registered is never lost to a later registration; every response has its completion handler called exactly once, whether or not an engine is there to hear it; a response that arrives while the app quits delivers no turn; a response is delivered to the app at most once.
-- Witness runs: `twoSendsDifferentActionsTest`, two sends with different buttons while the first read of the categories is in flight leave both categories registered; `launchByClickTest`, the click that started the app is the first event the subscription hears; `clickWhileQuittingTest`.
+- State added: `registered` (categories in the center), `known` (host in-memory union), `responses` (each click/dismissal with completion-handler call count), `running` (`Launching`, `Running`, `Quitting`).
+- Actions added: `sendWithActions(ask, tag, category)`, `categoriesPosted`, `categoriesArrive`, `registerUnion(category)`, `responsePosted(tag, action)`, `responseArrives`, `launchByClick`, `quit`.
+- Invariants: every request with actions has its category in `registered` before `add`; a registered category is never overwritten by a concurrent registration; every `response` calls `completionHandler()` exactly once; responses arriving after `quit` deliver zero turns; each response delivers to Roc at most once.
+- Witness runs: `twoSendsDifferentActionsTest`, `launchByClickTest`, `clickWhileQuittingTest`.
 
-`host/tests/NotificationsModelTests.swift` gains the same actions and witnesses.
+`host/tests/NotificationsModelTests.swift` adds the new actions and witnesses, and capture validation records `responsePosted` (on the `nonisolated` XPC callback after extracting `Sendable` strings and before the `@MainActor` hop), `responseArrives` (finishing the `@MainActor` turn and firing the one-shot `completionHandler()`), `categoriesPosted`, and `categoriesArrive` from Stopwatch specs and threaded host tests. `models/pending_events.qnt` remains replay-only because `PendingEvents` is touched only on `@MainActor`.
 
-The additions are validated from real runs with the rest of the model, because the centre calls the response delegate and the categories handler off the main thread. The host records `responsePosted` on the delegate's thread, after it has copied the response and called the completion handler and before the hop, and `responseArrives` on the main thread; `categoriesPosted` and `categoriesArrive` split the one read of the registered set the same way. The buttons and categories are recorded as small integers. Captures come from Stopwatch's specs that press a notification's button, whose simulated centre delivers the response on its own queue. `models/pending_events.qnt` stays replay only, since the queue is touched only after the hop.
+roc-star: extends `tests/star/notifications/` (`correctness.roc`):
 
-roc-star: this issue extends `tests/star/notifications/`. `correctness.roc` gains: a list of up to five actions with distinct ids round-trips in order; a sixth action answers `InvalidContent(TooManyActions)` and two equal ids `InvalidContent(DuplicateActionId)`, each with no request built; an `Event` decodes from the bytes a writer in the suite produced, and a button's id comes back byte for byte. It adds no workload to `perf.roc`: a notification has at most five actions, so there is no size to grow.
+- Up to 5 valid actions round-trip in order through request encode/decode; 6 actions return `InvalidContent(TooManyActions)`; duplicate IDs return `InvalidContent(DuplicateActionId)`; invalid ID or empty/oversized label return `InvalidContent(ActionId)` / `InvalidContent(ActionLabel)`, all with zero request bytes built.
+- `Event` wire decoder round-trips `Activated` and `Dismissed` preserving button `id` and `payload` byte-for-byte, and is total over arbitrary bytes.
 
-`examples/stopwatch/tests/star/correctness.roc` gains one property of `Countdown`: after Repeat the countdown runs for its original duration, and after +1 Minute for 60 seconds, from any earlier state.
+`examples/stopwatch/tests/star/correctness.roc` checks that `Countdown` Repeat resets to the configured duration and `+1 Minute` adds 60 seconds from any state.
 
 ## Tests
 
-The simulated centre gains two steps: `(activate-notification "tag" body)` or `(activate-notification "tag" "done")` delivers a click, and `(dismiss-notification "tag")` a dismissal. Both fail when no posted notification has that tag, or when it has no such button. `(launch-notification "tag" "done" :payload "…")` in setup queues a click before mount. These are Windows' `activate-toast` and `dismiss-toast`, renamed for what macOS calls them.
+Spec steps and setup in `cli/{Spec,SpecRun}.roc`, `scripts/src/{Spec,SpecRun}.roc`, and `host/driver/{Spec,Simulated}.swift`:
 
-A spec covers a button, the body, a dismissal, a launch by click, and a send with six actions answering `InvalidContent(TooManyActions)`.
+- `(activate-notification "tag" body)` or `(activate-notification "tag" "done")` simulates a click (fails the spec if no posted notification matches `"tag"` or button `"done"`).
+- `(dismiss-notification "tag")` simulates an explicit close.
+- `(launch-notification "tag" "done" :payload "...")` in setup queues a cold-launch click before mount.
+
+Specs in Stopwatch cover button activation (`Repeat`, `+1 Minute`), body activation bringing the window forward, explicit dismissal, cold-launch click delivery, 6-action refusal (`TooManyActions`), and `NotGranted` / `NoBundle`.
 
 ## Documentation
 
-- `docs/desktop.adoc`, "Notify the user" (how-to): a part on buttons, which adds two actions to a notification and handles `Notifications.events`, with Stopwatch's Repeat and +1 Minute as the code. It walks through restarting a timer from the notification while another app stays in front.
-- `platform/Notifications.roc`, doc comments (reference): the limit of five buttons, what `Foreground` and `Background` do to the app's windows, that a click can start the app and is then the first event, that only an explicit close is reported as `Dismissed`, and that the `payload` is how the app knows what a notification was about after a restart.
-- `docs/specs.adoc`, "Steps" and "Setup" (reference): the three lines.
-- `docs/architecture.adoc`, "Effects and threads" (explanation): how categories are derived and registered, and the response delegate's place in the diagram of a notification's life.
+- `docs/desktop.adoc`, "Notify the user": add a section on action buttons and `Notifications.events` using Stopwatch's Repeat and +1 Minute handlers, including cold-launch window visibility behavior for `Background` actions.
+- `docs/services.adoc` ("Notifications") and `platform/Notifications.roc` doc comments: document the 5-button cap, `Foreground` vs `Background` (including cold-launch window suppression depending on `WindowProps.visibility`), cold-launch click delivery, explicit-only `Dismissed`, `payload` persistence across restarts, and `Action` validation bounds.
+- `docs/specs.adoc`, "Setup" and "Steps": document the three notification interaction forms.
+- `docs/architecture-services.adoc`, "Notifications": explain category digesting, serialized union registration, `UserDefaults` category persistence (cap 64), `"btn:"` prefix isolation, and delegate threading (`OnceCompletion` backed by `Synchronization.Mutex` + `MainActorHop.post`).
+- `docs/wire-numbers.adoc`: record `SERVICE_FX` `211` and answer tags `242`, `243`.
+- `docs/search-config.tsv`: add `Notifications.events` and `Action`.
 
-Release notes: "`Notifications` gains action buttons and `Notifications.events`, which reports clicks and dismissals."
+Release notes: "`Notifications` gains up to five action buttons per notification and `Notifications.events` for clicks and dismissals."
 
 ## Examples
 
-Stopwatch (`examples/stopwatch`) carries it. Its "Timer done" notification gains two buttons, Repeat and +1 Minute, which act without bringing the app forward, and a click on the notification itself opens the window on the Timer tab.
+Stopwatch (`examples/stopwatch`) adds Repeat and +1 Minute `Background` buttons to its "Timer done" notification, and opens the Timer tab when the notification body is clicked. Comments explain why `Notifications.events` is mounted at the root to catch cold-launch clicks.
 
-A reader learns from the code how a button's `id` and the notification's `payload` come back in one event, and why the handler is a subscription mounted at the root: a click can be the thing that started the app. Stopwatch's `README.md` needs no new line; the how-to it links to gains the part on buttons.
+## Decisions
 
-## Open questions
+- **Wrap `completionHandler` in `OnceCompletion` (`Synchronization.Mutex`) and invoke it after the `@MainActor` turn**: `UNUserNotificationCenterDelegate`'s Objective-C `completionHandler` is non-`@Sendable` and cannot cross Swift 6 concurrency boundaries directly, while calling it from the `nonisolated` callback before Roc runs lets macOS finish or suspend a background-action launch before the app processes the click. Wrapping it in `nonisolated final class OnceCompletion: @unchecked Sendable` backed by `Synchronization.Mutex<(() -> Void)?>` (safe because `UserNotifications` allows calling the completion handler once from any thread), hopping via `MainActorHop.post`, and invoking `callOnce()` after the `@MainActor` turn finishes (with fallback timeout and `quit`/`teardown` flush) satisfies Swift 6 strict concurrency while guaranteeing `completionHandler` runs exactly once.
+- **Enforce a five-action maximum per notification**: Keeping the cap at 5 preserves cross-platform compatibility with Windows notifications while matching practical Notification Center UI limits.
+- **Persist up to 64 registered categories in `UserDefaults`**: Re-registering cached categories during `applicationWillFinishLaunching` ensures action buttons on notifications from a previous run work if the user clicks them after the app restarts.
+- **Defer text-reply actions (`UNTextInputNotificationAction`) out of scope**: Adding an inline reply text field changes `Activated` across both macOS and Windows and belongs in a separate plan.
 
-- Whether to keep the five-button bound. The Apple pages cited below state no limit on a category's actions. I recommend keeping five so a notification written for one platform is valid on the other.
-- Whether categories registered in one launch still show their buttons on notifications that outlive it. The documentation does not say. If they do not, the host also stores the set in `UserDefaults` and registers it at launch; check this before choosing.
-- A text reply action (`UNTextInputNotificationAction`). I recommend a later issue: it adds a payload to `Activated` and Windows has no field for it yet.
+## Acceptance Criteria
+
+- [ ] `platform/Notifications.roc` exposes `Activation`, `Emphasis`, `Action`, `Trigger`, `Event`, `events : () -> Engine.Ask(Event, [NotGranted, NoBundle, Refused])`, and `Props.actions`, validating `<= 5` actions, `id`, `label`, and duplicate IDs locally.
+- [ ] `host/effects/Notifications.swift` implements `userNotificationCenter(_:didReceive:withCompletionHandler:)` on the `nonisolated` `Sendable` delegate (extracting plain `Sendable` strings, wrapping the non-`@Sendable` `completionHandler` in `nonisolated final class OnceCompletion: @unchecked Sendable` backed by `Synchronization.Mutex<(() -> Void)?>`, and hopping to `@MainActor` via `MainActorHop.post`), invokes `once.callOnce()` after the `@MainActor` turn finishes with fallback timeout and `quit`/`teardown` guards, registers `SERVICE_FX` `211` (`Authority.grant(.notifications, denied: .answer([253]))`, tags `242`/`243`), isolates action IDs with `"btn:"`, serializes union category registration, persists up to 64 categories in `UserDefaults`, and delivers buffered events FIFO through `PendingEvents` + `TurnQueue`.
+- [ ] `host/interfaces.json` adds the four `UserNotifications` symbols with Apple doc provenance; `blueprint run build -- host --reproduce` passes.
+- [ ] `models/notifications.qnt` (extended invariants and witnesses), `host/tests/NotificationsModelTests.swift`, and capture validation on Stopwatch specs pass in plain, ASan, and TSan runs.
+- [ ] `tests/star/notifications/correctness.roc`, `examples/stopwatch/tests/star/correctness.roc`, and Stopwatch notification interaction specs pass.
+- [ ] `docs/desktop.adoc`, `docs/services.adoc`, `docs/specs.adoc`, `docs/architecture-services.adoc`, `docs/wire-numbers.adoc`, and `docs/search-config.tsv` are updated; `blueprint run check` and `blueprint run docs` pass.
 
 ## References
 
-- Windows: `platform/Notifications.roc` (`Action`, `Event`, `events`), `host/src/notifications.rs`, `docs/guide-desktop-integration.adoc` (the toast steps under "Test desktop integrations").
+- Windows precedent: `roc-native-windows/platform/Notifications.roc` (`Action`, `Event`, `events`), `roc-native-windows/host/src/notifications.rs`.
 - https://developer.apple.com/documentation/usernotifications/declaring-your-actionable-notification-types
 - https://developer.apple.com/documentation/usernotifications/unnotificationactionoptions
 - https://developer.apple.com/documentation/usernotifications/unnotificationcategoryoptions

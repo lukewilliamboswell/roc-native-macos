@@ -5,10 +5,10 @@ kind: feature
 size: M
 depends_on: [Replace Bool and Some/None in Audio and Ui.Shader with named tags, "Move about, gallery, player and visualizer to tests/apps as fixtures", Check host state machines with Quint models in the gate, Validate logs of real host runs against the Quint models, Check pure Roc with roc-star correctness and performance suites]
 needs_roc_signals_release: no
-touches: [platform/Audio.roc, host/Audio.swift, host/AudioOutput.swift, host/AudioScript.swift, host/Spec.swift, host/interfaces.json, host/tests/, models/audio_session.qnt, tests/star/audio/, cli/Spec.roc, scripts/src/Spec.roc, docs/ui.adoc, docs/media.adoc, docs/architecture-media.adoc, docs/architecture-build.adoc, docs/specs.adoc, docs/tool.adoc, docs/wire-numbers.adoc, docs/releasing.adoc, tests/apps/audio, examples/starter, cli/Bundle.roc]
+touches: [platform/Audio.roc, host/audio/Audio.swift, host/audio/AudioOutput.swift, host/audio/AudioAnalysis.swift, host/driver/AudioScript.swift, host/driver/Spec.swift, host/app/Host.swift, host/interfaces.json, host/tests/AudioSessionModelTests.swift (new), models/audio_session.qnt, tests/star/audio/, cli/Spec.roc, scripts/src/Spec.roc, docs/services.adoc, docs/media.adoc, docs/architecture-media.adoc, docs/architecture-build.adoc, docs/specs.adoc, docs/tool.adoc, docs/wire-numbers.adoc, docs/releasing.adoc, docs/search-config.tsv, docs/releases/, tests/apps/audio, examples/starter, cli/Bundle.roc]
 ---
 
-A player can show the Mac's output devices, play to the one the user picks, and recover when that device is unplugged. Today the session plays to the system's default output, and the only way to choose another is the `ROC_AUDIO_DEVICE` environment variable, read once when the engine is made (`host/AudioOutput.swift:76-85`, called at `host/Audio.swift:287`). An app can see which device is playing (`Audio.Status.output`, `platform/Audio.roc:118-122`) but can't list the others or change it. The host also doesn't observe `AVAudioEngineConfigurationChange`, so when the hardware changes under a running engine, the engine stops and nothing restarts it.
+A player can show the Mac's output devices, play to the one the user picks, and recover when that device is unplugged. Today the session plays to the system's default output, and the only way to choose another is `Settings.current.audioDevice` (`ROC_AUDIO_DEVICE`), read once when the engine starts (`AudioOutput.choose` in `host/audio/AudioOutput.swift`). An app can see which device is playing (`Audio.Status.output`), but cannot list outputs or switch routes. The host also does not observe `AVAudioEngineConfigurationChange`, so when audio hardware changes under a running engine, the engine stops and never restarts.
 
 ## Proposed API
 
@@ -48,81 +48,93 @@ Engine.watch(Engine.const({}), |_| [Audio.outputs()], Engine.react(|_, outs| [ce
 choose = Engine.handle(|uid| [cells.outbox.update(|box| box.post([PlayTo(Device({ uid }))]))])
 ```
 
-Windows has `Audio.list_devices` as a one-shot ask and `set_device(track, output)` (`platform/Audio.roc:90-101` there). Here the list is a subscription, because Core Audio reports arrivals and removals and a one-shot list goes stale as soon as headphones are plugged in. The choice is a command of the one session, as every other transport control is. A lost device is an event and a paused transport, where Windows has a `DeviceLost` status: the host reports that the device went, and the app decides whether to fall back to the default.
+Windows has `Audio.list_devices` as a one-shot ask and `set_device(track, output)` (`platform/Audio.roc:90-101` in `roc-native-windows`). Here the list is a subscription, because Core Audio reports arrivals and removals and a one-shot list goes stale as soon as headphones are plugged in. The choice is a command of the one session, as every other transport control is. A lost device is an event and a paused transport, where Windows has a `DeviceLost` status: the host reports that the device went, and the app decides whether to fall back to the default.
 
 ## Host work
 
-`AudioOutput` already reads the device list, names and UIDs through `AudioObjectGetPropertyData` (`host/AudioOutput.swift:46-71`) and sets a device with `auAudioUnit.setDeviceID` (`:84`). This issue adds:
+`AudioOutput` already reads the device list, names and UIDs through `AudioObjectGetPropertyData` (`host/audio/AudioOutput.swift`) and sets a device with `auAudioUnit.setDeviceID`. This issue adds:
 
-- A fourth subscription, a service kind of its own beside `events`, `status` and `analysis`, served by the audio service (today's `AudioService`, `host/Audio.swift:110-112`). Each change is a non-final frame, and only the newest waits while the app is busy.
-- Two Core Audio listeners on the system object, for the device list (`kAudioHardwarePropertyDevices`) and the default output (`kAudioHardwarePropertyDefaultOutputDevice`), added with `AudioObjectAddPropertyListenerBlock` on `DispatchQueue.main`, so each change is handled on the main thread between turns. They are added with the first `outputs` subscription or the first `PlayTo`, and removed at teardown. Both functions are new CoreAudio symbols in `host/interfaces.json`, with Apple's pages under References as their evidence; CoreAudio is already a catalog library.
-- `PlayTo`: stop the engine, set the output unit's device, start it, schedule the segment again from the cursor and start the player if it was playing. This is a new generation, as a seek is (`host/Audio.swift:420`), so nothing scheduled for the old output is counted. The output latency is measured again (`measureOutput`, `host/Audio.swift:466`) and the status is published, so the app sees the new `output` and sends its `VisualOffset` for it. A UID that names no device is `Failed({ track, error: Output(…) })` and the route is unchanged.
-- An observer for `AVAudioEngineConfigurationChange`. AVFAudio posts it on an internal queue after the engine has stopped itself, so the handler only hops to the main thread; there the session connects its nodes again at the source's format and restarts as `PlayTo` does. If the routed device is gone, the session pauses, keeps the cursor and emits `OutputLost`. The engine is never released inside the handler, which Apple's documentation warns can deadlock.
+- Service dispatch and `Grants.audio`: Add the `outputs` subscription as `SERVICE_FX` `344` beside `340..343` (`ServiceTable`), carrying `.grant(.audio, denied: .stop)` like the rest of `Audio` (and `WatchError` `[TooManyWatches]` when >16 subscriptions of that kind exist). Each change encodes as binary `ServiceWire` bytes in a non-final frame, coalesced so only the newest waits while Roc is busy.
+- Core Audio listeners: Register listeners on `kAudioObjectSystemObject` for `kAudioHardwarePropertyDevices` and `kAudioHardwarePropertyDefaultOutputDevice` using `AudioObjectAddPropertyListenerBlock` on `DispatchQueue.main` (capturing `[weak self]` and hopping onto `@MainActor` between turns), and unregister via `AudioObjectRemovePropertyListenerBlock` on teardown. Both functions join `CoreAudio` in `host/interfaces.json` with Apple's developer documentation as evidence. Register lazily on the first `outputs` subscription or first `PlayTo` command, and never call them from the audio render thread.
+- `PlayTo` and sample-rate / channel-count changes: Validate `uid` (empty or unknown UID emits `Failed({ track, error: Output(...) })` without changing `route` or the active device). Otherwise bump `generation`, stop the player, detach `AudioAnalysis`'s render notify before reconnecting nodes, set the output unit's device (or reset to the system default device for `SystemDefault`), rebuild/reconnect `player -> eq -> mainMixerNode` if needed so `mainMixerNode` adapts cleanly to the new hardware sample rate and channel count, re-attach `AudioAnalysis` at the new format, start the engine, re-measure `outputLatency`, reschedule from `cursor`, and resume playing if it was playing. Publish `Status` with the new `route` and `output` so the app updates its per-device `VisualOffset`.
+- `AVAudioEngineConfigurationChange` recovery and RT-safe teardown: AVFAudio posts this notification on an internal queue after stopping the engine. The `nonisolated` observer captures `[weak self]`, extracts no non-`Sendable` AVFAudio objects across threads, only hops to `@MainActor` via `Task { @MainActor [weak self] in ... }` / `DispatchQueue.main.async`, and never releases or mutates `AVAudioEngine` inside the notification callback itself (preventing Apple's documented deadlock). On `@MainActor`, coalesce duplicate notifications for the same device removal:
+  - If `route == Device({ uid })` and that UID is no longer present, pause (preserving `cursor`), keep `route`, clear the dead engine/tap if needed, and emit `OutputLost({ track, output })` once for that unplug.
+  - If `route == SystemDefault` and a default device exists, detach/reconnect nodes at the source format and restart playback from `cursor` (emitting `OutputLost` only if no output device remains).
+  - Keep the audio measuring tap (`AURenderCallback` in `host/audio/AudioAnalysis.swift`) strictly RT-safe under Swift 6: `nonisolated` C-convention callback with no Swift `@MainActor` thunk, zero ARC retain/release, zero heap allocations, and zero blocking or spinning locks on Core Audio render threads (try-once `os_unfair_lock_trylock`, dropping and counting `busy` immediately on contention instead of spinning, keeping blocking lock acquisition strictly for `offline` main-thread rendering).
+  - On `AudioService` teardown, detach the render notify, stop `AVAudioEngine`, remove the `AVAudioEngineConfigurationChange` observer token, unregister both Core Audio property listener blocks, stop `AudioAnalysis`'s worker thread, and deallocate all `UnsafeMutablePointer` buffers owned by `AudioAnalysis` so teardown releases every resource cleanly.
 
-`ROC_AUDIO_DEVICE` stays as the route a session starts with, for the timing harness. Under a spec's manual clock nothing plays to a device, so `PlayTo` only records the route.
+`Settings.current.audioDevice` (`ROC_AUDIO_DEVICE`, ignored in non-dev Developer ID bundles) remains the startup initial route for the timing harness. Under a spec's manual clock nothing plays to hardware, so `PlayTo` records the route and updates `Status`.
 
 ## Modelling
 
-*Quint.* `models/audio_session.qnt` models the playback session, which has no model today, with the route this issue adds. Its state is the session's state (`Idle`, `Loading`, `Ready`, `Playing`, `Paused`, `Ended`, `Failed`), the track and generation numbers, the load in flight on the file queue, the seek in flight, the route asked for, the device in use, the set of devices present with the system default, and what another thread has posted to the main thread and the main thread has not yet run. The actions carry the host's names: `load`, `loadPosted`, `loadFinished`, `loadFailed`, `play`, `pause`, `resume`, `stop`, `seek`, `playbackPosted`, `playedToEnd`, `playTo`, `deviceArrived`, `deviceRemoved`, `defaultChanged`, `configurationPosted` and `configurationChanged`. The invariants:
+*Quint.* `models/audio_session.qnt` (`module audio_session_rules`, `const` bounds, `step = any { nondet ... }` without `lastAction`, `allInvariants`) models the playback session with routes. Its state is the session state (`Idle`, `Loading`, `Ready`, `Playing`, `Paused`, `Ended`, `Failed`), track and generation numbers, load in flight on the file queue, seek in flight, requested route, active device, device set + system default, and cross-thread hops in transit. Actions carry the host's names: `load`, `loadPosted`, `loadFinished`, `loadFailed`, `play`, `pause`, `resume`, `stop`, `seek`, `playbackPosted`, `playedToEnd`, `playTo`, `deviceArrived`, `deviceRemoved`, `defaultChanged`, `configurationPosted` and `configurationChanged`. Invariants:
 
 - a load that finishes after a newer `load` changes nothing, and no event carries a generation older than the last one sent;
-- the engine never runs on a device that is gone: after `deviceRemoved` for the device in use the state is `Paused` at the position it had, with one `OutputLost`;
-- under `SystemDefault` the device in use is the default once `defaultChanged` is delivered, and playback carries on;
-- `playTo` naming a device that isn't present fails and leaves the route and the device in use as they were;
+- the engine never runs on a device that is gone: after `deviceRemoved` for a chosen `Device({ uid })`, state is `Paused` at the preserved cursor with one `OutputLost`;
+- under `SystemDefault`, the device in use tracks the system default once `defaultChanged` delivers, and playback carries on (or pauses with `OutputLost` if `NoOutput`);
+- `playTo` naming a missing device fails and leaves `route` and the active device unchanged;
 - position never exceeds duration, and `Ended` is reached only from `Playing`;
-- a notification that arrives after `stop` or a new `load` restarts nothing.
+- a completion arriving after `stop` or a newer `load` restarts nothing.
 
-Witness runs to keep: the device removed mid-play, the device removed while a seek is in flight, a load finishing after the route changed, and `configurationChanged` arriving twice for one unplug. `host/tests/AudioSessionModelTests.swift` replays the traces the model generates against the real `AudioService` on the manual clock with the simulated device list, restates each witness as a case of the same name, and runs a seeded walk.
+Witness runs: `deviceRemovedMidPlayTest`, `deviceRemovedWhileSeekInFlightTest`, `loadFinishedAfterRouteChangedTest`, and `duplicateConfigChangeOnOneUnplugTest`. `host/tests/AudioSessionModelTests.swift` replays generated traces against `AudioService` on the manual clock with simulated devices, restates all four witnesses as test cases, and runs a seeded walk.
 
-Three of the session's participants are off the main thread, so the model is also validated from real runs:
+Three participants run off `@MainActor`, so the model is also validated from real captures (`ROC_HOST_OBSERVE=lossless`):
 
-1. The main thread records `load`, `loadFinished`, `loadFailed`, `play`, `pause`, `resume`, `stop`, `seek`, `playedToEnd`, `playTo`, `deviceArrived`, `deviceRemoved`, `defaultChanged` and `configurationChanged`. The file jobs' queue records `loadPosted` once the file is open or has failed (`host/Audio.swift:227-232`). AVFAudio's completion thread records `playbackPosted` (`host/Audio.swift:400-403`), and the queue AVFAudio posts a configuration change on records `configurationPosted`. The arguments are the generation, a device's number in the order the host first saw it, a position in milliseconds, and a Bool for a load that opened.
-2. Each of those three crossings is split into its posted action, recorded before the hop, and its delivered action, recorded when the hop runs on the main thread. The Core Audio listeners are asked for on the main queue, so the host's code for a device change starts on the main thread and is one action. Both AVFAudio threads may wait under `lossless`: the host already hops from each with `DispatchQueue.main.async`, which a render thread could never do. Nothing is recorded on the render thread, where the session's only code is the measuring tap (`host/AudioAnalysis.swift:318`), and the model has no action for it.
-3. The rules take the number of devices and the most hops in transit as constants, and the model defines `restore` and `matches`.
-4. Captures come from Music's `transport.scm` and from `completion.scm`, `replace.scm` and `stall.scm` of the audio fixture, `tests/apps/audio`. Under the manual clock a load still opens its file on the file queue and a segment's completion still hops from AVFAudio's thread, so those specs record real crossings. No CI Mac loses a device, so a threaded case in `host/tests/` posts configuration changes from a second queue while the main thread loads and seeks.
+1. `@MainActor` records `load`, `loadFinished`, `loadFailed`, `play`, `pause`, `resume`, `stop`, `seek`, `playedToEnd`, `playTo`, `deviceArrived`, `deviceRemoved`, `defaultChanged` and `configurationChanged`. The file queue records `loadPosted` (`host/audio/Audio.swift`). AVFAudio's completion thread records `playbackPosted`, and AVFAudio's configuration-change queue records `configurationPosted`. Arguments are generation, 1-based device index, position in ms, and success flag.
+2. Each of those three crossings splits into posted before the hop and delivered on `@MainActor`. Core Audio listeners fire on the main queue, so device changes run directly on `@MainActor`. Nothing is recorded on the Core Audio render thread (`AudioAnalysis.rendered`).
+3. `const` bounds cover max devices and max hops in transit, and the model defines `restore` and `matches`.
+4. Captures come from Music's `transport.scm` and `completion.scm`, `replace.scm`, and `stall.scm` in `tests/apps/audio`, plus a threaded `host/tests/` case posting configuration changes from a background queue while the main thread loads and seeks.
 
-*roc-star.* `tests/star/audio/correctness.roc` gains targets: an `Outputs` answer the suite writes decodes to the same devices and default; an answer whose default is not in the list still decodes; `PlayTo(Device({ uid }))` carries any `uid` through the bytes unchanged, non-ASCII included. `tests/star/audio/perf.roc` decodes answers of 1 to 256 devices with `max_growth: Linear`.
+*roc-star.* `tests/star/audio/correctness.roc` adds targets: `Outputs` bytes encode and decode to identical devices and `system_default` (including when `system_default` is absent from `devices` or `NoOutput`); `PlayTo(Device({ uid }))` preserves arbitrary UTF-8 `uid`s; invalid/truncated `Outputs` bytes return `Err` without crashing. `tests/star/audio/perf.roc` decodes `Outputs` answers of 1 to 256 devices with `max_growth: Linear`.
 
 ## Tests
 
-A spec can't depend on the devices of the Mac it runs on, so the manual clock gets a simulated list:
+Spec steps use a simulated device list on the manual clock:
 
-- `(audio-outputs "Speakers" "Headphones")` in the setup names the simulated devices (UIDs are the names), with the first as the default.
-- `(audio-output-lost "Headphones")` and `(audio-output-found "Headphones")` remove and add one, through the same code the Core Audio listeners call.
-- `(expect-audio-status … :route "Headphones" :output "Headphones")` reads the route and the device.
+- `(audio-outputs "Speakers" "Headphones")` in setup sets simulated devices (UIDs equal names, first is system default).
+- `(audio-output-lost "Headphones")` and `(audio-output-found "Headphones")` drive the same paths as Core Audio listeners.
+- `(expect-audio-status … :route "Headphones" :output "Headphones")` inspects `route` and `output`.
 
-The specs choose a device, lose it mid-play (expecting `Paused` at the same position and the event), find it again and resume, and send `PlayTo` for a device that was never there (expecting `Failed` and the route unchanged). Losing and finding devices on cue is contrived, so they are specs of the audio fixture, `tests/apps/audio`; Music gets one spec, which picks the second output from its menu and expects the status to name it. `cli/Spec.roc` and its copy in `scripts/src/` get the new steps.
+`tests/apps/audio` tests choosing an output, losing it mid-play (expecting `Paused` at the same position and `OutputLost`), re-plugging and resuming, switching `SystemDefault`, and `PlayTo` for a missing UID (`Failed` with unchanged route). `examples/starter` gets one spec picking the second output from its menu. `cli/Spec.roc` and `scripts/src/Spec.roc` add the steps.
 
 ## Documentation
 
-- `docs/ui.adoc`, "Audio" (reference): `Route`, `PlayTo`, `Audio.outputs`, `OutputLost` and `Status.route`; that the default is `SystemDefault` and follows the system's choice; what happens when the chosen device is unplugged.
-- `docs/media.adoc` gains "Let the user choose where sound plays" (how-to): list the outputs, keep the choice by UID, and offer the default when the device goes. Its code is Music's, and it links to the reference.
-- `docs/architecture-media.adoc`, "Audio" (explanation): the two Core Audio listeners, the configuration-change observer, the queues they call back on and the hop to the main thread. A Mermaid state diagram shows the session's states and where a lost device leads from each. `docs/architecture-build.adoc`, "Linker inputs: no Apple SDK files": the two listener symbols in CoreAudio's entry.
-- `docs/specs.adoc`, "Drawing surfaces and audio" (reference): the three steps and the new `expect-audio-status` keys. `docs/tool.adoc`, "Environment variables" (reference): `ROC_AUDIO_DEVICE` is the route a session starts with, and it stays the one variable for the output.
-- `docs/wire-numbers.adoc`, "Service kinds" (reference): the kind of the `outputs` subscription.
-- `docs/releasing.adoc` (how-to): a check by hand, unplugging headphones while a song plays.
-- Release notes: "`Audio.outputs` lists the output devices and `PlayTo` chooses one; playback pauses with `OutputLost` when its device goes."
+- `docs/services.adoc`, "Audio" (reference): `Route`, `PlayTo`, `Audio.outputs`, `OutputLost`, `Status.route`, `SystemDefault` tracking, and `OutputLost` behaviour on unplug.
+- `docs/media.adoc` gains "Let the user choose where sound plays" (how-to): list outputs, store UID, and recover from `OutputLost`, quoting Music.
+- `docs/architecture-media.adoc`, "Audio" (explanation): Core Audio listeners, `AVAudioEngineConfigurationChange` main-actor hop, RT-safe `AURenderCallback` rules, `AudioService`/`AudioAnalysis` teardown order, and a Mermaid state diagram showing `OutputLost` transitions. `docs/architecture-build.adoc`: Core Audio listener symbols.
+- `docs/specs.adoc`, "Drawing surfaces and audio" (reference): `audio-outputs`, `audio-output-lost`, `audio-output-found`, and `:route`/`:output` keys on `expect-audio-status`. `docs/tool.adoc`: `ROC_AUDIO_DEVICE` as initial startup route.
+- `docs/wire-numbers.adoc`: `SERVICE_FX` `344` for `Audio.outputs`.
+- `docs/search-config.tsv`: add `Audio.outputs`, `PlayTo`, `OutputLost`.
+- `docs/releasing.adoc` (how-to): manual check unplugging headphones during playback.
+- Release notes: "`Audio.outputs` lists the output devices and `PlayTo` chooses one; playback pauses with `OutputLost` when a chosen device goes."
 
 ## Examples
 
-Music (`examples/starter`) is the home. Its player panel gains an output menu beside the volume, listing the Mac's devices with the system default first. The choice is kept by UID in the saved preferences, so the app plays through the same headphones at the next launch when they are there and through the default when they aren't. When the chosen device is unplugged mid-song the player pauses, says which device went, and offers to carry on through the default. The change reaches `init` through the regenerated `cli/Bundle.roc`.
+Music (`examples/starter`) is the home. Its player panel adds an output menu beside volume listing devices with system default first. Selection persists by UID in saved preferences; on unplug mid-song, the player pauses, names the lost device, and offers to resume on the default. `cli/Bundle.roc` regenerates via `blueprint run check -- tool --update`.
 
-What a reader learns from the new code: how a subscription feeds a menu, why a device is remembered by its UID and never by its place in the list, and how an app answers an event the user did not cause. The comments say which line to change for an app that should stop on a lost device and not offer the default.
+Music's `logic/` package gains `Outputs.choose` and route persistence in `Prefs`. `examples/starter/tests/star/correctness.roc` verifies `Outputs.choose` always picks an available device or none, prefers the remembered UID when present, and round-trips `Prefs` with `Route`.
 
-Music's `logic/` package gains `Outputs.choose`, which picks the device to show as selected from the remembered UID, the list and the default, and `Prefs` gains the route. `examples/starter/tests/star/correctness.roc` checks that `choose` always names a device in the list or none, prefers the remembered one whenever it is present, and that preferences with a route round trip through their saved form.
+## Decisions
 
-Music's README gains no section: the walkthrough is the how-to in the manual.
+- **Handle `kAudioHardwarePropertyDefaultOutputDevice` explicitly**: Restart the `SystemDefault` session on the Core Audio default-output listener rather than assuming `AVAudioEngineConfigurationChange` fires for every default-device switch.
+- **Do not auto-switch a chosen `Device({ uid })` on unplug**: Pause and emit `OutputLost` instead of jumping from unplugged headphones to built-in speakers, letting the app decide how to recover.
+- **Keep `Audio.outputs` behind `Grants.audio` via `.stop`**: Consistent with `SERVICE_FX` `341..343` in `ServiceTable`, missing `Grants.audio` is a startup/dispatch stop rather than a per-call error variant.
+- **Keep render callbacks RT-safe and teardown leak-free**: Keep `AudioAnalysis`'s `AURenderCallback` `nonisolated` with zero `@MainActor` thunks, zero ARC retain/release, zero allocations, and no spinning lock retries on realtime Core Audio threads (immediate try-once drop on contention), and release all Core Audio listener blocks, notification observers, worker threads, and `AudioAnalysis` raw buffers during `AudioService`/`AudioAnalysis` teardown.
 
-## Open questions
+## Acceptance Criteria
 
-- Does `SystemDefault` follow a change of the default while playing? AVAudioEngine's output node tracks the default device, and I expect the configuration-change path to cover it, but I could only confirm from the documentation that the notification fires for a change of channel count or sample rate. Recommendation: handle the default-output listener explicitly, by restarting on it, and don't rely on the notification.
-- Should a lost device fall back to the default by itself? Recommendation: no. Sound jumping from headphones to speakers is the surprise users complain about, and the app has the facts to decide.
+- [ ] `platform/Audio.roc` adds `Route`, `PlayTo(Route)`, `Outputs`, `outputs : () -> Engine.Ask(Outputs, WatchError)`, `OutputLost`, and `Status.route`, with binary `ServiceWire` codecs (`SERVICE_FX` `344` in `docs/wire-numbers.adoc`) and `.grant(.audio, denied: .stop)` in `ServiceTable`.
+- [ ] `host/audio/AudioOutput.swift`, `host/audio/Audio.swift`, and `host/audio/AudioAnalysis.swift` use `Settings.current.audioDevice`, register/unregister `AudioObjectAddPropertyListenerBlock` / `AudioObjectRemovePropertyListenerBlock` (cataloged in `host/interfaces.json`), rebuild/re-measure on `PlayTo` and `SystemDefault` switches, handle `AVAudioEngineConfigurationChange` off the callback thread without deadlocks or duplicate `OutputLost` events, keep `AURenderCallback` strictly RT-safe (no `@MainActor` thunk, no ARC retain/release, no allocations or spinning locks on Core Audio render threads), and cleanly release all observers, listeners, worker threads, and raw buffers on teardown.
+- [ ] `models/audio_session.qnt` passes `quint parse`, `quint typecheck`, `quint test` (all 4 witnesses), and `quint run --invariant=allInvariants --mbt`; `host/tests/AudioSessionModelTests.swift` and `blueprint run check -- models` (capture validation on Music and `tests/apps/audio`) pass.
+- [ ] `tests/star/audio/{correctness,perf}.roc` and `examples/starter/tests/star/correctness.roc` pass; `tests/apps/audio` and `examples/starter` specs pass (with `cli/Bundle.roc` regenerated).
+- [ ] `docs/services.adoc`, `docs/media.adoc`, `docs/architecture-media.adoc`, `docs/architecture-build.adoc`, `docs/specs.adoc`, `docs/tool.adoc`, `docs/wire-numbers.adoc`, `docs/releasing.adoc`, and `docs/search-config.tsv` are updated and pass `blueprint run check` and `blueprint run docs`.
 
 ## References
 
-- Windows precedent: `platform/Audio.roc` (`Device`, `Output`, `set_device`, `list_devices`, `Status.DeviceLost`), `host/src/effects/audio/native.rs`, `docs/releases/0.5.0.adoc` ("Audio and video playback") in roc-native-windows.
+- Windows precedent: `platform/Audio.roc:90-101` (`Device`, `Output`, `set_device`, `list_devices`, `Status.DeviceLost`), `host/src/effects/audio/native.rs`, `docs/releases/0.5.0.adoc` ("Audio and video playback") in `roc-native-windows`.
 - https://developer.apple.com/documentation/avfaudio/avaudioengineconfigurationchangenotification
 - https://developer.apple.com/documentation/coreaudio/audioobjectaddpropertylistenerblock(_:_:_:_:)
+- https://developer.apple.com/documentation/coreaudio/audioobjectremovepropertylistenerblock(_:_:_:_:)
 - https://developer.apple.com/documentation/coreaudio/kaudiohardwarepropertydevices
 - https://developer.apple.com/documentation/coreaudio/kaudiohardwarepropertydefaultoutputdevice
 - https://developer.apple.com/documentation/audiotoolbox/auaudiounit/setdeviceid(_:)

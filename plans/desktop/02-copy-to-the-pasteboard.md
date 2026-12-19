@@ -5,10 +5,10 @@ kind: feature
 size: M
 depends_on: ["Take roc-signals engine 0.10.0 and own the platform's services", "Add Grants and refuse services an app did not declare", "Check pure Roc with roc-star correctness and performance suites", "Record the platform's wire numbers in one chapter of the manual"]
 needs_roc_signals_release: no
-touches: [platform/Clipboard.roc, platform/main.roc, host/Pasteboard.swift, host/Effects.swift, host/Simulated.swift, host/Spec.swift, host/interfaces.json, cli/Spec.roc, scripts/src/Spec.roc, docs/ui.adoc, docs/specs.adoc, docs/wire-numbers.adoc, docs/architecture.adoc, tests/star/clipboard/, docs/desktop.adoc, docs/index.adoc, examples/checksum, examples/todos, tests/apps/files]
+touches: [platform/Clipboard.roc, platform/Grants.roc, platform/GrantHost.roc, platform/main.roc, host/app/Grants.swift, host/effects/Pasteboard.swift, host/effects/Effects.swift, host/driver/Simulated.swift, host/driver/Spec.swift, host/interfaces.json, cli/Spec.roc, scripts/src/Spec.roc, docs/services.adoc, docs/ui.adoc, docs/specs.adoc, docs/wire-numbers.adoc, docs/architecture-services.adoc, docs/grants.adoc, docs/search-config.tsv, tests/star/clipboard/, docs/desktop.adoc, docs/index.adoc, examples/checksum, examples/todos, tests/apps/files]
 ---
 
-An app can put text, HTML, a PNG image or files on the general pasteboard from any effect plan, as Checksum's Copy SHA-256 button does. Today the platform has no clipboard module (`platform/main.roc:25` exposes `Audio`, `Engine`, `Files`, `Layout`, `Ui`, `Wire` and `Worker`), and the host's only use of a pasteboard is reading file URLs from a drag (`host/Files.swift:458`). An effect kind the host does not know is a fatal error (`host/Effects.swift:47-48`).
+An app can put text, HTML, a PNG image, or files on the general pasteboard from any effect plan, as Checksum's Copy SHA-256 button does. Today the platform has no clipboard module (`platform/main.roc` exposes `Audio`, `Engine`, `Files`, `Layout`, `Ui`, `Wire`, and `Worker`), and the host reads a pasteboard only for file URLs during drag-and-drop (`host/effects/Files.swift`, `DropZoneView.filePaths`). Unknown service kinds call `fatal` (`host/effects/Effects.swift`).
 
 ## Proposed API
 
@@ -21,21 +21,37 @@ Clipboard := [].{
 	## turned the request away.
 	CopyError : [NotGranted, TooLarge, Unavailable, Refused]
 
-	## Replace the pasteboard's contents with plain text, at most 1 MiB.
+	## Why copying a PNG image did not happen. `InvalidImage` means the
+	## bytes lacked a valid PNG header or failed to decode.
+	CopyPngError : [NotGranted, TooLarge, InvalidImage, Unavailable, Refused]
+
+	## Why copying files did not happen.
+	CopyFilesError : [NotGranted, NoFiles, TooManyFiles, NotWholeFile, FileGone, Unavailable, Refused]
+
+	## Replace the pasteboard's contents with plain text, at most 1 MiB
+	## (1,048,576 UTF-8 bytes).
 	copy_text : Str -> Engine.Ask({}, CopyError)
 
-	## One item with an HTML and a plain-text form, so a rich editor
-	## pastes the first and a terminal the second.
+	## One item with an HTML and a plain-text form, each at most 1 MiB,
+	## so a rich editor pastes the first and a terminal the second.
 	copy_html : { html : Str, text : Str } -> Engine.Ask({}, CopyError)
 
-	## A PNG image, at most 32 MiB, also offered as TIFF for older apps.
-	## `InvalidImage` means the bytes did not decode.
-	copy_png : List(U8) -> Engine.Ask({}, [NotGranted, TooLarge, InvalidImage, Unavailable, Refused])
+	## A PNG image, at most 32 MiB (33,554,432 bytes), also offered as
+	## TIFF for older apps.
+	copy_png : List(U8) -> Engine.Ask({}, CopyPngError)
 
-	## The files themselves, which Finder pastes as copies. A slice of a
-	## file is `NotWholeFile`, and a file that has gone is `FileGone`.
-	copy_files : List(Engine.File) -> Engine.Ask({}, [NotGranted, NotWholeFile, FileGone, Unavailable, Refused])
+	## Up to 256 files, which Finder pastes as copies. Passing an empty
+	## list answers `NoFiles`; a slice of a file answers `NotWholeFile`;
+	## a missing or unlinked file answers `FileGone`.
+	copy_files : List(Engine.File) -> Engine.Ask({}, CopyFilesError)
 }
+```
+
+In `platform/Grants.roc`:
+
+```roc
+	## Allow writing text, HTML, images, and files to the general pasteboard.
+	clipboard : Grant
 ```
 
 ```roc
@@ -49,82 +65,103 @@ Engine.on_post(
 )
 ```
 
-The module keeps Windows' name. Three things differ.
-
-Windows refuses a copy that is not inside a button press (`NotAllowed`) and so needs `Ui.copy_button`. `NSPasteboard` has no such rule for writes, so there is no `NotAllowed` and no `copy_button`: an ordinary `Ui.button` and an effect plan are enough.
-
-The functions are verbs (`copy_text`, where Windows has `Clipboard.text` beside `copy_png_bytes`), as the style guide asks of anything that acts.
-
-`copy_files` is new, because file URLs on the pasteboard are how macOS apps hand files to Finder. `copy_canvas` is left out: this platform has no canvas export yet, and "Print a mounted view and export it as PDF" is where a view first becomes bytes.
+The module keeps Windows' name with three deliberate differences. First, Windows refuses writes outside a button press (`NotAllowed`) and needs `Ui.copy_button`; `NSPasteboard` has no press requirement for writes, so there is no `NotAllowed` and no `copy_button`, and an ordinary `Ui.button` with an effect plan suffices. Second, the functions are verbs (`copy_text`, where Windows uses `Clipboard.text` beside `copy_png_bytes`) so effects follow verb naming. Third, `copy_files` is macOS-specific because file URLs on the pasteboard are how macOS apps hand files to Finder; `copy_canvas` is left out until view export lands in "Print a mounted view and export it as PDF".
 
 ## Host work
 
-A new `host/Pasteboard.swift` serves the requests on the main thread, where service requests are performed after their batch is applied. Each one calls `NSPasteboard.general.clearContents()` and then writes: `setString(_:forType:)` for `.string` and `.html`, `setData(_:forType:)` for `.png` plus a TIFF made with `NSBitmapImageRep`, and `writeObjects(_:)` with file URLs for files. A `false` from the pasteboard answers `Unavailable`. The answer is sent one task later through `Host.send`, so a `CANCEL` later in the same batch still wins, as with every other effect (`docs/architecture.adoc`, "Effects and threads").
+A new `@MainActor` `PasteboardService` (`host/effects/Pasteboard.swift`) registers in `ServiceTable` (`host/effects/Effects.swift`) with `Authority.grant(.clipboard, denied: .answer([253]))` (`253` is `NotGranted` in `docs/wire-numbers.adoc`).
 
-Each function is a service request (`SERVICE_FX`) built by `Clipboard.roc`, ported from Windows' module of that name. Text and HTML use service kind 19 with the payload roc-signals' Web vocabulary defines for it (`text:str html:u8 [html:str]`), PNG uses Windows' kind 64 in its bytes mode, and files take a new kind whose files travel in the request's handle list. The kinds are recorded in the allocations chapter of "Record the platform's wire numbers in one chapter of the manual". The size bounds are checked in Roc before a request is built, and again in the host.
+Each request encodes as `SERVICE_FX` (`32`):
 
-The host resolves each file's token to its `FileEntry` while the request is performed and writes the entry's path as a file URL. Once "Hold files by descriptor and raise the handle cap to 4096" lands, that is the file's current path, asked of its descriptor when the copy runs.
+| Function | `kind` (`UInt16`) | Wire body |
+|---|---|---|
+| `copy_text` | `19` | `text:str html_flag:0` (Web vocab) |
+| `copy_html` | `19` | `text:str html_flag:1 html:str` (Web vocab) |
+| `copy_png` | `64` | `mode:0 bytes:rest` (Windows PNG mode) |
+| `copy_files` | `261` | empty body; file tokens in `nhandles` |
 
-After each write the host records the pasteboard's `changeCount` in `Pasteboard.lastOwnCount`. Nothing reads it in this issue; the watcher of "Read the pasteboard and watch it for changes" uses it to tell the app's own copies from another app's.
+Answers use the 12-byte envelope (`terminal = 1`) via `Host.answer`: tag `265` (`Copied`, empty body) or tag `266` (`CopyError(reason:u8)`: `1` `Unavailable`, `2` `InvalidImage`, `3` `FileGone`, `4` `TooLarge`).
 
-`host/interfaces.json` gains, under AppKit, the class `NSPasteboard` and the type constants `NSPasteboardTypeString`, `NSPasteboardTypeHTML`, `NSPasteboardTypePNG` and `NSPasteboardTypeTIFF`. `NSPasteboardTypeFileURL` and `NSBitmapImageRep` are already there. No new library.
+Bounds are checked in pure Roc before building a request (refusing locally with `TooLarge`, `NoFiles`, `TooManyFiles`, `NotWholeFile`, or `InvalidImage` on empty/non-PNG magic bytes) and checked again on the host (calling `fatal` if a malformed frame violates wire invariants or passes an unknown token):
 
-Nothing in the bundle changes and the user is asked nothing: writing the pasteboard needs no permission, and no entitlement under the hardened runtime.
+- `copy_text`: `<= 1_048_576` UTF-8 bytes;
+- `copy_html`: `html <= 1_048_576` bytes and `text <= 1_048_576` bytes;
+- `copy_png`: `8..33_554_432` bytes starting with the 8-byte PNG signature;
+- `copy_files`: `1..256` whole `Engine.File` handles.
+
+To preserve `CANCEL` semantics inside the same batch without mutating the pasteboard early, `PasteboardService` tracks an in-flight `Requests` token for each accepted request and schedules a `Task { @MainActor in ... }` via `Host.post`. For `copy_files`, file tokens resolve to `FileEntry` values during request decoding (before `drainReleased` drops released slots), and their current paths are queried with `fcntl(fd, F_GETPATH)` + `stat` when the task runs (`FileGone` if unlinked or missing). For `copy_png`, `NSBitmapImageRep(data:)` and `.tiffRepresentation` run on a background utility queue before hopping back to `@MainActor`, so decoding a 32 MiB PNG never stalls the run loop; if `Requests` was cancelled or reloaded before the hop completes, the write is skipped and nothing touches `NSPasteboard`.
+
+When not cancelled, the `@MainActor` write calls `NSPasteboard.general.clearContents()` and then writes:
+
+- `copy_text`: `NSPasteboard.general.setString(text, forType: .string)`.
+- `copy_html` and `copy_png` (multi-representation writes): create a single `NSPasteboardItem`, attach all representations on that item (`item.setString(html, forType: .html)` and `item.setString(text, forType: .string)` for `copy_html`; `item.setData(png, forType: .png)` and `item.setData(tiff, forType: .tiff)` for `copy_png`), and commit with `NSPasteboard.general.writeObjects([item])`. Calling `setString`/`setData` sequentially on `NSPasteboard.general` without `NSPasteboardItem` drops the second representation.
+- `copy_files`: `NSPasteboard.general.writeObjects(urls)` with `[NSURL(fileURLWithPath:)]`.
+
+A `false` from `NSPasteboard` answers `Unavailable`. After each successful write, the host stores `NSPasteboard.general.changeCount` in `PasteboardService.lastOwnCount`, which "Read the pasteboard and watch it for changes" uses to tell the app's own writes from external ones.
+
+`host/interfaces.json` adds under AppKit: `NSPasteboard`, `NSPasteboardItem` (`_OBJC_CLASS_$_NSPasteboardItem`), `NSPasteboardTypeString`, `NSPasteboardTypeHTML`, `NSPasteboardTypePNG`, and `NSPasteboardTypeTIFF` (with their `developer.apple.com` AppKit documentation pages as evidence). `NSPasteboardTypeFileURL` and `NSBitmapImageRep` are already in the catalog. No new library is added, no `Info.plist` key changes, and no entitlement or permission prompt is needed under the hardened runtime.
 
 ## Modelling
 
-Quint: none of its own. A copy is one request and one answer, and the host keeps nothing between two copies but `lastOwnCount`. That value matters only to the watcher, so `models/pasteboard_watch.qnt` in "Read the pasteboard and watch it for changes" covers it. The order of an answer against a cancel is the same for every service request, and `models/service_requests.qnt` in "Take roc-signals engine 0.10.0 and own the platform's services" covers it.
+Quint: none of its own. A copy is one tracked request and one answer, governed by `models/service_requests.qnt` (cancel-vs-delivery, `Requests` ID reuse, teardown). `PasteboardService.lastOwnCount` is covered by `models/pasteboard_watch.qnt` in "Read the pasteboard and watch it for changes".
 
-roc-star: a new family, `tests/star/clipboard/`, over the staged `Clipboard` module.
+roc-star: a new family `tests/star/clipboard/` over `Clipboard`.
 
-`correctness.roc` holds these properties:
+`correctness.roc` checks these properties:
 
-- Each request's bytes, read by a decoder written in the suite, give back the text, the HTML, the PNG bytes or the file count that went in.
-- Text over 1 MiB and a PNG over 32 MiB answer `TooLarge` as a local refusal, and no request is built. One byte under the bound builds one.
-- The answer decoder answers a tag for any bytes and never crashes.
+- Each request encoder outputs bytes that a decoder in the suite reads back to the exact text, HTML/text pair, PNG bytes, or file count.
+- `copy_text` > 1 MiB, `copy_html` with either field > 1 MiB, `copy_png` > 32 MiB or missing the 8-byte PNG signature, and `copy_files` with `[]` or `> 256` files refuse locally with the matching error tag and emit no request. Inputs at the exact boundary build a request.
+- Every answer decoder is total over arbitrary byte lists and never crashes.
 
-`perf.roc` has three workloads with `max_growth: Linear`: `copy_text` and `copy_png` over doubling sizes from 1 KiB to 1 MiB, and `copy_files` over 1 to 64 files. An encoder that copies its whole buffer for each file shows as worse than linear in the third.
+`perf.roc` has three workloads with `max_growth: Linear`: `copy_text` and `copy_png` over doubling sizes from 1 KiB to 1 MiB, and `copy_files` over 1 to 256 files. Quadratic buffer copying on file lists fails the third workload.
 
 ## Tests
 
-In a spec the host writes to a private pasteboard (`NSPasteboard.withUniqueName()`), so a run never touches the user's clipboard and still exercises the real write. New expectations read it back:
+In a spec (`host/driver/Simulated.swift` / `Spec.swift`), the host uses a private pasteboard (`NSPasteboard.withUniqueName()`) so spec runs never alter the user's clipboard while exercising real `NSPasteboard` calls. New spec expectations and steps:
 
-- `(expect-clipboard "text")` holds when the pasteboard's plain text is exactly that.
-- `(expect-clipboard-types text html png files)` holds when it offers exactly those forms.
-- `(clipboard-busy)` makes the next write answer `Unavailable`.
+- `(expect-clipboard "text")` holds when the pasteboard's plain text matches verbatim;
+- `(expect-clipboard-types text html png files)` holds when it offers exactly those formats;
+- `(clipboard-busy)` forces the next pasteboard write to answer `Unavailable`.
 
-A spec in Checksum copies a digest and expects it. The other forms have no example that copies them, so the fixture app `tests/apps/files` gains a pasteboard screen with a button for each of HTML, PNG and files, and its specs expect each form and a copy under `clipboard-busy`. `expect`s in `Clipboard.roc` cover each request's bytes and each answer's decoding, as Windows' do.
+Checksum (`examples/checksum`) has a spec that copies a digest and asserts `(expect-clipboard "...")`. `tests/apps/files` adds a pasteboard screen exercising `copy_html`, `copy_png`, `copy_files`, invalid PNG refusal, empty/gone file handling, and `(clipboard-busy)`. `expect`s in `platform/Clipboard.roc` verify wire encoding, boundary sizes, and answer decoding.
 
 ## Documentation
 
-A new chapter, `docs/desktop.adoc`, "Work with the desktop", is a how-to chapter: one section for each task an app does with macOS outside its window. The first issue of this area to land creates it and includes it in `docs/index.adoc` at its row in the chapter map. Exact facts stay in reference text, which each section links to: the modules' doc comments, published by "Publish a searchable API reference at /api/", and the spec grammar in `docs/specs.adoc`.
+The first desktop plan to land creates `docs/desktop.adoc` ("Work with the desktop") and registers it in `docs/index.adoc` and `docs/search-config.tsv`.
 
-- `docs/desktop.adoc`, "Copy to the pasteboard" (how-to): add a Copy button in three steps, the button, the effect plan and the status line, with Checksum's Copy SHA-256 as the code, then check it with `expect-clipboard` in a spec. It ends with the walk a person takes: verify a download, copy its digest, paste it into a ticket.
-- `platform/Clipboard.roc`, doc comments (reference): the four functions, the 1 MiB and 32 MiB bounds, that a copy replaces everything on the pasteboard, that it needs no press and no permission, and each error tag with its cause.
-- `docs/ui.adoc`, "Effects" (reference): one line that links to the module.
-- `docs/specs.adoc`, "Expectations" and "Steps" (reference): the two expectations and `clipboard-busy`, and that a spec's pasteboard is private.
-- `docs/architecture.adoc`, "Effects and threads" (explanation): the private pasteboard in a spec and the recorded change count.
-- `docs/wire-numbers.adoc`, "Service kinds" (reference): 19, 64 and the new kind for files.
+- `docs/desktop.adoc`, "Copy to the pasteboard" (how-to): add a Copy button in three steps (button, effect plan, status feedback) using Checksum's Copy SHA-256, verified with `expect-clipboard`.
+- `docs/services.adoc`, "Clipboard" (reference), and `platform/Clipboard.roc` doc comments: document all four functions, exact size/count limits (1 MiB text/HTML, 32 MiB PNG, 256 files), that writes replace the entire pasteboard, `Grants.clipboard` (`NotGranted`), and every error tag.
+- `docs/ui.adoc` ("Effects") and `docs/grants.adoc` ("Select grants"): list `Clipboard` and `Grants.clipboard` with links to `docs/services.adoc`.
+- `docs/specs.adoc`, "Expectations" and "Steps": document `expect-clipboard`, `expect-clipboard-types`, `clipboard-busy`, and the private spec pasteboard.
+- `docs/architecture-services.adoc`, "Clipboard" (explanation): explain the private spec pasteboard, off-main-thread PNG re-encoding, cancellation check before write, and `lastOwnCount`.
+- `docs/wire-numbers.adoc`: record `SERVICE_FX` kinds `19`, `64`, `261` and answer tags `265`, `266`.
 
-Release notes: "New module `Clipboard`: copy text, HTML, PNG images and files, behind `Grants.clipboard`."
+Release notes: "New module `Clipboard`: copy text, HTML, PNG images, and files behind `Grants.clipboard`."
 
 ## Examples
 
-Two apps carry it.
+- Checksum (`examples/checksum`): each verified file row adds Copy SHA-256, posting to a cell that runs `Clipboard.copy_text` via `Engine.on_post` and updates the row's status text. Comments mark where to swap in `copy_html` or `copy_files`.
+- To-Do (`examples/todos`): Copy Link on a task copies `roc-todos://task/<id>` (added when both this plan and "Deliver the URLs and files macOS asks an app to open" are present).
 
-- Checksum (`examples/checksum`): each verified file's row gains Copy SHA-256, which replaces selecting 64 characters by hand. Its code shows the whole pattern in one place: a press posts to a cell, an `on_post` site sends `Clipboard.copy_text`, and the answer sets the row's "Copied" note or says why not. The comments say which line to change to copy something else.
-- To-Do (`examples/todos`): Copy Link on a task copies `roc-todos://task/<id>`. It is added with whichever of this issue and "Deliver the URLs and files macOS asks an app to open" lands second, since the link opens nothing before that.
+HTML, PNG, and file copies are covered in `tests/apps/files`. Each modified example's `README.md` adds one line linking to the how-to.
 
-HTML, PNG and file copies ship with the fixture `tests/apps/files` and no example: no app among the nine has a reason to copy them yet. Each app's `README.md` gains a line in its feature list that links to the how-to.
+## Decisions
 
-## Open questions
+- **Use verb names (`copy_text`, `copy_html`, `copy_png`, `copy_files`)**: Action effects in Roc follow verb naming (`gist1.md`), matching `copy_png_bytes` rather than noun-style `Clipboard.text`.
+- **Write multi-representation payloads through one `NSPasteboardItem`**: Attach both representations (`html`+`string` or `png`+`tiff`) to one `NSPasteboardItem` and write via `NSPasteboard.general.writeObjects([item])`, because sequential `setString`/`setData` calls directly on `NSPasteboard` drop the second representation.
+- **Keep `Grants.clipboard` despite macOS requiring no write prompt**: Requiring `Grants.clipboard` keeps capability declarations explicit in `grants` and consistent across macOS and Windows.
 
-- Verb names (`copy_text`) or Windows' names (`text`). I recommend verbs, and renaming on Windows when the modules are compared.
-- Whether this needs a grant at all, since macOS asks the user nothing. I recommend keeping `Grants.clipboard` so an app's capabilities read the same on both platforms; the decision belongs to "Add Grants and refuse services an app did not declare".
+## Acceptance Criteria
+
+- [ ] `platform/Clipboard.roc` and `platform/Grants.roc` expose `copy_text`, `copy_html`, `copy_png`, `copy_files`, and `Grants.clipboard`, enforcing all size/count/header/whole-file bounds locally before sending `SERVICE_FX` kinds `19`, `64`, and `261`.
+- [ ] `host/effects/Pasteboard.swift` registers `PasteboardService` with `Authority.grant(.clipboard, denied: .answer([253]))`, tracks `Requests` cancellation before touching `NSPasteboard`, writes multi-representation payloads (`copy_html`, `copy_png`) through a single `NSPasteboardItem` via `writeObjects([item])`, converts PNG off `@MainActor`, resolves `FileEntry` descriptors safely, updates `lastOwnCount`, and answers via `Host.answer` tags `265`/`266`.
+- [ ] `host/interfaces.json` adds `NSPasteboard`, `NSPasteboardItem` (`_OBJC_CLASS_$_NSPasteboardItem`), and the four AppKit pasteboard type constants with Apple doc provenance; `blueprint run build -- host --reproduce` passes.
+- [ ] `platform/Clipboard.roc` `expect`s, `tests/star/clipboard/{correctness,perf}.roc` (`max_growth: Linear`), Checksum's copy spec, and `tests/apps/files` pasteboard specs (`expect-clipboard`, `expect-clipboard-types`, `clipboard-busy`, `NotGranted`) pass.
+- [ ] `docs/desktop.adoc`, `docs/services.adoc`, `docs/ui.adoc`, `docs/grants.adoc`, `docs/specs.adoc`, `docs/architecture-services.adoc`, `docs/wire-numbers.adoc`, `docs/search-config.tsv`, and `docs/index.adoc` are updated; `blueprint run check` and `blueprint run docs` pass.
 
 ## References
 
-- Windows: `platform/Clipboard.roc`, `host/src/clipboard/mod.rs`, `docs/apps.adoc` ("Copy text from an app action"), `docs/spec-runner.adoc` (`expect-clipboard`, `clipboard-busy`).
-- roc-signals: `design.md`, "Web service request kinds" (kind 19), `platform/Clipboard.roc`.
+- Windows precedent: `roc-native-windows/platform/Clipboard.roc`, `roc-native-windows/host/src/clipboard/mod.rs`, `roc-native-windows/docs/apps.adoc` ("Copy text from an app action"), `roc-native-windows/docs/spec-runner.adoc` (`expect-clipboard`, `clipboard-busy`).
+- roc-signals `design.md`: "Web service request kinds" (kind 19).
 - https://developer.apple.com/documentation/appkit/nspasteboard
 - https://developer.apple.com/documentation/appkit/nspasteboard/pasteboardtype

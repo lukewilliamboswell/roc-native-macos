@@ -32,17 +32,34 @@ Tested : {
 	names : List(Str),
 	expects : [RunExpects, SkipExpects],
 }
+
+## Parse `macos.roc test` flags and optional spec names.
+parse_test_args : List(Str) -> Try(
+	Tested,
+	[
+		ConflictingTestModes({ first : Str, second : Str }),
+		DuplicateFlag(Str),
+		MissingSpecsDir,
+		UnknownFlag(Str),
+	],
+)
 ```
 
 `--specs` and `--skip-expects` are the Windows tool's flags (`roc-native-windows/docs/spec-runner.adoc:33-41`). Names are new here: Windows selects by directory only.
 
 ## Tool work
 
-`MacOS.parse` reads the flags in any order and the names after them. `Cases.run!` takes `Tested`, lists `specs`, keeps the named files, and matches on `mode` where it tests three `Bool`s today (`cli/Cases.roc:31-51`). `SpecRun` does not change. `MacOS.explain` gains `UnknownSpecs({ unknown, known })` and `SpecIsDemo(name)`.
+`MacOS.parse` (via `parse_test_args`) reads the flags in any order and the names after them, deduplicating repeated spec names while preserving order:
+- Conflicting mode flags (`--update` with `--check` or `--metrics`) fail with `ConflictingTestModes`.
+- Duplicate `--specs`, `--skip-expects`, or mode flags fail with `DuplicateFlag`.
+- `--specs` with a missing value, empty string, or nonexistent directory fails with `MissingSpecsDir` / `NoSpecsInDir(dir)`.
+- Spec names omit `.scm` (e.g., `increment`, matching `target` names); passing `increment.scm` fails with `UnknownSpecs` listing `increment`.
+- `Cases.run!` takes `Tested`, lists `specs`, checks that every requested name matches a `.scm` file (failing with `UnknownSpecs({ unknown, known })` if any are missing), rejects any `(demo …)` spec with `SpecIsDemo(name)` pointing to the recording command, and matches on `mode` where it tests three `Bool`s today (`cli/Cases.roc:31-51`).
+- `SpecRun` does not change. `MacOS.explain` gains clear one-sentence messages for every new error tag.
 
 ## Host work
 
-None. The host already takes one lowered spec a run in `ROC_SPEC` (`cli/SpecRun.roc:49`).
+None. The host receives one lowered spec per run (`--spec` stdin after "Run a spec from standard input, with its output and exit code as the verdict").
 
 ## Modelling
 
@@ -52,7 +69,7 @@ roc-star: `tests/star/tool/correctness.roc` gains a target for `test`'s command 
 
 ## Tests
 
-`expect`s beside `MacOS.parse` for each flag order, for names with `--update`, and for the two new failures' sentences. The bundle's consumer test (`scripts/bundle.roc`, the `bundle` stage) runs `roc macos.roc test presets` in the app `init` wrote, and `test --specs` on a directory that holds one spec.
+Top-level `expect`s (with `##` doc comments) beside `MacOS.parse` / `Cases` for each flag order, for names with `--update`, for deduplicated repeated names, and for all error sentences (`ConflictingTestModes`, `MissingSpecsDir`, `UnknownSpecs`, `SpecIsDemo`). The bundle's consumer test (`scripts/bundle.roc`, the `bundle` stage) runs `roc macos.roc test presets` in the app `init` wrote, and `test --specs` on a directory that holds one spec.
 
 ## Documentation
 
@@ -63,9 +80,17 @@ roc-star: `tests/star/tool/correctness.roc` gains a target for `test`'s command 
 
 No app's code changes. The how-to in `docs/test.adoc` uses Music (`examples/starter`): `roc macos.roc test --update presets` refreshes its one `presets` spec.
 
-## Open questions
+## Decisions
 
-- Whether `blueprint run examples` should take spec names too. I'd leave it: `EXAMPLES=` picks the example, and `roc macos.roc test NAME` in the example's directory runs the same modules.
+- **Keep `blueprint run examples` filtered by `EXAMPLES=` rather than adding spec names**: Contributors run individual specs directly in an example directory with `roc macos.roc test NAME`, keeping the gate script simple.
+
+## Acceptance Criteria
+
+- [ ] `Tested` replaces the three `Bool`s in `Command`'s `Test` (`cli/MacOS.roc:32`) with `[Judge, Update, Measure, Parse]`, `expects : [RunExpects, SkipExpects]`, `specs : Str`, and `names : List(Str)`.
+- [ ] `MacOS.parse` accepts `--update`, `--check`, `--metrics`, `--specs DIR`, `--skip-expects`, and spec names in any flag order, rejecting conflicting modes, duplicate flags, missing `--specs` paths, unknown flags, unknown spec names (`UnknownSpecs`), and `(demo …)` names (`SpecIsDemo`) with one-sentence `MacOS.explain` messages.
+- [ ] `Cases.run!` skips `roc test` when `expects == SkipExpects`, runs only matching specs in `specs` dir, and `cli/Bundle.roc` is regenerated if any scaffolded tool behavior/docs affect it (`blueprint run check -- tool --update`).
+- [ ] `expect`s with `##` doc comments cover CLI parsing and error sentences; `tests/star/tool/correctness.roc` verifies permutation invariance and unknown-name detection; `scripts/bundle.roc` exercises `test presets` and `test --specs`.
+- [ ] `docs/tool.adoc` and `docs/test.adoc` are updated; `blueprint run check -- tool`, `blueprint run check -- bundle`, `blueprint run check -- star`, and `blueprint run check` pass.
 
 ## References
 

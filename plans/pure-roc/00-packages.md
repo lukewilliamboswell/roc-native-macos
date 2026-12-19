@@ -54,8 +54,19 @@ The platform names a package only when one of its own modules imports it. The fi
 
 None in Swift. The gate and the records change:
 
-- The `pins` stage gains a check in `scripts/src/Repo.roc`: every package URL in `platform/main.roc` has an entry in `THIRD_PARTY_LICENSES.md` and in `sbom/composition.json`, as the engine has today (`THIRD_PARTY_LICENSES.md:24-31`, `sbom/composition.json:88`). It also reads every example's, fixture's and bench's app header, and one that names a package the platform names must name the same URL, byte for byte.
-- `docs/develop.adoc` carries a table of the platform's packages and their URLs. The same check fails when the table and `platform/main.roc` differ.
+- `scripts/src/Repo.roc` defines a pure header parser with explicit failure tags:
+
+```roc
+## One package dependency declared in a Roc module header.
+PackagePin := { name : Str, url : Str }
+
+## Parse the `packages { ... }` block (or header `{ ... }` map) from a `.roc` file,
+## ignoring local path dependencies (such as `pf: "../../../platform/main.roc"`).
+parse_package_pins : Str -> Try(List(PackagePin), [MalformedPackageHeader({ line : U64, reason : Str })])
+```
+
+- The parser handles multiline `packages { ... }` blocks, `# ...` comments inside the block, trailing commas, and empty lines; malformed or unclosed blocks return `Err(MalformedPackageHeader(...))` rather than silently skipping lines.
+- The `pins` stage checks in O(N) over file sizes that: (1) every package URL in `platform/main.roc` has a matching entry in `THIRD_PARTY_LICENSES.md` and `sbom/composition.json` (`THIRD_PARTY_LICENSES.md:24-31`, `sbom/composition.json:88`); (2) every example, fixture, and bench naming one of those packages names the exact same URL byte for byte; and (3) the package table in `docs/develop.adoc` (pre-M1 #16: `docs/apps.adoc` or `docs/contributing.adoc`) matches `platform/main.roc`.
 - `macos.roc build` already only writes files and runs `roc`, and `roc` fetches packages on any system, so the tool needs nothing new. A version conflict is reported by the compiler with its chain, and the tool passes the message through.
 - A package the platform names must build with the Roc release the gate uses. The nightly report builds each against the newest compiler, as it does the platform.
 
@@ -73,10 +84,12 @@ roc-star, under "Check pure Roc with roc-star correctness and performance suites
 
 ## Documentation
 
+Note: pre-M1 #16 chapters (`docs/apps.adoc`, `docs/contributing.adoc`, `docs/architecture.adoc`) map to the post-#16 chapters (`docs/develop.adoc`, `docs/controls.adoc`, `docs/contributing.adoc`, `docs/architecture.adoc`) per `plans/foundation/11-organise-the-manual.md` and `plans/README.md`.
+
 - `AGENTS.md`, "Where things go": one bullet. A feature a maintained package has is taken from the package and never written again in `platform/`; the platform names a package only where one of its modules imports it.
-- `docs/develop.adoc`: a how-to, "Use a package". Name it in the header; when its values go to a platform builder, name the release the platform names; the table of those releases.
-- `docs/controls.adoc`: a how-to, "Export a table as CSV", written against Checksum with roc-parser's `CSV.encode`.
-- `docs/contributing.adoc`, "The engine package" becomes "Packages" (how-to): take a newer release of any package by changing its URL, the licence entry, the SBOM entry and every example that names it, in one commit.
+- `docs/apps.adoc` (post-#16: `docs/develop.adoc`): a how-to, "Use a package". Name it in the header; when its values go to a platform builder, name the release the platform names; include the table of those releases.
+- `docs/apps.adoc` (post-#16: `docs/controls.adoc`): a how-to, "Export a table as CSV", written against Checksum with roc-parser's `CSV.encode` and cell formula-prefix sanitization.
+- `docs/contributing.adoc`, "The engine package" becomes "Packages" (how-to): take a newer release of any package by changing its URL, the licence entry, the SBOM entry, the manual table, and every example that names it, in one commit.
 - `docs/architecture.adoc`, "How it fits together" (reference): the packages the platform names and which module imports each.
 - Release note: "Dates and times are roc-time's types, and the platform names roc-time. CSV is written with roc-parser."
 
@@ -87,10 +100,18 @@ roc-star, under "Check pure Roc with roc-star correctness and performance suites
 
 `tests/apps/packages` holds the contrived case, a date made only to cross into a builder.
 
-## Open questions
+## Decisions
 
-- Should a file name that starts with `=` be guarded against running as a formula when a spreadsheet opens Checksum's report? roc-parser's writer has no such option (`roc-parser/package/CSV.roc:380-392`). Recommendation: yes, and the guard is a writer option in roc-parser. Checksum's export follows the roc-parser release that has it.
-- Should `macos.roc` explain a version conflict in a sentence of its own? Recommendation: no. The compiler's message names the chain, and parsing it would tie the tool to one compiler's wording.
+- **CSV formula-injection defense**: Because `roc-parser`'s `CSV.encode` writes cell strings verbatim (`roc-parser/package/CSV.roc:380-392`), Checksum and Contacts neutralize spreadsheet formula prefixes (`=`, `+`, `-`, `@`, `\t`, `\r`) via a pure `Logic.Csv.safe_cell` helper before passing cells to `CSV.encode` (until an upstream `roc-parser` option replaces it).
+- **Pass compiler version-conflict messages through verbatim**: `macos.roc` does not parse or rewrite `roc` package-resolution errors, avoiding brittle coupling to compiler error text while preserving the full dependency chain for the author.
+
+## Acceptance Criteria
+
+- [ ] `platform/main.roc` declares `roc-time` (0.6.1) alongside `engine`, and `THIRD_PARTY_LICENSES.md` and `sbom/composition.json` include matching entries.
+- [ ] `Repo.parse_package_pins` parses package blocks (including multiline formatting, comments, trailing commas, and error reporting on malformed headers) and the `pins` stage verifies byte-for-byte URL agreement across `platform/main.roc`, `THIRD_PARTY_LICENSES.md`, `sbom/composition.json`, `docs/develop.adoc` (pre-#16 `docs/apps.adoc`), and all examples/fixtures/benches.
+- [ ] `tests/apps/packages` passes `roc-time` `GregorianDate` values directly across the app/platform boundary and passes its spec in `fixtures`.
+- [ ] `expect`s in `scripts/src/Repo.roc` (with `##` doc comments) and `tests/star/scripts/correctness.roc` (once M1 #9 lands) verify header parsing, missing SBOM/license rejection, and 1-byte URL mismatch detection.
+- [ ] `AGENTS.md` and manual chapters (pre-#16 and post-#16 paths per `plans/README.md`) document package pinning and CSV export; `blueprint run check` passes.
 
 ## References
 

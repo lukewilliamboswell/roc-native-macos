@@ -3,20 +3,22 @@ title: Open a packaged asset as a `File`
 area: files
 kind: feature
 size: S
-depends_on: ["Take roc-signals engine 0.10.0 and own the platform's services", "Check pure Roc with roc-star correctness and performance suites"]
+depends_on: ["Take roc-signals engine 0.10.0 and own the platform's services", "Hold files by descriptor and raise the handle cap to 4096", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate"]
 needs_roc_signals_release: no
-touches: [platform/Files.roc, host/Files.swift, host/Assets.swift, host/Effects.swift, host/tests, tests/star/files, docs/ui.adoc, docs/architecture-services.adoc, examples/starter, cli/Bundle.roc (regenerated), tests/apps/assets, docs/files.adoc]
+touches: [platform/Files.roc, platform/FileInternal.roc, host/effects/Files.swift, host/effects/FileService.swift, host/elements/Assets.swift, host/effects/Effects.swift, host/core/HandleTable.swift, host/core/Requests.swift, host/tests/AssetLookupTests.swift, tests/star/files/, examples/starter, cli/Bundle.roc, tests/apps/assets, docs/services.adoc, docs/files.adoc, docs/architecture-services.adoc, docs/wire-numbers.adoc, docs/search-config.tsv]
 ---
 
-An app can open a file it ships in `assets/` as a `File` and then do with it whatever it does with a file the user picked: read it, hash it, send it to a worker job, save a copy. That is how an app ships data too large or too binary to compile in, such as a reference database, a word list or sample documents. Today a packaged file can only be shown as an image (`Ui.asset_image`, `platform/Ui.roc:666-671`) or played (`Audio`'s `LoadAsset`, `platform/Audio.roc:34-37`), and other data is compiled into the program with `import "…" as` (`docs/apps.adoc:430-434`), which puts every byte of it in the page's memory.
+An app can open a file it ships in `assets/` as an `Engine.File` and then do with it whatever it does with a file the user picked: read it, hash it, send it to a worker job, or save a copy. That is how an app ships data too large or too binary to compile in, such as a reference database, a word list, or sample audio. Today a packaged file can only be shown as an image (`Ui.asset_image` in `platform/Ui.roc`) or played (`Audio.LoadAsset` in `platform/Audio.roc`), while other data is compiled into the executable with `import "…" as`, putting every byte in the page's memory.
 
 ## Proposed API
 
-Added to `Files`:
+Added to `platform/Files.roc` (backed by `platform/FileInternal.roc`):
 
 ```roc
-	## `InvalidName` is a name that is empty or has an empty, `.` or `..`
-	## segment. `NotFound` is a name with no file in the app's assets.
+	## `InvalidName` is a name that is empty, exceeds 1024 UTF-8 bytes,
+	## contains NUL or `\`, starts or ends with `/`, or has an empty,
+	## `.`, or `..` segment. `NotFound` is a name with no regular file in
+	## the app's `assets/` directory.
 	AssetError : [InvalidName, NotFound, TooManyHandles, Unavailable, Refused]
 
 	## Open a file the app ships in its `assets/` directory, named as
@@ -35,49 +37,66 @@ Engine.watch_latest(
 )
 ```
 
-Windows has `Files.open_asset` too. Two things differ. Windows names an asset by an alias declared in `assets.json`; here the name is the file's path inside `assets/`, as the image and audio forms already take it. And Windows requires `Grants.files`, because it opens assets through its open-by-path service; here no grant is needed, since `Grants.files` is about the user's files and an app may always read what it ships.
+Windows has `Files.open_asset` too, with two differences: Windows names an asset by an alias declared in `assets.json`, whereas here the name is the relative path inside `assets/` just as `Ui.asset_image` and `Audio` take it; and Windows requires `Grants.files`, whereas here no grant is needed (`Authority.free`) because an app may always read the assets it ships.
 
 ## Host work
 
-The request is a service kind in the files range whose body is the name. On the main thread the host resolves it with `Assets.lookup` (`host/Assets.swift`), which already refuses a name that leaves the assets directory, makes the file's entry as it does for a picked file, and mints a handle. The answer is sent one main-queue task later, as a storage read's is, so a cancel in the same batch still wins.
+The request uses `SERVICE_FX` `204` (`open_asset`), recorded in `docs/wire-numbers.adoc`, with `Authority.free` in `ServiceTable` (`host/effects/Effects.swift`). Its request body encodes `name:str`, and its final answer envelope (`terminal = 1`) carries:
 
-- A name `Assets.lookup` refuses is `InvalidName`; Roc applies the same rule before sending, so the host's check only ever catches a request Roc did not build.
-- A missing file or a directory is `NotFound`. A missing image is a fatal error today because a view has no way to report it; a request has.
-- With no free handle the answer is `TooManyHandles`.
+- on success: dedicated asset-file tag `23` (avoiding collision with `file URL` `19`), `nhandles = 1`, and `body = size:u64 name:str mime:str`;
+- on error: tag `13` (`FileFailed`) with `u8` reason code (`1` `InvalidName`, `2` `NotFound`, `3` `TooManyHandles`, `4` `Unavailable`, `5` `Refused`).
 
-The file is an ordinary entry with a lasting place, so a job can read it and `Sqlite.open_readonly_file!` can open it. It is read-only: its entry is marked as an asset, and `Files.replace_file` on it answers `NotReplaceable`.
+Before sending the request, Roc validates `name` with one pure predicate (`is_valid_asset_name`): non-empty, at most `1024` UTF-8 bytes, no NUL (`\0`) or backslash (`\`), no leading or trailing `/`, and no `/`-separated segment equal to `""`, `"."`, or `".."`. Invalid names fail immediately in Roc as `InvalidName` without calling the host.
 
-`macos.roc build` already copies `assets/` into the bundle (`cli/App.roc:111`), so the tool does not change. No symbol is new. A sandboxed app reads its own bundle without an entitlement.
+On `@MainActor`, `FileService` handles the request (`host/effects/FileService.swift`):
+
+1. Re-validates `name` with the same rule through `Assets.lookup(name)` (`host/elements/Assets.swift`), returning `InvalidName` if malformed (only reachable if bypassed on the wire).
+2. Resolves the path inside `Assets.directory`; opens the descriptor with `open(path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)` and checks `fstat(fd, &info)` for `S_ISREG` (`0o100000`), returning `NotFound` if missing, a directory, a symlink, or a special file.
+3. Builds a `FileEntry` marked read-only (`isAsset = true`) and mints a handle in `Host.pageHandles` (`HandleKind.file`), returning `TooManyHandles` if the 4,096-slot table is full (closing the descriptor cleanly on failure).
+4. Posts the answer one main-actor task later via `Host.post` / `Requests` so a `CANCEL` in the same batch still wins (`invNoAnswerAfterCancel`, and if cancelled before delivery, retires/releases the minted handle slot immediately).
+
+The opened `FileEntry` works anywhere a picked `File` works (`Files.chunks`, `Sha256`, `Worker` jobs, `Sqlite.open_readonly_file!`), while `isAsset = true` ensures `Files.replace_file` returns `NotReplaceable` and `Files.bookmark` returns `NotWholeFile`.
+
+`cli/App.roc` already copies `assets/` into `.app/Contents/Resources/assets/` and `.macos/assets/`, so the build tool does not change. No new symbol joins `host/interfaces.json`. A sandboxed app reads its own bundle resources without an entitlement.
 
 ## Modelling
 
-Quint. This issue adds no state machine: the request is answered from one main-thread step that mints one handle, which `models/handle_table.qnt` covers.
+Quint. None: the request runs synchronously on `@MainActor` in one turn to mint a single file handle, which `models/handle_table.qnt` (`FileHandleModel`) and `models/service_requests.qnt` (`Requests`) already cover.
 
 roc-star. The `files` family gains:
 
-- `tests/star/files/correctness.roc`, target `asset-names`. `open_asset` refuses a name as `InvalidName` exactly when it is empty or one of its `/`-separated segments is empty, `.` or `..`, and sends every other name unchanged. The suite's saved examples are also the table the host's unit test runs against `Assets.lookup`, so the two rules cannot drift. The answer's decoder is total.
-- `tests/star/files/perf.roc`, workload `asset name`: the check is `Linear` in the name's bytes.
+- `tests/star/files/correctness.roc`, target `asset-names`: for arbitrary strings, `open_asset` refuses `name` as `InvalidName` iff `name` is empty, `> 1024` UTF-8 bytes, contains `\0` or `\`, starts/ends with `/`, or has an empty, `.`, or `..` segment, and sends every other name unchanged. Exported test vectors from this suite double as the table `host/tests/AssetLookupTests.swift` runs against `Assets.lookup` so the Roc and Swift checks cannot drift. The answer decoder is total across arbitrary byte payloads.
+- `tests/star/files/perf.roc`, workload `asset name`: name validation declares `max_growth: Linear` across 16 to 1,024-byte names.
 
 ## Tests
 
-Specs open real files from an app's `assets/`; nothing is simulated. Music's launch spec shows the default song queued from its packaged file. The cases with no task are specs of the fixture `tests/apps/assets`: a name in a subdirectory, a missing name (`NotFound`), and `"../src/main.roc"` (`InvalidName`).
+Specs open real files from an app's `assets/` directory:
+
+- Music's launch spec queues the default song from its packaged asset file.
+- `tests/apps/assets` adds specs covering a nested asset (`"data/note.txt"`), a missing name (`NotFound`), a symlink inside `assets/` (`NotFound` via `O_NOFOLLOW`), and `"../src/main.roc"` / `""` (`InvalidName`).
+- `host/tests/AssetLookupTests.swift` verifies the shared name vector table, `O_NOFOLLOW` rejection, and `TooManyHandles` descriptor cleanup.
 
 ## Documentation
 
-`docs/files.adoc`, "Work with files and folders", is the how-to chapter.
-
-- `docs/ui.adoc`, "Effects", the Files entry (reference): `Files.open_asset`, the name rule, each error, and that an asset is read-only.
-- `docs/files.adoc`, "Ship data with an app" (how-to): when to compile a file in with `import` (small text the page needs at once) and when to ship it in `assets/` and open it (large or binary data, and anything a worker job reads), with Music's default song as the worked case. `docs/files.adoc`, "Ship assets and an icon with an app", links to it.
-- `docs/architecture-services.adoc`, "Files" (explanation): assets as a fourth source of handles, after the panel, the drop and a job's answer.
-- Release notes: "`Files.open_asset` opens a file shipped in `assets/` as a `File`."
+- `docs/services.adoc` ("Files", reference): document `Files.open_asset`, `AssetError`, the asset-name grammar, and that packaged assets are read-only and grant-free.
+- `docs/files.adoc` ("Ship data with an app", how-to): explain when to compile text in with `import` versus shipping binary/large data or worker inputs in `assets/` and opening them with `Files.open_asset`, using Music's default song as the worked example, linked from "Ship assets and an icon with an app".
+- `docs/architecture-services.adoc` ("Files", explanation): list packaged assets as a fourth source of `File` handles alongside panels, drops, and worker outputs.
+- `docs/wire-numbers.adoc`: record `SERVICE_FX` `204` (`open_asset`) and move answer tag `23` from reserved to active.
+- `docs/search-config.tsv`: add `open_asset` and `AssetError`.
+- Release notes: "`Files.open_asset` opens a file shipped in `assets/` as an `Engine.File`."
 
 ## Examples
 
-Music (`examples/starter`). Its default song ships as a sound file in `assets/` and is opened with `Files.open_asset` at launch. The song then enters the queue as a `File`, by the path a dropped song takes, and the queue's separate case for a packaged song (`Bundled`, `examples/starter/src/Media.roc:68`) goes.
+Music (`examples/starter`) ships its default song in `assets/` and opens it with `Files.open_asset` at launch. The song enters the queue through the same `Engine.File` path as a dropped song, removing the separate `Bundled` branch from `examples/starter/src/Media.roc`. Comments explain why audio uses `open_asset` while small lyrics text stays compiled in with `import`. `cli/Bundle.roc` is regenerated via `blueprint run check -- tool --update`.
 
-That is what the code teaches: the app's own song and the listener's enter by one path, so that path is exercised on every launch. The comment at the site says when compiling a file in is still the better choice, as the default song's lyrics are. `cli/Bundle.roc` is regenerated.
+## Acceptance Criteria
+
+- [ ] `Files.open_asset` and `AssetError` enforce the 1..1,024-byte relative-name rules in Roc (`platform/Files.roc` / `platform/FileInternal.roc`) before sending over `SERVICE_FX` `204`, with total decoding for success tag `23` and error tag `13`.
+- [ ] `FileService` and `Assets.lookup` (`host/elements/Assets.swift`, `host/effects/FileService.swift`) open assets with `O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC` and `fstat` `S_ISREG`, mark entries `isAsset = true`, mint via `pageHandles` (`Authority.free`), and clean up handles/FDs if cancelled before `@MainActor` delivery.
+- [ ] `docs/wire-numbers.adoc` records `SERVICE_FX` `204` and active tag `23`; `tests/star/files/{correctness,perf}.roc` pass `asset-names` and `max_growth: Linear`; `host/tests/AssetLookupTests.swift` passes against shared vectors.
+- [ ] `examples/starter` (with `cli/Bundle.roc` regenerated) and `tests/apps/assets` specs pass; `blueprint run check` and `blueprint run docs` (`docs/services.adoc`, `docs/files.adoc`, `docs/architecture-services.adoc`) pass.
 
 ## References
 
-- Windows: `platform/Files.roc` (`open_asset`), `docs/apps.adoc` ("Open packaged assets", "Declare packaged assets").
-- `host/Assets.swift` (`lookup`, the directories searched), `docs/apps.adoc:430-434`.
+- Windows precedent: `platform/Files.roc` (`open_asset`), `docs/files.adoc` ("Open packaged assets", "Declare packaged assets").
+- `host/elements/Assets.swift` (`lookup`, searched directories).

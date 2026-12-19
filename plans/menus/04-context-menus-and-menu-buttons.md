@@ -3,22 +3,22 @@ title: Add context menus and pull-down menu buttons
 area: menus
 kind: feature
 size: M
-depends_on: ["Declare an app's commands and menus with Ui.menu_bar", "Check host state machines with Quint models in the gate", "Check pure Roc with roc-star correctness and performance suites"]
+depends_on: ["Declare an app's commands and menus with Ui.menu_bar", "Give each element kind one file for its view, attributes and events", "Check host state machines with Quint models in the gate", "Check pure Roc with roc-star correctness and performance suites"]
 needs_roc_signals_release: no
-touches: [platform/Ui.roc, host/Menus.swift, host/Views.swift, host/Hover.swift, host/Lists.swift, host/Spec.swift, host/Dump.swift, cli/Spec.roc, cli/SpecRun.roc, scripts/src/Spec.roc, scripts/src/SpecRun.roc, models/menu_mirror.qnt, host/tests/MenuMirrorModelTests.swift, tests/star/menus/, tests/apps/menus, examples/starter, examples/contacts, cli/Bundle.roc (regenerated), docs/ui.adoc, docs/commands.adoc, docs/architecture-views.adoc, docs/specs.adoc]
+touches: [platform/Ui.roc, host/app/Menus.swift, host/elements/ContextMenuKind.swift (new), host/elements/MenuButtonKind.swift (new), host/elements/Lists.swift, host/window/Hover.swift, host/driver/Spec.swift, host/driver/Dump.swift, cli/Spec.roc, cli/SpecRun.roc, scripts/src/Spec.roc, scripts/src/SpecRun.roc, models/menu_mirror.qnt, host/tests/MenuMirrorModelTests.swift, tests/star/menus/, tests/apps/menus/, examples/starter/, examples/contacts/, cli/Bundle.roc (regenerated), docs/ui.adoc, docs/commands.adoc, docs/architecture-views.adoc, docs/specs.adoc, docs/search-config.tsv]
 ---
 
-An app gives any element a context menu, opened by a secondary click or Control-click, and adds buttons that pull down a menu of commands. Both take the menu items the menu bar takes, so one `Ui.Command` serves all three. Today no element has a menu of the app's: `platform/Ui.roc` has no menu builder, and the one menu-like control, `Ui.dropdown`, chooses a value from a list of titles (`platform/Ui.roc:579-591`).
+An app gives any element a context menu, opened by secondary click or Control-click, and adds pull-down menu buttons. Both take the same menu items (`Ui.menu_action`, `Ui.menu_toggle`, `Ui.menu`, `Ui.menu_separator`) as `Ui.menu_bar`, so one `Ui.Command` works across all three. Today no element has an app-defined context menu or pull-down button (`Ui.dropdown` only chooses among titles).
 
 ## Proposed API
 
 ```roc
-## `content`, with `items` as its context menu: a secondary click or
+## `content`, with `items` as its context menu: secondary click or
 ## Control-click anywhere in it opens the menu. Around a `Ui.row` it is the
-## row's menu. An item's `key` is not shown and not matched here.
+## row's menu. An item's `key` is omitted and not matched here.
 context_menu : List(Elem(ctx)), Elem(ctx) -> Elem(ctx)
 
-## A menu button's items and look.
+## A pull-down menu button's items and appearance.
 MenuButtonProps(ctx) := {
 	items : List(Elem(ctx)),
 	enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
@@ -52,67 +52,67 @@ Ui.menu_button(
 )
 ```
 
-`Ui.context_menu` keeps the name and argument order of roc-native-windows (`platform/Ui.roc:1059-1065`). `Ui.menu_button` keeps its name and moves `items` into the props, where Windows passes three arguments (`platform/Ui.roc:1046-1057`): the style guide gives a record to a function of three arguments, and `ChoiceProps.choices` already sets that pattern here. The button's look props are `Ui.button`'s (`platform/Ui.roc:422-434`) in place of Windows' `emphasis` and `tooltip`.
+`Ui.context_menu` keeps the name and argument order of `roc-native-windows`. `Ui.menu_button` moves `items` into `MenuButtonProps` (keeping under 3 positional arguments per the style guide) and reuses `ButtonProps` appearance fields (`bezel`, `icon`, `title_display`, `size`, `width`, `squeeze`).
 
 ## Host work
 
-`ui-context-menu` has no view and two children: the content, whose view stands in its place as a `ui-hover`'s child does (`host/Hover.swift:93-96`), and a `ui-menu` that holds the items. The host mirrors that `ui-menu` into an `NSMenu` with the code the menu bar uses and assigns it to the content view's `menu` property. AppKit opens a view's menu on a secondary click or Control-click, and a click on a descendant with no menu of its own passes up to it. A text field being edited keeps AppKit's own text menu, which belongs to its field editor.
+Both controls register as `ElementKind`s under `host/elements/` (`ContextMenuKind.swift` and `MenuButtonKind.swift`):
 
-A context menu around a `ui-row` belongs to the row, and the list counts the wrapper as that row (`host/Lists.swift`). The list's table gets one host-owned menu whose delegate fills it in `menuNeedsUpdate(_:)` from the node of `NSTableView.clickedRow`, so the table draws its own ring around the clicked row and a click in the row's padding opens the menu too. A row that has not been shown yet has no views (`host/Host.swift:250-267`); the delegate only ever asks for a row under the pointer, which has.
+- `ui-context-menu`: `make(_:)` returns `nil` (`shownNode` in `host/window/Hover.swift` unwraps child 0). It requires exactly two children—the content element first and one `ui-menu` second (any other structure stops with `fatal`). For non-row content, the host assigns the mirrored `NSMenu` from `host/app/Menus.swift` to `contentView.menu` (and clears `contentView.menu = nil` on unmount). Nested `ui-context-menu`s resolve naturally via AppKit hit-testing (`NSView.menu(for:)` picks the deepest view). An editable text field's field editor keeps AppKit's text menu.
+- List row context menus (`host/elements/Lists.swift`): `RowModel` treats a `ui-context-menu` wrapping a `ui-row` as the row's wrapper. `NSTableView` owns one host `NSMenu` whose `NSMenuDelegate.menuNeedsUpdate(_:)` checks `table.clickedRow`: if `0 <= clickedRow < rowCount`, it resolves that row's materialized node and mirrors its `ui-menu` items; if `clickedRow == -1` (click in empty space below rows), it clears `menu.removeAllItems()` so no row menu opens.
+- `ui-menu-button`: builds an `NSPopUpButton` with `pullsDown = true` (`NSPopUpButton` is already in `host/interfaces.json`), keeps a hidden first item (index 0) holding the button's `title` and `icon`, and appends the mirrored `ui-menu` items after it. Shared control attributes (`enabled`, `bezel`, `icon`, `title-display`, `size`, `width`, `height`, `squeeze`) apply identically to `Ui.button`. Empty `items` (`[]`) is valid and leaves the menu empty.
+- Action and tracking safety: both reuse the `@MainActor` menu mirror (`host/app/Menus.swift`) with `keyEquivalent` forced to `""` (`invNoKeyOutsideBar`). While `NSMenu` runs its main-thread nested tracking loop, async effect answers in `TurnQueue` can remove, disable, or recycle a list row (`rowRecycled`). Every item action verifies the node is still mounted, belongs to the same row/owner, is enabled, and no sheet is attached before calling `Host.send` (`invNoEventForGoneRow`).
 
-`ui-menu-button` is an `NSPopUpButton` with `pullsDown` set, whose class is in the catalog (`host/interfaces.json:1980`). A pull-down shows its first item as its title, so the host keeps a hidden first item that holds the button's title and icon, and the mirrored items follow it. Its `enabled`, `bezel`, `icon`, `title-display`, `size` and frame attributes apply as a button's do.
-
-The items are the same `ui-menu-item`, `ui-menu` and `ui-menu-separator` nodes, with the same target, action and validation as in the menu bar. The mirror leaves `keyEquivalent` empty in both menus: the Human Interface Guidelines keep key equivalents out of context menus, and AppKit matches them through the main menu.
-
-AppKit runs a menu in a nested tracking loop on the main thread. The choice arrives after the menu closes and is one engine turn.
-
-No new catalog symbol is expected.
+No new symbols join `host/interfaces.json`.
 
 ## Modelling
 
-Quint: this issue extends `models/menu_mirror.qnt` from "Declare an app's commands and menus with Ui.menu_bar", which stays replay only: every transition is on the main thread. A context menu and a menu button are the same mirror with another owner. The new interleaving is a list row that goes while its menu is open.
+Quint: extends `models/menu_mirror.qnt` (`module menu_mirror_rules` + `module menu_mirror`, replay only on `@MainActor`).
 
-- State added: each menu's owner (the bar, a view, a list, a menu button), and for a list the row its menu was last filled from.
-- Actions added: `menuNeedsUpdate` (the list's menu fills from the clicked row), `rowRemoved`, and `rowRecycled` (the list gives a row's views to another row).
-- Invariants added. `invListMenuIsClickedRows`: the list's menu shows the items of the row under the click and never another row's. `invNoEventForGoneRow`: choosing an item after its row was removed sends nothing. `invNoKeyOutsideBar`: an item mirrored into a context menu or a menu button has no key equivalent, so one chord never has two items.
-- Witnesses added: `rowRemovedWhileItsMenuIsOpenTest`; `rowRecycledBetweenTwoClicksTest`.
-- Host test: `host/tests/MenuMirrorModelTests.swift` gains the three actions in its replay and its walk, and the two witnesses as cases of the same names. It calls `menuNeedsUpdate(_:)` with a row index where the table would.
+- State added: each menu's owner (`Bar`, `View`, `List`, `MenuButton`), and for `List` the row index/node last populated into the shared menu.
+- Actions added (`step = any { nondet ... }` for `--mbt`): `menuNeedsUpdate` (table fills menu from `clickedRow`), `rowRemoved`, `rowRecycled`.
+- Invariants added (`allInvariants`): `invListMenuIsClickedRows`, `invNoEventForGoneRow`, `invNoKeyOutsideBar`.
+- Witnesses added: `rowRemovedWhileItsMenuIsOpenTest`, `rowRecycledBetweenTwoClicksTest`.
+- Host test: `host/tests/MenuMirrorModelTests.swift` adds the three actions to trace replay and seeded walks plus both witness cases.
 
-roc-star: this issue extends the `menus` family.
+roc-star: extends `tests/star/menus/`:
 
-- `tests/star/menus/correctness.roc` gains a `menu owners` target. It generates content, a menu and a menu button from the same item generator as `menu tree`. A `ui-context-menu` always has two children, the content first and one `ui-menu` second. A `ui-menu-button` has one `ui-menu` child that holds the items in order. One `Ui.Command` placed in the bar, in a context menu and in a menu button renders the same title, icon and `enabled` value in all three.
-- `tests/star/menus/perf.roc` gains a workload: mounting a list of n rows, each inside a context menu of four items, is `Linear` in n, over 64, 128, 256, 512, 1,024 and 2,048 rows.
+- `correctness.roc` (`menu owners` target): generates content, context menus, and menu buttons from the item generator. Verifies `ui-context-menu` always emits `[content, ui-menu]`, `ui-menu-button` emits one `ui-menu` child in order, and one `Ui.Command` emits identical `title`, `icon`, and `enabled` attributes across bar, context menu, and menu button.
+- `perf.roc`: mounting `n` rows each wrapped in a 4-item `context_menu` is `Linear` over 64, 128, 256, 512, 1,024, and 2,048 rows.
 
 ## Tests
 
-Two steps. `(context-menu LOC "Rename")` chooses an item of the context menu around what LOC finds, by its path of titles, and fails with a sentence when LOC is inside no context menu. `(menu-button LOC "By Date")` does the same for the menu button LOC finds. A disabled item fails either step. A spec runs the item's action and shows no menu, so it needs no pointer.
-
-A dump shows the wrapper and its item titles around its child, as `ui-hover` shows itself (`host/Dump.swift:51-53`): `(context-menu :items ("Play" "Remove from Queue") (row …))`. A menu button dumps as `(menu-button "Add Layer" :items ("Bars" "Wave"))`, with `:enabled #f` when disabled.
-
-Music and Contacts each gain a spec that chooses from a row's context menu, and Music one that adds a layer from its menu button. `tests/apps/menus` holds the contrived cases: a context menu inside a context menu, one around a text field, and a menu button with no items.
+- `(context-menu LOC "Rename")` and `(menu-button LOC "By Date")` steps (`cli/Spec.roc`, `cli/SpecRun.roc`, copied to `scripts/src/`, `host/driver/Spec.swift`) run the item's action by title path without opening a real menu, failing cleanly if disabled or missing.
+- `Host.dumpWindow()` (`host/driver/Dump.swift`) prints `(context-menu :items ("Play" "Remove from Queue") (row …))` and `(menu-button "Add Layer" :items ("Bars" "Wave"))` (with `:enabled #f` when disabled).
+- Music (`examples/starter`) specs trigger a queue row's context menu and add a layer via the Add Layer menu button. Contacts (`examples/contacts`) spec triggers Delete Contact on a row's context menu.
+- `tests/apps/menus`: nested context menus, context menu around a text field, right-click outside table rows (`clickedRow == -1`), empty `menu_button`, and invalid `ui-context-menu` child structure (`fatal`).
+- `platform/Ui.roc`: `##`-documented `expect`s for `context_menu` and `menu_button`.
 
 ## Documentation
 
-- `docs/commands.adoc`, "Give an app commands and menus" (how-to) gains two steps: put a command in a row's context menu, and gather commands under a menu button. Both quote Music's queue row and its Add Layer button.
-- `docs/ui.adoc` (reference): "Menus" gains context menus and menu buttons: what opens a context menu, that a row's menu covers the whole row, that a text field being edited keeps the system's text menu, that neither shows key equivalents, and that every item of a context menu should also be reachable elsewhere. "Builders" and "Props" gain the rows.
-- `docs/architecture-views.adoc` (explanation): "The vocabulary on the wire" gains the two elements. "Menus" gains the owners and the list's one menu. "Lists" says a wrapped row counts as the row.
-- `docs/specs.adoc` (reference): "Steps" gains the two steps and "Dumps" the two forms.
+- `docs/commands.adoc`, "Give an app commands and menus" (how-to): adds context menu and menu button steps quoting Music.
+- `docs/ui.adoc` (reference): "Menus" documents context menus, full-row click coverage, text-field editor preservation, omitted key equivalents, and HIG parity; "Builders"/"Props" add rows; `docs/search-config.tsv` adds `context_menu`, `menu_button`, and `MenuButtonProps`.
+- `docs/architecture-views.adoc`: "The vocabulary on the wire", "Menus", and "Lists" (wrapped row counting).
+- `docs/specs.adoc`: `(context-menu ...)`, `(menu-button ...)`, and dump forms.
 - Release notes: "Add `Ui.context_menu` and `Ui.menu_button`."
 
 ## Examples
 
-Music (`examples/starter`) gains both where it has stand-ins today. A queue row gets a context menu with Play and Remove from Queue, the two commands its hidden-title buttons already run (`examples/starter/src/Panels.roc:87-88`). The preset editor's Add Layer is a dropdown whose first choice is its own title (`examples/starter/src/Editor.roc:56`), and it becomes a `Ui.menu_button`. The comments on the row say that one `Ui.Command` feeds its button and its menu, and that a context menu is a second way to a command and never the only one.
+Music (`examples/starter/src/Panels.roc` and `Editor.roc`) wraps queue rows in `Ui.context_menu` (`Play`, `Remove from Queue`) sharing `Ui.Command`s with the row buttons (`cli/Bundle.roc` regenerated), and replaces the Add Layer dropdown workaround with `Ui.menu_button`. Contacts (`examples/contacts/src/main.roc`) adds a Delete Contact context menu on its `table_list` rows.
 
-Contacts (`examples/contacts`) gains a context menu on its rows with Delete Contact. Its rows are `Ui.table_list` rows, so this is the example of the list's path, and its comment says why a row's menu is declared on the row. This lands with this issue, as "Polish contacts into an address book" plans for leaf changes.
+## Acceptance Criteria
 
-Neither `README.md` gains a walkthrough. The contrived cases are in `tests/apps/menus`.
+- [ ] `platform/Ui.roc` exposes `context_menu`, `MenuButtonProps`, and `menu_button` with `##`-documented `expect`s.
+- [ ] `host/elements/ContextMenuKind.swift`, `host/elements/MenuButtonKind.swift`, `host/elements/Lists.swift`, and `host/app/Menus.swift` implement viewless `ui-context-menu` (including `NSTableView.clickedRow` delegate handling empty clicks cleanly), pull-down `NSPopUpButton` `ui-menu-button`, empty `keyEquivalent`s, and stale/recycled row action guards.
+- [ ] `models/menu_mirror.qnt` passes `quint test` and `quint run --mbt` (all owner/row invariants and witnesses); `host/tests/MenuMirrorModelTests.swift` passes under plain, ASan, and TSan builds.
+- [ ] `tests/star/menus/{correctness,perf}.roc` (`Linear` up to 2,048 rows), `(context-menu ...)`, `(menu-button ...)`, Music, Contacts, and `tests/apps/menus` specs pass.
+- [ ] `docs/ui.adoc`, `docs/commands.adoc`, `docs/architecture-views.adoc`, `docs/specs.adoc`, `docs/search-config.tsv`, and `cli/Bundle.roc` are updated; `blueprint run check` and `blueprint run docs` pass.
 
 ## References
 
-- roc-native-windows: `platform/Ui.roc:1039-1065`, `docs/ui.adoc:300-304`.
-- `NSResponder.menu`: https://developer.apple.com/documentation/appkit/nsresponder/menu
-- `NSView.menu(for:)`: https://developer.apple.com/documentation/appkit/nsview/menu(for:)
-- `NSTableView.clickedRow`, which names its use for contextual menus: https://developer.apple.com/documentation/appkit/nstableview/clickedrow
+- `roc-native-windows`: `platform/Ui.roc` (`menu_button`, `context_menu`), `docs/ui.adoc`.
+- `NSResponder.menu`, `NSView.menu(for:)`: https://developer.apple.com/documentation/appkit/nsview/menu(for:)
+- `NSTableView.clickedRow`: https://developer.apple.com/documentation/appkit/nstableview/clickedrow
 - `NSMenuDelegate`: https://developer.apple.com/documentation/appkit/nsmenudelegate
 - `NSPopUpButton.pullsDown`: https://developer.apple.com/documentation/appkit/nspopupbutton/pullsdown
-- Context menus: https://developer.apple.com/design/human-interface-guidelines/context-menus
+- Human Interface Guidelines, Context menus: https://developer.apple.com/design/human-interface-guidelines/context-menus

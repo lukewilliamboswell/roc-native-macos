@@ -31,6 +31,18 @@ Mode : [
 	Examples,
 	Growth,
 ]
+
+## Parse arguments passed to `macos.roc star`.
+parse : List(Str) -> Try(
+	{ mode : Mode, targets : List(Str) },
+	[
+		UnknownFlag(Str),
+		MissingTimeValue,
+		InvalidTimeValue(Str),
+		ConflictingModes({ first : Str, second : Str }),
+		TargetsNotAllowedForGrowth,
+	],
+)
 ```
 
 `fuzz` is removed: before 1.0 there is no alias. An app's suites live in `tests/star/`:
@@ -51,6 +63,8 @@ import logic.Lyrics
 import star.Bench
 import star.Star
 
+## Growth workloads for Music's pure logic.
+target : _
 target = Star.suite([
 	Bench.workload({
 		name: "lrc parse",
@@ -67,8 +81,9 @@ The layout is Windows' (`roc-native-windows/examples/media-player/tests/star/cor
 ## Tool work
 
 - `cli/Star.roc` replaces `cli/Fuzz.roc`. A campaign builds `tests/star/correctness.roc` with `roc build --fuzz` into `.macos/star/campaign` and runs each target with `run --seed=1 --runs=10000`; `--check` runs `check`; `--time` runs `run --time=N`. `--growth` builds `tests/star/perf.roc` with `roc build --debug` and no `--fuzz`, because coverage instrumentation distorts timings, into `.macos/star/measure`, and runs `bench --fail-on=max-growth`. A failure prints roc-star's report and the path of the saved input; `replay`, `minimize`, `retain` and `serve` are the built program's own commands, which the manual names.
-- Campaigns and benches run where roc-star does: Apple silicon Macs, Linux x64 and Windows x64. On an Intel Mac `star` runs `roc check` and `roc test` on both files and says the campaign was skipped, in one sentence.
-- The starter's six targets (`examples/starter/tests/fuzz/main.roc:31`) move to `tests/star/correctness.roc` under `Star.suite`, which replaces `Fuzz.suite`; `Fuzz.target_with`, `Fuzz.example` and `Fuzz.keep` are unchanged. `init`'s `.gitignore` ignores `/.roc-star/` (`cli/Init.roc:116-125`), and the scaffolded workflow runs `star --check` (`cli/Workflow.roc`).
+- CLI edge cases: `--time` requires a positive integer (`>= 1`; `0`, negative, non-numeric, or missing values fail with `MissingTimeValue` or `InvalidTimeValue`); conflicting mode flags (`--check` with `--growth`, `--time` with `--growth` or `--check`) fail with `ConflictingModes`; target names with `--growth` fail with `TargetsNotAllowedForGrowth`; missing `tests/star/correctness.roc` (or `perf.roc` under `--growth`) fails with a clear one-sentence error naming the expected path; unknown target names fail listing the valid targets in `MacOS.explain`.
+- Campaigns and benches run where roc-star does: Apple silicon Macs, Linux x64 and Windows x64. On an Intel Mac (`x86_64-darwin`), `star` runs `roc check` and `roc test` on both files, prints a one-sentence notice that campaigns and benches require Apple silicon, Linux x64, or Windows x64, and exits 0 if `check` and `test` pass.
+- The starter's six targets (`examples/starter/tests/fuzz/main.roc:31`) move to `tests/star/correctness.roc` under `Star.suite`, which replaces `Fuzz.suite`; `Fuzz.target_with`, `Fuzz.example` and `Fuzz.keep` are unchanged. `init`'s `.gitignore` ignores `/.roc-star/` and `/.macos/` (`cli/Init.roc:116-125`), and the scaffolded workflow runs `star --check` (`cli/Workflow.roc`).
 
 ## How a suite reaches a module
 
@@ -79,7 +94,7 @@ An example's logic is a package of its own, `examples/<name>/logic/main.roc`, th
 A platform module, such as `platform/Ui.roc`, is reached through a package root and a staged copy:
 
 - `platform/test.roc` is a `package [Audio, Engine, Files, Layout, Ui, Wire, Worker]` root, test-only, that names the same engine package as `platform/main.roc` (`platform/main.roc:26`); the `pins` stage fails when the two URLs differ. A module a new issue adds to the platform joins this list. Windows has the same file (`roc-native-windows/platform/test.roc`).
-- `blueprint run prepare-star` copies `platform/*.roc` but `main.roc` into `build/star/platform/`, and takes `Hosted.roc` from `tests/star/host/Hosted.roc`, where every hosted function crashes with "roc-star: macOS effects unavailable". `platform/Hosted.roc` is imported only by `platform/Effects.roc`, so one stub is enough today; a later module of hosted functions gets a stub beside it. Windows stages its platform the same way (`roc-native-windows/scripts/build.roc:424-441`).
+- `blueprint run prepare-star` copies `platform/*.roc` but `main.roc` into `build/star/platform/`, and takes `Hosted.roc` from `tests/star/host/Hosted.roc`, where every hosted function crashes with "roc-star: macOS effects unavailable". `platform/Hosted.roc` is imported only by `platform/Effects.roc`, so one stub is enough today; a later module of hosted functions gets a stub beside it. Windows stages its platform the same way (`roc-native-windows/scripts/build.roc:424-441`). `build/star/` is gitignored under `build/` and never committed.
 - The suite names the staged root and imports from it:
 
 ```roc
@@ -131,24 +146,36 @@ roc-star: this issue is the adoption. It adds the suites in the table above. Oth
 
 ## Tests
 
-The `star` stage is the test. `cli/Star.roc` has `expect`s for the command line, for each mode's arguments to the built program, and for the Intel sentence. The bundle's consumer test runs `star --check` on the app `init` wrote, where it runs `fuzz --check` today (`docs/contributing.adoc:213-226`).
+The `star` stage is the test. `cli/Star.roc` has top-level `expect`s (with `##` doc comments) for the command line, each mode's arguments to the built program, negative CLI cases (`--time 0`, `--time -1`, missing `--time` value, conflicting `--check --growth`, unknown flag), and the Intel notice sentence. The bundle's consumer test runs `star --check` on the app `init` wrote, where it runs `fuzz --check` today (`docs/contributing.adoc:213-226`).
 
 ## Documentation
 
-- `docs/test.adoc`: "Fuzz the logic" (`docs/apps.adoc:1069-1105` today) becomes "Check the logic with roc-star", a how-to written against Music. It walks through a failing LRC input that a campaign found and that is kept as a declared example, and the growth table for parsing a long lyrics file. It covers the `logic/` package, the two files, the four forms of the command, which systems run campaigns, where a failing input is kept and how to replay and retain it, what `max_growth` means and that a passing campaign covers only the inputs it ran. `docs/tool.adoc`, "Commands" and the project layout in `docs/get-started.adoc` (`docs/apps.adoc:71` today) change with it.
-- `docs/contributing.adoc`: a new how-to, "Check pure Roc with roc-star", after "Specs": where platform and example suites live, the staging step, how to register a suite, seeds and run counts, and how to repeat one campaign from `build/star/<name>/`. `docs/conventions.adoc`, "The check gate" lists the stage and "Blueprint tasks" the two tasks.
+Note: pre-M1 #16 chapters (`docs/apps.adoc`, `docs/contributing.adoc`) map to the post-#16 chapters (`docs/test.adoc`, `docs/tool.adoc`, `docs/get-started.adoc`, `docs/conventions.adoc`, `docs/checking.adoc`) per `plans/foundation/11-organise-the-manual.md` and `plans/README.md`.
+
+- `docs/apps.adoc` (post-#16: `docs/test.adoc`, "Fuzz the logic" -> "Check the logic with roc-star"): a how-to written against Music (`examples/starter`), walking through a failing LRC input and the lyrics growth table, covering `logic/`, `correctness.roc`/`perf.roc`, the four `star` forms, supported architectures, replay/retain, `max_growth`, and coverage scope.
+- `docs/apps.adoc` (post-#16: `docs/tool.adoc` and `docs/get-started.adoc`): update "Commands" and the project layout (`docs/apps.adoc:71`) from `fuzz` / `tests/fuzz/` to `star` / `tests/star/`.
+- `docs/contributing.adoc` (post-#16: `docs/checking.adoc` and `docs/conventions.adoc`): add "Check pure Roc with roc-star" after "Specs", add the `star` stage to "The check gate", and add `prepare-star`, `test-star`, and `bench-star` to "Blueprint tasks".
 - Release notes: "`macos.roc fuzz` is now `macos.roc star`, on roc-star 0.10.0; move `tests/fuzz/main.roc` to `tests/star/correctness.roc` and replace `Fuzz.suite` with `Star.suite`."
 
 ## Examples
 
 All nine apps, with Music (`examples/starter`) first: its six targets move in this issue and it gains a performance suite. Each other app gains `tests/star/` when its own polish issue gives it a `logic/` package with decisions worth checking. Counter (`examples/counter`) has no pure logic and keeps its `expect`s; it is not given a contrived suite.
 
-Music's suites teach through their comments: why each property was chosen, what the failing input looked like, and what to change to check a parser of the reader's own. The walkthrough is a how-to in `docs/test.adoc`, written against Music, and Music's `README.md` links to it.
+Music's suites teach through their comments: why each property was chosen, what the failing input looked like, and what to change to check a parser of the reader's own. The walkthrough is a how-to in `docs/test.adoc` (pre-#16 `docs/apps.adoc`), written against Music, and Music's `README.md` links to it.
 
-## Open questions
+## Decisions
 
-- Growth in the gate. Three `perf.roc` files at 0.75 s a case add about a minute. I'd keep them in `check` with `--fail-on=max-growth` and add `blueprint run bench-star` for the long run with CPU and allocation profiles.
-- Whether `star` should also write the SQLite suite report (`suite --db`) and open it. I'd leave that to the built program and document the two commands.
+- **Run `perf.roc` `--fail-on=max-growth` in the gate**: Run `perf.roc` with `--time=0.75 --min-time=0.2 --fail-on=max-growth` inside `check`'s `star` stage so growth regressions fail pull requests, and provide `blueprint run bench-star` for long CPU and allocation profiling runs.
+- **Leave `suite --db` SQLite reporting to the built suite binary**: Do not wrap `suite --db` in `macos.roc star`; keep the CLI focused on campaigns, checks, exploration, and growth checks, and document the built binary's `suite` command in `docs/test.adoc`.
+
+## Acceptance Criteria
+
+- [ ] `cli/Fuzz.roc` is removed and replaced by `cli/Star.roc` and `cli/Command.roc` (pure CLI parsing/explain), removing `macos.roc fuzz` completely and regenerating `cli/Bundle.roc` via `blueprint run check -- tool --update`.
+- [ ] `platform/test.roc`, `tests/star/host/Hosted.roc`, `cli/test.roc`, and `scripts/src/test.roc` expose pure modules cleanly without effect imports, and `pins!` verifies `platform/test.roc` matches `platform/main.roc`'s engine URL and `roc-star` `0.10.0` across all suites.
+- [ ] `tests/star/{spec,tool}/{correctness,perf}.roc` and `examples/starter/tests/star/{correctness,perf}.roc` implement all listed properties and `max_growth: Linear` workloads, plus `expect` bounds on `perf.roc` files.
+- [ ] `scripts/star.roc` runs `roc check`, `roc test`, `campaign run --seed=1 --runs=10000 --agent`, and `measure bench --time=0.75 --min-time=0.2 --fail-on=max-growth --agent` (falling back cleanly to `check` + `test` on Intel Macs), wired into `Blueprint.roc` (`prepare-star`, `test-star`, `bench-star`) and `check`'s `star` stage (removing `fuzz_check!` from `examples`).
+- [ ] `expect`s with `##` doc comments verify `cli/Star.roc` CLI parsing (including negative cases) and Intel fallback text, and `bundle -- --test` runs `macos.roc star --check`.
+- [ ] Documentation (pre-#16 and post-#16 chapters per `plans/README.md`) is updated; `blueprint run check -- star`, `blueprint run check -- tool`, `blueprint run check -- bundle`, and `blueprint run check` pass.
 
 ## References
 

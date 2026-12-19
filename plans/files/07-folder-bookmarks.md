@@ -3,31 +3,27 @@ title: Bookmark a folder so an app can reopen it in a later launch
 area: files
 kind: feature
 size: S
-depends_on: ["Reopen a chosen file after a relaunch with a bookmark", "Add folder handles: choose a folder, list it and open its children", "Check host state machines with Quint models in the gate", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate"]
+depends_on: ["Reopen a chosen file after a relaunch with a bookmark", "Add folder handles: choose a folder, list it and open its children", "Check host state machines with Quint models in the gate", "Validate logs of real host runs against the Quint models", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate"]
 needs_roc_signals_release: no
-touches: [platform/Files.roc, host/Bookmarks.swift, host/Folders.swift, host/Spec.swift, cli/Spec.roc, scripts/src/Spec.roc, models/bookmarks.qnt, tests/star/files, docs/ui.adoc, docs/specs.adoc, docs/architecture-services.adoc, docs/security.adoc, examples/checksum, tests/apps/files, host/tests/BookmarksModelTests.swift, docs/files.adoc]
+touches: [platform/Files.roc, platform/FileInternal.roc, host/core/BookmarkStore.swift, host/effects/Bookmarks.swift, host/effects/Folders.swift, host/effects/FileService.swift, host/effects/Effects.swift, host/core/HandleTable.swift, host/driver/Spec.swift, host/tests/BookmarksModelTests.swift, cli/Spec.roc, scripts/src/Spec.roc, models/bookmarks.qnt, tests/star/files/, examples/checksum, tests/apps/files, docs/services.adoc, docs/files.adoc, docs/specs.adoc, docs/architecture-services.adoc, docs/security.adoc, docs/conventions.adoc, docs/wire-numbers.adoc, docs/search-config.tsv]
 ---
 
-An app can remember a folder the user chose and open it again the next time it launches: the library a player scans at start, a watched downloads folder, the project an editor had open. "Reopen a chosen file after a relaunch with a bookmark" gives an app this for a single file. A folder is the case Windows has (`Folder.bookmark`, `Files.open_bookmark`), and it is the one that keeps an app from asking for the same folder on every launch. Today nothing an app can store reopens anything: a handle lasts until the app quits (`host/Files.swift:30-41`).
+An app can remember a folder the user chose and reopen it across launches—a player's music library, a watched downloads directory, or an editor's project folder. `security/07-file-bookmarks.md` adds this for individual files (`Files.open_file_bookmark`); this plan adds `Folder.bookmark` and `Files.open_bookmark` for folders, matching Windows.
 
 ## Proposed API
 
-Added to `Files.Folder`:
+Added to `Files.Folder` and `Files` in `platform/Files.roc` (backed by `platform/FileInternal.roc`):
 
 ```roc
-		## Remember this folder.
-		bookmark : Folder -> Engine.Ask(Bookmark, RememberError)
+	## Remember this folder (`Folder` method).
+	bookmark : Folder -> Engine.Ask(Bookmark, RememberError)
+
+	## Open a remembered folder. Finds folders moved or renamed on the
+	## same volume.
+	open_bookmark : Bookmark -> Engine.Ask(Folder, ReopenError)
 ```
 
-and to `Files`:
-
-```roc
-	## Open a remembered folder. A folder that was moved or renamed on
-	## the same volume is still found.
-	open_folder_bookmark : Bookmark -> Engine.Ask(Folder, ReopenError)
-```
-
-`ReopenError` gains one tag, `WrongKind`: a file's bookmark was opened as a folder, or a folder's as a file.
+`ReopenError` adds `WrongKind`: a file bookmark passed to `open_bookmark`, a folder bookmark passed to `open_file_bookmark`, or a resolved bookmark whose target on disk is no longer the expected kind.
 
 ```roc
 Engine.on_post(
@@ -40,74 +36,78 @@ Engine.on_post(
 )
 ```
 
-`Bookmark`, `RememberError`, `ReopenError` and `forget_bookmark` are the file issue's, unchanged. `Folder.bookmark` is Windows' name. The opening function is not: on Windows `Files.open_bookmark` answers a `Folder`, and here that name is taken by the file issue, where it answers a `File`. See the open question.
+`Bookmark`, `RememberError`, and `forget_bookmark` come unchanged from `security/07-file-bookmarks.md`. Using `open_bookmark` for folders and `open_file_bookmark` for files matches Windows (`Folder.bookmark` / `Files.open_bookmark`).
 
 ## Host work
 
-The store, the token and the bookmark calls are the file issue's (`host/Bookmarks.swift`). This issue adds a kind to each record and a second way in and out.
+Builds on `BookmarkStore` (`host/core/BookmarkStore.swift`) and `Bookmarks` (`host/effects/Bookmarks.swift`):
 
-- A record says whether it is a file's or a folder's. `Folder.bookmark` (Windows' kind 49) makes the bookmark data from the path the folder's descriptor has now, `fcntl(F_GETPATH)`, on `Files.queue`, and writes the record on the main thread.
-- `open_folder_bookmark` (Windows' kind 50) looks the token up on the main thread and resolves it on `Files.queue`, with `NSURLBookmarkResolutionWithoutUI` and `NSURLBookmarkResolutionWithoutMounting` so that reopening never shows a dialog or mounts a server. It opens the result with `O_DIRECTORY` and mints the folder's handle on the main thread. A record of the other kind answers `WrongKind` without resolving, and so does a resolved item that is no longer a directory.
-- The folder asks' 10 second timer applies: a reopen that outlives it answers `Unavailable`, and the late result is dropped.
-- A second bookmark of a folder the store already holds answers the token it has, as Windows' does, so a user who chooses the same library twice does not use up the 256.
+- Each record stores its kind (`.file` or `.folder`).
+- `Folder.bookmark` (`kind 49`, `Authority.grant(.files, denied: .answer([253]))`) checks that the handle is a folder (`NotWholeFile` otherwise), resolves its current path via `fcntl(fd, F_GETPATH)`, deduplicates against existing `.folder` records for the same canonical `(dev, ino)` identity (returning the existing token without consuming another of the 256 slots), enforces the 256-record cap (`TooManyBookmarks`), and creates bookmark data on `Files.queue` with `[.withSecurityScope]` (read-write, matching folder writes in `files/06`) before storing on `@MainActor`.
+- `Files.open_bookmark` (`kind 50`, `Authority.grant(.files, denied: .answer([253]))`) checks `BookmarkStore` on `@MainActor` (`UnknownBookmark` if absent, `WrongKind` immediately if the record is `.file`), reserves 1 `pageHandles` slot (`TooManyHandles` / `Refused` if full), and resolves on `Files.queue` with `[.withSecurityScope, .withoutUI, .withoutMounting]` under the 10-second folder timeout:
+  - Immediately after resolution, calls `url.startAccessingSecurityScopedResource()` (wrapping the exact resolved `URL` in a refcounted `ScopedAccess`) *before* checking `isStale` and refreshing bookmark data, so refreshing a stale bookmark under App Sandbox has active security scope.
+  - If `isStale == true`, rebuilds bookmark data with `[.withSecurityScope]` on `Files.queue` while `ScopedAccess` is active and updates `BookmarkStore` on `@MainActor` **only if** `forget_bookmark` did not remove the token while the resolve was in flight (`invForgetRevokes`); otherwise drops `ScopedAccess` (calling `stopAccessingSecurityScopedResource()`), closes any opened FD, releases the reserved slot, and answers `UnknownBookmark`.
+  - If the resolved target is not a directory (`open(..., O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)` fails with `ENOTDIR`/`ELOOP`), drops `ScopedAccess` (`stopAccessingSecurityScopedResource()`), releases the slot, and answers `WrongKind`.
+  - If the 10-second timeout fires (`Unavailable`) or `CANCEL` arrives, releases the reserved slot and ensures any late resolve drops `ScopedAccess` (`stopAccessingSecurityScopedResource()`) and closes its FD cleanly.
+  - Retains the refcounted `ScopedAccess` on the reopened `Folder`'s `HeldDescriptor` and shares it across every child `FileEntry` and subfolder opened under it, balancing `stopAccessingSecurityScopedResource()` on every error, cancel, forget, and final-release path so access ends only once the folder and every child handle opened from it are gone.
 
-No symbol is new.
-
-A sandboxed app is where a folder bookmark matters most, since a path is no use to it. The record is made with the security scope, as the file issue describes, and Apple documents that access to a chosen folder covers what is inside it. The host starts access when it reopens the folder and gives it up when the folder's handle and every child handle opened under it have gone; "Let an app opt in to the App Sandbox" owns that rule, and this issue adds the folder's children to the holders it counts.
+No new symbol joins `host/interfaces.json`.
 
 ## Modelling
 
-Quint. `models/bookmarks.qnt` is written by "Reopen a chosen file after a relaunch with a bookmark", the security area's issue. This issue extends it.
+Quint. Extends `models/bookmarks.qnt` from `security/07-file-bookmarks.md`:
 
-- State added: each record's kind, and for a reopened folder the child handles opened under it.
-- Actions added: `folderBookmark`, `openFolderBookmark`, `openChild`, and for other programs `moveFolder` and `replaceFolderWithFile`, named as that issue names `moveFile` and `deleteFile`.
-- Invariants added: `invBookmarkKindKept` (a file's record never answers a folder handle, and the reverse); `invReopenedFolderScoped` (a child opened under a reopened folder lies inside the folder the user chose, wherever it has moved); and `invBookmarkOpensItsFile` now reads "its file or folder".
-- Witness runs to keep: `folderBookmarkRelaunchReopenTest`, `movedFolderReopensTest`, `wrongKindTest`, `sameFolderTwiceOneRecordTest`, and for `finishOnFileQueue` the pair `folderReplacedByFileTest` (with `replaceFolderWithFile` written out) and `notADirectoryFoundTest` (the finding alone), which end in one state.
-- `host/tests/BookmarksModelTests.swift` gains the new actions in its replay, restates these witness runs and extends its walk, with temporary directories.
+- State added: each record's kind (`.file | .folder`), and child handles opened under a reopened folder.
+- Actions added: `folderBookmark`, `openFolderBookmark`, `openChild`, plus `moveFolder` and `replaceFolderWithFile`.
+- Invariants added: `invBookmarkKindKept` (file and folder bookmarks never cross kinds), `invReopenedFolderScoped`, and `invBookmarkOpensItsFile` updated for files and folders.
+- Witnesses: `folderBookmarkRelaunchReopenTest`, `movedFolderReopensTest`, `wrongKindTest`, `sameFolderTwiceOneRecordTest`, plus `folderReplacedByFileTest` / `notADirectoryFoundTest`.
+- `host/tests/BookmarksModelTests.swift` replays traces and witnesses against `BookmarkStore` and `Folders` in temp directories.
 
-The model is validated from captures, since making and resolving a bookmark run on the file queue (`host/Files.swift:219`). `folderBookmark` and `openFolderBookmark` are recorded on the main thread when asked. The crossing is the pair that issue defines: `finishOnFileQueue`, recorded on the file queue with the outcome, and `deliverAnswer`, recorded on the main thread when the hop runs. `openChild` is recorded on the main thread.
-
-No capture holds another program's action. `finishOnFileQueue` is the action that looks, and to that issue's findings (made, found, stale, gone, not mounted) this one adds `notADirectory`, which `replaceFolderWithFile` causes. `moveFolder` causes `found` or `stale`, whichever the system reports, and the host cannot tell a folder that moved from one that stayed when the system does not say stale, so the model merges those. `notADirectory` answers `WrongKind`, as a record of the other kind does. That second case is answered on the main thread with no `finishOnFileQueue` at all, so a capture already tells the two apart and no finer finding is needed.
-
-The record bound and the handle limit stay constants, and `restore` and `matches` gain the record kinds. Captures come from the recent-folder specs of Checksum (`examples/checksum`).
+Capture validation: `@MainActor` records `folderBookmark`, `openFolderBookmark`, and `openChild`. `Files.queue` records `finishOnFileQueue` (adding `NotADirectory` beside `Made | Found | Stale | Gone | NotMounted`) before hopping to `deliverAnswer`. Captures come from `examples/checksum` recent-folder specs.
 
 roc-star. The `files` family gains:
 
-- `tests/star/files/correctness.roc`, target `folder-bookmark-wire`: both requests read back to their operands, and the reopen answer's decoder is total and answers `WrongKind` for its code and for no other.
-- `tests/star/files/perf.roc`: no workload. The requests are a token and a handle, of fixed size.
-- `examples/checksum/tests/star/correctness.roc` gains a property over the recent list in `logic/`: adding a folder already listed moves it to the top and never grows the list past ten.
+- `tests/star/files/correctness.roc`, target `folder-bookmark-wire`: round-trips both requests and verifies total decoding including `WrongKind`.
+- `examples/checksum/tests/star/correctness.roc`: adding an already-listed recent folder moves it to the top and keeps at most 10 entries.
 
 ## Tests
 
-A spec run uses no system bookmark, as in the file issue: records are kept in memory. This issue adds a step that seeds a folder's record before mount, `(bookmark "bm-…01" "tests/fixtures/release")`, beside `(local-storage "recent" "bm-…01")`.
+Spec runs store bookmark records in memory (`(bookmark "bm-…01" "tests/fixtures/release")` paired with `(local-storage "recent" "bm-…01")` in `cli/Spec.roc`, `scripts/src/Spec.roc`, and `host/driver/Spec.swift`).
 
-Checksum's specs cover a recent folder opened at launch and verified, a recent folder that has since been deleted (shown as missing, then removed), and a folder bookmarked and reopened across a `(reload)`. A folder's token given to `open_bookmark` (`WrongKind`) is a spec of the fixture `tests/apps/files`.
+Checksum specs cover reopening a recent folder at launch, handling a deleted folder (`FileGone` + Remove button), and bookmarking + reopening across `(reload)`. `tests/apps/files` tests `WrongKind` (passing a folder bookmark to `open_file_bookmark` and a file bookmark to `open_bookmark`), timeout cleanup, and deduplication when bookmarking the same folder twice.
 
 ## Documentation
 
-`docs/files.adoc`, "Work with files and folders", is the how-to chapter.
-
-- `docs/ui.adoc`, "Effects", the bookmarks entry the file issue adds (reference): folders, `WrongKind`, and that one folder has one bookmark.
-- `docs/files.adoc`, "Reopen a folder the next time the app launches" (how-to): storing the token, reopening at boot and handling a folder that is gone, taken from Checksum's recent list.
-- `docs/specs.adoc`, the spec steps (reference): the `bookmark` step.
-- `docs/architecture-services.adoc`, "Folders" (explanation): the record's kind and the two service kinds.
-- `docs/security.adoc` (explanation): a folder's bookmark covers what is inside the folder, so an app that stores one keeps that reach across launches until it forgets it.
-- Release notes: "`Folder.bookmark` and `Files.open_folder_bookmark` reopen a chosen folder in a later launch."
+- `docs/services.adoc` ("Files", reference): document `Folder.bookmark`, `Files.open_bookmark`, `WrongKind`, and deduplication per folder.
+- `docs/files.adoc` ("Reopen a folder the next time the app launches", how-to): store tokens, reopen at boot, and handle `FileGone` using Checksum's recent list.
+- `docs/specs.adoc` (reference): document `(bookmark …)`.
+- `docs/architecture-services.adoc` ("Folders", explanation): document record kinds and kinds `49` and `50`.
+- `docs/security.adoc` (explanation): note that a folder bookmark persists access to the folder's subtree across launches until revoked with `forget_bookmark`.
+- `docs/conventions.adoc` ("The models", reference): update `models/bookmarks.qnt`.
+- `docs/wire-numbers.adoc`: confirm kinds `49` and `50`.
+- `docs/search-config.tsv`: add `open_bookmark`, `WrongKind`.
+- Release notes: "`Folder.bookmark` and `Files.open_bookmark` reopen a chosen folder in a later launch."
 
 ## Examples
 
-Checksum (`examples/checksum`) gains a Recent list of the folders it has verified. Choosing one opens and verifies it again with no panel, which is how someone checks a downloads folder every week. A folder that has since been deleted is shown as missing, with a Remove button that forgets its bookmark. Music (`examples/starter`) shows the single-file case, its queue reopened at launch, under the security area's issue.
+Checksum (`examples/checksum`) maintains a bounded Recent list (10 folders max) in local storage, reopening them at launch and letting users remove `FileGone` entries with `forget_bookmark`. Pure recent-list ordering lives in `logic/`.
 
-The new code stores each token in local storage, reopens the list at boot and handles `FileGone` for one entry without losing the rest. Its comments say what a token is and is not (it carries no path and means nothing to another app) and when to call `forget_bookmark`. The list's order and its bound of ten are pure logic in `logic/`.
+## Decisions
 
-## Open questions
+- **Assign `Files.open_bookmark` to folders and `Files.open_file_bookmark` to files**: Match Windows' `Files.open_bookmark` signature (which returns `Folder`) so Roc code ported from Windows compiles unchanged, consistent with `security/07-file-bookmarks.md`.
+- **Create read-write security-scoped folder bookmarks and start access before stale refresh**: Always create folder bookmarks with `[.withSecurityScope]` (never `.securityScopeAllowOnlyReadAccess`) so reopened folders support `files/06` writes, resolve with `[.withSecurityScope, .withoutUI, .withoutMounting]`, call `startAccessingSecurityScopedResource()` before refreshing stale bookmark data, and share the refcounted `ScopedAccess` with every opened child `FileEntry`.
 
-- Which function gets the name `open_bookmark`. Windows gives it to folders. The file issue gives it to files and this draft follows with `open_folder_bookmark`. I recommend Windows' way round, `open_bookmark` for a folder and `open_file_bookmark` for a file, so that Roc ported from Windows compiles unchanged; that renames one function in the file issue.
+## Acceptance Criteria
+
+- [ ] `Folder.bookmark`, `Files.open_bookmark`, and `ReopenError` (`WrongKind`) are exposed over `SERVICE_FX` kinds `49` and `50` with `Authority.grant(.files, denied: .answer([253]))`.
+- [ ] `host/effects/Bookmarks.swift` and `host/effects/Folders.swift` create folder bookmarks with `[.withSecurityScope]`, resolve with `[.withSecurityScope, .withoutUI, .withoutMounting]`, call `startAccessingSecurityScopedResource()` before checking `isStale` and refreshing bookmark data, enforce `.file`/`.folder` kind separation (`WrongKind`), deduplicate canonical folders, clean up on 10 s timeout/error/cancel/`forget_bookmark`, and retain refcounted `ScopedAccess` shared across the reopened `Folder` and its opened child `FileEntry` handles.
+- [ ] `models/bookmarks.qnt` (`invBookmarkKindKept`, `invReopenedFolderScoped`), `host/tests/BookmarksModelTests.swift` (plain/ASan/TSan), capture validation, and `tests/star/files/correctness.roc` + `examples/checksum/tests/star/correctness.roc` pass.
+- [ ] `(bookmark …)` specs in `examples/checksum` and `tests/apps/files` pass; `blueprint run check` and `blueprint run docs` pass.
 
 ## References
 
-- "Reopen a chosen file after a relaunch with a bookmark", for the store, the token and the sandbox's entitlement.
-- Windows: `platform/FilesInternal.roc` (`Folder.bookmark`, `open_bookmark`, kinds 49 and 50), `host/src/effects/bookmarks.rs` (one token a path), `roc-native-windows/models/file_capabilities.qnt` (`invBookmarkAuthorityBounded`, `bookmarkSaveAndReopenTest`).
+- `plans/security/07-file-bookmarks.md` (store, token format, sandbox entitlement, `open_file_bookmark`).
+- Windows precedent: `platform/FilesInternal.roc` (`Folder.bookmark`, `open_bookmark`, kinds `49, 50`), `host/src/effects/bookmarks.rs`, `roc-native-windows/models/file_capabilities.qnt`.
 - https://developer.apple.com/documentation/foundation/nsurl/bookmarkdata(options:includingresourcevaluesforkeys:relativeto:)
 - https://developer.apple.com/documentation/foundation/nsurl/bookmarkresolutionoptions
 - https://developer.apple.com/documentation/security/accessing-files-from-the-macos-app-sandbox

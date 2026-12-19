@@ -5,7 +5,7 @@ kind: tooling
 size: M
 depends_on: ["Record ticks and turns to a SQLite capture with ROC_HOST_OBSERVE", "Check pure Roc with roc-star correctness and performance suites"]
 needs_roc_signals_release: no
-touches: [observatory/queries/ (new), tests/star/observe/ (new), cli/MacOS.roc, cli/Observe.roc (new), cli/Queries.roc (new, generated), scripts/check_all.roc, scripts/src/Release.roc, host/ObserveSummary.swift, docs/observatory.adoc, docs/contributing.adoc, AGENTS.md, docs/captures.adoc, docs/tool.adoc, docs/conventions.adoc]
+touches: [observatory/queries/ (new), tests/star/observe/ (new), cli/Command.roc, cli/MacOS.roc, cli/Observe.roc (new), cli/Queries.roc (new, generated), scripts/check_all.roc, scripts/src/Release.roc, host/observe/ObserveSummary.swift, docs/observatory.adoc, AGENTS.md, docs/captures.adoc, docs/tool.adoc, docs/conventions.adoc]
 ---
 
 An author answers the usual questions about a capture with one command:
@@ -28,16 +28,66 @@ roc macos.roc observe --list              # the queries and what each answers
 ```
 
 ```roc
-## A query of the pack, by the name its file has.
-Query : [Health, Summary, SlowTicks, Turns, Syncs, Effects, Workers, Allocations, Transitions]
+Observe := [].{
+	## A query of the pack, by the name its file has.
+	Query : [Health, Summary, SlowTicks, Turns, Syncs, Effects, Workers, Allocations, Transitions]
 
-## What `observe` reads from a capture.
-Reading : [Overview, One(Query), Compare({ other : Str }), Around({ seq : U64 }), ListQueries]
+	## What `observe` reads from a capture.
+	Reading : [Overview, One(Query), Compare({ other : Str }), Around({ seq : U64 }), ListQueries]
+
+	## A parsed `observe` invocation, ready to run.
+	Request : { capture : Str, reading : Reading }
+
+	Error : [
+		MissingCapture,
+		CaptureNotFound(Str),
+		CaptureIsDirectory(Str),
+		CompareTargetNotFound(Str),
+		UnknownQuery(Str),
+		InvalidSeq(Str),
+		UnexpectedArguments(List(Str)),
+		SqliteMissing,
+		QueryFailed({ query : Str, exit_code : I32, stderr : Str }),
+	]
+
+	## Parse CLI arguments after `observe`.
+	parse : List(Str) -> Try([ListOnly, Inspect(Request)], Error)
+
+	## Build the `sqlite3` CLI argument vector for `reading`.
+	sqlite_args : { capture : Str, query_file : Str, reading : Reading } -> List(Str)
+
+	## Materialize `.macos/observatory/queries/` and execute `reading` via `sqlite3`.
+	run! : [ListOnly, Inspect(Request)] => Try({}, Error)
+}
+```
+
+`cli/Queries.roc` is generated from `observatory/queries/` with:
+
+```roc
+Queries := [].{
+	Entry : { name : Str, filename : Str, sql : Str }
+	all : List(Entry)
+}
 ```
 
 `Query` gains a tag when a later issue adds a file (`InputLatency`,
-`Resources`, `SpecSteps`, `Frames`). `compare` reads two captures and
-`--seq` takes a number, so each is its own case of `Reading`.
+`Resources`, `SpecSteps`, `Frames`). `Compare` takes a record `{ other : Str }`
+so two paths never sit positionally adjacent, and `Around` takes `{ seq : U64 }`
+(`seq >= 1`; `0`, negative numbers, and non-digits fail with `InvalidSeq`).
+
+Edge cases handled before invoking `sqlite3`:
+- Missing capture argument -> `MissingCapture`; nonexistent path ->
+  `CaptureNotFound(path)` (or `CompareTargetNotFound(other)`); directory path ->
+  `CaptureIsDirectory(path)`.
+- A path starting with `-` is prefixed with `./` (when relative) so `sqlite3`
+  never treats a filename as an option flag.
+- In `Compare`, `other` is escaped for SQLite string literals by doubling
+  single quotes (`other.replace_each("'", "''")`) inside `-cmd "ATTACH '...' AS other"`.
+- A corrupted file or non-capture SQLite DB causes `sqlite3` to fail with a
+  non-zero exit code, surfaced as `QueryFailed` with `sqlite3`'s stderr
+  sentence.
+- `Command.Command` (`cli/Command.roc`) adds `Observe` and `Command.explain`
+  renders every `Observe.Error` variant in one sentence.
 
 ## Host work
 
@@ -78,9 +128,9 @@ The tool embeds the pack. `cli/Queries.roc` is generated from
 stale, so an author needs no checkout and no copied files. `observe` writes
 the pack to `.macos/observatory/queries/`, where an author can edit a copy,
 and runs `sqlite3 -readonly -header -column CAPTURE ".read FILE"`. `compare`
-adds `-cmd "ATTACH 'OTHER' AS other"`. The tool finds `sqlite3` on `PATH`,
-on any system. When it is missing, `MacOS.explain` says so in one sentence
-and names the files it wrote, which any SQLite reads.
+adds `-cmd "ATTACH 'OTHER' AS other"` (with single quotes doubled). The tool
+finds `sqlite3` on `PATH`, on any system. When it is missing, `Command.explain`
+says so in one sentence and names the files it wrote, which any SQLite reads.
 
 `observe` works on Linux and Windows too, since it only writes files and
 runs `sqlite3`. It never starts the app.
@@ -137,15 +187,19 @@ skips.
 Contacts (`examples/contacts`) is the subject of the how-tos. No app's
 code changes, and nothing is added to a README.
 
-## Open questions
+## Decisions
 
-- Embed the pack in the tool, or scaffold the SQL files into every app with
-  `init`? Recommendation: embed. `init` writes every tracked file of
-  `examples/starter`, and a dozen SQL files there would be copied into every
-  app and go stale with the next release.
-- Should the ported files stay byte-identical to the Windows ones where they
-  can, with a check that compares them? Recommendation: no check yet. Port
-  them once, and decide when sharing between the platforms is decided.
+- **Embed the pack in `cli/Queries.roc`**: Embed the SQL files in the tool via `cli/Queries.roc` (generated alongside `cli/Bundle.roc`) rather than scaffolding them into every app with `init`, so existing apps receive new queries automatically when updating the tool.
+- **Independent ported query files**: Port the Windows SQL files once without enforcing byte-for-byte identity against `roc-native-windows`, allowing macOS-specific columns (`pressure`, `transitions`) while preserving shared result schemas (`evidence_status`, `evidence_reason`).
+
+## Acceptance Criteria
+
+- [ ] `observatory/queries/` contains `health.sql`, `summary.sql`, `slow_ticks.sql`, `turns.sql`, `syncs.sql`, `effects.sql`, `workers.sql`, `allocations.sql`, `compare.sql`, `transitions.sql`, and `transition_at.sql`, each returning `evidence_status` and `evidence_reason` and passing under `dqs_dml off` / `dqs_ddl off`.
+- [ ] `scripts/src/Release.roc` generates `cli/Queries.roc`, and `blueprint run check -- tool` fails when `cli/Queries.roc` is out of date.
+- [ ] `cli/Observe.roc` and `cli/Command.roc` parse and explain all `observe` forms, reject missing/directory/invalid-`--seq`/unknown-query inputs with one-sentence `Command.explain` messages, escape single quotes in `ATTACH`, and guard paths starting with `-`.
+- [ ] `tests/star/observe/correctness.roc` and `tests/star/observe/perf.roc` (`max_growth: Linear`) pass under `blueprint run check -- star`.
+- [ ] `expect` tests in `cli/Observe.roc` pass, and the `examples` stage runs every query in the pack against Counter's capture with `-cmd ".dbconfig dqs_dml off"` and `-cmd ".dbconfig dqs_ddl off"`, asserting zero SQL errors and presence of `evidence_status`.
+- [ ] `docs/observatory.adoc`, `docs/captures.adoc`, `docs/tool.adoc`, `docs/conventions.adoc`, and `AGENTS.md` are updated and pass `blueprint run check -- manual` and `blueprint run docs`.
 
 ## References
 
@@ -153,8 +207,8 @@ code changes, and nothing is added to a README.
   ("Read a capture with the query pack", "Compare startup and interactive
   work").
 - This repository: `cli/Bundle.roc` and its generator
-  (`scripts/src/Release.roc`, written by `scripts/check_all.roc:186-198`),
-  `cli/MacOS.roc` (`explain`).
+  (`scripts/src/Release.roc`, `scripts/check_all.roc`),
+  `cli/Command.roc` (`explain`), `cli/MacOS.roc`.
 - https://www.sqlite.org/cli.html
 - https://www.sqlite.org/quirks.html ("Double-quoted String Literals Are
   Accepted": off by default in the `sqlite3` program since 3.41.0)

@@ -3,12 +3,12 @@ title: Let an app answer Undo, Copy and other Edit commands outside text
 area: menus
 kind: feature
 size: M
-depends_on: ["Give every app the standard App, File, Edit, View, Window and Help menus", "Declare an app's commands and menus with Ui.menu_bar", "Polish todos into a to-do list a person would keep", "Check host state machines with Quint models in the gate", "Check pure Roc with roc-star correctness and performance suites"]
+depends_on: ["Give every app the standard App, File, Edit, View, Window and Help menus", "Declare an app's commands and menus with Ui.menu_bar", "Give each element kind one file for its view, attributes and events", "Open several windows over one store with Ui.windows", "Polish todos into a to-do list a person would keep", "Check host state machines with Quint models in the gate", "Check pure Roc with roc-star correctness and performance suites"]
 needs_roc_signals_release: no
-touches: [platform/Ui.roc, host/Menus.swift, host/Hover.swift, host/Views.swift, host/Spec.swift, cli/Spec.roc, scripts/src/Spec.roc, models/edit_commands.qnt (new), models/key_dispatch.qnt, host/tests/EditCommandsModelTests.swift (new), tests/star/menus/, tests/apps/menus, examples/todos, docs/ui.adoc, docs/commands.adoc, docs/architecture-views.adoc, docs/specs.adoc, models/README.md]
+touches: [platform/Ui.roc, platform/UiWords.roc, host/app/Menus.swift, host/elements/EditCommandKind.swift (new), host/window/Hover.swift, host/window/WindowHost.swift, host/driver/Spec.swift, cli/Spec.roc, scripts/src/Spec.roc, models/edit_commands.qnt (new), models/key_dispatch.qnt, host/tests/EditCommandsModelTests.swift (new), tests/star/menus/, tests/apps/menus/, examples/todos/, docs/ui.adoc, docs/commands.adoc, docs/architecture-views.adoc, docs/specs.adoc, docs/conventions.adoc, docs/search-config.tsv, models/README.md]
 ---
 
-An app says what Undo, Redo, Cut, Copy, Paste, Delete and Select All do when no text is being edited: Delete removes the selected row, Undo takes back the last move, Copy puts the selection on the pasteboard. The standard menu items and their keys run the app's handler, and text fields keep their own behaviour. Today the host has no Edit menu (`host/App.swift:130-139`). After "Give every app the standard App, File, Edit, View, Window and Help menus" its items reach only AppKit's text views, so with a list row selected Command-C and Edit > Delete are greyed out, and an app's one alternative is a second item with a different key.
+An app defines what Undo, Redo, Cut, Copy, Paste, Delete, and Select All do when no text field or text area is being edited: Delete removes the selected row, Undo reverts the last edit, Copy places the selection on the pasteboard. The standard Edit menu items and their shortcuts call the app's handler, while active text controls keep AppKit's built-in text editing.
 
 ## Proposed API
 
@@ -16,8 +16,8 @@ An app says what Undo, Redo, Cut, Copy, Paste, Delete and Select All do when no 
 ## A standard command of the Edit menu.
 EditCommand : [Undo, Redo, Cut, Copy, Paste, Delete, SelectAll]
 
-## The Edit item's title: the system's, or the app's own, such as
-## "Undo Move".
+## The Edit menu item's title: AppKit's default (`"Undo"`, `"Redo"`, ...),
+## or custom text such as `"Undo Move"`.
 EditTitle(ctx) : [StandardTitle, Titled(Signal(ctx, Str))]
 
 ## What the app does for an Edit command while no text is being edited.
@@ -27,10 +27,14 @@ EditCommandProps(ctx) := {
 	title : EditTitle(ctx) ?? StandardTitle,
 }
 
-## Answer `command` for the window: its menu item and key run `on_run`
-## whenever the focused view does not answer the command itself. A text
-## field or text area being edited always answers first. It has no view;
-## the most recently mounted answer for a command wins.
+## Pure word codecs shared with `Ui.edit_command` and `tests/star/menus/`.
+encode_edit_command : EditCommand -> Str
+decode_edit_command : Str -> Try(EditCommand, [UnknownEditCommand(Str)])
+
+## Answer `command` for the enclosing window: its menu item and key run `on_run`
+## whenever the focused view does not handle the command itself. An active
+## text field or text area always handles Edit commands first. It has no view;
+## the most recently mounted answer for a command in that window wins.
 edit_command : EditCommand, EditCommandProps(ctx) -> Elem(ctx)
 ```
 
@@ -42,70 +46,80 @@ Ui.vstack({}, [
 ])
 ```
 
-roc-native-windows has nothing like this, because Windows has no shared Edit menu. Its nearest feature is `Ui.copy_button`, which claims Ctrl+Shift+C for one button a window (`platform/Ui.roc:1110-1121`, `docs/releases/0.5.0.adoc:262-266`). On macOS the Edit menu's items are sent down the responder chain, and this lets the app be the last responder in it.
+On macOS, Edit items dispatch down the responder chain rather than through an in-window button (`Ui.copy_button` in `roc-native-windows`).
 
 ## Host work
 
-`ui-edit-command` has no view, like `ui-shortcut` (`host/Views.swift:262-265`), with the attributes `command`, `enabled` and `title` and a `select` listener. The host keeps the mounted ones in mount order, as it keeps document key handlers (`host/Host.swift:55-56`, `host/Host.swift:353`).
+`ui-edit-command` registers as a viewless `ElementKind` (`host/elements/EditCommandKind.swift`, `make` returns `nil`) with attributes `command`, `enabled`, and optional `title`, plus a `select` listener. `Host` tracks mounted `ui-edit-command` nodes per enclosing `WindowHost` in mount order (matching `documentKeys` in `host/window/Keys.swift`; mounting outside a window or with an unknown `command` stops with `fatal`).
 
-The window's content view (`ContentView`, `host/Hover.swift:19`) implements the seven actions: `undo:`, `redo:`, `cut:`, `copy:`, `paste:`, `delete:` and `selectAll:`. The standard items have no target, so AppKit starts at the first responder and walks up its superviews. A field editor or text view that is being edited answers first and the content view is never asked. Otherwise the walk reaches the content view, which is an ancestor of every view in the content and comes before the window, so the app's Undo is asked before the window's own undo manager.
+`HostWindow` (`host/window/WindowHost.swift`) implements the seven `@MainActor` selectors (`undo:`, `redo:`, `cut:`, `copy:`, `paste:`, `delete:`, `selectAll:`) and `NSMenuItemValidation` (`validateMenuItem(_:)`), rather than `ContentView`:
 
-Each action sends the `select` event of the newest `ui-edit-command` for that command, through `dispatch` (`host/Host.swift:187-203`), as one engine turn on the main thread. The content view adopts `NSMenuItemValidation`: `validateMenuItem(_:)` answers that element's `enabled` attribute, sets the item's title when the app gave one, and answers false for a command no element answers, so the item is greyed out as it is today. The key equivalents need no extra work, since AppKit validates and sends the same action for Command-C as for the menu item. An engine turn can run between a validation and the action, so each action checks again that its answer is mounted and enabled, and sends nothing when it is not.
+- Responder chain order and `firstResponder === window`: standard Edit menu items have `target = nil`, so AppKit starts at `firstResponder` and walks up toward `HostWindow`. When no control is focused (`firstResponder === window`, e.g., at launch, after clicking empty space, or after removing a focused control), AppKit walks from `window` directly to `window.delegate` and `NSApp`, skipping `contentView` completely (which would leave Edit items greyed out if the actions lived on `ContentView`). Placing the seven selectors and `validateMenuItem(_:)` on `HostWindow` keeps Edit items enabled both when a non-text control has focus and when `firstResponder === window`, while a focused field editor or `NSTextView` still sits ahead of `HostWindow` and answers first (`invTextAnswersFirst`).
+- Unified `paste:` and `validateMenuItem(_:)` with `files/10-paste-files.md`: `HostWindow` owns a single `paste(_:)` action and single `validateMenuItem(_:)` covering both `Ui.edit_command(Paste, ...)` and `Ui.paste_files(...)` (replacing any separate `ContentView` / `validateUserInterfaceItem(_:)` override in `files/10-paste-files.md`) with deterministic precedence once no text editor is focused:
+  1. If the `WindowHost` has an attached sheet or alert, return `false` and restore the item's title to `"Paste"`.
+  2. If the `WindowHost` has a mounted `ui-paste-files` node (permitted by `Grants.files` once `security/02` lands) and `NSPasteboard.general.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])` is true, enable Edit > Paste (resetting any custom title to `"Paste"`) and deliver regular files via `PasteFilesKind` / `Host.deliverFiles(_:type: "paste", at:)` on `paste(_:)`.
+  3. Otherwise, consult the newest mounted `ui-edit-command(Paste)` node on that `WindowHost`, applying its `enabled` flag and `StandardTitle`/`Titled` text and dispatching `select` on `paste(_:)`.
+  4. Otherwise, return `false` and restore `"Paste"`.
+- Per-window resolution and title reset: for `undo:`, `redo:`, `cut:`, `copy:`, `delete:`, `selectAll:` (and `paste:` in step 3 above), `HostWindow` asks its `WindowHost` for the newest mounted `ui-edit-command` matching that selector's `EditCommand`. `validateMenuItem(_:)` returns `false` if no answer is mounted, if `enabled == "false"`, or if the `WindowHost` has an attached sheet/alert (`invNoAnswerMeansGreyed`). When `StandardTitle` is active (no `title` attribute) or no answer is mounted, `validateMenuItem(_:)` restores the item's standard English title (`"Undo"`, `"Redo"`, `"Cut"`, `"Copy"`, `"Paste"`, `"Delete"`, `"Select All"`) so a custom title like `"Undo Remove To-Do"` never sticks across windows or state changes.
+- Action-time re-check: because a main-actor `TurnQueue` turn can fire between validation and action execution, each selector re-checks that the winning `ui-edit-command` (or `ui-paste-files`) node is still mounted, enabled, and not blocked by a sheet before calling `Host.send` / `Host.deliverFiles` (`invNoEventWhileDisabled`).
 
-A handler that copies or pastes needs the pasteboard, which is "Copy text, HTML, images and files to the pasteboard" and "Read the pasteboard and watch it for changes". Delete, Select All, Undo and Redo need nothing else.
-
-No catalog change is expected: the actions are selectors and the classes are linked already.
+No new symbols join `host/interfaces.json`.
 
 ## Modelling
 
-Quint: `models/edit_commands.qnt` models who answers an Edit command, replay only: every transition is on the main thread. It depends on "Check host state machines with Quint models in the gate". AppKit validates an item at one moment and performs it at another, and an engine turn can run between the two.
+Quint: `models/edit_commands.qnt` (`module edit_commands_rules` with `const` bounds and `module edit_commands`, replay only on `@MainActor`) models responder-chain dispatch against turns running between validation and action.
 
-- State: the mounted `ui-edit-command` nodes in mount order, each with its command and `enabled`; whether text is being edited; whether a sheet is attached; what the last validation answered for each command; and the events sent.
-- Actions, named as the host's: `mountAnswer`, `forget`, `setAnswerAttr`, `beginEditing`, `endEditing`, `validateMenuItem`, `perform` (AppKit sends one of the seven actions), `press` (the spec step), and `retire`.
-- Invariants. `invTextAnswersFirst`: while text is being edited the app's answer is never sent for any of the seven. `invNewestAnswers`: an event goes to the newest mounted answer for its command and to no other. `invNoEventWhileDisabled`: `perform` sends nothing when that answer is disabled or gone at the time it runs, whatever the last validation said. `invNoAnswerMeansGreyed`: a command with no mounted answer validates false outside text. `invNothingAfterRetire`.
-- Witnesses: `undoInATextFieldStaysInTheTextTest`; `newerAnswerShadowsThenRestoresTest`; `answerRemovedBetweenValidateAndPerformTest`; `pressReachesTheAnswerTest`.
-- Host test: `host/tests/EditCommandsModelTests.swift` replays the model's traces, restates each witness as a case of the same name, and runs a seeded walk, with a content view and a text view in a window that is never shown, sending each action up the responder chain from the first responder.
+- State: mounted `ui-edit-command` nodes per window in mount order (`command`, `enabled`), `inText` flag, `hasSheet` flag, last validated state per command, and sent events.
+- Actions (`step = any { nondet ... }` for `--mbt`, no `lastAction` var): `mountAnswer`, `forget`, `setAnswerAttr`, `beginEditing`, `endEditing`, `validateMenuItem`, `perform`, `press`, `retire`.
+- Invariants (`allInvariants`): `invTextAnswersFirst`, `invNewestAnswers`, `invNoEventWhileDisabled`, `invNoAnswerMeansGreyed`, `invNothingAfterRetire`.
+- Witnesses: `undoInATextFieldStaysInTheTextTest`, `newerAnswerShadowsThenRestoresTest`, `answerRemovedBetweenValidateAndPerformTest`, `pressReachesTheAnswerTest`.
+- Host test: `host/tests/EditCommandsModelTests.swift` replays generated traces and all four witnesses by sending selectors up the responder chain of an unshown `HostWindow` across all three first-responder states (`firstResponder === window`, a non-text control, and a focused `NSTextView`), and verifies unified `paste:` / `validateMenuItem(_:)` precedence between a focused text editor, `ui-paste-files` (with and without file URLs on the pasteboard), and `ui-edit-command(Paste)`.
 
-This issue also extends `models/key_dispatch.qnt`: a standard Edit item with a mounted answer counts as an app item for `press`, and `invPressSkipsSystemItems` holds for the rest.
+Also extends `models/key_dispatch.qnt`: an Edit item with a mounted answer counts as an app item for `press`, while `invPressSkipsSystemItems` continues holding for unanswered standard items.
 
-roc-star: this issue extends the `menus` family and To-Do's suites, which "Polish todos into a to-do list a person would keep" starts over `logic/Todos.roc`.
+roc-star: extends `tests/star/menus/` and `examples/todos/tests/star/`:
 
-- `tests/star/menus/correctness.roc` gains an `edit commands` target. Each of the seven `EditCommand` tags renders a distinct `command` word. `StandardTitle` renders no `title`, and `Titled(signal)` renders the signal's text for any text.
-- Performance in the family: no workload. At most seven answers matter at a time, so there is no size to grow.
-- `examples/todos/tests/star/correctness.roc` gains a `history` target once the undo history joins `logic/Todos.roc`. For any sequence of add, toggle, remove, undo and redo: undo after a change gives back exactly the list before it; redo after undo gives the list after it; ids stay unique; the Undo title names the last change; and Undo is enabled exactly when there is something to undo.
-- `examples/todos/tests/star/perf.roc` gains a workload: a removal and its undo are `Linear` in the to-dos, over 64, 128, 256, 512, 1,024 and 2,048.
+- `tests/star/menus/correctness.roc` (`edit commands` target): verifies `decode_edit_command(encode_edit_command(c)) == Ok(c)` for all 7 commands, rejects unknown command strings with `Err`, and verifies `StandardTitle` emits no `title` while `Titled(sig)` emits the signal text.
+- `examples/todos/tests/star/correctness.roc` (`history` target over `examples/todos/logic/Todos.roc`): for generated sequences of add, toggle, remove, undo, and redo, verifies undo/redo list restoration, unique IDs, Undo title naming the last mutation, and enabled parity with non-empty undo history.
+- `examples/todos/tests/star/perf.roc`: removing and undoing in `Todos.roc` runs in `Linear` time over 64, 128, 256, 512, 1,024, and 2,048 to-dos.
 
 ## Tests
 
-`(menu "Edit" "Delete")` in a spec chooses the app's answer, since a driven run has no first responder (`host/App.swift:44-46`). It fails with a sentence when the app answers no such command, and when the answer is disabled. `(press "cmd+z")` reaches the answer the same way. `expect-menu-bar` shows an answered item's title and `:enabled`. A spec needs no pasteboard: Copy and Paste answers are the app's handlers, and what they do with the pasteboard is covered where the pasteboard is added.
-
-`examples/todos` has specs that remove a to-do, expect Edit > Undo to read "Undo Remove To-Do", choose it, and expect the row back, then redo with `(press "cmd+shift+z")`.
-
-The pull request lists a check by hand that Command-C, Command-Z and Delete in a text field still act on the text while the app answers those commands.
+- `(menu "Edit" "Delete")` and `(press "cmd+z")` (`host/driver/Spec.swift`) reach the key window's newest mounted `ui-edit-command` (failing cleanly if unanswered or disabled); `expect-menu-bar` reflects updated titles and `:enabled`.
+- To-Do (`examples/todos`) specs remove a task, expect Edit > Undo titled `"Undo Remove To-Do"`, choose it, verify restoration, and redo via `(press "cmd+shift+z")`.
+- `tests/apps/menus` exercises `Cut`, `Copy`, `Paste`, `Delete`, `SelectAll`, stacked shadowing answers, and `StandardTitle` restoration after a custom title.
+- Manual PR check: verify Command-C, Command-Z, and Delete still act inside a focused text field while the window handles those `Ui.edit_command`s.
+- `platform/UiWords.roc` and `platform/Ui.roc`: `##`-documented `expect`s for `encode_edit_command` / `decode_edit_command` (happy and negative) and `edit_command`.
 
 ## Documentation
 
-- `docs/commands.adoc`: a new section, "Answer Undo and the other Edit commands" (how-to), after "Give an app commands and menus". Its steps are to keep history as a value, answer Undo and Redo from it, title the item after the last change, and check it in a spec. Each quotes To-Do's `logic/Todos.roc`, its `src/main.roc` or its spec.
-- `docs/ui.adoc` (reference): "Menus" gains the builder and its props, the order of answers (text being edited, then the app's newest answer, then the window), that an unanswered command is greyed out, that the app cannot take a command from text being typed, and that Copy and Paste handlers need the pasteboard effects. "Builders" and "Props" gain the rows.
-- `docs/architecture-views.adoc` (explanation): "The vocabulary on the wire" gains the element, and "Menus" the responder order and the content view's part in it, with a Mermaid flowchart of who is asked: the text being edited, the content view's newest answer, the window.
-- `docs/specs.adoc`, "Steps" (reference): `menu` and `press` reach an answered Edit command.
-- `models/README.md`: the inventory gains `edit_commands`.
+- `docs/commands.adoc`: new section "Answer Undo and the other Edit commands" (how-to) quoting To-Do's `logic/Todos.roc`, `src/main.roc`, and specs.
+- `docs/ui.adoc` (reference): "Menus" documents `edit_command`, responder chain order (`text` -> `HostWindow` newest app answer, including when `firstResponder === window`), unified `Paste` precedence with `Ui.paste_files`, greyed unanswered state, title reset, and pasteboard dependencies; "Builders"/"Props" add rows; `docs/search-config.tsv` adds `edit_command`, `EditCommand`, `EditCommandProps`, `EditTitle`.
+- `docs/architecture-views.adoc`: "The vocabulary on the wire" and "Menus" (Mermaid flowchart of `HostWindow` responder-chain dispatch and unified `paste:` / `validateMenuItem(_:)` precedence with `Ui.paste_files`).
+- `docs/specs.adoc`, "Steps": `menu` and `press` targeting answered Edit items.
+- `docs/conventions.adoc` and `models/README.md`: add `edit_commands`.
 - Release notes: "Add `Ui.edit_command`, so an app can answer Undo, Redo, Cut, Copy, Paste, Delete and Select All outside text."
 
 ## Examples
 
-To-Do (`examples/todos`) is the home: its Remove button throws a to-do away with no way back (`examples/todos/src/main.roc:171-172`), and a person expects Command-Z to return it. Edit > Undo reads "Undo Remove To-Do" or "Undo Add To-Do", and Redo follows. The history joins `logic/Todos.roc`, and its comments say why history is a value in the store, how the title is derived from it, and what to change to undo another kind of edit. Command-Z and Shift-Command-Z join its row of the manual's examples table (`docs/examples.adoc`), and the walkthrough is the manual's "Answer Undo and the other Edit commands"; its `README.md` gains nothing.
+To-Do (`examples/todos`, after "Polish todos into a to-do list a person would keep") stores undo/redo history in `logic/Todos.roc` and wires `Ui.edit_command(Undo, ...)` and `Ui.edit_command(Redo, ...)` with comments explaining pure value history and derived Undo titles. `docs/examples.adoc` adds Command-Z and Shift-Command-Z to To-Do's row.
 
-Cut, Copy, Paste, Delete and Select All have no honest use in To-Do, so `tests/apps/menus` covers them.
+## Decisions
 
-## Open questions
+AppKit's responder order stays unchanged rather than overriding focused text fields. Standard Edit shortcuts inside focused text fields or text areas act on the text being typed; apps wanting list-wide actions while searching use explicit focus movement or distinct menu shortcuts. The seven Edit selectors (`undo:`, `redo:`, `cut:`, `copy:`, `paste:`, `delete:`, `selectAll:`) and `validateMenuItem(_:)` live on `HostWindow` instead of `ContentView` because AppKit skips `contentView` when `firstResponder === window`, which would otherwise grey out Edit items whenever no control has focus. `HostWindow` also unifies `paste(_:)` and `validateMenuItem(_:)` with `files/10-paste-files.md` under clear precedence (focused text editor > mounted `ui-paste-files` when the pasteboard holds file URLs > newest mounted `ui-edit-command(Paste)` > disabled) so both features share one responder-chain entry point without conflicting validation overrides.
 
-Should the app also be able to answer while a text field is focused, for example to make Command-A select every row from a search field? I recommend no. A Mac user expects the standard commands to act on the text they are typing, and AppKit's order gives that for free.
+## Acceptance Criteria
+
+- [ ] `platform/Ui.roc` and `platform/UiWords.roc` expose `EditCommand`, `EditTitle`, `EditCommandProps`, `edit_command`, and pure `encode_edit_command` / `decode_edit_command` with `##`-documented happy and negative `expect`s.
+- [ ] `host/elements/EditCommandKind.swift` and `HostWindow` (`host/window/WindowHost.swift`) implement the seven Edit selectors and unified `validateMenuItem(_:)` (working when `firstResponder === window` as well as from non-text controls), unify `paste:` and `validateMenuItem(_:)` cleanly with `files/10-paste-files.md` under explicit precedence, resolve mounted per-window answers via `WindowHost`, reset standard item titles when `StandardTitle`/unanswered, re-check mounted/enabled/no-sheet state at action time, and preserve text-view priority.
+- [ ] `models/edit_commands.qnt` and `models/key_dispatch.qnt` pass `quint test` and `quint run --mbt`; `host/tests/EditCommandsModelTests.swift` passes (including `firstResponder === window` and `ui-paste-files` vs `ui-edit-command(Paste)` precedence tests) under plain, ASan, and TSan builds.
+- [ ] `tests/star/menus/correctness.roc`, `examples/todos/tests/star/{correctness,perf}.roc` (`Linear` up to 2,048 to-dos), To-Do specs, `tests/apps/menus` specs, and manual text-field verification pass.
+- [ ] `docs/ui.adoc`, `docs/commands.adoc`, `docs/architecture-views.adoc`, `docs/specs.adoc`, `docs/conventions.adoc`, `docs/search-config.tsv`, and `models/README.md` are updated; `blueprint run check` and `blueprint run docs` pass.
 
 ## References
 
-- Enabling menu items, including the responder-chain search for an item with no target and setting titles in `validateMenuItem:`: https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/MenuList/Articles/EnablingMenuItems.html
+- Enabling menu items & `validateMenuItem:`: https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/MenuList/Articles/EnablingMenuItems.html
 - `NSMenuItemValidation`: https://developer.apple.com/documentation/appkit/nsmenuitemvalidation
-- Undo in AppKit, and the window's undo manager: https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/UndoArchitecture/Articles/AppKitUndo.html
-- The menu bar, on Undo titles such as "Undo Typing": https://developer.apple.com/design/human-interface-guidelines/the-menu-bar
-- roc-native-windows: `platform/Ui.roc:1110-1121`, `docs/releases/0.5.0.adoc:262-266`.
+- Undo in AppKit: https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/UndoArchitecture/Articles/AppKitUndo.html
+- Human Interface Guidelines, The menu bar: https://developer.apple.com/design/human-interface-guidelines/the-menu-bar
+- `roc-native-windows`: `platform/Ui.roc` (`copy_button`), `docs/releases/0.5.0.adoc`.

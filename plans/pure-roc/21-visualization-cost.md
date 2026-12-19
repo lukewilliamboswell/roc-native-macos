@@ -5,54 +5,72 @@ kind: tooling
 size: M
 depends_on: ["Check pure Roc with roc-star correctness and performance suites", "Show a Viz.Plan on a surface with Viz.view"]
 needs_roc_signals_release: no
-touches: [scripts/viz_cost.roc, scripts/check_all.roc, Blueprint.roc, tests/cost, docs/contributing.adoc, docs/data.adoc, docs/conventions.adoc, .github/workflows, tests/star/cost]
+touches: [scripts/viz_cost.roc, scripts/check_all.roc, Blueprint.roc, tests/cost, docs/checking.adoc, docs/data.adoc, docs/conventions.adoc, .github/workflows, tests/star/cost]
 ---
 
-A contributor can show that the starter app's executable is byte for byte the same size whether or not the platform ships charts, and an author can read what one chart or one diagram adds. The ports in this area copy about 32,400 lines of Roc from the Windows platform and add two packages, roc-time and roc-graph-layout, to a platform that today has seven modules and one package (`platform/main.roc:25-26`). Every app type-checks the platform it builds against, and every app pays for whatever the compiler can't prove unused. Windows guards this with an audit in CI (`scripts/check-viz-dce.py`, `docs/visualization-cost.adoc` there). Its manual gives the method and no numbers: there is no recorded size or time to carry over, so the cost on macOS is unknown until this issue measures it.
+A contributor can show that the starter app's executable is byte-for-byte the same size whether or not the platform ships charts, and an author can read what one chart or one diagram adds. The ports in this area copy about 32,400 lines of Roc from `roc-native-windows` and add two packages, `roc-time` and `roc-graph-layout`, to a platform that today exposes seven modules and one package (`platform/main.roc`, `exposes` and `packages`). Every app type-checks the platform it builds against, and every app pays for whatever the compiler cannot prove unused. `roc-native-windows` guards this with an audit in CI (`roc-native-windows/scripts/check-viz-dce.py`, `roc-native-windows/docs/visualization-cost.adoc`). That manual gives the method without macOS numbers, so the exact cost on macOS is measured here.
 
 ## Host work
 
-None in Swift. A new script, `scripts/viz_cost.roc`, and a gate stage:
+None in Swift. A new script, `scripts/viz_cost.roc` (with pure Mach-O parser/auditor helpers), and a `cost` gate stage:
 
-- It builds variants of one small app under `tests/cost/`, each through `macos.roc build` as an author would, which is `--opt=speed --specialize=no`: `base`, which imports only `Ui`; `unused`, which also imports `Viz`, `Plots`, `Diagrams`, `Canvas`, `Charts`, `GeoMap` and `Forms` and calls nothing from any of them; then `plan`, `diagram`, `chart`, `map` and `form`, which each show one thing. The script lands with `Viz.view` and the `plan` variant; each later port adds its import to `unused` and its own variant in the same change.
-- It reads each executable's size and the size and hash of its `__TEXT,__text` section from the Mach-O load commands, in Roc, as the Windows audit reads the PE `.text` section. It calls no Xcode tool, so it gives the same answer on any Mac.
-- It fails when `unused` differs from `base` in executable size or in text size. A hash difference alone is reported with the two builds kept under `build/cost/` for inspection, since an address shift can change bytes without adding any.
-- Run as its own task, `blueprint run cost`, it also times `roc check` and two builds of `base` and `unused`: the `--opt=speed` build an author ships and the `--opt=dev` build `run` and `dev` make. Each is timed cold (`--no-cache`) and warm, three runs, and the medians are reported. The script takes no flag for this: the gate's stage compares sizes and the task does both. Timings never fail anything; machines differ too much.
-- It writes `build/viz-cost.json`: for each variant its sizes, its delta from `base`, and the timings.
+### Build variants and symbol stripping
 
-The gate gains a `cost` stage after `build` that runs the size comparison. CI uploads the JSON. The script runs on macOS only, like the rest of the gate (`docs/contributing.adoc:395-415`); it has no effect on what `macos.roc build` does on Linux or Windows.
+- Under `tests/cost/`, variants build through `macos.roc build` as an author ships (`--opt=speed --specialize=no`), relying on the compiler's dead-code elimination and symbol stripping rather than post-hoc binary patching:
+  - `base`: imports only `Ui` (`Engine.program_store` minimal app).
+  - `unused`: imports `Ui`, `Viz`, `ChartCore`, `Plots`, `ComparisonPlots`, `Scorecards`, `Diagrams`, `Canvas`, `Charts`, `GeoMap`, and `Forms` without calling any symbol or referencing any top-level eager value from them.
+  - `leaky` (skipped negative check, invoked explicitly to test regression detection): references one `Plots` planner from a top-level value.
+  - Feature variants `plan`, `diagram`, `chart`, `map`, and `form`: each renders one element from its module. `scripts/viz_cost.roc` lands with `Viz.view` and `plan`; each later port adds its import to `unused` and its own variant in the same change.
+
+### Mach-O parser and zero-dependency assertion
+
+`scripts/viz_cost.roc` defines pure functions to parse `mach_header_64` and `LC_SEGMENT_64` load commands in Roc, reading total executable bytes plus the offset, size, and SHA-256 hash of `__TEXT,__text` (supporting both `arm64` and `x86_64` 64-bit little-endian Mach-O headers without calling Xcode or SDK binaries).
+
+To guarantee zero dead-code cost, the `cost` gate stage **fails** if `unused` differs from `base` by `> 0` bytes in either total executable size or `__TEXT,__text` size. If byte sizes match and only the SHA-256 hash differs (for example, from address alignment shifts), the stage prints a diagnostic and keeps both binaries under `build/cost/` for inspection.
+
+### Compile-time measurement (`blueprint run cost`)
+
+- Run as `blueprint run cost`, the script also measures `roc check`, `--opt=speed --specialize=no`, and `--opt=dev` builds for `base` and `unused`, both cold (`--no-cache`) and warm, taking the median of 3 runs for each cell.
+- It writes `build/viz-cost.json`: for every variant, total bytes, `__TEXT,__text` bytes, deltas from `base`, SHA-256 digests, and the median cold/warm compile times.
+- The `cost` stage runs after `build` in `scripts/check_all.roc` (`docs/conventions.adoc`, "The check gate") on macOS only; CI uploads `build/viz-cost.json`. `macos.roc build` on Linux and Windows is unaffected.
 
 ## Modelling
 
 Quint: this issue adds no host state, so it adds no model.
 
-roc-star: the script's own logic is the Mach-O reader. It gets a correctness target under `scripts/`' existing `expect` tests and one roc-star target, `tests/star/cost/correctness.roc`: for a generated list of load commands the reader finds the `__text` section's offset and size, and a truncated or malformed header gives an error that names the field, never a crash. Its performance needs no suite; a header is a few kilobytes.
-
-The growth this issue watches is build cost against platform size, which roc-star does not measure. The script's JSON is the record: one row per release.
+roc-star: the script's own logic is the Mach-O header/load-command parser. It gets `expect`s under `scripts/` and `tests/star/cost/correctness.roc`: for any generated list of `LC_SEGMENT_64` load commands, the reader locates `__TEXT,__text` offset and size, and truncated, non-64-bit, invalid-magic, or missing-`__text` inputs return typed errors (`[TruncatedHeader, InvalidMagic(U32), TruncatedLoadCommand, MissingTextSection]`) without crashing. `tests/star/cost/perf.roc` checks `Bench.workload` with `max_growth: Linear` over 8 to 512 load commands so scanning never degrades on large binaries.
 
 ## Tests
 
-- The `scripts` stage runs the reader's `expect`s against two small Mach-O fixtures, one arm64 and one x86_64, committed as bytes.
-- The `cost` stage is its own test: it fails the gate when an unused import adds a byte.
-- A deliberate regression, kept as a skipped variant `leaky`, references one planner from a top-level value; a contributor can run it to see the stage fail and read the report.
+- `scripts` stage runs the Mach-O parser's `expect`s (with `##` doc comments) against two small committed Mach-O fixtures (`arm64` and `x86_64` header bytes) plus negative tests for truncated/corrupt headers.
+- The `cost` gate stage asserts `unused` vs `base` has `0`-byte executable delta and `0`-byte `__TEXT,__text` delta.
+- Running the skipped `leaky` variant verifies the `cost` stage fails with a clear one-sentence diagnostic naming the byte delta.
 
 ## Documentation
 
-- `docs/conventions.adoc`, "The check gate" (reference): the `cost` stage in the gate's table.
-- `docs/contributing.adoc`: a how-to, "Find what a visualization module costs": run the audit, read `build/viz-cost.json`, what to do when `unused` differs from `base` (look for a top-level value that calls into a module, or a string the compiler kept), and how to add a variant for a new module.
-- `docs/data.adoc`, a new section "What a chart adds to an app" (reference): the size each of `plan`, `diagram`, `chart`, `map` and `form` adds and the cold and warm build times, copied from the audit's output. The section is revised when the audit's numbers change and carries no history.
+- `docs/conventions.adoc`, "The check gate" (reference): add the `cost` stage row in the gate table.
+- `docs/checking.adoc`, "Find what a visualization module costs" (how-to): run `blueprint run cost`, read `build/viz-cost.json`, diagnose a non-zero `unused` delta (top-level eager value or kept string literal), and add a variant for a new module.
+- `docs/data.adoc`, a new section "What a chart adds to an app" (reference): exact executable and `__TEXT,__text` deltas for `plan`, `diagram`, `chart`, `map`, and `form`, plus median cold and warm build times from `build/viz-cost.json`.
 - Release note: "The gate checks that visualization modules an app does not use add nothing to it."
 
 ## Examples
 
-None. The variants under `tests/cost/` are fixtures by design: each exists to isolate one module's cost, and a screen like that belongs outside `examples/`. Their numbers tell an author of Harbourline (`examples/business-dashboard`) what its plots cost.
+None. The variants under `tests/cost/` are fixtures isolating single modules' binary and compile costs. Their numbers guide Harbourline (`examples/business-dashboard`) on whether its Territories map stays within build-time limits.
 
-## Open questions
+## Decisions
 
-- Should build time have a budget that fails the gate? Recommendation: no budget yet. Record three releases of timings first; if the warm `roc check` of the starter grows by more than a few hundred milliseconds, split the modules into a second package apps opt into.
-- Should the visualization modules be a separate package from the start, so an app that doesn't draw charts never type-checks them? Recommendation: decide from the first run's numbers. The decision already made is to port into the platform now; this issue is what says whether that stays affordable.
+- **Enforce a strict `0`-byte `unused` vs `base` gate check; keep compile-time budgets advisory in `build/viz-cost.json`**: Fail CI immediately if any unused import adds a single byte of executable or `__TEXT,__text` code, while recording median cold/warm `roc check` and build times without flaking CI on runner CPU variance.
+- **Keep visualization and form modules inside `platform/` unless warm `roc check` regresses past 500 ms**: Port into `platform/` first and extract a separate package only if three consecutive releases show warm `roc check` on `unused` exceeding `base` by more than 500 ms.
+
+## Acceptance Criteria
+
+- [ ] `scripts/viz_cost.roc` parses 64-bit `arm64` and `x86_64` Mach-O load commands in pure Roc (zero Xcode/SDK binaries), measures total bytes and `__TEXT,__text` bytes/SHA-256 across `--opt=speed --specialize=no` builds (`base`, `unused`, `plan`, `diagram`, `chart`, `map`, `form`), and writes `build/viz-cost.json`.
+- [ ] `scripts/check_all.roc` runs the `cost` gate stage after `build`, failing if `unused` adds `> 0` bytes to either total executable size or `__TEXT,__text` size, and `leaky` demonstrates failure cleanly when invoked.
+- [ ] `blueprint run cost` records 3-run median cold (`--no-cache`) and warm timings for `roc check`, `--opt=speed --specialize=no`, and `--opt=dev` on `base` and `unused`.
+- [ ] `tests/star/cost/{correctness,perf}.roc` and `scripts` `expect`s (with `##` doc comments) pass for valid `arm64`/`x86_64` headers, malformed/truncated headers, and `max_growth: Linear` load-command scanning.
+- [ ] `docs/conventions.adoc`, `docs/checking.adoc`, and `docs/data.adoc` are updated; `blueprint run check` and `blueprint run docs` pass.
 
 ## References
 
-- Windows: `docs/visualization-cost.adoc`, `scripts/check-viz-dce.py` (variants `base`, `pinned`, `unused`, `bar`, `tree`, `sheet`, `chart`, `diagram`, `preview`, `report`; the `--timings` flag), `docs/contributing.adoc` ("Check visualization correctness and growth").
+- `roc-native-windows`: `docs/visualization-cost.adoc`, `scripts/check-viz-dce.py` (variants `base`, `pinned`, `unused`, `bar`, `tree`, `sheet`, `chart`, `diagram`, `preview`, `report`; `--timings`), `docs/contributing.adoc` ("Check visualization correctness and growth").
 - https://developer.apple.com/documentation/kernel/mach_header_64

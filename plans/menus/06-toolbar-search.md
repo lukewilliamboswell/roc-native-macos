@@ -3,21 +3,20 @@ title: Add a search field to the toolbar
 area: menus
 kind: feature
 size: S
-depends_on: ["Add a window toolbar with Ui.toolbar", "Check host state machines with Quint models in the gate", "Check pure Roc with roc-star correctness and performance suites"]
+depends_on: ["Add a window toolbar with Ui.toolbar", "Give each element kind one file for its view, attributes and events", "Open several windows over one store with Ui.windows", "Check host state machines with Quint models in the gate", "Check pure Roc with roc-star correctness and performance suites"]
 needs_roc_signals_release: no
-touches: [platform/Ui.roc, host/Toolbar.swift, host/Menus.swift, host/Views.swift, host/Spec.swift, host/Dump.swift, host/interfaces.json, cli/Spec.roc, scripts/src/Spec.roc, models/toolbar_items.qnt, host/tests/ToolbarItemsModelTests.swift, tests/star/menus/, tests/apps/menus, docs/ui.adoc, docs/architecture-views.adoc, docs/specs.adoc]
+touches: [platform/Ui.roc, host/window/Toolbar.swift, host/elements/ToolbarSearchKind.swift (new), host/app/Menus.swift, host/window/Keys.swift, host/window/WindowHost.swift, host/driver/Spec.swift, host/driver/Dump.swift, host/interfaces.json, host/PROVENANCE.md, cli/Spec.roc, scripts/src/Spec.roc, models/toolbar_items.qnt, host/tests/ToolbarItemsModelTests.swift, tests/star/menus/, tests/apps/menus/, docs/ui.adoc, docs/architecture-views.adoc, docs/specs.adoc, docs/search-config.tsv]
 ---
 
-An app puts a search field at the trailing edge of its toolbar, where Mail, Notes and Finder have theirs, and Command-F moves the caret into it. The field's text is a signal and each edit is one event, as with `Ui.text_field`. Today an app's only text entry is a `Ui.text_field` or `Ui.text_area` inside the content (`platform/Ui.roc:474-523`), and after "Add a window toolbar with Ui.toolbar" a toolbar holds buttons, menus and spaces.
+An app puts a search field at the trailing edge of its toolbar, and Command-F (Edit > Find…) reveals the toolbar if hidden and focuses the field. Text and edits work like `Ui.text_field`.
 
 ## Proposed API
 
 ```roc
-## The grey text an empty search field shows: the system's "Search", or
-## the app's own.
+## Grey placeholder text inside an empty toolbar search field.
 SearchPlaceholder : [SystemPlaceholder, Placeholder(Str)]
 
-## A toolbar search field's handler and identity.
+## A toolbar search field's handler, identifier, and placeholder.
 ToolbarSearchProps(ctx) := {
 	on_input : Handler(ctx),
 	key : Str ?? "search",
@@ -25,7 +24,7 @@ ToolbarSearchProps(ctx) := {
 }
 
 ## A search field in the toolbar showing `value`; `on_input` receives the
-## whole text on every edit, and the empty text when the field is cleared.
+## whole text on every edit, and `""` when cleared.
 toolbar_search : Signal(ctx, Str), ToolbarSearchProps(ctx) -> Elem(ctx)
 ```
 
@@ -37,57 +36,59 @@ Ui.toolbar({}, [
 ])
 ```
 
-The subject and `on_input` match `Ui.text_field` (`platform/Ui.roc:474-506`). roc-native-windows has no toolbar search field; its `Ui.search_box` is a control in the content (`platform/Ui.roc:1229-1238`).
+`toolbar_search` follows `Ui.text_field`'s signature and `on_input` behavior (`platform/Ui.roc`).
 
 ## Host work
 
-`ui-toolbar-search` is a child of `ui-toolbar` with the attributes `key`, `value` and `placeholder` and an `input` listener. The toolbar's delegate builds an `NSSearchToolbarItem` for it. AppKit sizes the field, widens it when it takes focus, and collapses it to a button when the toolbar is short of room.
+`ui-toolbar-search` is a viewless child of `ui-toolbar` handled through `ElementKind` (`host/elements/ToolbarSearchKind.swift`) and `host/window/Toolbar.swift`, with attributes `key`, `value`, and optional `placeholder`, plus an `input` listener. Mounting more than one `ui-toolbar-search` in one toolbar, an empty `key`, or a duplicate `key` stops with `fatal`.
 
-The host is the delegate of the item's `searchField`. `controlTextDidChange` sends the node's `input` event with the field's text, the path a text field takes (`host/Views.swift:1081-1084`), on the main thread and one turn an edit. The `value` attribute sets `stringValue` when it differs from what the field shows. The field's cancel button clears it, which arrives as an edit to the empty text.
+- `NSSearchToolbarItem` and IME safety: `ToolbarDelegate` builds an `NSSearchToolbarItem`, which AppKit sizes automatically, widens on focus, and collapses to a button when narrow. The host acts as `NSSearchFieldDelegate`: `controlTextDidChange` sends `input` through `Host.send` (entering `TurnQueue` if `applying` is true). Updating `value` skips `searchField.stringValue` writes while the field editor has IME marked text (`hasMarkedText()`) or already matches `stringValue`. Clicking the field's cancel button clears it and fires `input` with `""`.
+- Edit > Find… (`Cmd-F`): while the key `WindowHost`'s toolbar has a mounted `ui-toolbar-search`, Edit > Find… (`Cmd-F`, enabled via `NSMenuItemValidation` only when mounted and no sheet/alert is attached) targets the host: if the toolbar is hidden (`!toolbar.isVisible`), it sets `toolbar.isVisible = true`, then makes `searchItem.searchField` the key window's `firstResponder`.
+- Key dispatch: a focused search field sets `inText = true` in `Host.key(_:)` (`host/window/Keys.swift`), so plain-key shortcuts and non-Command/Control menu equivalents yield while typing.
 
-While a search field is mounted the Edit menu gains Find… with Command-F, targeted at the host, which makes the field the window's first responder. When the person has hidden the toolbar, Find… shows it first. Without a search field the item is absent.
-
-A focused search field is text entry, so the key order treats it as any text field: element keymaps restricted to outside text skip it (`host/Keys.swift:139-146`).
-
-The catalog gains `_OBJC_CLASS_$_NSSearchToolbarItem`, an AppKit symbol with its Apple documentation page as evidence, and any `NSSearchField` symbol the build's audit names. `NSSearchToolbarItem` needs macOS 11, below the platform's floor of macOS 15.
+Catalog (`host/interfaces.json`, `host/PROVENANCE.md`): add `_OBJC_CLASS_$_NSSearchToolbarItem` (and `_OBJC_CLASS_$_NSSearchField` if referenced directly by `swiftc`) under `AppKit` with `https://developer.apple.com/documentation/appkit/nssearchtoolbaritem` as evidence.
 
 ## Modelling
 
-Quint: this issue extends `models/toolbar_items.qnt` from "Add a window toolbar with Ui.toolbar", which stays replay only: every transition is on the main thread. The field's text follows the path a `Ui.text_field` takes and adds no state. What it adds is Find…, an item of the menu bar that exists only while a search field is mounted and that acts on the toolbar.
+Quint: extends `models/toolbar_items.qnt` (`module toolbar_items_rules` + `module toolbar_items`, replay only on `@MainActor`).
 
-- State added: whether a search field is among the children, and which view has focus.
-- Actions added: `focusSearch` (Edit > Find…), with `removeChild` and `toggleToolbarShown` now able to take the field away.
-- Invariants added. `invFindOnlyWithField`: Find… is in the bar exactly while a search field is mounted. `invFindShowsThenFocuses`: after `focusSearch` the toolbar is shown and the field has focus. `invFocusNeverOnGoneField`: focus is never on a field that was removed.
-- Witnesses added: `findWhileToolbarHiddenTest`; `fieldRemovedWhileFocusedTest`.
-- Host test: `host/tests/ToolbarItemsModelTests.swift` gains the action in its replay and its walk, and the two witnesses as cases of the same names.
+- State added: `hasSearchField` per toolbar, and `focusedView`.
+- Actions added (`step = any { nondet ... }` for `--mbt`): `focusSearch` (Edit > Find…), with `removeChild` and `toggleToolbarShown` able to remove or hide the search field.
+- Invariants added (`allInvariants`): `invFindOnlyWithField`, `invFindShowsThenFocuses`, `invFocusNeverOnGoneField`.
+- Witnesses added: `findWhileToolbarHiddenTest`, `fieldRemovedWhileFocusedTest`.
+- Host test: `host/tests/ToolbarItemsModelTests.swift` adds `focusSearch` and both witnesses to trace replay and seeded walks.
 
-roc-star: this issue extends the `menus` family.
-
-- `tests/star/menus/correctness.roc`, target `toolbar`, gains the search field among its children. `SystemPlaceholder` renders no `placeholder` attribute, and `Placeholder(text)` renders that text for any text, the empty one included. The field's `value` is the signal's text, byte for byte.
-- Performance: no workload. A toolbar has one search field, so there is no size to grow. Filtering the list is Contacts' logic, and "Polish contacts into an address book" has its suite.
+roc-star: extends `tests/star/menus/correctness.roc` (`toolbar` target): `SystemPlaceholder` omits `placeholder`, `Placeholder(text)` preserves `text` (including `""`), and `value` matches input text byte for byte. No performance workload (`1` search field per toolbar; list filtering lives in Contacts' `perf.roc`).
 
 ## Tests
 
-A new locator, `(toolbar-search)`, finds the field. `fill` sets its text as typing would and `expect-text` reads it, so a spec needs no keyboard focus. The toolbar's dump shows it as `(search "ada")`, with `:placeholder` when the app set one. `expect-menu-bar` shows Find… while the field is mounted, and `(press "cmd+f")` is heard.
-
-`tests/apps/menus` has a spec that fills the field and expects the text the app received, and one that clears it. Contacts' `toolbar-search` spec is written by "Give Contacts its window: a sidebar, a toolbar, a sheet and a status bar".
+- `(toolbar-search)` locator (`cli/Spec.roc`, copied to `scripts/src/Spec.roc`, `host/driver/Spec.swift`) works with `fill` and `expect-text`.
+- `Host.dumpWindow()` (`host/driver/Dump.swift`) prints `(search "ada")` (adding `:placeholder "..."` when set).
+- `expect-menu-bar` shows Edit > Find… (`cmd+f`) only while a search field is mounted; `(press "cmd+f")` focuses it even if the toolbar was hidden.
+- `tests/apps/menus`: filling and clearing `toolbar-search`, `SystemPlaceholder` vs `Placeholder("")`, hidden toolbar revealed by `Cmd-F`, and `fatal` on duplicate `ui-toolbar-search`.
+- `platform/Ui.roc`: `##`-documented `expect`s for `toolbar_search` placeholder variants.
 
 ## Documentation
 
-- `docs/ui.adoc`, "Toolbars" (reference): the builder and its props, that AppKit sizes the field and collapses it to a button when the toolbar is short of room, that Edit > Find… and Command-F focus it, and that a hidden toolbar is shown first.
-- `docs/architecture-views.adoc` (explanation): "The vocabulary on the wire" gains the element, and "Toolbars" the field's delegate and Find….
-- `docs/specs.adoc` (reference): "Locators" gains `toolbar-search` and "Dumps" the form.
+- `docs/ui.adoc`, "Toolbars" (reference): `toolbar_search`, `ToolbarSearchProps`, `SearchPlaceholder`, automatic sizing/collapse, Edit > Find… / Command-F, and showing hidden toolbars. Add `toolbar_search`, `ToolbarSearchProps`, `SearchPlaceholder` to `docs/search-config.tsv`.
+- `docs/architecture-views.adoc`: "The vocabulary on the wire" (`ui-toolbar-search`) and "Toolbars" (`NSSearchFieldDelegate` and Find…).
+- `docs/specs.adoc`: `(toolbar-search)` locator and dump form.
 - Release notes: "Add `Ui.toolbar_search`."
 
 ## Examples
 
-Contacts (`examples/contacts`) is the home. The feature is covered in the fixture `tests/apps/menus`, and Contacts takes it in "Give Contacts its window: a sidebar, a toolbar, a sheet and a status bar". There its search field moves from the top of its sidebar (`examples/contacts/src/main.roc:41`) into the toolbar, where a Mac user looks for it, and Command-F reaches it. The comment on the field says the text is still one signal that feeds the list's query, so moving the field changed no logic. The search itself and its roc-star suite belong to "Polish contacts into an address book".
+Tested in `tests/apps/menus` here. Contacts (`examples/contacts`) moves its search field into the toolbar in "Give Contacts its window: a sidebar, a toolbar, a sheet and a status bar".
 
-This issue does not edit Contacts.
+## Acceptance Criteria
+
+- [ ] `platform/Ui.roc` exposes `SearchPlaceholder`, `ToolbarSearchProps`, and `toolbar_search` with `##`-documented `expect`s.
+- [ ] `host/elements/ToolbarSearchKind.swift` and `host/window/Toolbar.swift` build `NSSearchToolbarItem`, guard IME marked text on `value` sync, handle `Cmd-F` / Edit > Find… per key `WindowHost` (revealing hidden toolbars and guarding on no attached sheet), set `inText = true` on focus, and stop `fatal` on duplicate `ui-toolbar-search` or duplicate/empty `key`.
+- [ ] `host/interfaces.json` and `host/PROVENANCE.md` add `_OBJC_CLASS_$_NSSearchToolbarItem` (and `_OBJC_CLASS_$_NSSearchField` if referenced) from Apple documentation without reading SDK `.tbd`s or headers.
+- [ ] `models/toolbar_items.qnt` passes `quint test` and `quint run --mbt` (all search invariants and witnesses); `host/tests/ToolbarItemsModelTests.swift` passes under plain, ASan, and TSan builds.
+- [ ] `tests/star/menus/correctness.roc`, `(toolbar-search)`, `tests/apps/menus` specs, `docs/`, `docs/search-config.tsv`, `blueprint run check`, and `blueprint run docs` pass.
 
 ## References
 
 - `NSSearchToolbarItem`: https://developer.apple.com/documentation/appkit/nssearchtoolbaritem
-- `NSToolbarItem`, on search fields in toolbars: https://developer.apple.com/documentation/appkit/nstoolbaritem
-- Toolbars, which place a search field at the trailing edge: https://developer.apple.com/design/human-interface-guidelines/toolbars
-- Standard keyboard shortcuts (Find is Command-F): https://developer.apple.com/design/human-interface-guidelines/keyboards
+- `NSToolbarItem`: https://developer.apple.com/documentation/appkit/nstoolbaritem
+- Human Interface Guidelines, Toolbars & Keyboards: https://developer.apple.com/design/human-interface-guidelines/toolbars, https://developer.apple.com/design/human-interface-guidelines/keyboards

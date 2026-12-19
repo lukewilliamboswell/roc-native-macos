@@ -3,56 +3,69 @@ title: Count the host's native work and record it per layout pass
 area: observatory
 kind: feature
 size: M
-depends_on: ["Record layout passes, effects and worker jobs in a capture", "Unit-test the Swift host in the check gate"]
+depends_on: ["Record layout passes, effects and worker jobs in a capture", "Collect the AppKit-free logic in host/core and compile it alone", "Unit-test the Swift host in the check gate"]
 needs_roc_signals_release: no
-touches: [host/Work.swift (new), host/Views.swift, host/Host.swift, host/Lists.swift, host/Drawing.swift, host/Bench.swift, host/Observe.swift, host/ObserveWriter.swift, docs/observatory.adoc, docs/architecture.adoc, docs/captures.adoc, docs/architecture-views.adoc, docs/contributing.adoc]
+touches: [host/core/Work.swift (new), host/tests/WorkTests.swift (new), host/window/Views.swift, host/window/WindowHost.swift, host/app/Host.swift, host/elements/Lists.swift, host/drawing/Drawing.swift, host/driver/Bench.swift, host/observe/Observe.swift, host/observe/ObserveWriter.swift, host/observe/ObserveSchema.swift, docs/observatory.adoc, docs/architecture.adoc, docs/captures.adoc, docs/architecture-views.adoc, docs/extending.adoc, docs/conventions.adoc]
 ---
 
 An author, or a contributor chasing a slow window, can see what the host did
 for a change as well as how long it took: how many views it made, how many
 attributes it applied, whether it measured the whole window and whether it
 resized it. Today the host counts none of its own work. The engine's work
-record counts what Roc did (`host/Engine.swift:19-22`), and the one fact
+record counts what Roc did (`host/abi/Engine.swift`), and the one fact
 about the host's side is a comment: measuring the window rebuilds a
 constraint solver over every view and takes seconds at 10,000 views
-(`host/Views.swift:879-882`).
+(`host/window/Views.swift`).
 
 ## Host work
 
-A new file, `host/Work.swift`, holds one counter per kind of native work: a
-fixed block of integers in raw memory, indexed by an enum whose cases carry
-the counter's name. Counting is on in every run. An increment is one add at
-a known address on the main thread, against the microseconds each AppKit
-call costs. A snapshot is a copy of the block, and the work of a span is the
-difference of two snapshots.
+A new Foundation-only file, `host/core/Work.swift`, holds one counter per
+kind of native work: a fixed-size inline `WorkCounters` value block indexed
+by `WorkOp: Int, CaseIterable` whose cases carry each counter's canonical
+name. Because it lives in `host/core/`, `scripts/build.roc` enforces zero
+AppKit imports and unit tests drive it without a window. Counting is on in
+every run. An increment is one integer add on the main thread, costing
+negligible overhead next to AppKit calls. A snapshot is a value copy of the
+`WorkCounters` block, and `WorkCounters.delta(from:to:)` returns the
+element-wise difference (using saturating subtraction so counters never
+underflow).
 
 The first counters and where each is taken:
 
 | Counter | Counts | Site |
 |---|---|---|
-| `roc-turn` | engine calls | `Host.timed` (`host/Host.swift:216`) |
-| `command-bytes` | bytes of commands applied | `Host.apply` (`host/Host.swift:228`) |
-| `view-create` | views made | `makeView` (`host/Views.swift:191`) |
-| `view-remove` | views taken out of the window | `forget` (`host/Host.swift:508`) |
-| `attr-apply` | attributes applied to a view | `applyAttr` (`host/Views.swift:326`) |
-| `refresh` | owners brought up to date | `refresh` (`host/Views.swift:961`) |
-| `arrange` | stacks arranged | `arrange` (`host/Views.swift:991`) |
-| `layout-pass` | passes that ran AppKit layout | `sync` (`host/Views.swift:913`) |
-| `fitting-size` | constraint measurements | `host/Views.swift:918`, `host/Lists.swift:275` |
-| `window-resize` | window content resizes | `host/Views.swift:924`, `host/Drawing.swift:1408` |
-| `list-reload`, `list-row-reload` | table reloads, whole and by row | `host/Lists.swift:214`, `:227`, `:246` |
-| `row-materialize` | deferred list rows built | `materialize` (`host/Host.swift:486`) |
-| `display-forced` | displays the host forced | `Bench.end` (`host/Bench.swift:90`) |
+| `roc-turn` | engine calls | `Host.timed` (`host/app/Host.swift`) |
+| `command-bytes` | bytes of commands applied | `Host.apply` (`host/app/Host.swift`) |
+| `view-create` | views made | `makeView` (`host/window/Views.swift`) |
+| `view-remove` | views taken out of the window | `forget` (`host/app/Host.swift`) |
+| `attr-apply` | attributes applied to a view | `applyAttr` (`host/window/Views.swift`) |
+| `refresh` | owners brought up to date | `refresh` (`host/window/Views.swift`) |
+| `arrange` | stacks arranged | `arrange` (`host/window/Views.swift`) |
+| `layout-pass` | passes that ran AppKit layout | `WindowHost.sync` (`host/window/Views.swift`, `host/window/WindowHost.swift`) |
+| `fitting-size` | constraint measurements | `WindowHost.sync`, `host/elements/Lists.swift` |
+| `window-resize` | window content resizes | `WindowHost.sync`, `host/drawing/Drawing.swift` (`window-size`) |
+| `list-reload`, `list-row-reload` | table reloads, whole and by row | `host/elements/Lists.swift` |
+| `row-materialize` | deferred list rows built | `materialize` (`host/app/Host.swift`) |
+| `display-forced` | displays the host forced | `Bench.end` (`host/driver/Bench.swift`) |
 
 `roc-turn` and `command-bytes` are the Windows names for the same things.
 The rest name AppKit work, where Windows names Win32 calls. A site that
 turns out to matter later gets a counter in the same table.
 
-When a capture records, each sync writes the counters it moved as
-`sync_work` rows (`sync_id`, `op`, `count`), at `summary` detail. A sync's
-span runs from the end of the previous one, so the work of applying its
-turns' commands belongs to it. `syncs.sql` from the query pack then reports
-native work per changed node with no change.
+```sql
+CREATE TABLE sync_work (
+    sync_id INTEGER NOT NULL REFERENCES syncs (id),
+    op TEXT NOT NULL,
+    count INTEGER NOT NULL,
+    PRIMARY KEY (sync_id, op)
+) WITHOUT ROWID;
+```
+
+When a capture records, each `WindowHost.sync` writes the counters that
+moved (`count > 0`) as `sync_work` rows at `summary` detail. A sync's span
+runs from the end of the previous sync, so the work of applying its turns'
+commands belongs to it. `syncs.sql` from the query pack then reports native
+work per changed node with no change.
 
 `native_calls`, the Windows table with one row per counted call and its
 window handle, stays `unavailable`: the counts per sync answer the same
@@ -60,15 +73,15 @@ question here, and a row per `applyAttr` at 10,000 views would be the
 capture's largest table for little gain.
 
 The `ROC_BENCH` panel recounts every view by walking the window twice a
-second (`host/Bench.swift:153-161`). It reads the counters instead:
-`view-create` less `view-remove`.
+second (`host/driver/Bench.swift`). It reads the counters instead:
+`max(0, Int64(viewCreate) - Int64(viewRemove))`.
 
 ## Modelling
 
 Quint: none. A counter is an integer the main thread adds to, and a
-snapshot is a copy. Nothing interleaves. A host unit test checks the one
-rule with any content: the difference of two snapshots is the work done
-between them, for generated sequences of increments.
+snapshot is a copy. Nothing interleaves. `host/tests/WorkTests.swift`
+checks the rules over generated increment sequences: `delta(from:to:)`
+equals the work done between snapshots, and `delta` saturates cleanly at 0.
 
 roc-star: none. This issue adds no Roc. The counters are the host's half
 of what a suite's `Bench.workload` measures for the Roc half: a workload
@@ -94,8 +107,9 @@ exists to keep (`bench/grid/README.adoc`). Both are driven specs.
   rest.
 - `docs/architecture-views.adoc`, "Layout" (explanation), names the
   counters that mark the cheap and the expensive path through `sync`.
-- `docs/contributing.adoc` gains "Count a new kind of native work"
+- `docs/extending.adoc` gains "Count a new kind of native work"
   (how-to).
+- `docs/architecture.adoc` ("The directories") and `docs/conventions.adoc` ("Where things go") list `host/core/Work.swift`.
 - Release notes: "A capture records the host's native work for each
   layout pass."
 
@@ -104,11 +118,17 @@ exists to keep (`bench/grid/README.adoc`). Both are driven specs.
 Contacts (`examples/contacts`) is the subject of the how-to. No app's code
 changes, and nothing is added to a README.
 
-## Open questions
+## Decisions
 
-- Count in every run, or only while a spec or capture is on? Recommendation:
-  every run, as Windows does. A branch per site costs as much as the add,
-  and a spec that asserts work then runs the same code a shipped app does.
+- **Always count in every run**: Increment the native work counters unconditionally on every run rather than gating behind a spec or capture flag. A conditional branch costs as much as the add itself, and specs that bound native work execute the exact same code paths as shipped builds.
+
+## Acceptance Criteria
+
+- [ ] `host/core/Work.swift` defines `WorkOp` (all 14 counters) and `WorkCounters` (Foundation-only, passing the `host/core/` import and `swiftc -typecheck` checks), and `Bench` (`host/driver/Bench.swift`) reads `view-create - view-remove` rather than walking views.
+- [ ] All 14 counter call sites (`Host`, `WindowHost`, `Views`, `Lists`, `Drawing`, `Bench`) increment unconditionally, and captures write non-zero `sync_work` rows per `WindowHost.sync` at `summary` detail and above.
+- [ ] `host/tests/WorkTests.swift` passes under `blueprint run check -- host-tests`, verifying snapshot deltas and saturation across generated increment sequences.
+- [ ] `examples` and `bench` stages record Counter `increment` (zero `view-create` and `window-resize` after mount) and `bench/grid` `grid-60` (zero `layout-pass` on hover syncs), and run `syncs.sql` cleanly.
+- [ ] `docs/captures.adoc`, `docs/observatory.adoc`, `docs/architecture-views.adoc`, `docs/architecture.adoc`, `docs/extending.adoc`, and `docs/conventions.adoc` are updated and pass `blueprint run check -- manual` and `blueprint run docs`.
 
 ## References
 
@@ -116,5 +136,5 @@ changes, and nothing is added to a README.
   `host/src/window/recording.rs` (`sync_work` rows);
   `docs/spec-runner.adoc` ("Assert native work", the counter table);
   `observatory/queries/syncs.sql`.
-- This repository: `bench/grid/README.adoc`, `docs/architecture.adoc`
+- This repository: `bench/grid/README.adoc`, `docs/architecture-views.adoc`
   ("Layout").

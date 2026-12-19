@@ -3,94 +3,112 @@ title: Hold files by descriptor and raise the handle cap to 4096
 area: files
 kind: refactor
 size: M
-depends_on: ["Give the host's handle table a kind for each resource", "Check host state machines with Quint models in the gate", "Unit-test the Swift host in the check gate"]
+depends_on: ["Give the host's handle table a kind for each resource", "Check host state machines with Quint models in the gate", "Validate logs of real host runs against the Quint models", "Unit-test the Swift host in the check gate"]
 needs_roc_signals_release: no
-touches: [host/Files.swift, host/Workers.swift, host/Audio.swift, host/App.swift, host/Spec.swift, host/interfaces.json, cli/Spec.roc, scripts/src/Spec.roc, docs/ui.adoc, docs/architecture-services.adoc, docs/specs.adoc, models/handle_table.qnt, host/tests/HandleTableModelTests.swift, models/README.md, examples/checksum, tests/apps/files]
+touches: [host/core/HandleTable.swift, host/core/Settings.swift, host/effects/Files.swift, host/effects/FileService.swift, host/workers/Workers.swift, host/audio/Audio.swift, host/app/App.swift, host/driver/Spec.swift, host/interfaces.json, host/PROVENANCE.md, cli/Spec.roc, scripts/src/Spec.roc, docs/services.adoc, docs/architecture-services.adoc, docs/specs.adoc, docs/conventions.adoc, models/handle_table.qnt, host/tests/HandleTableModelTests.swift, examples/checksum, tests/apps/files]
 ---
 
-A file the app holds keeps reading after the user renames it, moves it or puts it in the Trash, and a file edited in place answers `Unreadable` instead of bytes from two versions. An app can also hold 4096 files, up from 64. Today the host keeps each file as an absolute path (`host/Files.swift:30-41`) and reopens that path for every read (`host/Files.swift:499`). A moved file is `Unreadable`. A file replaced by another at the same path is read as the new file under the old size: cut short if it grew, and `Unreadable` only if it shrank (`host/Files.swift:508`, `docs/architecture.adoc:869-870`). The cap is `handleCapacity = 64` (`host/Files.swift:47`), and Music (`examples/starter`) already budgets around it (`docs/apps.adoc:156-157`).
+A file the app holds keeps reading after the user renames it, moves it, or puts it in the Trash, and a file edited in place answers `Unreadable` instead of mixing bytes from two versions. An app can also hold 4,096 files on the page, up from 64. Today the host stores each file as an absolute path (`FileEntry` in `host/effects/Files.swift`) and reopens that path for every read (`fopen` in `Files.chunks`). A moved file becomes `Unreadable`, and a file replaced at the same path is read as the new file under the old size (cut short if it grew, and `Unreadable` only if it shrank). Meanwhile `handleCapacity` is capped at 64.
 
-The folder, bookmark and save issues all build on the entry this one defines, so it lands before them. It does not depend on the engine upgrade: reads keep their kinds 11, 13 and 14 on either side of it.
+The folder, bookmark, and save-back issues all build on the descriptor-backed entry defined here.
 
 ## Host work
 
-`FileEntry` gains an open descriptor in place of trusting its path. `fileEntry(_:)` opens the file with `open(O_RDONLY | O_CLOEXEC)`, calls `fstat` on the descriptor, keeps only a regular file, and records its size and modification time. A small class owns the descriptor and closes it when the last entry naming it goes, the way `TempFile` already owns a builder's file (`host/Workers.swift:259`). Entries copied into a request, a worker job or the audio session share it.
+### Descriptor ownership and symlink safety
 
-`Files.chunks` reads with `pread` at an explicit offset, so one descriptor serves several jobs at once with no shared position. It compares `fstat` with the recorded size and modification time before the first chunk and after the last. A difference is `Unreadable`, which is what roc-signals specifies for a file the user changed (design.md, "Files").
+`FileEntry` replaces path-based reopening with an immutable `HeldDescriptor` class (`final class HeldDescriptor: @unchecked Sendable`):
 
-The results by case:
+- Holds `fd: Int32`, an optional refcounted `ScopedAccess?` retaining the exact resolved security-scoped `URL` (for sandboxed files), and the identity and stamp recorded at open: `device: dev_t`, `inode: ino_t`, `size: UInt64`, `mtimeSec: Int`, `mtimeNsec: Int`.
+- `deinit` closes `fd` (`close(fd)`) and drops its `ScopedAccess` reference once the last `FileEntry` holding a reference to `HeldDescriptor` is released (`HandleTable.drainReleased()`, `HandleTable.discard()`, `FileService` read completion or cancellation, `reload()`, worker release, or `AudioService`). Because `cancelRead`, `reload()`, or worker copies can leave the last reference on `Files.queue` or a worker thread, `HeldDescriptor.deinit` is strictly `@MainActor`-free and thread-safe (`close(fd)` and `ScopedAccess` release are safe from any thread, with `ScopedAccess.deinit` routing off-main stops onto `@MainActor` via `MainActorHop.post`).
+- `fileEntry(_:)` resolves the path via `realpath`, then opens it with `open(resolved, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)` so a symlink swapped between `realpath` and `open` fails with `ELOOP` and opening a FIFO never blocks. It calls `fstat(fd, &info)` on the descriptor, closes `fd` and returns `nil` if `st_mode & S_IFMT != S_IFREG` (not a regular file), and otherwise captures `(st_dev, st_ino, st_size, st_mtimespec)` into `HeldDescriptor`.
 
-- Renamed, moved within the volume, or trashed: reads go on, because the descriptor follows the file.
-- Replaced by a new file at the same path, which is how most Mac apps save: reads return the content that was picked. The app holds a snapshot.
+### Offset reads, bounds checks, and `F_GETPATH`
+
+`Files.chunks` (on `Files.queue` or worker threads) reads via `pread(fd, buf, want, off_t(start + offset))` at explicit offsets so concurrent jobs share one `HeldDescriptor` with no shared seek cursor. Before reading:
+
+- Validate `start <= entry.size` and `len <= entry.size - start` (checked overflow-free); out-of-range slices fail cleanly (`Unreadable`) and never wrap `off_t`.
+- Enforce `len <= Settings.current.maxFileBytes` (reading `ROC_MAX_FILE_BYTES` via `host/core/Settings.swift`, never `ProcessInfo` directly) for page reads and digests, returning `TooLarge`.
+- Compare `fstat(fd, &now)` against `(device, inode, size, mtimeSec, mtimeNsec)` before the first `pread` and after the last `pread`. Any mismatch or `fstat`/`pread` error returns `Unreadable`.
+
+Outcomes by disk event:
+
+- Renamed, moved within the volume, or moved to the Trash: reads succeed because the open descriptor follows the inode.
+- Atomically replaced at the same path (how Mac editors save): reads return the snapshot originally picked.
 - Edited in place: `Unreadable`.
-- On a volume that was ejected or disconnected: `Unreadable`.
+- On an ejected or disconnected volume: `Unreadable`.
 
-`object_url`, `Audio`'s `Load` (`host/Audio.swift:129`) and the save copy need a path. They ask for the current one with `fcntl(F_GETPATH)` when they run, so they follow a move too. A file with no path left answers as an unavailable file does today.
+`object_url` (`kind 14`), `Audio`'s `Load` (`host/audio/Audio.swift`), and `save` resolve the current path on demand with `fcntl(fd, F_GETPATH, &buf)`, returning `Unavailable` if the file no longer has a valid path.
 
-Opening and `fstat` run on the main thread when files arrive, where `realpath` and `stat` run now (`host/Files.swift:265-271`). Reads stay on `Files.queue` and on worker threads. The owning class is immutable after it is built, so it crosses threads as `FileEntry` values already do.
+During an in-flight read, `@MainActor` retains a `FileEntry` alongside the job until `finishRead` runs so normal reads keep descriptor close ordering deterministic in captures and tests. When `cancelRead`, `reload()`, or a worker copy drops `@MainActor`'s copy first, the final `HeldDescriptor` reference may be released on `Files.queue` or a worker thread; `HeldDescriptor.deinit` therefore never assumes `@MainActor` isolation and closes `fd` (and releases `ScopedAccess`) safely on any thread.
 
-The file kind's limit on the page grows to 4096, Windows' number, and the page's table grows with it. A worker instance's table stays at 64: it bounds the files and builders one job holds (`host/Workers.swift:734`), and that bound does not change here. `HandleTable.mint` scans for a free slot (`host/Files.swift:96`); at 4096 it keeps a free list.
+### Handle capacity and `RLIMIT_NOFILE`
 
-A GUI app starts with a soft limit of 256 open files (`launchctl limit maxfiles` prints `256 unlimited` on macOS 26). At launch the host raises it with `setrlimit(RLIMIT_NOFILE)` to `min(OPEN_MAX, rlim_max)`, the form `man 2 setrlimit` requires. A file that cannot be opened because descriptors ran out is counted in `Received.refused`.
+`HandleTable` (`host/core/HandleTable.swift`) accepts `capacity` at initialization (`4096` for `Host.pageHandles`, `64` for worker instances) and replaces linear slot scanning in `mint` with an O(1) free-list stack of available indices. `HandleKind.file.cap` becomes `4096` on the page and stays `64` inside a worker instance.
 
-`host/interfaces.json` gains `open`, `fstat`, `fcntl`, `getrlimit` and `setrlimit` in libSystem, each with its POSIX manual page as evidence, and `fstat$INODE64` for x86-64 beside the `stat$INODE64` already there. `pread` and `close` are in the catalog.
+Because macOS GUI apps launch with a soft `RLIMIT_NOFILE` of 256, `App.swift` raises the soft limit at launch via `getrlimit(RLIMIT_NOFILE, &lim)` and `setrlimit(RLIMIT_NOFILE, ...)` to `min(OPEN_MAX, lim.rlim_max)` (targeting `OPEN_MAX = 10240`, leaving ~6,000 descriptors of headroom above the 4,096 handle cap for Swift/AppKit/SQLite/observatory FDs). If `open()` still fails with `EMFILE`/`ENFILE`, `deliverFiles` stops minting further handles and counts the unopened files in `Received.refused` rather than crashing.
 
-Two costs come with a held descriptor. A volume cannot be ejected while the app holds a file on it. And reading an iCloud Drive file whose content is not downloaded blocks until macOS has fetched it (Apple's TN3150 calls this materialization). The block is on `Files.queue`, off the main thread, and a cancelled read ends when the blocked call returns.
+`host/interfaces.json` and `host/PROVENANCE.md` add `open`, `fstat`, `fcntl`, `getrlimit`, and `setrlimit` in `libSystem` (POSIX man pages as evidence), plus `fstat$INODE64` (`"only": ["x86_64-macos"]`, matching `stat$INODE64`). `pread` and `close` are already in the catalog.
 
-For a sandboxed app, "Let an app opt in to the App Sandbox" must measure one thing: whether a descriptor opened while the user's grant is active stays readable after `stopAccessingSecurityScopedResource`. If it does, the host can give access up as soon as the file is open, and the handle needs no scope held for its lifetime.
+Held descriptors carry two documented costs: a volume cannot be ejected while an entry stays live, and reading an unmaterialized iCloud Drive file blocks `Files.queue` (off `@MainActor`) until macOS downloads it (Apple TN3150); a cancelled read drops its result once the blocked call returns.
+
+For sandboxed apps, `ScopedAccess` is `final class ScopedAccess: @unchecked Sendable` holding `let url: URL` (the exact resolved security-scoped `URL`), backed by a `Synchronization.Mutex`-guarded weak canonical-URL deduplication table (`[String: WeakScopedAccess]`, checking object identity before removing its entry on `deinit`). `HeldDescriptor` retains its `ScopedAccess` for the full lifetime of every `FileEntry` that references it, keeping path-based follow-ups (`F_GETPATH` for `object_url`, `Audio`, `save`, and Quick Look) and bookmark refreshes authorized until the app drops the file. In `ScopedAccess.deinit`, if `Thread.isMainThread` it calls `url.stopAccessingSecurityScopedResource()` synchronously; otherwise it dispatches via `MainActorHop.post` (`Task { @MainActor [url] in url.stopAccessingSecurityScopedResource() }`). This preserves both `@MainActor`-free `HeldDescriptor.deinit` (when `cancelRead`, `reload()`, or workers drop the final reference off-main) and `security/06`'s `invGiveUpOnMainThread`.
 
 ## Modelling
 
-Quint. This issue extends `models/handle_table.qnt`, the model "Check host state machines with Quint models in the gate" writes for `HandleTable`, with what can hold a file's entry while the table changes.
+Quint. Extends `models/handle_table.qnt` (`FileHandleModel`) with descriptor lifetimes and read snapshots:
 
-- State added: a small file system, where each file has an identity, a content version, a path and a volume that is mounted or not; the identity and stamp each entry took at mint; `jobs`, the reads in flight, each with its own copy of an entry and a range, as `File.slice` gives; and for each open descriptor, the set of its owners.
-- Actions added, named as the host's functions are: `deliverFiles` (several mints, some refused), `startRead`, `readPosted`, `finishRead` and `cancelRead`, `sendToWorker` (a job's input carries an entry into the worker's table), `workerAnswer` (an answer's file is minted on the page), and four for other programs: `envRename`, `envReplace` (a new file at the same path), `envEditInPlace` and `envEject`. No action closes a descriptor: the model keeps each descriptor's owners by name and closes it in whichever step removes the last one.
-- Invariants added: `invReadIsSnapshotOrUnreadable` (a finished read holds bytes of the version stamped at mint, or it is `Unreadable`); `invDescriptorOwned` (a descriptor is open exactly while the table, a job or a worker holds an entry that names it); `invRefusedCounted` (each delivery mints and refuses exactly what was offered). The file kind's limit is one of the model's constants: 4096 on the page and 64 in a worker.
-- Witness runs to keep: `capRefusalAndReclaimTest`, `movedFileStillReadsTest`, `replacedFileReadsSnapshotTest`, `releaseDuringReadTest` (Roc drops a handle while a job reads it; the job finishes and the descriptor closes after it) and `workerCrossingTest`. Each action that looks at the disk has a pair that ends in one state, the first with the `env` step written out and the second with the finding alone: `editedInPlaceUnreadableTest` and `editFoundAtReadTest` for `readPosted`, `ejectedBeforeOpenTest` and `missingFoundAtDeliveryTest` for `deliverFiles`.
-- `host/tests/HandleTableModelTests.swift` gains the new actions in its replay, restates these witness runs as cases of the same names, and extends its seeded walk. It drives `HandleTable`, `Files.fileEntry` and `Files.chunks` against a temporary directory. An `env` step in a trace is no call: before each host call the driver makes the directory agree with the trace's next state, with real renames, replacements and writes, and afterwards it checks that the host found what the trace says. An eject cannot be staged in a temporary directory, so the driver stands in for it at the read's test seam. The test asserts that a descriptor is open before the step the trace says removes its last owner and closed after it.
+- State added: a model filesystem (each file's identity, content version, path, and volume mount flag), each entry's `(id, stamp)` taken at mint, `jobs` in flight (each holding an entry copy and byte range), and each descriptor's explicit owner set `owners(fd)`.
+- Actions added: `deliverFiles` (batch mint + cap/open refusals), `startRead`, `readPosted(job, found)`, `finishRead`, `cancelRead`, `sendToWorker`, `workerAnswer`, and external actions `envRename`, `envReplace`, `envEditInPlace`, `envEject`. Descriptors close automatically inside whichever step removes the last owner from `owners(fd)`.
+- Invariants added:
+  - `invReadIsSnapshotOrUnreadable`: a finished read matches the version stamped at mint or returns `Unreadable`;
+  - `invDescriptorOwned`: a descriptor is open iff its owner set across tables and active jobs is non-empty;
+  - `invRefusedCounted`: minted + refused equals offered files;
+  - `invFreeListConsistent`: free-list indices are disjoint from live/retired slots and permit O(1) minting up to `CAPACITY` (`4096` page, `64` worker).
+- Witness runs: `capRefusalAndReclaimTest`, `movedFileStillReadsTest`, `replacedFileReadsSnapshotTest`, `releaseDuringReadTest` (handle dropped mid-read, descriptor closes after `finishRead`), `workerCrossingTest`, plus matched pairs (`editedInPlaceUnreadableTest` / `editFoundAtReadTest`, `ejectedBeforeOpenTest` / `missingFoundAtDeliveryTest`).
+- `host/tests/HandleTableModelTests.swift` drives `HandleTable`, `Files.fileEntry`, and `Files.chunks` against a temporary directory (staging renames/replacements/edits before calls, simulating eject at the read test seam, and asserting descriptor open/close state via `fcntl(fd, F_GETFD)` around the final owner release).
 
-The model is validated from captures, and this issue adds to what is recorded, because a read runs on the file queue (`host/Files.swift:219`) or on a worker's thread. `deliverFiles`, `startRead`, `cancelRead` and `finishRead` are recorded on the main thread. `readPosted(job, found)` is recorded on the thread that read, before it hops; `finishRead` is recorded when the hop runs and the result is delivered or dropped, so the crossing is those two actions. Every thread here may wait for the recorder, so nothing is handed off through a ring. The model takes the two limits as constants and its `restore` and `matches` gain the jobs; `restore` derives each descriptor's owners from the entries and jobs a snapshot lists. Captures come from the specs of Checksum (`examples/checksum`) and of the fixtures `tests/apps/files` and `tests/apps/workers`.
+Capture validation: `deliverFiles`, `startRead`, `cancelRead`, `finishRead`, `sendToWorker`, and `workerAnswer` record via `Observe.transition` on `@MainActor` (or worker thread for worker-table steps); `readPosted(job, found)` records `Read | StampDiffers | Gone | BadDescriptor` on `Files.queue` or the worker thread before hopping (`BadDescriptor` is never caused by `env*`, so a capture containing `BadDescriptor` fails validation). `deliverFiles` records `Opened | Missing | NotRegular` per offered path. `restore` and `matches` include active jobs and derive `owners(fd)`. Captures come from `examples/checksum`, `tests/apps/files`, and `tests/apps/workers`.
 
-No capture holds an `env` action. The host action that looks records what it found, and the model's action takes the finding as a parameter, brings the model's file system into agreement with it through one pure function, and then takes the host's step.
-
-- `deliverFiles` records, for each path it was offered, `Opened`, `Missing` or `NotRegular`, and how many it refused for the cap. `envRename` and `envEject` before the open cause `Missing`. `NotRegular` is a directory the user offered and no other program's doing. `envReplace` before the open is merged: the host opens whatever the path names and cannot tell.
-- `readPosted` records `Read`, `StampDiffers`, `Gone` or `BadDescriptor`. `envEditInPlace` causes `StampDiffers` and `envEject` causes `Gone`. All three failures answer `Unreadable`, so this is where the host records more than Roc is told. No `env` action causes `BadDescriptor`, which is `EBADF` from `fstat` or `pread`, so the model refuses a capture that holds one.
-- `envRename` and `envReplace` after the open have no action that looks. A read goes through the descriptor and never asks what the path names, which is what `movedFileStillReadsTest` and `replacedFileReadsSnapshotTest` show, and those witnesses are why the two actions stay. The asks that take a path with `F_GETPATH` are outside this model.
-
-No transition is recorded for a descriptor closing, since the close happens on whichever thread lets go last. Each owner's release is recorded by the thread that owns that owner. A table records `drainReleased` on its instance's thread, as the tooling issue instruments it. `startRead` and `sendToWorker` are recorded on the main thread before the entry's copy is handed over. A read's copy travels back with its result, and the main thread records `finishRead` and then lets go, so the file queue never holds the last owner. A close that came early shows in a capture as `BadDescriptor` from a read whose owner still exists.
-
-roc-star. This issue changes no Roc, so it adds no suite.
+roc-star. No Roc code changes, so no suite is added.
 
 ## Tests
 
-Specs need a file they may change. `files` and `drop` gain `:scratch`, which gives the app a temporary copy of each fixture, and two steps act on those copies: `(rename-scratch "hello.txt" "moved.txt")` and `(rewrite-scratch "hello.txt" "new text")`. Everything runs against real files in a temporary directory; nothing is simulated.
+`files` and `drop` spec steps gain `:scratch` (copying fixtures to a per-run temp directory), plus `(rename-scratch "hello.txt" "moved.txt")` and `(rewrite-scratch "hello.txt" "new text")` in `cli/Spec.roc`, `scripts/src/Spec.roc`, and `host/driver/Spec.swift`.
 
-- In `tests/apps/files`, a spec picks a scratch file, renames it and still gets its digest, then rewrites it and gets `Unreadable`.
-- In `tests/apps/files`, a spec picks 65 files and expects all 65 with none refused.
-- In Checksum, a spec verifies a file after `rename-scratch`, and one shows "Changed while reading" after `rewrite-scratch`.
+- In `tests/apps/files`: pick a `:scratch` file, run `rename-scratch`, verify its digest succeeds; run `rewrite-scratch` and expect `Unreadable`; pick 65 files and expect all 65 with `0` refused.
+- In Checksum (`examples/checksum`): verify a file after `rename-scratch`, and expect `"Changed while reading"` after `rewrite-scratch`.
 
 ## Documentation
 
-- `docs/ui.adoc`, "Effects", the Files entry (reference): the cap of 4096, that a held file follows a rename or a move, that a file saved over by another app reads as it was when picked, and that a file edited in place is `Unreadable`.
-- `docs/architecture-services.adoc`, "Files" (explanation): the descriptor and its owner, the check around a read, the raised descriptor limit, and the two costs (a volume that will not eject, a read that waits for iCloud). A Mermaid sequence diagram shows a read crossing from the main thread to the file queue and back, with the two checks.
-- `docs/specs.adoc`, the spec steps (reference): `:scratch`, `rename-scratch` and `rewrite-scratch`. The note about leaving 4 of 64 handles free goes from Music's description.
-- `models/README.md`: the model's row gains the new invariants.
-- Release notes: "An app can hold 4096 files, up from 64. A held file now follows a rename or move, and a file edited after it was picked reads as `Unreadable`."
+- `docs/services.adoc` ("Files", reference): document the 4,096 page cap (64 per worker), move/rename persistence, snapshot behavior on replace, and `Unreadable` on in-place edits.
+- `docs/architecture-services.adoc` ("Files", explanation): document `HeldDescriptor`, `pread` + `fstat` checks, `RLIMIT_NOFILE` setup, free-list `HandleTable`, and the two descriptor costs (volume eject lock, iCloud materialization), with a Mermaid sequence diagram of a read crossing between `@MainActor` and `Files.queue`.
+- `docs/specs.adoc` (reference): document `:scratch`, `rename-scratch`, and `rewrite-scratch`.
+- `docs/examples.adoc` / `docs/files.adoc`: remove the obsolete note about Music budgeting around 64 handles.
+- `docs/conventions.adoc` ("The models", reference): update `models/handle_table.qnt` invariants.
+- Release notes: "An app can hold 4,096 files, up from 64. A held file now follows a rename or move, and a file edited after it was picked reads as `Unreadable`."
 
 ## Examples
 
-Checksum (`examples/checksum`). A release of several hundred files verifies in one drop, a file the user moves to another folder while it is being hashed still verifies, and a file still being downloaded shows "Changed while reading" in place of a wrong verdict.
+Checksum (`examples/checksum`) verifies releases of hundreds of files in one drop, keeps hashing if a file is moved mid-check, and displays `"Changed while reading"` when a file is edited or partially downloaded. Comments at the digest reaction explain `Unreadable` and offering a retry. The 65-file, rename, and rewrite tests without UI changes live in `tests/apps/files`.
 
-The new code is one arm in the function that turns a digest's answer into a row's verdict. Its comment tells the reader what `Unreadable` means on this platform, why the app shows it as a state of the file and offers to check again, and that following a moved file takes no code at all. The 65-file case and the bare rename and rewrite cases need no screen of their own, so they are specs of the fixture `tests/apps/files`.
+## Decisions
 
-## Open questions
+- **Hold open descriptors instead of device/inode reopens**: Use `open(O_NOFOLLOW)` + `pread` + `fstat` checks instead of storing `(path, dev, ino)` and reopening per read. Reopening breaks whenever a file is moved or renamed in Finder, which is routine on macOS; holding the descriptor matches Windows' read-handle semantics.
+- **Retain refcounted `ScopedAccess` for the full `FileEntry` lifetime**: Store `final class ScopedAccess: @unchecked Sendable` (holding `let url: URL`, backed by a `Synchronization.Mutex`-guarded `[String: WeakScopedAccess]` deduplication table with identity-checked removal on `deinit`) on `HeldDescriptor` rather than releasing security-scoped access right after `open()`, so `F_GETPATH`-based operations (`object_url`, `Audio`, `save`, Quick Look) stay authorized as long as the handle lives.
+- **Keep `HeldDescriptor.deinit` thread-safe and `@MainActor`-free while honoring `invGiveUpOnMainThread`**: Do not assume the last `HeldDescriptor` reference is always released on `@MainActor`, since `cancelRead`, `reload()`, and worker copies can drop the final reference on background threads. `HeldDescriptor.deinit` closes `fd` safely on any thread, and `ScopedAccess.deinit` calls `url.stopAccessingSecurityScopedResource()` synchronously when `Thread.isMainThread` or dispatches it via `MainActorHop.post` (`Task { @MainActor [url] in url.stopAccessingSecurityScopedResource() }`) when off-main.
+- **Raise the page file-handle cap to 4,096**: Raise `HandleKind.file.cap` on the page from 64 to 4,096 (matching Windows) while keeping worker instances at 64. Folder listings return up to 256 handles per page, which overflows a 64-slot page table.
 
-- Descriptor or path. The alternative keeps the path, records the file's device and inode, and checks them at each read. It holds no descriptors and leaves volumes free to eject, but a moved file stays `Unreadable`. I recommend the descriptor: Windows binds a read handle at the pick for the same reason, and moving a file in Finder while an app has it open is ordinary on a Mac.
-- The cap. "Give the host's handle table a kind for each resource" keeps 64 until a feature needs more. I recommend 4096 for files on the page, as Windows has: a folder listing returns up to 256 files a page, so 64 cannot hold one page.
+## Acceptance Criteria
+
+- [ ] `FileEntry` holds `HeldDescriptor` (`open` with `O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC`, `fstat` `S_ISREG`, thread-safe `@MainActor`-free `deinit`, and `final class ScopedAccess: @unchecked Sendable` holding `let url: URL` with a `Synchronization.Mutex`-guarded `[String: WeakScopedAccess]` identity-checked dedup table whose `deinit` calls `url.stopAccessingSecurityScopedResource()` synchronously if `Thread.isMainThread` and via `MainActorHop.post` otherwise), `Files.chunks` uses overflow-checked `pread` + pre/post `fstat` stamp checks and `Settings.current.maxFileBytes`, and `F_GETPATH` resolves current paths for `object_url`, `Audio`, and `save`.
+- [ ] `HandleTable` (`host/core/HandleTable.swift`) uses an O(1) free list, enforces `4096` page cap (`64` per worker), and `App.swift` raises `RLIMIT_NOFILE` to `min(OPEN_MAX, rlim_max)` at launch without crashing on `EMFILE`.
+- [ ] `host/interfaces.json` and `host/PROVENANCE.md` add `open`, `fstat`, `fcntl`, `getrlimit`, `setrlimit`, and `fstat$INODE64` (`x86_64-macos` only) with POSIX/Apple provenance.
+- [ ] `models/handle_table.qnt` (`invReadIsSnapshotOrUnreadable`, `invDescriptorOwned`, `invRefusedCounted`, `invFreeListConsistent`), `host/tests/HandleTableModelTests.swift` (plain/ASan/TSan), and capture validation on Checksum, `tests/apps/files`, and `tests/apps/workers` pass.
+- [ ] `:scratch`, `rename-scratch`, and `rewrite-scratch` specs pass in `tests/apps/files` (including 65 files with 0 refused) and `examples/checksum`; `blueprint run check` and `blueprint run docs` pass.
 
 ## References
 
-- Windows: `host/src/effects/files.rs:38` (`MAX_HANDLES = 4096`); `docs/ui.adoc`, "File pickers and drops" ("Reads, hashes, image decoding, and export use the held file even if its name changes"); `docs/architecture.adoc`, "Carry authority in bounded handles".
+- Windows precedent: `host/src/effects/files.rs:38` (`MAX_HANDLES = 4096`), `docs/ui.adoc`, "File pickers and drops", `docs/architecture.adoc`, "Carry authority in bounded handles".
 - roc-signals `design.md`, "Files": a changed file answers `Unreadable`; a `File` is a snapshot.
 - `man 2 open`, `man 2 pread`, `man 2 fcntl` (`F_GETPATH`), `man 2 setrlimit`.
 - https://developer.apple.com/documentation/technotes/tn3150-getting-ready-for-data-less-files

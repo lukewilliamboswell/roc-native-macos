@@ -5,14 +5,14 @@ kind: refactor
 size: M
 depends_on: ["Give the host's handle table a kind for each resource", "Let a worker job wait without holding a pool slot", "Check host state machines with Quint models in the gate", "Validate logs of real host runs against the Quint models", "Unit-test the Swift host in the check gate"]
 needs_roc_signals_release: no
-touches: [host/Files.swift, host/Workers.swift, host/Runtime.swift, host/Boot.swift, host/interfaces.json, models/handle_table.qnt, host/tests/HandleTableModelTests.swift, bench/workers, tests/apps/workers, examples/contacts, docs/architecture.adoc, docs/contributing.adoc, docs/architecture-services.adoc]
+touches: [host/core/HandleTable.swift, host/effects/Files.swift, host/workers/WorkerContext.swift, host/workers/Builders.swift, host/workers/WorkerThread.swift, host/workers/WorkPool.swift, host/abi/Runtime.swift, host/app/Boot.swift, host/interfaces.json, scripts/src/Build.roc, models/handle_table.qnt, host/tests/HandleTableModelTests.swift, bench/workers/, tests/apps/workers/, examples/contacts/, docs/architecture.adoc, docs/extending.adoc, docs/architecture-services.adoc, docs/wire-numbers.adoc]
 ---
 
 A resource a job opens belongs to the host, in a typed heap. Roc holds a
 box with a token in it, the host keeps the socket or the process, and the
 last drop of the box reaches the host through `roc_dealloc`, which is how
 the host learns to release it. Files work this way today
-(`host/Files.swift:44-175`, `host/Runtime.swift:56-66`), and it is Windows'
+(`host/core/HandleTable.swift`, `host/abi/Runtime.swift`), and it is Windows'
 rule (roc-native-windows `docs/architecture.adoc:219`, "What a job opens
 belongs to the host"). Once this lands the same heap holds a child
 process, a socket or a database for a job. The drop closes it while the
@@ -25,12 +25,11 @@ the token, gives each kind a limit for one instance, and calls a held
 value's `released()` when its slot is drained. That is enough for a handle
 on the page. Three things remain for a job, and they are this issue.
 Today a slot Roc dropped is freed only after the job's call returns
-(`host/Workers.swift:644`, called at `:573`), so a job that runs for an
-hour keeps every socket it ever opened. There is no count across
-instances, since each instance has its own table (`host/Files.swift:57`).
-And a lookup that finds nothing is a contract fault
-(`host/Workers.swift:563`), which is right for a file and wrong for a
-connection the peer closed.
+(`host/workers/WorkerThread.swift`), so a job that runs for an hour keeps
+every socket it ever opened. There is no count across instances, since
+each instance has its own table (`host/core/HandleTable.swift`). And a
+lookup that finds nothing is a contract fault (`host/workers/Builders.swift`),
+which is right for a file and wrong for a connection the peer closed.
 
 This issue has no author-facing API.
 
@@ -38,12 +37,13 @@ This issue has no author-facing API.
 
 The rule. Roc's reference counting is the way a resource is released. A
 hosted function mints a slot of the resource's kind and gives Roc the
-slot's address as a `Box(U64)`. Roc counts references to it as to any box
-and frees the address with `roc_dealloc`. The host sees that the address
-is in a handle table and retires the slot where it would otherwise free
-memory (`host/Runtime.swift:56-66`, `host/Files.swift:49-55`). No Roc code
-calls a close function, so Roc cannot close a resource twice or use one
-after its close: a token Roc still holds is a slot still live.
+slot's address as a `Box(U64)` in the table's reserved virtual range. Roc
+counts references to it as to any box and frees the address with
+`roc_dealloc`. The host sees that the address is in a handle table and
+retires the slot where it would otherwise free memory (`host/abi/Runtime.swift`,
+`host/core/HandleTable.swift`). No Roc code calls a close function, so Roc
+cannot close a resource twice or use one after its close: a token Roc
+still holds is a slot still live.
 
 Every other close is the exception. The job was stopped, it faulted, or
 the app quit before Roc dropped the box. For those the host keeps a ledger
@@ -57,21 +57,24 @@ of its sentences are adopted here word for word in meaning: destruction
 never blocks, and a stopped job leaves nothing behind.
 
 Where the table lives. Each instance has its own table and its own heap,
-and only its instance touches them (`host/Files.swift:57-60`). That stays
-true on coroutines, because an instance runs in one place at a time. The
-spike ran the Swift `HandleTable` unchanged with 10,000 instances on 7
-executors, including the stop, where the cancelled job wakes and discards
-its own table (`host/Workers.swift:611`). So the table needs no lock, a
-drop may run on another thread than the mint (101 of 2,000 did in the
-spike, each released once), and there is no reaper thread and no retire
-stack: the table is its own ledger. `roc_dealloc` finds the table by
-asking the runtime which instance the thread is running, where it asks
-the thread's key today (`host/Runtime.swift:59`). The page's table is
-untouched by any of this: the main thread is no executor, so
-`roc_dealloc` there still reaches `fileHandles`.
+and only its instance touches them (`host/core/HandleTable.swift`). That
+stays true on coroutines, because an instance runs in one place at a
+time. The spike ran the Swift `HandleTable` unchanged with 10,000
+instances on 7 executors, including the stop, where the cancelled job
+wakes and discards its own table (`host/workers/WorkerThread.swift`). So
+the table needs no lock, a drop may run on another thread than the mint
+(101 of 2,000 did in the spike, each released once), and there is no
+reaper thread and no retire stack: the table is its own ledger.
+`roc_dealloc` finds the table by asking `WorkerContext.current` (which
+reads `zl_current()`) rather than a thread-local key. The page's table
+(`Host.pageHandles`, renamed from `fileHandles` by "Give the host's handle table a kind for each resource") is untouched
+by any of this: the main thread is no executor, so `roc_dealloc` there
+still reaches `Host.pageHandles`.
 
-The protocol. Foundation's protocol for a held value gains what a job's
-resource must say about itself:
+The protocol. Foundation's `HeldResource` protocol (`host/core/HandleTable.swift`)
+is renamed to `HostResource` with `close()` (updating `FileEntry`,
+`TempFile`/`Builder`, `HandleTable`, `models/handle_table.qnt`, and
+`HandleTableModelTests.swift`):
 
 ```swift
 protocol HostResource: AnyObject {
@@ -84,28 +87,32 @@ struct HandleKind { let number: UInt8, perJob: Int, perApp: Int, sending: Sendin
 enum Sending { case copies, moves }
 ```
 
-`close()` is foundation's `released()` under the name this area's drafts
-use; one of the two names goes when both issues have landed. The kind
-numbers are Windows' (`docs/allocations.adoc`, "Handle kind numbers"): 24 a
-connection, 40 a process, 84 a database, 85 a terminal session. They are
-recorded in the chapter "Record the platform's wire numbers in one chapter
-of the manual" adds.
+The kind numbers match `docs/wire-numbers.adoc` (`foundation/06-wire-numbers.md`):
+`1` file/builder (`file`), `24` TCP connection (`tcp`), `80` audio stream
+(`audio`), `81` audio decoder (`audio_decode`), `82` HID device (`hid`),
+`83` Cmd/Pty process (`cmd_pty`), `84` SQLite database (`sqlite`), `85`
+serial port (`serial`, `media/13`), and `86` raster/image (`raster`,
+`media/05`).
 
 App-wide caps. `HandleTable.mint` also refuses when the app holds `perApp`
-of the kind. The app-wide counts are one array under an `os_unfair_lock`,
-which the host already uses (`host/AudioAnalysis.swift:91`), because
-tables are used from different executors. A refused mint is the effect's own
-"too many" error (`TooManyProcesses`, `TooManyConnections`). It is never a
-fault, because running out is something an app handles. Files keep their
-`resource_limit` fault (`host/Workers.swift:734`).
+of the kind. The app-wide counts live inside `Synchronization.Mutex<State>`
+(permitted by `Build.core_import_check` alongside `Foundation`, keeping
+no `AppKit` import so the `host/core/` typecheck stays intact) rather
+than a raw inline `os_unfair_lock`, avoiding Swift value-type copy and
+exclusivity undefined behaviour when tables are accessed from different
+executors. A refused mint is the effect's own "too many" error
+(`TooManyProcesses`, `TooManyConnections`, `TooManyDatabases`,
+`TooManySessions`). It is never a fault, because running out is something
+an app handles. Files keep their `resource_limit` fault
+(`host/workers/HostedFiles.swift`).
 
 The drop. Roc drops the last reference while the job runs, and
-`roc_dealloc` retires the slot as today (`host/Workers.swift:173`). File
-slots still wait for the end of the call, because the answer names them
-(`host/Workers.swift:557`). A slot of any other kind is closed and freed
-at the job's next hosted call, so a long job gives a dropped connection
-back while it runs. `close()` is not called inside `roc_dealloc` itself,
-which runs in the middle of Roc's own code.
+`roc_dealloc` retires the slot (`slot.state` transitions from `live` to
+`retired`) without freeing memory. File slots still wait for the end of
+the call, because the answer names them. A slot of any other kind is
+closed and freed at the job's next hosted call, so a long job gives a
+dropped connection back while it runs. `close()` is not called inside
+`roc_dealloc` itself, which runs in the middle of Roc's own code.
 
 An operation pins its slot. Roc drops a value at its last use, so a job
 that reads the token out of its box and then waits has usually dropped the
@@ -113,50 +120,55 @@ box before the wait begins: in the spike's first stop bench, four handles
 were minted and released before the job parked. Today's rule, that the
 caller holds the box for the length of the call, is kept by the engine's
 Roc code and not by the host, and a wait that lasts seconds must not rest
-on it. So each slot counts the operations in flight on it. A hosted
-function pins the slot before it starts an operation and unpins it when
-the operation ends. A drop that arrives in between only marks the slot,
-and the resource closes at the unpin. A hosted function that is given the
-`Box(U64)` itself holds the reference for the call and needs no pin.
-Either way the resource closes once, when the operation ends, and a token
-whose slot has been released is refused by its generation. The spike ran
-both shapes and the refusal: 1,000 of 1,000 parked operations had their
-handle dropped mid-wait and closed afterwards, 2,000 of 2,000 calls that
-took the box held it, and 2,000 of 2,000 stale tokens were refused.
+on it. So each slot tracks an explicit atomic/instance-owned state
+(`live`, `retired`, and `inFlight` operation count). A hosted function
+pins the slot (`inFlight += 1`) before it starts an operation and unpins
+it (`inFlight -= 1`) when the operation ends. A `roc_dealloc` drop that
+arrives in between only marks the slot `retired`, and `close()` + slot
+reuse run when `inFlight` drops to `0` at unpin. A hosted function that is
+given the `Box(U64)` itself holds the reference for the call and needs
+no pin. Either way the resource closes once, when the operation ends, and
+a token whose slot has been released is refused by its 40-bit generation
+(`token >> 24`). The spike ran both shapes and the refusal: 1,000 of
+1,000 parked operations had their handle dropped mid-wait and closed
+afterwards, 2,000 of 2,000 calls that took the box held it, and 2,000 of
+2,000 stale tokens were refused.
 
 The exceptions, which the ledger covers. Each calls `close()` on what Roc
 had not dropped, exactly once:
 
 - the job's call returns, and the table is drained
-  (`host/Workers.swift:644`);
+  (`host/workers/WorkerThread.swift`);
 - the job is stopped, faults or crashes, and `discard()` closes what its
-  table held (`host/Workers.swift:611`);
-- the app quits, and `teardownWorkers` (`host/Workers.swift:1156`) closes
-  what every job holds before the process exits.
+  table held (`host/workers/WorkerThread.swift`);
+- the app quits, and `teardownWorkers` (`host/workers/WorkPool.swift`)
+  closes what every job holds before the process exits.
 
 `close()` must not block its thread, since it runs during an unwind and at
 quit. A child process is sent `SIGKILL` and reaped later, and a
-Network.framework connection is cancelled. A descriptor watched by a Dispatch source is closed by
-cancelling the source, whose cancellation handler closes it. No resource
-registers a descriptor with the runtime's event loop, since closing one
-there parks the job (2.9 ms at worst in the spike).
+Network.framework connection is cancelled. A descriptor watched by a
+Dispatch source is closed by cancelling the source, whose cancellation
+handler closes it. No resource registers a descriptor with the runtime's
+event loop, since closing one there parks the job (2.9 ms at worst in
+the spike).
 
-Open files. A launched app starts with 256 open files, and in the spike
-122 of 1,000 jobs that each held a socket got one before the rest failed.
-The host raises the limit once at start, in `host/Boot.swift`, with
-`getrlimit` and `setrlimit(RLIMIT_NOFILE)` to the lesser of `OPEN_MAX` and
-the hard limit, which is what `setrlimit(2)` says to pass. No privilege is
-needed. With the limit raised 7,000 jobs held a socket each.
+Open files. A launched app starts with a soft `RLIMIT_NOFILE` of 256, and
+in the spike 122 of 1,000 jobs that each held a socket got one before the
+rest failed. The host raises the limit once at start, in
+`host/app/Boot.swift`, with `getrlimit` and `setrlimit(RLIMIT_NOFILE)` to
+the lesser of `OPEN_MAX` (`10240`) and the hard limit `rlim_max`, which
+is what `setrlimit(2)` requires on macOS (`RLIM_INFINITY` fails with
+`EINVAL`). No privilege is needed.
 
 Lookup. For a kind whose `sending` is `moves`, a token that resolves to
-nothing means the handle was closed or moved, and the hosted function
+nothing (`0`, wrong kind, out-of-range slot, stale generation, or retired
+slot) means the handle was closed or moved, and the hosted function
 answers its `Closed` code. That is a state an app sees, so it is never a
 fatal error. A file's stale token stays a contract fault.
 
-Waiting. A resource that can wait names its events (`WaitFor` in "Let a
-worker job wait without holding a pool slot"), and the hosted function
-that waits on it calls that issue's wait call. A resource never owns a
-thread.
+Waiting. A resource that can wait names its events (per "Let a worker job
+wait without holding a pool slot"), and the hosted function that waits on
+it calls `zl_event_wait`. A resource never owns a thread.
 
 Sending. `sending` records whether a handle sent in a message copies
 access (a file) or moves (everything else). This issue stores the fact
@@ -164,8 +176,8 @@ and refuses a `moves` handle in a job's answer with a contract fault.
 "Send a process or connection between the page and a job" lifts the
 refusal.
 
-Catalog: `_getrlimit` and `_setrlimit` join libSystem, with
-`getrlimit(2)` as evidence.
+Catalog: `_getrlimit` and `_setrlimit` join `libSystem` in
+`host/interfaces.json`, with `getrlimit(2)` as evidence.
 
 ## Modelling
 
@@ -209,16 +221,19 @@ Witness runs: `dropMidJobClosesAtNextCallTest`,
 `appCapSharedByTwoJobsTest`, `capFreedByDropLetsOtherJobOpenTest`,
 `dropWhileOperationParkedTest`, `staleTokenRefusedTest`.
 
-What the host records, through `Observe.transition`: `mint`, `use`,
-`useEnd`, `refuse`, `drop` and `release` for a job's table on the executor
-running the job, and the same for the page's table on the main thread. No
-record is made when the app-wide count reaches zero; the model derives
-it. The crossing between threads is the instance's move, which
-`models/worker_pool.qnt` records, so this model has none to split.
-Captures come from the builder spec below, from Contacts' specs once the
-database handle lands, and from the `handles` bench at 40 jobs. The
-spike's checker ran about 35 steps a second with 800 slots, so a capture
-keeps to a few hundred slots.
+What the host records, through `Observe.transition("handle_table", ...)`:
+`mint`, `use`, `useEnd`, `refuse`, `drop` and `release` for a job's table
+on the executor running the job, and the same for `pageHandles` on
+`@MainActor`, plus `hostedCall`, `callReturns`, `stop`, `fault` and
+`teardown`. No record is made when the app-wide count reaches zero; the
+model derives it. The crossing between threads is the instance's move,
+which `models/worker_pool.qnt` records, so this model has none to split.
+`Observe.snapshot` writes the model bounds (`CAPACITY`, `PER_APP_CAP`,
+`JOBS`) first for `restore` and `matches`, and `scripts/src/Trace.roc`
+validates captures in 200-step `.then()` windows (`ROC_HOST_OBSERVE=lossless`).
+Captures come from the builder spec in `tests/apps/workers/`, from
+Contacts' specs once the database handle lands, and from the `handles`
+bench at 40 jobs (keeping to a few hundred slots per capture).
 
 From Windows, as precedent: `roc-native-windows/models/host_handles.qnt`
 supplies `invDestroyedOnce`, `invCapCountsLiveAndRetired`,
@@ -257,33 +272,50 @@ without the raised limit.
 
 ## Documentation
 
-- `docs/architecture-services.adoc`, "Workers" (explanation): a new section "What
-  a job opens belongs to the host": the rule (a box in Roc, the resource
-  in the host, the last drop through `roc_dealloc`), the pin, the
-  exceptions the ledger covers, the two caps, the `Closed` answer, and a
-  table of job-held kinds that later issues add a row to. `docs/architecture.adoc`, "Boot and
-  lifecycle" gains the raised open-file limit.
-- `docs/contributing.adoc` (how-to): "Add a kind of resource a job can
-  hold": conform to `HostResource`, take a number, pin in each operation,
-  add the row, add its cap specs.
+- `docs/architecture-services.adoc`, "Workers" (explanation): a new section
+  "What a job opens belongs to the host": the rule (a box in Roc, the
+  resource in the host, the last drop through `roc_dealloc`), the pin,
+  the exceptions the ledger covers, the two caps, the `Closed` answer,
+  and a table of job-held kinds linking to `docs/wire-numbers.adoc`.
+  `docs/architecture.adoc`, "Boot and lifecycle" gains the raised
+  open-file limit.
+- `docs/extending.adoc` (how-to): "Add a kind of resource a job can hold":
+  conform to `HostResource`, take a number in `docs/wire-numbers.adoc`,
+  pin in each operation, add the row, add its cap specs.
+- `docs/wire-numbers.adoc` (reference): confirm `1`, `24`, `80..86` kinds (adding `85` serial and `86` raster).
 - Release notes: nothing, since no behaviour changes for an app.
 
 ## Examples
 
-Contacts (`examples/contacts`): its open database is the handle a job
+Contacts (`examples/contacts/`): its open database is the handle a job
 takes and gives back, which arrives with the network area's SQLite
 issues. Music's waveform scan ("Let a worker job read a sound file's
 decoded samples") is the other app that depends on this issue. This issue
 itself ships with the fixture alone, the builder spec of
-`tests/apps/workers`, because it is the layer under `Cmd`, `Tcp` and
-`Sqlite` and has no screen.
+`tests/apps/workers/`.
 
-## Open questions
+## Decisions
 
-- One name: `close()` or `released()`? Recommendation: `close()`, since
-  for a process or a socket the call does something to the system.
-- Raise the 64 slots of an instance to 256, which is Windows'
-  files-per-job cap? Recommendation: keep 64 until an app needs more.
+- **Standardize on `HostResource.close()`**: Rename `HeldResource.released()`
+  from `foundation/04-handle-kinds.md` to `HostResource.close()`, updating
+  `HandleTable.swift`, `FileEntry`, `models/handle_table.qnt`, and
+  `HandleTableModelTests.swift` so every worker resource uses one name.
+- **Standardize `HandleTable`'s lock on `Synchronization.Mutex<State>`**:
+  Guard the app-wide kind counts in `host/core/HandleTable.swift` with
+  `Synchronization.Mutex<State>` (permitted by `Build.core_import_check`
+  alongside `Foundation`) instead of a raw inline `os_unfair_lock`,
+  avoiding Swift value-type copy and exclusivity undefined behaviour.
+- **Keep per-job slot capacity at 64**: Keep `64` slots per worker
+  instance (`file.cap = 64`), matching Windows' default cap until an app
+  requires more, while enforcing `perApp` caps across instances.
+
+## Acceptance Criteria
+
+- [ ] `HostResource` (`kind`, `close()`), per-kind `perJob`/`perApp` caps (guarded by `Synchronization.Mutex<State>` across executors, with `Synchronization` permitted by `Build.core_import_check` alongside `Foundation`), `live`/`retired`/`inFlight` pin-during-wait state, mid-job retirement at the next hosted call, and `discard()`/`teardownWorkers()` cleanup are implemented in `host/core/HandleTable.swift` and `host/workers/`.
+- [ ] `HandleKind` wire numbers match `docs/wire-numbers.adoc` (`1` file, `24` tcp, `80..86` audio/hid/cmd_pty/sqlite/serial/raster); `moves` kinds answer `Closed` on stale/missing tokens and fault if returned before `workers/11` lands; `host/app/Boot.swift` raises `RLIMIT_NOFILE` to `min(OPEN_MAX, rlim_max)`.
+- [ ] `host/interfaces.json` adds `_getrlimit` and `_setrlimit` under `libSystem` with `getrlimit(2)` provenance.
+- [ ] `models/handle_table.qnt` (all 8 new invariants, 7 witnesses, `restore`/`matches`) passes `quint test` and `quint run --mbt`, `host/tests/HandleTableModelTests.swift` passes in plain/ASan/TSan builds, and `Trace.roc` validates `ROC_HOST_OBSERVE=lossless` captures from `tests/apps/workers/` and the 40-job `handles` bench.
+- [ ] `bench/workers/run.sh --smoke` (`handles`, `alloc`), the 1,000-descriptor host test, and the builder-stop spec in `tests/apps/workers/` pass; `blueprint run check` and `blueprint run docs` pass.
 
 ## References
 

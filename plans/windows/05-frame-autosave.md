@@ -5,84 +5,92 @@ kind: feature
 size: S
 depends_on: ["Add Ui.window to set a window's title, size limits and starting placement", "Check host state machines with Quint models in the gate", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate"]
 needs_roc_signals_release: no
-touches: [platform/Ui.roc, host/App.swift, host/Views.swift, host/Boot.swift, host/Spec.swift, cli/Spec.roc, scripts/src/Spec.roc, examples/todos, docs/ui.adoc, docs/windows.adoc, docs/specs.adoc, docs/architecture.adoc, models/window_frame.qnt, tests/star/window, tests/apps/windows]
+touches: [platform/Ui.roc, platform/UiWords.roc, host/app/App.swift, host/window/WindowHost.swift, host/window/Views.swift, host/app/Boot.swift, host/core/Settings.swift, host/driver/Spec.swift, cli/Spec.roc, scripts/src/Spec.roc, examples/todos/, docs/ui.adoc, docs/windows.adoc, docs/specs.adoc, docs/architecture.adoc, docs/search-config.tsv, models/window_frame.qnt, host/tests/WindowFrameModelTests.swift, tests/star/window/, tests/apps/windows/]
 ---
 
-A window can reopen where the user left it, at the size they left it, with one prop and no storage code in the app. Today the window opens centred at its content's size on every launch (`host/App.swift:24-28`, `:42`). The host sets no frame autosave name and saves no frame (neither `setFrameAutosaveName` nor `frameDescriptor` appears in `host/`).
+A window can reopen where the user left it, at the size they left it, with one prop and no storage code in the app. Today windows open centred at content fit on every launch (`host/app/App.swift`) with no frame autosave name or saved frame descriptor.
 
 ## Proposed API
 
 ```roc
+## Whether a window remembers its frame across launches.
+WindowFrame : [Forget, Remember(Str)]
+
 WindowProps(ctx) := {
 	# … the fields of `Ui.window` …
-	frame : [Forget, Remember(Str)] ?? Forget,
+	frame : WindowFrame ?? Forget,
 }
+
+## Pure codec for `frame-name`: rejects empty names and NUL bytes.
+encode_frame_name : WindowFrame -> Try([Absent, Name(Str)], [EmptyFrameName, InvalidFrameNameCharacter])
 ```
 
 ```roc
 Ui.window({ frame: Remember("main") }, content)
 ```
 
-`Remember(name)` saves the window's frame under `name` whenever the user moves or resizes it, and applies the saved frame when the window next opens. A saved frame wins over `startup.position` and `startup.size`, which place the window the first time. Two open windows must not share a name.
-
-This differs from Windows on purpose. There the host reports each settled placement through `on_placement_change`, and the app encodes it, writes it to local storage, reads it back at boot and passes it to `startup`, about 30 lines of Roc (roc-native-windows `docs/guide-desktop-integration.adoc:283-344`). AppKit already saves and restores a named window's frame in the user defaults, so the macOS prop is the name alone. `WindowPlacement`, `decode_window_placement` and `on_placement_change` are not ported.
+`Remember(name)` saves the window's frame whenever moved or resized and restores it at launch before `startup.position` and `startup.size`. Two simultaneously open windows must not share a name. Unlike `roc-native-windows`, where `on_placement_change` pushes placement serialization into app code, AppKit persists named frames directly in `UserDefaults` (and `LocalStorage` in spec runs). `WindowPlacement`, `decode_window_placement`, and `on_placement_change` are omitted.
 
 ## Host work
 
-`Ui.window` sends a `frame-name` attribute, absent for `Forget`. The name is read once when the `ui-window` element is mounted. An empty name, or a name another open window holds, is a fatal error naming the prop.
+`Ui.window` calls `encode_frame_name` (crashing with `"Ui.window: ..."` on empty names or NUL bytes) and sends `frame-name` when `Remember(name)` is active. `frame-name` is read once when `ui-window` mounts; an empty name or a name already held by another open `WindowHost` is a `fatal` error naming `frame`. On `Host.retire()` (`reload()`) or unmount, the host calls `oldWindow.setFrameAutosaveName("")` before closing `oldWindow` and before creating any replacement window, and releases its active name claim so neither `Host` nor AppKit's process-wide autosave table collides on reload.
 
-Outside a spec the host calls `setFrameAutosaveName(_:)` before the window is shown. AppKit then restores the saved frame and saves it again on every move and resize. The host treats a restored frame as a resize the user made: the next `sync` keeps the position and applies its usual rules to the size, so a `FitContent` window with no scroll area returns to its content's height and any window stays at or above its minimum (`host/Views.swift:918-924`). AppKit's own constraint only keeps a restored window's top edge on a screen, so the host also moves the frame into the visible frame of the nearest screen, as it does for `startup.position: At`.
+- Live runs (`Settings.current.storage == .standard`): before showing the window, the host calls `let restored = window.setFrameUsingName(name)` first and only then attaches `window.setFrameAutosaveName(name)`. When `restored` is `true`, the host sets `restoredFromSavedFrame = true` on `WindowHost` so initial `startup.position`/`startup.size` placement is skipped and initial `FitContent` `sync` does not overwrite the user's restored frame; `sync` still preserves position, enforces `min_size` and `max_size`, and clamps the restored frame into the `visibleFrame` of the nearest attached `NSScreen` so frames saved on disconnected displays still open on screen. AppKit then persists subsequent moves and resizes automatically via `UserDefaults.standard`. Note `UserDefaults.standard` domain behavior in unbundled runs: a bundled `.app` isolates frames under its `CFBundleIdentifier`, whereas an unbundled run (`roc main.roc` or bare binary) stores under the executable's process-name domain.
+- Spec runs (`Settings.current.storage == .ephemeral` or `.suite(...)`): never read or write `UserDefaults.standard` (`invDrivenRunNeverWritesDefaults`). Instead, store `window.frameDescriptor` in `LocalStorage` under the internal key `"__roc_window_frame__:" + name`, restore it via `window.setFrame(from:)` clamped to `SpecScreen.room`, and set `restoredFromSavedFrame = true` when a saved descriptor was restored so initial `startup` and `FitContent` `sync` do not clobber it.
+- State interaction: restore the remembered frame before applying `startup.state` (`Zoomed`/`FullScreen`) so exiting full screen returns to the remembered normal frame.
+- Restoration opt-out: set `window.isRestorable = false` on all host windows so macOS state restoration never looks for an `NSWindowRestoration` class.
 
-A spec run must not read or write the person's saved settings (`host/Spec.swift:6-10`, `host/Boot.swift:45-53`). There the host does not set an autosave name. It keeps the window's `frameDescriptor` string in the store local storage uses, in memory or in the `ROC_STORAGE_SUITE` suite, under the frame's name in a namespace of the host's own, and applies it with `setFrame(from:)`.
-
-The host also sets `isRestorable` to `false` on its windows. A titled window is restorable by default, and Apple's documentation says such a window should name a restoration class; the host has none, and the frame autosave covers what this feature needs.
-
-Everything runs on the main thread. No new symbols are expected in `host/interfaces.json`.
-
-This needs nothing from the host's structure beyond a window that a `ui-window` node configures.
+Everything runs on `@MainActor`. No new symbols join `host/interfaces.json`.
 
 ## Modelling
 
-Quint. `models/window_frame.qnt` gains the remembered frame. The new state is the saved frame for each name, the screens attached, whether the run is driven, and a count of writes to the person's user defaults. The new actions are `restoreFrame` (at mount, before `startup`), `saveFrame` (a move or resize), `detachScreen` and the `reload` the model already has. It checks:
+Quint: `models/window_frame.qnt` (`module window_frame_rules` + `module window_frame`, replay only on `@MainActor`) extends the frame model with saved frames.
 
-- `invRestoredFrameOnScreen`: a restored window is inside the visible frame of an attached screen;
-- `invRestoredSizeWithinLimits`: a restored size is taken through the same limits as a user's resize;
-- `invSavedFrameWinsOverStartup`: `startup.position` and `startup.size` apply only when no frame is saved under the name;
-- `invOneWindowPerName`: two open windows never hold one name;
-- `invDrivenRunNeverWritesDefaults`: a driven run reads and writes only the spec's own storage.
+- State added: `savedFrames` map by name, `restoredFromSavedFrame` flag, `attachedScreens`, `driven`, and `defaultsWrites` counter.
+- Actions added (`step = any { nondet ... }` for `--mbt`): `restoreFrame` (at mount before `startup`, setting `restoredFromSavedFrame` when found), `saveFrame` (on move/resize), `detachScreen`, and `reload` (clearing `oldWindow.setFrameAutosaveName("")` before constructing the new window).
+- Invariants (`allInvariants`):
+  - `invRestoredFrameOnScreen`: every restored window sits inside the `visibleFrame` of an attached screen.
+  - `invRestoredSizeWithinLimits`: a restored size passes through the same limit clamping as user resize.
+  - `invSavedFrameWinsOverStartup`: `startup.position`, `startup.size`, and initial `FitContent` sizing apply only when `restoredFromSavedFrame` is false.
+  - `invOneWindowPerName`: two simultaneously open windows never hold the same frame name.
+  - `invDrivenRunNeverWritesDefaults`: a driven run reads and writes only spec storage, leaving `defaultsWrites == 0`.
+- Witnesses: `firstLaunchUsesStartupTest`, `secondLaunchRestoresTest`, `savedOnDetachedScreenOpensOnScreenTest`, `savedSmallerThanContentGrowsTest`, `reloadRestoresTest`.
+- Host test: `host/tests/WindowFrameModelTests.swift` replays generated traces and all five witnesses against the restore/clamping logic using frame descriptor strings, and verifies that `setFrameUsingName` runs before `setFrameAutosaveName`, `restoredFromSavedFrame = true` prevents initial `FitContent` `sync` from clobbering the saved frame, and `oldWindow.setFrameAutosaveName("")` avoids reload collisions.
 
-The witness runs are `firstLaunchUsesStartupTest`, `secondLaunchRestoresTest`, `savedOnDetachedScreenOpensOnScreenTest`, `savedSmallerThanContentGrowsTest` and `reloadRestoresTest`. `host/tests/WindowFrameModelTests.swift` gains the new actions and witness cases, run against the real restore rule with frames given as strings. Replay only: every transition is on the main thread.
-
-roc-star. `tests/star/window/correctness.roc` gains the `frame` prop: `Remember(name)` sends `frame-name` with exactly the name for any generated non-empty name, and `Forget` sends no attribute. `tests/star/window/perf.roc` gains the word over names of 64 to 65,536 bytes with `max_growth: Linear`.
+roc-star: `tests/star/window/correctness.roc` verifies `encode_frame_name`: `Forget` produces `Absent`, non-empty valid names produce `Name(name)`, and `""` or strings containing `\0` return `Err(...)`. `tests/star/window/perf.roc` measures `encode_frame_name` over 64 to 65,536 byte names with `max_growth: Linear`.
 
 ## Tests
 
-One new spec step, named as on Windows (roc-native-windows `docs/guide-desktop-integration.adoc:362`): `(move-window X Y)`, which moves the window as the user would. The existing `(window-size W H)` (`docs/apps.adoc:937`) already resizes it. Both save the frame of a window that remembers one.
-
-A spec keeps frames in the storage it already uses for local storage, in memory or in the `ROC_STORAGE_SUITE` suite (`host/Boot.swift:45-53`), so it needs no user defaults and leaves none behind. To-Do (`examples/todos`) has a spec that resizes the window, runs `(reload)` and expects the dumped size to be the resized one. The spec fixture app `tests/apps/windows` seeds a frame saved on a larger screen and expects the window to open inside the spec's `(screen-size W H)`.
+- `(move-window X Y)` (`cli/Spec.roc`, copied to `scripts/src/Spec.roc`, `host/driver/Spec.swift`) moves the window as a user drag does; `(window-size W H)` (`docs/specs.adoc`, "Drawing surfaces and audio") resizes it. Both persist the frame descriptor when `Remember(name)` is active.
+- To-Do (`examples/todos`): resizes the window, runs `(reload)`, and expects the dumped size to equal the resized size.
+- `tests/apps/windows`: seeds a frame saved on a larger screen in `LocalStorage` and expects the window to clamp inside `(screen-size W H)`, plus tests `fatal` on empty/duplicate frame names.
+- `platform/UiWords.roc`: `##`-documented happy and negative `expect`s for `encode_frame_name`.
 
 ## Documentation
 
-- `docs/ui.adoc`, "The window" (reference): `frame` and its default; that a saved frame wins over `startup`; that the size is still held to the limits and the content's fit; that two open windows cannot share a name; that a saved place on a screen no longer attached opens on one that is.
-- `docs/windows.adoc` (how-to): "Title and size the window" gains the one prop.
-- `docs/architecture.adoc`, "Boot and lifecycle" (explanation): where the frame is kept in and out of a spec, and that windows are not restorable.
+- `docs/ui.adoc`, "The window" (reference): `WindowFrame`, `frame` default, saved-frame precedence over `startup` and initial `FitContent` sizing, limit clamping, unique active name rule, off-screen recovery, and `UserDefaults.standard` domain behavior in bundled vs unbundled runs. Add `WindowFrame` to `docs/search-config.tsv`.
+- `docs/windows.adoc` (how-to): "Title and size the window" adds `frame: Remember(...)`.
+- `docs/architecture.adoc`, "Boot and lifecycle" (explanation): `setFrameUsingName` before `setFrameAutosaveName`, `restoredFromSavedFrame`, clearing `setFrameAutosaveName("")` on unmount/reload, frame persistence in live (bundled vs unbundled `UserDefaults.standard` domain) vs spec runs, and `isRestorable = false`.
 - `docs/specs.adoc`, "Steps" (reference): `(move-window X Y)`.
 - Release notes: "`Ui.window`'s `frame: Remember(name)` reopens a window where the user left it."
 
 ## Examples
 
-To-Do (`examples/todos`) takes this as a leaf change: its window remembers its frame, so a list the user has made narrow and parked at the side of the screen is there on the next launch. The new code is one field of the `Ui.window` call, with a comment that says the name is what the frame is saved under and must differ between an app's windows.
+To-Do (`examples/todos`) sets `frame: Remember("main")` on its `Ui.window`, with a comment explaining that the name keys saved geometry and must be distinct across simultaneously open windows.
 
-## Open questions
+## Decisions
 
-- An app may want the placement as data, to sync it or to restore a layout of several windows. I recommend waiting for that need before porting `on_placement_change`; it can sit beside `frame` without changing it.
-- Full window state restoration (`NSWindowRestoration`, the windows macOS reopens after a restart) is left out. Which windows are open is app state in the store, and an app that wants it back saves it in local storage.
+`on_placement_change` is deferred until an app needs placement data in Roc; it can sit beside `frame` later without breaking callers. `isRestorable = false` remains set on host windows because apps keep which windows are open in their own `Store` and local storage rather than `NSWindowRestoration`. Calling `setFrameUsingName(name)` before `setFrameAutosaveName(name)` lets the host inspect the `Bool` return value and set `restoredFromSavedFrame = true` so initial `startup` placement and `FitContent` `sync` never clobber the restored geometry; clearing `oldWindow.setFrameAutosaveName("")` on unmount and `reload()` before constructing the replacement window prevents AppKit's autosave table from colliding with itself.
+
+## Acceptance Criteria
+
+- [ ] `platform/Ui.roc` and `platform/UiWords.roc` define `WindowFrame`, `WindowProps.frame`, and `encode_frame_name` with `##`-documented happy and negative `expect`s.
+- [ ] Host calls `oldWindow.setFrameAutosaveName("")` on unmount/`reload()` before creating a new window, calls `setFrameUsingName(name)` before `setFrameAutosaveName(name)` in live runs (and restores `frameDescriptor` from spec `LocalStorage` under `"__roc_window_frame__:"` when driven), sets `restoredFromSavedFrame = true` so initial `startup` placement and `FitContent` `sync` do not overwrite the saved frame, sets `isRestorable = false`, enforces `min_size`/`max_size`/nearest-screen clamping, stops `fatal` on empty or duplicate active names, and documents `UserDefaults.standard` domain behavior in unbundled runs.
+- [ ] `models/window_frame.qnt` passes `quint test` and `quint run --mbt` (all frame-restore invariants and 5 witnesses); `host/tests/WindowFrameModelTests.swift` passes trace replay, witnesses, `restoredFromSavedFrame`/reload-collision checks, and seeded walk under plain, ASan, and TSan builds.
+- [ ] `tests/star/window/{correctness,perf}.roc` (`Linear`), `(move-window X Y)`, To-Do reload spec, and `tests/apps/windows` specs pass.
+- [ ] `docs/ui.adoc`, `docs/windows.adoc`, `docs/architecture.adoc`, `docs/specs.adoc`, and `docs/search-config.tsv` are updated; `blueprint run check` and `blueprint run docs` pass.
 
 ## References
 
-- roc-native-windows: `docs/guide-desktop-integration.adoc` ("Restore the window's position and size"), `platform/Ui.roc:35-69`, `:106`, `host/src/surfaces.rs:1517`.
-- https://developer.apple.com/documentation/appkit/nswindow/setframeautosavename(_:)
-- https://developer.apple.com/documentation/appkit/nswindow/framedescriptor
-- https://developer.apple.com/documentation/appkit/nswindow/setframe(from:)
-- https://developer.apple.com/documentation/appkit/nswindow/isrestorable
-- https://developer.apple.com/documentation/appkit/nswindow/constrainframerect(_:to:)
+- `roc-native-windows`: `docs/guide-desktop-integration.adoc` ("Restore the window's position and size"), `platform/Ui.roc`, `host/src/surfaces.rs`.
+- `NSWindow`: `setFrameUsingName(_:)`, `setFrameAutosaveName(_:)`, `frameDescriptor`, `setFrame(from:)`, `isRestorable`, `constrainFrameRect(_:to:)`: https://developer.apple.com/documentation/appkit/nswindow

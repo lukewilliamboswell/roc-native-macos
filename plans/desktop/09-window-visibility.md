@@ -5,23 +5,24 @@ kind: feature
 size: S
 depends_on: ["Add Ui.window to set a window's title, size limits and starting placement", "Let a window hear its close request, and hold quit while work is unsaved", "Check host state machines with Quint models in the gate"]
 needs_roc_signals_release: no
-touches: [platform/Ui.roc, host/App.swift, host/Host.swift, host/Views.swift, host/Dump.swift, host/Spec.swift, cli/Spec.roc, scripts/src/Spec.roc, models/window_ownership.qnt, host/tests/, examples/stopwatch, docs/ui.adoc, docs/specs.adoc, docs/architecture.adoc, tests/apps/windows, docs/desktop.adoc, docs/index.adoc]
+touches: [platform/Ui.roc, host/app/App.swift, host/app/Host.swift, host/window/WindowHost.swift, host/elements/WindowKind.swift, host/drawing/Drawing.swift, host/driver/Dump.swift, host/driver/Spec.swift, cli/Spec.roc, scripts/src/Spec.roc, models/window_ownership.qnt, host/tests/WindowOwnershipModelTests.swift, examples/stopwatch, docs/ui.adoc, docs/specs.adoc, docs/architecture-views.adoc, docs/desktop.adoc, docs/index.adoc, tests/apps/windows]
 ---
 
-An app can take its window off screen and keep running, then bring it back: closing the window of a timer or a sync tool leaves it working, and its status item or its Dock icon shows the window again. Today the window is shown once at launch and never ordered out (`host/App.swift:44-50`), and closing it ends the app (`host/App.swift:65`).
+An app can hide its window while continuing to run timers, effects, and subscriptions, then show the window again when the user clicks its status item or Dock icon. Today a window is shown once at launch and never ordered out (`host/app/App.swift`), and closing it ends the app (`applicationShouldTerminateAfterLastWindowClosed`).
 
 ## Proposed API
 
-One prop added to the `WindowProps` of "Add Ui.window to set a window's title, size limits and starting placement".
+One prop added to `WindowProps` in `platform/Ui.roc`:
 
 ```roc
-	## Whether the window is on screen. `Hidden` takes it off screen and
-	## keeps its content mounted, so timers, effects and subscriptions go
-	## on. A window whose first value is `Hidden` is not shown at launch.
+	## Whether the window is on screen. `Hidden` orders it off screen while
+	## keeping its subtree mounted, so timers, effects, and subscriptions
+	## continue running. A window whose initial value is `Hidden` is not
+	## shown at launch.
 	WindowVisibility : [Visible, Hidden]
 
 	WindowProps(ctx) := {
-		# … the fields of `Ui.window` …
+		# … existing fields of `Ui.window` …
 		visibility : Signal(ctx, WindowVisibility) ?? Engine.const(Visible),
 	}
 ```
@@ -36,69 +37,81 @@ Ui.window(
 )
 ```
 
-`close` is the handler "Let a window hear its close request, and hold quit while work is unsaved" adds. With it the close button delivers a request and the window stays mounted, so hiding on close is that handler writing `Hidden`.
-
-This is Windows' `visibility` prop on `Ui.window` with two of its three tags. Windows' `Minimized` is a window state here, which "Open a window minimized, zoomed or full screen, and report its state" covers.
+With a `close` handler installed ("Let a window hear its close request, and hold quit while work is unsaved"), clicking the close button delivers the request and keeps the window mounted, so hiding on close writes `Hidden` into the visibility cell. Unlike Windows (`[Visible, Minimized, Hidden]`), `Minimized` stays in `window_state` ("Open a window minimized, zoomed or full screen, and report its state").
 
 ## Host work
 
-`visibility` is an attribute of the `ui-window` element, `visible` or `hidden`. On `hidden` the host calls `orderOut(nil)` on the window. On `visible` after `hidden` it calls `makeKeyAndOrderFront(nil)` and `NSApp.activate`, so the window comes to the front of the app that asked for it. At launch the host reads the attribute from the mount batch before it shows the window, and skips `makeKeyAndOrderFront` when it is `hidden`. All of it is on the main thread, applied after the batch like the window's other attributes.
+`WindowKind` (`host/elements/WindowKind.swift`, `@MainActor`) handles the `visibility` attribute (`"visible"` or `"hidden"`; any other value calls `fatal` naming the attribute) on the target `WindowHost` (`host.window(of: node)`).
 
-Ordering a window out is not closing it. AppKit does not ask `applicationShouldTerminateAfterLastWindowClosed`, the `ui-window` stays mounted, and the app stays open. The engine, its timers and its effects go on as before; the display link of a drawing surface already stops while its view is not in a visible window (`platform/Ui.roc:892`).
+At mount, the host reads `visibility` from the mount batch before ordering the window on screen. If `Hidden`, `WindowHost` skips `makeKeyAndOrderFront` / `orderFrontRegardless` and records `isVisible = false`.
 
-A reload mounts a fresh engine in the same window (`host/App.swift:75-85`), and the window then follows the new engine's first value.
+On `Visible` -> `Hidden`, the host handles any active `attachedSheet` explicitly before calling `windowHost.window.orderOut(nil)` and setting `isVisible = false`: because ordering out a window with an active AppKit modal sheet can leave AppKit's sheet session stuck on re-show, the host ends the sheet session (`window.endSheet(sheet)` while keeping the Roc `ui-sheet` node mounted and recording its sheet state) before `orderOut(nil)` and re-presents the mounted sheet (`beginSheet`) on `Hidden` -> `Visible` (verified by a host unit test and spec covering hide/show with an active sheet).
 
-A hidden window needs a way back, and the host offers none of its own: the signal is the app's. The two ways are a status item ("Show a status item with a menu in the menu bar") and the `Reopened` event of "Deliver the URLs and files macOS asks an app to open", which reports a click on the Dock icon. This issue can land before either.
+On `Hidden` -> `Visible`, outside spec mode (`!driven`), the host calls `windowHost.window.makeKeyAndOrderFront(nil)`, `NSApp.activate()` (macOS 14+ API, avoiding deprecated `NSApp.activate(ignoringOtherApps: true)` which fails `-warnings-as-errors`), and `windowHost.refit()`, then re-presents any mounted sheet if one was suspended across the hide. Under `ROC_SPEC` (`driven`), it calls `windowHost.window.orderFrontRegardless()` without stealing keyboard focus from the terminal or test runner.
 
-No new catalog symbols are expected. The bundle declares nothing and the user is asked nothing.
+Calling `orderOut(nil)` does not close the window, so AppKit does not invoke `applicationShouldTerminateAfterLastWindowClosed`, the `ui-window` remains mounted, and all timers, effects, and subscriptions keep running.
+
+`DrawingSurface.updateTicking()` (`host/drawing/Drawing.swift`) cannot rely solely on `window != nil && !isHiddenOrHasHiddenAncestor`, because `orderOut(nil)` and `miniaturize(nil)` leave both conditions true while the window is off screen. Update `DrawingSurface.updateTicking()` to require `window.isVisible && !window.isMiniaturized` in all modes, and additionally require `window.occlusionState.contains(.visible)` only when `!Host.scripted && !Settings.current.driven` so occluded interactive runs pause while headless macOS CI and scripted `(frame-clock display)` / `ROC_AV_TIMING=1` specs keep ticking. Rather than observing uncataloged `NSWindow.*Notification` constants, `WindowHost` forwards directly from its `NSWindowDelegate` callbacks (`windowDidChangeOcclusionState(_:)`, `windowDidMiniaturize(_:)`, `windowDidDeminiaturize(_:)`) to its owned `DrawingSurface` views' `updateTicking()`, and also re-evaluates ticking immediately after `orderOut(nil)` and `makeKeyAndOrderFront(nil)` / `orderFrontRegardless()` (requiring zero new `host/interfaces.json` symbols).
+
+Align `applicationShouldHandleReopen(_:hasVisibleWindows:)` with `desktop/04-deliver-open-requests.md`: return `true` when any non-hidden (`visibility == Visible`) `WindowHost` is `isMiniaturized` (so Dock un-minimize works) or when no `Launch.events` subscriber is mounted and no window is intentionally `Hidden`; return `false` when a window is intentionally `Hidden` so AppKit does not reveal it behind the `visibility` signal.
+
+On `AppDelegate.reload()`, the freshly mounted engine applies its initial `visibility` value to the existing `WindowHost`.
+
+No new `host/interfaces.json` symbol, `Info.plist` key, or user prompt is required.
 
 ## Modelling
 
-Quint: this issue extends `models/window_ownership.qnt`, which the windows issues create and "Let a window hear its close request, and hold quit while work is unsaved" extends with the close request.
+Quint: extends `models/window_ownership.qnt` with `WindowVisibility`.
 
-- State added: for each mounted `ui-window`, `wanted`, the attribute's last value, and `onScreen`, whether AppKit shows the window.
-- Actions added: `setVisibility(window, value)`, `applyBatch`, `launchShows` and `reload`.
-- Invariants: `invOnScreenFollowsWanted`, after each applied batch a window is on screen exactly when its `wanted` is visible; `invHiddenAtMountNeverShown`, a window mounted hidden is not on screen at any step before its first visible value; `invHidingNeverExits`, the app has not exited while a `ui-window` is mounted, hidden or not, which keeps the existing `invLastWindowEndsApp` true; `invReloadFollowsNewEngine`.
-- Witness runs: `hideOnCloseTest`, a close request whose handler writes `Hidden` leaves the app running with the window off screen; `mountedHiddenTest`; `hideThenShowActivatesTest`; `reloadWhileHiddenTest`.
+- State added: per mounted `ui-window`, `wanted` (`Visible` or `Hidden`) and `onScreen` (boolean tracking AppKit visibility).
+- Actions added: `setVisibility(window, value)`, `applyBatch`, `launchShows`, `reload`.
+- Invariants: `invOnScreenFollowsWanted` (after every applied batch, `onScreen` matches `wanted`), `invHiddenAtMountNeverShown`, `invHidingNeverExits` (hiding never triggers app exit while any `ui-window` is mounted, preserving `invLastWindowEndsApp`), `invReloadFollowsNewEngine`.
+- Witness runs: `hideOnCloseTest`, `mountedHiddenTest`, `hideThenShowActivatesTest`, `reloadWhileHiddenTest`.
 
-The model's host test, `host/tests/WindowOwnershipModelTests.swift`, gains the same actions and witnesses, against a host made without a real window.
+`host/tests/WindowOwnershipModelTests.swift` adds these actions and witnesses against a headless `WindowHost` / `Host` stub. Replay-only: every transition runs on `@MainActor`.
 
-These additions are replay only: every transition is on the main thread.
-
-roc-star: none. The prop is one attribute with two words and no logic; an `expect` in `platform/Ui.roc` covers the words. The example adds no pure logic either: its handler writes one cell.
+roc-star: none. `WindowVisibility` serializes a two-tag attribute with no pure state logic; `expect`s in `platform/Ui.roc` cover `"visible"` and `"hidden"`.
 
 ## Tests
 
-`(expect-window visible)` and `(expect-window hidden)` check whether the window is on screen, and a dump's `window` line says `hidden` when it is. In a spec a hidden window still takes steps: controls are driven directly and never needed the window to be key.
+In specs (`cli/{Spec,SpecRun}.roc`, `scripts/src/{Spec,SpecRun}.roc`, `host/driver/{Spec,Simulated,Dump}.swift`):
 
-The fixture `tests/apps/windows` gains a Hide button and a timer that shows the window again. Its spec hides the window, expects it hidden and the timer still firing, and expects it back; a second spec starts the fixture with its window hidden at mount. A spec in Stopwatch closes the window while a clock runs and brings it back from the status menu.
+- `(expect-window visible)` and `(expect-window hidden)` verify `WindowHost.isVisible`.
+- A dump's `window` line includes `:hidden #t` (or `hidden`) when hidden.
+- Controls inside a hidden window remain targetable by spec steps because spec drivers invoke element handlers without requiring a key window.
+
+`tests/apps/windows` adds specs covering hiding a window while a timer runs and bringing it back, mounting a window `Hidden` at launch, and hiding/re-showing a window that has an active sheet. Host unit tests also verify `DrawingSurface.updateTicking()` pauses on `orderOut`, `windowDidMiniaturize(_:)`, and `windowDidChangeOcclusionState(_:)` when `!Host.scripted && !Settings.current.driven` (while keeping ticking when occluded under `Host.scripted` or `Settings.current.driven` so headless CI `(frame-clock display)` / `ROC_AV_TIMING=1` specs stay deterministic), resumes on show/deminiaturize/visible occlusion, and verify `applicationShouldHandleReopen` returns `true` for miniaturized non-hidden windows. Stopwatch adds a spec closing its window while a timer runs and reopening it from the status menu.
 
 ## Documentation
 
-`docs/desktop.adoc` is the "Work with the desktop" how-to chapter this area adds. The first of its issues to land creates it and includes it in `docs/index.adoc` at its row in the chapter map.
+- `docs/ui.adoc`, "The window" (reference): document `WindowVisibility` and `visibility`, noting that hidden windows keep their state and effects running and are never shown automatically by the host.
+- `docs/desktop.adoc`, "Keep running with the window closed" (how-to): hide on close via `Hidden` and reopen via `Ui.status_item` or `Launch.events` (`Reopened`), using Stopwatch as the worked example.
+- `docs/specs.adoc`, "Expectations" and "Dumps": document `expect-window` and the hidden-window dump field.
+- `docs/architecture-views.adoc` / `docs/architecture.adoc`, "Boot and lifecycle": explain mount-batch visibility evaluation and `orderOut` vs close.
 
-- `docs/ui.adoc`, "The window" (reference): the prop, that a hidden window's content stays mounted and its effects keep running, and that the host never shows a hidden window by itself.
-- `docs/desktop.adoc`, "Keep running with the window closed" (how-to): hide on close by writing `Hidden` from the close handler, and give the user a way back, a status item or `Reopened` for a click on the Dock icon, with Stopwatch as the code.
-- `docs/specs.adoc`, "Expectations" (reference): `expect-window`.
-- `docs/architecture.adoc`, "Boot and lifecycle" (explanation): when the attribute is read at launch, and that ordering out is not a close.
-
-Release notes: "`Ui.window` gains `visibility`: a window can be hidden while the app keeps running."
+Release notes: "`Ui.window` gains `visibility` (`Visible` or `Hidden`) so an app can hide its window while continuing to run."
 
 ## Examples
 
-Stopwatch (`examples/stopwatch`) carries it, once it has the status item of "Show a status item with a menu in the menu bar". Closing its window while a clock runs hides the window and leaves the time counting in the menu bar, and Show Stopwatch in the item's menu brings the window back; closing it while nothing runs quits, as today. A click on the Dock icon also brings it back once "Deliver the URLs and files macOS asks an app to open" reports `Reopened`.
+Stopwatch (`examples/stopwatch`) hides its window on close whenever a clock is running (keeping the time ticking in its status item) and quits as normal when idle. Reopening is wired through its status menu ("Show Stopwatch") and `Launch.events` (`Reopened`). Before `Ui.status_item` lands, the feature is tested solely in `tests/apps/windows`.
 
-A reader learns from the code that the close handler decides between hiding and quitting from the app's own state, in four lines with a comment on each branch.
+## Decisions
 
-Before the status item lands, Stopwatch has no way back to offer, so this issue ships first with the fixture `tests/apps/windows` and no example.
+- **Do not auto-show a hidden window on Dock click if the app ignores `Reopened`, while preserving Dock un-minimize**: Showing an intentionally `Hidden` window behind Roc's back would contradict the `visibility` signal, so `applicationShouldHandleReopen` returns `false` for `Hidden` windows while still returning `true` when any non-hidden window is `isMiniaturized` (matching `desktop/04-deliver-open-requests.md`). Apps that want Dock-click reopening for hidden windows subscribe to `Launch.events` and update their visibility cell on `Reopened`.
+- **Suspend and re-present attached sheets across `Hidden` / `Visible`**: Calling `orderOut(nil)` while an AppKit sheet is attached can break AppKit's modal sheet session on re-show; ending the sheet on hide and re-presenting the still-mounted `ui-sheet` on show keeps both Roc state and AppKit sheet modality clean.
+- **Gate `DrawingSurface` display-link ticking via `WindowHost` delegate forwarding and scripted/driven occlusion exemption**: `orderOut` and `miniaturize` keep a view attached and unhidden, so `updateTicking()` requires `window.isVisible && !window.isMiniaturized` in all modes and gates `window.occlusionState.contains(.visible)` on `!Host.scripted && !Settings.current.driven` so headless macOS CI `(frame-clock display)` / `ROC_AV_TIMING=1` specs keep ticking. Forwarding from `WindowHost`'s `NSWindowDelegate` methods (`windowDidChangeOcclusionState(_:)`, `windowDidMiniaturize(_:)`, `windowDidDeminiaturize(_:)`) avoids observing uncataloged `NSWindow.*Notification` constants and adds zero symbols to `host/interfaces.json`.
 
-## Open questions
+## Acceptance Criteria
 
-- Whether the host should show a hidden window by itself when the Dock icon is clicked and the app listens for nothing. I recommend no: the host would then disagree with the app's own signal. The manual says a Dock app that hides its window handles `Reopened`.
+- [ ] `platform/Ui.roc` exposes `WindowVisibility : [Visible, Hidden]` and `WindowProps.visibility ?? Engine.const(Visible)`.
+- [ ] `host/elements/WindowKind.swift`, `host/window/WindowHost.swift`, `host/app/App.swift`, and `host/drawing/Drawing.swift` evaluate `visibility` before initial window display, end and re-present any active `attachedSheet` across `Hidden`/`Visible`, call `orderOut(nil)` on `Hidden`, restore via `makeKeyAndOrderFront` + `NSApp.activate()` (macOS 14+, no deprecated `ignoringOtherApps:`) (or `orderFrontRegardless` in `driven` specs) + `refit` on `Visible`, update `DrawingSurface.updateTicking()` to require `window.isVisible && !window.isMiniaturized` in all modes plus `window.occlusionState.contains(.visible)` gated on `!Host.scripted && !Settings.current.driven` (forwarded from `WindowHost`'s `windowDidChangeOcclusionState(_:)`, `windowDidMiniaturize(_:)`, `windowDidDeminiaturize(_:)` delegate methods and show/hide calls with zero new `host/interfaces.json` symbols), align `applicationShouldHandleReopen` with `desktop/04` (returning `true` for miniaturized non-hidden windows), and call `fatal` on invalid attribute strings.
+- [ ] `models/window_ownership.qnt` (all new invariants and 4 witnesses) and `host/tests/WindowOwnershipModelTests.swift` pass in plain, ASan, and TSan runs.
+- [ ] `platform/Ui.roc` `expect`s, `tests/apps/windows` hide/mount-hidden specs, and Stopwatch close-while-running specs pass.
+- [ ] `docs/ui.adoc`, `docs/desktop.adoc`, `docs/specs.adoc`, and `docs/architecture.adoc` are updated; `blueprint run check` and `blueprint run docs` pass.
 
 ## References
 
-- Windows: `platform/Ui.roc` (`visibility`, `on_minimize` on `Ui.window`), `docs/guide-desktop-integration.adoc` ("System tray icon and menu").
+- Windows precedent: `roc-native-windows/platform/Ui.roc` (`visibility` on `Ui.window`).
 - https://developer.apple.com/documentation/appkit/nswindow/orderout(_:)
 - https://developer.apple.com/documentation/appkit/nswindow/makekeyandorderfront(_:)
 - https://developer.apple.com/documentation/appkit/nsapplicationdelegate/applicationshouldterminateafterlastwindowclosed(_:)

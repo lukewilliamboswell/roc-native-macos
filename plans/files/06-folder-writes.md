@@ -3,42 +3,43 @@ title: Write, copy, rename and delete files inside a chosen folder
 area: files
 kind: feature
 size: M
-depends_on: ["Add folder handles: choose a folder, list it and open its children", "Check host state machines with Quint models in the gate", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate"]
+depends_on: ["Add folder handles: choose a folder, list it and open its children", "Check host state machines with Quint models in the gate", "Validate logs of real host runs against the Quint models", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate"]
 needs_roc_signals_release: no
-touches: [platform/Files.roc, host/Folders.swift, host/Files.swift, host/Effects.swift, host/Spec.swift, host/interfaces.json, cli/Spec.roc, scripts/src/Spec.roc, docs/ui.adoc, docs/specs.adoc, docs/architecture-services.adoc, models/file_capabilities.qnt, host/tests/FileCapabilitiesModelTests.swift, tests/star/files, examples/checksum, tests/apps/files, docs/files.adoc]
+touches: [platform/Files.roc, platform/FileInternal.roc, host/effects/Folders.swift, host/effects/Files.swift, host/effects/FileService.swift, host/effects/Effects.swift, host/core/HandleTable.swift, host/core/Requests.swift, host/driver/Simulated.swift, host/driver/Spec.swift, host/interfaces.json, host/PROVENANCE.md, cli/Spec.roc, scripts/src/Spec.roc, models/file_capabilities.qnt, host/tests/FileCapabilitiesModelTests.swift, tests/star/files/, examples/checksum, tests/apps/files, docs/services.adoc, docs/files.adoc, docs/specs.adoc, docs/architecture-services.adoc, docs/wire-numbers.adoc, docs/search-config.tsv]
 ---
 
-An app can write into a folder the user chose without showing a save panel for each file: an exporter writes 200 converted images, a project tool creates its subfolders, a cleaner moves files to the Trash. Today the only way a page puts a file on disk is `File.save`, which opens one save panel a file (`host/Files.swift:372-392`).
+An app can write, copy, rename, delete, and trash files inside a folder the user chose without prompting a save panel for every file. Today `Files.save_file` writes one user-prompted file at a time.
 
 ## Proposed API
 
-Added to `Files.Folder`:
+Added to `Files.Folder` in `platform/Files.roc` (backed by `platform/FileInternal.roc`):
 
 ```roc
-		## Create the folders of a `/`-separated path inside this folder
-		## and answer the last one. A folder that already exists is not an
-		## error.
+		## Create the folders of a relative `/`-separated path inside this
+		## folder and answer the last one. Existing directories succeed.
 		create_dir : Folder, Str -> Engine.Ask(Folder, FolderWriteError)
 
-		## Write at most 32 MiB of bytes to a path inside this folder. The
-		## folders above the file must exist.
+		## Write at most 32 MiB of bytes to a relative path inside this
+		## folder. Parent directories must already exist.
 		write_bytes : Folder, WriteBytesProps -> Engine.Ask(Engine.File, FolderWriteError)
 
 		## Write a copy of a file the app holds, streamed off the main
 		## thread at any size.
 		write_file : Folder, WriteFileProps -> Engine.Ask(Engine.File, FolderWriteError)
 
-		## Copy a file from one path inside this folder to another.
+		## Copy a regular file from one relative path inside this folder to
+		## another.
 		copy_file : Folder, CopyFileProps -> Engine.Ask(Engine.File, FolderWriteError)
 
-		## Rename or move a file between paths inside this folder.
+		## Rename or move a regular file between relative paths inside this
+		## folder.
 		rename_file : Folder, RenameFileProps -> Engine.Ask(Engine.File, FolderWriteError)
 
-		## Remove a file for good.
+		## Remove a regular file permanently.
 		delete_file : Folder, Str -> Engine.Ask({}, FolderWriteError)
 
-		## Move a file to the Trash, where the user can put it back.
-		## `Unavailable` on a volume that has no Trash.
+		## Move a regular file to the Trash, where the user can restore it.
+		## Answers `Unavailable` on a volume with no Trash.
 		trash_file : Folder, Str -> Engine.Ask({}, FolderWriteError)
 ```
 
@@ -57,83 +58,89 @@ Added to `Files.Folder`:
 folder.write_bytes({ path: "export/${name}.csv", bytes: Str.to_utf8(csv), on_conflict: FailIfExists })
 ```
 
-Every name, default and bound is Windows', with three changes. `trash_file` is new: the Trash is where a Mac user expects a removed file to go, and an app should be able to choose it. `DiskFull` is separate from `Unavailable`, as it is in `SaveError`. `TooManyHandles` reports a write that succeeded on disk when the app had no slot for the resulting file; the host reserves the slot before it writes, so nothing is written in that case.
+All seven operations validate every path (`path`, `from`, `to`) with the shared `validate_relative_path` helper in `FileInternal.roc` before sending (non-empty, `<= 1024` UTF-8 bytes, no NUL `\0` or `\`, no leading/trailing `/`, no empty/`.`/`..` segment -> `InvalidPath`), and `write_bytes` enforces `bytes.len() <= 32 MiB` (`33_554_432` bytes -> `TooLarge`) before sending.
+
+`trash_file` is macOS-specific (moving user files to Trash rather than deleting permanently); `DiskFull` stays separate from `Unavailable`; and `TooManyHandles` is checked up front by reserving a `pageHandles` slot before disk writes begin (`invHandleCeilingRespected`).
 
 ## Host work
 
-Six of the seven requests take Windows' kinds 53 to 58. `trash_file` takes a new kind in the files range, recorded in the chapter that "Record the platform's wire numbers in one chapter of the manual" adds. Each runs on `Files.queue` and answers on the main thread, where the new file's handle is minted into a slot reserved before the work began. Each is covered by the folder asks' 10 second timer. `CANCEL` stops a streamed write at its next chunk and removes the temporary file.
+Kinds `53..58` (`create_dir`, `write_bytes`, `write_file`, `copy_file`, `rename_file`, `delete_file`) match Windows, and `trash_file` takes `SERVICE_FX` `200` (request body `folder_token:u64` at handle index `0`, `path:str`), recorded in `docs/wire-numbers.adoc`. `trash_file` returns `terminal = 1` answer tag `24` (empty body for `{}`) on success, or error tag `13` (`FileFailed`) with `u8` error byte `1` `NotFound`, `2` `PermissionDenied` (decoded to `AccessDenied`), `3` `IsDirectory` (decoded to `Unavailable`), or `4` `Unavailable` (other OS error or volume without Trash). Every folder write kind carries `Authority.grant(.files, denied: .answer([253]))` (`NotGranted` byte `253`).
 
-Paths are resolved as the folder's reads resolve them: each segment is opened under the one before it with `openat(O_NOFOLLOW | O_DIRECTORY)`, so a write cannot follow a symbolic link out of the folder. Roc refuses an empty segment, `.`, `..`, a leading `/` and a path over 1024 bytes as `InvalidPath` before sending, and the host checks again.
+On `@MainActor`, `FileService` reserves 1 slot in `Host.pageHandles` up front for handle-returning operations (`TooManyHandles` if full) and applies the 10-second folder timeout (`TimedOut` -> `Unavailable`, releasing the reserved slot and discarding late results). `CANCEL` stops streamed writes at the next chunk, unlinks any temp file, and releases the reserved slot.
 
-- `create_dir` calls `mkdirat` for each segment and treats `EEXIST` on a directory as success.
-- `write_bytes` and `write_file` create a temporary file beside the destination with `openat(O_CREAT | O_EXCL)`, write it, call `fsync`, and move it onto the name. With `Overwrite` the move is `renameat`, which replaces an existing file in one step. With `FailIfExists` it is `renameatx_np(RENAME_EXCL)`, which fails with `EEXIST` and so answers `AlreadyExists` without a window between the check and the write.
-- `copy_file` opens the source under the folder and then writes as `write_file` does.
-- `rename_file` uses the same two rename calls directly.
-- `delete_file` is `unlinkat`. It refuses a directory.
-- `trash_file` opens the file under the folder, takes its current path with `fcntl(F_GETPATH)` and calls `-[NSFileManager trashItemAtURL:resultingItemURL:error:]`.
+All operations execute on `Files.queue` and resolve parent directories component-by-component starting at `folderFD` using `openat(currentFD, seg, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)` (closing intermediate descriptors via `defer`). Any symlink component fails with `ELOOP` and maps to `NotFound` (`LinkInPath` in captures):
 
-`man 2 rename` says `RENAME_EXCL` works "on file systems that support it" and fails with `ENOTSUP` elsewhere. On `ENOTSUP` the host falls back to `linkat`, which also fails if the name exists, followed by `unlinkat` of the old name. A volume that supports neither answers `Unavailable`.
+- `create_dir` walks segments calling `mkdirat(currentFD, seg, 0o755)` and opening `openat(currentFD, seg, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)`. If a symlink or regular file sits at `seg`, it returns `NotFound` (`LinkInPath`) or `AlreadyExists` without following symlinks, and otherwise mints a `Folder` handle for the final directory.
+- `write_bytes` and `write_file` handle new files and existing targets separately to preserve macOS metadata without sacrificing atomic creation:
+  - For `FailIfExists`, or for `Overwrite` when the target leaf does not yet exist (`fstatat(parentFD, leaf, ..., AT_SYMLINK_NOFOLLOW)` returns `ENOENT`), open a temporary file (`.roc-tmp-<random>`) in the target parent directory with `openat(parentFD, tmpName, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o644)`, write bytes or stream `source` via `Files.chunks` (`pread` + pre/post `fstat` stamp check, mapping source change to `Unreadable`), flush with `fsync(tmpFD)`, close `tmpFD`, and commit via `renameat` (new file under `Overwrite`) or `renameatx_np(parentFD, tmpName, parentFD, leaf, RENAME_EXCL)` (`FailIfExists`), falling back to `linkat` + `unlinkat(tmpName)` on `ENOTSUP` (or `Unavailable` if `linkat` also returns `ENOTSUP`).
+  - For `Overwrite` when the target leaf already exists (verified to be a non-symlink regular file under `parentFD`, with its path resolved via `fcntl(existingFD, F_GETPATH)`), stage the temp file inside `FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: targetURL, create: true)` using `open(..., O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o644)`, write/stream, flush with `fsync(tmpFD)`, close `tmpFD`, and commit via `FileManager.default.replaceItemAt(targetURL, withItemAt: tmpURL, backupItemName: nil, options: [])`. This preserves Finder tags, `birthtime`, Spotlight comments, ACLs, and permissions, and avoids iCloud Drive/FileProvider churn on `.roc-tmp-*` files in the destination folder.
+  - Any failure or `CANCEL` removes the temp file (via `unlinkat(parentFD, tmpName, 0)` or removing the item-replacement temp directory) inside `defer` (`invNoTemporaryLeft`).
+- `copy_file` opens the source relative path under `folderFD` via per-component `openat(O_NOFOLLOW)` + `fstat` `S_ISREG` (`NotFound` on missing/symlink/directory) and writes atomically to `to` as `write_file` does.
+- `rename_file` resolves both `from` and `to` parent directories via `openat(O_NOFOLLOW)`, verifies the `from` leaf is not a directory via `fstatat(..., AT_SYMLINK_NOFOLLOW)`, executes `renameat` / `renameatx_np(RENAME_EXCL)` (with `linkat` + `unlinkat` fallback on `ENOTSUP`), and opens the renamed file into the reserved handle slot.
+- `delete_file` calls `unlinkat(parentFD, leaf, 0)` (never `AT_REMOVEDIR`, refusing directories and never following a symlink leaf).
+- `trash_file` (`SERVICE_FX` `200`) opens the leaf with `openat(parentFD, leaf, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)`, verifies non-directory (`!S_ISDIR`, returning `IsDirectory` byte `3` otherwise), resolves its path via `fcntl(fd, F_GETPATH)`, closes `fd`, and calls `FileManager.default.trashItem(at:resultingItemURL:)`.
 
-A write replaces the destination with a new file, so a handle the app already holds on the old file keeps reading the old content.
+Overwriting a path replaces it with a new inode, so any existing `Engine.File` handle to the old file keeps reading its original snapshot (`invOldHandleReadsOldContentAfterOverwrite`).
 
-`host/interfaces.json` gains `mkdirat`, `unlinkat`, `renameat`, `renameatx_np`, `linkat` and `fsync` in libSystem, and the class `NSFileManager` in Foundation.
+`host/interfaces.json` and `host/PROVENANCE.md` add `mkdirat`, `unlinkat`, `renameat`, `renameatx_np`, `linkat`, and `fsync` in `libSystem` (POSIX / Apple man pages), plus `NSFileManager` in `Foundation` (shared with `files/08`).
 
-A sandboxed app needs `com.apple.security.files.user-selected.read-write`, the entitlement "Let an app opt in to the App Sandbox" writes for `Grants.files`. Its grant on a chosen folder covers the folder's contents, so the temporary file beside the destination is allowed.
+Under App Sandbox (`com.apple.security.files.user-selected.read-write`), access to a chosen folder covers creating and replacing files inside it.
 
 ## Modelling
 
-Quint. This issue extends `models/file_capabilities.qnt` with the writes, following the same part of `roc-native-windows/models/file_capabilities.qnt`.
+Quint. Extends `models/file_capabilities.qnt` with folder writes:
 
-- State added: each file's content version, the temporary files in flight, and `reservedSlots` for writes that will answer a handle.
-- Actions added: `reserveWriteSlot`, `writePosted`, `folderCreateDir`, `folderWriteBytes`, `folderWriteFile`, `folderCopyFile`, `folderRenameFile`, `folderDeleteFile`, `folderTrashFile`, `releaseWriteSlot`, and for other programs `envLateArrival` (a file appears at the destination after the write began), `envSwapDirForLink` and `envVolume` (the folder's volume stops taking writes: denied, full or failing).
-- Invariants added: `invConflictPolicyRespected` (`FailIfExists` never replaces a file, a late arrival included); `invDenialLeavesTargetUntouched` (a refused write changes no file and no handle count); `invNoTemporaryLeft`; and `invScopedAuthority` now also says nothing outside the folder is written. `invHandleCeilingRespected` counts reserved slots.
-- Witness runs to keep, the first three under the Windows model's names: `scopedTraversalAndWriteTest`, `failIfExistsRefusalUntouchedTest`, `handleCeilingRefusalWithoutLeakTest`, then `oldHandleReadsOldContentAfterOverwriteTest`, and for `writePosted` the pair `lateArrivalLosesToExclusiveRenameTest` (with `envLateArrival` written out) and `existsFoundAtRenameTest` (the finding alone), which end in one state.
-- `host/tests/FileCapabilitiesModelTests.swift` gains the new actions in its replay, restates these witness runs and extends its walk.
+- State added: file content versions, in-flight temp files, and `reservedSlots`.
+- Actions added: `reserveWriteSlot`, `writePosted(write, found)`, `folderCreateDir`, `folderWriteBytes`, `folderWriteFile`, `folderCopyFile`, `folderRenameFile`, `folderDeleteFile`, `folderTrashFile`, `releaseWriteSlot`, plus `envLateArrival`, `envSwapDirForLink`, `envVolume`.
+- Invariants added: `invConflictPolicyRespected`, `invDenialLeavesTargetUntouched`, `invNoTemporaryLeft`, `invScopedAuthority` (writes never escape the chosen folder), and `invHandleCeilingRespected` (including `reservedSlots`).
+- Witnesses: `scopedTraversalAndWriteTest`, `failIfExistsRefusalUntouchedTest`, `handleCeilingRefusalWithoutLeakTest`, `oldHandleReadsOldContentAfterOverwriteTest`, plus `lateArrivalLosesToExclusiveRenameTest` / `existsFoundAtRenameTest`.
+- `host/tests/FileCapabilitiesModelTests.swift` replays traces and witnesses against `Folders` in a temp directory.
 
-The model stays validated from captures. `reserveWriteSlot` and `releaseWriteSlot` are recorded on the main thread. The file queue records `writePosted(write, found)` when the rename or the removal has taken effect and before it hops. The main thread records the operation's own action (`folderWriteBytes` and the six others) when the hop runs and the answer is delivered or dropped. The model's bounds stay constants and `restore` and `matches` gain the content versions and the reserved slots. Captures come from Checksum's Create Checksums… and Trash specs and from `tests/apps/files`.
-
-No capture holds an `env` action. `writePosted` is the one action that looks, and its finding is `Done`, `Exists`, `LinkInPath`, `Missing`, `SourceStampDiffers`, `Denied`, `DiskFull`, `NoExclusiveRename` or `Failed`. The model's action takes the finding as a parameter and brings the tree into agreement with it before taking the host's step.
-
-- `envLateArrival` causes `Exists`. The host looks once, at the exclusive rename, so a file that arrived late and one that was always there are one finding and one answer, and the model merges them.
-- `envSwapDirForLink` causes `LinkInPath`. It answers `NotFound` as `Missing` does, and `invScopedAuthority` is about the link, so the host records them apart.
-- `envVolume` causes `Denied`, `DiskFull` and `Failed`. `NoExclusiveRename` and `Failed` both answer `Unavailable`; only the first means nothing was tried, so the host records them apart.
+Capture validation: `@MainActor` records `reserveWriteSlot`, `releaseWriteSlot`, and the seven completion actions. `Files.queue` records `writePosted(write, found)` (`Done | Exists | LinkInPath | Missing | SourceStampDiffers | Denied | DiskFull | NoExclusiveRename | Failed`) before hopping. Captures come from Checksum (`examples/checksum`) and `tests/apps/files`.
 
 roc-star. The `files` family gains:
 
-- `tests/star/files/correctness.roc`, target `folder-write-wire`. Each of the seven requests reads back to its props. `write_bytes` is `TooLarge` exactly above 32 MiB. The path check is applied to `path`, `from` and `to` alike, so no request with a refused path is ever sent.
-- `tests/star/files/perf.roc`, workload `write request`: building `write_bytes` for 64 KiB to 16 MiB is `Linear`.
-- `examples/checksum/tests/star/correctness.roc`: the property that a checksum list written by `Sums.render` parses back to the same entries now covers the lists Create Checksums… writes.
+- `tests/star/files/correctness.roc`, target `folder-write-wire`: round-trips all seven requests, checks `write_bytes` `32 MiB` cap (`TooLarge`), applies `validate_relative_path` across `path`, `from`, and `to` (`InvalidPath`), and verifies total decoding.
+- `tests/star/files/perf.roc`, workload `write request`: building `write_bytes` across `64 KiB` to `16 MiB` declares `max_growth: Linear`.
+- `examples/checksum/tests/star/correctness.roc`: `Sums.render` output round-trips back through `Sums.parse`.
 
 ## Tests
 
-Specs write into a scratch copy of a fixture directory: `(folder "tests/fixtures/release" :scratch)` copies it to a temporary directory the run removes, and `(expect-folder-file "SHA256SUMS" "text")` compares a file inside it. In a spec run `trash_file` moves the file to a `trash` directory inside the run's temporary directory, so a run never touches the developer's Trash.
+Spec steps `(folder "tests/fixtures/release" :scratch)` and `(expect-folder-file "SHA256SUMS" "text")` run against temporary scratch directories; in spec mode, `trash_file` moves files to an isolated `trash/` subdirectory inside the run's temp dir so developer Trash is untouched.
 
-Checksum's specs cover Create Checksums… in a folder with no list, the same in a folder that has one (the app asks, then overwrites), and a failed download moved to the Trash. A copy, a rename, a delete, a created folder and `write_bytes` to `"../x"` answering `InvalidPath` are specs of the fixture `tests/apps/files`.
+Checksum specs test Create Checksums… (`FailIfExists`, prompt, then `Overwrite`) and moving a failed download to Trash. `tests/apps/files` tests `create_dir`, `copy_file`, `rename_file`, `delete_file`, `write_bytes` to `"../x"` (`InvalidPath`), symlink traversal (`NotFound`), `TooLarge` (`> 32 MiB`), and `TooManyHandles`.
 
 ## Documentation
 
-`docs/files.adoc`, "Work with files and folders", is the how-to chapter.
-
-- `docs/ui.adoc`, "Effects", Folders (reference): the seven writes, the two conflict policies and each one's default, the 32 MiB bound, that a write replaces the whole file in one step, and the difference between `delete_file` and `trash_file`.
-- `docs/files.adoc`, "Write into a folder the user chose" (how-to): writing with `FailIfExists`, asking the user, then writing with `Overwrite`, taken from Checksum.
-- `docs/specs.adoc`, the spec steps (reference): `:scratch` on `folder`, and `expect-folder-file`.
-- `docs/architecture-services.adoc`, "Folders" (explanation): the temporary file, the two renames and the fallback.
+- `docs/services.adoc` ("Files", reference): document all seven `Folder` write methods, `ConflictPolicy`, defaults, `FolderWriteError`, the `32 MiB` bound, atomic replacement, and `delete_file` vs `trash_file`.
+- `docs/files.adoc` ("Write into a folder the user chose", how-to): write with `FailIfExists`, confirm with the user on `AlreadyExists`, then write with `Overwrite`, using Checksum.
+- `docs/specs.adoc` (reference): document `:scratch` on `folder` and `(expect-folder-file …)`.
+- `docs/architecture-services.adoc` ("Folders", explanation): document component-by-component `openat(O_NOFOLLOW)`, `itemReplacementDirectory` + `replaceItemAt` for `Overwrite` on existing targets, temp files + `renameat`/`renameatx_np(RENAME_EXCL)` for new files and `FailIfExists`, and `linkat` fallback.
+- `docs/wire-numbers.adoc`: confirm kinds `53..58` and record `SERVICE_FX` `200` (`trash_file`) and answer tag `24`.
+- `docs/search-config.tsv`: add the seven `Folder` write methods and `ConflictPolicy`.
 - Release notes: "A `Files.Folder` can create folders and write, copy, rename, delete and trash files inside itself."
 
 ## Examples
 
-Checksum (`examples/checksum`) gains Create Checksums…: for a folder with no `SHA256SUMS` it hashes every file and writes one, which is what a person publishing a release needs. A failed download can be moved to the Trash from its row.
+Checksum (`examples/checksum`) adds Create Checksums… (hashing every file and writing `SHA256SUMS` with `FailIfExists`, prompting before `Overwrite`) and a Trash action on failed rows. Comments explain the two-step conflict workflow and when to use `trash_file` over `delete_file`.
 
-The new code writes with `FailIfExists` and, on `AlreadyExists`, asks before writing again with `Overwrite`. Its comments say why the first write refuses to replace, and why the app trashes a user's file where it would delete one of its own. A reader learns the two-step write that never destroys a file by surprise.
+## Decisions
 
-## Open questions
+- **Use `itemReplacementDirectory` + `replaceItemAt` for `Overwrite` on existing files**: Stage in `FileManager.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: targetURL, create: true)` and commit with `FileManager.replaceItemAt` when overwriting an existing file, while keeping `renameat` / `renameatx_np(RENAME_EXCL)` for creating new files and `FailIfExists`. `replaceItemAt` preserves Finder tags, `birthtime`, Spotlight comments, ACLs, and permissions and prevents iCloud Drive/FileProvider folders from churning on transient `.roc-tmp-*` files.
+- **Provide both `delete_file` and `trash_file`**: Keep `delete_file` for app-managed temp/cache cleanup and `trash_file` for user files so apps never pollute the user's Trash with internal artifacts or silently bypass Trash for user data.
+- **Omit folder deletion and trashing**: Leave recursive directory deletion and folder trashing out of `Files.Folder` (matching Windows), avoiding high-blast-radius destructive tree operations.
 
-- Whether `delete_file` should exist beside `trash_file`. I recommend both: an app clearing its own generated files should not fill the user's Trash, and an app removing the user's files should.
-- Whether to delete or trash a folder. I recommend neither: Windows has no folder delete, and removing a tree is the easiest way for a bug to destroy a user's work.
+## Acceptance Criteria
+
+- [ ] `Files.Folder` write methods (`create_dir`, `write_bytes`, `write_file`, `copy_file`, `rename_file`, `delete_file`, `trash_file`), `ConflictPolicy`, `validate_relative_path` (`InvalidPath`), and `32 MiB` `write_bytes` cap (`TooLarge`) pass in Roc before sending.
+- [ ] `host/effects/Folders.swift` enforces `Authority.grant(.files, denied: .answer([253]))`, reserves `pageHandles` slots with `10 s` timeout cleanup, traverses paths component-by-component via `openat(O_NOFOLLOW | O_DIRECTORY)`, commits `Overwrite` on existing targets via `FileManager.url(for: .itemReplacementDirectory, ...)` + `replaceItemAt` (preserving metadata), uses `O_CREAT | O_EXCL | O_NOFOLLOW` temp files + `fsync` + `renameat`/`renameatx_np(RENAME_EXCL)`/`linkat` for new files and `FailIfExists`, and unlinks temps on error/`CANCEL`.
+- [ ] `host/interfaces.json` and `host/PROVENANCE.md` add `mkdirat`, `unlinkat`, `renameat`, `renameatx_np`, `linkat`, `fsync`, and `NSFileManager`; `docs/wire-numbers.adoc` records `SERVICE_FX` `200` (`trash_file`) and answer tag `24`.
+- [ ] `models/file_capabilities.qnt`, `host/tests/FileCapabilitiesModelTests.swift` (plain/ASan/TSan), capture validation, and `tests/star/files/{correctness,perf}.roc` + `examples/checksum/tests/star/correctness.roc` pass.
+- [ ] `:scratch` / `(expect-folder-file …)` specs in `examples/checksum` and `tests/apps/files` pass; `blueprint run check` and `blueprint run docs` pass.
 
 ## References
 
-- Windows: `platform/FilesInternal.roc` (`create_dir` to `delete_file`, the four props, `ConflictPolicy`, `FolderWriteError`, kinds 53 to 58, `max_inline_write_bytes`), `host/src/effects/folder_write.rs`, `docs/security.adoc` ("A `Files.Folder` supports …").
+- Windows precedent: `platform/FilesInternal.roc` (`create_dir`..`delete_file`, kinds `53..58`), `host/src/effects/folder_write.rs`, `docs/security.adoc`.
 - https://developer.apple.com/documentation/foundation/filemanager/trashitem(at:resultingitemurl:)
 - https://developer.apple.com/documentation/security/accessing-files-from-the-macos-app-sandbox
 - `man 2 rename` (`renameatx_np`, `RENAME_EXCL`), `man 2 mkdirat`, `man 2 unlinkat`, `man 2 link`, `man 2 fsync`.

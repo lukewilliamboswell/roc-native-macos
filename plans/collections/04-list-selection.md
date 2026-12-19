@@ -3,36 +3,43 @@ title: Let the app own which list row is selected
 area: collections
 kind: feature
 size: M
-depends_on: ["Separate a list's row model from its table view", "Check host state machines with Quint models in the gate", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate"]
+depends_on: ["Separate a list's row model from its table view", "Take roc-signals engine 0.10.0 and own the platform's services", "Check host state machines with Quint models in the gate", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate"]
 needs_roc_signals_release: no
-touches: [platform/Ui.roc, host/Lists.swift, host/Views.swift, host/Spec.swift, host/Dump.swift, cli/Spec.roc, cli/SpecRun.roc, scripts/src/Spec.roc, scripts/src/SpecRun.roc, examples/contacts, bench/rows, docs/ui.adoc, docs/lists.adoc, docs/architecture-views.adoc, docs/specs.adoc, platform/ListWords.roc, models/list_selection.qnt, tests/star/collections, examples/contacts/logic, examples/contacts/tests/star, tests/apps/builders, host/tests/ListSelectionModelTests.swift]
+touches: [platform/Ui.roc, platform/ListWords.roc, host/elements/Rows.swift, host/elements/Lists.swift, host/window/Views.swift, host/driver/Spec.swift, host/driver/Dump.swift, cli/Spec.roc, cli/SpecRun.roc, scripts/src/Spec.roc, scripts/src/SpecRun.roc, examples/contacts, examples/contacts/logic, examples/contacts/tests/star, bench/rows, tests/apps/builders, docs/ui.adoc, docs/lists.adoc, docs/architecture-views.adoc, docs/specs.adoc, docs/search-config.tsv, models/list_selection.qnt, tests/star/collections, host/tests/ListSelectionModelTests.swift]
 ---
 
-An app author can say which row of a list is selected, clear the selection, and hear a double-click or Return on a row. Today the highlight is AppKit's alone. The host sends a row's `select` event when the user selects it (`host/Lists.swift:283-294`), but no attribute carries a selection back, so an app cannot select a row at launch, cannot move the selection after it deletes a row, and cannot clear it. When the user empties the selection the host sends nothing (`host/Lists.swift:286`), so the app goes on showing the detail of a row that is no longer highlighted. The table keeps its selection by row index, and the host silences selection changes while it reloads (`host/Lists.swift:208-231`), so nothing ties the highlighted index to the row the app believes is selected once a filter changes the rows.
+An app author can say which row of a list is selected, clear the selection, and hear a double-click or Return on a row. Today AppKit owns the highlight: the host sends `select` (`host/elements/Lists.swift`), but no attribute carries selection back, so an app cannot select a row at launch, update selection after deletion, or clear it. Emptying the selection sends nothing, and `NSTableView` keeps selection by raw row index across filter/sort reloads, which silently shifts the highlight onto a different item.
 
 ## Proposed API
 
 ```roc
+## Whether a row is currently selected.
+RowSelection : [Selected, Unselected]
+
 RowProps(ctx) := {
-	selected : Signal(ctx, [Selected, Unselected]),
+	selected : Signal(ctx, RowSelection),
 	on_select : Handler(ctx),
 	on_activate : [Ignored, Handled(Handler(ctx))] ?? Ignored,
-	# and spacing, padding and align, as today
+	spacing : U32 ?? 8,
+	padding : Insets ?? Zero,
+	align : VerticalAlign ?? Center,
 }
 
 ListProps(ctx) := {
 	on_deselect : [Ignored, Handled(Handler(ctx))] ?? Ignored,
-	# and the fields it has
+	# and existing ListProps fields
 }
 ```
 
-`ListProps` gains its `ctx` parameter in whichever lands first of this issue and "Sort a list from its column headers". `selected` and `on_select` are both required, as a checkbox's `checked` and `on_change` are (`platform/Ui.roc:526-528`): the row shows the app's state, and the handler writes it.
+`ListProps` takes a `ctx` parameter here (or in `03-list-sort.md`). Both `selected` and `on_select` are required on `RowProps(ctx)`, matching `checkbox`'s `checked` and `on_change` (`platform/Ui.roc:526-528`): the row displays the app's state and writes back through its handler.
 
 ```roc
+picked = Engine.keyed_maybe(cells.selected.signal(), Selected, Unselected)
+
 row = |key, contact|
 	Ui.row(
 		{
-			selected: chosen.map2(key, |picked, id| if (picked == Picked(id)) Selected else Unselected),
+			selected: picked.select(),
 			on_select: Engine.handle_by(key, |id, _| [cells.selected.set(Picked(id))]),
 			on_activate: Handled(Engine.handle_by(key, |id, _| [cells.opened.set(Opened(id))])),
 		},
@@ -40,58 +47,79 @@ row = |key, contact|
 	)
 ```
 
-Here `chosen` is the selection cell's signal, lifted into the row. Written this way every drawn row is evaluated again when the selection changes, about 100 rows in a `table_list`. roc-signals 0.10 has `Engine.keyed_maybe`, which evaluates only the row the selection leaves and the row it reaches, in a `table_view` as well as an `each` (roc-signals `engine/Engine.roc` at 0.10.0, `keyed_maybe`). The engine this platform pins has `Engine.keyed` for `each` rows only (`platform/Engine.roc:527-536`). The feature works on either; the examples should move to `keyed_maybe` when the engine does.
+Because `Engine.keyed_maybe` is in the platform from `foundation/05-engine-0-10-0.md`, changing selection re-evaluates only the previously selected row and the newly selected row instead of every drawn row.
 
-Windows keeps the selection on the list, as `selected : Signal(ctx, Selection)` holding a text key (roc-native-windows `platform/Ui.roc:1932-1936`), because its list is given every row as data. Here the list holds a window of rows built by a template, and a row's handler already knows its own key with its own type, so the state sits on the row and no key crosses as text.
+Unlike `roc-native-windows/platform/Ui.roc:1932-1936`, where `list_view` holds all row data and puts a text key on `selected`, a macOS list holds windowed row templates whose handlers already close over the typed key, so selection lives per row and no key crosses the wire as text.
+
+## Wire encoding (`platform/ListWords.roc`)
+
+- `selected_word : RowSelection -> Str`: `Selected` -> `"true"`, `Unselected` -> `"false"`.
+- `parse_selected_word : Str -> Try(RowSelection, [BadSelectionWord(Str)])`.
 
 ## Host work
 
-- `selected` crosses as an attribute on `ui-row`, `true` or `false`. At the end of each batch the list sets the table's selection to the rows it holds whose attribute is `true`, without reporting the change as the user's.
-- A click or an arrow key changes AppKit's selection. The host sends the row's `select` event, then puts the table's selection back to what the attributes say. The engine's answer arrives in the same turn and moves it. A row whose handler does not change the state stays unselected.
-- An emptied selection (a click below the last row, or Command-click on the selected row) sends `deselect` on the list. With `Ignored` nothing changes and the highlight returns.
-- `on_activate`: the table's `doubleAction`, and Return while a row is selected, send `activate` at that row.
-- Two rows that say `Selected` at once are a fatal error naming the list, until "Select several rows of a list" allows it.
-- A windowed list holds only the window's rows. A selected row outside the window has no node, so AppKit's selection does not include it; when the window reaches it, it arrives with its attribute and is highlighted. The arrow keys move from the selected row while the window holds it. A selection made on a placeholder still waits for the window, as it does now (`host/Lists.swift:290-293`).
+- `selected` attribute on `ui-row`: `"true"` or `"false"`; any other non-nil value calls `fatal`. At the end of each batch (`RowModel.finish`), the host collects all held rows whose `selected` attribute is `"true"`:
+  - In single-selection mode (default until `05-list-multiple-selection.md`), two or more held rows with `selected == "true"` is a `fatal` error naming the list.
+  - Otherwise, set `table.selectRowIndexes(...)` (or `deselectAll(nil)`) under `quiet = true` so `tableViewSelectionDidChange` does not re-emit `select` or `deselect`.
+- User selection & echo guard: When AppKit changes selection (`!quiet && !host.applying`), the host dispatches `select` at the clicked/arrow-moved row (or queues `pendingSelection` if the row is a placeholder outside the window), then immediately restores `table.selectedRowIndexes` to what the held rows' `selected` attributes say (with `quiet = true`). The engine's turn runs synchronously in the same `TurnQueue` pass and applies the new `selected` attribute; if the handler declines to update state, the highlight remains at the engine's old row.
+- Deselection: When the user clears selection (clicking below the last row or Command-clicking the selected row), the host dispatches `deselect` on `ui-list` and restores the engine's highlight until the turn answers. With `on_deselect: Ignored`, the highlight snaps back.
+- Activation: Double-clicking a held row (`table.doubleAction`) or pressing Return while a single held row is selected dispatches `activate` at that row (unless `07-edit-cell-text.md` is active and Return opens an in-place editable cell). Double-clicking empty space below the last row does nothing.
+- Windowing & deletions: A selected row outside the window has no node in the host, so AppKit shows no selection until the window scrolls to hold it, at which point `finish` applies its `selected` attribute and highlights it. Arrow keys move relative to the selected row while held. If a row is removed by filter, sort, or delete, `finish` sets the highlight strictly from surviving held rows, so another row at the same index never inherits the highlight. If the table shrinks below `pendingSelection`, `pendingSelection` is dropped without dispatching `select`.
 
-The cost model holds: a selection is one turn, and the engine writes the attribute of the rows whose value changed. Everything runs on the main thread. No catalog change.
+One selection costs one turn and updates only the two changed rows. Everything runs on `@MainActor`. No `host/interfaces.json` changes.
 
 ## Modelling
 
-Quint. This issue adds `models/list_selection.qnt`. Selection is where a list's two owners meet: AppKit holds indexes, the engine holds a `selected` attribute per row, and the window means some rows are not drawn.
+Quint. Add `models/list_selection.qnt` (`module list_selection_rules`).
 
-- State: `rows`, the held keys in order, each with `wants`, its `selected` attribute; `highlight`, the positions AppKit has selected; `pending`, a position the user selected on a placeholder, or none; `held`, the window; `total`.
-- Actions: `userSelect`, `userSelectPlaceholder`, `userDeselect`, `userActivate`, `engineSetSelected`, `engineInsertRow`, `engineRemoveRow`, `engineWindow`, `reload`, and `finish`, where the host puts the highlight back to what the rows say.
-- Invariants: `invHighlightIsEngine`, after `finish` the highlight is exactly the held rows that want it; `invNoEcho`, the host changing the highlight sends no `select` and no `deselect`; `invSelectAtHeldRow`, a `select` is sent only at a row the host holds; `invPendingInTable`, `pending` is below `total` and is dropped when its row arrives or the table shrinks under it; `invAtMostOne`, two rows that want the highlight stop the model, as they stop the host.
-- Witness runs: `selectThenFilterTest`, where the selected row is filtered out and no other row inherits its index's highlight; `selectPlaceholderThenWindowTest`; `appRefusesSelectTest`; `deleteSelectedRowTest`.
+- State: `rows` (held keys in order with `wants: Bool`), `highlight` (table indexes selected in AppKit), `pending` (`None` or index of clicked placeholder), `held` (`start`, `count`), `total`.
+- Actions: `userSelect`, `userSelectPlaceholder`, `userDeselect`, `userActivate`, `engineSetSelected`, `engineInsertRow`, `engineRemoveRow`, `engineWindow`, `reload`, `finish`.
+- Invariants:
+  - `invHighlightIsEngine`: after `finish`, `highlight` equals the indexes of held rows with `wants == true`.
+  - `invNoEcho`: programmatic highlight updates during `finish` or restore emit zero `select` or `deselect` events.
+  - `invSelectAtHeldRow`: `select` is sent only for a row present in `rows`.
+  - `invPendingInTable`: `pending` is `None` or `< total`, and is cleared on arrival or table shrink.
+  - `invAtMostOne`: two held rows wanting `Selected` stops the machine (matching `fatal`).
+- Witness runs: `selectThenFilterTest` (selected row filtered out; neighbor at same index stays unselected), `selectPlaceholderThenWindowTest`, `appRefusesSelectTest`, `deleteSelectedRowTest`.
 
-Its host test is `host/tests/ListSelectionModelTests.swift`. It replays the model's traces against a `ListBox`, through `ListBox.select(row:)` and batches of commands, compares the table's `selectedRowIndexes` and the events sent, restates the four witness runs, and runs a seeded walk. Replay only: every transition is on the main thread.
+Host replay test: `host/tests/ListSelectionModelTests.swift` replays generated traces and all four witnesses against `ListBox` via `ListBox.select(row:)`, `deselectAll`, and command batches, asserting `selectedRowIndexes` and dispatched events, plus a seeded walk on `@MainActor`.
 
-roc-star. `tests/star/collections/correctness.roc` gains `selected-words`, the two words of the attribute. Contacts' logic gains the decision an app has to make here, `Book.selection_after(book, selected)`: `examples/contacts/tests/star/correctness.roc` checks that it names a contact the table holds or nobody, and that it is unchanged when the selected contact survives. `examples/contacts/tests/star/perf.roc` gains `selection after delete`, which must not grow with the number of contacts.
+roc-star.
+
+- `tests/star/collections/correctness.roc`: `selected-words` checks `selected_word` / `parse_selected_word` round-trip and rejection of invalid words.
+- `examples/contacts/tests/star/correctness.roc`: `Book.selection_after(book, selected)` returns either `Nobody` or a `ContactId` present in `book`, and keeps `selected` unchanged when that contact still exists.
+- `examples/contacts/tests/star/perf.roc`: `selection after delete` with `max_growth: Constant` (or `Logarithmic` over `Dict` lookup), never linear in contact count.
 
 ## Tests
 
-`(select LOC)` stays. New: `(activate LOC)` double-clicks a row, `(deselect)` empties the selection of the one list, and `(expect-selected LOC true)` reads a row's highlight. The dump's `:selected` comes from the rows' attributes. Contacts' specs select the first contact at launch and search the selected contact away. `tests/apps/builders` holds a list whose handler refuses every selection and one with two rows that both say `Selected`, whose spec expects the failure. `bench/rows` keeps its bound that selecting a row is one turn. Its command bound rises from one to three: the text below the list and the `selected` attribute of two rows (`bench/rows/README.adoc`).
+Existing `(select LOC)` stays (now triggering `select` and restoring until the engine answers). Add `(activate LOC)` (double-click on a row), `(deselect)` (empties selection of the one list), and `(expect-selected LOC true|false)` across `cli/{Spec,SpecRun}.roc` and byte-identical `scripts/src/{Spec,SpecRun}.roc`. Dumps read `:selected` from the rows' `selected` attributes (`ui-row ... :selected #t`). Contacts' specs select the first contact at launch and search the selected contact out of view. `tests/apps/builders` covers a refusing handler (`on_select` leaves state unchanged) and two rows simultaneously `Selected` (expecting the `fatal` failure). `bench/rows` keeps its one-turn selection bound and updates its command bound from 1 to 3 (`selected` cleared on old row, `selected` set on new row, summary text updated; `bench/rows/README.adoc`).
 
 ## Documentation
 
-- `docs/ui.adoc`, "Lists" (reference): `selected`, `on_select`, `on_activate` and `on_deselect`. The contract goes here: `selected` is required, a row whose handler writes nothing stays unselected, two selected rows stop the app, and the arrow keys move from the selected row only while the window holds it. "Events" gains `activate` and `deselect`.
-- `docs/lists.adoc`, "Show rows in a table" (how-to) gains the step "Own the selection": the selection cell, the row's `selected`, and what to do when the selected row is deleted.
-- `docs/architecture-views.adoc`, "Lists" (explanation): who owns the highlight and why the host puts it back after each turn, with a Mermaid sequence diagram of one click, from AppKit through the `select` event and the engine's attribute write to the highlight. "The vocabulary on the wire" (reference) gains `selected`.
-- `docs/specs.adoc` (reference): the steps.
-- Release note: "A list row takes `selected`, and it is required: the app owns the selection. Lists gain `on_deselect` and rows `on_activate`."
+- `docs/ui.adoc`, "Lists" and "Events" (reference): `RowSelection`, `selected`, `on_select`, `on_activate`, `on_deselect`, and rules (required props, two-selected fatal error, arrow-key scope in windowed lists). Add `RowSelection` to `docs/search-config.tsv`.
+- `docs/lists.adoc`, "Show rows in a table" (how-to): add "Own the selection" covering `Engine.keyed_maybe`, `selected`, and `Book.selection_after`.
+- `docs/architecture-views.adoc`, "Lists" and "The vocabulary on the wire" (explanation & reference): highlight ownership, echo prevention, Mermaid sequence diagram of click -> `select` -> `selected` -> highlight, and `selected` attribute.
+- `docs/specs.adoc` (reference): `(activate ...)`, `(deselect)`, `(expect-selected ...)`.
+- Release note: "A list row takes `selected`, and it is required: the app owns the selection. Lists gain `on_deselect` and rows gain `on_activate`."
 
 ## Examples
 
-Home: Contacts (`examples/contacts`). The address book opens with its first contact selected, keeps the selection through a search that still shows the contact, shows "No contact selected" when the search hides it, and starts editing a card on a double-click or Return. A reader learns from the new code where the selection lives, how a row reads it, and how `Book.selection_after` chooses the next contact after a deletion. `README.md` gains nothing.
+Home: Contacts (`examples/contacts`). Opens with the first contact selected, keeps selection across a matching search, shows "No contact selected" when searched away, moves selection cleanly on deletion via `Book.selection_after`, and opens editing on double-click or Return. `tests/apps/builders` hosts the refusing-selection and two-selected-rows fixtures.
 
-`tests/apps/builders` gets the refusing list and the two-selected failure.
+## Decisions
 
-## Open questions
+- Do not add an unselectable `Ui.list` mode: A non-selectable scrolling column of elements is already `Ui.scroll` of stacks, so every `Ui.row` keeps required `selected` and `on_select` props without a parallel unselectable row type.
 
-Should a list without selection exist, with rows that are never highlighted? I recommend leaving it out: a list of rows the user cannot select is a `Ui.scroll` of stacks, which exists.
+## Acceptance Criteria
+
+- [ ] `platform/Ui.roc` defines `RowSelection`, requires `selected` and `on_select` on `RowProps(ctx)`, adds `on_activate` and `ListProps(ctx).on_deselect`; `platform/ListWords.roc` encodes/decodes `selected`.
+- [ ] `host/elements/{Rows,Lists}.swift` sync table selection to `selected` attributes under `quiet = true`, restore selection after `select`/`deselect` without echo, dispatch `activate` on double-click/Return, clear `pendingSelection` on shrink, and call `fatal` if two rows hold `Selected`.
+- [ ] `models/list_selection.qnt` passes `quint test` and `quint run --mbt` (all 5 invariants and 4 witnesses), and `host/tests/ListSelectionModelTests.swift` passes plain, ASan, and TSan runs.
+- [ ] `tests/star/collections/correctness.roc` (`selected-words`), `examples/contacts/tests/star/{correctness,perf}.roc` (`selection after delete`), `cli/Spec*.roc` + `scripts/src/Spec*.roc`, Contacts specs, `tests/apps/builders` specs, and `bench/rows` specs pass.
+- [ ] `docs/ui.adoc`, `docs/lists.adoc`, `docs/architecture-views.adoc`, `docs/specs.adoc`, `docs/search-config.tsv`, `bench/rows/README.adoc`, release notes, `blueprint run docs`, and `blueprint run check` pass.
 
 ## References
 
-- roc-native-windows `platform/Ui.roc:1932-1952`, `docs/ui.adoc` "Report lists".
-- https://developer.apple.com/documentation/appkit/nstableviewdelegate
-- https://developer.apple.com/documentation/appkit/nstableview/doubleaction
+- `roc-native-windows/platform/Ui.roc:1932-1952`, `roc-native-windows/docs/ui.adoc` "Report lists" (Windows precedent).
+- `platform/Ui.roc:526-528` (checkbox contract), `platform/Engine.roc` (`keyed_maybe`), `host/elements/Lists.swift`.
+- `https://developer.apple.com/documentation/appkit/nstableviewdelegate`, `https://developer.apple.com/documentation/appkit/nstableview/doubleaction`.

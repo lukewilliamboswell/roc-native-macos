@@ -3,25 +3,26 @@ title: Report a save's outcome with `Files.save_file`
 area: files
 kind: feature
 size: M
-depends_on: ["Take roc-signals engine 0.10.0 and own the platform's services", "Put the file picker, drop zone and Save behind Grants.files", "Add accepted file types and a selection mode to `Ui.file_button`", "Check host state machines with Quint models in the gate", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate"]
+depends_on: ["Take roc-signals engine 0.10.0 and own the platform's services", "Put the file picker, drop zone and Save behind Grants.files", "Add accepted file types and a selection mode to `Ui.file_button`", "Hold files by descriptor and raise the handle cap to 4096", "Check host state machines with Quint models in the gate", "Validate logs of real host runs against the Quint models", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate"]
 needs_roc_signals_release: no
-touches: [platform/Files.roc, platform/FileInternal.roc, platform/Engine.roc, host/Files.swift, host/Effects.swift, host/Simulated.swift, host/Spec.swift, host/interfaces.json, cli/Spec.roc, scripts/src/Spec.roc, docs/ui.adoc, docs/specs.adoc, docs/tool.adoc, docs/first-app.adoc, docs/architecture-services.adoc, examples/starter, cli/Bundle.roc, models/file_panels.qnt, host/tests/FilePanelsModelTests.swift, tests/star/files, examples/checksum, tests/apps/files, tests/apps/workers, tests/apps/grants, docs/files.adoc]
+touches: [platform/Files.roc, platform/FileInternal.roc, platform/Engine.roc, host/effects/Files.swift, host/effects/FileService.swift, host/effects/Effects.swift, host/core/HandleTable.swift, host/core/Requests.swift, host/window/WindowHost.swift, host/driver/Simulated.swift, host/driver/Spec.swift, host/interfaces.json, host/PROVENANCE.md, cli/Spec.roc, scripts/src/Spec.roc, models/file_panels.qnt, host/tests/FilePanelsModelTests.swift, tests/star/files/, examples/starter, cli/Bundle.roc, examples/checksum, tests/apps/files, tests/apps/workers, tests/apps/grants, docs/services.adoc, docs/files.adoc, docs/specs.adoc, docs/tool.adoc, docs/first-app.adoc, docs/architecture-services.adoc, docs/conventions.adoc, docs/search-config.tsv]
 ---
 
-An app can save bytes, text or a file through the save panel and learn what happened: the saved file, a cancel, or why the write failed. Today `File.save` is a command with no result, and the host prints the outcome on stderr (`host/Files.swift:394-402`, `docs/ui.adoc:647-649`). It writes straight onto the destination (`host/Files.swift:544-552`), so a write that fails halfway leaves a partial file where a good one may have been. And it saves only a `File`, so Music (`examples/starter`) runs a worker job to turn a preset's text into one before it can save it (`examples/starter/src/Export.roc:7-12`). `File.save` is removed in this change, and `Files.save_file` is the one way a page saves through the panel.
+An app can save bytes, text, or a file through the save panel and receive the outcome: the saved file handle, a cancel, or why the write failed. Today `File.save` is a command with no result that prints outcomes to stderr (`host/effects/Files.swift`), writes directly over the destination path (leaving a partial file if a write fails midway), and only accepts a `File` (forcing Music to run a worker job just to save preset JSON). `File.save` and `ROC_SAVE_DIR` are removed in this change, and `Files.save_file` replaces them.
 
 ## Proposed API
 
-Added to `Files`:
+Added to `platform/Files.roc` (backed by `platform/FileInternal.roc`):
 
 ```roc
-	## What a save writes: bytes or text the page holds, at most 64 MiB,
+	## What a save writes: bytes or text the page holds (at most 64 MiB),
 	## or a copy of a file, streamed off the main thread at any size.
 	Contents : [Bytes(List(U8)), Text(Str), Copy(Engine.File)]
 
 	SaveFileProps := {
-		## The name the panel proposes; the user may change it. A name
-		## holding `/` or `:` is `InvalidName`.
+		## The name the panel proposes; the user may edit it. Names that
+		## are empty, `.`, `..`, over 255 UTF-8 bytes, or contain `/`, `:`,
+		## or NUL fail with `InvalidName`.
 		suggested_name : Str,
 		## The kinds of file the panel offers. The first gives the name
 		## its extension when the user types none. Empty allows any.
@@ -53,108 +54,97 @@ Engine.on_post(
 )
 ```
 
-The shape follows Windows' `Files.save_file`, with these changes.
+The API aligns with Windows' `Files.save_file` with targeted adjustments:
 
-- The contents are the first argument and the options a props record, as the style guide asks. Windows puts the payload in the props.
-- `Copy(file)` is Windows' `File(file)`, named as roc-signals names it.
-- There is no `default_extension`. `NSSavePanel` takes the extension from the first allowed type.
-- `Saved` carries the saved file as a handle where Windows carries `{ name, bytes_written }`. The handle gives both, and the app can keep it to bookmark the file or save back to it later.
-- There is no `NotAllowed`. Windows refuses a save that does not come from a user's action. On macOS the save panel is the user's action.
-- `Canceled` is spelled as `PickFilesResult` spells it. Windows has `Cancelled` here and `Canceled` there.
-- There is no second call with no result. Windows keeps `File.download` beside `Files.save_file`; here `File.save` goes.
+- `contents` is the first positional argument and `SaveFileProps` is the record, per the Roc style guide.
+- `Copy(file)` matches roc-signals (`File(file)` on Windows).
+- `NSSavePanel` derives any default extension from the first entry in `types`, so `default_extension` is omitted.
+- `Saved(Engine.File)` returns the saved file handle (which provides both name and size and supports bookmarks or save-back).
+- `NotAllowed` is omitted because macOS shows the `NSSavePanel` directly; `Canceled` matches `PickFilesResult`.
+- `File.save` is removed cleanly without keeping a legacy command.
 
-Every `Engine.command(File.save(file, {}))` becomes a `save_file` of `Copy(file)` at the same site. An app that does not care how the save ended keeps the reaction it has today, `Engine.ignore({})`:
-
-```roc
-Engine.watch_changes(
-	cells.save.signal(),
-	|s| match s {
-		Save(file, _) => [Files.save_file(Copy(file), { suggested_name: "Copy of ${file.name()}" })]
-		NotYet => []
-	},
-	Engine.ignore({}),
-)
-```
-
-`suggested_name` has no default. `File.save`'s `name` defaulted to the file's own name (`[Same, Named(Str)] ?? Same`), and `Bytes` and `Text` have no file to take one from, so a save that keeps the file's name writes `suggested_name: file.name()`.
+An app that ignores the result uses `Engine.ignore({})` with `save_file(Copy(file), { suggested_name: file.name() })`.
 
 ## Host work
 
-`save_file` is a service request with Windows' kind 65. Roc checks the name and the 64 MiB bound before the request is sent and answers `InvalidName` or `TooLarge` without the host.
+`save_file` is a `SERVICE_FX` request (`kind 65`) in `ServiceTable` (`host/effects/Effects.swift`) with `Authority.grant(.files, denied: .answer([253]))` (`NotGranted` byte `253`).
 
-On the main thread, after the batch is applied, the host reserves one handle slot and answers `TooManyHandles` if there is none. It then shows an `NSSavePanel` as a sheet with `nameFieldStringValue` and `allowedContentTypes`, queued behind any other panel. The panel itself asks before replacing an existing file, as it does today.
+Before sending, Roc validates `suggested_name` (non-empty, not `.` or `..`, `<= 255` UTF-8 bytes, no `/`, `:`, or `\0`) -> `InvalidName`, and validates `Bytes`/`Text` length `<= 64 MiB` (`67_108_864` UTF-8 bytes via `Str.count_utf8_bytes` or `List.len`) -> `TooLarge`. Invalid inputs fail in Roc without calling the host.
 
-When the user confirms, the write runs on `Files.queue`. It goes to a temporary file in the destination's directory, is flushed with `fsync`, and is moved onto the chosen name with `rename`, which replaces the old file in one step. A failure removes the temporary file and leaves the destination as it was. `EACCES`, `EPERM` and `EROFS` answer `AccessDenied`; `ENOSPC` and `EDQUOT` answer `DiskFull`; anything else answers `Unavailable`. A `Copy` reads its source a chunk at a time (`Files.chunks`), so it is not bounded by the 256 MiB read ceiling, and a source that fails its check answers `Unreadable`.
+On `@MainActor` inside `FileService` (`host/effects/FileService.swift`):
 
-The result hops to the main thread, where the host opens the saved file, mints its handle into the reserved slot and answers `Saved`. `CANCEL` closes a panel that is still open and stops a write at its next chunk.
+1. Re-validate name and payload cap. Check `Host.pageHandles.reserveSlot()`: if `pageHandles.free == 0`, answer `TooManyHandles` one task later via `Host.post` / `Requests` (`invNoHandleLeak`).
+2. Queue the save onto the key/active `WindowHost`'s sheet queue (`WindowHost` displays one modal sheet at a time; if no window exists, release the reserved slot and answer `Unavailable`).
+3. Present `NSSavePanel` as a sheet on `windowHost.window` with `nameFieldStringValue` and `allowedContentTypes` (using `UTTypeReference` from `files/02`).
+4. If the user cancels, or if `CANCEL` / `teardown` / window close dismisses the panel (`panel.cancel(nil)`), release the reserved slot immediately; deliver `Canceled` on user cancel, or drop the answer on `CANCEL` (`invNoAnswerAfterCancel`, `invReservationBalanced`).
+5. When confirmed, write on `Files.queue` (`Task` off `@MainActor`):
+   - Create a hidden temporary file in the destination directory (or `NSItemReplacementDirectory` under App Sandbox per `security/06`) using `open(tmpPath, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o644)`.
+   - For `Bytes`/`Text`, write chunks checking `Task.isCancelled`; for `Copy`, stream via `Files.chunks` (`pread` + pre/post `fstat` stamp check), returning `Unreadable` if the source changed or disappeared.
+   - Call `fsync(tmpFD)` and `close(tmpFD)`, then atomically replace the destination via `rename(tmpPath, destPath)` (or `replaceItemAtURL` inside App Sandbox).
+   - On any error or `CANCEL`, `unlink(tmpPath)` inside `defer` so no partial temp file remains (`invNoTemporaryLeft`, `invFailureLeavesDestination`), mapping `EACCES`/`EPERM`/`EROFS` -> `AccessDenied`, `ENOSPC`/`EDQUOT` -> `DiskFull`, and other `errno` values -> `Unavailable`.
+6. Hop back to `@MainActor` via `Requests`: if cancelled before delivery, release the reserved slot and return; otherwise open the destination descriptor (`fileEntry`), mint the handle into the reserved slot, and answer `Saved(file)`.
 
-`host/interfaces.json` gains `rename` and `fsync` in libSystem.
+`host/interfaces.json` and `host/PROVENANCE.md` add `rename` and `fsync` in `libSystem` with POSIX man page evidence.
 
-`File.save` and everything that serves it go in this change.
-
-- In the platform: the `save` command in the file module that the engine upgrade ports, its command kind, and its row in the service table. "Put the file picker, drop zone and Save behind Grants.files" gives that row the authority `files` with a fatal stop; `save_file`'s row answers `NotGranted` instead. The comment on `Command` names only a port command's `send` (`platform/Engine.roc:665` names `File.save` today).
-- In the host: `save`, `nextSave` and `write` (`host/Files.swift:363-403`) and the copy straight onto the destination (`host/Files.swift:544-552`). The lines they print on stderr go too, since the answer carries the outcome.
-- `ROC_SAVE_DIR` (`host/Files.swift:376-379`, `docs/apps.adoc:1056`). It gave a driven run's save somewhere to write, and the spec steps below do that now.
-- In the apps: Music's `Export.saving` (`examples/starter/src/Export.roc:69`) saves the file its worker job built with `Copy(file)` and reads the answer. The job stays: it is the scaffold's one worker until "Let a worker job read a sound file's decoded samples" replaces it with the waveform scan and moves the export to `Text(…)`. The fixture `tests/apps/files` (today `examples/file-inspector/src/main.roc:191`) saves `Copy(f)` under "Copy of …" and shows the answer. The fixture `tests/apps/workers` (today `examples/workers/src/main.roc:357`) saves `Copy(f)` of the report its job built and ignores the answer.
-- In the scaffold: `cli/Bundle.roc` is regenerated from `examples/starter`, so `init` writes no `File.save`.
-- In the grants fixture: the app under `tests/apps/grants/stops/` that issues `File.save` with `Grants.none` goes. A spec of `tests/apps/grants` asks `save_file` without the grant and expects `NotGranted`.
-
-A sandboxed app needs `com.apple.security.files.user-selected.read-write`, the entitlement "Let an app opt in to the App Sandbox" writes for `Grants.files`. The save panel's grant covers the chosen file and not the directory around it, so the temporary file cannot sit beside the destination; that issue moves it to the directory the system gives for replacing the item.
+Remove `File.save` (`SERVICE_CMD` `107`), `Host.save`/`nextSave`/`write`, `Files.copy` straight onto destination, and `ROC_SAVE_DIR`. Migrate Music (`examples/starter/src/Export.roc`), `tests/apps/files`, `tests/apps/workers`, `tests/apps/grants`, and regenerate `cli/Bundle.roc`.
 
 ## Modelling
 
-Quint. This issue extends `models/file_panels.qnt` with a save, which has a write after its panel and a handle at its end.
+Quint. Extends `models/file_panels.qnt` with save writes and slot reservations:
 
-- State added: `reserved` (handle slots held for saves in flight), `writing` (saves whose panel was confirmed), and for each destination its content and any temporary file beside it.
-- Actions added: `askSave`, `reserveSlot`, `userConfirm`, `writePosted`, `writeFinish`, `writeFail`, `mintSaved`, `engineCancel` reaching a save that is writing, and for other programs `envEditSource` (the source of a `Copy` is edited in place), `envRemoveSource` (its volume goes) and `envDestination` (the destination's directory stops taking writes: denied, full or failing).
-- Invariants added: `invReservationBalanced` (every reserved slot ends minted into or released); `invFailureLeavesDestination` (unless the answer is `Saved`, the destination holds what it held before); `invNoTemporaryLeft` (no temporary file outlives its save); and the earlier `invNoAnswerAfterCancel` now covers a cancel during the write.
-- Witness runs to keep: `saveCancelDuringWriteTest`, `saveNoSlotTest`, `saveOverExistingFailsCleanTest`, and the pair `sourceChangesDuringCopyTest` (with `envEditSource` written out) and `sourceFoundChangedTest` (the finding alone), which end in the same state.
-- `host/tests/FilePanelsModelTests.swift` gains the new actions in its replay, restates these witness runs and extends its walk, writing into a temporary directory.
+- State added: `reserved` handle slots held by in-flight saves, `writing` saves after confirmation, and per-destination content and temp files.
+- Actions added: `askSave`, `reserveSlot`, `userConfirm`, `writePosted(save, found)`, `writeFinish`, `writeFail`, `mintSaved`, `engineCancel` during write, plus external `envEditSource`, `envRemoveSource`, and `envDestination`.
+- Invariants added: `invReservationBalanced` (every reserved slot ends minted or released), `invFailureLeavesDestination`, `invNoTemporaryLeft`, and `invNoAnswerAfterCancel` across writes.
+- Witness runs: `saveCancelDuringWriteTest`, `saveNoSlotTest`, `saveOverExistingFailsCleanTest`, plus `sourceChangesDuringCopyTest` / `sourceFoundChangedTest`.
+- `host/tests/FilePanelsModelTests.swift` replays generated traces and witnesses against `FileService` in a temp directory.
 
-From this issue the model is validated from captures, because the write runs on the file queue (`host/Files.swift:219`). `askSave`, `reserveSlot`, `showNext`, `userConfirm`, `userCancel`, `engineCancel` and `mintSaved` are recorded on the main thread. The file queue records `writePosted(save, found)` before it hops, and the main thread records `writeFinish` or `writeFail` when the hop runs; that pair is the crossing. The file queue may wait for the recorder, so nothing is handed off through a ring.
-
-No capture holds an `env` action. `writePosted` is the action that looks, and its finding is one of `Written`, `SourceStampDiffers`, `SourceGone`, `Denied`, `DiskFull`, `Failed` and `Canceled`. The model's `writePosted` takes the finding as a parameter, brings the source and the destination's directory into agreement with it through one pure function, and then takes the host's step. `Canceled` is no other program's doing: it is enabled only after `engineCancel`. The host records a finer finding than the answer in one place: `SourceStampDiffers` and `SourceGone` both answer `Unreadable`. `Failed` is every other error and answers `Unavailable`. The model takes the handle limit and the queue's length as constants and defines `restore` and `matches`. Captures come from the export specs of Music (`examples/starter`), the report spec of Checksum (`examples/checksum`) and the specs of `tests/apps/files`.
+Capture validation: `askSave`, `reserveSlot`, `showNext`, `userConfirm`, `userCancel`, `engineCancel`, `writeFinish`, `writeFail`, and `mintSaved` record on `@MainActor`. `Files.queue` records `writePosted(save, found)` before hopping (`Written | SourceStampDiffers | SourceGone | Denied | DiskFull | Failed | Canceled`). Both `SourceStampDiffers` and `SourceGone` map to `Unreadable`. `restore` and `matches` take handle limit and queue cap as constants. Captures come from Music (`examples/starter`), Checksum (`examples/checksum`), and `tests/apps/files`.
 
 roc-star. The `files` family gains:
 
-- `tests/star/files/correctness.roc`, target `save-file-wire`. `save_file` refuses a name as `InvalidName` exactly when it is empty or holds `/`, `:` or a NUL, and refuses contents as `TooLarge` exactly when they pass 64 MiB (the check is given a length, so the suite needs no large input). Every request that is sent reads back to the same contents, name and types. The answer's decoder is total.
-- `tests/star/files/perf.roc`, workload `save request`: building the request for `Bytes` of 64 KiB to 16 MiB is `Linear`, which catches a copy made per append.
+- `tests/star/files/correctness.roc`, target `save-file-wire`: validates `suggested_name` rules (`""`, `"."`, `".."`, `> 255` UTF-8 bytes, `/`, `:`, `\0` -> `InvalidName`) and the `64 MiB` cap (`TooLarge`), verifies wire round-trips for `Bytes`, `Text`, `Copy`, and confirms total answer decoding.
+- `tests/star/files/perf.roc`, workload `save request`: building `Bytes` requests from `64 KiB` to `16 MiB` declares `max_growth: Linear`.
 
 ## Tests
 
-A spec run never opens the panel. A pending save is a held effect, and these steps answer it:
+Spec runs never open `NSSavePanel`. Pending saves are held effects answered by:
 
-- `(save-file-at "name")` writes into the run's save directory and answers `Saved`. The run makes that directory and removes it when it ends.
-- `(cancel-save-file)` answers `Canceled`.
-- `(fail-save-file disk-full)` or `access-denied` answers that error and writes nothing.
-- `(expect-saved-text "name" "text")` compares a file in the save directory with text.
+- `(save-file-at "name")` (writes into the run's temp save dir and answers `Saved`),
+- `(cancel-save-file)` (answers `Canceled`),
+- `(fail-save-file disk-full)` / `access-denied` (answers that error and writes nothing),
+- `(expect-saved-text "name" "text")` (asserts saved content in the temp save dir).
 
-Every spec that presses a save answers it with one of these steps: today's `ember` spec of Music presses Export… and the save is skipped (`examples/starter/tests/specs/ember.scm:14-17`). Music's specs cover an export that is saved, cancelled and failed, with the sentence the editor shows for each. Checksum's `report` spec compares the saved text. A save of each kind of contents and a save with no free handle are specs of the fixture `tests/apps/files`.
+Music's specs test saved, cancelled, and failed exports; Checksum's `report` spec verifies saved report text; `tests/apps/files` tests `Bytes`, `Text`, `Copy`, `TooLarge`, `InvalidName`, and `TooManyHandles`; `tests/apps/grants` verifies `save_file` without `Grants.files` returns `NotGranted`.
 
 ## Documentation
 
-`docs/files.adoc`, "Work with files and folders", is the how-to chapter.
-
-- `docs/ui.adoc`, "Effects", the Files entry (reference): `Files.save_file` in place of `File.save` (`docs/ui.adoc:647-649`), what each `SaveError` means, the 64 MiB bound on `Bytes` and `Text`, and that a failed save leaves the old file as it was.
-- `docs/files.adoc`, "Save a file and tell the user what happened" (how-to): choosing between `Bytes`, `Text` and `Copy`, and a sentence for each error, taken from Music's export.
-- `docs/specs.adoc` (reference): the four spec steps. `docs/tool.adoc`, "Environment variables": `ROC_SAVE_DIR` leaves the table of variables (`docs/apps.adoc:1056` today). `docs/first-app.adoc`: the sentence on what acts on a `File` names `Files.save_file` (`docs/apps.adoc:333` today).
-- `docs/architecture-services.adoc`, "Files" (explanation): the Saves entry (`docs/architecture.adoc:879-882`) is rewritten for the request: the reserved slot, the temporary file and the rename, with a Mermaid sequence diagram of the panel, the write on the file queue and the handle minted on the main thread.
+- `docs/services.adoc` ("Files", reference): document `Files.save_file`, `Contents`, `SaveFileProps`, `SaveResult`, `SaveError`, the `64 MiB` bound, name validation, and atomic replacement; remove `File.save`.
+- `docs/files.adoc` ("Save a file and tell the user what happened", how-to): choosing `Bytes`, `Text`, or `Copy` and mapping `SaveError` tags to user-facing notices using Music.
+- `docs/specs.adoc` (reference): document the four save spec steps.
+- `docs/tool.adoc` ("Environment variables", reference): remove `ROC_SAVE_DIR`.
+- `docs/first-app.adoc`: update `File.save` mention to `Files.save_file`.
+- `docs/architecture-services.adoc` ("Files", explanation): describe slot reservation, `O_CREAT | O_EXCL | O_NOFOLLOW` temp file, `fsync`, and `rename`, with a Mermaid sequence diagram across `@MainActor` and `Files.queue`.
+- `docs/conventions.adoc` ("The models", reference): update `models/file_panels.qnt`.
+- `docs/search-config.tsv`: add `save_file`, `SaveFileProps`, `SaveResult`, `SaveError`.
 - Release notes: "`Files.save_file` saves bytes, text or a file through the save panel and reports the saved file, a cancel or the reason it failed. A failed save no longer leaves a partial file. `File.save` and `ROC_SAVE_DIR` are removed: save with `Files.save_file(Copy(file), …)`, and answer a spec's save with `(save-file-at …)`."
 
 ## Examples
 
-Music (`examples/starter`) and Checksum (`examples/checksum`).
+Music (`examples/starter`) exports presets via `Files.save_file(Copy(file), ...)` and displays either `"Exported <name>"` or an actionable sentence for every `SaveError`. `cli/Bundle.roc` is regenerated. Checksum (`examples/checksum`) adds Save Report… using `Files.save_file(Text(...), ...)`.
 
-Music's preset editor exports through `Files.save_file` and says "Exported Ember Tunnel.json" or why it could not, where today a failed export is silent (`examples/starter/src/Export.roc:60-72`). It saves the file its worker job built with `Copy(file)`. A page can now save text itself with `Text(…)`, but the export job is the scaffold's one worker, so it stays until "Let a worker job read a sound file's decoded samples" gives Music its waveform scan and removes it in the same change. The app `init` writes has a worker at every step. The reaction matches every `SaveError` to a sentence a listener can act on, and its comments say which errors an app should word differently and which it can group. `cli/Bundle.roc` is regenerated.
+## Acceptance Criteria
 
-Checksum's Save Report… writes the verification results as text a user can attach to a ticket, and its status line names the saved file. Its code shows the short form: `Text(…)`, one name, two outcomes worth a sentence.
+- [ ] `Files.save_file`, `Contents`, `SaveFileProps`, `SaveResult`, and `SaveError` enforce `suggested_name` and `64 MiB` bounds in Roc before sending; `File.save`, `SERVICE_CMD` `107`, and `ROC_SAVE_DIR` are removed.
+- [ ] `FileService` reserves a `pageHandles` slot up front, enforces `Authority.grant(.files, denied: .answer([253]))`, queues `NSSavePanel` per `WindowHost`, writes atomically via `open(O_CREAT | O_EXCL | O_NOFOLLOW)` + `fsync` + `rename`, cleans temp files and reserved slots on cancel/error/window-close, and checks `Copy` source stamps.
+- [ ] `host/interfaces.json` and `host/PROVENANCE.md` add `rename` and `fsync` with POSIX provenance.
+- [ ] `models/file_panels.qnt` (`invReservationBalanced`, `invFailureLeavesDestination`, `invNoTemporaryLeft`), `host/tests/FilePanelsModelTests.swift`, capture validation, and `tests/star/files/{correctness,perf}.roc` (`save-file-wire`, `max_growth: Linear`) pass.
+- [ ] `examples/starter` (with `cli/Bundle.roc` regenerated), `examples/checksum`, `tests/apps/files`, `tests/apps/workers`, and `tests/apps/grants` specs pass; `blueprint run check` and `blueprint run docs` pass.
 
 ## References
 
-- Windows: `platform/Files.roc` (`save_file`), `platform/FilesInternal.roc` (`SaveFileProps`, `SavePayload`, `SaveResult`, `SaveError`, `save_file_kind = 65`), `docs/ui.adoc` ("File pickers and drops", the Save As paragraph), `docs/architecture.adoc` ("Local storage and Save As"), `docs/security.adoc` ("Save As destinations"), `(save-file-at …)` in `examples/database-browser/tests/specs/browser.scm`.
+- Windows precedent: `platform/Files.roc` (`save_file`), `platform/FilesInternal.roc` (`SaveFileProps`, `SavePayload`, `SaveResult`, `SaveError`, `save_file_kind = 65`), `docs/ui.adoc` ("File pickers and drops"), `docs/architecture.adoc` ("Local storage and Save As"), `docs/security.adoc` ("Save As destinations").
 - roc-signals `design.md`, "Entry selection and replacement" (`File.save_as`, `File.Contents`).
 - https://developer.apple.com/documentation/appkit/nssavepanel
 - https://developer.apple.com/documentation/appkit/nssavepanel/allowedcontenttypes
 - https://developer.apple.com/documentation/foundation/filemanager/replaceitemat(_:withitemat:backupitemname:options:)
-- https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.files.user-selected.read-write
 - `man 2 rename`, `man 2 fsync`.

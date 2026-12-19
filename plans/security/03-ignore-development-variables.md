@@ -5,26 +5,26 @@ kind: feature
 size: S
 depends_on: ["Read the host's ROC_* variables once, into one Settings value", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate"]
 needs_roc_signals_release: no
-touches: [host/core/Settings.swift, host/App.swift, host/tests/SettingsTests.swift, cli/App.roc, cli/Package.roc, tests/star/tool/, scripts/bundle.roc, docs/tool.adoc, docs/ship.adoc, docs/architecture.adoc]
+touches: [host/core/Settings.swift, host/app/App.swift, host/tests/SettingsTests.swift, cli/App.roc, cli/Package.roc, tests/star/tool/, scripts/bundle.roc, docs/tool.adoc, docs/ship.adoc, docs/architecture.adoc]
 ---
 
 An app signed with a Developer ID reads none of the host's `ROC_*` variables, so a program that launches it cannot drive it or redirect what it reads and writes. A development build and a bare program keep every variable.
 
-Today every build honours them, and the host never asks whether it is a distributed app. `ROC_SPEC` presses the app's controls, hands it any file by path and prints what its views show (`host/Spec.swift:9-10`, `host/Spec.swift:272`). `ROC_SAVE_DIR` makes a save write to a directory with no save panel (`host/Files.swift:376-379`). `ROC_STORAGE_SUITE` opens any `UserDefaults` domain by name (`host/Boot.swift:51-53`), `ROC_ASSETS` replaces the directory the app loads its images, shaders and audio from (`host/Assets.swift:27`), and `ROC_SURFACE_SHOTS` writes pictures of the app's surfaces to a directory (`host/SurfaceShaders.swift:534`). The recorder that "Record ticks and turns to a SQLite capture with ROC_HOST_OBSERVE" adds is one more: `ROC_HOST_OBSERVE=full,to=PATH` writes every turn the app takes to a file the launcher names.
+Today every build honours them, and the host never asks whether it is a distributed app. `ROC_SPEC` presses the app's controls, hands it any file by path and prints what its views show (`host/driver/Spec.swift:9-10`, `host/driver/Spec.swift:272`). `ROC_SAVE_DIR` makes a save write to a directory with no save panel (`host/effects/Files.swift:376-379`). `ROC_STORAGE_SUITE` opens any `UserDefaults` domain by name (`host/app/Boot.swift:51-53`), `ROC_ASSETS` replaces the directory the app loads its images, shaders and audio from (`host/elements/Assets.swift:27`), and `ROC_SURFACE_SHOTS` writes pictures of the app's surfaces to a directory (`host/drawing/SurfaceShaders.swift:534`). The recorder that "Record ticks and turns to a SQLite capture with ROC_HOST_OBSERVE" adds is one more: `ROC_HOST_OBSERVE=full,to=PATH` (and `--host-observe=full,to=PATH`) writes every turn the app takes to a file the launcher names.
 
 macOS ties the consent a person gives to the signed app: access to Documents, or a sandbox's entitlements. A second program without that consent can start the app with `ROC_SPEC` set (`open --env ROC_SPEC=… --stdout FILE App.app`), have it open a protected file, and read what the app showed from its output. The hardened runtime already blocks the same route through `DYLD_*` variables unless an app asks for `com.apple.security.cs.allow-dyld-environment-variables`; these variables reopen it.
 
 ## Host work
 
-The host reads its `ROC_*` variables at 19 places in 14 files today. "Read the host's ROC_* variables once, into one Settings value" gathers them into one `Settings` value that `Main.main` builds from the environment before anything else runs. This issue is then one decision in `Main.main`: when the variables are locked, `Settings` is built from an empty dictionary, so every setting takes its default and no read site changes. `TMPDIR` (`host/Workers.swift:276`) is the system's and is read as before. The lock covers every variable `Settings` reads, the recorder's `ROC_HOST_OBSERVE` with all its settings among them. This issue adds no variable and no flag.
+The host already reads its `ROC_*` variables once into `Settings` ("Read the host's ROC_* variables once, into one Settings value"). This issue is one decision before `Settings` is constructed in `Main.main`: when development variables are locked, `Settings` is built from an empty dictionary and no `--host-observe` command-line argument is honoured, so every setting takes its default and no read site changes. `TMPDIR` (`host/workers/Workers.swift:276`) and app-declared `ROC_ENV_*` variables ("Read declared environment variables at boot, and set them in a spec", which stay separate) are unaffected. All host development switches (`ROC_SPEC`, `ROC_TRACE`, `ROC_HOST_OBSERVE`, `ROC_SAVE_DIR`, `ROC_STORAGE_SUITE`, `ROC_ASSETS`, `ROC_SURFACE_SHOTS`, etc.) are locked in distributed builds; a support build that needs tracing or captures uses an ad hoc package.
 
-The variables are locked when the program runs from an `.app` bundle whose `Info.plist` lacks the key `RocDevelopmentVariables`. A bare program has no bundle and keeps them, by the test `AppDelegate.reloads` already makes (`host/App.swift:91`). The decision is made once, on the main thread, from `NSBundle`'s info dictionary, before `Settings` exists. It is a pure function of two facts, whether there is a bundle and whether it has the key, so a unit test covers its four cases.
+`Settings.allowsDevelopmentVariables(bundlePath:infoDictionary:)` is a pure function of two facts: whether the program runs from an `.app` bundle (`bundlePath.hasSuffix(".app")`) and whether `Info.plist` carries `RocDevelopmentVariables` as a strict boolean `true` (`(infoDictionary?["RocDevelopmentVariables"] as? Bool) == true`, rejecting missing, `false`, `0`, or string `"true"`). A bare program has no `.app` bundle and keeps the variables (`host/app/App.swift:91`). The decision runs once on the main thread before `Settings.current` is created.
 
-When a locked app finds `ROC_SPEC` set it prints one line on standard error, `roc-native-macos: ROC_SPEC is ignored in an app signed for distribution`, and runs as a normal app. The other variables are ignored without a line.
+When a locked app finds `ROC_SPEC` set (even to `""`) it prints one line on standard error, `roc-native-macos: ROC_SPEC is ignored in an app signed for distribution`, and runs as a normal app. The other locked variables and `--host-observe` are ignored without printing.
 
-In the tool, `App.info_plist` (`cli/App.roc:330`) writes `<key>RocDevelopmentVariables</key><true/>` for `build`, `run`, `test` and an ad hoc `package`. `package --sign` and `package --notarize` (`cli/Package.roc:60`) write the plist without it before they sign, so the signature covers its absence. This is file writing only, so it works on Linux and Windows.
+In the tool, `App.info_plist` (`cli/App.roc:330`) takes a record with a closed tag `dev_vars : [AllowDevVariables, IgnoreDevVariables]` (no `Bool` flag): `build`, `run`, `test`, and ad hoc `package` (which the gate's `bundle` stage drives) pass `AllowDevVariables` and write `<key>RocDevelopmentVariables</key><true/>`. `package --sign` and `package --notarize` (`cli/Package.roc:60`) pass `IgnoreDevVariables` before signing, so the signature covers its absence. This is file writing only, so it works on Linux and Windows.
 
-Nothing joins `host/interfaces.json`: the dictionary is read through `NSBundle`, which the host already uses for `bundlePath` (`host/App.swift:91`).
+Nothing joins `host/interfaces.json`: the dictionary is read through `NSBundle`, which the host already uses for `bundlePath` (`host/app/App.swift:91`).
 
 ## Modelling
 
@@ -51,13 +51,16 @@ The gate's `bundle` stage already runs the packaged, ad hoc sealed starter under
 
 This ships with no example and no fixture of its own. No app shows it, and the gate's check uses the packaged starter the `bundle` stage already builds. An author learns it from "Distribute it with a Developer ID".
 
-## Open questions
+## Acceptance Criteria
 
-- An ad hoc package. It keeps the variables in this proposal, because the gate drives one and because an ad hoc app has no identity that consent attaches to across machines. I recommend that. The stricter rule, where every `package` locks them, needs another way for the gate to prove a packaged app runs.
-- A trace or a capture from a distributed app. `ROC_TRACE` and `ROC_HOST_OBSERVE` would help with a support request. The first prints every request's URL (`host/Http.swift:133`) and the second writes every turn to a file. I recommend locking them with the rest; a support build can be an ad hoc package.
+- [ ] `Settings` ignores all host `ROC_*` variables and `--host-observe` when running inside a `.app` bundle whose `Info.plist` lacks `RocDevelopmentVariables == true` (printing the one-line `ROC_SPEC` notice on stderr when `ROC_SPEC` is set), while bare binaries and plists with `RocDevelopmentVariables == true` honour them.
+- [ ] `App.info_plist` (`cli/App.roc`) takes `[AllowDevVariables, IgnoreDevVariables]` in a record argument; `build`, `run`, `test`, and ad hoc `package` emit `RocDevelopmentVariables`, while `package --sign` and `package --notarize` (`cli/Package.roc`) omit it before signing.
+- [ ] `host/tests/SettingsTests.swift` covers all four `(bundle, key)` cases plus non-boolean plist values, `--host-observe` ignoring, and empty-env equivalence; `cli/App.roc` and `cli/Package.roc` `expect`s and `tests/star/tool/correctness.roc` (`info-plist`) pass.
+- [ ] `scripts/bundle.roc` verifies that a packaged starter with `RocDevelopmentVariables` removed prints the stderr warning and ignores `ROC_SPEC` (no `@done` output) within 10 s.
+- [ ] `blueprint run check` (every stage) and `blueprint run docs` (`docs/tool.adoc`, `docs/ship.adoc`, `docs/architecture.adoc`) pass.
 
 ## References
 
-- roc-native-windows: `docs/security.adoc` ("Runtime policy tampering": command-line arguments, environment variables and files beside the executable cannot widen authority).
+- `roc-native-windows`: `docs/security.adoc` ("Runtime policy tampering": command-line arguments, environment variables and files beside the executable cannot widen authority).
 - https://developer.apple.com/documentation/security/hardened-runtime (`com.apple.security.cs.allow-dyld-environment-variables`)
 - "Read declared environment variables at boot, and set them in a spec" covers the variables an app itself declares, which this issue does not touch.

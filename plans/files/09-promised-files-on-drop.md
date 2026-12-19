@@ -3,67 +3,107 @@ title: Accept promised files on a drop zone
 area: files
 kind: feature
 size: S
-depends_on: ["Check host state machines with Quint models in the gate", "Unit-test the Swift host in the check gate"]
+depends_on: ["Check host state machines with Quint models in the gate", "Unit-test the Swift host in the check gate", "Adopt Swift 6 mode and the main actor as the page's threading model", "Replace the hand-placed main-queue hops with main-actor tasks", "Give each element kind one file for its view, attributes and events"]
 needs_roc_signals_release: no
-touches: [host/Files.swift, host/Spec.swift, host/interfaces.json, cli/Spec.roc, scripts/src/Spec.roc, models/file_drops.qnt, host/tests/FileDropsModelTests.swift, models/README.md, docs/ui.adoc, docs/specs.adoc, docs/architecture-services.adoc, examples/checksum, tests/apps/files]
+touches: [host/elements/DropZoneKind.swift, host/effects/Files.swift, host/effects/FileService.swift, host/core/HandleTable.swift, host/driver/Spec.swift, host/interfaces.json, host/PROVENANCE.md, cli/Spec.roc, scripts/src/Spec.roc, models/file_drops.qnt, host/tests/FileDropsModelTests.swift, docs/conventions.adoc, docs/services.adoc, docs/specs.adoc, docs/architecture-services.adoc, examples/checksum, tests/apps/files]
 ---
 
-A user can drag an attachment out of Mail, a photo out of Photos or a download out of Safari onto a `Ui.drop_zone` and the app receives it like any other file. Today the zone refuses those drags: it registers for file URLs alone (`host/Files.swift:449`) and reads only `NSURL` objects from the pasteboard (`host/Files.swift:457-460`), and these apps put a file promise on the pasteboard, which has no URL until the receiver asks for the file to be written.
+A user can drag an attachment out of Mail, a photo out of Photos, or a download out of Safari onto a `Ui.drop_zone`, and the app receives it like any other file. Today the zone refuses those drags: `DropZoneView` (`host/elements/DropZoneKind.swift`) registers for file URLs alone and reads only `NSURL` objects from the pasteboard, whereas Mail and Photos put an `NSFilePromiseReceiver` on the pasteboard that writes the file only when requested.
+
+## Proposed API
+
+No new Roc types or functions are added. `Ui.drop_zone` and `Engine.Received` (`on_files(Drop, …)`) deliver promised files through the same handler and handle count limit as dropped Finder URLs:
+
+```roc
+Ui.drop_zone({
+	on_drop: Engine.handle(|{ files, refused }| {
+		# Promised drops arrive as `Engine.File` handles in `files`.
+		# Failed promises, timeouts (> 60 s), non-regular files, and files
+		# past the handle cap are counted in `refused`.
+		[cells.dropped.set({ files, refused })]
+	}),
+})
+```
+
+A promised file is a temporary copy the app owns, so when bookmarks and `Files.replace_file` land (`security/07`, `files/08`), bookmarking it answers `Unavailable` and replacing it answers `NotReplaceable`.
 
 ## Host work
 
-No API changes. `Ui.drop_zone` and its `drop` event stay as they are, and a promised file arrives as a `File` like the rest.
+`DropZoneView` (`host/elements/DropZoneKind.swift`) registers on `@MainActor` for `[.fileURL] + NSFilePromiseReceiver.readableDraggedTypes`. When a drop lands on `performDragOperation(_:)`:
 
-`DropZoneView` also registers for `NSFilePromiseReceiver.readableDraggedTypes`. When a drop lands it reads `NSFilePromiseReceiver` and `NSURL` objects from the dragging pasteboard, on the main thread. File URLs become entries at once, as now. For the promises:
+1. Read `NSURL` file URLs and `NSFilePromiseReceiver` objects from the dragging pasteboard in pasteboard order on `@MainActor`.
+2. If `Grants.files` is absent (enforced once `security/02-grants-files.md` lands; mounting `DropZoneKind` is also gated there), refuse the drop per `security/02`.
+3. File URLs become `FileEntry` values at once via `fileEntry(_:)`. If there are no `NSFilePromiseReceiver` objects, deliver immediately as today.
+4. For drops with promises, create one private temporary directory (`0700`) under `NSTemporaryDirectory()` (`roc-drop-<UUID>`) and allocate an in-flight drop tracker in `FileService` (`@MainActor`) holding:
+   - the drop's unique ID and target node ID,
+   - the URLs already collected,
+   - slots for each promise in pasteboard order (`Waiting | Arrived(FileEntry) | Failed`),
+   - a shared `DropDirectory` owner object (whose `deinit` removes the empty drop directory once all `TempFile` handles referencing it are released), and
+   - a 60-second cancellable timeout `Task` (`Task.sleep(for: .seconds(60))` on `FileService`'s clock).
+5. Call `receivePromisedFiles(atDestination:options:operationQueue:reader:)` on each receiver with that single drop directory (Apple requires every receiver in one drag to share one destination) and a bounded host `OperationQueue` (`maxConcurrentOperationCount = 4`, `qualityOfService = .userInitiated`).
+6. Inside each `reader` closure (running on the operation queue):
+   - Record `Observe.transition` (`promisePosted`) with the drop ID, promise index, and finding (`Came`, `Errored`, or `NotAFile`).
+   - Hop back to `@MainActor` via `Task { @MainActor [weak self] in ... }` passing `(dropID, promiseIndex, resultURLOrError)`.
+7. On `@MainActor`, when a hop runs:
+   - If the drop is gone (timed out, already delivered, or node unmounted) or the promise slot is no longer `Waiting`, delete any newly written file at `url` immediately (`unlink` / `FileManager.removeItem`) and record `lateArrival`.
+   - Otherwise validate the arrived path as a regular file (`fileEntry` using `open(resolved, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)` and `fstat` `S_ISREG`), wrap it in `TempFile` (owning the file and holding a strong reference to `DropDirectory`), and mark the slot `Arrived` (or delete the non-regular item and mark `Failed`, recording `promiseArrive` or `promiseFail`).
+8. When all promises are settled (`Arrived` or `Failed`), or when the 60-second timeout fires (`dropTimeout`):
+   - Cancel the timeout task if still pending, remove the drop from `FileService`'s active drops, and deliver **one** `drop` turn via `Host.deliverFiles(_:refusedOffset:type:at:)`: file URLs in pasteboard order followed by arrived promised entries in pasteboard order, with `refusedOffset` carrying the failed/non-regular/timed-out promise count.
+   - Update `Host.deliverFiles` so when `refusedOffset > 0` (every promise in a drop failed, was non-regular, or timed out leaving `entries.isEmpty`), the host still dispatches the `drop` turn `{ files: [], refused: refusedOffset }` rather than dropping the event (`guard !entries.isEmpty || refusedOffset > 0`), satisfying `invOneEventPerDrop`.
+   - Any arrived entry exceeding `pageHandles.free` adds to `refused` (`TempFile` objects for surplus entries are dropped immediately so their files and directory are deleted).
+9. If the `ui-drop-zone` node is removed from the tree (or `WindowHost` closes / `reload()` retires the `Host`) before delivery (`zoneRemoved`), cancel the timeout task, delete any files already written in the drop directory, remove the directory if empty, and drop all late hops.
 
-- The host makes one directory for the drop under the temporary directory and calls `receivePromisedFiles(atDestination:options:operationQueue:reader:)` on each receiver with that directory. Apple requires every receiver in one drag to use the same destination.
-- The reader runs once per file on an operation queue of the host's, off the main thread as Apple asks. It records the file's URL or its error and hops to the main thread.
-- When every promise has reported, the host makes entries for the files that arrived and sends one `drop` event: the file URLs in pasteboard order, then the promised files in the order of their receivers on the pasteboard, so the order does not depend on which file was written first. A promise that failed, and a file with no free handle, are counted in `refused`.
-- Each promised entry owns its file the way a builder's output does (`TempFile`, `host/Workers.swift:259-287`): the file is removed when the last entry naming it goes, and the drop's directory with the last file.
-- A source that never delivers is cut off after 60 seconds: the event is sent with what arrived, and files that come later are deleted.
-- If the zone's node is removed before the event is sent, nothing is delivered and the directory is removed.
+`host/interfaces.json` and `host/PROVENANCE.md` add the symbols needed at #141 (note `NSOperationQueue` and `unlink` are already in the catalog): `_OBJC_CLASS_$_NSFilePromiseReceiver` (`AppKit`), `_OBJC_CLASS_$_NSFileManager` (`Foundation`), `_NSTemporaryDirectory` (`Foundation`), `_open` (`libSystem`), `_fstat` (`libSystem`), and `_fstat$INODE64` (`libSystem`, `"only": ["x86_64-macos"]`), each with Apple developer documentation or POSIX man-page evidence.
 
-`host/interfaces.json` gains the class `NSFilePromiseReceiver` in AppKit. `NSOperationQueue` is in the catalog.
-
-A promised file is a copy the app owns, so it has no lasting place: a bookmark of it is `Unavailable` and `Files.replace_file` on it is `NotReplaceable`.
-
-A sandboxed app needs nothing more: the files are written into the app's own temporary directory.
+A sandboxed app needs no extra entitlement beyond `com.apple.security.files.user-selected.read-write` (`Grants.files`): promised files are written into the app's own container temporary directory.
 
 ## Modelling
 
-Quint. This issue adds `models/file_drops.qnt`, for the one place where a single event waits on work from another process.
+Quint. This issue adds `models/file_drops.qnt`, for a single `drop` event gathering asynchronous work from external processes:
 
-- State: `drops` in flight, each with its file URLs, its promises (each `Waiting`, `Posted`, `Arrived` or `Failed`), its timer and whether its zone is still mounted; the files in each drop's directory; and `delivered`, the events sent.
-- Actions: `dropBegin`, `promisePosted`, `promiseArrive`, `promiseFail`, `dropTimeout`, `dropDeliver`, `zoneRemoved`, `lateArrival`, and `entryReleased` for the last entry of a delivered file.
-- Invariants: `invOneEventPerDrop` (a drop sends at most one event, and exactly one once all its promises have reported while its zone is mounted); `invRefusedCounted` (files delivered plus files refused equals files dropped); `invTemporaryOwnedOrDeleted` (every file in a drop's directory is owned by a live entry or by a drop still waiting); `invLateArrivalDiscarded`.
-- Witness runs to keep: `mixedUrlAndPromiseDropTest`, `promiseFailsTest`, `zoneRemovedMidDropTest`, `timeoutThenLateArrivalTest`.
-- `host/tests/FileDropsModelTests.swift` replays the model's traces, restates the witness runs as cases of the same names and runs a seeded walk, with stand-in receivers that report when the test tells them to.
+- State: `drops` in flight (each with its file URLs, promise slots `Waiting | Posted | Arrived | Failed`, timer state, and `zoneMounted`), files in each drop's directory, and `delivered` events.
+- Actions: `dropBegin`, `promisePosted(drop, promise, found)`, `promiseArrive`, `promiseFail`, `dropTimeout`, `dropDeliver`, `zoneRemoved`, `lateArrival`, and `entryReleased` (last `TempFile` dropped).
+- Invariants:
+  - `invOneEventPerDrop`: a drop sends at most one event, and sends one once all promises report while the zone is mounted;
+  - `invRefusedCounted`: `deliveredFiles + refused == droppedItems`;
+  - `invTemporaryOwnedOrDeleted`: every file in a drop's directory is owned by a live `TempFile` entry or an active waiting drop, and removed once the last owner goes;
+  - `invLateArrivalDiscarded`: an arrival after `dropTimeout` or `zoneRemoved` is never delivered and leaves no file on disk.
+- Witness runs: `mixedUrlAndPromiseDropTest`, `promiseFailsTest`, `zoneRemovedMidDropTest`, `timeoutThenLateArrivalTest`.
+- `host/tests/FileDropsModelTests.swift` replays generated traces against `DropCoordinator` with stand-in receivers, restates the four witness runs, and runs a seeded walk.
 
-The model is validated from captures, because each promise's reader runs on the host's operation queue. `dropBegin`, `dropTimeout`, `dropDeliver`, `zoneRemoved` and `entryReleased` are recorded on the main thread. The reader records `promisePosted(drop, promise, found)` on the operation queue before it hops; the main thread records `promiseArrive`, `promiseFail` or `lateArrival` when the hop runs. The program that made the promise writes the file, and the model has no action for it: `promisePosted` is the action that looks, its finding is `Came`, `Errored` or `NotAFile`, and it is enabled for all three. `Errored` and `NotAFile` are both counted in `refused`, so the host records more than Roc is told. The operation queue may wait for the recorder, so nothing is handed off through a ring. The model takes the handle limit and the cut-off as constants and defines `restore` and `matches`. Captures come from the promised-drop specs of Checksum (`examples/checksum`) and of `tests/apps/files`.
+Capture validation: `dropBegin`, `dropTimeout`, `dropDeliver`, `zoneRemoved`, and `entryReleased` are recorded on `@MainActor`. Each reader records `promisePosted(drop, promise, found)` on the operation queue before hopping, and `@MainActor` records `promiseArrive`, `promiseFail`, or `lateArrival` when the hop runs. The finding parameter is `Came`, `Errored`, or `NotAFile` (both `Errored` and `NotAFile` count toward `refused`). The operation queue may wait for the recorder. The model takes the handle limit and timeout as constants and defines `restore` and `matches`. Captures come from promised-drop specs in `examples/checksum` and `tests/apps/files`.
 
-roc-star. This issue changes no Roc, so it adds no suite.
+roc-star. No Roc logic changes, so no suite is added.
 
 ## Tests
 
-A spec has no other app to drag from. `(drop "tests/fixtures/photo.jpg" :promised)` makes the host treat each path as a promise: it copies the fixture into a drop directory from a background queue, as a source app would, so the gathering, the single event and the cleanup all run. `(drop "a.txt" (promised "b.jpg" :fails))` makes one promise fail.
+A spec has no external app to drag from. `(drop "tests/fixtures/photo.jpg" :promised)` makes `Spec.swift` copy the fixture into a per-drop directory from the operation queue as a source app would, exercising gathering, single-event delivery, and cleanup. `(drop "a.txt" (promised "b.jpg" :fails))` exercises a failing promise.
 
-Checksum has one spec, a promised file verified against a pasted digest. The rest are specs of the fixture `tests/apps/files`: a drop mixing a file URL with a promise, a failed promise counted in `refused`, and the file's removal once the app drops its handle.
+Checksum (`examples/checksum`) adds a spec verifying a promised file against a pasted digest. `tests/apps/files` adds specs for a mixed URL + promise drop, a failed promise counted in `refused`, temp-file deletion after releasing the `File` handle, and unmounting the drop zone before promise completion.
 
 ## Documentation
 
-- `docs/ui.adoc`, "Effects", the Files entry (reference): that a drop zone accepts files dragged from apps that promise them, that such a file is a temporary copy the app owns, and that a file which never arrives is counted in `refused` after 60 seconds.
-- `docs/specs.adoc`, the spec steps (reference): `:promised` on the `drop` step.
-- `docs/architecture-services.adoc`, "Files" (explanation): the receiver, the drop's directory and the model, with a Mermaid sequence diagram of one drop gathering two promises from the operation queue into one event.
-- `models/README.md`: the new model's row.
+- `docs/services.adoc` ("Files", reference): document that `Ui.drop_zone` accepts promised drags as temporary copies owned by the app, and that promises that fail or miss the 60-second cutoff increment `refused`.
+- `docs/specs.adoc` (reference): document `:promised` and `(promised … :fails)` on `drop`.
+- `docs/architecture-services.adoc` ("Files", explanation): document `NSFilePromiseReceiver`, the per-drop directory, `TempFile` cleanup, and `models/file_drops.qnt`, with a Mermaid sequence diagram of two promises gathering across the operation queue and `@MainActor`.
+- `docs/conventions.adoc` ("The models", reference): add `models/file_drops.qnt`.
 - Release notes: "A drop zone accepts files dragged from Mail, Photos and other apps that promise their files."
 
 ## Examples
 
-Checksum (`examples/checksum`) verifies an attachment dragged straight from a Mail message, which is where many installers and their checksum files arrive. No line of the app changes, and that is what a reader learns: a drop zone's handler is the same whether the file came from Finder or from an app that promises it. The comment on Checksum's drop zone says so and names the one difference, that a promised file is a temporary copy and cannot be bookmarked. The contrived drops are specs of the fixture `tests/apps/files`.
+Checksum (`examples/checksum`) verifies an attachment dragged straight from Mail. No app logic changes, demonstrating that `Ui.drop_zone` uses one handler for Finder drags and promised files; a comment on Checksum's drop zone notes that a promised file is a temporary copy. Contrived multi-promise and failure cases live in `tests/apps/files`.
+
+## Acceptance Criteria
+
+- [ ] `DropZoneView` (`host/elements/DropZoneKind.swift`) registers for `[.fileURL] + NSFilePromiseReceiver.readableDraggedTypes` and routes promised drags through `FileService` and `Host.deliverFiles(_:refusedOffset:type:at:)` on `@MainActor` (delivering `{ files: [], refused: N }` when all promises fail or time out per `invOneEventPerDrop`, and gating on `Grants.files` once `security/02-grants-files.md` lands).
+- [ ] Promises fulfill via `receivePromisedFiles(atDestination:options:operationQueue:reader:)` on a bounded host `OperationQueue` into a private `0700` per-drop directory under `NSTemporaryDirectory()`, hopping back to `@MainActor` via `Task { @MainActor in ... }`, preserving pasteboard order (URLs then promises), wrapping arrived regular files in `TempFile` + `DropDirectory` cleanup, enforcing the 60-second cutoff, and deleting unmounted/late/surplus files cleanly.
+- [ ] `host/interfaces.json` and `host/PROVENANCE.md` add `_OBJC_CLASS_$_NSFilePromiseReceiver`, `_OBJC_CLASS_$_NSFileManager`, `_NSTemporaryDirectory`, `_open`, `_fstat`, and `_fstat$INODE64` (`"only": ["x86_64-macos"]`) with Apple/POSIX provenance.
+- [ ] `models/file_drops.qnt` (`invOneEventPerDrop`, `invRefusedCounted`, `invTemporaryOwnedOrDeleted`, `invLateArrivalDiscarded`), `host/tests/FileDropsModelTests.swift` (plain/ASan/TSan), and capture validation pass.
+- [ ] `:promised` and `(promised … :fails)` specs in `examples/checksum` and `tests/apps/files` pass; `blueprint run check` and `blueprint run docs` pass.
 
 ## References
 
-- Windows: `host/src/drop_target.rs` and `Ui.file_drop_target` accept shell items; there is no file-promise equivalent.
+- Windows precedent: `host/src/drop_target.rs` and `Ui.file_drop_target` accept shell items; there is no file-promise equivalent.
 - https://developer.apple.com/documentation/appkit/nsfilepromisereceiver
 - https://developer.apple.com/documentation/appkit/nsfilepromisereceiver/receivepromisedfiles(atdestination:options:operationqueue:reader:)
 - https://developer.apple.com/documentation/appkit/nsfilepromisereceiver/readabledraggedtypes

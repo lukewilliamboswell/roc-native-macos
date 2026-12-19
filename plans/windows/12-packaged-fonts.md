@@ -5,27 +5,37 @@ kind: feature
 size: M
 depends_on: ["Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate"]
 needs_roc_signals_release: no
-touches: [platform/Ui.roc, host/Views.swift, host/Assets.swift, host/Dump.swift, host/interfaces.json, host/PROVENANCE.md, tests/star/text, tests/apps/windows, examples/stopwatch, sbom/examples.json, docs/ui.adoc, docs/files.adoc, docs/specs.adoc, docs/architecture-services.adoc, docs/architecture-build.adoc]
+touches: [platform/Ui.roc, platform/UiWords.roc, host/window/Views.swift, host/elements/Assets.swift, host/driver/Dump.swift, host/interfaces.json, host/PROVENANCE.md, host/tests/PackagedFontTests.swift (new), tests/star/text/ (new), tests/apps/windows/, examples/stopwatch/, sbom/examples.json, docs/ui.adoc, docs/files.adoc, docs/specs.adoc, docs/architecture-services.adoc, docs/architecture-build.adoc, docs/search-config.tsv]
 ---
 
-An app can ship a font file in its `assets/` and draw text in it: a display face for a readout, a brand face for a heading. Today every text is drawn in the system font. `Host.font` builds an `NSFont` from the text style, size, weight and one of three system designs (`host/Views.swift:586-611`), `TextProps` has no way to name another face (`platform/Ui.roc:383-394`), and `docs/ui.adoc:469-474` lists font families among the things an app cannot style. The host links nothing from Core Text, which is absent from `host/interfaces.json`.
+An app can ship a static TrueType (`.ttf`) or OpenType (`.otf`) font file in its `assets/` directory and draw `Ui.text` with it: a display face for a readout or a brand face for a heading. Today every text uses the system font (`Host.font` in `host/window/Views.swift`), `TextProps` has no family prop, `docs/ui.adoc` ("Looks") marks font families unstyleable, and `host/interfaces.json` links nothing from Core Text.
 
 ## Proposed API
 
 ```roc
-## One face from a font file the app ships: a static TrueType (.ttf) or
-## OpenType (.otf) file inside `assets/`, the family name the file
-## declares, and which of the family's faces the file holds.
+## Which face in a packaged font file to match.
+FontFace : [Regular, Bold, Italic, BoldItalic]
+
+## One face from a font file shipped in `assets/`: a static `.ttf` or `.otf`
+## path inside `assets/`, the declared family name, and which face to select.
 PackagedFontProps := {
 	asset : Str,
 	family : Str,
-	face : [Regular, Bold, Italic, BoldItalic] ?? Regular,
+	face : FontFace ?? Regular,
 }
+
+## Font source for `Ui.text`.
+TextFont : [SystemFont, PackagedFont(PackagedFontProps)]
 
 TextProps := {
 	# … the fields `Ui.text` has today …
-	font : [SystemFont, PackagedFont(PackagedFontProps)] ?? SystemFont,
+	font : TextFont ?? SystemFont,
 }
+
+## Encode a `PackagedFontProps` attribute for the host; rejects empty values,
+## line breaks, NUL bytes, and path traversal (`..`).
+encode_packaged_font : PackagedFontProps -> Try(Str, [EmptyAsset, EmptyFamily, InvalidFontFieldCharacter, PathTraversal])
+decode_packaged_font : Str -> Try(PackagedFontProps, [MalformedFontAttr(Str), UnknownFontFace(Str)])
 ```
 
 ```roc
@@ -40,76 +50,82 @@ readout = {
 Ui.text(cells.elapsed_ms.signal().map(clock), readout)
 ```
 
-The prop, its two tags and the record's three fields are those of roc-native-windows (`docs/ui.adoc`, "Packaged fonts"; `platform/Ui.roc:713-718`), with one file for each face as there. Two things differ:
+`PackagedFontProps` and `TextProps.font` match `roc-native-windows` (`docs/ui.adoc`, "Packaged fonts"; `platform/Ui.roc`), with one file per face. Two details differ:
 
-- `asset` is a path inside `assets/`, the way `Ui.asset_image` names a file (`host/Assets.swift:39-55`). Windows names an entry of its asset catalog with `Ui.asset("response-font")`, and this platform has no such catalog.
-- `size_scale_pct` is not ported: `TextProps.size` already sets a text's point size.
+- `asset` is a path relative to `assets/`, matching `Ui.asset_image` (`host/elements/Assets.swift`), because macOS has no compiled asset catalog.
+- `size_scale_pct` is omitted because `TextProps.size` already sets point size.
 
-With a packaged font, the text keeps its `style` and `size`, and `weight` and `design` do not apply, because a static file is one face. See the open question.
-
-Windows also sets a face for a whole window (`WindowFontProps` on `AppearanceProps`) and for the cells of a list. Neither is in this issue: AppKit's controls are drawn in the system font, and cell fonts belong with the list work.
+With `PackagedFont`, `Ui.text` keeps its `style` and `size`, while `weight` and `design` apply only to `SystemFont`. Window-wide fonts (`AppearanceProps.font`) and list cell fonts remain separate work.
 
 ## Host work
 
-`Ui.text` sends a `font` attribute: absent for `SystemFont`, otherwise the face word (`regular`, `bold`, `italic`, `bold-italic`), the asset path and the family, separated by newlines, which neither a path nor a family name holds.
+`Ui.text` calls `encode_packaged_font` (crashing with `"Ui.text: ..."` on invalid characters, empty strings, or `..` traversal) and sends no `font` attribute for `SystemFont`, or `"${face_word}\n${asset}\n${family}"` (`regular`, `bold`, `italic`, `bold-italic`) for `PackagedFont`.
 
-The first text that names a file registers it, on the main thread inside `apply`:
+When `apply` sets `font` on a `ui-text` node on `@MainActor`:
 
-1. The path is resolved as any asset is (`host/Assets.swift:39-55`). A missing file is a fatal error naming it, as a missing image is (`host/Assets.swift:44`).
-2. `CTFontManagerRegisterFontsForURL` registers the file for this process only (the `.process` scope), so nothing is installed on the person's Mac and the font is gone when the app ends.
-3. `CTFontManagerCreateFontDescriptorsFromURL` lists the faces the file holds. The host picks the one whose family is `family` and whose bold and italic traits match `face`. When none matches, the fatal error names the file and lists the families and faces it does hold, so a wrong family name is fixed in one step.
+1. `Assets.lookup(asset)` validates non-empty relative paths without `.`, `..`, NUL bytes, or symlinks escaping `assets/` (`host/elements/Assets.swift`). A missing or non-regular file, or an extension other than `.ttf` / `.otf` (case-insensitive), stops with `fatal` naming the asset.
+2. The host checks a process-wide `@MainActor` cache keyed by resolved path. On first use of a path, it calls `CTFontManagerRegisterFontsForURL(url as CFURL, .process, &error)` so registration stays private to the process and clears automatically on exit. On failure, the host takes ownership of the `Unmanaged<CFError>?` out-parameter via `error?.takeRetainedValue()` (Core Foundation Create Rule, preventing leaks in unit tests and ASan checks) before reporting the file path and Core Text error description in `fatal`.
+3. `CTFontManagerCreateFontDescriptorsFromURL(url as CFURL)` lists the font's `CTFontDescriptor` values. The host reads `kCTFontFamilyNameAttribute`, `kCTFontTraitsAttribute`, and `kCTFontSymbolicTrait` via CoreText (`CTFontDescriptorCopyAttribute`) rather than `NSFontDescriptor.AttributeName` (keeping extra AppKit overlay symbols out of `host/interfaces.json`), and selects the descriptor whose family name equals `family` and whose symbolic traits match `face` (`Regular`: neither bold nor italic; `Bold`: bold and not italic; `Italic`: italic and not bold; `BoldItalic`: both bold and italic). If none matches, `fatal` names the file and lists every `(family, traits)` descriptor found in the file.
+4. The chosen descriptor is cached by `(resolvedPath, family, face)` across reloads, and `NSFont(descriptor: descriptor as NSFontDescriptor, size: size)` builds the font at `Host.font`'s computed point size (stopping with `fatal` if `NSFont(descriptor:size:)` returns `nil`). Missing glyphs fall back through AppKit's standard font fallback.
 
-The host keeps the chosen descriptor for each (file, family, face) and builds each text's font from it at the point size `Host.font` already computes, with `NSFont(descriptor:size:)`. A file is registered once however many texts use it, and stays registered across a reload. A file that fails to register, because it is not a font, is a fatal error with Core Text's message.
+Packaging & `macos.json`: `cli/App.roc` (`macos.roc build`) already copies `assets/` into `.app/Contents/Resources/assets/` and `.macos/assets/`, and validates `macos.json` fields at build time without needing an `Info.plist` `ATSApplicationFontsPath` entry (which would miss bare `roc main.roc` and `macos.roc test` runs).
 
-Glyphs the face lacks are drawn from the system's fallback fonts, which AppKit does for any font.
+Catalog provenance (`host/interfaces.json`, `host/PROVENANCE.md`):
 
-No `Info.plist` key is needed, and `macos.roc build` does not change: it already copies `assets/` into the bundle (`docs/apps.adoc:390-443`). The `ATSApplicationFontsPath` key registers a bundle's fonts at launch, but only inside a `.app`, and an app also runs as a bare program under `macos.roc test` and `roc main.roc`. Registering at first use works in both.
-
-Core Text is a library new to `host/interfaces.json`: `CTFontManagerRegisterFontsForURL` and `CTFontManagerCreateFontDescriptorsFromURL` join in a reviewed edit that names the library's install name and the evidence for it, with a line in `host/PROVENANCE.md`. `NSFontDescriptor` is likely to join the AppKit entry; the build's audit names the exact symbols.
-
-This needs nothing from the host's structure. The registration table belongs to the process, since Core Text's registration does.
+- Add framework library `CoreText` (`/System/Library/Frameworks/CoreText.framework/Versions/A/CoreText`) with Apple documentation evidence.
+- Add `_CTFontManagerRegisterFontsForURL` (`https://developer.apple.com/documentation/coretext/ctfontmanagerregisterfontsforurl(_:_:_:)`), `_CTFontManagerCreateFontDescriptorsFromURL` (`https://developer.apple.com/documentation/coretext/ctfontmanagercreatefontdescriptorsfromurl(_:)`), `_CTFontDescriptorCopyAttribute`, `_kCTFontFamilyNameAttribute`, `_kCTFontTraitsAttribute`, and `_kCTFontSymbolicTrait` under `CoreText` with Apple documentation URLs. (If `CTFontManagerRegisterGraphicsFont` were ever used instead, it would require the same `CoreText` entry and Apple documentation evidence; no symbol is read from SDK `.tbd` files or headers.)
+- Reading CoreText descriptor attributes directly avoids pulling AppKit `NSFontDescriptor.AttributeName` Swift overlay symbols into `host/interfaces.json` (only adding `_OBJC_CLASS_$_NSFontDescriptor` if flagged by the build audit).
 
 ## Modelling
 
-Quint. This issue adds no state machine: the registration table only grows, every access is on the main thread, and nothing is cancelled or unregistered.
+Quint: none. The registration cache only grows on `@MainActor`, never deletes or unregisters, and has no off-thread or async transitions.
 
-roc-star. This issue adds the `text` family, `tests/star/text/correctness.roc` and `tests/star/text/perf.roc`, for the `font` word. Over generated `PackagedFontProps`, the word decodes back to the same asset, family and face, including a family with spaces and an asset in nested directories, and the four faces have four distinct words. A second property covers what the encoding assumes: a path or family that holds a newline cannot be sent, so `Ui` crashes on it naming the field, and the check that decides this is a pure function the suite calls over generated strings. The performance suite measures the word over family names and paths of 64 to 65,536 bytes with `max_growth: Linear`.
+roc-star: `tests/star/text/` creates the `text` family (`correctness.roc` and `perf.roc`):
 
-A host test (see "Unit-test the Swift host in the check gate") registers a font fixture and checks the face it picks for each `face`, the list in the error for a wrong family, and that a second use registers nothing.
+- `correctness.roc`: over generated `PackagedFontProps`, valid paths and families round-trip `decode_packaged_font(encode_packaged_font(props)) == Ok(props)` and the four `FontFace` cases yield four distinct words. Any `asset` or `family` containing `\n`, `\r`, `\0`, `""`, or `..` path segments returns `Err(...)` without crashing.
+- `perf.roc`: `encode_packaged_font` and `decode_packaged_font` over 64 to 65,536 byte paths/families run with `max_growth: Linear`.
+
+`host/tests/PackagedFontTests.swift` registers a checked-in font fixture, verifies face matching for `Regular`/`Bold`/`Italic`/`BoldItalic` via CoreText attributes, verifies the error list when `family` is wrong, verifies that a corrupt-file registration error releases the `Unmanaged<CFError>` via `.takeRetainedValue()` cleanly without leaks, and verifies that repeated lookups hit the cache without re-registering.
 
 ## Tests
 
-Fonts load from files and need no system service, so specs run them for real. A dump's text node gains `:font "IBM Plex Mono Medium"`, the name of the font AppKit resolved, only when the text names a packaged font, so a spec proves the face was found and used.
+Fonts load from files without a system service, so specs run them directly. `Host.dumpWindow()` adds `:font "IBM Plex Mono Medium"` (AppKit's resolved `font.fontName`) to `ui-text` nodes only when `PackagedFont` is used.
 
-Stopwatch (`examples/stopwatch`) has its existing specs with the new field in their dumps. The spec fixture app `tests/apps/windows`, which this issue adds if no earlier one has, covers the failures, each as a spec that expects the fatal sentence: a missing file, a file that is not a font, a family the file does not hold, and a face the file does not hold.
-
-Text measurement differs between faces, so the widths in a dump that uses a packaged font come from that font; the fixture's font is checked in, and the widths are the same on every Mac.
+- Stopwatch (`examples/stopwatch`): existing specs gain `:font` in their text dumps, proving the monospace font loaded and measured consistently across Macs.
+- `tests/apps/windows`: four failure specs expect `fatal` sentences for (1) missing asset file, (2) non-font file (corrupt/text `.ttf`), (3) family absent from the file, and (4) face absent from the file.
+- `platform/UiWords.roc` and `platform/Ui.roc`: `##`-documented `expect`s for encoding, decoding, and negative validation cases.
 
 ## Documentation
 
-- `docs/ui.adoc`, "Looks", a new "Packaged fonts" subsection (reference): the prop, one file for each face, that the family is the name the file declares and can differ from the file's name, the four failures and their sentences, and that `weight` and `design` apply to the system font only. The sentence at `docs/ui.adoc:469-474` that lists font families as not styleable changes to say what remains so: the fonts of controls.
-- `docs/files.adoc`, "Ship assets and an icon with an app" (how-to): a new part, "Use your own font", that walks through adding a font file, naming its family and reading the fatal error when the family is wrong, and says the author must check that the font's licence permits redistribution and keep the licence text beside the file.
-- `docs/specs.adoc`, "Dumps" (reference): `:font`.
-- `docs/architecture-services.adoc`, "Assets" (explanation): registration at first use and its process scope. `docs/architecture-build.adoc`, "Linker inputs: no Apple SDK files" (explanation): Core Text in the catalog.
+- `docs/ui.adoc`, "Looks", new "Packaged fonts" subsection (reference): `PackagedFontProps`, `FontFace`, `TextProps.font`, one file per face, exact declared family name rule, four failure cases, and that `weight`/`design` apply only to `SystemFont`. Update the "unstyleable" list in "Looks" so only control fonts remain unstyleable. Add `PackagedFont`, `FontFace`, `PackagedFontProps` to `docs/search-config.tsv`.
+- `docs/files.adoc`, "Ship assets and an icon with an app" (how-to): add "Use your own font", covering placing `.ttf`/`.otf` in `assets/`, finding the family name from errors, and bundling font licence files.
+- `docs/specs.adoc`, "Dumps" (reference): `:font` attribute on dumped `text` nodes.
+- `docs/architecture-services.adoc`, "Assets" (explanation): lazy process-scoped registration on `@MainActor`. `docs/architecture-build.adoc`, "Linker inputs: no Apple SDK files" (explanation): Core Text catalog entry and provenance.
 - Release notes: "`Ui.text` can use a font file from `assets/` with `font: PackagedFont(…)`."
 
 ## Examples
 
-Stopwatch (`examples/stopwatch`) takes this as a leaf change. Its 60 point readout is drawn in IBM Plex Mono Medium, a monospaced face under the SIL Open Font License, so the digits keep their places as they change and the app has a look of its own. The font file and its licence text go in `examples/stopwatch/assets/fonts/`, and `sbom/examples.json` gains the font.
+Stopwatch (`examples/stopwatch`) draws its 60 pt readout and lap times in IBM Plex Mono Medium (`examples/stopwatch/assets/fonts/IBMPlexMono-Medium.ttf`) with its SIL Open Font License 1.1 text (`OFL.txt`) beside it and registered in `sbom/examples.json`. Comments explain why a clock readout uses a monospaced face and how to swap families. `examples/stopwatch/README.md` links to "Use your own font".
 
-The new code is one text style record shared by the readout and the lap times. Its comments say why the face must be monospaced for a clock, and what to change to use another family. Stopwatch's `README.md` links to "Use your own font".
+## Decisions
 
-## Open questions
+`weight` and `design` remain separate from `font` on `TextProps` for compatibility with `roc-native-windows`; when `PackagedFont` is selected, the file's own face wins and `weight`/`design` do not apply. Fonts register lazily by explicit `asset` path rather than bulk-scanning `assets/fonts/` at launch, so only used fonts load and errors name the exact file and family at the call site. On `CTFontManagerRegisterFontsForURL` failure, the host calls `.takeRetainedValue()` on the `Unmanaged<CFError>?` out-parameter (following the Core Foundation Create Rule so unit tests never leak `CFError` objects), and reads `kCTFontFamilyNameAttribute` and trait attributes directly via CoreText instead of `NSFontDescriptor.AttributeName` to keep extra AppKit overlay symbols out of `host/interfaces.json`.
 
-- `weight` and `design` beside a packaged font. Keeping the Windows shape means a text can say `weight: Bold` and name a regular file. I recommend that the file's face wins and the manual says so, which keeps one props record for both platforms' authors. The stricter choice is to fold the font into `design` as a fourth case, which makes the combination impossible to write and departs from Windows.
-- Registering every file under `assets/fonts/` at launch would let a text name a family alone. I recommend the explicit path: the host then reads only the files an app uses, and the error can name the file.
+## Acceptance Criteria
+
+- [ ] `platform/Ui.roc` and `platform/UiWords.roc` define `FontFace`, `PackagedFontProps`, `TextFont`, `TextProps.font`, `encode_packaged_font`, and `decode_packaged_font` with `##`-documented happy and negative `expect`s.
+- [ ] `host/` validates paths via `Assets.lookup`, verifies `.ttf`/`.otf` extensions, registers fonts once per process via `CTFontManagerRegisterFontsForURL(..., .process, ...)` (calling `.takeRetainedValue()` on the `Unmanaged<CFError>?` out-parameter on error), matches descriptors via `CTFontManagerCreateFontDescriptorsFromURL` and CoreText `kCTFontFamilyNameAttribute`/symbolic traits (not `NSFontDescriptor.AttributeName`), caches descriptors across reloads, and produces actionable `fatal` messages for all four failure modes.
+- [ ] `host/interfaces.json` and `host/PROVENANCE.md` add `CoreText` and its CoreText descriptor/attribute symbols from public Apple documentation without reading Apple SDK `.tbd`s or headers and without unnecessary AppKit `NSFontDescriptor.AttributeName` overlay symbols.
+- [ ] `host/tests/PackagedFontTests.swift` passes under plain, ASan, and TSan builds; `tests/star/text/{correctness,perf}.roc` (`Linear`), `examples/stopwatch` specs, `tests/apps/windows` error specs, and `sbom/examples.json` updates pass.
+- [ ] `docs/ui.adoc`, `docs/files.adoc`, `docs/specs.adoc`, `docs/architecture-services.adoc`, `docs/architecture-build.adoc`, and `docs/search-config.tsv` are updated; `blueprint run check` and `blueprint run docs` pass.
 
 ## References
 
-- roc-native-windows: `docs/ui.adoc` ("Packaged fonts"), `platform/Ui.roc:713-718`, `host/src/typeface.rs`.
-- https://developer.apple.com/documentation/coretext/ctfontmanagerregisterfontsforurl(_:_:_:)
-- https://developer.apple.com/documentation/coretext/ctfontmanagerscope/process
-- https://developer.apple.com/documentation/coretext/ctfontmanagercreatefontdescriptorsfromurl(_:)
-- https://developer.apple.com/documentation/appkit/nsfontdescriptor
-- https://developer.apple.com/documentation/appkit/nsfont/init(descriptor:size:)
-- https://developer.apple.com/documentation/bundleresources/information-property-list/atsapplicationfontspath
+- `roc-native-windows`: `docs/ui.adoc` ("Packaged fonts"), `platform/Ui.roc`, `host/src/typeface.rs`.
+- `CTFontManagerRegisterFontsForURL`: https://developer.apple.com/documentation/coretext/ctfontmanagerregisterfontsforurl(_:_:_:)
+- `CTFontManagerScope.process`: https://developer.apple.com/documentation/coretext/ctfontmanagerscope/process
+- `CTFontManagerCreateFontDescriptorsFromURL`: https://developer.apple.com/documentation/coretext/ctfontmanagercreatefontdescriptorsfromurl(_:)
+- `CTFontDescriptorCopyAttribute` & `kCTFontFamilyNameAttribute`: https://developer.apple.com/documentation/coretext/ctfontdescriptorcopyattribute(_:_:)
+- `NSFontDescriptor`: https://developer.apple.com/documentation/appkit/nsfontdescriptor
+- `NSFont.init(descriptor:size:)`: https://developer.apple.com/documentation/appkit/nsfont/init(descriptor:size:)
+- `ATSApplicationFontsPath`: https://developer.apple.com/documentation/bundleresources/information-property-list/atsapplicationfontspath

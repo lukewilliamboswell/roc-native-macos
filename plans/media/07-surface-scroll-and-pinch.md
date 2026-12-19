@@ -3,12 +3,12 @@ title: Report scroll and pinch gestures on a drawing surface
 area: media
 kind: feature
 size: S
-depends_on: [Deliver pointer events on a drawing surface, "Replace workers with Mandelbrot, a fractal explorer", Check host state machines with Quint models in the gate, Check pure Roc with roc-star correctness and performance suites]
+depends_on: [Deliver pointer events on a drawing surface, "Replace workers with Mandelbrot, a fractal explorer", "Give each element kind one file for its view, attributes and events", Check host state machines with Quint models in the gate, Check pure Roc with roc-star correctness and performance suites]
 needs_roc_signals_release: no
-touches: [platform/Ui.roc, host/Drawing.swift, host/Pointer.swift, host/Script.swift, host/Spec.swift, host/tests/, models/surface_input.qnt, tests/star/surface/, cli/Spec.roc, scripts/src/Spec.roc, docs/ui.adoc, docs/media.adoc, docs/architecture-media.adoc, docs/specs.adoc, tests/apps/surface, examples/mandelbrot]
+touches: [platform/Ui.roc, host/drawing/Drawing.swift, host/window/Pointer.swift, host/elements/DrawingSurfaceKind.swift, host/driver/Script.swift, host/driver/Spec.swift, host/tests/SurfaceInputModelTests.swift, models/surface_input.qnt, tests/star/surface/, cli/Spec.roc, scripts/src/Spec.roc, docs/ui.adoc, docs/media.adoc, docs/architecture-media.adoc, docs/specs.adoc, docs/releases/, tests/apps/surface, examples/mandelbrot]
 ---
 
-An app can pan a plot with two fingers and zoom it with a pinch, about the point under the pointer. Once pointer events land a surface hears presses and moves, but nothing tells it about the scroll wheel or the trackpad's gestures. The engine has no event for them either: its `on_scroll` reports a scroll container's offset (`Layout.Scroll`, `{ top, left }`), and no release up to 0.10.1 has a wheel or magnify event. A surface inside a `Ui.scroll` today lets every scroll through to the `NSScrollView` around it.
+An app can pan a plot with two fingers and zoom it with a pinch, about the point under the pointer. Once pointer events land a surface hears presses and moves, but nothing tells it about the scroll wheel or the trackpad's gestures. The engine has no event for them either: its `on_scroll` reports a scroll container's offset (`Layout.Scroll`, `{ top, left }`), and no release up to 0.10.0 has a wheel or magnify event. A surface inside a `Ui.scroll` today lets every scroll through to the `NSScrollView` around it.
 
 ## Proposed API
 
@@ -38,66 +38,68 @@ PointerProps(ctx) := {
 on_zoom: Handled(Engine.handle(|zoom| [cells.view.update(|view| View.zoom_about(view, zoom.factor, zoom.at))])),
 ```
 
-Windows handles the wheel inside its `Canvas`, which moves a viewport in the host and reports it (`docs/ui.adoc`, "Vector graphics canvases" there). The scene renderer behind that doesn't apply here, so macOS reports the gesture and the app moves its own scene, which a `map` over a signal already redraws cheaply.
+Windows handles the wheel inside its `Canvas`, which moves a viewport in the host and reports it (`docs/ui.adoc`, "Vector graphics canvases" in `roc-native-windows`). The scene renderer behind that doesn't apply here, so macOS reports the gesture and the app moves its own scene, which a `map` over a signal already redraws cheaply.
 
 ## Host work
 
-`DrawingSurface` overrides `scrollWheel(with:)` and `magnify(with:)` when the matching handler is set, and calls `super` otherwise, so a surface without them still scrolls the `Ui.scroll` it sits in. One that takes the scroll keeps it: the scroll view around it doesn't move while the pointer is over the surface.
+`DrawingSurface` (`host/drawing/Drawing.swift` / `host/elements/DrawingSurfaceKind.swift`) overrides `scrollWheel(with:)` and `magnify(with:)` when the matching handler is set, and calls `super` otherwise, so a surface without them still scrolls the `Ui.scroll` it sits in. One that takes the scroll keeps it: the scroll view around it doesn't move while the pointer is over the surface.
 
-- Scroll deltas are `scrollingDeltaX` and `scrollingDeltaY`, with `unit` from `hasPreciseScrollingDeltas`. Momentum after the fingers lift is reported like any other scroll.
-- A magnify event's factor is `1 + magnification`.
-- Trackpads report at up to the display's rate and faster in bursts, so the host accumulates: deltas add, factors multiply, and the newest position wins. Each surface sends at most one scroll and one zoom per refresh of the display, from the main queue, never inside a batch.
-- Each goes as a custom event with a text payload, `surface-scroll` (`DX DY UNIT X Y`) and `surface-zoom` (`FACTOR X Y`), the way a surface's `shader` status already travels (`platform/Ui.roc:985-987`, `host/Views.swift:284`). `platform/Ui.roc` parses the text once, at the door, and a payload outside the grammar is a crash naming it.
+- Scroll accumulation and bounds: Scroll deltas read `scrollingDeltaX` and `scrollingDeltaY` (`unit` from `hasPreciseScrollingDeltas`: `Points` vs `Lines`), including momentum phases after fingers lift. Non-finite (`NaN`/`Inf`) deltas and zero-delta phase events (`dx == 0 && dy == 0`, such as `.ended` or `.cancelled` phase markers) are ignored so no empty turn is emitted. Deltas accumulate per `(surface, unit)` until the next display refresh.
+- Magnify accumulation and bounds: A magnify event's step factor is `1.0 + event.magnification`. If `!factor.isFinite || factor <= 0.0` (for example, `magnification <= -1.0`), the step is ignored. Accumulated factors multiply per frame and clamp to `[0.01, 100.0]` so rapid bursts cannot underflow to zero or overflow to `Inf`.
+- Coordinates and cancellation: Each accumulated gesture tracks the newest pointer position clamped to `0...10_000` in the zone box (defaulting to centre or clamped edge if outside). At most one `surface-scroll` and one `surface-zoom` are sent per surface per display refresh via `Host.send` / `TurnQueue` on `@MainActor`, never inside a batch. When a surface unmounts, becomes `ReadOnly`, switches `on_scroll`/`on_zoom` to `Ignored`, or its gesture is cancelled (`NSEvent.Phase.cancelled`), pending deltas/factors are discarded.
+- Wire encoding and pure Roc parsing: Events travel as text payloads on `surface-scroll` (`DX DY UNIT X Y`) and `surface-zoom` (`FACTOR X Y`), mirroring `ui-surface`'s `shader` listener (`host/elements/DrawingSurfaceKind.swift`). Pure parsers `parse_scroll : Str -> Try(SurfaceScroll, [InvalidScrollPayload])` and `parse_zoom : Str -> Try(SurfaceZoom, [InvalidZoomPayload])` in `platform/Ui.roc` validate grammar, finite floats, `factor > 0.0`, `x <= 10_000`, `y <= 10_000`, and unit words without ever crashing; `from_payload_by` drops `Err` if a malformed or out-of-range string ever arrives.
 
-Everything runs on the main thread. No class or system symbol is new.
+Everything runs on `@MainActor`. No class or system symbol is new in `host/interfaces.json`.
 
 ## Modelling
 
-*Quint.* `models/surface_input.qnt` gains the two accumulators: for each surface the scroll summed since the last frame and the zoom multiplied since the last frame, each with the point it applies at, and whether the surface has a handler for each. The new actions are `scrollWheel`, `magnify` and the flush inside `frameTick`. The invariants:
+*Quint.* `models/surface_input.qnt` (`module surface_input_rules`) gains the two accumulators: for each surface, pending scroll `(dx, dy, at)`, pending zoom `(factor, at)`, and whether `on_scroll`/`on_zoom` are handled. New actions: `scrollWheel`, `magnify`, `gestureCancelled`, and the flush inside `frameTick`. Invariants:
 
-- the deltas delivered sum to the deltas received, and the factors delivered multiply to the factors received: nothing is lost or counted twice;
-- a surface sends at most one scroll report and one zoom report a frame;
-- a scroll over a surface with no `on_scroll` goes to the scroll area around it and is never swallowed;
-- nothing is delivered after the surface is gone, and what had accumulated is dropped with it.
+- delivered scroll deltas sum to accepted deltas, and delivered zoom factors multiply to accepted factors (within finite bounds): nothing is lost or double-counted;
+- a surface sends at most one scroll report and one zoom report per frame;
+- a scroll over a surface with `on_scroll: Ignored` passes through to the enclosing scroll container;
+- nothing is delivered after unmount, `Ignored`, or `gestureCancelled`, and accumulated state is cleared.
 
-Witness runs to keep: three wheel events inside one frame, a wheel followed by an unmount before the frame, and a pinch arriving between a press and its release. `host/tests/SurfaceInputModelTests.swift` gains cases of the same names.
+Witness runs: `threeWheelsInOneFrameTest`, `wheelBeforeUnmountDroppedTest`, and `pinchDuringPressReleaseTest`. `host/tests/SurfaceInputModelTests.swift` adds cases of the same names.
 
-Replay only: every transition is on the main thread, as the model's first issue says.
+Replay only: every transition runs on `@MainActor`.
 
-*roc-star.* `tests/star/surface/correctness.roc` gains targets for the two payloads: any text decodes as a `SurfaceScroll` or `SurfaceZoom` or is dropped, and never crashes; a payload the suite writes decodes to the same record; a zoom factor that is zero, negative or not a number is dropped. `tests/star/surface/perf.roc` gains no workload: a payload has a fixed size.
+*roc-star.* `tests/star/surface/correctness.roc` adds targets for `parse_scroll` and `parse_zoom`: arbitrary strings decode to `Ok(SurfaceScroll | SurfaceZoom)` or `Err(...)` and never crash; valid encoded payloads round-trip to the exact record; `factor <= 0`, `NaN`, `Inf`, and coordinates `> 10_000` return `Err`. `tests/star/surface/perf.roc` needs no new workload because payloads are fixed-size.
 
 ## Tests
 
-- `(wheel (surface "Plot") X Y DX DY)` scrolls by `DX`, `DY` points at that point of the surface; `(pinch (surface "Plot") X Y FACTOR)` magnifies there. Both call the code the overrides call, so no trackpad is needed.
-- The specs of the surface fixture, `tests/apps/surface`, send three wheels before one `(frame)` and expect one summed report, and scroll a surface with no handler inside a `Ui.scroll` to see the scroll area move.
-- Mandelbrot gets one spec: a pinch about a corner of its picture, then a probe showing that the corner's pixel stayed put.
+- `(wheel (surface "Plot") X Y DX DY)` (with optional `:unit points|lines`, default `points`) scrolls by `DX`, `DY` at `(X, Y)`; `(pinch (surface "Plot") X Y FACTOR)` magnifies by `FACTOR > 0` at `(X, Y)` (`host/driver/Script.swift`, `host/driver/Spec.swift`, `cli/Spec.roc`, `scripts/src/Spec.roc`).
+- `tests/apps/surface` specs send three wheels before one `(frame)` expecting one summed report, verify zero/negative zoom rejection, test gesture cancellation before frame flush, and scroll a surface with `on_scroll: Ignored` inside `Ui.scroll` to verify the scroll container moves.
+- `examples/mandelbrot` gets a spec pinching about a corner and probing that the corner pixel stays put.
 
 ## Documentation
 
-- `docs/ui.adoc`, "Drawing" (reference): `on_scroll` and `on_zoom`, the units of a scroll, that reports are summed to one a frame, and that a surface with no handler lets the scroll through.
-- `docs/media.adoc`: the how-to "Let the user drag a picture" gains a step for zooming about the pointer (how-to), with Mandelbrot's code.
-- `docs/architecture-media.adoc`, "Drawing surfaces" (explanation): the two events on the wire and the per-frame flush.
+- `docs/ui.adoc`, "Drawing" (reference): `SurfacePoint`, `SurfaceScroll`, `SurfaceZoom`, `on_scroll`, `on_zoom`, units (`Points` vs `Lines`), per-frame coalescing, and scroll passthrough when `Ignored`.
+- `docs/media.adoc`: "Let the user drag a picture" adds zooming about the pointer with Mandelbrot's code.
+- `docs/architecture-media.adoc`, "Drawing surfaces" (explanation): `surface-scroll` and `surface-zoom` wire format and per-frame accumulator flush.
 - `docs/specs.adoc`, "Steps" (reference): `wheel` and `pinch`.
 - Release notes: "A drawing surface reports scrolling and pinching with `on_scroll` and `on_zoom`."
 
 ## Examples
 
-Mandelbrot (`examples/mandelbrot`) is the home. A pinch zooms about the fingers, a two-finger scroll pans, and a mouse wheel that turns in notches zooms about the pointer. An explorer of a fractal is the plainest app for this: the whole use of it is going deeper at the point the person is looking at.
+Mandelbrot (`examples/mandelbrot`) is the home. A pinch zooms about the fingers, a two-finger scroll pans, and a notched mouse wheel zooms about the pointer. `logic/View.roc` already zooms about a point; `examples/mandelbrot/tests/star/correctness.roc` adds two properties: scale stays within bounds for any factor sequence, and notched wheel steps forward and back restore the view within `1e-6`. Mandelbrot's README gains no section, and `docs/examples.adoc` names both gestures.
 
-What a reader learns from the new code: that a report is a change since the last one, so the app multiplies its scale by `factor` and never sets it; that zooming about a point is one function of the view, the factor and the point; and how `unit` tells a notched wheel from a trackpad, so that one can zoom and the other pan. The comments say where the zoom's limits are and why the jobs are started again only when the gesture pauses.
+## Decisions
 
-`logic/View.roc` already zooms about a point, and Mandelbrot's suite already checks that the point stays where it was. `examples/mandelbrot/tests/star/correctness.roc` gains two properties: the scale stays inside its limits whatever the factors, and a wheel turned some notches one way and as many back gives the view back to within one part in a million. No performance workload is added.
+- **Use custom text payloads instead of waiting for a new engine event**: Keeping `surface-scroll` and `surface-zoom` parsing private inside `platform/Ui.roc` avoids blocking on a `roc-signals` release and lets future typed engine events drop in with zero app breakage.
+- **Leave `rotate(with:)` and `smartMagnify(with:)` out**: Add rotation and smart-zoom handlers later when an example needs them.
 
-Mandelbrot's README gains no section, and its row in the examples table (`docs/examples.adoc`) names the two gestures.
+## Acceptance Criteria
 
-## Open questions
-
-- Should this wait for a typed wheel event in roc-signals? Recommendation: no. The text payload is private to `platform/Ui.roc`, so swapping it for an engine event later changes no app.
-- Rotation (`rotate(with:)`) and smart zoom (the two-finger double tap) are left out. Recommendation: add them when an example needs them.
+- [ ] `platform/Ui.roc` defines `SurfacePoint`, `SurfaceScroll`, `SurfaceZoom`, `PointerProps.on_scroll`, `PointerProps.on_zoom`, and pure non-crashing `parse_scroll`/`parse_zoom` decoders (rejecting `NaN`/`Inf`, `factor <= 0`, and out-of-range coordinates).
+- [ ] `host/drawing/Drawing.swift` / `host/elements/DrawingSurfaceKind.swift` override `scrollWheel(with:)` and `magnify(with:)` only when handled, pass `super` when `Ignored`, ignore non-finite/zero-delta phase noise, clamp accumulated zoom to `[0.01, 100.0]`, flush at most once per frame, and clear accumulators on unmount/cancel.
+- [ ] `models/surface_input.qnt` passes `quint parse`, `quint typecheck`, `quint test` (all 3 new witnesses), and `quint run --invariant=allInvariants --mbt`; `host/tests/SurfaceInputModelTests.swift` passes.
+- [ ] `tests/star/surface/correctness.roc`, `examples/mandelbrot/tests/star/correctness.roc`, and specs in `tests/apps/surface` and `examples/mandelbrot` pass.
+- [ ] `docs/ui.adoc`, `docs/media.adoc`, `docs/architecture-media.adoc`, `docs/specs.adoc`, `docs/examples.adoc`, and release notes are updated and pass `blueprint run check` and `blueprint run docs`.
 
 ## References
 
-- Windows precedent: `docs/ui.adoc` ("Vector graphics canvases": `interaction: Interactive({ pan, zoom, wheel, on_viewport, … })`) in roc-native-windows.
+- Windows precedent: `docs/ui.adoc` ("Vector graphics canvases": `interaction: Interactive({ pan, zoom, wheel, on_viewport, … })`) in `roc-native-windows`.
 - https://developer.apple.com/documentation/appkit/nsresponder/scrollwheel(with:)
 - https://developer.apple.com/documentation/appkit/nsresponder/magnify(with:)
 - https://developer.apple.com/documentation/appkit/nsevent/scrollingdeltax

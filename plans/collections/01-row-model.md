@@ -5,63 +5,119 @@ kind: refactor
 size: M
 depends_on: ["Check host state machines with Quint models in the gate", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate"]
 needs_roc_signals_release: no
-touches: [host/Lists.swift, host/Host.swift, host/Views.swift, host/Spec.swift, host/Script.swift, host/Dump.swift, docs/architecture-views.adoc, docs/conventions.adoc, platform/Ui.roc, platform/ListWords.roc, models/row_window.qnt, tests/star/collections, platform/test.roc, host/tests/RowWindowModelTests.swift]
+touches: [host/elements/Rows.swift, host/elements/Lists.swift, host/app/Host.swift, host/app/Model.swift, host/window/Views.swift, host/driver/Spec.swift, host/driver/Script.swift, host/driver/Dump.swift, docs/architecture-views.adoc, docs/conventions.adoc, platform/Ui.roc, platform/ListWords.roc, models/row_window.qnt, tests/star/collections/correctness.roc, platform/test.roc, host/tests/RowWindowModelTests.swift]
 ---
 
-An outline view and a grid of items need the same row bookkeeping the list has: rows that are only hole values until shown, a window of the engine's rows inside a longer table, and one request for a new window per pass of the run loop. Today all of it lives in `ListBox`, mixed with the `NSTableView` data source (`host/Lists.swift:25-325`), and the rest of the host names `ListBox` directly: when it decides whether a row can wait to be built (`host/Host.swift:250`, `host/Host.swift:288`), on every move, clear, insert and removal (`host/Host.swift:319`, `host/Host.swift:327`, `host/Host.swift:472`, `host/Host.swift:478`), for the `window-start` and `view-rows` attributes (`host/Views.swift:352-363`), and in the spec runner and the dump (`host/Spec.swift:225`, `host/Spec.swift:443`, `host/Spec.swift:472-480`, `host/Script.swift:64`, `host/Dump.swift:59`). A second collection view would copy about 200 lines and add a second class to each of those sites. This issue splits the two so that the collection work that follows changes one of them at a time.
+An outline view and a grid of items need the same row bookkeeping the list has: rows that are only hole values until shown, a window of the engine's rows inside a longer table, and one request for a new window per pass of the run loop. Today all of it lives in `ListBox` (`host/elements/Lists.swift`), mixed with the `NSTableView` data source, and the rest of the host names `ListBox` directly: when deciding whether a row can wait to be built (`Host.apply` `INST` and view creation in `host/app/Host.swift`), on every `MOVE`, `CLEAR`, `insert(_:parent:before:)`, and `remove(_:)`, for `window-start` and `view-rows` in `host/window/Views.swift` (`applyAttr`), and in the spec runner and dump (`select`, `locate` `"list-row"`/`"list-row#"`, and `lists(in:)` in `host/driver/Spec.swift`, `firstList()` in `host/driver/Script.swift`, and `form(_:)` in `host/driver/Dump.swift`). Splitting the two lets later collection views (`OutlineBox`, `TilesBox`) reuse `RowModel` without duplicating those 200 lines.
 
 ## Host work
 
-Move what does not mention AppKit's table into a `RowModel` class:
+Move everything that does not mention `NSTableView` into `RowModel` in `host/elements/Rows.swift` (isolated to `@MainActor`):
 
-- the rows held and their order (`rows`, `node(at:)`, `index(of:)`);
-- the window: `windowed`, `start`, `total`, the window last asked for, and the rule that asks for a new one when the visible rows come within half the overscan of its edge (`host/Lists.swift:131-145`);
-- the batch counting that turns more than 64 changes into one reload (`host/Lists.swift:155-165`);
-- the selection that waits for a placeholder row to be drawn (`host/Lists.swift:66-68`).
+- the rows held and their order (`rows: [Node]`, `node(at:)`, `index(of:)`);
+- the window state: `windowed`, `start`, `total`, `asked: (start: Int, count: Int)?`, and the overscan rule (`overscan = 20`) that dispatches at most one `window` event per run-loop pass when the visible range enters within `over / 2` of a held window edge (`report()` / `queueReport()`);
+- the batch counter (`bulkLimit = 64`) that turns more than 64 changes or any windowed batch into a single reload (`begin()`, `inserted(_:in:)`, `removed(_:)`, `moved(_:in:)`, `cleared()`, `finish(_:)`);
+- deferred placeholder selection (`pendingSelection: Int?`), which fires `select` only once the window delivers the node at that row and only if that row is still selected.
 
-`RowModel` reports each batch as one change: reload everything, apply these inserts, removals and moves, or redraw these stale rows. It asks its view two questions: which positions are visible, and which positions it holds views for.
+`RowModel` emits one `RowBatchChange` per `finish(_:)`:
 
-Give the view side a protocol, `RowPresenter`, with those two questions and one method that applies a change. `ListBox` keeps the `NSTableView`, the cell cache and the delegate methods, and conforms to it.
+```swift
+enum RowBatchChange {
+    case reloadAll
+    case patch([RowPatchOp]) // insert, remove, move (<= 64 ops, non-windowed)
+    case refreshRows(IndexSet) // windowed stale rows currently in or near sight
+    case none
+}
+```
 
-Give the node side a protocol, `RowContainer`, that `ListBox` adopts and that exposes its `RowModel`. Every site listed above asks for a `RowContainer` and stops naming `ListBox`. `Host.realize` and `Host.materialize` (`host/Lists.swift:330-337`, `host/Host.swift:486-504`) already work on any row and stay where they are.
+It asks its view side through `RowPresenter`:
 
-Everything here runs on the main thread, as it does now. No element, attribute or event changes on the wire, and the catalog in `host/interfaces.json` does not change.
+- `visibleRowRange() -> Range<Int>` (positions currently in sight; empty `0..<0` when `total == 0` or not laid out);
+- `preparedRowRange() -> Range<Int>` (visible plus AppKit-prepared neighbors for stale-cell checks);
+- `isDisplayedRowStale(at index: Int, expected: Node?) -> Bool`;
+- `applyRowChange(_ change: RowBatchChange)`.
 
-The behaviour must not change at all. The risk is in the batch path of a windowed list (`host/Lists.swift:202-251`), where the order of taking the rows from the node tree, reloading and reporting decides whether a row flashes as a placeholder.
+`ListBox` (`host/elements/Lists.swift`) keeps the `NSTableView`, cell cache (`cells`), and delegate/data-source methods, and conforms to `RowPresenter`.
+
+Give the node side a protocol `RowContainer` (`var rowModel: RowModel { get }`, plus `select(row:)`, `select(_:)`, `scroll(toRow:)`, and `rowCount: Int`). `ListBox` conforms to `RowContainer`, and `Host`, `Views.swift`, `Spec.swift`, `Script.swift`, and `Dump.swift` query `RowContainer` instead of `ListBox`. `Host.realize(_:)` and `Host.materialize(_:)` (`host/app/Host.swift`) already operate on any `Node` and stay in place. (When `host-refactor/13` introduces `ElementKind`, `ListKind` wraps `ListBox` as its presenter without changing `RowModel`.)
+
+### Boundary and edge-case rules
+
+- Empty row set (`total == 0` or `rows.isEmpty`): `node(at:)` returns `nil` for any index, `report()` returns immediately without sending `window`, and `pendingSelection` is cleared.
+- Out-of-bounds or negative inputs: `windowStart(_:owner:)` and `viewRows(_:)` reject negative or non-`UInt32` values with `fatal`. `node(at:)` returns `nil` for `i < 0` or `i >= total`.
+- Stale window / shrunk table: if `total` shrinks below `start + rows.count` or below `pendingSelection`, `finish(_:)` clears `pendingSelection` and reloads without reading past `total - 1`. If `asked` equals the newly computed `(start, count)` while `total` is unchanged, `report()` suppresses duplicate `window` dispatches.
+- Batch ordering & cost: `finish(_:)` keeps `quiet = true` throughout AppKit updates so programmatic reloads never re-enter `tableViewSelectionDidChange`. Non-windowed batches above `bulkLimit` (64) switch to `reloadAll` in `O(N)` (`rows` rebuild), keeping small-batch patches within `64 * O(N)` and zero `O(N^2)` scans; stale-cell scans in `refreshRows` touch only `preparedRowRange()` (`O(screenful)`).
+
+Everything runs on `@MainActor`, with `queueReport()` coalescing via `Task { @MainActor in ... }` (or `DispatchQueue.main.async` until `host-refactor/10` lands, cancelling/no-opping if retired or `owner == nil`). No element, attribute, or event changes on the wire, and `host/interfaces.json` does not change.
+
+## Roc work
+
+Extract the pure list wire helpers from `platform/Ui.roc` (`first_window`, `window_of`) into a pure module `platform/ListWords.roc` and add `ListWords` to `platform/test.roc` so `tests/star/collections` imports it directly. `Ui.roc` calls `ListWords` instead of duplicating the encoder/decoder.
+
+```roc
+ListWords :: [].{
+	## Default initial window for `Ui.table_list` before the host reports viewport size.
+	first_window : Engine.Window
+	first_window = { start: 0, count: 100 }
+
+	## Encode a window request/value as `"start count"`.
+	window_word : Engine.Window -> Str
+	window_word = |{ start, count }| "${start.to_str()} ${count.to_str()}"
+
+	## Decode `"start count"` from the host's `window` event; refuses missing,
+	## extra, negative, zero-count, or non-decimal tokens.
+	window_of : Str -> Try(Engine.Window, [BadWindow])
+}
+```
+
+Rejecting `count == 0` in `window_of` ensures a malformed zero-row window event never reaches `Engine.table_view_counted`.
 
 ## Modelling
 
-Quint. This issue adds `models/row_window.qnt`, the model of `RowModel`, and writes it before the code moves, so the refactor has something to be checked against.
+Quint. Add `models/row_window.qnt` (`module row_window_rules`) and write it before splitting `ListBox`.
 
-- State: `total`, the rows the engine's view counts; `held`, the start and count of the window the host holds; `asked`, the window last asked for, or none; `visible`, the first and last positions in sight; `batch`, open or closed, with its count of changes.
-- Actions, named as the host's: `begin`, `inserted`, `removed`, `moved`, `cleared`, `finish` and `report`. For the other side: `scroll`, `resize`, `engineWindow` (the engine's answer to a `window` event) and `engineCount` (a write of `view-rows`).
-- Invariants: `invWindowInBounds`, the window asked for lies inside the table; `invVisibleInTable`, every position in sight is below `total`, so a view is a held row or a placeholder and never an index past the end; `invOneRowOneNode`, no node is at two positions; `invOneRequestPerPass`, at most one `window` event per pass of the run loop; `invReloadOrPatch`, a batch of more than 64 changes reloads and a smaller one patches, never both.
-- Witness runs: `scrollPastWindowTest`; `filterShrinksUnderScrollTest`, where `total` drops below the first visible position; `staleWindowAnswerTest`, where the user scrolls again before the engine answers; `bulkReloadTest`.
+- State: `total` (rows counted by engine), `held` (`start`, `count` in host), `asked` (`None` or `{ start, count }`), `visible` (`first`, `last` in sight), `batch` (closed or open with change count), and `pending` (optional placeholder index).
+- Actions: `begin`, `inserted`, `removed`, `moved`, `cleared`, `finish`, `report`, `scroll`, `resize`, `engineWindow`, `engineCount`, `selectPlaceholder`. `step` dispatches each directly in `any { ... }` (`nondet` names matching parameters, no `lastAction`).
+- Invariants:
+  - `invWindowInBounds`: `asked` and `held` satisfy `start >= 0`, `count >= 0`, and `start + count <= max(total, held.start + held.count)` after `finish` (`asked.count > 0` whenever `asked` is present).
+  - `invVisibleInTable`: when `total == 0`, `visible` is empty; otherwise `0 <= visible.first <= visible.last < total`.
+  - `invOneRowOneNode`: no node ID appears at two positions in `rows`.
+  - `invOneRequestPerPass`: at most one `window` event is dispatched per `report` pass, and identical consecutive `asked` requests are suppressed.
+  - `invReloadOrPatch`: a batch with `changes > 64` or `windowed` emits `reloadAll` and never incremental `patch` ops.
+  - `invPendingInTable`: `pending` is `None` or `< total`, and clears on node arrival or table shrink.
+- Witness runs: `scrollPastWindowTest`, `filterShrinksUnderScrollTest` (`total` drops below `visible.first`), `staleWindowAnswerTest` (user scrolls again before engine answers), `bulkReloadTest`.
 
-Its host test is `host/tests/RowWindowModelTests.swift`. `RowModel` has no AppKit in it, so the test constructs the real class with a fake `RowPresenter`, replays the traces the model generates, restates the four witness runs as cases of the same names, and runs a seeded walk at 200,000 rows. Replay only: every transition is on the main thread.
+Host replay test: `host/tests/RowWindowModelTests.swift` (`@MainActor`). Because `RowModel` imports only Foundation/Core (no AppKit), the test constructs `RowModel` with a fake `RowPresenter`, replays Quint-generated traces and the four witness runs, and runs a seeded walk at `200_000` rows. Replay only: every transition runs synchronously on `@MainActor`.
 
-roc-star. The refactor changes no Roc, but it is the first of the collection issues, so it starts the family the later ones add to. The one pure function a list has today, `window_of`, moves with `first_window` (`platform/Ui.roc:1063-1076`) into a pure module, `platform/ListWords.roc`, which holds the words a list's attributes and events cross the wire as. It joins the modules `platform/test.roc` lists, so a suite can import it. `tests/star/collections/correctness.roc` gets its first target, `window-words`: `window_of` accepts exactly two decimal `U64`s separated by one space, returns them unchanged, and refuses everything else. There is no performance suite yet, because nothing in this Roc grows with the rows. The cost that grows with rows is the host's and the engine's, and `bench/rows`' specs hold it at 2,000 and at 200,000 rows.
+roc-star. Add `tests/star/collections/correctness.roc` with target `window-words`: `ListWords.window_of(ListWords.window_word(w)) == Ok(w)` for any `count >= 1`, and rejects `""`, `"40"`, `"40 0"`, `"-1 10"`, `"40 12 0"`, `" 40 12"`, and non-digit bytes. No performance suite is added here because `window_of` is `O(1)` (`<= 42` bytes); row-scaling growth is covered by `bench/rows`.
 
 ## Tests
 
-No spec changes, and no dump may change. `examples/contacts/tests/specs/search-select.scm` and the two specs in `bench/rows/tests/specs/` already hold the list's behaviour and its work bounds: a mount creates at most 150 rows, and a selection is one turn and one command. `bench/rows/run.sh --smoke` must pass with the same window as before.
+No spec or dump changes. `examples/contacts/tests/specs/search-select.scm` and `bench/rows/tests/specs/{rows-2000,rows-200000}.scm` hold existing bounds (mount creates at most 150 rows; selection takes one turn and one command), and `bench/rows/run.sh --smoke` passes with identical window counts. `platform/ListWords.roc` keeps `expect`s covering valid and malformed window words.
 
 ## Documentation
 
-- `docs/architecture-views.adoc`, "Lists" (explanation): the section names the two parts, says which one a new collection view implements, and gains a Mermaid sequence diagram of one window request, from a scroll through the `window` event and the engine's answer to the rows redrawn.
-- `docs/conventions.adoc`, "The check gate" (reference): `row_window` joins the models and `collections` the roc-star families.
-
-There is nothing for an app author to be told and no line in the release notes.
+- `docs/architecture-views.adoc`, "Lists" (explanation): name `RowModel`, `RowPresenter`, and `RowContainer`, state which protocols a new collection view implements, and add a Mermaid sequence diagram of one window request from scroll through `window` event and engine answer to redraw.
+- `docs/conventions.adoc`, "The check gate" (reference): add `row_window` to the Quint models table and `collections` to the `roc-star` families table.
+- Release notes: none (internal refactor).
 
 ## Examples
 
-None. A refactor has nothing to show an author. Contacts (`examples/contacts`), its 10,000-card import and `bench/rows` are how it is checked, and none of them changes.
+None. Contacts (`examples/contacts`), its 10,000-card import fixture, and `bench/rows` verify zero behavior change.
 
-## Open questions
+## Decisions
 
-Whether `RowModel` goes in a new `host/Rows.swift` or stays in `host/Lists.swift` depends on how the host's files are reorganised. I recommend a new file: the outline and the grid will each have a file of their own that imports nothing from the table.
+- Place `RowModel`, `RowPresenter`, and `RowContainer` in `host/elements/Rows.swift`: Extract them into a dedicated file beside `host/elements/Lists.swift` rather than keeping them in `Lists.swift`, so `OutlineBox` (`10-outline.md`) and `TilesBox` (`15-tiles.md`) share `RowModel` without importing `NSTableView` table code.
+
+## Acceptance Criteria
+
+- [ ] `RowModel`, `RowPresenter`, and `RowContainer` live in `host/elements/Rows.swift` (`@MainActor`), `ListBox` (`host/elements/Lists.swift`) conforms to both protocols, and `Host`, `Views.swift`, `Spec.swift`, `Script.swift`, and `Dump.swift` reference `RowContainer` with zero direct `ListBox` coupling outside `Lists.swift`.
+- [ ] Empty tables (`total == 0`), shrunk tables (`total < visible.first`), stale `asked` windows, and batches `> 64` behave cleanly without out-of-bounds reads, duplicate `window` events, or selection feedback loops.
+- [ ] `platform/ListWords.roc` owns `first_window`, `window_word`, and `window_of` (rejecting `count == 0` and malformed inputs), is listed in `platform/test.roc`, and passes its `expect`s and `tests/star/collections/correctness.roc` (`window-words`).
+- [ ] `models/row_window.qnt` passes `quint test` and `quint run --mbt` (all 6 invariants and 4 witnesses), and `host/tests/RowWindowModelTests.swift` passes plain, ASan, and TSan runs including the 200,000-row seeded walk.
+- [ ] `bench/rows/run.sh --smoke`, `examples/contacts` specs, `docs/architecture-views.adoc`, `docs/conventions.adoc`, `blueprint run docs`, and `blueprint run check` pass with zero dump diffs.
 
 ## References
 
-- `host/Lists.swift`, `host/Model.swift:186-210` (templates and lazy rows), `docs/architecture.adoc` "Lists".
-- `bench/rows/README.adoc` for the costs this refactor must keep.
+- `host/elements/Lists.swift`, `host/app/Model.swift` (`Template`, `LazyRow`), `platform/Ui.roc:1063-1079` (`first_window`, `window_of`).
+- `docs/architecture-views.adoc`, "Lists", and `bench/rows/README.adoc`.

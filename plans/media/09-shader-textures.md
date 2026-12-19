@@ -3,12 +3,12 @@ title: Let a surface's shaders read textures of the app's own
 area: media
 kind: feature
 size: M
-depends_on: [Replace Bool and Some/None in Audio and Ui.Shader with named tags, "Show an image from a file handle or from the app's own pixels", "Run a surface's shaders when it is paced on demand", Check host state machines with Quint models in the gate, Validate logs of real host runs against the Quint models, Check pure Roc with roc-star correctness and performance suites]
+depends_on: [Replace Bool and Some/None in Audio and Ui.Shader with named tags, "Show an image from a file handle or from the app's own pixels", "Run a surface's shaders when it is paced on demand", "Give each element kind one file for its view, attributes and events", Check host state machines with Quint models in the gate, Validate logs of real host runs against the Quint models, Check pure Roc with roc-star correctness and performance suites]
 needs_roc_signals_release: no
-touches: [platform/Ui.roc, host/SurfaceShaders.swift, host/SurfaceMetal.swift, host/Drawing.swift, host/Assets.swift, host/Images.swift, host/tests/, models/surface_frames.qnt, tests/star/surface/, docs/ui.adoc, docs/media.adoc, docs/architecture-media.adoc, tests/apps/surface, examples/starter, cli/Bundle.roc]
+touches: [platform/Ui.roc, host/drawing/SurfaceShaders.swift, host/drawing/SurfaceMetal.swift, host/drawing/Drawing.swift, host/elements/Assets.swift, host/drawing/Images.swift, host/effects/Files.swift, host/elements/DrawingSurfaceKind.swift, host/tests/SurfaceFramesModelTests.swift, models/surface_frames.qnt, tests/star/surface/, docs/ui.adoc, docs/media.adoc, docs/architecture-media.adoc, docs/releases/, tests/apps/surface, examples/starter, cli/Bundle.roc]
 ---
 
-A shader can filter a photo the user picked, or tile a noise image the app ships. Today a stage reads one image, the surface's own previous or current frame: the fragment function is given a single texture at index 0 (`host/SurfaceShaders.swift:182`), and `docs/architecture.adoc:596` lists "textures of the app's own" as deferred. Windows' `Ui.shader_view` takes two textures, each a packaged asset or a raster.
+A shader can filter a photo the user picked, or tile a noise image the app ships. Today a stage reads one image, the surface's own previous or current frame (`[[texture(0)]]` in `ShaderSource.entry`, `host/drawing/SurfaceShaders.swift`), and `docs/architecture-media.adoc` lists "textures of the app's own" as deferred. Windows' `Ui.shader_view` takes two textures, each a packaged asset or a raster.
 
 ## Proposed API
 
@@ -41,83 +41,78 @@ duotone =
 shader: cells.preview.signal().map(|raster| Shaders({ composite: Stage(duotone), textures: [{ name: "photo", texture: RasterTexture(raster) }] }))
 ```
 
-A stage reads a texture as a member of `Params`, beside the numbers, and samples it with new helpers in the header:
+A stage reads a texture as a member of `Params`, beside the scalar numbers, and samples it with new helpers in `ShaderSource.header`:
 
-- `tex(t, uv)`: the texture at `uv`, 0 to 1 from its top-left corner, smoothed, with the nearest edge beyond it. `tex_wrap(t, uv)` tiles it and `tex_nearest(t, uv)` reads one texel unsmoothed.
-- `tex_size(t)`: its size in pixels.
+- `tex(t, uv)`: sample `t` at `uv` (`0..1` from top-left) with linear/mipmapped filtering, clamped to edge. `tex_wrap(t, uv)` tiles it and `tex_nearest(t, uv)` reads unsmoothed nearest texels.
+- `tex_size(t)`: `float2` size in pixels (`(1, 1)` while fallback is active).
 
-Colours are premultiplied and sRGB-encoded, as `f.image` is. A texture that isn't ready yet reads as transparent.
+Colours are premultiplied sRGB, matching `f.image`. A texture whose upload is pending reads as `(0, 0, 0, 0)` transparent.
 
-Windows has two fixed slots, `texture` and `second_texture`, and one sampling mode a view (`platform/Ui.roc:2454-2484` there). Here textures are named, because the stage is source the app writes and already reads its params by name, and sampling is chosen at each read. Four is the limit so a visualizer can hold art, a noise tile and a lookup table at once.
+Windows has two fixed slots, `texture` and `second_texture`, and one sampling mode per view (`platform/Ui.roc:2454-2484` in `roc-native-windows`). Here textures are named (`p.NAME`), matching how stages already read params by name, and each call chooses its sampling mode. Up to 4 bindings per surface allow art, noise tiles, and LUTs at once.
 
 ## Host work
 
-`Params` is generated for each program (`docs/architecture.adoc`, "Surface shaders", Programs). It gains one `texture2d<float>` member per binding, bound at texture indices 1 to 4 after the image at 0. The program cache is already keyed by stage, params and source; the texture names join the key, and the pictures behind them don't, so swapping a photo never recompiles.
+`Params` is generated per stage program (`docs/architecture-media.adoc`, "Surface shaders", Programs), gaining one `texture2d<float>` member per binding bound at Metal texture slots `1...4` (leaving slot `0` for `f.image`). `MetalRenderer.program` keys the compile cache by stage, param names, texture names, and source, never by the texture pixels/paths themselves, so swapping a photo never recompiles a pipeline.
 
-- *The wire.* A new `shader-textures` attribute on `ui-surface`, one `NAME asset PATH` or `NAME raster TOKEN` a line. More than four, a bad or repeated name, or a name that is also a param fails the stage at line 0, as a bad param does.
-- *Loading.* An asset texture is found by the asset lookup and decoded once; a name that isn't in `assets/`, or isn't an image, stops the app, as `Ui.asset_image` does. A raster texture is the raster's `CGImage`. Either is drawn into a premultiplied BGRA bitmap and copied into an `MTLTexture` (`replace(region:…)`) on the file jobs' queue, then handed to the main thread. Until then the stage reads a 1 × 1 transparent texture.
-- *Lifetime.* The renderer keeps textures by asset name or raster token while a surface names them, and lets them go with the last one. A raster a texture uses stays alive in the host until then, whatever Roc does with its handle, as a loaded audio file does (`docs/ui.adoc`, "Audio", Commands).
-- *Size.* A side over 8,192 pixels can't occur: that is the raster limit.
+- Wire format (`shader-textures`): `platform/Ui.roc` emits `shader-textures` as one line per binding: `NAME asset ESCAPED_PATH` or `NAME raster TOKEN_OR_BINDING`. Percent-escaping `\n`, `\r`, and `%` in `ESCAPED_PATH` guarantees a path containing a newline cannot forge a second binding line. On the host, more than `4` textures, an invalid name (`!ShaderSource.validName`), duplicate texture names, or any name colliding with `params` fails the stage at line `0` (`ShaderStatus.Failed`), matching invalid params.
+- Upload, caps, and mipmaps: Asset textures resolve via `Assets.lookup` (`host/elements/Assets.swift`; `fatal` if missing or unreadable). Raster textures come from decoded `Raster` handles (`HandleKind.raster = 86`) or pixel-backed `Ui.raster` bindings (`SERVICE_CMD` `346` bound to the surface). Each side is bounded to `1...8192` px (`<= 8_388_608` pixels for `Ui.raster`). On the file jobs' queue (`host/effects/Files.swift`), the `CGImage` renders into a premultiplied BGRA `CGContext` and copies into a `.private`/`.shared` `MTLTexture` (`replace(region:mipmapLevel:withBytes:bytesPerRow:)`); if `width > 256 || height > 256`, the upload descriptor sets `mipmapped: true` and runs `MTLBlitCommandEncoder.generateMipmaps(for:)` before hopping back to `@MainActor`. While pending (or if allocation fails), the slot binds a shared `1 x 1` transparent fallback texture so Metal never binds `nil`.
+- Pool, lifetime, and invalidation: `MetalRenderer` caches uploaded `MTLTexture`s keyed by `(assetPath | rasterToken + generation | pixelId)` with reference-counted surface users, capped at `64` live textures (evicting unused textures immediately and refusing excess uploads with `Failed` at line `0`). An increment of per-slot `uploadGeneration` on `setTextures` discards stale in-flight uploads completing on the file queue. A surface retains its `Raster` reference in the host while active regardless of Roc dropping its handle, and releases both the `Raster` and the `MTLTexture` cache entry when the last surface stops referencing it (Metal retains command-buffer-bound textures until GPU completion).
 
-Everything a frame does stays on the main thread and never calls the engine. No library is new: the upload uses Metal and Core Graphics, which are in the catalog, and MetalKit's loader is not used. `host/interfaces.json` gains only what the audit names.
-
-With Core Graphics a surface draws without shaders, so textures are ignored there.
+Everything on frames runs on `@MainActor` and never calls the engine. No library joins `host/interfaces.json` (Metal and Core Graphics are already present, and `MTKTextureLoader` is not used). Under Core Graphics (`(renderer cg)` or no Metal), shaders and textures are ignored.
 
 ## Modelling
 
-*Quint.* `models/surface_frames.qnt`, which "Run a surface's shaders when it is paced on demand" adds, gains texture loading. The new state is each surface's bindings (a name and an asset or a raster), each binding's upload (none, in flight on the file queue, ready), the renderer's kept textures with the surfaces using each, and whether Roc still holds each raster. The new actions are `setTextures`, `uploadPosted`, `uploadFinished`, `rocReleased` and the release inside `leaveWindow`. The invariants:
+*Quint.* `models/surface_frames.qnt` (`module surface_frames_rules`) adds texture uploads and cache lifetimes: each surface's bindings (name + asset/raster), each slot's upload state (none, in-flight on file queue with generation, ready), `MetalRenderer`'s texture cache + surface refcounts, and Roc's handle presence. Actions: `setTextures`, `uploadPosted`, `uploadFinished`, `rocReleased`, and cache release in `leaveWindow`. Invariants:
 
-- a frame binds a texture only when its upload is ready, and the 1 × 1 transparent one until then;
-- an upload that finishes for a binding the surface has since changed is discarded and binds nothing;
-- a raster stays alive in the host while any surface names it, whatever Roc has released, and is freed once the last one lets go;
-- a kept texture is released with its last user and never while a frame in flight reads it;
-- changing a texture's picture never recompiles the program.
+- a frame binds a real texture only when its upload is ready at the current binding generation, and the `1 x 1` transparent fallback until then;
+- an upload finishing for a changed/cleared binding is discarded and binds nothing;
+- a raster stays alive in the host while any surface names it, and frees once Roc and the last surface release it;
+- a cached texture is evicted only after its last surface stops referencing it and never while a frame in flight reads it;
+- swapping a texture's image never triggers a program recompile.
 
-Witness runs to keep: a raster swapped while its upload is in flight, Roc releasing a raster a surface still samples, and two surfaces sharing one asset texture with one of them unmounted. `host/tests/SurfaceFramesModelTests.swift` gains cases of the same names, with a stub upload.
+Witnesses: `rasterSwappedWhileUploadInFlightTest`, `rocReleasesRasterStillSampledTest`, and `sharedAssetTextureOneSurfaceUnmountsTest`. `host/tests/SurfaceFramesModelTests.swift` adds matching cases with a stub uploader.
 
-The model is validated from captures, as "Run a surface's shaders when it is paced on demand" sets out, and this issue adds one crossing to it:
+Capture validation (`ROC_HOST_OBSERVE=lossless`):
+1. `@MainActor` records `setTextures`, `uploadFinished`, and `rocReleased`. The file queue records `uploadPosted` once the `MTLTexture` is populated.
+2. Upload splits into `uploadPosted` (file queue) and `uploadFinished` (`@MainActor`).
+3. `MAX_TEXTURES = 4` and `MAX_CACHED_TEXTURES = 64` join `const` bounds.
+4. Captures come from `tests/apps/surface`, Music's `shaders.scm`, and a threaded `host/tests/` test swapping textures while uploads post.
 
-1. The main thread records `setTextures`, `uploadFinished` and `rocReleased`. The file jobs' queue records `uploadPosted` once the texture is filled. The arguments are the surface's number, the binding's index, the binding's generation and the raster's slot.
-2. An upload is split into `uploadPosted` on the queue, before the hop, and `uploadFinished` on the main thread, where the frame first binds the texture. The queue may wait under `lossless`.
-3. The cap of four bindings a surface joins the model's constants.
-4. Captures come from the texture specs of `tests/apps/surface` and from Music's `shaders.scm`, on a Mac with a Metal device, and from a threaded case in `host/tests/` that changes a surface's textures while uploads post.
-
-*roc-star.* `tests/star/surface/correctness.roc` gains targets for the `shader-textures` text: for any bindings it has one line a binding, in order, with each name and asset path intact; a path with a newline can't forge a second binding; an empty list writes no attribute. The params workload in `tests/star/surface/perf.roc` gains bindings and stays `Linear`.
+*roc-star.* `tests/star/surface/correctness.roc` adds targets for `shader-textures`: one line per binding in order with exact names/paths; paths containing `\n` or `\r` are escaped so they never forge extra lines; empty list omits the attribute. `tests/star/surface/perf.roc` includes texture bindings in the params/scene workload with `max_growth: Linear`.
 
 ## Tests
 
-The pictures are a four-colour 2 × 2 PNG in the fixture app's `assets/` and rasters built in Roc, so no spec reads a user's file. The stages are contrived, so the specs are in the surface fixture, `tests/apps/surface`. Music's `shaders.scm`, which already runs on Metal, gains the `Duotone` preset and a probe of its picture.
-
-- A stage that returns `tex(p.tile, f.uv)` over the PNG: a Metal spec probes one pixel in each quadrant with `tex_nearest`, and the blend between two with `tex`.
-- A spec binds a raster built with `Ui.raster` and swaps it for another, probing both, with `(expect-dump …)` showing `:shader running` throughout (no recompile error).
-- A spec with five textures expects `Failed` at line 0.
-- Under `(renderer cg)` the marks draw alone and the textures are ignored.
+- `tests/apps/surface` (Metal specs with a 2x2 four-colour PNG fixture and `Ui.raster` textures): `tex_nearest` probes each quadrant, `tex` probes linear blend, swapping one `Raster` for another keeps `:shader running` with zero recompile, 5 bindings report `Failed` at line `0`, duplicate/param-colliding names report `Failed` at line `0`, and `(renderer cg)` draws marks cleanly ignoring textures.
+- `examples/starter`'s `shaders.scm` probes the `Duotone` preset on Metal.
 
 ## Documentation
 
-- `docs/ui.adoc`, "Drawing", "Shaders" (reference): a "Textures" paragraph (`ShaderTexture`, the limit of four, names sharing the params' namespace, colours premultiplied and sRGB-encoded, a transparent read until a texture is ready) and the four helpers in the helpers table.
-- `docs/media.adoc` gains "Filter a picture with a shader" (how-to): bind a picture to a stage and read it with `tex`. Its code is Music's `Duotone` preset, and it links to the reference.
-- `docs/architecture-media.adoc`, "Drawing surfaces", "Surface shaders", Inputs (explanation): the attribute on the wire, where a texture is uploaded, and how long it lives. The Deferred list (`:593-597`) loses "textures of the app's own".
+- `docs/ui.adoc`, "Drawing", "Shaders" (reference): `ShaderTexture`, `ShaderTextureBinding`, `ShaderProps.textures`, limit of 4, shared param namespace, premultiplied sRGB, transparent fallback before ready, and `tex`/`tex_wrap`/`tex_nearest`/`tex_size`.
+- `docs/media.adoc` gains "Filter a picture with a shader" (how-to) quoting Music's `Duotone`.
+- `docs/architecture-media.adoc`, "Drawing surfaces", "Surface shaders" (explanation): `shader-textures`, async upload + mipmap generation, cache refcounting, and removing "textures of the app's own" from Deferred.
 - Release notes: "A surface's shaders can read up to four textures, each a packaged image or a `Raster`."
 
 ## Examples
 
-Music (`examples/starter`) is the home. A preset can name a texture: one of a few the app ships (a noise tile, a paper grain) or the cover of the song that is playing, which "Show an image from a file handle or from the app's own pixels" gives each song. A new built-in preset, `Duotone`, tints the cover in two colours that follow the music, and the preset editor shows a stage's textures beside its params.
+Music (`examples/starter`) is the home. A preset can reference bundled textures (noise/grain) or the current song's cover `Raster`, adding a `Duotone` built-in preset and texture controls in the preset editor. `logic/Preset.roc` bumps its format version while still loading previous preset files. `examples/starter/tests/star/correctness.roc` checks round-trip serialization, backwards compatibility, and error reporting for a 5th or duplicate texture name. `cli/Bundle.roc` regenerates via `blueprint run check -- tool --update`. Music's README gains no section.
 
-What a reader learns from the new code: how a stage names a picture and reads it, that the same binding takes a packaged image or a raster the app holds, and that swapping the picture costs no recompile, so a cover can change with every song. The comments in `Duotone` say which line to change to filter another picture.
+## Decisions
 
-Music's preset format, `logic/Preset.roc`, gains the texture names and a new version. `examples/starter/tests/star/correctness.roc` checks that a preset with textures round trips through its file form, that a file from the previous version still reads, and that a fifth texture or a repeated name is reported against its field. No performance workload is added: a preset has at most four.
+- **Ship `AssetTexture` and `RasterTexture` together**: Both depend on `05-images-from-files-and-pixels.md` and share the upload/caching pipeline.
+- **Generate mipmaps for textures larger than 256 px a side**: Run `MTLBlitCommandEncoder.generateMipmaps(for:)` during off-thread upload for textures `> 256` px and sample with `mip_filter::linear` to prevent minification shimmer on high-res photos.
+- **Escape newlines in `shader-textures`**: Percent-escape `\n`, `\r`, and `%` in asset paths inside `platform/Ui.roc` so arbitrary paths cannot inject extra binding lines.
 
-Music's README gains no section: the walkthrough is the how-to in the manual.
+## Acceptance Criteria
 
-## Open questions
-
-- Should asset textures land first, without rasters, if the image issue is late? Recommendation: yes if it comes to that; `AssetTexture` needs only `host/Assets.swift`.
-- Mipmaps. A large photo sampled small will shimmer. Recommendation: generate mipmaps for any texture over 256 pixels a side (`MTLBlitCommandEncoder.generateMipmaps`) and let `tex` use them; it costs a third more memory.
+- [ ] `platform/Ui.roc` defines `ShaderTexture`, `ShaderTextureBinding`, and `ShaderProps.textures`, escaping asset paths in `shader-textures` so newlines cannot forge bindings.
+- [ ] `host/drawing/SurfaceShaders.swift`, `host/drawing/SurfaceMetal.swift`, and `host/drawing/Drawing.swift` bind textures at `[[texture(1..4)]]`, enforce max 4 textures and shared param namespace, upload with mipmaps (`> 256` px) off `@MainActor`, bind a `1x1` transparent fallback until ready, discard stale generations, and cap/release cached `MTLTexture`s cleanly.
+- [ ] `models/surface_frames.qnt` passes `quint parse`, `quint typecheck`, `quint test` (all 3 new witnesses), and `quint run --invariant=allInvariants --mbt`; `host/tests/SurfaceFramesModelTests.swift` and `blueprint run check -- models` pass.
+- [ ] `tests/star/surface/{correctness,perf}.roc`, `examples/starter/tests/star/correctness.roc`, `tests/apps/surface` texture specs, and `examples/starter` `shaders.scm` pass (`cli/Bundle.roc` regenerated).
+- [ ] `docs/ui.adoc`, `docs/media.adoc`, `docs/architecture-media.adoc`, and release notes are updated and pass `blueprint run check` and `blueprint run docs`.
 
 ## References
 
-- Windows precedent: `docs/ui.adoc` ("Shader views"), `platform/Ui.roc` (`ShaderTexture`, `texture`, `second_texture`, `sampling`), `host/src/shader/d3d.rs` in roc-native-windows.
+- Windows precedent: `docs/ui.adoc` ("Shader views"), `platform/Ui.roc:2454-2484` (`ShaderTexture`, `texture`, `second_texture`, `sampling`), `host/src/shader/d3d.rs` in `roc-native-windows`.
 - https://developer.apple.com/documentation/metal/mtltexture/replace(region:mipmaplevel:withbytes:bytesperrow:)
 - https://developer.apple.com/documentation/metal/mtlblitcommandencoder/generatemipmaps(for:)
 - https://developer.apple.com/documentation/metal/mtlrendercommandencoder/setfragmenttexture(_:index:)

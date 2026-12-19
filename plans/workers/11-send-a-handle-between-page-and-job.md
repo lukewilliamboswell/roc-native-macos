@@ -5,7 +5,7 @@ kind: feature
 size: M
 depends_on: ["Take roc-signals engine 0.10.0 and own the platform's services", "Give a job's handles kinds, caps and a close when the job ends", "Run other programs from a worker task with `Cmd`", "Validate logs of real host runs against the Quint models", "Check pure Roc with roc-star correctness and performance suites"]
 needs_roc_signals_release: no
-touches: [platform/Cmd.roc, platform/Worker.roc, platform/WorkerRuntime.roc, host/Files.swift, host/Workers.swift, models/handle_table.qnt, host/tests/HandleTableModelTests.swift, tests/star/services, AGENTS.md, tests/apps/cmd, examples/contacts, docs/ui.adoc, docs/background.adoc, docs/architecture-services.adoc]
+touches: [platform/Cmd.roc, platform/Worker.roc, platform/WorkerRuntime.roc, host/core/HandleTable.swift, host/workers/WorkPool.swift, host/workers/WorkerThread.swift, host/workers/Cmd.swift, host/app/Host.swift, models/handle_table.qnt, host/tests/HandleTableModelTests.swift, tests/star/services/, AGENTS.md, tests/apps/cmd/, examples/contacts/, docs/services.adoc, docs/background.adoc, docs/architecture-services.adoc]
 ---
 
 Once this lands a task can answer with a running `Process`, the page can
@@ -13,9 +13,9 @@ keep it in state, and a later task can be sent it to carry on: write a
 line, read the reply, hand it back. The same rule serves a `Tcp`
 connection kept between requests and a `Pty` session's control. Today only
 files cross. A job's order carries `[FileEntry]`
-(`host/Workers.swift:394`), its answer names finished files
-(`host/Workers.swift:557` to `:565`), and "Give a job's handles kinds, caps
-and a close when the job ends" refuses any other kind in an answer.
+(`host/workers/WorkerThread.swift`), its answer names finished files, and
+"Give a job's handles kinds, caps and a close when the job ends" refuses
+any other kind in an answer.
 
 ## Proposed API
 
@@ -33,7 +33,7 @@ ask_line : Worker.Task({ repl : Cmd.Process, line : Str }, { repl : Cmd.Process,
 ask_line = Worker.task({
 	name: "example.org/repl/ask",
 	run!: |{ repl, line }| {
-		repl.write!(line.to_utf8().append('\n')) ? |_| Closed
+		repl.write!(Str.to_utf8("${line}\n")) ? |_| Closed
 		reply = first_line!(repl)?
 		Ok({ repl, reply })
 	},
@@ -47,7 +47,8 @@ between page and job moves"):
   The receiver holds it and the sender's copy answers `Closed` from then
   on. Two holders never use one at once.
 - A file is different: sending it copies access, as today.
-- One message carries at most 64 handles.
+- One message carries at most 64 handles (`TooManyHandles` / contract
+  refusal beyond 64).
 - A moving handle cannot be sent to a preparation, whose state outlives
   the request; the request answers `Lost(ExclusiveInPreparation)`.
 - A request that names a handle already moved or closed answers
@@ -59,51 +60,54 @@ between page and job moves"):
 
 Roc side. `platform/HandleWire.roc` arrives with the engine upgrade, which
 ports it for files; it attaches a handle of any kind to a request or an
-answer, and the engine never reads the kind. This issue adds the two
-functions to `Process` and the two refusals to `WorkerRuntime`.
+answer, and the engine never reads the kind. This issue adds
+`encoder_for` / `parser_for` to `Process` and the two refusals
+(`ExclusiveInPreparation`, `HandleUnavailable`) to `WorkerRuntime`.
 
-Host side. The page's table (`fileHandles`, `host/Files.swift:175`) and
-each instance's table are both `HandleTable`s, each used in one place at a
-time. A
-move takes the resource out of one and puts it in the other:
+Host side. `Host.pageHandles` (`host/core/HandleTable.swift`) and each
+instance's `HandleTable` are both touched in one place at a time. A move
+takes the resource out of one and puts it in the other without ever
+double-closing or reusing a stale token:
 
-- Request. On the main thread, `startWork` resolves each handle the request
-  names (`host/Workers.swift:871`). For a `moves` kind it takes the
-  `HostResource` out of the page's slot, which stays allocated and resolves
-  to nil, so a later use answers `Closed`. The resource rides in the
-  `JobOrder`. The instance mints a slot for it under the job's caps when it
-  takes the order.
-- Answer. The worker takes the resource out of its table before the call's
-  drain and puts it in the `JobOutcome`. `deliverWork`
-  (`host/Workers.swift:1051`) mints it in the page's table, where today it
-  mints files.
+- Request. On `@MainActor`, `startWork` (`host/workers/WorkPool.swift`)
+  resolves each handle the request names. For a `moves` kind it extracts
+  the `HostResource` from `Host.pageHandles`, marks the sender slot
+  retired-moved and bumps its generation so the page's old token
+  immediately resolves to `nil` (`Closed`) and never triggers `close()`
+  on a later drop. The resource rides in `JobOrder`; the worker instance
+  mints a fresh slot/generation for it under the job's `perJob` cap when
+  it takes the order.
+- Answer. The worker extracts the `HostResource` from its table (bumping
+  generation and retiring the sender slot without calling `close()`)
+  before the call's drain and puts it in `JobOutcome`. `deliverWork`
+  (`host/workers/WorkPool.swift`) mints it into `Host.pageHandles` via
+  `engine.handles` (`roc_engine_handles`).
 - A request cancelled or timed out before a worker took its order closes
-  the resources in the order, on the main thread. A job stopped after it
-  took them closes them with its table. Either way the page's copy is
-  already dead, and the page sees `Timeout` or `Lost` for the request.
-- On the page, dropping the handle calls `close()` on the main thread,
-  which must not wait: for a process that is `killpg` and a later reap.
+  the resources in `JobOrder` once on `@MainActor`. A job stopped after
+  it took them closes them once in its table's `discard()`. Either way
+  the page's copy is already dead, and the page sees `Timeout` or `Lost`.
+- A handle pinned by an in-flight operation (`inFlight > 0`) cannot be
+  moved in a request or answer and is refused cleanly before mutating
+  either table.
+- On the page, dropping the last box calls `close()` via `pageHandles`
+  drain on `@MainActor`, which must not wait (for a process, `killpg` +
+  Cancel Dispatch sources + deferred reap).
 
 A resource is only ever touched by the instance whose table holds it, or
-by the main thread for the page's, and it changes tables inside a message,
-so it needs no lock of its own. A resource with an operation in flight is
-pinned and cannot be sent: the request is refused, since the job that
-holds it is the one in the operation. The
-app-wide counts do not change on a move; the per-job count moves with it.
+by `@MainActor` for `pageHandles`, and it changes tables inside a
+message, so it needs no lock of its own. The `perApp` count does not
+change on a move; the `perJob` count decrements on send out of a job and
+increments on receive into a job.
 
-This changes a standing rule. `AGENTS.md` says "only bytes and `FileEntry`
-values cross between instances", and "Give the host's handle table a kind
-for each resource" asks any issue that moves another kind to argue for it.
-The argument: a `FileEntry` may cross because it is an immutable value two
-instances can hold at once. A process or a socket may cross because
-exactly one instance holds it at a time, and the sender's slot is emptied
-by the sender before the message is posted. Nothing Roc owns
-crosses in either case. The last sentence of the invariant "Roc runs on the main
-thread, or in a worker instance that is in one place at a time", in
-`AGENTS.md` and in `docs/architecture-services.adoc`, "Workers", becomes "Only
-bytes, `FileEntry` values and moved resources cross between instances".
+This updates the standing rule in `AGENTS.md` ("Roc runs on the main
+thread, or in a worker instance that is in one place at a time") and
+`docs/architecture-services.adoc` ("Workers") to state: "Only bytes,
+`FileEntry` values and moved resources cross between instances." A
+moved resource is safe because its ownership is exclusive and the
+sender's slot is retired before the message is posted; nothing Roc owns
+crosses.
 
-No symbol joins the catalog.
+No symbol joins `host/interfaces.json`.
 
 ## Modelling
 
@@ -129,17 +133,20 @@ Witness runs, named as on Windows: `sentHandleDeadOnPageAnswerIsNewTest`,
 and two new ones, `stopAfterTakeClosesOnceTest` and
 `pageDropWhileRequestInFlightTest`.
 
-What the host records: `sendInRequest`, `deliverAnswer`, `cancelQueued`,
-`pageDrop` and `submitRefused` on the main thread, and `takeOrder`,
-`answerWith` and `stopHolder` on the executor running the job. A move is
-the crossing that is split: `sendInRequest` posts it and `takeOrder`
-delivers it, and `answerWith` and `deliverAnswer` are the same the other
-way. Captures come from the specs below and from Contacts' specs once its
-database is kept between jobs.
+What the host records, through `Observe.transition("handle_table", ...)`:
+`sendInRequest`, `deliverAnswer`, `cancelQueued`, `pageDrop` and
+`submitRefused` on `@MainActor`, and `takeOrder`, `answerWith` and
+`stopHolder` on the executor running the job. A move is the crossing
+that is split: `sendInRequest` posts it and `takeOrder` delivers it, and
+`answerWith` and `deliverAnswer` are the same the other way.
+`Observe.snapshot` + `scripts/src/Trace.roc` (`ROC_HOST_OBSERVE=lossless`)
+validate captures from the specs of `tests/apps/cmd/` and from
+`examples/contacts/` once its database is kept between jobs.
 
-Host test. `host/tests/HandleTableModelTests.swift` adds a second table and a
-message type, replays traces the model generates, restates the five runs
-as cases, and extends its random walk.
+Host test. `host/tests/HandleTableModelTests.swift` adds a second table
+and a message type, replays generated ITF traces, restates the five
+witnesses as cases, and extends its seeded walk in plain, ASan, and TSan
+builds.
 
 roc-star. `tests/star/services/correctness.roc` gains: for any payload with
 any mix of files and processes up to 64, encoding then parsing gives the
@@ -161,25 +168,33 @@ Specs in `tests/apps/cmd`, on a process fixture that echoes lines:
 
 ## Documentation
 
-- `docs/ui.adoc`, "Workers" (reference): "Handles in a request or an answer": the move
-  rule, the 64-handle limit, the preparation rule, and what the page may do
-  with a handle.
-- `docs/background.adoc`, "Run other programs" (how-to): "Keep a program between
-  requests", with the task above.
+- `docs/services.adoc`, "Workers" (reference): "Handles in a request or an
+  answer": the move rule, the 64-handle limit, `ExclusiveInPreparation`,
+  `HandleUnavailable`, and what the page may do with a handle.
+- `docs/background.adoc`, "Run other programs" (how-to): "Keep a program
+  between requests", with `ask_line`.
 - `docs/architecture-services.adoc`, "What a job opens belongs to the host"
-  (explanation): the
-  move, the two tables, and what happens to a handle in a cancelled
+  (explanation): the move, `Host.pageHandles` and instance tables,
+  in-flight pin refusal, and what happens to a handle in a cancelled
   request. "Workers" and `AGENTS.md`: the crossing rule as restated above.
 - Release notes: "A `Process` can be returned from a task, kept by the
   page and sent to another task."
 
 ## Examples
 
-Contacts (`examples/contacts`): the page keeps the open database and sends
+Contacts (`examples/contacts/`): the page keeps the open database and sends
 it to each job that reads or writes, so the file is opened once. The
 database's kind arrives with "Keep a SQLite database open between jobs",
 which uses the move this issue adds; this issue ships with `Process` and
-the specs of `tests/apps/cmd`.
+the specs of `tests/apps/cmd/`.
+
+## Acceptance Criteria
+
+- [ ] `Cmd.Process` implements `encoder_for` and `parser_for` in `platform/Cmd.roc` via `HandleWire`, and `WorkerRuntime` enforces the 64-handle message cap and rejects moved handles in `prepare!` (`Lost(ExclusiveInPreparation)`) and stale/moved tokens (`Lost(HandleUnavailable)`).
+- [ ] `host/core/HandleTable.swift` and `host/workers/WorkPool.swift` transfer exclusive ownership cleanly between `Host.pageHandles` and instance tables without double-closing, stale token reuse, or moving pinned (`inFlight > 0`) handles, closing moved handles once on queued cancel, stop, or page drop.
+- [ ] `AGENTS.md` and `docs/architecture-services.adoc` update the crossing rule to include moved exclusive resources.
+- [ ] `models/handle_table.qnt` (with `Moved`, all 6 invariants, and 5 witnesses) passes `quint test` and `quint run --mbt`; `host/tests/HandleTableModelTests.swift` passes in plain/ASan/TSan builds; `Trace.roc` validates `ROC_HOST_OBSERVE=lossless` captures from `tests/apps/cmd/`.
+- [ ] `tests/star/services/{correctness,perf}.roc` (`max_growth: Linear`), `tests/apps/cmd/` round-trip/closed/prep/drop/cancel specs, `docs/`, `blueprint run check`, and `blueprint run docs` pass.
 
 ## References
 

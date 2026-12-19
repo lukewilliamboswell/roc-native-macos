@@ -5,10 +5,10 @@ kind: feature
 size: S
 depends_on: ["Draw text on a drawing surface", "Port the Viz plan model, ChartCore and SVG export"]
 needs_roc_signals_release: no
-touches: [platform/Hosted.roc, platform/Text.roc, platform/main.roc, glue/SwiftGlue.roc, host/roc_swift_abi.h, host/RocGlue.swift, host/Workers.swift, host/TextMeasure.swift, host/interfaces.json, docs/ui.adoc, docs/architecture-services.adoc, docs/architecture-build.adoc, tests/star/ui, tests/apps/workers, examples/business-dashboard]
+touches: [platform/Hosted.roc, platform/Text.roc, platform/main.roc, platform/test.roc, glue/SwiftGlue.roc, host/roc_swift_abi.h, host/RocGlue.swift, host/workers/Workers.swift, host/workers/TextMeasure.swift, host/interfaces.json, docs/services.adoc, docs/architecture-services.adoc, docs/architecture-build.adoc, docs/visualize.adoc, docs/search-config.tsv, tests/star/ui, tests/apps/workers, examples/business-dashboard]
 ---
 
-A job that lays out a chart can ask how wide each label will be drawn and fit, shorten or drop labels with the real numbers. Without this a planner estimates: Windows' `Viz.measure` sums a fixed advance per byte (`platform/Viz.roc:180-181` there), which is wrong for any text that isn't Latin and any font that isn't the one the table was made for. The macOS host measures no text anywhere, and its hosted functions are the seven file and builder calls (`platform/Hosted.roc`, `platform/main.roc`). Windows has `System.measure_labels!` for a worker (`platform/System.roc:19` there).
+A job that lays out a chart can ask how wide each label will be drawn and fit, shorten or drop labels with the real numbers. Without this a planner estimates: `roc-native-windows` `Viz.measure` sums a fixed advance per byte (`roc-native-windows/platform/Viz.roc:180-181`), which is wrong for non-Latin scripts and proportional fonts. Today the macOS host measures no text anywhere, and its hosted functions are the seven file and builder calls (`platform/Hosted.roc`, `platform/main.roc`). `roc-native-windows` has `System.measure_labels!` for a worker (`roc-native-windows/platform/System.roc:19`).
 
 ## Packages
 
@@ -22,9 +22,10 @@ Text := [].{
 	## system font at regular weight, as a scene's `Text` mark draws it.
 	Label : { text : Str, size : F64 }
 
-	## `WrongContext`: called outside a job. `TooMany`: more than 4,096
-	## labels, or more than 1 MiB of text, in one call.
-	MeasureError : [WrongContext, TooMany]
+	## `WrongContext`: called outside a job (page or `prepare!`).
+	## `TooMany`: more than 4,096 labels, or more than 1 MiB of text, in one call.
+	## `InvalidSize`: `size` is not finite, `<= 0`, or `> 10_000`.
+	MeasureError : [WrongContext, TooMany, InvalidSize]
 
 	## In a job: the width in points of each label, in the order given.
 	measure_labels! : List(Label) => Try(List(F64), MeasureError)
@@ -36,50 +37,60 @@ widths = Text.measure_labels!(Viz.requests(plan))?
 fitted = Viz.layout_with(plan, widths)
 ```
 
-The shape is Windows' `System.measure_labels!`, with its limits. It lives in a `Text` module because this platform has no `System` yet and the function is about text. Windows' `InvalidBatch` is `TooMany` here: the tag says what was wrong.
+The shape matches `roc-native-windows` `System.measure_labels!`, with its limits (`4,096` labels and `1 MiB` total UTF-8 bytes). It lives in `Text` (`platform/Text.roc`) so pure visualization modules do not depend on `System`, and `InvalidBatch` is split into `TooMany` and `InvalidSize` so callers see which bound failed.
 
 ## Host work
 
-One hosted function, `roc_task_measure_labels`, is bound in `platform/main.roc` beside the seven that exist and declared in `platform/Hosted.roc`. `Text.roc` calls it; it is the second module allowed to reach `Hosted`, after `Effects.roc`. The glue is regenerated with `blueprint run build -- glue`, never edited.
+One hosted function, `roc_task_measure_labels`, is bound in `platform/main.roc` and declared in `platform/Hosted.roc`. `Text.roc` calls it after checking `labels.len() <= 4_096`, `total_bytes <= 1_048_576`, and `size` bounds (`Num.is_finite(size) && size > 0 && size <= 10_000`), and normalizing `\r`/`\n`/`\t`/C0 control bytes to `' '` (matching `Text` marks' single-line rule) in one O(N) pass before crossing into Swift. Calling `Text.measure_labels!([])` inside a job returns `Ok([])` cleanly; calling on the page or inside `prepare!` returns `Err(WrongContext)` (`254`). The glue is regenerated with `blueprint run build -- glue`, never edited.
 
-The function runs synchronously on the worker's own thread, inside the job's call, as the other hosted functions do (`docs/architecture.adoc:1224-1236`). Called on the page's instance it answers `WrongContext`.
+The function runs synchronously on the worker's executor inside the job's guarded call (`host/workers/Workers.swift`, `docs/architecture-services.adoc`, "Workers"). Called on the page's instance or inside `prepare!` it answers `WrongContext`.
 
-`host/TextMeasure.swift` measures with Core Text. Apple documents Core Text as safe to call from several threads when they share no mutable object, and this research found no such statement for AppKit's string sizing. For each label it makes the system UI font at that size with `CTFontCreateUIFontForLanguage`, a line with `CTLineCreateWithAttributedString`, and reads `CTLineGetTypographicBounds`. Fonts are cached per size for the length of the call. It allocates the result list through the job's Roc allocator, so the worker's containment applies (`docs/architecture.adoc:1174`).
+`host/workers/TextMeasure.swift` measures with Core Text. Apple documents Core Text as safe to call concurrently from several threads when they share no mutable object, whereas AppKit string sizing has no thread-safety guarantee off the main thread. For each label, `TextMeasure` creates the system UI font at that size with `CTFontCreateUIFontForLanguage`, builds a line with `CTLineCreateWithAttributedString` (`NSAttributedString` / `CFAttributedString`), and reads `CTLineGetTypographicBounds` (returning `0.0` for empty `text == ""`). `CTFont` objects are cached per size strictly inside the single call (no cross-thread shared mutable cache). The result list is allocated through the job's Roc allocator, so worker `memory_limit` accounting applies (`docs/architecture-services.adoc`, "Workers").
 
-Core Text is a new library in `host/interfaces.json`, with those three functions and the font attribute key. The edit names Apple's documentation page for each as its evidence, as `host/PROVENANCE.md` requires.
+Core Text (`/System/Library/Frameworks/CoreText.framework/CoreText`) is a new library in `host/interfaces.json`, with `CTFontCreateUIFontForLanguage`, `CTLineCreateWithAttributedString`, `CTLineGetTypographicBounds`, and `kCTFontAttributeName` each citing Apple's developer.apple.com documentation page as evidence per `host/PROVENANCE.md` (zero Apple SDK `.tbd` or headers).
 
-In a spec the function answers `0.6 * size` points for each character, so a layout is the same on every machine and every font set.
+In a spec (`Settings.current.driven`), the function answers `0.6 * size * Double(text.unicodeScalars.count)` points for each label (counting Unicode scalars rather than UTF-8 bytes so multi-byte UTF-8 stays deterministic across platforms and font sets).
 
 ## Modelling
 
 Quint: this issue adds no state machine. The call is synchronous on the calling worker's thread and shares nothing with the page or another worker.
 
-roc-star: `Text.roc` holds no logic beyond the limits check, which gets a correctness target in `tests/star/ui/correctness.roc`: a batch at the limits is accepted and one label or one byte more is `TooMany`, without calling the host. The layout that uses the widths, `Viz.layout_with`, is checked in `tests/star/viz`.
+roc-star: `tests/star/ui/correctness.roc` adds a correctness target for `Text.roc`'s pure pre-flight check: batches at `4,096` labels / `1 MiB` pass, one label or one byte over returns `TooMany`, non-finite/`<= 0`/`> 10_000` `size` returns `InvalidSize`, and empty `[]` passes without calling the host. `tests/star/ui/perf.roc` adds a `Bench.workload` checking `Text.roc`'s validation and normalization over `64` to `4,096` labels with `max_growth: Linear`. `Viz.layout_with` is checked in `tests/star/viz`.
 
 ## Tests
 
-- `tests/apps/workers` measures three labels and the page shows the widths; the spec expects the simulated values.
+- `expect`s with `##` doc comments beside `Text.roc` cover empty `[]`, `TooMany` (4,097 labels and 1,048,577 bytes), `InvalidSize` (`0`, `-1`, `NaN`, `Inf`, `10_001`), and newline normalization.
+- `tests/apps/workers` measures three labels (including non-ASCII UTF-8 and empty `""`) and the page shows the widths; the spec expects the simulated scalar-count values.
 - A batch of 4,097 labels expects `TooMany`.
-- A page that calls it outside a job expects `WrongContext`.
-- One check outside specs, run by `blueprint run check` on a Mac: the measured width of "Hamburgefonstiv" at 11 points is within 1 point of the width the Core Graphics renderer draws it at, found by probing the drawn text's last column. It keeps the worker's measure and the main thread's drawing in agreement.
+- A page that calls `measure_labels!` outside a job expects `WrongContext`.
+- `host/tests/TextMeasureTests.swift` runs on a Mac in `blueprint run check -- host-tests` across Latin, CJK, and emoji strings, concurrent calls from 8 threads (TSan clean), and checks that the Core Text measured width of `"Hamburgefonstiv"` at 11 points is within 1 point of the Core Graphics renderer's drawn width (probing the drawn text's last column).
 
 ## Documentation
 
-- `docs/ui.adoc`, "Workers" (reference): `Text.measure_labels!`, where it may be called, its limits, the font it assumes and the fixed widths a spec gets.
-- `docs/architecture-services.adoc`, "Workers" (reference): the hosted function and its thread. `docs/architecture-build.adoc`, "Linker inputs: no Apple SDK files" (reference): Core Text among the libraries.
-- `docs/visualize.adoc`: the how-to "Fit long labels" is written with the Harbourline screen that does it, in "Show a Viz.Plan on a surface with Viz.view". This issue adds reference text alone.
+- `docs/services.adoc`, "Workers" (reference): `Text.measure_labels!`, `Text.Label`, `MeasureError`, where it may be called, its limits (`4,096` labels, `1 MiB` UTF-8, `0 < size <= 10,000`), the font it assumes and the deterministic scalar widths a spec gets.
+- `docs/architecture-services.adoc`, "Workers" (reference): the hosted function, per-call font cache, and its thread. `docs/architecture-build.adoc`, "Linker inputs" (reference): Core Text among the libraries.
+- `docs/visualize.adoc`: the how-to "Fit long labels" is written with the Harbourline screen in "Show a Viz.Plan on a surface with Viz.view".
+- `docs/search-config.tsv`: add `term` rows for `Text` and `Text.measure_labels!`.
 - Release note: "`Text.measure_labels!` measures labels in a worker job."
 
 ## Examples
 
-Harbourline (`examples/business-dashboard`) lays its Service plans out in a job with measured widths, so a long customer name is shortened to fit its bar. The Windows app does the same with `System.measure_labels!`. The reader learns where the call may run and how the widths come back to the page with the plan.
+Harbourline (`examples/business-dashboard`) lays its Service plans out in a job with measured widths, so a long customer name is shortened to fit its bar, and updates its `grants` export (`examples/business-dashboard/src/main.roc`) to include `Grants.workers` so worker label measurement is permitted. The Windows app does the same with `System.measure_labels!`. The reader learns where the call may run and how the widths come back to the page with the plan.
 
 `tests/apps/workers` measures three labels for the spec.
 
-## Open questions
+## Decisions
 
-- Should a label carry a weight and a design? Recommendation: not yet. Windows measures size alone, and the planners draw every label at regular weight.
-- Is a hosted function better than a service request answered on the main thread? Recommendation: yes. Planning already runs in a job on Windows, a job can't await a page request, and this keeps `Viz.layout_with` the same call on both platforms.
+- Measure at regular weight and proportional design without adding weight/design fields to `Text.Label`, matching `roc-native-windows` and the chart planners' label rendering.
+- Keep `measure_labels!` as a synchronous hosted call rather than a service request. Planning runs inside worker jobs that cannot await page turns, and Core Text runs thread-safely inside the job's own call while preserving `Viz.layout_with` parity with Windows.
+
+## Acceptance Criteria
+
+- [ ] `platform/Text.roc`, `platform/Hosted.roc`, and `platform/main.roc` expose `Text.Label`, `MeasureError` (`WrongContext`, `TooMany`, `InvalidSize`), and `measure_labels!`, validating batch counts (`<= 4,096`), UTF-8 bytes (`<= 1 MiB`), and `size` (`0 < size <= 10,000` finite) and normalizing line breaks before calling `roc_task_measure_labels` (glue regenerated via `blueprint run build -- glue`).
+- [ ] `host/interfaces.json` adds `CoreText` (`CTFontCreateUIFontForLanguage`, `CTLineCreateWithAttributedString`, `CTLineGetTypographicBounds`, `kCTFontAttributeName`) with developer.apple.com evidence and zero Apple SDK material; `blueprint run build -- host --reproduce` passes for `arm64mac` and `x64mac`.
+- [ ] `host/workers/TextMeasure.swift` measures labels thread-safely with a per-call font cache, handles `""` (`0.0`), rejects page/`prepare!` calls with `WrongContext` (`254`), charges allocations to the job's heap, and returns deterministic `0.6 * size * unicodeScalars.count` in spec mode.
+- [ ] `host/tests/TextMeasureTests.swift` (plain/ASan/TSan, including CG-vs-CoreText width agreement and concurrent threads), `tests/star/ui/{correctness,perf}.roc` (`max_growth: Linear`), `Text.roc` `expect`s, `examples/business-dashboard` (updating `grants` to include `Grants.workers`), and `tests/apps/workers` specs pass.
+- [ ] `docs/services.adoc`, `docs/architecture-services.adoc`, `docs/architecture-build.adoc`, `docs/visualize.adoc`, `docs/search-config.tsv`, and release notes are updated, and `blueprint run check` and `blueprint run docs` pass.
 
 ## References
 

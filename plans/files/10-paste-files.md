@@ -3,16 +3,16 @@ title: Deliver files pasted with Edit > Paste to a files handler
 area: files
 kind: feature
 size: S
-depends_on: ["Take roc-signals engine 0.10.0 and own the platform's services", "Give every app the standard App, File, Edit, View, Window and Help menus"]
+depends_on: ["Take roc-signals engine 0.10.0 and own the platform's services", "Give every app the standard App, File, Edit, View, Window and Help menus", "Give each element kind one file for its view, attributes and events"]
 needs_roc_signals_release: no
-touches: [platform/Ui.roc, host/Files.swift, host/App.swift, host/Views.swift, host/Spec.swift, host/Dump.swift, host/interfaces.json, cli/Spec.roc, scripts/src/Spec.roc, docs/ui.adoc, docs/specs.adoc, docs/architecture-services.adoc, examples/checksum, tests/apps/files, docs/files.adoc]
+touches: [platform/Ui.roc, platform/FileInternal.roc, host/elements/PasteFilesKind.swift, host/effects/Files.swift, host/window/WindowHost.swift, host/app/App.swift, host/driver/Spec.swift, host/driver/Dump.swift, host/interfaces.json, host/PROVENANCE.md, host/tests/PasteFilesKindTests.swift, cli/Spec.roc, scripts/src/Spec.roc, docs/ui.adoc, docs/services.adoc, docs/files.adoc, docs/specs.adoc, docs/architecture-services.adoc, docs/search-config.tsv, examples/checksum, tests/apps/files]
 ---
 
-A user can copy files in Finder and paste them into an app with Command-V, and the app receives them as it receives a drop. Today pasted files reach nothing. The engine has had the listener since the pinned release, `Engine.on_files(Paste, …)` (`platform/Engine.roc:1159-1164`), but no element in `platform/Ui.roc` uses it, the host never sends a `paste` event (`host/Files.swift:430`, `:473` send only `change` and `drop`), and the manual lists pasted files as not built (`docs/ui.adoc:649`, `docs/architecture.adoc:884`).
+A user can copy files in Finder and paste them into an app with Command-V, and the app receives them as handles just as it receives a drop. Today pasted files reach nothing: `FileInternal` defines `Engine.on_files(Paste, …)`, but `platform/Ui.roc` exposes no element for it, the host sends only `change` and `drop` events, and the manual notes pasted files as not built.
 
 ## Proposed API
 
-Added to `Ui`:
+Added to `platform/Ui.roc`:
 
 ```roc
 	## A paste handler's props.
@@ -28,57 +28,70 @@ Added to `Ui`:
 Ui.paste_files({ on_files: Engine.handle(received) })
 ```
 
-The element is shaped like `Ui.shortcut` (`platform/Ui.roc:728-736`): it has no view and listens for one thing in its window. The handler is the one a drop zone takes, so an app usually passes the same function to both.
+The element matches `Ui.shortcut` (`platform/Ui.roc`): it draws no view and listens across its window. Its handler takes the same `Engine.FilesHandler(ctx)` as `Ui.drop_zone`, so an app passes one handler function to both.
 
-Windows has no pasted-files event; its `Clipboard` module names a `FileList` format but does not read it. "Read the pasteboard and watch it for changes" proposes `Clipboard.read_files` for an app that wants to read on its own schedule. This element is for the ordinary case, where the user's Paste command is the trigger and the app needs no pasteboard grant, because the user chose to paste.
+Windows has no pasted-files event (`Clipboard` names `FileList` without reading files). `desktop/03-read-and-watch-the-pasteboard.md` adds `Clipboard.read_files` for apps reading on their own schedule; `Ui.paste_files` handles the user's explicit Command-V / Edit > Paste trigger.
 
 ## Host work
 
-The element is `ui-paste-files` with a files listener of type `paste`. It makes no view. After the engine upgrade the listener is the platform's own, in the `FileInternal` module ported from Windows, whose `on_files` keeps `Paste`, and the event reaches Roc through the driver's `handles` entry as a drop does.
+`PasteFilesKind` (`host/elements/PasteFilesKind.swift`) registers `ui-paste-files` as a viewless `ElementKind` (`make(_:) -> NSView?` returns `nil`), using a `paste` files listener through `FileInternal` and the driver's `roc_engine_handles` entry point.
 
-The window's content view implements `paste:`, which is the action the Edit menu's Paste item sends down the responder chain. A focused `Ui.text_field` or `Ui.text_area` answers it first, so the content view sees it only when no text control has the focus. On the main thread it then:
+On `@MainActor`, `HostWindow` (`host/window/WindowHost.swift`) handles `paste(_:)` and `validateMenuItem(_:)` directly (rather than `ContentView` with `NSUserInterfaceValidations`, which AppKit skips when `firstResponder === window` and which `menus/07`'s `HostWindow.validateMenuItem(_:)` would shadow), unifying file paste cleanly with `menus/07`'s `EditCommand(Paste)` handler:
 
-- reads the general pasteboard with `-[NSPasteboard readObjectsForClasses:options:]` for `NSURL` with `NSPasteboardURLReadingFileURLsOnlyKey`;
-- makes entries for the regular files and delivers them with `deliverFiles(_:type:at:)` (`host/Files.swift:237`) to the window's `ui-paste-files` node, the last one in tree order when there are several, so a sheet's handler wins over its window's.
+- A focused text control (`NSTextView`, field editor for `NSTextField`/`NSSearchField`/`NSSecureField`/`NSTokenField`) sits ahead of `HostWindow` in the responder chain, so it handles `paste:` and menu validation itself whenever focused.
+- Otherwise `HostWindow.validateMenuItem(_:)` enables Edit > Paste when either (a) the `WindowHost` has at least one mounted `ui-paste-files` node and `NSPasteboard.general.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])` is true, or (b) a `menus/07` `EditCommand(Paste)` handler is mounted on that `WindowHost`.
+- When `HostWindow.paste(_:)` runs, explicit precedence resolves file URLs vs non-file content:
+  1. If a `ui-paste-files` node is mounted and `NSPasteboard.general` carries file URLs (`urlReadingFileURLsOnlyKey`), read `[NSURL]`, select the last mounted `ui-paste-files` node in tree order on that `WindowHost` (so a sheet's handler wins over its parent window's), filter to regular files via `fileEntry(_:)`, and deliver them via `Host.deliverFiles(_:type: "paste", at: target)`. If no regular files remain after filtering, dispatch nothing (or fall through to `EditCommand(Paste)` only when the pasteboard carried no file URLs).
+  2. Otherwise, if the pasteboard has no file URLs (for example plain text or app data) and a `menus/07` `EditCommand(Paste)` handler is mounted, dispatch `EditCommand(Paste)`.
+- Once `security/02-grants-files.md` lands, `PasteFilesKind.make` and `deliverFiles` gate pasted files on `Grants.files`. `security/06-app-sandbox.md` confirms whether AppKit's pasteboard server grants sandbox read access for Finder-copied file URLs; if macOS denies descriptor open under the sandbox, `fileEntry(_:)` skips the inaccessible URL and documents the open-panel alternative in `docs/security.adoc`.
 
-The content view also answers `validateUserInterfaceItem:` for `paste:`: the item is enabled when a `ui-paste-files` node is mounted and the pasteboard can give a file URL (`canReadObjectForClasses:options:`). With no file on the pasteboard the item is dimmed, as it is in Finder.
-
-`host/interfaces.json` gains the class `NSPasteboard` and the constant `NSPasteboardURLReadingFileURLsOnlyKey` in AppKit, unless the pasteboard issues have added them.
-
-The security work should confirm what a sandboxed app is granted for a file URL it reads from the pasteboard after a user's paste. If the grant does not come with the URL, this element cannot work in a sandbox and the answer there is an open panel.
+`host/interfaces.json` and `host/PROVENANCE.md` add `NSPasteboard` and `NSPasteboardURLReadingFileURLsOnlyKey` in `AppKit` with Apple documentation provenance (shared with `desktop/02`/`03`).
 
 ## Modelling
 
-Quint. This issue adds no state machine: a paste is one main-thread turn that reads the pasteboard, mints the handles and sends one event, and the minting is `deliverFiles`, which `models/handle_table.qnt` covers.
+Quint. None: pasting runs synchronously on `@MainActor` in one turn, reading the pasteboard, minting file handles via `deliverFiles` (covered by `models/handle_table.qnt`), and dispatching one engine event.
 
-roc-star. This issue adds one element builder and no logic, so it adds no suite.
+roc-star. None: `Ui.paste_files` is a single element builder wrapping `Engine.on_files(Paste, …)` with no parser or collection logic.
 
 ## Tests
 
-A spec never touches the real pasteboard. `(paste-files "tests/fixtures/a.txt" …)` makes the host act as if Paste had been chosen with those files on the pasteboard, through the same code as the menu item. With a text field focused the step is refused with one sentence, as the menu item would go to the field.
+A spec never reads the user's real pasteboard. `(paste-files "tests/fixtures/a.txt" …)` in `cli/Spec.roc`, `scripts/src/Spec.roc`, and `host/driver/Spec.swift` runs through the same `WindowHost` responder dispatch path:
 
-Checksum's spec pastes two files and verifies them. A paste with no handler mounted (the step fails, since the item would be dimmed) and a sheet's handler receiving in place of its window's are specs of the fixture `tests/apps/files`.
+- With a text field focused, `(paste-files …)` fails the step with one sentence explaining that Edit > Paste goes to the focused text field.
+- With no `ui-paste-files` node mounted on the active `WindowHost`, `(paste-files …)` fails with one sentence (matching the dimmed menu item).
+- `tests/apps/files` tests both error cases, pasting multiple files, and a sheet's `ui-paste-files` overriding the window's.
+- Checksum (`examples/checksum`) adds a spec pasting two files and verifying them, plus pasting text into the Expected field.
+- `host/tests/PasteFilesKindTests.swift` checks tree-order node selection, `HostWindow.validateMenuItem(_:)` state (including when `firstResponder === window`), text-field precedence, and file-URL vs text precedence against `EditCommand(Paste)`.
 
 ## Documentation
 
-`docs/files.adoc`, "Work with files and folders", is the how-to chapter.
-
-- `docs/ui.adoc` (reference): `paste_files` in the element table (`ui-paste-files`, no view) and `PasteFilesProps` in "Props"; the Files entry in "Effects" says when Paste is enabled and that a text field keeps its own. "Pasted files are not built" goes from that entry.
-- `docs/files.adoc`, "Take files from a panel, a drop and a paste with one handler" (how-to): the three elements and the one function they share, taken from Checksum.
-- `docs/specs.adoc`, the spec steps (reference): the `paste-files` step.
-- `docs/architecture-services.adoc`, "Files" (explanation): the `paste:` action, who answers it first, and the removal of "pasted files" from "Not built".
+- `docs/ui.adoc` (reference): add `paste_files` (`ui-paste-files`, no view) to the element table and `PasteFilesProps` to "Props".
+- `docs/services.adoc` ("Files", reference): document when Edit > Paste is enabled, text-field precedence, and remove the "Pasted files are not built" note.
+- `docs/files.adoc` ("Take files from a panel, a drop and a paste with one handler", how-to): show Checksum sharing one `FilesHandler` across `Ui.file_button`, `Ui.drop_zone`, and `Ui.paste_files`.
+- `docs/specs.adoc` (reference): document `(paste-files …)`.
+- `docs/architecture-services.adoc` ("Files", explanation): explain the `paste(_:)` responder-chain dispatch and remove "pasted files" from "Not built".
+- `docs/search-config.tsv`: add `paste_files` and `PasteFilesProps`.
 - Release notes: "`Ui.paste_files` receives files the user pastes with Command-V."
 
 ## Examples
 
-Checksum (`examples/checksum`) accepts pasted files: the user selects a download and its checksum list in Finder, presses Command-C, switches to Checksum and presses Command-V. Pasting into the Expected field still pastes text.
+Checksum (`examples/checksum`) accepts pasted files: copying files in Finder and pressing Command-V in Checksum adds them to the verification list, while pasting inside the Expected field continues to paste text. Comments at `Ui.paste_files` note how the handler shares one function with `Ui.drop_zone` and why focused text fields keep Edit > Paste.
 
-The new code is one element that takes the function the drop zone and the file button already use. Its comment tells a reader why the same window can paste text into a field and files into the list, and which of the two wins when the field has the focus.
+## Decisions
+
+- **Handle `paste(_:)` and `validateMenuItem(_:)` on `HostWindow` alongside `EditCommand(Paste)`**: Placing paste handling on `ContentView` with `NSUserInterfaceValidations` is skipped whenever `firstResponder === window` and shadowed by `menus/07`'s `HostWindow.validateMenuItem(_:)`. Keeping both on `HostWindow` guarantees Edit > Paste works regardless of initial focus and establishes clear precedence: focused text controls first, then `ui-paste-files` when the pasteboard carries file URLs, then `EditCommand(Paste)` for non-file pasteboard payloads.
+
+## Acceptance Criteria
+
+- [ ] `Ui.paste_files` and `Ui.PasteFilesProps` in `platform/Ui.roc` emit `ui-paste-files` with a `Paste` files listener.
+- [ ] `host/elements/PasteFilesKind.swift` and `HostWindow` (`host/window/WindowHost.swift`) implement unified `validateMenuItem(_:)` and `paste(_:)` (working when `firstResponder === window` and coexisting cleanly with `menus/07` `EditCommand(Paste)`), yielding to focused text controls, giving `ui-paste-files` precedence on file URLs and `EditCommand(Paste)` on non-file payloads, selecting the last mounted `ui-paste-files` node in tree order (sheet over window), filtering via `fileEntry`, and enforcing `Grants.files` once `security/02` lands.
+- [ ] `host/interfaces.json` and `host/PROVENANCE.md` record `NSPasteboard` and `NSPasteboardURLReadingFileURLsOnlyKey` if not already added by desktop pasteboard plans.
+- [ ] `host/tests/PasteFilesKindTests.swift`, `(paste-files …)` specs in `tests/apps/files` (including text-focus refusal, missing-handler refusal, and sheet override) and `examples/checksum` pass; `blueprint run check` and `blueprint run docs` pass.
 
 ## References
 
-- roc-signals `design.md`, "Files": `on_files : [Change, Drop, Paste]`, present at 0.8.0-rc2.
-- Windows: `platform/Clipboard.roc` (`Format` includes `FileList`; no file read).
+- roc-signals `design.md`, "Files": `on_files : [Change, Drop, Paste]`.
+- Windows precedent: `platform/Clipboard.roc` (`Format` includes `FileList`; no file read).
 - https://developer.apple.com/documentation/appkit/nspasteboard/readobjects(forclasses:options:)
 - https://developer.apple.com/documentation/appkit/nspasteboard/readingoptionkey
 - https://developer.apple.com/documentation/appkit/nsuserinterfacevalidations

@@ -27,7 +27,7 @@ The symbols join as the code that needs them lands, never ahead of it, so that t
 | For | Symbols | Examples, with the declaration's file under `stdlib/public/Concurrency` |
 |---|---|---|
 | Run-time isolation checks (Swift 6 mode) | 6 | `swift_task_isCurrentExecutor`, `swift_task_reportUnexpectedExecutor` (`Actor.cpp`, declared in `include/swift/Runtime/Concurrency.h`); `MainActor.shared`, `MainActor`'s metadata accessor and its `Actor` witness table (`MainActor.swift`); the dispatch thunk of `Actor.unownedExecutor` (`Actor.swift`) |
-| `MainActor.assumeIsolated` | 1 more | `swift_task_getMainExecutor` |
+| `MainActor.assumeIsolated` | 1 more | `swift_task_getMainExecutor` (`include/swift/Runtime/Concurrency.h`) |
 | Tasks and `await` | about 20 | `swift_task_create`, `swift_task_switch`, `swift_task_alloc`, `swift_task_dealloc`; `Task.cancel()`, `Task.isCancelled`, `Task.value`, `Task.checkCancellation()`, `Task.yield()`, `TaskPriority` (`Task.swift`, `TaskCancellation.swift`); `withTaskCancellationHandler` |
 | `Task.sleep` on a clock | about 14 | `ContinuousClock`, its `Instant` and their conformances (`ContinuousClock.swift`); the `Clock` protocol's thunks (`Clock.swift`) |
 | A checked continuation, for the spec driver's wait | 3 | `withCheckedContinuation` and its async function pointer, `CheckedContinuation.resume(returning:)` (`CheckedContinuation.swift`) |
@@ -35,25 +35,35 @@ The symbols join as the code that needs them lands, never ahead of it, so that t
 | `Mutex` and `Atomic`, for state a callback thread and the main thread share | 3 | their nominal type descriptors and `_Cell`'s (`stdlib/public/Synchronization`) |
 | `libswiftCore`, alongside | about 13 | `protocol descriptor for Swift.Error`, `type metadata for Swift.Never` and `()`, `swift_unownedRetain` and its pair, `_typeName(_:qualified:)` |
 
-That is about 60 symbols in the two new libraries and about 13 more in `libswiftCore`, counted on `arm64`. The six of the run-time checks were the same six on `x86_64`; I did not compile the rest for Intel. Every one is a declaration in swiftlang/swift, which the provenance rules admit, so none of this is blocked on evidence.
+That is about 60 symbols in the two new libraries and about 13 more in `libswiftCore`, counted on `arm64`. The six of the run-time checks were the same six on `x86_64`; I did not compile the rest for Intel. Every one is a declaration in `swiftlang/swift`, which the provenance rules admit, so none of this is blocked on evidence. Any symbol exported for only one architecture on macOS 15 carries `"only": ["arm64-macos"]` or `"only": ["x86_64-macos"]` after checking both `arm64mac` and `x64mac` builds in the audit.
 
-This issue itself adds the two libraries, the seven symbols of the first two rows, the three of `Mutex` and `Atomic`, and the two `libswiftCore` symbols `assumeIsolated` reports a failure with (`protocol descriptor for Swift.Error` and `_typeName(_:qualified:)`). That is what "Adopt Swift 6 mode and the main actor as the page's threading model" links. Each later issue adds its own rows in its own pull request: tasks and clocks in "Replace the hand-placed main-queue hops with main-actor tasks", the continuation in "Have the spec driver wait for the host to settle, not for a fixed time", and the stream in "Run an HTTP request as one task over a stream of transport events".
+This issue itself adds the two libraries and the 12 symbols needed by "Adopt Swift 6 mode and the main actor as the page's threading model":
 
-`Mutex` has one limit the standing rules state: it is an unfair lock, so the Swift below a worker's Roc frames never holds one across the call into Roc (rule 13).
+- `libswift_Concurrency` (7): `swift_task_isCurrentExecutor`, `swift_task_reportUnexpectedExecutor`, `swift_task_getMainExecutor`, `MainActor.shared`, `MainActor` metadata accessor, `MainActor : Actor` conformance/witness table, and `Actor.unownedExecutor` dispatch thunk.
+- `libswiftSynchronization` (3): nominal type descriptors for `Mutex`, `Atomic`, and `_Cell`.
+- `libswiftCore` (2): `protocol descriptor for Swift.Error` and `_typeName(_:qualified:)`, which `MainActor.assumeIsolated` uses when reporting an unexpected executor.
+
+Each later issue adds its own rows in its own pull request: tasks and clocks in "Replace the hand-placed main-queue hops with main-actor tasks" and "Move each service's state into its handler, and make a request one task", the continuation in "Have the spec driver wait for the host to settle, not for a fixed time", and the stream in "Run an HTTP request as one task over a stream of transport events".
+
+### Failure rules and thread safety
+
+`LinkInputs.check` refuses any catalog entry with a missing `install_name`, missing or empty `evidence`, or duplicate symbol name across libraries. `scripts/build.roc` fails the build with one sentence naming the target and missing symbol if `libhost.a` references an uncatalogued symbol or an `only` entry mismatches its target.
+
+`Mutex` compiles to an unfair lock (`os_unfair_lock`), so Swift frames beneath Roc on a worker coroutine must never hold a `Mutex` across a call into Roc (rule 13, enforced by `Build.park_check` over `_os_unfair_lock_lock`). On an audio render thread, callers must use `withLockIfAvailable` rather than blocking `withLock`.
 
 ## Modelling
 
 Quint: no state machine; the catalog is data.
 
-roc-star: `scripts/link_inputs.roc` and `scripts/src/LinkInputs.roc` do not change, since a library with a new install name is a row like any other. If the `tests/star/scripts` suite from "Check pure Roc with roc-star correctness and performance suites" has a target for the stub writer by then, a library whose path has an underscore after `libswift` joins its examples.
+roc-star: `scripts/link_inputs.roc` and `scripts/src/LinkInputs.roc` do not change, since a library with a new install name is a row like any other. When `tests/star/scripts/correctness.roc` (from "Check pure Roc with roc-star correctness and performance suites") covers the stub writer, include install names with an underscore after `libswift` (such as `/usr/lib/swift/libswift_Concurrency.dylib`) and check that generated TAPI stubs contain both `arm64-macos` and `x86_64-macos` targets, exact symbol lists, and deterministic output across symbol permutations.
 
 ## Tests
 
-The `scripts` stage regenerates the stubs and the `matrix` stage links every example against them. A host with no use of the new symbols must still build to the same `libhost.a`, since the stubs are not an input to it.
+The `scripts` stage regenerates the stubs and checks `LinkInputs` `expect`s, and the `matrix` stage links every example against them. Because `libhost.a` uses no new concurrency symbols yet, building the host before and after this change must produce byte-identical `libhost.a` files (`blueprint run build -- host --reproduce`), proving the stubs are not an input to the host build and unused symbols cause no harm beyond an expected `unused` warning until the Swift 6 PR links them.
 
 ## Documentation
 
-- `host/PROVENANCE.md`, "Where the catalog's facts come from": the rule about the `Swift` module name.
+- `host/PROVENANCE.md`, "Where the catalog's facts come from": the rule about the `Swift` module name vs `stdlib/public/Concurrency` and `stdlib/public/Synchronization` directory evidence.
 - `docs/architecture-build.adoc`, "Linker inputs: no Apple SDK files" (explanation): the two libraries and why the directory of a declaration, not its mangled module, says which exports it.
 - `docs/conventions.adoc`, "Constraints to build with" (reference): which concurrency constructs have their symbols in the catalog, and that a new one is a catalog edit in the pull request that first uses it.
 - No line in the release notes.
@@ -61,6 +71,14 @@ The `scripts` stage regenerates the stubs and the `matrix` stage links every exa
 ## Examples
 
 No home among the nine apps and no fixture: the catalog is data and no app's code changes.
+
+## Acceptance Criteria
+
+- [ ] `host/interfaces.json` adds `/usr/lib/swift/libswift_Concurrency.dylib` (7 symbols) and `/usr/lib/swift/libswiftSynchronization.dylib` (3 symbols), plus the 2 `libswiftCore` symbols (`Swift.Error` protocol descriptor and `_typeName(_:qualified:)`), each with `swiftlang/swift` source file evidence.
+- [ ] `host/PROVENANCE.md` documents the declaration-directory rule distinguishing `libswift_Concurrency` and `libswiftSynchronization` symbols mangled under `Swift` from `libswiftCore`.
+- [ ] `LinkInputs.check` accepts the updated catalog and `scripts/link_inputs.roc` generates valid TAPI `.tbd` stubs for `arm64-macos` and `x86_64-macos`.
+- [ ] `blueprint run build -- host --reproduce` produces byte-identical `libhost.a` archives for both `arm64mac` and `x64mac`, and `blueprint run check` passes (`pins`, `scripts`, `build`, `matrix`, `bundle`).
+- [ ] `docs/architecture-build.adoc` and `docs/conventions.adoc` are updated and `blueprint run docs` builds without broken links or warnings.
 
 ## References
 

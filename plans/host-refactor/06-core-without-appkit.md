@@ -3,33 +3,33 @@ title: Collect the AppKit-free logic in host/core and compile it alone
 area: host-refactor
 kind: refactor
 size: M
-depends_on: ["Move the host's Swift files into directories by concern", "Read the host's ROC_* variables once, into one Settings value", "Unit-test the Swift host in the check gate", "Check host state machines with Quint models in the gate"]
+depends_on: ["Move the host's Swift files into directories by concern", "Read the host's ROC_* variables once, into one Settings value", "Give the host's handle table a kind for each resource", "Unit-test the Swift host in the check gate", "Check host state machines with Quint models in the gate"]
 needs_roc_signals_release: no
-touches: [host/core/ (new), host/app/Model.swift, host/app/Boot.swift, host/window/Keys.swift, host/effects/Files.swift, host/effects/Http.swift, host/driver/Spec.swift, host/workers/Workers.swift, host/tests/, models/handle_table.qnt, scripts/build.roc, scripts/src/Build.roc, docs/architecture.adoc, docs/contributing.adoc, docs/conventions.adoc]
+touches: [host/core/ (new), host/app/Host.swift, host/app/Model.swift, host/app/Boot.swift, host/window/Keys.swift, host/effects/Effects.swift, host/effects/Files.swift, host/effects/Http.swift, host/driver/Spec.swift, host/driver/Simulated.swift, host/workers/Workers.swift, host/tests/, models/handle_table.qnt, scripts/build.roc, scripts/src/Build.roc, docs/architecture.adoc, docs/contributing.adoc, docs/extending.adoc, docs/conventions.adoc]
 ---
 
-A contributor can test the host's decoding and bookkeeping without a window, and the compiler stops that code from reaching AppKit. Today 29 of the host's 34 files import AppKit, and the code that needs none of it is spread among them: the command reader sits with the node tree (`host/Model.swift:7-46`), the key tables with the key monitor (`host/Keys.swift:9-125`), the handle table with the open panel (`host/Files.swift:61-170`). The host also writes little-endian bytes in five ways: `put32`, `put64` and `putStr` (`host/Boot.swift:213-224`), `Bytes` (`host/Files.swift:558`), `Array.append(u32:)` (`host/Http.swift:373`), `Host.appendStr` (`host/Keys.swift:184`) and `encodeStr` (`host/Workers.swift:911`), with the same loop written out again at `host/Host.swift:441`, `host/Effects.swift:23` and `host/Simulated.swift:88`.
+A contributor can test the host's decoding and bookkeeping without a window, and the compiler stops that code from reaching AppKit. Today 29 of the host's 34 files import AppKit, and the code that needs none of it is spread among them: the command reader sits with the node tree (`host/app/Model.swift:7-46`), the key tables with the key monitor (`host/window/Keys.swift:9-125`), the handle table with the open panel (`host/effects/Files.swift:61-170`). The host also writes little-endian bytes in five ways: `put32`, `put64` and `putStr` (`host/app/Boot.swift:213-224`), `Bytes` (`host/effects/Files.swift:558`), `Array.append(u32:)` (`host/effects/Http.swift:373`), `Host.appendStr` (`host/window/Keys.swift:184`) and `encodeStr` (`host/workers/Workers.swift:911`), with the same loop written out again at `host/app/Host.swift:441`, `host/effects/Effects.swift:23` and `host/driver/Simulated.swift:88`.
 
 ## Host work
 
-These move to `host/core/`, one file each under the name of its type, with their code unchanged:
+These move to `host/core/`, one file each under the name of its type, with their code unchanged except for the consolidated `Wire` writer and bounds safety in `Reader`:
 
-- `Reader`, and one `Wire` writer that the five families above become. The bytes written are the same.
-- `Keymap` and the key tables.
-- `Declarations`, the decoder of the boot sections (`host/Boot.swift:10-41`).
-- `HttpRequest` and `HttpFailure`, the request's decoding and the payloads of its answers (`host/Http.swift`, above line 103).
-- `SpecSteps.Line` and the splitting, escaping and unescaping of a step's fields (`host/Spec.swift:20-66`).
-- `HandleTable`, once "Give the host's handle table a kind for each resource" has given a slot a kind and a small protocol in place of the closed `Held` enum (`host/Workers.swift:368`). The table then names neither a file nor a builder and moves as it is. If this issue lands first, the table stays in `host/effects/Files.swift` and that issue moves it. The table is a value its owner holds: the page's, or one worker instance's. It reads nothing from the thread and asks the runtime nothing, so it is the same type when an instance runs on a coroutine; finding the running instance's table is `WorkerContext.current`'s work, outside core.
-- `PrepKey` (`host/Workers.swift:772-780`).
-- `Settings`, already there.
+- `Reader` (`host/core/Reader.swift`), guarding `Reader.raw(_ n: Int)` against overflow (`guard n >= 0, n <= bytes.count - at else { fatal("command stream truncated") }`), using a zero-copy `ArraySlice<UInt8>` (`bytes[at..<(at + n)]`) passed directly to `String(decoding:as:)` in `Reader.str()` instead of allocating an intermediate `[UInt8]` via `raw(_:)`, and one `Wire` writer (`host/core/Wire.swift`: `putU16`, `putU32`, `putU64`, `putI64`, `putStr` with `u32` UTF-8 byte count) that replaces the five ad-hoc writers and three shift loops above with identical wire bytes.
+- `Keymap` and the key tables (`host/core/Keymap.swift`).
+- `Declarations` (`host/core/Declarations.swift`), the decoder of the boot sections (`host/app/Boot.swift:10-41`), rejecting unknown section tags or truncated streams via `fatal`.
+- `HttpRequest` and `HttpFailure` (`host/core/HttpRequest.swift`, `host/core/HttpFailure.swift`), the request's decoding and failure payloads (`host/effects/Http.swift`, above line 103).
+- `SpecSteps.Line` and the splitting, escaping and unescaping of a step's fields (`host/core/SpecSteps.swift`, from `host/driver/Spec.swift:20-66`).
+- `HandleTable` (`host/core/HandleTable.swift`), once "Give the host's handle table a kind for each resource" has given a slot a kind and `HeldResource` in place of the closed `Held` enum (`host/workers/Workers.swift:368`). The table then names neither a file nor a builder and moves as it is.
+- `PrepKey` (`host/core/PrepKey.swift`, from `host/workers/Workers.swift:772-780`).
+- `Settings`, already in `host/core/Settings.swift`.
 
-Code in core imports Foundation, and uses the generated glue for `RocBoxU64`. It stops through `fatal`, which stays in `host/abi/Runtime.swift` because it shows an alert.
+Code in `host/core/` imports `Foundation` and `Synchronization` only (the latter needed for `Mutex<State>` in pure core types once Swift 6 lands), and uses the generated glue for `RocBoxU64`. It stops through `fatal`, which stays whole in `host/abi/Runtime.swift` because it shows an alert; `host/tests/CoreShim.swift` supplies a 10-line test `fatal` and an empty `RocHosted` for the standalone typecheck rather than splitting `fatal` into a separate hook.
 
-The build proves the boundary twice. A pure function in `scripts/src/Build.roc` reads each core file's `import` lines and fails in one sentence on any module but Foundation. Then `swiftc -typecheck` compiles `host/core/*.swift` with `host/RocGlue.swift`, the generated `host/roc_swift_abi.h` as its bridging header and a shim of about ten lines, `host/tests/CoreShim.swift`, that supplies `fatal` and an empty `RocHosted`. A core file that names `Host`, `Node` or any view fails there. So does one that names a function of the Zig runtime, because the typecheck is given the generated header alone and not `host/bridging.h`. Compiling and linking `Reader` and `Keymap` this way with a test `main` took 1.2 seconds, so the step costs the build about that.
+The build proves the boundary twice. A pure function `Build.core_import_check` in `scripts/src/Build.roc` reads each file in `host/core/*.swift`, ignores comments (`//`, `/* ... */`) and string literals, and fails in one sentence naming the file and module on any `import` other than `Foundation` or `Synchronization`. Then `swiftc -typecheck` compiles `host/core/*.swift` with `host/RocGlue.swift`, `host/tests/CoreShim.swift`, and the generated `host/roc_swift_abi.h` alone as its bridging header (never `host/bridging.h` from "Build the Zig worker runtime on zio into libhost.a"). Once M2 adopts Swift 6 (`host-refactor/08`), `scripts/build.roc` passes `-swift-version 6 -warnings-as-errors` to this standalone `host/core/*.swift` `swiftc -typecheck` invocation as well so `host/core/` stays checked under the same strict concurrency and warning rules as the full host. A core file that names `Host`, `Node`, any view, or any `zl_*` Zig runtime symbol fails at compile time. Compiling and linking `Reader` and `Keymap` this way with a test `main` took 1.2 seconds, so the step adds about that to the build.
 
-`PortDeclaration` and the JSON reader in `host/Ports.swift` are pure too and are left where they are: "Take roc-signals engine 0.10.0 and own the platform's services" deletes that file.
+`PortDeclaration` and the JSON reader in `host/effects/Ports.swift` are pure too and are left where they are: "Take roc-signals engine 0.10.0 and own the platform's services" deletes that file.
 
-Three more things stay out, each for a later issue. `Node` holds its `NSView` (`host/Model.swift:60-184`). `Scene.parse` calls `Host.color`, which answers an `NSColor` (`host/Drawing.swift:34-110`). The look grammar in `host/Views.swift` builds `NSColor` and `NSFont` values as it parses.
+Three more things stay out, each for a later issue. `Node` holds its `NSView` (`host/app/Model.swift:60-184`). `Scene.parse` calls `Host.color`, which answers an `NSColor` (`host/drawing/Drawing.swift:34-110`). The look grammar in `host/window/Views.swift` builds `NSColor` and `NSFont` values as it parses.
 
 One Swift module remains. A second module for core would need `-emit-module`, a second archive member list and `public` on everything, and it would change `libhost.a`'s symbols; the typecheck gives the same guarantee for one extra compiler run.
 
@@ -39,7 +39,7 @@ Quint: `HandleTable` is the one state machine among the moved types, and its mod
 
 The other moved types are functions of their input and have no model.
 
-roc-star: `tests/star/scripts/correctness.roc`, from "Check pure Roc with roc-star correctness and performance suites", gains a target for the import check in `scripts/src/Build.roc`; until that issue lands the check has `expect`s only. Over generated source text, the check passes exactly when every `import` line names Foundation, and a comment or a string that contains the word `import` does not trip it. No performance suite.
+roc-star: `tests/star/scripts/correctness.roc`, from "Check pure Roc with roc-star correctness and performance suites", gains a target for the import check in `scripts/src/Build.roc`; until that issue lands the check has `expect`s only. Over generated source text, the check passes exactly when every `import` line names `Foundation` or `Synchronization`, and a comment or a string that contains the word `import` does not trip it. No performance suite.
 
 ## Tests
 
@@ -48,7 +48,8 @@ No spec or dump changes; the wire writer's bytes are covered by every spec that 
 ## Documentation
 
 - `docs/architecture.adoc`, "Host structure" (explanation): rule 5 loses its mark, and "The directories" gains the `host/core/` row with the list above.
-- `docs/contributing.adoc`, "Change the host" (how-to): where pure code goes and what the build's two checks report. "Build the platform" lists the typecheck among the Host step's parts.
+- `docs/extending.adoc`, "Change the host" (how-to): where pure code goes and what the build's two checks report.
+- `docs/contributing.adoc`, "Build the platform" (how-to): lists the core `-typecheck` step among the Host step's parts.
 - `docs/conventions.adoc`, "Where things go" (reference): the line for `host/core/`.
 - No line in the release notes.
 
@@ -56,9 +57,19 @@ No spec or dump changes; the wire writer's bytes are covered by every spec that 
 
 No home among the nine apps and no fixture: no app's code changes.
 
-## Open questions
+## Decisions
 
-- Whether `fatal` should be split so that core owns the sentence and the exit, and the app adds the alert through a hook. I recommend leaving it whole: the shim is ten lines, and a hook would be a second way to fail.
+- **Allow `Synchronization` alongside `Foundation` in `host/core/`**: Admitting `import Synchronization` in `Build.core_import_check` lets pure core types use `Mutex<State>` and `Atomic` without pulling in AppKit or C concurrency wrappers.
+- **Zero-copy `Reader.str()` via `ArraySlice<UInt8>`**: Slicing `bytes[at..<(at + n)]` directly into `String(decoding:as:)` avoids an intermediate `[UInt8]` allocation on every decoded wire string.
+- **Match host compiler flags in standalone core typecheck**: Passing `-swift-version 6 -warnings-as-errors` to `swiftc -typecheck` once M2 enables Swift 6 keeps `host/core/` under the same strict concurrency and deprecation checks as `libhost.a`.
+
+## Acceptance Criteria
+
+- [ ] `Reader`, `Wire`, `Keymap`, `Declarations`, `HttpRequest`, `HttpFailure`, `SpecSteps.Line`, `HandleTable`, `PrepKey`, and `Settings` live in `host/core/` importing `Foundation` and `Synchronization` only, with all five ad-hoc byte writers replaced by `Wire`, `Reader.raw(_:)` guarded against integer overflow, and `Reader.str()` decoding `ArraySlice<UInt8>` (`bytes[at..<(at + n)]`) directly via `String(decoding:as:)` without an intermediate `[UInt8]` copy.
+- [ ] `Build.core_import_check` (with `expect`s and `tests/star/scripts/correctness.roc` property checks) admits only `Foundation` and `Synchronization` while ignoring comments and strings, and `scripts/build.roc` runs `swiftc -typecheck` on `host/core/*.swift` with `host/RocGlue.swift`, `host/roc_swift_abi.h`, and `host/tests/CoreShim.swift` (passing `-swift-version 6 -warnings-as-errors` once M2 enables Swift 6).
+- [ ] `host/tests/HandleTableModelTests.swift`, `ReaderTests.swift`, `WireTests.swift`, `KeymapTests.swift`, and `HttpRequestTests.swift` compile and pass against `host/core/` (including truncated stream, multi-byte UTF-8, and empty-header cases).
+- [ ] `blueprint run check` (including `scripts`, `build`, `host-tests`, `models`, `examples`) and `blueprint run docs` pass with no spec or dump changes.
+- [ ] `docs/architecture.adoc`, `docs/extending.adoc`, `docs/contributing.adoc`, and `docs/conventions.adoc` are updated.
 
 ## References
 

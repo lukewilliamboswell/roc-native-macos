@@ -5,14 +5,14 @@ kind: tooling
 size: S
 depends_on: ["Unit-test the Swift host in the check gate"]
 needs_roc_signals_release: no
-touches: [host/interfaces.json, host/SqliteLibrary.swift (new), host/tests/SqliteLibraryTests.swift (new), host/PROVENANCE.md, scripts/src/LinkInputs.roc, docs/architecture-build.adoc, docs/conventions.adoc]
+touches: [host/interfaces.json, host/observe/SqliteLibrary.swift (new), host/tests/SqliteLibraryTests.swift (new), host/PROVENANCE.md, scripts/src/LinkInputs.roc, docs/architecture-build.adoc, docs/architecture.adoc, docs/conventions.adoc]
 ---
 
 The host links the SQLite that macOS ships, `/usr/lib/libsqlite3.dylib`,
 where the Windows host uses the system's `winsqlite3.dll`. Today the host
 links no database library: `host/interfaces.json` names fifteen libraries
-and none of them is SQLite. This issue adds the library and the fifteen
-functions the recorder calls to the catalog, and a small Swift face over
+and none of them is SQLite. This issue adds the library and the seventeen
+functions the recorder calls to the catalog, and a small Swift wrapper over
 them with two checks. Its
 first caller is "Record ticks and turns to a SQLite capture with
 ROC_HOST_OBSERVE". The platform bundles nothing for it, so the version and
@@ -34,7 +34,7 @@ One library joins `host/interfaces.json`:
 }
 ```
 
-`symbols` holds the fifteen below. The install name's evidence is Apple's
+`symbols` holds the seventeen below. The install name's evidence is Apple's
 public developer documentation, the first class `host/PROVENANCE.md`
 admits, and the page states the path outright. It is in Apple's
 documentation archive and was last updated on 2015-09-16. No Apple
@@ -43,38 +43,40 @@ open-source project publishes this library:
 both answer 404.
 
 Each symbol's evidence is its page in sqlite.org's C interface reference.
-The recorder calls fifteen functions:
+The recorder calls seventeen functions:
 
 | Symbol | Page under `sqlite.org/c3ref/` | The recorder's use |
 |---|---|---|
 | `_sqlite3_libversion` | `libversion.html` | The version written to the capture's `metadata` and named in a failure |
 | `_sqlite3_threadsafe` | `threadsafe.html` | The check that the build has mutexes |
-| `_sqlite3_open_v2` | `open.html` | Open the capture, creating it |
+| `_sqlite3_open_v2` | `open.html` | Open the capture, creating or opening an exclusively created file |
 | `_sqlite3_close_v2` | `close.html` | Close it at exit |
 | `_sqlite3_exec` | `exec.html` | The schema, the pragmas, `BEGIN` and `COMMIT` |
 | `_sqlite3_errmsg` | `errcode.html` | SQLite's own message in a failure sentence |
+| `_sqlite3_extended_errcode` | `errcode.html` | Distinguish `SQLITE_FULL`, `SQLITE_BUSY`, and `SQLITE_IOERR` without parsing strings |
 | `_sqlite3_prepare_v2` | `prepare.html` | One insert a table, prepared once |
-| `_sqlite3_step` | `step.html` | Run an insert, read a pragma's answer |
+| `_sqlite3_step` | `step.html` | Run an insert, read a pragma or summary answer |
 | `_sqlite3_reset` | `reset.html` | Reuse an insert for the next row |
 | `_sqlite3_finalize` | `finalize.html` | Release a statement |
 | `_sqlite3_bind_int64` | `bind_blob.html` | Integer columns |
 | `_sqlite3_bind_text` | `bind_blob.html` | Text columns |
 | `_sqlite3_bind_null` | `bind_blob.html` | An absent value |
+| `_sqlite3_column_type` | `column_blob.html` | Distinguish SQL `NULL` from `0` or empty text in summary queries |
 | `_sqlite3_column_int64` | `column_blob.html` | Read an integer answer |
-| `_sqlite3_column_text` | `column_blob.html` | Read a pragma's text answer |
+| `_sqlite3_column_text` | `column_blob.html` | Read a pragma's or summary query's text answer |
 
 "Query SQLite databases from a worker job with `Sqlite`" adds its own
-thirty-two functions to the same entry. Twelve of them are in the table
+thirty-two functions to the same entry. Fourteen of them are in the table
 above, so the entry holds thirty-five once both have landed. Whichever
 issue lands first creates the entry, with the install name and the
 evidence above.
 
 ### How Swift sees it and how it is linked
 
-`host/SqliteLibrary.swift` writes `import SQLite3`, the SDK's module on
+`host/observe/SqliteLibrary.swift` writes `import SQLite3`, the SDK's module on
 the pinned Xcode. That is how the host sees every other C library today:
 `import Foundation` brings libSystem's declarations, and
-`host/Files.swift:24` imports `CommonCrypto`. The rule about SDK material
+`host/effects/Files.swift` imports `CommonCrypto`. The rule about SDK material
 covers what is redistributed as a linker input, and what the compiler
 reads is outside it. The linker input here is the stub generated from the
 catalog entry above, whose facts come from Apple's page and sqlite.org.
@@ -104,15 +106,21 @@ neither. The threading mode of a
 connection is a flag to `sqlite3_open_v2`. Every other setting the
 recorder makes is a pragma.
 
-### `host/SqliteLibrary.swift`
+### `host/observe/SqliteLibrary.swift`
 
-A thin face over the C functions, in the raw-pointer style the recorder
-is written in, and the one file of the host that imports `SQLite3` until
+A thin wrapper over the C functions, in the raw-pointer style the recorder
+uses, and the one file of the host that imports `SQLite3` until
 the worker module's joins it. It opens a connection with flags the caller gives, runs
 text with `sqlite3_exec`, prepares a statement, binds the three kinds of
-value, steps, resets, reads an integer or a text column, and closes. Every
-failure comes back as one sentence that carries SQLite's own message from
-`sqlite3_errmsg`.
+value (always passing `SQLITE_TRANSIENT` for text so SQLite copies Swift UTF-8
+buffers before returning), steps, resets, checks `sqlite3_column_type` to
+distinguish SQL `NULL` from `0` or empty text, reads an integer or text
+column, reads `sqlite3_extended_errcode`, and closes via `sqlite3_close_v2`
+after finalizing every prepared statement. Every failure comes back as one
+sentence carrying SQLite's own message from `sqlite3_errmsg` and its extended
+result code. Connections are single-owner values (non-`Sendable`, opened
+with `SQLITE_OPEN_NOMUTEX` for the `roc-observe` writer thread or
+`SQLITE_OPEN_FULLMUTEX` if shared sequentially across executors).
 
 It makes two checks, because the host cannot choose the build:
 
@@ -200,15 +208,18 @@ An `expect` in `scripts/src/LinkInputs.roc`, beside the one for `libobjc`
 install name and its sorted symbols.
 
 `host/tests/SqliteLibraryTests.swift` runs in the host's test program.
-That program is linked by `swiftc` against the Xcode SDK, where
-`-lsqlite3` finds the same system library an app loads. The tests print
+That program is linked by `swiftc` against the Xcode SDK, where `-lsqlite3`
+finds the system's `/usr/lib/libsqlite3.dylib` (never shipped as a platform
+linker input). The tests print
 `sqlite3_libversion()` and `sqlite3_threadsafe()` to the gate's log, so
 the floor's answers are on record for `macos-15` and `macos-15-intel`.
 They make both checks. They open a capture in a temporary directory, write
-20,000 rows through one prepared insert with each of the three binds, and
-read them back through a second connection while the first is still open.
-They open a path in a directory that does not exist and compare the
-sentence. They assert that no statement text in `SqliteLibrary` holds a
+20,000 rows through one prepared insert with each of the three binds
+(including empty strings, non-ASCII UTF-8, and `NULL`), and
+read them back through a second connection while the first is still open,
+verifying `sqlite3_column_type` returns `SQLITE_NULL` for `NULL` rather
+than `0`. They open a path in a directory that does not exist and compare the
+sentence and extended error code. They assert that no statement text in `SqliteLibrary` holds a
 double quote.
 
 The build's audit already fails on a SQLite symbol `libhost.a` references
@@ -219,6 +230,7 @@ load command names a missing library does not start.
 
 ## Documentation
 
+- `docs/architecture.adoc`, "Host structure", "The directories" (explanation), and `docs/conventions.adoc`, "Where things go" (reference): add `host/observe/` for the observatory's host files (`SqliteLibrary.swift` first).
 - `docs/architecture-build.adoc`, "Linker inputs: no Apple SDK files"
   (explanation): SQLite joins the sentence that lists what an app's
   binary loads. A new paragraph says that a `usr/lib` stub is linked when
@@ -242,23 +254,19 @@ None. No app changes, and the first thing an author sees of this library
 is a capture, which "Record ticks and turns to a SQLite capture with
 ROC_HOST_OBSERVE" shows with Contacts (`examples/contacts`).
 
-## Open questions
+## Decisions
 
-- Is a page in Apple's documentation archive, last updated in 2015, enough
-  evidence for the install name? Recommendation: yes. It is Apple's public
-  developer documentation and it names the path outright. The probe in
-  `spike-sqlite/` agrees with it on macOS 26.3.1, and is offered as a
-  check on the evidence and never as evidence, since installed software
-  supplies nothing to the catalog.
-- Should the host load the library on demand, as Windows does? The
-  Windows host calls `LoadLibrary` the first time SQLite is wanted and
-  looks each function up by name, so an app that never records loads
-  nothing and a missing function is a sentence. Here that is `dlopen` and
-  `dlsym`, with no catalog entry for SQLite at all. Recommendation: no.
-  The catalog's review is what this platform has for every other system
-  function, a stub costs an app one load command for a library the system
-  already holds, and calls through looked-up pointers are harder to read
-  in Swift than declared functions.
+- **Catalog evidence for the install name**: Apple's public documentation archive ("Mac Technology Overview: Core Services Layer", updated 2015-09-16) names `/usr/lib/libsqlite3.dylib` outright, and `sqlite.org/c3ref/` documents every C function. The probe in `spike-sqlite/` on macOS 26.3.1 confirms the path at runtime and serves only as a runtime check, never as catalog evidence.
+- **Static catalog stub over `dlopen`/`dlsym`**: `libsqlite3` joins `host/interfaces.json` with a generated stub rather than loading dynamically with `dlopen` and `dlsym` as Windows does for `winsqlite3.dll`. The catalog keeps every system dependency under one reviewable manifest, adds only one load command for a library already present on macOS, and avoids dynamic function-pointer dispatch in Swift.
+
+## Acceptance Criteria
+
+- [ ] `host/interfaces.json` contains a `libsqlite3` entry (`path`: `usr/lib/libsqlite3.tbd`, `install_name`: `/usr/lib/libsqlite3.dylib`) with public `sqlite.org/c3ref/` and Apple documentation evidence for all 17 symbols (`_sqlite3_libversion`, `_sqlite3_threadsafe`, `_sqlite3_open_v2`, `_sqlite3_close_v2`, `_sqlite3_exec`, `_sqlite3_errmsg`, `_sqlite3_extended_errcode`, `_sqlite3_prepare_v2`, `_sqlite3_step`, `_sqlite3_reset`, `_sqlite3_finalize`, `_sqlite3_bind_int64`, `_sqlite3_bind_text`, `_sqlite3_bind_null`, `_sqlite3_column_type`, `_sqlite3_column_int64`, `_sqlite3_column_text`), derived from zero Apple SDK files.
+- [ ] `scripts/src/LinkInputs.roc` `expect` tests verify generated `libsqlite3.tbd` stub formatting, install name, and sorted symbol exports.
+- [ ] `host/observe/SqliteLibrary.swift` wraps open, close, exec, prepare, step, reset, finalize, bind (`int64`, `text` with `SQLITE_TRANSIENT`, `null`), column access (`type`, `int64`, `text`), `threadsafe()`, `WAL` verification, extended error codes, and single-sentence error formatting, with zero double quotes in any SQL string.
+- [ ] `host/tests/SqliteLibraryTests.swift` passes under `blueprint run check -- host-tests`, exercising 20,000-row inserts, concurrent WAL reads, `NULL` vs `0` via `sqlite3_column_type`, nonexistent-directory failure sentences, and the no-double-quote check on both `macos-15` and `macos-15-intel`.
+- [ ] `blueprint run build -- host --reproduce` passes for `arm64mac` and `x64mac`, and the symbol audit passes with zero uncataloged symbols.
+- [ ] `docs/architecture-build.adoc`, `docs/architecture.adoc`, `docs/conventions.adoc`, and `host/PROVENANCE.md` are updated, and `blueprint run check` and `blueprint run docs` pass.
 
 ## References
 
@@ -266,10 +274,10 @@ ROC_HOST_OBSERVE" shows with Contacts (`examples/contacts`).
   2015-09-16):
   https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/OSX_Technology_Overview/CoreServicesLayer/CoreServicesLayer.html
 - https://www.sqlite.org/c3ref/funclist.html, and under it
-  `libversion.html`, `open.html`, `bind_blob.html`
+  `libversion.html`, `open.html`, `bind_blob.html`, `column_blob.html`, `errcode.html`
 - https://www.sqlite.org/c3ref/c_open_autoproxy.html (the open flags'
   values), https://www.sqlite.org/rescode.html (`SQLITE_OK`, `SQLITE_ROW`,
-  `SQLITE_DONE`)
+  `SQLITE_DONE`, `SQLITE_FULL`, `SQLITE_BUSY`, `SQLITE_IOERR`)
 - https://www.sqlite.org/threadsafe.html (the three threading modes, the
   per-connection flags, `sqlite3_threadsafe`)
 - https://www.sqlite.org/formatchng.html (the file format's
@@ -281,9 +289,9 @@ ROC_HOST_OBSERVE" shows with Contacts (`examples/contacts`).
   `checkpoint_fullfsync`)
 - https://github.com/yapstudios/YapDatabase/wiki/SQLite-version-(bundled-with-OS),
   a community table of the SQLite each macOS bundles, to 13.2
-- `host/PROVENANCE.md`, `host/interfaces.json`, `host/Files.swift:24`,
-  `scripts/src/Build.roc:101-118`, `scripts/src/LinkInputs.roc:453`,
-  `docs/architecture.adoc:1325-1402` in roc-native-macos
+- `host/PROVENANCE.md`, `host/interfaces.json`, `host/effects/Files.swift`,
+  `scripts/src/Build.roc` (`swiftc_args`), `scripts/src/LinkInputs.roc` (`tbd` `expect`s),
+  `docs/architecture-build.adoc` ("Linker inputs: no Apple SDK files") in roc-native-macos
 - roc-lang/roc `src/cli/linker.zig:696-722` (what Roc's macOS link names)
 - Windows precedent: `host/src/observe/sqlite.rs:111-170` in
   roc-native-windows, which declares the functions it calls and loads

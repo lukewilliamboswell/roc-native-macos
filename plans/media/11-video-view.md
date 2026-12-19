@@ -3,12 +3,12 @@ title: Play local video in a view with AVPlayerLayer
 area: media
 kind: feature
 size: L
-depends_on: ["Take roc-signals engine 0.10.0 and own the platform's services", "Move about, gallery, player and visualizer to tests/apps as fixtures", Check host state machines with Quint models in the gate, Validate logs of real host runs against the Quint models, Check pure Roc with roc-star correctness and performance suites]
+depends_on: ["Take roc-signals engine 0.10.0 and own the platform's services", "Move about, gallery, player and visualizer to tests/apps as fixtures", "Give each element kind one file for its view, attributes and events", Check host state machines with Quint models in the gate, Validate logs of real host runs against the Quint models, Check pure Roc with roc-star correctness and performance suites]
 needs_roc_signals_release: no
-touches: [platform/Video.roc, platform/main.roc, host/Video.swift, host/VideoScript.swift, host/Views.swift, host/Dump.swift, host/Spec.swift, host/interfaces.json, host/tests/, models/video_view.qnt, tests/star/video/, cli/Spec.roc, scripts/src/Spec.roc, docs/ui.adoc, docs/media.adoc, docs/architecture-media.adoc, docs/architecture-build.adoc, docs/specs.adoc, docs/tool.adoc, docs/wire-numbers.adoc, docs/releasing.adoc, tests/apps/video]
+touches: [platform/Video.roc, platform/main.roc, host/elements/VideoKind.swift (new), host/elements/ElementRegistry.swift, host/effects/Video.swift (new), host/driver/VideoScript.swift (new), host/driver/Spec.swift, host/app/Host.swift, host/interfaces.json, host/tests/VideoViewModelTests.swift (new), models/video_view.qnt, tests/star/video/, cli/Spec.roc, scripts/src/Spec.roc, docs/ui.adoc, docs/media.adoc, docs/architecture-media.adoc, docs/architecture-build.adoc, docs/specs.adoc, docs/tool.adoc, docs/wire-numbers.adoc, docs/releasing.adoc, docs/search-config.tsv, docs/releases/, tests/apps/video, scripts/]
 ---
 
-An app can show a clip it ships, or one the user picked, with its own play, seek and volume controls around it. Today the platform has no video at all: the host imports AVFAudio for the audio session and nothing of AVFoundation's player (`host/Audio.swift:6`, `host/AudioAnalysis.swift:6`), and no element shows moving pictures. Windows has `Video.view`, decoded by Media Foundation and stepped through in specs.
+An app can show a clip it ships, or one the user picked, with its own play, seek and volume controls around it. Today the platform has no video at all: the host imports AVFAudio for the audio session (`host/audio/Audio.swift`) and nothing of AVFoundation's player, and no element shows moving pictures. Windows has `Video.view`, decoded by Media Foundation and stepped through in specs.
 
 ## Proposed API
 
@@ -49,8 +49,9 @@ Video := [].{
 		natural_height : U32,
 	}
 
-	## `label` names the view to VoiceOver. `volume` is held to 0 to 1 and
-	## `playback_rate` to 0.25 to 4, with the pitch kept.
+	## `label` names the view to VoiceOver. `volume` is clamped to 0 to 1
+	## and `playback_rate` to 0.25 to 4, with pitch kept. Non-finite floats
+	## keep 1.0.
 	ViewProps(ctx) := {
 		label : Str,
 		source : Signal(ctx, Source),
@@ -80,87 +81,85 @@ Video.view({
 })
 ```
 
-This is Windows' module (`platform/Video.roc` there) with four changes. There is no `Grants.video` and no `NotGranted`: playing an asset or a file the user handed over reaches nothing a reviewer needs to be told about, the reasoning by which audio playback takes no grant. `description` is `label : Str`, and the size props are `Ui.Length`, as every macOS builder has them. `on_status` is `[Ignored, Handled(…)]`, the spelling `Ui.surface` uses. The errors lose `Unavailable`, since AVFoundation is always present, and gain `NotWholeFile`: `AVURLAsset` plays a file by URL and has no simple way to play a byte range, where Windows reads the granted range through a stream. `Audio.Load` refuses a slice for the same reason (`host/Audio.swift:125-128`).
+This matches Windows' module (`platform/Video.roc` in `roc-native-windows`) with four adjustments: there is no `Grants.video` (reading an already-held `File` or packaged asset needs no extra permission or TCC consent, unlike hardware audio output), `description` is `label : Str`, sizes use `Ui.Length`, `on_status` uses `[Ignored, Handled(…)]`, and `Error` replaces `Unavailable` with `NotWholeFile` because `AVURLAsset` plays whole files by URL.
 
 ## Host work
 
-*The view.* `ui-video` is an `NSView` whose layer hosts an `AVPlayerLayer`, with one `AVPlayer` and one `AVPlayerItem` over an `AVURLAsset`. The layer is in the view's layer tree, so layout, clipping and `Ui.overlay` work as for any view, and controls can sit over the picture. AVFoundation decodes in hardware where the Mac can, and the window server composites the frames; the app's process never touches pixels. `fit` is the layer's `videoGravity`.
+*The view.* `ui-video` (`host/elements/VideoKind.swift`, registered in `ElementRegistry`) is an `NSView` whose layer hosts an `AVPlayerLayer` backed by one `AVPlayer` and `AVPlayerItem` over an `AVURLAsset`. `VideoKind` implements `ElementKind`'s `make`, `set`, `detach`, `isPaintOnly(_:)`, `dump`, `locators` (`["video"]`), and `matches` (matching by `label`), so `Dump.swift` and `Spec.swift` contain no `ui-video` or view-class switch (`expect-video` and `expect-probe` locate the view via `ElementKind.matches(locator: "video", ...)`). Because `AVPlayerLayer` sits in the view's layer tree, layout, clipping, and `Ui.overlay` work naturally and hardware decoding + window-server compositing touch no pixels in the app process. `fit` maps to `videoGravity` (`resizeAspect`, `resizeAspectFill`, `resize`).
 
-*Controls.* The signal props are attributes on the element: `video-play`, `video-volume`, `video-muted`, `video-rate`, `video-fit` and `video-seek` (`SEQUENCE,MS`, `SEQUENCE,+` or `SEQUENCE,-`), the words Windows uses (`platform/Video.roc:111-125` there). A seek is exact (zero tolerance both sides); while one is in flight only the newest later request is kept. A step is `AVPlayerItem.step(byCount:)`. After `Ended`, a seek starts playback again if `playback` is `Playing`.
+*Controls and seek bounds.* Signal props lower to attributes `video-play`, `video-volume`, `video-muted`, `video-rate`, `video-fit`, and `video-seek` (`SEQUENCE,MS`, `SEQUENCE,+`, or `SEQUENCE,-`). Pure Roc clamps `volume` to `0.0...1.0` and `playback_rate` to `0.25...4.0` (replacing `NaN`/`Inf` with `1.0`), and the host re-clamps defensively. Seeks use zero tolerance (`kCMTimeZero`) clamped to `0...duration_ms` (if `duration` is still `indefinite` while `Loading`, coalesce and apply once `Ready`). While one seek is in flight, only the newest later `SeekRequest` waits; stale completion handlers mismatched on `(sourceGeneration, activeSeekSequence)` are discarded. `Step` calls `AVPlayerItem.step(byCount:)` only when `Ready`, `Paused`, or `Ended` and clamped at `0` / `duration_ms`. After `Ended`, a backward `SeekMs` restarts playback if `playback == Playing`.
 
-*The source.* An asset is found by the asset lookup (`Assets.lookup`, `host/Assets.swift:52`), reporting a missing one as `Failed(Unreadable)` as `Audio.LoadAsset` reports and never stopping the app. A file reaches the host in a service command (`SERVICE_CMD`) bound to the view, with the file's token in the command's handle list, as Windows' `bind_source` does (`platform/Video.roc:139-154` there); the host resolves the token on the main thread and keeps its own copy of the `FileEntry` while the clip is loaded.
+*The source.* Assets resolve via `Assets.lookup` (`host/elements/Assets.swift`), reporting missing files as `Failed(Unreadable)` without crashing. `FileSource` binds via a `SERVICE_CMD` (`347` in `docs/wire-numbers.adoc`, `.free` `Authority` in `ServiceTable`) carrying the file handle token; the host resolves the token on `@MainActor`, rejects slices (`start != 0 || len != entry.size`) with `Failed(NotWholeFile)`, and retains its own `FileEntry` copy until the source clears or unmounts.
 
-*Status.* A periodic time observer on the main queue every 100 ms, the item's status, and the end and failure notifications feed one `video-status` event with a text payload, `STATE,POSITION,DURATION,WIDTH,HEIGHT`, sent through `Host.send`: one turn each, never inside a batch, and never after the view has gone. AVFoundation posts its notifications on its own threads, so each handler only hops to the main thread. Errors map from `AVError`: an unrecognised container or missing decoder is `UnsupportedFormat`, protected content is `Protected`, anything else after the clip opened is `DecodeFailed`.
+*Status, errors, and teardown.* A periodic time observer on `DispatchQueue.main` (100 ms interval via `AVPlayer.addPeriodicTimeObserver`), KVO on `AVPlayerItem.status` (`AVPlayerItem.observe(\.status)`), and `NotificationCenter.default.addObserver(forName:object:queue:nil, using:)` for `AVPlayerItemDidPlayToEndTimeNotification` / `AVPlayerItemFailedToPlayToEndTimeNotification` emit `video-status` (`STATE,POSITION,DURATION,WIDTH,HEIGHT`) through `Host.send` / `TurnQueue` on `@MainActor`, never inside a batch. All three observer registrations must capture `[weak view]` (never strong `self`/`view`) to avoid retain cycles. Because KVO and `NotificationCenter` observers registered with `queue: nil` fire on background AVFoundation threads, each callback must extract plain `Sendable` values (status raw value, mapped `Error` / `NSError` domain and code, clamped duration/position in ms, upright `natural_width`/`natural_height`, and `sourceGeneration`) inside the callback before hopping to `@MainActor` via `MainActorHop.post` (never spawning raw `Task {` outside the allowed wrappers and never passing `AVPlayerItem`, `Notification`, or `AVPlayer` across actor boundaries). On `@MainActor`, handlers verify mounted state and `sourceGeneration` before emitting status. `CMTimeGetSeconds` guards `.isNumeric` and non-negative values (`0` fallback); `natural_width`/`natural_height` read `presentationSize` (clamped `>= 0`). `AVError` maps `.contentIsProtected` / `.contentNotAuthorized` / `.applicationIsNotAuthorized` -> `Protected`, `.fileFormatNotRecognized` / `.invalidSourceMedia` / `.decoderNotFound` -> `UnsupportedFormat`, `.fileIsDirectory` / `.noSuchFile` -> `Unreadable`, and other playback errors -> `DecodeFailed`. Store every observer token (`timeObserver` paired with the exact `AVPlayer` that created it, KVO `NSKeyValueObservation` tokens, and `NotificationCenter` `NSObjectProtocol` tokens) on `@MainActor`. On `NoVideo`, source replacement, `ElementKind.detach()`, or `Host.teardown()`, perform all cleanup in explicit `@MainActor` `detach()`/`teardown()` (never in `deinit`, which is `nonisolated` in Swift 6 on macOS 15.0): pause `AVPlayer`, call `removeTimeObserver` on the exact `AVPlayer` if non-nil, invalidate all KVO observations and remove all `NotificationCenter` tokens, call `replaceCurrentItem(with: nil)`, clear `playerLayer.player = nil`, and drop `FileEntry`.
 
-*Formats.* What AVFoundation plays: MP4, MOV and M4V with H.264 or HEVC video and AAC audio are documented and tested. Matroska and WebM don't play.
+*Formats.* MP4, MOV, and M4V (H.264 / HEVC video, AAC audio) are documented and tested; Matroska and WebM fail with `UnsupportedFormat`.
 
-*The catalog.* Two libraries are new in `host/interfaces.json`: AVFoundation (`AVPlayer`, `AVPlayerItem`, `AVPlayerLayer`, `AVURLAsset`, the notification names and the video-gravity constants) and CoreMedia (`CMTimeMakeWithSeconds`, `CMTimeGetSeconds` and the zero-time constant). The host calls the C functions and the Objective-C classes, and avoids the Swift overlays' conveniences on `CMTime`, so that no overlay library has to join, the rule `host/AudioOutput.swift:26-28` already follows for Core Audio. The evidence for each symbol is its page on developer.apple.com, listed under References.
-
-*The bundle.* Nothing: playing a local file needs no `Info.plist` key and no entitlement under the hardened runtime.
+*The catalog.* `AVFoundation` (`/System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation`) joins `host/interfaces.json` with `_OBJC_CLASS_$_AVPlayer`, `_OBJC_CLASS_$_AVPlayerItem`, `_OBJC_CLASS_$_AVPlayerLayer`, `_OBJC_CLASS_$_AVURLAsset`, `_AVPlayerItemDidPlayToEndTimeNotification`, `_AVPlayerItemFailedToPlayToEndTimeNotification`, `_AVPlayerItemFailedToPlayToEndTimeErrorKey`, `_AVLayerVideoGravityResizeAspect`, `_AVLayerVideoGravityResizeAspectFill`, and `_AVLayerVideoGravityResize`. `CoreMedia` (`/System/Library/Frameworks/CoreMedia.framework/Versions/A/CoreMedia`) joins with `_CMTimeMakeWithSeconds`, `_CMTimeGetSeconds`, and `_kCMTimeZero`. The host avoids Swift `CMTime` overlay helpers so `libswiftCoreMedia.dylib` never enters the catalog. Every symbol cites developer.apple.com documentation. No `Info.plist` key or entitlement is needed.
 
 ## Modelling
 
-*Quint.* `models/video_view.qnt` models one view, its player and the callbacks that hop to the main thread. Its state is the view (mounted, gone), the source's generation, the status state (`Idle`, `Loading`, `Ready`, `Playing`, `Paused`, `Ended`, `Failed`), the wanted playback, the seek in flight and the newest seek waiting behind it, the highest seek sequence applied, and the callbacks in transit, each stamped with the generation it came from. The actions carry the host's names: `setSource`, `statusPosted`, `itemReady`, `itemFailed`, `setPlayback`, `requestSeek`, `seekPosted`, `seekCompleted`, `stepFrame`, `timeObserved`, `endPosted`, `playedToEnd`, `deliverStatus` and `unmount`. The invariants:
+*Quint.* `models/video_view.qnt` (`module video_view_rules`, `const` bounds, `step = any { nondet ... }` without `lastAction`, `allInvariants`) models one view, its player, and cross-thread callbacks. State: mounted/gone, `sourceGeneration`, `statusState` (`Idle`, `Loading`, `Ready`, `Playing`, `Paused`, `Ended`, `Failed`), wanted `playback`, `seekInFlight`, newest waiting seek, highest applied seek sequence, and in-flight callbacks stamped with `sourceGeneration`. Actions: `setSource`, `statusPosted`, `itemReady`, `itemFailed`, `setPlayback`, `requestSeek`, `seekPosted`, `seekCompleted`, `stepFrame`, `timeObserved`, `endPosted`, `playedToEnd`, `deliverStatus`, and `unmount`. Invariants:
 
-- no status reaches Roc after `unmount`, and none from a generation older than the current source;
-- at most one seek is in flight, and when it completes the newest waiting one runs and the rest are dropped;
-- a seek sequence is applied at most once, however often the same prop value is synced;
-- a position never exceeds the duration, and `Ended` is left only by a seek or a new source;
-- the player's rate is 0 whenever the status is anything but `Playing`.
+- no status reaches Roc after `unmount`, nor from an older `sourceGeneration`;
+- at most one seek is in flight, and when it completes only the newest waiting seek runs;
+- a seek sequence is applied at most once across repeated attribute syncs;
+- `position_ms <= duration_ms`, and `Ended` transitions only on a seek or new source;
+- player rate is `0` whenever `statusState != Playing`.
 
-Witness runs to keep: a source replaced while the first is loading, three seeks requested during one in flight, `playedToEnd` racing a seek back to the start, and `unmount` with a time observation in transit. `host/tests/VideoViewModelTests.swift` replays the traces the model generates against the real view's state with the simulated clip, restates each witness as a case of the same name, and runs a seeded walk.
+Witnesses: `sourceReplacedWhileLoadingTest`, `threeSeeksDuringInFlightTest`, `playedToEndRacingSeekTest`, and `unmountWithTimeObservationInFlightTest`. `host/tests/VideoViewModelTests.swift` replays traces against the view's state machine with simulated clips, restates all four witnesses, and runs a seeded walk.
 
-AVFoundation calls back on threads of its own, so the model is also validated from real runs, each view as one instance:
+Capture validation (`ROC_HOST_OBSERVE=lossless`):
+1. `@MainActor` records `setSource`, `itemReady`, `itemFailed`, `setPlayback`, `requestSeek`, `seekCompleted`, `stepFrame`, `timeObserved`, `playedToEnd`, `deliverStatus`, and `unmount`. AVFoundation callbacks record `statusPosted`, `seekPosted`, and `endPosted` before hopping.
+2. Those three crossings split into posted and delivered actions (`timeObserved` runs on `DispatchQueue.main`).
+3. `const` bounds cover max callbacks in transit, and `restore` and `matches` are defined.
+4. Under specs, views simulate playback on `@MainActor`; crossings come from `tests/apps/video`'s real-playback spec (`ROC_AV_TIMING=1` via `Settings.current.avTiming`) and a threaded `host/tests/` case.
 
-1. The main thread records `setSource`, `itemReady`, `itemFailed`, `setPlayback`, `requestSeek`, `seekCompleted`, `stepFrame`, `timeObserved`, `playedToEnd`, `deliverStatus` and `unmount`. AVFoundation's threads record `statusPosted`, `seekPosted` and `endPosted`, each before its handler hops. The arguments are the source's generation, a seek's sequence, a position in milliseconds, and a Bool for an item that became ready.
-2. Three crossings are split: the item's status into `statusPosted` and `itemReady` or `itemFailed`, a seek's completion into `seekPosted` and `seekCompleted`, and the end notification into `endPosted` and `playedToEnd`. The time observer is asked for on the main queue, so `timeObserved` is one action. AVFoundation's callback threads may wait under `lossless`; the host has no code on a thread that decodes or draws the picture.
-3. The rules take the most callbacks in transit as a constant, and the model defines `restore` and `matches`.
-4. Under a spec the view makes no player, so the specs of the video fixture, `tests/apps/video`, record main-thread transitions and no crossing. The crossings come from the fixture's real-playback spec, which runs with `ROC_AV_TIMING=1`, and from a threaded case in `host/tests/` that posts the three callbacks from a second queue against the real view's state.
-
-*roc-star.* `tests/star/video/correctness.roc`, over the staged platform: any text decodes as a status and never crashes, with malformed text giving `Idle` at zero; a status the suite writes itself decodes to the same record; a seek request encodes to a word the suite's own parser reads back to the same sequence and target; `volume` and `playback_rate` outside their ranges are written clamped. `tests/star/video/perf.roc` decodes status text with positions of 1 to 19 digits; the cost is declared `Linear` in the text's length.
+*roc-star.* `tests/star/video/correctness.roc`: arbitrary text decodes via pure `parse_status` without crashing (malformed text yields `Idle` at `0`); round-trips encoded status and seek requests; `volume` and `playback_rate` clamp to `[0, 1]` and `[0.25, 4]`, and `NaN`/`Inf` yield `1.0`. `tests/star/video/perf.roc` decodes status text with `1..19`-digit positions with `max_growth: Linear`.
 
 ## Tests
 
-Under a spec the view makes no player. It resolves the source as it would for real, then simulates a clip of 10,000 ms at 1280 × 720, drawn with Core Graphics as a checkerboard with a marker at the position, which is what Windows' runner does (`docs/spec-runner.adoc`, "Step through video playback" there). No sound plays and AVFoundation is never called.
+Under normal specs (`Settings.current.avTiming == false`), `ui-video` creates no `AVPlayer` and touches no hardware: it resolves the source (`Assets.lookup` / `FileEntry` slice check) and simulates a `10,000 ms`, `1280 x 720` clip drawn in Core Graphics as a checkerboard with a position marker.
 
-- The clip runs on the spec's frame clock: `(frame MS)` moves a playing clip on by `MS` times its rate, a paused one stays, and a `Step` moves it 33 ms. Status is delivered after each frame step and each seek.
-- `(expect-video (video "Intro") :state "Playing" :position 500 :duration 10000)` reads the status, and `expect-probe` takes a `(video "label")` locator to find the marker.
-- A dump shows `(video "Intro" :state paused :position 6750 :fit contain :frame …)`.
-
-The specs cover play and pause, a seek, a step each way, the end of the clip, a missing asset, a slice of a file answering `NotWholeFile`, and a source replaced mid-play. They are specs of a new fixture app, `tests/apps/video`: one clip with a play button, a scrubber and step buttons over the picture.
-
-Real decoding is checked apart, under the switch audio/visual sync already has. A spec that starts `(require-av-timing)` passes at once unless `ROC_AV_TIMING=1`. Its next step is `(frame-clock display)`, which the sync specs use to draw at the display's pace, and a video view mounted while that clock is selected makes a real player. The spec plays the packaged clip for a second and expects a position past 500 ms and the clip's natural size. No variable and no step is added for it.
+- `(frame MS)` advances playing clips by `MS * rate` (clamped at `10_000`), leaves paused clips fixed, and `Step` moves `33 ms`, delivering `video-status` after frames/seeks.
+- `(expect-video (video "Intro") :state "Playing" :position 500 :duration 10000)` and `expect-probe` `(video "label")` verify state and marker pixels; dumps show `(video "Intro" :state paused :position 6750 :fit contain :frame …)`.
+- `tests/apps/video` tests play/pause, seek (and out-of-range clamp), step forward/backward, end-of-clip, missing asset (`Unreadable`), file slice (`NotWholeFile`), source replacement mid-play, and unmount cleanup.
+- Real AVFoundation decoding is gated behind `(require-av-timing)` + `(frame-clock display)` when `ROC_AV_TIMING=1` (`Settings.current.avTiming`), playing the packaged test clip for 1 s and asserting position `> 500 ms` and non-zero natural size.
 
 ## Documentation
 
-- `docs/ui.adoc` gains "Video" after "Audio" (reference): the builder and its props, the formats that play, the defaults, the 100 ms status interval, exact seeking, each error, and that a slice of a file doesn't play.
-- `docs/media.adoc` gains "Play a video clip" (how-to): package a clip, show it, and drive play and seek from signals. Its code is the screen of `tests/apps/video`, which the gate runs, and it links to the reference.
-- `docs/architecture-media.adoc` gains a "Video" section after "Audio" (explanation): the layer, the attributes and the status event on the wire, the threads AVFoundation calls back on, and the simulated clip, with a Mermaid state diagram of the view's status from `Idle` to `Ended`. `docs/architecture-build.adoc`, "Linker inputs: no Apple SDK files": AVFoundation and CoreMedia join the list of libraries.
-- `docs/specs.adoc` (reference): `expect-video` under "Expectations", the `(video …)` locator under "Locators", and under "Drawing surfaces and audio" that a video view plays for real while the frame clock is `display`. In `docs/tool.adoc`, the row for `ROC_AV_TIMING` in "Environment variables" names video beside audio.
-- `docs/wire-numbers.adoc`, "Service kinds" (reference): the command that binds a file to a video view.
-- `docs/releasing.adoc` (how-to): a check by hand beside "Audio/visual sync by hand", for picture, colour and lip sync on a real clip.
+- `docs/ui.adoc` gains "Video" (reference): `Video.view`, props, formats, defaults, 100 ms updates, exact seeking, errors, and slice restriction.
+- `docs/media.adoc` gains "Play a video clip" (how-to) quoting `tests/apps/video`.
+- `docs/architecture-media.adoc` gains "Video" (explanation): `AVPlayerLayer`, wire attributes/commands, `[weak view]` observer registration with plain `Sendable` extraction before `MainActorHop.post` hops, explicit `@MainActor` `detach()`/`teardown()` order, simulated clip, and Mermaid state diagram. `docs/architecture-build.adoc`: `AVFoundation` and `CoreMedia` catalog entries.
+- `docs/specs.adoc`: `expect-video`, `(video …)` locator, and `(frame-clock display)` video behaviour. `docs/tool.adoc`: `ROC_AV_TIMING`.
+- `docs/wire-numbers.adoc`: `SERVICE_CMD` `347`. `docs/search-config.tsv`: `Video.view`. `docs/releasing.adoc`: manual clip check.
 - Release notes: "`Video.view` plays a packaged or chosen MP4 or MOV clip, with play, seek, step, rate and volume from signals."
 
 ## Examples
 
-This issue ships with a fixture and no example. None of the nine apps shows video. Music is the nearest, and it is the scaffold `init` writes: every new app would start with a video player in it, and its `cli/Bundle.roc` would carry the clip. The feature's screen is `tests/apps/video`, which ships a short clip of its own.
+Ships with `tests/apps/video` (no example app added; keeping `examples/starter` lean without bundling video clips in `cli/Bundle.roc`).
 
-An author still has code to read. The fixture's screen is small and commented, and the how-to in the manual quotes it: how play and seek are signals, why a seek carries a sequence number, and how the status event feeds a scrubber.
+## Decisions
 
-## Open questions
+- **Generate the fixture clip with an in-repo script**: Generate a deterministic 10-second test pattern + tone clip via a script under `scripts/` so `THIRD_PARTY_LICENSES.md` / SBOM provenance is clear.
+- **No `Grants.video`**: Playing a packaged asset or an already-held `File` handle via `AVPlayerLayer` touches no system capture hardware or cross-app resource, so `SERVICE_CMD` `347` uses `.free` `Authority` in `ServiceTable`.
+- **Defer `Audio.Route` prop and `AVPlayerItemVideoOutput` shader sampling**: Keep video audio on the default output (`audioOutputDeviceUniqueID` as follow-up) and keep zero-copy `AVPlayerLayer` compositing without GPU pixel readback.
+- **Use `AVPlayerLayer` instead of `AVPlayerView` (AVKit)**: App controls live in Roc UI rather than AVKit chrome, leaving PiP and AirPlay out of scope.
+- **Clean up `AVPlayer` and all observer tokens in explicit `@MainActor` `detach()`/`teardown()`, never `deinit`**: Capture `[weak view]` on periodic time, KVO, and `NotificationCenter` observers, extract plain `Sendable` values on background AVFoundation threads before `MainActorHop.post`, and call `removeTimeObserver` on the exact `AVPlayer` plus invalidate KVO/NotificationCenter tokens in `@MainActor` `detach()`/`teardown()`, because `deinit` is `nonisolated` under Swift 6 on macOS 15.0.
 
-- Where does the fixture's clip come from? It needs a licence the SBOM can state. Recommendation: a ten-second test pattern with a tone and a frame counter, encoded once on a Mac by a small script kept under `scripts/`, so the repository holds the recipe and the result.
-- Should video take a grant, as Windows' `Grants.video` does? Recommendation: no, for the reason above. This is the security area's call.
-- Should the clip's sound follow `Audio`'s route? `AVPlayer.audioOutputDeviceUniqueID` takes the same Core Audio UID. Recommendation: add a `route : Signal(ctx, Audio.Route)` prop here if output choice has landed, and as a follow-up if not. Windows plays video sound on the default device whatever the music uses.
-- Should a shader be able to read the video's frames? `AVPlayerItemVideoOutput` hands out pixel buffers a Metal surface could sample. Recommendation: a later issue. It gives up the zero-copy path above and belongs with shader textures.
-- Picture in picture and AirPlay come with `AVPlayerView` (AVKit), which this design doesn't use because its controls aren't the app's. Recommendation: leave them out.
+## Acceptance Criteria
+
+- [ ] `platform/Video.roc` defines `Source`, `Playback`, `Fit`, `Error`, `SeekRequest`, `Status`, `ViewProps`, `view`, pure decoders/clampers, and `SERVICE_CMD` `347` (`.free` `Authority`, recorded in `docs/wire-numbers.adoc`).
+- [ ] `host/elements/VideoKind.swift` (registered in `ElementRegistry`, implementing `ElementKind` `isPaintOnly(_:)`, `dump`, `locators`, and `matches`) and `host/effects/Video.swift` implement `AVPlayerLayer`, exact zero-tolerance clamped seeks, `[weak view]` periodic time / KVO / `NotificationCenter` observers that extract plain `Sendable` values on AVFoundation threads before generation-guarded `MainActorHop.post` hops, explicit `@MainActor` `detach()`/`teardown()` (never `deinit`) calling `removeTimeObserver` on the exact `AVPlayer` and invalidating all KVO/NotificationCenter tokens while dropping `FileEntry`, and `AVFoundation`/`CoreMedia` symbols in `host/interfaces.json`.
+- [ ] `models/video_view.qnt` passes `quint parse`, `quint typecheck`, `quint test` (all 4 witnesses), and `quint run --invariant=allInvariants --mbt`; `host/tests/VideoViewModelTests.swift` and `blueprint run check -- models` pass.
+- [ ] `tests/star/video/{correctness,perf}.roc` and `tests/apps/video` specs (simulated playback without hardware, plus `(require-av-timing)` path under `ROC_AV_TIMING=1`) pass.
+- [ ] `docs/ui.adoc`, `docs/media.adoc`, `docs/architecture-media.adoc`, `docs/architecture-build.adoc`, `docs/specs.adoc`, `docs/tool.adoc`, `docs/wire-numbers.adoc`, `docs/releasing.adoc`, and `docs/search-config.tsv` are updated and pass `blueprint run check` and `blueprint run docs`.
 
 ## References
 
-- Windows precedent: `platform/Video.roc`, `host/src/video/mod.rs`, `host/src/video/native.rs`, `docs/spec-runner.adoc` ("Step through video playback"), `docs/architecture.adoc` ("Images, shaders and playback"), `docs/releases/0.5.0.adoc`, `examples/media-player/logic/Transport.roc` in roc-native-windows.
+- Windows precedent: `platform/Video.roc`, `host/src/video/mod.rs`, `host/src/video/native.rs`, `docs/spec-runner.adoc` ("Step through video playback"), `docs/architecture.adoc` ("Images, shaders and playback"), `docs/releases/0.5.0.adoc`, `examples/media-player/logic/Transport.roc` in `roc-native-windows`.
 - https://developer.apple.com/documentation/avfoundation/avplayer
 - https://developer.apple.com/documentation/avfoundation/avplayerlayer
 - https://developer.apple.com/documentation/avfoundation/avplayeritem/step(bycount:)
 - https://developer.apple.com/documentation/avfoundation/avplayer/addperiodictimeobserver(forinterval:queue:using:)
-- https://developer.apple.com/documentation/avfoundation/avplayer/audiooutputdeviceuniqueid
-- https://developer.apple.com/documentation/avfoundation/avplayeritemvideooutput
+- https://developer.apple.com/documentation/coremedia/cmtime-u58

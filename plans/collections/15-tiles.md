@@ -5,28 +5,32 @@ kind: feature
 size: L
 depends_on: ["Separate a list's row model from its table view", "Let the app own which list row is selected", "Check host state machines with Quint models in the gate", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate"]
 needs_roc_signals_release: no
-touches: [platform/Ui.roc, platform/ListWords.roc, host/Tiles.swift, host/Lists.swift, host/Views.swift, host/Host.swift, host/Spec.swift, host/Dump.swift, cli/Spec.roc, cli/SpecRun.roc, scripts/src/Spec.roc, scripts/src/SpecRun.roc, host/interfaces.json, models/row_window.qnt, tests/star/collections, bench/rows, docs/ui.adoc, docs/lists.adoc, docs/architecture-views.adoc, docs/specs.adoc, tests/apps/builders, examples/mandelbrot, host/tests/RowWindowModelTests.swift]
+touches: [platform/Ui.roc, platform/ListWords.roc, host/elements/Rows.swift, host/elements/Tiles.swift, host/elements/Lists.swift, host/window/Views.swift, host/app/Host.swift, host/driver/Spec.swift, host/driver/Dump.swift, host/interfaces.json, cli/Spec.roc, cli/SpecRun.roc, scripts/src/Spec.roc, scripts/src/SpecRun.roc, models/row_window.qnt, tests/star/collections, bench/rows, docs/ui.adoc, docs/lists.adoc, docs/architecture-views.adoc, docs/specs.adoc, docs/search-config.tsv, tests/apps/builders, host/tests/RowWindowModelTests.swift]
 ---
 
-An app author can show thousands of same-sized items in a grid that scrolls, a wall of thumbnails or a picker of symbols, at the cost of the tiles in sight. Today the windowed row model serves one view, a single-column table (`host/Lists.swift:75-79`), so a grid of 4,000 items is 4,000 nodes and 4,000 views in stacks: `bench/grid` measures 10,000 cells of that kind taking seconds to open (`bench/grid/README.adoc`).
+An app author can display thousands of uniform items in a scrolling grid (a wall of thumbnails or a symbol picker) at the cost of only the visible tiles. Today `RowModel` serves only single-column `ListBox` tables (`host/elements/Lists.swift`), while `bench/grid` shows that creating one `NSView` per cell up front takes seconds and hundreds of megabytes at 10,000+ items (`bench/grid/README.adoc`).
 
 ## Proposed API
 
 ```roc
+## Dimensions of every tile in a `Ui.tiles` or `Ui.table_tiles` grid, in points.
+TileSize : { width : U32, height : U32 }
+
 ## One tile: an item of a `tiles` grid the user can select.
 TileProps(ctx) := {
-	selected : Signal(ctx, [Selected, Unselected]),
+	selected : Signal(ctx, RowSelection),
 	on_select : Handler(ctx),
 	on_activate : [Ignored, Handled(Handler(ctx))] ?? Ignored,
 }
 
 tile : TileProps(ctx), List(Elem(ctx)) -> Elem(ctx)
 
-## A scrolling grid of tiles, all `tile_size` points, as many to a line as
-## fit. `tile_size` has no default: the grid needs it to know where a tile
-## is without building it.
+## A scrolling grid of same-sized tiles, `tile_size` points each, flowing
+## across the available width. `tile_size` is required so the grid computes
+## positions and scrollbar extent without realizing off-screen tiles.
 TilesProps(ctx) := {
-	tile_size : { width : U32, height : U32 },
+	label : Signal(ctx, Str),
+	tile_size : TileSize,
 	spacing : U32 ?? 8,
 	line_spacing : U32 ?? 8,
 	padding : Insets ?? Zero,
@@ -36,78 +40,110 @@ TilesProps(ctx) := {
 	width : Length ?? FillAtLeast(240),
 }
 
-## A grid of the tiles in `tiles`, held as `Ui.list` holds its rows.
+## A grid of the tiles in `items`, held as `Ui.list` holds its rows.
 tiles : TilesProps(ctx), Elem(ctx) -> Elem(ctx)
 
-## A grid of the rows of a table, drawing only the tiles around those in
-## sight, as `table_list` does for rows.
-table_tiles : TilesProps(ctx), Engine.Cell(st, Engine.Table(k, v)), ListView(Engine.In(ctx, Engine.Window), q, k, v, s), (Signal(row, k), Engine.State(row, v) -> Elem(row)) -> Elem(ctx)
+## Data source and tile template for `Ui.table_tiles`.
+TileSource(ctx, st, q, k, v, s) : {
+	table : Engine.Cell(st, Engine.Table(k, v)),
+	view : ListView(Engine.In(ctx, Engine.Window), q, k, v, s),
+	tile : (Signal(Engine.Row(Engine.In(ctx, Engine.Window), k), k), Engine.State(Engine.Row(Engine.In(ctx, Engine.Window), k), v) -> Elem(Engine.Row(Engine.In(ctx, Engine.Window), k))),
+}
+
+## A grid of a table's rows, drawing only the tiles around those in sight,
+## as `table_list` does for rows.
+table_tiles : TilesProps(ctx), TileSource(ctx, st, q, k, v, s) -> Elem(ctx)
+	where [ctx.store : () -> Engine.Reach(ctx, st), k.is_eq : k, k -> Bool, k.to_hash : k, Hasher -> Hasher, q.is_eq : q, q -> Bool]
 ```
 
 ```roc
 Ui.table_tiles(
-	{ tile_size: { width: 96, height: 72 } },
-	cells.places,
-	{ query: Engine.const(Newest), plan },
-	|key, place| Ui.tile({ selected: picked.select(), on_select: pick(key) }, [thumbnail(place)]),
+	{ label: "Saved places", tile_size: { width: 96, height: 72 } },
+	{
+		table: cells.places,
+		view: { query: Engine.const(Newest), plan },
+		tile: |key, place|
+			Ui.tile(
+				{ selected: picked.select(), on_select: pick(key) },
+				[thumbnail(place)],
+			),
+	},
 )
 ```
 
-Windows has no windowed grid of items: its `Ui.grid` lays out every child, and its windowed collections are rows. The builders are named after `list` and `table_list`, and a tile takes a row's selection props, so what an author knows about lists carries over.
+Passing `{ table, view, tile }` keeps `Ui.table_tiles` at two arguments (`R-A3`), matching `Ui.ordered_list` (`08-ordered-list.md`). Windows has no windowed `NSCollectionView` counterpart (`roc-native-windows` `Ui.grid` lays out every child eagerly).
+
+## Wire encoding (`platform/ListWords.roc`)
+
+- `tile_size_word : TileSize -> Try(Str, [ZeroTileDimension])`: returns `Err(ZeroTileDimension)` if `width == 0 || height == 0`; otherwise `Ok("${width.to_str()} ${height.to_str()}")`. `Ui.tiles` / `Ui.table_tiles` crash with `"Ui.tiles: tile_size width and height must be at least 1"` on `Err`.
+- Decoder `parse_tile_size : Str -> Try(TileSize, [BadTileSize(Str)])`.
 
 ## Host work
 
-A new element, `ui-tiles`, drawn by `TilesBox`: a scroll view holding an `NSCollectionView` with an `NSCollectionViewFlowLayout` whose `itemSize` is `tile_size`. `ui-tile` children are its items. It uses `RowModel` from "Separate a list's row model from its table view" unchanged, and is its second `RowPresenter`.
+Add `ui-tiles` (`TilesBox` in `host/elements/Tiles.swift`, conforming to `RowPresenter` and `RowContainer` from `host/elements/Rows.swift`) wrapping an `NSScrollView` over an `NSCollectionView` with `NSCollectionViewFlowLayout` (`itemSize = tile_size`), and `ui-tile` items.
 
-- An item. `collectionView(_:itemForRepresentedObjectAt:)` takes a recycled `NSCollectionViewItem` from `makeItem(withIdentifier:for:)` and puts the tile node's view in it, building the tile with `Host.realize` the first time it is asked for. AppKit recycles items, so the host never keeps one: the node keeps its view, and an item that is reused has the earlier tile's view taken out of it first. A position outside the window gets an empty item.
-- The window. The positions in sight come from the layout's visible index paths. Because every tile is one size, the grid knows its height and each tile's place from the count in `view-rows` alone, so the scroller is right for 100,000 tiles while the host holds a few hundred.
-- A change of width changes the number of tiles to a line and with it the positions in sight, and the host reports a new window as it does after a scroll.
-- Selection, activation and deselection work as a list's do, through `selectionIndexPaths` and the delegate's `collectionView(_:didSelectItemsAt:)` and `collectionView(_:didDeselectItemsAt:)`, with the highlight put back to what the tiles' `selected` attributes say. The arrow keys move in two dimensions, which is AppKit's.
+- Item recycling & lazy realization:
+  - `collectionView(_:numberOfItemsInSection:)` returns `rowModel.windowed ? shownTotal : rowModel.rows.count`. Empty `total == 0` returns `0` items and suppresses `window` requests.
+  - `collectionView(_:itemForRepresentedObjectAt:)`: dequeue a recycled `NSCollectionViewItem` via `makeItem(withIdentifier:for:)`. First detach any prior subview from `item.view` so no recycled item ever holds two views or leaves a tile view attached to two items (`invOneViewOneItem`).
+  - If `rowModel.node(at: indexPath.item)` is `nil` (outside the held window), return the empty placeholder item. Otherwise, call `Host.realize(n)` if `n.view == nil` and pin `n.view` to `item.view`'s edges. (A `ui-tile` stacks its child elements vertically or uses a `Stack` view.)
+  - Validate `tile_size` width `>= 1` and height `>= 1`; any zero or malformed dimension calls `fatal`.
+- 2D viewport windowing & narrow-width clamping:
+  - Compute `perLine = max(1, Int(floor((innerWidth + spacing) / (tileWidth + spacing))))` so narrow viewports never divide by zero and always fit at least `1` tile per row.
+  - Visible range comes from visible index paths (or geometric row band from `visibleRect` + `perLine`, `O(1)`).
+  - Resizing the scroll view's width updates `perLine` and calls `rowModel.queueReport()` so the window tracks new row spans immediately.
+- Selection, activation, deselection, and accessibility:
+  - Required `label` crosses as the `label` attribute on `ui-tiles`, applied via `collectionView.setAccessibilityLabel(_:)` (clearing to `nil` on empty or whitespace-only text, matching `accessibility/05-required-labels.md`).
+  - Map `selected` attributes on held `ui-tile` nodes to `collectionView.selectionIndexPaths` under `quiet = true` at the end of `RowModel.finish`.
+  - `collectionView(_:didSelectItemsAt:)` and `collectionView(_:didDeselectItemsAt:)` dispatch `select` / `deselect` and restore `selectionIndexPaths` until the engine answers; double-click and Return dispatch `activate`. AppKit handles 2D arrow-key navigation natively.
 
-The cost model is the list's: the engine draws the window's tiles, each is one small node until shown, and the host makes views for the tiles in sight. It holds only because the tiles are one size. Tiles of varying size would need every tile measured to place any of them, which is the cost this builder exists to avoid, so there is no variable-size mode.
-
-Everything runs on the main thread. `NSCollectionView`, `NSCollectionViewFlowLayout`, `NSCollectionViewItem` and `NSViewController` join AppKit's entries in `host/interfaces.json`, with whatever else the build's audit names.
+Cost matches `Ui.table_list`: the engine holds only the window's `LazyRow` nodes, and the host builds views only for visible tiles (`O(screenful)`). Fixed `tile_size` is required for `O(1)` scroll geometry (variable-size tiles are excluded by design). Everything runs on `@MainActor`. `NSCollectionView`, `NSCollectionViewFlowLayout`, `NSCollectionViewItem`, and `NSViewController` (plus any audit symbols) join AppKit in `host/interfaces.json` with Apple documentation provenance.
 
 ## Modelling
 
-Quint. This issue extends `models/row_window.qnt` with a second presenter, whose positions in sight depend on the width as well as the scroll offset.
+Quint. Extend `models/row_window.qnt` with a `Tiles` presenter mode alongside `Table`.
 
-- State added: `perLine`, the tiles to a line; `presenter`, table or tiles.
-- Actions added: `resizeWidth`, which changes `perLine`, and `recycle`, where AppKit hands back an item that held another tile.
-- Invariants added: `invVisibleFromGeometry`, the positions in sight are whole lines computed from `perLine` and lie below `total`; `invOneViewOneItem`, a tile's view is in at most one item; the model's existing invariants hold for both presenters.
-- Witness runs: `widenChangesWindowTest` and `recycleWhileWindowMovesTest`.
+- State added: `perLine` (`>= 1`), `presenter` (`Table` | `Tiles`), `itemOwner` (mapping each live recycled item to at most one tile node).
+- Actions added: `resizeWidth` (updating `perLine` and visible range), `recycle` (AppKit reuses an `NSCollectionViewItem` for a different index).
+- Invariants added:
+  - `invVisibleFromGeometry`: visible positions are aligned whole lines from `perLine` and remain `< total` (or empty when `total == 0`).
+  - `invOneViewOneItem`: each tile view is attached to at most one `NSCollectionViewItem` at any step.
+  - All existing `row_window` invariants hold under both `Table` and `Tiles`.
+- Witness runs: `widenChangesWindowTest`, `recycleWhileWindowMovesTest`.
 
-`host/tests/RowWindowModelTests.swift` gains a second presenter, a `TilesBox` in an offscreen window, replays the model's traces against both, and restates the two new witness runs. Replay only: every transition is on the main thread.
+Host replay test: `host/tests/RowWindowModelTests.swift` adds `TilesBox` in an offscreen window, replays generated traces against both `ListBox` and `TilesBox`, and runs both new witnesses on `@MainActor`.
 
-roc-star. `tests/star/collections/correctness.roc` gains `tile-words`: a tile size and the spacings cross as words that decode to the same numbers, and a zero width or height is refused before it reaches the wire. This Roc has nothing that grows with the number of tiles, so it adds no performance workload; that growth is the host's, and the `bench/rows` tiles mode holds it. The suites for Mandelbrot's saved places belong to "Replace workers with Mandelbrot, a fractal explorer".
+roc-star. `tests/star/collections/correctness.roc` adds `tile-words` testing `tile_size_word` / `parse_tile_size` round-trips and explicit rejection of zero width, zero height, negative values, and malformed text. Scaling is host-side and checked in `bench/rows`.
 
 ## Tests
 
-`(select (tile "Seahorse Valley"))` and `(tile K)` locate a tile by its text or accessibility label, or its position. The dump of a tiles grid shows `:tiles`, `:with-views`, `:per-line`, `:visible-from` and `:visible-to`, as a list's does. Specs in `tests/apps/builders`, over tiles of text, select a tile, move with the arrow keys and change the window's width. A `bench/rows` tiles mode at 200,000 rows bounds the tiles created at mount at one window and bounds a change of window width at one turn.
+Add locators `(tiles "Label")` (matching by `accessibilityLabel`), `(tile TEXT)`, and `(tile K)` (by 1-based position), and extend `(select ...)` in `cli/{Spec,SpecRun}.roc`, `scripts/src/{Spec,SpecRun}.roc`, and `host/driver/Spec.swift`. Dumps format `tiles` with `:tiles`, `:with-views`, `:per-line`, `:visible-from`, `:visible-to`. `tests/apps/builders` covers `Ui.tiles`, `Ui.table_tiles`, `(tiles "...")` lookup, `expect-accessible` label checks, selection, 2D arrow-key movement, window-width resizing changing `:per-line`, and empty tables. `bench/rows` adds a tiles mode at 200,000 rows bounding created tiles at mount to one window (`<= 150` rows) and a width change to one turn.
 
 ## Documentation
 
-- `docs/ui.adoc`, a new section "Grids of tiles" after "Lists" (reference): the three builders and why `tile_size` is required, with the rules that tiles are one size, that state inside a tile is dropped when it leaves the window, as a row's is, and that selection is the app's.
-- `docs/lists.adoc` (how-to): a new section, "Show a grid of tiles", which says how to choose between `Ui.grid` (every child laid out, any sizes) and `Ui.tiles` (one size, drawn in sight) and builds a grid over a table.
-- `docs/architecture-views.adoc`, "Lists" (explanation): the second presenter and why one tile size keeps the cost model. "The vocabulary on the wire" (reference) gains the elements and their attributes.
-- `docs/specs.adoc` (reference): the locator and the dump fields.
+- `docs/ui.adoc`, new "Grids of tiles" section after "Lists" (reference): `TileSize`, `TileProps`, `TilesProps` (including required `label`), `TileSource`, `tile`, `tiles`, `table_tiles`, required non-zero `tile_size`, single-size constraint, off-window state drop, and app-owned selection. Add new symbols to `docs/search-config.tsv`.
+- `docs/lists.adoc` (how-to): add "Show a grid of tiles" contrasting `Ui.grid` (eager, variable size) vs `Ui.tiles` / `Ui.table_tiles` (windowed, uniform size).
+- `docs/architecture-views.adoc`, "Lists" and "The vocabulary on the wire" (explanation & reference): `TilesBox` as second `RowPresenter`, geometric scroll sizing, and `ui-tiles` / `ui-tile` attributes.
+- `docs/specs.adoc` (reference): `(tiles "Label")`, `(tile ...)` locators and `:per-line` / `:tiles` dump fields.
 - Release note: "`Ui.tiles` and `Ui.table_tiles` draw a windowed grid of same-sized tiles."
 
 ## Examples
 
-Home: Mandelbrot (`examples/mandelbrot`). The places a user saves are shown as a grid of small pictures; choosing one flies the view there. A tile's picture needs "Show an image from a file handle or from the app's own pixels", so until that lands the feature ships with its fixture alone. A reader learns from the new code why every tile is one size and how a tile's selection is read. `README.md` gains nothing.
+Home: Mandelbrot (`examples/mandelbrot`) saves places in a tile grid once `media/05-images-from-files-and-pixels.md` provides image-from-pixels support; until then, `tests/apps/builders` holds the text-tile `tiles` and `table_tiles` fixtures.
 
-`tests/apps/builders` gets a `tiles` grid and a `table_tiles` grid of text tiles.
+## Decisions
 
-## Open questions
+- Exclude section headers from `Ui.tiles` and `Ui.table_tiles`: Windowed sticky headers over `NSCollectionViewFlowLayout` share the off-window header constraint of `table_list` (`06-list-group-rows.md`); defer until an app needs grouped tile sections.
+- Keep `Ui.tiles` alongside `Ui.table_tiles`: Mirrors `Ui.list` beside `Ui.table_list` for small in-memory tile collections that still need uniform-grid layout, selection, and 2D arrow-key navigation.
 
-- Are section headers part of this issue? I recommend not. `NSCollectionView` has supplementary header views and the flow layout can pin them, but a header among windowed tiles has the problem a list's floating header has.
-- Should `Ui.tiles`, the held form, exist at all? I recommend yes, for symmetry with `list` and for grids of tens of items that want selection and arrow keys.
+## Acceptance Criteria
+
+- [ ] `platform/Ui.roc` defines `TileSize`, `TileProps`, `TilesProps` (with required `label : Signal(ctx, Str)`), `TileSource`, `tile`, `tiles`, and 2-arg `table_tiles`; `platform/ListWords.roc` encodes/decodes `TileSize` and refuses `0` width or height.
+- [ ] `host/elements/Tiles.swift` implements `TilesBox` over `RowModel` and `NSCollectionView`, applies `label` via `setAccessibilityLabel(_:)`, detaches prior subviews before item reuse, clamps `perLine >= 1`, handles empty tables, syncs selection without echo, and passes `host/interfaces.json` audit (`NSCollectionView`, `NSCollectionViewFlowLayout`, `NSCollectionViewItem`, `NSViewController`).
+- [ ] `models/row_window.qnt` passes `quint test` and `quint run --mbt` across both `Table` and `Tiles` presenters (including `invVisibleFromGeometry`, `invOneViewOneItem`, and both new witnesses), and `host/tests/RowWindowModelTests.swift` passes plain, ASan, and TSan runs.
+- [ ] `tests/star/collections/correctness.roc` (`tile-words`), `cli/Spec*.roc` + `scripts/src/Spec*.roc`, `tests/apps/builders` tiles specs, and `bench/rows` 200,000-row tiles mode pass.
+- [ ] `docs/ui.adoc`, `docs/lists.adoc`, `docs/architecture-views.adoc`, `docs/specs.adoc`, `docs/search-config.tsv`, release notes, `blueprint run docs`, and `blueprint run check` pass.
 
 ## References
 
-- `host/Lists.swift`, `bench/grid/README.adoc`, `bench/rows/README.adoc`.
-- https://developer.apple.com/documentation/appkit/nscollectionview
-- https://developer.apple.com/documentation/appkit/nscollectionviewflowlayout
-- https://developer.apple.com/documentation/appkit/nscollectionviewitem
-- https://developer.apple.com/documentation/appkit/nscollectionviewdelegate
+- `host/elements/Rows.swift`, `host/elements/Lists.swift`, `bench/grid/README.adoc`, `bench/rows/README.adoc`.
+- `https://developer.apple.com/documentation/appkit/nscollectionview`, `https://developer.apple.com/documentation/appkit/nscollectionviewflowlayout`, `https://developer.apple.com/documentation/appkit/nscollectionviewitem`, `https://developer.apple.com/documentation/appkit/nscollectionviewdelegate`.

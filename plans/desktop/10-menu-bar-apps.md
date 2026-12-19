@@ -5,14 +5,14 @@ kind: feature
 size: M
 depends_on: ["Show a status item with a menu in the menu bar", "Hide a window without closing it, and show it again", "Take roc-signals engine 0.10.0 and own the platform's services", "Record the platform's wire numbers in one chapter of the manual", "Check host state machines with Quint models in the gate", "Check pure Roc with roc-star correctness and performance suites", "Develop inside an app bundle with `macos.roc dev --bundle`"]
 needs_roc_signals_release: no
-touches: [cli/Meta.roc, cli/App.roc, cli/MacOS.roc, platform/App.roc, platform/main.roc, host/App.swift, host/Spec.swift, cli/Spec.roc, scripts/src/Spec.roc, models/window_ownership.qnt, host/tests/, tests/star/tool/, docs/tool.adoc, docs/specs.adoc, docs/wire-numbers.adoc, docs/ui.adoc, docs/desktop.adoc, docs/architecture.adoc, docs/index.adoc, tests/apps/menubar]
+touches: [cli/Meta.roc, cli/App.roc, cli/MacOS.roc, platform/App.roc, platform/ServiceWire.roc, platform/main.roc, host/app/App.swift, host/app/Host.swift, host/effects/Effects.swift, host/driver/Spec.swift, cli/Spec.roc, scripts/src/Spec.roc, models/window_ownership.qnt, host/tests/WindowOwnershipModelTests.swift, tests/star/tool/, docs/tool.adoc, docs/specs.adoc, docs/wire-numbers.adoc, docs/services.adoc, docs/ui.adoc, docs/desktop.adoc, docs/architecture.adoc, docs/index.adoc, docs/search-config.tsv, tests/apps/menubar]
 ---
 
-An author can ship an app that lives in the menu bar: no Dock icon, no entry in the app switcher, a status item that is always there, a window that appears only when asked for, and a Quit item in its own menu. Today the host forces every app to be a regular Dock app (`host/App.swift:129`), the tool has no way to mark a bundle as an agent (`cli/App.roc:330-356`), and the only Quit is the one in the application menu (`host/App.swift:130-139`), which such an app does not show.
+An author can build a menu bar app with no Dock icon and no App Switcher entry, keeping a status item always visible, mounting its window `Hidden`, and placing a Quit command in its own menu. Today `Main.main` forces `.regular` activation policy (`host/app/App.swift`), `App.info_plist` cannot emit `LSUIElement` (`cli/App.roc`), and only the system application menu carries Quit.
 
 ## Proposed API
 
-One new text field in `macos.json`:
+One new field in `macos.json`:
 
 ```json
 {
@@ -22,20 +22,25 @@ One new text field in `macos.json`:
 }
 ```
 
-`presence` is `"dock"`, the default, or `"menu_bar"`. It also gets the flag `--presence`, as every text field does (`cli/Meta.roc:71-76`). In `cli/Meta.roc` it decodes to `[Dock, MenuBar]`, and any other word is refused with the line it is on.
+`presence` accepts `"dock"` (default) or `"menu_bar"`, also exposed as `--presence` via `Meta.flag_field` (`cli/Meta.roc`). `Meta` decodes it at the door into `Presence : [Dock, MenuBar]`; any other non-empty string fails `Meta.check` (`BadField`) with a one-sentence explanation in `MacOS.explain`.
 
-One new module, for the Quit a menu bar app must offer itself:
+One exposed platform module `platform/App.roc` (already introduced by "Let a window hear its close request, and hold quit while work is unsaved") gives menu bar apps programmatic quit commands:
 
 ```roc
-## The running app.
+## Control the running application.
 App := [].{
 
-	## Quit as Command-Q does. A guard that holds quit is asked first,
-	## so unsaved work can be saved or discarded.
+	## Request a normal quit, as Command-Q does. Any active `Engine.guard_leave`
+	## holds the quit and delivers a close request to the window's close handler.
 	quit : () -> Engine.Command
 
-	## Quit at once, for an app that has already asked.
+	## Terminate immediately, bypassing any active `Engine.guard_leave`
+	## (used after the user chooses "Don't Save").
 	quit_now : () -> Engine.Command
+
+	## Cancel a held quit (`applicationShouldTerminate`), telling macOS not to
+	## terminate (added in `windows/03`; no-op when no quit is pending).
+	cancel_quit : () -> Engine.Command
 }
 ```
 
@@ -49,72 +54,81 @@ quit_item = {
 Engine.on_post(cells.quit_requested.signal(), |_| [Engine.command(App.quit())], Engine.ignore({}))
 ```
 
-The app shows and hides its window with the `visibility` prop of "Hide a window without closing it, and show it again": a menu bar app mounts its window `Hidden`, and its close handler writes `Hidden`.
-
-Windows has no such mode: a tray app there keeps its taskbar button unless it hides its window. On macOS the Dock icon is a property of the bundle, read before the app runs, so it is declared in `macos.json`. The two commands are Windows' `Tray.quit` and `Tray.force_quit`. They move to a module of their own because a status item here is an element in `Ui`, and a Quit button in a window wants them too. `force_quit` becomes `quit_now`, since on macOS Force Quit is what the system does to an app that hangs.
+Menu bar apps combine `presence: "menu_bar"`, `Ui.status_item`, and `Ui.window` with initial `visibility: Hidden` and a `close` handler that writes `Hidden`.
 
 ## Host work
 
-The tool writes `<key>LSUIElement</key><true/>` into `Info.plist` for `"menu_bar"` and nothing for `"dock"`, so today's bundles are unchanged byte for byte.
+`App.info_plist` (`cli/App.roc`) writes `<key>LSUIElement</key><true/>` when `meta.presence == MenuBar` and emits nothing for `Dock`, keeping existing plists byte-identical.
 
-In the host, `Main.main` stops forcing `.regular`. It reads `LSUIElement` from the main bundle's info dictionary and sets the activation policy to `.accessory` when it is true and `.regular` otherwise. The host reads no environment variable for this. A bare program has no `Info.plist` and is a Dock app; an author develops a menu bar app with `roc macos.roc dev --bundle` ("Develop inside an app bundle with `macos.roc dev --bundle`"), whose bundle carries the key, and a spec asks for the mode in its own steps, which already travel in `ROC_SPEC`. Nothing else differs between the two policies: whether the window shows at launch and what its close button does are the app's `visibility` and `close`, in either mode.
+In `host/app/App.swift`, `Main.main` reads `Bundle.main.object(forInfoDictionaryKey: "LSUIElement") as? Bool == true` and sets `NSApp.setActivationPolicy(.accessory)` when true or `.regular` otherwise. Under `ROC_SPEC`, a `(presence menu-bar)` setup directive sets `.accessory` before launch finishes; bare `dev` runs have no `Info.plist` and run as `.regular`, so menu bar apps develop inside a bundle with `macos.roc dev --bundle`.
 
-`App.quit` and `App.quit_now` are service commands, with Windows' kinds 232 and 233, recorded in the allocations chapter. For `quit` the host calls `NSApp.terminate(nil)` on the main thread, after the batch that carried the command is applied. That goes through `applicationShouldTerminate`, so the held quit of "Let a window hear its close request, and hold quit while work is unsaved" applies. A held quit sends the close request to the window's handler whether or not the window is on screen, because a menu bar app's window is usually hidden when Quit is chosen; a handler that asks a question writes `Visible` first. `quit_now` sets a flag that makes `applicationShouldTerminate` answer at once, then terminates.
+`Menus.buildStandardBar` still builds and installs `NSApp.mainMenu` for `.accessory` menu bar apps (even though macOS hides the top menu bar while the app is an accessory), so standard Edit keyboard shortcuts (`⌘C`, `⌘V`, `⌘X`, `⌘A`, `⌘Z`) continue working inside menu-bar app windows and status-item popovers.
 
-An accessory app has no menu bar of its own, so its application menu is not shown and Quit is reached from the status item's menu. An accessory app that mounts no status item and shows no window has no visible way to quit; the host logs a line on standard error when that is the state after mount.
+`App.cancel_quit` (`SERVICE_CMD` kind `231`, added in `windows/03`), `App.quit` (`SERVICE_CMD` kind `232`), and `App.quit_now` (`SERVICE_CMD` kind `233`) register in `ServiceTable` (`host/effects/Effects.swift`) with `Authority.free`.
 
-No new catalog symbols are expected: `NSApplication.setActivationPolicy` is already called, and `terminate` is what the Quit item sends today. The user is asked nothing.
+`App.quit` calls `NSApp.terminate(nil)` on `@MainActor` after the batch settles, passing through `applicationShouldTerminate(_:)`. Aligned with `windows/03` and `windows/08`, if `Engine.guard_leave` is active and a window has a `close-request` handler, `applicationShouldTerminate(_:)` sets `terminationPending = true`, returns `.terminateLater` (not `.terminateCancel`), and dispatches `close-request` to that window's handler even if the window is currently `Hidden` (`WindowHost` / `WindowKind`). A handler that needs to prompt the user writes `Visible` first; a handler that saves silently calls `App.quit_now()` afterwards; a handler that cancels calls `App.cancel_quit()` (`SERVICE_CMD` `231`), which clears `terminationPending` and calls `NSApp.reply(toApplicationShouldTerminate: false)`.
+
+`App.quit_now` (`SERVICE_CMD` `233`) completes a pending termination by clearing `terminationPending` and calling `NSApp.reply(toApplicationShouldTerminate: true)` (winning over any earlier `App.quit` in the same batch); when no termination is pending, it sets `forceQuit = true` so `applicationShouldTerminate(_:)` returns `.terminateNow` and calls `NSApp.terminate(nil)`.
+
+If after mount an `.accessory` app has zero `ui-status-item` nodes and zero visible windows, the host logs a one-line warning on stderr so headless invisible apps are diagnosed quickly.
+
+No new `host/interfaces.json` symbol or user prompt is required.
 
 ## Modelling
 
-Quint: this issue extends `models/window_ownership.qnt` with the quit command against the guard and a hidden window.
+Quint: extends `models/window_ownership.qnt` with activation policy and held quits over hidden windows.
 
-- State added: `policy`, regular or accessory; `quit`, one of none, asked, held and forced.
-- Actions added: `appQuit`, `appQuitNow`, and `dispatchCloseRequest` allowed for a window that is not on screen.
-- Invariants: `invHeldQuitReachesHiddenWindow`, a quit held by a guard delivers a close request to a mounted window's handler even when that window is hidden; `invQuitNowNeverHeld`; `invPolicyChangesNoLifetime`, from equal states and equal actions a regular and an accessory app have exited or not alike; the existing `invNoDispatchAfterExit` and `invQuitHeldOnlyWithGuardAndHandler` still hold.
-- Witness runs: `quitFromStatusMenuWhileHiddenTest`, no guard, the app exits; `guardedQuitShowsWindowAndAsksTest`, the handler writes `Visible`, the question is answered Discard, and `quit_now` ends the app; `quitNowUnderGuardTest`.
+- State added: `policy` (`Regular` or `Accessory`), extending the `terminationPending` (`.terminateLater`) quit state from `windows/03` and `windows/08`.
+- Actions added: `appQuit`, `appQuitNow`, `cancelQuit` (`SERVICE_CMD` `231`), and `dispatchCloseRequest` permitted on hidden windows.
+- Invariants: `invHeldQuitReachesHiddenWindow` (a `.terminateLater` held quit dispatches `close-request` even when `onScreen == false`), `invQuitNowNeverHeld` (completing `terminationPending` with `reply(true)` or forcing `.terminateNow`), `invTerminateReplyBalanced` (carried from `windows/03`), `invPolicyChangesNoLifetime` (regular and accessory policies share identical close/exit lifetimes), alongside `invNoDispatchAfterExit` and `invQuitHeldOnlyWithGuardAndHandler`.
+- Witness runs: `quitFromStatusMenuWhileHiddenTest`, `guardedQuitShowsWindowAndAsksTest`, `quitNowUnderGuardTest`.
 
-`host/tests/WindowOwnershipModelTests.swift` gains the same actions and witnesses.
+`host/tests/WindowOwnershipModelTests.swift` adds these actions and witnesses. Replay-only: all actions run on `@MainActor`.
 
-These additions are replay only: every transition is on the main thread.
-
-roc-star: this issue extends `tests/star/tool/`. `correctness.roc` gains: `presence` decodes to `MenuBar` for exactly `"menu_bar"` and to `Dock` for exactly `"dock"` or an absent field, and every other text is refused; `App.info_plist` holds `LSUIElement` exactly when the metadata says `MenuBar`. It adds no workload: the field is one word.
+roc-star: extends `tests/star/tool/`. `correctness.roc` verifies `presence` parses `"menu_bar"` -> `MenuBar`, `"dock"` or `""` -> `Dock`, and rejects any other non-empty text; and that `App.info_plist` emits `LSUIElement` iff `presence == MenuBar` (constant work, no `perf.roc` workload needed).
 
 ## Tests
 
-`expect`s in `cli/Meta.roc` cover the field and its refusals, and `expect`s in `cli/App.roc` the exact plist text with and without it.
+`expect`s in `cli/Meta.roc` and `cli/App.roc` verify `"dock"`, `"menu_bar"`, `--presence`, invalid values, and exact `Info.plist` output.
 
-A new setup line `(presence menu-bar)` runs a spec as an accessory app. The fixture `tests/apps/menubar` is a small menu bar app with a status item, a window mounted hidden and a Quit item, and its spec covers: the window is hidden after mount (`expect-window hidden`), choosing "Show Window" in the status menu brings it on screen, closing it leaves the status item in place, and choosing Quit ends the run. A second spec holds the quit with a guard and expects the window on screen with its question. In a spec `terminate` ends the run as a spec's end does, so no real quit is needed.
+`cli/{Spec,SpecRun}.roc`, `scripts/src/{Spec,SpecRun}.roc`, and `host/driver/Spec.swift` add `(presence menu-bar)`. In `tests/apps/menubar`, specs verify the window mounts hidden (`expect-window hidden`), "Show Window" in the status menu reveals it (`expect-window visible`), standard Edit shortcuts remain wired via `NSApp.mainMenu` in `.accessory` mode, closing it hides it while keeping the status item alive, Quit exits cleanly (`expect-exit`), and a guarded Quit brings the hidden window forward to ask.
 
 ## Documentation
 
-`docs/desktop.adoc` is the "Work with the desktop" how-to chapter this area adds. The first of its issues to land creates it and includes it in `docs/index.adoc` at its row in the chapter map.
+- `docs/desktop.adoc`, "Build a menu bar app" (how-to): walk through the four pieces (`presence: "menu_bar"`, `Ui.status_item`, `visibility: Hidden` + `close`, and `App.quit`), referencing `tests/apps/menubar` and `macos.roc dev --bundle`.
+- `docs/tool.adoc` ("`macos.json`") and `docs/specs.adoc` ("Setup"): document `presence` (`"dock"` / `"menu_bar"`) and `(presence menu-bar)`.
+- `docs/services.adoc`, "App" (reference), and `platform/App.roc` doc comments: document `App.quit`, `App.quit_now`, and `App.cancel_quit` (`()` signature, `.terminateLater` guard behavior).
+- `docs/ui.adoc` ("The window"): note `visibility: Hidden` + `presence: "menu_bar"` workflow.
+- `docs/architecture.adoc` ("Boot and lifecycle"): document `LSUIElement` policy check and `SERVICE_CMD` quit handling.
+- `docs/wire-numbers.adoc`: confirm `SERVICE_CMD` `231` (`App.cancel_quit`), `232` (`App.quit`), and `233` (`App.quit_now`).
+- `docs/search-config.tsv`: ensure `App.quit`, `App.quit_now`, and `App.cancel_quit` are indexed.
 
-- `docs/desktop.adoc`, "Build a menu bar app" (how-to): the four parts in order, the `presence` field, a status item, a window mounted hidden, and a Quit item that sends `App.quit`, with the code shown in the chapter because no example is a menu bar app. It says the status menu is the only place for Quit, since such an app shows no menu bar, and to develop with `roc macos.roc dev --bundle`, since a bare program has no `Info.plist`.
-- `docs/tool.adoc`, "`macos.json`" (reference): the field and its two words. `docs/specs.adoc`, "Setup" (reference): the setup line.
-- `platform/App.roc`, doc comments (reference): what `quit` and `quit_now` each do under a guard.
-- `docs/ui.adoc`, "The window" (reference): one line on what differs for a menu bar app, linking to the how-to.
-- `docs/architecture.adoc`, "Boot and lifecycle" (explanation): where the activation policy is read, and the quit commands.
-- `docs/wire-numbers.adoc`, "Service kinds" (reference): 232 and 233.
-
-Release notes: "`macos.json` takes `presence: \"menu_bar\"` for an app with no Dock icon, and the new `App.quit` and `App.quit_now` end an app from Roc."
+Release notes: "`macos.json` takes `presence: \"menu_bar\"` for apps without a Dock icon."
 
 ## Examples
 
-None. This issue ships with the fixture `tests/apps/menubar` and no example. Among the nine apps none is honestly a menu bar app: Stopwatch keeps its Dock icon and its window, and the others are document or browsing apps. The how-to in `docs/desktop.adoc` carries the code a reader copies, and the gate exercises that code through the fixture, whose source the how-to includes.
+Covered by `tests/apps/menubar` (and `docs/desktop.adoc` includes its source). Stopwatch keeps its Dock icon, and its status menu adds Quit Stopwatch using `App.quit()`.
 
-`App.quit` has a use outside menu bar apps, a Quit button or a status menu's Quit in an app that hides its window. Stopwatch's status menu gains Quit Stopwatch when both this issue and "Hide a window without closing it, and show it again" have landed, so its hidden window is never the only thing between the user and Quit.
+## Decisions
 
-## Open questions
+- **Keep `Menus.buildStandardBar` installing `NSApp.mainMenu` for `.accessory` apps**: Even though `.accessory` apps do not display an application menu bar, AppKit still routes `⌘C`/`⌘V`/`⌘X`/`⌘A`/`⌘Z` through `NSApp.mainMenu`, so building the standard menu bar keeps text editing shortcuts working inside menu-bar windows and popovers.
+- **Name the `macos.json` key `presence` with `"dock"` and `"menu_bar"`**: `presence` describes user-visible app placement instead of exposing Apple's `LSUIElement` plist key.
+- **Keep `App` as its own module with `quit`, `quit_now`, and `cancel_quit` (`() -> Engine.Command`)**: `App` groups process-level commands without overloading `Ui` or `Launch`, `quit_now` avoids confusion with macOS's system Force Quit dialog, and `cancel_quit` (`SERVICE_CMD` `231`, added in `windows/03`) explicitly resolves a `.terminateLater` quit with `reply(toApplicationShouldTerminate: false)`.
+- **Keep `--presence` CLI override via `Meta.flag_field`**: Leaving `Meta`'s flat-field rule uniform keeps CLI overrides predictable without special-case exceptions.
+- **Defer runtime switching between Dock and accessory modes**: Changing activation policy live needs persisted user preferences and dynamic menu-bar rebuilding; a dedicated follow-up plan can add it if an app needs a "Show Dock icon" toggle.
 
-- The field's name and words. I recommend `presence` with `dock` and `menu_bar`: it names where the app shows up, where `LSUIElement` names an implementation detail.
-- The module's name. I recommend `App`, which leaves room for later facts about the running app. `Launch.quit` reads wrongly, and `Ui` holds elements.
-- Whether a `--presence` flag is wanted. Every text field of `macos.json` gets a flag by one rule (`cli/Meta.roc:71-76`), so the field has one unless that rule gains an exception. I recommend leaving the rule alone: the flag costs nothing and one switch still carries the setting.
-- Whether the mode should be switchable while the app runs, as some apps offer "Show Dock icon". I recommend not yet: it needs a command and a stored preference, and the bundle key covers the common case.
+## Acceptance Criteria
+
+- [ ] `cli/Meta.roc` and `cli/App.roc` parse `presence` (`Dock` / `MenuBar`), support `--presence`, reject invalid values via `MacOS.explain`, and emit `<key>LSUIElement</key><true/>` only for `MenuBar`.
+- [ ] `platform/App.roc` exposes `quit : () -> Engine.Command`, `quit_now : () -> Engine.Command`, and `cancel_quit : () -> Engine.Command` (`SERVICE_CMD` `231`, `232`, `233`).
+- [ ] `host/app/App.swift` and `host/effects/Effects.swift` set `.accessory` from `LSUIElement` (or spec `(presence menu-bar)`), still run `Menus.buildStandardBar` to install `NSApp.mainMenu` so standard Edit shortcuts (`⌘C`/`⌘V`/`⌘X`/`⌘A`/`⌘Z`) work inside `.accessory` windows and popovers, return `.terminateLater` (not `.terminateCancel`) on guarded `App.quit` while delivering `close-request` to hidden windows, complete pending terminations via `NSApp.reply(toApplicationShouldTerminate: true)` on `App.quit_now` (or set `forceQuit = true` and call `NSApp.terminate(nil)` when none is pending) and `reply(false)` on `App.cancel_quit`, and warn if an accessory app mounts neither status item nor visible window.
+- [ ] `models/window_ownership.qnt` (extended invariants and 3 witnesses) and `host/tests/WindowOwnershipModelTests.swift` pass in plain, ASan, and TSan runs.
+- [ ] `cli/Meta.roc` / `cli/App.roc` `expect`s, `tests/star/tool/correctness.roc`, and `tests/apps/menubar` specs pass.
+- [ ] `docs/desktop.adoc`, `docs/tool.adoc`, `docs/specs.adoc`, `docs/services.adoc`, `docs/ui.adoc`, `docs/architecture.adoc`, `docs/wire-numbers.adoc`, and `docs/search-config.tsv` are updated; `blueprint run check` and `blueprint run docs` pass.
 
 ## References
 
-- Windows: `platform/Tray.roc` (`quit`, `force_quit`), `docs/guide-desktop-integration.adoc` ("System tray icon and menu", the `visibility` and `on_minimize` props).
+- Windows precedent: `roc-native-windows/platform/Tray.roc` (`quit`, `force_quit`).
 - https://developer.apple.com/documentation/bundleresources/information-property-list/lsuielement
 - https://developer.apple.com/documentation/appkit/nsapplication/activationpolicy-swift.enum
 - https://developer.apple.com/documentation/appkit/nsapplication/terminate(_:)

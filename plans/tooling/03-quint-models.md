@@ -16,9 +16,9 @@ The host is checked against its models in both directions. This issue is the fir
 
 Models live in `models/<name>.qnt`, one per state machine. `models/README.md` says in a few lines what the directory holds and how to run it, and links to the manual.
 
-Quint is pinned at 0.35.0, the version Windows uses. It is an npm package, so the pin is `models/package.json` with `models/package-lock.json`, which records every dependency's integrity hash; `npm ci --prefix models` installs it into `models/node_modules/`, and the runner calls `models/node_modules/.bin/quint`. It needs Node 18 or later, which the `macos-15` runner has. `scripts/models.roc -- --quint PATH` runs another executable. The runner passes `--backend=typescript` to every command: Quint's default backend, `rust`, downloads a `quint_evaluator` binary into `~/.quint` the first time it runs, which the lock file does not cover.
+Quint is pinned at 0.35.0, the version Windows uses. It is an npm package, so the pin is `models/package.json` with `models/package-lock.json`, which records every dependency's integrity hash; `npm ci --prefix models` installs it into `models/node_modules/`, and the runner calls `models/node_modules/.bin/quint`. `models/node_modules/` and `build/quint-traces/` are gitignored and never committed. It needs Node 18 or later (`"node"` is added to `Blueprint.roc`'s `Expect` list), which the `macos-15` runner has. `scripts/models.roc -- --quint PATH` runs another executable. The runner passes `--backend=typescript` to every command: Quint's default backend, `rust`, downloads a `quint_evaluator` binary into `~/.quint` the first time it runs, which the lock file does not cover.
 
-`scripts/models.roc` is the runner, ported from `roc-native-windows/scripts/models.roc`. For each model it runs these steps and stops at the first that fails:
+`scripts/models.roc` is the runner, ported from `roc-native-windows/scripts/models.roc`. It accepts `--max-steps N`, `--max-samples N`, `--n-traces N`, `--seed S`, and `--quint PATH` (validating positive bounds and `--n-traces <= --max-samples`, failing in one sentence on invalid flags or a missing Quint binary naming `npm ci --prefix models`). For each model it runs these steps and stops at the first that fails:
 
 1. `quint parse models/<name>.qnt`
 2. `quint typecheck models/<name>.qnt`
@@ -29,7 +29,7 @@ Step 4 does two jobs in one command. It checks the invariants over 2,000 random 
 
 Then the runner starts the host's test program with the argument `--traces build/quint-traces`, which replays every generated trace, and every trace committed under `models/traces/`, against the Swift code.
 
-`blueprint run test-models` runs every model, or those named, with `--max-steps`, `--max-samples`, `--n-traces` and `--seed`. `check` gains a `models` stage after `host-tests` (`scripts/check_all.roc:130-142`). In `check` the seed is fixed, so a failure repeats on the next run. A scheduled workflow, `.github/workflows/models.yml`, runs the task each day with a random seed, 20,000 samples and 1,000 traces, and prints the seed. It is separate from `nightly.yml`, which reports whether the published release still builds on the day's Roc nightly. Windows keeps its models outside `check` and CI; here they are in the gate because the replay is what stops a model and the code from drifting apart, and that only works if it runs on every pull request. When Quint is not installed the stage fails with one sentence that names `npm ci --prefix models`.
+`blueprint run test-models` runs every model, or those named, with `--max-steps`, `--max-samples`, `--n-traces` and `--seed`. `check` gains a `models` stage after `host-tests` (`scripts/check_all.roc:130-142`). In `check` the seed is fixed (e.g., `--seed=1`), so a failure repeats deterministically on the next run. A scheduled workflow, `.github/workflows/models.yml`, runs the task each day with a random seed, 20,000 samples and 1,000 traces, and prints the seed. It is separate from `nightly.yml`, which reports whether the published release still builds on the day's Roc nightly. Windows keeps its models outside `check` and CI; here they are in the gate because the replay is what stops a model and the code from drifting apart, and that only works if it runs on every pull request. When Quint is not installed the stage fails with one sentence that names `npm ci --prefix models`.
 
 The cost, measured with Quint 0.35.0 on an Apple silicon Mac against a three-action model of the handle table: step 4 took 2.7 seconds and wrote 100 traces of 41 states, 1.8 MB in all. Steps 1 to 3 took under a second each. Replaying 4,100 steps in the test program is method calls on one object.
 
@@ -52,9 +52,9 @@ action step = any {
   A trace state then reads `"mbt::actionTaken": "mint"` and `"mbt::nondetPicks": { "index": Some(0) }`, with `None` for a choice the action did not make. A `lastAction` variable in the model, which an earlier version of this proposal used, is not needed.
 - State is the host's fields that matter and nothing else. Safety rules are `val inv…` predicates joined in `allInvariants`.
 - Each model has a host test, `host/tests/<Name>ModelTests.swift`, where `<Name>` is the model's file name in camel case: `models/handle_table.qnt` has `host/tests/HandleTableModelTests.swift`. It has three parts:
-  - The driver. It reads each trace with the shared `host/tests/ItfTrace.swift`, a reader of ITF over `JSONSerialization` that strips the module qualifiers from variable names. For each state after the first it calls the Swift method named by `mbt::actionTaken` with the values in `mbt::nondetPicks`, then compares the type's observable state with the trace's. A step where they differ, or where the Swift code stops and the model went on, fails with the model, the trace file, the step number and both states.
+  - The driver. It reads each trace with the shared `host/tests/ItfTrace.swift`, a reader of ITF over `JSONSerialization` that decodes Quint ITF JSON wrappers (`#bigint`, `#set`, `#map`, `#tup`, and `Some`/`None` inside `mbt::nondetPicks`), strips module qualifiers from variable names, and verifies state indices increment monotonically. For each state after the first it calls the Swift method named by `mbt::actionTaken` with the values in `mbt::nondetPicks`, then compares the type's observable state with the trace's. A step where they differ, where an unknown action/state appears, or where the Swift code stops and the model went on, fails with the model, the trace file, the step number and both states.
   - The witnesses. Each `run …Test` in the model is restated as a case of the same name that calls the Swift methods in the same order and checks the same outcome. `quint test` writes its traces without the two `mbt` fields, so a witness cannot go through the driver.
-  - A seeded random walk that picks enabled actions on the real type and checks the invariants, written in Swift, after each. It reaches sizes the simulation's small constants do not.
+  - A seeded random walk that picks enabled actions on the real type and checks all five invariants (`invLiveCountMatches`, `invStaleTokenNeverResolves`, `invRetiredKeptUntilDrain`, `invNoReuseBeforeDrain`, `invCapacityRespected`), written in Swift, after each. It reaches full capacity (64) that the simulation's small constant (3) does not.
 - A generated trace that the Swift code fails is copied to `models/traces/<name>/` with the fix, and replayed on every run from then on.
 
 The driver needs the state machine to be a type a test can construct and step on one thread, with its threads and system calls behind it. That is what "Unit-test the Swift host in the check gate" asks of the host-refactor area. A model for a part that has not been separated ships with its witnesses and invariants first and gains its driver when the type can be driven.
@@ -100,8 +100,11 @@ The `models` stage. `quint test` runs the witnesses; `HandleTableModelTests.swif
 
 ## Documentation
 
-- `docs/contributing.adoc`: a new how-to, "Model the host's state machines", after "Testing the host": when a change needs a model (it adds or changes something that can interleave), how to write one (types and constants, state, helpers, actions, invariants, witnesses), the rule for `step` that makes a trace replayable, how to run the suite and one model, and how to read a replay failure. A Mermaid diagram shows the two directions: model to generated traces to the Swift type, and host run to capture to Quint. `docs/conventions.adoc`, "The check gate" lists the stage and "Blueprint tasks" the task.
-- `docs/conventions.adoc`: a reference section, "The models", with one row a model: the Swift type and files it describes, its invariants, and whether it is replay only or validated from captures. `docs/architecture-services.adoc`, "Workers" and `docs/architecture.adoc`, "Effects and threads" link the row that states each rule.
+Note: pre-M1 #16 chapters (`docs/contributing.adoc`, `docs/architecture.adoc`) map to the post-#16 chapters (`docs/checking.adoc`, `docs/conventions.adoc`, `docs/architecture-services.adoc`) per `plans/foundation/11-organise-the-manual.md` and `plans/README.md`.
+
+- `docs/contributing.adoc` (post-#16: `docs/checking.adoc`): a new how-to, "Model the host's state machines", after "Testing the host": when a change needs a model (it adds or changes something that can interleave), how to write one (types and constants, state, helpers, actions, invariants, witnesses), the rule for `step` that makes a trace replayable, how to run the suite and one model, and how to read a replay failure. A Mermaid diagram shows the two directions: model to generated traces to the Swift type, and host run to capture to Quint. Also note Node >= 18 and `npm ci --prefix models` in "Check a pull request".
+- `docs/contributing.adoc` (post-#16: `docs/conventions.adoc`): "The check gate" lists the `models` stage, "Blueprint tasks" lists `test-models`, and a new reference section "The models" lists one row per model (Swift type/files, invariants, replay-only vs validated from captures).
+- `docs/architecture.adoc` (post-#16: `docs/architecture-services.adoc`, "Workers", and `docs/architecture.adoc`, "Effects and threads"): link the row in "The models" that states each rule.
 - `models/README.md`: what the directory is, the one command, and a link to both sections. It holds no how-to.
 - Release notes: none; nothing an app author sees changes.
 
@@ -109,11 +112,19 @@ The `models` stage. `quint test` runs the witnesses; `HandleTableModelTests.swif
 
 None, and no fixture. Models describe the host.
 
-## Open questions
+## Decisions
 
-- `--mbt` is marked experimental in Quint 0.35.0's help. I'd use it: it is the mechanism Quint's own guide and its Rust driver library build on, and the pin holds its format still. The fallback, a `lastAction` variable written by every action, works with any version.
-- Fixed or random seed in `check`. I'd fix it, for a gate that fails the same way twice, and let the scheduled run search.
-- Node in the gate. `blueprint run check` would need Node on a contributor's Mac. I'd require it, as the gate requires `python3` and `zip` today (`Blueprint.roc`, the `Expect` list), and say so in "Check a pull request".
+- **Use `--mbt` in Quint 0.35.0 rather than a `lastAction` variable**: The npm lockfile pins Quint 0.35.0 cleanly, so `--mbt` keeps models free of driver-only state variables.
+- **Fixed seed in `check`, random seed in daily CI**: Use a fixed `--seed` in `check`'s `models` stage so PR failures reproduce deterministically, while `.github/workflows/models.yml` explores with a daily random seed (20,000 samples, 1,000 traces) and logs it.
+- **Require Node >= 18 in `Blueprint.roc`**: Add `"node"` to `Blueprint.roc`'s `Expect` list alongside `"python3"` and `"zip"`, and document `npm ci --prefix models` in contributor setup.
+
+## Acceptance Criteria
+
+- [ ] `models/package.json` and `models/package-lock.json` pin Quint `0.35.0`; `.gitignore` excludes `models/node_modules/` and `build/quint-traces/`; `Blueprint.roc` adds `"node"` to `Expect` and registers `test-models`.
+- [ ] `models/handle_table.qnt` defines `module handle_table_rules` (bounds via `const`), `module handle_table`, actions `mint`/`route`/`held`/`update`/`drainReleased`, all five invariants in `allInvariants`, and witnesses `fullTableTest` and `staleAfterReuseTest`.
+- [ ] `scripts/models.roc` runs `parse`, `typecheck`, `test`, and `run --backend=typescript --mbt --max-steps=40 --max-samples=2000 --n-traces=100` with a fixed seed in `check`'s `models` stage (failing in one sentence if Quint is missing or flags are invalid) and drives `build/host-tests/runner --traces build/quint-traces`.
+- [ ] `host/tests/ItfTrace.swift` and `host/tests/HandleTableModelTests.swift` replay all 100 generated traces plus `models/traces/handle_table/`, verify both witnesses and a seeded capacity-64 random walk, and pass a negative test that fails at step 3 on a corrupted trace.
+- [ ] `expect`s with `##` doc comments cover `scripts/models.roc` CLI parsing/bounds; `.github/workflows/models.yml` runs the daily 20,000-sample search; documentation (pre-#16 and post-#16 chapters) and `models/README.md` are updated; `blueprint run check -- models` and `blueprint run check` pass.
 
 ## References
 

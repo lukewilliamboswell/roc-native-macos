@@ -3,30 +3,47 @@ title: Open URLs and files in other apps, and reveal files in Finder
 area: desktop
 kind: feature
 size: S
-depends_on: ["Take roc-signals engine 0.10.0 and own the platform's services", "Add Grants and refuse services an app did not declare", "Check pure Roc with roc-star correctness and performance suites", "Record the platform's wire numbers in one chapter of the manual"]
+depends_on: ["Take roc-signals engine 0.10.0 and own the platform's services", "Add Grants and refuse services an app did not declare", "Hold files by descriptor and raise the handle cap to 4096", "Check pure Roc with roc-star correctness and performance suites", "Record the platform's wire numbers in one chapter of the manual"]
 needs_roc_signals_release: no
-touches: [platform/Workspace.roc, platform/main.roc, host/Workspace.swift, host/Simulated.swift, host/Spec.swift, host/interfaces.json, cli/Spec.roc, scripts/src/Spec.roc, docs/ui.adoc, docs/specs.adoc, docs/wire-numbers.adoc, docs/architecture.adoc, tests/star/workspace/, docs/desktop.adoc, docs/index.adoc, examples/checksum, examples/releases, tests/apps/files]
+touches: [platform/Workspace.roc, platform/Grants.roc, platform/GrantHost.roc, platform/main.roc, host/core/GrantTable.swift, host/app/Grants.swift, host/effects/Workspace.swift, host/effects/Effects.swift, host/driver/Simulated.swift, host/driver/Spec.swift, host/interfaces.json, cli/Spec.roc, scripts/src/Spec.roc, docs/services.adoc, docs/ui.adoc, docs/specs.adoc, docs/wire-numbers.adoc, docs/architecture-services.adoc, docs/grants.adoc, docs/search-config.tsv, tests/star/workspace/, docs/desktop.adoc, docs/index.adoc, examples/checksum, examples/releases, tests/apps/files]
 ---
 
-An app can open a web page in the user's browser, start a mail message, open a file it holds in that file's default app, and show a file in Finder. Today it can do none of these: the host accepts the engine's navigation command and discards it (`host/Host.swift:373-374`), and nothing in the host uses `NSWorkspace`.
+An app can open a web page in the default browser, start an email, open a held file in its default app, or reveal files in Finder. Today navigation commands are unused (`host/effects/Effects.swift` rejects legacy `NAV` 15) and nothing in the host uses `NSWorkspace`.
 
 ## Proposed API
 
 ```roc
 ## Hand a URL or a file to the app macOS chooses for it.
+## Requires `Grants.open_urls`.
 Workspace := [].{
 
-	## Open `url` in its default app. Only `http`, `https` and `mailto`
-	## are opened unless `Grants.open_urls` names more schemes; `file` is
-	## never one of them. `NoApp` means nothing on this Mac opens it.
+	## Open `url` (at most 4,096 UTF-8 bytes) in its default app.
+	## Allows `http`, `https`, and `mailto` plus any extra schemes listed
+	## in `Grants.open_urls`. Dangerous schemes (`file`, `javascript`,
+	## `vbscript`, `data`, `blob`, `about`, `applescript`, `x-apple-script`)
+	## are always refused with `SchemeNotAllowed`. `NoApp` means no
+	## installed app handles the URL.
 	open_url : Str -> Engine.Ask({}, [NotGranted, InvalidUrl, SchemeNotAllowed, NoApp, Failed, Refused])
 
-	## Open a file the app holds in that file's default app.
+	## Open a whole file handle the app holds in that file's default app.
 	open_file : Engine.File -> Engine.Ask({}, [NotGranted, NotWholeFile, FileGone, NoApp, Failed, Refused])
 
-	## Show the files selected in a Finder window.
-	reveal_files : List(Engine.File) -> Engine.Ask({}, [NotGranted, FileGone, Refused])
+	## Reveal 1 to 256 whole files selected in a Finder window.
+	reveal_files : List(Engine.File) -> Engine.Ask({}, [NotGranted, NoFiles, TooManyFiles, NotWholeFile, FileGone, Refused])
 }
+```
+
+In `platform/Grants.roc`:
+
+```roc
+	## Allow `Workspace.open_url` (for `http`, `https`, `mailto`, plus up
+	## to 64 extra RFC 3986 schemes listed in `schemes`), `Workspace.open_file`,
+	## and `Workspace.reveal_files`.
+	##
+	## Fails `Grants.check` if any scheme is malformed, duplicated, or
+	## forbidden (`file`, `javascript`, `vbscript`, `data`, `blob`, `about`,
+	## `applescript`, `x-apple-script`).
+	open_urls : { schemes : List(Str) } -> Grant
 ```
 
 ```roc
@@ -37,73 +54,88 @@ Engine.on_post(
 )
 ```
 
-Windows has no module for this, so there is no name to keep. The module is named for `NSWorkspace`, the AppKit object that does the work.
-
-An app opens a file only through a handle the user gave it. `open_url` refuses `file:` URLs so that a string cannot name a path the user never chose. The scheme check is a pure Roc function with its own `expect`s, and the host checks again.
+An app opens files only through `Engine.File` handles granted by the user. `open_url` rejects `file:` and script schemes (`javascript:`, `vbscript:`, `applescript:`, `data:`) in pure Roc at request construction, in `GrantHost.seal` at app boot, and again in the Swift host.
 
 ## Host work
 
-A new `host/Workspace.swift`, on the main thread.
+`WorkspaceService` (`host/effects/Workspace.swift`, `@MainActor`) registers in `ServiceTable` (`host/effects/Effects.swift`) with `Authority.grant(.openUrls, denied: .answer([253]))`.
 
-`open_url` parses the text with `URL(string:)`, asks `NSWorkspace.shared.urlForApplication(toOpen:)` and answers `NoApp` when there is none, then calls `open(_:configuration:completionHandler:)`. Apple does not say which queue runs the completion handler, so it hops to the main queue with `DispatchQueue.main.async` and answers there through `Host.send`. An error answers `Failed`.
+The three `SERVICE_FX` (`32`) kinds and `Host.answer` tags (`terminal = 1`):
 
-`open_file` resolves the token to its `FileEntry` and opens the file URL the same way. `reveal_files` calls `activateFileViewerSelecting(_:)`, which returns nothing, and answers once it has been called.
+| Function | `kind` (`UInt16`) | Body | Answer tags |
+|---|---|---|---|
+| `open_url` | `228` | `url:str` | `260` `WorkspaceOk`, `261` (`reason:u8`) |
+| `open_file` | `229` | 1 file handle | `260` `WorkspaceOk`, `261` (`reason:u8`) |
+| `reveal_files` | `230` | `nhandles` file handles | `260` `WorkspaceOk`, `261` (`reason:u8`) |
 
-Each is a service request with a new kind, in a range the allocations chapter reserves for `Workspace`; Windows has none to keep. `host/interfaces.json` gains the AppKit classes `NSWorkspace` and `NSWorkspaceOpenConfiguration`. No new library.
+Error `reason:u8` codes on tag `261`: `1` `InvalidUrl`, `2` `SchemeNotAllowed`, `3` `NoApp`, `4` `Failed`, `5` `FileGone`.
 
-Nothing is declared in the bundle and the user is asked nothing. Under the hardened runtime no entitlement is needed.
+For `open_url`, Roc validates length `1..4,096` UTF-8 bytes, absence of control/whitespace/NUL bytes, RFC 3986 scheme syntax (`[a-z][a-z0-9+.-]*` after ASCII lowercasing), and unconditional refusal of forbidden schemes before building a request. On the host, `WorkspaceService` parses `URL(string:)` (`InvalidUrl` if nil or empty host for `http`/`https`), checks the lowercased scheme against `["http", "https", "mailto"]` union the sealed `GrantTable` extra schemes (`SchemeNotAllowed` if outside), checks `NSWorkspace.shared.urlForApplication(toOpen: url) != nil` (`NoApp` if nil), and calls `NSWorkspace.shared.open(url, configuration: NSWorkspace.OpenConfiguration()) { _, error in ... }`. Because AppKit does not specify the completion queue, the callback hops via `Task { @MainActor in ... }`, re-checks `Requests` cancellation/reload, and answers `WorkspaceOk` or `Failed`.
+
+For `open_file`, Roc refuses slices locally (`NotWholeFile`). Host resolves the `FileEntry`, queries its current path via `fcntl(fd, F_GETPATH)` + `stat` (`FileGone` if missing), checks `urlForApplication(toOpen:)` (`NoApp`), and opens via `NSWorkspace.shared.open(_:configuration:completionHandler:)` with the same `@MainActor` hop and cancellation check.
+
+For `reveal_files`, Roc refuses `[]` (`NoFiles`), `> 256` (`TooManyFiles`), or any slice (`NotWholeFile`) locally. Host resolves every token to its current `NSURL(fileURLWithPath:)` via `F_GETPATH` + `stat` (`FileGone` if any file is gone), calls `NSWorkspace.shared.activateFileViewerSelecting(urls)`, and answers `WorkspaceOk` via `Host.post`.
+
+`host/interfaces.json` adds under AppKit: `NSWorkspace` and `NSWorkspaceOpenConfiguration` (evidence: Apple `NSWorkspace` and `NSWorkspace.OpenConfiguration` docs pages). No `Info.plist` keys, entitlements, or user prompts are added.
 
 ## Modelling
 
-Quint: none. Each request is performed once and answered once, and the host keeps no state from one request to the next. The completion handler's hop to the main queue is the hop every service answer makes, which `models/service_requests.qnt` in "Take roc-signals engine 0.10.0 and own the platform's services" covers.
+Quint: none. Every request is one-shot with no persistent host state across calls; completion-vs-cancel ordering is already modeled by `models/service_requests.qnt`.
 
-roc-star: a new family, `tests/star/workspace/`, over the staged `Workspace` module.
+roc-star: new family `tests/star/workspace/` over `Workspace` and `tests/star/grants/` coverage for `Grants.open_urls`.
 
-`correctness.roc` holds these properties of the scheme check:
+`tests/star/workspace/correctness.roc` checks:
 
-- It agrees with a second reading of RFC 3986's scheme grammar written in the suite, for any text.
-- `file` is refused under every generated grant, in any letter case.
-- A scheme is allowed exactly when it is one of the three defaults or the grant lists it, compared without regard to case.
-- A refused URL builds no request.
+- Pure scheme parser matches an independent RFC 3986 scheme predicate across arbitrary strings, rejecting whitespace, control bytes, empty strings, and `> 4,096` byte URLs with `InvalidUrl`.
+- Forbidden schemes (`file`, `javascript`, `vbscript`, `data`, `blob`, `about`, `applescript`, `x-apple-script`) are refused in every case combination (such as `FILE://`, `JaVaScRiPt:`) by both `Workspace.open_url` and `Grants.check(Grants.use([Grants.open_urls({ schemes: [...] })]))`.
+- `Workspace.scheme_allowed(scheme, granted_schemes)` returns allowed iff `scheme` is in defaults (`http`, `https`, `mailto`) or case-insensitively in `granted_schemes` and not forbidden.
+- Locally refused `open_url`, `open_file`, and `reveal_files` inputs build zero requests; answer decoders are total over arbitrary bytes.
 
-`perf.roc`: the check is `Linear` in the URL's bytes, and `Linear` in the number of schemes a grant lists.
+`perf.roc` checks `max_growth: Linear` in URL length (up to 4,096 bytes) and in granted scheme count (1 to 64 schemes via `Dict` / linear scan).
 
 ## Tests
 
-In a spec nothing is opened. The requests are recorded and answered `Ok`, and `(stub-open no-app)` or `(stub-open failed)` stages a different answer for the next one. `(expect-opened-url "https://…")`, `(expect-opened-file "name")` and `(expect-revealed "name" …)` check what was asked.
+Spec mode never launches external apps or Finder. Requests are intercepted in `host/driver/Simulated.swift`:
 
-A spec covers an allowed URL, a `file:` URL answering `SchemeNotAllowed`, a scheme outside the grant, and a file that was deleted after it was picked.
+- Default answer is `Ok({})`; `(stub-open no-app)` or `(stub-open failed)` stages the next answer.
+- `(expect-opened-url "https://...")`, `(expect-opened-file "name")`, and `(expect-revealed "name" ...)` check recorded requests in order.
 
-`open_file` has no example that uses it, so the fixture `tests/apps/files` gains an Open button and a spec for it.
+Specs in `tests/apps/files` cover allowed `http`/`https`/`mailto` URLs, `file:` / `javascript:` refusal (`SchemeNotAllowed`), ungranted custom scheme refusal, `open_file` (including `NotWholeFile` and unlinked `FileGone` via `:scratch` delete), `reveal_files` (`NoFiles`, `TooManyFiles`, `FileGone`), `(stub-open no-app)`, and missing `Grants.open_urls` (`NotGranted`). Releases (`examples/releases`) and Checksum (`examples/checksum`) test View on GitHub and Show in Finder.
 
 ## Documentation
 
-`docs/desktop.adoc` is the "Work with the desktop" how-to chapter this area adds. The first of its issues to land creates it and includes it in `docs/index.adoc` at its row in the chapter map.
+- `docs/desktop.adoc`, "Open a link or a file in another app" (how-to): open a release link in the browser (Releases) and reveal a downloaded file in Finder (Checksum), including how to allow extra schemes via `Grants.open_urls`.
+- `docs/services.adoc`, "Workspace" (reference), and `platform/Workspace.roc` doc comments: document all three functions, default allowlist (`http`, `https`, `mailto`), forbidden schemes, handle-only file opening, limits (4,096 bytes, 256 files), and every error tag.
+- `docs/grants.adoc`: document `Grants.open_urls`.
+- `docs/specs.adoc`, "Steps" and "Expectations": document `stub-open`, `expect-opened-url`, `expect-opened-file`, and `expect-revealed`.
+- `docs/wire-numbers.adoc`: record `SERVICE_FX` `228..230` and answer tags `260`, `261`.
+- `docs/search-config.tsv`: add `Workspace` entries.
 
-- `docs/desktop.adoc`, "Open a link or a file in another app" (how-to): open a web page from a button, with Releases' View on GitHub as the code, and show a file in Finder, with Checksum's Show in Finder. It says how to allow a scheme beyond the three defaults with `Grants.open_urls`.
-- `platform/Workspace.roc`, doc comments (reference): the three functions, the default schemes, that `file:` is never opened by text and why, that a file is opened only through a handle the user gave, and each error tag.
-- `docs/specs.adoc`, "Steps" and "Expectations" (reference): the stub and the three expectations.
-- `docs/wire-numbers.adoc`, "Service kinds" (reference): the `Workspace` range.
-
-Release notes: "New module `Workspace`: open a URL or a file in its default app, and reveal files in Finder."
+Release notes: "New module `Workspace`: open allowed URLs or held files in their default apps, and reveal files in Finder behind `Grants.open_urls`."
 
 ## Examples
 
-Two apps carry it.
+- Checksum (`examples/checksum`): each row adds Show in Finder (`Workspace.reveal_files`), displaying an error note if the file is gone.
+- Releases (`examples/releases`): View on GitHub opens the release page via `Workspace.open_url`, explicitly demonstrating why untrusted URL schemes from remote JSON are refused.
 
-- Checksum (`examples/checksum`): each row gains Show in Finder, which is what a person wants after learning that a download does not match, to delete it or fetch it again. The code shows a file handle passed to an effect and what the app says when the file has gone.
-- Releases (`examples/releases`): View on GitHub opens the selected release's page in the browser. The code shows the scheme check refusing a URL the API returned that is not `https`, with a comment on why an app should not open whatever a server sends.
+`open_file` is covered in `tests/apps/files`. Each modified example's `README.md` adds one line linking to the how-to.
 
-`open_file` ships with the fixture `tests/apps/files` and no example. Each app's `README.md` gains one line that links to the how-to. Releases comes from "Replace http-fetch with Releases, a browser of a project's releases" and Checksum from "Replace file-inspector with Checksum, an app that verifies downloads"; whichever of each pair lands second adds the button.
+## Decisions
 
-## Open questions
+- **Allow only `http`, `https`, and `mailto` by default, with `Grants.open_urls` for explicit extras**: Arbitrary schemes let untrusted content invoke local helper apps or script handlers; `file`, `javascript`, `vbscript`, `data`, `blob`, `about`, `applescript`, and `x-apple-script` stay unconditionally blocked.
+- **Keep link elements separate from `Workspace`**: `Ui.link` belongs in controls and emits a press event; apps use `Workspace.open_url` in an effect plan when pressed.
 
-- The default schemes. I recommend `http`, `https` and `mailto`, with any other named in the grant, so a link in app data cannot start an arbitrary app.
-- Whether a link control belongs here. I recommend leaving it to the controls work: Windows' `Ui.link` only reports a press, and with this module a button's handler can open the URL.
+## Acceptance Criteria
+
+- [ ] `platform/Workspace.roc` and `platform/Grants.roc` expose `open_url`, `open_file`, `reveal_files`, and `Grants.open_urls`, validating URL length (<= 4,096), RFC 3986 scheme syntax, forbidden schemes, whole files, and file counts (1..256) in pure Roc and `GrantHost`.
+- [ ] `host/effects/Workspace.swift` registers kinds `228..230` with `Authority.grant(.openUrls, denied: .answer([253]))`, verifies schemes against `GrantTable`, checks `Requests` cancellation after the `@MainActor` hop, and resolves held file descriptors via `F_GETPATH`.
+- [ ] `host/interfaces.json` adds `NSWorkspace` and `NSWorkspaceOpenConfiguration` with Apple doc provenance; `blueprint run build -- host --reproduce` passes.
+- [ ] `tests/star/workspace/{correctness,perf}.roc` (`max_growth: Linear`), `tests/star/grants/correctness.roc`, `tests/apps/files` specs, and Checksum/Releases specs pass.
+- [ ] `docs/desktop.adoc`, `docs/services.adoc`, `docs/grants.adoc`, `docs/specs.adoc`, `docs/wire-numbers.adoc`, and `docs/search-config.tsv` are updated; `blueprint run check` and `blueprint run docs` pass.
 
 ## References
 
-- Windows: no equivalent module; `platform/Ui.roc` has `Ui.link`, which reports a press and opens nothing.
+- Windows precedent: `roc-native-windows/platform/Ui.roc` (`Ui.link`).
 - https://developer.apple.com/documentation/appkit/nsworkspace
 - https://developer.apple.com/documentation/appkit/nsworkspace/open(_:configuration:completionhandler:)
 - https://developer.apple.com/documentation/appkit/nsworkspace/urlforapplication(toopen:)

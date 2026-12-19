@@ -29,15 +29,15 @@ What the three releases add, and what each changes in this repository:
 | roc-policy | `check-pins` reads the `roc-stable` pin from `Blueprint.roc` and checks each script's shebang, `roc:` header and package URLs against it. It needs no compiler. | One more command in the check's `pins` stage (`scripts/check_all.roc:159`). |
 | `publish-build-inputs` | Schema v3 SBOM sidecars bound to each artifact. | `publish-link-inputs.yml` publishes them. No linker-input release is cut for this issue. When the one release that follows the feature work is published, confirm the lock it writes still has `"schema_version": 1`, as `link-inputs.lock.json` has today. |
 | release-package | `render-notes`, `check-compiler-contracts`, prebuilt platform profiles. | Not adopted. `scripts/release.roc` does this work. |
-| New actions | `fetch-build-inputs`, `restore-release-docs`. | Not adopted. See the open questions. |
+| New actions | `fetch-build-inputs`, `restore-release-docs`. | Not adopted (see Decisions). |
 
 The steps:
 
 1. In `Blueprint.roc`, name the 0.15.0 platform, set `tooling = { compiler: "0.1.0" }`, fetch `roc-stable` with `Recipes.roc_release(tooling.compiler)`, and point roc-policy and roc-docs at tools-0.14.0. Run `blueprint update` to rewrite `Blueprint.lock`.
-2. Change the `roc:` header of the ten scripts that name the nightly to `"0.1.0"`, fix whatever Roc 0.1.0 rejects in them, and format with `roc-stable fmt`. Their packages are basic-cli 0.28.1 and http 1.0.0, which the Windows scripts already run on 0.1.0 (`roc-native-windows/Blueprint.roc:28-29`).
+2. Change the `roc:` header of the ten scripts (`scripts/{audio_fixtures,build,bundle,check_all,link_inputs,lower_spec,record_demos,release,run,workflow}.roc`) from the nightly tag to `"0.1.0"`, fix whatever Roc 0.1.0 rejects in them, and format with `roc-stable fmt`. Their packages are basic-cli 0.28.1 and http 1.0.0, which the Windows scripts already run on 0.1.0 (`roc-native-windows/Blueprint.roc:28-29`).
 3. Move every roc-automation `uses:` in `.github/` from `acc5efd` to `c554614bc0fe370558c10845ba94e9ef355fe11e`, the tools-0.14.0 commit.
 4. Add `--repository-url https://github.com/lukewilliamboswell/roc-native-macos` to the `docs` task.
-5. Add `roc-policy check-pins --root .` to the `pins` stage, beside the existing `roc-policy check`.
+5. Add `roc-policy check-pins --root .` to the `pins` stage (`scripts/check_all.roc:159`), beside the existing `roc-policy check`, so any missing or mismatched script shebang, `roc:` header, or package URL fails the gate with a one-line diagnostic.
 
 When roc-lang/roc publishes its next numbered release, the pin moves in one pull request: change `tooling.compiler` in `Blueprint.roc`, run `blueprint update`, change the ten `roc:` headers (`check-pins` fails until they match), and fix what the gate then reports. Release candidates are not taken.
 
@@ -57,24 +57,30 @@ roc-star: no new suite. The scripts' pure logic keeps the `expect`s it has, and 
 
 ## Documentation
 
-`docs/contributing.adoc` is the only chapter that changes:
+Note: pre-M1 #16 sections in `docs/contributing.adoc` ("Two compilers", "Blueprint tasks", and the release-bump steps) move to `docs/conventions.adoc` and `docs/releasing.adoc` in M1 #16 (`11-organise-the-manual.md`, governed by `plans/README.md`).
 
-- "Two compilers" (line 191 names the nightly) states the rule. This is explanation. The steps that move the pin are a how-to and go in a short section of their own, "Move to a new Roc release", which "Two compilers" links to.
-- "Blueprint tasks" is reference: the row for the `docs` task changes.
-- "Build the platform" is a how-to: it installs Blueprint 0.15.0.
-
-The app author's chapters do not change.
-
-Release note: "Contributors: the scripts run on Roc 0.1.0, with roc-blueprint 0.15.0 and roc-automation tools 0.14.0."
+- `docs/contributing.adoc` (post-#16: `docs/conventions.adoc`): update "Two compilers" (`:185-193`) to state the rule for `roc-stable` on `0.1.0`, update the `docs` row in "Blueprint tasks" (`:161`), and link to the new how-to "Move to a new Roc release" (post-#16: `docs/releasing.adoc`).
+- `docs/contributing.adoc`: update "Build the platform" (`:11`) to install Blueprint 0.15.0.
+- The app author's chapters do not change.
+- Release note: "Contributors: the scripts run on Roc 0.1.0, with roc-blueprint 0.15.0 and roc-automation tools 0.14.0."
 
 ## Examples
 
 No home among the nine apps and no fixture. A tooling pin is nothing an app shows an author.
 
-## Open questions
+## Decisions
 
-- Blueprint 0.16.0-rc.1 was published on 14 December. I recommend 0.15.0, the release the Windows platform pins, and taking 0.16.0 when it is final.
-- `fetch-build-inputs` could download the linker inputs in CI. I recommend leaving it out: `scripts/build.roc` downloads and verifies them the same way on a contributor's Mac and in CI, and the action would give CI a second path to keep correct.
+- **Pin Blueprint 0.15.0, not `0.16.0-rc.1`**: Use final release `0.15.0` (matching `roc-native-windows`); release candidates are not pinned.
+- **Keep linker-input fetching in `scripts/build.roc`**: Do not adopt `actions/fetch-build-inputs` in CI so contributor Macs and CI execute the exact same verification code path.
+
+## Acceptance Criteria
+
+- [ ] `Blueprint.roc` pins roc-blueprint `0.15.0`, `tooling.compiler = "0.1.0"` via `Recipes.roc_release`, and roc-automation `tools-0.14.0` for `roc-policy` and `roc-docs`, with `Blueprint.lock` regenerated via `blueprint update`.
+- [ ] All ten scripts in `scripts/` declare `roc: "0.1.0"`, compile/pass `roc-stable fmt`, and pass `roc-policy check-pins --root .` (which is enforced in `scripts/check_all.roc` `pins!`).
+- [ ] All 22 `.github/` `roc-automation` action pins point to commit `c554614bc0fe370558c10845ba94e9ef355fe11e`.
+- [ ] `Blueprint.roc` `docs` task includes `--repository-url https://github.com/lukewilliamboswell/roc-native-macos`; `link-inputs.lock.json` remains `"schema_version": 1`.
+- [ ] `docs/contributing.adoc` (post-#16: `docs/conventions.adoc` and `docs/releasing.adoc`) documents the new pins and "Move to a new Roc release".
+- [ ] `blueprint run check` and `blueprint run docs` pass on `macos-15`, and the Intel job passes via `.github/actions/setup-roc-tooling`.
 
 ## References
 

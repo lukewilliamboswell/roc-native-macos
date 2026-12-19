@@ -47,7 +47,7 @@ On Roc 0.1.0 (released 30 November), three examples from the 0.0.3 examples arch
 5. `cli/MacOS.roc:381`: the sentence for a missing compiler says "Install Roc 0.1.0" and drops "(or a later nightly)".
 6. The `repository_policy` rule that nothing outside `scripts/` pins a compiler stays true: the pin is in `Blueprint.roc`, and no `.roc` file the platform ships names it.
 
-What plain `roc` is inside the repository's environment is the one open question below. The six changes above hold under either answer.
+What plain `roc` is inside the repository's environment is settled in `Decisions` below: `roc` stays in `dev` pinned to the same `0.1.0` release as `roc-stable`. The six changes above all hold under this rule.
 
 #14 stays open as the nightly report's tracking issue. It closes when a platform release builds on the nightly of the day, which needs a roc-signals release whose engine package pins a roc-cbor and a roc-parser that compile without warnings there, followed by a release of this platform on that engine. This issue does not wait for either.
 
@@ -61,16 +61,19 @@ roc-star: no new suite. `Workflow.nightly` is the only logic that changes, and i
 
 `blueprint run check` on `macos-15` and the `Check on an Intel Mac` job, both with Roc 0.1.0, are the test. Every example's specs run in the `examples` stage, so the gate itself shows that each example builds and behaves the same on the release compiler. The gate also runs `roc test cli/main.roc` (`scripts/check_all.roc:205`), which runs `Workflow`'s `expect`s on the scaffolded workflow's text.
 
-The `glue` stage compares the committed glue with what Roc 0.1.0 generates. #16 reports that `roc glue glue/SwiftGlue.roc` warns about a shadowed `hosted_swift` on `nightly-2026-12-11-af5c961` (`glue/SwiftGlue.roc:96` and `:464`). Confirm whether 0.1.0 warns too, and fix the shadow under #16 either way.
+The `glue` stage compares the committed glue with what Roc 0.1.0 generates. #16 reports that `roc glue glue/SwiftGlue.roc` warns about a shadowed `hosted_swift` on `nightly-2026-12-11-af5c961` (`glue/SwiftGlue.roc:96` and `:464-465`). Check whether 0.1.0 emits that warning too; if so, rename the local binding in `glue/SwiftGlue.roc:96` and regenerate the glue so `0.1.0` builds with zero warnings.
 
 One manual run of `nightly.yml` after the change shows that the report still builds with the nightly: its "Report the compilers" step prints both versions, and the build of the first example fails with the 14 warnings as it does today.
 
 ## Documentation
 
+Note: pre-M1 #16 chapters (`docs/apps.adoc`, `docs/contributing.adoc`) map to post-#16 chapters (`docs/get-started.adoc`, `docs/develop.adoc`, `docs/ship.adoc`, `docs/conventions.adoc`, `docs/releasing.adoc`, `docs/contributing.adoc`) per `plans/foundation/11-organise-the-manual.md` and `plans/README.md`.
+
 - `AGENTS.md`, "The gate": the first sentence names the pinned Roc release where it says "a current Roc nightly".
-- `README.md:21-22`, and the tutorial in `docs/apps.adoc`, "Get started" (line 13) and "Hot reloading" (line 545): an author is told to install Roc 0.1.0. One sentence says that the latest release is also tested against the latest nightly every day, with a link to #14. "Adopt roc-automation's shared nightly workflow and show its badges" later replaces that link with the badge.
-- `docs/apps.adoc`, "Let GitHub release it", a how-to: the workflow installs the Roc release the platform was tested with.
-- `docs/contributing.adoc`, "Two compilers" (lines 185-193), explanation: the rule and the two names. The steps that move the pin are the how-to "Move to a new Roc release" that "Move the scripts to Roc 0.1.0, Blueprint 0.15.0 and roc-automation 0.14.0" adds. "Nightly compatibility" (lines 651-663), explanation: what the report is for and that it never blocks a merge or a release. How a failure is reported to roc-lang/roc is a task, so it goes in "Reporting" (line 767) and "Nightly compatibility" links to it.
+- `README.md:21-22`, and `docs/apps.adoc` ("Get started" line 13, "Hot reloading" line 545; post-#16: `docs/get-started.adoc` and `docs/develop.adoc`): tell authors to install Roc 0.1.0, and add one sentence noting the daily nightly compatibility run with a link to #14 ("Adopt roc-automation's shared nightly workflow and show its badges" later replaces that link with the badge).
+- `docs/apps.adoc`, "Let GitHub release it" (post-#16: `docs/ship.adoc`): state that the scaffolded workflow installs the Roc release the platform was tested with.
+- `docs/contributing.adoc`, "Two compilers" (lines 185-193; post-#16: `docs/conventions.adoc`): explain the pin rule and the two compiler names (`roc-stable` and `roc-nightly`), linking to "Move to a new Roc release" (post-#16: `docs/releasing.adoc`).
+- `docs/contributing.adoc`, "Nightly compatibility" (lines 651-663; post-#16: `docs/releasing.adoc`): explain what the report is for and that it never blocks merges or releases; move reporting steps to "Reporting" (line 767; post-#16: `docs/contributing.adoc`) and link to it.
 
 Release note: "The platform is built and tested with Roc 0.1.0. Install that release. The workflow `macos.roc init` writes installs it too."
 
@@ -78,22 +81,18 @@ Release note: "The platform is built and tested with Roc 0.1.0. Install that rel
 
 No home among the nine apps and no fixture: no app's code changes. The compiler is named in the repository's `README.md` and in `docs/apps.adoc` only. Each app's `README.md`, which "Set the bar for examples and check its layout rules in the gate" adds, links to "Get started" for the compiler and names no version, so the pin moves in one place.
 
-## Open questions
+## Decisions
 
-What is plain `roc` inside the repository's environment? An author's machine has only `roc`, and the tool calls that name (`cli/App.roc:135`, `:267`, `cli/Cases.roc:56`, `cli/Fuzz.roc:74`), so the name cannot go away for authors. The question is only about the contributor's environment and CI.
+- **Pin `roc` in `Blueprint.roc`'s `dev` environment to `0.1.0` alongside `roc-stable`**: Fetch both `roc-stable` and `roc` from the shared `tooling.compiler` (`0.1.0`) via `Recipes.roc_release` (removing `"roc"` from `Expect`), matching `roc-native-windows/Blueprint.roc:18-19`. This keeps every script call site (`scripts/check_all.roc`, `scripts/bundle.roc`, `scripts/release.roc`) and every documented author/contributor command line unchanged, while `.github/actions/setup-roc-tooling` installs `0.1.0` under both names on Intel Macs and the separate unreferenced `nightly` environment remains available to reproduce upstream regressions.
 
-I recommend that `roc` stays in the `dev` environment as the same pinned release as `roc-stable`, fetched with a second `Recipes.roc_release`, as roc-native-windows does (`roc-native-windows/Blueprint.roc:18-19`). The alternative is to have no plain `roc` in the environment at all. What each means, place by place:
+## Acceptance Criteria
 
-| Place | `roc` is the pinned release too (recommended) | No plain `roc` in the environment |
-|---|---|---|
-| The scripts' child processes (`scripts/check_all.roc:180`, `:205`, `:241`, `:245`, `:267`, `:420`, `:487`; `scripts/bundle.roc:99`, `:184`, `:206`, `:269`, `:286`; `scripts/release.roc`) | Unchanged. They spawn `roc`, which is now pinned. | Each reads `ROC`, with `roc-stable` as the default. About twenty call sites change. |
-| `macos.roc` when the gate drives it (`tool`, `bundle`, the release's tests) | Unchanged. | The gate gives it a `PATH` in which `roc` is `roc-stable`. |
-| The workflow `init` scaffolds | Installs the tested release as `roc` (change 4). | The same. |
-| The manual's command lines | Unchanged for authors and contributors. | Authors' lines unchanged. Contributors' lines in `docs/contributing.adoc` that run the compiler directly say `roc-stable`. |
-| `Expect([... "roc" ...])` (`Blueprint.roc:80`) | `"roc"` leaves the list and is fetched. | `"roc"` leaves the list and nothing takes its place. |
-| The Intel jobs (`.github/actions/setup-roc-tooling`) | Install 0.1.0 under both names. | Install `roc-stable` only. |
-
-The recommended answer changes less and keeps every documented command line true. Its cost is one value under two names; I would keep them as two entries with one shared value in `Blueprint.roc`, so the comment beside them can say why.
+- [ ] `Blueprint.roc` pins both `roc` and `roc-stable` in `dev` to `0.1.0` via `Recipes.roc_release`, removes `"roc"` from `Expect`, adds the unreferenced `nightly` environment (`Expect(["roc-nightly"])`), and updates `Blueprint.lock`.
+- [ ] `ci.yml` and `release.yml` test with pinned Roc `0.1.0` (recording `"tested with Roc 0.1.0"` in released `Bundle.roc`), while `.github/workflows/nightly.yml` invokes `roc-stable scripts/release.roc -- test build/nightly` directly outside `blueprint run` so `roc` on `PATH` remains the selected nightly.
+- [ ] `cli/Workflow.roc` (`Workflow.nightly`) passes a release version (`0.1.0`) or `nightly-...` tag through and produces `""` only for `"development"`, using the `tools-0.14.0` `setup-roc-nightly` SHA, with `expect`s covering all three inputs and `cli/Bundle.roc` regenerated via `blueprint run check -- tool --update`.
+- [ ] `cli/MacOS.roc:381` (`RocMissing`) asks for `Roc ${Bundle.roc_version}` without `(or a later nightly)`, and `glue/SwiftGlue.roc` compiles cleanly on `0.1.0` with no shadow warning on `hosted_swift`.
+- [ ] `AGENTS.md`, `README.md`, and manual chapters (pre-#16 and post-#16 paths per `plans/README.md`) reflect `0.1.0`.
+- [ ] `blueprint run check` passes on `macos-15` and the Intel CI job, and a manual dispatch of `nightly.yml` verifies `roc` resolves to the selected nightly.
 
 ## References
 

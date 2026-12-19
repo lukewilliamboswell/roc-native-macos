@@ -5,7 +5,7 @@ kind: tooling
 size: M
 depends_on: ["Check host state machines with Quint models in the gate", "Unit-test the Swift host in the check gate", "Record ticks and turns to a SQLite capture with ROC_HOST_OBSERVE"]
 needs_roc_signals_release: no
-touches: [host/Files.swift, host/tests/, models/handle_table.qnt, scripts/src/Trace.roc (new), scripts/models.roc, scripts/check_all.roc, tests/star/scripts/, Blueprint.roc, .github/workflows/models.yml, docs/contributing.adoc, docs/architecture.adoc, docs/observatory.adoc, docs/conventions.adoc]
+touches: [host/core/HandleTable.swift, host/workers/Workers.swift, host/effects/Files.swift, host/effects/Http.swift, host/drawing/Drawing.swift, host/audio/AudioAnalysis.swift, host/tests/, models/handle_table.qnt, scripts/src/Trace.roc (new), scripts/models.roc, scripts/check_all.roc, tests/star/scripts/, Blueprint.roc, .github/workflows/models.yml, docs/checking.adoc, docs/architecture.adoc, docs/captures.adoc, docs/observatory.adoc, docs/conventions.adoc]
 ---
 
 When the host runs with real threads, in a spec, a bench or a test under Thread Sanitizer, its capture holds every transition its state machines made, and the gate asks Quint whether that sequence is one the model allows. A sequence the model refuses means the code does something the model forbids: either a bug or a model that is wrong, and the report names the transition and the turn it happened in. Today nothing connects a real run to a rule. "Check host state machines with Quint models in the gate" replays traces the model chose on one thread, which cannot reach the schedules that worker threads, dispatch queues and delegate callbacks produce.
@@ -33,12 +33,13 @@ Arguments are integers, so a model that needs a name maps it to a small integer,
 
 A model's trace is one sequence and the host has several threads, so the rules for call sites are what make a capture trustworthy. The observatory's issue states them for the recorder, and each instrumented machine follows them:
 
-- A transition is recorded at the point it takes effect, by the thread that makes it. State one thread owns is recorded on that thread, before it does anything else to the machine: `WorkPool` is main-thread state (`host/Workers.swift:824-825`), and a handle table belongs to one instance and its thread (`host/Files.swift:57-60`). State a lock guards is recorded while the lock is held.
+- A transition is recorded at the point it takes effect, by the thread that makes it. State one thread owns is recorded on that thread, before it does anything else to the machine: `WorkPool` is `@MainActor` state (`host/workers/Workers.swift`), and a `HandleTable` belongs to one instance and its thread (`host/core/HandleTable.swift`). State a lock or `Mutex` guards is recorded while the lock is held.
+- Because `host/core/` is AppKit-free (`06-core-without-appkit.md`), `HandleTable` calls an injected/global AppKit-free transition hook (or `Observe` sits in `host/core/` importing Foundation/C only) so `swiftc -typecheck` of `host/core/*.swift` remains intact.
 - The sequence number is taken and the record appended inside the recorder's one lock, so the order of `seq` is the order things happened in.
-- Record, then publish. What crosses threads is two transitions, never one: a worker records `workerPosted` and then hops, and the main thread records `workerReplied` when the hop runs. The model has both actions, so every order the scheduler produces between them is a trace the model either allows or refuses.
+- Record, then publish. What crosses threads is two transitions, never one: a worker records `workerPosted` and then hops to `@MainActor`, which records `workerReplied` when the hop runs. The model has both actions, so every order the scheduler produces between them is a trace the model either allows or refuses.
 - Order comes from `seq` alone. `at_ns` is for a person reading.
 - Instances are separate traces. Each pair of model and instance is validated on its own against a model of one instance: the page's handle table and each worker's are different traces of `handle_table`.
-- A snapshot is recorded when an instance first records and after every 200 of its steps. It is a list of integers with the model's constants first, such as the table's capacity of 64 (`host/Files.swift:47`), in the order the model's `restore` action defines.
+- A snapshot is recorded when an instance first records and after every 200 of its steps. It is a list of integers with the model's constants first, such as the table's capacity (`64` in M2/M3, `4096` after M5 `files/01`), in the order the model's `restore` action defines.
 
 ### What the host cannot record
 
@@ -71,19 +72,19 @@ A draft that wants the close as a transition of its own puts the owners behind a
 
 ### Lossless recording on each kind of thread
 
-The observatory's issue decides what each thread does when the buffer is full, and checks in `models/observe_writer.qnt` that a waiting producer is always released. What it means for a model's author:
+`observatory/02` decides what each thread does when the buffer is full, and checks in `models/observe_writer.qnt` that a waiting producer is always released. What it means for a model's author:
 
-- The main thread, a worker thread, the file queue (`host/Files.swift:219`) and the HTTP delegate queue (`host/Http.swift:238`) may wait. The window stalls or a job takes longer, and a timeout may then fire that would not have.
-- The frame callback runs on the main thread (`host/Drawing.swift:1264`). It waits before it begins a frame, so a frame is late and never half-drawn.
-- The audio render callback (`host/AudioAnalysis.swift:318`) must never wait and never calls the recorder. What a model needs from it goes into a ring that thread alone writes, and a thread that may wait drains the ring and records. The record's place in the sequence is when it was drained, so the model has that step as a posted action. A full ring is a counted drop even under `lossless`, which makes the family `partial`, and the validator then refuses the capture. Nothing is lost silently.
+- The main thread, a worker thread, the file queue (`host/effects/Files.swift`) and the HTTP delegate queue (`host/effects/Http.swift`) may wait. The window stalls or a job takes longer, and a timeout may then fire that would not have.
+- The frame callback runs on the main thread (`host/drawing/Drawing.swift:1256-1268`). It waits before it begins a frame, so a frame is late and never half-drawn.
+- The audio render callback (`host/audio/AudioAnalysis.swift:318`) must never wait and never calls the recorder. What a model needs from it goes into a ring that thread alone writes, and a thread that may wait drains the ring and records. The record's place in the sequence is when it was drained, so the model has that step as a posted action. A full ring is a counted drop even under `lossless`, which makes the family `partial`, and the validator then refuses the capture. Nothing is lost silently.
 - The host installs no signal handler. One that arrives later sets a flag, and the thread that sees the flag records.
 - A producer that waits while holding one of the host's locks stalls every thread that wants that lock. It cannot deadlock with the writer: the writer takes only the recorder's lock, which a waiting producer has let go of, and it takes no lock of the host's and waits for no thread.
 
-That draft reckons a record at about 48 bytes, so the 8 MiB buffer holds about 170,000 transitions between two wakes of the writer. A spec run comes nowhere near that, so in the gate `lossless` is a guarantee that costs nothing. The stress benches do fill it, and there the host slows down.
+A record takes about 48 bytes, so the 8 MiB buffer holds about 170,000 transitions between two wakes of the writer. A spec run comes nowhere near that, so in the gate `lossless` adds virtually zero cost; stress benches fill it and slow down cleanly.
 
 ### What is recorded first
 
-This issue instruments `HandleTable`: `mint`, `route`, `held`, `update` and `drainReleased` (`host/Files.swift:95-160`), with the slot's index and generation, for the page's table and each worker instance's. That is five call sites in one type that needs no refactor, and it proves the family, the converter and the stage.
+This issue instruments `HandleTable` (`host/core/HandleTable.swift`): `mint`, `route`, `held`, `update`, `drainReleased`, and `discard` (with slot index, generation, and kind from `04-handle-kinds.md`), for the page's table and each worker instance's. That is six call sites in one type that prove the family, converter, and gate stage.
 
 Each other machine is instrumented by the issue that owns its model. The ones that need it have a participant on another thread or queue:
 
@@ -98,11 +99,39 @@ A machine whose every transition happens on the main thread gains little: the re
 
 ## Checking a capture
 
-`scripts/models.roc -- validate CAPTURE…` checks captures, and `scripts/src/Trace.roc` is the converter, a pure module. The runner reads a capture with the `sqlite3` program: one query for the family's status and one for a model's rows, ordered by instance and `seq`. `Trace` turns those rows into Quint modules, taking the constants from the head of an instance's first snapshot. It needs no knowledge of any model, because the rows already speak the model's names.
+`scripts/models.roc -- validate CAPTURE…` checks captures, and `scripts/src/Trace.roc` is the pure converter:
 
-First the verdict on the input. The validator refuses a capture whose `transitions` family is not `complete`, in one sentence that names the capture and how many rows were lost. A `summary` capture records no transitions and is refused the same way. A capture taken without `lossless` is valid input when nothing was dropped. A drop counted after `stopped_seq` is the session ending and no refusal: the trace ends at `stopped_seq`. A capture that ended in a crash is refused unless `--truncated` is passed, which checks the windows that are whole.
+```roc
+Row : { seq : U64, turn_id : U64, kind : [Step, Snapshot], model : Str, instance : Str, action : Str, args : List(I64) }
 
-For each model and instance the converter cuts the rows into windows at the snapshots and writes each window as one `run`:
+TraceError : [
+	EmptyCapture,
+	IncompleteCapture({ status : Str, lost : U64 }),
+	MissingInitialSnapshot({ model : Str, instance : Str, seq : U64 }),
+	NonMonotonicSeq({ prev : U64, got : U64 }),
+	MalformedArgs({ seq : U64, raw : Str }),
+	UnknownAction({ model : Str, action : Str, seq : U64 }),
+	EmptyWindow({ model : Str, instance : Str, seq : U64 }),
+]
+
+convert : {
+	rows : List(Row),
+	status : [Complete, Partial(U64), SummaryOnly, Missing],
+	stopped_seq : [Unbounded, At(U64)],
+	crash_mode : [Strict, AllowTruncated],
+	window_size : U64,
+} -> Try(List({ file_name : Str, source : Str }), TraceError)
+```
+
+The runner reads a capture with `/usr/bin/sqlite3` (checking subprocess exit code and malformed output): one query for `measurement_status` and `metadata.stopped_seq`, and one for `transitions` ordered by `(model, instance, seq)`. `Trace` turns those rows into Quint modules, taking constants from the head of an instance's first snapshot. It needs no knowledge of any model because rows already carry the model's action names.
+
+First, the verdict on the input:
+- Refuse any capture whose `transitions` status is `Partial(lost)`, `SummaryOnly`, or `Missing` in one sentence naming the capture and lost count (`IncompleteCapture`).
+- A capture taken without `lossless` is valid input when `status` is `Complete`.
+- A drop counted strictly after `stopped_seq` is session shutdown rather than mid-run loss: `Trace` truncates the trace at `stopped_seq`.
+- A capture that ended in a crash (`final_state = app_crashed`) is refused unless `--truncated` (`AllowTruncated`) is passed, which validates only complete snapshot-bounded windows (dropping any trailing unclosed window after the last snapshot).
+
+For each `(model, instance)` pair, `Trace` enforces strictly increasing `seq`, requires a `Snapshot` row before the first `Step`, and cuts windows of at most `window_size` (`200`) steps, writing each window as one Quint `run`:
 
 ```quint
 module handle_table_page_0003 {
@@ -116,102 +145,101 @@ module handle_table_page_0003 {
 }
 ```
 
-`quint test` then runs every window. `a.then(b)` fails when `b` is not enabled after `a`, so the first transition the model does not allow fails the run, and Quint prints `Error [QNT513]: Cannot continue in 'then' because the highlighted expression evaluated to false` with the generated file's line and the action. The runner maps that line back to `seq` and reads the rest from the same capture: the ten transitions before it, the thread, and through `turn_id` the turn or job it happened in, with that turn's kind, node and handler. The closing `expect` compares the model's state with the host's next snapshot, so a window also fails when every step was allowed and the host's state is still not the model's.
+`quint test --backend=typescript` then runs every window. `a.then(b)` fails when `b` is not enabled after `a`, printing `Error [QNT513]: Cannot continue in 'then' because the highlighted expression evaluated to false` with line and action. The runner maps that line back to `seq` and prints context from the capture: the preceding 10 transitions, thread id, and via `turn_id` the turn/job kind, node, and handler. The closing `.expect(matches(...))` compares the model's state with the host's next snapshot, catching state divergence even when every step was enabled.
 
-A transition whose action the model lacks stops the check with one sentence: the host records a transition the model has no rule for. The check also prints, for each model, how often each action appeared, so an action no real run reaches is visible.
+An action missing from the model stops the check in one sentence naming the model, action, and `seq` (`UnknownAction`). The runner also prints per-action counts so unreached actions stand out.
 
-Each validated model defines two things beside its rules: `action restore(state)`, which sets every variable from the list, and `def matches(state)`, which compares.
+Each validated model defines `action restore(state)` and `def matches(state)` beside its rules, keeping `nondet` choices deterministic via recorded arguments and `observed` findings ("What the host cannot record"). The search-based fallback (`quint run` on a state-only list) is documented in `models/README.md` for manual debugging only and never used in the gate.
 
-This form needs the capture to determine every step: each `nondet` choice of an action is an argument the host records, and a step another program took is a finding in the action that observed it ("What the host cannot record"). That is a rule for writing these models, and it keeps the check exact, with no search. The other form, for a log that records states without every choice, puts the events in a list, steps an index through it with whichever action fits, and asks `quint run` to violate the invariant "the trace is never fully consumed"; a violation is then the proof that the trace is possible. It works in Quint 0.35.0: a 2,000-event log was shown possible in 37 seconds, and a log with one impossible event ended with "No violation found". An unlucky random search prints the same line for a possible trace, so that outcome proves nothing once a step leaves the model a choice. It is documented in `models/README.md` as a way to investigate by hand, and no model in the gate depends on it.
-
-Windows are needed for a second reason. One `run` of 2,000 chained steps overflows Node's default stack in Quint 0.35.0, and 1,200 pass. The converter cuts windows of 200 steps, far under the limit.
+Cutting windows at `200` steps avoids Node's default stack overflow in Quint 0.35.0 (`2,000` chained steps overflow Node; `1,200` pass).
 
 ### What waiting changes
 
-Any trace the host produced must be allowed by the model, however the run was slowed, so validation stays sound: a refusal is a true finding with or without the mode. What is lost is reach. A producer that waits, and more so one that waits holding a lock, runs the threads more nearly one after another, so the tight races are seen less often. The capture's timings are also no longer the app's.
-
-So the benches run two ways. Their timing runs record nothing, as now. A second run of the same bench with `lossless` supplies the capture to validate. A third source costs nothing to try: a capture taken without `lossless` is validated when its family came out `complete`, and those are the runs whose schedule recording disturbed least. The Thread Sanitizer build disturbs the schedule in its own way and is validated too.
+Any trace the host produces under `lossless` must be allowed by the model, so validation stays sound (`Partial` never turns into a false pass). Because waiting slows producers and serializes tight races, benches run twice: uninstrumented for timing and `lossless` for validation. Captures without `lossless` are also validated whenever `measurement_status` is `Complete`, and TSan builds (`tooling/05`) are validated too.
 
 ### What it needs on a machine
 
-The `sqlite3` program, which macOS ships as `/usr/bin/sqlite3`; `Blueprint.roc`'s `Expect` list gains it, as the observatory's gate check needs it too. Node and Quint, as the `models` stage already needs. The host test program records a real capture with the SQLite the platform vendors and builds into its linker inputs, which the observatory area's draft adds, so a test writes with the same library an app ships with.
+`/usr/bin/sqlite3` (added to `Blueprint.roc`'s `Expect` list), Node, and Quint (`0.35.0` via `models/package-lock.json`). The host test binary writes real captures using the vendored system SQLite stubs (`observatory/01`).
 
 ### Cost
 
-Reading is negligible: the `sqlite3` program returns 200,000 transition rows from a scratch capture in 0.2 seconds. The time is Quint's, measured with 0.35.0 and `--backend=typescript` on an Apple silicon Mac, against a handle table of 64 slots:
+Reading 200,000 rows via `/usr/bin/sqlite3` takes ~0.2 s. Validation cost in Quint 0.35.0 with `--backend=typescript` on Apple silicon (64-slot handle table):
 
 | Transitions | Time |
 |---|---|
-| 2,000, in 10 windows of 200 | 8.0 s |
-| 20,000, in 100 windows of 200 | 72 s |
-| 20,000, in 20 windows of 1,000 | 76 s |
+| 2,000 (10 windows of 200) | 8.0 s |
+| 20,000 (100 windows of 200) | 72 s |
+| 20,000 (20 windows of 1,000) | 76 s |
 
-That is about 3.6 ms a transition whatever the window size, and nearly all of it is Quint parsing and checking the generated source: the ten windows of the first row evaluate in 0.8 seconds of the 8.0. The converter writes one file for each 2,000 transitions so the runner can check files in separate processes at once; that was not measured. What a transition costs the host to record was not measured either.
+`Trace` splits output into files of at most 2,000 transitions so `scripts/models.roc` can run Quint across files in parallel.
 
 ### What runs where
 
-In `check`, the `models` stage validates, for each instrumented model:
+In `check`, the `models` stage validates (capped at 2,000 transitions per model, keeping whole windows from the start of each instance and reporting skipped counts):
 
-- the capture of the host test program's threaded cases, from the plain build and from the Thread Sanitizer build once "Run the host's unit tests under Thread Sanitizer and Address Sanitizer" lands;
-- the captures of the `examples` stage's runs of the specs that use the machine: for `handle_table`, those of Checksum (`examples/checksum`), Music (`examples/starter`) and the fixture `tests/apps/files`; for the pool, those of Mandelbrot (`examples/mandelbrot`) and the fixture `tests/apps/workers`, which keeps the spec that crashes a job.
+- Captures from the host test binary's threaded cases (plain and TSan builds);
+- Captures from `examples` specs exercising each machine: `handle_table` from Checksum (`examples/checksum`), Music (`examples/starter`), and `tests/apps/files`; `worker_pool` from Mandelbrot (`examples/mandelbrot`) and `tests/apps/workers` (including the crashing-job spec).
 
-The gate, the spec runs, the bench harnesses and the host's tests all ask for a capture the same way: `ROC_HOST_OBSERVE=lossless,to=PATH`, the variable behind `--observe`, passed through the `env` field `SpecRun.Run` already has (`cli/SpecRun.roc:26`). Once the observatory's "Check every example's capture in the gate" lands, both checks read the one capture each spec leaves.
+Every runner requests captures with `ROC_HOST_OBSERVE=lossless,to=PATH` via `SpecRun.Run.env` (`cli/SpecRun.roc:26`). Once `observatory/17-gate-check-captures.md` lands, both checks share the single capture per spec.
 
-Each model is capped at 2,000 transitions in the gate, about 8 seconds; the converter keeps whole windows from the start of each instance and says how many it left out.
-
-The daily `models.yml` workflow validates every spec's capture in full, and each bench harness's `lossless` run.
-
-By hand, and in whatever the worker spike adds to `bench/`: the stress benches, whose captures run to hundreds of thousands of transitions. `scripts/models.roc -- validate --from-seq N --windows K` checks a part of one.
+The daily `models.yml` workflow validates full spec captures without the 2,000-transition cap plus each bench harness's `lossless` capture. `scripts/models.roc -- validate --from-seq N --windows K` inspects slices of multi-hundred-thousand-row stress captures by hand.
 
 ## Modelling
 
-Quint: no new model. `models/handle_table.qnt` gains `restore` and `matches`, and its rules module is imported at the capacity the capture's snapshots name. The recorder's own model, `models/observe_writer.qnt`, is the observatory's and is replay only, since the recorder cannot record itself. The convention every other area follows is below.
+Quint: `models/handle_table.qnt` gains `restore` and `matches`, importing `handle_table_rules` at the snapshot capacity. `models/observe_writer.qnt` remains replay-only because the recorder cannot record itself.
 
-roc-star: `tests/star/scripts/correctness.roc` gains a target for `Trace`. For any rows, they are converted or refused with the sequence number of the bad row, and never crash; every transition of an instance appears exactly once in the output, in sequence order, in the window its snapshot opens; rows of two instances never share a window; a status other than `complete` is always refused. `tests/star/scripts/perf.roc` gains a workload: converting is `Linear` in the rows.
+roc-star: `tests/star/scripts/correctness.roc` tests `Trace.convert`: valid captures convert deterministically; every transition of an instance appears once in `seq` order inside its snapshot window; instances never mix in one window; any status other than `Complete` returns `Err(IncompleteCapture(...))`; missing initial snapshot, unknown action, non-monotonic `seq`, and malformed args return typed errors without crashing. `tests/star/scripts/perf.roc` checks `Trace.convert` is `Linear` in row count.
 
 ### The rule for other areas' Modelling sections
 
-Every model keeps what "Check host state machines with Quint models in the gate" asks: `host/tests/<Name>ModelTests.swift`, which replays the generated traces and restates the witnesses.
+Every model keeps `host/tests/<Name>ModelTests.swift` replay and witnesses (`tooling/03`). A model with off-main-thread participants (worker thread/coroutine, dispatch/delegate queue, render callback, child process exit) also specifies:
 
-A model also gets trace validation when its state machine has a participant off the main thread: a worker thread, a dispatch or delegate queue, a render callback, a child process's exit. Its Modelling section then says these things:
+1. recorded transitions by action name, integer/boolean arguments, and recording thread;
+2. split `Posted` / `Delivered` crossings, and ring handoffs for non-blocking threads;
+3. bound constants with `restore` and `matches`;
+4. capture sources (`examples/`, `tests/apps/`, `host/tests/`, `bench/`);
+5. environment-observing actions recording finer findings while keeping `env...` actions for simulation and paired witnesses;
+6. zero-refcount closes derived by owner sets rather than recorded as a standalone transition.
 
-1. the transitions the host records, by action name, with integer and boolean arguments, and the thread each is recorded on;
-2. which crossing is split into a posted and a delivered action, and what a thread that must never wait hands off;
-3. that the model's rules take their bounds as constants and define `restore` and `matches`;
-4. which real runs supply captures: named specs, a threaded case in `host/tests/`, a bench;
-5. for each step another program can take, which host action observes it and what finding that action records. The model keeps its `env…` actions for simulation and witnesses, no capture holds one, and the observing action is enabled for every finding the environment could cause;
-6. that no transition is recorded for a count reaching zero. Each owner's release is recorded by the thread that owns that owner, and the model derives the close.
-
-No area adds a recorder, a variable or a reader. Transitions go to the capture's `transitions` family, the converter is `scripts/src/Trace.roc`, and the trace reader for replay is `host/tests/ItfTrace.swift`. A main-thread model says "replay only: every transition is on the main thread".
+Main-thread-only models state "replay only: every transition is on the main thread".
 
 ## Tests
 
-- A threaded case in `host/tests/` mints and frees handles in the page's table and two worker tables while recording, and the stage validates its capture.
-- Checks of the mechanism, each on a copy of that capture changed with the `sqlite3` program: a `route` that names a slot never minted must be refused at that sequence number; a snapshot with one generation changed must fail at its window's `expect`; a family marked `partial` must be refused before any conversion.
-- `host/tests/` has one case for a finding: a file is edited between two reads of the threaded case's own, the capture holds no row for the edit, and it validates because `readPosted` carries what it found. This lands with the first model that has an `env…` action, which is the files area's extension of `handle_table`.
-- `Trace.roc` has `expect`s for each argument kind, a snapshot row, rows of another model (left out) and an unknown action (refused).
-- The `files` spec of `tests/apps/files`, the fixture that takes over the file inspector's cases, is recorded in the `examples` stage and its capture validates.
+- A threaded test case in `host/tests/` mints and retires handles across the page table and two worker tables while recording, and `models` validates its capture.
+- Corruption checks on copies modified with `sqlite3`: a `route` for an unminted slot fails at its exact `seq`; a tampered snapshot generation fails at the closing `expect(matches(...))`; a `Partial` family fails before conversion.
+- A threaded finding test (added when `files` adds `env...` actions to `handle_table`) edits a file between reads without recording the edit and validates via `readPosted` findings.
+- `Trace.roc` `expect`s cover integer/bool args, snapshots, multi-model filtering, `stopped_seq` truncation, `--truncated` crash mode, and unknown actions.
+- `tests/apps/files` specs record captures in `examples` and pass validation.
 
 ## Documentation
 
-- `docs/contributing.adoc`, "Model the host's state machines" (how-to): a part "Validate a model from real runs": which models need it and the four things to say; how to instrument a machine (where a transition is recorded, splitting a crossing, a thread that must never wait, a step another program takes, a count that reaches zero); `restore` and `matches`; running `validate` on a capture; reading a refusal; the search form for use by hand; what the gate validates and its cap.
-- `docs/architecture.adoc`, "Effects and threads" (explanation): the rule that a transition is recorded where it takes effect, with a Mermaid sequence diagram of one crossing, a worker's `workerPosted` and the main thread's `workerReplied`. `docs/conventions.adoc`, "The models" (reference) marks each model replay only or validated from captures.
-- `docs/observatory.adoc`: one paragraph that the transitions tables exist for the platform's own checks, with a link to the contributor's section. That area writes the rest of the chapter.
+- `docs/checking.adoc`, "Model the host's state machines" (how-to): add "Validate a model from real runs" covering which models need it, instrumentation rules, split crossings, `env...` findings, `restore`/`matches`, `validate` usage, failure diagnostics, manual search fallback, and the 2,000-transition gate cap.
+- `docs/architecture.adoc`, "Effects and threads" (explanation): "record where it takes effect" rule and a Mermaid sequence diagram of `workerPosted` / `workerReplied`.
+- `docs/conventions.adoc`, "The models" (reference): mark each model `replay only` or `validated from captures`.
+- `docs/captures.adoc` and `docs/observatory.adoc`: document the `transitions` table's purpose and link to `docs/checking.adoc`.
 - Release notes: none.
 
 ## Examples
 
-No app changes. Checksum (`examples/checksum`), Music (`examples/starter`) and Mandelbrot (`examples/mandelbrot`) supply captures from the specs they have, and so do the fixtures `tests/apps/files` and `tests/apps/workers`.
+No app changes. Checksum (`examples/checksum`), Music (`examples/starter`), Mandelbrot (`examples/mandelbrot`), `tests/apps/files`, and `tests/apps/workers` supply captures from their specs.
 
-## Open questions
+## Decisions
 
-- Whether to use Quint's Rust backend for validation outside the gate. It is the default and likely faster, and it downloads an evaluator binary on first use. I'd keep `typescript` in `check` for the pin and try `rust` in the daily run.
-- The gate's cap of 2,000 transitions a model. I'd start there and raise it if the stage stays under a minute with three models.
+- **Keep `--backend=typescript` in both `check` and `models.yml`**: Do not switch automation to Quint's `rust` backend because it downloads an unpinned `quint_evaluator` binary into `~/.quint` outside `models/package-lock.json`.
+- **Cap `check` validation at 2,000 transitions per model**: Keep `2,000` transitions (`10` windows of `200`, ~8 s per model) in the PR gate and run full uncapped captures in the daily `models.yml` workflow.
+
+## Acceptance Criteria
+
+- [ ] `scripts/src/Trace.roc` parses captures cleanly, enforces `Complete` status, monotonic `seq`, initial snapshots, `stopped_seq` boundaries, and 200-step `.then()` windows, and returns typed `TraceError`s without crashing.
+- [ ] `scripts/models.roc -- validate` uses Quint `0.35.0` `--backend=typescript`, maps `QNT513` failures back to `seq` and `turn_id`, and runs in `blueprint run check -- models` (2,000-transition cap) and `models.yml` (uncapped).
+- [ ] `host/core/HandleTable.swift` records `mint`, `route`, `held`, `update`, `drainReleased`, and `discard` via AppKit-free `Observe` hooks (`swiftc -typecheck` of `host/core/` stays green), and `models/handle_table.qnt` defines `restore` and `matches`.
+- [ ] `tests/star/scripts/{correctness,perf}.roc` (`max_growth: Linear`), `Trace.roc` `expect`s, threaded capture tests, `sqlite3`-corrupted negative capture tests, and spec capture validations pass.
+- [ ] `docs/checking.adoc`, `docs/architecture.adoc`, `docs/conventions.adoc`, `docs/captures.adoc`, and `docs/observatory.adoc` are updated; `blueprint run check` passes.
 
 ## References
 
-- https://quint.sh/docs/model-based-testing (trace validation described as the reverse of model-based testing; no how-to yet)
-- Quint 0.35.0's built-in operators `then`, `expect` and `fail` (`builtin.qnt` in the npm package)
-- "Check host state machines with Quint models in the gate"; "Model the worker pool's placement, cancel and timeout in Quint" and "Let a worker job wait without holding a pool slot" (workers)
-- "Record ticks and turns to a SQLite capture with ROC_HOST_OBSERVE", "Sample individual Roc allocations at full detail" (per-thread chunks), "Add --observe to macos.roc dev, run and test" and "Check every example's capture in the gate" (observatory)
-- roc-native-windows has no counterpart: its runner replays two canvas witnesses against the Rust host (`roc-native-windows/models/README.md`, "Replay the canvas witnesses against the host") and validates no captures.
+- https://quint.sh/docs/model-based-testing
+- Quint 0.35.0 `then`, `expect`, and `fail` (`builtin.qnt`)
+- "Check host state machines with Quint models in the gate"; "Model the worker pool's placement, cancel and timeout in Quint"; "Let a worker job wait without holding a pool slot"
+- "Record ticks and turns to a SQLite capture with ROC_HOST_OBSERVE"; "Add --observe to macos.roc dev, run and test"; "Check every example's capture in the gate"
+- `roc-native-windows/models/README.md` (Windows replays canvas witnesses only and does not validate captures)

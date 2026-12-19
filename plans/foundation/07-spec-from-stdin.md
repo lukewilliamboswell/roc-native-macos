@@ -47,14 +47,14 @@ portable : Parsed -> Try(Parsed, [Unportable(Str)])
 
 Everything here runs on the AppKit main thread, before the page mounts or inside the spec run loop that already runs there.
 
-1. Arguments. The host reads no arguments today: nothing under `host/` uses `CommandLine`. `--spec DIR` is the only one it learns. Any other argument is a fatal error in one sentence.
-2. Standard input. With `--spec`, the host reads standard input to its end before the app starts and parses it as it parses `ROC_SPEC` now (`host/Spec.swift:36-45`). `driven` (`host/Spec.swift:10`) becomes "started with `--spec`". Nine specs of the 0.0.3 archive, Counter's three and the six of `workers`, which Mandelbrot replaces, lower to 1.6 KB together, so a 1 MB limit with a clear error is ample.
-3. The app's directory. The shared runner starts a case in the directory of the app's `main.roc`, which is `examples/<name>/src/`, and writes the executable outside the suite as `example-N` (`Examples.roc`, `executable` and the case's `cwd`). A bare program looks for `assets/` beside itself and then in the current directory (`host/Assets.swift:27-32`), and neither is right there. Eighteen archived specs also name fixtures as `tests/fixtures/…`, relative to the app's directory. Changing to `DIR` first makes both resolve, and `scripts/release.roc:412` no longer needs `ROC_ASSETS` for a bare program.
-4. Time zone. `setenv` is not in `host/interfaces.json` today. If the host needs it to set UTC, it joins the catalog in a reviewed edit that names libSystem; setting Foundation's default time zone needs no new symbol and is enough if every date the host formats goes through Foundation.
+1. Arguments. The host reads no arguments today: nothing under `host/` uses `CommandLine`. `--spec DIR` is the only one it learns. Missing `DIR` (`--spec` at end of arguments), empty `DIR`, repeated `--spec`, or any other argument is a fatal error in one sentence.
+2. Standard input. With `--spec`, the host reads standard input to its end before the app starts (up to a 1 MiB + 1 byte cap: 1,048,577 bytes), failing via `fatal` if stdin is empty, exceeds 1 MiB, or is invalid UTF-8 (`String(data: ..., encoding: .utf8) == nil`), then parses `roc-spec 1` as it parses `ROC_SPEC` now (`host/Spec.swift:36-45`). `driven` (`host/Spec.swift:10`) becomes "started with `--spec`". Nine specs of the 0.0.3 archive, Counter's three and the six of `workers`, lower to 1.6 KB together, so 1 MiB is ample.
+3. The app's directory. The shared runner starts a case in the directory of the app's `main.roc`, which is `examples/<name>/src/`, and writes the executable outside the suite as `example-N` (`Examples.roc`, `executable` and the case's `cwd`). A bare program looks for `assets/` beside itself and then in the current directory (`host/Assets.swift:27-32`), and neither is right there. Eighteen archived specs also name fixtures as `tests/fixtures/…`, relative to the app's directory. Calling `FileManager.default.changeCurrentDirectoryPath(dir)` before mounting resolves both (and calls `fatal` in one sentence if `dir` does not exist or cannot be entered), so `scripts/release.roc:412` no longer needs `ROC_ASSETS` for a bare program.
+4. Time zone. Set `NSTimeZone.default = TimeZone(identifier: "UTC")!` in Swift (requiring zero new catalog symbols). Add `setenv` to `host/interfaces.json` (citing `libSystem` / POSIX `setenv(3)`) only if libc/Roc time reads `TZ` directly in a driven run.
 5. Output. `emit` (`host/Spec.swift:85`) writes the app's directory as `<app>`, and a dump that shows it writes its window size as `_`. Nothing a spec prints may come from the program's name or location: the window's title is the process name (`host/App.swift:29`), which is `example-N` under the runner.
-6. Exit code. The three places that end a run (`host/Spec.swift:125`, `:144`, `:157`) pass 0 or 1.
+6. Exit code. All three exit sites (`host/Spec.swift:125`, `:144`, `:157`) call `fflush(__stdoutp)` before exiting `0` (on `@done`, including after `@k skip WHY` + `@done`) or `1` (on `@k fail`), guaranteeing no buffered output is lost when stdout is a pipe.
 
-In the tool, `SpecRun.run!` passes the steps with `.stdin(Bytes(...))` and `--spec .` in place of the two variables. basic-cli 0.28.1, which the tool already names, has `Bytes` as a standard-input mode. `SpecRun.portable` goes, since the host now prints portable text. `scripts/src/Spec.roc` and `scripts/src/SpecRun.roc` are copied from `cli/` as the rule requires.
+In the tool, `SpecRun.run!` passes the steps with `.stdin(Bytes(...))` and `--spec .` in place of the two variables. basic-cli 0.28.1, which the tool already names, has `Bytes` as a standard-input mode. `SpecRun.portable` goes, since the host now prints portable text. `scripts/src/Spec.roc` and `scripts/src/SpecRun.roc` are copied byte-for-byte from `cli/`.
 
 ### What `portable` keeps
 
@@ -88,22 +88,34 @@ The examples are the specs of the nine apps. `tests/star/spec/perf.roc` gives `S
 
 ## Documentation
 
-- `docs/test.adoc` (today "Test an app", `docs/apps.adoc:553`): a how-to, "Run one spec without the tool", whose commands are the two in the Proposed API section, run on Counter because the gate runs them there. The meaning of `<app>` and `_` in a dump is reference and goes in `docs/specs.adoc`, "Dumps" (`docs/apps.adoc:615` today); the exit codes and the `--spec` argument go in "The spec protocol" there (today "Under the hood", `docs/apps.adoc:1033`). The how-to links to both.
-- `docs/tool.adoc`, "Environment variables" (`docs/apps.adoc:1042` today), reference: `ROC_SPEC` leaves the list.
-- `docs/architecture.adoc`, "The spec runner", explanation: the steps arrive on standard input, and the host makes the output portable, which the tool did before.
-- `docs/checking.adoc`, "Specs" (`docs/contributing.adoc:331` today), explanation: what `Spec.portable` keeps, drops and refuses, and why.
+Note: pre-M1 #16 chapters (`docs/apps.adoc`, `docs/contributing.adoc`, `docs/architecture.adoc`) map to post-#16 chapters (`docs/test.adoc`, `docs/specs.adoc`, `docs/tool.adoc`, `docs/checking.adoc`, `docs/architecture.adoc`) per `plans/foundation/11-organise-the-manual.md` and `plans/README.md`.
+
+- `docs/apps.adoc` ("Test an app" `:553`, post-#16: `docs/test.adoc`): add "Run one spec without the tool" using Counter and the two `--spec` commands.
+- `docs/apps.adoc` ("Dumps" `:615` and "Under the hood" `:1033`, post-#16: `docs/specs.adoc`): document `<app>`, `_` window size, `--spec DIR`, stdin steps, and exit codes 0/1.
+- `docs/apps.adoc` ("Environment variables" `:1042`, post-#16: `docs/tool.adoc`): remove `ROC_SPEC`.
+- `docs/architecture.adoc`, "The spec runner": steps arrive on standard input, and the host makes the output portable.
+- `docs/contributing.adoc` ("Specs" `:331`, post-#16: `docs/checking.adoc`): explain what `Spec.portable` keeps, drops, and refuses, and why.
 
 Release note: "A program runs a spec with `--spec DIR` and the steps on standard input. `ROC_SPEC` is gone, and a failed step exits 1."
 
 ## Examples
 
-Home: all nine apps, with no change to what any of them does or to its code. Each of the nine must keep at least one spec that `Spec.portable` accepts, because each is an application in the nightly suite: Counter, Music (`examples/starter`), To-Do, Contacts, Stopwatch, Checksum, Releases, Mandelbrot and Harbourline (`examples/business-dashboard`). Music takes over the Metal specs of the examples it absorbs, so it needs at least one spec that does not set `(renderer metal)`; so does any other app that draws with Metal.
+Home: all ten apps, with no change to what any of them does or to its code. Each of the ten must keep at least one spec that `Spec.portable` accepts, because each is an application in the nightly suite: Counter, Music (`examples/starter`), To-Do, Contacts, Stopwatch, Checksum, Releases, Mandelbrot, AppKit Gallery (`examples/design-system`), and Harbourline (`examples/business-dashboard`). Music takes over the Metal specs of the examples it absorbs, so it needs at least one spec that does not set `(renderer metal)`; so does any other app that draws with Metal.
 
 The fixtures under `tests/apps/` take their steps through the same door in the gate. They are not suite applications, so a fixture may consist of unportable specs only.
 
-## Open questions
+## Decisions
 
-Should a spec with `(renderer metal)` be refused, or should the host print the same line on every Mac? I recommend refusing it. The alternative makes the host hide whether the Metal path ran, and the release gate already runs those 13 specs through the tool on both kinds of Mac.
+- **Refuse `(renderer metal)` in `Spec.portable` with `Unportable`**: Reject specs setting `(renderer metal)` rather than masking whether the Metal path ran. Hiding Metal skips would conceal GPU regressions, and the release workflow already exercises those 13 specs on both `macos-15` and `macos-15-intel` through `macos.roc test`.
+
+## Acceptance Criteria
+
+- [ ] Host binary accepts `--spec DIR` (failing via `fatal` on invalid args, nonexistent `DIR`, empty/invalid-UTF-8 stdin, or stdin > 1 MiB), changes directory to `DIR`, sets UTC timezone, normalizes `<app>` and `_`, flushes stdout, and exits `0` on `@done`/`@k skip` and `1` on `@k fail`.
+- [ ] `ROC_SPEC` and `SpecRun.portable` are removed; `cli/SpecRun.roc` passes `--spec .` with `.stdin(Bytes(...))`, and `scripts/src/Spec.roc` and `scripts/src/SpecRun.roc` are byte-identical copies of `cli/`.
+- [ ] `Spec.portable : Parsed -> Try(Parsed, [Unportable(Str)])` strips `metrics`/ratcheted steps and rejects specs that can skip (`(renderer metal)`, `ROC_AV_TIMING`).
+- [ ] `expect`s (with `##` doc comments) cover `Spec.portable` (happy and negative `Unportable` cases) and `SpecRun` args; `tests/star/spec/{correctness,perf}.roc` verify idempotence, action preservation, and `Linear` `Spec.lower` cost.
+- [ ] Failing step exits 1 with `@k fail`, and running from `src/` with `--spec ..` produces identical stdout bytes to running from the app directory with `--spec .`.
+- [ ] Documentation (pre-#16 and post-#16 chapters) is updated; `blueprint run check -- examples`, `blueprint run check -- fixtures`, `blueprint run check -- star`, and `blueprint run check` pass.
 
 ## References
 

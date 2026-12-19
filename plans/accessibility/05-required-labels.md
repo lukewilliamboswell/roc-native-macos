@@ -5,10 +5,10 @@ kind: feature
 size: M
 depends_on: [Read the accessibility tree in a spec with expect-accessible, "Locate every kind of control in a spec, and aim `choose` and `files` at one"]
 needs_roc_signals_release: no
-touches: [platform/Ui.roc, host/Views.swift, host/Lists.swift, host/Spec.swift, cli/Spec.roc, scripts/src/Spec.roc, docs/ui.adoc, docs/specs.adoc, docs/architecture-views.adoc, docs/conventions.adoc, docs/accessibility.adoc, examples, bench, tests/apps/builders, cli/Bundle.roc, tests/apps]
+touches: [platform/Ui.roc, host/window/Views.swift, host/elements/Lists.swift, host/driver/Spec.swift, cli/Spec.roc, scripts/src/Spec.roc, docs/ui.adoc, docs/specs.adoc, docs/architecture-views.adoc, docs/conventions.adoc, docs/accessibility.adoc, examples, bench, tests/apps/builders, tests/star/spec, tests/star/ui, cli/Bundle.roc, tests/apps]
 ---
 
-This fixes a defect in today's builders. Every text field, text area, slider, dropdown, segmented control, tab strip, progress bar, busy indicator and list has a name VoiceOver can read, because its props will not compile without one. Today none of them can be named at all. Their props have no field for it (`platform/Ui.roc:308-312`, `475-484`, `509-514`, `554-561`, `580-587`, `600-606`, `687-691`), and the host never sets an accessibility label on them (`host/Views.swift:217-249`, `256-261`, `host/Lists.swift:72-88`). `examples/player`, which Music (`examples/starter`) absorbs, has thirteen sliders: one to seek, one for volume and eleven for the EQ, each of those beside a text it is not linked to (`examples/player/src/main.roc:74`, `84`, `213-219`). A text field's placeholder is the nearest thing to a name (`examples/todos/src/main.roc:104`), and it is gone once the field holds text.
+This fixes a defect in today's builders. Every text field, text area, slider, dropdown, segmented control, tab strip, progress bar, busy indicator and list has a name VoiceOver can read, because its props will not compile without one. Today none of them can be named at all. Their props have no field for it (`platform/Ui.roc`: `ListProps`, `TextFieldProps`, `TextAreaProps`, `SliderProps`, `ChoiceProps`, `TabsProps`, `ProgressProps`, `BusyProps`), and the host never sets an accessibility label on them (`host/window/Views.swift`, `host/elements/Lists.swift`). Music (`examples/starter`) has thirteen sliders: one to seek, one for volume, and eleven for the EQ, each beside text it is not linked to (`examples/starter/src/Player.roc`, `Widgets.roc`). A text field's placeholder is the nearest thing to a name (`examples/todos/src/main.roc`), and it disappears once the field holds text.
 
 ## Proposed API
 
@@ -32,29 +32,51 @@ Ui.slider(gain.map(whole), { label: band.map(|b| "${b.hz} Hz gain"), range, on_i
 Ui.table_list({ label: "Contacts", width: Fixed(300) }, cells.contacts, { query, plan }, row)
 ```
 
-The label is a signal, as a button's title is (`platform/Ui.roc:437`), so a control in a list row can be named from its row. A text literal already is one. `ProgressProps`, `BusyProps` and `ListProps` take no context today, so they become `ProgressProps(ctx)`, `BusyProps(ctx)` and `ListProps(ctx)`.
+The label is a signal, as a button's title is (`platform/Ui.roc`), so a control in a list row can be named from its row. A text literal already is one. `ProgressProps`, `BusyProps` and `ListProps` take no context today, so they become `ProgressProps(ctx)`, `BusyProps(ctx)` and `ListProps(ctx)` (alongside any newer title-less controls added in Milestone 4 such as `SecureFieldProps`, `SearchFieldProps`, `ComboBoxProps`, `StepperProps`, `LevelIndicatorProps`, `DatePickerProps`, `TimePickerProps`, `ToggleSwitchProps`, `RadioGroupProps`, `ColorWellProps`, `TokenFieldProps`, and `CaretFieldProps`).
 
-This is Windows' rule: a required `label : Signal(ctx, Str)` on a field (`roc-native-windows/platform/Ui.roc:445`; `roc-native-windows/wip/28-accessible-controls.md`, "App-author contract"). Windows also draws the label beside the control by default. Here the label only names the control, and drawing it is "Show a control's label beside it and make it the VoiceOver title", because the layout of a labelled field is a separate decision in AppKit.
+Exemption rule: only controls whose own visible (or `Hidden`) `title` names them are exempt (`Ui.button`, `Ui.submit_button`, `Ui.checkbox`, `Ui.file_button`). Every control without a title of its own requires `label : Signal(ctx, Str)`.
 
-The placeholder stays a hint. Buttons, checkboxes and file buttons are unchanged: their title is their name.
+```roc
+## Normalize an accessibility label for the wire: blank or whitespace-only
+## strings resolve to `Unnamed` (`""` on the wire) so AppKit drops the empty label.
+AccessibleLabel : [Unnamed, Named(Str)]
+
+accessible_label : Str -> AccessibleLabel
+accessible_label = |raw|
+	if (raw.trim().is_empty()) Unnamed else Named(raw)
+
+label_attr_word : Str -> Str
+label_attr_word = |raw|
+	match accessible_label(raw) {
+		Unnamed => ""
+		Named(text) => text
+	}
+```
+
+This matches Windows' rule of a required `label : Signal(ctx, Str)` on a field (`roc-native-windows/platform/Ui.roc:445`, `roc-native-windows/wip/28-accessible-controls.md`). Windows also draws the label beside the control by default. Here `label` only names the control, and drawing it beside the control is handled by `label_placement` (`accessibility/09`), because the layout of a labelled field is a separate decision in AppKit.
+
+The placeholder stays a hint. Buttons, checkboxes, and file buttons are unchanged because their `title` names them.
 
 ## Host work
 
-One attribute, `label`, on these elements. It is already in the paint-only set (`host/Views.swift:316`), so a new label lays nothing out. `applyAttr` gains a case that sets the accessibility label with `setAccessibilityLabel(_:)` on the view AppKit reports as the element:
+One attribute, `label`, on these elements. It is already in `paintOnly` (`host/window/Views.swift`), so updating a label skips layout. `applyAttr` applies `setAccessibilityLabel(_:)` on the AppKit element that VoiceOver reads (clearing it to `nil` when the attribute is empty or whitespace-only, never crashing at runtime on a dynamic signal that temporarily evaluates to `""`):
 
-- the control itself for a text field, slider, pop-up button, segmented control and progress indicator;
-- the `NSTextView` inside a text area's scroll view (`host/Views.swift:221-232`);
-- the `NSTableView` inside a list (`host/Lists.swift:84`).
+- the control itself for a text field, slider, pop-up button, segmented control (`Ui.tabs` sets the `label` on its inner `ui-segmented` control), and progress/busy indicator (for `NSImageView`/cells and `NSControl`s, never leaving a placeholder string as `accessibilityLabel`);
+- the `NSTextView` inside a text area's scroll view (`host/window/Views.swift`);
+- the `NSTableView` inside a list (`host/elements/Lists.swift`).
 
-A list row from a template gets its label when its views are made (`host/Lists.swift:330-337`), with every other attribute. An empty label leaves the control unnamed; the type cannot rule that out for a signal, so `expect-accessible` is how a spec catches it. All on the main thread. No new catalog symbols.
+A list row from a template gets its label when its views are materialized (`host/elements/Lists.swift`), with every other attribute. An empty or whitespace-only label leaves the control unnamed (`accessibilityLabel == nil`); the type cannot rule that out for a signal, so `expect-accessible` and `expect-accessibility` catch unnamed controls in specs and fail with a diagnostic naming the control kind, role, and location (`"expected :label \"...\", found unnamed <role>"`). All runs on `@MainActor`. No new catalog symbols.
 
-Spec locators find these controls by label. "Locate every kind of control in a spec, and aim `choose` and `files` at one" adds a locator for each kind by position and leaves the text form for this issue: `(text-field "New to-do")`, `(text-area "Notes")`, `(slider "Volume")`, `(dropdown "Theme")`, `(list "Contacts")`. A text field is found by its placeholder today (`host/Spec.swift:433-439`); that match goes, so no spec depends on a hint.
+Spec locators find these controls by label, extending `LocatorTarget : [Only, Nth(U64), Named(Str)]` in `cli/Spec.roc`: `(text-field "New to-do")`, `(text-area "Notes")`, `(slider "Volume")`, `(dropdown "Theme")`, `(segmented "Mode")`, `(progress "Upload")`, `(list "Contacts")`. Empty string forms such as `(text-field "")` or `(slider "")` remain parse errors in `cli/Spec.roc` (telling the author to omit the text and write `(text-field)` or `(slider)`). Matching a text field or text area by its placeholder (`host/driver/Spec.swift`) is removed so no spec depends on a hint.
 
 ## Modelling
 
 Quint: none. A label is an attribute applied to one view in the turn it changes. The host keeps no state for it and nothing interleaves.
 
-roc-star: no new suite for the builders. Each passes the signal to one attribute, and an `expect` for each props record checks the attribute is emitted. The locator's text form joins the spec grammar's suite from "Read the accessibility tree in a spec with expect-accessible": `tests/star/spec/correctness.roc` gains a target `locator-forms`: a locator with a generated label of any bytes, a quote, a backslash and a line break among them, prints and parses back to itself, and lowers to a field that unescapes to the same label. `tests/star/spec/perf.roc` is unchanged, since a locator's cost does not depend on which kind it names.
+roc-star:
+- `tests/star/ui/correctness.roc` checks `accessible_label` and `label_attr_word` over generated UTF-8 strings (empty, whitespace-only, leading/trailing spaces, non-ASCII): whitespace-only strings map to `Unnamed` / `""`, and non-blank strings round-trip verbatim.
+- `tests/star/spec/correctness.roc` extends `locator-forms` (`tooling/13` and `accessibility/02`) for the newly text-capable locator kinds (`text-area`, `slider`, `dropdown`, `segmented`, `progress`, `list`): a locator with a generated non-empty label containing quotes, backslashes, and line breaks prints and parses back to itself, while `(kind "")` is rejected with a parse error pointing at the empty string. `tests/star/spec/perf.roc` keeps parsing `Linear`.
+- `platform/Ui.roc` includes `##`-documented `expect`s for `accessible_label`, `label_attr_word`, and that each of the nine builders emits the `label` attribute.
 
 ## Tests
 
@@ -85,10 +107,18 @@ Every app and fixture that calls one of these builders gains a label at each cal
 
 Music is what `macos.roc init` writes, so `cli/Bundle.roc` is regenerated.
 
-## Open questions
+## Decisions
 
-- Should `tabs` and `segmented` be required to have a label? A segmented control's segments read their own titles, so some authors will find a label redundant. I recommend requiring it: the group still needs a name ("Mode", "Filter") for a user who cannot see what it sits beside.
-- Should a mounted control with an empty label be a host error? I recommend not. A label that follows state may be empty for a turn, and stopping the app for it is worse than an unnamed control.
+- **Require `label` on `TabsProps` and `ChoiceProps` (`segmented`)**: Even though segments read their own titles, the segmented/tab group still needs a group name (`"Mode"`, `"Panel"`) for a screen-reader user navigating between controls.
+- **Keep empty runtime labels non-fatal**: A signal derived from state may evaluate to `""` or whitespace for a turn; clearing `accessibilityLabel` to `nil` instead of crashing the app lets `expect-accessible` and `expect-accessibility` catch missing labels in specs.
+
+## Acceptance Criteria
+
+- [ ] `platform/Ui.roc` requires `label : Signal(ctx, Str)` on `TextFieldProps(ctx)`, `TextAreaProps(ctx)`, `SliderProps(ctx)`, `ChoiceProps(ctx)`, `TabsProps(ctx)`, `ProgressProps(ctx)`, `BusyProps(ctx)`, and `ListProps(ctx)`, defines `AccessibleLabel` / `accessible_label` / `label_attr_word` with `expect`s, and keeps title-bearing controls (`button`, `submit_button`, `checkbox`, `file_button`) exempt.
+- [ ] `host/window/Views.swift` and `host/elements/Lists.swift` apply `label` as paint-only on the AppKit element VoiceOver inspects (`NSTextView` for text area, `NSTableView` for list, control otherwise), clearing `accessibilityLabel` on empty/whitespace-only text.
+- [ ] `cli/Spec.roc` (copied byte-identically to `scripts/src/Spec.roc`) and `host/driver/Spec.swift` locate all nine control kinds by `label`, reject `(kind "")` at parse time, and drop placeholder matching.
+- [ ] `tests/star/ui/correctness.roc` and `tests/star/spec/correctness.roc` pass via `macos.roc star`.
+- [ ] All nine examples and `tests/apps/` fixtures pass updated specs and recorded `expect-accessibility` trees with zero unnamed controls; `cli/Bundle.roc` is regenerated; `docs/{ui,specs,architecture-views,conventions,accessibility}.adoc` and `blueprint run check` pass.
 
 ## References
 

@@ -3,9 +3,9 @@ title: Assert native work in a spec and record each measured step
 area: observatory
 kind: feature
 size: M
-depends_on: ["Count the host's native work and record it per layout pass", "Add --observe to macos.roc dev, run and test", "Check pure Roc with roc-star correctness and performance suites"]
+depends_on: ["Count the host's native work and record it per layout pass", "Add --observe to macos.roc dev, run and test", "Check pure Roc with roc-star correctness and performance suites", "Locate every kind of control in a spec, and aim `choose` and `files` at one"]
 needs_roc_signals_release: no
-touches: [tests/star/spec-work/ (new), cli/Spec.roc, scripts/src/Spec.roc (copy), cli/SpecRun.roc, scripts/src/SpecRun.roc (copy), host/Simulated.swift, host/Spec.swift, host/Observe.swift, host/ObserveWriter.swift, observatory/queries/spec_steps.sql, examples/counter/tests/specs/work.scm, examples/contacts/tests/specs/search-select.scm, bench/grid/tests/specs/, docs/observatory.adoc, docs/specs.adoc, docs/test.adoc, docs/captures.adoc]
+touches: [tests/star/spec-work/ (new), cli/Spec.roc, scripts/src/Spec.roc (copy), cli/SpecRun.roc, scripts/src/SpecRun.roc (copy), cli/Observe.roc, host/driver/Simulated.swift, host/driver/Spec.swift, host/core/Work.swift, host/observe/Observe.swift, host/observe/ObserveWriter.swift, host/observe/ObserveSchema.swift, observatory/queries/spec_steps.sql, examples/counter/tests/specs/work.scm, examples/contacts/tests/specs/search-select.scm, bench/grid/tests/specs/, docs/observatory.adoc, docs/specs.adoc, docs/test.adoc, docs/captures.adoc]
 ---
 
 An author pins what a step costs the host, in the spec that pins what it
@@ -13,7 +13,7 @@ costs Roc: `(expect-work (view-create = 0) (fitting-size <= 1))` after a
 click fails when the click starts building views. Recorded with
 `test --observe`, each measured step is a row in the capture with its
 counters and its time. Today a spec bounds the engine's counters and the
-page heap (`cli/Spec.roc:821-824`, `host/Simulated.swift:151-165`) and
+page heap (`cli/Spec.roc`, `host/driver/Simulated.swift`) and
 nothing on the host's side, so a host change that doubles the views a list
 makes passes every spec.
 
@@ -24,12 +24,48 @@ makes passes every spec.
 (expect-work (view-create = 0) (attr-apply <= 2) (window-resize = 0))
 ```
 
-`(expect-work (COUNTER BOUND N) ...)` checks the native work the previous
-step caused, as on Windows. `BOUND` is `<=`, `=` or `>=`. `COUNTER` is a
+```roc
+## Native work counters tracked by `host/core/Work.swift`.
+WorkCounter : [
+	RocTurn,
+	CommandBytes,
+	ViewCreate,
+	ViewRemove,
+	AttrApply,
+	Refresh,
+	Arrange,
+	LayoutPass,
+	FittingSize,
+	WindowResize,
+	ListReload,
+	ListRowReload,
+	RowMaterialize,
+	DisplayForced,
+]
+
+## Comparison operator for a work assertion.
+WorkBound : [AtMost, Exact, AtLeast]
+
+## One `(COUNTER BOUND N)` clause inside `(expect-work ...)`.
+WorkRule : { counter : WorkCounter, bound : WorkBound, limit : U64 }
+
+## Parse a counter name; fails with `UnknownWorkCounter` listing valid names.
+work_counter_from_str : Str -> Try(WorkCounter, [UnknownWorkCounter(Str)])
+
+## Pure verdict over observed counter counts for one step.
+judge_work : { rules : List(WorkRule), observed : List({ counter : WorkCounter, count : U64 }), step : Str, pos : Pos } -> List(Problem)
+```
+
+`(expect-work (COUNTER BOUND N) ...)` requires at least one clause (an empty
+`(expect-work)` or negative/non-integer/overflowing `N` is a parse error with
+the form's position) and checks the native work the previous acting step
+caused, as on Windows. `BOUND` is `<=`, `=` or `>=`. `COUNTER` is a
 name from the host's counter table, and an unknown one is a parse error that
-lists the names. An `(await-work)` between the step and the `expect-work`
-extends the step, so the bound covers the work its effects did. A failure
-lists every counter the step moved:
+lists the names. An `(await-work)` between the acting step and `expect-work`
+extends the step, so the bound covers the work its effects did. Placed
+immediately after mount, `(expect-work ...)` checks mount work; consecutive
+`(expect-work ...)` expectations after one acting step check the same step's
+counters. A failure lists every counter the step moved:
 
 ```
 expected view-create = 0 for (click (button "+")), saw 12 (moved: view-create 12, attr-apply 40, layout-pass 1)
@@ -38,41 +74,72 @@ expected view-create = 0 for (click (button "+")), saw 12 (moved: view-create 12
 The existing `expect-metric-delta` family keeps the engine's counters and
 its `(mark-metrics)` baseline. The two stay separate because the engine's
 names come from roc-signals' work record and the host's from
-`host/Work.swift`.
+`host/core/Work.swift`.
 
 ## Host work
 
 The host reports and the tool judges, as for every expectation
-(`host/Spec.swift:20-27`). The host copies the counter block each time it
-begins a step that acts on the window (a click, a fill, a hover), which
-costs one small copy on the main thread. The `metrics` observation
-(`host/Simulated.swift:151`) gains one line per counter that moved since
-that copy, `|step NAME COUNT`. An `await-work` step takes no copy, which is
-how it extends the step before it. `expect-work` lowers to the `metrics`
-observation the other metric expectations already use
-(`cli/Spec.roc:1105-1110`), so step numbers do not change, and `Spec.judge`
-compares each bound with the lines. `cli/Spec.roc` keeps the list of counter
-names, and the check compares it with the host's table, so a counter added
-on one side fails the gate until the other has it.
+(`host/driver/Spec.swift`). The host copies the counter block (`WorkCounters`)
+each time it begins an acting step on the window (a click, a fill, a hover,
+or mount at start). The `metrics` observation (`host/driver/Simulated.swift`)
+gains one line per counter that moved since that copy, `|step NAME COUNT`.
+An `await-work` step takes no copy, which is how it extends the step before
+it. `expect-work` lowers to the `metrics` observation the other metric
+expectations already use (`cli/Spec.roc`), so step numbers do not change,
+and `Spec.judge_work` compares each bound with the lines. `cli/Spec.roc`
+keeps the canonical counter list, and a gate check compares it against
+`WorkOp.allCases` in `host/core/Work.swift` so a counter added on one side
+fails the gate until the other has it. After editing `cli/Spec.roc` or
+`cli/SpecRun.roc`, copy both to `scripts/src/` so they remain byte-identical.
 
 When a capture records, the observation of a measured step also writes the
 work report:
 
-- a `spec_steps` row: the spec file and test name, the step's text and
-  position, its start and end on the recorder's clock, the peak resident
-  size, and the bounds as written in `expectation`;
-- `spec_step_work` rows, one per counter the step moved;
-- `spec_step_spans` rows, the step's time by phase (engine, apply, layout).
+```sql
+CREATE TABLE spec_steps (
+    id INTEGER PRIMARY KEY,
+    spec_file TEXT NOT NULL,
+    test_name TEXT NOT NULL,
+    step_text TEXT NOT NULL,
+    line INTEGER NOT NULL,
+    col INTEGER NOT NULL,
+    start_ns INTEGER NOT NULL,
+    end_ns INTEGER NOT NULL,
+    peak_rss_bytes INTEGER NOT NULL,
+    expectation TEXT NOT NULL,
+    passed INTEGER
+);
+
+CREATE TABLE spec_step_work (
+    step_id INTEGER NOT NULL REFERENCES spec_steps (id),
+    op TEXT NOT NULL,
+    count INTEGER NOT NULL,
+    PRIMARY KEY (step_id, op)
+) WITHOUT ROWID;
+
+CREATE TABLE spec_step_spans (
+    step_id INTEGER NOT NULL REFERENCES spec_steps (id),
+    phase TEXT NOT NULL CHECK (phase IN ('engine', 'apply', 'layout')),
+    duration_ns INTEGER NOT NULL,
+    PRIMARY KEY (step_id, phase)
+) WITHOUT ROWID;
+```
+
+- `spec_steps`: `passed` is nullable (`NULL` on macOS because `Spec.judge_work` runs in the tool after the app exits).
+- `spec_step_work`: one row per counter the step moved.
+- `spec_step_spans`: the step's time by phase (`'engine'`, `'apply'`, `'layout'`).
 
 The mount is step `mount` at line 0. The host learns names and positions
-from the lowered spec, which today carries neither
-(`cli/Spec.roc:187-192`): in a recording run the `metrics` step of an
-`expect-work` carries the measured step's line, column and text and the
-bounds' text as fields, and a setup line carries the spec's file and the
-test's name. A run that does not record lowers as it does now.
+from the lowered spec (`cli/Spec.roc`, `lower_measured`), escaping `\`, `\t`,
+and `\n` via `Spec.escape` so multi-line steps never corrupt tab-delimited
+fields: in a recording run the `metrics` step of an `expect-work` carries
+the measured step's line, column and text and the bounds' text as fields, and
+a setup line (`k = 0`) carries the spec's file and the test's name. A run
+that does not record lowers as it does now.
 
-`spec_steps.sql` is written for macOS: each step with its counters, time and
-memory. The Windows columns for GDI and USER handles are 0.
+`spec_steps.sql` (`SpecSteps` query tag in `cli/Observe.roc`) is written for
+macOS: each step with its counters, time and memory. The Windows columns for
+GDI and USER handles are 0.
 
 ## Modelling
 
@@ -126,21 +193,20 @@ change for a list of their own. Counter (`examples/counter`) gains
 `tests/specs/work.scm`, the smallest spec that asserts work. Nothing is
 added to a README.
 
-## Open questions
+## Decisions
 
-- Who records the verdict? The Windows host judges `expect-work` itself and
-  writes `passed`. Here the tool judges after the app has exited, and the
-  host cannot know. Recommendation: the host records facts and the bound's
-  text, and the macOS schema lets `passed` be NULL. The tool prints the
-  verdict, as it does for every other expectation.
-- `expect-work` as on Windows, or native counters as more names for
-  `expect-metric-delta`? One family is less to learn. Recommendation:
-  `expect-work`, so a spec line reads the same on both platforms and the
-  engine's counter names stay the engine's.
-- This issue changes the spec grammar, which the `tooling` area's work on
-  the spec runner also changes. Recommendation: land this after that area's
-  grammar changes, or fold the `expect-work` parsing into them and keep the
-  counters and the work report here.
+- **Nullable `spec_steps.passed` column**: Because `Spec.judge_work` evaluates assertions in the tool after the app exits, the host records `expectation` text and `passed = NULL` rather than judging in-process.
+- **Dedicated `expect-work` form**: Keep `expect-work` separate from `expect-metric-delta`, preserving cross-platform parity with Windows specs and keeping engine counter names separate from `WorkOp`.
+- **Sequence after spec-grammar work**: Land `expect-work` parsing after `tooling/13-spec-locators-for-every-control.md` settles the M3 spec grammar changes.
+
+## Acceptance Criteria
+
+- [ ] `cli/Spec.roc` (copied byte-identical to `scripts/src/Spec.roc` and `cli/SpecRun.roc` to `scripts/src/SpecRun.roc`) parses `(expect-work (COUNTER BOUND N) ...)` (`<=`, `=`, `>=`), rejects empty `(expect-work)`, unknown counters, or negative/non-integer limits with positioned errors, and lowers step metadata escaped via `Spec.escape` when recording.
+- [ ] `Spec.judge_work` passes when all bounds hold and formats failures naming the step, expected bound, observed count, and all moved counters; a gate check verifies `Spec.work_counter_names` matches `WorkOp.allCases` in `host/core/Work.swift`.
+- [ ] Host snapshots `WorkCounters` at acting steps (excluding `await-work`), emits `|step NAME COUNT`, and writes `spec_steps` (`passed` nullable), `spec_step_work`, and `spec_step_spans` rows into captures; `observatory/queries/spec_steps.sql` (`SpecSteps` in `cli/Observe.roc`) runs cleanly under `dqs_dml off` / `dqs_ddl off`.
+- [ ] `tests/star/spec-work/correctness.roc` and `tests/star/spec-work/perf.roc` (`max_growth: Linear`) pass under `blueprint run check -- star`.
+- [ ] `expect` tests in `cli/Spec.roc` pass, `examples/counter/tests/specs/work.scm`, `examples/contacts/tests/specs/search-select.scm`, and `bench/grid/tests/specs/` include `(expect-work ...)` assertions, and `examples`/`bench` stages pass and record `spec_steps` rows.
+- [ ] `docs/specs.adoc`, `docs/test.adoc`, `docs/captures.adoc`, and `docs/observatory.adoc` are updated and pass `blueprint run check -- manual` and `blueprint run docs`.
 
 ## References
 
@@ -148,4 +214,4 @@ added to a README.
   the work report"); `host/src/observe/schema.sql` (`spec_steps`,
   `spec_step_work`, `spec_step_spans`); `observatory/queries/spec_steps.sql`.
 - This repository: `cli/Spec.roc` (`lower_measured`, `metric_names`,
-  `judge`), `docs/apps.adoc` today ("Work metrics", "Allocations").
+  `judge`), `docs/specs.adoc` ("Work metrics", "Allocations").

@@ -3,58 +3,63 @@ title: Replay recorded command streams in the host's tests, and mutate them
 area: tooling
 kind: tooling
 size: M
-depends_on: ["Unit-test the Swift host in the check gate", "Split Host into the app's engine side and a WindowHost per window"]
+depends_on: ["Unit-test the Swift host in the check gate", "Split Host into the app's engine side and a WindowHost per window", "Take roc-signals engine 0.10.0 and own the platform's services"]
 needs_roc_signals_release: no
-touches: [host/Host.swift, host/Model.swift, host/Spec.swift, host/tests/, host/tests/corpus/ (new), scripts/host_tests.roc, scripts/check_all.roc, scripts/src/SpecRun.roc, docs/contributing.adoc, docs/architecture.adoc]
+touches: [host/app/Host.swift, host/app/Model.swift, host/core/Reader.swift, host/window/WindowHost.swift, host/driver/Spec.swift, host/driver/Dump.swift, host/tests/, host/tests/corpus/ (new), host/tests/corpus/regressions/ (new), scripts/host_tests.roc, scripts/check_all.roc, cli/SpecRun.roc, scripts/src/SpecRun.roc, docs/checking.adoc, docs/architecture.adoc]
 ---
 
-The host's tests apply the command batches a real app sent, with no Roc program in the process, and check the window that results. They then damage those batches thousands of ways and check that the host either applies each one or stops with a sentence. Today a batch is decoded and applied by one switch over 31 opcodes (`host/Host.swift:228`), which only a running app can feed. A truncated buffer stops with "command stream truncated" (`host/Model.swift:7-46`) and an unknown node with "command names unknown node" (`host/Host.swift:462-465`), but an index read from the stream is used unchecked in places, such as the hole index at `host/Host.swift:397-404`, where a bad value is a Swift array trap with no sentence. The repository's rule is that an unknown command is a fatal error with a clear message, and nothing tests it.
+The host's tests apply the command batches a real app sent, with no Roc program in the process, and check the window that results. They then damage those batches thousands of ways and check that the host either applies each one or stops with a sentence. Today `Host.apply` decodes protocol `26` command streams (`host/app/Host.swift`), where a truncated buffer stops with `"command stream truncated"` (`host/core/Reader.swift`) and an unknown node with `"command names unknown node"`, while several indices read from the stream remain unchecked (such as hole indices, where an out-of-range index causes a Swift array trap with no sentence). Repository rules require unknown or malformed commands to fail through `fatal` with a clear sentence, never a trap.
 
-The engine is in the same process and is trusted, so this tests that rule and a mismatch between releases. It is not a security boundary.
+The engine lives in the same process and is trusted, so these tests check that invariant and version-mismatch handling rather than an untrusted security boundary.
 
 ## Host work
 
-A spec run can keep the batches the host was handed. The request is a setup line in `ROC_SPEC`, the variable that already carries a run's steps and setup (`cli/Spec.roc:188-196`, `host/Spec.swift:97-117`): `0<TAB>wire-corpus<TAB><dir>` makes the host write every batch to `<dir>/<sequence>.bin`, on the main thread, before applying it. The gate's scripts add the line; no variable is new and no spec form is, since an author has no use for it. The Windows host records the same way with a variable of its own (`roc-native-windows/host/src/wire.rs:88-101`) and keeps its corpus in `roc-native-windows/host/fuzz/corpus/wire_commands`.
+A spec run can record the raw command batches the host receives. A setup line in `ROC_SPEC` (`0\twire-corpus\t<dir>`) causes `Host.apply` on `@MainActor` to write every batch to `<dir>/<sequence>.bin` before applying it (`cli/SpecRun.roc` / `scripts/src/SpecRun.roc` kept byte-identical; `host/driver/Spec.swift`). No environment variable or spec syntax is added. Windows records similarly (`roc-native-windows/host/src/wire.rs:88-101`).
 
-`blueprint run examples -- --update` records one spec of each of four apps into `host/tests/corpus/<app>/<spec>/`, with the spec's final dump beside the batches: Counter (`examples/counter`, the small case), To-Do (`examples/todos`, list rows and templates), and the fixtures `tests/apps/builders` (every control, the gallery's cases) and `tests/apps/files` (files and saves, the file inspector's cases). The check fails when a committed corpus differs from a fresh recording, as it does for a spec's recorded dump.
+`blueprint run examples -- --update` records one spec of each of four apps into `host/tests/corpus/<app>/<spec>/`, beside the spec's final dump: Counter (`examples/counter`, small tree), To-Do (`examples/todos`, list rows and templates), `tests/apps/builders` (every control), and `tests/apps/files` (files and saves). The gate fails when a committed corpus differs from a fresh recording.
 
-Two tests use the corpus.
+Two test suites run against the corpus under `host-tests` (plain, ASan, and TSan).
 
-Replay: for each recorded run, a `Host` made without a Roc program applies the batches in order, and `dumpWindow()` (`host/Dump.swift:14`) must equal the recorded dump. This is the first test of the views that needs no compiler.
+For replay, a `Host` initialized with the engine stub (`HostSplitTests`) applies the recorded `.bin` batches in sequence order, and `WindowHost.dumpWindow()` (`host/driver/Dump.swift`) must match the committed dump verbatim.
 
-Mutation: a seeded generator takes a recorded batch and makes one change: cut it short, flip a byte, replace an opcode, set a node id or an index to a boundary value, or splice in part of another batch. For each of 2,000 mutations a run, the host must apply the batch or stop through `fatal` with a `roc-native-macos:` sentence. A trap, a hang past two seconds or a sanitizer report fails the test, which prints the seed and writes the batch to `build/host-tests/failures/`. A failure that is fixed keeps its batch under `host/tests/corpus/regressions/`. The seed is fixed in `check`; `scripts/host_tests.roc -- --seed N --mutations N` runs more.
+For mutation, a seeded mutator takes a recorded batch and applies a single change: truncating at an arbitrary byte, flipping a byte, replacing an opcode (including legacy opcodes `13, 15, 16, 17, 19, 20, 27` and unknown opcodes `>= 34`), setting a node id, template id, `SERVICE_FX` / `SERVICE_CMD` kind, handle token, or hole index to boundary values (`0`, `0xFFFF_FFFF`, `Int.max`), invalid UTF-8 sequences in strings, or splicing bytes from another batch. Because `fatal` terminates the process, each mutated batch runs in a child process (with a 2-second timeout and `ASAN_OPTIONS=abort_on_error=1` / `TSAN_OPTIONS=halt_on_error=1`) and must either exit `0` or exit `1` with stderr starting with `roc-native-macos:`. Any signal trap (`SIGTRAP`, `SIGILL`, `SIGSEGV`, `SIGABRT`), sanitizer error, or hang past 2 seconds fails the test, prints the seed, and writes the batch to `build/host-tests/failures/`. Once fixed, each failing batch is committed under `host/tests/corpus/regressions/` and replayed unconditionally on every run. The seed is fixed in `check`; `scripts/host_tests.roc -- --seed N --mutations N` runs larger campaigns (defaulting to a fast child-process batch in `check` until a non-fatal decoder value path exists).
 
-libFuzzer is not available for this: the pinned Xcode's `swiftc` refuses `-sanitize=fuzzer` for macOS.
+`libFuzzer` is unavailable because the pinned Xcode `swiftc` rejects `-sanitize=fuzzer` for macOS.
 
-The replay needs a `Host` that can be made with no Roc program, which "Split Host into the app's engine side and a WindowHost per window" provides with the engine stub. The mutation test also wants a decoder that turns a batch into commands and answers a failure as a value, which no issue provides yet. Until one does, each mutation runs in a child process so that `fatal` can be observed, and the count is a few hundred a run in place of 2,000.
-
-Each trap the mutations find becomes a checked read with a sentence. No new system symbol.
+Every trap uncovered by mutation becomes a bounds-checked read in `Reader.swift` / `Host.swift` calling `fatal` (such as validating hole indices, template existence, UTF-8 validity where required, and length bounds before allocation). No new system symbol joins `host/interfaces.json`.
 
 ## Modelling
 
-Quint: none. Decoding a batch is a function of its bytes and the node table, with nothing that interleaves; `models/turn_queue.qnt`, which "Split Host into the app's engine side and a WindowHost per window" writes, covers when batches are applied.
+Quint: none. Decoding a command batch is a deterministic `@MainActor` function of its bytes and node table, with nothing interleaving; `models/turn_queue.qnt` (`host-refactor/09`) models when batches are applied.
 
-roc-star: none in this repository. The encoder is roc-signals' engine, and its suites belong there.
+roc-star: none in this repository. The encoder is roc-signals' engine, which carries its own suites.
 
 ## Tests
 
-The replay and mutation tests above, in the `host-tests` stage and under both sanitizers once "Run the host's unit tests under Thread Sanitizer and Address Sanitizer" lands. They need no network, device or window server beyond what the specs already use.
+The replay tests, committed regression batches (`host/tests/corpus/regressions/`), and seeded mutation campaign run in `blueprint run check -- host-tests`, including under ASan and TSan (`tooling/05`). No network, device, or window interaction is needed beyond what specs already use.
 
 ## Documentation
 
-- `docs/contributing.adoc`, "Testing the host" (how-to): how to record a corpus, how to reproduce a failure from its seed, and when an app joins the corpus.
-- `docs/architecture.adoc`, the command stream (explanation): every malformed command ends in a sentence, and the test that holds it.
+- `docs/checking.adoc`, "Testing the host" (how-to): how to record a wire corpus (`examples -- --update`), reproduce a mutation failure from its seed, and add regression batches.
+- `docs/architecture.adoc`, "Effects and threads" / command stream (explanation): every malformed command ends in a `fatal` sentence rather than a trap, and how the corpus tests enforce it.
 - Release notes: none.
 
 ## Examples
 
-No app changes. The corpus is recorded from the specs of Counter and To-Do as they are, and from the fixtures `tests/apps/builders` and `tests/apps/files`.
+No app changes. The corpus is recorded from specs of Counter, To-Do, `tests/apps/builders`, and `tests/apps/files`.
 
-## Open questions
+## Decisions
 
-- Whether worker instances' traffic is recorded too. A worker has no views; its traffic is jobs and answers as bytes. I'd leave it out until the pool has tests of its own.
+- **Keep worker-instance traffic out of the view command corpus**: Worker instances carry job payloads and service answers rather than UI command streams, and `tests/star/services/` plus `ServiceRequestsModelTests` already fuzz and model worker wire framing.
+
+## Acceptance Criteria
+
+- [ ] `ROC_SPEC` setup line `0\twire-corpus\t<dir>` (`host/driver/Spec.swift`, `host/app/Host.swift`) writes `<sequence>.bin` batches on `@MainActor`, and `blueprint run examples -- --update` refreshes `host/tests/corpus/` for Counter, To-Do, `tests/apps/builders`, and `tests/apps/files`.
+- [ ] `host/tests/` replays every corpus batch without Roc and verifies `dumpWindow()` matches the committed dump.
+- [ ] The seeded mutation test (plus `host/tests/corpus/regressions/`) verifies every mutated batch either succeeds or exits `1` with a `roc-native-macos:` `fatal` sentence (never trapping, hanging >2 s, or tripping ASan/TSan), and unchecked reads in `Host.swift` / `Reader.swift` are replaced with bounds-checked `fatal` diagnostics.
+- [ ] `docs/checking.adoc` and `docs/architecture.adoc` are updated; `cli/SpecRun.roc` and `scripts/src/SpecRun.roc` remain byte-identical; `blueprint run check` passes.
 
 ## References
 
-- `roc-native-windows/docs/contributing.adoc`, the oracle and fuzz-smoke sections
+- `roc-native-windows/docs/contributing.adoc` (oracle and fuzz-smoke sections)
 - `roc-native-windows/host/src/oracle/` (`smoke.rs`, `shrink.rs`)

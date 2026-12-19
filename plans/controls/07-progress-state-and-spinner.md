@@ -5,16 +5,16 @@ kind: feature
 size: M
 depends_on: ["Locate every kind of control in a spec, and aim `choose` and `files` at one", "Check pure Roc with roc-star correctness and performance suites"]
 needs_roc_signals_release: no
-touches: [platform/Ui.roc, platform/UiWords.roc, host/Views.swift, host/Dump.swift, host/Spec.swift, tests/star/controls, docs/ui.adoc, docs/background.adoc, docs/architecture-views.adoc, docs/specs.adoc, examples/*/src, tests/apps/workers, tests/apps/http, tests/apps/audio, tests/apps/builders]
+touches: [platform/Ui.roc, platform/UiWords.roc, host/window/Views.swift, host/driver/Dump.swift, host/driver/Spec.swift, tests/star/controls/, docs/ui.adoc, docs/background.adoc, docs/architecture-views.adoc, docs/specs.adoc, docs/search-config.tsv, examples/*/src, tests/apps/workers, tests/apps/http, tests/apps/audio, tests/apps/builders]
 ---
 
-An author describes a task's progress with one value, `Idle`, `Indeterminate` or `Determinate({ completed, total })`, and shows it as a bar or as the small spinning indicator. One indicator can then go from "working" to "3 of 8" to done without being swapped for another. Today these are two builders that cannot change into each other: `Ui.progress` takes a number and a constant `max`, and `Ui.busy` takes a `Bool` (`platform/Ui.roc:686-723`). Whether the bar is indeterminate is a constant attribute (`platform/Ui.roc:718`), and the host only ever makes the bar style (`host/Views.swift:256-261`). Neither builder has a name for VoiceOver.
+An author describes a task's progress with one value (`Idle`, `Indeterminate`, or `Determinate({ completed, total })`) and renders it as a bar or a spinning indicator. One indicator can transition directly from working to `3 of 8` to idle without swapping elements. Today `Ui.progress` and `Ui.busy` are separate builders (`platform/Ui.roc:686-723`), `indeterminate` is a static attribute, `host/window/Views.swift:256-261` only constructs the bar style, and neither builder has a `label` for VoiceOver.
 
 ## Proposed API
 
 ```roc
-## How far a task has got. `Idle` draws an empty bar, or no spinner, and
-## keeps the indicator's room.
+## How far a task has got. `Idle` draws an empty bar, or hides the spinner
+## while keeping its layout space.
 Progress : [Idle, Indeterminate, Determinate({ completed : U64, total : U64 })]
 
 ProgressBarProps(ctx) := {
@@ -31,8 +31,18 @@ ProgressSpinnerProps(ctx) := {
 	size : ControlSize ?? Regular,
 }
 
-## The spinning indicator. `Determinate` draws it as a circle that fills.
+## A spinning progress indicator. `Determinate` renders as a filling ring.
 progress_spinner : Signal(ctx, Progress), ProgressSpinnerProps(ctx) -> Elem(ctx)
+```
+
+Pure wire helpers live in `platform/UiWords.roc`:
+
+```roc
+## Encode `Progress` as `"idle"`, `"indeterminate"`, or `"C/T"` (`T >= 1`, `C <= T`).
+progress_word : Progress -> Str
+
+## Parse a normalized `progress` wire word back to `Progress`.
+parse_progress_word : Str -> Try(Progress, [InvalidProgressWord(Str)])
 ```
 
 ```roc
@@ -42,57 +52,69 @@ Ui.progress_bar(
 )
 ```
 
-`Ui.progress` and `Ui.busy` are removed. `Progress`, `progress_bar` and the required `label` are the Windows shapes (`roc-native-windows/platform/Ui.roc:815-852`). Windows' second builder is `progress_ring`; here it is `progress_spinner`, after AppKit's `spinning` style. Windows' `height`, `tone` and ring diameter have no prop: AppKit sizes and colours its indicator, and `size` chooses among its control sizes.
+`Ui.progress` and `Ui.busy` are removed. `Progress`, `progress_bar`, and the required `label` match Windows (`roc-native-windows/platform/Ui.roc:815-852`), while `progress_spinner` follows AppKit's `.spinning` style.
 
-`completed` above `total` shows a full bar, and a `total` of 0 shows an empty one. `Ui.roc` decides both before it sends the word.
+**Boundary clamping in `UiWords.progress_word`**:
+- `total == 0` encodes as `"0/1"` (empty bar, avoiding division by zero).
+- `completed > total` clamps `completed` to `total` (`"${total}/${total}"`, full bar).
 
 ## Host work
 
-`ui-progress` stays an `NSProgressIndicator` in the bar style; `ui-spinner` is one in the `spinning` style with `isDisplayedWhenStopped` off. Apple documents that both styles can be determinate or indeterminate.
+All host work runs `@MainActor` on the main thread (`host/window/Views.swift`, `host/driver/`, or per-kind files under `host/elements/` once the `ElementKind` split lands).
 
-One attribute, `progress`, carries the whole state as `idle`, `indeterminate` or `C/T`, and one `applyAttr` case replaces the three for `max`, `indeterminate` and `value` (`host/Views.swift:417-426`). The case sets `isIndeterminate`, the range and the value, and starts or stops the animation. Today the meaning of `value` depends on whether `indeterminate` arrived first; a single attribute has no order to get wrong. A word outside the three forms is a fatal error. `label` sets `setAccessibilityLabel`. It runs on the main thread, and the animation is AppKit's own.
+`ui-progress` stays an `NSProgressIndicator` with `style = .bar` (`isDisplayedWhenStopped = true`); `ui-spinner` is an `NSProgressIndicator` with `style = .spinning` and `isDisplayedWhenStopped = false` (hiding the spinner on `Idle` while retaining its layout bounds).
 
-The host holds the two numbers as `Double`s, so a `total` above 2^53 loses its low bits; the bar's fraction is unaffected in any way a person can see.
+One `paintOnly` attribute, `progress`, carries `"idle"`, `"indeterminate"`, or `"C/T"` (`UInt64` integers, `T >= 1`, `C <= T`), replacing the three order-sensitive attributes `max`, `indeterminate`, and `value` (`host/window/Views.swift:417-426`). Marking `progress` `paintOnly` skips window layout passes on every progress tick during downloads or audio meters.
 
-The catalog doesn't change: `NSProgressIndicator` is already in `host/interfaces.json`.
+**State transitions (`Idle` <-> `Indeterminate` <-> `Determinate`)**:
+- `"idle"`: call `stopAnimation(nil)`, set `isIndeterminate = false`, `minValue = 0`, `maxValue = 1`, `doubleValue = 0`.
+- `"indeterminate"`: set `isIndeterminate = true`, call `startAnimation(nil)`.
+- `"C/T"`: parse `C` and `T` strictly with `UInt64` (rejecting floats, `"nan"`, `"inf"`, `T == 0`, or `C > T` with `fatal`), call `stopAnimation(nil)` (stopping any prior indeterminate animation timer), set `isIndeterminate = false`, `minValue = 0`, `maxValue = Double(T)`, and `doubleValue = Double(C)` (`C <= T` guarantees finite `Double(C) <= Double(T)` across all `UInt64` values).
+- `label` (`paintOnly`) calls `setAccessibilityLabel`.
 
-`host/Dump.swift` prints `(progress "Bands analysed" 3/8)` and `(spinner "Fetching" busy)` in place of today's `(progress :value 3 :max 8)` and `(progress busy)` (`host/Dump.swift:96-98`). `Host.shown` keeps answering `busy`, `idle` or `3/8` (`host/Spec.swift:490`).
+**Exact integer dump & `shown` formatting**: Store or read the validated `UInt64` `"C/T"` string (`n.attrs["progress"]`) for `host/driver/Dump.swift` and `Host.shown` (`host/driver/Spec.swift`) rather than casting `Int(bar.doubleValue)/Int(bar.maxValue)` (which overflows `Int` above `Int.max` or loses low bits above `2^53`). Dumps print `(progress "Bands analysed" 3/8)`, `(spinner "Fetching" busy)`, or `(spinner "Fetching" idle)`.
+
+No new catalog symbol joins `host/interfaces.json` (`NSProgressIndicator` is already present).
 
 ## Modelling
 
-Quint: none. An indicator shows the last `progress` word it was sent and keeps no other host state, and collapsing three attributes into one removes the only ordering there was.
+Quint: none. An indicator reflects the single `progress` attribute it last received with zero host-side state or multi-attribute ordering.
 
-roc-star: `tests/star/controls/correctness.roc` gains the target `progress-words`. It generates a `completed` and a `total` across the whole `U64` range, with 0 and the maximum kept as examples. It holds that the word for `Determinate` always reads back as a pair with `completed` at most `total` and `total` at least 1; that a pair already in that form reads back unchanged; and that no determinate word equals `idle` or `indeterminate`. No performance workload: the encoding is constant work.
+roc-star: `tests/star/controls/correctness.roc` adds target `progress-words`: generates `completed` and `total` across `U64` (keeping `0`, `1`, and `U64.max`), asserting that `parse_progress_word(progress_word(Determinate({ completed, total })))` always yields `Determinate({ completed: c, total: t })` with `t >= 1` and `c <= t`; valid pairs (`total >= 1 && completed <= total`) round-trip unchanged; `progress_word(Idle)` / `progress_word(Indeterminate)` are distinct from all `Determinate` words; and malformed strings return `Err(InvalidProgressWord(...))`. No performance workload: encoding is constant time.
 
 ## Tests
 
-`(progress "Bands analysed")` and `(spinner "Fetching")` locate by label; `(progress)` and `(progress 2)` are the forms the locator issue adds. `expect-text` reads `busy`, `idle` or `3/8` as it does now, so a spec needs no new expectation.
+Spec grammar, in `cli/Spec.roc` (copied byte-identically to `scripts/src/Spec.roc`):
 
-The fixture `tests/apps/workers` has a bar over eight jobs: its spec expects `0/8`, awaits the work and expects `8/8`. The fixture `tests/apps/http` gains a spinner: its spec stubs a request, expects `busy` while it is held and `idle` after the answer. No spec depends on an animation frame. The recorded dumps that include a bar, in `tests/apps/builders` and `tests/apps/audio`, change form and are recorded again with `--update`.
+- `(progress "Bands analysed")` and `(spinner "Fetching")` locate by `label` (plus `(progress)` / `(progress K)` and `(spinner)` / `(spinner K)`).
+- `expect-text` reads `"busy"`, `"idle"`, or `"C/T"` via `Host.shown`.
+- Host unit tests (`host/tests/`): verify `Idle` <-> `Indeterminate` <-> `Determinate` transitions, `U64.max` `C/T` dump/`shown` formatting without `Int(Double)` overflow, and `fatal` rejection of invalid `"progress"` strings (`"0/0"`, `"5/3"`, `"nan/10"`).
+- `platform/UiWords.roc` adds `##`-documented positive and negative `expect`s for `progress_word` and `parse_progress_word`.
+- Specs: `tests/apps/workers` asserts `0/8`, awaits work, and asserts `8/8`; `tests/apps/http` adds a spinner, expecting `busy` while held and `idle` after reply; `tests/apps/builders` and `tests/apps/audio` re-record updated progress dumps (`--update`) and test `Determinate` spinners and `Idle` state.
 
 ## Documentation
 
-- `docs/ui.adoc`, "Builders" and "Props" (reference): `Progress` and the two builders replace the `progress` and `busy` rows. It says `Idle` keeps the indicator's room, how an out-of-range pair is shown, that a determinate spinner fills, and what VoiceOver is given for each state.
-- `docs/background.adoc` gains "Show that work is under way" (how-to): hold one `Progress` value, start it at `Indeterminate`, move it to `Determinate` once the total is known, and label the indicator. It links to the reference.
-- `docs/architecture-views.adoc`, "The vocabulary on the wire" (reference): the `progress` word and the `ui-spinner` row.
-- `docs/specs.adoc`, "Locators" and "Expectations" (reference): the two locators.
+- `docs/ui.adoc`, "Builders" and "Props" (reference): replace `progress` and `busy` with `Progress`, `progress_bar`, `ProgressBarProps`, `progress_spinner`, and `ProgressSpinnerProps`. Document `Idle` space reservation, out-of-range clamping (`total == 0` -> `0/1`, `completed > total` -> `total/total`), determinate spinner rings, and VoiceOver output.
+- `docs/background.adoc`: add "Show that work is under way" (how-to, against `tests/apps/workers` or Mandelbrot with `// spec:` and `include::`): hold one `Progress` value from `Indeterminate` through `Determinate` to `Idle`.
+- `docs/architecture-views.adoc`, "The vocabulary on the wire" (reference): `ui-progress`, `ui-spinner`, and the `progress` word.
+- `docs/specs.adoc`, "Locators" and "Expectations" (reference): `(progress ...)` and `(spinner ...)`.
+- `docs/search-config.tsv`: add `term` rows for `Ui.Progress`, `Ui.progress_bar`, and `Ui.progress_spinner`.
 - Release notes: "Breaking: `Ui.progress` and `Ui.busy` are replaced by `Ui.progress_bar` and `Ui.progress_spinner`, which take a `Ui.Progress` and a `label`."
 
 ## Examples
 
-Homes: Mandelbrot (`examples/mandelbrot`), Checksum (`examples/checksum`) and Releases (`examples/releases`).
+Homes: Mandelbrot (`examples/mandelbrot`), Checksum (`examples/checksum`), and Releases (`examples/releases`); each app's issue uses `progress_bar` / `progress_spinner` directly, or this plan updates any already-landed calls. Also update `tests/apps/workers`, `tests/apps/http`, `tests/apps/audio`, and `tests/apps/builders`. No README changes.
 
-- Mandelbrot shows a labelled bar while its bands arrive.
-- Checksum shows a bar while a large file is hashed. It is `Indeterminate` until the file's size is known.
-- Releases shows a small spinner while a project's releases load and a bar while a file downloads.
+## Decisions
 
-What a reader learns from each: that the app holds one `Progress` value and the indicator follows it from "working" to a count to done. The comment in Mandelbrot says why the bar is never swapped for another element.
+- **Remove `Ui.busy` shorthand**: Require callers to map booleans (`active.map(|on| if (on) Indeterminate else Idle)`) into `progress_spinner` or `progress_bar`, keeping one `Progress` vocabulary across both indicators.
 
-All three apps are built by their own issues, "Replace workers with Mandelbrot, a fractal explorer", "Replace file-inspector with Checksum, an app that verifies downloads" and "Replace http-fetch with Releases, a browser of a project's releases". An app's issue writes the use when these builders exist by then. For an app that has landed before this issue, this issue writes it, moving the app's `Ui.progress` and `Ui.busy` calls to `Ui.progress_bar` and `Ui.progress_spinner`. This issue also changes today's calls: the bar and the heartbeat spinner of the screen that becomes `tests/apps/workers`, and the bars in the screens that become `tests/apps/audio` and `tests/apps/builders`. None of the five examples that stay calls `Ui.progress` or `Ui.busy` today. No README changes.
+## Acceptance Criteria
 
-## Open questions
-
-- Keep `Ui.busy(active, props)` as a shorthand for a spinner that is `Indeterminate` or `Idle`? I recommend removing it. `active.map(|on| if (on) Indeterminate else Idle)` is one line, and one way to say it keeps the reference short.
+- [ ] `platform/Ui.roc` removes `progress`/`busy` and exports `Progress`, `ProgressBarProps`, `progress_bar`, `ProgressSpinnerProps`, and `progress_spinner`; `platform/UiWords.roc` implements `progress_word` and `parse_progress_word` (`total == 0` -> `"0/1"`, `completed > total` -> `"T/T"`) with `##`-documented `expect`s.
+- [ ] Host implements `ui-progress` and `ui-spinner` under `@MainActor` with single `paintOnly` `progress` attribute, clean `Idle` <-> `Indeterminate` <-> `Determinate` transitions, exact `UInt64` dump/`shown` output without `Int(Double)` overflow, and `fatal` rejection of invalid strings.
+- [ ] `tests/star/controls/correctness.roc` (`progress-words`) and host unit tests pass; `cli/Spec.roc` (`scripts/src/Spec.roc`), `host/driver/Dump.swift`, and `host/driver/Spec.swift` support `(progress ...)` and `(spinner ...)`.
+- [ ] All examples and `tests/apps/{workers,http,audio,builders}` specs pass; `docs/{ui,background,architecture-views,specs}.adoc` and `docs/search-config.tsv` are updated; `blueprint run check` passes.
 
 ## References
 

@@ -5,16 +5,16 @@ kind: feature
 size: L
 depends_on: ["Separate a list's row model from its table view", "Check host state machines with Quint models in the gate", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate"]
 needs_roc_signals_release: no
-touches: [platform/Ui.roc, host/Lists.swift, host/Views.swift, host/Dump.swift, host/interfaces.json, examples/contacts, bench/rows, docs/ui.adoc, docs/lists.adoc, docs/architecture-views.adoc, docs/specs.adoc, platform/ListWords.roc, models/list_columns.qnt, tests/star/collections, docs/contributing.adoc, tests/apps/builders, host/tests/ListColumnsModelTests.swift, platform/test.roc]
+touches: [platform/Ui.roc, platform/ListWords.roc, host/elements/Lists.swift, host/window/Views.swift, host/driver/Spec.swift, host/driver/Dump.swift, host/interfaces.json, examples/contacts, bench/rows, tests/apps/builders, docs/ui.adoc, docs/lists.adoc, docs/architecture-views.adoc, docs/specs.adoc, docs/conventions.adoc, docs/search-config.tsv, models/list_columns.qnt, tests/star/collections, host/tests/ListColumnsModelTests.swift, platform/test.roc]
 ---
 
-An app author can give `Ui.list` and `Ui.table_list` named columns with a header, and the user can resize the columns and drag them into another order. Today a list is one headerless column: `ListBox` adds a single `NSTableColumn`, removes the header view and fixes the style to inset (`host/Lists.swift:75-81`), and a row's whole view is that column's cell (`host/Lists.swift:257-281`). An app that wants a table of names, cities and addresses lays each row out as a stack and has no headings.
+An app author can give `Ui.list` and `Ui.table_list` named columns with a header, and the user can resize the columns and drag them into another order. Today a list is one headerless column: `ListBox.init` (`host/elements/Lists.swift`) adds a single `NSTableColumn`, removes the header view, and sets `.inset`, and `tableView(_:viewFor:row:)` treats the row's view as that column's cell.
 
 ## Proposed API
 
 ```roc
 ## One column of a list. `key` names it to `sort` and to what the list
-## remembers; `heading` is its header's title. Widths are points.
+## remembers; `heading` is its header's title. Widths are in points.
 Column := {
 	key : Str,
 	heading : Str,
@@ -30,7 +30,7 @@ Column := {
 Columns : [OneColumn, Columns(List(Column))]
 
 ## How AppKit draws the table (NSTableView.Style). `Automatic` follows
-## where the list sits, so a list in a sidebar is drawn as a source list.
+## where the list sits, so a list in a sidebar draws as a source list.
 ListStyle : [Automatic, Inset, FullWidth, Plain, SourceList]
 
 ListProps := {
@@ -39,7 +39,9 @@ ListProps := {
 	remember : [Forget, Remember(Str)] ?? Forget,
 	style : ListStyle ?? Inset,
 	stripes : [Plain, Striped] ?? Plain,
-	# and opening_height, height and width, as today
+	opening_height : U32 ?? 320,
+	height : Length ?? AtLeast(120),
+	width : Length ?? FillAtLeast(240),
 }
 ```
 
@@ -68,65 +70,77 @@ Ui.table_list(
 )
 ```
 
-Windows has two builders for this. `Ui.list_view` takes a signal of the whole list as text cells, and `Ui.data_grid` takes a table and a renderer per column (roc-native-windows `platform/Ui.roc:1952`, `platform/FluentDataGrid.roc:682-700`). Here a row's children are already arbitrary elements and both are one `NSTableView`, so one prop on the existing builders covers both. Windows keeps column widths and order in a `GridController` cell the app owns (roc-native-windows `docs/guide-shells-and-grids.adoc:223-229`). AppKit keeps them itself and saves them under a name, so `remember` replaces the controller. Windows' `ColumnWidth` (`Auto`, `FitContent`, `Fill`, `Weighted`) has no `NSTableColumn` counterpart: a column has a width with a minimum and a maximum, and the table shares spare room between resizable columns.
+For Windows precedent, `roc-native-windows/platform/Ui.roc:1952` and `roc-native-windows/platform/FluentDataGrid.roc:682-700` provide `Ui.list_view` and `Ui.data_grid` backed by a `GridController` cell (`roc-native-windows/docs/guide-shells-and-grids.adoc:223-229`). Here each row's children are already arbitrary elements inside one `NSTableView`, so a prop on `Ui.list` and `Ui.table_list` covers both shapes, and AppKit saves widths and order via `remember`.
+
+## Wire encoding (`platform/ListWords.roc`)
+
+Add pure encoders/decoders to `platform/ListWords.roc` using an escaped line format so arbitrary `heading` text (tabs, newlines, backslashes) never corrupts fields:
+
+- `columns_word : Columns -> Try(Str, [EmptyColumns, InvalidColumnKey(Str), DuplicateColumnKey(Str)])`:
+  - `OneColumn` -> `"one"`.
+  - `Columns([])` -> `Err(EmptyColumns)`.
+  - Each `Column` encodes on its own line (`"\n"`-separated after `"many\n"`): `key \t width \t min_width \t max_width \t align \t resize \t escaped_heading`.
+  - `key` must be non-empty and contain no control characters (`\t`, `\n`, `\r`); duplicate keys are rejected in `O(N)` via `Set`/`Dict`.
+  - `min_width` is clamped to `>= 1`; if `max_width` is `AtMost(m)` with `m < min_width`, `m` is raised to `min_width`; `width` is clamped into `[min_width, max_width]`.
+  - `escaped_heading` escapes `\`, `\t`, `\n`, `\r` (`\\`, `\t`, `\n`, `\r`), reversible by `parse_columns`.
+- `Ui.list` / `Ui.table_list` crash with `"Ui.list: <reason>"` if `columns_word` returns `Err(...)` or if `remember` is `Remember("")` (empty autosave name).
+- `column_order_word` (`"fixed"`, `"reorderable"`), `remember_word` (`"forget"`, `"remember:" ++ name`), `style_word` (`"automatic"`, `"inset"`, `"full-width"`, `"plain"`, `"source-list"`), and `stripes_word` (`"plain"`, `"striped"`).
 
 ## Host work
 
-`columns` crosses as one attribute on `ui-list`, one column a line, its fields separated by tabs with the heading last. The host builds an `NSTableColumn` per line, identified by its key, and gives the table a header view. `OneColumn` keeps today's single column and no header.
+- `columns` attribute on `ui-list`: parse lines and build one `NSTableColumn` per column with `identifier = NSUserInterfaceItemIdentifier(key)` and header `title = unescapedHeading`. `OneColumn` keeps the single column and `table.headerView = nil`. Duplicate keys, empty column lists, or malformed lines call `fatal`.
+- Cells: `tableView(_:viewFor:row:)` looks up the declared index `colIndex` for `tableColumn.identifier` in an `[NSUserInterfaceItemIdentifier: Int]` dictionary kept by `ListBox`, and returns the cell view wrapping `row.elementChildren[colIndex]`, cached per `(ObjectIdentifier(row), colIndex)`. Reordering displayed columns changes nothing in the node tree. In a multi-column list, `ui-row` uses no outer stack (`NSStackView`).
+- Child count check: When a row in a `Columns` list is realized (or its children change), if its element child count does not equal the column count, call `fatal` naming the list, expected column count, and actual child count.
+- Lazy rows & row height: Template rows stay deferred (`LazyRow`) until the table requests their first visible cell, when `Host.realize` builds every child cell of the row. `usesAutomaticRowHeights` stays `true`, and `estimate` uses the maximum fitting height across the first realized row's cells.
+- Column behavior: `column_order` sets `allowsColumnReordering`; `resize` sets `.userResizingMask` vs `.none`; `min_width` / `max_width` set `minWidth` / `maxWidth`; `align` sets the header cell's alignment (`NSTextAlignment`) and cell child horizontal constraint alignment.
+- Persistence: `remember: Remember(name)` sets `table.autosaveName` and `table.autosaveTableColumns = true` only when `Settings.current.specPath == nil` (spec runs never read or write `UserDefaults`). Before setting `autosaveName`, drop any unknown saved column keys or clamp saved widths to `[minWidth, maxWidth]`.
+- Style & horizontal scroll: `style` sets `NSTableView.style` (deployment target is macOS 15.0, `docs/conventions.adoc` "Constraints to build with"); `stripes` sets `usesAlternatingRowBackgroundColors`. With `Columns`, enable `hasHorizontalScroller = true` so tables wider than the viewport scroll horizontally.
 
-- A cell. `tableView(_:viewFor:row:)` returns, for a column, the view of the row's element child at that column's declared index, wrapped in an `NSTableCellView` and kept per row and column. The declared index comes from the column's identifier, so the user reordering columns changes nothing in the node tree. In a list with columns a `ui-row` has no stack of its own.
-- A row whose element children do not number the columns is a fatal error that names the list and both counts.
-- Rows still wait to be built. A template row is hole values until the table asks for its first cell, when `Host.realize` builds every cell of the row.
-- Row heights stay automatic (`usesAutomaticRowHeights`), and the first drawn row still sets the estimate for placeholders.
-- `column_order: Reorderable` sets `allowsColumnReordering`; `resize` sets each column's resizing mask; `min_width` and `max_width` set `minWidth` and `maxWidth`.
-- `remember: Remember(name)` sets `autosaveName` and `autosaveTableColumns`, so AppKit keeps the widths and the order in `UserDefaults`. A spec run ignores it, so a dump never depends on an earlier run.
-- `style` sets `NSTableView.style` (macOS 11; the host's deployment target is 15.0, `docs/contributing.adoc:74`). `stripes` sets `usesAlternatingRowBackgroundColors`.
-- Columns wider than the list scroll sideways: the list's scroll view gets a horizontal scroller.
-
-The cost model does not change. The engine draws the window's rows, each row is one small node until shown, and the host makes views for the visible rows, now one per column. Resizing and reordering columns are AppKit's work alone and cost no turn.
-
-Everything runs on the main thread. The class `NSTableHeaderView` joins AppKit's entries in `host/interfaces.json`, with whatever else the build's audit names.
+The cost model holds: the engine draws only the window's rows, resizing/reordering columns happens purely in AppKit with zero turns, and cell lookup is `O(1)`. Everything runs on `@MainActor`. `NSTableHeaderView` (plus any symbols named by `host/interfaces.json` audit with Apple docs evidence) joins AppKit in `host/interfaces.json`.
 
 ## Modelling
 
-Quint. This issue adds `models/list_columns.qnt`, the one model of a list's columns: their order here, the header's arrow and the open editor in the issues that add them. The precedent is `roc-native-windows/models/grid_columns.qnt`.
+Quint. Add `models/list_columns.qnt` (`module list_columns_rules`). Precedent: `roc-native-windows/models/grid_columns.qnt`.
 
-- State: `declared`, the column keys in the order the app declares them; `shown`, the order on screen; `width`, a width per key; `saved`, what AppKit has autosaved under the list's name, or nothing.
-- Actions: `reorder` (the user drags a header), `resize`, `save`, `restore` (a launch that finds saved state) and `redeclare` (the next launch declares different columns, as after an update of the app).
-- Invariants: `invPermutation`, `shown` is a permutation of `declared`; `invCellFollowsKey`, the cell under a column is the row's child at that key's declared index, whatever the order on screen; `invWidthInBounds`; `invRestoreKnownOnly`, a saved column the app no longer declares is dropped and a new one is appended.
-- Witness runs: `reorderThenResizeTest` and `restoreAfterColumnRemovedTest`.
+- State: `declared` (column keys in declared order), `shown` (displayed order), `width` (per key with `min`, `max`), `saved` (`None` or saved order + widths).
+- Actions: `reorder`, `resize`, `save`, `restore`, `redeclare` (schema changes across launches).
+- Invariants: `invPermutation` (`shown` is a permutation of `declared`), `invCellFollowsKey` (cell under any displayed column resolves to `declared` index of that key), `invWidthInBounds`, `invRestoreKnownOnly` (dropped keys removed, newly declared keys appended).
+- Witness runs: `reorderThenResizeTest`, `restoreAfterColumnRemovedTest`.
 
-Its host test is `host/tests/ListColumnsModelTests.swift`. It replays the model's traces against a `ListBox` with three columns, moving a column with `moveColumn(_:toColumn:)` and checking that `tableView(_:viewFor:row:)` still returns each row's child for its key; it restates both witness runs and runs a seeded walk. Replay only: every transition is on the main thread.
+Host replay test: `host/tests/ListColumnsModelTests.swift` replays generated traces and both witnesses against a real `ListBox` with three columns, invoking `table.moveColumn(_:toColumn:)` and checking `tableView(_:viewFor:row:)`, plus a seeded walk. Replay only: every transition runs on `@MainActor`.
 
-roc-star. `tests/star/collections/correctness.roc` gains the target `column-words` over the encoder in `platform/ListWords.roc`: the attribute has one line per column and the same number of tabs on every line whatever a heading holds, so a tab or a newline in a heading cannot shift a field; widths survive unchanged; an empty column list is refused. `tests/star/collections/perf.roc` starts here with the workload `column words`, which encodes 4 to 256 columns and must grow linearly.
+roc-star. `tests/star/collections/correctness.roc` gains `column-words`: round-trips `ListWords.parse_columns(ListWords.columns_word(cols))` for headings with `\t`, `\n`, `\r`, `\\`, and Unicode; clamps widths; refuses empty column lists, duplicate keys, and control-char keys. `tests/star/collections/perf.roc` starts with workload `column words` encoding and decoding 4 to 256 columns with `max_growth: Linear`.
 
 ## Tests
 
-A spec in Contacts expects the header's titles and the cells of a row found with `(list-row "Ada A. Liskov")`. The dump of a list gains `:columns (name city email)` in displayed order, and a step `(move-column "email" 0)` reorders as a drag does, so a spec can check that cells follow their columns. `tests/apps/builders` holds the cases an address book has no use for: every `ListStyle`, striped rows, a locked column, and a row with the wrong number of cells, whose spec expects the one-sentence failure. `bench/rows` gains a three-column mode run by its specs, so its bound (a mount creates at most 150 rows) is checked with columns too. A spec run never reads or writes autosaved state.
+A spec in `examples/contacts` verifies the header titles and the cells of `(list-row "Ada A. Liskov")`. Dump lines for `ui-list` gain `:columns (name city email)` in displayed order when `Columns` is set (omitted for `OneColumn` so existing dumps stay unchanged). Spec step `(move-column "email" 0)` reorders columns in `ListBox` as a user drag does. `tests/apps/builders` covers every `ListStyle`, striped rows, a locked column, horizontal scrolling, and a row with the wrong child count (expecting the one-sentence failure). `bench/rows` adds a three-column mode verifying its mount bound (`<= 150` rows created) holds with columns. Spec runs never read or write `UserDefaults`.
 
 ## Documentation
 
-- `docs/ui.adoc`, "Lists" and "Props" (reference): columns, what a row's children are with them, `Column`, `Columns`, `ListStyle` and `remember`, with their defaults. The limits go here: widths and order are the user's and are saved per `remember` name, a row's children must number the columns or the app stops with a message, and `style: Automatic` follows where the list sits.
-- `docs/lists.adoc` (how-to): a new section, "Show rows in a table", which builds Contacts' table step by step: declare the columns, give a row its cells, name what to remember. The later list issues add their steps to it.
-- `docs/architecture-views.adoc`, "Lists" (explanation) says how a row's children become cells and why reordering costs no turn; "The vocabulary on the wire" (reference) gains `columns`, `column-order`, `remember`, `style` and `stripes`.
-- `docs/specs.adoc` (reference): the dump's `:columns` and the `move-column` step.
-- Release note: "Lists take columns with a header; `ListProps` gains `columns`, `column_order`, `remember`, `style` and `stripes`."
+- `docs/ui.adoc`, "Lists" and "Props" (reference): `Column`, `Columns`, `ListStyle`, `remember`, `column_order`, `stripes`, and rules (`OneColumn` vs `Columns` row children, fatal error on child count mismatch, `Automatic` resolving inside sidebars). Add `term` rows to `docs/search-config.tsv` (`Column`, `Columns`, `ListStyle`).
+- `docs/lists.adoc` (how-to): add "Show rows in a table" building Contacts' table step by step.
+- `docs/architecture-views.adoc`, "Lists" (explanation) and "The vocabulary on the wire" (reference): explain cell-index mapping, zero-turn column resize/reorder, and document `columns`, `column-order`, `remember`, `style`, and `stripes`.
+- `docs/specs.adoc` (reference): document `:columns` in dumps and `(move-column KEY INDEX)`.
+- Release note: "Lists take columns with a header; `ListProps` gains `columns`, `column_order`, `remember`, `style`, and `stripes`."
 
 ## Examples
 
-Home: Contacts (`examples/contacts`). The address book shows its people under Name, Company, City and Email columns the user can resize and reorder, remembered between launches. A reader of the new code learns from its comments why a row's children are in column order, what `remember` names, and what to change to add a column. `README.md` links to "Show rows in a table" and gains no walkthrough.
+Home: Contacts (`examples/contacts`). The address book displays Name, Company, City, and Email columns that the user can resize and reorder, remembered between launches. Comments explain why row children match declared column order and what `remember` saves. `tests/apps/builders` holds the style, locked-column, and child-count-error fixtures.
 
-`tests/apps/builders` gets the contrived cases. The long list stays where "Polish contacts into an address book" puts it, the 10,000-card import fixture, and in `bench/rows`.
+## Decisions
 
-## Open questions
+- Add `columns` as a prop on `Ui.list` and `Ui.table_list` rather than a separate builder: Both share `NSTableView`, `RowModel`, and every subsequent list capability (selection, sort, groups, editing, drag); keeping one builder avoids duplicating `ListProps` across two widget families.
+- Keep `columns` a static value rather than a `Signal`: A static `Columns` keeps cell-index validation unambiguous; dynamic show/hide via `NSTableColumn.isHidden` can be added as an explicit column prop later without breaking callers.
 
-- A separate builder, or a prop? I recommend the prop: the view is the same `NSTableView`, the rows are the same rows, and every later list feature then applies to both shapes without a second set of props.
-- Should `columns` be a signal, so an app can show and hide columns? I recommend a plain value now. `NSTableColumn.isHidden` makes hiding cheap to add later, and a list has no `_s` form today (`docs/ui.adoc:54-56`).
+## Acceptance Criteria
+
+- [ ] `platform/Ui.roc` defines `Column`, `Columns`, `ListStyle`, and the five new `ListProps` fields with `??` defaults; `platform/ListWords.roc` encodes/decodes them safely and rejects empty column lists, duplicate/invalid keys, and empty `Remember("")`.
+- [ ] `host/elements/Lists.swift` creates `NSTableColumn`s + header view, maps cells by column identifier across reorders, fails with a one-sentence error on row child-count mismatch, clamps widths, ignores `UserDefaults` during specs, and passes `host/interfaces.json` audit (`NSTableHeaderView`).
+- [ ] `models/list_columns.qnt` passes `quint test` and `quint run --mbt` (all 4 invariants and 2 witnesses), and `host/tests/ListColumnsModelTests.swift` passes plain, ASan, and TSan runs.
+- [ ] `tests/star/collections/{correctness,perf}.roc` (`column-words`, `max_growth: Linear`), `examples/contacts` specs, `tests/apps/builders` specs, and `bench/rows` 3-column mode pass.
+- [ ] `docs/ui.adoc`, `docs/lists.adoc`, `docs/architecture-views.adoc`, `docs/specs.adoc`, `docs/search-config.tsv`, release notes, `blueprint run docs`, and `blueprint run check` pass cleanly.
 
 ## References
 
-- roc-native-windows `platform/Ui.roc:1880-1952` (`Column`, `list_view`), `platform/FluentDataGrid.roc:682-785`, `docs/ui.adoc` "Report lists".
-- https://developer.apple.com/documentation/appkit/nstableview
-- https://developer.apple.com/documentation/appkit/nstablecolumn
-- https://developer.apple.com/documentation/appkit/nstableview/style-swift.enum
-- https://developer.apple.com/documentation/appkit/nstableview/autosavename-swift.property
+- `roc-native-windows/platform/Ui.roc:1880-1952`, `roc-native-windows/platform/FluentDataGrid.roc:682-785`, `roc-native-windows/docs/ui.adoc` "Report lists", `roc-native-windows/docs/guide-shells-and-grids.adoc:223-229` (Windows precedent).
+- `https://developer.apple.com/documentation/appkit/nstableview`, `https://developer.apple.com/documentation/appkit/nstablecolumn`, `https://developer.apple.com/documentation/appkit/nstableview/style-swift.enum`, `https://developer.apple.com/documentation/appkit/nstableview/autosavename-swift.property`.

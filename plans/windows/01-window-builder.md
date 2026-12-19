@@ -5,10 +5,10 @@ kind: feature
 size: M
 depends_on: ["Take roc-signals engine 0.10.0 and own the platform's services", "Check host state machines with Quint models in the gate", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate"]
 needs_roc_signals_release: no
-touches: [platform/Ui.roc, host/App.swift, host/Host.swift, host/Views.swift, host/Dump.swift, host/Spec.swift, host/interfaces.json, cli/Spec.roc, scripts/src/Spec.roc, examples/todos, docs/ui.adoc, docs/windows.adoc, docs/architecture-views.adoc, docs/specs.adoc, docs/conventions.adoc, models/window_frame.qnt, tests/star/window, tests/apps/windows, docs/contributing.adoc]
+touches: [platform/Ui.roc, platform/UiWords.roc, platform/Engine.roc (regenerated), platform/HostEffects.roc, host/app/App.swift, host/app/Host.swift, host/window/WindowHost.swift, host/window/Views.swift, host/effects/Effects.swift, host/driver/Dump.swift, host/driver/Spec.swift, host/drawing/Drawing.swift, host/interfaces.json, host/PROVENANCE.md, cli/Spec.roc, scripts/src/Spec.roc, examples/todos/, docs/ui.adoc, docs/windows.adoc, docs/architecture-views.adoc, docs/specs.adoc, docs/conventions.adoc, docs/wire-numbers.adoc, docs/search-config.tsv, models/window_frame.qnt (new), host/tests/WindowFrameModelTests.swift (new), tests/star/window/ (new), tests/apps/windows/ (new)]
 ---
 
-An app wraps its root in `Ui.window(props, content)` to title its window, give it a subtitle, open it at a chosen size and place, bound how far the user can resize it, or fix its size. Today the host makes the one window itself, with a fixed style mask and a 360 by 200 point rectangle (`host/App.swift:24-28`), titles it with the process name (`host/App.swift:29`) and centres it (`host/App.swift:42`). `sync` then fits the window to its content on every layout pass, makes the content's fit the minimum size and sets no maximum (`host/Views.swift:918-924`). The one window setting an app can reach is the engine's `Title` command (`host/Host.swift:378-379`), which becomes the platform's own `Engine.title` service command on engine 0.10.0 (see "Take roc-signals engine 0.10.0 and own the platform's services").
+An app wraps its root in `Ui.window(props, content)` to title its window, give it a subtitle, open it at a chosen size and place, bound how far the user can resize it, or fix its size. Today `AppDelegate` and `WindowHost` (`host/app/App.swift`, `host/window/WindowHost.swift`) build one window with a fixed style mask and a 360 by 200 point rectangle, title it with the process name, and centre it. `sync` (`host/window/Views.swift`) fits the window to its content on every layout pass, makes the content's fit the minimum size, and sets no maximum. The one window setting an app can reach is `Engine.title` (`SERVICE_CMD` `106`, from "Take roc-signals engine 0.10.0 and own the platform's services").
 
 ## Proposed API
 
@@ -38,6 +38,9 @@ WindowStartup := {
 	size : [FitContent, Size({ width : U32, height : U32 })] ?? FitContent,
 }
 
+## Whether the user can drag the window's edges to resize it.
+WindowResizing : [Resizable, FixedSize]
+
 ## A window's title bar, limits and starting placement.
 WindowProps(ctx) := {
 	title : Signal(ctx, WindowTitle) ?? Engine.const(AppTitle),
@@ -45,8 +48,18 @@ WindowProps(ctx) := {
 	startup : WindowStartup ?? {},
 	min_size : Signal(ctx, WindowBounds) ?? Engine.const(Unbounded),
 	max_size : Signal(ctx, WindowBounds) ?? Engine.const(Unbounded),
-	resizing : [Resizable, FixedSize] ?? Resizable,
+	resizing : WindowResizing ?? Resizable,
 }
+
+## Pure attribute codecs shared with `Ui.window` and `tests/star/window/`.
+encode_window_title : WindowTitle -> Str
+decode_window_title : Str -> Try(WindowTitle, [MalformedWindowTitle(Str)])
+encode_window_bounds : WindowBounds -> Str
+decode_window_bounds : Str -> Try(WindowBounds, [MalformedWindowBounds(Str)])
+encode_window_startup_pos : [SystemPosition, Centered, At({ x : I32, y : I32 })] -> Str
+decode_window_startup_pos : Str -> Try([SystemPosition, Centered, At({ x : I32, y : I32 })], [MalformedWindowPos(Str)])
+encode_window_startup_size : [FitContent, Size({ width : U32, height : U32 })] -> Str
+decode_window_startup_size : Str -> Try([FitContent, Size({ width : U32, height : U32 })], [MalformedWindowSize(Str)])
 
 ## The app's window, as its outermost element.
 window : WindowProps(ctx), Elem(ctx) -> Elem(ctx)
@@ -63,97 +76,94 @@ Ui.window(
 )
 ```
 
-The names and shapes of `WindowTitle`, `WindowStartup`, `WindowBounds` and `BoundDim` follow roc-native-windows, with four changes. `Dip` is `Points`, the unit AppKit and the rest of `Ui` use. `SystemSize` is `FitContent`, because a macOS window sizes itself to its content today and that stays the default. `At` is in points from the primary display's top-left corner, where Windows takes virtual-screen pixels. `subtitle` and `resizing` are new: `NSWindow` has a subtitle and a resizable style, and Windows has neither.
-
-`Ui.window` stays optional. An app whose root is a plain stack gets every default, which is today's window.
+`WindowTitle`, `WindowStartup`, `WindowBounds`, and `BoundDim` follow `roc-native-windows`, with four differences: `Dip` is `Points` (matching AppKit and `Ui`), `SystemSize` is `FitContent`, `At` uses points from the primary display's top-left corner, and `subtitle` and `resizing` are new. `Ui.window` stays optional: an app whose root is a plain stack keeps today's default window.
 
 ## Host work
 
-`Ui.window` is an `Engine.element("ui-window", attrs, [content])`. The element has no view: its one child takes its place under the root stack, as a `ui-hover`'s child does (`host/Views.swift:193`). It must be the only element under the root; anything else is a fatal error that says `Ui.window` must be the outermost element.
+`Ui.window` builds `Engine.element("ui-window", attrs, [content])`. The element has no view (`shownNode` unwraps `content`), and must be the sole outermost element under the root stack; any nested `ui-window` or sibling alongside `ui-window` stops with `fatal` ("Ui.window must be the outermost element").
 
-The attributes use the Windows host's words where the meaning is the same (roc-native-windows `platform/Ui.roc:270-301`):
+Attribute grammar (`platform/UiWords.roc`, matching `roc-native-windows/platform/Ui.roc`):
 
 | Attribute | Values | AppKit |
 |---|---|---|
 | `window-title` | `app`, or `text:` and the title | `NSWindow.title` |
 | `subtitle` | text; empty removes it | `NSWindow.subtitle` |
 | `min-size`, `max-size` | `unbounded`, or `W,H` with `unconstrained` for an open side | `contentMinSize`, `contentMaxSize` |
-| `startup-position` | `system`, `centered`, or `X,Y` | `center()`, or `setFrameTopLeftPoint` after converting to AppKit's bottom-left coordinates |
-| `startup-size` | `fit`, or `W,H` | `setContentSize` |
+| `startup-position` | `system`, `centered`, or `X,Y` | `center()`, or `setFrameTopLeftPoint` converted from top-left origin |
+| `startup-size` | `fit`, or `W,H` | `setContentSize` (minimum 1x1 pt) |
 | `resizing` | `resizable`, `fixed` | `.resizable` in `styleMask` |
 
-A value outside this grammar is a fatal error naming the attribute, as every other look attribute is (`host/Views.swift:342`).
+Any attribute value outside this grammar stops with `fatal` naming the attribute. Zero-point dimensions (`Points(0)` or `Size` width/height `0`) clamp to at least `1` pt before `setContentSize`; negative or non-numeric tokens stop with `fatal`.
 
-This issue is written for engine 0.10.0, where `TITLE` is no longer an engine opcode and the platform owns `Engine.title` as a service command. `Ui.window`'s `title` replaces that command, which is removed: an unknown command kind is already a fatal error in the host. A prop names the window it titles, and a command cannot once there are several windows.
+Retiring `Engine.title`: remove `Engine.title` from `platform/HostEffects.roc`, regenerate the generated `platform/Engine.roc` facade via `blueprint run build -- engine` (`scripts/src/Facade.roc`, never hand-edited), mark `SERVICE_CMD` `106` retired in `docs/wire-numbers.adoc`, and make `106` a `fatal` error in `ServiceTable` (`host/effects/Effects.swift`).
 
-`AppTitle` is the bundle's `CFBundleDisplayName`, which the tool already writes (`cli/App.roc:344`). A bare program has no bundle, so it keeps the process name it shows today.
+`AppTitle` reads `CFBundleDisplayName` (set by `cli/App.roc`), or `ProcessInfo.processInfo.processName` in a bare program.
 
-The sizing rule in `sync` gains a second mode and the limits. A `FitContent` window keeps today's rule. A `Size` window opens at that content size, clamped to the room its screen has (`windowRoom`, `host/Views.swift:860-865`), and after that the host only grows it when its content needs more, which is the rule a window holding a scroll area or list follows today (`host/Views.swift:921`). The minimum is the larger of the content's fit and `min_size` on each side, still clamped to the room. Where the content's fit is larger than `max_size`, the window stops at the maximum and the page scrolls, as it does on a small screen (`host/Host.swift:88-91`). When `min_size` is larger than `max_size` on a side the maximum is raised to the minimum, the rule Windows uses (roc-native-windows `platform/Ui.roc:84`). A limit that changes while the window is open applies at once, and a window outside the new limits is resized into them.
+Sizing and limit clamping in `WindowHost.sync` (`host/window/WindowHost.swift` / `host/window/Views.swift`):
 
-The root stack keeps its 20 points of padding (`host/Host.swift:84`). "Add a sidebar and an inspector to the window" removes it when `Ui.panes` is the root, and its panes take slack as a scroll area does, so such a window keeps the size the user gives it under the rule above.
+- `FitContent` keeps today's fit-to-content behavior unless a scroll area or list is present (`flexible`).
+- `Size` opens at that content size clamped to `[1, windowRoom]` and only grows afterwards when content outgrows it.
+- Effective minimum per axis = `min(room, max(fit, minSize))` (for `Unbounded`, `minSize = 0`).
+- Effective maximum per axis = `min(room, max(effectiveMin, maxSize))` (when `min_size > max_size`, `effectiveMax` rises to `effectiveMin`).
+- Current content size is clamped into `[effectiveMin, effectiveMax]`; content larger than `effectiveMax` scrolls in `WindowHost.page`. Changing `min-size` or `max-size` while open re-clamps immediately.
+- `WindowHost` maintains the 20 pt root stack padding (removed later only when `Ui.panes` is root).
 
-`startup` is read when the `ui-window` element is mounted, before the window is first shown. A reload mounts a fresh engine in the same `NSWindow` (`host/App.swift:76-85`) and does not apply `startup` again, so the window stays where the user left it. `SystemPosition` centres the window, as today. For `At`, the host moves the frame into the visible frame of the screen nearest the point, so a place saved on a display that is no longer attached still opens on screen. AppKit's own constraint only keeps a window's top edge on a screen and leaves its horizontal position alone.
+`startup` applies once when `ui-window` mounts, before the window is shown. A `reload()` mounts a fresh engine into the existing `WindowHost` (`host/app/App.swift`) and skips `startup`, keeping the user's window position and size. For `At({ x, y })`, `primary = NSScreen.screens.first?.frame` converts `appKitY = primary.maxY - CGFloat(y)`; the frame is clamped into the `visibleFrame` of the nearest screen in `NSScreen.screens` (skipped safely if `NSScreen.screens` is empty in headless runs).
 
-Everything here runs on the main thread. Attribute changes arrive in a batch inside `apply` and take effect before that batch's `sync`.
-
-`NSScreen` is a new class in the AppKit entry of `host/interfaces.json`: converting `At` needs the primary display's frame and the list of screens (`NSScreen.screens`), and the host only reads `window.screen` today. The build's audit names any other symbol the change adds.
-
-This issue needs one thing from the host's structure. The window's settings and sizing state (`window`, `page`, `document`, `flexible`, `relayout`) are fields of the one `Host` object that also owns the engine (`host/Host.swift:22-73`). They need to be the state of a window that a `ui-window` node configures, so that "Open several windows over one store with Ui.windows" can make more than one.
+Everything runs on `@MainActor`; attribute changes apply inside `apply` before `sync`. Immediately after constructing every programmatic `HostWindow`, the host sets `window.isReleasedWhenClosed = false` (including fixing the existing `HostWindow` construction in `host/app/App.swift`, currently `host/App.swift`): AppKit defaults programmatic `NSWindow` instances to `isReleasedWhenClosed = true`, which causes a double-release `EXC_BAD_ACCESS` on `close()` while Swift ARC still holds a reference. `host/interfaces.json` adds `_OBJC_CLASS_$_NSScreen` under `AppKit` with `https://developer.apple.com/documentation/appkit/nsscreen` as evidence (`NSWindow` is already in the catalog), plus any selector/class symbol reported by the build audit.
 
 ## Modelling
 
-Quint. This issue adds `models/window_frame.qnt`, a model of one window's content size against its limits. Its state is the content's fit, the two limit props, the room the screen has, the window's content size, whether the window is `FitContent` or `Size`, whether it holds a scroll area or list (`flexible`), and whether `startup` has been applied. Its actions are named for the host's transitions: `mountWindow`, `applyStartup`, `sync` (a turn changed the fit), `setLimits` (a `min-size` or `max-size` attribute changed), `userResize`, `refit` (the screen changed) and `reload`. It checks:
+Quint: `models/window_frame.qnt` (`module window_frame_rules` with `const` bounds and `module window_frame`, replay only on `@MainActor`) models one window's content size against its limits.
 
-- `invSizeWithinLimits`: on each side the size is at least the effective minimum and at most the effective maximum;
-- `invMaximumNeverBelowMinimum`: the effective maximum is at least the effective minimum, whatever the two props say;
-- `invSizeFitsRoom`: the window never exceeds the room its screen has;
-- `invStartupAppliedOnce`: `startup` is applied when the window is made and never again, across `reload`;
-- `invFitContentFollowsFit`: a `FitContent` window with no scroll area has its content's fit after every `sync`.
+- State: content `fit`, `minSize`, `maxSize`, screen `room`, window `contentSize`, `mode` (`FitContent` or `Size`), `flexible`, and `startupApplied`.
+- Actions (`step = any { nondet ... }` for `--mbt`, no `lastAction` var): `mountWindow`, `applyStartup`, `sync` (turn changed `fit`), `setLimits` (`min-size` or `max-size` changed), `userResize`, `refit` (screen changed), and `reload`.
+- Invariants (`allInvariants`): `invSizeWithinLimits`, `invMaximumNeverBelowMinimum`, `invSizeFitsRoom`, `invStartupAppliedOnce` (across `reload`), `invFitContentFollowsFit`.
+- Witnesses: `contentOutgrowsMaximumTest`, `minimumAboveMaximumTest`, `limitTightensUnderOpenWindowTest`, `smallScreenClampsStartupSizeTest`, `reloadKeepsUserSizeTest`.
+- Host test: `host/tests/WindowFrameModelTests.swift` replays generated traces against `WindowHost`'s pure sizing rule (callable without an `NSWindow`), restates all five witnesses, and runs a seeded random walk.
 
-The witness runs worth keeping are `contentOutgrowsMaximumTest`, `minimumAboveMaximumTest`, `limitTightensUnderOpenWindowTest`, `smallScreenClampsStartupSizeTest` and `reloadKeepsUserSizeTest`. Its host test is `host/tests/WindowFrameModelTests.swift`: it replays traces the model generates against the real sizing rule, restates the witness runs as cases of the same name and runs a seeded walk, which needs the rule to be callable without an `NSWindow`. Replay only: every transition is on the main thread. `step` calls each action directly inside `any { … }`, with `nondet` names equal to the action's parameters.
+roc-star: `tests/star/window/correctness.roc` and `perf.roc`:
 
-roc-star. This issue adds the `window` family, `tests/star/window/correctness.roc` and `tests/star/window/perf.roc`. The correctness suite generates `WindowTitle`, `WindowBounds` and `WindowStartup` values and holds two properties. Every attribute word decodes back to the value it came from, using a decoder the suite writes from the grammar table above, so the Roc encoders and the documented grammar cannot drift apart. `Title(text)` never produces the word for `AppTitle`, whatever the text: `Title("app")`, an empty title and a title holding a colon or a newline are its seeded examples. The performance suite measures the title word over titles of 64 to 65,536 bytes with `max_growth: Linear`, and the bounds and startup words with `max_growth: Constant`.
+- Over generated `WindowTitle` (including `Title("app")`, `""`, `:`, `\n`), `WindowBounds`, and `WindowStartup`, every encoded attribute decodes back to the exact source value (`decode_*(encode_*(v)) == Ok(v)`), `Title("app")` never encodes to `"app"`, and malformed strings return `Err(...)` without crashing.
+- `perf.roc`: `encode_window_title` over 64 to 65,536 byte titles declares `max_growth: Linear`; `encode_window_bounds` and `encode_window_startup_*` declare `max_growth: Constant`.
 
 ## Tests
 
-To-Do (`examples/todos`) has a spec that adds a task and expects the subtitle to follow, and one that runs `(window-size 100 100)` and expects the dumped window at its minimum. `(window-size W H)` exists (`host/Drawing.swift:1405-1409`) and sets the content size directly; it must act as a user's resize does, clamped into the limits.
-
-The cases no real app has go in the fixture app `tests/apps/windows`, which this issue adds: a `FixedSize` window, content taller than `max_size`, a minimum above a maximum, and `At` places on and off the screen.
-
-A spec's window is on the virtual screen (`host/Spec.swift:12-18`), and `(screen-size W H)` changes that screen's room, so the small-screen and off-screen cases need no real display. A dump's `(window :width W :height H …)` line (`host/Dump.swift:13-25`) gains `:title "…"` and `:subtitle "…"` only when the app sets them, so no existing `expect-dump` changes.
-
-`platform/Ui.roc` gets `expect`s for one word of each attribute.
+- To-Do (`examples/todos`): add a task and expect the subtitle to update; run `(window-size 100 100)` and expect the window clamped to its `min_size` (`(window-size W H)` in `host/drawing/Drawing.swift` routes through the same clamping path as user resize).
+- `tests/apps/windows`: `FixedSize` window, content taller than `max_size` (scrolls), `min_size > max_size`, `At` positions on- and off-screen using `(screen-size W H)` (`SpecScreen.room` in `host/driver/Spec.swift`), and fatal error for nested `ui-window`.
+- `Host.dumpWindow()` (`host/driver/Dump.swift`) adds `:title "…"` and `:subtitle "…"` only when set by `Ui.window`, keeping existing dumps unchanged.
+- `platform/UiWords.roc` and `platform/Ui.roc`: `##`-documented happy and negative `expect`s for every attribute codec.
 
 ## Documentation
 
-- `docs/ui.adoc`, "The window" (reference): the builder and each prop's default; that `Engine.title` is gone; that `Ui.window` must be the outermost element; the sizing rules (a `FitContent` window follows its content, a `Size` window only grows, the minimum is never below the content's fit, content past the maximum scrolls); what `At` measures from; that a bare program's `AppTitle` is the process name.
-- `docs/windows.adoc` (how-to): a new section, "Title and size the window", that walks through To-Do's `Ui.window` call and what the user sees when they resize, and links to the reference.
-- `docs/architecture-views.adoc`, "The vocabulary on the wire" (reference table): `ui-window` and its attribute grammar. "Layout" (explanation): the limits in `sync`.
-- `docs/specs.adoc`, "Dumps" (reference): the two new fields. "Drawing surfaces and audio" (reference): `(window-size W H)` is clamped as a user's resize is.
-- `docs/conventions.adoc`, "The models" (reference), and `docs/contributing.adoc` (how-to): the model and the suites join the lists the two tooling issues add.
+- `docs/ui.adoc`, "The window" (reference): `Ui.window`, `WindowProps`, `WindowStartup`, `WindowBounds`, `WindowTitle`, `WindowResizing`, defaults, outermost rule, sizing/clamping rules, `At` coordinates, bare program `AppTitle`, and removal of `Engine.title`. Add `window`, `WindowProps`, `WindowStartup`, `WindowBounds`, `WindowTitle`, `WindowResizing` to `docs/search-config.tsv`.
+- `docs/windows.adoc` (how-to): new section "Title and size the window", walking through To-Do's `Ui.window` call and resize behavior.
+- `docs/architecture-views.adoc`, "The vocabulary on the wire" (reference table): `ui-window` attribute grammar; "Layout" (explanation): limits in `sync`.
+- `docs/specs.adoc`, "Dumps" and "Drawing surfaces and audio" (reference): `:title`, `:subtitle`, and `(window-size W H)` clamping.
+- `docs/wire-numbers.adoc`: mark `SERVICE_CMD` `106` (`Engine.title`) retired.
+- `docs/conventions.adoc`, "The models" (reference): add `models/window_frame.qnt` (replay only).
 - Release notes: "`Ui.window` sets a window's title, subtitle, size limits and starting size and place. Breaking: `Engine.title` is removed; set `title` on `Ui.window`."
 
 ## Examples
 
-To-Do (`examples/todos`) takes this as a leaf change. Its window keeps the app's name as its title and shows the count of open tasks as its subtitle ("3 items left"), the way Mail and Finder use a subtitle. It opens at 520 by 640 points and has a minimum size that keeps the entry field and the filter in view.
+To-Do (`examples/todos`) wraps its root in `Ui.window`: `AppTitle`, dynamic subtitle `"3 items left"`, `startup: { size: Size({ width: 520, height: 640 }) }`, and `min_size` keeping the entry field and filter visible. Comments explain why the count is a subtitle, why `min_size` has those bounds, and how a document app sets `Title(...)`. `examples/todos/README.md` links to "Title and size the window".
 
-The new code is one `Ui.window` call around the app's root. Its comments say why the count is a subtitle and the title stays the app's name, why the minimum is the size it is, and what to change for an app whose title is a document's name. To-Do's `README.md` stays a front door and links to "Title and size the window".
+## Decisions
 
-## Open questions
+`Engine.title` (`SERVICE_CMD` `106`) is removed so window titling has a single home on `Ui.window`'s `title` prop instead of a global command that breaks down with multiple windows, documented as a breaking line in the release notes. Both `resizing: FixedSize` and `min_size`/`max_size` stay: `FixedSize` removes `.resizable` from `styleMask` (hiding the resize cursor and disabling zoom), while size limits allow locking one axis or bounding resize range. Every programmatic `HostWindow` sets `isReleasedWhenClosed = false` immediately at construction so ARC owns its lifetime cleanly and `close()` never triggers an extra release.
 
-- Removing `Engine.title`. roc-native-windows keeps the command beside the prop (`platform/HostEffects.roc:48-50`). I recommend removing it here, so the title has one home and an app with no `Ui.window` shows the app's name. The cost is one breaking line in the release notes.
-- `resizing: FixedSize` and equal `min_size` and `max_size` both stop the user resizing. I recommend keeping both: the style removes the resize cursor and the zoom button's effect, and the limits serve a window that resizes on one side only.
+## Acceptance Criteria
+
+- [ ] `platform/Ui.roc` and `platform/UiWords.roc` define `WindowTitle`, `BoundDim`, `WindowBoundAxes`, `WindowBounds`, `WindowStartup`, `WindowResizing`, `WindowProps`, `window`, and pure `encode_window_*`/`decode_window_*` codecs with `##`-documented happy and negative `expect`s.
+- [ ] `Engine.title` is removed from `platform/HostEffects.roc`, `platform/Engine.roc` is regenerated via `blueprint run build -- engine` (`scripts/src/Facade.roc`, never hand-edited), `SERVICE_CMD` `106` is marked retired in `docs/wire-numbers.adoc`, and receiving `106` in `ServiceTable` triggers `fatal`.
+- [ ] Every programmatic `HostWindow` sets `window.isReleasedWhenClosed = false` immediately after construction (including fixing existing `host/App.swift` / `host/app/App.swift`), preventing double-release `EXC_BAD_ACCESS` on `close()`.
+- [ ] `WindowHost` applies `startup` once before show (preserving user placement on `reload()`), clamps `At` frames to the nearest screen in `NSScreen.screens`, enforces `effectiveMin <= size <= effectiveMax <= room` in `sync` and `(window-size ...)`, toggles `.resizable` via `resizing`, and stops with `fatal` on nested/non-root `ui-window`.
+- [ ] `host/interfaces.json` adds `_OBJC_CLASS_$_NSScreen` under `AppKit` with Apple docs evidence.
+- [ ] `models/window_frame.qnt` passes `quint test` and `quint run --mbt` (all 5 invariants and 5 witnesses); `host/tests/WindowFrameModelTests.swift` passes trace replay, witnesses, and seeded walk under plain, ASan, and TSan builds.
+- [ ] `tests/star/window/{correctness,perf}.roc` (`Linear` title, `Constant` bounds/startup), To-Do specs, `tests/apps/windows` specs, `docs/`, `docs/search-config.tsv`, `blueprint run check`, and `blueprint run docs` pass.
 
 ## References
 
-- roc-native-windows: `docs/ui.adoc` ("Windows and dialogs"), `platform/Ui.roc:71-119` and `:159-325`, `host/src/surfaces.rs:640-680`.
-- https://developer.apple.com/documentation/appkit/nswindow/title
-- https://developer.apple.com/documentation/appkit/nswindow/subtitle
-- https://developer.apple.com/documentation/appkit/nswindow/contentminsize
-- https://developer.apple.com/documentation/appkit/nswindow/contentmaxsize
-- https://developer.apple.com/documentation/appkit/nswindow/stylemask-swift.property
-- https://developer.apple.com/documentation/appkit/nswindow/center()
-- https://developer.apple.com/documentation/appkit/nsscreen/visibleframe
-- https://developer.apple.com/documentation/appkit/nsscreen/screens
-- https://developer.apple.com/documentation/appkit/nswindow/setframetopleftpoint(_:)
-- https://developer.apple.com/documentation/appkit/nswindow/constrainframerect(_:to:)
+- `roc-native-windows`: `docs/ui.adoc` ("Windows and dialogs"), `platform/Ui.roc`, `host/src/surfaces.rs`.
+- `NSWindow.title`, `subtitle`, `contentMinSize`, `contentMaxSize`, `styleMask`, `center()`, `setFrameTopLeftPoint(_:)`, `constrainFrameRect(_:to:)`: https://developer.apple.com/documentation/appkit/nswindow
+- `NSScreen.screens`, `visibleFrame`: https://developer.apple.com/documentation/appkit/nsscreen

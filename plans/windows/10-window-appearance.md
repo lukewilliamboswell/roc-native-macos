@@ -5,17 +5,16 @@ kind: feature
 size: M
 depends_on: ["Add Ui.window to set a window's title, size limits and starting placement", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate"]
 needs_roc_signals_release: no
-touches: [platform/Ui.roc, host/App.swift, host/Host.swift, host/Views.swift, host/Dump.swift, host/interfaces.json, docs/ui.adoc, docs/windows.adoc, docs/architecture-views.adoc, docs/tool.adoc, docs/specs.adoc, tests/star/window, tests/apps/windows, examples/mandelbrot]
+touches: [platform/Ui.roc, platform/UiWords.roc, host/app/App.swift, host/window/WindowHost.swift, host/window/Views.swift, host/app/Boot.swift, host/core/Settings.swift, host/driver/Dump.swift, host/interfaces.json, host/PROVENANCE.md, host/tests/WindowAppearanceTests.swift (new), docs/ui.adoc, docs/windows.adoc, docs/architecture-views.adoc, docs/tool.adoc, docs/specs.adoc, docs/search-config.tsv, tests/star/window/, tests/apps/windows/, examples/mandelbrot/]
 ---
 
-An app can keep a window dark or light whatever the system's setting, give it a translucent system material as its background, and let that background run under the title bar. Today the window has AppKit's opaque window background and a standard title bar, and nothing in `Ui` changes either. The appearance can only be forced for the whole app from outside, with `ROC_APPEARANCE` (`host/App.swift:30-36`). The host makes no `NSVisualEffectView`, and the class is not in `host/interfaces.json`.
+An app can keep a window dark or light regardless of the system setting, give it a translucent system material background, and let content or material run under the title bar. Today windows use AppKit's opaque background and standard title bar, controllable globally only via `ROC_APPEARANCE` (`Settings.current.appearance` in `host/core/Settings.swift`), and `NSVisualEffectView` is absent from `host/interfaces.json`.
 
 ## Proposed API
 
 ```roc
-## A system material (NSVisualEffectView.Material). Choose one for what
-## the window is, never for the colour it happens to have: AppKit changes
-## a material's look with the system's settings.
+## A system material (`NSVisualEffectView.Material`). Choose one by semantic
+## purpose rather than colour: AppKit adapts materials to system settings.
 Material : [
 	UnderWindowBackground,
 	WindowBackground,
@@ -33,20 +32,36 @@ Material : [
 	Selection,
 ]
 
+## Color scheme preference for a window.
+WindowScheme : [FollowSystem, Light, Dark]
+
+## Background fill style for a window.
+WindowBackground : [Opaque, Material(Material)]
+
+## Title bar presentation style. `Transparent` removes the title bar background
+## so the window's material fills to the top edge. `OverContent` also extends
+## the app's content to the top edge under the title and traffic lights.
+WindowTitleBar : [Standard, Transparent, OverContent]
+
 ## How a window is drawn. Every field defaults to the system's look.
-## `Transparent` draws no title bar background, so the window's background
-## runs to its top edge. `OverContent` also starts the app's content at the
-## top edge, under the title and the window's buttons.
 WindowAppearance := {
-	scheme : [FollowSystem, Light, Dark] ?? FollowSystem,
-	background : [Opaque, Material(Material)] ?? Opaque,
-	title_bar : [Standard, Transparent, OverContent] ?? Standard,
+	scheme : WindowScheme ?? FollowSystem,
+	background : WindowBackground ?? Opaque,
+	title_bar : WindowTitleBar ?? Standard,
 }
 
 WindowProps(ctx) := {
 	# … the fields of `Ui.window` …
 	appearance : Signal(ctx, WindowAppearance) ?? Engine.const({}),
 }
+
+## Pure attribute codecs shared with `Ui.window` and `tests/star/window/`.
+encode_window_scheme : WindowScheme -> Str
+decode_window_scheme : Str -> Try(WindowScheme, [UnknownWindowScheme(Str)])
+encode_window_background : WindowBackground -> Str
+decode_window_background : Str -> Try(WindowBackground, [UnknownWindowBackground(Str)])
+encode_window_title_bar : WindowTitleBar -> Str
+decode_window_title_bar : Str -> Try(WindowTitleBar, [UnknownWindowTitleBar(Str)])
 ```
 
 ```roc
@@ -56,71 +71,66 @@ Ui.window(
 )
 ```
 
-`appearance` is a signal of one record, as on Windows (roc-native-windows `platform/Ui.roc:94`, `:134-144`), and `scheme` keeps its three cases. `background` is the macOS form of `backdrop`: `Solid` is `Opaque`, and `Mica`, `MicaAlt` and `Acrylic` are replaced by AppKit's fourteen materials, named as AppKit names them. `title_bar` is new: `Transparent` suits a window with a material, and `OverContent` suits a window whose content is a picture, which then runs under the title bar as it does in Photos or Maps.
-
-The rest of Windows's `AppearanceProps` is not ported. `accent`, `palette`, `caption`, `border`, `corners` and `density` restyle Fluent controls that this platform does not have; AppKit draws controls to match the system and the user's accent colour, and `docs/ui.adoc:469-474` already says an app does not restyle them. `ShaderBackdrop` is not needed: an app already puts a shader behind its content with `Ui.overlay` over a `Ui.surface` (`docs/ui.adoc:278`, `:408-427`). `font` is covered by "Use packaged fonts in text".
+`appearance` follows `roc-native-windows` (`AppearanceProps`), keeping `scheme`'s three tags, replacing `Solid`/`Mica`/`MicaAlt`/`Acrylic` with `Opaque`/`Material(Material)` over AppKit's 14 materials, and adding `title_bar`. Fluent control restyling (`accent`, `palette`, `caption`, `border`, `corners`, `density`) is omitted because AppKit draws controls to match system appearance and accent colour; shader backdrops already compose via `Ui.overlay` + `Ui.surface`.
 
 ## Host work
 
-`Ui.window` sends three attributes that follow the `appearance` signal, one for each field, as every other look is sent (`docs/architecture.adoc:107-110`): `scheme` (`system`, `light`, `dark`), `background` (`opaque`, or a material's name such as `under-window-background`) and `title-bar` (`standard`, `transparent`, `over-content`). A word outside the grammar is a fatal error.
+`Ui.window` emits three attributes following `appearance` (`scheme`, `background`, `title-bar`). Any unknown word stops with `fatal`.
 
-`scheme` sets `NSWindow.appearance` to `aqua`, `darkAqua` or nil. Semantic colours and `Adaptive` colours resolve against the appearance they are drawn in (`host/Views.swift:694-700`), so they follow the window with no further work. A sheet takes its owner's appearance. `ROC_APPEARANCE` keeps forcing the whole app and wins over `scheme`, since its purpose is to check both looks. The boot's `(prefers-color-scheme: dark)` answer stays the system's setting (`host/Boot.swift:153-161`), so it can differ from a window with a fixed scheme; `docs/ui.adoc` says so.
+On `@MainActor` inside `apply` (`WindowHost` in `host/window/WindowHost.swift` / `host/window/Views.swift`):
 
-A material puts one `NSVisualEffectView` at the back of the window's content view, filling it, with that `material`, `blendingMode` `.behindWindow` and `state` `.followsWindowActiveState`. The page above it already draws no background (`host/Host.swift:95`). Text is drawn by `NSTextField`, which AppKit makes vibrant over a material. A `Ui.box` with a `fill`, a text field, a list and a drawing surface draw their own backgrounds and stay opaque. Changing the material sets the property on the existing view; `Opaque` removes the view. Apple's documentation says a material's look changes with system settings, so the host adds no handling of its own for them.
+- `scheme` (`system`, `light`, `dark`): sets `window.appearance` to `nil`, `.aqua`, or `.darkAqua`. Semantic and `Adaptive` colours (`Host.color` in `host/window/Views.swift`) resolve against the drawing appearance automatically, and sheets inherit their owner window's effective appearance. `Settings.current.appearance` (`ROC_APPEARANCE`) overrides per-window `scheme` at the application level (`NSApp.appearance`). `(prefers-color-scheme: dark)` in `Boot.swift` continues reporting the system setting.
+- `background` (`opaque`, or 14 kebab-case material names such as `under-window-background`): `Material` places one `NSVisualEffectView` at the back of `ContentView` (`blendingMode = .behindWindow`, `state = .followsWindowActiveState`, pinned to all 4 edges of `ContentView`) behind `WindowHost.page` (and `statusBar` if present). Changing the material updates `effectView.material`; `Opaque` removes the view. `page.drawsBackground` is already `false`, `NSTextField` renders vibrantly, and filled `Ui.box`, `NSTextField` inputs, `ListBox`, and `DrawingSurface` remain opaque.
+- `title-bar` (`standard`, `transparent`, `over-content`):
+  - `Standard`: removes `.fullSizeContentView`, sets `titlebarAppearsTransparent = false`, pins `page.topAnchor` to `content.topAnchor` (which sits below the title bar).
+  - `Transparent`: adds `.fullSizeContentView`, sets `titlebarAppearsTransparent = true`, deactivates old top constraint, and pins `page.topAnchor` to `window.contentLayoutGuide.topAnchor` (so content still starts below the title bar while the material fills behind it). `WindowHost.sync` and `windowRoom()` add `titleBarHeight = content.frame.height - window.contentLayoutRect.height` to window height calculation.
+  - `OverContent`: adds `.fullSizeContentView`, sets `titlebarAppearsTransparent = true`, pins `page.topAnchor` to `content.topAnchor` so content draws edge-to-edge under the title and traffic lights, with `titleBarHeight = 0` added. Dynamic switching between all three deactivates the prior top constraint cleanly without duplicating constraints or disturbing `status_bar`'s bottom anchor.
 
-`Transparent` adds `.fullSizeContentView` to the style mask and sets `titlebarAppearsTransparent`, so the material fills the window to its top edge. The content view then includes the title bar's height. The page is pinned to the window's `contentLayoutGuide`, so content still starts below the title bar, and `sync` and `windowRoom` (`host/Views.swift:860-865`, `:918-924`) add the difference between the content view and `contentLayoutRect` when they size the window.
+Catalog provenance (`host/interfaces.json`, `host/PROVENANCE.md`):
 
-`OverContent` sets the same two things and pins the page to the content view's top edge, so the app's content starts at the top of the window and the title and buttons draw over it. The window's size is then the content's fit alone. What sits under the title bar should be a picture or a background: a control there is covered by the title bar's drag area, and `docs/ui.adoc` says so.
-
-Everything runs on the main thread, inside `apply`.
-
-`NSVisualEffectView` is a new class in the AppKit entry of `host/interfaces.json`, and pinning to `contentLayoutGuide` is likely to add `NSLayoutGuide`. Each joins the catalog with its documentation URL as evidence; the build's audit names the exact symbols.
-
-This needs the window's content view to belong to a window that a `ui-window` node configures, the requirement "Add Ui.window to set a window's title, size limits and starting placement" states.
+- Add `_OBJC_CLASS_$_NSVisualEffectView` (`https://developer.apple.com/documentation/appkit/nsvisualeffectview`) and `_OBJC_CLASS_$_NSLayoutGuide` (`https://developer.apple.com/documentation/appkit/nslayoutguide`) under `AppKit`, plus any symbol flagged by the build audit.
 
 ## Modelling
 
-Quint. This issue adds no state machine: each of the three attributes sets a property of the window or its effect view, the last value wins, and no order between them matters.
+Quint: none. `scheme`, `background`, and `title-bar` independently set properties/constraints on `@MainActor` inside `apply`, with last-write-wins semantics and no cross-turn or async interleaving.
 
-roc-star. `tests/star/window/correctness.roc` gains the appearance words. Over generated `WindowAppearance` values, the three words decode back to the record, and the fourteen materials have fourteen distinct words, so no two tags can reach the host as one material. `tests/star/window/perf.roc` gains the three words with `max_growth: Constant`.
+roc-star: `tests/star/window/correctness.roc` verifies round-trips for `WindowScheme`, `WindowBackground` (all 14 `Material` cases encode to 14 distinct kebab-case words and decode back uniquely, plus `Opaque`), and `WindowTitleBar`, and confirms invalid strings return `Err(...)` without crashing. `tests/star/window/perf.roc` measures all three codecs with `max_growth: Constant`.
 
 ## Tests
 
-A dump's window line gains `:scheme dark`, `:material hud-window` and `:title-bar over-content` when they differ from the defaults. Blur and vibrancy are the window server's work and are not asserted, so specs need no real display.
-
-Mandelbrot (`examples/mandelbrot`) has a spec that expects its scheme and title bar in the dump, and the picture's top edge at the window's. The fixture app `tests/apps/windows` covers the rest: each material's word, a change of each attribute while the window is open, and a window with a `Transparent` title bar having the same content height as one without. A host test checks the title bar's term in the sizing rule for all three cases.
-
-`platform/Ui.roc` gets `expect`s for one word of each attribute.
+- `Host.dumpWindow()` (`host/driver/Dump.swift`) emits `:scheme dark`, `:material hud-window`, and `:title-bar over-content` only when non-default.
+- Mandelbrot (`examples/mandelbrot`) checks its `:scheme dark` and `:title-bar over-content` dump and verifies the surface top edge meets the window top edge.
+- `tests/apps/windows` tests all 14 material encodings, live transitions across `Standard` <-> `Transparent` <-> `OverContent` and `Opaque` <-> `Material`, and confirms `Transparent` preserves identical content height to `Standard`.
+- `host/tests/WindowAppearanceTests.swift`: verifies the title-bar height term in `WindowHost`'s sizing calculation across all three `WindowTitleBar` modes without needing a live display.
+- `platform/UiWords.roc` and `platform/Ui.roc`: `##`-documented happy and negative `expect`s for all three codecs.
 
 ## Documentation
 
-- `docs/ui.adoc`, a new "Window appearance" section after "Looks" (reference): the three fields and their defaults; Apple's guidance to choose a material for what the window is; which controls stay opaque over a material; what belongs under an `OverContent` title bar; that `(prefers-color-scheme: dark)` answers for the system and can differ from a window with a fixed scheme; what is not offered (accent, palette, corners) and why.
-- `docs/windows.adoc` (how-to): a new section, "Run a picture under the title bar", that walks through Mandelbrot's `appearance` record and says why an app that shows a picture keeps one scheme.
-- `docs/architecture-views.adoc`, "Looks" (reference table): the three attributes. "Layout" (explanation): the effect view behind the page, and the title bar's height in each of the three cases.
-- `docs/tool.adoc`, "Environment variables" (reference): `ROC_APPEARANCE` wins over `scheme`. `docs/specs.adoc`, "Dumps" (reference): the three fields.
+- `docs/ui.adoc`, new "Window appearance" subsection after "Looks" (reference): `WindowAppearance`, `WindowScheme`, `WindowBackground`, `Material`, `WindowTitleBar`, defaults, guidance on semantic materials and `OverContent` drag regions, opaque controls, `(prefers-color-scheme: dark)` scope, and omitted Fluent properties. Add `WindowAppearance`, `Material`, `WindowScheme`, `WindowBackground`, `WindowTitleBar` to `docs/search-config.tsv`.
+- `docs/windows.adoc` (how-to): new section "Run a picture under the title bar", walking through Mandelbrot's `appearance` record.
+- `docs/architecture-views.adoc`, "Looks" (reference table: three attributes) and "Layout" (explanation: `NSVisualEffectView` layer and title bar height math).
+- `docs/tool.adoc`, "Environment variables": `ROC_APPEARANCE` precedence over `scheme`; `docs/specs.adoc`, "Dumps": `:scheme`, `:material`, `:title-bar`.
 - Release notes: "`Ui.window`'s `appearance` sets a window's scheme, a material background and its title bar's style."
 
 ## Examples
 
-Mandelbrot (`examples/mandelbrot`) takes the scheme and the title bar, once "Replace workers with Mandelbrot, a fractal explorer" has landed: its window is dark whatever the system's setting, and the picture runs to the window's top edge under the title bar. The new code is one `appearance` record, with comments that say why a picture wants one scheme and what to change for an app that follows the system.
+Mandelbrot (`examples/mandelbrot`, after "Replace workers with Mandelbrot, a fractal explorer") sets `{ scheme: Dark, title_bar: OverContent }` with comments explaining why image viewers fix a dark scheme and how system-following apps omit `scheme`. `examples/mandelbrot/README.md` links to "Run a picture under the title bar". Material backgrounds stay in `tests/apps/windows`.
 
-The material background ships with the fixture `tests/apps/windows` and no example. None of the nine apps has an honest use for a translucent window: each fills its window with a list, a picture or controls that draw their own backgrounds.
+## Decisions
 
-Mandelbrot's `README.md` links to "Run a picture under the title bar".
+`WindowAppearance` stays whole-window here because per-region vibrancy (such as sidebars with `.withinWindow` blending) belongs with split and sidebar controls. Exposing all 14 `NSVisualEffectView.Material` cases directly lets later per-region controls reuse `Ui.Material` without breaking changes.
 
-## Open questions
+## Acceptance Criteria
 
-- A material for one region of a window, such as a sidebar, is a different feature: an effect view around part of the content with `.withinWindow` or `.behindWindow` blending. I recommend handling it with the split view or sidebar control, and keeping this issue to the whole window.
-- Offering all fourteen materials for a window background allows odd choices such as `ToolTip`. I recommend offering them all, named as AppKit does, so the type needs no change when a region material arrives.
+- [ ] `platform/Ui.roc` and `platform/UiWords.roc` define `Material` (14 variants), `WindowScheme`, `WindowBackground`, `WindowTitleBar`, `WindowAppearance`, `WindowProps.appearance`, and pure codecs with `##`-documented happy and negative `expect`s.
+- [ ] `WindowHost` applies `window.appearance` (respecting `ROC_APPEARANCE` override), manages `NSVisualEffectView` lifecycle, switches `page.topAnchor` cleanly across `Standard`/`Transparent`/`OverContent` (including `contentLayoutRect` height math in `sync`/`windowRoom`), and stops `fatal` on invalid words.
+- [ ] `host/interfaces.json` and `host/PROVENANCE.md` add `_OBJC_CLASS_$_NSVisualEffectView` and `_OBJC_CLASS_$_NSLayoutGuide` from Apple docs without reading SDK `.tbd`s or headers.
+- [ ] `host/tests/WindowAppearanceTests.swift` passes under plain, ASan, and TSan builds; `tests/star/window/{correctness,perf}.roc`, Mandelbrot specs, and `tests/apps/windows` specs pass.
+- [ ] `docs/ui.adoc`, `docs/windows.adoc`, `docs/architecture-views.adoc`, `docs/tool.adoc`, `docs/specs.adoc`, and `docs/search-config.tsv` are updated; `blueprint run check` and `blueprint run docs` pass.
 
 ## References
 
-- roc-native-windows: `docs/ui.adoc` ("Native styling", "Window backdrops"), `platform/Ui.roc:131-157`, `host/src/backdrop.rs`.
-- https://developer.apple.com/documentation/appkit/nsvisualeffectview
-- https://developer.apple.com/documentation/appkit/nsvisualeffectview/material-swift.enum
-- https://developer.apple.com/documentation/appkit/nsvisualeffectview/blendingmode-swift.enum
-- https://developer.apple.com/documentation/appkit/nsvisualeffectview/state-swift.property
-- https://developer.apple.com/documentation/appkit/nsappearancecustomization/appearance
-- https://developer.apple.com/documentation/appkit/nswindow/titlebarappearstransparent
-- https://developer.apple.com/documentation/appkit/nswindow/stylemask-swift.struct/fullsizecontentview
-- https://developer.apple.com/documentation/appkit/nswindow/contentlayoutguide
+- `roc-native-windows`: `docs/ui.adoc` ("Native styling", "Window backdrops"), `platform/Ui.roc`, `host/src/backdrop.rs`.
+- `NSVisualEffectView`: https://developer.apple.com/documentation/appkit/nsvisualeffectview
+- `NSAppearanceCustomization.appearance`: https://developer.apple.com/documentation/appkit/nsappearancecustomization/appearance
+- `NSWindow`: `titlebarAppearsTransparent`, `fullSizeContentView`, `contentLayoutGuide`: https://developer.apple.com/documentation/appkit/nswindow

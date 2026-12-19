@@ -5,35 +5,36 @@ kind: feature
 size: L
 depends_on: ["Take roc-signals engine 0.10.0 and own the platform's services", "Record the platform's wire numbers in one chapter of the manual", "Add Grants and refuse services an app did not declare", "Check host state machines with Quint models in the gate", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate"]
 needs_roc_signals_release: no
-touches: [platform/Print.roc, platform/main.roc, host/Print.swift, host/Views.swift, host/Drawing.swift, host/Files.swift, host/Simulated.swift, host/Spec.swift, host/interfaces.json, cli/Spec.roc, scripts/src/Spec.roc, docs/ui.adoc, docs/specs.adoc, docs/wire-numbers.adoc, docs/architecture.adoc, models/print_job.qnt, host/tests/, tests/star/print/, examples/business-dashboard, docs/desktop.adoc, docs/index.adoc, tests/apps/windows]
+touches: [platform/Print.roc, platform/Grants.roc, platform/GrantHost.roc, platform/main.roc, host/app/Grants.swift, host/effects/Print.swift, host/effects/Effects.swift, host/elements/ElementKind.swift, host/drawing/Drawing.swift, host/effects/Files.swift, host/driver/Simulated.swift, host/driver/Spec.swift, host/interfaces.json, cli/Spec.roc, scripts/src/Spec.roc, docs/services.adoc, docs/ui.adoc, docs/grants.adoc, docs/specs.adoc, docs/wire-numbers.adoc, docs/architecture-services.adoc, docs/desktop.adoc, docs/index.adoc, docs/search-config.tsv, models/print_job.qnt, host/tests/PrintJobModelTests.swift, tests/star/print/, examples/contacts, tests/apps/windows]
 ---
 
-An app can print any part of its window through the macOS print panel, which also previews it and saves it as PDF, and can get the same pages as a PDF file with no panel. Today nothing in the host prints: there is no `NSPrintOperation` in `host/`, no print module in `platform/` (`platform/main.roc:25`), and the application menu has no Print item (`host/App.swift:130-139`).
+An app can print any named mounted element through the macOS print panel (with preview and Save as PDF) or export those paginated pages directly as a PDF file handle without showing a dialog. Today `host/` has no `NSPrintOperation` support and `platform/main.roc` exposes no `Print` module.
 
 ## Proposed API
 
 ```roc
-## Print part of the window. Requires `Grants.print`.
+## Print part of a window or export it as PDF. Requires `Grants.print`.
 Print := [].{
 
-	## Which way up the paper is.
+	## Page orientation.
 	Orientation : [Portrait, Landscape]
 
-	## How the view meets the paper. `FitWidth` scales it to the page's
-	## width and runs on to as many pages as its height needs. `FitPage`
-	## scales it onto one page. `ActualSize` keeps one point a point and
-	## tiles across pages both ways.
+	## How the view fits the paper:
+	## - `FitWidth`: scale to page width and paginate vertically.
+	## - `FitPage`: scale to fit onto a single page.
+	## - `ActualSize`: keep 1:1 point scale and tile horizontally and vertically.
 	Fit : [FitWidth, FitPage, ActualSize]
 
-	## `LightPaper` draws the view in the light appearance whatever the
-	## window's is; `AsShown` keeps the window's.
+	## `LightPaper` forces Aqua light appearance during printing; `AsShown`
+	## preserves the window's current appearance.
 	Appearance : [LightPaper, AsShown]
 
-	## Page margins in points; 36 is half an inch.
+	## Page margins in points (default 36 = 0.5 in; max 288 = 4 in per side).
 	Margins := { top : U32 ?? 36, left : U32 ?? 36, bottom : U32 ?? 36, right : U32 ?? 36 }
 
-	## What to print: the element named `target`, under the job name
-	## `title`.
+	## Print or export options. `target` (1 to 128 bytes) names an element
+	## marked with `Print.target`; `title` (1 to 256 UTF-8 bytes, no NUL)
+	## sets the job title and exported PDF filename base.
 	ViewProps := {
 		target : Str,
 		title : Str,
@@ -43,27 +44,43 @@ Print := [].{
 		appearance : Appearance ?? LightPaper,
 	}
 
-	## A finished job: how many pages it had, and where the user sent
-	## it from the print panel.
-	Printed : { pages : U32, sent_to : [Printer, PdfFile, Preview] }
+	## Where the user sent the completed job from the print panel.
+	Destination : [Printer, PdfFile, Preview]
+
+	## Summary of a finished print job (`pages >= 1`).
+	Printed : { pages : U32, sent_to : Destination }
+
+	## Specific validation failure on `ViewProps` or `PagesProps`.
+	OptionProblem : [EmptyTarget, TargetTooLong, EmptyTitle, TitleTooLong, InvalidTitle, MarginTooLarge]
 
 	## - `Cancelled`: the user closed the print panel.
-	## - `TargetNotFound`: no mounted element has that name, or two do.
-	## - `Failed`: the print system reported an error.
-	PrintError : [NotGranted, Cancelled, TargetNotFound, Failed, Refused]
+	## - `TargetNotFound`: zero or more than one mounted element has `target`.
+	## - `InvalidOptions(why)`: checked locally in Roc before sending.
+	## - `Failed`: printing failed or the target produced zero pages.
+	PrintError : [NotGranted, Cancelled, TargetNotFound, InvalidOptions(OptionProblem), Failed, Refused]
 
-	## Name a mounted element for `Print.view`. The name must be unique
-	## in the window.
+	## Error for `export_pdf`. `TooManyHandles` means no free file-handle
+	## slot was available for the generated PDF.
+	ExportError : [NotGranted, TargetNotFound, InvalidOptions(OptionProblem), TooManyHandles, Failed, Refused]
+
+	## Mark a mounted element as a print target. Must be unique within the window.
 	target : Str -> Engine.Attr(ctx)
 
-	## Open the print panel as a sheet on the window, for the element
-	## named `props.target` as it is when the request starts.
+	## Open the macOS print panel as a sheet on the target's window.
 	view : ViewProps -> Engine.Ask(Printed, PrintError)
 
-	## The same pages as a PDF file named `"<title>.pdf"`, with no
-	## panel. Save it with `Files.save_file`, or keep it.
-	export_pdf : ViewProps -> Engine.Ask(Engine.File, [NotGranted, TargetNotFound, Failed, Refused])
+	## Render the same pages directly into a temporary PDF file named
+	## `"<title>.pdf"` (with `/` and `:` sanitized to `-`). Saving the
+	## returned handle to disk via `Files.save_file` requires `Grants.files`.
+	export_pdf : ViewProps -> Engine.Ask(Engine.File, ExportError)
 }
+```
+
+In `platform/Grants.roc`:
+
+```roc
+	## Allow printing mounted views and exporting them as PDFs via `Print`.
+	print : Grant
 ```
 
 ```roc
@@ -78,90 +95,94 @@ Engine.on_post(
 )
 ```
 
-The module keeps Windows' name, `Print.target`, and the idea of naming a mounted element. `Print.scene` becomes `Print.view`, because what prints here is an AppKit view, and its props lose three fields.
-
-`dialog` goes: macOS has one print panel, and it already has the preview Windows' `NativePreview` adds. `quality` goes: a view prints as vector drawing, so there is no raster resolution to cap. `doc_name` and `target_ref` become `title` and `target`.
-
-`fit` replaces `scale`, with `FitWidth` as the default. AppKit paginates a view, so a tall report runs over several pages where Windows prints one scene on one page.
-
-`Printed` reports where the job went in place of a copy count, which AppKit does not report. `PrinterUnavailable`, `SpoolFailed` and `Aborted` fold into `Failed`, since AppKit reports only success or failure.
-
-`export_pdf` is new. Windows tells authors to import `roc-pdf` for a PDF without a dialog; on macOS the print system writes one.
+`Print` validates options purely in Roc before building a request: `target` must be 1..128 UTF-8 bytes without NUL, `title` must be 1..256 UTF-8 bytes without NUL, and each margin must be `<= 288` points (ensuring positive printable bounds on standard paper). Errors return `InvalidOptions(...)` locally with zero host round-trips.
 
 ## Host work
 
-A new `host/Print.swift`, all on the main thread.
+`PrintService` (`host/effects/Print.swift`, `@MainActor`) registers in `ServiceTable` (`host/effects/Effects.swift`) with `Authority.grant(.print, denied: .answer([253]))`.
 
-`Print.target(name)` is the attribute `print-target` on any element. The host finds the one node carrying the name and prints its `NSView`. For a scroll area it prints the document view, so the whole content prints and not the visible part.
+`SERVICE_FX` (`32`) kinds and `Host.answer` tags (`terminal = 1`):
 
-`Print.view` builds an `NSPrintInfo` from the shared one (orientation, margins, and pagination: `FitWidth` is horizontal `fit` with vertical `automatic`, `FitPage` is `fit` both ways, `ActualSize` is `automatic` both ways), then an `NSPrintOperation(view:printInfo:)` with `jobTitle` set and `canSpawnSeparateThread` false, so the view draws on the main thread where it lives. It runs with `runModal(for:delegate:didRun:contextInfo:)` as a sheet on the window. The delegate callback answers: failure with a `cancel` job disposition is `Cancelled`, other failure is `Failed`, and success reports the operation's page count and the disposition (`spool`, `save` or `preview`).
+| Function | `kind` (`UInt16`) | Body | Answer tags |
+|---|---|---|---|
+| `view` | `216` | `target:str title:str orientation:u8 fit:u8 top:u32 left:u32 bottom:u32 right:u32 appearance:u8` | `248` `Printed`, `249` `PrintError(u8)` |
+| `export_pdf` | `218` | same as `view` | `250` `ExportedPdf` + 1 handle, `249` `PrintError(u8)` |
 
-`export_pdf` runs the same operation with the job disposition `save`, `NSPrintJobSavingURL` naming a temporary file, and both the print and progress panels off. The file becomes a handle, minted as a worker's built file is and removed when the handle is released (`host/Workers.swift:270`, `host/Workers.swift:296`).
+Error `u8` codes on tag `249`: `1` `Cancelled`, `2` `TargetNotFound`, `3` `Failed`, `4` `TooManyHandles`.
 
-For `LightPaper` the host sets the view's `appearance` to Aqua for the operation and restores it after. A drawing surface drawn by Metal does not draw into a print context, so during a print it draws with its Core Graphics renderer, which the host already has for specs (`docs/tool.adoc`, `ROC_SURFACE_RENDERER`).
+Execution on `@MainActor`:
 
-One print runs at a time. A second request while a panel is up is refused by the engine's exclusivity policy and answers `Refused`. If the target is unmounted while the panel is up, the host ends the sheet and answers `TargetNotFound`, since the view the panel previews is no longer the app's. A cancelled request or a reload ends the sheet and answers nothing. The job's state is a value type, `PrintJob`, with the print operation behind a protocol, so a host test can drive it.
+- `Print.target(name)` sets attribute `"print-target"` (handled in `ElementKind` / base attribute application). `PrintService` scans mounted nodes for `"print-target" == props.target`: if 0 or >= 2 nodes match, or if the target's printable `NSView` has `bounds.width <= 0 || bounds.height <= 0`, it answers `TargetNotFound` or `Failed` immediately without opening a panel. For `ui-scroll` (`NSScrollView`), printing uses `scrollView.documentView` so the entire scrolled document prints rather than just the clipped viewport.
+- **Synchronous PDF snapshot before `NSPrintOperation`**: Before opening any print sheet or running `export_pdf`, `PrintService` captures the target view's PDF snapshot synchronously on `@MainActor` via `dataWithPDF(inside: printableView.bounds)`. When `LightPaper` is selected, it runs the brief capture inside `NSAppearance(named: .aqua)!.performAsCurrentDrawingAppearance` (with any scoped view appearance and `DrawingSurface` Core Graphics fallback restored immediately in milliseconds before any sheet opens). `NSPrintOperation` then prints a snapshot `NSView` backed by that captured PDF data (`NSPDFImageRep` drawn with `respectFlipped: true`). This never leaves a Dark Mode user window flashed or stuck white while the Print sheet sits open, and makes unmounting or mutating the target view mid-panel harmless.
+- For `export_pdf`, `PrintService` reserves a `pageHandles` slot up front (`TooManyHandles` if `pageHandles.free == 0`), sanitizes `/` and `:` in `title` to `-` for the `FileEntry.name`, writes to a `TempFile` (cleaned up on handle release), and sets `jobDisposition = .save`, `NSPrintJobSavingURL`, `showsPrintPanel = false`, and `showsProgressPanel = false`. `PrintService` starts `export_pdf` via `Host.post` outside `Host.apply` so its synchronous `didRun` callback never re-enters `Host.apply` (and a same-batch `CANCEL` cancels before running).
+- `PrintService` builds an `NSPrintInfo` (orientation, margins, horizontal/vertical pagination from `Fit`), sets `canSpawnSeparateThread = false` (so AppKit draws synchronously on `@MainActor`), stores a dedicated `@objc` `PrintDelegate` instance in `PrintService`'s strong retained set until `printOperationDidRun(_:success:contextInfo:)` fires (because `NSPrintOperation` holds its `delegate` unretained / `assign`), and calls `NSPrintOperation.runModal(for: windowHost.window, delegate: delegate, didRun: #selector(PrintDelegate.printOperationDidRun(_:success:contextInfo:)), contextInfo: nil)` on the target node's `WindowHost` (`host.window(of: targetNode)`).
+- Only one print job runs at a time; a second request while busy answers `Refused`. Because `runModal(for: ...)` runs as a window sheet, `TurnQueue` remains active: because the target view was already captured to a PDF snapshot before the sheet opened, unmounting the target element while the panel is open is harmless and does not corrupt or abort the print job. If `CANCEL` arrives or `reload()` runs, `PrintService` ends the sheet, sets `delegate.cancelled = true`, releases any reserved handle slot, and answers nothing, while **keeping `PrintDelegate` strongly retained in `PrintService`'s retained set until `printOperationDidRun(_:success:contextInfo:)` actually fires** (preventing a use-after-free on `NSPrintOperation`'s unretained `delegate` pointer).
+- In `printOperationDidRun(_:success:contextInfo:)`, `PrintService` removes `PrintDelegate` from its retained set. If `delegate.cancelled == true`, it answers nothing and returns immediately. Otherwise, when `showsPrintPanel == true`, AppKit leaves `jobDisposition` at `.spool` on Cancel (NOT `.cancel`), so `success == false` maps to `Cancelled`; when `showsPrintPanel == false` (`export_pdf`), `success == false` maps to `Failed`. If `pageCount == 0`, answer `Failed`; else answer `Printed` (`pages: pageCount`, `sent_to` mapped from `.spool` / `.save` / `.preview`) or `ExportedPdf` (minting the temp PDF handle into the reserved slot).
 
-`Print.view` is a service request with Windows' kind 216 and answer tags 248 and 249; `export_pdf` takes a new kind. Both are recorded in the allocations chapter of "Record the platform's wire numbers in one chapter of the manual".
-
-`host/interfaces.json` gains the AppKit classes `NSPrintOperation` and `NSPrintInfo` and the attribute key `NSPrintJobSavingURL`, plus whatever disposition constants the audit names. No new library.
-
-The bundle declares nothing. The user confirms every job in the print panel; `export_pdf` shows nothing and writes only a temporary file. Under the hardened runtime no entitlement is needed. If the app is ever sandboxed, printing needs `com.apple.security.print`.
+`PrintJob` sits behind a `PrintOperation` protocol for unit/model testing. `host/interfaces.json` adds AppKit `NSPrintOperation`, `NSPrintInfo`, `NSPrintJobSavingURL`, and `NSPDFImageRep` (`_OBJC_CLASS_$_NSPDFImageRep`, plus disposition constants named by `nm -u` audit) with Apple doc provenance. No `Info.plist` key or user prompt is required (sandboxed apps later add `com.apple.security.print` in "Let an app opt in to the App Sandbox").
 
 ## Modelling
 
-Quint: `models/print_job.qnt` covers a print job against the request that started it, the element it prints and the window that shows its panel.
+Quint: `models/print_job.qnt` covers a print/export job against cancellation, target unmount, window hiding, and reload.
 
-- State: `job`, one of idle, panel up, running and finished; `request`, open, cancelled or answered; `target`, mounted or unmounted; `overridden`, whether the view's appearance and a surface's renderer are switched for print; `sheet`, attached or not; `generation`, the engine's; `answers`.
-- Actions, named as `PrintJob`'s transitions are: `startView`, `startExport`, `userPrints`, `userCancels`, `didRun(success)`, `cancelRequest`, `unmountTarget`, `hideWindow`, `reload` and `quit`.
-- Invariants: at most one job is not idle; each request is answered at most once, and never after `cancelRequest` or by an engine a reload replaced; `overridden` is false whenever the job is idle, so a cancel, a failure or a reload never leaves the window in the light appearance or a surface on the Core Graphics renderer; the sheet is attached only while the panel is up; a job whose target was unmounted never reaches `running`.
-- Witness runs: `printTwoPagesTest`; `userCancelsTest`; `cancelRequestWhilePanelUpTest`, the sheet ends and nothing is answered; `unmountTargetWhilePanelUpTest`, the answer is `TargetNotFound`; `reloadWhilePanelUpTest`; `failureRestoresAppearanceTest`; `secondRequestRefusedTest`.
+- State: `job` (`Idle`, `PanelUp`, `Running`, `Finished`), `request` (`Open`, `Cancelled`, `Answered`), `target` (`Mounted`, `Unmounted`), `captured` (snapshot captured before panel), `overridden` (brief capture appearance/renderer override active), `sheet` (`Attached`, `Detached`), `reservedSlot`, `generation`, `answers`.
+- Actions matching `PrintJob` transitions: `startView`, `startExport`, `userPrints`, `userCancels`, `didRun(success, pageCount)`, `cancelRequest`, `unmountTarget`, `hideWindow`, `reload`, `quit`.
+- Invariants: `invAtMostOneActiveJob`, `invAtMostOneAnswerAndNotAfterCancelOrReload`, `invAppearanceRestoredBeforePanel` (`overridden == false` whenever `job != Idle` reaches `PanelUp` and whenever `job == Idle`, including after failure/cancel/reload), `invSheetAttachedOnlyWhilePanelUp`, `invCapturedBeforePanel` (no panel opens without a completed snapshot; target unmount after capture never aborts the snapshot job), `invPrintedPagesPositive`, `invReservedSlotBalanced`.
+- Witness runs: `printTwoPagesTest`, `userCancelsTest`, `cancelRequestWhilePanelUpTest`, `unmountTargetWhilePanelUpPrintsSnapshotTest`, `reloadWhilePanelUpTest`, `failureRestoresAppearanceTest`, `secondRequestRefusedTest`.
 
-Closing the window while the panel is up is not an action: a window showing a sheet is never sent a close request, which `models/window_ownership.qnt` already checks (`invNoCloseRequestUnderSheet`).
+(`invNoCloseRequestUnderSheet` in `models/window_ownership.qnt` already prevents closing a window while a print sheet is attached.)
 
-`host/tests/PrintJobModelTests.swift` replays traces the model generates, restates the witness runs as cases of the same name, and runs a seeded walk, over a recording print operation.
+`host/tests/PrintJobModelTests.swift` replays Quint-generated traces, restates the witnesses, and runs a seeded walk over a recording `PrintOperation` double. Replay-only: `canSpawnSeparateThread = false` keeps drawing and `didRun` on `@MainActor`.
 
-The model is replay only: every transition is on the main thread. The operation runs with `canSpawnSeparateThread` false, so the view draws and the `didRun` callback arrives there.
-
-roc-star: a new family, `tests/star/print/`, over the staged `Print` module. `correctness.roc`: `ViewProps` encode to bytes that a decoder in the suite reads back to the same target, title, orientation, fit, margins and appearance; a title over its bound is refused with no request built; each answer decoder answers a tag for any bytes, and a `Printed` never decodes with zero pages. It has no `perf.roc`: a request is a fixed record with two short texts, so nothing grows.
+roc-star: new family `tests/star/print/` over `Print`. `correctness.roc` checks `ViewProps` wire encode/decode round-trip, local `InvalidOptions` validation (empty/oversized `target` and `title`, margin > 288), total answer decoding over arbitrary bytes, and that `Printed` never decodes with `pages == 0` (fixed-size request, no `perf.roc` workload needed).
 
 ## Tests
 
-A spec shows no panel and needs no printer. `(stub-print ok)`, `(stub-print cancelled)` or `(stub-print failed)` stages the answer to the next `Print.view`; with none staged the request stays pending, as it would with the panel up. With `ok` the host runs the real operation to a temporary PDF, so the view's drawing and pagination are exercised and the page count is real. A spec run fixes the paper at US Letter, 612 by 792 points, so the count is the same on every machine. `export_pdf` runs for real in a spec.
+Spec steps and expectations in `cli/{Spec,SpecRun}.roc`, `scripts/src/{Spec,SpecRun}.roc`, and `host/driver/{Spec,Simulated}.swift`:
 
-`(expect-printed "Sensor Readings" :pages 2)` holds when the last job had that title and page count.
+- `(stub-print ok)`, `(stub-print cancelled)`, or `(stub-print failed)` stages the next `Print.view` response (with `ok`, the host runs the real `NSPrintOperation` against a US Letter 612x792 pt paper size into a temporary PDF so pagination and page counts are real and deterministic across machines). `export_pdf` always runs for real.
+- `(expect-printed "Sensor Readings" :pages 2)` checks the title and page count of the last print job.
 
-A spec in Harbourline prints the screen in view and exports it. The fixture `tests/apps/windows` gains a tall printable view, and its spec covers a one-page view, a tall view that paginates, a cancel, an unknown target, a target unmounted with the request pending, and an export whose file is then saved.
+Contacts (`examples/contacts`) tests printing and exporting the selected contact card. `tests/apps/windows` tests a one-page view, a tall multi-page view, panel cancel (including verifying `showsPrintPanel == true` + `success == false` with `.spool` disposition maps to `Cancelled`), missing target, duplicate target name (`TargetNotFound`), zero-size view (`Failed`), target unmounted while panel is up (succeeding harmlessly from the captured snapshot), `NotGranted`, and saving an exported PDF handle (started via `Host.post` without re-entering `Host.apply`).
 
 ## Documentation
 
-`docs/desktop.adoc` is the "Work with the desktop" how-to chapter this area adds. The first of its issues to land creates it and includes it in `docs/index.adoc` at its row in the chapter map.
+- `docs/desktop.adoc`, "Print a view or save it as a PDF" (how-to): mark a target with `Print.target`, print with `Print.view`, export and save with `Print.export_pdf` + `Files.save_file`, and choose `FitWidth` vs `FitPage`.
+- `docs/services.adoc` ("Print") and `platform/Print.roc` doc comments: document props, bounds (target 128 B, title 256 B, margins 288 pt), `ui-scroll` full-document printing vs `ui-table-list` visible-window caveat, `LightPaper`, single-job exclusivity, and `Grants.print` (plus `Grants.files` when saving the PDF handle).
+- `docs/grants.adoc`: add `Grants.print`.
+- `docs/specs.adoc`, "Steps" and "Expectations": document `stub-print`, `expect-printed`, and fixed US Letter 612x792 pt paper size.
+- `docs/architecture-services.adoc`, "Print": explain `NSPrintOperation` sheet modal lifecycle, `TurnQueue` interaction, surface CG fallback, and Mermaid state diagram from `Idle` to `Finished`.
+- `docs/wire-numbers.adoc`: record `SERVICE_FX` `216`, `218` and answer tags `248..250`.
+- `docs/search-config.tsv`: add `Print` entries.
 
-
-- `docs/desktop.adoc`, "Print a view or save it as a PDF" (how-to): name a target, send `Print.view` from a Print… command, and offer "Export as PDF…" with `Print.export_pdf` and a save, with Harbourline's screen in view as the code. It walks through printing a screen to the panel's preview and exporting one to the Desktop, and says how to lay a view out for paper: `FitWidth` for a report that runs over pages, `FitPage` for a card.
-- `platform/Print.roc`, doc comments (reference): that the user confirms every job in the system's panel and can cancel; what each `Fit` does; that a scroll area prints its whole content while a `table_list` prints only the rows it has drawn; that `LightPaper` is the default and why; that one job runs at a time; and that an exported PDF is a file handle.
-- `docs/specs.adoc`, "Steps" and "Expectations" (reference): `stub-print` and `expect-printed`, and the fixed paper size.
-- `docs/architecture.adoc`, "Effects and threads" (explanation): the operation, the sheet and the renderer switch for drawing surfaces, with a Mermaid state diagram of a job from idle through panel up and running to finished, and the three ways it ends early.
-- `docs/wire-numbers.adoc`, "Service kinds" and "Service answer tags" (reference): 216, 248, 249 and the new kind.
-
-Release notes: "New module `Print`: print a mounted view through the system's print panel, or export it as a PDF, behind `Grants.print`."
+Release notes: "New module `Print`: print a mounted view via the macOS print panel or export it as PDF behind `Grants.print`."
 
 ## Examples
 
-Harbourline (`examples/business-dashboard`) carries it. The screen in view gains Print… and "Export as PDF…", which give that screen's plot and table on a page with the screen's name as a heading. Print… is File > Print with Command-P. The use is written by whichever of this issue and "Add Harbourline, the one example that reads data from plots, maps and tables" lands second, and until then this issue is covered by its fixture.
+Contacts (`examples/contacts`) adds File > Print… (`Command-P`) and "Export as PDF…" for the selected contact card using `Print.target`. Pagination edge cases, missing/duplicate targets, and unmount-while-open live in `tests/apps/windows`. Contacts' `README.md` adds a link to the how-to. (Harbourline adopts `Print.view` when it lands in Milestone 7.)
 
-A reader learns from the code how one mounted element is both the screen in the window and the page on paper, named once with `Print.target`, and how a cancelled panel differs from a failure in the answer. Comments say which prop to change for a landscape page. Harbourline's `README.md` gains one line that links to the how-to. Pagination of a tall view, a missing target and a target unmounted mid-job have no place in a dashboard and ship in the fixture `tests/apps/windows`.
+## Decisions
 
-## Open questions
+- **Capture a PDF snapshot before opening `NSPrintOperation`**: Capturing via `dataWithPDF(inside:)` under `NSAppearance(named: .aqua)!.performAsCurrentDrawingAppearance` (and brief CG rendering for `DrawingSurface`) before opening the sheet restores the window's appearance in milliseconds so Dark Mode windows never sit white behind the Print sheet, and isolates the print job from mid-panel target unmounts.
+- **Map `showsPrintPanel == true` + `success == false` in `didRun` to `Cancelled`**: AppKit leaves `jobDisposition` at `.spool` rather than `.cancel` when the user cancels the print panel, so checking `jobDisposition == .cancel` misreports Cancel as `Failed`.
+- **Retain `PrintDelegate` in `PrintService`'s retained set until `didRun` fires and defer `export_pdf` via `Host.post`**: `NSPrintOperation.runModal` holds its `delegate` unretained (`assign`), and `showsPrintPanel == false` invokes `didRun` synchronously. On `CANCEL` or `reload()`, setting `delegate.cancelled = true` and releasing any reserved handle slot while keeping `PrintDelegate` in `PrintService`'s retained set until `printOperationDidRun(_:success:contextInfo:)` actually fires (where `didRun` sees `cancelled == true`, answers nothing, and removes it) prevents use-after-free crashes, and starting `export_pdf` via `Host.post` prevents `Host.apply` re-entrancy.
+- **Document `Ui.table_list` printing only its materialized window of rows**: `Ui.table_list` materializes only visible rows for O(visible) scrolling; printing full long tables uses "Print a document of several pages" or a dedicated print layout.
+- **Keep `Command-P` / File > Print… in the app via `Ui.menu_bar`**: Menu items belong in `Ui.menu_bar` rather than hardcoded in `Print`, so the app binds `Command-P` directly to its `Print.view` effect plan.
+- **Verify specs by deterministic page count without linking `PDFKit`**: Checking rendered page count on fixed 612x792 pt US Letter paper verifies layout pagination without adding `PDFKit` to `host/interfaces.json`.
 
-- A `table_list` draws only its window of rows (`platform/Ui.roc:319-335`), so printing one prints the rows on screen. I recommend documenting that limit here and printing long tables with "Print a document of several pages", or a layout made for print.
-- Whether the Print menu item (Command-P) belongs here. I recommend no item here: the app adds a Print… command to its File menu with "Declare an app's commands and menus with Ui.menu_bar", and that command's handler calls `Print.view`.
-- Whether a spec should check what is on a page, as Windows' `expect-print-pixel` does. I recommend the page count alone. Reading a PDF's text or pixels back needs PDFKit, a new library in the catalog, and a spec can already check the same view in the window.
+## Acceptance Criteria
+
+- [ ] `platform/Print.roc` and `platform/Grants.roc` expose `Orientation`, `Fit`, `Appearance`, `Margins`, `ViewProps`, `Destination`, `Printed`, `OptionProblem`, `PrintError`, `ExportError`, `target`, `view`, `export_pdf`, and `Grants.print`, enforcing all option bounds locally.
+- [ ] `host/effects/Print.swift` registers `SERVICE_FX` `216` and `218` with `Authority.grant(.print, denied: .answer([253]))`, captures the target view's PDF snapshot (`dataWithPDF(inside:)`) synchronously on `@MainActor` before opening `NSPrintOperation` (applying `LightPaper` via `NSAppearance(named: .aqua)!.performAsCurrentDrawingAppearance` and brief CG surface rendering, restored immediately before any sheet opens so Dark Mode windows never sit white and mid-panel target unmount is harmless), maps `showsPrintPanel == true` + `success == false` in `didRun` to `Cancelled`, strongly retains its `@objc` `PrintDelegate` in `PrintService`'s retained set (passing `contextInfo: nil` and exact `@objc` selector signature) until `printOperationDidRun(_:success:contextInfo:)` actually fires (on `CANCEL`/`reload()`, setting `delegate.cancelled = true` and releasing any reserved handle slot without freeing `PrintDelegate` early, so `didRun` answers nothing and removes it cleanly with no UAF), starts `export_pdf` via `Host.post` outside `Host.apply`, reserves handle slots for `export_pdf`, and rejects zero-page/zero-size/duplicate targets.
+- [ ] `host/interfaces.json` adds `NSPrintOperation`, `NSPrintInfo`, `NSPrintJobSavingURL`, and `NSPDFImageRep` (`_OBJC_CLASS_$_NSPDFImageRep`) with Apple doc provenance; `blueprint run build -- host --reproduce` passes.
+- [ ] `models/print_job.qnt` (all 7 invariants and 7 witnesses) and `host/tests/PrintJobModelTests.swift` pass in plain, ASan, and TSan runs.
+- [ ] `tests/star/print/correctness.roc`, `tests/apps/windows` print/export specs, and Contacts print specs pass.
+- [ ] `docs/desktop.adoc`, `docs/services.adoc`, `docs/grants.adoc`, `docs/specs.adoc`, `docs/architecture-services.adoc`, `docs/wire-numbers.adoc`, and `docs/search-config.tsv` are updated; `blueprint run check` and `blueprint run docs` pass.
 
 ## References
 
-- Windows: `platform/Print.roc`, `host/src/print.rs`, `host/crates/host-desktop/src/print_layout.rs`, `docs/guide-desktop-integration.adoc` ("Native Windows printing").
+- Windows precedent: `roc-native-windows/platform/Print.roc`, `roc-native-windows/host/src/print.rs`.
 - https://developer.apple.com/documentation/appkit/nsprintoperation
 - https://developer.apple.com/documentation/appkit/nsprintinfo
-- https://developer.apple.com/documentation/appkit/nsprintinfo/attributekey for `jobSavingURL`.
+- https://developer.apple.com/documentation/appkit/nsprintinfo/attributekey
 - https://developer.apple.com/documentation/appkit/nsprintoperation/runmodal(for:delegate:didrun:contextinfo:)

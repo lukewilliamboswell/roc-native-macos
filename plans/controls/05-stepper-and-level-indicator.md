@@ -5,10 +5,10 @@ kind: feature
 size: M
 depends_on: ["Identify a choice by key, and hand slider and choice handlers typed values", "Check pure Roc with roc-star correctness and performance suites"]
 needs_roc_signals_release: no
-touches: [platform/Ui.roc, platform/UiWords.roc, host/Views.swift, host/Dump.swift, host/Spec.swift, host/interfaces.json, cli/Spec.roc, scripts/src/Spec.roc, tests/star/controls, docs/ui.adoc, docs/controls.adoc, docs/architecture-views.adoc, docs/specs.adoc, examples/starter, tests/apps/audio, tests/apps/builders, cli/Bundle.roc]
+touches: [platform/Ui.roc, platform/UiWords.roc, host/window/Views.swift, host/driver/Dump.swift, host/driver/Spec.swift, host/interfaces.json, cli/Spec.roc, scripts/src/Spec.roc, tests/star/controls/, docs/ui.adoc, docs/controls.adoc, docs/architecture-views.adoc, docs/specs.adoc, docs/search-config.tsv, examples/starter, tests/apps/audio, tests/apps/builders, cli/Bundle.roc]
 ---
 
-An author can put the two-arrow stepper beside a number, and show a quantity as a capacity bar or a row of stars that the user can also set. Today the only numeric controls are `Ui.slider` and the progress bar (`platform/Ui.roc:552-577`, `686-723`), and `makeView` has no case for either new control (`host/Views.swift:195-293`). Both are AppKit controls with no Windows counterpart in `roc-native-windows/platform/Ui.roc`.
+An author can put a two-arrow stepper beside a number and show a quantity as a capacity bar or a row of stars that the user can also set. Today the only numeric controls are `Ui.slider` and the progress bar (`platform/Ui.roc:552-577`, `686-723`), and `makeView` has no case for either control (`host/window/Views.swift:195-293`).
 
 ## Proposed API
 
@@ -28,7 +28,7 @@ StepperProps(ctx) := {
 }
 
 ## The two arrows that step `value`. A stepper shows no number: put a
-## `Ui.text` or a `Ui.text_field` beside it.
+## `Ui.text` or `Ui.text_field` beside it.
 stepper : Signal(ctx, I64), StepperProps(ctx) -> Elem(ctx)
 
 ## How a level is drawn (NSLevelIndicator.Style).
@@ -51,6 +51,7 @@ LevelIndicatorProps(ctx) := {
 	width : Length ?? Auto,
 }
 
+## A capacity, rating, or relevancy level indicator following `value`.
 level_indicator : Signal(ctx, I64), LevelIndicatorProps(ctx) -> Elem(ctx)
 ```
 
@@ -61,53 +62,69 @@ Ui.hstack({}, [
 ])
 ```
 
-The optional handler has the form `Ui.surface`'s `on_shader` has (`platform/Ui.roc:984-989`). `label` names each control to VoiceOver and to specs and draws nothing.
+`Ui.roc` normalizes invalid numeric props before emitting attributes:
+- When `range.min > range.max`, `Ui.roc` clamps `effective_max = range.min` so AppKit never receives `minValue > maxValue`.
+- On `stepper`, `step <= 0` clamps to `1` so stepping always makes progress.
+- `UiWords.parse_whole_number` decodes `change` payloads; unparseable host text crashes naming the builder (`Ui.stepper` or `Ui.level_indicator`).
 
 ## Host work
 
-`ui-stepper` is an `NSStepper`. Its attributes are `min`, `max`, `step`, `ends` (`stops` or `wraps`), `value`, `label`, and the shared `size` and `enabled` (`host/Views.swift:471-480`). Its action, a new `stepped(_:)`, reads the whole value, puts the engine's value back, and dispatches `change` with the number as text. The turn runs inside the dispatch, so with autorepeat held down each repeat steps from the value the engine just answered with.
+All host work runs `@MainActor` on the main thread (`host/window/Views.swift`, `host/driver/`, or per-kind files under `host/elements/` once the `ElementKind` split lands).
 
-`ui-level` is an `NSLevelIndicator`. Its attributes are `min`, `max`, `value`, `style`, `warning`, `critical` (a number or `none`), `editable` and `label`. It sends `change` from its action only when `editable` is present, which `Ui.roc` sends for `Handled`.
+- `ui-stepper` (`NSStepper`): attributes `min`, `max`, `step`, `ends` (`"stops"` / `"wraps"`), `value`, `label` (`paintOnly` -> `setAccessibilityLabel`), `size`, and `enabled`. Its action `stepped(_:)` reads `sender.doubleValue`, restores the engine's `value`, and dispatches `change`.
+- `ui-level` (`NSLevelIndicator`): attributes `min`, `max`, `value`, `style` (`"continuous"` / `"discrete"` / `"rating"` / `"relevancy"`), `warning`, `critical` (`"none"` or integer), `editable` (present for `Handled`), `label` (`paintOnly`), `size`, `enabled`, and `width`. Because AppKit triggers warning/critical colors at `doubleValue >= threshold`, `"none"` sets `warningValue = maxValue + 1` and `criticalValue = maxValue + 1` (never `== maxValue`, which would tint `value == max`!). Re-apply `value`, `warning`, and `critical` whenever `min` or `max` changes because attributes can arrive in any order. Set `indicator.isEditable = (n.attrs["editable"] != nil)` and dispatch `change` from its action only when `editable` is set.
+- Boundary validation & clamping (`NaN`/`Inf`/`min > max`/`I64` precision):
+  - Reject non-integer strings (including `"nan"`, `"inf"`, floats) for `min`, `max`, `step`, `value`, `warning`, and `critical` with `fatal` naming the bad attribute (parse via `Int64(text)`, never `Double(text)`).
+  - Enforce `maxValue >= minValue` and `increment >= 1` in the host before setting `doubleValue`.
+  - When converting `sender.doubleValue` back to `Int64` in `stepped(_:)` / `levelChanged(_:)`, verify `isFinite` (falling back to the stored `Int64` engine value if not), clamp to `[minInt, maxInt]`, round, and guard against `>= Double(Int64.max)` (`9223372036854775808.0` overflows `Int64(Double)` in Swift!).
 
-Both clamp their value to their range, and attributes arrive in any order, so `min` and `max` apply `value` again, as the slider's do (`host/Views.swift:481-492`). A word outside the grammar is a fatal error that names it. All of it runs on the main thread.
+Catalog (`host/interfaces.json`): add `_OBJC_CLASS_$_NSStepper` and `_OBJC_CLASS_$_NSLevelIndicator` in AppKit (`/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit`) with Apple developer documentation as evidence.
 
-The catalog gains `_OBJC_CLASS_$_NSStepper` and `_OBJC_CLASS_$_NSLevelIndicator`, both in AppKit.
-
-`host/Dump.swift` prints `(stepper "Timeout in seconds" :value 2 :min 1 :max 60)` and `(level "Rating" :value 3 :max 5 :style rating)`. AppKit reports both to VoiceOver with their value, and the stepper with increment and decrement actions; the pull request records what VoiceOver says for each.
-
-The line references here are to today's layout. Once "Give each element kind one file for its view, attributes and events" and "Move each element kind's dump and spec steps beside its view" have landed, each element in this issue is one file under `host/elements/`.
+`host/driver/Dump.swift` prints `(stepper "Timeout in seconds" :value 2 :min 1 :max 60)` and `(level "Rating" :value 3 :max 5 :style rating)` (with `:enabled #f` when disabled).
 
 ## Modelling
 
-Quint: none. Neither control keeps host state beyond its attributes. A step is put back and dispatched in one action method, and the engine's answer is applied before the next repeat arrives, all on the main thread.
+Quint: none. Neither control holds state beyond its attributes; `stepped` / `levelChanged` restore the engine's value and dispatch inside one `@MainActor` action, and autorepeat finishes each turn before the next event runs.
 
-roc-star: no new target and no workload. The Roc this issue adds is closed tag-to-word matches, each with `expect`s, and number words that `whole-number-words` in `tests/star/controls/correctness.roc` already covers. That target gains two generated cases to keep: a stepper range whose `min` is `I64`'s lowest value, and a threshold equal to `max`.
+roc-star: `tests/star/controls/correctness.roc` (`whole-number-words`) keeps edge cases for `I64.min` and `threshold == max`, alongside `platform/UiWords.roc` `##`-documented `expect`s for `stepper_ends_word`, `level_style_word`, `level_threshold_word`, and `range.min > range.max` / `step <= 0` clamping. No new `perf.roc` workload is needed.
 
 ## Tests
 
-Spec grammar, in `cli/Spec.roc` and its copy: `(stepper "Timeout in seconds")` and `(level "Rating")` locate by label. `(increment LOC)` and `(decrement LOC)` press a stepper's arrow once, and step a slider or an editable level by one. `(slide LOC VALUE)` sets an editable level, as it sets a slider (`host/AudioScript.swift:20-27`). `expect-text` reads the value through `Host.shown` (`host/Spec.swift:483-493`). Both join `Host.controls` (`host/Spec.swift:351`).
+Spec grammar, in `cli/Spec.roc` (copied byte-identically to `scripts/src/Spec.roc`):
 
-A Music spec plays its fixture tone and expects the meter's value. The fixture `tests/apps/audio` is `player`'s screen, which draws the same reading with a progress bar; its meter becomes a level indicator too, and the four specs that record it are recorded again. The fixture `tests/apps/builders` has a stepper that stops, one that wraps, an editable rating and the other level styles. Its spec increments a stepper past its maximum and expects it to stop there.
+- `(stepper "Timeout in seconds")` and `(level "Rating")` locate by `label` (plus `(kind)` and `(kind K)` forms).
+- `(increment LOC)` and `(decrement LOC)` step `ui-stepper` (respecting `Stops` clamping vs `Wraps` wrap-around) and also step `ui-slider` or editable `ui-level` by 1 (failing cleanly when disabled or read-only `Ignored`).
+- `(slide LOC VALUE)` sets an editable `ui-level` as it sets a slider.
+- `Host.shown` reads the formatted integer value (`expect-text`), and `Host.controls` (`host/driver/Spec.swift`) includes `"ui-stepper"` and `"ui-level"` for `expect-disabled`.
+- Host unit tests (`host/tests/`): verify `min > max` clamping, `step <= 0` clamping, `NoThreshold` (`maxValue + 1` does not tint at `value == max`), and safe `Int64` rounding at `I64.max`/`I64.min` without Swift `Double -> Int64` overflow.
+- Specs: Music plays its fixture tone and expects the meter's value; `tests/apps/audio` switches its meter to `Ui.level_indicator` (with its 4 specs re-recorded via `--update`); `tests/apps/builders` covers a stopping stepper, a wrapping stepper, an editable rating, and all four `LevelStyle` variants, stepping past `max` to verify `Stops` vs `Wraps`.
 
 ## Documentation
 
-- `docs/ui.adoc`, "Builders", "Props" and "Events" (reference): rows for the two. It says a stepper shows no number, that a level indicator is read-only unless it has a handler, that AppKit draws the warning and critical colours from the two thresholds, and what VoiceOver is given.
-- `docs/controls.adoc` gains "Show a measured level" (how-to): give the indicator a range, set `warning` and `critical`, and keep progress bars for work that ends. Its code is Music's meter, and it links to the reference.
-- `docs/architecture-views.adoc`, "The vocabulary on the wire" (reference): two rows and the `style` and `ends` words.
-- `docs/specs.adoc`, "Locators" and "Steps" (reference): the two locators, `increment` and `decrement`.
+- `docs/ui.adoc`, "Builders", "Props", and "Events" (reference): `stepper`, `level_indicator`, `StepperProps`, `StepperEnds`, `LevelIndicatorProps`, `LevelStyle`, `LevelThreshold`. Document `min > max` and `step <= 0` clamping, read-only default (`Ignored`), threshold colors, and VoiceOver announcements.
+- `docs/controls.adoc`: add "Show a measured level" (how-to, against Music with `// spec:` and `include::`): set `range`, `warning`, and `critical`, reserving `progress_bar` for finite work.
+- `docs/architecture-views.adoc`, "The vocabulary on the wire" (reference): add `ui-stepper` and `ui-level` with `ends`, `style`, and threshold attributes.
+- `docs/specs.adoc`, "Locators" and "Steps" (reference): add `(stepper ...)`, `(level ...)`, `increment`, `decrement`, and `slide` on `level`.
+- `docs/search-config.tsv`: add `term` rows for `Ui.stepper`, `Ui.StepperEnds`, `Ui.level_indicator`, `Ui.LevelStyle`, and `Ui.LevelThreshold`.
 - Release notes: "New: `Ui.stepper`, `Ui.level_indicator`."
 
 ## Examples
 
-Home for the level indicator: Music (`examples/starter`). It gains a level meter beside its volume slider (`examples/starter/src/Player.roc:223`): a `level_indicator` with `style: ContinuousCapacity` that turns to its warning colour near clipping and its critical colour at it. Music absorbs `player`, which drew this reading with a progress bar. Music is what `init` writes, so `cli/Bundle.roc` is regenerated.
+Home for `level_indicator`: Music (`examples/starter`), placing a `ContinuousCapacity` level meter beside its volume slider (`examples/starter/src/Player.roc:223`) with decibel comments explaining `warning` and `critical`. Regenerate `cli/Bundle.roc` with `blueprint run check -- tool --update`.
 
-What a reader learns from the new code: that a measured level and progress through work are two controls. The comment beside the meter gives the decibel values behind `warning` and `critical`.
+Home for `stepper`: Stopwatch (`examples/stopwatch`) for countdown minutes on the Timer tab (written by whichever of this plan or the Stopwatch polish plan lands second). Editable `Rating` ships in `tests/apps/builders`. No README changes.
 
-The stepper's home is Stopwatch (`examples/stopwatch`): the minutes of its countdown, with the stepper beside the number. The Timer tab is built by "Polish stopwatch into a stopwatch and a timer", so the second of the two to land writes the use. The editable `Rating` style has no example and ships in the fixture `tests/apps/builders` alone. No README changes.
+## Decisions
 
-## Open questions
+- **Keep `Ui.stepper` separate from a numeric text field**: Match AppKit's bare `NSStepper` so authors place any `Ui.text` or `Ui.text_field` beside it; combined numeric input belongs in `Forms.number_field`.
 
-- Should the stepper come with a number field, as one builder? I recommend the bare stepper. AppKit's is bare, a text beside it is one more element, and a number field with validation belongs to the forms work in the `pure-roc` area.
+## Acceptance Criteria
+
+- [ ] `platform/Ui.roc` exports `StepperEnds`, `StepperProps`, `stepper`, `LevelStyle`, `LevelThreshold`, `LevelIndicatorProps`, and `level_indicator`, normalizing `range.min > range.max` and `step <= 0` with `##`-documented `expect`s.
+- [ ] Host implements `ui-stepper` and `ui-level` under `@MainActor`, rejecting non-integer/`NaN`/`Inf` attributes via `fatal`, setting `NoThreshold` to `maxValue + 1`, re-applying thresholds on range updates, and safely converting `Double` values near `I64` bounds.
+- [ ] `host/interfaces.json` adds `_OBJC_CLASS_$_NSStepper` and `_OBJC_CLASS_$_NSLevelIndicator` with AppKit Apple documentation evidence.
+- [ ] `cli/Spec.roc` (byte-identical copy in `scripts/src/Spec.roc`), `host/driver/Dump.swift`, and `host/driver/Spec.swift` support `(stepper ...)`, `(level ...)`, `increment`, `decrement`, `slide`, and `Host.controls`.
+- [ ] Host unit tests, Music (`cli/Bundle.roc` regenerated), `tests/apps/audio` (re-recorded), and `tests/apps/builders` specs pass; `docs/{ui,controls,architecture-views,specs}.adoc` and `docs/search-config.tsv` are updated; `blueprint run check` passes.
 
 ## References
 

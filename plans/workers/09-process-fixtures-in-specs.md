@@ -5,13 +5,13 @@ kind: tooling
 size: M
 depends_on: ["Run other programs from a worker task with `Cmd`", "Let a worker job wait without holding a pool slot", "Fire due timers when a spec's clock advances, and run chosen effects live", "Check pure Roc with roc-star correctness and performance suites"]
 needs_roc_signals_release: no
-touches: [cli/Fixture.roc, cli/Spec.roc, cli/SpecRun.roc, cli/MacOS.roc, scripts/src/Spec.roc, scripts/src/SpecRun.roc, host/Spec.swift, host/Simulated.swift, host/Cmd.swift, host/Workers.swift, models/worker_pool.qnt, models/cmd_process.qnt, host/tests/WorkerPoolModelTests.swift, host/tests/CmdProcessModelTests.swift, tests/star/fixture, tests/apps/cmd, examples/checksum, docs/test.adoc, docs/specs.adoc, docs/tool.adoc, docs/contributing.adoc]
+touches: [cli/Fixture.roc (new), cli/Spec.roc, cli/SpecRun.roc, cli/MacOS.roc, scripts/src/Spec.roc, scripts/src/SpecRun.roc, host/driver/Spec.swift, host/driver/Simulated.swift, host/workers/Cmd.swift, host/workers/WorkPool.swift, host/zig/src/wait.zig, models/worker_pool.qnt, models/cmd_process.qnt, host/tests/WorkerPoolModelTests.swift, host/tests/CmdProcessModelTests.swift, tests/star/fixture/ (new), tests/apps/cmd/, examples/checksum/, docs/test.adoc, docs/specs.adoc, docs/tool.adoc, docs/conventions.adoc]
 ---
 
 Once this lands an app that runs programs can be tested in the gate
 without running any. A spec names a fixture file for a program, and the
 fixture says what the program prints, when, and how it ends. Today a spec
-holds only HTTP requests, timers and intervals (`host/Simulated.swift:64`),
+holds only HTTP requests, timers and intervals (`host/driver/Simulated.swift`),
 and after "Run other programs from a worker task with `Cmd`" a simulated
 `Cmd` call can only answer `Unavailable(NoFixture)`.
 
@@ -70,44 +70,84 @@ files, if the whole spec passes. Times between output are not recorded;
 ## Host work
 
 The tool parses fixtures. `cli/Fixture.roc` is a pure parser and printer
-for the format. `cli/Spec.roc` reads `(process-fixture PROGRAM FILE)` in
-`(setup …)`, parses the file, and passes its blocks to the host as setup
-lines, the way every other spec line already reaches it
-(`host/Spec.swift:20`). The host therefore has no second parser, and
-`macos.roc test --check` reports a malformed fixture on any system.
+for the format:
 
-The host plays them. Under `ROC_SPEC`, `Cmd`'s start path runs every real
-check first and in the real order: the context, the grant, the argument
-rules, the caps. Then, where it would call `posix_spawn`, it takes the next
-block for the resolved program. The simulated child is a `Process`
-resource like any other, of kind 40, whose pipes are in-memory buffers with
-the same 1 MiB bound and the same `stderr` rule, so a stall that would
-happen for real happens in the spec. A program with no fixture answers
-`Unavailable(NoFixture)`. `Cmd.Cause` gains two tags, as `Tcp.Cause` does
-in "Replay TCP connections from fixtures in specs": `FixtureExhausted`,
-for a start with no block left, and `FixtureMismatch`, for input that
-differs from a `stdin` line. Each is also printed as one sentence
-in the spec's failure. A stop, `kill!` or a drop ends a simulated child with
-`Signalled(9)`.
+```roc
+Fixture := [].{
+	StartOutcome : [Run, NotFound, NotExecutable, TooMany, Unavailable(I32)]
+	ArgExpectation : [Text(Str), Asset(Str), File(Str)]
+	Step : [
+		Stdout(List(U8)),
+		Stderr(List(U8)),
+		Wait(U64),
+		Stdin(List(U8)),
+		StdinClosed,
+		Exit(U8),
+		Signal(U8),
+	]
+	Block : {
+		args : [AnyArgs, NoArgs, ExactArgs(List(ArgExpectation))],
+		start : StartOutcome,
+		steps : List(Step),
+	}
+	ParseError : [
+		BadHeader({ line : U64, raw : Str }),
+		UnknownDirective({ line : U64, directive : Str }),
+		StepAfterTerminal({ line : U64 }),
+		InvalidNumber({ line : U64, raw : Str }),
+		BadQuotedString({ line : U64 }),
+	]
 
-Virtual time in a job. `wait MS` makes the next read wait until the spec's
-clock has passed that point. The runtime's waits gain a case for it: under
-a spec a deadline is a point on the virtual clock, kept by the host in a
-list of waiting jobs in order of their points, and `(advance-time MS)`
-on the main thread sets the event of every job whose point has passed. `System.sleep!` uses the same case, so a sleeping job no longer
-takes real time in a spec. `(await-work)` returns when every job still
-running is waiting on the virtual clock or on something only a stop ends
-(a child waiting for input), so the next step can advance the clock.
-`(live-effects time)` and a `(demo …)` run waits in real time.
+	parse : Str -> Try(List(Block), ParseError)
+	print : List(Block) -> Str
+}
+```
 
-Recording. `record-fixtures` adds a setup line `(record PROGRAM …)` to
-the spec it hands the host, so no environment variable is new. Only the
+`cli/Spec.roc` reads `(process-fixture PROGRAM FILE)` in `(setup ...)`,
+parses the file (rejecting invalid headers, unknown directives, steps
+after `exit` or `signal`, or invalid numbers with one-sentence errors in
+`MacOS.explain`), and passes its blocks to the host as setup lines, the
+way every other spec line already reaches it (`host/driver/Spec.swift`).
+`cli/Spec.roc` and `cli/SpecRun.roc` are copied byte-identically to
+`scripts/src/Spec.roc` and `scripts/src/SpecRun.roc`. The host therefore
+has no second parser, and `macos.roc test --check` validates fixture files
+on any OS.
+
+The host plays them (`host/driver/Simulated.swift`, `host/workers/Cmd.swift`).
+Under `ROC_SPEC`, `Cmd`'s start path runs every real check first and in
+the real order: context, grant, argument rules, caps. Then, where it
+would call `posix_spawn`, it takes the next block for the resolved
+program. An empty fixture (`0` blocks) or exhausted fixture answers
+`Unavailable(FixtureExhausted)`. The simulated child is a `Process`
+resource of kind `83` (`cmd_pty`), whose pipes are in-memory buffers
+with the same `1 MiB` bound and `stderr` rule, so stalls happen as in
+live runs. A program with no fixture answers `Unavailable(NoFixture)`.
+`Cmd.Cause` gains `FixtureExhausted` and `FixtureMismatch` (matching
+`Tcp.Cause`), each printed in one sentence on spec failure. A `stdin`
+mismatch fails the spec showing expected vs actual bytes. A stop,
+`kill!`, or drop ends a simulated child with `Signalled(9)`.
+
+Virtual time in a job (`host/zig/src/wait.zig`, `host/workers/WorkPool.swift`).
+`wait MS` (`wait 0` wakes immediately on next poll) makes the next read
+wait until the spec's clock has passed that point. The runtime's waits
+gain a case for it: under a spec, a deadline is a point on the virtual
+clock kept by `@MainActor` in due-order, and `(advance-time MS)` (`0`
+or positive) calls `zl_event_set` on every job whose point has passed.
+`System.sleep!` uses the same virtual clock, so a sleeping job no longer
+takes real wall time in a spec. `(await-work)` returns when every job
+still running is parked on the virtual clock or on something only a stop
+or input ends, so the next step can advance the clock.
+`(live-effects time)` and `(demo ...)` run waits in real time.
+
+Recording. `record-fixtures` adds a setup line `(record PROGRAM ...)` to
+the spec handed to the host, so no environment variable is new. Only the
 programs the spec names start for real; any other stays simulated. The
-host writes each start's arguments, the input the job wrote, each stream's
-output as the job read it, and its exit, and the tool writes the files only
-if the spec passed. It runs the app, so it needs a Mac, as `test` does.
+host records each start's arguments, the input the job wrote, each
+stream's output as read, and its exit, and `cli/MacOS.roc` writes the
+fixture files atomically only if the whole spec passed (reporting write
+errors via `MacOS.explain`).
 
-No thread is new and no symbol joins the catalog.
+No thread is new and no symbol joins `host/interfaces.json`.
 
 ## Modelling
 
@@ -121,9 +161,10 @@ take a step without `advanceTime`, a stop or input), `invDueWaitsWake`
 pending), `invVirtualWaitFiresOnce`, and `invNoRealDeadlineInSpec`.
 Witness runs: `advancePastTwoWaitsWakesBothInOrderTest`,
 `awaitWorkReturnsWhileChildWaitsForInputTest`,
-`advanceRacesJobRegisteringItsWaitTest`. `advanceTime` and `awaitWork`
-are recorded on the main thread and each wake it posts is delivered as the
-job's `resume` on an executor. Captures come from the specs below.
+`advanceRacesJobRegisteringItsWaitTest`. `Observe.transition` records
+`advanceTime` and `awaitWork` on `@MainActor`, and each wake it posts is
+delivered as the job's `resume` on an executor; `scripts/src/Trace.roc`
+validates `ROC_HOST_OBSERVE=lossless` captures from the specs below.
 
 `models/cmd_process.qnt` gains a scripted child, whose `envChildWrites`,
 `envChildExits` and `envChildClosesStream` are taken from a script in
@@ -163,29 +204,39 @@ missing file's one-sentence failure through `MacOS.explain`.
 - `docs/test.adoc` (how-to): a new subsection "Simulate programs":
   the setup form, the fixture format line by line, how `wait` and
   `(advance-time)` work together, what `(await-work)` waits for, and
-  `record-fixtures`. `docs/specs.adoc`, "Effects" changes its sentence on worker
-  jobs: a job's sleep and a fixture's `wait` follow the spec's clock.
+  `record-fixtures`. `docs/specs.adoc`, "Effects" changes its sentence on
+  worker jobs: a job's sleep and a fixture's `wait` follow the spec's
+  clock.
 - `docs/tool.adoc`, the command table (reference): `record-fixtures`.
-- `docs/contributing.adoc` (reference): `cli/Fixture.roc` among the tool's modules,
-  and that `scripts/src/Spec.roc` stays a copy.
-- Release notes: "Specs simulate programs with `(process-fixture …)`. A
+- `docs/conventions.adoc` (reference): `cli/Fixture.roc` among the tool's
+  modules, and that `scripts/src/{Spec,SpecRun}.roc` stay byte-identical
+  copies of `cli/{Spec,SpecRun}.roc`.
+- Release notes: "Specs simulate programs with `(process-fixture ...)`. A
   job's `System.sleep!` now follows the spec's clock."
 
 ## Examples
 
-Checksum (`examples/checksum`): its Check Signature screen gets its specs
-from this. One recorded fixture is `codesign` accepting a signed app and
-another is `spctl` rejecting an unsigned one, so both outcomes are tested
-with the programs' real words and nothing is run. The fixtures sit in the
-app's `tests/fixtures/` with a comment line saying how `record-fixtures`
-refreshes them.
+Checksum (`examples/checksum/`): its Check Signature screen gets its
+specs from this. One recorded fixture is `codesign` accepting a signed
+app and another is `spctl` rejecting an unsigned one, so both outcomes
+are tested with the programs' real words and nothing is run. The
+fixtures sit in the app's `tests/fixtures/` with a comment line saying
+how `record-fixtures` refreshes them.
 
-## Open questions
+## Decisions
 
-- Keep the header `roc-spec-io 1 process` so a fixture written for the
-  Windows platform parses here? Recommendation: yes; the two differences
-  are `signal N` and `start not-executable`, and each platform refuses the
-  other's line with a clear sentence.
+- **Keep the `roc-spec-io 1 process` header**: Share the header format
+  with Windows so process fixtures port cleanly, while rejecting
+  platform-specific directives (`signal N` and `start not-executable` vs
+  Windows-only lines) with a clear `ParseError` naming the line number.
+
+## Acceptance Criteria
+
+- [ ] `cli/Fixture.roc` parses and prints `roc-spec-io 1 process` fixtures (rejecting bad headers, unknown directives, steps after `exit`/`signal`, and invalid numbers with `ParseError`); `cli/Spec.roc` / `cli/SpecRun.roc` parse `(process-fixture ...)` and are copied byte-identically to `scripts/src/{Spec,SpecRun}.roc`.
+- [ ] `host/driver/Simulated.swift`, `host/workers/Cmd.swift`, and `host/zig/src/wait.zig` enforce context/grant/arg/cap checks before consuming fixture blocks, report `FixtureExhausted` / `FixtureMismatch`, enforce `1 MiB` pipe bounds, and drive `wait MS` and `System.sleep!` on the spec virtual clock via `(advance-time)` and `(await-work)`.
+- [ ] `macos.roc record-fixtures` writes recorded fixture files atomically only when the full spec passes, failing in one sentence via `MacOS.explain` on errors.
+- [ ] `models/worker_pool.qnt` (virtual clock invariants/witnesses) and `models/cmd_process.qnt` (`invFixtureAskedLast`) pass `quint test` and `quint run --mbt`; `CmdProcessModelTests.swift` and `WorkerPoolModelTests.swift` pass in plain/ASan/TSan builds; `Trace.roc` validates `ROC_HOST_OBSERVE=lossless` captures.
+- [ ] `tests/star/fixture/{correctness,perf}.roc` (`max_growth: Linear`), `tests/apps/cmd/` specs, `examples/checksum/` Check Signature fixture specs, `docs/`, `blueprint run check`, and `blueprint run docs` pass.
 
 ## References
 

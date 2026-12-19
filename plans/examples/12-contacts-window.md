@@ -5,22 +5,24 @@ kind: feature
 size: M
 depends_on: ["Polish contacts into an address book", "Add a sidebar and an inspector to the window", "Add Ui.split for two panes with a divider the user drags", "Add a window toolbar with Ui.toolbar", "Add a search field to the toolbar", "Present a sheet on a window with Ui.sheet", "Add a status bar to a window's bottom edge"]
 needs_roc_signals_release: no
-touches: [examples/contacts, docs/images/contacts.gif, README.md]
+touches: [examples/contacts, docs/lists.adoc, docs/images/contacts.gif, docs/images/contacts.png, README.md]
 ---
 
-Contacts takes the shape of a Mac address book in one change: groups in a sidebar, the list and the card in panes with a divider, New Contact and the search field in the toolbar, the editor in a sheet, and the count in a status bar. Six issues in three areas each add one of those builders, and each named Contacts as its example. Done one at a time, the app's root view would be rewritten six times, and five of those versions would be a window no address book has. After "Polish contacts into an address book" the window is a search field over a list beside a card pane, in stacks (`examples/contacts/src/main.roc` today builds it at `:29-112`).
+Contacts takes the shape of a Mac address book in one change: groups in a `Ui.panes` sidebar, the list and card in a `Ui.split` view, New Contact / Delete / `Ui.toolbar_search` in a `Ui.toolbar`, the New/Edit form in a `Ui.sheet`, and the `"12 of 204"` count in a `Ui.status_bar`. Six issues in three areas each add one of those builders; doing the root rewrite here once avoids six successive churns of `examples/contacts/src/main.roc`.
 
 ## What changes
 
-This issue waits for the six builders and writes their use in Contacts. Each of the six issues covers its builder in its fixture (`tests/apps/builders`, `tests/apps/windows` or `tests/apps/menus`), writes its how-to in the manual, and adds nothing to this app.
+This issue waits for all six builders and wires them together in `examples/contacts`:
 
-- The root becomes a window with a sidebar of groups (All Contacts, and one group for each company with three or more people), a split of list and card, and a status bar reading "12 of 204".
-- The toolbar holds New Contact, Delete and the search field. The search box above the list goes. Command-F focuses the toolbar's field once "Let an app move keyboard focus to a control" has landed.
-- New Contact and Edit open the form in a sheet. Cancel is Escape and Save is the default button. The card pane shows a card only.
-- `src/` is split by region so a reader meets one at a time: `Sidebar.roc`, `List.roc`, `Card.roc`, `Editor.roc`, `Toolbar.roc`, with `main.roc` composing them. Each module opens by saying which builder it shows and where its how-to is.
-- Nothing in `logic/` changes but one function, the groups a book has.
-
-What lands with its own issue, before or after this one, because it changes a leaf and not the shape: columns and sorting, sections, selection, the context menu, the City combo box, tags, a card in its own window, SQLite, Forms, drag out.
+- `src/main.roc` keeps `app [main, grants]` (`grants = Grants.use([Grants.workers])`) and composes `Ui.window({ status_bar: StatusBar(...), ... }, Ui.panes(...))` from five region modules so a reader meets one region at a time:
+  - `src/Sidebar.roc`: `Ui.panes({ sidebar: Pane({ opening: Shown, min_width: 180, max_width: 320, on_change: ... }, ...), remember: Remember("contacts-panes") }, ...)` showing `All Contacts` plus one group per company with 3 or more contacts (`Ui.list` / `Ui.table_list` with `style: Automatic` source-list look).
+  - `src/List.roc`: left pane of `Ui.split({ axis: SideBySide, opening_primary: 300, remember: Remember("contacts-split") }, { primary: list_pane, secondary: card_pane })` holding the `Ui.table_list` filtered by active group and toolbar search query.
+  - `src/Card.roc`: right pane of `Ui.split` showing the selected contact card only (plus empty/no-match states).
+  - `src/Editor.roc`: New Contact and Edit form presented inside `Ui.sheet({ presentation, on_cancel, label }, ...)` with Escape/Cancel (`role: Cancel`) and Save (`Ui.submit_button`).
+  - `src/Toolbar.roc`: `Ui.toolbar({ style: Unified }, [Ui.toolbar_button(new_cmd, { key: "new" }), Ui.toolbar_button(delete_cmd, { key: "delete" }), Ui.toolbar_flexible_space(), Ui.toolbar_search(cells.search.signal(), { on_input: ... })])`. The inline search field above the list is removed; `Edit > Find…` (`Command-F`) focuses `toolbar_search` automatically (per "Add a search field to the toolbar").
+- `logic/Book.roc` gains pure grouping (`Group := { id : GroupId, name : Str, count : U64 }`, `GroupId : [AllContacts, Company(Str)]`, `groups : List(Contact) -> List(Group)`, `is_in_group : Contact, GroupId -> Bool`): counts companies via `Dict` in O(N), keeps companies with `count >= 3` sorted alphabetically after `AllContacts`, and handles empty/whitespace company strings by leaving them in `AllContacts` only.
+- Each module in `src/` opens with `##` doc comments naming the builder it demonstrates and linking to its manual how-to.
+- Leaf features (columns/sorting, section headers, multiple selection, context menus, City combo box, tags, separate card windows, SQLite, Forms fields, drag-out) remain in their own issues.
 
 ## Host work
 
@@ -28,25 +30,49 @@ None.
 
 ## Modelling
 
-Quint: none. The six builders' issues own their models; this issue adds no host state.
+Quint: none. The six builder issues own their models (`window_panes.qnt`, `split_panes.qnt`, `toolbar_items.qnt`, `window_ownership.qnt`, `window_frame.qnt`); this issue adds no host state.
 
-roc-star: `examples/contacts/tests/star/correctness.roc` gains the properties of groups: every contact is in All Contacts, a contact is in at most one company group, and a group has three or more members. `perf.roc` gains grouping over 250 to 16,000 contacts, `max_growth: NLogN`.
+roc-star, extending `examples/contacts/tests/star/`:
+
+- `examples/contacts/tests/star/correctness.roc`: properties of `Book.groups` and `Book.is_in_group` checking that every contact belongs to `AllContacts`, each contact belongs to at most one `Company` group, every emitted `Company` group has `count >= 3`, and contacts with empty/whitespace `company` appear in no `Company` group.
+- `examples/contacts/tests/star/perf.roc`: `Book.groups` over 250 to 16,000 contacts, `max_growth: NLogN` (using `Dict` counting + sorting), with `expect` bounds.
 
 ## Tests
 
-Every spec of Contacts is re-recorded, since every dump changes. New specs: `groups` (choosing a group narrows the list and the status bar's count), `sheet` (New Contact opens the sheet, Escape closes it, a blank name is refused in it), `divider` (the list keeps its width when the window grows), and `toolbar-search`. `keyboard` now reaches the sidebar, the list and the sheet. The demo is re-recorded.
+- All existing Contacts specs (`search-select`, `add-edit-delete`, `required-name`, `no-match`, `import`, `import-bad`, `export`, `saved`) are re-recorded for the new toolbar/panes/sheet/status-bar dump layout.
+- New specs:
+  - `groups.scm`: selecting a company group in the sidebar narrows the list and updates the `(status-bar)` count;
+  - `sheet.scm`: New Contact opens `Ui.sheet`, Escape cancels without saving, blank name is refused inside the sheet;
+  - `divider.scm`: resizing the window widens the card pane while keeping the list pane's width;
+  - `toolbar-search.scm`: typing into `toolbar_search` and pressing `Command-F` filters the list;
+  - `keyboard.scm`: updated to traverse sidebar, list, toolbar search, and sheet. At least one spec stays portable (`Spec.portable`).
+- `demo.scm` is re-recorded for `docs/images/contacts.gif` (root `README.md` only) and `docs/images/contacts.png` (`examples/contacts/README.md` and `docs/lists.adoc`).
 
 ## Documentation
 
-- The how-to written against Contacts, "Show a long list beside a detail", is revised for the new window. No README changes.
-- `README.md` at the root: the Contacts tile is re-recorded.
-- Release notes: "Contacts has a sidebar of groups, a toolbar with search, an editor sheet and a status bar."
+- `docs/lists.adoc` (`"Show a long list beside a detail"`): revised for the sidebar, split, toolbar search, editor sheet, and status bar (`// spec:` and `include::` updated).
+- `examples/contacts/README.md` stays <= 40 lines with no feature bloat.
+- `README.md`: Contacts tile (`docs/images/contacts.gif`) re-recorded.
+- Release notes: "Contacts now uses a sidebar of groups, a split list and card, a toolbar with search, an editor sheet, and a status bar."
 
 ## Examples
 
-This is Contacts (`examples/contacts`). The change teaches how a window's regions are composed, one module a region. It is the only issue that rewrites the app's root view after the polish issue.
+This is Contacts (`examples/contacts`). Splitting `src/` into `Sidebar.roc`, `List.roc`, `Card.roc`, `Editor.roc`, and `Toolbar.roc` teaches how an author composes a multi-region AppKit window cleanly in one pass.
+
+## Decisions
+
+- **Group only companies with 3 or more contacts**: Prevents sidebar clutter from dozens of single-contact companies while guaranteeing deterministic non-trivial groups in the 200-person sample book; contacts with empty/whitespace company names stay in `AllContacts`.
+- **Keep all six root-layout builders in one coordinated Contacts refactor**: Rewriting `examples/contacts/src/` once after all six builders exist avoids five intermediate throwaway layouts and re-recording every Contacts spec six times.
+
+## Acceptance Criteria
+
+- [ ] `examples/contacts/src/` is split into `main.roc`, `Sidebar.roc`, `List.roc`, `Card.roc`, `Editor.roc`, and `Toolbar.roc` composing `Ui.window` (`status_bar`), `Ui.panes`, `Ui.split`, `Ui.toolbar`, `Ui.toolbar_search`, and `Ui.sheet`, each with `##` doc comments.
+- [ ] `examples/contacts/logic/Book.roc` implements `GroupId`, `groups` (O(N) `Dict` count, `>= 3` threshold, sorted), and `is_in_group` with `##`-documented `expect`s.
+- [ ] `examples/contacts/tests/star/correctness.roc` and `perf.roc` (`Book.groups` `max_growth: NLogN` over 250..16,000 contacts) pass under `scripts/star.roc` and `macos.roc star`.
+- [ ] All existing and new specs (`groups`, `sheet`, `divider`, `toolbar-search`, `keyboard`, `demo`) pass under `blueprint run check -- examples` (at least one portable spec), refreshing `docs/images/contacts.{gif,png}`.
+- [ ] `docs/lists.adoc` and `README.md` are updated and pass `blueprint run check -- manual`, `blueprint run docs`, and `blueprint run check`.
 
 ## References
 
 - `examples/contacts/src/main.roc`.
-- Apple, Human Interface Guidelines, "Sidebars" and "Toolbars": https://developer.apple.com/design/human-interface-guidelines/sidebars, https://developer.apple.com/design/human-interface-guidelines/toolbars
+- Apple Human Interface Guidelines, "Sidebars" and "Toolbars": https://developer.apple.com/design/human-interface-guidelines/sidebars, https://developer.apple.com/design/human-interface-guidelines/toolbars

@@ -5,10 +5,10 @@ kind: feature
 size: M
 depends_on: [Read the accessibility tree in a spec with expect-accessible, Give Ui.image a description and stop reading symbol names to VoiceOver, Unit-test the Swift host in the check gate, Check pure Roc with roc-star correctness and performance suites]
 needs_roc_signals_release: no
-touches: [platform/Ui.roc, host/Drawing.swift, host/Accessibility.swift, host/Dump.swift, host/Spec.swift, host/interfaces.json, host/tests/RegionTests.swift (new), tests/star/ui, docs/ui.adoc, docs/architecture-media.adoc, docs/accessibility.adoc, examples/starter, cli/Bundle.roc, tests/apps/surface, tests/apps/audio, examples/business-dashboard]
+touches: [platform/Ui.roc, host/drawing/Drawing.swift, host/driver/Accessibility.swift, host/driver/Dump.swift, host/driver/Spec.swift, host/interfaces.json, host/tests/RegionTests.swift (new), tests/star/ui, docs/ui.adoc, docs/architecture-media.adoc, docs/accessibility.adoc, docs/search-config.tsv, examples/starter, cli/Bundle.roc, tests/apps/surface, tests/apps/audio, examples/business-dashboard]
 ---
 
-An author can say what a picture shows as it changes, mark a surface that is only decoration, and let a VoiceOver user move through the parts of a chart and hear each one's value. Today a surface is one image element with a fixed name. `SurfaceProps.label` is a required `Str` (`platform/Ui.roc:951`), written once as an attribute (`platform/Ui.roc:973`), and the host sets it as the accessibility label of a view whose role is always image (`host/Drawing.swift:532-533`, `588-590`). So a chart of twelve bars is one image named "Plot" to VoiceOver, and the glow behind the level meter in `examples/player`, which becomes the fixture `tests/apps/audio`, is decoration that VoiceOver is given as an image named "Meter backlight", because the label cannot be left out (`examples/player/src/main.roc:171-177`).
+An author can say what a picture shows as it changes, mark a surface as decoration, and let a VoiceOver user move through the parts of a chart and hear each one's value. Today a surface is one image element with a fixed name (`SurfaceProps.label` in `platform/Ui.roc`, `DrawingSurface` in `host/drawing/Drawing.swift`). So a twelve-bar chart reads as a single image named `"Plot"`, and the glow behind the level meter in `tests/apps/audio` cannot be omitted from the accessibility tree because `label` is required.
 
 ## Proposed API
 
@@ -21,11 +21,11 @@ GraphicDescriptionProps(ctx) := {
 }
 
 ## A graphic VoiceOver reads, or one it skips.
-GraphicDescription(ctx) := [Decorative, Described(GraphicDescriptionProps(ctx))]
+GraphicDescription(ctx) : [Decorative, Described(GraphicDescriptionProps(ctx))]
 
 ## One part of a picture that VoiceOver can move to: its name, its value,
-## and where it is, in the scene's own coordinates. `key` says which region
-## it is from one scene to the next.
+## and where it is, in the scene's own coordinates. `key` identifies the
+## region across scene updates.
 Region : {
 	key : Str,
 	label : Str,
@@ -40,6 +40,8 @@ SurfaceProps(ctx) := {
 	# … as today
 }
 
+regions_text : List(Region) -> Str
+
 Ui.surface(
 	bars.map(Chart.marks),
 	{
@@ -51,63 +53,66 @@ Ui.surface(
 Ui.surface(Engine.const([]), { description: Decorative, shader: Engine.const(glow) })
 ```
 
-`description` replaces `label`, a breaking change. The type is Windows' `GraphicDescription` with the same two tags and fields (`roc-native-windows/platform/FluentLayout.roc:278-284`), kept because the need is the same. `Ui.image` uses the shorter `Description` from "Give Ui.image a description and stop reading symbol names to VoiceOver": its props are already a signal, and a surface's are not, so a surface's text carries its own signals.
+`description` replaces `label`, a breaking change. The type matches Windows' `GraphicDescription` (`roc-native-windows/platform/FluentLayout.roc:278-284`). `Ui.image` uses the shorter `Description` (`accessibility/04`) because its props are already a signal, whereas a surface's text needs its own signals.
 
-`regions` is new and has no Windows counterpart in `Ui`; Windows gets a chart's parts from its scene renderer, which does not apply here. A region's `area` is in the units of `space` (`platform/Ui.roc:888`), so it scales with the picture.
+`regions` is new and has no Windows counterpart in `Ui`. A region's `area` is in the units of `space` (`platform/Ui.roc`), so it scales with the picture.
 
 ## Host work
 
-- `Described` writes the `label` attribute as today, now from a signal, and a `details` attribute that the host sets as accessibility help with `setAccessibilityHelp(_:)`. `Decorative` writes an empty `label`, and the surface calls `setAccessibilityElement(false)`, as an asset image does (`host/Assets.swift:137-140`).
-- A `regions` attribute carries the list as text, one region a line, built in Roc as `scene_text` builds a scene (`platform/Ui.roc:982`). The host decodes it in `DrawingSurface.apply` (`host/Drawing.swift:544`).
-- With regions, the surface's role becomes group, and each region is an `NSAccessibilityElement` child made with `element(withRole:frame:label:parent:)`, role image, with its value set by `setAccessibilityValue(_:)`. Its frame is the region's area mapped through the surface's space to the view, set with `setAccessibilityFrameInParentSpace(_:)`, and recomputed when the surface's size, its space or the list changes.
-- Elements are kept by `key`. A region whose key is in both the old and the new list keeps its element, so a VoiceOver cursor resting on it stays there while its value changes. When the list changes, the host posts `NSAccessibility.Notification.layoutChanged` for the surface once, at the end of the batch.
-- A surface takes at most 1,024 regions. More is a host error in one sentence that names the count and the limit. Two regions with one key are the same error class.
-- Regions are read only. Nothing in them can be pressed; a part of a picture that acts needs a control, or the pointer work in "Deliver pointer events on a drawing surface" together with a keyboard route.
+- `Described` writes the `label` attribute as today (from a signal) and a `details` attribute set with `setAccessibilityHelp(_:)` (clearing to `nil` when `NoDetails`). `Decorative` writes an empty `label`, sets `setAccessibilityElement(false)`, and clears accessibility children (`setAccessibilityChildren(nil)`), matching `Picture` (`host/elements/Assets.swift`); declaring non-empty `regions` on a `Decorative` surface is a `fatal` host error (`"decorative surface cannot declare regions"`).
+- `regions_text` encodes `regions` one per line (escaping tabs, newlines, and backslashes), and `DrawingSurface.apply` (`host/drawing/Drawing.swift`) decodes and validates every region before building accessibility elements.
+  A surface accepts at most `1,024` explicit regions; `> 1,024` calls `fatal("surface has \(count) regions, at most 1024 are supported")`, and an empty `key` or duplicate `key` calls `fatal`. (When `pure-roc/08` later appends auto-generated pick-group regions, explicit regions plus pick groups share the 1,024 budget, and exceeding 1,024 from auto-generated pick groups falls back to one image rather than crashing.)
+  Any region with non-finite (`NaN`/`Inf`) `x`, `y`, `width`, or `height`, or negative `width` or `height`, calls `fatal("region \(key) has invalid area (\(x), \(y), \(w), \(h))")`, while zero-width or zero-height areas (`>= 0`) are permitted.
+- With non-empty regions, the surface's role becomes `.group` (`NSAccessibilityGroupRole`), and each region is an `NSAccessibilityElement` child made with `element(withRole: .image, frame: ..., label: ..., parent: self)` and `setAccessibilityValue(_:)` (or `nil` for `NoValue`). Its area maps through `space` (`Points` or `Fit`) into `DrawingSurface` coordinates; because `DrawingSurface.isFlipped` is `true`, `accessibilityFrameInParentSpace` and `accessibilityFrame` are computed and verified against real screen/window bounds in `RegionTests.swift` whenever size, `space`, or `regions` change.
+- Elements are retained by `key`: when `key` persists across batches, its `NSAccessibilityElement` is reused so VoiceOver's cursor stays on it while its value updates. Value-only updates modify `setAccessibilityValue(_:)` without posting `layoutChanged`; structural, order, label, or area changes post `NSAccessibility.post(element: self, notification: .layoutChanged)` once at batch end when `self.window != nil`.
+- Regions are read-only. Interactive parts use controls or `pure-roc/08` pick groups.
 
-All on the main thread, in `applyAttr` and at the end of `apply`. Catalog: the class `NSAccessibilityElement` and the constants `NSAccessibilityGroupRole` and `NSAccessibilityLayoutChangedNotification` join AppKit's entry in `host/interfaces.json`, as does the function `NSAccessibilityPostNotification`, each with its documentation page as evidence. The build's audit names the exact set.
+All runs on `@MainActor` in `applyAttr` and batch end. Catalog (`host/interfaces.json`, per `host/PROVENANCE.md`): `_OBJC_CLASS_$_NSAccessibilityElement`, `_NSAccessibilityGroupRole`, `_NSAccessibilityLayoutChangedNotification`, and `_NSAccessibilityPostNotification` join AppKit's entry with Apple developer documentation pages as evidence (plus any Swift overlay helper symbols reported by `nm -u`).
 
 ## Modelling
 
-Quint: no model. A surface's children are a function of three inputs, the region list, the space and the view's bounds, recomputed whenever one changes, and the only thing kept between turns is which element a key has. Nothing answers later and nothing runs off the main thread. That function is covered by `host/tests/RegionTests.swift`, under "Unit-test the Swift host in the check gate": the three inputs set in every order within one batch give the same frames; a key present before and after keeps its element; a removed key's element is gone; 1,025 regions and a repeated key each end in the one sentence.
+Quint: none. A surface's region elements are a deterministic function of `regions`, `space`, and view bounds with `key`-based element reuse, running wholly on `@MainActor`. `host/tests/RegionTests.swift` tests: attribute arrival in every order within one batch gives identical frames; existing `key` reuses its `NSAccessibilityElement` and value-only changes skip `layoutChanged`; removed `key` drops its element; `Fit` and `Points` frame geometry (including `isFlipped` verification against `accessibilityFrame`); `1,025` regions, duplicate `key`, empty `key`, `Decorative` + non-empty `regions`, negative `width`/`height`, and `NaN`/`Inf` coordinates each fail in child-process `fatal` checks.
 
-roc-star, under "Check pure Roc with roc-star correctness and performance suites":
+roc-star, under `tests/star/ui/`:
 
-- `tests/star/ui/correctness.roc` gains a target `region-text`. Its generator builds up to 64 regions whose keys, labels and values hold any bytes, tabs and line breaks among them. A decoder written in the suite reads the text back, and the target checks that the decoded list equals the input, that the text has one line for each region, and that two different lists never give the same text.
-- `tests/star/ui/perf.roc` gains a workload encoding `n` regions, `n` from 64 to 1,024, with `max_growth: Linear`.
+- `tests/star/ui/correctness.roc` (`region-text`): generates up to 64 regions whose keys, labels, and values contain arbitrary UTF-8, tabs, backslashes, and line breaks; decodes `regions_text` back and asserts exact round-trip, line count == region count, and injectivity.
+- `tests/star/ui/perf.roc`: encodes `n` regions (`n` from 64 to 1,024) with `max_growth: Linear`.
+- `platform/Ui.roc` includes `##`-documented `expect`s for `regions_text` (including escaping and `NoValue` vs `Value`).
 
 ## Tests
 
-A spec reads the real tree AppKit builds for the driven window; nothing is simulated.
+A spec reads the real AppKit tree for the driven window.
 
-- `tests/apps/surface`, the fixture made of the visualizer: a surface with three regions records an `expect-accessibility` tree of a group with three image children, each with its label and value. A spec changes one value and expects the child's `:value` changed, and another changes `details` and expects `:help` changed.
-- `tests/apps/audio`, the fixture made of the player: its meter glow is `Decorative` and absent from the recorded tree.
-- Harbourline (`examples/business-dashboard`): one plot's recorded tree lists a region for each bar, with the value its table shows.
-- The `(surface "label")` locator matches a described surface by its label, as it does today (`host/Spec.swift:456-460`). A decorative surface has no label to be found by.
-- `host/Dump.swift` prints `:regions N` for a surface that has them, so the recorded dumps that include one are re-recorded.
+- `tests/apps/surface`: three regions record an `expect-accessibility` tree of a group with three image children; updating a value updates `:value`; updating `details` updates `:help`.
+- `tests/apps/audio`: its meter glow is `Decorative` and omitted from `expect-accessibility`.
+- Harbourline (`examples/business-dashboard`): one plot's recorded tree lists a region per bar matching its table values.
+- `(surface "label")` matches a described surface (`host/driver/Spec.swift`).
+- `host/driver/Dump.swift` prints `:regions N` for surfaces with regions; affected dumps are re-recorded.
 
 ## Documentation
 
-- `docs/ui.adoc`, reference: `SurfaceProps` in the props table (line 137), `GraphicDescription` and `Region` in the drawing section, the limit of 1,024, and that regions are read only.
-- `docs/architecture-media.adoc`, explanation: "Drawing surfaces" (`docs/architecture.adoc:303-310` today) gains the `details` and `regions` attributes, the child elements and how their frames follow the space.
-- `docs/accessibility.adoc`, how-to: a new section "Describe a picture", with three steps: say what the picture shows now, mark decoration, and give a chart's parts as regions in reading order.
-- An author is told that regions are in the scene's coordinates, that `key` keeps VoiceOver's place across updates, and that a surface that animates should change its `details` at a pace a person can listen to, a few times a minute at most.
+- `docs/ui.adoc` (reference): update `SurfaceProps` in the Props table, document `GraphicDescription`, `GraphicDescriptionProps`, `Region`, the 1,024 limit, and read-only semantics in `[#drawing]`; add them to `docs/search-config.tsv`.
+- `docs/architecture-media.adoc` (explanation, `[#drawing-surfaces]`): document `details` and `regions` attributes, `NSAccessibilityElement` child reuse, `space` frame mapping, and `layoutChanged`.
+- `docs/accessibility.adoc` (how-to): add `[#describe-a-picture]` covering live `details`, `Decorative`, and ordered `regions` (with guidance to summarize dense >1,024-point plots in `details` and cluster `regions`).
 - Release notes: "`Ui.surface`'s `label` is now a required `description`, `Described({ label, details })` or `Decorative`. A surface takes `regions`, which VoiceOver reads as the parts of the picture."
 
 ## Examples
 
-Harbourline (`examples/business-dashboard`) is the home for `regions`: it is the one app whose pictures carry quantities a user reads. Each plot is `Described` by its title, with its summary as `details`, and gives its bars or points as regions with the values its table shows, so a VoiceOver user steps through a quarter's figures on the picture itself. The regions are built from the same rows as the table in one short, commented function, which is the code a reader learns from: a region's label and value are the words a person would say for that bar. Harbourline's plots are drawn through `Viz.view`, and "Show a Viz.Plan on a surface with Viz.view" leaves open how it takes this description. Where a plot's marks can be pressed, "Reach a surface's pickable marks from the keyboard and VoiceOver" gives each mark a region of its own, and the app's list keeps what is not a mark.
+Harbourline (`examples/business-dashboard`) builds plot `regions` from the same rows as its tables in a commented helper function (`Viz.view` in `pure-roc/14` passes plan title/description, and `pure-roc/08` covers interactive pick groups). Music (`examples/starter`) describes its visual by preset name with playing track in `details`, regenerating `cli/Bundle.roc`.
 
-Harbourline is added by "Add Harbourline, the one example that reads data from plots, maps and tables", which names this issue among those it uses. This issue does not wait for it: whichever lands second makes the change.
+## Decisions
 
-Music (`examples/starter`) gets a description only: its visual is described by the preset's name, with the track that is playing as `details`, where it has the fixed label "Visualizer" today (`examples/starter/src/Visual.roc:42-47`). It has no regions, because nothing in the picture is a value. `cli/Bundle.roc` is regenerated.
+- **Enforce 1,024 explicit regions with `fatal` and document clustering**: More than 1,024 regions exceeds what a screen-reader user can navigate; dense plots summarize in `details` and expose clustered regions.
+- **Defer `AXChart` (`Accessibility` framework)**: Adding a second framework and chart-descriptor schema waits until charting modules (`pure-roc/14`–`16`) are established.
+- **Use `.image` role for all explicit regions**: Interactive buttons belong to `Ui` controls or `pure-roc/08` pick groups; read-only chart parts keep `.image` until the VoiceOver audit identifies a case needing a distinct role.
 
-The decorative case has no home in an app. It is in the fixture `tests/apps/audio`, and the contrived region cases are in `tests/apps/surface`.
+## Acceptance Criteria
 
-## Open questions
-
-- Is 1,024 regions the right limit? A scatter plot can have more points than a person would step through. I recommend 1,024 and a sentence in the manual telling an author to give a dense plot's summary in `details` and its clusters as regions.
-- Should a chart also offer Apple's audio graph (`AXChart` in the Accessibility framework)? It is a new framework for the catalog and a second description of the same data. I recommend leaving it until a charting module exists to produce it.
-- Should a region take a role, so a bar reads as a level indicator? I recommend image for all regions now, and a `role` field when the audit shows a case image reads badly for.
+- [ ] `platform/Ui.roc` replaces `SurfaceProps.label` with `description : GraphicDescription(ctx)`, adds `regions : Signal(ctx, List(Region))`, and defines `regions_text` with `##`-documented `expect`s.
+- [ ] `host/drawing/Drawing.swift` and `host/driver/Dump.swift` handle `Described`/`Decorative`/`details`/`regions`, reuse `NSAccessibilityElement`s by `key`, map `Area` through `space` accurately on flipped views, post `layoutChanged` on structural changes only, and `fatal` on `> 1,024` regions, duplicate/empty keys, `Decorative` + regions, or invalid/non-finite `Area`s.
+- [ ] `host/interfaces.json` records `_OBJC_CLASS_$_NSAccessibilityElement`, `_NSAccessibilityGroupRole`, `_NSAccessibilityLayoutChangedNotification`, and `_NSAccessibilityPostNotification` with Apple docs evidence per `host/PROVENANCE.md`, and `blueprint run build -- host` passes symbol audit.
+- [ ] `host/tests/RegionTests.swift` passes all layout, key-reuse, and `fatal` edge cases in plain, ASan, and TSan builds; `tests/star/ui/{correctness,perf}.roc` (`region-text`, `Linear` up to 1,024) pass via `macos.roc star`.
+- [ ] `tests/apps/surface`, `tests/apps/audio`, `examples/starter` (`cli/Bundle.roc` regenerated), `examples/business-dashboard`, `docs/{ui,architecture-media,accessibility}.adoc`, `docs/search-config.tsv`, and `blueprint run check` pass.
 
 ## References
 

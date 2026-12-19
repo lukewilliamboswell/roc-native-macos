@@ -5,24 +5,31 @@ kind: feature
 size: M
 depends_on: ["Add columns and a header to lists", "Let the app own which list row is selected", "Check host state machines with Quint models in the gate", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate"]
 needs_roc_signals_release: no
-touches: [platform/Ui.roc, host/Views.swift, host/Lists.swift, host/Spec.swift, host/Dump.swift, cli/Spec.roc, cli/SpecRun.roc, scripts/src/Spec.roc, scripts/src/SpecRun.roc, docs/ui.adoc, docs/lists.adoc, docs/architecture-views.adoc, docs/specs.adoc, models/list_columns.qnt, examples/todos, examples/todos/logic, examples/todos/tests/star, tests/apps/builders, host/tests/ListColumnsModelTests.swift]
+touches: [platform/Ui.roc, platform/ListWords.roc, host/window/Views.swift, host/elements/Lists.swift, host/driver/Spec.swift, host/driver/Dump.swift, cli/Spec.roc, cli/SpecRun.roc, scripts/src/Spec.roc, scripts/src/SpecRun.roc, docs/ui.adoc, docs/lists.adoc, docs/architecture-views.adoc, docs/specs.adoc, docs/search-config.tsv, models/list_columns.qnt, tests/star/collections, examples/todos, examples/todos/logic, examples/todos/tests/star, tests/apps/builders, host/tests/ListColumnsModelTests.swift]
 ---
 
-A user can rename a row where it stands, as in Finder: click the text of a selected row, or press Return, type, and press Return again to keep the new text or Escape to drop it. A list's cells are ordinary elements, so a checkbox, a dropdown or a text field already works in a row. What is missing is the cell that reads as a label until the user edits it. `Ui.text` is a label that cannot be edited (`host/Views.swift:50-66`), and `Ui.text_field` always draws as a field and sends every keystroke (`host/Views.swift:1081-1084`), so an app cannot tell a finished edit from an abandoned one.
+A user can rename a row in place as in Finder: click the label in an already selected row (or press Return), edit the text, and press Return or Tab or click away to commit, or press Escape to discard changes. Today `Ui.text` (`Label` in `host/window/Views.swift`) is read-only and `Ui.text_field` always draws a bezel and emits `input` on every keystroke, giving apps no distinction between an in-progress draft and a committed or cancelled rename.
 
 ## Proposed API
 
 ```roc
-## A cell of text the user can edit in place. It reads as a label; a click
+## Whether an `editable_text` cell can currently be edited by the user.
+EditingMode : [Editable, Locked]
+
+## A cell of text the user can edit in place. It draws as a label; a click
 ## on it in a selected row, or Return, turns it into a field. `on_commit`
-## receives the text when the user presses Return or Tab or clicks away,
-## if it changed. Escape ends the edit and sends nothing.
+## receives the text when the user presses Return or Tab or clicks away, if
+## it changed. Escape discards the draft and sends nothing.
 EditableTextProps(ctx) := {
 	on_commit : HandlerOf(ctx, Str),
-	editing : [Editable, Locked] ?? Editable,
+	editing : Signal(ctx, EditingMode) ?? Engine.const(Editable),
+	style : TextStyle ?? Body,
 	color : Color ?? Label,
 	design : Design ?? Proportional,
+	overflow : TextOverflow ?? TruncateTail,
+	align : TextAlign ?? Natural,
 	width : Length ?? Fill,
+	squeeze : Squeeze ?? Standard,
 }
 
 editable_text : Signal(ctx, Str), EditableTextProps(ctx) -> Elem(ctx)
@@ -31,67 +38,95 @@ editable_text : Signal(ctx, Str), EditableTextProps(ctx) -> Elem(ctx)
 ```roc
 Ui.editable_text(
 	contact.signal().map(|c| c.name),
-	{ on_commit: Engine.handle_by(key, |id, typed| [cells.contacts.update(|table| table.update(id, |c| { ..c, name: typed }))]) },
+	{
+		on_commit: Engine.handle_by(
+			key,
+			|id, typed| [cells.contacts.update(|table| table.update(id, |c| { ..c, name: typed }))],
+		),
+	},
 )
 ```
 
-The field holds the draft while the user types, and the app hears one event with the finished text. The app is still the owner of the value: after a commit the field shows whatever the signal says, so an app that rejects the text simply does not write it.
+The field holds the draft locally while typing, and the app receives one `commit` event only when the user finishes an edit with changed text. After `commit`, the field renders whatever `Signal(ctx, Str)` supplies, so an app rejecting an invalid title simply leaves its state unchanged and the label reverts to the old text.
 
-Windows declares an editor per column (`TextEditor`, `NumberEditor`, `ChoiceEditor`, `DateEditor`, `ToggleEditor`, `CustomEditor`; roc-native-windows `platform/FluentDataGrid.roc:671-679`) with one `on_cell_commit` for the grid that carries the row, the column and the value as text. Here a cell is an element with its own typed handler, so the choice, date and toggle editors are the controls an app already places in a row, and only the text editor needs a new builder.
+Whereas `roc-native-windows/platform/FluentDataGrid.roc:632-700` (`roc-native-windows/docs/ui.adoc` "Editable data grids") declares typed column editors with one grid-wide `on_cell_commit`, macOS list cells are already arbitrary elements with typed handlers, so only the label-until-edited text cell needs a dedicated builder.
+
+## Wire encoding (`platform/ListWords.roc`)
+
+- `editing_mode_word : EditingMode -> Str`: `Editable` -> `"editable"`, `Locked` -> `"locked"`.
+- `parse_editing_mode : Str -> Try(EditingMode, [BadEditingMode(Str)])`.
 
 ## Host work
 
-A new element, `ui-editable-text`: an `NSTextField` drawn as a label (no bezel, no background) that is editable.
+Add element `ui-editable-text` using a borderless, backgroundless `NSTextField` subclass (`EditableLabel`) that draws like `Label` when idle and switches to `isEditable = true`, `isSelectable = true`, with `delegate` hooks while editing.
 
-- Inside a list AppKit begins the edit itself: a click on the text of an already selected row, after the double-click interval, makes the field first responder. The host also begins it on Return in a selected row whose first editable cell exists, with `editColumn(_:row:with:select:)`; Return then stops meaning `activate` for that row.
-- `control(_:textShouldEndEditing:)` and the end-editing notification send `commit` with the field's text when it differs from the `value` attribute, then set the field back to the attribute, as a checkbox goes back to the engine's state (`host/Views.swift:1054-1060`). The engine's answer arrives in the same turn.
-- Escape (`cancelOperation:`) restores the attribute's text and sends nothing.
-- Tab commits and moves to the next editable cell of the row, then to the first of the next row.
-- An attribute write to `value` while its field is being edited is held until the edit ends, so a turn caused by something else does not replace what the user is typing.
-- Outside a list the same element edits on a click and commits the same way.
+- Starting an edit:
+  - Inside `ListBox`, clicking an `EditableLabel` inside an already selected row (after AppKit's double-click interval) begins editing, provided `editing == "editable"` and the row is not a section header. Pressing Return in a selected row that contains at least one `Editable` `ui-editable-text` calls `table.editColumn(_:row:with:select:)` on the first editable cell, and Return stops firing `activate` on that row (double-click continues to fire `activate`).
+  - Outside a list, clicking an `Editable` `ui-editable-text` focuses and opens its field editor directly.
+- IME, Escape, Tab, and Commit rules:
+  - IME marked text: In `control(_:textView:doCommandBy:)`, if `textView.hasMarkedText()` is `true`, return `false` so CJK/dead-key composition handles Return, Escape, and Tab normally without committing or cancelling the cell.
+  - Escape (`cancelOperation:`): Marks the active session as cancelled, restores the `value` attribute (including any attribute write held during editing), ends editing, and dispatches **no** `commit` event.
+  - Return / Tab / focus loss (`control(_:textShouldEndEditing:)` / `controlTextDidEndEditing:`): If not cancelled and `field.stringValue != baselineValue`, dispatches `commit` on `ui-editable-text` with `field.stringValue` and restores `field.stringValue` to `value` (or held `value`) until the engine's turn updates it in the same `TurnQueue` pass. If `field.stringValue == baselineValue`, dispatches nothing. On Tab (`insertTab:` / `insertBacktab:`), commits first and advances focus to the next/previous `Editable` `ui-editable-text` in the row, or the first/last editable cell of the adjacent item row (skipping `Locked` cells and section headers).
+- Concurrent updates & row lifecycle races:
+  - Attribute write mid-edit: If `value` changes in an engine turn while that `EditableLabel` is actively editing, store it in `heldValue` instead of overwriting the user's draft; apply `heldValue` immediately when editing ends (or when Escape cancels).
+  - `editing` switches to `Locked` mid-edit: End the active session immediately (committing if `stringValue != baselineValue` and not cancelled) and set `isEditable = false`.
+  - Row scrolled out of window (`rowLeavesWindow`) or bulk reload (`> 64` changes): Commit any changed, uncancelled draft before dropping the view so typed text is not silently lost.
+  - Engine deletes the row (`engineRemovesRow`): The row no longer exists in the table; close/discard the field editor cleanly **without** dispatching `commit` (preventing ghost edits against a deleted key).
 
-Two limits follow from the row model. A row that scrolls far enough to leave the window while it is being edited is removed by the engine, and its field with it; the host commits the text before it forgets the row. A cell's draft lives in its view, so a reload of the rows (more than 64 changes in a batch, `host/Lists.swift:26`) ends an edit with a commit as well.
-
-The cost is one turn per committed edit. Everything runs on the main thread. No catalog change.
+One committed edit costs one turn. Everything runs on `@MainActor`. No `host/interfaces.json` changes.
 
 ## Modelling
 
-Quint. This issue extends `models/list_columns.qnt` with the open editor. The editor and the column order belong to one table and one delegate, so they are one machine and one model. The precedents are `roc-native-windows/models/data_grid.qnt` and the `editWhileReorderingTest` run of `roc-native-windows/models/grid_columns.qnt`.
+Quint. Extend `models/list_columns.qnt` with the active cell editor (sharing the table and delegate state machine). Precedent: `roc-native-windows/models/data_grid.qnt` and `editWhileReorderingTest` in `roc-native-windows/models/grid_columns.qnt`.
 
-- State added: `editor`, none or a row key, a column key and a draft; `value`, the engine's text per cell; `held`, an attribute write waiting for the edit to end.
-- Actions added: `beginEdit`, `typeDraft`, `commit`, `cancel`, `engineWritesValue` during an edit, `reorder` of a column during an edit, `engineMovesRow`, `engineRemovesRow`, `rowLeavesWindow` and `reload`.
-- Invariants added: `invEditorOnLiveCell`, the editor names a held row and a declared column; `invEditorFollowsKeys`, a column reorder or a row move leaves the editor on the same row key and column key; `invOneEnding`, every edit ends in exactly one `commit` or one cancel, and nothing is sent after a cancel; `invCommitOnlyIfChanged`; `invHeldWriteShown`, a write held during an edit is what the cell shows after a cancel.
-- Witness runs: `reorderColumnWhileEditingTest`, `rowScrollsOutWhileEditingTest` (the host commits before it forgets the row), `engineWritesDuringEditTest` and `escapeSendsNothingTest`.
+- State added: `editor` (`None` | `{ rowKey, colKey, draft, baseline }`), `cellValue` per `(rowKey, colKey)`, `heldWrite` (`None` | `Str`), `editingMode` (`Editable` | `Locked`).
+- Actions added: `beginEdit`, `typeDraft`, `commit`, `cancel`, `engineWritesValue`, `engineLocksCell`, `reorder`, `engineMovesRow`, `engineRemovesRow`, `rowLeavesWindow`, `reload`.
+- Invariants added:
+  - `invEditorOnLiveCell`: any active `editor` references a currently held row, a declared column, and an `Editable` cell.
+  - `invEditorFollowsKeys`: column reorder or row move preserves `editor.{rowKey, colKey}`.
+  - `invOneEnding`: every edit terminates in at most one `commit` (if changed and row still exists) or `cancel`, never both, and never `commit` after `cancel` or after `engineRemovesRow`.
+  - `invCommitOnlyIfChanged`: `commit` is emitted only when `draft != baseline`.
+  - `invHeldWriteShown`: a write held during an edit becomes the visible cell value upon cancel or commit completion.
+- Witness runs: `reorderColumnWhileEditingTest`, `rowScrollsOutWhileEditingTest` (commits before dropping), `rowDeletedWhileEditingTest` (discards with zero `commit`), `engineWritesDuringEditTest`, `escapeSendsNothingTest`.
 
-`host/tests/ListColumnsModelTests.swift` gains these actions and runs: it opens a field editor on a `ListBox` cell, moves its column, ends the edit both ways and compares the events. Replay only: every transition is on the main thread.
+Host replay test: `host/tests/ListColumnsModelTests.swift` adds field-editor replay actions, column reorder during edit, and all five witnesses on `ListBox` (`@MainActor`).
 
-roc-star. The Roc here is the app's handling of the committed text. `examples/todos/tests/star/correctness.roc` gains a target over `Todos.retitle`: the result is never empty or only spaces, it is unchanged by a second `retitle`, and a rejected title leaves the to-do as it was. `examples/todos/tests/star/perf.roc` gains `retitle`, linear in the length of the title and flat in the number of to-dos.
+roc-star.
+
+- `tests/star/collections/correctness.roc`: `editing-words` tests `EditingMode` round-trip and malformed input rejection.
+- `examples/todos/tests/star/correctness.roc`: `Todos.retitle` never produces empty or whitespace-only titles, is idempotent on valid titles, and leaves the todo unchanged when rejected.
+- `examples/todos/tests/star/perf.roc`: `retitle` over 16 to 4,096-byte titles (`max_growth: Linear` in title length, `Constant` in todo count).
 
 ## Tests
 
-`(edit LOC "text")` begins an edit, types and commits; `(edit LOC "text" :cancel)` types and presses Escape. `LOC` uses a new locator `(editable-text "Buy milk")`, which composes with `within`. The dump shows the element as `(editable-text "Buy milk")`, with `:editing true` while its editor is open. A spec in `tests/apps/builders` renames a row, expects the new text, then cancels a second edit and expects no change and no turn; a second spec edits a cell while its column is moved. To-Do's `rename` spec does the same on a task.
+Add locator `(editable-text TEXT)` (composing with `within`) and steps `(edit LOC TEXT)` (begins edit, types `TEXT`, presses Return) and `(edit LOC TEXT :cancel)` (types `TEXT`, presses Escape) in `cli/{Spec,SpecRun}.roc`, `scripts/src/{Spec,SpecRun}.roc`, and `host/driver/Spec.swift`. Dumps format `(editable-text "Buy milk")` with `:editing #t` only while the editor is open and `:locked #t` when `Locked`. `tests/apps/builders` covers renaming a row, cancelling with Escape (verifying zero turns), editing while moving a column, editing when a row is deleted, and an `editable_text` outside a list. To-Do's `rename` spec exercises renaming a task.
 
 ## Documentation
 
-- `docs/ui.adoc`, "Builders" and "Props" (reference): `editable_text`, with the contract that the field holds the draft and the app hears only the finished text, that Escape sends nothing, that an app refuses a text by not writing it, and that an edit is committed when its row leaves the window. "Events" gains `commit`.
-- `docs/lists.adoc` (how-to): a new section, "Let the user order and edit a list", which starts here with "Rename a row in place": the builder, `on_commit`, and refusing a title.
-- `docs/architecture-views.adoc`, "Lists" (explanation): how an edit begins in a row and why a write is held while the editor is open. "The vocabulary on the wire" (reference) gains the element.
-- `docs/specs.adoc` (reference): the step and the locator.
+- `docs/ui.adoc`, "Builders", "Props", and "Events" (reference): `EditingMode`, `EditableTextProps`, `editable_text`, `commit` event, Escape/IME/Tab semantics, held writes, scroll-out commit vs deletion discard. Add `EditingMode`, `EditableTextProps`, `editable_text` to `docs/search-config.tsv`.
+- `docs/lists.adoc` (how-to): start "Let the user order and edit a list" with "Rename a row in place".
+- `docs/architecture-views.adoc`, "Lists" and "The vocabulary on the wire" (explanation & reference): editor lifecycle, held-write buffering, `ui-editable-text`, `value`, `editing`, `commit`.
+- `docs/specs.adoc` (reference): `(editable-text ...)`, `(edit ...)`, `:editing #t`.
 - Release note: "`Ui.editable_text` is a label the user edits in place."
 
 ## Examples
 
-Home: To-Do (`examples/todos`). The user renames a task where it stands, with a click on a selected row or Return, as in Reminders. The rework of To-Do's rows belongs to "Draw a hand-ordered table in a windowed list", as "Polish todos into a to-do list a person would keep" plans. This issue adds one handler to the reworked row, the title's `on_commit`. If this issue lands first, it covers itself in `tests/apps/builders`, and the rework carries the handler into To-Do. A reader of the reworked row learns from its comments what `on_commit` receives and how `Todos.retitle` refuses an empty title. `README.md` gains nothing.
+Home: To-Do (`examples/todos`). The row rework lives in `08-ordered-list.md`; whichever of `07` and `08` lands second adds `on_commit` on the reworked row using `Todos.retitle` (with `tests/apps/builders` holding the standalone tests if `07` lands first). Comments explain `on_commit` and empty-title rejection.
 
-`tests/apps/builders` gets an editable cell in a list with columns and one outside a list.
+## Decisions
 
-## Open questions
+- Return opens an inline edit on a row with an `editable_text` cell while double-click sends `activate`: Matching Finder, Return initiates rename when the selected row holds an `Editable` `ui-editable-text` cell, while double-clicking still dispatches `on_activate`.
 
-Should Return begin an edit or activate the row when a row has both? Finder renames on Return and opens on Command-O or a double-click. I recommend the same: Return edits when the row has an editable cell, and a double-click still sends `activate`.
+## Acceptance Criteria
+
+- [ ] `platform/Ui.roc` defines `EditingMode`, `EditableTextProps(ctx)`, and `editable_text`; `platform/ListWords.roc` encodes/decodes `EditingMode`.
+- [ ] `host/window/Views.swift` and `host/elements/Lists.swift` implement `ui-editable-text` (`EditableLabel`), respect IME `hasMarkedText()`, cancel on Escape without `commit`, commit changed drafts on Return/Tab/focus-loss/scroll-out/reload, discard without `commit` on `engineRemovesRow`, and buffer mid-edit `value` writes.
+- [ ] `models/list_columns.qnt` passes `quint test` and `quint run --mbt` (all editor invariants and 5 witnesses), and `host/tests/ListColumnsModelTests.swift` passes plain, ASan, and TSan runs.
+- [ ] `tests/star/collections/correctness.roc`, `examples/todos/tests/star/{correctness,perf}.roc`, `cli/Spec*.roc` + `scripts/src/Spec*.roc`, `tests/apps/builders` specs, and To-Do's `rename` spec pass.
+- [ ] `docs/ui.adoc`, `docs/lists.adoc`, `docs/architecture-views.adoc`, `docs/specs.adoc`, `docs/search-config.tsv`, release notes, `blueprint run docs`, and `blueprint run check` pass.
 
 ## References
 
-- roc-native-windows `platform/FluentDataGrid.roc:632-700`, `docs/ui.adoc` "Editable data grids".
-- https://developer.apple.com/documentation/appkit/nstableview/editcolumn(_:row:with:select:)
-- https://developer.apple.com/documentation/appkit/nstextfield
-- https://developer.apple.com/documentation/appkit/nscontroltexteditingdelegate
+- `roc-native-windows/platform/FluentDataGrid.roc:632-700`, `roc-native-windows/docs/ui.adoc` "Editable data grids", `roc-native-windows/models/data_grid.qnt` (Windows precedent).
+- `host/window/Views.swift`, `host/elements/Lists.swift`.
+- `https://developer.apple.com/documentation/appkit/nstableview/editcolumn(_:row:with:select:)`, `https://developer.apple.com/documentation/appkit/nstextfield`, `https://developer.apple.com/documentation/appkit/nscontroltexteditingdelegate`.

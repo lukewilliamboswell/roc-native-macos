@@ -5,45 +5,62 @@ kind: feature
 size: M
 depends_on: [Check host state machines with Quint models in the gate, Unit-test the Swift host in the check gate, Check pure Roc with roc-star correctness and performance suites]
 needs_roc_signals_release: no
-touches: [host/Focus.swift (new), host/App.swift, host/Host.swift, host/Views.swift, host/Lists.swift, host/Files.swift, host/Spec.swift, host/Script.swift, models/key_focus.qnt (new), cli/Spec.roc, scripts/src/Spec.roc, tests/star/spec, tests/apps/builders, docs/specs.adoc, docs/architecture-views.adoc, docs/conventions.adoc, docs/examples.adoc, docs/accessibility.adoc, docs/contributing.adoc, examples/todos, examples/starter, host/tests/KeyFocusModelTests.swift (new), cli/Bundle.roc]
+touches: [host/core/KeyFocus.swift (new), host/window/Focus.swift (new), host/app/App.swift, host/app/Host.swift, host/window/WindowHost.swift, host/window/Views.swift, host/elements/Lists.swift, host/effects/Files.swift, host/driver/Spec.swift, host/driver/Script.swift, models/key_focus.qnt (new), cli/Spec.roc, scripts/src/Spec.roc, tests/star/spec, tests/apps/builders, docs/specs.adoc, docs/architecture-views.adoc, docs/conventions.adoc, docs/examples.adoc, docs/accessibility.adoc, docs/releasing.adoc, examples/todos, examples/starter, host/tests/KeyFocusModelTests.swift (new), cli/Bundle.roc]
 ---
 
-This fixes defects in today's host, read from code and not yet seen on a Mac. A keyboard user can Tab through an app's controls in the order they are laid out, however the tree has changed since launch, and focus stays somewhere useful when the focused control is removed. Today the host does nothing about either. No file in `host/` sets `autorecalculatesKeyViewLoop`, calls `recalculateKeyViewLoop()` or sets `initialFirstResponder` or `nextKeyView`, while every turn adds and removes views (`host/Views.swift:991-1041`, `host/Lists.swift:257-281`). Removing a subtree drops its views with no thought for the first responder (`host/Host.swift:507-521`). And no spec can see focus: a driven run never takes it (`host/App.swift:43-46`), and `press` delivers a key as if nothing had it (`host/Script.swift:43-44`).
+This fixes defects in today's host, read from code and not yet seen on a Mac. A keyboard user can Tab through an app's controls in layout order regardless of how the tree changed since launch, and focus moves to the next control when the focused one is removed, hidden, or disabled. Today the host does neither. No file in `host/` sets `autorecalculatesKeyViewLoop`, calls `recalculateKeyViewLoop()`, or sets `initialFirstResponder` or `nextKeyView`, while every turn adds and removes views (`host/window/Views.swift`, `host/elements/Lists.swift`). Removing a subtree drops its views with no thought for the first responder (`Host.forget` in `host/app/Host.swift`). And no spec can see focus: a driven run never takes it (`host/app/App.swift`), and `press` delivers a key as if nothing had it (`host/driver/Script.swift`).
 
 ## What is wrong
 
-- AppKit builds a window's key view loop once, when the window first needs one, from the views it then holds. Apple's documentation says a window recalculates it for added views only when `autorecalculatesKeyViewLoop` is true or the app calls `recalculateKeyViewLoop()`. The host does neither, so a control mounted later (a page of `Ui.tabs`, a row, anything under `Engine.when`) may be skipped by Tab or visited out of order.
-- When the focused control is removed, as the Remove button of a to-do row is by its own press (`examples/todos/src/main.roc:172`), AppKit leaves the window as first responder. The next Tab starts again from the top of the window.
-- The engine's `Focus` request reaches the host as `REF` op 1, 3 or 5, and the host calls `window.makeFirstResponder(view)` with the node's view (`host/Host.swift:380-387`). For a text area that view is the scroll view around the text (`host/Views.swift:221-232`), and for a list the scroll view around the table (`host/Lists.swift:84`), neither of which takes focus. Op 2, blur, is read and dropped.
-- The open and save panels are sheets on the window (`host/Files.swift:387`, `428`). A turn can remove the control that had focus while one is up, and the host notes no fallback for that case either.
+- AppKit builds a window's key view loop once, when the window first needs one, from the views it then holds. A window recalculates it for added views only when `autorecalculatesKeyViewLoop` is true or the app calls `recalculateKeyViewLoop()`. The host does neither, so a control mounted later (a page of `Ui.tabs`, a row, anything under `Engine.when`, or a pane of `Ui.split`) may be skipped by Tab or visited out of order.
+- When the focused control is removed, hidden, or inside a collapsed split pane or scrolled-out table row (such as the Remove button of a to-do row pressed by Space in `examples/todos`), AppKit leaves the window as first responder. The next Tab restarts from the top of the window.
+- The engine's `Focus` request reaches the host as `REF` op 1, 3 or 5, and the host calls `window.makeFirstResponder(view)` with the node's view (`host/app/Host.swift`). For a text area that view is the `NSScrollView` around the `NSTextView`, and for a list the `NSScrollView` around the `NSTableView`, neither of which takes focus. Op 2 (blur) is read and dropped.
+- The open and save panels are sheets on a `WindowHost` (`host/effects/Files.swift`). A turn can remove or disable the opener while a sheet is up, and the host notes no fallback for that case either.
 
 ## Proposed API
 
-No Roc API. Three forms in the spec grammar, and one changed step:
+Three forms in the spec grammar (`cli/Spec.roc`, copied byte-identically to `scripts/src/Spec.roc`), and one changed step:
 
 ```scheme
-(focus (text-field))                  ; make it first responder
-(expect-focused (text-field))         ; the first responder is this control
+(focus (text-field "New to-do"))       ; make it first responder
+(expect-focused (text-field "New to-do"))
 (expect-tab-order                     ; the controls Tab visits, in order
-  (text-field) (button "Add") (checkbox "Buy milk") (button "Remove"))
+  (text-field "New to-do") (button "Add") (checkbox "Buy milk") (button "Remove"))
 (press "ArrowRight")                  ; now delivered to the focused control
 ```
 
-`focus` calls `window.makeFirstResponder`, which works in a window that is not key, so a driven run still never takes the user's keyboard. `press` then targets the focused node, and sets `inText` when it is a text view, where today it always passes no target (`host/Script.swift:43`).
+```roc
+## Spec steps and expectations added to `cli/Spec.roc`.
+Step : [
+	# … existing steps …
+	Focus(Locator),
+]
 
-`expect-tab-order` reports the loop itself: the host walks `nextKeyView` from the content view and lists the nodes whose view accepts first responder and is enabled and shown. It does not use `nextValidKeyView`, because that depends on the user's Keyboard navigation setting (`NSApplication.isFullKeyboardAccessEnabled`), and a spec must read the same on every Mac. The order is the one a user with the setting on gets; with it off, AppKit visits the text fields and lists among them. If a control's `acceptsFirstResponder` turns out to follow the setting too, the host lists by the control's class instead.
+Expectation : [
+	# … existing expectations …
+	ExpectFocused(Locator),
+	ExpectTabOrder(List(Locator)),
+]
+
+parse_focus_step : List(Sx), Pos -> Try(Step, Spec.Problem)
+parse_tab_order : List(Sx), Pos -> Try(Expectation, Spec.Problem)
+```
+
+`focus` calls `window.makeFirstResponder`, which works in a window that is not key, so a driven run still never takes the user's real keyboard. `press` then targets the focused node, and sets `inText` when it is an `NSTextView` (including a field editor), where today it always passes no target (`host/driver/Script.swift`).
+
+`expect-tab-order` reports the loop itself: the host starts `nextKeyView` traversal at `window.initialFirstResponder ?? window.contentView?.nextKeyView` (falling back to the first focusable control in depth-first view order if neither is set, so `NSSplitViewController` and `recalculateKeyViewLoop()` loops that do not keep `contentView` in the ring are never missed), tracks visited `ObjectIdentifier`s in a `Set` to terminate on cycles, and lists the mounted, visible, enabled control views (`NSTextField` editable, `NSTextView` editable, `NSTableView`, `NSButton`, `NSSlider`, `NSPopUpButton`, `NSSegmentedControl`, etc.) in traversal order. It does not call `nextValidKeyView`, because AppKit filters `nextValidKeyView` by the user's macOS Keyboard navigation setting (`NSApplication.isFullKeyboardAccessEnabled`), and a spec must produce the same result on every Mac. When `focus` moves to a control inside a `ScrollBox`, `ListBox`, or `NSSplitView`, the host calls `scrollToVisible(_:)` so the focused view is in sight.
 
 ## Host work
 
-A new `host/Focus.swift` holds the one rule for where focus is, so the rest of the host asks it and never calls `makeFirstResponder` itself. The rule is a type, `KeyFocus`, whose methods carry the names of the model's actions below. It reaches the window through a small protocol, so a test can construct it and step it on one thread with no window.
+The pure focus state machine lives in `host/core/KeyFocus.swift` (Foundation-only, no AppKit imports, checked by `Build.core_import_check`) behind a small `FocusWindow` protocol so `KeyFocusModelTests` can step it deterministically without an `NSWindow`. AppKit integration lives in `host/window/Focus.swift` on `WindowHost`, and the rest of the host calls `WindowHost.focus` rather than calling `makeFirstResponder` directly:
 
-- `window.autorecalculatesKeyViewLoop = true` when the window is made (`host/App.swift:23-27`), and `recalculateKeyViewLoop()` at the end of `sync()` (`host/Views.swift:883`) when the batch changed structure, so removals and moves are covered too. The loop AppKit computes follows the geometric order of the views, which for a stack layout is reading order.
-- Before a batch removes the view that is first responder, or a view containing it, `forget` (`host/Host.swift:507`) notes the next key view outside the removed subtree. After the batch's `sync()`, `apply` makes it first responder; with none, the window.
-- The same rule covers a sheet. When a panel ends and the view that had focus is gone, focus goes to the noted fallback.
-- A node resolves to the view that takes focus: the `NSTextView` of a text area, the `NSTableView` of a list, the control otherwise. `REF` focus uses it, and op 2 calls `makeFirstResponder(nil)`.
-- A list row's controls join the loop when the table makes the row's views, which is AppKit's own behaviour for a view-based table. The audit checks it.
+- `window.autorecalculatesKeyViewLoop = true` when a `WindowHost` creates its `NSWindow` (`host/app/App.swift` / `host/window/WindowHost.swift`), and `window.recalculateKeyViewLoop()` runs at the end of `WindowHost.sync()` when structure, visibility, or `enabled` state changed (`loopDirty = true`).
+- Before a batch removes a subtree (`forget`), hides/collapses a view (e.g. `Ui.split` collapse or `ListBox` recycling a focused row view), or disables the current first responder, `KeyFocus` records the next focusable key view outside the affected subtree as `fallback` (or the next visible row / control after a list when a row goes). After `sync()` updates `loop`, if the previous responder is no longer mounted, visible, or `canBecomeKeyView`, `KeyFocus` makes `fallback` first responder (or `window` if none remains).
+- The same rule covers sheets and open/save panels on `WindowHost`: `beginSheet` records the opener; `endSheet` restores the opener if still mounted, visible, and enabled, else `fallback` (never pulling focus away while a sheet is still presented).
+- A node resolves to the view that actually takes focus: the `NSTextView` of `ui-text-area`, the `NSTableView` of `ui-list`, the control otherwise (excluding `NSScrollView` wrappers and `NSStackView` containers). `REF` op 1/5 focuses that view; op 2 calls `makeFirstResponder(nil)`.
+- A list row's controls join the loop when `ListBox` realizes the row's views (`host/elements/Lists.swift`), checked on a real Mac in the VoiceOver audit.
 
-Everything runs on the main thread, in or after `apply`. The host never moves focus for any other reason: an engine update to a control's value leaves the first responder alone, as it does today (`host/Views.swift:437-438` writes a field only when the text differs).
+Everything runs synchronously on `@MainActor`, in or after `apply`. The host never steals focus on its own: an engine update to a control's value leaves the first responder alone.
 
 No new catalog symbols are expected; the calls are Objective-C messages on classes already linked. The build's audit confirms it.
 
@@ -77,15 +94,16 @@ A spec sets focus without taking the real keyboard: the driven window is never k
 - To-Do (`examples/todos`): focus a row's Remove button, press Space, and expect focus on the next row's first control; remove the last row and expect focus on the control after the list.
 - Music (`examples/starter`): record `expect-tab-order`, switch the panel from Queue to EQ, and expect the EQ's sliders in the order.
 - `tests/apps/builders`: a text area and a list row each take `focus` and pass `expect-focused`.
-- The file panel is not opened in a spec (`host/Files.swift:380-383`), so focus after a sheet is covered by the host test, and by hand in the release walkthrough.
-- `cli/Spec.roc` parses and lowers the three forms, with `expect`s, and is copied to `scripts/src/Spec.roc`.
+- The file panel is not opened in a spec (`host/effects/Files.swift`), so focus after a sheet is covered by the host test, and by hand in the release walkthrough.
+- `cli/Spec.roc` parses and lowers the three forms (`parse_focus_step`, `parse_tab_order`), with `##`-documented `expect`s (including negative `expect`s for `(expect-tab-order)` with zero locators), and is copied byte-identically to `scripts/src/Spec.roc`.
+- `tests/apps/builders` verifies `focus` inside `Ui.scroll`, `Ui.split`, and `ListBox` rows, `expect-focused`, disabled/hidden responder fallback, and `expect-tab-order` (including after `recalculateKeyViewLoop()` and inside `Ui.split` / `NSSplitViewController` where `contentView` is not in the key view ring).
 
 ## Documentation
 
 - `docs/specs.adoc`, reference. "Steps": `focus`, and `press` now going to the focused control. "Expectations": `expect-focused` and `expect-tab-order`, with the note that the order is the one Keyboard navigation gives.
 - `docs/architecture-views.adoc`, explanation. "Keys" gains the key view loop, the fallback when a focused view goes, and `REF` ops 1, 2, 3 and 5, with a Mermaid state diagram of where focus is: on a view, on the window, or held for a sheet, and the transitions `forget`, `sync` and `endSheet` between them.
 - `docs/accessibility.adoc`, how-to: "Make every action work from the keyboard" gains the walkthrough of To-Do without the pointer (add a to-do, complete it, remove it, carry on down the list), each step one the `keyboard` spec performs.
-- `docs/contributing.adoc`, how-to: "Accessibility by hand" gains three steps: Tab through each app with Keyboard navigation on; remove a focused row; cancel a file panel. `docs/conventions.adoc`, reference: rules 3 and 4 of "What a builder must meet" name `expect-tab-order` and `expect-focused` as their checks.
+- `docs/releasing.adoc`, "Checks by hand" > `[#accessibility-by-hand]`: add three steps: Tab through each app with Keyboard navigation on; remove a focused row; cancel a file panel. `docs/conventions.adoc`, reference: rules 3 and 4 of "What a builder must meet" name `expect-tab-order` and `expect-focused` as their checks, and "The models" table adds `models/key_focus.qnt`.
 - `docs/examples.adoc`: To-Do's row lists its keys.
 - An author is told that Tab order is layout order and cannot be set, and that focus moves to the next control when the focused one is removed.
 - Release notes: "Tab order follows the layout after the tree changes, and focus moves to the next control when the focused one is removed. Specs gain `focus`, `expect-focused` and `expect-tab-order`, and `press` goes to the focused control."
@@ -99,10 +117,19 @@ Two apps show this, and no new one is needed.
 
 The walkthrough of To-Do from the keyboard is in the manual (`docs/accessibility.adoc`), and neither README gains a section.
 
-## Open questions
+## Decisions
 
-- Where should focus go when the focused control is removed: the next key view, or the previous one? I recommend the next, which for a removed row is the row that takes its place.
-- Should a spec be able to press Tab itself? I recommend not yet. A real Tab follows the user's Keyboard navigation setting, which the host can only override through an undocumented default (`AppleKeyboardUIMode`).
+- **Advance focus to the next key view when the focused control goes**: When a row or button is removed (or disabled/hidden), moving focus forward to the next key view lands naturally on the replacement row's first control rather than jumping backward or resetting to the window.
+- **Anchor `expect-tab-order` at `initialFirstResponder ?? contentView?.nextKeyView`**: `recalculateKeyViewLoop()` and `NSSplitViewController` connect focusable controls into a ring without necessarily linking `window.contentView` into it, so starting at `window.initialFirstResponder ?? window.contentView?.nextKeyView` (with a depth-first first-focusable fallback) captures the full loop reliably.
+- **Defer raw Tab keystroke simulation in specs**: A real Tab event reads macOS's `AppleKeyboardUIMode` user default; `focus` + `expect-tab-order` verify the window's key view loop deterministically across every Mac.
+
+## Acceptance Criteria
+
+- [ ] `host/core/KeyFocus.swift` (Foundation-only, passing `Build.core_import_check`) and `host/window/Focus.swift` enable `autorecalculatesKeyViewLoop`, call `recalculateKeyViewLoop()` on structural/visibility/`enabled` changes, resolve focusable inner views (`NSTextView`, `NSTableView`), scroll focused views inside `ScrollBox`/`ListBox`/`NSSplitView` into sight, and restore `fallback` or `sheet` opener when a focused subtree is removed, disabled, hidden, or scrolled out.
+- [ ] `cli/Spec.roc` (copied byte-identically to `scripts/src/Spec.roc`) and `host/driver/{Spec,Script}.swift` support `focus`, `expect-focused`, and `expect-tab-order` (starting traversal at `window.initialFirstResponder ?? window.contentView?.nextKeyView` with depth-first first-focusable fallback, cycle-safe, independent of `isFullKeyboardAccessEnabled`) and route `press` to the focused control.
+- [ ] `models/key_focus.qnt` passes `quint test` and `quint run --mbt` (all six invariants and six witnesses), and `host/tests/KeyFocusModelTests.swift` replays generated traces and a 60-view walk cleanly in plain, ASan, and TSan runs.
+- [ ] `tests/star/spec/correctness.roc` (`focus-forms`) and `tests/star/spec/perf.roc` (`Linear` up to 1,024 controls) pass via `macos.roc star`.
+- [ ] `examples/todos`, `examples/starter` (with `cli/Bundle.roc` regenerated), `tests/apps/builders`, `docs/{specs,architecture-views,conventions,examples,accessibility,releasing}.adoc`, and `blueprint run check` pass.
 
 ## References
 

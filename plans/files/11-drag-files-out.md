@@ -3,16 +3,16 @@ title: Drag a file out of the app
 area: files
 kind: feature
 size: M
-depends_on: ["Take roc-signals engine 0.10.0 and own the platform's services", "Put the file picker, drop zone and Save behind Grants.files", "Hold files by descriptor and raise the handle cap to 4096", "Add accepted file types and a selection mode to `Ui.file_button`", "Check host state machines with Quint models in the gate", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate"]
+depends_on: ["Take roc-signals engine 0.10.0 and own the platform's services", "Put the file picker, drop zone and Save behind Grants.files", "Hold files by descriptor and raise the handle cap to 4096", "Add accepted file types and a selection mode to `Ui.file_button`", "Give each element kind one file for its view, attributes and events", "Check host state machines with Quint models in the gate", "Validate logs of real host runs against the Quint models", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate"]
 needs_roc_signals_release: no
-touches: [platform/Ui.roc, platform/Files.roc, host/Files.swift, host/DragOut.swift, host/Views.swift, host/Effects.swift, host/Spec.swift, host/Dump.swift, host/interfaces.json, cli/Spec.roc, scripts/src/Spec.roc, models/file_drag_out.qnt, host/tests/FileDragOutModelTests.swift, models/README.md, tests/star/files, docs/ui.adoc, docs/specs.adoc, docs/architecture-services.adoc, examples/contacts, tests/apps/files, docs/files.adoc]
+touches: [platform/Ui.roc, platform/Files.roc, platform/FileInternal.roc, host/elements/DragSourceKind.swift, host/effects/DragOut.swift, host/effects/Files.swift, host/effects/FileService.swift, host/effects/Effects.swift, host/core/Requests.swift, host/window/WindowHost.swift, host/driver/Spec.swift, host/driver/Dump.swift, host/interfaces.json, host/PROVENANCE.md, cli/Spec.roc, scripts/src/Spec.roc, models/file_drag_out.qnt, host/tests/FileDragOutModelTests.swift, tests/star/files/, examples/contacts, tests/apps/files, docs/ui.adoc, docs/services.adoc, docs/files.adoc, docs/specs.adoc, docs/architecture-services.adoc, docs/conventions.adoc, docs/wire-numbers.adoc, docs/search-config.tsv]
 ---
 
-A user can drag a file the app holds, or one it has just made, onto the desktop, into a Finder window or into a Mail message. Today files only come in: the one dragging code in the host is a destination (`DropZoneView`, `host/Files.swift:438-476`), and the only way out is a save panel (`host/Files.swift:372-392`). Windows has no drag out either.
+A user can drag a file the app holds, or one it has just built, onto the desktop, into Finder, or into a Mail message. Today files only enter the app through `DropZoneKind` (`host/elements/DropZoneKind.swift`), and the only way out is a save panel. Windows has no drag-out counterpart.
 
 ## Proposed API
 
-Added to `Ui`:
+Added to `platform/Ui.roc`:
 
 ```roc
 	## A region the user can drag files out of.
@@ -20,7 +20,7 @@ Added to `Ui`:
 		## Runs when a drag starts here. Offer the files in this turn
 		## with `Files.drag_out`; with no offer the drag does not start.
 		on_drag : HandlerOf(ctx, {}),
-		padding : Padding ?? All(0),
+		padding : Insets ?? Zero,
 		width : Length ?? Auto,
 		height : Length ?? Auto,
 	}
@@ -28,15 +28,16 @@ Added to `Ui`:
 	drag_source : DragSourceProps(ctx), List(Elem(ctx)) -> Elem(ctx)
 ```
 
-Added to `Files`:
+Added to `platform/Files.roc` (backed by `platform/FileInternal.roc`):
 
 ```roc
 	## The files were dropped somewhere, or the user let go over nothing.
 	DragResult : [Dropped, Canceled]
 
-	## `NoDragStarting` means the request did not come from the turn of
-	## a drag source's `on_drag`. `TooManyFiles` is more than 256.
-	DragError : [NotGranted, NoDragStarting, TooManyFiles, Unavailable, Refused]
+	## `NoFiles` means the list was empty. `NoDragStarting` means the
+	## request did not come from the turn of a drag source's `on_drag`.
+	## `TooManyFiles` is more than 256.
+	DragError : [NotGranted, NoFiles, NoDragStarting, TooManyFiles, Unavailable, Refused]
 
 	## Carry these files in the drag that is starting. The receiver gets
 	## copies; the app's files are not moved. Requires `Grants.files`.
@@ -44,7 +45,12 @@ Added to `Files`:
 ```
 
 ```roc
-Ui.drag_source({ on_drag: Engine.handle_by(cells.exported.signal(), |file, _| [cells.dragging.set(Dragging(file))]) }, [icon, name])
+Ui.drag_source(
+	{
+		on_drag: Engine.handle_by(cells.exported.signal(), |file, _| [cells.dragging.set(Dragging(file))]),
+	},
+	[icon, name],
+)
 
 Engine.watch_changes(
 	cells.dragging.signal(),
@@ -56,73 +62,79 @@ Engine.watch_changes(
 )
 ```
 
-The files are named in a request because an element's attributes are text and cannot carry a handle. The handler writes a cell and the site asks, and both happen in the turn the drag starts: a turn's requests reach the host in that turn's batch (`docs/architecture.adoc:858-860`), so the host has the files before it must begin the drag.
+`Files.drag_out` refuses an empty list (`NoFiles`) or `> 256` files (`TooManyFiles`) in Roc before sending. The handler updates state and the reactive site issues `drag_out` in that same turn's batch (`docs/architecture.adoc`, "Effects and threads"), so the host receives the file handles before initiating the AppKit drag session.
 
 ## Host work
 
-The element is `ui-drag-source`, a container view. Its children keep their own clicks. A mouse-down on the rest of it is remembered, and when the pointer has moved 4 points from there the view sends a plain `dragstart` event on the main thread and marks a drag as starting for the length of that turn.
+`DragSourceKind` (`host/elements/DragSourceKind.swift`) registers `ui-drag-source` as a container `ElementKind`:
 
-`drag_out` is a new service kind whose handles are the files. It is performed when the turn's batch is applied:
+1. Interactive child controls retain their own mouse tracking. On mouse-down elsewhere in the view, record the `NSEvent` and start point; once the pointer moves 4 points, send `dragstart` synchronously on `@MainActor` and mark `dragStarting = (nodeID, mouseDownEvent)` for the duration of that turn. Clear `dragStarting` as soon as the turn's batch finishes, so a later turn cannot call `drag_out`.
+2. `drag_out` uses `SERVICE_FX` `202` (recorded in `docs/wire-numbers.adoc`) with `Authority.grant(.files, denied: .answer([253]))` (`NotGranted` byte `253`) in `ServiceTable`. Request: `nhandles` (`1..256` file handle tokens in the header) and body `count:u32` (matching `nhandles`). Answer (`terminal = 1`): outcome tag `29` with `u8` result (`1` = `Dropped`, `2` = `Canceled`), or error tag `30` with `u8` reason code (`1` = `NoFiles`, `2` = `NoDragStarting`, `3` = `TooManyFiles`, `4` = `Unavailable`, `5` = `Refused`, plus envelope tag `253` `NotGranted`).
+3. When `DragOut` (`host/effects/DragOut.swift`) runs during the turn's batch:
+   - If `dragStarting` is unset (or a drag session is already active on that `WindowHost`), answer `NoDragStarting` one task later via `Requests`.
+   - Build one `NSDraggingItem` per file (`<= 256`):
+     - A whole user file (`start == 0 && len == entry.size`, non-temp, non-asset) whose `fcntl(fd, F_GETPATH)` succeeds is written as a file `NSURL` item (Finder copies it, Mail attaches it).
+     - A byte range, worker `TempFile`, promised copy, or packaged asset uses an `NSFilePromiseProvider` whose UTType is resolved via `UTTypeReference` (`typeWithFilenameExtension:`). When a receiver accepts the drop, the provider's delegate writes the bytes on a bounded host `OperationQueue` (`maxConcurrentOperationCount = 4`) using `Files.chunks` (`pread` + stamp check) into a new exclusive file (`O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC`) at the destination, cleaning up any partial file on error.
+   - Use the source view's rendered bitmap as the drag image and call `beginDraggingSession(with: items, event: mouseDownEvent, source: view)` offering `.copy` only.
+4. `NSDraggingSession` retains copies of the `FileEntry` values so Roc can release its handles mid-drag without invalidating promises.
+5. `draggingSession(_:endedAt:operation:)` delivers `Dropped` (when `operation != []`) or `Canceled` on `@MainActor` via `Requests`. In-flight promise writes finish on the operation queue; errors after session end log under `Settings.current.trace` (`ROC_TRACE`). Removing the source node during an active drag drops the session answer cleanly; `CANCEL` before `beginDraggingSession` aborts starting the session, while `CANCEL` during an active AppKit session drops the pending answer without crashing.
 
-- With no drag starting it answers `NoDragStarting`.
-- Otherwise the host builds one `NSDraggingItem` per file and calls `beginDraggingSession(with:event:source:)` on the source view with the remembered mouse-down event, as AppKit requires. The view is the `NSDraggingSource` and offers copying only.
-- A whole file that has a place on disk is written to the pasteboard as its file URL, taken with `fcntl(F_GETPATH)`. Finder copies it and Mail attaches it.
-- A range of a file, and a file with no lasting place (a job's output, a fetched or promised file), is offered as an `NSFilePromiseProvider`. When the receiver names a destination, the provider's delegate writes the bytes there with `Files.chunks` on an operation queue of the host's and reports the result. The promised type is the identifier `UTType` gives for the file's extension, through the class the file button's types already link.
-- The drag's image is the source view's own picture.
-
-The session holds its own copies of the entries, so the app may drop its handles while the drag is under way. `draggingSession(_:endedAt:operation:)` answers `Dropped` or `Canceled` on the main thread. A promise still being written when the session ends finishes on its own; a failure there is logged under `ROC_TRACE`, since the answer has already gone. If the source's node is removed during a drag, the session continues and its answer is dropped by the engine.
-
-`host/interfaces.json` gains the classes `NSDraggingItem` and `NSFilePromiseProvider` in AppKit.
-
-The security work should confirm what a sandboxed app needs to give another app a file URL by drag. A promise needs nothing: the receiving process chooses the destination.
+`host/interfaces.json` and `host/PROVENANCE.md` add `NSDraggingItem` and `NSFilePromiseProvider` in `AppKit` with Apple documentation provenance. `security/06-app-sandbox.md` confirms whether AppKit's drag-and-drop server extends sandbox read access for dragged file URLs; promises always write to the receiver's chosen destination without extra entitlements.
 
 ## Modelling
 
-Quint. This issue adds `models/file_drag_out.qnt`.
+Quint. Adds `models/file_drag_out.qnt`:
 
-- State: `mouse` (`Up`, `Down` or `Moved`), `starting` (the turn in which a drag may begin), `session` (none, or the entries it carries), `asks` and their answers, `promiseWrites` in flight, and the page's handles for those entries.
-- Actions: `mouseDown`, `passThreshold` (sends `dragstart`), `turnOffers`, `turnOffersNothing`, `lateAsk`, `sessionBegin`, `promiseWriteStart`, `promiseWritePosted`, `promiseWriteFinish`, `promiseWriteFail`, `sessionEnd`, `rocRelease`, `sourceRemoved`, and `envEditInPlace` on a file being dragged.
-- Invariants: `invAtMostOneSession`; `invSessionOnlyFromDragTurn` (a session begins only in the turn its `dragstart` was handled); `invOneAnswerPerAsk`; `invEntriesOutliveHandles` (a session's entries stay readable after `rocRelease`); `invPromiseSnapshotOrFail` (a promised file holds the bytes its entry was stamped with, or the write fails and leaves no file).
-- Witness runs to keep: `dragWholeFileTest`, `dragPromisedRangeTest`, `lateAskRefusedTest`, `releaseDuringDragTest`, `sourceRemovedDuringDragTest`, and for `promiseWritePosted` the pair `editedDuringPromiseFailsTest` (with `envEditInPlace` written out) and `editFoundAtPromiseWriteTest` (the finding alone), which end in one state.
-- `host/tests/FileDragOutModelTests.swift` replays the model's traces, restates the witness runs as cases of the same names and runs a seeded walk, with a stand-in for the dragging session.
+- State: `mouse` (`Up | Down | Moved`), `starting`, `session`, `asks`, `promiseWrites`, and `pageHandles`.
+- Actions: `mouseDown`, `passThreshold`, `turnOffers`, `turnOffersNothing`, `lateAsk`, `sessionBegin`, `promiseWriteStart`, `promiseWritePosted(write, found)`, `promiseWriteFinish`, `promiseWriteFail`, `sessionEnd`, `rocRelease`, `sourceRemoved`, and `envEditInPlace`.
+- Invariants: `invAtMostOneSession`, `invSessionOnlyFromDragTurn`, `invOneAnswerPerAsk`, `invEntriesOutliveHandles`, `invPromiseSnapshotOrFail` (promised output matches stamped bytes or fails cleanly with no file left).
+- Witnesses: `dragWholeFileTest`, `dragPromisedRangeTest`, `lateAskRefusedTest`, `releaseDuringDragTest`, `sourceRemovedDuringDragTest`, plus `editedDuringPromiseFailsTest` / `editFoundAtPromiseWriteTest`.
+- `host/tests/FileDragOutModelTests.swift` replays generated traces and witnesses against `DragOut` with a dragging-session stand-in.
 
-The model is validated from captures, because a promise is written on the host's operation queue. The mouse actions, `turnOffers`, `turnOffersNothing`, `lateAsk`, `sessionBegin`, `sessionEnd`, `rocRelease` and `sourceRemoved` are recorded on the main thread. The provider's delegate records `promiseWriteStart` on the operation queue when it is called, and `promiseWritePosted(write, found)` when the write has ended and before it hops; the main thread records `promiseWriteFinish` or `promiseWriteFail` when the hop runs. The operation queue may wait for the recorder, so nothing is handed off through a ring. No capture holds `envEditInPlace`. `promiseWritePosted` is the action that looks, and it records `Written`, `StampDiffers`, `Gone` or `Failed`; the model's action takes the finding as a parameter and brings the dragged file into agreement with it first. Roc is told nothing of a promise's write, since the ask has answered by then, so the finding is the only record of it. A whole file dragged as a URL is read by the receiver, and the host never looks. The model takes the bound of 256 files as a constant and defines `restore` and `matches`. Captures come from the drag specs of Contacts (`examples/contacts`) and of `tests/apps/files`.
+Capture validation: `@MainActor` records mouse actions, `turnOffers`, `turnOffersNothing`, `lateAsk`, `sessionBegin`, `sessionEnd`, `rocRelease`, `sourceRemoved`, `promiseWriteFinish`, and `promiseWriteFail`. The operation queue records `promiseWriteStart` and `promiseWritePosted(write, found)` (`Written | StampDiffers | Gone | Failed`). Takes `256` as a constant and defines `restore` and `matches`. Captures come from `examples/contacts` and `tests/apps/files`.
 
 roc-star. The `files` family gains:
 
-- `tests/star/files/correctness.roc`, target `drag-out-wire`. A list of more than 256 files is refused as `TooManyFiles` and not sent; any other request carries exactly its handles, in order; the answer's decoder is total.
-- `tests/star/files/perf.roc`, workload `drag request`: building the request for 16 to 256 files is `Linear`.
+- `tests/star/files/correctness.roc`, target `drag-out-wire`: `[]` fails with `NoFiles`, `> 256` fails with `TooManyFiles`, `1..256` files encode handles in exact order, and answer decoding is total.
+- `tests/star/files/perf.roc`, workload `drag request`: building `drag_out` requests across 16 to 256 files declares `max_growth: Linear`.
 
 ## Tests
 
-A spec has nowhere to drop. `(drag-out (drag-source …))` sends `dragstart` at the located source and, if the app offers files, acts as a receiver: it copies each file URL and has each promise written into the run's save directory, the one `(save-file-at …)` writes into, then answers `Dropped`. `(drag-out (drag-source …) :cancel)` answers `Canceled` and writes nothing. `(expect-saved-text "name" "text")` compares a result.
+A spec has no external drop target. `(drag-out (drag-source …))` in `cli/Spec.roc`, `scripts/src/Spec.roc`, and `host/driver/Spec.swift` emits `dragstart` at the source and, if files are offered, copies URLs / fulfills promises into the run's temp save directory and answers `Dropped`. `(drag-out (drag-source …) :cancel)` answers `Canceled` without writing. `(expect-saved-text "name" "text")` checks output.
 
-Contacts' spec drags a card out and compares the vCard that was written. A whole file with a place on disk (the file URL form), a drag the app does not answer and a cancel are specs of the fixture `tests/apps/files`.
+Contacts (`examples/contacts`) drags a card out and checks the written `.vcf`. `tests/apps/files` tests whole-file URL drag, `on_drag` offering nothing, `NoFiles`, `NoDragStarting`, `TooManyFiles`, and `:cancel`.
 
 ## Documentation
 
-`docs/files.adoc`, "Work with files and folders", is the how-to chapter.
-
-- `docs/ui.adoc` (reference): `drag_source` and `DragSourceProps` in the element and props tables; `dragstart` in the events table; a Dragging out part of the Files entry in "Effects": that the receiver gets a copy, the bound of 256 files, and which files travel as promises.
-- `docs/files.adoc`, "Let the user drag a file out" (how-to): why the offer must be made in the `on_drag` turn, and how to have the file ready before the drag starts, taken from Contacts.
-- `docs/specs.adoc`, the spec steps (reference): the `drag-out` step.
-- `docs/architecture-services.adoc`, "Files" (explanation): the session, the two pasteboard forms and the model, with a Mermaid sequence diagram of the drag turn and a promise's write.
-- `models/README.md`: the new model's row.
+- `docs/ui.adoc` (reference): document `drag_source`, `DragSourceProps`, and `dragstart`.
+- `docs/services.adoc` ("Files", reference): document `Files.drag_out`, `DragResult`, `DragError`, the 256-file cap, copy-only semantics, and URL vs promise forms.
+- `docs/files.adoc` ("Let the user drag a file out", how-to): explain offering within the `on_drag` turn and preparing worker outputs ahead of drag start, using Contacts.
+- `docs/specs.adoc` (reference): document `(drag-out …)`.
+- `docs/architecture-services.adoc` ("Files", explanation): explain the drag turn, `NSDraggingItem` / `NSFilePromiseProvider`, and `models/file_drag_out.qnt` with a Mermaid sequence diagram.
+- `docs/conventions.adoc` ("The models", reference): register `models/file_drag_out.qnt`.
+- `docs/wire-numbers.adoc`: record `SERVICE_FX` `202` (`drag_out`) and answer tags `29`, `30`.
+- `docs/search-config.tsv`: add `drag_source`, `DragSourceProps`, `drag_out`, `DragResult`, `DragError`.
 - Release notes: "`Ui.drag_source` and `Files.drag_out` let a user drag files out of an app."
 
 ## Examples
 
-Contacts (`examples/contacts`). A card drags out of the list as a vCard: dropped on the desktop it becomes `Ada Lovelace.vcf`, and dropped on a Mail message it is attached, with no save panel in between.
+Contacts (`examples/contacts`) wraps its contact row in `Ui.drag_source`, keeping the selected card's vCard file built ahead of time via its worker task so `on_drag` offers it immediately (`Ada Lovelace.vcf`). Comments explain why `on_drag` cannot wait on an asynchronous job and why job outputs travel as file promises.
 
-The file has to exist before the drag starts, so Contacts builds the selected card's vCard with the worker task its Export already uses and keeps the handle beside the selection. The new code is the drag source around a row, the cell its `on_drag` writes and the site that offers the file. Its comments say why the offer cannot wait for a job, and that a job's output travels as a promise, which is why the receiver sees the file appear a moment after the drop. The file URL form and the refused cases are specs of the fixture `tests/apps/files`.
+## Decisions
 
-## Open questions
+- **Copy-only drag operations**: Offer `.copy` only in `beginDraggingSession` rather than supporting `.move`, avoiding accidental deletion of user originals when no example needs drag-to-move.
 
-- Whether a drag may also move a file. I recommend copying only: a move deletes the user's original once the receiver accepts, and nothing an example needs calls for it.
+## Acceptance Criteria
+
+- [ ] `Ui.drag_source` / `DragSourceProps` (`padding : Insets ?? Zero`) and `Files.drag_out` / `DragResult` / `DragError` enforce `[]` (`NoFiles`) and `> 256` (`TooManyFiles`) bounds in Roc before sending.
+- [ ] `host/elements/DragSourceKind.swift` and `host/effects/DragOut.swift` gate `drag_out` on `Authority.grant(.files, denied: .answer([253]))`, enforce drag-turn locality (`NoDragStarting`), write promises off `@MainActor` with `Files.chunks` and `O_CREAT | O_EXCL | O_NOFOLLOW`, and keep `FileEntry` copies alive past `rocRelease`.
+- [ ] `host/interfaces.json` and `host/PROVENANCE.md` add `NSDraggingItem` and `NSFilePromiseProvider`; `docs/wire-numbers.adoc` records `SERVICE_FX` `202` and answer tags `29`, `30`.
+- [ ] `models/file_drag_out.qnt`, `host/tests/FileDragOutModelTests.swift` (plain/ASan/TSan), capture validation, and `tests/star/files/{correctness,perf}.roc` (`drag-out-wire`, `max_growth: Linear`) pass.
+- [ ] `(drag-out …)` specs in `examples/contacts` and `tests/apps/files` pass; `blueprint run check` and `blueprint run docs` pass.
 
 ## References
 
-- Windows: none; `host/src/drop_target.rs` is a destination only.
+- Windows precedent: none (`host/src/drop_target.rs` is destination-only).
 - https://developer.apple.com/documentation/appkit/nsview/begindraggingsession(with:event:source:)
 - https://developer.apple.com/documentation/appkit/nsdraggingsource
 - https://developer.apple.com/documentation/appkit/nsdraggingitem

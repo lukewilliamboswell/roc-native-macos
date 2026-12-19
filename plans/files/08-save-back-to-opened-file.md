@@ -3,34 +3,35 @@ title: Save changes back to a file the user opened
 area: files
 kind: feature
 size: M
-depends_on: ["Hold files by descriptor and raise the handle cap to 4096", "Report a save's outcome with `Files.save_file`", "Check host state machines with Quint models in the gate", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate"]
+depends_on: ["Hold files by descriptor and raise the handle cap to 4096", "Report a save's outcome with `Files.save_file`", "Check host state machines with Quint models in the gate", "Validate logs of real host runs against the Quint models", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate"]
 needs_roc_signals_release: no
-touches: [platform/Files.roc, host/Files.swift, host/Effects.swift, host/Simulated.swift, host/Spec.swift, host/interfaces.json, cli/Spec.roc, scripts/src/Spec.roc, models/file_replace.qnt, host/tests/FileReplaceModelTests.swift, models/README.md, tests/star/files, docs/ui.adoc, docs/specs.adoc, docs/architecture-services.adoc, examples/starter, cli/Bundle.roc, tests/apps/files, docs/files.adoc]
+touches: [platform/Files.roc, platform/FileInternal.roc, host/effects/Files.swift, host/effects/FileService.swift, host/effects/Effects.swift, host/core/HandleTable.swift, host/core/Requests.swift, host/driver/Simulated.swift, host/driver/Spec.swift, host/interfaces.json, host/PROVENANCE.md, cli/Spec.roc, scripts/src/Spec.roc, models/file_replace.qnt, host/tests/FileReplaceModelTests.swift, tests/star/files/, examples/starter, cli/Bundle.roc, tests/apps/files, docs/services.adoc, docs/files.adoc, docs/specs.adoc, docs/architecture-services.adoc, docs/conventions.adoc, docs/wire-numbers.adoc, docs/search-config.tsv]
 ---
 
-An app can write a user's edits back to the file they opened, the way File > Save works in any Mac editor, and it is told when the file changed on disk since it was opened. Today the only write a page can ask for is a save panel (`host/Files.swift:372-392`), so an editor built on this platform makes its user confirm a name and a "Replace?" alert on every save. Windows has no equivalent either; this follows roc-signals 0.10, whose `File.save_target` and `SaveTarget.replace` do the same in a browser.
+An app can write edits back to a file the user opened—matching File > Save in native Mac editors—and detect if the file changed on disk since it was opened. Today the only write path opens `NSSavePanel` every time. Windows has no equivalent; this follows roc-signals 0.10's `File.save_target` and `SaveTarget.replace`.
 
 ## Proposed API
 
-Added to `Files`:
+Added to `platform/Files.roc` (backed by `platform/FileInternal.roc`):
 
 ```roc
 	ReplaceProps := {
-		## What to write.
+		## What to write. `Bytes` and `Text` are capped at 64 MiB.
 		contents : Contents,
-		## What to do when the file is no longer the one this handle
-		## holds, because it was edited or saved over since.
+		## What to do when the file on disk no longer matches this handle
+		## because it was edited or replaced since opening.
 		on_conflict : [Refuse, Overwrite] ?? Refuse,
 	}
 
-	## `Changed` is the conflict `Refuse` found. `NotReplaceable` is a
-	## handle with no file of its own to replace: a range of a file, a
-	## job's output or a fetched file.
+	## `Changed` is the conflict `Refuse` detected. `NotReplaceable` is a
+	## handle with no writable user file: a byte slice, a worker build,
+	## a promised drop, a packaged asset, or a folder.
 	ReplaceError : [NotGranted, Changed, NotReplaceable, TooLarge, Unreadable, AccessDenied, DiskFull, TooManyHandles, Unavailable, Refused]
 
-	## Replace the file's content in one step and answer the file as
-	## saved. The handle given keeps reading the old content; keep the new
-	## one for the next save. Requires `Grants.files`.
+	## Replace the file's content atomically and answer the newly saved
+	## `Engine.File`. The handle passed in continues reading the previous
+	## snapshot; keep the returned handle for subsequent saves. Requires
+	## `Grants.files`.
 	replace_file : Engine.File, ReplaceProps -> Engine.Ask(Engine.File, ReplaceError)
 ```
 
@@ -46,83 +47,92 @@ Engine.on_post(
 )
 ```
 
-`Contents` is the type `Files.save_file` takes. roc-signals splits this in two, a `SaveTarget` asked for at open and a `replace` on it, because a browser must ask permission to write when the file is picked. macOS asks nothing more for a file the user chose, so one function on the `File` is enough.
+`Contents` matches `Files.save_file`. Where roc-signals splits `save_target` and `replace` for browser permission prompts, macOS grants write access with the user's original pick, so one function on `Engine.File` suffices.
 
 ## Host work
 
-The request is a new service kind with the file's handle, the conflict byte and the contents. Roc refuses a range and contents over 64 MiB before sending. The host reserves a handle slot on the main thread and does the rest on `Files.queue`:
+`replace_file` uses `SERVICE_FX` `201` (recorded in `docs/wire-numbers.adoc`) with `Authority.grant(.files, denied: .answer([253]))` (`NotGranted` byte `253`) in `ServiceTable`. Its wire format:
 
-1. It takes the file's current path from the held descriptor with `fcntl(F_GETPATH)`, so a file the user moved is saved where it now is. An entry backed by a temporary file answers `NotReplaceable`.
-2. For `Refuse` it checks two things: that `fstat` on the held descriptor still matches the stamp taken when the handle was made, which catches an edit in place, and that the file now at that path is the same file, which catches another app having saved over it. Either difference answers `Changed`.
-3. It writes the contents to a temporary file in the directory `-[NSFileManager URLForDirectory:inDomain:appropriateForURL:create:error:]` gives for `NSItemReplacementDirectory`, which is on the destination's volume, and calls `fsync`.
-4. It swaps the new file in with `-[NSFileManager replaceItemAtURL:withItemAtURL:backupItemName:options:resultingItemURL:error:]`. Apple documents this call as the one that replaces a file "in a manner that ensures no data loss". A plain `rename` is also atomic, but the new file would start with none of the original's creation date, tags or permissions. Apple's page is not clear on which of those `replaceItemAt` keeps by default, so the host's unit test checks them and the options are set from what it finds.
-5. Steps 2 to 4 run inside `-[NSFileCoordinator coordinateWritingItemAtURL:options:error:byAccessor:]` with `NSFileCoordinatorWritingForReplacing`, so another app showing the file, or iCloud Drive syncing it, is told before and after.
+- Request: handle tokens `[target_token]` (`nhandles = 1` for `Bytes`/`Text`) or `[target_token, source_token]` (`nhandles = 2` for `Copy`); body = `conflict:u8` (`0` = `Refuse`, `1` = `Overwrite`), `kind:u8` (`0` = `Bytes`, `1` = `Text`, `2` = `Copy`), and `len:u32 bytes` when `kind` is `0` or `1` (empty trailing payload when `kind == 2`).
+- Answer (`terminal = 1`): success tag `27` (`nhandles = 1`, body = `size:u64 name:str mime:str`); error tag `28` with `u8` reason code (`1` `Changed`, `2` `NotReplaceable`, `3` `TooLarge`, `4` `Unreadable`, `5` `AccessDenied`, `6` `DiskFull`, `7` `TooManyHandles`, `8` `Unavailable`, `9` `Refused`, plus envelope tag `253` `NotGranted`).
 
-The result hops to the main thread, where the host opens the saved file, mints its handle into the reserved slot and answers. A failure removes the temporary file and leaves the original as it was. `CANCEL` stops a write that has not reached step 4.
+Before sending, Roc refuses `Bytes`/`Text` over `64 MiB` (`67_108_864` UTF-8 bytes via `Str.count_utf8_bytes` / `List.len`) as `TooLarge` without calling the host.
 
-A moment remains between the check in step 2 and the swap in step 4 in which another program can save, and its save is then lost. Every Mac editor has the same gap; coordination closes it against apps that coordinate too.
+On `@MainActor` inside `FileService` (`host/effects/FileService.swift`):
 
-`host/interfaces.json` gains `NSFileCoordinator` in Foundation, and `NSFileManager` if the folder writes have not added it.
+1. Reject slices (`start != 0 || len != entry.size`), `TempFile` entries (worker outputs and promised drops), packaged assets (`isAsset`), and `Folder` handles with `NotReplaceable` (one task later via `Requests`).
+2. Reserve 1 handle slot in `Host.pageHandles` (`TooManyHandles` if full).
+3. Dispatch the replace work onto `Files.queue`:
+   - Resolve the file's current path from its held descriptor via `fcntl(fd, F_GETPATH, &buf)` (following any user rename or move), returning `Unavailable` if unresolvable.
+   - Inside `NSFileCoordinator.coordinate(writingItemAt: destURL, options: .forReplacing, error: ...)`:
+     - Under `Refuse`, check both (a) `fstat(fd, &st)` on the held descriptor still equals the stamp recorded at mint (`StampDiffers` -> `Changed`) and (b) `lstat`/`stat` at `destURL` matches `(st_dev, st_ino)` of the held descriptor (`OtherFileAtPath` -> `Changed`).
+     - Stage a temporary file inside `FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: destURL, create: true)` using `open(tmpPath, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o644)`. Write `Bytes`/`Text` or stream `Copy(source)` via `Files.chunks` (which succeeds cleanly even if `source` is the same file, because staging reads `source` into an independent temp file first), checking `Task.isCancelled`.
+     - Flush with `fsync(tmpFD)` and `close(tmpFD)`.
+     - Atomically swap via `let resultURL = try FileManager.default.replaceItemAt(destURL, withItemAt: tmpURL, backupItemName: nil, options: []) ?? destURL` (preserving creation date, Finder tags, and permissions per unit-test verification).
+     - Still inside the `NSFileCoordinator` block on `Files.queue`, open the refreshed `HeldDescriptor` from `resultURL` (inheriting the existing entry's refcounted `ScopedAccess` if sandboxed) so no synchronous `open()` ever runs on `@MainActor`.
+   - Remove the temp file and replacement directory in `defer` on any error or `CANCEL` (`invNoTemporaryLeft`), mapping `EACCES`/`EPERM`/`EROFS` -> `AccessDenied` and `ENOSPC`/`EDQUOT` -> `DiskFull`.
+4. Pass the `Sendable` refreshed `HeldDescriptor` back to `@MainActor` via `Requests`: if cancelled before delivery, release the reserved slot and drop the `HeldDescriptor` (closing its fd cleanly); on failure, release the reserved slot and answer the error; on success, mint the handle from that already-open `HeldDescriptor` into the reserved slot and answer `Ok(saved)`.
 
-A sandboxed app needs `com.apple.security.files.user-selected.read-write`, the entitlement "Let an app opt in to the App Sandbox" writes for `Grants.files`. That issue should confirm that a dropped file, and not only one chosen in a panel, is writable under it.
+A brief race window remains between the stamp/inode check and `replaceItemAt`; `NSFileCoordinator` prevents races with coordinating apps and iCloud Drive.
+
+`host/interfaces.json` and `host/PROVENANCE.md` add `NSFileCoordinator` (and `NSFileManager` if not already added by `files/06`) in `Foundation` with Apple documentation provenance. `security/06-app-sandbox.md` confirms write access for dropped files as well as picked files under App Sandbox.
 
 ## Modelling
 
-Quint. This issue adds `models/file_replace.qnt`, for a write that races other programs' saves.
+Quint. Adds `models/file_replace.qnt` for writes racing external editors:
 
-- State: one file with its identity, content version and path; the handle's stamp; `replaces` in flight, each at `Bound`, `Checked` or `Written`, with the identity it expects; the temporary file; and the reserved handle slot.
-- Actions: `replaceBind`, `replaceCheck`, `replaceWriteTemp`, `replaceSwap`, `replaceFail`, `replaceDeliver`, `replaceCancel`, and for other programs `envEditInPlace`, `envReplace` and `envRename`.
-- Invariants: `invRefuseSeesEarlierChange` (with `Refuse`, a change made before `replaceCheck` always answers `Changed`); `invDenialLeavesTargetUntouched` (a refused or failed replace changes nothing); `invSavedHandleNamesNewContent`; `invOldHandleKeepsSnapshot` (the handle given still reads the old content after `Saved`); `invNoTemporaryLeft`.
-- Witness runs to keep: `replaceAfterMoveSavesAtNewPathTest`, `overwriteReplacesChangedFileTest`, `cancelBeforeSwapLeavesOriginalTest`, and `changeBetweenCheckAndSwapTest`, which records the gap described above as a run the model is known to reach. For `replaceCheck` the pair `changedOnDiskRefusedTest` (with `envEditInPlace` written out) and `changeFoundAtCheckTest` (the finding alone) end in one state.
-- `host/tests/FileReplaceModelTests.swift` replays the model's traces, restates the witness runs as cases of the same names and runs a seeded walk, over the replace code in a temporary directory. An `env` step in a trace is the driver rewriting, replacing or renaming the file before the next host call, and no call of its own.
+- State: target file (`id`, `version`, `path`), handle stamp, `replaces` in flight (`Bound | Checked | Written`), temp file, and reserved slot.
+- Actions: `replaceBind`, `replaceCheck(replace, found)`, `replaceWriteTemp`, `replaceSwap`, `replaceFail(replace, found)`, `replaceDeliver`, `replaceCancel`, plus `envEditInPlace`, `envReplace`, `envRename`.
+- Invariants: `invRefuseSeesEarlierChange`, `invDenialLeavesTargetUntouched`, `invSavedHandleNamesNewContent`, `invOldHandleKeepsSnapshot`, `invNoTemporaryLeft`, `invNoHandleLeak`.
+- Witnesses: `replaceAfterMoveSavesAtNewPathTest`, `overwriteReplacesChangedFileTest`, `cancelBeforeSwapLeavesOriginalTest`, `changeBetweenCheckAndSwapTest`, plus `changedOnDiskRefusedTest` / `changeFoundAtCheckTest`.
+- `host/tests/FileReplaceModelTests.swift` replays traces and witnesses against `FileService` in a temp directory (and verifies creation date/metadata preservation under `replaceItemAt`).
 
-The model is validated from captures, because the check, the write and the swap run on the file queue (`host/Files.swift:219`). `replaceBind` and `replaceCancel` are recorded on the main thread. `replaceCheck(replace, found)`, `replaceWriteTemp` and `replaceSwap` or `replaceFail(replace, found)` are recorded on the file queue as each takes effect, the last of them before the hop; `replaceDeliver` is recorded on the main thread when the hop runs and the answer is delivered or dropped. The file queue may wait for the recorder, so nothing is handed off through a ring. The model takes the handle limit as a constant and defines `restore` and `matches`. Captures come from the save-back specs of Music (`examples/starter`).
-
-No capture holds an `env` action. Each action that looks records its finding, and the model's action takes the finding as a parameter and brings the file into agreement with it before taking the host's step.
-
-- `replaceCheck` records `Same`, `StampDiffers` or `OtherFileAtPath`. `envEditInPlace` causes the second and `envReplace` the third. With `Refuse` both answer `Changed`, so the host records more than Roc is told. With `Overwrite` the host does not look, and no `replaceCheck` is recorded.
-- `replaceFail` records the step that failed and `Denied`, `DiskFull` or `Failed`.
-- `envRename` has no finding. The host asks `F_GETPATH` for the path and compares it with nothing, so it cannot tell a moved file from one that stayed, and the model merges them. The action stays for `replaceAfterMoveSavesAtNewPathTest`.
-- A change between the check and the swap is a step the host never looks at. No capture can show it, and `changeBetweenCheckAndSwapTest` keeps it as a witness with the `env` step written out.
+Capture validation: `@MainActor` records `replaceBind`, `replaceCancel`, and `replaceDeliver`. `Files.queue` records `replaceCheck(replace, found)` (`Same | StampDiffers | OtherFileAtPath`), `replaceWriteTemp`, and `replaceSwap` or `replaceFail(replace, found)` (`Denied | DiskFull | Failed`). `restore` and `matches` take handle cap as a constant. Captures come from Music (`examples/starter`) save-back specs.
 
 roc-star. The `files` family gains:
 
-- `tests/star/files/correctness.roc`, target `replace-wire`. The request reads back to its conflict policy and contents. Contents over 64 MiB are refused as `TooLarge` and a range as `NotReplaceable`, and neither is sent. The answer's decoder is total.
-- `tests/star/files/perf.roc`, workload `replace request`: building the request for `Text` of 64 KiB to 16 MiB is `Linear`.
-- `examples/starter/tests/star/correctness.roc` gains a property over the editor's state in `logic/`: Save is offered exactly when the text differs from what was last saved or opened.
+- `tests/star/files/correctness.roc`, target `replace-wire`: round-trips `on_conflict` and `contents`, enforces `64 MiB` (`TooLarge`) and slices (`NotReplaceable`) before sending, and checks total answer decoding.
+- `tests/star/files/perf.roc`, workload `replace request`: building `Text` requests across `64 KiB` to `16 MiB` declares `max_growth: Linear`.
+- `examples/starter/tests/star/correctness.roc`: Save is enabled iff editor text differs from the last opened/saved snapshot.
 
 ## Tests
 
-Specs run the real replace against a scratch copy of a fixture (`:scratch`, from "Hold files by descriptor and raise the handle cap to 4096"), with no panel and no other app. `(expect-scratch-text "name" "text")` compares the file afterwards, and `(rewrite-scratch …)` plays the part of the other editor.
+Specs run `replace_file` against `:scratch` copies (`files/01`), adding `(expect-scratch-text "name" "text")` in `cli/Spec.roc`, `scripts/src/Spec.roc`, and `host/driver/Spec.swift` and using `(rewrite-scratch …)` / `(rename-scratch …)` to simulate external editors.
 
-Music's specs cover a preset opened, edited and saved; a second save through the handle the first one answered; and a preset rewritten on disk, where the editor offers Overwrite and Reload and each does what it says. A save after `rename-scratch` and `NotReplaceable` for a file a job built are specs of the fixture `tests/apps/files`.
+Music specs cover open -> edit -> save back, consecutive saves via the returned `File`, and external edit triggering `Changed` -> Overwrite vs Reload. `tests/apps/files` tests save after `rename-scratch`, `NotReplaceable` on worker outputs/slices/assets, `TooLarge`, and `CANCEL`.
 
 ## Documentation
 
-`docs/files.adoc`, "Work with files and folders", is the how-to chapter.
-
-- `docs/ui.adoc`, "Effects", the Files entry (reference): `Files.replace_file`, the two conflict policies, what `Changed` means, that the answer is a new handle, and the 64 MiB bound.
-- `docs/files.adoc`, "Save changes back to the file the user opened" (how-to): keeping the handle each save answers, and what to offer the user on `Changed`, taken from Music's preset editor.
-- `docs/specs.adoc`, the spec steps (reference): `expect-scratch-text`.
-- `docs/architecture-services.adoc`, "Files" (explanation): the five steps and the gap, with a Mermaid sequence diagram of the check and the swap against another program's save.
-- `models/README.md`: the new model's row.
+- `docs/services.adoc` ("Files", reference): document `Files.replace_file`, `ReplaceProps`, `ReplaceError`, conflict policies, new-handle semantics, and `64 MiB` bound.
+- `docs/files.adoc` ("Save changes back to the file the user opened", how-to): keeping the returned handle and offering Overwrite/Reload on `Changed`, using Music.
+- `docs/specs.adoc` (reference): document `(expect-scratch-text …)`.
+- `docs/architecture-services.adoc` ("Files", explanation): describe the five replace steps, `NSFileCoordinator`, and the check-to-swap race window with a Mermaid sequence diagram.
+- `docs/conventions.adoc` ("The models", reference): register `models/file_replace.qnt`.
+- `docs/wire-numbers.adoc`: record `SERVICE_FX` `201` (`replace_file`) and answer tags `27`, `28`.
+- `docs/search-config.tsv`: add `replace_file`, `ReplaceProps`, `ReplaceError`.
 - Release notes: "`Files.replace_file` saves back to a file the user opened and reports `Changed` when it was edited on disk since."
 
 ## Examples
 
-Music (`examples/starter`). Its preset editor gets Save. Today a preset arrives with Import… and leaves with Export… through a save panel each time (`examples/starter/src/Editor.roc:58-59`); with this, a preset opened from a file is saved back to it with Command-S, and the editor's title shows the file's name. When the file changed on disk, because the listener also has it open in a text editor, the editor says so and offers Overwrite and Reload. `cli/Bundle.roc` is regenerated.
+Music (`examples/starter`) adds Command-S Save to its preset editor for presets opened from disk, updating the title with the file name and offering Overwrite or Reload when `Changed` occurs. Pure editor dirty-state logic lives in `logic/`, and `cli/Bundle.roc` is regenerated.
 
-The new code keeps the `File` each save answers in the editor's state and matches `Changed` apart from the other errors. Its comments say why the old handle is replaced after a save and what each button does to the conflict policy. Whether the editor has unsaved changes, and what Save does in each state, is pure logic in `logic/`. A reader of the app `init` writes learns how a document editor is built on this platform.
+## Decisions
 
-## Open questions
+- **Coordinate `replace_file` with `NSFileCoordinator`**: Use `NSFileCoordinator` for file replacement while keeping reads uncoordinated, because replacement mutates a file other Mac apps may hold open whereas descriptor reads already return snapshots or `Unreadable`.
+- **Open the refreshed `HeldDescriptor` inside the coordinator block on `Files.queue`**: Reopen from the `URL` returned by `replaceItemAt` before leaving `NSFileCoordinator` on `Files.queue` and hand the `Sendable` `HeldDescriptor` back to `@MainActor` to mint the handle, avoiding both disk I/O on `@MainActor` and a post-coordination race.
+- **Omit `access : [Read, ReadWrite]` on pickers**: Keep macOS file pickers free of an access-mode parameter because `com.apple.security.files.user-selected.read-write` covers both reading and saving back.
 
-- Whether to coordinate the write. I recommend yes for this one operation: it is the only place the platform changes a file another app may have open. Reads stay uncoordinated; the held descriptor already gives them a snapshot or `Unreadable`.
-- Whether a pick should say `access : [Read, ReadWrite]`, as roc-signals' `File.open` does. I recommend leaving it out: macOS needs no such statement outside the sandbox, and the security work can add it if the sandbox turns out to need one entitlement per kind of pick.
+## Acceptance Criteria
+
+- [ ] `Files.replace_file`, `ReplaceProps`, and `ReplaceError` enforce `64 MiB` bounds in Roc over `SERVICE_FX` `201` (answer tags `27`, `28` recorded in `docs/wire-numbers.adoc`) with `Authority.grant(.files, denied: .answer([253]))`.
+- [ ] `host/effects/FileService.swift` rejects slices, temp files, assets, and folders with `NotReplaceable`, resolves paths with `F_GETPATH`, runs stamp/inode checks, `replaceItemAt`, and opening the refreshed `HeldDescriptor` from `replaceItemAt`'s returned `URL` inside `NSFileCoordinator` on `Files.queue` (never synchronously opening on `@MainActor`), hands the `Sendable` `HeldDescriptor` to `@MainActor` to mint the handle, cleans up temp files and reserved slots on error/`Changed`/`CANCEL`, and preserves file metadata.
+- [ ] `host/interfaces.json` and `host/PROVENANCE.md` add `NSFileCoordinator` (and `NSFileManager` if needed).
+- [ ] `models/file_replace.qnt`, `host/tests/FileReplaceModelTests.swift` (plain/ASan/TSan), capture validation, `tests/star/files/{correctness,perf}.roc`, and `examples/starter/tests/star/correctness.roc` pass.
+- [ ] `:scratch` / `(expect-scratch-text …)` specs in `examples/starter` (with `cli/Bundle.roc` regenerated) and `tests/apps/files` pass; `blueprint run check` and `blueprint run docs` pass.
 
 ## References
 
 - roc-signals `design.md`, "Entry selection and replacement" (`File.save_target`, `SaveTarget.replace`, `on_conflict : [Refuse, Overwrite]`, `Changed`); `platform/FileInternal.roc` (`ReplaceProps`, `WriteError`).
-- Windows: no replace of a picked file; `docs/security.adoc`, "Save As destinations", for its checks at the destination.
 - https://developer.apple.com/documentation/foundation/filemanager/replaceitemat(_:withitemat:backupitemname:options:)
 - https://developer.apple.com/documentation/foundation/nsfilecoordinator
 - https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.files.user-selected.read-write

@@ -8,7 +8,7 @@ needs_roc_signals_release: no
 touches: [host/, docs/architecture.adoc, docs/contributing.adoc, docs/conventions.adoc, AGENTS.md, scripts/src/Build.roc, scripts/audio_fixtures.roc, bench/grid/README.adoc]
 ---
 
-A contributor opening `host/` sees which files belong to the window, the effects, the workers and the spec driver, and a new feature has a directory to land in. Today the 34 Swift files sit side by side with the generated glue and the catalog, and the roadmap adds a file or more for each of about twenty controls, several windows, a menu bar, an observatory and four worker effect families. This issue moves files and changes nothing in them.
+A contributor opening `host/` sees which files belong to the window, the effects, the workers and the spec driver, and a new feature has a directory to land in. Today the Swift files (34 on `integration`, plus `Main.swift` created by "Unit-test the Swift host in the check gate") sit side by side with the generated glue and the catalog, and the roadmap adds a file or more for each of about twenty controls, several windows, a menu bar, an observatory and four worker effect families. This issue moves files and changes nothing in them.
 
 ## Host work
 
@@ -18,7 +18,7 @@ Every file keeps its name. `git mv` only:
 |---|---|
 | `host/` | `RocGlue.swift`, `roc_swift_abi.h`, `interfaces.json`, `PROVENANCE.md` (unmoved) |
 | `host/abi/` | `Runtime.swift`, `Engine.swift` |
-| `host/app/` | `App.swift`, `Host.swift`, `Boot.swift`, `Model.swift`, `Templates.swift` |
+| `host/app/` | `Main.swift`, `App.swift`, `Host.swift`, `Boot.swift`, `Model.swift`, `Templates.swift` |
 | `host/window/` | `Views.swift`, `Frames.swift`, `Hover.swift`, `Keys.swift` |
 | `host/elements/` | `Lists.swift`, `Assets.swift` |
 | `host/effects/` | `Effects.swift`, `Http.swift`, `Files.swift`, `Ports.swift` |
@@ -50,18 +50,27 @@ No spec, dump or fixture changes. The reviewer's check, which the pull request s
 
 ## Documentation
 
-- Every chapter that names a host file gets the new path: today `docs/architecture.adoc` does in 18 places and `docs/contributing.adoc` in 2, and after "Organise the manual into one chapter per purpose and check it in the gate" those lines are spread over the architecture chapters.
-- `docs/architecture.adoc`, "Host structure", "The directories" (explanation) becomes true as written, and `docs/conventions.adoc`, "Where things go" (reference) lists the directories.
-- `AGENTS.md`'s list of generated files is already right, since the glue does not move.
+Note: pre-M1 #16 chapters (`docs/architecture.adoc`, `docs/contributing.adoc`) map to post-#16 chapters (`docs/architecture.adoc`, `docs/architecture-views.adoc`, `docs/architecture-media.adoc`, `docs/architecture-services.adoc`, `docs/architecture-build.adoc`, `docs/conventions.adoc`) per `plans/foundation/11-organise-the-manual.md` and `plans/README.md`.
+
+- Update every host file path reference in the manual (18 places in `docs/architecture.adoc` and 2 in `docs/contributing.adoc` pre-#16, or across the split architecture chapters post-#16).
+- `docs/architecture.adoc`, "Host structure" > "The directories" becomes true as written, and `docs/contributing.adoc` (post-#16: `docs/conventions.adoc`), "Where things go" lists the subdirectories under `host/`.
+- `AGENTS.md`'s list of generated files stays unchanged because `RocGlue.swift` and `roc_swift_abi.h` stay at `host/`.
 - No line in the release notes.
 
 ## Examples
 
 No home among the nine apps and no fixture: files move and no app's code changes.
 
-## Open questions
+## Decisions
 
-- Whether `Drawing.swift` should stay at `host/` so that all 34 objects are identical. I recommend moving it: the difference is three immediates the runtime only prints in a diagnostic, and a file left behind for the sake of this one comparison would stay misplaced for good.
+- **Move `Drawing.swift` into `host/drawing/`**: Move `Drawing.swift` with the other drawing sources rather than keeping it at `host/` to avoid a 19-byte difference in `Drawing.o` (`0x18` -> `0x20` path-length immediate for `swift_isEscapingClosureAtFileLocation` and the derived `__swift_modhash`). Leaving one file misplaced would undermine the directory layout.
+
+## Acceptance Criteria
+
+- [ ] All Swift files under `host/` (including `Main.swift` from `tooling/02`) are moved exclusively via `git mv` into `host/{abi,app,window,elements,effects,workers,drawing,audio,driver}/` with zero edits inside any `.swift` file, while `RocGlue.swift`, `roc_swift_abi.h`, `interfaces.json`, and `PROVENANCE.md` stay at `host/`.
+- [ ] `scripts/src/Build.roc:304` `expect`, `scripts/audio_fixtures.roc`, and `bench/grid/README.adoc` are updated to the new paths.
+- [ ] Comparing `shasum -a 256 build/host-arm64mac/*.o build/host-x64mac/*.o` from `blueprint run build -- host --reproduce` against the parent commit matches byte for byte on every object except `Drawing.o` (which differs only in the 19 expected bytes), with an identical undefined symbol set.
+- [ ] Manual references (pre-#16 and post-#16 chapters) are updated; `blueprint run check` passes with all specs and dumps untouched.
 
 ## References
 

@@ -5,34 +5,32 @@ kind: tooling
 size: S
 depends_on: ["Adopt roc-automation's shared nightly workflow and show its badges"]
 needs_roc_signals_release: no
-touches: [cli/Cases.roc, cli/App.roc, scripts/release.roc, scripts/src/Release.roc, docs/tool.adoc, docs/test.adoc, docs/releasing.adoc]
+touches: [cli/Cases.roc, cli/App.roc, cli/Init.roc, cli/Command.roc, scripts/release.roc, scripts/src/Release.roc, tests/star/release/correctness.roc, docs/tool.adoc, docs/test.adoc, docs/releasing.adoc]
 ---
 
-The nightly run again does what an author does first: it compiles the release's `macos.roc` with the latest nightly and runs `test`, `build` and `init` with it in Music (`examples/starter`), the app `init` writes. That puts back the two things the shared workflow leaves out: the `--opt=speed --specialize=no` build every author gets from `build` and `package` ("Choose a build profile with `--profile dev`, `size` or `speed`"), which the shared runner never asks for because it builds with `--opt=dev`, and the tool itself as a program the nightly must compile. Today's nightly covers both in `beginner!` (`scripts/release.roc:372-394`), and "Adopt roc-automation's shared nightly workflow and show its badges" drops that step.
-
-The tool can be a suite application as the contract stands. Two small things are in the way, and both are ours.
+The nightly run again does what an author does first: it compiles the release's tool with the latest nightly and runs `test`, `build`, and `init` with it in Music (`examples/starter`), the app `init` writes. That restores the two checks `foundation/09-shared-nightly.md` leaves out: the `--opt=speed --specialize=no` build every author gets from `build` and `package` (`tooling/09-build-profiles.md`), which the shared runner skips because it builds examples with `--opt=dev`, and compiling the tool itself on the nightly. Today's nightly runs both in `beginner!` (`scripts/release.roc:372-394`).
 
 ## Proposed API
 
 ```sh
-$ roc macos.roc test 2>/dev/null
+$ roc run macos test 2>/dev/null
 PASS tests/specs/broken.scm
 PASS tests/specs/default.scm
 …
 All 13 passed.
-$ roc macos.roc build 2>/dev/null
+$ roc run macos build 2>/dev/null
 Built starter.app: starter 0.1 (com.example.starter), for Apple silicon and Intel Macs with macOS 15.0 or later.
 ```
 
-Standard output carries the result. Progress and the compiler's own output go to standard error.
+Standard output carries only the deterministic verdict lines. Progress lines and all child compiler output (`roc test`, `roc build`) go to standard error.
 
 ## Host work
 
 The Swift host does not change.
 
-### The tool prints its result on standard output and the rest on standard error
+### Standard output vs standard error
 
-Today `test` and `build` print everything on standard output, and two kinds of line there differ from run to run. I ran the 0.0.3 tool's `test` in the archived Counter on 19 December and it printed:
+Today `test` and `build` write progress and child compiler output onto standard output, where lines vary across machines and runs:
 
 ```
 Running the expect tests: roc test src/main.roc
@@ -41,13 +39,15 @@ Building src/main.roc for Apple silicon Macs (arm64mac)...
 0 errors and 0 warnings found in 3.0s while successfully building:
 ```
 
-The compiler's lines carry timings, because the tool runs `roc test` and `roc build` with inherited output (`cli/Cases.roc:56`, `cli/App.roc:135`). The "Building … for" line names the Mac's kind, so it differs between `macos-15` and `macos-15-intel`. The lines after them (`PASS …`, `All 3 passed.`, `Built counter.app: …`) are the same everywhere.
+`roc test` and `roc build` print timings and error counts to child stdout by default, and `"Building ... for ..."` names the runner's architecture (`macos-15` vs `macos-15-intel`). The verdict lines after them (`PASS ...`, `All N passed.`, `Built starter.app: ...`, `Created an app on roc-native-macos ...`) are identical across machines.
 
-The change: the two child processes write to the tool's standard error (basic-cli 0.28.1 has `InheritStderr` as a standard-output mode), and the tool's own progress lines (`cli/Cases.roc:54`, `:66`; `cli/App.roc:134`) use `Stderr.line!`. A person at a terminal sees the same text in the same order.
+Change `cli/Cases.roc` and `cli/App.roc` so:
+- tool progress lines (`Cases.roc:54`, `:66`; `App.roc:134`) write via `Stderr.line!`;
+- child `roc test` and `roc build` commands capture or pipe both child stdout and child stderr and forward both streams to the tool's `Stderr` (using `Cmd` capture + `Stderr.write!` or redirected file descriptors, not `InheritStdout`, since `roc` writes timings to stdout). A person at a terminal still sees the exact same lines in order, while `2>/dev/null` or `stdout` capture receives deterministic verdict lines only.
 
-### The archive holds the launcher, and the suite ends with it
+### Adding the tool application to `spec.json`
 
-`scripts/release.roc archive` copies the release's `macos.roc` to `examples/starter/macos.roc` and adds one last application to `spec.json`:
+Because `tooling/12-install-the-tool.md` deletes the per-app `macos.roc` launcher from releases and `init`, `scripts/release.roc archive` copies the bundled tool app (`examples/starter/macos.roc` as the archive-only suite entry for `cli/main.roc` + modules, without modifying the repo's `examples/starter/`) and appends it as the **last** application in `spec.json`:
 
 ```json
 {
@@ -60,66 +60,59 @@ The change: the two child processes write to the tool's standard error (basic-cl
 }
 ```
 
-This fits the contract as written:
+This satisfies the suite contract:
+- `examples/starter/macos.roc` names `basic-cli` (no compiler constraint);
+- each case executes in `examples/starter/` (where `build` and `test` expect `src/main.roc`, and `init my-app` creates a clean subdirectory `my-app` without colliding with `examples/starter/`);
+- `stderr_match: "ignore"` with `stderr: ""` permits varying compiler timings and architecture lines on stderr while preserving both streams as diagnostics on failure;
+- `cli/App.roc` spawns `roc`, which inherits `PATH` with the nightly first.
 
-- The launcher's header names `macos-<hash>.tar.zst`, one of the release's own bundles, and no compiler. Its platform is basic-cli, and an example may name one platform.
-- A case runs in the directory of the application's file, which is `examples/starter/`. That is where an author runs the tool, and `init` needs `macos.roc` in the current directory.
-- `stderr_match: "ignore"` with `stderr: ""` is the contract's form for a case whose standard error varies. Both streams are still captured and kept as evidence, so a compiler crash inside `build` is in the run's logs.
-- The tool spawns plain `roc` (`cli/App.roc:135`). The runner adds to the environment it was started with, and the shared action puts the nightly first on `PATH`, so the tool's builds use the nightly.
-
-Music is the app `init` writes, so `test` and `build` there are an author's first steps on the same files. `init` runs last and proves the nightly-built tool can write the scaffold. `beginner!` stays in the release gate, where it also checks that what `init` writes builds.
+`beginner!` remains in `scripts/release.roc` for the release gate, where it also compiles and tests the newly initialized `my-app`.
 
 ### Why the inner build finds the platform before the release is public
 
-`release-package test-archive` serves the bundles from a loopback address and passes `--replace-dep` to its own `roc check` and `roc build`. The tool's inner `roc build src/main.roc` gets no such argument, and at release time the platform's URL does not exist yet.
-
-It still builds, because Roc keeps packages by content hash and the runner gives every command of a run one package cache (`roc-automation/scripts/src/Examples.roc`, `run!`). I checked this with Roc 0.1.0 on 19 December, with a header naming a release URL that does not exist:
-
-1. With an empty cache, `roc build` fails with `DownloadFailed`.
-2. With `--replace-dep <that URL> http://localhost:8791/<hash>.tar.zst`, it builds.
-3. With the same cache, no replacement and the server stopped, it builds.
-
-So the launcher's application goes last in `spec.json`: by then the runner has built `examples/starter/src/main.roc` and the platform is in the cache. `Release.suite` enforces that order. At night the URL is public and the order does not matter.
+`release-package test-archive` passes `--replace-dep` to its own `roc build` of `examples/starter/macos.roc` and `examples/starter/src/main.roc`, while the tool's inner `roc build src/main.roc` passes no `--replace-dep`. Because Roc stores packages by content hash in a shared cache across a `release-package` run (`roc-automation/scripts/src/Examples.roc`, `run!`), placing `examples/starter/macos.roc` **last** in `spec.json` ensures `examples/starter/src/main.roc` has already populated the package cache with the release's platform bundle before the tool runs `build`. `Release.suite` enforces this ordering (returning a `SuiteError` if a tool application appears before any platform-dependent app).
 
 ### The budget
 
-The runner's build command for the 0.0.3 launcher, `roc build macos.roc --no-cache --opt=dev`, took under a second on an Apple silicon Mac. In the 0.0.3 archive's `starter`, the 0.0.3 tool's `test` took 44 seconds (88 `expect`s, a 10-second `--opt=size` build and 13 specs) and its `build` took 22; that tool builds everything with `--opt=size`. With the build profiles, `test` builds with `--opt=dev`, which took 3 seconds for the same app, and `build` with `--opt=speed --specialize=no`. "Choose a build profile with `--profile dev`, `size` or `speed`" measured that build at about 52 seconds for both kinds of Mac together. The case limit is 300 seconds. I have no figure for `macos-15-intel`.
+Building `macos.roc` with `--opt=dev --no-cache` takes under 1 s on Apple silicon. `test` builds with `--opt=dev` (~3 s + ~30 s for 13 specs), and `build` compiles both targets with `--opt=speed --specialize=no` (~52 s on Apple silicon, within the 300 s per-case ceiling; `release.yml` dry run confirms `macos-15-intel` timing).
 
 ## Modelling
 
 Quint: none. No host state machine changes.
 
-roc-star: `Release.suite` gains one property in `tests/star/release/correctness.roc`: the launcher's application is last, and an application that names the platform bundle comes before it. No performance suite, for the reason given in "Publish the examples archive as a suite the shared nightly runner accepts".
+roc-star: `tests/star/release/correctness.roc` adds a property on `Release.suite`: the tool launcher application is always the final entry in `apps`, after every application that imports the platform bundle. No performance workload is needed (renders tens of cases once per release).
 
 ## Tests
 
-- `expect`s in `cli/` for which stream each line goes to.
-- The `release-suite` step on both runners runs the three cases against the candidate, in every release and dry run. A dry run is the first evidence of the Intel timing.
-- The gate's `tool` stage compares the tool's standard output with a recorded copy, so a new progress line on standard output fails there.
+- `expect`s in `cli/Cases.roc`, `cli/App.roc`, and `cli/Init.roc` verify stream routing (progress and compiler output on stderr; verdict lines on stdout, invariant across `arm64mac` vs `x64mac`).
+- `release-suite` on `macos-15` and `macos-15-intel` runs the three tool cases (`test`, `build`, `init`) in every release and PR dry run.
+- The gate's `tool` stage compares the tool's stdout against a recorded snapshot, catching any new progress line printed to stdout.
 
 ## Documentation
 
-- `docs/tool.adoc`, "Commands" (today "The tool's commands", `docs/apps.adoc:188`), reference: `test` and `build` print their result on standard output and progress on standard error.
-- `docs/test.adoc` (today "Test an app", `docs/apps.adoc:553`), a how-to: the two-line example above for a script that wants only the result, linking to that reference.
-- `docs/releasing.adoc`, "Nightly compatibility" (`docs/contributing.adoc:651` today), explanation: the launcher's three cases, why its application is last, and what the nightly now covers. The chapter's opening (today "Releasing", `docs/contributing.adoc:492`), a how-to, lists the launcher among what `archive` writes.
-
-Release note: "`macos.roc test` and `build` print progress on standard error; standard output holds the result."
+- `docs/tool.adoc`, "Commands" (reference): document stdout (verdict) vs stderr (progress/compiler) for `test`, `build`, and `init`.
+- `docs/test.adoc` (how-to): show `2>/dev/null` script usage for `test` and `build`, linking to `docs/tool.adoc`.
+- `docs/releasing.adoc`, "Nightly compatibility" (explanation) and "Releasing" (how-to): document the launcher entry in `archive`, why it sits last in `spec.json`, and what the nightly suite now covers.
+- Release note: "`roc run macos test` and `build` print progress on standard error; standard output holds the result."
 
 ## Examples
 
-Home: Music (`examples/starter`), in the archive only. It gains a `macos.roc` there, and nothing in the repository's copy changes. If another app becomes what `init` writes, the three cases move to it.
+Music (`examples/starter`) gets the archive-only `macos.roc` entry at archive time; its tracked repository files stay unchanged. Counter (`init --simple`) needs no duplicate `init` case because it is already checked and built as its own suite application.
 
-Counter is what `init --simple` writes. It gets no case of its own: the suite already checks and builds it as an application, and a second `init` case would prove nothing more about the compiler.
+## Decisions
 
-No flag or variable is added. The tool changes which stream its lines go to.
+- **Use shared package cache ordering (`examples/starter/macos.roc` last in `spec.json`)**: Avoids adding a hidden environment variable to `cli/App.roc` just for `release-package test-archive` (which passes no custom env vars per-case); `Release.suite` enforces the order statically and dry runs fail loudly if Roc's cache behavior ever changes.
 
-## Open questions
+## Acceptance Criteria
 
-Is the cache order acceptable as the way the inner build is served at release time? I recommend yes. It depends on one compiler behaviour, measured on the pinned release, and the release workflow fails loudly if that changes. The alternative needs no ordering: "Build an app against a replacement platform or compiler without editing it" gives the tool `MACOS_PLATFORM_BUNDLE`, but the runner chooses its loopback port at run time and `test-archive` passes no environment, so nothing could set it.
+- [ ] `cli/Cases.roc` (`test`) and `cli/App.roc` (`build`) route all progress lines and child `roc` stdout/stderr to `Stderr`, leaving only deterministic verdict lines on `Stdout`.
+- [ ] `scripts/release.roc archive` and `Release.suite` include the tool application as the final entry in `spec.json` (`test`, `build`, `init my-app`) with `stderr_match: "ignore"`.
+- [ ] `tests/star/release/correctness.roc`, `cli/` `expect`s, the gate `tool` stage stdout check, and `release-suite` on `macos-15` and `macos-15-intel` pass.
+- [ ] `docs/tool.adoc`, `docs/test.adoc`, and `docs/releasing.adoc` are updated; `blueprint run check` passes.
 
 ## References
 
-- `roc-automation/docs/nightly-compatibility.adoc`, "Publish the suite contract" (`stderr_match`, the header rule)
-- `roc-automation/scripts/src/Examples.roc` at tools-0.14.0: `run!`, and the comment "A case runs where a reader would run the example, in its own directory"
+- `roc-automation/docs/nightly-compatibility.adoc`, "Publish the suite contract" (`stderr_match`, header rule)
+- `roc-automation/scripts/src/Examples.roc` at `tools-0.14.0`: `run!`
 - `scripts/release.roc:372-394` (`beginner!`); `cli/Cases.roc:52-95`; `cli/App.roc:131-139`, `:226`
-- Tooling drafts that touch the same output: "Run named specs, or another directory of specs, with `macos.roc test`" and "Make `macos.roc test --check` check the source and run the expects" both change what `test` prints, and the stream rule must hold for them. "Install the tool once with `roc install macos` and run it as `roc run macos`" ends the per-app launcher; the archive would still write one for this application.
+- `tooling/07-test-named-specs.md`, `tooling/08-test-check-on-any-system.md`, `tooling/12-install-the-tool.md`

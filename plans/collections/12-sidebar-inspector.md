@@ -3,21 +3,21 @@ title: Add a sidebar and an inspector to the window
 area: collections
 kind: feature
 size: L
-depends_on: ["Add Ui.split for two panes with a divider the user drags", "Add Ui.window to set a window's title, size limits and starting placement", "Give every app the standard App, File, Edit, View, Window and Help menus", "Add a window toolbar with Ui.toolbar", "Check host state machines with Quint models in the gate", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate"]
+depends_on: ["Add Ui.split for two panes with a divider the user drags", "Add Ui.window to set a window's title, size limits and starting placement", "Give every app the standard App, File, Edit, View, Window and Help menus", "Add a window toolbar with Ui.toolbar", "Give each element kind one file for its view, attributes and events", "Check host state machines with Quint models in the gate", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate"]
 needs_roc_signals_release: no
-touches: [platform/Ui.roc, host/Panes.swift, host/App.swift, host/Host.swift, host/Views.swift, host/Spec.swift, host/Dump.swift, cli/Spec.roc, cli/SpecRun.roc, scripts/src/Spec.roc, scripts/src/SpecRun.roc, host/interfaces.json, docs/ui.adoc, docs/windows.adoc, docs/architecture-views.adoc, docs/specs.adoc, platform/ListWords.roc, tests/star/collections, tests/apps/windows, models/window_panes.qnt, host/tests/WindowPanesModelTests.swift]
+touches: [platform/Ui.roc, platform/ListWords.roc, host/elements/PanesKind.swift, host/app/App.swift, host/app/Host.swift, host/window/WindowHost.swift, host/window/Layout.swift, host/driver/Spec.swift, host/driver/Dump.swift, host/interfaces.json, cli/Spec.roc, cli/SpecRun.roc, scripts/src/Spec.roc, scripts/src/SpecRun.roc, docs/ui.adoc, docs/windows.adoc, docs/architecture-views.adoc, docs/specs.adoc, docs/search-config.tsv, tests/star/collections, tests/apps/windows, models/window_panes.qnt, host/tests/WindowPanesModelTests.swift]
 ---
 
-An app author can give the window the layout of Mail, Notes and Finder: a sidebar on the leading edge that runs the full height of the window under the title bar, the content beside it, and an inspector on the trailing edge. The user collapses each with the toolbar button, the View menu or by dragging its edge, and AppKit collapses the sidebar by itself when the window gets narrow. Today the window's content is one stack with 20 points of padding on every side (`host/Host.swift:84`), the window is sized to fit that content on every layout pass (`host/Views.swift:918-924`), and `examples/contacts` builds its sidebar from a fixed-width list in a stack (`examples/contacts/src/main.roc:50`).
+An app author can give a window the three-region Mac layout of Mail, Notes, and Finder: a full-height sidebar on the leading edge running under the title bar, a central content region, and an optional trailing inspector. The user toggles each pane from the toolbar, View menu, or edge drag, and AppKit automatically collapses sidebars when the window narrows. Today every window mounts its root inside a padded stack and scroll view (`host/window/WindowHost.swift`), and `examples/contacts` fakes a sidebar with a fixed-width list.
 
 ## Proposed API
 
 ```roc
-## Whether a side pane shows.
+## Whether a side pane is visible or collapsed.
 PaneState : [Shown, Collapsed]
 
-## A sidebar or an inspector. Widths are points. `opening` is its state
-## when nothing is remembered.
+## Configuration for a sidebar or inspector pane. Widths are in points.
+## `opening` is used only when no state is saved under `remember`.
 SidePaneProps(ctx) := {
 	opening : PaneState ?? Shown,
 	min_width : U32 ?? 180,
@@ -33,77 +33,96 @@ PanesProps(ctx) := {
 	remember : [Forget, Remember(Str)] ?? Forget,
 }
 
-## The window's content with a sidebar, an inspector or both. It must be
-## the window's root element.
+## The window's root layout with a leading sidebar, trailing inspector, or
+## both around `content`. Must be the window's root element (directly inside
+## `Ui.window` if present).
 panes : PanesProps(ctx), Elem(ctx) -> Elem(ctx)
 ```
 
 ```roc
 Ui.panes(
-	{ sidebar: Pane({}, Ui.table_list({ style: Automatic }, cells.contacts, { query, plan }, row)) },
+	{ sidebar: Pane({}, Ui.table_list({ label: "Contacts", style: Automatic }, cells.contacts, { query, plan }, row)) },
 	detail,
 )
 ```
 
-Windows answers the same need with `Dashboard.navigation_view`, which picks a 240-point side pane, a 48-point icon rail or a top bar from the window's width by breakpoints the app can read (roc-native-windows `platform/Dashboard.roc:172-204`, `docs/guide-shells-and-grids.adoc`). On macOS `NSSplitViewController` already does the adapting: a sidebar item collapses when the window is too narrow and overlays the content when the user asks for it back. So there is no breakpoint API and no rail here, and the pane's state is AppKit's. The app can hear it but does not set it, which is the one place this platform leaves a collapse uncontrolled: an app that forced `Shown` would fight the collapse AppKit makes on a narrow window.
+For Windows precedent, `roc-native-windows/platform/Dashboard.roc:172-204` (`roc-native-windows/docs/guide-shells-and-grids.adoc`) switches between a 240-px pane, a 48-px icon rail, and a top bar by breakpoints. On macOS `NSSplitViewController` handles narrow-window collapse and overlay behavior natively, so `Ui.panes` reports `PaneState` changes through `on_change` without taking a writable `collapsed` signal (which would fight AppKit's automatic narrow-window collapse).
+
+## Wire encoding (`platform/ListWords.roc`)
+
+- `pane_state_word : PaneState -> Str`: `Shown` -> `"shown"`, `Collapsed` -> `"collapsed"`.
+- `parse_pane_state : Str -> Try(PaneState, [BadPaneState(Str)])`.
+- `ui-panes` receives `remember` (`"forget"` or `"remember:" ++ name`, crashing on `Remember("")`), and each child element carries `pane-role` (`"sidebar"`, `"content"`, `"inspector"`), `pane-opening`, `pane-min-width`, and `pane-max-width`.
 
 ## Host work
 
-A new element, `ui-panes`, with one to three element children named by a `role` attribute (`sidebar`, `content`, `inspector`). When it is the window's root element the host mounts it as the window's whole content, without the root stack's padding and without the page's scroll view; anywhere else it is a fatal error that says so.
+Add `PanesKind` (`ElementKind` in `host/elements/PanesKind.swift`, post-`host-refactor/13`) for `ui-panes`. A `ui-panes` node must be the window's root element (or the sole child of `ui-window`), with one `"content"` child and optional `"sidebar"` / `"inspector"` children (`>= 1` and `<= 3` children, unique roles). Any nested `ui-panes` or invalid role set is a `fatal` error naming the rule.
 
-- The host makes an `NSSplitViewController` with one `NSSplitViewItem` per child: `init(sidebarWithViewController:)`, `init(viewController:)` for the content and `init(inspectorWithViewController:)`. Each wraps a plain `NSViewController` whose view holds the child's view pinned to its edges. These are the host's first view controllers.
-- The window gains the full-size content view style, so the sidebar's material reaches the top of the window, and the sidebar item keeps `allowsFullHeightLayout`. `min_width` and `max_width` set the item's `minimumThickness` and `maximumThickness`.
-- The split view controller is the split view's delegate, as AppKit requires. The host observes each item's `isCollapsed` and sends `change` at that pane with `shown` or `collapsed`. It writes nothing back.
-- `remember: Remember(name)` sets the split view's `autosaveName`, so AppKit restores the panes as the user left them; `opening` applies when nothing is saved. A spec run ignores saved state.
-- When a pane's state at mount differs from `opening`, because it was restored or because a reload mounted a new engine in a window whose pane the user had collapsed, the host sends `change` once so the app's first reading is true.
-- The View menu gains "Show Sidebar" (`toggleSidebar(_:)`) and "Show Inspector" (`toggleInspector(_:)`) when the window has those panes. The toolbar gains AppKit's standard items `toggleSidebar` and `toggleInspector`, with `sidebarTrackingSeparator` and `inspectorTrackingSeparator` to place them over their panes. AppKit configures these four itself.
-- The window is no longer sized to its content. Its minimum content size is the content pane's fitting size plus nothing for the side panes, so the window can always shrink until AppKit collapses them; its opening size is `Ui.window`'s, or 900 by 600 points.
-- A list in the sidebar with `style: Automatic` is drawn as a source list, because AppKit resolves the automatic style from the view hierarchy. Without the `style` prop from "Add columns and a header to lists" a sidebar list keeps the inset style (`host/Lists.swift:81`).
-- AppKit loads a split view item's view lazily; the engine has already built the nodes, so the host hands each controller its view when it makes the item.
+- Window mounting (`WindowHost`, `host/window/WindowHost.swift`, `host/window/Layout.swift`):
+  - Mount the `NSSplitViewController` as `window.contentViewController` without the default root stack's `20 pt` padding or the page `NSScrollView`.
+  - Wrap each child view in an `NSViewController` pinned edge-to-edge and construct `NSSplitViewItem(sidebarWithViewController:)`, `NSSplitViewItem(viewController:)`, and `NSSplitViewItem(inspectorWithViewController:)`.
+  - Enable `.fullSizeContentView` on the window's `styleMask`; keep `allowsFullHeightLayout = true` on the sidebar item so its visual effect reaches the title bar.
+  - Clamp pane widths safely: ensure `min_width >= 1` and if `max_width < min_width`, raise `max_width` to `min_width`; assign `minimumThickness` and `maximumThickness` on each `NSSplitViewItem`.
+  - Set `window.contentMinSize` from the content pane's minimum (plus zero for collapsible side panes) so the user can narrow the window far enough for AppKit to auto-collapse side panes without constraint conflicts; opening size follows `Ui.window` or defaults to `900 x 600` points.
+- State observation & initial sync:
+  - Observe `isCollapsed` on sidebar and inspector items via KVO on `@MainActor`. When `isCollapsed` changes, dispatch `pane-change` (`"shown"` or `"collapsed"`) on that pane's node. Never write `isCollapsed` back from an attribute update.
+  - `remember: Remember(name)` sets `splitView.autosaveName` only when `Settings.current.specPath == nil`; otherwise apply `opening`.
+  - If at mount or after a dev `reload()` (`AppDelegate.reload()` in `host/app/App.swift`) a pane's live `isCollapsed` differs from `opening` (due to saved state or an existing collapsed window across reload), dispatch `pane-change` once so the fresh engine starts with true state.
+- Menus, toolbar, and side-list styling:
+  - View menu adds `toggleSidebar(_:)` ("Show/Hide Sidebar") and `toggleInspector(_:)` ("Show/Hide Inspector") when those panes exist (`menus/01` / `menus/03`).
+  - `Ui.toolbar` gains standard `toggleSidebar`, `toggleInspector`, `sidebarTrackingSeparator`, and `inspectorTrackingSeparator` items placed by AppKit over their split dividers.
+  - A `Ui.list` inside the sidebar with `style: Automatic` resolves automatically to AppKit's source-list style via view hierarchy.
 
-The engine draws all three panes whether or not they show; a collapsed pane costs its nodes and no layout.
-
-Everything runs on the main thread, including the key-value observation of `isCollapsed`, which AppKit delivers there. `NSSplitViewController`, `NSSplitViewItem` and `NSViewController` join AppKit's entries in `host/interfaces.json`, beside the `NSSplitView` that `Ui.split` added, with whatever else the build's audit names.
+Collapsed panes still hold their engine nodes so state survives collapsing, with zero layout work while hidden. Everything runs on `@MainActor`. `NSSplitViewController`, `NSSplitViewItem`, and `NSViewController` (plus any audit symbols) join AppKit in `host/interfaces.json` with Apple documentation provenance.
 
 ## Modelling
 
-Quint. This issue adds `models/window_panes.qnt`. It is a different machine from `models/split_panes.qnt`: a split's collapse is the app's, and a side pane's state is AppKit's, with three writers: the user, a window resize and a saved state.
+Quint. Add `models/window_panes.qnt` (`module window_panes_rules`), distinct from `models/split_panes.qnt` because AppKit owns pane state here across user toggles, window narrowing, saved state, and reloads.
 
-- State: for the sidebar and the inspector, `shown` and `heard`, the state the engine was last told; `windowWidth`; `generation`, the engine instance, which a reload replaces.
-- Actions: `togglePane` (toolbar, menu or a drag of the edge), `narrowWindow`, `widenWindow`, `restoreSaved`, `reloadEngine`, and `tell`, where the host sends `change`.
-- Invariants: `invHeardIsShown`, once the host's events are delivered the engine has heard each pane's real state, on a fresh engine too; `invOneEventPerChange`; `invContentAlwaysShown`; `invHostNeverWrites`, no engine turn changes a pane's state.
-- Witness runs: `narrowCollapsesThenWidenRestoresTest`, `toggleWhileNarrowOverlaysTest`, and `reloadKeepsPaneStateTest`, where a reload mounts a new engine (`host/App.swift:70-85`) whose `opening` says `Shown` while the pane is collapsed, and the host tells it.
+- State: for sidebar and inspector: `shown: Bool`, `heard: Bool`, `opening: Bool`; `windowWidth: Int`; `generation: Int` (incremented on reload).
+- Actions: `togglePane`, `narrowWindow`, `widenWindow`, `restoreSaved`, `reloadEngine`, `tell`.
+- Invariants:
+  - `invHeardIsShown`: once pending `tell` events are delivered, `heard == shown` for each present pane, including immediately after `restoreSaved` or `reloadEngine`.
+  - `invOneEventPerChange`: each state transition queues at most one `pane-change` event per affected pane.
+  - `invContentAlwaysShown`: the content pane is never collapsed regardless of `windowWidth`.
+  - `invHostNeverWrites`: no engine turn alters `shown`.
+- Witness runs: `narrowCollapsesThenWidenRestoresTest`, `toggleWhileNarrowOverlaysTest`, `reloadKeepsPaneStateTest` (engine reloads with `opening == Shown` while pane is `Collapsed` and receives `Collapsed`).
 
-Its host test is `host/tests/WindowPanesModelTests.swift`. It replays the model's traces against the real split view controller in an offscreen window, setting `isCollapsed` on its items and resizing the window, restates the three witness runs, and runs a seeded walk. Replay only: every transition is on the main thread.
+Host replay test: `host/tests/WindowPanesModelTests.swift` drives an `NSSplitViewController` in an offscreen `NSWindow` across `isCollapsed` updates, window resizes, and reload rebinds, replaying traces and all three witnesses on `@MainActor`.
 
-roc-star. `tests/star/collections/correctness.roc` gains `pane-words`: `PaneState` and the three roles to their words and back. The groups Contacts shows in its sidebar are that app's logic, and their suite is written by "Give Contacts its window: a sidebar, a toolbar, a sheet and a status bar".
+roc-star. `tests/star/collections/correctness.roc` adds `pane-words` testing `PaneState` and role string round-trips and malformed input rejection. Contacts' sidebar grouping logic and suites land in `examples/12-contacts-window.md`.
 
 ## Tests
 
-`(toggle-pane sidebar)` and `(toggle-pane inspector)` do what the menu items do; `(expect-pane sidebar shown)` reads the state. The dump shows `(panes :sidebar shown :inspector none …)`. Specs in `tests/apps/windows`, a fixture whose root is `Ui.panes` with both side panes, collapse the sidebar, expect the text its `on_change` writes, narrow the window with `(window-size 500 600)` to see AppKit collapse it, and reload the engine with a pane collapsed. A second fixture screen puts `Ui.panes` below the root and expects the failure. Contacts' spec of its sidebar is written by "Give Contacts its window: a sidebar, a toolbar, a sheet and a status bar". A spec run starts from `opening` and never from saved state.
+Add `(toggle-pane sidebar|inspector)` and `(expect-pane sidebar|inspector shown|collapsed)` across `cli/{Spec,SpecRun}.roc`, `scripts/src/{Spec,SpecRun}.roc`, and `host/driver/Spec.swift`. Dumps format `(panes :sidebar shown :inspector none ...)`. `tests/apps/windows` covers a root `Ui.panes` with both sidebar and inspector: toggling sidebar, verifying `on_change` text, narrowing via `(window-size 500 600)` to trigger auto-collapse, and `(reload)` with a collapsed pane; plus a second screen placing `Ui.panes` inside a stack expecting the `fatal` failure. Spec runs always start from `opening` and ignore `UserDefaults`.
 
 ## Documentation
 
-- `docs/ui.adoc`, "The window" (reference): `panes`, `PanesProps`, `SidePaneProps` and `PaneState`, with the rules that `Ui.panes` must be the window's root element, that the window is then sized by the user and no longer by its content, that a pane's state is the user's and AppKit's and the app only hears it, and that AppKit collapses the sidebar on a narrow window.
-- `docs/windows.adoc`, "Lay out a window in panes" (how-to) gains "Add a sidebar" and "Add an inspector".
-- `docs/architecture-views.adoc`, "Layout" (explanation): window sizing with and without panes, the host's first view controllers, and why a pane's state is never written by the engine. "The vocabulary on the wire" (reference) gains the element and its roles.
-- `docs/specs.adoc` (reference): the steps.
+- `docs/ui.adoc`, "The window" (reference): `PaneState`, `SidePaneProps`, `SidePane`, `PanesProps`, `panes`, root-only rule, automatic window sizing change, read-only `on_change`, and narrow-window auto-collapse. Add new symbols to `docs/search-config.tsv`.
+- `docs/windows.adoc`, "Lay out a window in panes" (how-to): add "Add a sidebar" and "Add an inspector".
+- `docs/architecture-views.adoc`, "Layout" and "The vocabulary on the wire" (explanation & reference): `WindowHost` view-controller hosting, KVO sync across reloads, and `ui-panes` wire attributes.
+- `docs/specs.adoc` (reference): `(toggle-pane ...)`, `(expect-pane ...)`, and `:sidebar` / `:inspector` dump fields.
 - Release note: "`Ui.panes` gives a window a sidebar and an inspector."
 
 ## Examples
 
-Home: Contacts (`examples/contacts`), in a change this issue does not make. The feature is covered in the fixture `tests/apps/windows`, and Contacts takes it in "Give Contacts its window: a sidebar, a toolbar, a sheet and a status bar", where the address book takes the shape of the system's Contacts: a sidebar of groups, the list of the chosen group, and the card, with the sidebar collapsing from the toolbar and the View menu. This issue adds nothing to Contacts. A reader of that code learns how the sidebar's selection becomes the list's query, and what `on_change` is and is not for. `README.md` gains nothing.
+Home: Contacts (`examples/contacts`), wired in `examples/12-contacts-window.md` (which adds the sidebar of groups, toolbar, sheet, and status bar together). Inspectors ship and stay tested in `tests/apps/windows`.
 
-No example has an inspector. That case ships in `tests/apps/windows` only.
+## Decisions
 
-## Open questions
+- Keep sidebar/inspector collapse uncontrolled by the app (report via `on_change` only): Letting Roc drive `isCollapsed` fights `NSSplitViewController`'s narrow-window auto-collapse and overlay modes; user toggles use standard toolbar/menu items.
+- Defer `contentListWithViewController:` (three-column Mail layout) out of `Ui.panes`: Nesting `Ui.split` inside the content region already provides a split list + detail without adding a fourth special-cased role.
 
-- Should an app be able to collapse a pane itself, say from a button in its content? I recommend no for now: the toolbar item and the menu item are where a Mac user looks. If it is needed later it is an effect, `Ui.toggle_pane!`, that asks AppKit, never a controlled signal.
-- Should the content-list item (`init(contentListWithViewController:)`, the middle column of Mail) be a fourth role? I recommend leaving it out until an example needs three columns; a `Ui.split` inside the content covers it without the system's behaviour for that column.
+## Acceptance Criteria
+
+- [ ] `platform/Ui.roc` defines `PaneState`, `SidePaneProps`, `SidePane`, `PanesProps`, and `panes`; `platform/ListWords.roc` encodes/decodes pane states and roles and rejects empty `Remember("")`.
+- [ ] `host/elements/PanesKind.swift` (`ElementKind`) mounts `NSSplitViewController` as `WindowHost` root content, rejects non-root placement or duplicate/missing roles with `fatal`, clamps `min_width`/`max_width`, avoids `UserDefaults` in specs, dispatches `pane-change` on mismatch at mount/reload and on user/resize collapse, and passes `host/interfaces.json` audit.
+- [ ] `models/window_panes.qnt` passes `quint test` and `quint run --mbt` (all 4 invariants and 3 witnesses), and `host/tests/WindowPanesModelTests.swift` passes plain, ASan, and TSan runs.
+- [ ] `tests/star/collections/correctness.roc` (`pane-words`), `cli/Spec*.roc` + `scripts/src/Spec*.roc`, and `tests/apps/windows` panes specs pass.
+- [ ] `docs/ui.adoc`, `docs/windows.adoc`, `docs/architecture-views.adoc`, `docs/specs.adoc`, `docs/search-config.tsv`, release notes, `blueprint run docs`, and `blueprint run check` pass.
 
 ## References
 
-- roc-native-windows `platform/Dashboard.roc:172-204`, `docs/guide-shells-and-grids.adoc` (the adaptive shell and breakpoints).
-- https://developer.apple.com/documentation/appkit/nssplitviewcontroller
-- https://developer.apple.com/documentation/appkit/nssplitviewitem
-- https://developer.apple.com/documentation/appkit/nstableview/style-swift.enum/automatic
+- `roc-native-windows/platform/Dashboard.roc:172-204`, `roc-native-windows/docs/guide-shells-and-grids.adoc` (Windows precedent).
+- `host/window/WindowHost.swift`, `host/app/App.swift`, `host/elements/PanesKind.swift`.
+- `https://developer.apple.com/documentation/appkit/nssplitviewcontroller`, `https://developer.apple.com/documentation/appkit/nssplitviewitem`, `https://developer.apple.com/documentation/appkit/nstableview/style-swift.enum/automatic`.

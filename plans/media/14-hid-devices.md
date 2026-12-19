@@ -3,12 +3,12 @@ title: Exchange HID reports with a device from a worker job
 area: media
 kind: feature
 size: L
-depends_on: [Open serial ports from a worker job, "Take roc-signals engine 0.10.0 and own the platform's services", Let a worker job wait without holding a pool slot, "Give a job's handles kinds, caps and a close when the job ends", Send a process or connection between the page and a job, Add Grants and refuse services an app did not declare, Check host state machines with Quint models in the gate, Validate logs of real host runs against the Quint models, Check pure Roc with roc-star correctness and performance suites]
+depends_on: [Open serial ports from a worker job, "Take roc-signals engine 0.10.0 and own the platform's services", Let a worker job wait without holding a pool slot, "Give a job's handles kinds, caps and a close when the job ends", Send a process or connection between the page and a job, "Split Workers.swift so a hosted effect family is one file", Add Grants and refuse services an app did not declare, Check host state machines with Quint models in the gate, Validate logs of real host runs against the Quint models, Check pure Roc with roc-star correctness and performance suites]
 needs_roc_signals_release: no
-touches: [platform/Hid.roc, platform/DeviceHost.roc, platform/DeviceWire.roc, platform/Grants.roc, platform/GrantHost.roc, platform/main.roc, glue/SwiftGlue.roc, host/RocGlue.swift, host/roc_swift_abi.h, host/Hid.swift, host/zig/src/devices.zig, host/Devices.swift, host/DeviceScript.swift, host/Grants.swift, host/interfaces.json, host/tests/, models/hid_reports.qnt, tests/star/devices/, cli/Spec.roc, scripts/src/Spec.roc, docs/ui.adoc, docs/connections.adoc, docs/architecture-media.adoc, docs/architecture-build.adoc, docs/specs.adoc, docs/wire-numbers.adoc, docs/releasing.adoc, docs/security.adoc, tests/apps/system]
+touches: [platform/Hid.roc, platform/DeviceHost.roc, platform/DeviceWire.roc, platform/Grants.roc, platform/GrantHost.roc, platform/Entitlements.roc, platform/main.roc, cli/Entitlements.roc, glue/SwiftGlue.roc, host/RocGlue.swift, host/roc_swift_abi.h, host/effects/Hid.swift (new), host/zig/src/devices.zig, host/effects/Devices.swift, host/driver/DeviceScript.swift, host/app/Grants.swift, host/core/GrantTable.swift, host/workers/, host/driver/Spec.swift, host/interfaces.json, host/tests/HidReportsModelTests.swift (new), models/hid_reports.qnt, tests/star/devices/, cli/Spec.roc, scripts/src/Spec.roc, docs/services.adoc, docs/connections.adoc, docs/architecture-media.adoc, docs/architecture-build.adoc, docs/specs.adoc, docs/wire-numbers.adoc, docs/releasing.adoc, docs/security.adoc, docs/search-config.tsv, docs/releases/, tests/apps/system]
 ---
 
-An app can drive a device that speaks HID reports, such as a macro pad or a status light. It lists the devices its grant names, opens one, and reads and writes reports from a worker job. Today the host has no device access of any kind and links no IOKit (`host/interfaces.json`). Windows has `Hid`, scoped by `Grants.hid` filters.
+An app can drive a device that speaks HID reports, such as a macro pad or a status light. It lists the devices its grant names, opens one, and reads and writes reports from a worker job. Today the host has no HID support and links no IOKit (`host/interfaces.json`). Windows has `Hid`, scoped by `Grants.hid` filters.
 
 ## Proposed API
 
@@ -16,14 +16,13 @@ An app can drive a device that speaks HID reports, such as a macro pad or a stat
 Hid := [].{
 
 	## `Disconnected` closes the device; `TimedOut` leaves it open.
-	## `NotPermitted`: macOS won't let this app open the device (a
-	## keyboard or a mouse, see below). `Busy`: another program has seized
-	## it. `TooLarge`: a report longer than the device declares.
+	## `NotPermitted`: macOS or policy refuses opening the device (such as
+	## a keyboard or mouse). `Busy`: another program holds exclusive access.
+	## `TooLarge`: empty report or longer than the device declares.
 	Error : [Closed, Disconnected, TimedOut, NotPermitted, Busy, TooLarge, Unavailable, NotGranted, WrongContext]
 
 	## A device the grant matches. `id` is its I/O Registry entry ID,
-	## which lasts until the device is unplugged; `serial_number` is what
-	## to remember it by across launches.
+	## valid until unplugged; `serial_number` survives across launches.
 	DeviceDescriptor : {
 		id : U64,
 		vendor_id : U16,
@@ -42,19 +41,31 @@ Hid := [].{
 	## number its reports.
 	Device :: { ... }.{
 
-		## The next input report, waiting up to one second.
+		## Next input report, waiting up to 1,000 ms.
 		read_report! : Device => Try(List(U8), Error)
 
-		## One output report.
+		## Read input reports lazily until the device closes. Any other
+		## error (such as `TimedOut` or `Disconnected`) is the last item.
+		reports : Device -> Stream(Try(List(U8), Error))
+
+		## Send one non-empty output report (first byte is report ID).
 		write_report! : Device, List(U8) => Try({}, Error)
 
-		## The feature report with this ID.
+		## Read the feature report with this ID.
 		read_feature_report! : Device, U8 => Try(List(U8), Error)
 
-		## One feature report.
+		## Write one non-empty feature report (first byte is report ID).
 		write_feature_report! : Device, List(U8) => Try({}, Error)
 
 		close! : Device => Try({}, Error)
+
+		is_eq : _
+		to_inspect : Device -> Str
+
+		## How a `Device` is written to and read from a job's request or answer
+		## (`HandleWire`, handle kind 82).
+		encoder_for : encoding -> (Device, state -> Try(state, err))
+		parser_for : encoding -> (state -> Try({ value : Device, rest : state }, err))
 	}
 
 	## In a job: the devices the grant matches.
@@ -71,7 +82,7 @@ Hid := [].{
 ## platform/Grants.roc
 HidFilter : { vendor_id : U16, product_id : [AnyProduct, Product(U16)], usage_page : [AnyPage, Page(U16)] }
 
-## Let jobs open the HID devices a filter matches. List at most 16.
+## Let jobs open HID devices a filter matches (1..16 filters, no duplicates).
 hid : { filters : List(HidFilter) } -> Grant
 ```
 
@@ -86,95 +97,81 @@ light = Worker.task({
 })
 ```
 
-This is Windows' module (`platform/Hid.roc` there) with these changes:
-
-- A device is named by `id`, a number, where Windows has a device path. macOS has no stable path for a HID device, and the registry entry ID is what `IOHIDManager` matches arrivals and removals by.
-- `Arrived` carries the whole descriptor, so the page can show a device without starting a job to list them.
-- The descriptor gains `serial_number`, the one identifier that survives a replug.
-- `WrongReportSize` is gone: `IOHIDDeviceSetReport` takes any length up to the device's declared maximum, so only `TooLarge` remains. `NotPermitted` is new.
-
-The grant is Windows' unchanged (`platform/Grants.roc`, `hid` and `HidFilter` there). It maps onto `IOHIDManager`'s matching dictionaries field for field. This issue adds it to `Grants`, which "Add Grants and refuse services an app did not declare" introduces with HTTP alone.
+This matches Windows (`platform/Hid.roc` in `roc-native-windows`) with macOS adjustments: `id : U64` (`IORegistryEntryGetRegistryEntryID`) replaces device paths, `Arrived` carries `DeviceDescriptor`, `serial_number` is included, `NotPermitted` covers blocked keyboards/mice, and `TooLarge` covers empty (`[]`) or oversized reports (`IOHIDDeviceSetReport` accepts variable sizes up to the device's declared maximum). `reports` is an additive pure-Roc `Stream.custom` view over `read_report!` (stopping cleanly on `Closed` and yielding any other `Error` as its final item), `to_inspect` returns an opaque summary (such as `"Hid.Device"`) without exposing raw handle tokens, and `is_eq`, `encoder_for`, and `parser_for` wire `Device` through `platform/HandleWire.roc` (`HandleKind.hid = 82`, `Sending.moves`). `Grants.hid` validates `1...16` unique filters in `GrantHost` (`ListedTwice` / `TooManyFilters` / empty filter refusal).
 
 ## Host work
 
-*The manager.* One `IOHIDManager`, made when the app first lists or watches, with `IOHIDManagerSetDeviceMatchingMultiple` built from the grant's filters, so the manager itself only ever sees granted devices. It and every open device are scheduled on the run loop of one host thread made for the purpose (`IOHIDManagerScheduleWithRunLoop`, `IOHIDDeviceScheduleWithRunLoop`), so no callback lands on the main thread or an executor.
+*The manager and thread.* One `IOHIDManager` created on first list, open, or watch with `IOHIDManagerSetDeviceMatchingMultiple` matching the `Grants.hid` filters, scheduled on one dedicated host thread's `CFRunLoop` (`IOHIDManagerScheduleWithRunLoop`, `IOHIDDeviceScheduleWithRunLoop`) so callbacks never land on `@MainActor` or executors. On `Host.teardown`, wake and stop the run loop cleanly (`CFRunLoopPerformBlock` / `CFRunLoopStop`) after unscheduling devices and manager.
 
-*Reading.* Each open device has one event of the worker runtime. `IOHIDDeviceRegisterInputReportCallback` delivers each input report on the device thread, which copies it into that device's ring of 64 reports and sets the event; when the ring is full the oldest is dropped. `read_report!` is a Zig function in `host/zig/src/devices.zig`, as every hosted function that parks is ("Let a worker job wait without holding a pool slot"). It pins the device's slot in the job's handle table and asks a Swift function in `host/Hid.swift` for a queued report, which returns at once. With none queued it parks with `zl_event_wait(event, 1000)`, and after a wake it looks again and waits for what is left of its second. A parked job holds no executor and may resume on another executor thread. The event is sticky, so a report that arrives between the look and the park ends the wait. A stop makes the wait return 1, and the read unwinds to the job's guard and never returns to Roc. Apple documents `IOHIDDeviceGetReport` as unreliable for input reports, so it is used for feature reports only.
+*Reading and bounded ring.* Each open device (`HandleKind.hid = 82`, `moves` sharing, cap `32` per job and `256` per app) uses an ARC-managed `ZlEvent` (shared from `media/13`) and a preallocated 64-entry input report ring guarded by `Synchronization.Mutex<State>` instead of raw inline `os_unfair_lock` (held only for microseconds to push/pop one bounded byte slice, never held across `zl_event_wait`). `IOHIDDeviceRegisterInputReportCallback` caps each copied report at `min(maxInputReportSize, 65_536)` (ignoring zero-length reports), prepends report ID `0` if unnumbered, pushes into the ring (dropping oldest when full), and calls `zl_event_set(event)`. `read_report!` in `host/zig/src/devices.zig` pins the slot, checks the ring via `host/effects/Hid.swift` (which returns at once), and if empty parks on `zl_event_wait(event, remainingMs)` up to `1,000 ms`, returning `WrongContext` (`254`) off a task job or unwinding on stop (`_longjmp`). `IOHIDDeviceGetReport` is used only for feature reports.
 
-*Writing and features.* `IOHIDDeviceSetReport` and `IOHIDDeviceGetReport` are synchronous and take as long as the device does. Run on an executor they would hold it, and neither a stop nor the end of a slice reaches a thread blocked in IOKit. So each open device has a serial queue for them. The hosted function pins the device's slot, posts the call to that queue and parks at the device's event for up to 1,000 ms, the time Windows gives every HID transfer (`host/src/effects/devices/native.rs:411` there). The queue stores the result and sets the event. A wait that runs out answers `TimedOut` and leaves the device open, and the result that arrives late is discarded. The pin keeps the device open until the queued call has returned, whatever has happened to its job by then. The host adds or strips the leading 0 for a device without numbered reports, so Roc always sees the ID first, as on Windows.
+*Writing, feature reports, and safe teardown.* Because `IOHIDDeviceSetReport` and `IOHIDDeviceGetReport` block synchronously in IOKit, each open device owns a serial `DispatchQueue`. Validate non-empty payloads (`>= 1` byte) and `<= min(declaredMax, 65_536)` (`TooLarge` otherwise, stripping leading `0` for unnumbered devices). The Zig call pins the slot, posts the transfer tagged with a per-call generation ID onto the device's serial queue, and parks on `zl_event_wait(event, 1000)`. On completion, the queue stores the result if the generation still matches and calls `zl_event_set(event)`. On `1,000 ms` timeout, Zig clears the pending slot and returns `TimedOut` (leaving the device open); a late completion sees the cleared generation, discards its result, and releases its retained reference before `IOHIDDeviceClose` can run. To prevent use-after-free races on `IOHIDDeviceRegisterInputReportCallback`'s `reportBuf` and context pointer, `HidDevice.close()` dispatches onto the HID `CFRunLoop` thread via `CFRunLoopPerformBlock` + `CFRunLoopWakeUp` to unregister the callback (`nil`), unschedule the device from the run loop (`IOHIDDeviceUnscheduleFromRunLoop`), wait for any serial-queue `SetReport`/`GetReport` work to complete, call `IOHIDDeviceClose`, and **only then** free `reportBuf` and balance the retained `Unmanaged` context reference.
 
-*Arrival and removal.* The manager's matching and removal callbacks hop to the main thread and feed `watch_devices`, a service request (kind 321, Windows' number for it) answered in non-final frames, up to 64 waiting. A removal marks the open device and sets its event: a parked call wakes and answers `Disconnected`, and later ones answer the same.
+*Arrival, removal, and keyboards/mice.* Manager callbacks hop to `@MainActor` for `watch_devices` (`SERVICE_FX` `321`, `.grant(.hid(...), denied: .answer([253]))`, `TooManyWatches` > 16, queue cap 64). Removal marks any open device disconnected and calls `zl_event_set(event)` so parked calls return `Disconnected`. Inspect every usage pair in `kIOHIDDeviceUsagePairsKey` (not just the primary usage page/usage) so both standalone and composite USB HID devices exposing any Generic Desktop (`0x01`) pointer/mouse (`0x01`, `0x02`) or keyboard/keypad (`0x06`, `0x07`) usage pair are excluded from listings/watches and refused with `NotPermitted` on `open!` before `IOHIDDeviceOpen` (and `IOHIDRequestAccess` is never called), preventing keylogging regardless of Input Monitoring status. For permitted composite HID devices where macOS still gates `IOHIDDeviceOpen` behind TCC Input Monitoring (`kTCCServiceListenEvent`), `kIOReturnNotPermitted` maps to `NotPermitted` and the manual directs authors and users to System Settings -> Privacy & Security -> Input Monitoring.
 
-*Keyboards and mice.* Since macOS 10.15, opening a keyboard, keypad, mouse or trackpad to read its reports needs the user's Input Monitoring consent, and without it `IOHIDDeviceOpen` fails. The host never asks for that consent (`IOHIDRequestAccess`), so such a device answers `NotPermitted`. A grant alone therefore can't turn a Roc app into a keystroke logger.
-
-*Handles.* An open device is a host resource of its own kind, one that moves when sent, with the caps below. It is closed when Roc drops it or the job holding it ends, and it travels in a job's answer and the next job's input as a serial port does.
-
-*Limits.* A report is at most the device's declared size (`kIOHIDMaxInputReportSizeKey` and its output and feature twins). Thirty-two open devices a job and 256 an app, as Windows.
-
-*The catalog.* IOKit, which the serial issue adds, gains the `IOHIDManager` and `IOHIDDevice` functions named above, with `IOHIDManagerCreate`, `IOHIDManagerOpen`, `IOHIDManagerCopyDevices`, `IOHIDManagerRegisterDeviceMatchingCallback`, `IOHIDManagerRegisterDeviceRemovalCallback`, `IOHIDDeviceOpen`, `IOHIDDeviceClose`, `IOHIDDeviceGetProperty` and `IORegistryEntryGetRegistryEntryID`. CoreFoundation is a new library if it isn't there by then, for the run loop mode constant and any CF call the audit names.
-
-*The bundle.* Nothing: no entitlement and no `Info.plist` key outside the sandbox.
+*Catalog (`host/interfaces.json`) and App Sandbox entitlements.* `IOKit` adds `IOHIDManagerCreate`, `IOHIDManagerSetDeviceMatchingMultiple`, `IOHIDManagerScheduleWithRunLoop`, `IOHIDManagerUnscheduleFromRunLoop`, `IOHIDManagerOpen`, `IOHIDManagerClose`, `IOHIDManagerCopyDevices`, `IOHIDManagerRegisterDeviceMatchingCallback`, `IOHIDManagerRegisterDeviceRemovalCallback`, `IOHIDDeviceOpen`, `IOHIDDeviceClose`, `IOHIDDeviceScheduleWithRunLoop`, `IOHIDDeviceUnscheduleFromRunLoop`, `IOHIDDeviceGetProperty`, `IOHIDDeviceRegisterInputReportCallback`, `IOHIDDeviceSetReport`, `IOHIDDeviceGetReport`, and `IORegistryEntryGetRegistryEntryID`. `CoreFoundation` joins if needed for `CFRunLoopGetCurrent`, `CFRunLoopRun`, `CFRunLoopStop`, `CFRunLoopPerformBlock`, `CFRunLoopWakeUp`, and `kCFRunLoopDefaultMode`. Every symbol cites developer.apple.com documentation. Under App Sandbox, `cli/Entitlements.roc` and `platform/Entitlements.roc` map `Grants.hid` (`"hid"` in `macos.json`'s `sandbox` list) to `com.apple.security.device.usb` (no `Info.plist` key is required).
 
 ## Modelling
 
-*Quint.* `models/hid_reports.qnt` models one device across its three threads. Its state is the device (absent, present, removed), the handle (closed, open, closing), the ring's contents and dropped count, the device's event (clear, set), the reader (idle, parked, resumed), the transfer on the device's queue (none, queued, done) and the job (running, stopping, ended). The actions carry the host's names: `deviceArrived`, `deviceRemoved`, `open`, `inputReport` (the device thread), `park`, `resume`, `readReport`, `readTimedOut`, `setReport`, `reportSent`, `close`, `stopJob` and `jobEnded`. A wait has the steps `models/worker_pool.qnt` gives one. `park` is the reader with nothing to take. The wakes are `inputReport`, `deviceRemoved` and `reportSent`, each of which sets the event. `resume` is the job running again, with the cause the wait returned. The invariants:
+*Quint.* `models/hid_reports.qnt` (`module hid_reports_rules`, `const` bounds including `RING_CAP = 64`, `step = any { nondet ... }` without `lastAction`, `allInvariants`) models one device across its device thread, serial transfer queue, and job executors. State: device (`absent`, `present`, `removed`), handle (`closed`, `open`, `closing`), ring contents + drop count, `zl_event`, reader (`idle`, `parked`, `resumed`), transfer (`none`, `queued`, `done`), and job (`running`, `stopping`, `ended`). Actions: `deviceArrived`, `deviceRemoved`, `open`, `inputReport`, `park`, `resume`, `readReport`, `readTimedOut`, `setReport`, `reportSent`, `close`, `stopJob`, and `jobEnded`. Invariants:
 
-- a report is read at most once, and reports leave the ring in the order they arrived;
-- the ring never holds more than 64, and a full ring drops the oldest;
-- a reader that is parked when the device is removed or the job is stopped resumes, and an event set before the `park` is not lost: the wait that follows ends at once;
-- a device with a call in flight is pinned: a drop or a stop during the call closes nothing until the call, and any transfer it queued, has ended;
-- a transfer's result reaches the call that queued it or nobody;
-- `IOHIDDeviceClose` is called exactly once for each open, whichever of `close`, the job's end or a removal comes first;
-- no report callback touches a ring after its device is closed.
+- reports leave the ring in FIFO order, read at most once;
+- ring length never exceeds `64`, dropping oldest when full;
+- parked reader wakes on `inputReport`, `deviceRemoved`, `reportSent`, or stop, with sticky `zl_event` never lost;
+- a pinned device with an in-flight transfer never runs `IOHIDDeviceClose` until the transfer finishes;
+- a timed-out transfer's late result reaches nobody;
+- `IOHIDDeviceClose` runs once per open, after the input callback is unregistered (`nil`) and unscheduled on the HID `CFRunLoop` and any serial-queue transfer completes, and `reportBuf` + `Unmanaged` context release only afterward so no input callback writes to a closed device's ring or freed buffer.
 
-Witness runs to keep: a removal while a reader is parked, a report that arrives between the reader's look and its `park`, a stop racing an arriving report, a transfer that finishes after its call timed out, and 65 reports with no reader. `host/tests/HidReportsModelTests.swift` replays the traces the model generates against the real ring and handle with a fixture device, restates each witness as a case of the same name, and runs a seeded walk.
+Witnesses: `removalWhileReaderParkedTest`, `reportBetweenLookAndParkTest`, `stopRacingInputReportTest`, `transferFinishesAfterTimeoutTest`, and `sixtyFifthReportDropsOldestTest`. `host/tests/HidReportsModelTests.swift` replays traces against the real ring and handle, restates all five witnesses, and runs a seeded walk.
 
-A device has a thread and a queue of its own beside its job, so the model is also validated from real runs, each device as one instance:
+Capture validation (`ROC_HOST_OBSERVE=lossless`):
+1. Device thread records `deviceArrived`, `deviceRemoved`, `inputReport`. Serial transfer queue records `reportSent`. Executors record `open`, `park`, `resume`, `readReport`, `readTimedOut`, `setReport`, `close`. `@MainActor` records `stopJob`, `jobEnded`.
+2. Split crossings: `inputReport` (device thread) -> `readReport` (executor), and event wake -> `resume`, recorded inside the ring lock so ring order matches the trace.
+3. `restore` and `matches` are defined against `RING_CAP = 64`.
+4. Captures come from `tests/apps/system` HID specs and a threaded `host/tests/` test feeding reports while a job reads and stops.
 
-1. The device thread records `deviceArrived`, `deviceRemoved` and `inputReport`. The device's queue records `reportSent`. The executor running the job records `open`, `park`, `resume`, `readReport`, `readTimedOut`, `setReport` and `close`, inside the job's guarded call. A `park` and its `resume` may come from two executors, and the sequence number orders them. The main thread records `stopJob` and `jobEnded`. The arguments are the count of reports in the ring, the count dropped and a report's length.
-2. Two crossings are split. The ring's is `inputReport`, its posted half on the device thread, and `readReport`, its delivered half on the executor. A wake's is the action that sets the event, where it is set, and `resume`, where the job runs again, as in the worker pool's model. Each is recorded inside the ring's lock, so the capture has them in the order the ring saw them. The device thread is one the host makes and may wait under `lossless`; a report is then late.
-3. The rules take the ring's 64 reports as a constant, and the model defines `restore` and `matches`.
-4. Captures come from the HID specs of the system fixture app, `tests/apps/system`, where the job runs on the real executors and a transcript stands in for the device and sets its event where the callback would, and from a threaded case in `host/tests/` that feeds reports from a second thread while a job reads and is stopped. A real device's thread is covered by the release check by hand.
-
-*roc-star.* `tests/star/devices/correctness.roc`, which the serial issue adds, gains targets for `Hid`: any bytes decode as a descriptor list or an error and never crash; a list the suite encodes itself decodes to the same descriptors; every error byte maps to one tag and an unknown byte to `Unavailable`; a filter list over 16 or with a repeated filter fails `Grants.check`. `tests/star/devices/perf.roc` gains a workload that decodes 16 to 1,024 descriptors with `max_growth: Linear`.
+*roc-star.* `tests/star/devices/correctness.roc`: arbitrary bytes decode as descriptor list or `Err` cleanly; descriptors round-trip; error bytes map cleanly (`253 -> NotGranted`, `254 -> WrongContext`, unknown -> `Unavailable`); empty or `> 16` or duplicate `HidFilter` lists fail `Grants.check`; empty writes (`[]`) fail before hosted calls; `Device.reports` ends cleanly on `Closed` and yields any other `Error` once as its final item; `Device` round-trips through `HandleWire` (`encoder_for`/`parser_for`, `is_eq`), rejects mismatched kinds (`WrongKind`), and `to_inspect` omits raw handle tokens. `tests/star/devices/perf.roc` decodes `16..1_024` descriptors with `max_growth: Linear`.
 
 ## Tests
 
-A spec uses the device fixtures the serial issue adds, with a first line `hid NAME VENDOR PRODUCT PAGE USAGE` in hexadecimal and `read`, `write`, `get`, `set`, `timeout` and `disconnect` lines, as Windows' fixtures have them (`docs/spec-runner.adoc`, "Simulate connections and processes" there). `(device-change hid "NAME" removed)` unplugs one. The fixture sits behind the grant check, so a spec can't grant what the app didn't, and no IOKit call is made.
-
-The specs cover a report read, a read that parks while `(expect-workers :waiting 1)` holds and a second job computes, a feature report round trip, a read that times out and leaves the device open, an unplug mid-read, a device outside the grant's filters, and a fixture marked as a keyboard answering `NotPermitted`. They are specs of the system fixture app, `tests/apps/system`, which gains a HID pane beside the serial screen.
-
-A release check by hand, on one real device, joins `docs/releasing.adoc`, since no CI machine has a HID device to open.
+- Spec fixtures in `tests/apps/system`: `hid NAME VENDOR PRODUCT PAGE USAGE` transcripts (`read`, `write`, `get`, `set`, `timeout`, `disconnect`) and `(device-change hid "NAME" removed)` behind `Grants.hid`. Specs cover report read, parked read (`(expect-workers :waiting 1)`), feature report round-trip, timeout leaving open, unplug mid-read, ungranted device (`NotGranted`), and keyboard usage (`NotPermitted`).
+- Release check by hand on a physical USB HID device in `docs/releasing.adoc`.
 
 ## Documentation
 
-- `docs/ui.adoc` gains "HID devices" after "Serial ports" (reference): the grant and its filters, the report-ID rule, the one-second read, the 64-report ring and what is dropped, the limits, each error, and that keyboards and mice can't be opened.
-- `docs/connections.adoc` gains "Exchange reports with a HID device" (how-to): declare the filters, open the device in a task, read input reports and write a feature report. Its code is the HID pane of `tests/apps/system`, which the gate runs, and it links to the reference.
-- `docs/architecture-media.adoc`, "Devices" (explanation): the device thread, the ring, the event and what sets it, the queue for outgoing reports, and the handle's life and its pin, with a Mermaid sequence diagram of one report from the device thread through the ring to the job. `docs/architecture-build.adoc`, "Linker inputs: no Apple SDK files": the IOKit HID functions, and CoreFoundation if it is new.
-- `docs/security.adoc` (explanation), the chapter "Add a security chapter that states what grants protect and what they do not" adds: what `Grants.hid` allows, and why a grant can't open a keyboard or a mouse.
-- `docs/specs.adoc` (reference): the `hid` fixture lines under "Setup" and the `device-change` step under "Steps".
-- `docs/wire-numbers.adoc` (reference): service kind 321 and the device's handle kind.
-- `docs/releasing.adoc` (how-to): the check on a real device.
+- `docs/services.adoc` gains "HID devices" (reference): `Grants.hid` filters (`1..16`), `com.apple.security.device.usb` under App Sandbox, `Device` methods (`read_report!`, `reports`, `write_report!`, `read_feature_report!`, `write_feature_report!`, `close!`, `to_inspect`, `is_eq`, and `HandleWire` move codecs), report ID byte rule, `1,000 ms` read, 64-report ring, `32`/`256` handle caps, errors (`NotGranted` `253`, `WrongContext` `254`, `NotPermitted`), `kIOHIDDeviceUsagePairsKey` keyboard/mouse exclusion across composite devices, and macOS TCC Input Monitoring (`kTCCServiceListenEvent`) / System Settings guidance for composite HID devices.
+- `docs/connections.adoc` gains "Exchange reports with a HID device" (how-to) quoting `tests/apps/system`, covering `com.apple.security.device.usb` under App Sandbox and TCC Input Monitoring (`kTCCServiceListenEvent`) System Settings guidance for composite HID devices.
+- `docs/architecture-media.adoc`, "Devices" (explanation): `CFRunLoop` thread, `Synchronization.Mutex<State>`-guarded bounded ring, serial output/feature queue, `CFRunLoopPerformBlock` + `CFRunLoopWakeUp` teardown order (`nil` callback -> unschedule -> drain serial queue -> `IOHIDDeviceClose` -> free `reportBuf` and balance `Unmanaged`), pin, and Mermaid sequence diagram. `docs/architecture-build.adoc`: `IOKit` HID + `CoreFoundation` symbols.
+- `docs/security.adoc`: `Grants.hid` filter enforcement, `com.apple.security.device.usb` under App Sandbox, and `kIOHIDDeviceUsagePairsKey` composite keyboard/mouse protection.
+- `docs/specs.adoc`: `hid` fixture format and `device-change`.
+- `docs/wire-numbers.adoc`: `SERVICE_FX` `321` and `HandleKind` `82`. `docs/search-config.tsv`: `Hid.list_devices!`, `Hid.open!`, `Hid.watch_devices`. `docs/releasing.adoc`: manual hardware check.
 - Release notes: "`Hid` exchanges input, output and feature reports with the devices `Grants.hid` names, from a worker job."
 
 ## Examples
 
-This issue ships with a fixture and no example, for the reason the serial issue gives: none of the nine apps talks to a device, and a reader without the hardware could not run one that did. The feature's screen is a HID pane of `tests/apps/system`, beside the serial screen, which shows a granted device's input reports as rows of hex, sends an output report, and reads or writes a feature report by ID.
+Ships with the HID pane in `tests/apps/system` (pure hex parser/formatter has `expect`s covering round-trips and bad-column errors).
 
-An author still has code to read. The pane is small and commented, and the how-to in the manual quotes it: why a report's first byte is its ID, how a read that times out leaves the device open, and what the grant's filters must list. The pane's hex parser and formatter are pure, and the `expect`s beside them check that text to bytes and back gives the same bytes and that malformed text is refused with the column of the first bad character.
+## Decisions
 
-## Open questions
+- **Exclude keyboards, keypads, and mice across all `kIOHIDDeviceUsagePairsKey` entries**: Inspect every usage pair in `kIOHIDDeviceUsagePairsKey` (not just the primary usage page/usage) to filter out and refuse Generic Desktop (`0x01`) usages `0x01`, `0x02`, `0x06`, `0x07` with `NotPermitted` before `IOHIDDeviceOpen`, closing the composite-device bypass regardless of Input Monitoring status, and document TCC Input Monitoring (`kTCCServiceListenEvent`) System Settings guidance for permitted composite HID devices.
+- **Map `Grants.hid` to `com.apple.security.device.usb` under App Sandbox**: Add the `hid` row to `cli/Entitlements.roc` and `platform/Entitlements.roc` so sandboxed apps receive the USB hardware entitlement.
+- **Tear down input callbacks on the HID `CFRunLoop` thread and guard state with `Synchronization.Mutex<State>`**: Dispatch `HidDevice.close()` via `CFRunLoopPerformBlock` + `CFRunLoopWakeUp` to unregister (`nil`) and unschedule, wait for serial-queue `SetReport`/`GetReport` completion, call `IOHIDDeviceClose`, and only then free `reportBuf` and balance `Unmanaged`, eliminating input-callback UAF races; use `Synchronization.Mutex<State>` instead of raw inline `os_unfair_lock`.
+- **Use IOKit `IOHIDManager` instead of `CoreHID`**: Swift-only `CoreHID` lacks open-source symbol declarations admissible under `host/PROVENANCE.md`, whereas IOKit exposes documented C symbols.
+- **Open devices shared without `kIOHIDOptionsTypeSeizeDevice`**: Avoid seizing HID devices away from other processes.
 
-- Should the host refuse keyboards and mice by their usage, before macOS does? Recommendation: yes. Leave out of every list, and refuse to open, any device whose primary usage is a keyboard, keypad or mouse, so the answer is the same whether or not the user once granted Input Monitoring to the app. This is the security area's call.
-- CoreHID (macOS 15) is Apple's newer Swift interface. Recommendation: don't use it, even once "Add the Swift concurrency runtime to the linker catalog" lands. Its `async` calls are no obstacle to a job that parks: a task could append to the ring and set the device's event as the IOKit callback does. The catalog is the obstacle. CoreHID is a Swift-only framework with no open-source declaration, so its mangled symbols have no evidence the catalog's rule admits (`host/PROVENANCE.md`), where the IOKit functions are C names in Apple's public documentation.
-- Seizing a device (`kIOHIDOptionsTypeSeizeDevice`) to keep other programs off it. Recommendation: leave it out; a device is opened shared.
+## Acceptance Criteria
+
+- [ ] `platform/Hid.roc`, `platform/DeviceHost.roc`, `platform/DeviceWire.roc`, `platform/Grants.roc`, `platform/GrantHost.roc`, `cli/Entitlements.roc`, and `platform/Entitlements.roc` define `Hid` (including `Device.reports`, `Device.to_inspect`, derived `is_eq : _`, and `HandleWire` `encoder_for`/`parser_for` for kind `82`), `Grants.hid` (`1..16` unique `HidFilter`s), App Sandbox mapping (`hid` -> `com.apple.security.device.usb`), pure bounds validation, `SERVICE_FX` `321`, and `HandleKind` `82` in `docs/wire-numbers.adoc`.
+- [ ] `host/zig/src/devices.zig` and `host/effects/Hid.swift` run `IOHIDManager` on a dedicated `CFRunLoop` thread (with clean teardown), guard the 64-report ring with `Synchronization.Mutex<State>` (no raw inline `os_unfair_lock`, never held across `zl_event_wait`), execute blocking `SetReport`/`GetReport` on per-device serial queues with `1,000 ms` generation-guarded timeout, tear down via `CFRunLoopPerformBlock` + `CFRunLoopWakeUp` (unregister `nil`, unschedule, drain serial queue, `IOHIDDeviceClose`, then free `reportBuf` and balance `Unmanaged`), inspect `kIOHIDDeviceUsagePairsKey` to block keyboards/mice across composite devices with `NotPermitted`, enforce `Grants.hid` (`253`) and `WrongContext` (`254`), and catalog all `IOKit`/`CoreFoundation` symbols in `host/interfaces.json`.
+- [ ] `models/hid_reports.qnt` passes `quint parse`, `quint typecheck`, `quint test` (all 5 witnesses), and `quint run --invariant=allInvariants --mbt`; `host/tests/HidReportsModelTests.swift` and `blueprint run check -- models` pass.
+- [ ] `tests/star/devices/{correctness,perf}.roc` and `tests/apps/system` HID specs pass.
+- [ ] `docs/services.adoc`, `docs/connections.adoc`, `docs/architecture-media.adoc`, `docs/architecture-build.adoc`, `docs/security.adoc`, `docs/specs.adoc`, `docs/wire-numbers.adoc`, `docs/releasing.adoc`, and `docs/search-config.tsv` are updated and pass `blueprint run check` and `blueprint run docs`.
 
 ## References
 
-- Windows precedent: `platform/Hid.roc`, `platform/DeviceWire.roc`, `platform/Grants.roc` (`hid`, `HidFilter`), `host/src/effects/devices/`, `docs/security.adoc` ("Serial ports and HID collections"), `docs/spec-runner.adoc` ("Simulate connections and processes"), `examples/device-configurator` in roc-native-windows.
+- Windows precedent: `platform/Hid.roc`, `platform/DeviceWire.roc`, `platform/Grants.roc` (`hid`, `HidFilter`), `host/src/effects/devices/`, `host/src/effects/devices/native.rs:411`, `docs/security.adoc`, `docs/spec-runner.adoc`, `examples/device-configurator` in `roc-native-windows`.
 - https://developer.apple.com/documentation/iokit/iohidmanager_h
 - https://developer.apple.com/documentation/iokit/1588670-iohiddeviceopen
 - https://developer.apple.com/documentation/iokit/1588659-iohiddevicegetreport
 - https://developer.apple.com/documentation/iokit/1588666-iohiddeviceregisterinputreportca
 - https://developer.apple.com/videos/play/wwdc2019/701/ (Input Monitoring)
-- https://developer.apple.com/documentation/corehid

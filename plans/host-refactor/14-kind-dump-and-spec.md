@@ -5,61 +5,83 @@ kind: refactor
 size: M
 depends_on: ["Give each element kind one file for its view, attributes and events"]
 needs_roc_signals_release: no
-touches: [host/elements/, host/driver/Dump.swift, host/driver/Spec.swift, host/tests/ElementKindTests.swift, docs/architecture.adoc, docs/contributing.adoc, docs/specs.adoc]
+touches: [host/elements/, host/window/WindowHost.swift, host/driver/Dump.swift, host/driver/Spec.swift, host/tests/ElementKindTests.swift, docs/architecture.adoc, docs/extending.adoc, docs/specs.adoc]
 ---
 
-A control's file also says how a spec finds it, drives it and prints it, so a new control cannot ship without being testable. Today those are three more switches in two more files. `Host.form` prints an element in 16 cases on its view's class (`host/Dump.swift:47-110`). `locate` matches the eight locator kinds against view classes and names (`host/Spec.swift:413-469`), `shown` reads a control's visible value in another class switch (`host/Spec.swift:483-493`), and the list of elements that can be disabled is a literal array of seven names (`host/Spec.swift:351`). With `makeView`, `applyAttr`, `refresh` and the action method, one control is in up to nine places.
+A control's `host/elements/<Name>Kind.swift` file owns how a spec finds it, drives it, and prints it in a dump, so a new control cannot ship without test and dump support in the same file. Today those responsibilities sit in three separate switches across two driver files: `WindowHost.form` / `Dump.swift` (`host/driver/Dump.swift:47-110`) switches across 16 view classes, while `Host.locate`, `Host.shown`, `Host.controls`, and `perform` (`host/driver/Spec.swift:174-493`) switch across element names and AppKit view classes separately.
 
 ## Host work
 
-`ElementKind` gains the driver's side, each with a default that answers nothing, so a container kind implements none of it:
+Extend `ElementKind` (`host/elements/ElementRegistry.swift`) with driver requirements implemented via default extensions (so layout containers with no spec verb implement nothing extra):
 
 ```swift
-protocol ElementKind {   // added requirements
-    /// The element's line in a dump, or nil to print only its children.
-    func dump(_ n: Node) -> String?
-    /// What a spec sees as the control's text: a title, a value, a selection.
+@MainActor
+protocol ElementKind: AnyObject {   // driver additions
+    /// The element's dump head and child items, or nil to skip printing a wrapper head.
+    func dump(_ n: Node) -> (String, [DumpItem])?
+    /// What `expect-text` / `find` sees as the control's displayed value, or nil if not text-bearing.
     func shown(_ n: Node) -> String?
-    /// The locator kinds this element answers, for example ["button"].
+    /// Locator kinds answered by this element (for example `["button"]`).
     var locators: [String] { get }
-    /// Whether the control can be disabled, and whether it is.
+    /// Whether `n` matches `(kind text)` (recording candidate strings via `note` on mismatch).
+    func matches(locator kind: String, _ text: String, _ n: Node, note: (String) -> Void) -> Bool
+    /// Whether the control supports disabling (`true`/`false`), or nil for non-controls.
     func enabled(_ n: Node) -> Bool?
-    /// Perform a step's verb on this element; nil when the verb is not its.
-    func perform(_ verb: String, _ n: Node, _ fields: [String]) -> Performed?
+    /// Perform a control-targeted spec verb (`click`, `fill`, `toggle`, etc.); nil if unsupported.
+    func perform(_ verb: String, _ n: Node, _ fields: [String]) -> Host.Performed?
 }
 ```
 
-`Host.form`, `locate`, `shown` and `Host.controls` become loops that ask the node's kind, and none of them names a view class. The verbs that act on one control (`click`, `fill`, `submit`, `toggle`, `select`, `choose`, `scroll`, `files` and `drop`; `host/Spec.swift:174-348`) find their element and call its kind's `perform`. A kind performs a verb by calling its own action method, as the driver does now, so a spec still goes through the code a user's click goes through. A verb aimed at an element whose kind does not take it fails with the sentence it has today.
+Why `(String, [DumpItem])?` and `matches(locator:...)`:
+- Returning `(String, [DumpItem])?` lets `ListKind` (emitting visible rows, `(placeholder)`, and `(more)`), `DrawingSurfaceKind` (emitting `sceneForms()`), and viewless wrappers (`HoverKind`, `TooltipKind`, `PopoverKind`) control their dumped child items without leaving any `ListBox` or `DrawingSurface` switch in `Dump.swift`.
+- `matches(locator:text:n:note:)` encapsulates how each kind matches a locator string (`button` by `n.textContent`, `checkbox` by `attrs["title"]`, `surface` by `label`, `text-field` by `attrs["label"]`, positional kinds like `slider` when `text.isEmpty`, etc.) so `Host.locate` (`host/driver/Spec.swift`) contains zero `switch kind` or view-class checks.
+- `enabled(_ n: Node) -> Bool?` returns `nil` for non-controls and the enabled state for controls (including composite controls such as `ui-radio-group`), replacing the hardcoded `Host.controls` array (`host/driver/Spec.swift:351`).
 
-The verbs about the run stay in `host/driver/Spec.swift`: `hover`, `move`, `leave`, `sweep`, `press`, `phase`, `stats`, `window`, `wait`, `reload`, `dump`, `tree`, `find` and `workers`. So does the chain that offers a step to the drawing, audio and effect handlers (`host/Spec.swift:342-344`), which is already the right shape.
-
-The driver's methods on a kind are compiled into every app, as `host/Spec.swift` is now. They cost nothing until `ROC_SPEC` is set.
-
-Everything runs on the main thread. Nothing changes on the wire, in the spec grammar or in a dump.
+Driver routing:
+- `Dump.swift` / `WindowHost.dumpWindow()` calls `n.kind?.dump(n)` (falling back to `(defaultName, namedChildren)` when `dump` returns the default tuple, and handling bare `.text` nodes).
+- `Spec.swift` keeps run-level verbs (`hover`, `move`, `leave`, `sweep`, `press`, `phase`, `stats`, `window`, `wait`, `reload`, `dump`, `tree`, `find`, `workers`, `within`, `nth#`) and delegates control-targeted verbs (`click`, `fill`, `submit`, `toggle`, `select`, `choose`, `scroll`, `files`, `drop`, plus any added verbs such as `clear`, `pick`, `increment`, `decrement`, `set-date`, `set-time`, `type`, `select-text`, `compose`, `commit`, `dismiss`, `add-token`, `remove-token`, `move-token`) through `n.kind?.perform(verb, n, fields)` alongside drawing/audio/effect step chains.
+- Each kind performs a verb by invoking its own action/delegate path (so specs exercise the same code a real user triggers) and returns `.failed(message, nil)` with the exact error sentence when a verb does not apply to that element.
+- Everything runs on `@MainActor`, adds zero runtime cost when `ROC_SPEC` is unset, and changes zero wire commands, spec grammar, or dump bytes.
 
 ## Modelling
 
-Quint: no state machine and no model. A step reads the tree and calls one action; the order of steps is the spec's.
+Quint: none. Spec steps execute synchronously on `@MainActor` between turns with no interleaving state.
 
-roc-star: no Roc changes. `cli/Spec.roc`, which parses a spec into the fields these methods read, is untouched.
+roc-star: none. `cli/Spec.roc` and `scripts/src/Spec.roc` are untouched.
 
 ## Tests
 
-No spec or dump changes: every dump in every spec is compared byte for byte, which is the check that `dump` moved without changing. A unit case in `host/tests/ElementKindTests.swift` walks the list of kinds and asserts that every kind with a control view answers at least one locator and a `shown` value, so a new control with no locator fails the gate.
+- Zero dump changes: `blueprint run check -- examples` and `fixtures` compare every recorded dump byte for byte, proving `Dump.swift` behavior moved intact.
+- `host/tests/ElementKindTests.swift`: walk all registered `ElementKind` instances, construct a `Node` + `make(n)`, and assert:
+  - Every control kind (`enabled(n) != nil` or interactive widget) declares a non-empty `locators` list, returns a non-nil `shown(n)`, and matches `matches(locator:...)`.
+  - Every kind returns a valid non-empty dump head from `dump(n)` without crashing.
+  - Calling an unsupported verb on `perform` returns `nil` or `.failed(...)` cleanly without crashing.
 
 ## Documentation
 
-- `docs/architecture.adoc`, "Host structure", "Standing rules" (explanation): rule 8 loses its mark in full.
-- `docs/contributing.adoc`, "Add a control" (how-to): the step that a control implements `dump`, `shown` and its locator, with the rule that a dump line shows what the user sees and never an internal state.
-- `docs/specs.adoc`, "The spec protocol" (reference): unchanged in content; its pointer to where a step is implemented names the kind's file.
-- No line in the release notes.
+- `docs/architecture.adoc`, "Host structure" > "Standing rules" (explanation): Standing Rule 8 ("One element kind, one file") now applies in full to view, attributes, events, dumps, and spec steps.
+- `docs/extending.adoc`, "Add a control" (how-to): update the checklist so every new control file implements `dump`, `shown`, `locators`, `matches`, `enabled`, and `perform` beside its view, following the rule that dumps show user-visible state rather than internal IDs.
+- `docs/specs.adoc`, "The spec protocol" (reference): note that control-targeted steps and locators are implemented in each element's `host/elements/<Name>Kind.swift` file.
+- Release notes: none.
 
 ## Examples
 
-No home among the nine apps and no fixture: no app's code changes and no dump changes.
+None. Zero app, fixture, or dump changes.
+
+## Decisions
+
+- **Return `(String, [DumpItem])?` from `ElementKind.dump`**: Let kinds supply custom `DumpItem` lists (`ListKind`, `DrawingSurfaceKind`) rather than returning only a header string, removing the final view-class switch from `host/driver/Dump.swift`.
+- **Keep run-level and coordinate verbs in `host/driver/Spec.swift`**: Leave pointer/window/clock/worker/tree verbs in `Spec.swift` while delegating control-targeted verbs, locators, `shown`, and `enabled` to `ElementKind`.
+
+## Acceptance Criteria
+
+- [ ] `ElementKind` implements `dump`, `shown`, `locators`, `matches`, `enabled`, and `perform` across `host/elements/*.swift`, and `host/driver/Dump.swift` and `host/driver/Spec.swift` contain zero AppKit view-class or element-name switches for controls (deleting `Host.controls`).
+- [ ] `host/tests/ElementKindTests.swift` asserts that every control kind declares at least one locator, answers `shown`, dumps cleanly, and rejects unsupported verbs cleanly (passing in plain, ASan, and TSan `host-tests`).
+- [ ] All existing examples and fixture specs pass with zero byte diffs in recorded dumps.
+- [ ] `docs/{architecture,extending,specs}.adoc` are updated (`blueprint run check -- manual` and `blueprint run docs` pass), and `blueprint run check` passes.
 
 ## References
 
-- "Locate every kind of control in a spec, and aim `choose` and `files` at one" (tooling) adds locators; after this issue each is a line in its kind.
-- The accessibility area's assertions read a control's role and label; `shown` and `locators` are where a kind states them.
-- `roc-native-windows/host/src/spec/` (`plan.rs`, `effects.rs`, `io.rs`) and `roc-native-windows/host/src/view/spec.rs`: the driver's steps live beside the code they drive.
+- "Locate every kind of control in a spec, and aim `choose` and `files` at one" (`tooling/13-spec-locators-for-every-control.md`) and "Give each element kind one file for its view, attributes and events" (`host-refactor/13-element-kinds.md`).
+- Accessibility verification plans (`accessibility/02-accessibility-probe.md`, `accessibility/05-required-labels.md`): `shown` and `locators` expose control state cleanly.
+- `roc-native-windows/host/src/spec/` (`plan.rs`, `effects.rs`, `io.rs`) and `roc-native-windows/host/src/view/spec.rs`.

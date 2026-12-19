@@ -5,12 +5,12 @@ kind: feature
 size: L
 depends_on: ["Take roc-signals engine 0.10.0 and own the platform's services", "Add Grants and refuse services an app did not declare", "Check host state machines with Quint models in the gate", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate", "Record the platform's wire numbers in one chapter of the manual", "Validate logs of real host runs against the Quint models"]
 needs_roc_signals_release: no
-touches: [platform/Notifications.roc, platform/main.roc, host/Notifications.swift, host/App.swift, host/Simulated.swift, host/Spec.swift, host/interfaces.json, cli/Spec.roc, scripts/src/Spec.roc, docs/ui.adoc, docs/specs.adoc, docs/architecture-build.adoc, docs/wire-numbers.adoc, docs/architecture.adoc, models/notifications.qnt, host/tests/, tests/star/notifications/, examples/stopwatch, docs/desktop.adoc, docs/index.adoc]
+touches: [platform/Notifications.roc, platform/Grants.roc, platform/GrantHost.roc, platform/main.roc, host/app/App.swift, host/app/Grants.swift, host/effects/Notifications.swift, host/effects/Effects.swift, host/driver/Simulated.swift, host/driver/Spec.swift, host/interfaces.json, cli/Spec.roc, scripts/src/Spec.roc, docs/services.adoc, docs/ui.adoc, docs/specs.adoc, docs/architecture-build.adoc, docs/wire-numbers.adoc, docs/architecture-services.adoc, docs/grants.adoc, docs/desktop.adoc, docs/index.adoc, docs/search-config.tsv, models/notifications.qnt, host/tests/NotificationsModelTests.swift, tests/star/notifications/, examples/stopwatch]
 ---
 
-An app can ask the user's permission to notify them, post a notification to Notification Center, replace it, and take it down again. Today the platform has no notification module (`platform/main.roc:25`) and the host links no notification framework (`host/interfaces.json` lists AppKit, Foundation, CoreGraphics, Metal, QuartzCore, AVFAudio, Accelerate, CoreAudio and AudioToolbox).
+An app can request the user's permission to notify them, post a notification to Notification Center, replace it by tag, and dismiss it. Today the platform has no notification module (`platform/main.roc`) and the host links no notification framework (`host/interfaces.json`).
 
-Clicks and action buttons are the next issue, "Deliver notification clicks and action buttons to the app". This one ends at a notification the user can see.
+Clicks and action buttons land in "Deliver notification clicks and action buttons to the app". This issue ends at a visible notification.
 
 ## Proposed API
 
@@ -19,7 +19,7 @@ Clicks and action buttons are the next issue, "Deliver notification clicks and a
 Notifications := [].{
 
 	## Whether the user lets this app notify them. `NotAsked` means the
-	## system's prompt has never been shown for it.
+	## system's prompt has never been shown.
 	Permission : [NotAsked, Allowed, Denied]
 
 	## Whether the system's notification sound plays.
@@ -39,35 +39,43 @@ Notifications := [].{
 		sound : Sound ?? DefaultSound,
 	}
 
-	## The part of a notification a check refused.
+	## The part of a notification or dismissal a check refused.
 	Field : [Title, Subtitle, Body, Tag, Group, Payload]
 
 	## - `PermissionNotAsked`: call `request_permission` first.
-	## - `PermissionDenied`: the user said no, or turned it off later.
-	## - `NoBundle`: the program is not running from an `.app`, which
-	##   Notification Center needs to know whose notification it is.
-	## - `InvalidContent(field)`: that field is over its bound or holds
-	##   a character its rule forbids.
+	## - `PermissionDenied`: the user declined, or turned it off later.
+	## - `NoBundle`: the program is not running from an `.app` bundle
+	##   with a `CFBundleIdentifier`.
+	## - `InvalidContent(field)`: that field is empty when required, over
+	##   its byte bound, or holds a forbidden character.
 	SendError : [NotGranted, PermissionNotAsked, PermissionDenied, NoBundle, InvalidContent(Field), Failed, Refused]
 
 	## Show the system's prompt the first time, and answer what the user
-	## chose. Later calls answer the stored choice without a prompt.
+	## chose. Later calls answer the stored choice without prompting.
 	request_permission : () -> Engine.Ask([Allowed, Denied], [NotGranted, NoBundle, Failed, Refused])
 
-	## What the user's choice is now, without a prompt.
+	## Read the user's current choice without prompting.
 	read_permission : () -> Engine.Ask(Permission, [NotGranted, NoBundle, Refused])
 
+	## Post (or replace by `tag`) a notification immediately.
 	send : Props -> Engine.Ask({}, SendError)
 
-	## Take down the notification with this tag.
+	## Take down the notification with this non-empty `tag`.
 	dismiss : Str -> Engine.Ask({}, [NotGranted, NoBundle, InvalidContent(Field), Refused])
 
-	## Take down every notification of this group.
+	## Take down every notification of this non-empty `group`.
 	dismiss_group : Str -> Engine.Ask({}, [NotGranted, NoBundle, InvalidContent(Field), Refused])
 
 	## Take down every notification this app has posted.
 	dismiss_all : () -> Engine.Ask({}, [NotGranted, NoBundle, Refused])
 }
+```
+
+In `platform/Grants.roc`:
+
+```roc
+	## Allow requesting notification permission and posting/dismissing local notifications.
+	notifications : Grant
 ```
 
 ```roc
@@ -81,108 +89,127 @@ Engine.on_post(
 )
 ```
 
-The module keeps Windows' name and its `send`, `dismiss` and `dismiss_group`. The differences follow macOS.
+Field validation runs in pure Roc before any request crosses the wire, checking in fixed order `[Title, Subtitle, Body, Tag, Group, Payload]` so multiple invalid fields deterministically report the first:
 
-Permission is explicit. Windows shows a toast without asking; macOS shows nothing until the user has agreed, and prompts once. So there is `request_permission`, and `send` never prompts: Apple's guidance is to ask when the user can see why, and a prompt raised by a background reminder is the opposite. Windows' `status`, with its five Windows policy states, becomes `read_permission` with three.
+- `title`: 1 to 256 UTF-8 bytes (cannot be empty), rejecting NUL (`0x00`) and control bytes (`< 0x20` or `0x7F`).
+- `subtitle`: 0 to 256 UTF-8 bytes, no NUL `0x00`.
+- `body` and `payload`: 0 to 1,024 UTF-8 bytes each, no NUL `0x00`.
+- `tag` and `group`: 0 to 64 bytes in `Props`; if non-empty, every byte must match `[A-Za-z0-9._-]`. In `dismiss(tag)` and `dismiss_group(group)`, an empty string is refused as `InvalidContent(Tag)` / `InvalidContent(Group)` so `dismiss("")` never silently matches nothing.
 
-There is no `app_id`. The bundle identifier from `macos.json` is the identity, so `Grants.notifications` takes no argument.
-
-`tag` alone names a notification, because macOS replaces by request identifier; Windows needs `tag` and `group` together. `dismiss` therefore takes a tag.
-
-Windows' `attribution`, `suppress_popup`, `expiration` and `app_logo` are dropped: Notification Center has no attribution line and no expiry, and it always shows the app's icon. `scenario` and `hero_image` are left for a later issue; their nearest macOS forms are the interruption level and an attachment. `subtitle` is added, which macOS has.
-
-The text bounds are Windows': `title` and `subtitle` 256 bytes, `body` and `payload` 1,024, `tag` and `group` 64 bytes of `[A-Za-z0-9._-]`. Roc checks them before the request is built.
+`Notifications` drops Windows' `app_id` (bundle identifier comes from `macos.json`), `attribution`, `suppress_popup`, `expiration`, `app_logo`, `scenario`, and `hero_image`, adds `subtitle`, and requires explicit `request_permission` before `send` so an app never triggers an unprompted permission alert.
 
 ## Host work
 
-A new `host/Notifications.swift` reaches Notification Center through a protocol, `NotificationCentre`, with two implementations: one over `UNUserNotificationCenter.current()` and the simulated one a spec uses. The bookkeeping of open requests sits above the protocol, so a host test drives it with the simulated centre.
+`NotificationsService` (`host/effects/Notifications.swift`, `@MainActor`) accesses Notification Center through a protocol `NotificationCentre` with two implementations: `LiveNotificationCentre` wrapping `UNUserNotificationCenter.current()`, and `SimulatedNotificationCentre` for specs and model tests. `ServiceTable` gates all requests with `Authority.grant(.notifications, denied: .answer([253]))`.
 
-The center is touched only when the main bundle has an identifier and its path ends in `.app`, the test `AppDelegate.reloads` already makes (`host/App.swift:91`). Otherwise every request answers `NoBundle`. A bare program has no bundle identifier for the center to file notifications under, and `roc macos.roc dev` runs one.
+**Bundle guard (`NoBundle`)**: Calling `UNUserNotificationCenter.current()` from an unbundled binary without a `CFBundleIdentifier` throws an Objective-C `NSInternalInconsistencyException` and aborts. Both `AppDelegate.applicationWillFinishLaunching` (when setting the center's delegate) and every `NotificationsService` method check `Bundle.main.bundleURL.pathExtension == "app" && Bundle.main.bundleIdentifier != nil` **before** touching `UNUserNotificationCenter.current()`. Bare runs (`macos.roc dev`) and unit tests without a bundle answer `NoBundle` cleanly instead of crashing.
 
-`request_permission` calls `requestAuthorization(options: [.alert, .sound])`. `read_permission` calls `getNotificationSettings` and maps `notDetermined` to `NotAsked`, `denied` to `Denied`, and `authorized` and `provisional` to `Allowed`. `send` reads the settings first, so it can answer `PermissionNotAsked` or `PermissionDenied`, then builds a `UNMutableNotificationContent` (`title`, `subtitle`, `body`, `threadIdentifier` from `group`, `userInfo` holding `payload`, `sound`) and adds a `UNNotificationRequest` with the tag as its identifier and no trigger, which delivers at once. `dismiss` calls `removeDeliveredNotifications(withIdentifiers:)`. `dismiss_group` reads `getDeliveredNotifications`, keeps those whose thread identifier matches, and removes them. `dismiss_all` calls `removeAllDeliveredNotifications`.
+On bundled runs:
 
-The requests are service requests in Windows' notification range: kinds 208 to 212 and answer tags 240 to 244, with `read_permission` on Windows' status kind 212 and one new kind for `request_permission`, all recorded in the allocations chapter.
+- `request_permission` calls `requestAuthorization(options: [.alert, .sound])` and maps errors (such as an unsigned bundle rejected by macOS) to `Failed` rather than crashing.
+- `read_permission` calls `getNotificationSettings` and maps `.notDetermined` -> `NotAsked`, `.denied` -> `Denied`, `.authorized` / `.provisional` -> `Allowed`.
+- `send` reads `getNotificationSettings` first (`PermissionNotAsked` or `PermissionDenied` if not allowed), constructs `UNMutableNotificationContent` (`title`, `subtitle`, `body`, `threadIdentifier` from `group`, `userInfo: ["payload": payload]`, `.default` or `nil` sound), assigns `tag` (or a generated UUID if empty) as the `UNNotificationRequest` identifier with `trigger: nil`, and calls `add(_:withCompletionHandler:)`.
+- `dismiss` calls `removeDeliveredNotifications(withIdentifiers: [tag])`.
+- `dismiss_group` reads `getDeliveredNotifications`, filters by `request.content.threadIdentifier == group`, and removes matching identifiers.
+- `dismiss_all` calls `removeAllDeliveredNotifications()`.
 
-Apple documents that the center's completion handlers may run on a background thread. Each handler copies what it needs into plain Swift values, hops with `DispatchQueue.main.async`, and answers through `Host.send`. Nothing Roc owns leaves the main thread.
+The six `SERVICE_FX` (`32`) kinds and `Host.answer` tags (`terminal = 1`):
 
-The host sets the center's delegate in `applicationWillFinishLaunching`, before launch finishes as Apple requires, and implements `userNotificationCenter(_:willPresent:withCompletionHandler:)` to answer `[.banner, .list, .sound]`. That method decides how a notification is presented while the app is frontmost, and a banner then matches what a Windows toast does.
+| Function | `kind` (`UInt16`) | Body | Answer tags |
+|---|---|---|---|
+| `send` | `208` | `title:str subtitle:str body:str tag:str group:str payload:str sound:u8` | `240` `Ok`, `241` `Error(u8)` |
+| `dismiss` | `209` | `tag:str` | `240` `Ok`, `241` `Error(u8)` |
+| `dismiss_group` | `210` | `group:str` | `240` `Ok`, `241` `Error(u8)` |
+| `read_permission` | `212` | empty | `244` `Permission(u8)`, `241` `Error(u8)` |
+| `request_permission` | `213` | empty | `244` `Permission(u8)`, `241` `Error(u8)` |
+| `dismiss_all` | `214` | empty | `240` `Ok`, `241` `Error(u8)` |
 
-UserNotifications joins `host/interfaces.json` as a library, in the form the catalog's other frameworks take: its install name, with Apple's documentation page for the framework (https://developer.apple.com/documentation/usernotifications) as the evidence. Its symbols are the classes `UNUserNotificationCenter`, `UNMutableNotificationContent`, `UNNotificationRequest` and `UNNotificationSound`, each with its own documentation page as evidence.
+(`kind` `211` and answer tags `242`, `243` are reserved for `Notifications.events` in the follow-up plan.) Error `u8` codes on tag `241`: `1` `PermissionNotAsked`, `2` `PermissionDenied`, `3` `NoBundle`, `4` `Failed`.
 
-The bundle declares nothing new: local notifications need no `Info.plist` key and no entitlement under the hardened runtime. The user is asked once, by the system's prompt, and can change the answer in System Settings at any time.
+`UNUserNotificationCenter` completion handlers run on arbitrary background queues. Every handler copies plain Swift values, hops via `Task { @MainActor in ... }` (`DispatchQueue.main.async`), re-checks `Requests` generation / `asks[id]` (dropping if cancelled, torn down, or reloaded), and answers via `Host.answer`.
+
+`AppDelegate.applicationWillFinishLaunching` sets a dedicated `nonisolated final class NotificationCenterDelegate: NSObject, UNUserNotificationCenterDelegate, Sendable` helper on `UNUserNotificationCenter.current()` when bundled, before `applicationDidFinishLaunching` finishes. Putting `UNUserNotificationCenterDelegate` on a `nonisolated` `Sendable` helper (rather than directly on `@MainActor AppDelegate`, or else marking `willPresent` explicitly `nonisolated`) is required under Swift 6 because `UserNotifications` invokes delegate callbacks on a background XPC queue and Swift 6's actor-isolation assertion crashes with `exit 133` if the method is `@MainActor`-isolated. Its `nonisolated func userNotificationCenter(_:willPresent:withCompletionHandler:)` passes `[.banner, .list, .sound]` directly so notifications show while the app is frontmost, and any callback forwarding data to `@MainActor` extracts plain `Sendable` strings before hopping via `Task { @MainActor in ... }`.
+
+`UserNotifications` joins `host/interfaces.json` with install name `/System/Library/Frameworks/UserNotifications.framework/Versions/A/UserNotifications` (evidence: `https://developer.apple.com/documentation/usernotifications`) and classes `UNUserNotificationCenter`, `UNMutableNotificationContent`, `UNNotificationRequest`, `UNNotificationSound` (plus any ObjC/protocol symbols reported by the `nm -u` build audit, each citing its `developer.apple.com` page per `host/PROVENANCE.md`). No `Info.plist` key or entitlement is needed for local notifications.
 
 ## Modelling
 
-Quint: `models/notifications.qnt` covers open requests against the centre's callbacks and the app's lifetime. The Windows model `roc-native-windows/models/toast_timers.qnt` is precedent for the file's form only: it models the timers of the toast cards the Fluent dashboard draws in its window, and macOS draws and times its own notifications.
+Quint: `models/notifications.qnt` covers open requests against asynchronous `NotificationCentre` callbacks and app lifecycle.
 
-- State: `asks`, each open request with what it waits for (the settings, the user's answer, the centre); `inFlight`, the callbacks posted on the centre's thread and not yet run on the main thread; `posted`, tag to notification; `generation`, the engine's; `answers`, each with the ask and generation it went to.
-- Actions, with the host's names: `requestPermission(ask)`, `authorizationPosted(ask, granted)`, `authorizationArrives(ask)`, `send(ask, tag)`, `settingsPosted(ask, status)`, `settingsArrive(ask)`, `addPosted(ask, accepted)`, `addCompletes(ask)`, `dismiss(tag)`, `cancel(ask)`, `reload` and `quit`. What the user chose and what the system holds reach the model only as the arguments of the posted actions.
-- Invariants: each ask is answered at most once; no answer reaches a cancelled ask or an engine a reload replaced; an ask's answer is the value its own callback posted; `send` never calls for authorization; `send` answers `Ok` only when the settings it read said allowed and the centre took the request; one tag has at most one posted notification.
-- Witness runs: `twoAsksOnePromptTest`; `replaceByTagTest`; `deniedAfterReadTest`, the settings say allowed and the centre then refuses the add; `quitWithAddInFlightTest`, the notification is posted and its late callback is dropped; `reloadWhilePromptUpTest`.
+- State: `asks` (open requests waiting on settings, authorization, or add), `inFlight` (callbacks posted on centre thread awaiting `@MainActor` hop), `posted` (map from `tag` to notification), `generation`, `answers`.
+- Actions matching host transitions: `requestPermission(ask)`, `authorizationPosted(ask, granted)`, `authorizationArrives(ask)`, `send(ask, tag)`, `settingsPosted(ask, status)`, `settingsArrive(ask)`, `addPosted(ask, accepted)`, `addCompletes(ask)`, `dismiss(tag)`, `cancel(ask)`, `reload`, `quit`.
+- Invariants: `invAtMostOneAnswerPerAsk`, `invNoAnswerAfterCancelOrReload`, `invAnswerMatchesPostedCallback`, `invSendNeverPrompts`, `invOkImpliesAllowedAndAccepted`, `invUniqueTagInPosted`.
+- Witness runs: `twoAsksOnePromptTest`, `replaceByTagTest`, `deniedAfterReadTest`, `quitWithAddInFlightTest`, `reloadWhilePromptUpTest`.
 
-`host/tests/NotificationsModelTests.swift` replays traces the model generates, restates the witness runs as cases of the same name, and runs a seeded walk, over the simulated centre.
+`host/tests/NotificationsModelTests.swift` replays Quint-generated traces, restates the five witnesses, and runs a seeded walk over `SimulatedNotificationCentre`.
 
-The centre calls its completion handlers on a thread of its own, so the model is also validated from real runs, as "Validate logs of real host runs against the Quint models" sets out.
+Real-run capture validation ("Validate logs of real host runs against the Quint models"):
 
-- The host records `requestPermission`, `send`, `dismiss`, `cancel`, `reload`, `quit` and the three arriving actions on the main thread, and the three posted actions on the centre's callback thread, each before the hop.
-- Every callback is split in two: `settingsPosted` and `settingsArrive`, `authorizationPosted` and `authorizationArrives`, `addPosted` and `addCompletes`. No thread here must never wait, so nothing is handed off through a ring.
-- The model takes its bounds, the open asks and the posted tags, as constants and defines `restore` and `matches`. Tags are recorded as small integers.
-- Captures come from the specs of Stopwatch (`examples/stopwatch`) that notify, and from the host test's threaded cases. The simulated centre calls back on a serial queue of its own, as the real one calls back off the main thread, so a spec's capture holds real crossings.
+- Main-thread transitions (`requestPermission`, `send`, `dismiss`, `cancel`, `reload`, `quit`, `authorizationArrives`, `settingsArrive`, `addCompletes`) record on `@MainActor`.
+- Centre-thread transitions (`settingsPosted`, `authorizationPosted`, `addPosted`) record on the callback thread before hopping. Every callback crossing is split into `Posted` / `Arrives`.
+- Constants (`maxAsks`, `maxPosted`) are emitted in `Observe.snapshot`, `restore` and `matches` are defined in `models/notifications.qnt`, and tags map to small integers. Captures come from Stopwatch specs and threaded host tests (the simulated centre executes callbacks on a dedicated serial queue to mirror real thread crossings).
 
-roc-star: a new family, `tests/star/notifications/`, over the staged `Notifications` module.
+roc-star: new family `tests/star/notifications/` over `Notifications`.
 
-`correctness.roc` holds these properties:
+`correctness.roc` checks:
 
-- `Props` within every bound encode to bytes that a decoder in the suite reads back to the same fields.
-- With one field over its bound or holding a forbidden character, `send` answers `InvalidContent` naming that field and builds no request. With two bad fields it names the first in the order `Field` lists them.
-- An empty `tag` is accepted, and a `tag` or `group` is accepted exactly when it is 1 to 64 bytes of `[A-Za-z0-9._-]`.
-- Each answer decoder answers a tag for any bytes.
+- Valid `Props` round-trip through wire encode/decode verbatim.
+- Any out-of-bounds or invalid-character field returns `InvalidContent(field)` locally without building a request; two invalid fields always return the first in `[Title, Subtitle, Body, Tag, Group, Payload]`.
+- `tag` and `group` in `send` accept `""` or `1..64` bytes of `[A-Za-z0-9._-]`; `dismiss` and `dismiss_group` reject `""`.
+- All answer decoders are total over arbitrary bytes.
 
-`perf.roc`: validation and encoding together are `Linear` in the body's bytes, over 64, 128, 256, 512 and 1,024 bytes.
+`perf.roc` checks `max_growth: Linear` in `body` byte length (64 to 1,024 bytes).
 
-Stopwatch's `logic/` package, which "Polish stopwatch into a stopwatch and a timer" adds, gains the function that turns a finished countdown into a notification's `Props`. `examples/stopwatch/tests/star/correctness.roc` gains: for any timer name a user can type, the props pass every `Notifications` bound, and the same countdown always gives the same `tag`, so a repeated timer replaces its own notification. It adds no workload.
+Stopwatch's `logic/` module adds pure `Countdown` -> `Notifications.Props` formatting, and `examples/stopwatch/tests/star/correctness.roc` verifies that arbitrary user-entered timer names always produce valid `Props` with a deterministic `tag` (so repeated timers replace their prior notification).
 
 ## Tests
 
-A spec has no Notification Center. The host uses the simulated centre: a permission state that starts at `NotAsked`, and the list of posted notifications.
+Specs use `SimulatedNotificationCentre` starting at `NotAsked`:
 
-- `(notification-permission allowed)` in setup or as a step sets the state; `denied` and `not-asked` likewise.
-- `(answer-permission allow)` or `(answer-permission deny)` stages the user's answer to the next `request_permission`. With none staged, the request stays pending, as it would while the prompt is up.
-- `(expect-notification "tag" :title "…" :body "…")` holds when a posted notification has that tag and those fields.
-- `(expect-notification-count N)` counts the posted ones.
+- `(notification-permission allowed)` / `denied` / `not-asked` in setup or steps set system state;
+- `(answer-permission allow)` / `deny` stages the next prompt response (without a staged answer, `request_permission` stays pending);
+- `(expect-notification "tag" :title "..." :body "...")` and `(expect-notification-count N)` assert delivered notifications.
 
-A spec covers a send before asking, asking and being allowed, a send, a replacement by tag, each dismissal, and a denial. `expect`s in `Notifications.roc` cover the encoding, every bound and every answer.
+Specs in Stopwatch cover send-before-ask (`PermissionNotAsked`), prompt -> allow -> send, replace by tag, `dismiss` / `dismiss_group` / `dismiss_all`, `PermissionDenied`, `NotGranted`, and `NoBundle` under unbundled test runs. `expect`s in `platform/Notifications.roc` check every validation rule and wire codec.
 
 ## Documentation
 
-`docs/desktop.adoc` is the "Work with the desktop" how-to chapter this area adds. The first of its issues to land creates it and includes it in `docs/index.adoc` at its row in the chapter map.
+- `docs/desktop.adoc`, "Notify the user" (how-to): request permission on explicit user action, post a notification, handle denial gracefully (Stopwatch timer), and develop with `macos.roc dev --bundle` so `NoBundle` does not trigger.
+- `docs/services.adoc`, "Notifications" (reference), and `platform/Notifications.roc` doc comments: document permission lifecycle, explicit `request_permission`, immediate delivery, tag replacement, group stacking, `NoBundle`, and every field bound.
+- `docs/grants.adoc`: add `Grants.notifications`.
+- `docs/specs.adoc`: document the four notification setup/step/expectation forms.
+- `docs/architecture-services.adoc` ("Notifications"): delegate setup before launch finishes, dedicated `nonisolated` `Sendable` `NotificationCenterDelegate` (avoiding Swift 6 XPC-queue `@MainActor` traps), bundle guard, `NotificationCentre` protocol, and Mermaid sequence diagram of `send`.
+- `docs/architecture-build.adoc`: add `UserNotifications` to the catalog library list.
+- `docs/wire-numbers.adoc`: record `SERVICE_FX` `208..210`, `212..214`, and answer tags `240`, `241`, `244`.
+- `docs/search-config.tsv`: add `Notifications` entries.
 
-- `docs/desktop.adoc`, "Notify the user" (how-to): ask for permission at a moment the user can see why, send, and handle a denial, with Stopwatch's timer as the code. It walks through starting a short timer, answering the prompt, switching to another app and seeing the notification, then turning notifications off in System Settings and seeing the app's note. It says to develop with `roc macos.roc dev --bundle`, because a bare program answers `NoBundle`.
-- `platform/Notifications.roc`, doc comments (reference): that nothing shows until the user has agreed and that `send` never prompts; that the user can change the answer at any time, so `PermissionDenied` can follow an earlier `Ok`; that a notification is delivered at once, with no scheduling; that `tag` replaces and `group` stacks; and the bounds of each field.
-- `docs/specs.adoc`, "Steps", "Expectations" and "Setup" (reference): the four lines.
-- `docs/architecture.adoc`, "Effects and threads" (explanation): the delegate set before launch finishes, the `NotificationCentre` protocol, and a Mermaid sequence diagram of one `send`: the turn, the settings callback on the centre's thread, the hop, the add, its callback and the answer.
-- `docs/architecture-build.adoc`, "Linker inputs: no Apple SDK files" (explanation): UserNotifications joins the list of libraries.
-- `docs/wire-numbers.adoc`, "Service kinds" and "Service answer tags" (reference): the notification range.
-
-Release notes: "New module `Notifications`: ask the user's permission and post notifications, behind `Grants.notifications`."
+Release notes: "New module `Notifications`: request permission and post or dismiss local notifications behind `Grants.notifications`."
 
 ## Examples
 
-Stopwatch (`examples/stopwatch`) carries it. "Polish stopwatch into a stopwatch and a timer" builds the Timer tab and its `Countdown`; this issue adds only what happens at zero when the user is elsewhere: Notification Center shows "Timer done" with the timer's name. The first Start asks for permission, with a line under the button that says why, and a denied permission shows as a note with the timer still working in the window.
+Stopwatch (`examples/stopwatch`) requests notification permission on the user's first Start in the Timer tab (never at launch), displays a quiet note when denied while keeping the timer working in the window, and posts a tagged "Timer done" notification when reaching zero. Comments mark the permission site, denial state, and deterministic replacement `tag`. Stopwatch's `README.md` adds a link to the how-to.
 
-A reader learns from the code where to ask (on the user's first Start, never at launch), how a denial is kept as state the view shows, and how a stable `tag` makes a repeated timer replace its notification. Comments mark each of the three. Stopwatch's `README.md` gains one line that links to the how-to.
+## Decisions
 
-## Open questions
+- **Support ad-hoc and Developer ID `.app` bundles; map unsigned errors to `Failed`**: `UNUserNotificationCenter` requires a `.app` bundle with `CFBundleIdentifier` (`NoBundle` otherwise). Both ad-hoc (written by `macos.roc build`/`package` when `codesign` is available) and Developer ID bundles can post locally on macOS 15+, while any OS authorization/delivery failure returns `Failed` instead of crashing.
+- **Host `UNUserNotificationCenterDelegate` on a dedicated `nonisolated` `Sendable` helper**: `UserNotifications` invokes `willPresent` and `didReceive` on a background XPC queue, where `@MainActor`-isolated delegate methods crash with `exit 133` under Swift 6. Isolating the delegate in a `nonisolated` `Sendable` helper that extracts plain `Sendable` strings before hopping via `Task { @MainActor in ... }` keeps Swift 6 strict concurrency sound.
+- **Require explicit `request_permission` rather than auto-prompting on `send`**: Keeping permission prompts separate lets the app ask only when the user takes a clear notification-related action.
+- **Leave Dock badge authorization out of `request_permission`**: Requesting `.alert` and `.sound` alone avoids asking for unused Dock badge privileges.
 
-- Whether an ad hoc signed bundle may post. `package` seals a bundle ad hoc when there is no Developer ID (`cli/Sign.roc:5-10`), and Apple's documentation states no signing requirement. The first task of this issue is to try all three: unsigned, ad hoc and Developer ID. If one cannot post, the host answers a named error for it and the manual says so.
-- Whether `send` should prompt on first use. I recommend not: an explicit `request_permission` keeps the prompt where the app chose to put it.
-- Whether `request_permission` should also ask for the Dock badge. I recommend leaving the badge to a later issue that also adds a way to set it.
+## Acceptance Criteria
+
+- [ ] `platform/Notifications.roc` and `platform/Grants.roc` expose `Permission`, `Sound`, `Props`, `Field`, `SendError`, `request_permission`, `read_permission`, `send`, `dismiss`, `dismiss_group`, `dismiss_all`, and `Grants.notifications`, validating all field lengths/characters locally before sending `SERVICE_FX` `208..210`, `212..214`.
+- [ ] `host/effects/Notifications.swift` and `host/app/App.swift` guard `UNUserNotificationCenter.current()` with a `.app` + `CFBundleIdentifier` check (`NoBundle` otherwise), attach a dedicated `nonisolated` `Sendable` `UNUserNotificationCenterDelegate` helper (extracting plain `Sendable` strings before any `Task { @MainActor in ... }` hop so Swift 6 never traps with `exit 133` on the XPC callback queue), register `Authority.grant(.notifications, denied: .answer([253]))`, hop async callbacks safely to `@MainActor` with `Requests` cancellation checks, and answer via `Host.answer` tags `240`, `241`, `244`.
+- [ ] `host/interfaces.json` adds `UserNotifications` and its classes with Apple doc provenance; `blueprint run build -- host --reproduce` passes.
+- [ ] `models/notifications.qnt` (all 6 invariants, 5 witnesses, `restore`/`matches`), `host/tests/NotificationsModelTests.swift`, and capture validation on Stopwatch specs pass in plain, ASan, and TSan runs.
+- [ ] `tests/star/notifications/{correctness,perf}.roc` (`max_growth: Linear`), `examples/stopwatch/tests/star/correctness.roc`, and Stopwatch notification specs pass.
+- [ ] `docs/desktop.adoc`, `docs/services.adoc`, `docs/grants.adoc`, `docs/specs.adoc`, `docs/architecture-services.adoc`, `docs/architecture-build.adoc`, `docs/wire-numbers.adoc`, and `docs/search-config.tsv` are updated; `blueprint run check` and `blueprint run docs` pass.
 
 ## References
 
-- Windows: `platform/Notifications.roc`, `host/src/notifications.rs`, `host/crates/host-desktop/src/toast_xml.rs`, `platform/Grants.roc` (`notifications`), `docs/guide-desktop-integration.adoc` ("Windows Action Center notifications").
+- Windows precedent: `roc-native-windows/platform/Notifications.roc`, `roc-native-windows/host/src/notifications.rs`, `roc-native-windows/platform/Grants.roc` (`notifications`).
 - https://developer.apple.com/documentation/usernotifications/unusernotificationcenter
 - https://developer.apple.com/documentation/usernotifications/asking-permission-to-use-notifications
 - https://developer.apple.com/documentation/usernotifications/unusernotificationcenter/requestauthorization(options:completionhandler:)
-- https://developer.apple.com/documentation/usernotifications/unnotificationrequest/init(identifier:content:trigger:) for replacement by identifier.
+- https://developer.apple.com/documentation/usernotifications/unnotificationrequest/init(identifier:content:trigger:)
 - https://developer.apple.com/documentation/usernotifications/unusernotificationcenterdelegate

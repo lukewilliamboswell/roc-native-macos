@@ -5,7 +5,7 @@ kind: feature
 size: L
 depends_on: ["Run other programs from a worker task with `Cmd`", "Simulate programs in a spec with process fixtures", "Send a process or connection between the page and a job", "Stream updates from a worker task to the page", "Add Grants and refuse services an app did not declare", "Validate logs of real host runs against the Quint models", "Check pure Roc with roc-star correctness and performance suites"]
 needs_roc_signals_release: no
-touches: [platform/Pty.roc, platform/PtyHost.roc, platform/main.roc, host/Pty.swift, host/zig/src/pty.zig, host/Cmd.swift, host/interfaces.json, host/roc_swift_abi.h, host/RocGlue.swift, models/pty_session.qnt, host/tests/PtySessionModelTests.swift, host/tests/PtyTests.swift, tests/star/pty, tests/star/host/PtyHost.roc, cli/Fixture.roc, cli/Spec.roc, scripts/src/Spec.roc, tests/apps/cmd, docs/background.adoc, docs/test.adoc, docs/architecture-services.adoc]
+touches: [platform/Pty.roc, platform/PtyHost.roc, platform/Grants.roc, platform/GrantHost.roc, platform/main.roc, glue/SwiftGlue.roc, scripts/src/Build.roc, host/workers/Pty.swift (new), host/zig/src/pty.zig (new), host/zig/include/zl.h, host/bridging.h, host/workers/Cmd.swift, host/workers/WorkPool.swift, host/workers/WorkerContext.swift, host/app/Grants.swift, host/core/GrantTable.swift, host/interfaces.json, host/roc_swift_abi.h, host/RocGlue.swift, models/pty_session.qnt, host/tests/PtySessionModelTests.swift, host/tests/PtyTests.swift, tests/star/pty/, tests/star/host/PtyHost.roc, cli/Fixture.roc, cli/Spec.roc, scripts/src/Spec.roc, tests/apps/cmd/, docs/background.adoc, docs/services.adoc, docs/specs.adoc, docs/grants.adoc, docs/test.adoc, docs/architecture-services.adoc, docs/wire-numbers.adoc]
 ---
 
 Once this lands a worker task can run a program that needs a terminal: a
@@ -43,11 +43,12 @@ Pty := [].{
 		InvalidSetting,
 		InvalidSize,
 		TooManySessions({ limit : U64 }),
-		Unavailable(U32),
+		Unavailable(Cmd.Cause),
 	]
-	IoError : [Closed, InvalidSize, WrongContext, Unavailable(U32)]
+	IoError : [Closed, InvalidSize, WrongContext, Unavailable(Cmd.Cause)]
 
-	## Start `program` on a new terminal of the given size.
+	## Start `program` on a new terminal of the given size (`columns` and
+	## `rows` must each be at least `1`).
 	spawn! : Str, SpawnProps => Try(Session, SpawnError)
 
 	Session :: { … }.{
@@ -59,6 +60,7 @@ Pty := [].{
 		write! : Session, List(U8) => Try({}, IoError)
 		resize! : Session, Size => Try({}, IoError)
 		kill! : Session => Try({}, [WrongContext])
+		to_inspect : Session -> Str
 	}
 
 	Control :: { … }.{
@@ -91,76 +93,103 @@ Windows documents: one task starts the session and answers both halves; a
 streaming task is sent the `Session` and streams `output()`; the page
 keeps the `Control` and sends it to a short task for each write or resize.
 
-The grant is `Grants.pty`, from the `security` area. Like `Grants.cmd` it
-lets every dependency run any program as the user, and text pasted into a
-shell can run commands.
+The grant is `Grants.pty` (`platform/Grants.roc`, `platform/GrantHost.roc`,
+`host/app/Grants.swift`, `host/core/GrantTable.swift`). Like `Grants.cmd`
+it lets every dependency run any program as the user, and text pasted
+into a shell can run commands.
 
 ## Host work
 
-A new `host/Pty.swift`, on top of `Cmd`'s start path. The functions that
-can wait (`output`, `write!` and `wait!`) are Zig, in
-`host/zig/src/pty.zig`, and park at the session's event as `Cmd`'s do.
+A new `host/workers/Pty.swift` builds on `Cmd`'s start path (`host/workers/Cmd.swift`).
+The functions that can wait (`output`, `write!` and `wait!`) are Zig in
+`host/zig/src/pty.zig` (excluded from `RocHostedFunctions` in
+`glue/SwiftGlue.roc` and added to `Build.parking` in `scripts/src/Build.roc`),
+pinning the handle slot across the call, calling Swift helpers declared
+in `host/zig/include/zl.h` (`Build.defined_for_zig`), and parking at the
+session's `zl_event` as `Cmd`'s do.
 
-Starting. `openpty` gives the two ends of a terminal and the name of the
-program's end, with the window size set. The host then starts the program
-with `posix_spawn` exactly as `Cmd` does (resolved path, arguments as
-written, `POSIX_SPAWN_CLOEXEC_DEFAULT`, default signals), with two
-differences:
+Starting. Input validation runs before allocating a PTY: empty or
+NUL-containing `program` (`InvalidProgram`), `columns == 0 || rows == 0`
+(`InvalidSize`), NUL in `args` (`InvalidArgument({ index })`), or NUL /
+invalid `env` / `term` / `working_dir` (`InvalidSetting`). Then `openpty`
+gives the master/slave ends and slave name, with `winsize` set to
+`(rows, columns)`. The host launches the program with `posix_spawn`
+using `Cmd`'s resolved path, exact arguments, `POSIX_SPAWN_CLOEXEC_DEFAULT`,
+and clean signals, with two differences:
 
-- `POSIX_SPAWN_SETSID` in place of the process group flag, so the program
-  leads a new session.
-- A file action opens the terminal by name as descriptor 0, and two more
-  copy it to 1 and 2. xnu makes the first terminal a session leader opens
-  without `O_NOCTTY` its controlling terminal (`bsd/vfs/vfs_syscalls.c`:
-  "The first terminal open (without a O_NOCTTY) by a session leader
-  results in it being set as the controlling terminal"). The program
-  therefore gets job control and `/dev/tty` with no host code run between
-  fork and exec.
+- `POSIX_SPAWN_SETSID` instead of `POSIX_SPAWN_SETPGROUP`, so the
+  program leads a new session.
+- File actions open the slave PTY by name as descriptor `0` and dup it to
+  `1` and `2`. xnu makes the first terminal opened without `O_NOCTTY` by
+  a session leader its controlling terminal (`bsd/vfs/vfs_syscalls.c`),
+  giving the program job control and `/dev/tty` without host code
+  between fork and exec. (If macOS 15 `posix_spawn` applies file actions
+  before `POSIX_SPAWN_SETSID`, `PtyTests` catches it immediately and we
+  keep a minimal C `forkpty`/`execve` child helper in `host/abi/`.)
 
-The host closes its copy of the program's end and keeps the other,
-non-blocking.
+The host closes its copy of the slave descriptor and sets the master
+descriptor non-blocking and close-on-exec.
 
-Reading and writing. A `Session` is a `HostResource` of kind 85. `output`
-reads up to 65,536 bytes and `write!` writes all of its bytes. When either
-would block, the job parks at the session's event, which a Dispatch read
-or write source on the descriptor sets; a source is suspended once it has
-fired and resumed by the next call that would block. A terminal has one stream
-each way, so there is no stderr rule and no host buffer beyond one read. A
-read that fails with `EIO` after the program's end closed is the end of
-the stream. `wait!` parks until the process source fires and reaps as
-`Cmd` does.
+Reading and writing. A `Session` is a `HostResource` of kind `83`
+(`HandleKind.cmdPty` in `docs/wire-numbers.adoc`, shared with `Cmd` while
+`Pty` enforces its own `16` per-app / `8` per-job session cap). It owns
+one shared ARC-managed `ZlEvent` (`host/workers/ZlEvent.swift`, from
+`workers/03`), retained by both the session resource and every in-flight
+Dispatch source callback so `close()` never frees the underlying
+`zl_event` while a callback races `zl_event_set(event.raw)`. `output`
+reads up to `65_536` bytes and `write!` loops/parks until all bytes are
+written (writing `[]` returns `Ok({})` if open or `Err(Closed)` if
+closed). When either would block (`EAGAIN`), the job parks at
+`zl_event_wait(event.raw, ...)`, which a Dispatch read or write source on
+the master descriptor sets; a source is suspended once it fires and
+resumed on the next `EAGAIN`. (If `PtyTests` finds Dispatch read sources
+drop events on PTY masters on macOS 15, a small pipe-pump bridge behind
+`Pty.swift` feeds a pipe whose read source triggers
+`zl_event_set(event.raw)`.) A terminal has one stream each way, with no
+stderr buffer beyond one read. A read failing with `EIO` (or returning
+`0`) after slave hangup ends the `output` stream cleanly (not `IoError`).
+`wait!` parks until the process source fires and reaps via `waitpid`
+cleanly.
 
-Resizing. `resize!` is `ioctl(TIOCSWINSZ)` on the host's end; the kernel
-sends the program `SIGWINCH`. A size with a zero is `InvalidSize`.
+Resizing. `resize!` checks `columns >= 1 && rows >= 1` (`InvalidSize` on
+zero) and calls `ioctl(TIOCSWINSZ)` on the master descriptor; the kernel
+delivers `SIGWINCH` to the foreground group.
 
-The control. `writer!` splits the session once: the `Control` is a second
-resource of kind 85 that holds a weak reference to the session, so a
-pending write cannot keep a shell alive after its reader is gone (Windows'
-rule, `docs/architecture.adoc`, "Interactive consoles"). Writes and
-resizes on a control whose session has closed answer `Closed`. Two jobs
-may hold the two halves at once, on two executors. The descriptor is
-shared, and the session's small state (closed, reaped, size) is under an
-`os_unfair_lock` held for a read or a write of that state and never across
-a wait.
+The control. `writer!` splits the session once (`AlreadySplit` if called
+again): `Control` is a lightweight `HostResource` of kind `83` that
+counts against `HandleTable` slots (not the `16`/`8` session cap) and
+holds a weak reference to the `Session`, so a pending write cannot keep
+a shell alive after its reader closes. Writes, resizes, and kills on a
+control whose session has closed answer `Closed` (or `Ok({})` for `kill!`).
+Two jobs may hold `Session` and `Control` concurrently on two executors.
+The descriptor and session state (`closed`, `reaped`, `size`) sit under
+a `Synchronization.Mutex<State>` in `Pty.swift` held only for state/IO
+checks and never across `zl_event_wait`.
 
-Closing. Dropping the `Session`, or the end or stop of the job that holds
-it, cancels the sources, whose handler closes the host's end, which makes the kernel send `SIGHUP` to the
-terminal's foreground group; the host then sends `SIGKILL` to the session
-leader's group and reaps as `Cmd` does. A background job the shell started
-in another process group can outlive the session, as it can in any
-terminal.
+Closing. Dropping the `Session`, `kill!`, or the end/stop of the job
+holding `Session` cancels the Dispatch sources (whose cancellation
+handlers close the master FD, causing the kernel to send `SIGHUP` to the
+foreground group), sends `killpg(pid, SIGKILL)` immediately without
+blocking if the child has not been reaped (never waiting between `SIGHUP`
+and `SIGKILL` because `close()` must not block), and reaps via
+`waitpid(..., WNOHANG)` / deferred reap list as `Cmd` does. `close()`
+never calls `zl_event_free` directly; the shared `ZlEvent`'s `deinit`
+frees it once the session resource and all cancelled Dispatch source
+callbacks have released their references.
 
-Limits. 16 sessions for the app and 8 for one job. Each holds one
-descriptor and one process.
+Limits. `16` live `Session`s for the app and `8` for one job
+(`TooManySessions({ limit })`).
 
-In a spec no terminal opens. A `pty` fixture, the process fixture format
-with one more line, `resize COLUMNS ROWS`, which the session must receive,
-plays the program's side. Without one, `spawn!` answers
-`Unavailable(NoFixture)`.
+In a spec no terminal opens (`host/driver/Simulated.swift`). A `pty`
+fixture (`cli/Fixture.roc`: process fixture format plus `resize COLUMNS
+ROWS`) drives the simulated session; without one, `spawn!` answers
+`Unavailable(NoFixture)` (wire code `160`).
 
-Catalog, libSystem, new: `_openpty` and `_ioctl`. Evidence: `openpty(3)`
-in Apple's open-source Libc, and the xnu sources above. `Cmd` brought the
-rest.
+Catalog, `libSystem`, new: `_openpty` (or `_posix_openpt` / `_grantpt` /
+`_unlockpt` / `_ptsname` if used; evidence: `openpty(3)` in
+`apple-oss-distributions/Libc/util/openpty.3`) and `_ioctl` (`xnu`
+`bsd/kern/sys_generic.c` / `tty(4)`). `Cmd` brought `_posix_spawn*`,
+`_waitpid`, `_killpg`, and `DispatchSource`.
 
 ## Modelling
 
@@ -193,30 +222,32 @@ Witness runs: `writeRacesCloseTest`,
 `resizeFromControlWhileReaderWaitsTest`, `killFromControlEndsReaderTest`,
 `childExitsThenReadSeesEndTest`.
 
-What the host records: `spawn`, `split`, `read`, `write`, `resize`, `kill`,
-`closeSession` and `dropControl` on the executor running the job that
-calls them, `sawExit` on the session's dispatch queue, and the two halves
-of a move as "Send a process or connection between the page and a job"
-records them. The program's own steps are not recorded; `restore` takes
-the exit from `sawExit`. Captures come from `host/tests/PtyTests.swift`,
-which opens real terminals.
+What the host records, through `Observe.transition("pty_session", ...)`:
+`spawn`, `split`, `read`, `write`, `resize`, `kill`, `closeSession` and
+`dropControl` on the executor running the job that calls them, `sawExit`
+on the session's dispatch queue, and the two halves of a move as
+"Send a process or connection between the page and a job" records them.
+The program's own steps are not recorded; `restore` takes the exit from
+`sawExit`. `Observe.snapshot` + `scripts/src/Trace.roc`
+(`ROC_HOST_OBSERVE=lossless`) validate captures from `host/tests/PtyTests.swift`
+and `tests/apps/cmd/` (`pty` specs).
 
-Host test. `host/tests/PtySessionModelTests.swift` drives the real session and
-control types over a pair of pipes standing in for the terminal: it
-replays traces the model generates, restates the witness runs as cases,
-and runs a seeded random walk.
-`host/tests/PtyTests.swift` opens real terminals with programs every Mac
-has: `/bin/sh -c ': > /dev/tty'` succeeds only with a controlling
-terminal, `/bin/stty size` prints the size after a resize, and `/bin/cat`
-echoes input through the line discipline. The two-job cases run under
-Thread Sanitizer, once the runtime's coroutines are registered with it
-("Run the host's unit tests under Thread Sanitizer and Address
-Sanitizer").
+Host test. `host/tests/PtySessionModelTests.swift` drives the real session
+and control types over a pair of pipes standing in for the terminal: it
+replays generated ITF traces, restates the witness runs as cases, and
+runs a seeded walk in plain, ASan, and TSan builds. `host/tests/PtyTests.swift`
+opens real terminals with stock programs: `/bin/sh -c ': > /dev/tty'`
+succeeds only with a controlling terminal, `/bin/stty size` prints the
+size after `TIOCSWINSZ` resize, and `/bin/cat` echoes input through the
+line discipline (and exits cleanly with `EIO` EOF on hangup). The
+two-job concurrent tests run under Thread Sanitizer.
 
 roc-star. `tests/star/pty/correctness.roc`: for any program, arguments,
 `env`, `term` and size, the bytes `spawn!` sends are read back by the
 test's mirror of the host parser to the same values; a size with a zero is
-refused before the host is called; every answer code maps to one tag.
+refused before the host is called; every answer code maps to one tag; and
+`Session.to_inspect` returns an opaque summary without exposing raw handle
+tokens.
 `tests/star/pty/perf.roc`: encoding `n` arguments, `max_growth: Linear`.
 `tests/star/host/PtyHost.roc` is the stand-in hosted module.
 
@@ -230,47 +261,54 @@ small line editor, as Windows' does, and none runs a shell.
 
 ## Documentation
 
-- `docs/background.adoc` (how-to): a new section "Run interactive programs" after "Run
-  other programs": when to use `Pty` over `Cmd`, the grant and the warning
-  about pasted text, the three-task shape, `term` and the size defaults,
-  the caps of 16 and 8, and what ends when a session closes.
-- `docs/test.adoc`, "Simulate programs" (reference): the `pty` fixture.
-- `docs/architecture-services.adoc`, "Other programs" (explanation): a subsection
-  "Terminals":
-  the spawn flags, how the controlling terminal is acquired, the weak
-  control, the close order. Kind 85 and the `Pty` answer codes join the
-  wire numbers chapter.
+- `docs/background.adoc` (how-to): "Run interactive programs" after "Run
+  other programs": when to use `Pty` over `Cmd`, `Grants.pty` and pasted
+  text, the three-task shape, `term` and `80x24` defaults, caps of `16`
+  and `8`, and what ends when a session closes.
+- `docs/services.adoc`, "Workers" > "Pty" (reference): `SpawnProps`,
+  `Size`, `Session` (including `to_inspect`), `Control`, errors
+  (`Unavailable(Cmd.Cause)`), and caps.
+- `docs/grants.adoc` (how-to): `Grants.pty`.
+- `docs/test.adoc`, "Simulate programs" (how-to) and `docs/specs.adoc`
+  (reference): the `pty` fixture (`resize COLUMNS ROWS`).
+- `docs/architecture-services.adoc`, "Other programs" > "Terminals"
+  (explanation): `POSIX_SPAWN_SETSID`, controlling terminal, weak
+  `Control`, and non-blocking `close()` order.
+- `docs/wire-numbers.adoc` (reference): `HandleKind` `83` (`cmd_pty`),
+  `roc_pty_` prefix, and `Pty` answer codes.
 - Release notes: "`Pty` runs interactive programs on a pseudo-terminal,
   with `Grants.pty`."
 
 ## Examples
 
-None of the nine apps. A terminal is the app that would show this, and it
-needs three things no area provides yet: a text mark in `Ui.surface`,
-which today draws shapes only (`platform/Ui.roc:848`); key events for a
-focused view, where today there is only the window-wide `Ui.shortcut`
-(`platform/Ui.roc:733`); and a screen model for escape codes, which
-Windows has in its `examples/terminal-workspace`. The examples plan has
-no terminal, and the bar for a tenth app is high. `Pty` is covered by the
-`pty` specs of `tests/apps/cmd` and by `host/tests/PtyTests.swift`, and
-the manual's how-to carries the three-task shape as its worked code.
+None of the nine apps. `Pty` is covered by the `pty` specs of
+`tests/apps/cmd/` and by `host/tests/PtyTests.swift`, and
+`docs/background.adoc` carries the three-task shape as its worked code.
 
-## Open questions
+## Decisions
 
-- Does a Dispatch read source fire for a terminal's descriptor on
-  macOS 15? It rests on the kernel's read filter, which had gaps for
-  terminal devices in older releases, and it was not verified.
-  Recommendation: `PtyTests` checks it first. If it fails, each session
-  gets one small thread that copies the terminal to a pipe, and the job
-  waits on the pipe.
-- Are `posix_spawn`'s file actions applied after `POSIX_SPAWN_SETSID`
-  takes effect? The controlling-terminal step relies on it and it was not
-  verified in the xnu source. Recommendation: the `/dev/tty` test above
-  decides. The fallback is `forkpty` with a child path written in C that
-  calls only `execve`, which adds a hand-written C file to the host.
-- Wait after `SIGHUP` before `SIGKILL` on close? Recommendation: no,
-  because a close must not block. An app that wants a graceful end writes
-  `exit` or Control-D first and waits.
+- **Verify macOS 15 `DispatchSource` read readiness and `POSIX_SPAWN_SETSID` in `PtyTests` first**:
+  Use `DispatchSource` + `posix_spawn` (`POSIX_SPAWN_SETSID`) as the
+  primary path, falling back to a pipe-pump wrapper only if macOS 15
+  PTY `kqueue` readiness has gaps, or a tiny C `forkpty`/`execve` shim in
+  `host/abi/` only if `POSIX_SPAWN_SETSID` orders file actions before
+  `setsid()`.
+- **Send `SIGKILL` immediately after closing master FD (never sleep after `SIGHUP`)**:
+  `HostResource.close()` must never block; an app wanting graceful shell
+  shutdown writes `exit` or Control-D and awaits `wait!`.
+- **Adopt shared `ZlEvent` and `Synchronization.Mutex<State>`**: Retain
+  `host/workers/ZlEvent.swift` (from `workers/03`) across both the
+  `Session` resource and in-flight Dispatch source callbacks so `close()`
+  never frees a `zl_event` racing `zl_event_set`, and guard session state
+  with `Synchronization.Mutex<State>` instead of a raw `os_unfair_lock`.
+
+## Acceptance Criteria
+
+- [ ] `platform/Pty.roc`, `platform/PtyHost.roc`, `platform/Grants.roc` (`Grants.pty`), and `platform/GrantHost.roc` expose `Pty.spawn!`, `Session` (including `to_inspect`), `Control`, `Size` (zero rejected as `InvalidSize`), `SpawnError`, and `IoError` (`Unavailable(Cmd.Cause)`), regenerating glue via `blueprint run build -- glue`.
+- [ ] `host/workers/Pty.swift` and `host/zig/src/pty.zig` implement PTY creation (`openpty` + `POSIX_SPAWN_SETSID` + controlling terminal), `TIOCSWINSZ` resize, `EIO` EOF handling, weak `Control` (`AlreadySplit`/`Closed`), non-blocking `SIGHUP`+`SIGKILL`+reap close, shared `host/workers/ZlEvent.swift` lifetime across session and in-flight Dispatch callbacks, `Synchronization.Mutex<State>` state synchronization (no raw `os_unfair_lock`), `16` app / `8` job session caps, and `HandleKind` `83` (`cmd_pty`), passing `Build.park_check`.
+- [ ] `host/interfaces.json` adds `_openpty` and `_ioctl` with `Libc`/`xnu` provenance; `docs/wire-numbers.adoc` records `roc_pty_` and `Pty` codes alongside `HandleKind` `83`.
+- [ ] `models/pty_session.qnt` (all 6 invariants, 5 witnesses, `restore`/`matches`) passes `quint test` and `quint run --mbt`; `PtySessionModelTests.swift` and `PtyTests.swift` (`/dev/tty`, `stty size`, `cat` echo + `EIO`, concurrent two-job TSan) pass in plain/ASan/TSan builds; `Trace.roc` validates `ROC_HOST_OBSERVE=lossless` captures.
+- [ ] `tests/star/pty/{correctness,perf}.roc` (`max_growth: Linear`), `cli/Fixture.roc` + `tests/apps/cmd/` `pty` specs, `docs/`, `blueprint run check`, and `blueprint run docs` pass.
 
 ## References
 

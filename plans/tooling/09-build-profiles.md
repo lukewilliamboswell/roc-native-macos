@@ -64,7 +64,7 @@ The tool never swaps one profile for another by itself: `Speed` passes `--specia
 
 That is owed upstream. The reproducer in `cli/App.roc:121-123` is marked "not yet filed upstream", and `AGENTS.md` says a compiler cost is reported to roc-lang/roc with a standalone reproducer and its workaround links the issue. The maintainer files it; the `TODO(slow-lambda-sets)` note then names the issue in place of the gist. When a Roc release builds the reproducer at N = 64 in about the `--specialize=no` time, `Speed` drops the flag, the allocation bounds are recorded again, and the notes go.
 
-`counter` itself builds with the plain default in 23 seconds, so small apps could have specialization today. I'd leave that out of the tool until the compiler is fixed: an app that grows past the cliff would stop building, with no message that says why.
+`counter` itself builds with the plain default in 23 seconds, so small apps could have specialization today. Leave that out of the tool until the compiler is fixed: an app that grows past the cliff would stop building, with no message that says why.
 
 ### Allocation bounds belong to the build you ship
 
@@ -97,10 +97,17 @@ A release runs the specs against the `Speed` build it ships, in two places. For 
 
 ## Tool work
 
-- `App.Build` carries the profile beside the target. `App.build_for!` takes its flags from `flags` in place of `App.build_opt`, and its progress line names them.
-- `MacOS.parse` reads `--profile dev|size|speed` on `build`, `run`, `package`, `ci package` and `test`, and fills in the command's default. `--profile fast` is refused in one sentence that lists the three.
-- `Cases.run!` passes the profile's `Bounds` to the judge. `cli/Spec.roc` and `cli/SpecRun.roc` change, and `scripts/src/Spec.roc` and `scripts/src/SpecRun.roc` are copied from them.
-- `cli/Workflow.roc` names no optimisation level today. Its test step (`cli/Workflow.roc:94`) becomes `roc macos.roc test --profile speed`, with the `expect` that pins the four run lines (`cli/Workflow.roc:175-180`); `ci package` (`cli/Workflow.roc:124`) builds with `Speed` by default and its line does not change. The starter's own workflow file follows, and `cli/Bundle.roc` is regenerated.
+- `App.Build` carries `profile : Profile` beside the target. `App.build_for!` takes its flags from `flags` in place of `App.build_opt`, and its progress line names them (`Building src/main.roc for arm64mac (speed: --opt=speed --specialize=no)...`).
+- `MacOS.parse` reads `--profile dev|size|speed` on `build`, `run`, `package`, `ci package` and `test`, and fills in the command's default. Error cases are explicit `Try` tags (`[UnknownProfile(Str), MissingProfileValue, DuplicateProfile]`):
+  - `--profile` with no following argument fails with `MissingProfileValue` ("`--profile` needs `dev`, `size`, or `speed`.").
+  - `--profile fast` (or any unknown value) fails with `UnknownProfile("fast")` listing the three profiles.
+  - Passing `--profile` twice fails with `DuplicateProfile`.
+  - Passing `--profile` to commands that do not accept it (`init`, `dev`, `fmt`, `ci release`) fails via `UnexpectedArguments`.
+- `Cases.run!` passes the profile's `Bounds` (`[Judged, Reported(Profile)]`) to `Spec.judge` and `Spec.update`:
+  - Under `Reported(profile)`, dumps, text expectations, work counters (`turns`, `set_text`, `create_element`), and `expect-no-new-live-allocations` are still judged and fail on mismatch. Only `Spec.ratcheted` heap bounds (`expect-allocations-at-most`, `expect-allocated-bytes-at-most`, and `expect-metric-delta-at-most` on `allocations`, `reallocations`, or `allocated_bytes`) are reported without failing.
+  - Under `Reported(profile)`, `--update` still updates dumps if requested, leaves ratcheted allocation bounds untouched, and states in one sentence that `test --profile speed --update` updates bounds.
+- `cli/Spec.roc` and `cli/SpecRun.roc` change, and `scripts/src/Spec.roc` and `scripts/src/SpecRun.roc` are copied byte-for-byte from them.
+- `cli/Workflow.roc` names no optimisation level today. Its test step (`cli/Workflow.roc:94`) becomes `roc macos.roc test --profile speed`, with the `expect` that pins the four run lines (`cli/Workflow.roc:175-180`); `ci package` (`cli/Workflow.roc:124`) builds with `Speed` by default and its line does not change. The starter's own workflow file follows, and `cli/Bundle.roc` is regenerated with `blueprint run check -- tool --update`.
 
 The scripts' two copies of the workaround both build what is judged or published, so both take `Speed`'s flags, written once in `scripts/src/Repo.roc`:
 
@@ -111,7 +118,7 @@ Neither is the development path. A contributor working on one example runs `blue
 
 ## Host work
 
-None. Every profile links against the same `libhost.a`.
+None. Every profile links lazily against the same `libhost.a` with `-dead_strip`. Release builds (`build`, `package`, `ci package`) intentionally retain the core behaviour spec driver ("test what you fly", so `macos.roc test --profile speed` runs against the exact executable shipped to users) while relying on lazy `libhost.a` linking, `-dead_strip`, and grant-driven registration (`security/01-add-grants.md`) to omit ungranted optional services and their spec handlers. Further size reductions from passing `-dead_strip_dylibs` in `roc-lang/roc`'s `src/cli/linker.zig` (`discoverAndLinkFrameworks`) and stripping Mach-O local symbols under `--opt=size` (saving 400 KB+ of `__LINKEDIT`) are tracked as upstream `roc-lang/roc` follow-ups.
 
 ## Modelling
 
@@ -128,22 +135,35 @@ roc-star: none of its own. `flags` and the defaults are small closed matches tha
 
 ## Documentation
 
-- `docs/develop.adoc`: a how-to, "Choose a build profile", replacing the paragraph of `docs/tool.adoc`, "Commands" (`docs/apps.adoc:223-227` today), which says the tool builds with `--opt=size`: the three profiles and their flags, each command's default, what each costs to build, why `speed` passes `--specialize=no` for now with the upstream issue's link, and `--profile size` as the way out when a `speed` build fails.
-- `docs/specs.adoc`, "Allocations" (`docs/apps.adoc:870-886` today): bounds are judged in a `speed` build; measure and ratchet with `test --profile speed --metrics` and `--update`.
-- `docs/ship.adoc`, "Without the tool" (`docs/apps.adoc:1289-1290` today): "`--opt=size` (the tool's, for now)" becomes the tool's three profiles.
-- `docs/ship.adoc`, the workflow section: the test step's new command.
-- `docs/conventions.adoc`: "The check gate" says the examples are built with `Speed`'s flags.
+Note: pre-M1 #16 sections in `docs/apps.adoc` and `docs/contributing.adoc` map to post-#16 chapters (`docs/develop.adoc`, `docs/tool.adoc`, `docs/specs.adoc`, `docs/ship.adoc`, `docs/conventions.adoc`) per `plans/foundation/11-organise-the-manual.md` and `plans/README.md`.
+
+- `docs/apps.adoc` (post-#16: `docs/develop.adoc` and `docs/tool.adoc`, "The tool's commands"): replace the `--opt=size` note (`docs/apps.adoc:223-227`) with "Choose a build profile": the three profiles and their flags, each command's default, measured build costs, why `speed` passes `--specialize=no` with the upstream issue link, why release builds retain the core spec driver ("test what you fly") while dead-stripping ungranted services, and `--profile size` as the fallback.
+- `docs/apps.adoc`, "Allocations" (`:870-886`, post-#16: `docs/specs.adoc`): bounds are judged in a `speed` build; measure and ratchet with `test --profile speed --metrics` and `--update`.
+- `docs/apps.adoc`, "Without the tool" (`:1289-1290`, post-#16: `docs/ship.adoc`): update "`--opt=size` (the tool's, for now)" to the three profiles, and update the workflow section with `test --profile speed`.
+- `docs/contributing.adoc` (post-#16: `docs/conventions.adoc`, "The check gate"): state that `examples` builds with `Speed`'s flags.
 - Release notes: "`build` and `package` now build with `--opt=speed --specialize=no`, and `run` and `test` with `--opt=dev`; `--profile dev|size|speed` chooses. Allocation bounds are judged by `test --profile speed`."
 
 ## Examples
 
 No app's source changes. The workflow that ships with Music (`examples/starter`) runs `test --profile speed`. The three specs with `TODO(slow-lambda-sets)` notes keep them, reworded to name `--specialize=no`: Counter's `work`, Stopwatch's `start-stop-reset`, and the player's `transport`, which goes with the player to the fixture `tests/apps/audio`.
 
-## Open questions
+## Decisions
 
-- Whether the gate's examples should build with `Dev` and leave the bounds to the release. I'd keep `Speed` in the gate: the bounds are how a pull request learns that an engine or host change made every click allocate more, and a release is too late to hear it. The cost, measured above, is about 75 seconds more for the twelve example builds on an Apple silicon Mac; the `macos-15` runner's figure is unmeasured.
-- Whether `package --profile dev` should be refused. A `dev` program is 17.7 MB against 6.9 MB, and the Windows manual says of the same backend that a turn takes much longer in it; I did not time one here. I'd allow it and name the profile in the line that says which zip was written.
-- Whether to expose `--specialize`. I'd leave it out, for the reason given above.
+- **Keep `Speed` in the gate's `examples` stage**: Build examples with `Speed` (`--opt=speed --specialize=no`) in `check` rather than deferring allocation bound checks to releases, so regressions in per-turn allocations fail the pull request that introduces them.
+- **Allow `package --profile dev` with explicit logging**: Permit `--profile dev` on `package` rather than rejecting it, and name the active profile in the line announcing the output zip.
+- **Keep `--specialize` internal**: Do not expose `--specialize` as a CLI flag; `--specialize=no` stays confined to `Speed` until the upstream specialization cost is resolved.
+- **Retain core spec driver in release profiles ("test what you fly")**: Do not add a separate "strip spec driver" profile or build flag; rely on lazy `libhost.a` linking, `-dead_strip`, and grant registration (`security/01`) to drop ungranted optional services, and track `-dead_strip_dylibs` and `--opt=size` local-symbol stripping upstream in `roc-lang/roc`.
+
+## Acceptance Criteria
+
+- [ ] `Profile` (`[Dev, Size, Speed]`), `Bounds` (`[Judged, Reported(Profile)]`), and `flags` are implemented in `cli/`, with defaults (`build`/`package`/`ci package` -> `Speed`, `run`/`test` -> `Dev`).
+- [ ] `MacOS.parse` accepts `--profile dev|size|speed` on supported commands and returns one-sentence errors on missing value, duplicate flag, unknown profile, or unsupported subcommands.
+- [ ] `Spec.judge` and `Spec.update` accept `Bounds`: under `Reported(profile)` non-allocation specs/metrics/dumps and `expect-no-new-live-allocations` still fail on mismatch, ratcheted heap bounds are reported without failing, and `--update` leaves heap bounds untouched with a clear notice.
+- [ ] `scripts/src/Spec.roc` and `scripts/src/SpecRun.roc` are byte-identical copies of `cli/Spec.roc` and `cli/SpecRun.roc`; `scripts/build.roc` and `scripts/release.roc` share `Speed`'s flags via `scripts/src/Repo.roc`.
+- [ ] `cli/Workflow.roc` and `examples/starter/.github/workflows/release.yml` run `roc macos.roc test --profile speed`, with `cli/Bundle.roc` regenerated via `blueprint run check -- tool --update`.
+- [ ] `expect`s with `##` doc comments cover `flags`, command defaults, `--profile` valid/invalid CLI cases, and `Spec.judge`/`Spec.update` under `Judged` vs `Reported(Dev)`.
+- [ ] `docs/develop.adoc`, `docs/tool.adoc`, `docs/specs.adoc`, `docs/ship.adoc`, and `docs/conventions.adoc` document the three profiles, allocation bound rules, and why release builds keep the core spec driver ("test what you fly").
+- [ ] `blueprint run check -- tool`, `blueprint run check -- examples`, `blueprint run check -- bundle`, and `blueprint run check` pass with all existing allocation bounds green.
 
 ## References
 

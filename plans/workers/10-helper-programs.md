@@ -5,7 +5,7 @@ kind: feature
 size: M
 depends_on: ["Run other programs from a worker task with `Cmd`", "Check pure Roc with roc-star correctness and performance suites"]
 needs_roc_signals_release: no
-touches: [platform/Cmd.roc, host/Cmd.swift, host/Assets.swift, cli/App.roc, cli/Package.roc, cli/Archive.roc, cli/Sign.roc, cli/Universal.roc, cli/MacOS.roc, tests/star/tool, tests/apps/cmd, scripts/build.roc, docs/background.adoc, docs/get-started.adoc, docs/ship.adoc, docs/tool.adoc, docs/architecture-services.adoc]
+touches: [platform/Cmd.roc, host/workers/Cmd.swift, host/elements/Assets.swift, host/core/Settings.swift, cli/App.roc, cli/Package.roc, cli/Archive.roc, cli/Sign.roc, cli/Universal.roc, cli/MacOS.roc, tests/star/tool/, tests/apps/cmd/, scripts/build.roc, docs/background.adoc, docs/get-started.adoc, docs/ship.adoc, docs/tool.adoc, docs/services.adoc, docs/architecture-services.adoc]
 ---
 
 Once this lands an app can ship a command-line tool inside its `.app` and
@@ -37,45 +37,52 @@ bundle keeps code apart from resources and signs it separately. A script
 is still an asset: ship it in `assets/` and give it to its interpreter with
 `arg_asset`.
 
-A helper's name is one path component. A name that holds `/` or is `..` is
-`InvalidProgram`; a name with no file is `NotFound`.
+A helper's name is checked at the door in `platform/Cmd.roc` /
+`host/workers/Cmd.swift`: empty `""`, `"."`, `".."`, any `/`, `\`, or
+NUL byte answers `InvalidProgram`; a name resolving outside the
+`helpers/` directory (including symlink escapes verified by `realpath`)
+is refused as `InvalidProgram`; a missing file answers `NotFound`.
 
 ## Host work
 
-The tool. An app's `helpers/` directory sits at the top of the app's
-directory beside `assets/`. All of this only reads and writes files, so it
-works on Linux and Windows:
+The tool (`cli/`). An app's `helpers/` directory sits at the top of the
+app's directory beside `assets/`. All of this only reads and writes files
+in pure Roc and `cli/` I/O, so `macos.roc build` works on Linux and
+Windows without calling any macOS binary:
 
-- `build` copies each file of `helpers/` to `Contents/Helpers/<name>`.
-  Apple's "Placing content in a bundle" lists `Contents/Helpers` and
-  `Contents/MacOS` as the places for helper tools; `Contents/Helpers` keeps
-  them apart from the app's own program.
-- `build` reads each helper's Mach-O header, with the reader
-  `cli/Universal.roc` already has for joining the two builds of the app,
-  and stops with one sentence when a helper is not Mach-O ("helpers/run.sh
-  is not a Mac program; ship a script in assets/ and run it with its
-  interpreter") or lacks an architecture the app is built for
-  ("helpers/converter is built for arm64 only, and this app is universal").
+- `build` copies each regular file of `helpers/` to
+  `Contents/Helpers/<name>` (Apple's "Placing content in a bundle" places
+  helper tools in `Contents/Helpers`).
+- `build` reads each helper's Mach-O header with the pure-Roc reader in
+  `cli/Universal.roc`, stopping with one sentence in `MacOS.explain` when
+  a helper is truncated, not Mach-O (`"helpers/run.sh is not a Mac program;
+  ship a script in assets/ and run it with its interpreter"`), or lacks an
+  architecture the app targets (`"helpers/converter is built for arm64
+  only, and this app is universal"`).
 - `package` marks files under `Contents/Helpers/` as `Program`
-  (mode 0755) in the zip, beside those under `Contents/MacOS/`
-  (`cli/Package.roc:213`, `cli/Archive.roc:33`).
-- `Sign.sign` signs each helper before the bundle, with the same identity
-  and, for a Developer ID, the hardened runtime and a timestamp, since
-  notarization checks every program in the bundle. The steps are still
-  plain command lines in a list (`cli/Sign.roc:80`), one per helper, then
-  the bundle.
+  (mode `0755`) in the zip beside `Contents/MacOS/` (`cli/Package.roc`,
+  `cli/Archive.roc`).
+- `Sign.sign` signs each helper in `Contents/Helpers/` before signing the
+  bundle, with the same identity and (for Developer ID) hardened runtime
+  and timestamp, since notarization checks every nested executable. When
+  the App Sandbox (`security/06-app-sandbox.md`) is enabled, helper
+  signing steps include the sandbox/inherit entitlement path defined
+  there. The steps stay plain command lines in a list (`cli/Sign.roc`),
+  one per helper, then the bundle.
 
-The host. `Cmd.helper(name)` resolves inside the job's call, in the
-order `host/Assets.swift:13` uses for assets: `helpers/` beside the folder
-`ROC_ASSETS` names when that is set, so the one variable places both;
-`Contents/Helpers` of the `.app` the program is in, `helpers/` beside a
-bare program, and `helpers/` of the current directory for `roc
-macos.roc dev`. The resolved path then goes down `Cmd`'s start path
-unchanged.
+The host (`host/workers/Cmd.swift`, `host/elements/Assets.swift`).
+`Cmd.helper(name)` resolves inside the job's call, reading
+`Settings.current.assetsDir` (`host/core/Settings.swift`, never calling
+`getenv`) in the same search order assets use: `helpers/` beside the
+directory `ROC_ASSETS` names when set; `Contents/Helpers` of the `.app`
+bundle; `helpers/` beside a bare executable; and `helpers/` of the
+current working directory for `macos.roc dev`. The resolved path (with
+symlink containment verified inside the selected `helpers/` root) then
+runs through `Cmd`'s `posix_spawn` start path unchanged.
 
-No symbol joins the catalog. The app needs no entitlement. A helper built
-for Apple silicon must itself be signed at least ad hoc to run, which the
-linker that built it does.
+No symbol joins `host/interfaces.json`. The app needs no entitlement. A
+helper built for Apple silicon must be signed at least ad hoc to run,
+which the linker that built it does.
 
 ## Modelling
 
@@ -117,17 +124,18 @@ committed.
 
 ## Documentation
 
-- `docs/background.adoc`, "Run other programs" (how-to): "A tool that ships with the app"
-  (the `helpers/` directory, `Cmd.helper`, the architecture rule, that a
-  script is an asset).
-- `docs/get-started.adoc`, the project layout, and `docs/ship.adoc`, "Package an app" (reference):
-  `helpers/`,
-  where it lands in the bundle, and that every helper is signed and
-  notarized with the app.
-- `docs/tool.adoc`, the environment table (reference): `ROC_ASSETS` also
+- `docs/background.adoc`, "Run other programs" (how-to): "A tool that ships
+  with the app" (`helpers/`, `Cmd.helper`, the architecture rule, and
+  shipping scripts in `assets/`).
+- `docs/services.adoc`, "Workers" > "Cmd" (reference): `Cmd.helper` and
+  `InvalidProgram` rules.
+- `docs/get-started.adoc`, project layout, and `docs/ship.adoc`, "Package
+  an app" (reference): `helpers/`, `Contents/Helpers`, and nested signing
+  before notarization.
+- `docs/tool.adoc`, environment table (reference): `ROC_ASSETS` also
   places `helpers/`.
-- `docs/architecture-services.adoc`, "Other programs" (explanation): the bundle
-  layout and the signing order.
+- `docs/architecture-services.adoc`, "Other programs" (explanation):
+  bundle layout, symlink containment, and signing order.
 - Release notes: "An app can ship programs in `helpers/` and run them with
   `Cmd.helper`."
 
@@ -135,17 +143,25 @@ committed.
 
 None in `examples/`. An example must build from its sources on any system,
 and a helper is a compiled Mac program, so the working case lives in
-`tests/apps/cmd`. The manual's worked use is a converter shipped with a
-document app. If the `examples` area wants one, a helper written in Roc
-for `basic-cli` and built by the example's own script is the candidate.
+`tests/apps/cmd/`. The manual's worked use is a converter shipped with a
+document app.
 
-## Open questions
+## Decisions
 
-- `rcodesign sign` on a bundle may already sign nested programs. This was
-  not verified. Recommendation: keep the explicit per-helper steps for
-  `codesign`, and check `rcodesign`'s behaviour before adding steps for it.
-- Should `helpers/` also accept a nested `.app` or an XPC service?
-  Recommendation: no; command-line programs only.
+- **Keep explicit per-helper signing steps for `codesign` (and verify `rcodesign` separately)**:
+  Always generate one signing step per `Contents/Helpers/*` binary before
+  signing the outer bundle rather than relying on recursive bundle
+  signing.
+- **Accept command-line executables only in `helpers/`**: Do not support
+  nested `.app` bundles or XPC services inside `helpers/`.
+
+## Acceptance Criteria
+
+- [ ] `Cmd.helper` in `platform/Cmd.roc` and `host/workers/Cmd.swift` validates single-component helper names (rejecting `""`, `.`, `..`, `/`, `\`, NUL, and symlink escapes with `InvalidProgram`) and resolves `helpers/` using `Settings.current.assetsDir` and bundle layout.
+- [ ] `cli/App.roc`, `cli/Universal.roc`, `cli/Package.roc`, `cli/Archive.roc`, and `cli/Sign.roc` copy `helpers/` to `Contents/Helpers/`, validate Mach-O architectures on any OS without calling macOS binaries, assign zip mode `0755`, and sign helpers before the bundle.
+- [ ] `tests/star/tool/{correctness,perf}.roc` (`max_growth: Constant` Mach-O header read, `Linear` signing steps) and `cli/` `expect`s pass.
+- [ ] `tests/apps/cmd/` builds `helpers/echo-args` via `scripts/build.roc` (never committed), passes `(live-effects cmd)` and fixture specs, and passes `bundle` zip-mode + `codesign --verify --strict` checks.
+- [ ] `docs/` updates pass `blueprint run docs`, and `blueprint run check` passes.
 
 ## References
 

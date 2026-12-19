@@ -3,79 +3,90 @@ title: Add a security chapter that states what grants protect and what they do n
 area: security
 kind: docs
 size: M
-depends_on: ["Add Grants and refuse services an app did not declare", "Put the file picker, drop zone and Save behind Grants.files", "Make a Developer ID app ignore the ROC_ development variables"]
+depends_on: ["Add Grants and refuse services an app did not declare", "Put the file picker, drop zone and Save behind Grants.files", "Make a Developer ID app ignore the ROC_ development variables", "Hold files by descriptor and raise the handle cap to 4096"]
 needs_roc_signals_release: no
-touches: [docs/security.adoc, docs/index.adoc, docs/grants.adoc, docs/ui.adoc, docs/architecture.adoc, docs/contributing.adoc, SECURITY.md, AGENTS.md]
+touches: [docs/security.adoc, docs/index.adoc, docs/grants.adoc, docs/services.adoc, docs/architecture-services.adoc, docs/extending.adoc, SECURITY.md, AGENTS.md]
 ---
 
-An app author reviewing a dependency, or someone deciding whether to ship on this platform, can read in one chapter what each grant allows, what the host checks, and what is left to the author and to macOS. Today the manual has four chapters and none on security (`docs/index.adoc:19-25`). `SECURITY.md` says only that the project is a proof of concept that should not handle untrusted input (`SECURITY.md:3-4`), and the facts a reader needs are spread over the distribution section (`docs/apps.adoc:1171-1205`) and the architecture chapter's "HTTP" and "Files".
+An app author reviewing a dependency, or someone deciding whether to ship on this platform, can read in one chapter what each grant allows, what the host checks, and what is left to the author and to macOS. Today `SECURITY.md` carries only a short proof-of-concept disclaimer, security facts are scattered across `docs/ship.adoc` and `docs/architecture-services.adoc`, and `docs/security.adoc` holds only `"The App Sandbox"` added earlier by `security/06-app-sandbox.md`.
 
 ## Host work
 
-None. The chapter documents behaviour the three issues it depends on add.
+None. This chapter documents behavior established by the grants, files, and development-variable plans it depends on.
 
 ## Modelling
 
-Quint. This issue adds no state machine and no model. It ties each claim in the chapter to the invariant that checks it, in a table like the one in `roc-native-windows/models/README.md`: "nothing widens the list" to `invWriteOnce` and `invReloadCannotWiden` in `models/grants.qnt`, "a spec cannot grant" to `invCheckBeforeHandler` and `invNoHandleWithoutGrant` there, and "a redirect is checked like a request" to `invOnlyGrantedOriginsContacted` in `models/http_transfer.qnt` once "Give HTTP a `NotGranted` tag, header rules and redirects a spec can drive" has added it, and to `host/tests/HttpOriginTests.swift` until then. A claim with no invariant and no test behind it is cut from the chapter or becomes an issue.
+Quint. Adds no state machine or model. Instead, the chapter includes a verification table linking every security claim to the Quint invariant or host test enforcing it:
 
-roc-star. This issue adds no Roc. The same table names the `grant-origins` and `grant-tables` targets of `tests/star/grants/correctness.roc` beside the origin grammar and the limit of 64.
+- "nothing widens `grants` after launch" -> `invWriteOnce`, `invRegisterOnlyDuringSeal`, and `invReloadCannotWiden` in `models/grants.qnt`;
+- "ungranted services and spec fixtures cannot bypass authority" -> `invCheckBeforeHandler` and `invNoHandleWithoutGrant` in `models/grants.qnt`;
+- "ungranted optional services are omitted from shipped binaries while core spec steps remain" -> `nm -U` dead-stripping gate check in `scripts/check_all.roc`;
+- "redirects are checked like initial requests" -> `invOnlyGrantedOriginsContacted` in `models/http_transfer.qnt` (once `network/03` lands, referencing `host/tests/HttpOriginTests.swift` until then).
+
+Any claim lacking a backing invariant or test is either dropped or filed as a follow-up issue.
+
+roc-star. The same table links the origin grammar and 64-origin cap to `grant-origins` and `grant-tables` in `tests/star/grants/correctness.roc`.
 
 ## Tests
 
-`blueprint run docs` builds the manual with the new chapter, and `.github/workflows/docs.yml` runs it on the pull request. Every `path:line` and constant in the chapter is checked against the host when the chapter is written, and each cross-reference resolves. Nothing here needs a device or a network.
+`blueprint run docs` builds the manual with `docs/security.adoc` and verifies every `xref:` target and include. Every symbol name and numeric bound cited in the chapter is verified directly against `host/core/`, `host/app/`, `host/effects/`, and `host/workers/` at write time.
 
 ## Documentation
 
-`docs/security.adoc` is a chapter, one file directly under `docs/`, included from `docs/index.adoc` at its row in the chapter map. Its one purpose is explanation: why the platform is built this way and what a reader may rely on. It holds no steps and no catalogue. The steps stay in `docs/grants.adoc`, "Select grants", and the exact facts stay in `docs/ui.adoc`, "Grants"; the chapter links to both. It states the threat model as plainly as `roc-native-windows/docs/security.adoc` does, and every number comes from a constant in the host, named beside it.
+`docs/security.adoc` is the explanation chapter (`:form: explanation`, `:audience: author`) created under M1 #16's rule when `security/06-app-sandbox.md` (#154) first wrote `"The App Sandbox"` there, and included in `docs/index.adoc`. This plan completes the chapter with `"Trust boundaries and threat model"`, `"What each grant lets an app learn"`, and the verification table. How-tos stay in `docs/grants.adoc` ("Select grants") and API references stay in `docs/services.adoc` ("Grants"); `docs/security.adoc` links to both without duplicating them. Every bound cites the host constant that defines it:
 
-1. What a grant is. The `grants` export is read once before the window opens, and nothing read at run time widens the list.
-2. How the host checks access. Every service request passes one table that names the grant its kind needs, and the check runs there, in the host, before the handler and before a spec's fixture. A file reaches the app only as a handle from a picker or a drop, and the app has no call that takes a path. Page code and worker jobs have different effects, and a hosted function called outside a job stops the app (`host/Workers.swift:129`).
-3. Why an origin is exact. What an origin list protects, why a redirect is checked like a request, and what App Transport Security adds beneath it.
-4. Trust boundaries and threat model, in two lists, with a Mermaid diagram of the boundaries: app code and its dependencies, the engine, the host's service table, and macOS beyond it.
-5. What follows for an author, each with its reason: keep logic in a package with no platform import, as the starter's `logic/` does; keep the origin list in committed source; pass a `File` to a helper instead of widening a grant; treat a change to `grants` or to `macos.json` as a security change in review.
-6. What checks each claim, the table from "Modelling".
+1. A grant (`grants`) is read once via `roc_engine_grants` and registered once via `roc_engine_register_grants!` under `@MainActor`'s write-once `sealingActive` guard before the first window opens; nothing read at run time widens it.
+2. Every `SERVICE_FX` / `SERVICE_CMD` passes `ServicePolicy`'s `Authority` check on `@MainActor` before any handler in `ServiceRegistry` or spec fixture runs; ungranted optional services (and their service-specific spec handlers) are dead-stripped from the Mach-O binary via lazy `libhost.a` linking, `-dead_strip`, and grant registration; user files cross only as handles (`HandleTable`) with no arbitrary open-by-path API; and hosted worker functions fail with `WrongContext` (`254`) outside a worker job.
+3. Exact origin lists in `Grants.http` restrict both initial requests and redirects, paired with App Transport Security rules.
+4. Trust boundaries and the threat model are split into two lists alongside a Mermaid boundary diagram covering app code + dependencies, the engine, the host `ServiceTable`, and macOS.
+5. Author guidance explains keeping pure logic in platform-free packages (like `examples/starter/logic/`), committing `grants` in app source, passing `Engine.File` handles to helpers rather than widening grants, and reviewing changes to `grants` or `macos.json` as security changes.
+6. A verification table maps each claim to its Quint invariant, `roc-star` target, and host test.
 
 What grants protect against:
 
-- A dependency reaching a service the app did not grant. A package the app imports cannot fetch from an origin outside `Grants.http`, start a worker task without `Grants.workers`, or mount a file picker without `Grants.files`.
-- Data steering a request. A URL from a server's answer or a redirect is checked against the same list as one the app wrote.
-- Widening at run time. The list is sealed before the window opens. A Developer ID app reads no `ROC_*` variable, and no file beside the program carries policy.
-- A forged grant. `Grant` and `Config` are opaque, and the fixture `tests/apps/grants/` proves app code cannot build one.
-- Path confusion. There is no path to confuse: the app holds handles, and an asset name that leaves `assets/` is refused (`host/Assets.swift:39-40`).
-- Exhaustion. 64 origins a grant, 64 file handles an instance (`host/Files.swift:47`), a 16 MiB response body and a 600 s timeout cap (`host/Http.swift:27-33`), 256 MiB a file read (`host/Files.swift:209`) and a job's output (`host/Workers.swift:832`), and at most 8 worker threads unless `ROC_WORKERS` raises it, to 64 at most (`host/Workers.swift:838-841`). A job that crashes takes down its own instance only.
+- Imported packages cannot reach origins outside `Grants.http`, spawn worker tasks without `Grants.workers`, or mount pickers/drop zones without `Grants.files`.
+- Ungranted optional services (and their service-specific spec handlers) are dead-stripped from the linked Mach-O executable via lazy `libhost.a` linking, `-dead_strip`, and `roc_grant_register_*` registration, verified on `Grants.none` binaries by the gate's `nm -U` check.
+- URLs from server responses or redirects are validated against `GrantTable.admits` just like literal URLs.
+- The grant table is sealed once at launch; Developer ID bundles ignore `ROC_*` development variables (`Settings.current`), and no config file overrides `grants` at launch.
+- `Grants.Grant` and `Grants.Config` are opaque (`::`), verified by `tests/apps/grants/forged/`.
+- `Assets.lookup` (`host/elements/Assets.swift`) rejects names escaping `assets/`, and user files use descriptor handles rather than raw paths.
+- Host bounds cap resource exhaustion: 64 origins per grant, 4,096 file handles on the page (`64` per worker instance in `host/core/HandleTable.swift`), 16 MiB HTTP response body and 600 s timeout caps (`host/effects/Http.swift`), 256 MiB page file read cap (`Settings.current.maxFileBytes`) and 256 MiB worker output cap (`host/workers/Workers.swift`), and at most 8 worker threads by default (capped at 64 via `ROC_WORKERS`). A crashing worker job tears down only its own worker instance.
 
-What still depends on the author and on macOS:
+What still depends on the author and macOS:
 
-- Shared authority. Every package the app imports can use every grant the app lists.
-- Process isolation. Without the App Sandbox the app runs with the person's full rights, and a fault in the host or in a system library is not contained by a grant. With it, the kernel enforces the entitlements the tool signed in.
-- Linking. Every app links the whole host and loads every library in the catalog, whatever it grants. Roc's macOS link loads all of `libhost.a` and every framework stub, so the Windows guarantee that an ungranted service is absent from the executable has no counterpart here.
-- Secrets and stored data. Anything compiled into the program can be read out of it. Local storage is a plain `UserDefaults` property list (`host/Boot.swift:49-70`), and a request with `Include` credentials uses the shared cookie store (`host/Http.swift:72-75`).
-- Transport. URLSession checks certificates against the system's trust store and answers authentication challenges by its defaults. The host pins nothing.
-- An ad hoc app. It carries no identity, and macOS warns the first time it opens.
-- Development runs. `roc src/main.roc` loads code that the compiler publishes while the app runs, and Reload exists only in a bare program (`host/App.swift:91`). Neither is part of a packaged app.
+- Every package compiled into the app shares the app's declared `grants`.
+- Without the App Sandbox (`security/06-app-sandbox.md`), the process runs with the user's full privileges; with it, the kernel enforces the signed entitlements.
+- Shipped binaries intentionally retain the core behaviour spec driver (`SpecSteps`, "test what you fly") so `macos.roc test` tests the exact release executable; service-specific spec handlers are dead-stripped alongside ungranted services, and Developer ID bundles ignore `ROC_SPEC` and other `ROC_*` development variables.
+- Until upstream `roc-lang/roc` adds `-dead_strip_dylibs` in `src/cli/linker.zig` (`discoverAndLinkFrameworks`), `otool -L` still lists the sysroot framework `.tbd` stubs (Apple frameworks live in the OS dyld shared cache, so unused `LC_LOAD_DYLIB` entries add negligible binary size, though dropping them upstream will also skip unused dyld init work).
+- Compiled literals are readable in the binary, local storage is a plain `UserDefaults` plist (`host/app/Boot.swift`), and `Include` credentials use the shared cookie store (`host/effects/Http.swift`).
+- `URLSession` validates certificates against the system trust store without custom pinning.
+- Ad hoc signed apps carry no identity (triggering Gatekeeper prompts), and `macos.roc dev` / `Reload` exist only in bare development binaries (`host/app/App.swift`).
 
-Around the chapter:
+Supporting updates:
 
-- `SECURITY.md` gives the private reporting channel and keeps its warning. It gains one line that points to the chapter and takes on none of its content.
-- `AGENTS.md` lists the chapter under "Where things go", adds `docs/ui.adoc` and `docs/security.adoc` to the docs kept in step with `platform/Grants.roc`, and gains one invariant: every entry of the host's service table states the grant its kind needs, the check runs there before a handler or a spec fixture, and a spec can stand in for the outside world only after that check.
-- `docs/contributing.adoc` gains "Review a feature's authority", a how-to: what a pull request that adds a service must state, which is the grant, the thread each check runs on, what untrusted data can choose, what bounds it, and the invariant that checks it.
-- `docs/grants.adoc`, "Select grants", and `docs/ui.adoc`, "Grants", each gain one link to the chapter for the reasons behind their rules. Neither repeats them.
+- `SECURITY.md`: keep the private reporting channel and disclaimer, adding one link to `docs/security.adoc`.
+- `AGENTS.md`: list `docs/security.adoc` under "Where things go", keep `docs/services.adoc` and `docs/security.adoc` synced with `platform/Grants.roc`, and state the `ServiceTable` `Authority` + spec-boundary invariant.
+- `docs/extending.adoc` ("Review a feature's authority", how-to): checklist for new services (grant, thread of each check, untrusted inputs, resource bounds, Quint invariant).
+- `docs/grants.adoc` and `docs/services.adoc` ("Grants"): link to `docs/security.adoc` without repeating rationale.
 - Release notes: "The manual has a Security chapter."
-
-"Let an app opt in to the App Sandbox" adds the sandbox's section to the chapter in its own change.
 
 ## Examples
 
-This ships with no example and no fixture. The chapter's patterns point at code a reader can open and the gate builds: the `grants` line of Releases (`examples/releases`) for an origin list, Checksum (`examples/checksum`) for `Grants.files`, and the `logic/` package of Music (`examples/starter`) as logic that imports no platform module.
+None. The chapter cites code readers can inspect directly in `examples/releases` (`Grants.http`), `examples/checksum` (`Grants.files`), and `examples/starter/logic/` (platform-free pure Roc logic).
 
-## Open questions
+## Decisions
 
-- Whether to write the chapter before the sandbox exists. I recommend yes. The lists above are true today, and saying plainly that an unsandboxed app is not isolated is the most useful sentence in it.
-- Whether the linking gap should become an issue for roc-lang/roc. I recommend no for now. AppKit depends on many system frameworks of its own, so an import left out of one program removes little; that should be measured before anyone asks the compiler to change.
+- **Document dead-stripping and retained components accurately without waiting on upstream `-dead_strip_dylibs`**: State plainly in `docs/security.adoc` (alongside `security/06-app-sandbox.md`'s `"The App Sandbox"` section) that ungranted optional services are dead-stripped from the Mach-O binary (verified by the gate's `nm -U` check), that the core spec driver stays linked by design ("test what you fly"), and that `otool -L` still lists sysroot framework `.tbd` load commands until upstream `roc-lang/roc` passes `-dead_strip_dylibs`.
+
+## Acceptance Criteria
+
+- [ ] `docs/security.adoc` (`:form: explanation`, `:audience: author`) completes the chapter with `"Trust boundaries and threat model"` (accurately documenting Mach-O dead-stripping of ungranted services, retained core spec driver, and upstream `-dead_strip_dylibs` status for `otool -L`), `"What each grant lets an app learn"`, accurate post-M1/M2/M3 symbol names and bounds (`4,096` page / `64` worker handles, `64` origins, `16 MiB` HTTP, `256 MiB` read/worker, `8..64` workers), Mermaid boundary diagram, and the invariant/suite/`nm -U` verification table.
+- [ ] `SECURITY.md`, `AGENTS.md`, `docs/index.adoc`, `docs/grants.adoc`, `docs/services.adoc`, and `docs/extending.adoc` ("Review a feature's authority") link cleanly with zero broken `xref:` targets or stale `docs/apps.adoc`/`docs/ui.adoc` Grant references.
+- [ ] `blueprint run check` and `blueprint run docs` pass cleanly.
 
 ## References
 
-- roc-native-windows: `docs/security.adoc` (all of it, and "Trust boundaries and threat model" most), `docs/architecture.adoc` ("Authority at the application boundary", "Security of each feature"), `docs/contributing.adoc` ("Review each feature's security model"), `models/README.md` ("Models and crates").
-- roc-lang/roc: `src/cli/linker.zig` (`-force_load` of a macOS platform archive; `discoverAndLinkFrameworks`).
+- roc-native-windows: `docs/security.adoc` ("Trust boundaries and threat model"), `docs/architecture.adoc` ("Authority at the application boundary", "Security of each feature"), `docs/contributing.adoc` ("Review each feature's security model"), `models/README.md`.
+- roc-lang/roc: `src/cli/main.zig` (`.lazy_platform_archives = true`), `src/cli/fast_dev_link.zig`, and `src/cli/linker.zig` (`-dead_strip`, `discoverAndLinkFrameworks`).
 - https://developer.apple.com/documentation/security/hardened-runtime
 - https://developer.apple.com/documentation/security/app-sandbox
