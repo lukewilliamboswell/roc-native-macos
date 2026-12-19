@@ -96,6 +96,7 @@ public func registerWorkers() {
         },
         reallocate: { ptr, size, alignment in WorkerContext.current?.reallocate(ptr, size, alignment) },
         checkStop: { WorkerContext.current?.checkStop() },
+        observedJob: { WorkerContext.current?.pointee.observedJob ?? 0 },
         fault: { isExpect, bytes, length in
             guard let context = WorkerContext.current, context.pointee.inCall else { return }
             context.fault(isExpect ? .expectFailed : nil, bytes, length)
@@ -120,6 +121,7 @@ struct WorkerContext {
     var jump: UnsafeMutablePointer<jmp_buf>
     /// A guarded call is running: a fault may unwind it.
     var inCall = false
+    var observedJob: Int64 = 0
     /// The newest live allocation's link; the heap is a doubly linked list.
     var head: UnsafeMutableRawPointer? = nil
     var liveBytes = 0
@@ -519,6 +521,7 @@ final class WorkerThread: @unchecked Sendable {
         context = .allocate(capacity: 1)
         context.initialize(to: WorkerContext(jump: jump, stop: stopFlag, message: message, tableStart: table.slots, tableBytes: table.slotBytes, worker: Unmanaged.passUnretained(self).toOpaque()))
         pthread_setspecific(workerKey, context)
+        Observe.current?.thread("worker-\(seq)")
         loop: while stopFlag.pointee.load(ordering: .relaxed) == 0 {
             switch take() {
             case .exit: break loop
@@ -526,12 +529,15 @@ final class WorkerThread: @unchecked Sendable {
                 forget()
                 reply(self, .forgot)
             case .run(let order):
+                context.pointee.observedJob = Observe.current?.nextID() ?? 0
                 let outcome = run(order)
+                context.pointee.observedJob = 0
                 if stopFlag.pointee.load(ordering: .relaxed) == 0 { reply(self, .answered(order.id, outcome)) }
             }
         }
         if Settings.current.trace { fputs("worker \(seq): ended; instance discarded (\(context.pointee.liveCount) allocations freed)\n", __stderrp) }
         discard()
+        Observe.current?.thread("")
         pthread_setspecific(workerKey, nil)
         context.deinitialize(count: 1)
         context.deallocate()

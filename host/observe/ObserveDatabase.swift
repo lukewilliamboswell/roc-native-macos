@@ -1,0 +1,257 @@
+import Foundation
+
+/// The writer thread owns this object, its connection and all the statements.
+/// SQLite never sees a pointer into the producer's active buffer.
+final class ObserveDatabase: ObserveSink {
+    private let db: SqliteLibrary
+    private let options: Settings.Observation
+    private let ui: Int64
+    private let origin: UInt64
+    private var statements: [String: SqliteLibrary.Statement] = [:]
+    private var threads = Set<Int64>()
+    private var measured = [Int64](repeating: 0, count: ObserveFamily.allCases.count)
+    private var activeNs: Int64 = 0
+    private var outputBytes: Int64 = 0
+
+    private static let unavailable = ["messages", "preempt_ticker", "worker_slices", "worker_budget", "native_calls"]
+    private static let reserved = [
+        "syncs", "sync_work", "findings", "effects", "spans", "input", "samples", "thread_samples",
+        "commands", "alloc_totals", "allocations", "worker_jobs", "arena_released", "spec_steps",
+        "spec_step_work", "spec_step_spans",
+    ]
+
+    init(output: ObserveOutput, options: Settings.Observation, ui: Int64, origin: UInt64) throws {
+        self.options = options
+        self.ui = ui
+        self.origin = origin
+        guard output.stillReserved() else { throw ObserveOutput.Failure(message: "The observatory capture path changed before it opened.") }
+        db = try SqliteLibrary(path: output.path, flags: SqliteLibrary.capture)
+        guard output.stillReserved() else { throw ObserveOutput.Failure(message: "The observatory capture path changed while opening it.") }
+        try db.enableWAL()
+        try db.execute("PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 250; PRAGMA checkpoint_fullfsync = OFF; PRAGMA foreign_keys = ON;")
+        try transaction {
+            try db.execute(ObserveSchema.create)
+            for (key, value) in [
+                ("schema_version", "3"), ("platform", "macos"), ("pressure", options.lossless ? "wait" : "drop"),
+                ("detail", options.detail.rawValue), ("sqlite_version", SqliteLibrary.version),
+                ("clock_source", "clock_gettime_nsec_np(CLOCK_UPTIME_RAW)"), ("clean_shutdown", "0"),
+                ("final_state", "recording"), ("stopped_seq", "0"), ("capture_path", output.path),
+                ("executable", Bundle.main.executablePath ?? CommandLine.arguments.first ?? ""),
+            ] { try metadata(key, value) }
+            try addThread(ui, at: 0, name: "ui", role: "ui")
+            for family in Self.unavailable {
+                try status(family, "unavailable", "This family is unavailable on macOS.")
+            }
+            for family in Self.reserved {
+                try status(family, "not_recorded", "This host does not record this family.")
+            }
+            for family in ObserveFamily.allCases {
+                if family == .transitions, options.detail == .summary {
+                    try status(family.name, "not_recorded", "Transitions require standard detail.", detail: "standard")
+                } else {
+                    try status(family.name, "partial", "Recording is in progress.", detail: required(family))
+                }
+            }
+        }
+    }
+
+    private func required(_ family: ObserveFamily) -> String {
+        family == .transitions ? "standard" : "summary"
+    }
+
+    private func transaction(_ body: () throws -> Void) throws {
+        // The writer can still close a failed capture if a later
+        // transaction succeeds. Its totals must describe committed rows.
+        let previousThreads = threads
+        let previousCounts = measured
+        let previousBytes = outputBytes
+        try db.execute("BEGIN")
+        do {
+            try body()
+            try db.execute("COMMIT")
+        } catch {
+            // A failed sqlite3_step leaves its statement unbindable until
+            // reset or finalized. Recovery may immediately retry a gap
+            // INSERT, including after SQLite rolled the batch back itself.
+            statements.removeAll()
+            try? db.execute("ROLLBACK")
+            threads = previousThreads
+            measured = previousCounts
+            outputBytes = previousBytes
+            throw error
+        }
+    }
+
+    private func statement(_ sql: String) throws -> SqliteLibrary.Statement {
+        if let cached = statements[sql] { return cached }
+        let prepared = try db.prepare(sql)
+        statements[sql] = prepared
+        return prepared
+    }
+
+    /// Parameters are numbered in binding order. Inputs never become SQL.
+    private func insert(_ sql: String, _ numbers: [Int64] = [], _ strings: [String] = []) throws {
+        let row = try statement(sql)
+        var at: Int32 = 1
+        for number in numbers {
+            try row.bind(number, at: at)
+            at += 1
+        }
+        for text in strings {
+            try row.bind(text, at: at)
+            at += 1
+        }
+        _ = try row.step()
+        try row.reset()
+    }
+
+    private func scalar(_ sql: String) throws -> Int64 {
+        let query = try statement(sql)
+        guard try query.step(), let value = query.integer(0) else { throw ObserveRecord.Malformed() }
+        try query.reset()
+        return value
+    }
+
+    private func metadata(_ key: String, _ value: String) throws {
+        try insert("INSERT OR REPLACE INTO metadata(key,value) VALUES(?1,?2)", [], [key, value])
+    }
+
+    private func status(_ family: String, _ status: String, _ reason: String,
+                        detail: String = "standard", dropped: Int64 = 0, rows: Int64 = 0) throws {
+        try insert("""
+            INSERT OR REPLACE INTO measurement_status(family,status,dropped,reason,required_detail,rows_recorded,omitted_events)
+            VALUES(?3,?4,?1,?5,?6,?2,?1)
+            """, [dropped, rows], [family, status, reason, detail])
+    }
+
+    private func addThread(_ id: Int64, at: Int64, name: String, role: String) throws {
+        if !threads.insert(id).inserted { return }
+        try insert("""
+            INSERT INTO threads(id,name,role,started_ns,os_tid,first_ns) VALUES(?1,?3,?4,?2,?1,?2)
+            """, [id, at], [name, role])
+    }
+
+    func write(_ batch: ObserveBatch) throws -> Bool {
+        let start = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+        try transaction {
+            try batch.forEachRecord { family, seq, bytes in
+                var record = ObserveRecord.Cursor(bytes: bytes)
+                try writeRow(family, seq, &record)
+                guard record.done else { throw ObserveRecord.Malformed() }
+                measured[Int(family.rawValue)] += 1
+            }
+            try insertGaps(batch.gaps)
+            // The sink may throw only before committing a batch.
+            outputBytes = try scalar("PRAGMA page_count") * scalar("PRAGMA page_size")
+        }
+        activeNs += Int64(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - start)
+        return outputBytes > (options.maxMiB << 20)
+    }
+
+    private func insertGaps(_ gaps: [ObserveGap]) throws {
+        for gap in gaps {
+            try insert("""
+                INSERT INTO gaps(seq_start,seq_end,family,dropped,id,thread_id,lost)
+                VALUES(?1,?2,?4,?3,?1,0,?3)
+                """, [gap.first, gap.last, gap.count], [gap.family.name])
+        }
+    }
+
+    private func writeRow(_ family: ObserveFamily, _ seq: Int64, _ record: inout ObserveRecord.Cursor) throws {
+        let thread = try record.integer()
+        let at = try record.integer()
+        // A start notification can itself be lost under pressure. Preserve
+        // the foreign key of the first surviving record on that thread.
+        if !threads.contains(thread), family != .threads {
+            try addThread(thread, at: at, name: "thread-\(thread)", role: "worker")
+        }
+        switch family {
+        case .threads:
+            let name = try record.text()
+            if name.isEmpty {
+                try insert("UPDATE threads SET exited_ns=?1 WHERE id=?2", [at, thread])
+            } else {
+                try addThread(thread, at: at, name: name, role: "worker")
+            }
+        case .ticks:
+            // The tick is complete only after every turn has returned.
+            var numbers = [thread, at]
+            for _ in 0..<11 { numbers.append(try record.integer()) }
+            try insert("""
+                INSERT OR REPLACE INTO ticks(id,thread_id,window_id,kind,start_ns,end_ns,turn_ns,apply_ns,
+                    sync_ns,layout_ns,paint_ns,effects_started,effects_completed,alloc_bytes,alloc_calls,
+                    free_calls,live_bytes,peak_live_bytes,turns,command_bytes)
+                VALUES(?3,?1,?4,?14,?2,?5,?6,?7,?8,?9,0,?10,?11,0,0,0,0,0,?12,?13)
+                """, numbers, [try record.text()])
+        case .turns:
+            let tick = try record.integer()
+            let window = try record.integer()
+            let tickStart = try record.integer()
+            let tickKind = window == 0 ? "other" : "deliver"
+            // A swap can separate a turn from its enclosing tick. Keep a
+            // parent even if the process exits or drops the closing frame.
+            try insert("""
+                INSERT OR IGNORE INTO ticks(id,thread_id,window_id,kind,start_ns,end_ns,turn_ns,apply_ns,
+                    sync_ns,layout_ns,paint_ns,effects_started,effects_completed,alloc_bytes,alloc_calls,
+                    free_calls,live_bytes,peak_live_bytes,turns,command_bytes)
+                VALUES(?1,?2,?3,?5,?4,?4,0,0,0,0,0,0,0,0,0,0,0,0,0,0)
+                """, [tick, thread, window, tickStart], [tickKind])
+            var numbers = [thread, at, tick]
+            for _ in 0..<9 { numbers.append(try record.integer()) }
+            try insert("""
+                INSERT INTO turns(id,tick_id,thread_id,kind,node,handler,start_ns,end_ns,engine_ns,apply_ns,
+                    payload_bytes,command_bytes,coalesced,alloc_bytes,alloc_calls,effect_id)
+                VALUES(?4,?3,?1,?13,?5,?6,?2,?7,?8,?9,?10,?11,?12,0,0,CASE ?13 WHEN 'effect-answer' THEN ?6 ELSE 0 END)
+                """, numbers, [try record.text()])
+        case .logs:
+            let id = try record.integer()
+            let turn = try record.integer()
+            let kind = try record.text()
+            let level = kind == "expect_failed" ? "expect" : kind == "crashed" ? "crash" : kind
+            try insert("""
+                INSERT INTO logs(id,thread_id,turn_id,at_ns,kind,message,ts_ns,level,text)
+                VALUES(?1,?2,?3,?4,?5,?6,?4,?7,?6)
+                """, [id, thread, turn, at], [kind, try record.text(), level])
+        case .transitions:
+            let turn = try record.integer()
+            let model = try record.text()
+            let instance = try record.text()
+            let action = try record.text()
+            try insert("""
+                INSERT INTO transitions(seq,thread_id,at_ns,turn_id,kind,model,instance,action,args)
+                VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)
+                """, [seq, thread, at, turn], [action.isEmpty ? "snapshot" : "step", model, instance, action, try record.text()])
+        }
+    }
+
+    func finish(_ final: ObserveFinal) throws {
+        let duration = Int64(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - origin)
+        let omitted = final.dropped.reduce(0, +)
+        let limited: Int64 = final.state == .outputLimit ? 1 : 0
+        let failed: Int64 = final.state == .recorderFailed ? 1 : 0
+        try transaction {
+            try insertGaps(final.lost)
+            try metadata("stopped_seq", String(final.stoppedSequence))
+            try metadata("final_state", final.state.rawValue)
+            try metadata("clean_shutdown", final.state == .complete ? "1" : "0")
+            try insert("UPDATE threads SET exited_ns=?1 WHERE id=?2", [duration, ui])
+            for family in ObserveFamily.allCases {
+                if family == .transitions && options.detail == .summary { continue }
+                let index = Int(family.rawValue)
+                let dropped = final.dropped[index]
+                let complete = dropped == 0 && final.state == .complete
+                let reason = complete ? "" : dropped > 0 ? "Records were dropped." : final.state.rawValue
+                try status(family.name, complete ? "complete" : "partial", reason, detail: required(family),
+                           dropped: dropped, rows: family == .threads ? Int64(threads.count) : measured[index])
+            }
+            // Shared queries cross-join the single writer summary.
+            try insert("""
+                INSERT INTO recorder_health(key,value,id,transactions,chunks,chunk_high_water,summary_high_water_bytes,
+                    output_bytes,rows_written,omitted_events,output_limited,writer_failed,writer_active_ns,writer_idle_ns,
+                    waits,wait_ns)
+                VALUES('rows_written',?1,1,?2,?2,?3,0,?4,?1,?5,?6,?7,?8,?9,?10,?11)
+                """, [final.committed, final.batches, Int64(final.peakBytes), outputBytes,
+                      omitted, limited, failed, activeNs, max(0, duration - activeNs), final.waits, final.waitNanoseconds])
+        }
+    }
+}

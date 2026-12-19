@@ -72,6 +72,7 @@ extension Host {
 
     private func endSpec(_ status: Int32) -> Never {
         stop()
+        Observe.current?.stop()
         fflush(__stdoutp)
         exit(status)
     }

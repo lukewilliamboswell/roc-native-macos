@@ -90,6 +90,10 @@ when you expose a module or rename an entry.
 | One turn runs at a time. Queued events preserve arrival order and startup acknowledgment goes first. Retirement drops all events. Ordinary sends drain the queue before settling. The mount witness leaves its acknowledgment for the next ordinary send.
 | Replay only
 
+| `observe_writer` for `ObserveBuffer` and `ObserveWriter` in `host/observe/ObserveWriter.swift`
+| Committed, buffered and dropped counts agree. A swap, stop, crash or writer failure releases waiters. A producer never waits after stopping.
+| Replay only
+
 | `pending` for `Pending` in `host/core/Pending.swift`
 | Counts stay nonnegative. A waiter returns once after its chosen work ends, cancellation or retirement. Waiting for posted callbacks alone allows outstanding requests.
 | Replay only
@@ -120,7 +124,7 @@ The xref:architecture.adoc#host-directories[host directory layout] gives
 the responsibilities of each directory.
 
 * `host/` keeps the generated glue, linker catalog and provenance.
-* `host/bridging.h` imports the generated Roc ABI and the Zig runtime's C interface for Swift.
+* `host/bridging.h` imports the generated Roc ABI and the Zig runtime's C interface for Swift. It also wraps the fixed arguments for exclusive `openat` capture creation.
 * `host/zig/` holds the worker runtime, `include/zl.h`, the build recipe and the zio pin.
 * `host/abi/` holds the Roc ABI and runtime.
 * `host/app/` holds app startup, the page engine and command handling.
@@ -132,7 +136,7 @@ the responsibilities of each directory.
 * `host/drawing/` holds rendering, shaders and surface sources.
 * `host/audio/` holds audio output, analysis and timing.
 * `host/driver/` holds specs, simulation, scripts, dumps and bench instrumentation.
-* `host/observe/` holds the observatory's host code, starting with `SqliteLibrary.swift`.
+* `host/observe/` holds the recorder, its SQLite connection, file format and writer thread.
 
 [#findings]
 == Constraints to build with

@@ -4,6 +4,7 @@ import AppKit
 @MainActor
 final class WindowHost {
     let window: NSWindow
+    let observationID = Observe.current?.nextID() ?? 0
     private(set) weak var host: Host?
     private(set) weak var root: Node?
     private var content: ContentView?
@@ -116,6 +117,9 @@ final class WindowHost {
 
     func measure() {
         guard let root, let host else { return }
+        let tick = host.observation
+        let started = tick?.session.now()
+        defer { if let tick, let started { tick.layoutNs += tick.session.now() - started } }
         relayout = false
         var unsettled: [Box] = []
         let flexibleNow = layoutPass(root, host, &unsettled)

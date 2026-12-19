@@ -5,5 +5,14 @@
 
 #include "roc_swift_abi.h"
 #include "zig/include/zl.h"
+#include <fcntl.h>
+
+// Import a fixed-arity call to POSIX openat. This keeps the variadic C
+// entry point in libSystem and needs no Swift Darwin overlay.
+// Darwin's O_NOFOLLOW_ANY includes the final O_NOFOLLOW check and also
+// checks each parent. Asking for both flags fails with EINVAL.
+static inline int roc_observe_create(const char *path) {
+    return openat(AT_FDCWD, path, O_CREAT | O_EXCL | O_NOFOLLOW_ANY | O_RDWR | O_CLOEXEC, 0600);
+}
 
 #endif

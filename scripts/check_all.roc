@@ -11,6 +11,7 @@ import cli.Env
 import cli.Monotonic
 import cli.OsStr
 import cli.Path
+import cli.Random
 import cli.Stderr
 import cli.Stdout
 import tool.VariantFiles
@@ -61,6 +62,7 @@ import src/Repo
 ##   only the examples `EXAMPLES="counter todos"` names; `METRICS=1` prints
 ##   what each measured instead of judging it); `examples --update`
 ##   updates the tables, rewrites dumps and lowers allocation bounds. Then the
+##   counter's increment spec twice against one SQLite capture path, and the
 ##   counter's first spec once more through Roc's run mode, `roc
 ##   src/main.roc`, which links the host with the compiler's own run shim
 ##   against the stubs, and must pass the same.
@@ -514,6 +516,7 @@ app_specs! = |kind, update, colour| {
 	# Roc's run mode, which `roc build` never exercises: a run shim import
 	# the stubs lack fails this link.
 	if kind == Examples and !update and (only.is_empty() or only.contains("counter")) {
+		$problems = $problems.concat(capture_counter!()?)
 		match $cases.find_first(|case| case.example == "counter") {
 			Ok(spec) => {
 				run_start = Monotonic.now!()
@@ -537,6 +540,59 @@ app_specs! = |kind, update, colour| {
 	}
 	if kind == Fixtures and (only.is_empty() or only.contains("builders")) {
 		$problems = $problems.concat(builder_variants!(update)?)
+	}
+	Ok($problems)
+}
+
+## Record the actual increment spec and read it with an external SQLite
+## client, including the path used by an independent run after shutdown.
+capture_counter! : () => Try(List(Str), _)
+capture_counter! = || {
+	root = Env.cwd!()?.display()
+	dir = "${root}/examples/counter"
+	text = Path.read_utf8!(Path.utf8("${dir}/tests/specs/increment.scm"))?
+	steps = match Spec.parse(text) {
+		Ok(parsed) => Spec.lower(parsed)
+		Err(problem) => return Ok(["could not parse the counter capture spec: ${problem.message}"])
+	}
+	nonce = Random.seed_u64!()?.to_str()
+	path = "${root}/build/counter-${nonce}.db"
+	program = Cmd.new(OsStr.from_str("${dir}/counter")).cwd(Path.utf8(dir)).args(["--spec", "."]).timeout(Duration.seconds(20)).stdin(Bytes(steps.to_utf8()))
+	observe = program.env("ROC_HOST_OBSERVE", OsStr.from_str("lossless,to=${path}"))
+	first = observe.run!()?
+	if first.status != Exited(0) or !Str.from_utf8_lossy(first.stdout_bytes).ends_with("@done\n") {
+		return Ok(["the counter's lossless capture failed: ${Str.from_utf8_lossy(first.stderr_bytes)}"])
+	}
+	refused = observe.run!()?
+	expected = "roc-native-macos: Could not create a new observatory capture at ${path} in an existing directory.\n"
+	var $problems = []
+	if refused.status != Exited(1) or !refused.stdout_bytes.is_empty() or Str.from_utf8_lossy(refused.stderr_bytes) != expected {
+		$problems = $problems.append("the counter did not refuse an existing capture with one diagnostic: ${Str.from_utf8_lossy(refused.stderr_bytes)}")
+	}
+	sql = Str.join_with(
+		[
+			"PRAGMA quick_check;",
+			"PRAGMA foreign_key_check;",
+			"SELECT value FROM metadata WHERE key='final_state';",
+			"SELECT value FROM metadata WHERE key='pressure';",
+			"SELECT COUNT(*) FROM turns WHERE kind='mount';",
+			"SELECT COUNT(*) FROM turns WHERE kind='event';",
+			"SELECT COUNT(*) FROM gaps;",
+		],
+		"\n",
+	)
+	read = Cmd.new("sqlite3").args(["-batch", "-bail", "-readonly", path, sql].map(OsStr.from_str)).run!()?
+	if read.status != Exited(0) or Str.from_utf8_lossy(read.stdout_bytes) != "ok\ncomplete\nwait\n1\n4\n0\n" {
+		$problems = $problems.append("unexpected counter capture ${path}: ${Str.from_utf8_lossy(read.stdout_bytes)}${Str.from_utf8_lossy(read.stderr_bytes)}")
+	}
+	if $problems.is_empty() {
+		for suffix in ["-shm", "-wal", ""] {
+			file = Path.utf8("${path}${suffix}")
+			if Path.exists!(file)? {
+				Path.delete!(file)?
+			}
+		}
+		note!("PASS counter observatory capture and refusal to overwrite it")
 	}
 	Ok($problems)
 }

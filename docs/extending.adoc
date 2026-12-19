@@ -102,3 +102,29 @@ AppKit mapping in xref:architecture-views.adoc#looks[Looks]. Adding a look:
 
 Check both appearances with `ROC_APPEARANCE=dark` and a screenshot
 (`window`, then `screencapture -l<number> -o`).
+
+[#record-a-transition]
+== Record a transition
+// stage: host-tests
+
+Give the model and each live instance a stable name. Write a snapshot
+when the instance starts recording. Encode its constants first, then
+its state, in the order the model's `restore` action reads them.
+
+[source,swift]
+----
+Observe.snapshot("queue", instance, [capacity, count])
+Observe.transition("queue", instance, "append", [item])
+----
+
+Record the transition on the thread that changes the state, under the
+same lock when the state is shared. Record, then publish. For example,
+record a worker posting a reply before scheduling the hop, then record
+delivery on the main thread. Never hold the recorder's mutex across a
+Roc call or a parked coroutine.
+
+Count steps per instance and write a fresh snapshot immediately after
+every 200th transition. This lets a reader restore a bounded window and
+join the transition to its turn or job. Keep the arguments numeric and
+leave user data out. Use xref:captures.adoc#capture-transitions[the
+transitions table] to verify the order in a standard capture.

@@ -3,7 +3,8 @@
 import SQLite3
 
 final class SqliteLibrary {
-    struct Failure: Error {
+    struct Failure: Error, CustomStringConvertible {
+        var description: String { message }
         let code: Int32
         let message: String
     }
@@ -13,6 +14,8 @@ final class SqliteLibrary {
 
     static let reader = SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX
     static let writer = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_NOMUTEX
+    // The launcher has already reserved the path with O_EXCL.
+    static let capture = SQLITE_OPEN_READWRITE | SQLITE_OPEN_NOMUTEX | SQLITE_OPEN_NOFOLLOW
     static let serialized = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX
     static let journalMode = "PRAGMA journal_mode = WAL"
 

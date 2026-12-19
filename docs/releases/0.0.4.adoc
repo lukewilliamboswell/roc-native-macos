@@ -69,6 +69,10 @@ specified platform into the new app's header.
 An app packaged with `--sign` or `--notarize` ignores the host's `ROC_*`
 variables and `--spec`.
 
+Record each turn and unit of main-thread work to a SQLite file with
+`ROC_HOST_OBSERVE=1`. Use `ROC_HOST_OBSERVE=lossless` to slow the app
+when the writer needs time to keep up.
+
 == For contributors
 
 Building the platform from source needs Zig 0.17.1.

@@ -870,6 +870,9 @@ extension Host {
     /// it: measuring the window rebuilds a constraint solver over every
     /// view, which at 10,000 views takes seconds.
     func sync() {
+        let tick = observation
+        let started = tick?.session.now()
+        defer { if let tick, let started { tick.syncNs += tick.session.now() - started } }
         // Deepest first, so a stack is arranged after the stacks inside it
         // have decided whether they are framed and how big they are; one
         // that changes marks its parent, which a later round arranges.

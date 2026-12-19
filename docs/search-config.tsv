@@ -7,12 +7,14 @@ document	guides	Write an app	../first-app.html	first-app.adoc
 document	guides	Build and run while you work	../develop.html	develop.adoc
 document	guides	Work with files and folders	../files.html	files.adoc
 document	guides	Test an app	../test.html	test.adoc
+document	guides	Record and read performance	../observatory.html	observatory.adoc
 document	guides	Ship your app	../ship.html	ship.adoc
 document	guides	The examples	../examples.html	examples.adoc
 document	guides	The macos.roc reference	../tool.html	tool.adoc
 document	guides	The Ui reference	../ui.html	ui.adoc
 document	guides	The effects and services reference	../services.html	services.adoc
 document	guides	The spec reference	../specs.html	specs.adoc
+document	guides	The capture reference	../captures.html	captures.adoc
 document	guides	Contributing	../contributing.html	contributing.adoc
 document	guides	Extend the platform	../extending.html	extending.adoc
 document	guides	Test and check a change	../checking.html	checking.adoc

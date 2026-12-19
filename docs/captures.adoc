@@ -1,0 +1,168 @@
+= The capture reference
+:form: reference
+:audience: author
+
+A macOS observatory file uses SQLite schema version 3. SQLite 3.8.2 or
+later can read the file, regardless of which macOS version wrote it.
+During recording, read the database in place so SQLite can see its
+write-ahead log. Close the app before copying the file. See
+xref:observatory.adoc#record-a-session[Record a session] for an example.
+
+Times and durations are integer nanoseconds. Timestamps start at session
+launch and exclude time the Mac spends asleep. IDs apply within one file.
+Ticks, turns, logs, windows and worker jobs draw from one counter. Frame
+sequence numbers describe append order across threads and can have gaps
+between rows of any one family.
+
+The capture stores payload and command lengths. It omits their contents,
+including typed input, file names, URLs and bodies. Diagnostics contain
+the app's own text and can include any of these. The executable and the
+capture path are also stored.
+
+[#capture-metadata]
+== Session metadata
+
+`metadata` holds text `key` and `value` pairs.
+
+[cols="1,3",options="header"]
+|===
+| Key | Meaning
+| `schema_version`, `platform` | `3` and `macos`
+| `detail` | `summary` or `standard`
+| `pressure` | `drop` counts losses when the writer falls behind. `wait` waits for space and can increase measured durations.
+| `sqlite_version` | System SQLite version used for writing
+| `clock_source` | `clock_gettime_nsec_np(CLOCK_UPTIME_RAW)`
+| `executable`, `capture_path` | Paths at startup
+| `stopped_seq` | Last sequence assigned before stopping, initially zero
+| `clean_shutdown` | `1` for a normal completed stop and `0` otherwise
+| `final_state` | Ending listed below
+|===
+
+`recording`:: The writer has started. This value can survive a forced
+termination or a failure that prevented the final transaction.
+`complete`:: The writer drained the session. Individual families may
+still have lost rows.
+`app_crashed`:: The host's fatal path completed its bounded flush.
+`output_limit`:: The last committed batch took the database over the
+configured size. The limit is checked per batch.
+`recorder_failed`:: The writer encountered an error and could still
+write the ending.
+
+[#capture-threads]
+== Threads
+
+`threads.id` identifies the thread. `name` is `ui` for the main thread,
+`worker-N` for a worker, or a generated name if its first record was lost.
+`role` is `ui` or `worker`. `os_tid` is the system thread number.
+`started_ns` and `first_ns` give the first observation. `exited_ns`
+is the observed exit or session end on the main thread, otherwise null.
+
+[#capture-ticks]
+== Ticks
+
+`ticks.id` identifies an operation on `thread_id`. `window_id` is stable
+across a page reload and zero for the mount. `kind` is `other` for the
+mount and `deliver` for a delivery and the turns it drains.
+
+[cols="1,3",options="header"]
+|===
+| Column | Meaning
+| `start_ns`, `end_ns` | Time range of the operation. Equal times with zero totals can indicate a parent whose closing record has yet to arrive.
+| `turn_ns`, `apply_ns` | Time executing the engine and time applying commands, respectively
+| `sync_ns`, `layout_ns` | Window update time and the portion spent measuring and laying out the window
+| `paint_ns` | Zero. AppKit paints later.
+| `effects_started`, `effects_completed` | Counts of service requests started and final replies delivered
+| `turns`, `command_bytes` | Turn count and total size of returned command streams in bytes
+| `alloc_bytes`, `live_bytes`, `peak_live_bytes` | Reserved byte counts, currently zero
+| `alloc_calls`, `free_calls`, `rasters_queued` | Reserved counts, currently zero
+| `arrange_ns` | Reserved time, currently zero
+|===
+
+[#capture-turns]
+== Turns
+
+`turns.id` identifies one engine call. `tick_id` joins to `ticks.id`
+and `thread_id` to `threads.id`. `node` and `handler` identify the
+recipient. Both are zero on mount. The effect node uses the handler
+as the request number. `effect_id` repeats that number for an
+`effect-answer` and is zero otherwise.
+
+`kind` is `mount`, `event`, `handles` for file or worker handle delivery,
+`effect-answer` for an ordinary service reply, `opportunity` for scheduled
+engine work or `private` for the startup acknowledgement.
+`start_ns` and `end_ns` bracket the turn, including window updates.
+`engine_ns` and `apply_ns` give the engine and command phases.
+`payload_bytes` and `command_bytes` count input and output bytes.
+`coalesced` is `1` when layout is deferred to a later turn in this tick,
+otherwise `0`. `alloc_bytes` and `alloc_calls` are reserved and zero.
+
+[#capture-logs]
+== Logs
+
+`logs.id` identifies the message, `thread_id` its thread and `turn_id`
+the active turn or worker job, or zero outside a call. `at_ns` and `ts_ns`
+give the same timestamp. `kind` is `dbg`, `expect_failed`, `crashed`
+or `notice`. The corresponding `level` values are `dbg`, `expect`,
+`crash` and `notice`. `message` and `text` contain the same UTF-8 text
+up to 16 KiB, including any truncation marker. A zero byte appears as `\0`.
+
+[#capture-transitions]
+== Transitions
+
+At standard detail, `transitions.seq` orders recorded state changes.
+`thread_id`, `at_ns` and `turn_id` have the same meaning as in `logs`.
+`model` and `instance` name the machine and instance. `kind` is `step`
+with the model's `action` or `snapshot` with an empty action. `args` holds
+space-separated decimal integers, in restore order for a snapshot.
+A machine only contributes rows once it has record points.
+
+[#capture-gaps]
+== Gaps
+
+Each `gaps` row describes losses for one `family`. `seq_start` and
+`seq_end` bound the sequence numbers, inclusive. `dropped` gives the
+actual count, as other families may have records within the same range.
+`id` repeats `seq_start` and `lost` repeats `dropped`. A gap can span
+threads. `thread_id` is zero and `first_ns` and `last_ns` are null.
+
+[#capture-status]
+== Measurement status
+
+`measurement_status.family` names a measurement. `status` is `complete`
+when recording finished without a loss in this family, `partial` while
+recording or after a loss or interruption, `not_recorded` when disabled
+or reserved, or `unavailable` for a family absent on macOS. `reason`
+explains an incomplete status. `required_detail` gives the detail level.
+`rows_recorded` counts recorded rows. `dropped` and `omitted_events`
+count losses.
+
+[#capture-health]
+== Recorder health
+
+`recorder_health` holds one summary row. Its `key` is `rows_written` and
+`value` gives that count. The `recorder_counters` view projects the
+following counters as `key` and integer `value` pairs.
+`rows_written` counts committed frames and `transactions` counts
+committed batches. `peak_buffer_bytes` gives the highest buffer usage in
+bytes. `output_bytes` is the database page count times the page size at
+the last data batch. `omitted_events` counts all dropped frames.
+`output_limited` and `writer_failed` are 0 or 1. `waits` counts waits for
+space and `wait_ns` sums them across producers.
+
+The `id = 1` row also exposes the shared columns `rows_written`,
+`transactions`, `output_bytes`, `omitted_events`, `output_limited` and
+`writer_failed`. `chunks` counts batches. `chunk_high_water` is peak
+buffer usage in bytes. `summary_high_water_bytes` is reserved and zero.
+`writer_active_ns` measures batch writes and `writer_idle_ns` is the
+remaining session time. `writer_cpu_ns` and `writer_error` are reserved
+and null.
+
+[#capture-reserved]
+== Other families
+
+The schema reserves `syncs`, `sync_work`, `findings`, `effects`, `spans`,
+`input`, `samples`, `thread_samples`, `commands`, `alloc_totals`,
+`allocations`, `worker_jobs`, `arena_released`, `spec_steps`,
+`spec_step_work` and `spec_step_spans`. Their status is `not_recorded`.
+The shared tables `messages`, `preempt_ticker`, `worker_slices`,
+`worker_budget` and `native_calls` are `unavailable` on macOS.

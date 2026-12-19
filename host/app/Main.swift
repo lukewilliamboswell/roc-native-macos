@@ -12,8 +12,16 @@ struct Main {
         if let warning = options.warning {
             fputs("roc-native-macos: \(warning)\n", __stderrp)
         }
-        Settings.start(environment: options.environment, spec: !options.arguments.isEmpty)
-        let spec = SpecSteps.launch(options.arguments)
+        let launch: (options: Settings.Observation?, arguments: [String])
+        do {
+            launch = try Settings.observation(environment: options.environment, arguments: options.arguments)
+        } catch {
+            fputs("roc-native-macos: \(Settings.InvalidObservation().message)\n", __stderrp)
+            exit(1)
+        }
+        Settings.start(environment: options.environment, spec: !launch.arguments.isEmpty)
+        Observe.start(launch.options)
+        let spec = SpecSteps.launch(launch.arguments)
         registerWorkers()
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)

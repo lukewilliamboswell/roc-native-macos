@@ -89,7 +89,7 @@ error, not a silent skip.
 | `host/drawing/` | Drawing surfaces, Metal rendering, shaders and surface sources.
 | `host/audio/` | Audio output, analysis, surface sources and audio/video timing.
 | `host/driver/` | Specs, simulated effects, scripts, dumps and bench instrumentation.
-| `host/observe/` | The observatory's access to the system SQLite library.
+| `host/observe/` | The recorder, its double buffer, writer thread, schema and SQLite connection.
 |===
 
 [#host-standing-rules]
@@ -470,3 +470,86 @@ stateDiagram-v2
     Draining --> Retired : retire
     Retired --> Retired : drop further sends
 ....
+
+[#the-recorder]
+== The recorder
+
+The main thread reads the recording option after applying the bundle's
+development policy and before launching the spec driver. It reserves a
+new private file and starts `roc-observe`. That thread opens the file,
+checks SQLite threading and WAL support, creates the schema and answers
+the launcher. The main thread publishes a session once, before any
+worker starts. When recording is off, a record point checks a nil
+reference. Reload keeps the session and the window id and adds a notice.
+
+[mermaid]
+....
+flowchart LR
+    UI["Main thread"] --> Active["Active 8 MiB buffer"]
+    Workers["Worker threads"] --> Active
+    Active -- "swap under one mutex" --> Draining["Draining 8 MiB buffer"]
+    Draining --> Writer["roc-observe"]
+    Writer --> DB["SQLite and WAL"]
+    Audio["Audio callback"] -. "when instrumented" .-> Ring["4,096-slot SPSC ring"]
+    Ring -. "drain off the render thread" .-> UI
+....
+
+A tick brackets mount or delivery and the turns it drains. A turn
+brackets the engine call and its batch, including handle-bearing calls.
+The tick totals window updates separately from command application.
+A synchronous callback during layout can open a nested tick. The host
+restores the enclosing tick and turn on return. The writer inserts a
+provisional parent when a batch ends before a turn's tick closes. The
+closing record fills in its totals, even across transactions.
+
+The producer encodes a little-endian frame, up to 64 KiB with its
+header. It assigns the sequence and appends under one `pthread_mutex_t`.
+A writer swaps the buffers under that mutex, broadcasts on the shared
+`pthread_cond_t` and releases the lock before doing any I/O. It writes
+one transaction per batch through prepared statements. The connection
+uses WAL with `synchronous=NORMAL`, a 250 ms busy timeout and
+`checkpoint_fullfsync=OFF`. A reader can inspect committed batches
+during the run. A sudden loss of power can cost recent commits.
+
+When the active buffer fills, the default policy counts a drop and its
+sequence range. With `lossless` a producer signals the writer and waits
+in a loop. The condition wait releases the mutex atomically, so a swap
+cannot go unnoticed between the check and the wait. The writer takes
+no host lock, calls no AppKit and needs no main-thread hop. Even if a
+producer holds a host lock, the writer can always swap. The writer
+runs at `.utility` by default and `.userInitiated` under `lossless`
+to reduce priority inversion. Waiting can delay a frame or worker
+reply. An AppKit frame delivery on the main thread waits like any
+other turn.
+
+Signal handlers never record. The writer and any sampler must use
+the nonwaiting path. The audio render callback never calls the
+recorder. For a model that needs audio events, the handoff is a
+preallocated 4,096-slot single-producer, single-consumer ring with
+acquire/release indices. The render side only posts. A full ring
+increments an atomic drop count even in waiting mode. The consumer
+must report that gap and mark the family partial, ordering events at
+drain time. The current capture families require no render events.
+
+[mermaid]
+....
+stateDiagram-v2
+    [*] --> Off
+    Off --> Recording : file and writer ready
+    Recording --> Stopping : quit, fatal error, limit or failure
+    Stopping --> Final : final transaction or writer failure
+    Final --> [*]
+....
+
+Quit and spec exit wake waiters, drain queued records and close the
+file. `stopped_seq` marks the point after which a producer cannot wait.
+A normal drain ends in `complete`, with gaps reported separately.
+A page crash appends its diagnostic without waiting for space, counting
+a gap if necessary. This lets the two-second `app_crashed` flush begin
+even with a full buffer and a stalled disk. A forced termination
+can leave `recording` and the committed batches. A size limit ends
+recording as `output_limit`. With `lossless` the process then exits
+unsuccessfully. A failed write wakes all waiters, counts later drops
+and reports the error once. The writer tries to persist
+`recorder_failed` if the database still accepts writes. See
+xref:captures.adoc#capture-health[Recorder health] for the counters.

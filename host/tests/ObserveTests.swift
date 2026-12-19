@@ -1,0 +1,213 @@
+import Foundation
+
+@MainActor
+enum ObserveTests {
+    private static func inDirectory(_ action: (String) throws -> Void) throws {
+        let files = FileManager.default
+        let directory = files.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        try files.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? files.removeItem(at: directory) }
+        try action(directory.path)
+    }
+
+    private static func query(_ db: SqliteLibrary, _ sql: String) throws -> String? {
+        let statement = try db.prepare(sql)
+        return try statement.step() ? statement.text(0) : nil
+    }
+
+    private static func record(_ options: Settings.Observation) throws -> Observe {
+        try Observe(options: options, onFailure: { print($0) }, onLimit: {})
+    }
+
+    private static func refuse(_ path: String) throws {
+        do {
+            _ = try ObserveOutput.reserve(path)
+            try check(false, "The recorder unexpectedly created \(path).")
+        } catch is ObserveOutput.Failure {}
+    }
+
+    static let cases: [Case] = [
+        Case("ObserveTests.exclusiveFile") {
+            try inDirectory { directory in
+                let output = try ObserveOutput.reserve(directory)
+                let physical = directory.hasPrefix("/var/") ? "/private" + directory : directory
+                try check(output.path.hasPrefix(physical + "/") && output.path.hasSuffix(".db"), "Wrong output path.")
+                let mode = try FileManager.default.attributesOfItem(atPath: output.path)[.posixPermissions] as? NSNumber
+                try check(mode?.intValue == 0o600, "Capture is not private.")
+                try refuse(output.path)
+                for (name, target) in [("file", output.path), ("dir", directory), ("dangling", directory + "/absent")] {
+                    let link = directory + "/" + name
+                    try FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: target)
+                    try refuse(link)
+                    try refuse(link + "/")
+                }
+                try refuse(directory + "/dir/file.db")
+                try check(!FileManager.default.fileExists(atPath: directory + "/file.db"), "Followed a linked parent.")
+                try refuse(directory + "/missing/file")
+                try refuse(directory + "/missing/")
+                try check(output.stillReserved(), "The reservation changed.")
+                output.discardEmptyFile()
+                try check(!FileManager.default.fileExists(atPath: output.path), "Failed startup kept an empty file.")
+                let actual = try ObserveOutput.reserve(directory + "/test.db")
+                try Data("keep".utf8).write(to: URL(fileURLWithPath: actual.path))
+                actual.discardEmptyFile()
+                try check(try String(contentsOfFile: actual.path, encoding: .utf8) == "keep", "Removed nonempty file.")
+            }
+        },
+        Case("ObserveTests.sqliteFramesAndJoins") {
+            try inDirectory { directory in
+                try check(!ObserveSchema.create.contains("\""), "A schema identifier is double quoted.")
+                let recording = try record(.init(lossless: true, destination: directory + "/'錄,音.db"))
+                defer { recording.writer.stop() }
+                let tick = ObserveTick(recording, window: recording.nextID())
+                let turn = tick.beginTurn()
+                recording.log("dbg", "hi\0世界")
+                recording.step("handles", "page", "", [1, -1, 2])
+                recording.step("handles", "page", "release", [2])
+                let event = QueuedEvent(node: 7, handler: 42, payload: [0x41, 0x42])
+                tick.finishTurn(turn, engineDone: recording.now(), event: event, handles: false, bytes: 17, layout: false)
+                let next = tick.beginTurn()
+                tick.finishTurn(next, engineDone: recording.now(), event: event, handles: true, bytes: 23, layout: true)
+                tick.finish()
+                let message = String(repeating: "🐑", count: 5000)
+                recording.log("notice", message)
+                recording.log("crashed", "test")
+                recording.log("expect_failed", "test")
+                recording.writer.record(.threads, ObserveRecord([Int64.max, 2], ["worker-8"]).bytes)
+                recording.writer.record(.threads, ObserveRecord([Int64.max, 3], [""]).bytes)
+                try check(recording.writer.stop() == .complete, "Recording failed.")
+                // Every prepared query and insert above goes through
+                // SqliteLibrary.validate, which rejects double quotes.
+                let db = try SqliteLibrary(path: recording.output.path, flags: SqliteLibrary.reader)
+                for (sql, expected) in [
+                    ("PRAGMA quick_check", "ok"), ("PRAGMA journal_mode", "wal"),
+                    ("SELECT value FROM metadata WHERE key='schema_version'", "3"),
+                    ("SELECT value FROM metadata WHERE key='platform'", "macos"),
+                    ("SELECT value FROM metadata WHERE key='final_state'", "complete"),
+                    ("SELECT value FROM metadata WHERE key='clean_shutdown'", "1"),
+                    ("SELECT value FROM metadata WHERE key='pressure'", "wait"),
+                    ("SELECT COUNT(*) FROM gaps", "0"),
+                    ("SELECT name FROM threads WHERE exited_ns=3", "worker-8"),
+                    ("SELECT COUNT(*) FROM threads WHERE name='ui'", "1"),
+                    ("SELECT COUNT(*) FROM measurement_status WHERE status='unavailable'", "5"),
+                    ("SELECT COUNT(*) FROM measurement_status WHERE status='complete'", "5"),
+                    ("SELECT turns FROM ticks WHERE command_bytes=40", "2"),
+                    ("SELECT COUNT(*) FROM turns WHERE kind='handles' AND coalesced=0", "1"),
+                    ("SELECT COUNT(*) FROM turns WHERE kind='event' AND handler=42 AND coalesced=1 AND payload_bytes=2", "1"),
+                    ("SELECT message FROM logs JOIN turns ON logs.turn_id=turns.id WHERE turns.node=7", "hi\\0世界"),
+                    ("SELECT args FROM transitions WHERE kind='snapshot'", "1 -1 2"),
+                    ("SELECT turn_id FROM transitions WHERE action='release'", String(turn.id)),
+                    ("SELECT COUNT(*) FROM recorder_health WHERE id=1 AND transactions>0 AND rows_written>0", "1"),
+                    ("SELECT COUNT(*) FROM (SELECT 1) AS session LEFT JOIN recorder_health AS h ON 1", "1"),
+                    ("SELECT COUNT(*) FROM recorder_counters WHERE key IN ('wait_ns','peak_buffer_bytes','rows_written')", "3"),
+                ] {
+                    try check(try query(db, sql) == expected, "Unexpected result from \(sql).")
+                }
+                try check(try query(db, "PRAGMA foreign_key_check") == nil, "Orphaned recording rows.")
+                let truncated = try require(try query(db, "SELECT message FROM logs WHERE kind='notice'"), "Log was lost.")
+                try check(truncated.utf8.count <= 16 * 1024 && truncated.hasSuffix("... [truncated]") &&
+                          !truncated.contains("\u{fffd}"), "Truncation split a UTF-8 scalar or exceeded the limit.")
+            }
+        },
+        Case("ObserveTests.classifyTurns") {
+            let node = Wire.effectNode
+            try check(ObserveTick.kind(nil, handles: false) == "mount", "Mount.")
+            for (tag, kind) in [(UInt8(254), "private"), (255, "opportunity"), (0, "effect-answer")] {
+                let event = QueuedEvent(node: node, handler: 0, payload: [tag])
+                try check(ObserveTick.kind(event, handles: false) == kind, "Wrong turn kind for \(tag).")
+            }
+            let answer = QueuedEvent(node: node, handler: 3, payload: [254])
+            try check(ObserveTick.kind(answer, handles: false) == "effect-answer", "Misclassified service answer.")
+            try check(ObserveTick.kind(answer, handles: true) == "handles", "Missed worker handles.")
+        },
+        Case("ObserveTests.droppedAndCrashed") {
+            try inDirectory { directory in
+                let session = try record(.init(detail: .summary, destination: directory))
+                session.step("handles", "page", "take", [1])
+                session.writer.record(.logs, [UInt8](repeating: 0, count: 65536))
+                session.log("notice", "last")
+                try check(session.writer.stop(crashed: true) == .appCrashed, "Crash was lost.")
+                let db = try SqliteLibrary(path: session.output.path, flags: SqliteLibrary.reader)
+                try check(try query(db, "SELECT value FROM metadata WHERE key='final_state'") == "app_crashed", "Crash state.")
+                try check(try query(db, "SELECT value FROM metadata WHERE key='clean_shutdown'") == "0", "Crash marked clean.")
+                try check(try query(db, "SELECT dropped FROM gaps WHERE family='logs' AND seq_start=1") == "1", "Gap missing.")
+                try check(try query(db, "SELECT status FROM measurement_status WHERE family='transitions'") == "not_recorded",
+                          "Summary enabled transitions.")
+                try check(try query(db, "SELECT COUNT(*) FROM transitions") == "0", "Unexpected transitions.")
+            }
+        },
+        Case("ObserveTests.retryGapAfterSqliteFailure") {
+            try inDirectory { directory in
+                let output = try ObserveOutput.reserve(directory)
+                let database = try ObserveDatabase(output: output, options: .init(), ui: 1,
+                                                   origin: clock_gettime_nsec_np(CLOCK_UPTIME_RAW))
+                let db = try SqliteLibrary(path: output.path, flags: SqliteLibrary.capture)
+                // Fail the gap step in a data transaction. The same INSERT
+                // can succeed after rollback, when the log no longer exists.
+                try db.execute("""
+                    CREATE TRIGGER reject_batch BEFORE INSERT ON gaps WHEN EXISTS (SELECT 1 FROM logs)
+                    BEGIN SELECT RAISE(ROLLBACK, 'test gap failure'); END;
+                    """)
+                let buffer = ObserveBuffer(capacity: 4096)
+                let log = ObserveRecord([9, 20, 1, 0], ["dbg", "discard"]).bytes
+                try check(log.withUnsafeBytes { buffer.append(.logs, $0, wait: false) } == .appended, "Missing log.")
+                let large = [UInt8](repeating: 0, count: 65536)
+                try check(large.withUnsafeBytes { buffer.append(.logs, $0, wait: false) } == .dropped, "Missing gap.")
+                do {
+                    _ = try database.write(buffer.swapBatch())
+                    try check(false, "The trigger did not roll back the data transaction.")
+                } catch let error as SqliteLibrary.Failure {
+                    try check(error.description.contains("test gap failure"), "Unexpected database error.")
+                    buffer.fail()
+                    try database.finish(buffer.seal())
+                }
+                try check(try query(db, "SELECT COUNT(*) FROM logs") == "0", "The failed transaction wrote a log.")
+                try check(try query(db, "SELECT SUM(dropped) FROM gaps WHERE family='logs'") == "2", "Missing retry gaps.")
+                try check(try query(db, "SELECT value FROM metadata WHERE key='final_state'") == "recorder_failed",
+                          "The recorder never reported the failed transaction.")
+            }
+        },
+        Case("ObserveTests.failedBatchRollsBackCounts") {
+            try inDirectory { directory in
+                let output = try ObserveOutput.reserve(directory)
+                let database = try ObserveDatabase(output: output, options: .init(), ui: 1,
+                                                   origin: clock_gettime_nsec_np(CLOCK_UPTIME_RAW))
+                let buffer = ObserveBuffer(capacity: 4096)
+                for payload in [ObserveRecord([9, 20, 1, 0], ["dbg", "discard"]).bytes, [0]] {
+                    let accepted = payload.withUnsafeBytes { buffer.append(.logs, $0, wait: false) }
+                    try check(accepted == .appended, "Unexpected drop in test batch.")
+                }
+                do {
+                    _ = try database.write(buffer.swapBatch())
+                    try check(false, "A malformed frame committed.")
+                } catch is ObserveRecord.Malformed {
+                    buffer.fail()
+                    try database.finish(buffer.seal())
+                }
+                let db = try SqliteLibrary(path: output.path, flags: SqliteLibrary.reader)
+                try check(try query(db, "SELECT COUNT(*) FROM logs") == "0", "Partial log transaction committed.")
+                try check(try query(db, "SELECT dropped FROM gaps WHERE family='logs' AND seq_start=1 AND seq_end=2") == "2",
+                          "The failed batch left no gap.")
+                try check(try query(db, "SELECT value FROM metadata WHERE key='final_state'") == "recorder_failed",
+                          "Could not persist failure.")
+                try check(try query(db, "SELECT rows_recorded FROM measurement_status WHERE family='logs' AND dropped=2") == "0",
+                          "A rolled-back log was counted.")
+                try check(try query(db, "SELECT rows_recorded FROM measurement_status WHERE family='threads'") == "1",
+                          "A rolled-back thread was counted.")
+            }
+        },
+        Case("ObserveTests.maxMiB") {
+            try inDirectory { directory in
+                for lossless in [false, true] {
+                    let session = try record(.init(lossless: lossless, maxMiB: 1, destination: directory + "/\(lossless).db"))
+                    let long = String(repeating: "x", count: 16384)
+                    for _ in 0..<80 { session.log("dbg", long) }
+                    try check(session.writer.stop() == .outputLimit, "Output limit was ignored.")
+                    let db = try SqliteLibrary(path: session.output.path, flags: SqliteLibrary.reader)
+                    try check(try query(db, "SELECT value FROM metadata WHERE key='final_state'") == "output_limit", "Limit state.")
+                    try check(try query(db, "PRAGMA quick_check") == "ok", "Invalid database after a limit.")
+                }
+            }
+        },
+    ]
+}

@@ -202,6 +202,7 @@ enum ReplayModels {
     ]
     #if !CORE_TEST
     private static let hostModels: [String: Model] = [
+        ObserveWriterModelTests.model: .replay(ObserveWriterModelTests.replay),
         ServiceRequestsModelTests.model: .replay(ServiceRequestsModelTests.replay),
     ]
     #endif

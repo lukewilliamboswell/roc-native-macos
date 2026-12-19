@@ -223,6 +223,7 @@ standard error and opens normally.
 | Variable | Effect
 
 | `ROC_APPEARANCE=dark` (or `light`) | draws the app in that appearance whatever the system's, to check both looks
+| `ROC_HOST_OBSERVE` | writes a SQLite session capture using the xref:tool.adoc#recording-options[recording settings]
 | `ROC_TRACE=1` | logs effect requests, cancellations, minted and released file handles, worker jobs (queued, placed, answered, stopped, timed out, dropped) and worker threads (started, unwound, ended), the teardown (`DROP`), and each turn's engine and host time
 | `ROC_BENCH=1` | times each operation (a mount, an event, a pointer move, a timer, a spec's scroll) in four phases: engine, applying the commands, layout and a forced display, and shows them live in a panel over the window; `stats` prints them with the view count and RSS
 | `ROC_POISON=1` | fills every new allocation with `Z`, to expose reads of uninitialised memory
@@ -238,3 +239,38 @@ standard error and opens normally.
 | `ROC_AUDIO_DEVICE=<name or UID>` | plays the playback session to that output device instead of the system's default output; a name that matches none is a fatal error listing the outputs
 | `ROC_ASSETS=<dir>` | the app's assets directory, for a program run away from its `assets/` (see xref:files.adoc#assets[Assets and the icon])
 |===
+
+[#recording-options]
+=== Recording settings
+
+An unset or empty `ROC_HOST_OBSERVE` disables recording. Use `1` for
+the defaults or a comma-separated list of settings. On the app's own
+command line, `--host-observe` selects the defaults and
+`--host-observe=SETTINGS` overrides the environment. A bundle signed for
+distribution ignores both forms and the variable.
+
+[cols="1,3",options="header"]
+|===
+| Setting | Effect
+| `summary` | Records ticks, turns, threads and diagnostics
+| `standard` | Also enables state-machine transitions. This is the default.
+| `lossless` | Waits for room in the buffer. By default the app drops and counts records when the buffer is full.
+| `max=N` | Stops after the first batch that exceeds N MiB. The range is 1 through 1,048,576 and the default is 2,048.
+| `to=PATH` | Uses a new file or an existing directory. This setting consumes the rest of the value, including commas, and must come last.
+|===
+
+Each setting may appear once. Select at most one detail level.
+For example, `ROC_HOST_OBSERVE=lossless,to=build/contacts.db` selects
+standard detail with waiting. Relative paths start at the launch directory.
+
+The default directory is
+`~/Library/Application Support/<bundle identifier>/observatory/`,
+using the process name for a bare program and the container's Application
+Support directory for a sandboxed app. A generated name contains UTC
+milliseconds since the Unix epoch, a hyphen, the process ID and `.db`.
+The host reserves a new private file and refuses existing files,
+symbolic links and missing parents of explicit destinations.
+If recording cannot start, the app prints a diagnostic and runs without
+a capture. With `lossless` it exits instead. Exceeding `max` under
+`lossless` also ends the app with an error. See
+xref:observatory.adoc#check-a-capture[Check that a capture is complete].

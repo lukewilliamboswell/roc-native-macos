@@ -3,6 +3,43 @@ import Foundation
 @MainActor
 enum SettingsTests {
     static let cases: [Case] = [
+        Case("SettingsTests.observation") {
+            let key = "ROC_HOST_OBSERVE"
+            for raw in ["", "1", "summary", "standard", "max=1", "max=1048576", "lossless", "to=some,file.db"] {
+                let parsed = try Settings.observation(environment: [key: raw], arguments: ["--spec", "here"])
+                try check(parsed.arguments == ["--spec", "here"] && (parsed.options == nil) == raw.isEmpty,
+                          "Unexpected recorder setting for \(raw).")
+            }
+            let off = try Settings.observation(environment: [:], arguments: [])
+            try check(off.options == nil, "Recording was enabled by default.")
+            let flag = try Settings.observation(environment: [key: "bogus"], arguments: ["--host-observe"])
+            try check(flag.arguments.isEmpty && flag.options == Settings.Observation(), "Flag did not select the defaults.")
+            let explicit = try Settings.observation(environment: [key: "1"],
+                arguments: ["--host-observe=summary,max=7,lossless,to=é=,max=2,", "--spec", "/"])
+            try check(explicit.options == Settings.Observation(detail: .summary, lossless: true, maxMiB: 7,
+                                                              destination: "é=,max=2,") && explicit.arguments == ["--spec", "/"],
+                      "Recorder did not preserve the path or argument precedence.")
+            for raw in ["full", "bogus", "1,summary", "standard,summary", "summary,summary", "standard,standard",
+                        "lossless,lossless", "max=1,max=2", "max=", "max=0", "max=1048577", "max=１２", "max=+1",
+                        "max=-1", "max=1000000000000000000000", "max=1x", "to=", "to=\0", "summary,", ",", ",standard"] {
+                do {
+                    _ = try Settings.observation(environment: [key: raw], arguments: [])
+                    try check(false, "Accepted invalid observation \(raw).")
+                } catch let problem as Settings.InvalidObservation {
+                    try check(problem.message.hasSuffix(".") && problem.message.contains("max="), "Missing settings diagnostic.")
+                }
+            }
+            for args in [["--host-observe="], ["--host-observe", "--host-observe=summary"], ["--host-observe=max=0"]] {
+                do {
+                    _ = try Settings.observation(environment: [key: "1"], arguments: args)
+                    try check(false, "Accepted conflicting flag \(args).")
+                } catch is Settings.InvalidObservation {}
+            }
+            let locked = Settings.launchOptions(bundlePath: "/tmp/Dist.app", infoDictionary: nil,
+                                                environment: [key: "lossless"], arguments: ["--host-observe=bad"])
+            let ignored = try Settings.observation(environment: locked.environment, arguments: locked.arguments)
+            try check(ignored.options == nil && ignored.arguments.isEmpty, "A locked bundle honored a recorder switch.")
+        },
         Case("SettingsTests.developmentVariablePolicy") {
             let key = "RocDevelopmentVariables"
             for (path, info, expected): (String, [String: Any]?, Bool) in [

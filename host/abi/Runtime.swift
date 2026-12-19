@@ -14,6 +14,7 @@ struct WorkerRuntimeHooks {
     let deallocate: @convention(c) (UnsafeMutableRawPointer) -> Bool
     let reallocate: @convention(c) (UnsafeMutableRawPointer?, Int, Int) -> UnsafeMutableRawPointer?
     let checkStop: @convention(c) () -> Void
+    let observedJob: @convention(c) () -> Int64
     let fault: @convention(c) (Bool, UnsafePointer<UInt8>?, Int) -> Void
 }
 
@@ -143,6 +144,7 @@ public func rocRealloc(_ ptr: UnsafeMutableRawPointer?, _ size: Int, _ alignment
 @_cdecl("roc_dbg")
 public func rocDbg(_ bytes: UnsafePointer<UInt8>?, _ len: Int) {
     workerRuntimeHooks?.checkStop()
+    Observe.current?.log("dbg", text(bytes, len))
     fputs("[dbg] \(text(bytes, len))\n", __stderrp)
 }
 
@@ -150,6 +152,7 @@ public func rocDbg(_ bytes: UnsafePointer<UInt8>?, _ len: Int) {
 public func rocExpectFailed(_ bytes: UnsafePointer<UInt8>?, _ len: Int) {
     // A failed `expect` in a job poisons its worker instance, as in
     // roc-signals (class expect_failed); on the page it is reported.
+    Observe.current?.log("expect_failed", text(bytes, len))
     workerRuntimeHooks?.fault(true, bytes, len)
     fputs("[expect failed] \(text(bytes, len))\n", __stderrp)
 }
@@ -158,6 +161,7 @@ public func rocExpectFailed(_ bytes: UnsafePointer<UInt8>?, _ len: Int) {
 public func rocCrashed(_ bytes: UnsafePointer<UInt8>?, _ len: Int) {
     // A crash in a job unwinds that job's call and discards its instance;
     // the page and every other worker are untouched (Workers.swift).
+    Observe.current?.log("crashed", text(bytes, len))
     workerRuntimeHooks?.fault(false, bytes, len)
     fatal("Roc crashed: \(text(bytes, len))")
 }
@@ -177,6 +181,7 @@ var halted: Bool { haltFlag.load(ordering: .relaxed) }
 /// from inside a Roc call, so nothing after it calls Roc again.
 func fatal(_ message: String) -> Never {
     fputs("roc-native-macos: \(message)\n", __stderrp)
+    Observe.current?.stop(crashed: true)
     // A failing background task must not read or mutate the page's state.
     guard Thread.isMainThread else { exit(1) }
     let wasHalted = haltFlag.exchange(true, ordering: .relaxed)

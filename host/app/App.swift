@@ -84,7 +84,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { true }
 
     /// Closing the window or quitting tears the engine down once.
-    func applicationWillTerminate(_ note: Notification) { host?.stop() }
+    func applicationWillTerminate(_ note: Notification) {
+        host?.stop()
+        Observe.current?.stop()
+    }
 
     /// Reload (Cmd-R, or a spec's `(reload)` step): retire the engine and
     /// mount a fresh one in the same window, as a browser reloads a page.
@@ -101,6 +104,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return nil
         }
         let window = old.primaryWindow
+        Observe.current?.log("notice", "Reloading the page.")
         old.retire()
         let fresh = Host(windowHost: window)
         host = fresh

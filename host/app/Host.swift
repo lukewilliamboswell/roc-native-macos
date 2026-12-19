@@ -23,6 +23,7 @@ import AppKit
 final class Host: NSObject, NSTextFieldDelegate {
     let engine = EngineInstance()
     let turnQueue = TurnQueue()
+    var observation: ObserveTick?
     let pending = Pending()
     let pageHandles = HandleTable()
     private let pageHandleRange: PageHandleRange
@@ -103,6 +104,8 @@ final class Host: NSObject, NSTextFieldDelegate {
 
     func start() {
         guard directTurn() == .run else { return }
+        let previous = observeTick(nil)
+        defer { endTick(previous) }
         activatePage(self)
         let v = engine.version
         if v != 26 { fatal("engine speaks protocol \(v), this host speaks 26") }
@@ -171,6 +174,8 @@ final class Host: NSObject, NSTextFieldDelegate {
         guard canTurn() else { return }
         let event = QueuedEvent(node: node, handler: handler, payload: payload)
         guard turnQueue.send(event) == .run else { return }
+        let previous = observeTick(primaryWindow)
+        defer { endTick(previous) }
         bench?.begin(kind)
         run(event, as: kind)
         drain()
@@ -184,6 +189,8 @@ final class Host: NSObject, NSTextFieldDelegate {
             for event in events.dropFirst() { _ = turnQueue.send(event) }
             return
         }
+        let previous = observeTick(primaryWindow)
+        defer { endTick(previous) }
         bench?.begin(kind)
         for (i, event) in events.enumerated() {
             guard canTurn() else { return }
@@ -193,13 +200,16 @@ final class Host: NSObject, NSTextFieldDelegate {
     }
 
     private func run(_ event: QueuedEvent, as kind: Bench.Kind, layout: Bool = true) {
-        timed(kind, layout: layout) {
+        timed(kind, layout: layout, event: event) {
             engine.event(node: event.node, handler: event.handler, payload: event.payload)
         }
     }
 
     /// The events queued while a turn ran, one turn each.
     func drain() {
+        let standalone = observation == nil && !turnQueue.queued.isEmpty && Observe.current != nil
+        if standalone { _ = observeTick(primaryWindow) }
+        defer { if standalone { endTick(nil) } }
         while canTurn(), let event = turnQueue.drain() {
             guard let delivery = event.service else {
                 bench?.begin(.event)
@@ -214,7 +224,7 @@ final class Host: NSObject, NSTextFieldDelegate {
             if delivery.handles.isEmpty {
                 run(event, as: timing)
             } else {
-                timed(timing) {
+                timed(timing, event: event, handles: true) {
                     engine.handles(node: event.node, handler: event.handler, record: event.payload, handles: delivery.handles)
                 }
             }
@@ -253,13 +263,20 @@ final class Host: NSObject, NSTextFieldDelegate {
     /// Run one engine call and apply its batch, laying the window out unless
     /// `layout` is false (a later turn will); `ROC_TRACE=1` reports how long
     /// each half took, and `ROC_BENCH=1` records each phase (Bench.swift).
-    private func timed(_ kind: Bench.Kind = .event, layout: Bool = true, _ call: () -> [UInt8]) {
+    func timed(_ kind: Bench.Kind = .event, layout: Bool = true,
+               event: QueuedEvent? = nil, handles: Bool = false, _ call: () -> [UInt8]) {
         withinTurn {
+            let tick = observation
+            let turn = tick?.beginTurn()
             let start = Bench.now()
             let batch = callEngine(call)
+            let observedEnd = tick?.session.now()
             let engineDone = Bench.now()
             bench?.engine(engineDone - start)
             applyBatch(batch, layout: layout)
+            if let tick, let turn, let observedEnd {
+                tick.finishTurn(turn, engineDone: observedEnd, event: event, handles: handles, bytes: batch.count, layout: layout)
+            }
             if layout, !turnQueue.retired { bench?.end(self) }
             trace("turn: engine \(Int((engineDone - start) * 1000)) ms, host \(Int((Bench.now() - engineDone) * 1000)) ms, \(batch.count) bytes")
         }
@@ -285,11 +302,11 @@ final class Host: NSObject, NSTextFieldDelegate {
 
     // MARK: The batch
 
+    #if HOST_TEST
     func apply(_ call: () -> [UInt8], layout: Bool = true) {
         withinTurn { applyBatch(callEngine(call), layout: layout) }
     }
 
-    #if HOST_TEST
     func apply(_ batch: [UInt8], layout: Bool = true) {
         apply({ batch }, layout: layout)
     }

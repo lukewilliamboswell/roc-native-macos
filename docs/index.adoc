@@ -36,6 +36,8 @@ include::files.adoc[leveloffset=+1]
 
 include::test.adoc[leveloffset=+1]
 
+include::observatory.adoc[leveloffset=+1]
+
 include::ship.adoc[leveloffset=+1]
 
 include::examples.adoc[leveloffset=+1]
@@ -47,6 +49,8 @@ include::ui.adoc[leveloffset=+1]
 include::services.adoc[leveloffset=+1]
 
 include::specs.adoc[leveloffset=+1]
+
+include::captures.adoc[leveloffset=+1]
 
 include::security.adoc[leveloffset=+1]
 

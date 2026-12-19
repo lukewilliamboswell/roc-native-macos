@@ -198,6 +198,10 @@
           "evidence": "clock_gettime (POSIX.1; apple-oss-distributions/Libc, gen/clock_gettime.c), in libSystem's libsystem_c, called by zio (src/os/time.zig:94)"
         },
         {
+          "name": "_clock_gettime_nsec_np",
+          "evidence": "clock_gettime_nsec_np (apple-oss-distributions/Libc, gen/clock_gettime.3), the monotonic clock in host/observe/Observe.swift and ObserveWriter.swift"
+        },
+        {
           "name": "_close",
           "evidence": "close, POSIX.1 (man 2 close), in libSystem's libsystem_kernel: Roc's run-mode shims (roc-lang/roc src/machine_code_shim, src/interpreter_shim) (src/shim_io.zig, src/ipc/platform.zig)"
         },
@@ -408,6 +412,10 @@
           "evidence": "memset (ISO C 7.24.6.1), which Roc-compiled code calls directly, in libSystem's libsystem_platform"
         },
         {
+          "name": "_mkdir",
+          "evidence": "mkdir, POSIX.1 (man 2 mkdir), in libSystem's libsystem_kernel, to create the capture directory in host/observe/ObserveOutput.swift"
+        },
+        {
           "name": "_mkdirat",
           "evidence": "mkdirat (POSIX.1-2008, man 2 mkdir; apple-oss-distributions/xnu, bsd/kern/syscalls.master), in libSystem's libsystem_kernel, called by zio (src/os/fs.zig:2057)"
         },
@@ -484,6 +492,34 @@
           "evidence": "pthread_attr_setstacksize (POSIX.1; apple-oss-distributions/libpthread, src/pthread.c), in libSystem's libsystem_pthread, called from Zig lib/std/Thread.zig:767"
         },
         {
+          "name": "_pthread_cond_broadcast",
+          "evidence": "pthread_cond_broadcast (POSIX.1, man 3 pthread_cond_broadcast), in libSystem's libsystem_pthread, for the recorder mutex, waiters and writer in host/observe/ObserveWriter.swift"
+        },
+        {
+          "name": "_pthread_cond_destroy",
+          "evidence": "pthread_cond_destroy (POSIX.1, man 3 pthread_cond_destroy), in libSystem's libsystem_pthread, for the recorder mutex, waiters and writer in host/observe/ObserveWriter.swift"
+        },
+        {
+          "name": "_pthread_cond_init",
+          "evidence": "pthread_cond_init (POSIX.1, man 3 pthread_cond_init), in libSystem's libsystem_pthread, for the recorder mutex, waiters and writer in host/observe/ObserveWriter.swift"
+        },
+        {
+          "name": "_pthread_cond_signal",
+          "evidence": "pthread_cond_signal (POSIX.1, man 3 pthread_cond_signal), in libSystem's libsystem_pthread, for the recorder mutex, waiters and writer in host/observe/ObserveWriter.swift"
+        },
+        {
+          "name": "_pthread_cond_timedwait",
+          "evidence": "pthread_cond_timedwait (POSIX.1, man 3 pthread_cond_timedwait), in libSystem's libsystem_pthread, for the recorder mutex, waiters and writer in host/observe/ObserveWriter.swift"
+        },
+        {
+          "name": "_pthread_cond_timedwait_relative_np",
+          "evidence": "pthread_cond_timedwait_relative_np (apple-oss-distributions/libpthread, src/pthread_cond.c), in libSystem's libsystem_pthread, for the recorder mutex, waiters and writer in host/observe/ObserveWriter.swift"
+        },
+        {
+          "name": "_pthread_cond_wait",
+          "evidence": "pthread_cond_wait (POSIX.1, man 3 pthread_cond_wait), in libSystem's libsystem_pthread, for the recorder mutex, waiters and writer in host/observe/ObserveWriter.swift"
+        },
+        {
           "name": "_pthread_create",
           "evidence": "pthread_create (POSIX.1; apple-oss-distributions/libpthread, src/pthread.c), in libSystem's libsystem_pthread, called from Zig lib/std/Thread.zig:771"
         },
@@ -510,6 +546,22 @@
         {
           "name": "_pthread_main_np",
           "evidence": "pthread_main_np (man 3 pthread_main_np), in libSystem's libsystem_pthread"
+        },
+        {
+          "name": "_pthread_mutex_destroy",
+          "evidence": "pthread_mutex_destroy (POSIX.1, man 3 pthread_mutex_destroy), in libSystem's libsystem_pthread, for the recorder mutex, waiters and writer in host/observe/ObserveWriter.swift"
+        },
+        {
+          "name": "_pthread_mutex_init",
+          "evidence": "pthread_mutex_init (POSIX.1, man 3 pthread_mutex_init), in libSystem's libsystem_pthread, for the recorder mutex, waiters and writer in host/observe/ObserveWriter.swift"
+        },
+        {
+          "name": "_pthread_mutex_lock",
+          "evidence": "pthread_mutex_lock (POSIX.1, man 3 pthread_mutex_lock), in libSystem's libsystem_pthread, for the recorder mutex, waiters and writer in host/observe/ObserveWriter.swift"
+        },
+        {
+          "name": "_pthread_mutex_unlock",
+          "evidence": "pthread_mutex_unlock (POSIX.1, man 3 pthread_mutex_unlock), in libSystem's libsystem_pthread, for the recorder mutex, waiters and writer in host/observe/ObserveWriter.swift"
         },
         {
           "name": "_pthread_self",
@@ -685,6 +737,14 @@
           "evidence": "the metaclass of NSObject, which every Objective-C subclass's metaclass names (apple-oss-distributions/objc4, runtime/NSObject.mm)"
         },
         {
+          "name": "__objc_autoreleasePoolPop",
+          "evidence": "_objc_autoreleasePoolPop in the Objective-C runtime (apple-oss-distributions/objc4, runtime/NSObject.mm), enclosing the writer thread in host/observe/ObserveWriter.swift"
+        },
+        {
+          "name": "__objc_autoreleasePoolPush",
+          "evidence": "_objc_autoreleasePoolPush in the Objective-C runtime (apple-oss-distributions/objc4, runtime/NSObject.mm), enclosing the writer thread in host/observe/ObserveWriter.swift"
+        },
+        {
           "name": "__objc_empty_cache",
           "evidence": "_objc_empty_cache, the method cache an uninitialised class points at (apple-oss-distributions/objc4, runtime/objc-abi.h)"
         },
@@ -825,6 +885,10 @@
         {
           "name": "_$s15_ObjectiveCTypes01_A11CBridgeablePTl",
           "evidence": "`associated type descriptor for Swift._ObjectiveCBridgeable._ObjectiveCType`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$s8AllCasess12CaseIterablePTl",
+          "evidence": "`associated type descriptor for Swift.CaseIterable.AllCases` (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/CompilerProtocols.swift; Swift ABI mangling, docs/ABI/Mangling.rst), used by the capture recorder in host/observe/ and host/core/ObserveSettings.swift"
         },
         {
           "name": "_$s8RawValueSYTl",
@@ -1047,6 +1111,10 @@
           "evidence": "`Swift.String.subscript.getter : (Swift.Range<Swift.String.Index>) -> Swift.Substring`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$sSY8rawValue03RawB0QzvgTj",
+          "evidence": "`dispatch thunk of Swift.RawRepresentable.rawValue.getter : A.RawValue` (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/CompilerProtocols.swift; Swift ABI mangling, docs/ABI/Mangling.rst), used by the capture recorder in host/observe/ and host/core/ObserveSettings.swift"
+        },
+        {
           "name": "_$sSY8rawValue03RawB0QzvgTq",
           "evidence": "`method descriptor for Swift.RawRepresentable.rawValue.getter : A.RawValue`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
@@ -1087,6 +1155,10 @@
           "evidence": "`protocol conformance descriptor for [A] : Swift.Sequence in Swift`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$sSayxGSlsMc",
+          "evidence": "`protocol conformance descriptor for [A] : Swift.Collection in Swift` (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/Array.swift; Swift ABI mangling, docs/ABI/Mangling.rst), used by the capture recorder in host/observe/ and host/core/ObserveSettings.swift"
+        },
+        {
           "name": "_$sSbN",
           "evidence": "`type metadata for Swift.Bool`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
@@ -1115,6 +1187,14 @@
           "evidence": "`Swift.UnsafeMutablePointer.deinitialize(count: Swift.Int) -> Swift.UnsafeMutableRawPointer` (swiftlang/swift, stdlib/public/core/UnsafePointer.swift), called when AudioAnalysis releases its render state and buffers"
         },
         {
+          "name": "_$sSs5index5afterSS5IndexVAD_tF",
+          "evidence": "`Swift.Substring.index(after: Swift.String.Index) -> Swift.String.Index` (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/Substring.swift; Swift ABI mangling, docs/ABI/Mangling.rst), used by the capture recorder in host/observe/ and host/core/ObserveSettings.swift"
+        },
+        {
+          "name": "_$sSs5index_8offsetBy07limitedC0SS5IndexVSgAE_SiAEtF",
+          "evidence": "`Swift.Substring.index(_: Swift.String.Index, offsetBy: Swift.Int, limitedBy: Swift.String.Index) -> Swift.String.Index?` (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/Substring.swift; Swift ABI mangling, docs/ABI/Mangling.rst), used by the capture recorder in host/observe/ and host/core/ObserveSettings.swift"
+        },
+        {
           "name": "_$sSs8UTF8ViewV8distance4from2toSiSS5IndexV_AGtF",
           "evidence": "`Swift.Substring.UTF8View.distance(from: Swift.String.Index, to: Swift.String.Index) -> Swift.Int`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
@@ -1129,6 +1209,14 @@
         {
           "name": "_$sSss25LosslessStringConvertiblesWP",
           "evidence": "`protocol witness table for Swift.Substring : Swift.LosslessStringConvertible in Swift`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$sSsySJSS5IndexVcig",
+          "evidence": "`Swift.Substring.subscript.getter : (Swift.String.Index) -> Swift.Character` (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/Substring.swift; Swift ABI mangling, docs/ABI/Mangling.rst), used by the capture recorder in host/observe/ and host/core/ObserveSettings.swift"
+        },
+        {
+          "name": "_$sSsySsSnySS5IndexVGcig",
+          "evidence": "`Swift.Substring.subscript.getter : (Swift.Range<Swift.String.Index>) -> Swift.Substring` (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/Substring.swift; Swift ABI mangling, docs/ABI/Mangling.rst), used by the capture recorder in host/observe/ and host/core/ObserveSettings.swift"
         },
         {
           "name": "_$sSt4next7ElementQzSgyFTj",
@@ -1213,6 +1301,18 @@
         {
           "name": "_$ss11_StringGutsV8copyUTF84intoSiSgSrys5UInt8VG_tF",
           "evidence": "`Swift._StringGuts.copyUTF8(into: Swift.UnsafeMutableBufferPointer<Swift.UInt8>) -> Swift.Int?`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$ss12CaseIterableMp",
+          "evidence": "`protocol descriptor for Swift.CaseIterable` (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/CompilerProtocols.swift; Swift ABI mangling, docs/ABI/Mangling.rst), used by the capture recorder in host/observe/ and host/core/ObserveSettings.swift"
+        },
+        {
+          "name": "_$ss12CaseIterableP8AllCasesAB_SlTn",
+          "evidence": "`associated conformance descriptor for Swift.CaseIterable.Swift.CaseIterable.AllCases: Swift.Collection` (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/CompilerProtocols.swift; Swift ABI mangling, docs/ABI/Mangling.rst), used by the capture recorder in host/observe/ and host/core/ObserveSettings.swift"
+        },
+        {
+          "name": "_$ss12CaseIterableP8allCases03AllD0QzvgZTq",
+          "evidence": "`method descriptor for static Swift.CaseIterable.allCases.getter : A.AllCases` (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/CompilerProtocols.swift; Swift ABI mangling, docs/ABI/Mangling.rst), used by the capture recorder in host/observe/ and host/core/ObserveSettings.swift"
         },
         {
           "name": "_$ss12_ArrayBufferV18_typeCheckSlowPathyySiF",
@@ -1347,8 +1447,20 @@
           "evidence": "`Swift._minimumMergeRunLength(Swift.Int) -> Swift.Int`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$ss22_stringCompareInternal____9expectingSbs11_StringGutsV_SnySiGAdEs01_E16ComparisonResultOtF",
+          "evidence": "`Swift._stringCompareInternal(_: Swift._StringGuts, _: Swift.Range<Swift.Int>, _: Swift._StringGuts, _: Swift.Range<Swift.Int>, expecting: Swift._StringComparisonResult) -> Swift.Bool` (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/StringComparison.swift; Swift ABI mangling, docs/ABI/Mangling.rst), used by the capture recorder in host/observe/ and host/core/ObserveSettings.swift"
+        },
+        {
+          "name": "_$ss23CustomStringConvertibleMp",
+          "evidence": "`protocol descriptor for Swift.CustomStringConvertible` (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/OutputStream.swift; Swift ABI mangling, docs/ABI/Mangling.rst), used by the capture recorder in host/observe/ and host/core/ObserveSettings.swift"
+        },
+        {
           "name": "_$ss23CustomStringConvertibleP11descriptionSSvgTj",
           "evidence": "`dispatch thunk of Swift.CustomStringConvertible.description.getter : Swift.String`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$ss23CustomStringConvertibleP11descriptionSSvgTq",
+          "evidence": "`method descriptor for Swift.CustomStringConvertible.description.getter : Swift.String` (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/OutputStream.swift; Swift ABI mangling, docs/ABI/Mangling.rst), used by the capture recorder in host/observe/ and host/core/ObserveSettings.swift"
         },
         {
           "name": "_$ss23_ContiguousArrayStorageCMn",
@@ -1381,6 +1493,10 @@
         {
           "name": "_$ss35_HasCustomAnyHashableRepresentationP03_tobcD0s0cD0VSgyFTq",
           "evidence": "`method descriptor for Swift._HasCustomAnyHashableRepresentation._toCustomAnyHashable() -> Swift.AnyHashable?`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$ss4Int8VMn",
+          "evidence": "`nominal type descriptor for Swift.Int8` (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/IntegerTypes.swift.gyb; Swift ABI mangling, docs/ABI/Mangling.rst), used by the capture recorder in host/observe/ and host/core/ObserveSettings.swift"
         },
         {
           "name": "_$ss50ELEMENT_TYPE_OF_SET_VIOLATES_HASHABLE_REQUIREMENTSys5NeverOypXpF",
@@ -1445,6 +1561,14 @@
         {
           "name": "_$ss5Int64VMn",
           "evidence": "`nominal type descriptor for Swift.Int64`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$ss5Int64VN",
+          "evidence": "`type metadata for Swift.Int64` (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/IntegerTypes.swift.gyb; Swift ABI mangling, docs/ABI/Mangling.rst), used by the capture recorder in host/observe/ and host/core/ObserveSettings.swift"
+        },
+        {
+          "name": "_$ss5Int64Vs23CustomStringConvertiblesWP",
+          "evidence": "`protocol witness table for Swift.Int64 : Swift.CustomStringConvertible in Swift` (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/IntegerTypes.swift.gyb and Integers.swift; Swift ABI mangling, docs/ABI/Mangling.rst), used by the capture recorder in host/observe/ and host/core/ObserveSettings.swift"
         },
         {
           "name": "_$ss5NeverOMn",
@@ -2777,6 +2901,10 @@
         {
           "name": "_NSRunLoopCommonModes",
           "evidence": "NSRunLoopCommonModes (https://developer.apple.com/documentation/foundation/runloop/mode/common)"
+        },
+        {
+          "name": "_NSSearchPathForDirectoriesInDomains",
+          "evidence": "NSSearchPathForDirectoriesInDomains (https://developer.apple.com/documentation/foundation/nssearchpathfordirectoriesindomains(_:_:_:)), the Application Support directory used by host/observe/ObserveOutput.swift"
         },
         {
           "name": "_OBJC_CLASS_$_NSBundle",

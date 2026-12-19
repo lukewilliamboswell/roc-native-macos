@@ -131,7 +131,13 @@ extension Host {
         var head: [UInt8] = []
         Wire.putU32(&head, UInt32(boxes.count)); Wire.putU32(&head, UInt32(entries.count - boxes.count))
         trace("files \(type): \(boxes.count) minted, \(entries.count - boxes.count) refused, \(pageHandles.liveCount(of: .file)) live")
-        apply { engine.handles(node: id, handler: handler, record: head + record, handles: boxes) }
+        let previous = observeTick(window(of: target))
+        defer { endTick(previous) }
+        let event = QueuedEvent(node: id, handler: handler, payload: head + record)
+        bench?.begin(.event)
+        timed(.event, event: event, handles: true) {
+            engine.handles(node: id, handler: handler, record: event.payload, handles: boxes)
+        }
     }
 
     /// A regular file's entry, or nil (a folder, or a file that cannot be read).

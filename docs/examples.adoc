@@ -16,7 +16,7 @@ The Uses column comes from the platform features referenced in each app’s sour
 |===
 | App | Purpose | Keys | Manual | Uses
 
-| `examples/contacts` | Search 10,000 contacts and export the full directory as CSV. | — | xref:files.adoc#export-csv[Export a table as CSV] | `Files.build!`, `Ui.box`, `Ui.button`, `Ui.divider`, `Ui.hstack`, `Ui.image`, `Ui.row`, `Ui.table_list`, `Ui.text`, `Ui.text_field`, `Ui.vstack`, `Worker.task`
+| `examples/contacts` | Search 10,000 contacts and export the full directory as CSV. | — | xref:files.adoc#export-csv[Export a table as CSV], xref:observatory.adoc#record-a-session[Record a session] | `Files.build!`, `Ui.box`, `Ui.button`, `Ui.divider`, `Ui.hstack`, `Ui.image`, `Ui.row`, `Ui.table_list`, `Ui.text`, `Ui.text_field`, `Ui.vstack`, `Worker.task`
 | `examples/counter` | Count up or down and reset to zero. | — | xref:first-app.adoc#build-the-counter[Build the counter] | `Ui.box`, `Ui.button`, `Ui.hstack`, `Ui.text`, `Ui.vstack`
 | `examples/file-inspector` | Inspect a file’s size, checksum and text preview, or save a copy. | — | xref:files.adoc#assets[Ship assets and an icon] | `Ui.box`, `Ui.button`, `Ui.divider`, `Ui.drop_zone`, `Ui.file_button`, `Ui.hstack`, `Ui.image`, `Ui.spacer`, `Ui.text`, `Ui.vstack`
 | `examples/http-fetch` | Fetch a URL to read the response, with an option to cancel. | — | xref:services.adoc#effects[Effects] | `Ui.box`, `Ui.box_s`, `Ui.button`, `Ui.checkbox`, `Ui.form`, `Ui.hstack`, `Ui.image`, `Ui.submit_button`, `Ui.text`, `Ui.text_field`, `Ui.text_s`, `Ui.vstack`

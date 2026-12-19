@@ -120,6 +120,7 @@ extension Host {
         guard !serviceTable.closed else { return }
         guard let handler = serviceTable[kind] else { fatal("effect kind \(Int(kind)) is not supported by this host") }
         validateServiceHandles(handles)
+        observation?.effectsStarted += 1
         serviceTable.begin(id, handler: handler, allowsUpdates: progressMS > 0 || handler.allowsUpdates(kind))
         handler.start(id: id, kind: kind, progressMS: progressMS, handles: handles, &r)
         guard r.done else { fatal("effect kind \(Int(kind)) has trailing bytes") }
@@ -190,6 +191,7 @@ extension Host {
 
     func finishDelivery(_ delivery: ServiceDelivery) {
         guard delivery.last else { return }
+        observation?.effectsCompleted += 1
         serviceTable.flights.removeValue(forKey: delivery.request.id)
         dropServiceDeliveries(for: delivery.request)
     }
