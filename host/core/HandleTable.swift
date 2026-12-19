@@ -60,9 +60,10 @@ final class HandleTable {
     private var retiredSlots: [Int] = []
     private var counts = Array(repeating: 0, count: 256)
 
-    typealias Record = (String, [Int64]) -> Void
+    typealias Record = (_ action: String, _ args: [Int64], _ mayWait: Bool) -> Void
     private let record: Record?
     private var stepsSinceSnapshot: Int?
+    private var tracedRetirements = 0
 
     init(capacity: Int = handleCapacity, record: Record? = nil) {
         precondition((1...handleCapacity).contains(capacity))
@@ -96,6 +97,7 @@ final class HandleTable {
 
     /// Mint a unique box Roc will own, if both the kind and table have room.
     func mint(_ value: HeldResource, as kind: HandleKind) -> UnsafeMutableRawPointer? {
+        flushRouteTraces()
         guard liveCount(of: kind) < kind.cap, let index = freeSlots.popLast() else {
             trace("mint", [Int64(kind.rawValue), -1, 0])
             return nil
@@ -119,10 +121,7 @@ final class HandleTable {
     /// Offer an address `roc_dealloc` is freeing. An address in the table
     /// must be aligned to the start of a live box with its expected token.
     func route(_ ptr: UnsafeMutableRawPointer) -> Bool {
-        guard contains(ptr) else {
-            trace("route", [-1, 0, 0])
-            return false
-        }
+        guard contains(ptr) else { return false }
         let offset = ptr - table
         let index = offset / RocBoxU64.stride
         let slot = entries[index]
@@ -130,9 +129,21 @@ final class HandleTable {
               RocBoxU64.value(of: ptr + RocBoxU64.headerBytes) == slot.token
         else { fatal("roc_dealloc of a handle that is not live (offset \(offset))") }
         entries[index].retired = true
+        // This queue is preallocated at table capacity. The allocator only
+        // retires slots, leaving capture writes to the owning instance.
         retiredSlots.append(index)
-        trace("route", Self.traceToken(slot.token))
         return true
+    }
+
+    /// Record retirements in order before another traced operation changes
+    /// the table or the owner leaves the turn or job.
+    func flushRouteTraces(mayWait: Bool = true) {
+        guard record != nil else { return }
+        while tracedRetirements < retiredSlots.count {
+            let index = retiredSlots[tracedRetirements]
+            tracedRetirements += 1
+            trace("route", Self.traceToken(entries[index].token), mayWait: mayWait)
+        }
     }
 
     private func slot(_ token: UInt64, as kind: HandleKind) -> Int? {
@@ -143,6 +154,7 @@ final class HandleTable {
     }
 
     func held(_ token: UInt64, as kind: HandleKind) -> HeldResource? {
+        flushRouteTraces()
         let resource = slot(token, as: kind).flatMap { entries[$0].retired ? nil : entries[$0].resource }
         trace("held", Self.traceToken(token) + [Int64(kind.rawValue), resource == nil ? 0 : 1])
         return resource
@@ -163,6 +175,7 @@ final class HandleTable {
     /// The host minted this box for a frame that never entered Roc. Free
     /// that slot now, leaving Roc's batch-retired boxes for the batch drain.
     func releaseUnsent(_ box: UnsafeMutableRawPointer) {
+        flushRouteTraces()
         let ptr = RocBoxU64.allocation(of: box)
         let offset = ptr - table
         guard contains(ptr), offset % RocBoxU64.stride == 0 else { fatal("cannot release an unsent handle outside the page table") }
@@ -178,6 +191,7 @@ final class HandleTable {
     /// Replace the resource owned by a live slot without changing the token.
     @discardableResult
     func update(_ token: UInt64, with value: HeldResource, as kind: HandleKind) -> Bool {
+        flushRouteTraces()
         guard let index = slot(token, as: kind), !entries[index].retired,
               let previous = entries[index].resource else {
             trace("update", Self.traceToken(token) + [Int64(kind.rawValue), 0, 0])
@@ -203,8 +217,10 @@ final class HandleTable {
 
     /// Release the slots Roc retired since the last drain, in retirement order.
     func drainReleased() -> [UInt64] {
+        flushRouteTraces()
         let tokens = retiredSlots.map { release($0) }
         retiredSlots.removeAll(keepingCapacity: true)
+        tracedRetirements = 0
         trace("drainReleased", tokens.flatMap(Self.traceToken))
         return tokens
     }
@@ -212,26 +228,28 @@ final class HandleTable {
     /// Release every resource. Keep the last generations so a reused table
     /// never resolves a token from before the discard.
     func discard() {
+        flushRouteTraces()
         for index in entries.indices where entries[index].resource != nil {
             _ = release(index)
         }
         retiredSlots.removeAll(keepingCapacity: true)
+        tracedRetirements = 0
         freeSlots = Array((0..<capacity).reversed())
         trace("discard", [], checkpoint: true)
     }
 
     // Snapshots encode capacity, every slot's generation and kind, then the
     // free stack length and entries, followed by the ordered retirement queue.
-    private func trace(_ action: String, _ args: @autoclosure () -> [Int64], checkpoint: Bool = false) {
+    private func trace(_ action: String, _ args: @autoclosure () -> [Int64], checkpoint: Bool = false, mayWait: Bool = true) {
         guard let record else { return }
         let steps = stepsSinceSnapshot ?? 0
         if stepsSinceSnapshot == nil {
             // The hook was installed at construction. This instance was empty
             // before its first action, which may already have mutated the table.
             record("", [Int64(capacity)] + Array(repeating: 0, count: 2 * capacity)
-                   + [Int64(capacity)] + (0..<capacity).reversed().map(Int64.init))
+                   + [Int64(capacity)] + (0..<capacity).reversed().map(Int64.init), mayWait)
         }
-        record(action, args())
+        record(action, args(), mayWait)
         if steps + 1 == 200 || checkpoint {
             var state = [Int64(capacity)]
             for slot in entries {
@@ -240,8 +258,10 @@ final class HandleTable {
             }
             state.append(Int64(freeSlots.count))
             state.append(contentsOf: freeSlots.map(Int64.init))
-            state.append(contentsOf: retiredSlots.map(Int64.init))
-            record("", state)
+            // The snapshot belongs to this trace step. Later retirements
+            // in the queue have not yet been recorded.
+            state.append(contentsOf: retiredSlots.prefix(tracedRetirements).map(Int64.init))
+            record("", state, mayWait)
             stepsSinceSnapshot = 0
         } else {
             stepsSinceSnapshot = steps + 1

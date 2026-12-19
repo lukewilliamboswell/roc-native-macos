@@ -93,6 +93,8 @@ nonisolated func rocGrantRegisterWorkers() -> UInt8 {
 @MainActor
 func installWorkerHooks() {
     precondition(Thread.isMainThread && workerRuntimeHooks == nil)
+    // Fatal reporting can look up the current worker as soon as these hooks are installed.
+    _ = workerKey
     workerRuntimeHooks = WorkerRuntimeHooks(
         hosted: RocHosted.self,
         allocate: { size, alignment in WorkerContext.current?.allocate(size, alignment) },
@@ -104,6 +106,7 @@ func installWorkerHooks() {
         reallocate: { ptr, size, alignment in WorkerContext.current?.reallocate(ptr, size, alignment) },
         checkStop: { WorkerContext.current?.checkStop() },
         observedJob: { WorkerContext.current?.pointee.observedJob ?? 0 },
+        flushHandleTraces: { WorkerContext.current?.pointee.thread.table.flushRouteTraces(mayWait: false) },
         fault: { isExpect, bytes, length in
             guard let context = WorkerContext.current, context.pointee.inCall else { return }
             context.fault(isExpect ? .expectFailed : nil, bytes, length)
@@ -132,7 +135,9 @@ struct WorkerContext {
     /// The newest live allocation's link; the heap is a doubly linked list.
     var head: UnsafeMutableRawPointer? = nil
     var liveBytes = 0
+    var peakLiveBytes = 0
     var liveCount = 0
+    var allocations = AllocTally()
     /// Set (non-zero) by the main thread when the job is stopped. Read on
     /// every allocation and hosted call; a stale read only delays the stop to
     /// the next one.
@@ -179,6 +184,13 @@ let workerKey: pthread_key_t = {
 extension UnsafeMutablePointer where Pointee == WorkerContext {
     /// `roc_alloc` on a worker thread: from the instance's heap.
     func allocate(_ size: Int, _ alignment: Int) -> UnsafeMutableRawPointer {
+        let counting = Settings.countAllocations
+        let block = linkBlock(size, alignment, counting: counting)
+        if counting { pointee.allocations.allocate(size) }
+        return block
+    }
+
+    private func linkBlock(_ size: Int, _ alignment: Int, counting: Bool) -> UnsafeMutableRawPointer {
         checkStop()
         let header = alignment > linkBytes ? alignment : linkBytes
         var raw: UnsafeMutableRawPointer? = nil
@@ -194,7 +206,8 @@ extension UnsafeMutablePointer where Pointee == WorkerContext {
         link.storeBytes(of: header, toByteOffset: 24, as: Int.self)
         next?.storeBytes(of: link, toByteOffset: 0, as: UnsafeMutableRawPointer?.self)
         pointee.head = link
-        pointee.liveBytes += size
+        pointee.liveBytes += max(size, 1)
+        if counting { pointee.peakLiveBytes = max(pointee.peakLiveBytes, pointee.liveBytes) }
         pointee.liveCount += 1
         if Settings.poisonAllocations { memset(payload, 0x5A, max(size, 1)) }
         return payload
@@ -208,6 +221,11 @@ extension UnsafeMutablePointer where Pointee == WorkerContext {
             if pointee.thread.table.route(ptr) { return }
         }
         if isPageHandle(ptr) { fatal("a page handle reached a worker instance") }
+        let usable = unlinkBlock(ptr)
+        if Settings.countAllocations { pointee.allocations.deallocate(usable) }
+    }
+
+    private func unlinkBlock(_ ptr: UnsafeMutableRawPointer) -> Int {
         let link = ptr - linkBytes
         let prev = link.load(fromByteOffset: 0, as: UnsafeMutableRawPointer?.self)
         let next = link.load(fromByteOffset: 8, as: UnsafeMutableRawPointer?.self)
@@ -215,19 +233,27 @@ extension UnsafeMutablePointer where Pointee == WorkerContext {
         let header = link.load(fromByteOffset: 24, as: Int.self)
         if let prev { prev.storeBytes(of: next, toByteOffset: 8, as: UnsafeMutableRawPointer?.self) } else { pointee.head = next }
         next?.storeBytes(of: prev, toByteOffset: 0, as: UnsafeMutableRawPointer?.self)
-        pointee.liveBytes -= size
+        let usable = max(size, 1)
+        pointee.liveBytes -= usable
         pointee.liveCount -= 1
         free(ptr - header)
+        return usable
     }
 
     /// `roc_realloc` on a worker thread: a new allocation, the old contents
     /// copied, the old one freed.
     func reallocate(_ ptr: UnsafeMutableRawPointer?, _ size: Int, _ alignment: Int) -> UnsafeMutableRawPointer {
-        guard let ptr else { return allocate(size, alignment) }
-        let old = (ptr - linkBytes).load(fromByteOffset: 16, as: Int.self)
-        let next = allocate(size, alignment)
-        memcpy(next, ptr, min(old, size))
-        deallocate(ptr)
+        let counting = Settings.countAllocations
+        // Both payloads are live until the old one has been copied and freed.
+        let next = linkBlock(size, alignment, counting: counting)
+        var released = 0
+        if let ptr {
+            if isPageHandle(ptr) { fatal("a page handle reached a worker instance") }
+            let old = (ptr - linkBytes).load(fromByteOffset: 16, as: Int.self)
+            memcpy(next, ptr, min(old, size))
+            released = unlinkBlock(ptr)
+        }
+        if counting { pointee.allocations.reallocate(size, replacing: released) }
         return next
     }
 
@@ -427,6 +453,9 @@ final class WorkerThread: @unchecked Sendable {
     private var context: UnsafeMutablePointer<WorkerContext>!
     private(set) lazy var table = HandleTable(record: Observe.current?.handleTable("worker-\(seq)"))
     private var held: RocBox? = nil
+    private let observation: Observe?
+    private var reportedLiveBytes = 0
+
     private var opened: [UInt64] = []
     private var outputLeft: UInt64 = 0
 
@@ -435,8 +464,10 @@ final class WorkerThread: @unchecked Sendable {
     /// thread's default stack is 512 KiB. Reserved, not committed.
     static let stackBytes = 64 << 20
 
-    init(seq: Int, reply: @escaping @Sendable (WorkerThread, WorkerReply) -> Void) {
+    init(seq: Int, observation: Observe? = Observe.current,
+         reply: @escaping @Sendable (WorkerThread, WorkerReply) -> Void) {
         self.seq = seq
+        self.observation = observation
         self.reply = reply
         stopFlag = .allocate(capacity: 1)
         stopFlag.initialize(to: Atomic(0))
@@ -481,28 +512,53 @@ final class WorkerThread: @unchecked Sendable {
         context = .allocate(capacity: 1)
         context.initialize(to: WorkerContext(jump: jump, stop: stopFlag, message: message, tableStart: table.slots, tableBytes: table.slotBytes, worker: Unmanaged.passUnretained(self).toOpaque()))
         pthread_setspecific(workerKey, context)
-        Observe.current?.thread("worker-\(seq)")
+        observation?.thread("worker-\(seq)")
         loop: while stopFlag.pointee.load(ordering: .relaxed) == 0 {
             switch take() {
             case .exit: break loop
             case .forget:
+                let start = observation?.now()
                 forget()
+                recordAllocations(started: start)
                 reply(self, .forgot)
             case .run(let order):
-                context.pointee.observedJob = Observe.current?.nextID() ?? 0
+                context.pointee.observedJob = observation?.nextID() ?? 0
+                let start = observation?.now()
                 let outcome = run(order)
+                recordAllocations(started: start)
                 context.pointee.observedJob = 0
                 if stopFlag.pointee.load(ordering: .relaxed) == 0 { reply(self, .answered(order.id, outcome)) }
             }
         }
         if Settings.current.trace { fputs("worker \(seq): ended; instance discarded (\(context.pointee.liveCount) allocations freed)\n", __stderrp) }
         discard()
-        Observe.current?.thread("")
+        observation?.thread("")
         pthread_setspecific(workerKey, nil)
         context.deinitialize(count: 1)
         context.deallocate()
         jump.deallocate()
         message.deallocate()
+    }
+
+    // A job includes the heap traffic needed to pass arguments and take its
+    // answer. By this point the guarded Roc frames have returned or unwound.
+    private func recordAllocations(started: Int64?) {
+        publishHeapUsage()
+        guard let observation, let started else { return }
+        let job = context.pointee.observedJob
+        let tally = context.pointee.allocations
+        context.pointee.allocations = AllocTally()
+        if job != 0 || !tally.isEmpty {
+            observation.recordAllocations(tally, thread: Observe.threadID(), turn: job, started: started)
+        }
+    }
+
+    private func publishHeapUsage() {
+        let live = context.pointee.liveBytes
+        observation?.writer.noteHeap(delta: live - reportedLiveBytes,
+                                     peakDelta: context.pointee.peakLiveBytes - reportedLiveBytes)
+        reportedLiveBytes = live
+        context.pointee.peakLiveBytes = live
     }
 
     // MARK: Calls into the instance
@@ -604,7 +660,13 @@ final class WorkerThread: @unchecked Sendable {
     /// it), its prepared state with it, then its handle table, whose files
     /// and builders go with it. The next call starts a fresh instance.
     private func discard() {
+        table.flushRouteTraces()
+        let bytes = context.pointee.liveBytes
+        let blocks = context.pointee.liveCount
+        // Keep the peak through the discard, then publish it with the empty arena.
         context.discardHeap()
+        publishHeapUsage()
+        observation?.recordArenaReleased(job: context.pointee.observedJob, bytes: bytes, blocks: blocks)
         held = nil
         opened = []
         table.discard()

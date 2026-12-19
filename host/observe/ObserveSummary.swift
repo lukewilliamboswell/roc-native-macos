@@ -14,7 +14,8 @@ struct ObserveSummary {
                    (SELECT value FROM metadata WHERE key='detail'),
                    (SELECT value FROM metadata WHERE key='pressure'),
                    (SELECT exited_ns FROM threads WHERE role='ui' ORDER BY id LIMIT 1),
-                   rows_written, output_bytes, waits, wait_ns FROM recorder_health
+                   rows_written, output_bytes, waits, wait_ns,
+                   (SELECT value FROM metadata WHERE key='roc_peak_bytes') FROM recorder_health
             """)
         guard try info.step(), let path = try info.text(0), let storedState = try info.text(1),
               let detail = try info.text(2), let pressure = try info.text(3),
@@ -46,6 +47,9 @@ struct ObserveSummary {
         if pressure == "wait" && waits > 0 {
             let times = waits == 1 ? "time" : "times"
             output += "  pressure      wait: producers waited \(Self.grouped(waits)) \(times), \(Self.seconds(delay)) in all\n"
+        }
+        if let peak = info.integer(9), peak > 0 {
+            output += "  memory        peak Roc heap \(Self.grouped(peak)) bytes\n"
         }
         let ticks = try timing("ticks", "tick")
         let turns = try timing("turns", "turn")

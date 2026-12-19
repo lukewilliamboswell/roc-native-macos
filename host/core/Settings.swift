@@ -53,10 +53,10 @@ struct Settings: Sendable {
     }
 
     @MainActor static func start(environment: [String: String] = ProcessInfo.processInfo.environment,
-                                 spec: Bool = false, allowsAlerts: Bool = true) {
+                                 spec: Bool = false, observing: Bool = false, allowsAlerts: Bool = true) {
         precondition(installed == nil)
         installed = Installed(Settings(environment: environment,
-                                       spec: spec, allowsAlerts: allowsAlerts))
+                                       spec: spec, observing: observing, allowsAlerts: allowsAlerts))
     }
 
     let trace: Bool
@@ -86,13 +86,13 @@ struct Settings: Sendable {
     private let spec: Bool
     var timeZone: TimeZone { spec ? NSTimeZone.default : TimeZone.current }
 
-    init(environment: [String: String], spec: Bool = false, allowsAlerts: Bool = true,
+    init(environment: [String: String], spec: Bool = false, observing: Bool = false, allowsAlerts: Bool = true,
          activeProcessorCount: Int = ProcessInfo.processInfo.activeProcessorCount) {
         self.spec = spec
         trace = environment["ROC_TRACE"] != nil
         bench = environment["ROC_BENCH"] != nil
         poisonAllocations = environment["ROC_POISON"] != nil
-        countAllocations = spec
+        countAllocations = spec || observing
         assetsDir = environment["ROC_ASSETS"]
         switch environment["ROC_APPEARANCE"] {
         case "dark": appearance = .dark

@@ -71,6 +71,10 @@ The `pressure` line appears when producers had to wait for the writer.
 Those waits contribute to the recorded times. To compare two versions of
 Contacts, use the same pressure setting for both runs.
 
+The `memory` line reports the peak observed Roc heap in bytes. It covers
+the page and worker arenas. The process also holds AppKit objects, image
+buffers and other memory outside that heap.
+
 Read `p50` for the typical duration and `p95` for the duration that covers
 95% of the recorded operations. A high `max` might come from launching the
 app, filtering the directory or opening a contact. Look at `slowest turn`.
@@ -107,6 +111,34 @@ toward the timings. Keep captures from the same pressure mode together.
 See xref:captures.adoc#capture-metadata[the capture reference] for the
 other endings and the units used by each table.
 
+[#find-allocating-handlers]
+== Find which handler allocates
+// spec: examples/starter/tests/specs/transport.scm
+
+Open Music, the app from `examples/starter`, with capture enabled.
+Run `roc run macos dev --observe` in its directory, select the *Queue*
+panel, then drop a few audio files onto the window and quit. Read the
+allocation rows in the capture path printed at shutdown.
+
+[source,shell]
+----
+sqlite3 -header -column '/path/to/capture.db' <<'SQL'
+  SELECT t.kind, t.node, t.handler, a.allocs, a.reallocs,
+         a.allocated_bytes, a.released_bytes
+  FROM alloc_totals AS a JOIN turns AS t
+    ON a.thread_id = t.thread_id AND a.turn_id = t.id
+  WHERE t.kind IN ('handles', 'effect-answer')
+  ORDER BY t.start_ns;
+SQL
+----
+
+Find the file delivery turn and compare the allocation counts with Music's
+`queue add` performance workload in `tests/star/perf.roc`. Start with the
+same number of songs in each run. The delivery includes decoding file
+handles, updating the queue and constructing engine output. To see which
+size of block accounts for a change, inspect the `class_*` columns in
+xref:captures.adoc#capture-allocations[Allocation totals].
+
 [#compare-a-turn]
 == Compare a turn with a performance suite
 // stage: star
@@ -118,6 +150,13 @@ handler's calculation and compare how the times grow when the input grows.
 For example, double the directory size and repeat the same search. If the
 workload stays linear but the turn grows faster, check `engine_ns`,
 `command_bytes` and the tick's `sync_ns` to narrow down the extra work.
+
+The suite's `Star.Stats` records allocator calls for the pure function.
+The turn counts the same calls for the whole turn, including engine work.
+Both `requested_bytes` in the suite and `allocated_bytes` in the capture
+count bytes requested by Roc. The capture's `released_bytes` and live heap
+use usable bytes. When the handler calls one logic function, repeat with
+larger input to see whether the difference in calls stays constant.
 
 The xref:captures.adoc#capture-transitions[transitions table] records
 instrumented host state machines. Use a lossless capture and

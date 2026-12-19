@@ -307,7 +307,11 @@ kind's cap until the slot is freed. Lookup and update require a live
 slot with the requested kind and matching generation. A worker resolves
 files emitted in its answer before draining the retired slots.
 `roc_dealloc` on a worker thread offers an address to that thread's table,
-and a page handle reaching a worker is a fatal error.
+and a page handle reaching a worker is a fatal error. The page publishes
+its handle address range in an atomic slot for the lifetime of its table,
+including any time that callbacks retain a retired page. Workers check
+those ranges without locking or reading a page's table. A new page can
+reuse the slot once the previous page releases it.
 Its prepared state:: The `Box(Kept)` `roc_engine_prepare` returns, which the
 thread passes to `roc_engine_ask` and back, and to `roc_engine_forget`.
 

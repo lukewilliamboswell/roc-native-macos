@@ -14,11 +14,17 @@ final class Observe: Sendable {
     private let counter = Atomic<Int64>(0)
     fileprivate let uiTurn = Atomic<Int64>(0)
 
+    @MainActor private var pageCheckpoint = AllocTally()
+    @MainActor private var reportedPageLive = 0
+    // The first entry holds calls outside turns. Only the innermost turn
+    // owns heap traffic if AppKit enters another turn during layout.
+    @MainActor private var pageAllocations = [AllocTally()]
+
     @MainActor static func start(_ options: Settings.Observation?) {
         guard let options else { return }
         precondition(current == nil)
         do {
-            let session = try Observe(options: options) { message in
+            let session = try Observe(options: options, poison: Settings.poisonAllocations) { message in
                 ObserveReport.stderr("roc-native-macos: \(message)\n")
             } onLimit: {
                 // The writer has closed SQLite and allowed time for diagnostics.
@@ -34,7 +40,7 @@ final class Observe: Sendable {
         }
     }
 
-    init(options: Settings.Observation,
+    init(options: Settings.Observation, poison: Bool = false,
          onFailure: @escaping @Sendable (String) -> Void,
          onLimit: @escaping @Sendable () -> Void) throws {
         let output = try ObserveOutput.reserve(options.destination)
@@ -48,8 +54,9 @@ final class Observe: Sendable {
             let report = ObserveReport(path: output.path,
                                        limitMessage: "roc-native-macos: The observatory capture exceeded its \(options.maxMiB) MiB limit.\n",
                                        write: ObserveReport.stderr)
-            self.writer = try ObserveWriter(lossless: options.lossless, report: report, makeSink: {
-                try ObserveDatabase(output: output, options: options, ui: ui, origin: origin)
+            self.writer = try ObserveWriter(lossless: options.lossless, quitReserve: ObserveWriter.quitTallySize,
+                                            report: report, makeSink: {
+                try ObserveDatabase(output: output, options: options, ui: ui, origin: origin, poison: poison)
             }, reportFailure: onFailure, reportOutputLimit: onLimit)
         } catch {
             output.discardEmptyFile()
@@ -58,6 +65,16 @@ final class Observe: Sendable {
     }
 
     func stop(crashed: Bool = false, diagnostic: String? = nil) {
+        if Thread.isMainThread {
+            MainActor.assumeIsolated {
+                checkpointPage()
+                let unscoped = pageAllocations[0]
+                if !unscoped.isEmpty {
+                    recordAllocations(unscoped, thread: ui, turn: 0, started: 0, mayWait: false)
+                    pageAllocations[0] = AllocTally()
+                }
+            }
+        }
         let state = writer.stop(crashed: crashed, diagnostic: diagnostic)
         // A spec can finish while a lossless size limit is still being
         // reported. Its own successful exit must not hide that failure.
@@ -88,6 +105,39 @@ final class Observe: Sendable {
         writer.recordLog(kind, message, thread: thread, ui: ui, at: now(), id: nextID(), turn: context(thread))
     }
 
+    func recordAllocations(_ tally: AllocTally, thread: Int64, turn: Int64, started: Int64, mayWait: Bool = true) {
+        let row = ObserveRecord([
+            thread, started, nextID(), turn, now(), tally.allocs, tally.reallocs, tally.frees,
+            tally.allocatedBytes, tally.releasedBytes,
+            tally.class64, tally.class1K, tally.class64K, tally.class1M, tally.classLarge,
+        ])
+        assert(ObserveBatch.headerSize + row.bytes.count == ObserveWriter.quitTallySize)
+        writer.record(.allocTotals, row.bytes, mayWait: mayWait)
+    }
+
+    func recordArenaReleased(job: Int64, bytes: Int, blocks: Int) {
+        let row = ObserveRecord([Self.threadID(), now(), nextID(), job, Int64(bytes), Int64(blocks)])
+        writer.record(.arenaReleased, row.bytes)
+    }
+
+    @MainActor private func checkpointPage() {
+        pageAllocations[pageAllocations.count - 1] += pageHeap.delta(since: pageCheckpoint)
+        pageCheckpoint = pageHeap
+        let change = pageLive.checkpoint(since: reportedPageLive)
+        writer.noteHeap(delta: change.delta, peakDelta: change.peakDelta)
+        reportedPageLive = pageLive.bytes
+    }
+
+    @MainActor fileprivate func beginAllocations() {
+        checkpointPage()
+        pageAllocations.append(AllocTally())
+    }
+
+    @MainActor fileprivate func finishAllocations() -> AllocTally {
+        checkpointPage()
+        return pageAllocations.removeLast()
+    }
+
     /// Record before publishing the effect of the transition. The model
     /// owns the integer encoding and the instance's snapshot cadence.
     static func transition(_ model: String, _ instance: String, _ action: String, _ args: [Int64]) {
@@ -101,15 +151,17 @@ final class Observe: Sendable {
     func handleTable(_ owner: String) -> HandleTable.Record? {
         guard detail != .summary else { return nil }
         let instance = "\(owner)-\(nextID())"
-        return { [self] action, args in step("handle_table", instance, action, args) }
+        return { [self] action, args, mayWait in
+            step("handle_table", instance, action, args, mayWait: mayWait)
+        }
     }
 
-    func step(_ model: String, _ instance: String, _ action: String, _ args: [Int64]) {
+    func step(_ model: String, _ instance: String, _ action: String, _ args: [Int64], mayWait: Bool = true) {
         guard detail != .summary else { return }
         let thread = Self.threadID()
         let encoded = args.map { String($0) }.joined(separator: " ")
         let record = ObserveRecord([thread, now(), context(thread)], [model, instance, action, encoded])
-        writer.record(.transitions, record.bytes)
+        writer.record(.transitions, record.bytes, mayWait: mayWait)
     }
 }
 
@@ -138,6 +190,7 @@ final class ObserveTick {
     var effectsCompleted: Int64 = 0
     private var turns: Int64 = 0
     private var commands: Int64 = 0
+    private var allocations = AllocTally()
 
     init(_ session: Observe, window: Int64) {
         self.session = session
@@ -147,14 +200,17 @@ final class ObserveTick {
     }
 
     func finish() {
+        let heap = session.writer.heapUsage()
         let row = ObserveRecord([
             session.ui, start, id, window, session.now(), engineNs, applyNs, syncNs,
             layoutNs, effectsStarted, effectsCompleted, turns, commands,
+            allocations.allocatedBytes, allocations.allocs, allocations.frees, heap.live, heap.peak,
         ], [window == 0 ? "other" : "deliver"])
         session.writer.record(.ticks, row.bytes)
     }
 
     func beginTurn() -> Turn {
+        session.beginAllocations()
         let next = session.nextID()
         let previous = session.uiTurn.exchange(next, ordering: .relaxed)
         return Turn(id: next, previous: previous, start: session.now(), syncAtStart: syncNs)
@@ -169,6 +225,9 @@ final class ObserveTick {
 
     func finishTurn(_ turn: Turn, engineDone: Int64, event: QueuedEvent?, handles: Bool, bytes: Int, layout: Bool) {
         let end = session.now()
+        let tally = session.finishAllocations()
+        allocations += tally
+        session.recordAllocations(tally, thread: session.ui, turn: turn.id, started: turn.start)
         session.uiTurn.store(turn.previous, ordering: .relaxed)
         let elapsed = engineDone - turn.start
         // sync includes measurement and layout. Exclude the whole interval
@@ -181,7 +240,7 @@ final class ObserveTick {
         let row = ObserveRecord([
             session.ui, turn.start, id, window, start, turn.id, Int64(event?.node ?? 0),
             Int64(event?.handler ?? 0), end, elapsed, applied, Int64(event?.payload.count ?? 0),
-            Int64(bytes), layout ? 0 : 1,
+            Int64(bytes), layout ? 0 : 1, tally.allocatedBytes, tally.allocs,
         ], [Self.kind(event, handles: handles)])
         session.writer.record(.turns, row.bytes)
     }

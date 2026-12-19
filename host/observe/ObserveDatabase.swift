@@ -17,11 +17,11 @@ final class ObserveDatabase: ObserveSink {
     private static let unavailable = ["messages", "preempt_ticker", "worker_slices", "worker_budget", "native_calls"]
     private static let reserved = [
         "syncs", "sync_work", "findings", "effects", "spans", "input", "samples", "thread_samples",
-        "commands", "alloc_totals", "allocations", "worker_jobs", "arena_released", "spec_steps",
+        "commands", "allocations", "worker_jobs", "spec_steps",
         "spec_step_work", "spec_step_spans",
     ]
 
-    init(output: ObserveOutput, options: Settings.Observation, ui: Int64, origin: UInt64) throws {
+    init(output: ObserveOutput, options: Settings.Observation, ui: Int64, origin: UInt64, poison: Bool = false) throws {
         self.options = options
         self.ui = ui
         self.origin = origin
@@ -39,6 +39,7 @@ final class ObserveDatabase: ObserveSink {
                 ("final_state", "recording"), ("stopped_seq", "0"), ("capture_path", output.path),
                 ("executable", Bundle.main.executablePath ?? CommandLine.arguments.first ?? ""),
             ] { try metadata(key, value) }
+            if poison { try metadata("poison", "1") }
             try addThread(ui, at: 0, name: "ui", role: "ui")
             for family in Self.unavailable {
                 try status(family, "unavailable", "This family is unavailable on macOS.")
@@ -177,12 +178,12 @@ final class ObserveDatabase: ObserveSink {
         case .ticks:
             // The tick is complete only after every turn has returned.
             var numbers = [thread, at]
-            for _ in 0..<11 { numbers.append(try record.integer()) }
+            for _ in 0..<16 { numbers.append(try record.integer()) }
             try insert("""
                 INSERT OR REPLACE INTO ticks(id,thread_id,window_id,kind,start_ns,end_ns,turn_ns,apply_ns,
                     sync_ns,layout_ns,paint_ns,effects_started,effects_completed,alloc_bytes,alloc_calls,
                     free_calls,live_bytes,peak_live_bytes,turns,command_bytes)
-                VALUES(?3,?1,?4,?14,?2,?5,?6,?7,?8,?9,0,?10,?11,0,0,0,0,0,?12,?13)
+                VALUES(?3,?1,?4,?19,?2,?5,?6,?7,?8,?9,0,?10,?11,?14,?15,?16,?17,?18,?12,?13)
                 """, numbers, [try record.text()])
         case .turns:
             let tick = try record.integer()
@@ -198,12 +199,36 @@ final class ObserveDatabase: ObserveSink {
                 VALUES(?1,?2,?3,?5,?4,?4,0,0,0,0,0,0,0,0,0,0,0,0,0,0)
                 """, [tick, thread, window, tickStart], [tickKind])
             var numbers = [thread, at, tick]
-            for _ in 0..<9 { numbers.append(try record.integer()) }
+            for _ in 0..<11 { numbers.append(try record.integer()) }
             try insert("""
                 INSERT INTO turns(id,tick_id,thread_id,kind,node,handler,start_ns,end_ns,engine_ns,apply_ns,
                     payload_bytes,command_bytes,coalesced,alloc_bytes,alloc_calls,effect_id)
-                VALUES(?4,?3,?1,?13,?5,?6,?2,?7,?8,?9,?10,?11,?12,0,0,CASE ?13 WHEN 'effect-answer' THEN ?6 ELSE 0 END)
+                VALUES(?4,?3,?1,?15,?5,?6,?2,?7,?8,?9,?10,?11,?12,?13,?14,CASE ?15 WHEN 'effect-answer' THEN ?6 ELSE 0 END)
                 """, numbers, [try record.text()])
+        case .allocTotals:
+            var numbers = [thread, at]
+            for _ in 0..<13 { numbers.append(try record.integer()) }
+            // Idle worker operations can publish several deltas for turn 0.
+            try insert("""
+                INSERT INTO alloc_totals(id,thread_id,turn_id,start_ns,end_ns,allocs,reallocs,frees,
+                    allocated_bytes,released_bytes,class_64,class_1k,class_64k,class_1m,class_large)
+                VALUES(?3,?1,?4,?2,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)
+                ON CONFLICT(thread_id,turn_id) DO UPDATE SET end_ns=excluded.end_ns,
+                    allocs=allocs+excluded.allocs,reallocs=reallocs+excluded.reallocs,frees=frees+excluded.frees,
+                    allocated_bytes=allocated_bytes+excluded.allocated_bytes,
+                    released_bytes=released_bytes+excluded.released_bytes,class_64=class_64+excluded.class_64,
+                    class_1k=class_1k+excluded.class_1k,class_64k=class_64k+excluded.class_64k,
+                    class_1m=class_1m+excluded.class_1m,class_large=class_large+excluded.class_large
+                """, numbers)
+        case .arenaReleased:
+            let id = try record.integer()
+            let job = try record.integer()
+            let bytes = try record.integer()
+            let blocks = try record.integer()
+            try insert("""
+                INSERT INTO arena_released(id,thread_id,ts_ns,job_id,usable_bytes,blocks)
+                VALUES(?1,?2,?3,?4,?5,?6)
+                """, [id, thread, at, job, bytes, blocks])
         case .logs:
             let id = try record.integer()
             let turn = try record.integer()
@@ -266,6 +291,7 @@ final class ObserveDatabase: ObserveSink {
                 try metadata("final_state", final.state.rawValue)
                 try metadata("clean_shutdown", final.state == .complete ? "1" : "0")
             }
+            try metadata("roc_peak_bytes", String(final.rocPeakBytes))
             try insert("UPDATE threads SET exited_ns=?1 WHERE id=?2", [duration, ui])
             for family in ObserveFamily.allCases {
                 if family == .transitions && options.detail == .summary { continue }
@@ -274,8 +300,14 @@ final class ObserveDatabase: ObserveSink {
                 let complete = dropped == 0 && final.state == .complete
                 let reason = complete ? (deferringCompletion ? "Awaiting the exit summary." : "")
                     : dropped > 0 ? "Records were dropped." : final.state.rawValue
+                let rows: Int64
+                switch family {
+                case .threads: rows = Int64(threads.count)
+                case .allocTotals: rows = try scalar("SELECT COUNT(*) FROM alloc_totals")
+                default: rows = measured[index]
+                }
                 try status(family.name, complete && !deferringCompletion ? "complete" : "partial", reason, detail: required(family),
-                           dropped: dropped, rows: family == .threads ? Int64(threads.count) : measured[index])
+                           dropped: dropped, rows: rows)
             }
             // Shared queries cross-join the single writer summary.
             try insert("""

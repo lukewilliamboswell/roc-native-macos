@@ -19,7 +19,7 @@ struct Main {
             fputs("roc-native-macos: \(Settings.InvalidObservation().message)\n", __stderrp)
             exit(1)
         }
-        Settings.start(environment: options.environment, spec: !launch.arguments.isEmpty)
+        Settings.start(environment: options.environment, spec: !launch.arguments.isEmpty, observing: launch.options != nil)
         Observe.start(launch.options)
         let spec = SpecSteps.launch(launch.arguments)
         let app = NSApplication.shared

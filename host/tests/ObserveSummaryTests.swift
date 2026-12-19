@@ -27,6 +27,11 @@ enum ObserveSummaryTests {
             try compare("UPDATE metadata SET value='recorder_failed' WHERE key='final_state';",
                         "roc-native-macos: observatory capture incomplete\n  file          /capture.db\n  status        recorder_failed\n")
         },
+        Case("ObserveSummaryTests.peakHeap") {
+            try compare("INSERT INTO metadata VALUES ('roc_peak_bytes','37792');",
+                        header + "  memory        peak Roc heap 37,792 bytes\n" + table)
+            try compare("INSERT INTO metadata VALUES ('roc_peak_bytes','0');", header + table)
+        },
         Case("ObserveSummaryTests.outputLimit") {
             try compare("UPDATE metadata SET value='output_limit' WHERE key='final_state'; DELETE FROM turns;",
                         prefix + "  status        output_limit\n" + tick + link)

@@ -1,7 +1,7 @@
 import Foundation
 
 enum ObserveFamily: UInt8, CaseIterable, Sendable {
-    case threads, ticks, turns, logs, transitions
+    case threads, ticks, turns, logs, transitions, allocTotals, arenaReleased
 }
 
 enum ObserveWriterState: String, Sendable {
@@ -33,10 +33,11 @@ struct ObserveFinal {
     let peakBytes: Int
     let waits: Int64
     let waitNanoseconds: Int64
+    let rocPeakBytes: Int64
 }
 
 struct ObserveBatch {
-    fileprivate static let headerSize = 13
+    static let headerSize = 13
     fileprivate let storage: UnsafeRawBufferPointer
     let gaps: [ObserveGap]
 
@@ -165,6 +166,7 @@ final class ObserveBuffer {
     enum Append { case appended, wait, dropped, closed }
 
     private let capacity: Int
+    private let quitReserve: Int
     private var active: UnsafeMutableRawPointer
     private var draining: UnsafeMutableRawPointer
     private var used = 0
@@ -182,15 +184,18 @@ final class ObserveBuffer {
     private(set) var committed: Int64 = 0
     private var batches: Int64 = 0
     private var peakBytes = 0
+    private(set) var rocLiveBytes: Int64 = 0
+    private(set) var rocPeakBytes: Int64 = 0
     private(set) var waits: Int64 = 0
     var waitNanoseconds: Int64 = 0
     private(set) var ending: ObserveWriterState?
     private(set) var stoppedSequence: Int64 = 0
     private(set) var sealed = false
 
-    init(capacity: Int) {
-        precondition(capacity >= ObserveBatch.headerSize)
+    init(capacity: Int, quitReserve: Int = 0) {
+        precondition(quitReserve >= 0 && capacity - quitReserve >= ObserveBatch.headerSize)
         self.capacity = capacity
+        self.quitReserve = quitReserve
         active = .allocate(byteCount: capacity, alignment: 8)
         draining = .allocate(byteCount: capacity, alignment: 8)
     }
@@ -202,16 +207,19 @@ final class ObserveBuffer {
 
     var hasBatch: Bool { used != 0 || gaps.contains { $0 != nil } }
 
-    func append(_ family: ObserveFamily, _ payload: UnsafeRawBufferPointer, wait: Bool) -> Append {
+    func append(_ family: ObserveFamily, _ payload: UnsafeRawBufferPointer, wait: Bool, finalTally: Bool = false) -> Append {
         if ending == .recorderFailed {
             dropped[Int(family.rawValue)] += 1
             return .dropped
         }
         guard !sealed, ending != .appCrashed, ending != .outputLimit else { return .closed }
 
-        let fits = payload.count <= min(64 * 1024, capacity) - ObserveBatch.headerSize
+        // Keep room inside the original buffer for the last unscoped
+        // allocation row. It must never wait on I/O before stop starts.
+        let limit = finalTally ? capacity : capacity - quitReserve
+        let fits = payload.count <= min(64 * 1024, limit) - ObserveBatch.headerSize
         let length = fits ? ObserveBatch.headerSize + payload.count : 0
-        if !fits || length > capacity - used {
+        if !fits || length > limit - used {
             if fits, wait, ending == nil { return .wait }
             sequence += 1
             let index = Int(family.rawValue)
@@ -321,11 +329,19 @@ final class ObserveBuffer {
         drainingBytes = 0
     }
 
+    func noteHeap(delta: Int, peakDelta: Int) {
+        // Normal shutdown still accepts worker rows until the writer
+        // seals the last batch. Include peaks from the same interval.
+        guard !sealed, ending == nil || ending == .complete else { return }
+        rocPeakBytes = max(rocPeakBytes, rocLiveBytes + Int64(peakDelta))
+        rocLiveBytes = max(0, rocLiveBytes + Int64(delta))
+    }
+
     func seal() -> ObserveFinal {
         sealed = true
         return ObserveFinal(state: ending!, stoppedSequence: stoppedSequence, dropped: dropped, lost: lost,
                             committed: committed, batches: batches, peakBytes: peakBytes, waits: waits,
-                            waitNanoseconds: waitNanoseconds)
+                            waitNanoseconds: waitNanoseconds, rocPeakBytes: rocPeakBytes)
     }
 
     #if HOST_TEST
@@ -353,9 +369,11 @@ final class ObserveWriter: @unchecked Sendable {
     private var limitReached = false
     private let clock: ObserveQuitClock
 
+    static let quitTallySize = ObserveBatch.headerSize + 15 * MemoryLayout<Int64>.size
+
     // Callbacks run after the writer releases its sink. They cannot
     // call stop or host/AppKit. A fatal limit has a bounded output wait.
-    init(lossless: Bool, capacity: Int = 8 * 1024 * 1024,
+    init(lossless: Bool, capacity: Int = 8 * 1024 * 1024, quitReserve: Int = 0,
          report: ObserveReport? = nil, clock: ObserveQuitClock = ObserveQuitClock(),
          makeSink: @escaping @Sendable () throws -> any ObserveSink,
          reportFailure: @escaping @Sendable (String) -> Void = { _ in },
@@ -363,7 +381,7 @@ final class ObserveWriter: @unchecked Sendable {
         self.lossless = lossless
         self.report = report
         self.clock = clock
-        buffer = ObserveBuffer(capacity: capacity)
+        buffer = ObserveBuffer(capacity: capacity, quitReserve: quitReserve)
         precondition(pthread_mutex_init(mutex, nil) == 0)
         precondition(pthread_cond_init(condition, nil) == 0)
         let thread = Thread { [self] in
@@ -435,7 +453,8 @@ final class ObserveWriter: @unchecked Sendable {
         defer { pthread_mutex_unlock(mutex) }
         var counted = false
         while true {
-            switch buffer.append(family, payload, wait: lossless && mayWait) {
+            switch buffer.append(family, payload, wait: lossless && mayWait,
+                                 finalTally: family == .allocTotals && !mayWait) {
             case .appended:
                 pthread_cond_signal(condition)
                 return true
@@ -458,6 +477,19 @@ final class ObserveWriter: @unchecked Sendable {
                 if waiting == 0, buffer.ending != nil { pthread_cond_broadcast(condition) }
             }
         }
+    }
+
+    // Only turn and job boundaries publish changes to shared heap usage.
+    func noteHeap(delta: Int, peakDelta: Int) {
+        pthread_mutex_lock(mutex)
+        defer { pthread_mutex_unlock(mutex) }
+        buffer.noteHeap(delta: delta, peakDelta: peakDelta)
+    }
+
+    func heapUsage() -> (live: Int64, peak: Int64) {
+        pthread_mutex_lock(mutex)
+        defer { pthread_mutex_unlock(mutex) }
+        return (buffer.rocLiveBytes, buffer.rocPeakBytes)
     }
 
     /// Queue messages in the same critical section that decides their

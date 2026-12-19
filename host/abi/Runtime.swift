@@ -18,6 +18,7 @@ struct WorkerRuntimeHooks {
     let reallocate: @convention(c) (UnsafeMutableRawPointer?, Int, Int) -> UnsafeMutableRawPointer?
     let checkStop: @convention(c) () -> Void
     let observedJob: @convention(c) () -> Int64
+    let flushHandleTraces: @convention(c) () -> Void
     let fault: @convention(c) (Bool, UnsafePointer<UInt8>?, Int) -> Void
 }
 
@@ -37,35 +38,54 @@ nonisolated(unsafe) var workerRuntimeHooks: WorkerRuntimeHooks?
     if livePage === host { livePage = nil }
 }
 
-/// Workers can reject page addresses without reading a main-actor object.
-/// Register the address range for the whole storage lifetime, including
-/// while a callback still retains a retired host.
-private let pageHandleRanges = Mutex<[Int: Int]>([:])
+/// Every page registers its handle storage until the last callback releases
+/// it. Workers must recognize page addresses without touching the table or
+/// taking a lock from roc_dealloc. A node is reused for another range of
+/// the same size. The chain grows only with simultaneous page lifetimes.
+private final class PageRangeSlot: Sendable {
+    let bytes: Int
+    let start = Atomic<Int>(0)
+    let next = AtomicLazyReference<PageRangeSlot>()
+
+    init(bytes: Int) { self.bytes = bytes }
+
+    func claim(_ address: Int, bytes: Int) -> PageRangeSlot {
+        var slot = self
+        while true {
+            if slot.bytes == bytes,
+               slot.start.compareExchange(expected: 0, desired: address, ordering: .acquiringAndReleasing).exchanged {
+                return slot
+            }
+            slot = slot.next.load() ?? slot.next.storeIfNil(PageRangeSlot(bytes: bytes))
+        }
+    }
+}
+
+private let pageHandleRanges = PageRangeSlot(bytes: RocBoxU64.stride * handleCapacity)
 
 final class PageHandleRange {
-    // Keeping the table alive ties deregistration to the allocation lifetime.
+    // Clear the address before Swift can release the backing allocation.
     private let table: HandleTable
-    private let start: Int
+    private let slot: PageRangeSlot
 
     init(_ table: HandleTable) {
         self.table = table
-        start = Int(bitPattern: table.slots)
-        pageHandleRanges.withLock { $0[start] = table.slotBytes }
+        slot = pageHandleRanges.claim(Int(bitPattern: table.slots), bytes: table.slotBytes)
     }
 
-    deinit {
-        pageHandleRanges.withLock { $0[start] = nil }
-    }
+    deinit { slot.start.store(0, ordering: .releasing) }
 }
 
 func isPageHandle(_ ptr: UnsafeMutableRawPointer) -> Bool {
     let address = Int(bitPattern: ptr)
-    return pageHandleRanges.withLock { ranges in
-        ranges.contains { start, bytes in
-            let offset = address &- start
-            return offset >= 0 && offset < bytes
-        }
+    var candidate: PageRangeSlot? = pageHandleRanges
+    while let slot = candidate {
+        let start = slot.start.load(ordering: .acquiring)
+        let offset = address &- start
+        if start != 0 && offset >= 0 && offset < slot.bytes { return true }
+        candidate = slot.next.load()
     }
+    return false
 }
 
 // MARK: - Runtime symbols Roc calls
@@ -80,28 +100,18 @@ public func rocAlloc(_ size: Int, _ alignment: Int) -> UnsafeMutableRawPointer {
     }
     if Settings.poisonAllocations { memset(out!, 0x5A, max(size, 1)) }
     if Settings.countAllocations {
+        let usable = malloc_size(out)
         MainActor.assumeIsolated {
-            pageHeap.allocations += 1
-            pageHeap.bytes += size
+            pageHeap.allocate(size)
+            pageLive.change(by: usable)
         }
     }
     return out!
 }
 
-/// The page instance's heap traffic, counted only while a spec runs
-/// for its allocation metrics: every `roc_alloc`,
-/// `roc_realloc` and `roc_dealloc` of the page's instance, and the bytes
-/// `roc_alloc` and `roc_realloc` were asked for. Main thread only, like
-/// the page's instance; a worker instance's heap is not
-/// counted. Handle releases do not count toward heap traffic.
-struct HeapCounts {
-    var allocations = 0
-    var reallocations = 0
-    var deallocations = 0
-    var bytes = 0
-}
-
-@MainActor var pageHeap = HeapCounts()
+/// Page totals stay cumulative for the spec driver across ticks and reloads.
+@MainActor var pageHeap = AllocTally()
+@MainActor var pageLive = AllocLive()
 
 @_cdecl("roc_dealloc")
 public func rocDealloc(_ ptr: UnsafeMutableRawPointer?, _ alignment: Int) {
@@ -119,7 +129,13 @@ public func rocDealloc(_ ptr: UnsafeMutableRawPointer?, _ alignment: Int) {
         guard routed else { fatal("a handle from an inactive page was released") }
         return
     }
-    if Settings.countAllocations { MainActor.assumeIsolated { pageHeap.deallocations += 1 } }
+    if Settings.countAllocations {
+        let usable = malloc_size(ptr)
+        MainActor.assumeIsolated {
+            pageHeap.deallocate(usable)
+            pageLive.change(by: -usable)
+        }
+    }
     #if HOST_TEST
     let address = UInt(bitPattern: ptr)
     #endif
@@ -134,11 +150,14 @@ public func rocRealloc(_ ptr: UnsafeMutableRawPointer?, _ size: Int, _ alignment
     if let block = workerRuntimeHooks?.reallocate(ptr, size, alignment) { return block }
     // Every allocation is 16-byte aligned by posix_memalign, and realloc
     // keeps malloc's 16-byte alignment, which covers every Roc layout here.
+    let counting = Settings.countAllocations
+    let oldUsable = counting ? (ptr.map { malloc_size($0) } ?? 0) : 0
     guard let next = realloc(ptr, max(size, 1)) else { fatal("out of memory reallocating \(size) bytes") }
-    if Settings.countAllocations {
+    if counting {
+        let usable = malloc_size(next)
         MainActor.assumeIsolated {
-            pageHeap.reallocations += 1
-            pageHeap.bytes += size
+            pageHeap.reallocate(size, replacing: oldUsable)
+            pageLive.change(by: usable - oldUsable)
         }
     }
     return next
@@ -185,6 +204,11 @@ var halted: Bool { haltFlag.load(ordering: .relaxed) }
 func fatal(_ message: String) -> Never {
     let diagnostic = "roc-native-macos: \(message)\n"
     if let recorder = Observe.current {
+        if Thread.isMainThread {
+            MainActor.assumeIsolated { livePage?.pageHandles.flushRouteTraces(mayWait: false) }
+        } else {
+            workerRuntimeHooks?.flushHandleTraces()
+        }
         recorder.stop(crashed: true, diagnostic: diagnostic)
     } else {
         fputs(diagnostic, __stderrp)

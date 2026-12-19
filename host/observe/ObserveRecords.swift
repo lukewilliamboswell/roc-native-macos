@@ -62,6 +62,8 @@ extension ObserveFamily {
         case .turns: "turns"
         case .logs: "logs"
         case .transitions: "transitions"
+        case .allocTotals: "alloc_totals"
+        case .arenaReleased: "arena_released"
         }
     }
 }

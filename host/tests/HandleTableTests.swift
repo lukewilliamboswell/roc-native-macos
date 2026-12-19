@@ -29,6 +29,59 @@ enum HandleTableTests {
     }
 
     static let cases: [Case] = [
+        Case("HandleTableTests.pageRangeLifetime") {
+            let first = HandleTable(capacity: 1)
+            let other = HandleTable()
+            let retained = PageHandleRange(other)
+            defer { withExtendedLifetime(retained) {} }
+            for _ in 0..<100 {
+                try withExtendedLifetime(PageHandleRange(first)) {
+                    try check(isPageHandle(first.slots), "The first byte was outside the page.")
+                    try check(isPageHandle(first.slots + first.slotBytes - 1), "The last byte was outside the page.")
+                    try check(isPageHandle(other.slots), "Registration displaced the older page.")
+                }
+                try check(!isPageHandle(first.slots), "A released page range was still registered.")
+                try check(isPageHandle(other.slots), "Releasing a range retired another page.")
+            }
+        },
+        Case("HandleTableTests.pageRangeReaders") {
+            // Hold the tables alive while their ranges are recycled. Readers
+            // know the addresses only, just like a worker releasing a box.
+            let page = HandleTable()
+            let active = PageHandleRange(page)
+            let end = Int(bitPattern: page.slots) + page.slotBytes - 1
+            let spare = HandleTable()
+            let heap = Int(bitPattern: spare.slots)
+            let missed = Atomic<Bool>(false)
+            let readers = DispatchGroup()
+            let ready = DispatchSemaphore(value: 0)
+            let run = DispatchSemaphore(value: 0)
+            for _ in 0..<3 {
+                readers.enter()
+                Thread {
+                    ready.signal()
+                    run.wait()
+                    for _ in 0..<10_000 {
+                        if !isPageHandle(UnsafeMutableRawPointer(bitPattern: end)!) ||
+                           isPageHandle(UnsafeMutableRawPointer(bitPattern: heap)!) {
+                            missed.store(true, ordering: .relaxed)
+                        }
+                    }
+                    readers.leave()
+                }.start()
+            }
+            for _ in 0..<3 { ready.wait() }
+            for _ in 0..<3 { run.signal() }
+            let next = HandleTable()
+            for _ in 0..<1_000 {
+                try withExtendedLifetime(PageHandleRange(next)) {
+                    try check(isPageHandle(next.slots), "A new page failed to register.")
+                }
+            }
+            readers.wait()
+            withExtendedLifetime((active, spare)) {}
+            try check(!missed.load(ordering: .relaxed), "A worker classified a page or heap address incorrectly.")
+        },
         Case("HandleTableTests.threadedCapture") {
             let temporary = FileManager.default.temporaryDirectory
                 .resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString + ".db").path
@@ -73,6 +126,36 @@ enum HandleTableTests {
             try check(try counts.step() && counts.integer(0) == 3 && counts.integer(1) == 3 &&
                       counts.integer(2) == 9 && counts.integer(3) == 729 && counts.integer(4) == 7,
                       "Capture lost actions, threads or snapshot boundaries.")
+            let routes = try db.prepare("""
+                SELECT count(*), count(DISTINCT turn_id), min(turn_id)
+                  FROM transitions WHERE model='handle_table' AND instance LIKE 'page-%' AND action='route'
+                """)
+            try check(try routes.step() && routes.integer(0) == 40 && routes.integer(1) == 1 &&
+                      routes.integer(2) == turn.id, "Deferred routes lost their page turn.")
+        },
+        Case("HandleTableTests.deferredRoutesKeepSnapshotOrder") {
+            var rows: [(action: String, args: [Int64], mayWait: Bool)] = []
+            let table = HandleTable(capacity: 2) { rows.append(($0, $1, $2)) }
+            let first = try require(table.mint(file, as: .file), "Could not mint the first handle.")
+            let last = try require(table.mint(file, as: .file), "Could not mint the last handle.")
+            let token = RocBoxU64.value(of: first)
+            // Two mints and 197 lookups leave the first route at step 200.
+            for _ in 0..<197 { _ = table.held(token, as: .file) }
+            let before = rows.count
+            try check(table.route(RocBoxU64.allocation(of: last)), "Could not retire the last handle.")
+            try check(table.route(RocBoxU64.allocation(of: first)), "Could not retire the first handle.")
+            try check(rows.count == before, "The allocator called the recorder before returning.")
+
+            table.flushRouteTraces(mayWait: false)
+            let recorded = rows.dropFirst(before)
+            try check(recorded.map(\.action) == ["route", "", "route"], "Routes and their checkpoint were reordered.")
+            try check(recorded.map(\.args) == [[1, 1, 1], [2, 1, 1, 1, 1, 0, 1], [0, 1, 1]],
+                      "The checkpoint should only include the retirement before it.")
+            try check(recorded.allSatisfy { !$0.mayWait }, "The crash flush allowed recorder back-pressure.")
+
+            table.discard()
+            try check(rows.dropFirst(before).map(\.action) == ["route", "", "route", "discard", ""],
+                      "Discard re-recorded an already flushed route.")
         },
         Case("HandleTableTests.mintedTokenResolves") {
             let table = HandleTable()

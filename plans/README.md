@@ -8,13 +8,13 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-192 plans: 33 small, 119 medium, 40 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+191 plans: 33 small, 118 medium, 40 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 | Milestone | Plans | S | M | L |
 |---|---|---|---|---|
 | 1. Ground: toolchain, gate, tests, manual | 0 | 0 | 0 | 0 |
 | 2. Organise the host | 0 | 0 | 0 | 0 |
-| 3. Engine 0.10.0, grants, observatory | 22 | 3 | 18 | 1 |
+| 3. Engine 0.10.0, grants, observatory | 21 | 3 | 17 | 1 |
 | 4. Apps and native UI | 73 | 14 | 46 | 13 |
 | 5. Files, desktop and security | 34 | 8 | 22 | 4 |
 | 6. Workers, network and media | 41 | 6 | 23 | 12 |
@@ -40,7 +40,6 @@ The engine upgrade is the one large change everything after it assumes. Grants a
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
-| 43 | [Record Roc allocations per turn and worker job in a capture](observatory/07-allocation-totals.md) | observatory | M | 2 |
 | 46 | [Ship the observatory query pack and read a capture with macos.roc observe](observatory/05-query-pack-observe-command.md) | observatory | M |  |
 | 47 | [Sample memory, queue depths and thread CPU time during a capture](observatory/09-process-samples.md) | observatory | M |  |
 | 48 | [Record a demo with `macos.roc record`, without ffmpeg or Screen Recording](tooling/16-record-demos-with-the-tool.md) | tooling | M |  |

@@ -3,8 +3,19 @@ import Synchronization
 
 @MainActor
 enum RocListTests {
+    static let releaseCase = "RocListTests.concurrentReleaseFreesExactlyOnce"
+    static let releaseArguments = ["--case", releaseCase]
+
     static let cases: [Case] = [
-        Case("RocListTests.concurrentReleaseFreesExactlyOnce") {
+        Case(releaseCase) {
+            // Only this synthetic workload shares a page allocation across
+            // threads. Run it in a child without main-thread heap counters.
+            if Settings.countAllocations {
+                let child = try ChildRun.run(releaseArguments, timeout: 60)
+                try check(!child.timedOut && child.reason == .exit && child.status == 0,
+                          "Concurrent list release failed (status \(child.status)).\n\(child.errorText)")
+                return
+            }
             // Publish two owners of each allocation before either queue runs.
             // Production Roc instances never share their allocations this way.
             let rounds = 100_000

@@ -2623,6 +2623,18 @@
       "evidence": "swiftlang/swift release/6.2, stdlib/public/Synchronization/CMakeLists.txt builds swiftSynchronization as IS_STDLIB, and CMakeLists.txt sets SWIFT_DARWIN_STDLIB_INSTALL_NAME_DIR to /usr/lib/swift.",
       "symbols": [
         {
+          "name": "_$s15Synchronization19AtomicLazyReferenceV10storeIfNilyxxnF",
+          "evidence": "`Synchronization.AtomicLazyReference.storeIfNil(__owned A) -> A` (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/Synchronization/Atomics/AtomicLazyReference.swift and Synchronization/CMakeLists.txt)"
+        },
+        {
+          "name": "_$s15Synchronization19AtomicLazyReferenceV4loadxSgyF",
+          "evidence": "`Synchronization.AtomicLazyReference.load() -> A?` (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/Synchronization/Atomics/AtomicLazyReference.swift and Synchronization/CMakeLists.txt)"
+        },
+        {
+          "name": "_$s15Synchronization19AtomicLazyReferenceVMn",
+          "evidence": "`nominal type descriptor for Synchronization.AtomicLazyReference` (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/Synchronization/Atomics/AtomicLazyReference.swift and Synchronization/CMakeLists.txt)"
+        },
+        {
           "name": "_$s15Synchronization5MutexVMn",
           "evidence": "`nominal type descriptor for Synchronization.Mutex` (swiftlang/swift, stdlib/public/Synchronization/Mutex/Mutex.swift)"
         },

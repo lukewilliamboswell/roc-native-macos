@@ -264,8 +264,9 @@ a step makes are worth guarding, the way a test guards what it shows.
 
 While a spec runs, the platform counts the page instance's calls of
 `roc_alloc`, `roc_realloc` and `roc_dealloc`, and the bytes the
-allocations and reallocations asked for. A worker job's heap is not
-counted. They are metrics like the engine's, measured from a
+allocations and reallocations asked for. These are the same counts
+reported for page turns in a xref:captures.adoc#capture-allocations[capture],
+which also records worker jobs. Spec metrics are measured from a
 `(mark-metrics)` (or, with none, from the window's mount):
 
 [cols="1,3",options="header"]

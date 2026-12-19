@@ -293,7 +293,8 @@ enum ObserveSchema {
             class_1k INTEGER NOT NULL,
             class_64k INTEGER NOT NULL,
             class_1m INTEGER NOT NULL,
-            class_large INTEGER NOT NULL
+            class_large INTEGER NOT NULL,
+            UNIQUE (thread_id, turn_id)
         );
         CREATE INDEX alloc_totals_by_turn ON alloc_totals (turn_id);
 

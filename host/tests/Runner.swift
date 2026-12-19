@@ -67,14 +67,18 @@ enum Runner {
     #endif
 
     static func main() {
+        let arguments = Array(CommandLine.arguments.dropFirst())
+        #if CORE_TEST
         Settings.start(allowsAlerts: false)
+        #else
+        Settings.start(observing: arguments != RocListTests.releaseArguments, allowsAlerts: false)
+        #endif
         let cases = GeneratedCases.all.sorted { $0.name < $1.name }
         var names = Set<String>()
         for test in cases + selfChecks + childCases where !names.insert(test.name).inserted {
             die("Duplicate host test case \(test.name).")
         }
 
-        let arguments = Array(CommandLine.arguments.dropFirst())
         if arguments.count == 2, !arguments[1].isEmpty, !arguments[1].hasPrefix("--") {
             switch arguments[0] {
             case "--traces":

@@ -118,6 +118,11 @@ enum SettingsTests {
             try check(settings.screen == .live && settings.alerts && settings.scale == .window
                       && settings.pointer == .live && settings.frames == .display, "The host did not use live window defaults.")
         },
+        Case("SettingsTests.observingCountsAllocations") {
+            let settings = Settings(environment: [:], observing: true)
+            try check(settings.countAllocations && !settings.poisonAllocations,
+                      "An ordinary captured launch did not count allocations independently of poisoning.")
+        },
         Case("SettingsTests.specDefaults") {
             let settings = Settings(environment: [:], spec: true)
             try check(settings.countAllocations && !settings.poisonAllocations, "Specs did not count allocations independently of poisoning.")

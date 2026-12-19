@@ -20,6 +20,8 @@ enum ObserveWriterModelTests {
         Case("ObserveWriterModelTests.stopWithProducersWaitingTest") { try interruptWaiters(crashed: false) },
         Case("ObserveWriterModelTests.writerFailsWithProducersWaitingTest") { try writerFailure() },
         Case("ObserveWriterModelTests.noWaitThreadDropsUnderWaitTest") { try fillBuffer(lossless: true) },
+        Case("ObserveWriterModelTests.peakDuringFinalDrain") { try peakDuringFinalDrain() },
+        Case("ObserveWriterModelTests.quitTallyDoesNotWait") { try quitTallyDoesNotWait() },
         Case("ObserveWriterModelTests.pageCrashLogDoesNotWait") { try pageCrashLog() },
         Case("ObserveWriterModelTests.crashBehindWriterTest") { try crashDeadline() },
         Case("ObserveWriterModelTests.threeProducersDrop") { try stress(lossless: false) },
@@ -136,6 +138,10 @@ enum ObserveWriterModelTests {
         try check(writer.waitingProducers == count, "Expected \(count) blocked producers.")
     }
 
+    private static func dropCounts(_ drops: [ObserveFamily: Int64]) -> [Int64] {
+        ObserveFamily.allCases.map { drops[$0, default: 0] }
+    }
+
     private static func fillBuffer(lossless: Bool) throws {
         let sink = Sink(.block)
         let writer = try blockWriter(lossless: lossless, sink: sink)
@@ -149,7 +155,7 @@ enum ObserveWriterModelTests {
         let final = try require(snapshot.final, "Writer omitted final health.")
         try check(snapshot.rows.map(\.sequence) == [1, 2, 3, 4], "Committed records are missing or reordered.")
         try check(final.stoppedSequence == 7 && final.waits == 0, "Drop mode did not account for every arrival.")
-        try check(final.dropped == [0, 0, 1, 2, 0] && snapshot.finishes == 1, "Wrong drop counts or duplicate finish.")
+        try check(final.dropped == dropCounts([.turns: 1, .logs: 2]) && snapshot.finishes == 1, "Wrong drop counts or duplicate finish.")
         let logGap = try require(snapshot.gaps.first { $0.family == .logs }, "Missing log gap.")
         try check(logGap.first == 5 && logGap.last == 7 && logGap.count == 2, "Wrong log gap bounds.")
     }
@@ -247,9 +253,52 @@ enum ObserveWriterModelTests {
                 let final = try require(snapshot.final, "Writer omitted the failure summary.")
                 try check(final.state == .recorderFailed && final.stoppedSequence == 4 && final.committed == 0,
                           "Failure summary has the wrong state, sequence or commit count.")
-                try check(final.dropped == [1, 0, 3, 2, 0], "Failure summary missed lost batches or blocked producers.")
+                try check(final.dropped == dropCounts([.threads: 1, .turns: 3, .logs: 2]), "Failure summary missed lost batches or blocked producers.")
             }
         }
+    }
+
+    private static func peakDuringFinalDrain() throws {
+        let buffer = ObserveBuffer(capacity: 256)
+        let bytes = ObserveRecord([Int64](repeating: 0, count: 15)).bytes
+        try bytes.withUnsafeBytes { payload in
+            try check(buffer.append(.allocTotals, payload, wait: false) == .appended, "Missing first batch.")
+            _ = buffer.swapBatch()
+            buffer.stop(crashed: false)
+            buffer.noteHeap(delta: 0, peakDelta: 4096)
+            try check(buffer.append(.allocTotals, payload, wait: false) == .appended, "Dropped the final worker row.")
+            buffer.didCommit()
+            _ = buffer.swapBatch()
+            buffer.didCommit()
+            let final = buffer.seal()
+            try check(final.rocPeakBytes == 4096 && final.committed == 2, "A committed worker row lost its peak.")
+            buffer.noteHeap(delta: 0, peakDelta: 8192)
+            try check(buffer.rocPeakBytes == 4096 && buffer.append(.allocTotals, payload, wait: false) == .closed,
+                      "A worker changed the sealed capture.")
+        }
+    }
+
+    private static func quitTallyDoesNotWait() throws {
+        let sink = Sink(.block)
+        let reserve = ObserveWriter.quitTallySize
+        let writer = try ObserveWriter(lossless: true, capacity: 42 + reserve, quitReserve: reserve,
+                                      makeSink: { sink })
+        defer { sink.resume.signal(); writer.stop() }
+        try check(writer.record(.threads, [0]), "Did not start a batch.")
+        try check(sink.entered.wait(timeout: .now() + 5) == .success, "Writer has not started.")
+        for i in UInt8(1)...3 {
+            try check(writer.record(.turns, [i]), "Could not fill the ordinary capacity.")
+        }
+        let normal = DispatchGroup()
+        DispatchQueue.global().async(group: normal) { writer.record(.logs, [1]) }
+        try awaitWaiters(1, writer)
+        let tally = ObserveRecord([Int64](repeating: 1, count: 15)).bytes
+        try check(writer.record(.allocTotals, tally, mayWait: false), "A full buffer lost the final allocation row.")
+        sink.resume.signal()
+        try check(normal.wait(timeout: .now() + 5) == .success, "A normal producer did not wake.")
+        try check(writer.stop() == .complete && sink.snapshot.gaps.isEmpty, "Shutdown lost allocation data.")
+        try check(sink.snapshot.rows.first(where: { $0.family == .allocTotals })?.payload == tally,
+                  "Missing or truncated final tally.")
     }
 
     private static func pageCrashLog() throws {

@@ -74,7 +74,8 @@ import src/Repo
 ## - `bench`: every harness under `bench/` (`bench/<name>/run.sh --smoke`),
 ##   built and run at a token size, so it never goes stale, then its specs
 ##   (`bench/<name>/tests/specs/*.scm`): the work a turn does, counted, at two
-##   sizes. Its timings are only reported.
+##   sizes. The rows selection counts must also match across both sizes in
+##   a capture. Its timings are only reported.
 ## - `matrix`: every build an author can ask `roc build` for. Each of
 ##   `Repo.matrix_apps` (the fixture `tests/matrix/arith` and the example
 ##   `workers`) built with every `--opt` (`speed`, `size`, `dev`,
@@ -449,6 +450,9 @@ bench! = |update| {
 			}
 		}
 	}
+	if !update {
+		$problems = $problems.concat(capture_rows_allocations!()?)
+	}
 	Ok($problems)
 }
 
@@ -584,6 +588,7 @@ app_specs! = |kind, update, colour| {
 	if kind == Examples and !update and (only.is_empty() or only.contains("counter")) {
 		$problems = $problems.concat(check_counter_symbols!()?)
 		$problems = $problems.concat(capture_counter!()?)
+		$problems = $problems.concat(capture_counter_allocations!()?)
 		match $cases.find_first(|case| case.example == "counter") {
 			Ok(spec) => {
 				run_start = Monotonic.now!()
@@ -602,6 +607,9 @@ app_specs! = |kind, update, colour| {
 			}
 		}
 	}
+	if kind == Examples and !update and (only.is_empty() or only.contains("workers")) {
+		$problems = $problems.concat(capture_worker_allocations!()?)
+	}
 	if kind == Examples and !update and (only.is_empty() or only.contains("starter")) {
 		root = Env.cwd!()?.display()
 		dir = "${root}/examples/starter"
@@ -617,6 +625,106 @@ app_specs! = |kind, update, colour| {
 		$problems = $problems.concat(builder_variants!(update)?)
 	}
 	Ok($problems)
+}
+
+## Run the same measured Counter spec as the tool. Its first metric follows
+## the first click and uses the mark immediately before it.
+capture_counter_allocations! : () => Try(List(Str), _)
+capture_counter_allocations! = || {
+	capture = allocation_capture!("examples/counter", "counter", "work", Bool.True, [("ROC_POISON", "1")])?
+	metrics = match capture.outcome {
+		Measured([first, ..]) => first.split_on(": allocations ").last() ?? ""
+		_ => return Ok(["Counter work did not print metrics for ${capture.path}."])
+	}
+	expected = metrics.split_on(", ").first() ?? ""
+	if !U64.from_str(expected).is_ok() or expected == "0" {
+		return Ok(["Counter work printed an invalid allocation delta ${Str.inspect(expected)}."])
+	}
+	sql = "SELECT t.alloc_calls,a.allocs, a.class_64+a.class_1k+a.class_64k+a.class_1m+a.class_large=a.allocs+a.reallocs, t.alloc_bytes=a.allocated_bytes FROM turns t JOIN threads h ON t.thread_id=h.id JOIN alloc_totals a ON a.thread_id=h.id AND a.turn_id=t.id WHERE h.role='ui' AND t.kind='event' ORDER BY t.start_ns LIMIT 1; SELECT value FROM metadata WHERE key='poison';"
+	read = allocation_query!(capture.path, sql)?
+	if read != "${expected}|${expected}|1|1\n1\n" {
+		return Ok(["Counter work measured ${expected} allocations in the spec but read ${Str.inspect(read)} from ${capture.path}."])
+	}
+	allocation_pass!(capture.path, "Counter work metrics agree with the capture")?
+	Ok([])
+}
+
+capture_worker_allocations! : () => Try(List(Str), _)
+capture_worker_allocations! = || {
+	capture = allocation_capture!("examples/workers", "workers", "crash", Bool.False, [])?
+	if capture.outcome != Passed {
+		return Ok(["Workers crash spec failed while recording ${capture.path}: ${Str.inspect(capture.outcome)}"])
+	}
+	sql = "SELECT COUNT(*)>0 FROM arena_released r JOIN logs l ON l.turn_id=r.job_id AND l.thread_id=r.thread_id JOIN alloc_totals a ON a.thread_id=r.thread_id AND a.turn_id=r.job_id WHERE l.kind='crashed' AND a.allocs+a.reallocs>0 AND r.blocks>0 AND r.usable_bytes>0; SELECT status FROM measurement_status WHERE family='arena_released';"
+	read = allocation_query!(capture.path, sql)?
+	if read != "1\ncomplete\n" {
+		return Ok(["The crashing job did not record allocation totals and its discarded arena in ${capture.path}: ${Str.inspect(read)}"])
+	}
+	allocation_pass!(capture.path, "Worker crash recorded allocations and its discarded arena")?
+	Ok([])
+}
+
+capture_rows_allocations! : () => Try(List(Str), _)
+capture_rows_allocations! = || {
+	var $results = []
+	for name in ["rows-2000", "rows-200000"] {
+		capture = allocation_capture!("bench/rows", "rows", name, Bool.False, [])?
+		if capture.outcome != Passed {
+			return Ok(["${name} failed while recording ${capture.path}: ${Str.inspect(capture.outcome)}"])
+		}
+		sql = "SELECT alloc_calls FROM turns WHERE kind='event' ORDER BY start_ns DESC LIMIT 1;"
+		read = allocation_query!(capture.path, sql)?
+		result = read.trim()
+		if !U64.from_str(result).is_ok() or result == "0" {
+			return Ok(["${name} selection did not report allocations in ${capture.path}: ${Str.inspect(read)}"])
+		}
+		$results = $results.append((capture.path, result))
+	}
+	match $results {
+		[(small, first), (large, second)] if first == second => {
+			allocation_pass!(small, "Rows selection at 2,000 rows allocated ${first} blocks")?
+			allocation_pass!(large, "Rows selection at 200,000 rows allocated ${second} blocks")?
+			Ok([])
+		}
+		_ => Ok(["Rows selection did not allocate the same number of blocks at both sizes: ${Str.inspect($results)}"])
+	}
+}
+
+allocation_capture! : Str, Str, Str, Bool, List((Str, Str)) => Try({ path : Str, outcome : SpecRun.Outcome }, _)
+allocation_capture! = |app_path, binary, name, metrics, env| {
+	root = Env.cwd!()?.display()
+	dir = "${root}/${app_path}"
+	nonce = Random.seed_u64!()?.to_str()
+	path = "${root}/build/${name}-allocations-${nonce}.db"
+	spec = "tests/specs/${name}.scm"
+	run = SpecRun.run!({ program: "${dir}/${binary}", dir, spec, update: Bool.False, bounds: Judged, metrics, failure_shot: NoFailureShot, args: [], env: env.append(("ROC_HOST_OBSERVE", "summary,lossless,to=${path}")) })?
+	peak = allocation_query!(path, "SELECT value FROM metadata WHERE key='roc_peak_bytes';")?.trim()
+	actual = run.stderr.split_on("\n").keep_if(|line| line.starts_with("  memory        peak Roc heap ")).map(|line| Str.join_with(line.drop_prefix("  memory        peak Roc heap ").drop_suffix(" bytes").split_on(","), ""))
+	if (U64.from_str(peak) ?? 0) == 0 or actual != [peak] {
+		return Err(AllocationQueryFailed("The peak in the exit summary did not match the ${peak} bytes recorded in ${path}."))
+	}
+	Ok({ path, outcome: run.outcome })
+}
+
+allocation_query! : Str, Str => Try(Str, _)
+allocation_query! = |path, sql| {
+	read = Cmd.new("sqlite3").args(["-batch", "-bail", "-readonly", path, sql].map(OsStr.from_str)).run!() ? |error| AllocationQueryFailed(Str.inspect(error))
+	if read.status != Exited(0) {
+		return Err(AllocationQueryFailed("Could not query allocator measurements in ${path}: ${Str.from_utf8_lossy(read.stderr_bytes)}"))
+	}
+	Ok(Str.from_utf8_lossy(read.stdout_bytes))
+}
+
+allocation_pass! : Str, Str => Try({}, _)
+allocation_pass! = |path, message| {
+	for suffix in ["-shm", "-wal", ""] {
+		file = Path.utf8("${path}${suffix}")
+		if Path.exists!(file)? {
+			Path.delete!(file)?
+		}
+	}
+	note!("PASS ${message}")
+	Ok({})
 }
 
 ## Record the actual increment spec and read it with an external SQLite

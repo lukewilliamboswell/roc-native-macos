@@ -327,6 +327,9 @@ owns the state records it before publishing the effect. If a lock
 guards the state, record while holding it. Crossing a thread boundary
 has a posted action on the sender and a delivered action on the receiver,
 with any intervening actions ordered by the capture sequence.
+The allocator retires handle slots in a preallocated queue. The instance
+records those retirements in queue order before its next traced handle
+operation and before the turn or job ends.
 
 [mermaid]
 ....
@@ -467,9 +470,12 @@ flowchart LR
   xref:conventions.adoc#the-models[handle table model] checks the lifetime
   of a slot across release and the end of the turn.
 . *Synchronous callers share protected state.* The temporary-file registry
-  and the registry of page handle addresses use `Synchronization.Mutex`.
-  The halt flag and cancellation flags use
-  `Synchronization.Atomic`. Workers release locks before entering Roc.
+  uses `Synchronization.Mutex`. The registry of page handle addresses is
+  a chain of reusable slots with atomic links and addresses. A slot stays
+  registered for the lifetime of the page's handle storage, so a worker
+  can reject a page address during `roc_dealloc` using atomic reads.
+  The halt and cancellation flags also use `Synchronization.Atomic`.
+  Workers release locks before entering Roc.
   The real-time render callback must never spin or wait.
 . *Main-actor cleanup is explicit.* On the macOS 15.0 floor, `deinit` is
   nonisolated. Quit, reload and view removal call synchronous teardown

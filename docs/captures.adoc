@@ -36,6 +36,8 @@ capture path are also stored.
 | `stopped_seq` | Last sequence assigned before stopping, initially zero
 | `clean_shutdown` | `1` for a normal completed stop and `0` otherwise
 | `final_state` | Ending listed below
+| `roc_peak_bytes` | Peak observed Roc heap in usable bytes, written when the recorder closes
+| `poison` | Present with value `1` when `ROC_POISON` filled new blocks
 |===
 
 `recording`:: The writer has started. This value can survive a forced
@@ -67,6 +69,7 @@ driver. See xref:observatory.adoc#read-the-summary[Read the summary].
 | `status` | `metadata.final_state` and each positive dropped count in `measurement_status`
 | `summary lost` | At least one lost `ticks` or `turns` record
 | `pressure` | For `wait` mode, the positive `recorder_health.waits` count and total `wait_ns`
+| `memory` | Peak observed Roc heap in bytes, from `metadata.roc_peak_bytes` when positive
 | `tick` and `turn` | Count and durations (`end_ns - start_ns`) from each nonempty table
 | `slowest turn` | Duration, kind, node and handler from `turns`. The lowest id wins a tie.
 |===
@@ -116,8 +119,10 @@ mount and `deliver` for a delivery and the turns it drains.
 | `paint_ns` | Zero. AppKit paints later.
 | `effects_started`, `effects_completed` | Counts of service requests started and final replies delivered
 | `turns`, `command_bytes` | Turn count and total size of returned command streams in bytes
-| `alloc_bytes`, `live_bytes`, `peak_live_bytes` | Reserved byte counts, currently zero
-| `alloc_calls`, `free_calls`, `rasters_queued` | Reserved counts, currently zero
+| `alloc_bytes` | Bytes the tick's page turns requested through `roc_alloc` and `roc_realloc`
+| `alloc_calls`, `free_calls` | Counts of `roc_alloc` and `roc_dealloc` calls in the tick's page turns
+| `live_bytes`, `peak_live_bytes` | Shared Roc heap usage at tick end and the peak observed up to that point
+| `rasters_queued` | Reserved count, currently zero
 | `arrange_ns` | Reserved time, currently zero
 |===
 
@@ -137,7 +142,43 @@ engine work or `private` for the startup acknowledgement.
 `engine_ns` and `apply_ns` give the engine and command phases.
 `payload_bytes` and `command_bytes` count input and output bytes.
 `coalesced` is `1` when layout is deferred to a later turn in this tick,
-otherwise `0`. `alloc_bytes` and `alloc_calls` are reserved and zero.
+otherwise `0`. `alloc_bytes` counts requested bytes for this turn's
+allocations and reallocations. `alloc_calls` counts its `roc_alloc` calls.
+
+[#capture-allocations]
+== Allocation totals
+
+`alloc_totals` records one row per `thread_id` and `turn_id` at every
+detail level. For the UI thread, `turn_id` joins to `turns.id`. On a
+worker thread, it is the worker job's capture ID. A zero `turn_id`
+collects calls outside turns and jobs, such as page teardown and
+release of prepared worker state. The writer reserves room in each
+buffer for the last UI allocation row. Even in `wait` mode, submitting
+this row cannot delay the start of the shutdown deadline.
+
+`allocs`, `reallocs` and `frees` count allocator calls.
+`allocated_bytes` counts the bytes Roc requested through both
+`roc_alloc` and `roc_realloc`. The five columns `class_64`,
+`class_1k`, `class_64k`, `class_1m` and `class_large` count those
+requests in the ranges 0 through 64 B, 65 B through 1 KiB, above 1 KiB
+through 64 KiB, above 64 KiB through 1 MiB, and above 1 MiB.
+A zero-size request gets a block of at least one byte.
+
+`released_bytes` and the live Roc heap use usable payload sizes. The
+page uses the allocator's reported usable size. A worker uses the
+payload size it granted, excluding its bookkeeping header. A reallocation
+releases the previous block and requests the new size. On a worker both
+payloads are live during the copy. The main thread publishes its live
+usage and local high water mark at turn boundaries. Workers publish both
+when a job ends, prepared state is released, or an arena is discarded.
+The shared peak combines each published local high water mark with the
+last reported live usage of the other instances. It estimates peak
+simultaneous usage from these boundaries.
+
+`arena_released` records a worker discarding its arena with the
+`job_id` (zero outside a job), `usable_bytes` and `blocks` it still
+held, and timestamp `ts_ns`. Its bytes come out of the shared live
+heap. The arena discard generates no individual allocator calls.
 
 [#capture-logs]
 == Logs
@@ -206,8 +247,8 @@ and null.
 == Other families
 
 The schema reserves `syncs`, `sync_work`, `findings`, `effects`, `spans`,
-`input`, `samples`, `thread_samples`, `commands`, `alloc_totals`,
-`allocations`, `worker_jobs`, `arena_released`, `spec_steps`,
+`input`, `samples`, `thread_samples`, `commands`, `allocations`,
+`worker_jobs`, `spec_steps`,
 `spec_step_work` and `spec_step_spans`. Their status is `not_recorded`.
 The shared tables `messages`, `preempt_ticker`, `worker_slices`,
 `worker_budget` and `native_calls` are `unavailable` on macOS.

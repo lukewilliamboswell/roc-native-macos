@@ -269,6 +269,7 @@ final class Host: NSObject, NSTextFieldDelegate {
             let observedEnd = tick?.session.now()
             let engineDone = Bench.now()
             bench?.engine(engineDone - start)
+            pageHandles.flushRouteTraces()
             applyBatch(batch, layout: layout)
             if let tick, let turn, let observedEnd {
                 tick.finishTurn(turn, engineDone: observedEnd, event: event, handles: handles, bytes: batch.count, layout: layout)

@@ -219,10 +219,10 @@ extension Host {
             emit("@\(line.k) obs")
             emit("|work \(String(decoding: hex, as: UTF8.self))")
             // The page heap's counts so far (Runtime.swift).
-            emit("|heap allocations \(pageHeap.allocations)")
-            emit("|heap reallocations \(pageHeap.reallocations)")
-            emit("|heap deallocations \(pageHeap.deallocations)")
-            emit("|heap allocated_bytes \(pageHeap.bytes)")
+            emit("|heap allocations \(pageHeap.allocs)")
+            emit("|heap reallocations \(pageHeap.reallocs)")
+            emit("|heap deallocations \(pageHeap.frees)")
+            emit("|heap allocated_bytes \(pageHeap.allocatedBytes)")
         case "effects":
             emit("@\(line.k) obs")
             for effect in held.issued {
