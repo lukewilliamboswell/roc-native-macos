@@ -217,18 +217,39 @@ swatch = |(name, color)|
 		Ui.box({ fill: color, radius: 6, padding: Zero, width: Fixed(26), height: Fixed(26) }, Ui.spacer()),
 	)
 
+## The shortcut count also changes the look of the enclosing native views.
 shortcuts : () -> Elem(Engine.StoreRoot(_))
-shortcuts = ||
+shortcuts = || {
+	presses = cells.presses.signal()
 	section(
 		"SHORTCUTS",
-		Ui.vstack(
-			{ spacing: 8, align: Center, width: Fill },
+		Ui.vstack_s(
+			presses.map(|n| { spacing: if (n == 0) 8 else 20, align: Center, width: Fill }),
 			[
-				Ui.text("${cells.presses.signal()}", { size: Fixed(48), weight: Light, design: MonospacedDigits }),
-				Ui.hstack({ spacing: 6 }, [Ui.image("command", { color: SecondaryLabel }), Ui.text("Command-N counts a press, Command-K resets it.", theme.caption)]),
+				Ui.text("${presses}", { size: Fixed(48), weight: Light, design: MonospacedDigits }),
+				Ui.hstack_s(
+					presses.map(|n| { spacing: if (n == 0) 6 else 18 }),
+					[
+						Ui.image_s("command", presses.map(|n| { color: if (n == 0) SecondaryLabel else Accent })),
+						Ui.text("Command-N counts a press, Command-K resets it.", theme.caption),
+					],
+				),
+				Ui.list(
+					{ opening_height: 80, height: Fixed(80) },
+					Engine.each(
+						Engine.const(["Count a press", "Reset the count"]),
+						|label| label,
+						|row|
+							Ui.row(
+								{ on_select: Engine.handle_by(row.item(), |label, _| if (label == "Count a press") [cells.presses.update(|n| n + 1)] else [cells.presses.set(0)]) },
+								[Ui.text(row.item(), {})],
+							),
+					),
+				),
 			],
 		),
 	)
+}
 
 summary : Str -> Str
 summary = |notes| {

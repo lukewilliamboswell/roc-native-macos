@@ -13,6 +13,8 @@ import cli.Stdout
 import src/Build
 import src/Facade
 import src/HostSources
+import src/Icon
+import src/Meta
 import src/Repo
 import src/LinkInputs
 import src/Tar
@@ -54,9 +56,9 @@ import src/Tar
 ## into `build/run-shims`): one the catalog does not own, or owns without
 ## listing it in `run_shim`, fails the build too.
 ##
-## An example or fixture app: `roc build`, then `<name>.app` beside the binary, with its
-## `assets/` under `Contents/Resources/assets` and an `assets/icon.icns` as
-## its icon. The package compiler is `$ROC`, by default the `roc` on PATH.
+## An example or fixture app: `roc build`, then the display-named bundle beside
+## the binary, with its `assets/` under `Contents/Resources/assets` and its
+## PNG or ICNS app icon. The package compiler is `$ROC`, by default `roc` on PATH.
 main! : List(OsStr) => Try({}, _)
 main! = |raw_args| {
 	options = match Build.options(raw_args.map(OsStr.display)) {
@@ -519,7 +521,7 @@ engine! = |check| {
 build_apps! : Str, Str, List(Str) => Try({}, Str)
 build_apps! = |roc, parent, names| {
 	for name in names {
-		build_app!(roc, "${parent}/${name}", Repo.app_binary(name))?
+		build_app!(roc, "${parent}/${name}", name, parent == "examples")?
 	}
 	Ok({})
 }
@@ -529,29 +531,84 @@ example_entry : Str
 example_entry = "src/main.roc"
 
 ## One app's executable and bundle.
-build_app! : Str, Str, Str => Try({}, Str)
-build_app! = |roc, dir, name| {
+build_app! : Str, Str, Str, Bool => Try({}, Str)
+build_app! = |roc, dir, project, is_example| {
+	name = Repo.app_binary(project)
+	path = "${dir}/${Meta.file}"
+	fields = if is_example and (Path.exists!(Path.utf8(path)) ? |problem| "could not inspect ${path}: ${Str.inspect(problem)}") {
+		Repo.example_metadata(read!(path)?) ? |problem| "${path} has ${problem}"
+	} else if is_example and !Repo.scaffold_examples.contains(project) and !Repo.examples_below_bar.contains(project) {
+		return Err("${path} is required for an example")
+	} else {
+		{ ..Meta.none, id: "dev.roc.native.${name}" }
+	}
+	meta = Meta.resolve(fields, name)
+	bundle_dir = "${dir}/${Meta.bundle_name(meta.name)}.app"
+	assets = "${dir}/assets"
+	has_assets = Path.exists!(Path.utf8(assets)) ? |error| "could not inspect ${assets}: ${Str.inspect(error)}"
+	if has_assets and !(Path.is_dir!(Path.utf8(assets)) ? |error| "could not inspect ${assets}: ${Str.inspect(error)}") {
+		return Err("${assets} must be a directory")
+	}
+	icon = app_icon!(assets)?
+	replaceable_bundle!(bundle_dir, name)?
 	main = example_entry
 	note!("building ${dir}")
 	# TODO(slow-lambda-sets): restore the default `--opt=speed`; see
 	# `App.build_opt` in cli/App.roc. Built as `macos.roc build` builds apps.
 	step!(Cmd.new(OsStr.from_str(roc)).args(["build", main, "--opt=size", "--output=${name}"].map(OsStr.from_str)).cwd(Path.utf8(dir)), "${roc} build ${dir}/${main}")?
-	bundle_dir = "${dir}/${name}.app"
-	if Path.exists!(Path.utf8(bundle_dir)) ?? Bool.False {
-		Path.delete_all!(Path.utf8(bundle_dir)) ? |error| "could not replace ${bundle_dir}: ${Str.inspect(error)}"
-	}
+	fresh!(bundle_dir)?
+	resources = "${bundle_dir}/Contents/Resources"
 	Path.create_all!(Path.utf8("${bundle_dir}/Contents/MacOS")) ? |error| "could not create ${bundle_dir}: ${Str.inspect(error)}"
+	Path.create_all!(Path.utf8(resources)) ? |error| "could not create ${resources}: ${Str.inspect(error)}"
+	write!("${bundle_dir}/Contents/Info.plist", Build.info_plist(meta, name, !icon.is_empty()))?
 	Path.copy!(Path.utf8("${dir}/${name}"), Path.utf8("${bundle_dir}/Contents/MacOS/${name}")) ? |error| "could not copy ${name} into ${bundle_dir}: ${Str.inspect(error)}"
-	assets = "${dir}/assets"
-	icon = (Path.is_dir!(Path.utf8(assets)) ?? Bool.False) and (Path.exists!(Path.utf8("${assets}/icon.icns")) ?? Bool.False)
-	if Path.is_dir!(Path.utf8(assets)) ?? Bool.False {
-		Path.create_all!(Path.utf8("${bundle_dir}/Contents/Resources")) ? |error| "could not create ${bundle_dir}/Contents/Resources: ${Str.inspect(error)}"
-		Path.copy_dir!(Path.utf8(assets), Path.utf8("${bundle_dir}/Contents/Resources/assets")) ? |error| "could not copy ${assets}: ${Str.inspect(error)}"
-		if icon {
-			Path.copy!(Path.utf8("${assets}/icon.icns"), Path.utf8("${bundle_dir}/Contents/Resources/AppIcon.icns")) ? |error| "could not copy the icon: ${Str.inspect(error)}"
+	if has_assets {
+		Path.copy_dir!(Path.utf8(assets), Path.utf8("${resources}/assets")) ? |error| "could not copy ${assets}: ${Str.inspect(error)}"
+	}
+	if !icon.is_empty() {
+		path_to_icon = "${resources}/${Icon.bundled}"
+		Path.write_bytes!(Path.utf8(path_to_icon), icon) ? |error| "could not write ${path_to_icon}: ${Str.inspect(error)}"
+	}
+	Ok({})
+}
+
+## A metadata-derived bundle name may coincide with an unrelated path.
+replaceable_bundle! : Str, Str => Try({}, Str)
+replaceable_bundle! = |dir, name| {
+	checked = Cmd.new("test").args(["-L", OsStr.from_str(dir)]).run!() ? |error| "could not inspect ${dir}: ${Str.inspect(error)}"
+	match checked.status {
+		Exited(0) => return Err("refusing to replace the symbolic link ${dir}")
+		Exited(1) => {}
+		_ => return Err("could not inspect ${dir}: ${Str.inspect(checked.status)}")
+	}
+	if Path.exists!(Path.utf8(dir)) ? |error| "could not inspect ${dir}: ${Str.inspect(error)}" {
+		plist = read!("${dir}/Contents/Info.plist") ?? ""
+		if !plist.contains(Build.executable_plist_key(name)) {
+			return Err("refusing to replace ${dir} without a bundle plist for ${name}")
 		}
 	}
-	write!("${bundle_dir}/Contents/Info.plist", Build.info_plist(name, icon))
+	Ok({})
+}
+
+## Read an existing icon or wrap a PNG with the same rules as macos.roc.
+app_icon! : Str => Try(List(U8), Str)
+app_icon! = |assets| {
+	png = "${assets}/${Icon.png}"
+	icns = "${assets}/${Icon.icns}"
+	has_png = Path.exists!(Path.utf8(png)) ? |error| "could not inspect ${png}: ${Str.inspect(error)}"
+	has_icns = Path.exists!(Path.utf8(icns)) ? |error| "could not inspect ${icns}: ${Str.inspect(error)}"
+	match (has_png, has_icns) {
+		(Bool.True, Bool.True) => Err("keep just one of ${png} and ${icns}")
+		(Bool.True, _) => {
+			bytes = Path.read_bytes!(Path.utf8(png)) ? |error| "could not read ${png}: ${Str.inspect(error)}"
+			Icon.from_png(bytes).map_err(|error| "${png} cannot be used as an app icon: ${Str.inspect(error)}")
+		}
+		(_, Bool.True) => {
+			bytes = Path.read_bytes!(Path.utf8(icns)) ? |error| "could not read ${icns}: ${Str.inspect(error)}"
+			if (Icon.is_icns(bytes)) Ok(bytes) else Err("${icns} is not an ICNS file")
+		}
+		_ => Ok([])
+	}
 }
 
 ## A directory's entry names, sorted.

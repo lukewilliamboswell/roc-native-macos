@@ -1,3 +1,9 @@
+import Build
+import Facade
+import Icon
+import Meta
+import Spec
+
 ## The pure decisions of the check script: which files are formatted, how
 ## stages are chosen, how package pins agree and how results print.
 Repo := [].{
@@ -523,6 +529,299 @@ Repo := [].{
 	fixture_apps : Str
 	fixture_apps = "tests/apps"
 
+	## A single-module example has no decision worth extracting to a logic package.
+	single_module_examples : List(Str)
+	single_module_examples = ["counter"]
+
+	## Scaffolds get metadata from init and from the release archive.
+	scaffold_examples : List(Str)
+	scaffold_examples = ["counter", "starter"]
+
+	## Existing apps awaiting their polish. Remove an entry when it meets the bar.
+	examples_below_bar : List(Str)
+	examples_below_bar = ["contacts", "counter", "file-inspector", "http-fetch", "starter", "stopwatch", "todos", "workers"]
+
+	## One public feature whose use belongs in a checkout-only fixture.
+	FixtureOnly : { name : Str, fixture : Str, reason : Str }
+
+	## Features whose current use is an isolated control or service check.
+	fixture_only : List(FixtureOnly)
+	fixture_only = [
+		{ name: "Audio.band_centres_hz", fixture: "audio", reason: "The equalizer fixture labels its gain controls with the equalizer’s centre frequencies." },
+		{ name: "Audio.band_edges_hz", fixture: "audio", reason: "The signal analysis fixture labels the loudest band with its frequency bounds." },
+		{ name: "Ui.asset_image_s", fixture: "assets", reason: "The asset fixture varies image layout while changing formats." },
+		{ name: "Ui.hover", fixture: "builders", reason: "The swatches isolate pointer entry and exit from app actions." },
+		{ name: "Ui.hstack_s", fixture: "builders", reason: "The shortcut counter varies horizontal spacing as its count changes." },
+		{ name: "Ui.image_s", fixture: "builders", reason: "The shortcut counter varies its symbol color as its count changes." },
+		{ name: "Ui.list", fixture: "builders", reason: "The control fixture displays a list of fixed rows from an in-memory collection." },
+		{ name: "Ui.vstack_s", fixture: "builders", reason: "The shortcut counter varies vertical spacing as its count changes." },
+		{ name: "Worker.gather", fixture: "workers", reason: "The resource fixture checks the order of results from multiple jobs." },
+		{ name: "Worker.resource", fixture: "workers", reason: "The resource fixture checks that changes to input start a new job." },
+		{ name: "Worker.resource_when", fixture: "workers", reason: "The resource fixture checks that empty input clears a job’s answer." },
+		{ name: "Worker.status", fixture: "workers", reason: "The resource fixture checks the statuses of a completed and a skipped job." },
+	]
+
+	## Modules whose public builders and services need example or fixture coverage.
+	coverage_modules : List(Str)
+	coverage_modules = ["Ui", "Audio", "Files", "Worker"]
+
+	## A directory's relevant files, keyed by path relative to the app.
+	ExampleFiles : { name : Str, files : Dict(Str, List(U8)) }
+
+	## A short front-door README starts with a title and a paragraph of prose.
+	readme_intro : Str -> Str
+	readme_intro = |text| {
+		lines = skip_blank_lines(text.split_on("\n"))
+		intro = match lines {
+			[title, .. as rest] if atx_title(title) => skip_blank_lines(rest)
+			[title, underline, .. as rest] if setext_title(title, underline) => skip_blank_lines(rest)
+			_ => lines
+		}
+		end = intro.find_first_index(|line| line.trim().is_empty()) ?? intro.len()
+		block = intro.take_first(end)
+		if markdown_block_start(block) {
+			return ""
+		}
+		paragraph = Str.join_with(block.map(Str.trim), " ")
+		if (standalone_readme_link(paragraph)) "" else paragraph
+	}
+
+	## The validation used by macos.roc, with the fields an example supplies.
+	example_metadata : Str -> Try(Meta.Fields, Str)
+	example_metadata = |text| {
+		fields = Meta.from_json(text) ? |problem| match problem {
+			MetaMalformed({ line, expected }) => "line ${line.to_str()} needs ${expected}"
+			MetaNotText({ field, line }) => "${field} on line ${line.to_str()} must be a string"
+			MetaUnknownField(field) => "unknown field ${field}"
+			MetaDuplicate(field) => "field ${field} appears twice"
+		}
+		Meta.check(fields, File) ? |BadField({ field, value, .. })| "invalid ${field} ${Str.inspect(value)}"
+		missing = [
+			("name", fields.name),
+			("id", fields.id),
+			("version", fields.version),
+			("category", fields.category),
+			("copyright", fields.copyright),
+		].keep_if(|(_, value)| value.trim().is_empty()).map(|(field, _)| field)
+		if (missing.is_empty()) Ok(fields) else Err("missing required fields ${Str.join_with(missing, ", ")}")
+	}
+
+	## Files the layout and coverage checks need from an app directory.
+	example_file : Str -> Bool
+	example_file = |path|
+		path == "README.md" or path == Meta.file or path == "assets/icon.png"
+			or path == "tests/star/correctness.roc" or Repo.source_file(path)
+			or match path.split_on("/") {
+				["tests", "specs", file] => file.ends_with(".scm")
+				_ => Bool.False
+			}
+
+	## An app's own modules, where its definitions and platform uses belong.
+	source_file : Str -> Bool
+	source_file = |path|
+		match path.split_on("/") {
+			[folder, file] => (folder == "src" or folder == "logic") and file.ends_with(".roc")
+			_ => Bool.False
+		}
+
+	## Report one sentence for each missing or invalid part of an example.
+	example_problems : ExampleFiles -> List(Str)
+	example_problems = |{ name, files }| {
+		dir = "examples/${name}"
+		var $problems = []
+		readme = files.get("README.md").map_ok(|bytes| Str.from_utf8(bytes) ?? "") ?? ""
+		if files.get("README.md").is_err() {
+			$problems = $problems.append("Add ${dir}/README.md.")
+		} else {
+			readme_lines = readme.split_on("\n").map_with_index(|line, index| (line, index + 1))
+			(_, line_count) = readme_lines.keep_if(|(line, _)| !line.trim().is_empty()).last() ?? ("", 0)
+			if line_count > 40 {
+				$problems = $problems.append("Shorten ${dir}/README.md to at most 40 lines.")
+			}
+			if Repo.readme_intro(readme).is_empty() {
+				$problems = $problems.append("Start ${dir}/README.md with a paragraph about the app.")
+			}
+			if !(readme.contains("](https://lukewilliamboswell.github.io/roc-native-macos/") or readme.contains("](../../docs/")) {
+				$problems = $problems.append("Link to the manual from ${dir}/README.md.")
+			}
+		}
+		match files.get(Meta.file) {
+			Ok(bytes) => {
+				text = Str.from_utf8(bytes) ?? ""
+				match Repo.example_metadata(text) {
+					Err(problem) => {
+						$problems = $problems.append("Fix ${dir}/${Meta.file}, which has ${problem}.")
+					}
+					Ok(_) => {}
+				}
+			}
+			Err(_) if !Repo.scaffold_examples.contains(name) => {
+				$problems = $problems.append("Add ${dir}/${Meta.file}.")
+			}
+			Err(_) => {}
+		}
+		match files.get("assets/icon.png") {
+			Ok(bytes) if png_icon(bytes) => {}
+			Ok(_) => {
+				$problems = $problems.append("Use a 1024 by 1024 PNG for ${dir}/assets/icon.png.")
+			}
+			Err(_) => {
+				$problems = $problems.append("Add ${dir}/assets/icon.png.")
+			}
+		}
+		if !Repo.single_module_examples.contains(name) {
+			for path in ["logic/main.roc", "tests/star/correctness.roc"] {
+				if files.get(path).is_err() {
+					$problems = $problems.append("Add ${dir}/${path}.")
+				}
+			}
+		}
+		var $demo = Bool.False
+		var $tests = Bool.False
+		var $portable = Bool.False
+		for (path, bytes) in files.to_list() {
+			text = Str.from_utf8(bytes) ?? ""
+			if path.starts_with("tests/specs/") and path.ends_with(".scm") {
+				match Spec.parse(text) {
+					Ok(spec) if path == "tests/specs/demo.scm" and spec.demo => {
+						$demo = Bool.True
+					}
+					Ok(spec) if !spec.demo and path != "tests/specs/demo.scm" => {
+						$tests = Bool.True
+						if !spec.setup.live and !spec.steps.any(
+							|step| match step.op {
+								Renderer("metal") | RequireMetal | RequireAvTiming => Bool.True
+								_ => Bool.False
+							},
+						) {
+							$portable = Bool.True
+						}
+					}
+					_ => {}
+				}
+			} else if Repo.source_file(path) and !documented_first_definition(text) {
+				$problems = $problems.append("Document the first definition in ${dir}/${path} with a ## comment.")
+			}
+		}
+		if !$demo {
+			$problems = $problems.append("Add a (demo …) spec in ${dir}/tests/specs/demo.scm.")
+		}
+		if !$tests {
+			$problems = $problems.append("Add a (test …) spec under ${dir}/tests/specs/.")
+		} else if !$portable {
+			$problems = $problems.append("Add a portable test spec under ${dir}/tests/specs/.")
+		}
+		$problems
+	}
+
+	## Only incomplete examples named in the temporary list bypass the layout problems.
+	example_gate_problems : Str, List(Str), List(Str) -> List(Str)
+	example_gate_problems = |name, problems, below_bar|
+		if below_bar.contains(name) {
+			if (problems.is_empty()) ["Remove ${name} from Repo.examples_below_bar because it meets the example bar."] else []
+		} else {
+			problems
+		}
+
+	## A source file's text and the app directory that owns it.
+	CoverageSource : { owner : Str, text : Str }
+
+	## Platform modules by name, and the example and fixture modules that use them.
+	CoverageInput : { modules : List(CoverageSource), examples : List(CoverageSource), fixtures : List(CoverageSource), fixture_only : List(FixtureOnly) }
+
+	## Scan each source once and pair the results with the platform and reviewed list.
+	coverage : CoverageInput -> { problems : List(Str), uses : Dict(Str, List(Str)) }
+	coverage = |input| {
+		exposed = input.modules.fold(
+			Set.empty(),
+			|all, { owner: name, text }| {
+				lines = text.split_on("\n")
+				start = lines.find_first_index(|line| line == "${name} := [].{") ?? lines.len()
+				members = lines.drop_first(start + 1)
+				end = members.find_first_index(|line| line == "}") ?? members.len()
+				block = members.take_first(end)
+				block.fold(
+					all,
+					|features, line| match Facade.member(line) {
+						Ok(Value(value)) => features.insert("${name}.${value}")
+						_ => features
+					},
+				)
+			},
+		)
+		example_uses = uses_by_app(input.examples, exposed)
+		fixture_uses = uses_by_app(input.fixtures, exposed)
+		used = example_uses.to_list().fold(Set.empty(), |all, (_, uses)| uses.to_list().fold(all, |acc, feature| acc.insert(feature)))
+		var $reviewed = Set.empty()
+		var $problems = []
+		for entry in input.fixture_only {
+			if $reviewed.contains(entry.name) {
+				$problems = $problems.append("Remove the duplicate fixture-only entry for ${entry.name}.")
+			}
+			$reviewed = $reviewed.insert(entry.name)
+			if !exposed.contains(entry.name) or used.contains(entry.name) {
+				$problems = $problems.append("Remove the stale fixture-only entry for ${entry.name}.")
+			}
+			if !(fixture_uses.get(entry.fixture) ?? Set.empty()).contains(entry.name) {
+				$problems = $problems.append("Use ${entry.name} in tests/apps/${entry.fixture}/src or correct its fixture-only entry.")
+			}
+			if entry.reason.trim().is_empty() {
+				$problems = $problems.append("Give a reason for the fixture-only entry for ${entry.name}.")
+			}
+		}
+		for feature in exposed.to_list().sort_with(Build.compare) {
+			if !used.contains(feature) and !$reviewed.contains(feature) {
+				$problems = $problems.append("Use ${feature} in an example or add a reviewed fixture-only entry.")
+			}
+		}
+		{ problems: $problems, uses: example_uses.to_list().fold(Dict.empty(), |all, (owner, uses)| all.insert(owner, uses.to_list().sort_with(Build.compare))) }
+	}
+
+	## Report uncovered public names and invalid fixture-only entries.
+	coverage_problems : CoverageInput -> List(Str)
+	coverage_problems = |input| Repo.coverage(input).problems
+
+	## Refresh the Uses column while keeping the table's author-written cells.
+	example_table : Str, List(Str), Dict(Str, List(Str)) -> Try(Str, Str)
+	example_table = |manual, names, uses| {
+		block = marked_table(manual, "example-uses")?
+		var $rows = []
+		var $seen = Set.empty()
+		for line in block.table.split_on("\n") {
+			if line.starts_with("| `examples/") {
+				match line.split_on(" | ") {
+					[first, purpose, keys, walkthrough, _] => {
+						name = first.drop_prefix("| `examples/").drop_suffix("`")
+						if !names.contains(name) or $seen.contains(name) {
+							return Err("Fix the duplicate or unrecognised row for ${name} in docs/examples.adoc.")
+						}
+						$seen = $seen.insert(name)
+						features = uses.get(name) ?? []
+						cell = if (features.is_empty()) "—" else Str.join_with(features.map(|feature| "`${feature}`"), ", ")
+						$rows = $rows.append(Str.join_with([first, purpose, keys, walkthrough, cell], " | "))
+					}
+					_ => return Err("Give each example row five cells in docs/examples.adoc.")
+				}
+			} else {
+				$rows = $rows.append(line)
+			}
+		}
+		missing = names.drop_if(|name| $seen.contains(name))
+		if !missing.is_empty() {
+			return Err("Add rows for ${Str.join_with(missing, ", ")} to docs/examples.adoc.")
+		}
+		Ok("${block.before}${Str.join_with($rows, "\n")}${block.after}")
+	}
+
+	## Render the fixture-only ledger from the same list used by coverage.
+	fixture_table : Str, List(FixtureOnly) -> Try(Str, Str)
+	fixture_table = |manual, entries| {
+		block = marked_table(manual, "fixture-only")?
+		rows = entries.map(|entry| "| `${entry.name}` | `tests/apps/${entry.fixture}` | ${entry.reason}")
+		table = Str.join_with(["", "[cols=\"1,1,3\",options=\"header\"]", "|===", "| Feature | Fixture | Reason", ""].concat(rows).concat(["|===", ""]), "\n")
+		Ok("${block.before}${table}${block.after}")
+	}
+
 	## A binary sits beside src/ and assets/. The assets fixture already
 	## has a directory named after itself, so its executable needs a suffix.
 	app_binary : Str -> Str
@@ -597,7 +896,7 @@ Repo := [].{
 	## `scripts/src/` (a script cannot import a module outside its own
 	## directory): `check`'s tool stage fails when a copy differs.
 	shared_modules : List(Str)
-	shared_modules = ["Spec.roc", "SpecRun.roc"]
+	shared_modules = ["Icon.roc", "Meta.roc", "Spec.roc", "SpecRun.roc"]
 
 	## Every script, whose `expect`s the scripts stage runs.
 	scripts : List(Str)
@@ -840,4 +1139,474 @@ expect {
 	hidden.all(|licenses| Repo.package_pin_problems({ ..example_package_inputs, licenses }) == missing)
 		and Repo.package_pin_problems({ ..example_package_inputs, licenses: "- roc-time\n  <!-- See the release. --> ${link}" }) == []
 		and Repo.package_pin_problems({ ..example_package_inputs, licenses: "- Example `code\n- ${link}" }) == []
+}
+
+## Check the required PNG chunks, dimensions and CRCs without decoding pixels.
+png_icon : List(U8) -> Bool
+png_icon = |bytes| {
+	size = bytes.len()
+	if size < 33 or bytes.take_first(16) != [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 'I', 'H', 'D', 'R'] or Icon.be32(bytes, 16) != 1024 or Icon.be32(bytes, 20) != 1024 or !png_chunk_crc_valid(bytes, 8, 13) {
+		return Bool.False
+	}
+	var $offset = 33
+	var $has_payload = Bool.False
+	var $saw_idat = Bool.False
+	var $idat_closed = Bool.False
+	while $offset + 12 <= size {
+		length = Icon.be32(bytes, $offset).to_u64()
+		next = $offset + 12 + length
+		if length > 0x7fff_ffff or next > size or !png_chunk_crc_valid(bytes, $offset, length) {
+			return Bool.False
+		}
+		chunk = bytes.sublist({ start: $offset + 4, len: 4 })
+		match chunk {
+			['I', 'H', 'D', 'R'] => return Bool.False
+			['I', 'D', 'A', 'T'] => {
+				if $idat_closed {
+					return Bool.False
+				}
+				$saw_idat = Bool.True
+				$has_payload = $has_payload or length > 0
+			}
+			['I', 'E', 'N', 'D'] => return $has_payload and length == 0 and next == size
+			_ => {
+				if !chunk.all(|b| (b >= 'A' and b <= 'Z') or (b >= 'a' and b <= 'z')) {
+					return Bool.False
+				}
+				$idat_closed = $saw_idat
+			}
+		}
+		$offset = next
+	}
+	Bool.False
+}
+
+## PNG stores a CRC-32 of each chunk's four-byte type and payload.
+png_chunk_crc_valid : List(U8), U64, U64 -> Bool
+png_chunk_crc_valid = |bytes, offset, length| {
+	data = bytes.sublist({ start: offset + 4, len: length + 4 })
+	crc = data.fold(0xffff_ffff.U32, |sum, byte| crc_nibble(crc_nibble(sum.bitwise_xor(byte.to_u32()))))
+	Icon.be32(bytes, offset + 8 + length) == crc.bitwise_xor(0xffff_ffff)
+}
+
+## Four reflected CRC-32 steps per lookup, using polynomial 0xedb88320.
+crc_nibble : U32 -> U32
+crc_nibble = |crc| {
+	table : List(U32)
+	table = [
+		0,
+		0x1db71064,
+		0x3b6e20c8,
+		0x26d930ac,
+		0x76dc4190,
+		0x6b6b51f4,
+		0x4db26158,
+		0x5005713c,
+		0xedb88320,
+		0xf00f9344,
+		0xd6d6a3e8,
+		0xcb61b38c,
+		0x9b64c2b0,
+		0x86d3d2d4,
+		0xa00ae278,
+		0xbdbdf21c,
+	]
+	low = crc.bitwise_and(0xf).to_u64()
+	crc.shr_zf_wrap(4).bitwise_xor(table.get(low) ?? 0)
+}
+
+skip_blank_lines : List(Str) -> List(Str)
+skip_blank_lines = |lines| lines.drop_first(lines.find_first_index(|line| !line.trim().is_empty()) ?? lines.len())
+
+## An initial level-one title can use either Markdown heading syntax.
+atx_title : Str -> Bool
+atx_title = |raw| {
+	line = raw.trim()
+	!markdown_code_indent(raw) and (line == "#" or line.starts_with("# ") or line.starts_with("#\t"))
+}
+
+setext_title : Str, Str -> Bool
+setext_title = |title, underline| {
+	marks = underline.trim().to_utf8()
+	!markdown_block_start([title]) and !markdown_code_indent(underline) and !marks.is_empty() and marks.all(|byte| byte == '=')
+}
+
+markdown_code_indent : Str -> Bool
+markdown_code_indent = |line| {
+	initial = line.to_utf8().take_first(4)
+	spaces = initial.find_first_index(|byte| byte != ' ') ?? initial.len()
+	spaces == 4 or initial.get(spaces) == Ok('\t')
+}
+
+## A README's first content block must be prose after its optional title.
+markdown_block_start : List(Str) -> Bool
+markdown_block_start = |lines| {
+	raw = lines.first() ?? ""
+	line = raw.trim()
+	word = line.replace_each("\t", " ").split_on(" ").first() ?? ""
+	heading = !word.is_empty() and word.to_utf8().all(|b| b == '#')
+	number = word.drop_suffix(".").drop_suffix(")")
+	ordered = number != word and !number.is_empty() and number.to_utf8().all(|b| b >= '0' and b <= '9')
+	next = (lines.get(1) ?? "").trim()
+	setext = !next.is_empty() and (next.to_utf8().all(|b| b == '=') or next.to_utf8().all(|b| b == '-'))
+	break_mark = |mark| line.starts_with(mark) and line.replace_each(mark, "").trim().is_empty() and line.count_utf8_bytes() >= 3
+	heading or ordered or setext or ["-", "+", "*"].contains(word)
+		or ["```", "~~~", ">", "<", "|"].any(|prefix| line.starts_with(prefix))
+		or markdown_code_indent(raw)
+		or (line.starts_with("[") and line.contains("]:"))
+		or ["-", "*", "_"].any(break_mark)
+}
+
+## A linked label or image can accompany the introduction, but cannot be all of it.
+standalone_readme_link : Str -> Bool
+standalone_readme_link = |paragraph| {
+	if !(paragraph.starts_with("[") or paragraph.starts_with("![")) {
+		return Bool.False
+	}
+	match paragraph.split_on("](") {
+		[_, target] => target.ends_with(")") and !target.drop_suffix(")").contains(")")
+		_ => paragraph.contains("][") and paragraph.ends_with("]")
+	}
+}
+
+## Imports and app/package headers precede the first top-level definition.
+documented_first_definition : Str -> Bool
+documented_first_definition = |text| {
+	lines = text.split_on("\n")
+	var $documented = Bool.False
+	for line in lines {
+		match line.to_utf8().first() {
+			Ok(first) if (first >= 'a' and first <= 'z') or (first >= 'A' and first <= 'Z') => {
+				if line.starts_with("app ") or line == "app" or line.starts_with("package ") or line == "package" or line.starts_with("import ") {
+					$documented = Bool.False
+				} else {
+					return $documented
+				}
+			}
+			Ok('#') => {
+				$documented = line.starts_with("##")
+			}
+			_ => {}
+		}
+	}
+	Bool.True
+}
+
+## Collect public names used by each app, reading each source file once.
+uses_by_app : List(Repo.CoverageSource), Set(Str) -> Dict(Str, Set(Str))
+uses_by_app = |sources, exposed| {
+	var $all = Dict.empty()
+	for { owner, text } in sources {
+		var $aliases = Dict.empty()
+		var $bare = Dict.empty()
+		var $uses = $all.get(owner) ?? Set.empty()
+		for line in text.split_on("\n") {
+			trimmed = line.trim()
+			if !trimmed.starts_with("\\\\") {
+				words = code_words(trimmed)
+				match words {
+					["import", path, .. as rest] => {
+						match path.split_on(".") {
+							["pf", module_name] if Repo.coverage_modules.contains(module_name) => {
+								(alias, trailing) = match rest {
+									["as", renamed, .. as remaining] => (renamed, remaining)
+									_ => (module_name, rest)
+								}
+								$aliases = $aliases.insert(alias, module_name)
+								match trailing {
+									["exposing", .. as names] => {
+										for name in names {
+											$bare = $bare.insert(name, "${module_name}.${name}")
+										}
+									}
+									_ => {}
+								}
+							}
+							_ => {}
+						}
+					}
+					_ => {
+						for (word, index) in words.map_with_index(|word, index| (word, index)) {
+							feature = match word.split_on(".") {
+								[alias, name, ..] =>
+									match $aliases.get(alias) {
+										Ok(module_name) => "${module_name}.${name}"
+										Err(_) => ""
+									}
+								[name] if words.get(index + 1) != Ok(":") => $bare.get(name) ?? ""
+								_ => ""
+							}
+							if exposed.contains(feature) {
+								$uses = $uses.insert(feature)
+							}
+						}
+					}
+				}
+			}
+		}
+		$all = $all.insert(owner, $uses)
+	}
+	$all
+}
+
+## Keep identifiers and colons outside comments and in interpolation code.
+code_words : Str -> List(Str)
+code_words = |line| {
+	var $words = []
+	var $word = []
+	var $quote = 0.U8
+	var $escaped = Bool.False
+	var $dollar = Bool.False
+	var $interpolation = []
+	for byte in line.to_utf8() {
+		if $quote != 0 {
+			if $escaped {
+				$escaped = Bool.False
+				$dollar = Bool.False
+			} else if $quote == '"' and $dollar and byte == '{' {
+				$interpolation = $interpolation.append($quote)
+				$quote = 0
+				$dollar = Bool.False
+			} else if byte == '\\' {
+				$escaped = Bool.True
+			} else if byte == $quote {
+				$quote = 0
+				$dollar = Bool.False
+			} else {
+				$dollar = byte == '$'
+			}
+		} else if (byte >= 'a' and byte <= 'z') or (byte >= 'A' and byte <= 'Z') or (byte >= '0' and byte <= '9') or byte == '_' or byte == '.' or byte == '!' {
+			$word = $word.append(byte)
+		} else {
+			if !$word.is_empty() {
+				$words = $words.append(Str.from_utf8($word) ?? "")
+				$word = []
+			}
+			if byte == ':' {
+				$words = $words.append(":")
+			}
+			if byte == '#' {
+				break
+			}
+			if byte == '"' or byte == '\'' {
+				$quote = byte
+			} else if !$interpolation.is_empty() {
+				if byte == '{' {
+					$interpolation = $interpolation.append(0)
+				} else if byte == '}' {
+					$quote = $interpolation.last() ?? 0
+					$interpolation = $interpolation.take_first($interpolation.len() - 1)
+				}
+			}
+		}
+	}
+	if ($word.is_empty()) $words else $words.append(Str.from_utf8($word) ?? "")
+}
+
+## Treat the markers as part of the document and replace only their contents.
+marked_table : Str, Str -> Try({ before : Str, table : Str, after : Str }, Str)
+marked_table = |manual, label| {
+	begin = "// BEGIN ${label}\n"
+	end = "// END ${label}"
+	match manual.split_on(begin) {
+		[before, rest] =>
+			match rest.split_on(end) {
+				[table, after] => Ok({ before: "${before}${begin}", table, after: "${end}${after}" })
+				_ => Err("Add one ending marker for ${label} in docs/examples.adoc.")
+			}
+		_ => Err("Add one opening marker for ${label} in docs/examples.adoc.")
+	}
+}
+
+## A 1024-square black 1-bit grayscale PNG with a compressed IDAT.
+black_png : List(U8)
+black_png = {
+	header = [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 'I', 'H', 'D', 'R', 0, 0, 4, 0, 0, 0, 4, 0, 1, 0, 0, 0, 0, 87, 102, 22, 46]
+	image = [0, 0, 0, 150, 'I', 'D', 'A', 'T', 120, 156, 237, 193, 1, 1, 0, 0, 0, 130, 32, 255, 175, 110, 72, 64, 1]
+	header.concat(image).concat(List.repeat(0, 127)).concat([239, 6, 4, 30, 0, 1, 159, 33, 210, 230, 0, 0, 0, 0, 'I', 'E', 'N', 'D', 174, 66, 96, 130])
+}
+
+## PNG chunks must hold bounded image data and end with IEND.
+expect {
+	no_payload = black_png.take_first(33).concat(black_png.drop_first(195))
+	empty_idat = no_payload.take_first(33).concat([0, 0, 0, 0, 'I', 'D', 'A', 'T', 53, 175, 6, 30]).concat(no_payload.drop_first(33))
+	overrun = black_png.take_first(33).concat([0, 1, 0, 0]).concat(black_png.drop_first(37))
+	png_icon(black_png) and !png_icon(black_png.take_first(34)) and !png_icon(black_png.take_first(195))
+		and !png_icon(no_payload) and !png_icon(empty_idat) and !png_icon(overrun) and !png_icon(black_png.append(0))
+}
+
+## The gate rejects both a corrupt header checksum and corrupt image data.
+expect {
+	bad_header = black_png.take_first(29).concat([0, 0, 0, 0]).concat(black_png.drop_first(33))
+	bad_image = black_png.take_first(41).append(0).concat(black_png.drop_first(42))
+	png_icon(black_png) and !png_icon(bad_header) and !png_icon(bad_image)
+}
+
+## A complete synthetic example exercises each required file and readable source.
+complete_example : Repo.ExampleFiles
+complete_example = {
+	name: "complete",
+	files: Dict.empty()
+		.insert("README.md", "# Complete\n\nCount the days.\n\n[Manual](../../docs/examples.adoc)\n".to_utf8())
+		.insert("macos.json", "{\"name\":\"Complete\",\"id\":\"dev.roc.complete\",\"version\":\"1.2.0-rc.1\",\"category\":\"public.app-category.utilities\",\"copyright\":\"© 2026\"}".to_utf8())
+		.insert("assets/icon.png", black_png)
+		.insert("src/main.roc", "app [main] {}\n\nimport pf.Ui\n# This is a file note.\n## What the app does.\nmain = 1\n".to_utf8())
+		.insert("logic/main.roc", "package [Logic] {}\n".to_utf8())
+		.insert("tests/star/correctness.roc", [])
+		.insert("tests/specs/demo.scm", "(demo \"demo\" (steps (window)))".to_utf8())
+		.insert("tests/specs/show.scm", "(test \"show\" (steps (expect-visible (text \"Days\"))))".to_utf8()),
+}
+
+## A complete example passes, including a prerelease version.
+expect Repo.example_problems(complete_example) == []
+
+## Each missing file gives one problem rather than a second derivative failure.
+expect {
+	cases = [
+		("README.md", "Add examples/complete/README.md."),
+		("macos.json", "Add examples/complete/macos.json."),
+		("assets/icon.png", "Add examples/complete/assets/icon.png."),
+		("logic/main.roc", "Add examples/complete/logic/main.roc."),
+		("tests/star/correctness.roc", "Add examples/complete/tests/star/correctness.roc."),
+		("tests/specs/demo.scm", "Add a (demo …) spec in examples/complete/tests/specs/demo.scm."),
+		("tests/specs/show.scm", "Add a (test …) spec under examples/complete/tests/specs/."),
+	]
+	cases.all(|(path, message)| Repo.example_problems({ ..complete_example, files: complete_example.files.remove(path) }) == [message])
+}
+
+## The README length ignores trailing blank lines but rejects a 41-line file.
+expect {
+	prefix = "# Complete\n\nCount the days.\n\n[Manual](../../docs/examples.adoc)\n"
+	boundary = "${prefix}${Str.repeat("Line\n", 35)}\n\n"
+	over = "${boundary.trim()}\nLine\n"
+	Repo.example_problems({ ..complete_example, files: complete_example.files.insert("README.md", boundary.to_utf8()) }) == []
+		and Repo.example_problems({ ..complete_example, files: complete_example.files.insert("README.md", over.to_utf8()) }) == ["Shorten examples/complete/README.md to at most 40 lines."]
+}
+
+## A heading is insufficient and the README needs a link to the manual.
+expect
+	Repo.example_problems({ ..complete_example, files: complete_example.files.insert("README.md", "# Complete\n".to_utf8()) }) == [
+		"Start examples/complete/README.md with a paragraph about the app.",
+		"Link to the manual from examples/complete/README.md.",
+	]
+
+## Plain file-header comments do not document the first definition.
+expect
+	Repo.example_problems({ ..complete_example, files: complete_example.files.insert("src/main.roc", "app [main] {}\n# File note.\nmain = 1".to_utf8()) }) == [
+		"Document the first definition in examples/complete/src/main.roc with a ## comment.",
+	]
+
+## The icon needs a PNG header with both dimensions set to 1024.
+expect
+	Repo.example_problems({ ..complete_example, files: complete_example.files.insert("assets/icon.png", [137, 80]) }) == [
+		"Use a 1024 by 1024 PNG for examples/complete/assets/icon.png.",
+	]
+
+## A spec that depends on Metal leaves the app without a portable case.
+expect
+	Repo.example_problems({ ..complete_example, files: complete_example.files.insert("tests/specs/show.scm", "(test \"show\" (steps (renderer metal) (expect-visible (text \"Days\"))))".to_utf8()) }) == [
+		"Add a portable test spec under examples/complete/tests/specs/.",
+	]
+
+## The counter is both a single-module example and a scaffold.
+expect {
+	files = complete_example.files.remove("logic/main.roc").remove("tests/star/correctness.roc").remove("macos.json")
+	Repo.example_problems({ name: "counter", files }) == []
+}
+
+## Metadata uses the tool's JSON parser and value checks with required fields.
+expect {
+	Repo.example_metadata("{\"name\":1}") == Err("name on line 1 must be a string")
+		and Repo.example_metadata("{\"name\":\"Good\",\"id\":\"bad\"}") == Err("invalid id \"bad\"")
+		and Repo.example_metadata("{}") == Err("missing required fields name, id, version, category, copyright")
+		and Repo.example_metadata("{\"name\":\"a\",\"name\":\"b\"}") == Err("field name appears twice")
+}
+
+## Both an unexplained layout failure and a stale exception fail the stage.
+expect {
+	Repo.example_gate_problems("complete", ["An issue."], []) == ["An issue."]
+		and Repo.example_gate_problems("complete", ["An issue."], ["complete"]) == []
+		and Repo.example_gate_problems("complete", [], ["complete"]) == ["Remove complete from Repo.examples_below_bar because it meets the example bar."]
+}
+
+## A tiny platform exposes two values and keeps other lowercase definitions private.
+coverage_examples : Repo.CoverageInput
+coverage_examples = {
+	modules: [{ owner: "Ui", text: "Ui := [].{\n\tbox : Str -> Str\n\tbox = |s| s\n\ttext = |s| s\n}\n\nprivate = 1\n" }],
+	examples: [{ owner: "demo", text: "import pf.Ui as Native\nthing = Native.box(\"content\")\n# Native.text(\"comment\")\nword = \"Native.text in a literal\"\n" }],
+	fixtures: [{ owner: "builder", text: "import pf.Ui exposing [text]\nthing = text(\"body\")\n" }],
+	fixture_only: [{ name: "Ui.text", fixture: "builder", reason: "Tests a text control in isolation." }],
+}
+
+## A qualified alias counts and a fixture can use a feature through exposing.
+expect {
+	report = Repo.coverage(coverage_examples)
+	report.problems == [] and report.uses.get("demo") == Ok(["Ui.box"])
+}
+
+## Public values in comments and quoted prose do not satisfy coverage.
+expect Repo.coverage_problems({ ..coverage_examples, fixture_only: [] }) == ["Use Ui.text in an example or add a reviewed fixture-only entry."]
+
+## The scan follows qualified uses in interpolation and receiver notation.
+expect {
+	dollar = "$"
+	text = "import pf.Ui\nview = \"${dollar}{Ui.text(\"words\").method()}\"\n"
+	report = Repo.coverage({ ..coverage_examples, examples: coverage_examples.examples.append({ owner: "demo", text }) })
+	report.problems == ["Remove the stale fixture-only entry for Ui.text."]
+		and report.uses.get("demo") == Ok(["Ui.box", "Ui.text"])
+}
+
+## A repeated ledger entry and a fixture that only imports the value both fail.
+expect {
+	fixtures = [{ owner: "builder", text: "import pf.Ui exposing [text]\n" }]
+	entries = coverage_examples.fixture_only.concat(coverage_examples.fixture_only)
+	problems = Repo.coverage_problems({ ..coverage_examples, fixtures, fixture_only: entries })
+	problems == [
+		"Use Ui.text in tests/apps/builder/src or correct its fixture-only entry.",
+		"Remove the duplicate fixture-only entry for Ui.text.",
+		"Use Ui.text in tests/apps/builder/src or correct its fixture-only entry.",
+	]
+}
+
+## A link or image alone does not supply the example's purpose.
+expect {
+	link = "# Complete\n\n[Manual](../../docs/examples.adoc)\n"
+	image = "# Complete\n\n![Complete](complete.png)\n\n[Manual](../../docs/examples.adoc)\n"
+	problem = ["Start examples/complete/README.md with a paragraph about the app."]
+	[link, image].all(|readme| Repo.example_problems({ ..complete_example, files: complete_example.files.insert("README.md", readme.to_utf8()) }) == problem)
+		and Repo.readme_intro("[Pick files](files.adoc) to sort them.") == "[Pick files](files.adoc) to sort them."
+}
+
+## A README heading or another Markdown block cannot stand in for its purpose.
+expect {
+	blocks = ["## Usage", "# Usage", "Usage\n-----", "> Start here", "```sh\nroc run\n```", "    roc run", "---", "- Open a file", "1. Open a file", "<details>"]
+	problem = ["Start examples/complete/README.md with a paragraph about the app."]
+	blocks.all(
+		|block| {
+			readme = "# Complete\n\n${block}\n\n[Manual](../../docs/examples.adoc)\n"
+			Repo.example_problems({ ..complete_example, files: complete_example.files.insert("README.md", readme.to_utf8()) }) == problem
+		},
+	)
+		and Repo.readme_intro("# Complete\n\nTrack your files over time.\n\n## Usage\n") == "Track your files over time."
+}
+
+## The first H1 may be Setext or an ATX heading indented by at most three spaces.
+expect {
+	titles = ["Complete\n========", " Complete\n   ========", " # Complete", "  # Complete", "   # Complete"]
+	titles.all(
+		|title| {
+			readme = "${title}\n\nCount the days.\n\n[Manual](../../docs/examples.adoc)\n"
+			Repo.readme_intro(readme) == "Count the days."
+				and Repo.example_problems({ ..complete_example, files: complete_example.files.insert("README.md", readme.to_utf8()) }) == []
+		},
+	)
+		and Repo.readme_intro("    # Complete\n\nCount the days.") == ""
+		and Repo.readme_intro("# Complete\n\nMore headings\n=======\n\nCount the days.") == ""
+}
+
+## Record field labels do not use an exposed platform name.
+expect {
+	text = "import pf.Ui exposing [text]\nconfig = { text : 1 }\n"
+	report = Repo.coverage({ ..coverage_examples, examples: coverage_examples.examples.append({ owner: "demo", text }) })
+	report.problems == [] and report.uses.get("demo") == Ok(["Ui.box"])
 }

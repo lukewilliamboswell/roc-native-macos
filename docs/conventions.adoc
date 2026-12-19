@@ -22,14 +22,14 @@ same one CI runs on `macos-15`, and in part on `macos-15-intel`
 | `scripts` | the scripts' `expect` tests
 | `specs` | every spec under `examples/`, `bench/`, `tests/apps/` and `tests/matrix/` parses
 | `manual` | the chapter map, headers, index includes, task evidence and manual references (`manual --update` writes the index includes)
-| `tool` | `cli/Bundle.roc` is current (`tool --update` writes it), `scripts/src/{Spec,SpecRun}.roc` copy the tool's, and `roc test cli/main.roc`
+| `tool` | `cli/Bundle.roc` is current (`tool --update` writes it), `scripts/src/{Icon,Meta,Spec,SpecRun}.roc` copy the tool's, and `roc test cli/main.roc`
 | `glue` | the committed glue is what `glue/SwiftGlue.roc` generates with the `roc` on PATH (`build -- glue --check`)
 | `build` | `scripts/build.roc` with the `roc` on PATH
 | `host-tests` | Swift host unit tests with a stub engine in plain, Thread Sanitizer and Address Sanitizer builds (xref:checking.adoc#testing-the-host[Testing the host])
 | `models` | Quint witnesses, simulated invariants and trace replay against the Swift host with seed 1 (xref:checking.adoc#model-the-hosts-state-machines[Model the host's state machines])
 | `test` | `roc test` on `platform/main.roc`, every fixture app and every example (its `src/main.roc`, with the starter's logic package)
 | `star` | `roc check` and `roc test` on all roc-star suites, plus seeded correctness campaigns and growth ceilings where the runner is available (xref:checking.adoc#check-pure-roc[Check pure Roc with roc-star])
-| `examples` | every example's specs
+| `examples` | example layout, public feature coverage, and the generated tables in xref:examples.adoc#the-examples[The examples], then every example’s specs
 | `fixtures` | the specs of the apps in `tests/apps/`, optionally selected with `FIXTURES`
 | `bench` | every harness under `bench/`, built and run at a token size (`bench/<name>/run.sh --smoke`) so it never goes stale, failing unless the run does what it measures; then its specs, `bench/<name>/tests/specs/*.scm`, which count a turn's work with the same bounds at two sizes: a hover or a cooling timer at N=20 and N=60 cells, a tick writing 3 rows and a selection at 2,000 and 200,000 rows. The harnesses' timing ratios are reported as diagnostics and never fail
 | `matrix` | every build an author can ask `roc build` for, of the fixture `tests/matrix/arith` (the library calls 128-bit, `Dec` and float arithmetic lower to, at every count its Next button reaches) and `examples/workers` (worker threads, and a crashed job's unwind): each built with every `--opt` (`speed`, `size`, `dev`, `interpreter`) and `--specialize` (`yes`, `no`) for this Mac's own target and run against its specs (`arith`'s `rows` and `highest`, `workers`' `crash`; `matrix --update` rewrites their dumps from the first build), then `arith` with every `--opt` but `interpreter` (which builds only for the native target) for the other Mac targets, each linked, and run too where this Mac runs it: `x64v1mac` under Rosetta on Apple silicon, natively on an Intel Mac. Programs go to `build/matrix/`. It takes about 10 minutes on an M-series Mac, most of it `workers` with `--specialize=yes` (`TODO(slow-lambda-sets)`). A missing system symbol fails here first, so take it into `host/interfaces.json` with its evidence
@@ -57,7 +57,7 @@ or a redirected output leaves them plain, and the word is always printed.
 | `blueprint run prepare-star` | stage the test platform and hosted stub under `build/star/platform/`
 | `blueprint run test-star` | run the roc-star suite checks, campaigns and growth gates
 | `blueprint run bench-star` | run the longer CPU and allocation profiling measurements
-| `blueprint run examples` | every example's specs; `examples -- --update` rewrites their dumps and lowers their allocation bounds
+| `blueprint run examples` | every example's specs; `examples -- --update` refreshes the manual tables, rewrites the spec dumps and lowers their allocation bounds
 | `blueprint run bundle` | the platform bundle, in `build/platform/` (see xref:architecture-build.adoc#the-bundle[The bundle])
 | `blueprint run release` | the release steps after the bundle: `tool`, `archive`, `test`, `notes` and `bump` (see xref:releasing.adoc#releasing[Releasing])
 | `blueprint run workflow` | the workflows' steps that ask GitHub or hand values to later steps (`scripts/workflow.roc`): `validate`, `select`, `download`, `files`, `summary`
@@ -201,6 +201,93 @@ Swift hashes an object's output path into its `__swift_modhash`; every
 path relative; `libtool -static -D` over the sorted objects with
 `ZERO_AR_DATE=1`), so rebuilding the platform from the same commit names the
 same bundle.
+
+[#what-an-example-is]
+== What an example is
+
+An example is an app someone would open twice. Start with a recognizable
+problem, give the app real content and finish its layout. Keeping each app
+focused on a single problem lets a few capable apps teach the platform in
+depth. The issue names the part of the platform the code teaches. An
+existing app takes on a feature when its users have a reason to need it.
+An isolated test screen belongs in `tests/apps/`.
+
+[source,text]
+----
+examples/<name>/
+  README.md
+  macos.json
+  src/main.roc
+  src/<Module>.roc
+  logic/main.roc
+  logic/<Module>.roc
+  assets/icon.png
+  assets/CREDITS.md
+  tests/specs/<task>.scm
+  tests/specs/demo.scm
+  tests/fixtures/
+  tests/star/correctness.roc
+  tests/star/perf.roc
+----
+
+. Start the README with a sentence that says what someone uses the app for.
+. Open on real content or a designed empty state. Give every control a
+  purpose and label it in the language the app's user uses.
+. Set the app's name, identifier, version, category and copyright in
+  `macos.json`. Give the root stack a minimum width with `width: AtLeast`.
+  An app scaffold gets its metadata when `init` writes it and when release
+  archives it.
+. Check the layout at its minimum size, at larger sizes, and with
+  `ROC_APPEARANCE=dark`. Keep text and controls readable at each size.
+. Design an empty state for every list and pane and give each effect failure
+  a sentence the user can act on.
+. Make every action possible from the keyboard. Use Return for the main
+  action and give repeated actions shortcuts. List those shortcuts in
+  xref:examples.adoc#the-examples[The examples].
+. Give controls accessible names and use semantic colors. Supply contrast
+  in both appearances for an `Adaptive` color and use an additional cue
+  whenever color conveys a state. As spec support lands, record each screen's
+  accessible tree, check the tab order and the main task in a `keyboard`
+  spec, check announcements for asynchronous outcomes, and check that
+  Reduce Motion stops animations.
+. Put pure decisions in the `logic/` package and keep views, stores and
+  effect sites in `src/`. Use tag unions for closed sets. A one-module app
+  without a decision worth extracting may be listed in
+  `Repo.single_module_examples`.
+. Keep a roc-star correctness suite over the logic and a performance suite
+  for decisions whose cost grows with input size. Register the suites as
+  xref:checking.adoc#check-pure-roc[Check pure Roc with roc-star]
+  describes.
+. Give each manual task and each failure state a spec. Simulate its effects.
+  Include at least one test that the shared runner can exercise without
+  hardware requirements such as `(renderer metal)`.
+. Record one `tests/specs/demo.scm` following the manual walkthrough.
+  Keep the tile below 400 KB and keep traffic and local paths out of it.
+. Agree on a new example with a maintainer through an issue that explains
+  why the existing apps cannot carry its features. Use a test fixture
+  for a feature without a home among the existing apps.
+. Write for an author reading `src/main.roc` from the top. Start each
+  module with its purpose and where to read next. Document each top-level
+  definition and explain the decisions an author would change.
+. Keep the README to 40 lines. Include the app's title, purpose, picture,
+  archive run commands and manual link. Put the walkthrough in the
+  manual and credits for licensed assets in `assets/CREDITS.md`.
+. Cover each public UI builder and service in app source or add it to
+  `Repo.fixture_only` with the fixture that uses it and the reason.
+  Add only features the app's problem calls for.
+. Declare maintained packages at the same releases as the platform in
+  the app's header. Keep the packages as dependencies.
+
+Include a 1024 by 1024 `assets/icon.png`. Use an image from `docs/images/`
+for the README. Link to xref:get-started.adoc#get-started[Get started] for
+Roc setup, and run `roc ../../../macos.roc run` from an example directory
+in the release archive.
+
+Run `blueprint run examples -- --update` after adding a use or changing
+the fixture-only list. Review the changes to the manual tables and any
+updated dumps. The layout gate checks existing examples against a temporary
+list in `Repo.examples_below_bar`. Remove a name from that list as soon as
+the example passes.
 
 [#add-to-the-manual]
 == Add to the manual

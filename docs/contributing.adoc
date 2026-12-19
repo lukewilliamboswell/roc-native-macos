@@ -107,13 +107,16 @@ build -- glue` rewrites it. Never edit it by hand. If moving the pinned Roc
 release changes the glue, regenerate it and adapt the host in the same
 pull request. The outputs of the build are not committed.
 
-Each example and fixture app is built twice over: the bare binary, and a minimal `.app`
-bundle beside it (`Contents/MacOS/<name>` and an `Info.plist` with
-`CFBundleIdentifier` `dev.roc.native.<name>` and `LSMinimumSystemVersion`
-15.0, the host's deployment target). Launched from the bundle, AppKit has a
-bundle identifier, so it no longer warns that it cannot index window tabs.
-The two keep separate `UserDefaults` domains (`todos` versus
-`dev.roc.native.todos`), so they do not share saved values.
+The build writes each example or fixture as a bare binary and a `.app`
+bundle beside it. An example's `macos.json` supplies its bundle name and
+`Info.plist` metadata. The default bundle identifier is
+`dev.roc.native.<name>`, and the default minimum macOS version is 15.0,
+the host's deployment target. The bundle holds the executable under
+`Contents/MacOS/` and the app's assets under `Contents/Resources/assets/`.
+An `assets/icon.icns` goes into the bundle as it is, and an
+`assets/icon.png` is wrapped in an ICNS file. The build checks an existing
+bundle's executable name before replacing it. AppKit uses the bundle
+identifier for window tabs and the bundle's `UserDefaults` domain.
 
 [#the-pinned-xcode]
 === The pinned Xcode
@@ -155,8 +158,9 @@ against the working tree and may use what no release has yet. A release's
 examples archive is a copy of them whose headers name that release's bundle
 (`release -- archive`, see xref:releasing.adoc#releasing[Releasing]);
 committed examples are never rewritten. `blueprint run build` builds every
-example as `examples/<name>/<name>` and `examples/<name>/<name>.app`, and
-xref:checking.adoc#driving-an-app[Driving an app] runs them unattended.
+example as a binary at `examples/<name>/<name>` and a bundle named from its
+metadata beside it. xref:checking.adoc#driving-an-app[Driving an app] runs
+the binaries unattended.
 A new example needs at least one spec (see
 xref:checking.adoc#specs[Specs]), a tile in the
 README's examples grid with its demo (see
@@ -213,9 +217,9 @@ starter is an example like the others, so `check` builds it, runs its
 to change what `init` writes.
 
 A script cannot import a module outside `scripts/`, so
-`scripts/src/Spec.roc` and `scripts/src/SpecRun.roc` are byte-identical
-copies of `cli/Spec.roc` and `cli/SpecRun.roc`, which the `tool` stage
-checks. Change the one in `cli/`, then copy it over.
+`scripts/src/{Icon,Meta,Spec,SpecRun}.roc` are byte-identical copies of
+`cli/{Icon,Meta,Spec,SpecRun}.roc`. The `tool` stage checks them. Change
+the one in `cli/`, then copy it over.
 
 `blueprint run release -- tool VERSION DIR` makes the tool for the platform
 bundle in `DIR`: it stages `cli/` with the release's `Bundle.roc`, the

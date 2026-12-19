@@ -16,7 +16,17 @@ view = |shown|
 		[
 			Ui.box(
 				{ fill: Adaptive({ light: 0xE8EDF6, dark: 0x263246 }), radius: 18, padding: All(20) },
-				Ui.asset_image(shown.signal(), { width: Fixed(144), height: Fixed(116), scaling: Fit, label: "The chosen image" }),
+				Ui.asset_image_s(
+					shown.signal(),
+					shown.signal().map(
+						|file| {
+							width: Fixed(if (file == "mark.pdf") 128 else 144),
+							height: Fixed(116),
+							scaling: Fit,
+							label: "The chosen image",
+						},
+					),
+				),
 			),
 			Ui.text("About", { style: Title1, weight: Semibold }),
 			Ui.text("Version 1.0", { style: Callout, color: SecondaryLabel }),

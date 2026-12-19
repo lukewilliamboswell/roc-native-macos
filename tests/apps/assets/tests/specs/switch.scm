@@ -17,7 +17,7 @@
                    (vstack :views 1
                      (vstack :views 5
                        (box :fill adaptive:e8edf6:263246
-                         (asset-image mark.pdf :pixels 160x160 :width 144 :height 116 :label "The chosen image"))
+                         (asset-image mark.pdf :pixels 160x160 :width 128 :height 116 :label "The chosen image"))
                        (text "About" :text-style title1 :weight semibold)
                        (text "Version 1.0" :color secondary-label :text-style callout)
                        (segmented :items ("Bitmap" "Vector") :selected "Vector")

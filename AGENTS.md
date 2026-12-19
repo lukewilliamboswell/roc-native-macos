@@ -52,8 +52,8 @@ with Node.js 18 or later and `npm ci --prefix models`.
     that mark the start or end of a manual listing.
   - the chapter includes in `docs/index.adoc` from the chapter table
     and the files present, via `blueprint run check -- manual --update`;
-  - `scripts/src/Spec.roc` and `scripts/src/SpecRun.roc` are byte-identical
-    copies of `cli/Spec.roc` and `cli/SpecRun.roc`: change those, then copy.
+  - `scripts/src/{Icon,Meta,Spec,SpecRun}.roc` are byte-identical copies of
+    `cli/{Icon,Meta,Spec,SpecRun}.roc`: change those, then copy.
 - **The engine is not patched here.** It is roc-signals' engine package,
   named in `platform/main.roc`, so a change it needs is made in roc-signals
   and taken with a release. Likewise a cost that is the compiler's is
@@ -75,6 +75,8 @@ with Node.js 18 or later and `npm ci --prefix models`.
 - The host layout and standing rules are in [Host structure](docs/architecture.adoc#host-structure).
 - The native vocabulary in `platform/Ui.roc`; the platform root in
   `platform/main.roc`.
+- An example is an app with a short README and commented code. Test screens
+  live in `tests/apps/`. See "What an example is" in `docs/conventions.adoc`.
 - An app's tests under its `tests/`: specs in `tests/specs/<name>.scm`
   (a `(demo …)` spec is a recording, parsed but never run as a test), the
   files they use in `tests/fixtures/`, roc-star suites in

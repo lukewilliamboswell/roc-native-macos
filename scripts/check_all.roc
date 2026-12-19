@@ -36,8 +36,8 @@ import src/Repo
 ## - `manual`: the chapter table, chapter headers, included chapters, task
 ##   examples and manual links (`manual --update` writes the index includes).
 ## - `tool`: `cli/Bundle.roc` is what `scripts/src/Release.roc` generates for
-##   a checkout (`tool --update` writes it), `scripts/src/Spec.roc` and
-##   `SpecRun.roc` are copies of the tool's, and `roc test` on the tool.
+##   a checkout (`tool --update` writes it), the shared modules under
+##   `scripts/src/` match the tool's, and `roc test` on the tool.
 ## - `glue`: the committed glue in host/ is what `glue/SwiftGlue.roc`
 ##   generates with the `roc` on PATH (`scripts/build.roc -- glue --check`).
 ## - `build`: `scripts/build.roc`, with the pinned release as `roc`: the host
@@ -51,11 +51,12 @@ import src/Repo
 ##   `expect`s).
 ## - `star`: check and test every pure suite, then run the seeded
 ##   campaigns and growth checks where roc-star supports them.
-## - `examples`: every example's specs (`examples/<name>/tests/specs/*.scm`
+## - `examples`: example layout, platform feature coverage, the manual tables,
+##   and every example's specs (`examples/<name>/tests/specs/*.scm`
 ##   but its demos, or
 ##   only the examples `EXAMPLES="counter todos"` names; `METRICS=1` prints
 ##   what each measured instead of judging it); `examples --update`
-##   rewrites their dumps and lowers their allocation bounds. Then the
+##   updates the tables, rewrites dumps and lowers allocation bounds. Then the
 ##   counter's first spec once more through Roc's run mode, `roc
 ##   src/main.roc`, which links the host with the compiler's own run shim
 ##   against the stubs, and must pass the same.
@@ -150,7 +151,7 @@ run_stage! = |stage, update, colour|
 		"models" => run!("roc-stable", ["scripts/models.roc", "--", "--seed=1"])
 		"test" => test!()
 		"star" => run!("roc-stable", ["scripts/star.roc", "--", "test"])
-		"examples" => app_specs!(Examples, update, colour)
+		"examples" => examples!(update, colour)
 		"fixtures" => app_specs!(Fixtures, update, colour)
 		"bench" => bench!(update)
 		"matrix" => matrix!(update, colour)
@@ -376,6 +377,74 @@ bench! = |update| {
 ## and that entry.
 examples_found! : () => Try(List({ name : Str, entry : Str }), _)
 examples_found! = || Ok(Release.examples(tracked!(["examples"])?))
+
+## Check the whole collection before running any selected specs.
+examples! : Bool, Bool => Try(List(Str), _)
+examples! = |update, colour| {
+	paths = tracked!(["examples", Repo.fixture_apps])?
+	names = Release.examples(paths).map(|found| found.name)
+	example_names = names.fold(Set.empty(), |set, name| set.insert(name))
+	fixture_names = Release.fixtures(paths).fold(Set.empty(), |set, found| set.insert(found.name))
+	var $files = Dict.empty()
+	var $example_sources = []
+	var $fixture_sources = []
+	for path in paths {
+		rel = path.drop_prefix("examples/").drop_prefix("${Repo.fixture_apps}/")
+		match rel.split_on("/") {
+			[owner, .. as parts] => {
+				local = Str.join_with(parts, "/")
+				src = local.starts_with("src/") and Repo.source_file(local)
+				if path.starts_with("examples/") and example_names.contains(owner) and Repo.example_file(local) and Path.exists!(Path.utf8(path))? {
+					bytes = Path.read_bytes!(Path.utf8(path))?
+					$files = $files.insert(owner, ($files.get(owner) ?? Dict.empty()).insert(local, bytes))
+					if src {
+						$example_sources = $example_sources.append({ owner, text: Str.from_utf8(bytes) ?? "" })
+					}
+				} else if path.starts_with("${Repo.fixture_apps}/") and fixture_names.contains(owner) and src and Path.exists!(Path.utf8(path))? {
+					$fixture_sources = $fixture_sources.append({ owner, text: Path.read_utf8!(Path.utf8(path))? })
+				}
+			}
+			_ => {}
+		}
+	}
+	var $problems = []
+	for name in names {
+		found = Repo.example_problems({ name, files: $files.get(name) ?? Dict.empty() })
+		$problems = $problems.concat(Repo.example_gate_problems(name, found, Repo.examples_below_bar))
+	}
+	for name in Repo.examples_below_bar.drop_if(|name| names.contains(name)) {
+		$problems = $problems.append("Remove the missing example ${name} from Repo.examples_below_bar.")
+	}
+	var $modules = []
+	for owner in Repo.coverage_modules {
+		text = Path.read_utf8!(Path.utf8("platform/${owner}.roc"))?
+		$modules = $modules.append({ owner, text })
+	}
+	covered = Repo.coverage({ modules: $modules, examples: $example_sources, fixtures: $fixture_sources, fixture_only: Repo.fixture_only })
+	$problems = $problems.concat(covered.problems)
+	if !$problems.is_empty() {
+		return Ok($problems)
+	}
+	path = Path.utf8("docs/examples.adoc")
+	manual = Path.read_utf8!(path)?
+	uses_table = Repo.example_table(manual, names, covered.uses)
+	rendered = match uses_table {
+		Ok(table) => Repo.fixture_table(table, Repo.fixture_only)
+		Err(problem) => Err(problem)
+	}
+	rendered_table = match rendered {
+		Ok(table) => table
+		Err(problem) => return Ok([problem])
+	}
+	if rendered_table != manual {
+		if !update {
+			return Ok(["Update the generated example tables with `blueprint run examples -- --update`."])
+		}
+		Path.write_utf8!(path, rendered_table)?
+		note!("wrote docs/examples.adoc")
+	}
+	app_specs!(Examples, update, colour)
+}
 
 ## The same driver and recording rules apply to shipped examples and
 ## checkout-only fixtures. Only the counter also exercises Roc run mode.

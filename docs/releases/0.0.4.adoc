@@ -5,7 +5,8 @@ The workflow `macos.roc init` writes installs it too.
 
 Download [macos.roc]({launcher-url}) to create an app, or use the
 [platform bundle]({platform-url}) directly. The [examples]({examples-url})
-include each app's source and specs.
+include each app's source, specs, README and app metadata. The gate checks
+example layout and platform feature coverage against the contributor manual.
 
 The about, gallery, player and visualizer examples are now test fixtures
 and have left the examples archive. The starter is the app that plays

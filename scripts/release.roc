@@ -12,6 +12,8 @@ import cli.Path
 import cli.Stderr
 import cli.Stdout
 import src/Bundle
+import src/Meta
+import src/Repo
 import src/SpecRun
 import src/Release
 
@@ -200,7 +202,20 @@ archive! = |root, version, dir| {
 		return Err("tests/apps holds no fixture apps to archive")
 	}
 	examples_name = Release.examples_name(version)
-	write!("${stage}/${examples_name}/README.md", readme(version, url, examples.len()))?
+	var $rows = []
+	tracked_examples = example_files.fold(Set.empty(), |files, path| files.insert(path))
+	for project in examples {
+		app_dir = "examples/${project.name}"
+		intro = Repo.readme_intro(read!("${app_dir}/README.md")?)
+		if intro.is_empty() {
+			return Err("${app_dir}/README.md needs an introductory paragraph about the app")
+		}
+		$rows = $rows.append(Release.example_row(project.name, intro))
+		if !tracked_examples.contains("${app_dir}/${Meta.file}") {
+			write!("${stage}/${examples_name}/${app_dir}/${Meta.file}", Release.example_metadata(project.name, version))?
+		}
+	}
+	write!("${stage}/${examples_name}/README.md", readme(version, url, $rows))?
 	archive_apps!(stage, dir, url, examples_name, "../../../platform/main.roc", example_files, examples.map(|project| "examples/${project.name}/${project.entry}"))?
 	archive_apps!(stage, dir, url, Release.fixtures_name(version), "../../../../platform/main.roc", fixture_files, fixtures.map(|project| "tests/apps/${project.name}/${project.entry}"))
 }
@@ -229,13 +244,13 @@ archive_apps! = |stage, dir, url, name, checkout_platform, files, entries| {
 	Ok({})
 }
 
-readme : Str, Str, U64 -> Str
-readme = |version, url, count|
+readme : Str, Str, List(Str) -> Str
+readme = |version, url, rows|
 	Str.join_with(
 		[
 			"# roc-native-macos ${version} examples",
 			"",
-			"These ${count.to_str()} examples name the platform by its release URL:",
+			"These ${rows.len().to_str()} examples name the platform by its release URL:",
 			"",
 			"    ${url}",
 			"",
@@ -247,7 +262,7 @@ readme = |version, url, count|
 			"    cd examples/todos",
 			"    roc ../../../macos.roc run",
 			"",
-			"`roc ../../../macos.roc build` builds `todos.app`, a universal app for both",
+			"`roc ../../../macos.roc build` builds a universal `.app` for both",
 			"kinds of Mac, on any system. Without the tool, name the Mac to build for:",
 			"",
 			"    roc build src/main.roc --target=arm64mac   # Apple silicon",
@@ -262,7 +277,11 @@ readme = |version, url, count|
 			"A dump's window size is written `--- <size>`, and the example's directory",
 			"`<app>`, where the dump shows the path.",
 			"",
-		],
+			"## Choose an example",
+			"",
+			"| Example | Purpose | Manual |",
+			"| --- | --- | --- |",
+		].concat(rows).append(""),
 		"\n",
 	)
 

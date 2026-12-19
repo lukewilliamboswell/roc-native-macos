@@ -363,15 +363,23 @@ jobs:
             if [ -e "$apps/$output.app" ]; then continue; fi
             cp "$beginner/macos.roc" "$dir/macos.roc"
             (cd "$dir" && roc macos.roc build)
-            test -d "$dir/$name.app/Contents/Resources/assets" \
-              || { echo "::error::macos.roc build put no assets in $name.app"; exit 1; }
-            test "$(magic "$dir/$name.app/Contents/MacOS/$name")" = "$universal" \
-              || { echo "::error::macos.roc build wrote no universal Mach-O executable for $name.app"; exit 1; }
-            if [ -f "$dir/assets/icon.png" ]; then
-              test "$(od -An -c -N4 "$dir/$name.app/Contents/Resources/AppIcon.icns" | tr -d ' \n')" = icns \
-                || { echo "::error::macos.roc build made no AppIcon.icns for $name.app"; exit 1; }
+            shopt -s dotglob
+            bundles=("$dir"/*.app)
+            shopt -u dotglob
+            if [ "${#bundles[@]}" -ne 1 ] || [ ! -d "${bundles[0]}" ]; then
+              echo "::error::macos.roc build must write exactly one bundle for $output"
+              exit 1
             fi
-            cp -R "$dir/$name.app" "$apps/$output.app"
+            built="${bundles[0]}"
+            test -d "$built/Contents/Resources/assets" \
+              || { echo "::error::macos.roc build put no assets in $built"; exit 1; }
+            test "$(magic "$built/Contents/MacOS/$name")" = "$universal" \
+              || { echo "::error::macos.roc build wrote no universal Mach-O executable for $built"; exit 1; }
+            if [ -f "$dir/assets/icon.png" ]; then
+              test "$(od -An -c -N4 "$built/Contents/Resources/AppIcon.icns" | tr -d ' \n')" = icns \
+                || { echo "::error::macos.roc build made no AppIcon.icns for $built"; exit 1; }
+            fi
+            cp -R "$built" "$apps/$output.app"
           done
           ls -l "$apps"
           # Record what a plain `roc build` does here. macos.roc always names

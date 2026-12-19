@@ -1,0 +1,16 @@
+(test "resources"
+  (setup (worker-pool 1))
+  (steps
+    (await-work)
+    (expect-visible (text "Always: 0"))
+    (expect-visible (text "Conditional: skipped"))
+    (expect-visible (text "Gathered: 0, 2"))
+    (fill (text-field) "one two three")
+    (await-work)
+    (expect-visible (text "Always: 3"))
+    (expect-visible (text "Conditional: 3"))
+    (expect-visible (text "Gathered: 3, 2"))
+    (fill (text-field) "")
+    (await-work)
+    (expect-visible (text "Conditional: skipped"))
+    (expect-visible (text "Gathered: 0, 2"))))

@@ -1,3 +1,5 @@
+import Meta
+
 ## The pure decisions of the build script: what it was asked to do, how the
 ## Swift host is compiled and fingerprinted, and an example's `.app` bundle.
 Build := [].{
@@ -352,28 +354,40 @@ Build := [].{
 
 	## An example's `Contents/Info.plist`: its bundle identifier, name and
 	## executable, and its icon when its assets hold an `icon.icns`.
-	## LSMinimumSystemVersion is the host's deployment target: Roc's linker
-	## writes `minos` 11.0, but the host needs the Swift runtime of macOS 15.
-	info_plist : Str, Bool -> Str
-	info_plist = |name, icon| {
+	## LSMinimumSystemVersion defaults to the host’s deployment target;
+	## the app can require a newer macOS version in its metadata.
+	info_plist : Meta.Resolved, Str, Bool -> Str
+	info_plist = |meta, executable, icon| {
 		lines = [
 			"<?xml version=\"1.0\" encoding=\"UTF-8\"?>",
 			"<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">",
 			"<plist version=\"1.0\">",
 			"<dict>",
-			"<key>CFBundleIdentifier</key><string>dev.roc.native.${name}</string>",
-			"<key>CFBundleName</key><string>${name}</string>",
-			"<key>CFBundleExecutable</key><string>${name}</string>",
+			"<key>CFBundleIdentifier</key><string>${meta.id}</string>",
+			"<key>CFBundleName</key><string>${Build.plist_text(meta.name)}</string>",
+			"<key>CFBundleDisplayName</key><string>${Build.plist_text(meta.name)}</string>",
+			Build.executable_plist_key(executable),
 			"<key>CFBundlePackageType</key><string>APPL</string>",
 			"<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>",
-			"<key>CFBundleShortVersionString</key><string>0.1</string>",
+			"<key>CFBundleShortVersionString</key><string>${meta.version}</string>",
+			"<key>CFBundleVersion</key><string>${meta.build}</string>",
 			"<key>NSPrincipalClass</key><string>NSApplication</string>",
 			"<key>NSHighResolutionCapable</key><true/>",
-			"<key>LSMinimumSystemVersion</key><string>${Build.deployment_target}</string>",
+			"<key>LSMinimumSystemVersion</key><string>${meta.minimum_macos}</string>",
 		]
 		icon_line = if (icon) ["<key>CFBundleIconFile</key><string>AppIcon</string>"] else []
-		"${Str.join_with(lines.concat(icon_line).concat(["</dict>", "</plist>"]), "\n")}\n"
+		optional = [("NSHumanReadableCopyright", meta.copyright), ("LSApplicationCategoryType", meta.category)]
+			.keep_if(|(_, value)| !value.is_empty())
+			.map(|(key, value)| "<key>${key}</key><string>${Build.plist_text(value)}</string>")
+		"${Str.join_with(lines.concat(optional).concat(icon_line).concat(["</dict>", "</plist>"]), "\n")}\n"
 	}
+
+	## Bundle replacement checks the executable the previous plist names.
+	executable_plist_key : Str -> Str
+	executable_plist_key = |name| "<key>CFBundleExecutable</key><string>${Build.plist_text(name)}</string>"
+
+	plist_text : Str -> Str
+	plist_text = |value| value.replace_each("&", "&amp;").replace_each("<", "&lt;").replace_each(">", "&gt;")
 
 	compare : Str, Str -> [Before, Same, After]
 	compare = |a, b| Build.compare_bytes(a.to_utf8(), b.to_utf8())
@@ -446,10 +460,10 @@ expect {
 }
 
 expect Build.hosts_fingerprint_text([(x64, "ab"), ({ ..x64, roc: "arm64mac" }, "cd")]) == "ab  x64mac\ncd  arm64mac\n"
-expect Build.info_plist("counter", Bool.False).contains("<key>LSMinimumSystemVersion</key><string>15.0</string>\n")
+expect Build.info_plist(Meta.resolve({ ..Meta.none, id: "dev.roc.native.counter" }, "counter"), "counter", Bool.False).contains("<key>LSMinimumSystemVersion</key><string>15.0</string>\n")
 
-expect Build.info_plist("counter", Bool.False).contains("<key>CFBundleIdentifier</key><string>dev.roc.native.counter</string>\n") and !Build.info_plist("counter", Bool.False).contains("CFBundleIconFile")
-expect Build.info_plist("about", Bool.True).contains("<key>CFBundleIconFile</key><string>AppIcon</string>\n</dict>\n</plist>\n")
+expect Build.info_plist(Meta.resolve({ ..Meta.none, id: "dev.roc.native.counter" }, "counter"), "counter", Bool.False).contains("<key>CFBundleIdentifier</key><string>dev.roc.native.counter</string>\n") and !Build.info_plist(Meta.resolve({ ..Meta.none, id: "dev.roc.native.counter" }, "counter"), "counter", Bool.False).contains("CFBundleIconFile")
+expect Build.info_plist(Meta.resolve(Meta.none, "about"), "about", Bool.True).contains("<key>CFBundleIconFile</key><string>AppIcon</string>\n</dict>\n</plist>\n")
 
 expect Build.swiftc_args(x64, []).contains("-fno-objc-msgsend-selector-stubs")
 
@@ -531,3 +545,16 @@ expect {
 
 ## Duplicate suite names are errors even if separated by other names.
 expect Build.cases_swift(["ATests", "BTests", "ATests"]) == Err(DuplicateSuiteName("ATests"))
+
+## Display names and copyright are XML text, and prerelease suffixes stay out of bundle versions.
+expect {
+	meta = Meta.resolve({ ..Meta.none, name: "Count & Compare", id: "org.example.counter", version: "1.2.3-rc.1", build: "7", copyright: "© <Authors>", category: "public.app-category.utilities" }, "counter")
+	plist = Build.info_plist(meta, "counter", Bool.False)
+	plist.contains("<key>CFBundleIdentifier</key><string>org.example.counter</string>")
+		and plist.contains("<key>CFBundleDisplayName</key><string>Count &amp; Compare</string>")
+		and plist.contains("<key>CFBundleExecutable</key><string>counter</string>")
+		and plist.contains("<key>CFBundleShortVersionString</key><string>1.2.3</string>")
+		and plist.contains("<key>CFBundleVersion</key><string>7</string>")
+		and plist.contains("<key>NSHumanReadableCopyright</key><string>© &lt;Authors&gt;</string>")
+		and plist.contains("<key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>")
+}

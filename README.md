@@ -93,21 +93,22 @@ contributors.
 
 <table>
 <tr>
-<td width="33%" valign="top"><a href="examples/counter/"><img src="docs/images/counter.gif" width="100%" alt="The counter example running"></a><br><a href="examples/counter/"><code>counter</code></a>: local state and three buttons</td>
-<td width="33%" valign="top"><a href="examples/todos/"><img src="docs/images/todos.gif" width="100%" alt="The todos example running"></a><br><a href="examples/todos/"><code>todos</code></a>: a stored table, a form and a filter</td>
-<td width="33%" valign="top"><a href="examples/stopwatch/"><img src="docs/images/stopwatch.gif" width="100%" alt="The stopwatch example running"></a><br><a href="examples/stopwatch/"><code>stopwatch</code></a>: an interval effect and a list of laps</td>
+<td width="33%" valign="top"><a href="examples/counter/README.md"><img src="docs/images/counter.gif" width="100%" alt="Counter running"></a><br><a href="examples/counter/README.md">Counter</a>. Count up or down and reset to zero.</td>
+<td width="33%" valign="top"><a href="examples/todos/README.md"><img src="docs/images/todos.gif" width="100%" alt="To-Do running"></a><br><a href="examples/todos/README.md">To-Do</a>. Keep a short list and filter it by completion.</td>
+<td width="33%" valign="top"><a href="examples/stopwatch/README.md"><img src="docs/images/stopwatch.gif" width="100%" alt="Stopwatch running"></a><br><a href="examples/stopwatch/README.md">Stopwatch</a>. Time an activity and compare its laps.</td>
 </tr>
 <tr>
-<td width="33%" valign="top"><a href="examples/contacts/"><img src="docs/images/contacts.gif" width="100%" alt="The contacts example running"></a><br><a href="examples/contacts/"><code>contacts</code></a>: searching 10,000 rows in a native list</td>
-<td width="33%" valign="top"><a href="examples/http-fetch/"><img src="docs/images/http-fetch.gif" width="100%" alt="The http-fetch example running"></a><br><a href="examples/http-fetch/"><code>http-fetch</code></a>: HTTP requests, their errors and answers</td>
-<td width="33%" valign="top"><a href="examples/file-inspector/"><img src="docs/images/file-inspector.gif" width="100%" alt="The file-inspector example running"></a><br><a href="examples/file-inspector/"><code>file-inspector</code></a>: dropped files: sizes, digests, previews</td>
+<td width="33%" valign="top"><a href="examples/contacts/README.md"><img src="docs/images/contacts.gif" width="100%" alt="Contacts running"></a><br><a href="examples/contacts/README.md">Contacts</a>. Search 10,000 contacts and export the full directory as CSV.</td>
+<td width="33%" valign="top"><a href="examples/http-fetch/README.md"><img src="docs/images/http-fetch.gif" width="100%" alt="HTTP Fetch running"></a><br><a href="examples/http-fetch/README.md">HTTP Fetch</a>. Fetch a URL to read the response, with an option to cancel.</td>
+<td width="33%" valign="top"><a href="examples/file-inspector/README.md"><img src="docs/images/file-inspector.gif" width="100%" alt="File Inspector running"></a><br><a href="examples/file-inspector/README.md">File Inspector</a>. Inspect a file’s size, checksum and text preview, or save a copy.</td>
 </tr>
 <tr>
-<td width="33%" valign="top"><a href="examples/workers/"><img src="docs/images/workers.gif" width="100%" alt="The workers example running"></a><br><a href="examples/workers/"><code>workers</code></a>: Roc jobs on background threads, with Cancel</td>
+<td width="33%" valign="top"><a href="examples/workers/README.md"><img src="docs/images/workers.gif" width="100%" alt="Workers running"></a><br><a href="examples/workers/README.md">Workers</a>. Explore the Mandelbrot set by rendering and zooming into it.</td>
+<td width="33%" valign="top"><a href="examples/starter/README.md"><img src="examples/starter/assets/icon.png" width="100%" alt="Music app icon"></a><br><a href="examples/starter/README.md">Music</a>. Play local songs and follow the timed lyrics.</td>
 </tr>
 </table>
 
-[What each example shows](https://lukewilliamboswell.github.io/roc-native-macos/examples.html#the-examples) lists each app's controls and the code to learn from.
+[What each example shows](https://lukewilliamboswell.github.io/roc-native-macos/examples.html#the-examples) lists each app’s keyboard shortcuts and the platform features it uses.
 
 ## Contributing
 

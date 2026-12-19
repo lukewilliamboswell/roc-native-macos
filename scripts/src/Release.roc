@@ -95,6 +95,29 @@ Release := [].{
 	is_tool_bundle : Str -> Bool
 	is_tool_bundle = |name| name.starts_with("macos-") and name.ends_with(".tar.zst")
 
+	## The archive table links to each app’s README and takes its first sentence.
+	example_row : Str, Str -> Str
+	example_row = |name, intro| {
+		purpose = match intro.split_on(". ") {
+			[first, _, ..] => "${first}."
+			_ => intro
+		}
+		cell = purpose.replace_each("|", "\\|")
+		"| [${name}](examples/${name}/README.md) | ${cell} | [The examples](https://lukewilliamboswell.github.io/roc-native-macos/examples.html#browse-examples) |"
+	}
+
+	## The archive copy gets default metadata while the checkout lacks its own.
+	example_metadata : Str, Str -> Str
+	example_metadata = |name, version|
+		\\{
+		\\  "name": "${name}",
+		\\  "id": "dev.roc.native.${name}",
+		\\  "version": "${version}",
+		\\  "category": "public.app-category.utilities",
+		\\  "copyright": "© Roc native macOS contributors"
+		\\}
+		\\
+
 	## The examples among tracked paths: each example's name and its app's
 	## entry, `src/main.roc` (with a logic package beside `src/` in the
 	## starter), in order.
@@ -516,3 +539,6 @@ expect Release.bump_plan("1.3.0", "1.2.0") == Ok(Compare)
 expect Release.bump_plan("0.1.3", "0.1.3") == Err(NotAfter)
 expect Release.bump_plan("0.1.0", "0.2.0") == Err(NotAfter)
 expect Release.number_part("0.2.0-rc1") == "0.2.0" and Release.number_part("0.2.0") == "0.2.0"
+
+## The archive index uses a README's first sentence and keeps the Markdown table intact.
+expect Release.example_row("counter", "Count by hand. Reset as needed.") == "| [counter](examples/counter/README.md) | Count by hand. | [The examples](https://lukewilliamboswell.github.io/roc-native-macos/examples.html#browse-examples) |"

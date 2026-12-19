@@ -53,7 +53,7 @@ then its lines). The bench harnesses drive their timed sessions the same way.
 Every example, fixture app and bench harness keeps its tests as an app does, under
 `tests/`: its specs in `tests/specs/<name>.scm`
 (xref:test.adoc#test-an-app[Test an app]), the files they open or drop in
-`tests/fixtures/`, named relative to the example, and, for the starter, its
+`tests/fixtures/`, named relative to the example, and its
 roc-star suites in `tests/star/`. Every example has at least one
 spec that is not a demo. `blueprint run examples` runs each spec from the example's
 directory against the built app (`EXAMPLES="todos workers"` runs only
@@ -135,6 +135,8 @@ it: `macos.roc test`, `blueprint run examples` and the release's tests skip
 every `(demo …)` (`SpecRun.is_demo!`), the `specs` stage parses it with the
 rest, and `scripts/record_demos.roc` finds it by the same rule and runs it
 from the example's directory, as a spec runs.
+Follow the example’s manual walkthrough when recording its demo. Use
+local fixtures for the inputs and avoid showing the recorder’s paths.
 After `blueprint run build`:
 
 [source,sh]
