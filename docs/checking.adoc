@@ -138,11 +138,11 @@ The third command runs longer CPU and allocation profiles. Look under
 
 The README's tiles, `docs/images/<example>.gif`, are recorded from the
 built examples. An example's demo is its one spec written `(demo "name" …)`
-in place of `(test "name" …)`, conventionally `tests/specs/demo.scm`: the
-same grammar, whose first step is `(window)` and whose `(live-effects)` lets
-timers tick and requests go out in real time, paced with `wait` so a person
-can follow it. Its timing is real, so the form, not the file's name, marks
-it: `roc run macos test`, `blueprint run examples` and the release's tests skip
+in place of `(test "name" …)`, conventionally `tests/specs/demo.scm`.
+Use the usual steps except `screenshot`, which is for tests only. Start
+with `(window)` and use `(live-effects)` to let timers tick and requests go
+out in real time, paced with `wait` so a person can follow it.
+`roc run macos test`, `blueprint run examples` and the release's tests skip
 every `(demo …)` (`SpecRun.is_demo!`), the `specs` stage parses it with the
 rest, and `scripts/record_demos.roc` finds it by the same rule and runs it
 from the example's directory, as a spec runs.

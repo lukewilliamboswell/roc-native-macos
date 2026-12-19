@@ -6,6 +6,7 @@
     (expect-visible (text "2"))
     (click (button "Reset"))
     (expect-visible (text "0"))
+    (screenshot "readme")
     (expect-dump (window :width 360 :height 261
                    (vstack :views 1
                      (vstack :views 3

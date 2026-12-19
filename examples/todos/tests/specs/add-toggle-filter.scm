@@ -5,6 +5,7 @@
     (submit (text-field))
     (fill (text-field) "Walk the dog")
     (submit (text-field))
+    (screenshot "readme")
     (toggle (checkbox "Buy milk"))
     (choose "Done")
     (expect-dump (window :width 480 :height 416

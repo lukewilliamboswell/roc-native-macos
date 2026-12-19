@@ -43,7 +43,7 @@ Cases := [].{
 	}
 
 	run_selected! : Command.Tested, VariantFiles.Selection, Str => Try({}, _)
-	run_selected! = |{ mode, specs, names, expects, profile, override, observing, .. }, selection, stage| {
+	run_selected! = |{ mode, specs, names, expects, profile, override, observing, failure_shot, .. }, selection, stage| {
 		entry = App.entry!()?
 		paths = select!(specs, names)?
 		# Refuse the whole named selection before running expects or rewriting any files.
@@ -53,9 +53,7 @@ Cases := [].{
 		var $cases = []
 		for path in paths {
 			if !names.is_empty() or !SpecRun.is_demo!(path.display()) {
-				if observing != Unrecorded {
-					_ = recording_name(path)?
-				}
+				_ = SpecRun.spec_output(path)?
 				$cases = $cases.append(path)
 			}
 		}
@@ -98,8 +96,8 @@ Cases := [].{
 		var $reported = 0.U64
 		for path in $cases {
 			spec = path.display()
-			run = { program: executable, dir: root, spec, update, bounds, metrics, args: [], env: [("ROC_HOST_OBSERVE", "")] }
-			{ capture, result: { outcome, reported, .. } } = run_one!(run, path, observing)?
+			run = { program: executable, dir: root, spec, update, bounds, metrics, failure_shot, args: [], env: [("ROC_HOST_OBSERVE", "")] }
+			{ capture, result: { outcome, reported, shots, .. } } = run_one!(run, path, observing)?
 			match outcome {
 				Measured(lines) => {
 					Stdout.line!("MEASURE ${spec}")?
@@ -119,6 +117,9 @@ Cases := [].{
 			}
 			if !capture.is_empty() {
 				Stdout.line!("  Observatory: ${capture}")?
+			}
+			for shot in shots {
+				Stdout.line!("  Screenshot: ${shot.path}")?
 			}
 			for line in reported {
 				Stdout.line!("  ${line}")?
@@ -149,18 +150,15 @@ Cases := [].{
 ## Parse the source before touching an earlier capture, then run that same source.
 run_one! : SpecRun.Run, Path.Path, Observing.Observing => Try({ capture : Str, result : SpecRun.Result }, _)
 run_one! = |run, path, observing| {
-	if observing == Unrecorded {
-		return Ok({ capture: "", result: SpecRun.run_at!(run, path)? })
-	}
 	source = Path.read_utf8!(path)?
 	parsed = match Spec.parse(source) {
 		Ok(good) => good
-		Err(problem) => return Ok({ capture: "", result: { outcome: Failed([SpecRun.located(run.spec, problem)]), reported: [], stderr: "" } })
+		Err(problem) => return Ok({ capture: "", result: { outcome: Failed([SpecRun.located(run.spec, problem)]), reported: [], shots: [], stderr: "" } })
 	}
-	name = recording_name(path)?
+	relative = SpecRun.spec_output(path)?
 	spec_path = Path.absolute!(path)?
 	work = "${run.dir}/${App.work}"
-	directory = "${work}/specs/${name}"
+	directory = "${run.dir}/${relative}"
 	for component in [work, "${work}/specs", directory] {
 		recording_dir!(Path.utf8(component))?
 	}
@@ -168,22 +166,12 @@ run_one! = |run, path, observing| {
 	# lock in this directory even if a parent is replaced while the app runs.
 	Env.set_cwd!(Path.utf8(directory)) ? |_| RecordingDirectory(directory)
 	result = if Env.cwd!().map_ok(Path.display) == Ok(directory) {
-		run_recording!(run, spec_path, source, parsed, observing, directory)
+		with_output_lock!(run, spec_path, source, parsed, observing, directory)
 	} else {
 		Err(RecordingDirectory(directory))
 	}
 	Env.set_cwd!(Path.utf8(run.dir)) ? |_| RecordingDirectory(run.dir)
 	result
-}
-
-recording_name : Path.Path -> Try(Str, [RecordingSpecName(Str)])
-recording_name = |path| {
-	filename = Path.filename(path).map_ok(Path.display) ?? ""
-	name = filename.drop_suffix(".scm")
-	if ["", ".", ".."].contains(name) {
-		return Err(RecordingSpecName(filename))
-	}
-	Ok(name)
 }
 
 recording_dir! : Path.Path => Try({}, _)
@@ -200,23 +188,37 @@ recording_dir! = |path| {
 	}
 }
 
-run_recording! : SpecRun.Run, Path.Path, Str, Spec.Parsed, Observing.Observing, Str => Try({ capture : Str, result : SpecRun.Result }, _)
-run_recording! = |run, path, source, parsed, observing, directory| {
+with_output_lock! : SpecRun.Run, Path.Path, Str, Spec.Parsed, Observing.Observing, Str => Try({ capture : Str, result : SpecRun.Result }, _)
+with_output_lock! = |run, path, source, parsed, observing, directory| {
 	lock = Path.utf8(".observe.lock")
 	match Path.create_dir!(lock) {
 		Err(PathErr(AlreadyExists, _)) => return Err(RecordingBusy(directory))
 		Err(problem) => return Err(problem)
 		Ok({}) => {}
 	}
-	ran = record!(run, path, source, parsed, observing, directory)
+	ran = run_locked!(run, path, source, parsed, observing, directory)
 	unlocked = Path.delete_empty!(lock)
 	recorded = ran?
 	unlocked?
 	Ok(recorded)
 }
 
-record! : SpecRun.Run, Path.Path, Str, Spec.Parsed, Observing.Observing, Str => Try({ capture : Str, result : SpecRun.Result }, _)
-record! = |run, path, source, parsed, observing, directory| {
+## Plain and observed runs share a screenshot directory. Finalize the
+## failure image only once the recording verdict is known.
+run_locked! : SpecRun.Run, Path.Path, Str, Spec.Parsed, Observing.Observing, Str => Try({ capture : Str, result : SpecRun.Result }, _)
+run_locked! = |run, path, source, parsed, observing, directory| {
+	relative = SpecRun.spec_output(path)?
+	SpecRun.prepare!(run.dir, relative) ? |problem| SpecOutput({ spec: run.spec, problem })
+	{ capture, result } = if observing == Unrecorded {
+		{ capture: "", result: SpecRun.run_parsed!(run, path, source, parsed, relative)? }
+	} else {
+		record!(run, path, source, parsed, observing, directory, relative)?
+	}
+	Ok({ capture, result: SpecRun.finish!(run, result, relative)? })
+}
+
+record! : SpecRun.Run, Path.Path, Str, Spec.Parsed, Observing.Observing, Str, Str => Try({ capture : Str, result : SpecRun.Result }, _)
+record! = |run, path, source, parsed, observing, directory, relative| {
 	capture = "${directory}/observatory.db"
 	var $previous = []
 	for leaf in ["observatory.db-shm", "observatory.db-wal", "observatory.db"] {
@@ -237,7 +239,7 @@ record! = |run, path, source, parsed, observing, directory| {
 		Set(value) => value
 		Cleared => ""
 	}
-	result = SpecRun.run_parsed!({ ..run, env: [("ROC_HOST_OBSERVE", setting)] }, path, source, parsed)?
+	result = SpecRun.run_parsed!({ ..run, env: [("ROC_HOST_OBSERVE", setting)] }, path, source, parsed, relative)?
 	present = Path.is_file!(Path.utf8("observatory.db"))?
 	complete = present and "\n${result.stderr}".contains("\nroc-native-macos: observatory recorded to ${capture}\n")
 	if complete {

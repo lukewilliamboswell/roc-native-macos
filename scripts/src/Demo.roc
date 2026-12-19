@@ -16,9 +16,9 @@ Demo := [].{
 
 	## A demo's steps for `--spec DIR`: a spec whose first step is `(window)`,
 	## so the recorder learns the window's number, and which ends, as every
-	## spec does, after its last step. A demo is a spec in the same grammar
-	## as the tests, usually with `(live-effects)`, so its timers tick and its
-	## requests go out in real time while it is recorded.
+	## spec does, after its last step. A demo usually enables `(live-effects)`
+	## so its timers tick and its requests go out in real time while it is
+	## recorded. The recorder captures each frame itself.
 	steps : Str -> Try(Str, [Unparsed(Str), NoWindowFirst])
 	steps = |text|
 		match Spec.parse(text) {
@@ -175,3 +175,6 @@ expect (Demo.seconds(100), Demo.seconds(1050), Demo.seconds(7)) == ("0.100", "1.
 expect
 	Demo.concat_list([{ file: "a.png", at_ms: 0 }, { file: "b.png", at_ms: 120 }], 300)
 		== "ffconcat version 1.0\nfile 'a.png'\nduration 0.120\nfile 'b.png'\nduration 0.180\nfile 'b.png'\n"
+
+expect Demo.steps("(demo \"d\" (steps (window) (screenshot \"named\")))")
+	== Err(Unparsed("1:27: a screenshot step belongs in a test spec"))

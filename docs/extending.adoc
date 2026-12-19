@@ -123,8 +123,29 @@ AppKit mapping in xref:architecture-views.adoc#looks[Looks]. Adding a look:
   library on macOS 15 still needs admissible evidence).
 . a row in `docs/ui.adoc` and `docs/architecture-views.adoc`.
 
-Check both appearances with `ROC_APPEARANCE=dark` and a screenshot
-(`window`, then `screencapture -l<number> -o`).
+Add a `(screenshot "appearance")` step after the view is visible. Run the spec
+with `ROC_APPEARANCE=light` and again with `ROC_APPEARANCE=dark`. Copy the
+first PNG before the second run clears that spec's PNGs. See
+xref:test.adoc#take-a-screenshot[Take a screenshot] for the saved path.
+The capture uses AppKit's content-view cache. During that pass a layered
+drawing surface paints its latest frame through the view's drawing method,
+so AppKit applies its normal clip and stacking order.
+
+[#refresh-example-screenshots]
+== Refresh the example screenshots
+// stage: examples
+
+Each example's README shows the `(screenshot "readme")` from one of its own
+specs. Build the example binaries, then regenerate the PNGs under
+`docs/images/` from the repository root.
+
+[source,sh]
+----
+REFRESH_EXAMPLE_SCREENSHOTS=1 blueprint run examples
+----
+
+Set `EXAMPLES` to a space-separated list of example directories to refresh
+only those images.
 
 [#record-a-transition]
 == Record a transition

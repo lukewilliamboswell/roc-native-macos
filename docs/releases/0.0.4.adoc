@@ -27,6 +27,9 @@ Specs now run the next step as soon as posted callbacks and layout finish.
 Use `(await-work)` for worker jobs, file operations and audio loads. If a
 spec depends on real elapsed time, specify its duration with `(wait MS)`.
 
+Use `(screenshot "name")` in a spec to save a PNG of the window content.
+Pass `test --screenshot-on-failure` to keep a PNG when a spec fails.
+
 In a spec, `(advance-time)` now fires timers that fall due. Drop any
 `(fire-timer)` for a timer that already fired. `(live-effects http)` and
 `(live-effects time)` run one kind of effect for real, and

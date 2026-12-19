@@ -2915,6 +2915,10 @@
           "evidence": "NSCondition (developer.apple.com/documentation/foundation/nscondition): each worker thread's mailbox"
         },
         {
+          "name": "_OBJC_CLASS_$_NSData",
+          "evidence": "the Objective-C class NSData (https://developer.apple.com/documentation/foundation/nsdata), used by host/driver/Capture.swift to atomically write a spec PNG with the system's write error"
+        },
+        {
           "name": "_OBJC_CLASS_$_NSFileManager",
           "evidence": "the Objective-C class NSFileManager (https://developer.apple.com/documentation/foundation/filemanager), which provides changeCurrentDirectoryPath and currentDirectoryPath"
         },

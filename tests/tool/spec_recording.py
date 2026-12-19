@@ -123,10 +123,18 @@ def check_missing_capture(command, fixture):
     (app / "src/main.roc").write_text(
         'app [main!] { cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/'
         '7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst" }\n'
-        'main! = |_args| Ok({})\n'
+        'import cli.Path\n'
+        'main! = |_args| {\n'
+        '    path = Path.utf8(".macos/specs/no-capture/failure.png")\n'
+        '    Path.write_utf8!(path, "held until the final verdict") ? |_| Exit(1)\n'
+        '    Ok({})\n'
+        '}\n'
     )
     (app / "tests/specs/no-capture.scm").write_text(spec())
-    result = invoke(command, app, "--metrics", "--observe", code=1)
+    result = invoke(command, app, "--metrics", "--observe", "--screenshot-on-failure", code=1)
+    image = ".macos/specs/no-capture/failure.png"
+    assert f"Screenshot: {image}" in result.stdout, result.stdout
+    assert (app / image).read_text() == "held until the final verdict"
     assert "the observatory did not complete the recording" in result.stdout, result.stdout
     assert "Observatory:" not in result.stdout, result.stdout
     assert "Measurements failed for 1 of 1 specs" in result.stderr, result.stderr
@@ -135,7 +143,10 @@ def check_missing_capture(command, fixture):
 
 def check_overlap(command, app, fixtures, stored):
     source = fixtures / "overlap.scm"
-    source.write_text(spec("(wait 12000)"))
+    source.write_text(spec('(screenshot "before-wait") (wait 16000)'))
+    alternate = fixtures / "other"
+    alternate.mkdir()
+    (alternate / source.name).write_text(spec())
     directory = stored / "overlap"
     capture = directory / "observatory.db"
     sidecars = [directory / f"observatory.db-{suffix}" for suffix in ("shm", "wal")]
@@ -146,15 +157,18 @@ def check_overlap(command, app, fixtures, stored):
     ) as first:
         try:
             deadline = time.monotonic() + 25
-            live_files = [capture, *sidecars]
+            live_files = [capture, *sidecars, directory / "before-wait.png"]
             while not all(path.is_file() for path in live_files) and first.poll() is None and time.monotonic() < deadline:
                 time.sleep(0.02)
             assert all(path.is_file() for path in live_files) and first.poll() is None, "No active capture to overlap."
             inodes = {path: path.stat().st_ino for path in live_files}
             denied = invoke(command, app, *args, code=1)
-            assert "Another spec recording holds" in denied.stderr, denied.stderr
+            assert "Another spec run holds" in denied.stderr, denied.stderr
             assert first.poll() is None and all(path.stat().st_ino == value for path, value in inodes.items())
-            out, err = first.communicate(timeout=20)
+            plain = invoke(command, app, "--specs", str(alternate), "overlap", code=1)
+            assert "Another spec run holds" in plain.stderr, plain.stderr
+            assert first.poll() is None and all(path.stat().st_ino == value for path, value in inodes.items())
+            out, err = first.communicate(timeout=25)
             assert first.returncode == 0, (out, err)
             assert f"MEASURE {source}" in out and f"Observatory: {capture}" in out, out
         finally:
@@ -163,8 +177,10 @@ def check_overlap(command, app, fixtures, stored):
                 first.communicate()
     assert not (directory / ".observe.lock").exists()
     assert metadata(capture)["final_state"] == "complete"
+    assert (directory / "before-wait.png").read_bytes().startswith(b"\x89PNG")
     source.write_text(spec())
     invoke(command, app, *args)
+    assert not (directory / "before-wait.png").exists()
     assert metadata(capture)["final_state"] == "complete"
 
 

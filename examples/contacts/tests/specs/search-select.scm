@@ -5,6 +5,7 @@
     (fill (text-field) "ada")
     (select (list-row "Ada A. Liskov"))
     (expect-tree (list-row "Ada A. Liskov") (row :views 2 (image _) (vstack :views 2 (text "Ada A. Liskov" _ _) _)))
+    (screenshot "readme")
     (expect-dump (window :width 740 :height 486
                    (vstack :views 1
                      (vstack :views 2

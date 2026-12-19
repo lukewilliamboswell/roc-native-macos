@@ -7,7 +7,7 @@ import star.Fuzz
 import star.Star
 import tool.Spec
 
-target = Star.suite([parse_text, locator_forms, effect_setup, read_output, lower_fields, update_from_run, report_bounds, portable_projection])
+target = Star.suite([parse_text, locator_forms, effect_setup, read_output, lower_fields, update_from_run, report_bounds, portable_projection, screenshot_names])
 
 ## Any text produces a non-empty spec or a diagnostic at a source position.
 parse_text = Fuzz.target_with({
@@ -167,6 +167,46 @@ lower_fields = Fuzz.target_with({
 		Fuzz.example({ name: "newline", revision: "1", make: || "\n" }),
 		Fuzz.example({ name: "adjacent-escapes", revision: "1", make: || "é🎵\t\n\\n\\t\\" }),
 		Fuzz.example({ name: "empty-field", revision: "1", make: || "" }),
+	],
+})
+
+## A screenshot's path bytes survive quoting and distinct names cannot alias.
+screenshot_names = Fuzz.target_with({
+	name: "spec-screenshot-names",
+	generator: Fuzz.map2(Fuzz.str, Fuzz.u64_in(0, 64), |text, length| { text, length }),
+	test: |{ text, length }| {
+		name = text.replace_each("\r", "\n")
+		match (Spec.ShotName.from_str(name), Spec.ShotName.from_quote(name)) {
+			(Ok(raw), Ok(quoted)) => {
+				bytes = name.to_utf8()
+				safe = bytes.all(|b| (b >= 'a' and b <= 'z') or (b >= 'A' and b <= 'Z') or (b >= '0' and b <= '9') or b == '-' or b == '_')
+				folded = Str.from_utf8_lossy(bytes.map(|b| if (b >= 'A' and b <= 'Z') b + 32 else b))
+				if raw != quoted or !safe or folded == "failure" or bytes.is_empty() or bytes.len() > 64 or Spec.ShotName.to_str(raw) != name or Spec.ShotName.to_inspect(raw) != "ShotName(${name})" {
+					crash "ShotName accepted unsafe bytes or changed its spelling"
+				}
+			}
+			(Err(_), Err(BadQuotedBytes(found))) if found == name => {}
+			_ => crash "ShotName constructors disagreed"
+		}
+		valid = "A".concat(Str.repeat("z", length % 64))
+		step = "(screenshot ${quote(valid)})"
+		if Spec.parse("(test \"single\" (steps ${step}))").is_err() {
+			crash "Spec.parse rejected a valid screenshot name"
+		}
+		mixed_case = valid.replace_each("A", "a")
+		for repeated in [valid, mixed_case] {
+			match Spec.parse("(test \"duplicate\" (steps ${step} (screenshot ${quote(repeated)})))") {
+				Err({ message, .. }) if message.contains("duplicate screenshot name") => {}
+				_ => crash "Spec.parse accepted two screenshots that name the same file"
+			}
+		}
+		Fuzz.keep
+	},
+	show: Str.inspect,
+	examples: [
+		Fuzz.example({ name: "last-valid-length", revision: "1", make: || { text: Str.repeat("X", 64), length: 63 } }),
+		Fuzz.example({ name: "reserved", revision: "1", make: || { text: "Failure", length: 0 } }),
+		Fuzz.example({ name: "unsafe-characters", revision: "1", make: || { text: "../x\\\u(0000)", length: 3 } }),
 	],
 })
 

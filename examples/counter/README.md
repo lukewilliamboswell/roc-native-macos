@@ -2,7 +2,7 @@
 
 Count up or down and reset to zero.
 
-![Counter running](https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/counter.gif)
+![Counter running](https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/counter.png)
 
 After installing the tool, run this from the extracted examples archive.
 

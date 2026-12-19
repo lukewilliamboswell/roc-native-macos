@@ -107,10 +107,16 @@ a recording or a frame pacing measurement.
 | `(leave)` | moves the pointer out of the window
 | `(sweep X0 Y0 X1 Y1 MOVES MS)` | moves the pointer along a line in `MOVES` steps, one every `MS`; the next step follows the last move
 | `(stats)`, `(phase "name")` | with `ROC_BENCH=1`, print the timings so far, and report the operations from here on apart, as `event/<name>` and so on
+| `(screenshot "name")` | saves the window content as `.macos/specs/<spec>/name.png` and reports the path
 | `(window)` | prints `window <number>` on standard error, for `screencapture -l<number>`
 | `(wait MS)` | lets `MS` milliseconds of real time pass, leaving the virtual clock unchanged
 | `(reload)` | reloads as Command-R does (xref:develop.adoc#hot-reloading[Hot reloading]): a fresh engine and view tree in the same window; the steps after it drive the fresh one
 |===
+
+A screenshot name has 1 to 64 ASCII letters, digits, hyphens or underscores.
+The name `failure` is reserved. Screenshot names in a spec must be unique.
+The reserved name and uniqueness are checked without regard to case.
+Use screenshot steps in `(test …)` specs. The demo recorder captures its own frames.
 
 The pointer steps drive the same hit test the mouse does, and a driven run
 ignores the real mouse, so where your pointer happens to be never changes a
@@ -421,9 +427,15 @@ The app reads lowered steps from standard input when started with
 holds one setup instruction or step. Each step keeps its original number
 from the spec. A portable run can have gaps where it omits observations.
 
+When the run can take a screenshot, the tool supplies its directory with `0<TAB>out<TAB>DIR`.
+A run without this setup fails when it reaches a screenshot step.
+`0<TAB>failure-shot` also asks the app to capture on failure and on completion,
+so the tool can keep the image if the run fails judging.
+
 The app prints one tagged observation per expectation on standard output.
 For example, `@3 obs` starts an observation and `|count 1` and `|text 2`
-are two of its lines. A dump prints one node per line. The app's absolute
+are two of its lines. A dump prints one node per line. A saved screenshot
+reports `|screenshot WIDTH HEIGHT` in backing pixels. The app's absolute
 directory is written as `<app>`. A window dump containing that directory
 uses `_` for width and height since the length of the path can affect its
 size.

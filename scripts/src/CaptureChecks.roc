@@ -70,7 +70,7 @@ CaptureChecks := [].{
 		if !(Path.exists!(Path.utf8(program)) ?? Bool.False) {
 			return Err("Build ${app_dir} before collecting its model capture.")
 		}
-		run = SpecRun.run!({ program, dir, spec, update: Bool.False, bounds: Judged, metrics: Bool.False, args: [], env: [("ROC_HOST_OBSERVE", "lossless,to=${path}")] }) ? |_| "Could not collect a capture from ${app_dir}/${spec}."
+		run = SpecRun.run!({ program, dir, spec, update: Bool.False, bounds: Judged, metrics: Bool.False, failure_shot: NoFailureShot, args: [], env: [("ROC_HOST_OBSERVE", "lossless,to=${path}")] }) ? |_| "Could not collect a capture from ${app_dir}/${spec}."
 		match run.outcome {
 			Passed => Ok({})
 			Failed(problems) => Err("${app_dir}/${spec} failed during capture collection.\n${Str.join_with(problems, "\n")}")

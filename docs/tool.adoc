@@ -51,7 +51,9 @@ directory and skips demos. Choose at most one mode flag. `--update`
 rewrites selected dumps and lowers allocation bounds with the `speed`
 profile. `--metrics` prints what the selected specs measured. A
 directory-wide `--check` includes demos. `--skip-expects` omits the expect
-stage in any mode.
+stage in any mode. Use `--screenshot-on-failure` to save
+`.macos/specs/<spec>/failure.png` for a failed spec on a Mac. See
+xref:test.adoc#take-a-screenshot[Take a screenshot].
 
 Plain `star` builds `tests/star/correctness.roc` into `.macos/star/campaign`
 and runs each Fuzz target with seed 1 and 10,000 runs. It also runs

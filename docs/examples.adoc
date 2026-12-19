@@ -27,6 +27,9 @@ The Uses column comes from the platform features referenced in each app’s sour
 |===
 // END example-uses
 
+Each app's README shows a PNG captured by one of its specs. See
+xref:extending.adoc#refresh-example-screenshots[Refresh the example screenshots].
+
 [#fixture-only]
 == Features covered in fixtures
 

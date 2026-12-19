@@ -23,6 +23,12 @@ enum SpecStepsTests {
             try check(SpecSteps.quote(newline + tab) == "\"" + encodedNewline + encodedTab + "\"",
                       "Expected quoted dumps to escape both separators before their combining marks.")
         },
+        Case("SpecStepsTests.splitsSeparatorsAsBytes") {
+            let spec = SpecSteps("roc-spec 1\n0\tout\t.macos/specs/photo\r\n1\tchoose\t\u{301}Choice\n")
+            try check(spec.lines.count == 2, "Expected the CR in the path to stay before the row separator.")
+            try check(spec.lines.first?.fields == [".macos/specs/photo\r"], "Expected the exact output path.")
+            try check(spec.lines.last?.fields == ["\u{301}Choice"], "Expected a field with a leading combining mark.")
+        },
         Case("SpecStepsTests.normalizesPrintedPaths") {
             let path = #"/tmp/my "app""#
             let spec = SpecSteps("roc-spec 1", appDirectory: path)

@@ -2,7 +2,7 @@
 
 Inspect a file’s size, checksum and text preview, or save a copy.
 
-![File Inspector running](https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/file-inspector.gif)
+![File Inspector running](https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/file-inspector.png)
 
 After installing the tool, run this from the extracted examples archive.
 

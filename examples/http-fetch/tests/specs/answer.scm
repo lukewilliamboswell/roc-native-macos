@@ -9,6 +9,7 @@
     (expect-visible (text "200"))
     (expect-visible (text "Hello, world."))
     (expect-disabled (button "Cancel") true)
+    (screenshot "readme")
     (expect-dump (window :width 560 :height 274
                    (vstack :views 1
                      (vstack :views 5

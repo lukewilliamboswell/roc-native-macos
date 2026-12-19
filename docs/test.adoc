@@ -26,10 +26,10 @@ state after the writes, with no window.
 and what the app should then show. Files a spec opens or drops live in
 `tests/fixtures/`, and its steps name them relative to the app's directory,
 as `(files "tests/fixtures/song.wav")`. A spec written `(demo "name" …)` in
-place of `(test "name" …)` is a demo: the same grammar, usually with
-`(live-effects)` and real `wait`s, to show the app or record it. `test
---check` parses a demo, and `test` never runs one, since its timing is
-real.
+place of `(test "name" …)` is a demo, usually with `(live-effects)` and real
+`wait`s to show the app or make a recording. The recorder captures its own
+frames. Use `screenshot` steps in tests. `test --check` parses demos, and
+ordinary `test` runs only the tests.
 
 A step runs as soon as the host has delivered the previous step's posted
 callbacks and updated the layout. After choosing a file or starting a job,
@@ -150,6 +150,40 @@ checks the completion text.
 Use `(tick-interval MS)` to drive repeating intervals. For a spec that
 calls a loopback server, set `(live-effects http)` to use real HTTP while
 keeping timers on the virtual clock.
+
+[#take-a-screenshot]
+== Take a screenshot
+// spec: examples/starter/tests/specs/default.scm
+
+Add a screenshot step after the actions you want to see in the window.
+
+[source,scheme]
+----
+(test "add a todo"
+  (steps
+    (fill (text-field) "Buy milk")
+    (submit (text-field))
+    (screenshot "after-add")))
+----
+
+Run the spec with `roc run macos test`. The tool prints the PNG's path,
+such as `.macos/specs/add-a-todo/after-add.png` for `add-a-todo.scm`.
+Each run clears previous PNGs for that spec. A run without `--observe`
+keeps its last `observatory.db`. Two simultaneous runs with the same
+spec name share this directory, even with different `--specs` paths.
+Wait for one to finish before starting the other.
+
+The picture shows the window's content, including drawing surfaces, at
+the window's backing scale. A 400-point window is 800 pixels wide at 2×.
+The app can draw the picture without focus or Screen Recording permission.
+
+Pass `--screenshot-on-failure` to keep `failure.png` for a failed spec.
+When a step cannot run, it shows the window at that step. When an
+expectation fails, it shows the window at the end of the spec.
+
+Use these images to inspect a run by eye. Fonts and native rendering
+vary between Macs, so use xref:specs.adoc#dumps[dumps] or surface probes
+for assertions.
 
 [#run-one-spec-without-the-tool]
 == Run one spec without the tool

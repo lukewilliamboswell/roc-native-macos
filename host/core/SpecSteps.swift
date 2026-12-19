@@ -6,13 +6,15 @@ import Foundation
 /// line break. The host performs each step and, for an expectation,
 /// prints its observation on standard output as `@k obs` and one `|line`
 /// per fact; a step it cannot take prints `@k fail MESSAGE` and ends the
-/// run. `@done` says every step ran. The tool compares; the host never
+/// run. `@done` marks the end of a run. The tool compares; the host never
 /// judges an expectation.
 final class SpecSteps {
     struct Line { let k: Int; let verb: String; let fields: [String] }
     private let appPaths: [String]
     var lines: [Line] = []
     var next = 0
+    var captureDirectory: String?
+    var captureFailure = false
     /// The virtual clock, in milliseconds since 1970: what a timer's tick
     /// and the boot facts read. Only `advance-time` moves it, and it
     /// carries over a reload.
@@ -28,11 +30,18 @@ final class SpecSteps {
         } else {
             appPaths = []
         }
-        let rows = text.split(separator: "\n", omittingEmptySubsequences: true).map(String.init)
-        guard rows.first == "roc-spec 1" else { fatal("spec input must start with roc-spec 1") }
+        // Protocol separators are bytes. A field ending in CR can touch
+        // the newline separator without becoming part of it.
+        let rows = Array(text.utf8).split(separator: UInt8(ascii: "\n"))
+        guard let first = rows.first, String(decoding: first, as: UTF8.self) == "roc-spec 1" else {
+            fatal("spec input must start with roc-spec 1")
+        }
         for row in rows.dropFirst() {
-            let parts = row.split(separator: "\t", omittingEmptySubsequences: false).map { SpecSteps.unescape(String($0)) }
-            guard parts.count >= 2, let k = Int(parts[0]) else { fatal("malformed spec step \(SpecSteps.quote(row))") }
+            let parts = row.split(separator: UInt8(ascii: "\t"), omittingEmptySubsequences: false)
+                .map { SpecSteps.unescape(String(decoding: $0, as: UTF8.self)) }
+            guard parts.count >= 2, let k = Int(parts[0]) else {
+                fatal("malformed spec step \(SpecSteps.quote(String(decoding: row, as: UTF8.self)))")
+            }
             lines.append(Line(k: k, verb: parts[1], fields: Array(parts.dropFirst(2))))
         }
     }

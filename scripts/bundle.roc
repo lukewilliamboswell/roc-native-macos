@@ -203,6 +203,7 @@ first_steps! = |root, dir, base_url, bundle| {
 		step!(isolated_roc(dir).args(["run", "macos"].concat(args).map(OsStr.from_str)).cwd(Path.utf8("${dir}/${cwd}")), shown) ? |_| "${shown} failed against the bundle"
 	}
 	observed_specs!(root, dir)?
+	failure_screenshots!(dir)?
 	alternate_specs!(dir)?
 	counter_override!(root, dir, "${base_url}/${bundle}")
 }
@@ -272,6 +273,17 @@ observed_specs! = |root, dir| {
 			check_observed!(capture, "wait\nstandard\ncomplete\n")?
 		}
 	}
+
+	# The same run writes both a capture and a screenshot. An unobserved
+	# rerun refreshes the PNG and leaves the previous capture intact.
+	out = "${app_dir}/.macos/specs/default"
+	shot = Path.utf8("${out}/readme.png")
+	bytes = Path.read_bytes!(shot) ? |_| "observed default saved no screenshot"
+	if bytes.take_first(8) != [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A] or !output.contains("Screenshot: .macos/specs/default/readme.png") {
+		return Err("observed default did not report its PNG alongside its capture")
+	}
+	step!(command.args(["run", "macos", "test", "--skip-expects", "default"]), "roc run macos test --skip-expects default") ? |_| "could not rerun default without recording"
+	check_observed!("${out}/observatory.db", "wait\nstandard\ncomplete\n")?
 
 	# The second recording must replace an earlier file and retain full detail.
 	step!(command.args(["run", "macos", "test", "--metrics", "--skip-expects", "--observe=full,lossless", "presets"]), "roc run macos test --metrics --observe=full,lossless presets") ? |_| "test could not record a second run of presets"
@@ -355,6 +367,61 @@ alternate_specs! = |dir| {
 	Ok({})
 }
 
+## Exercise failures, skips and a passing capture in the same directory.
+## The spec's final CR must survive the out setup line's LF separator.
+failure_screenshots! : Str => Try({}, Str)
+failure_screenshots! = |dir| {
+	app_dir = "${dir}/my-app"
+	name = "photo\r"
+	file = "tests/specs/${name}.scm"
+	spec = Path.utf8("${app_dir}/${file}")
+	shots = ".macos/specs/${name}"
+	image = "${shots}/failure.png"
+	command = isolated_roc(dir).cwd(Path.utf8(app_dir)).env("ROC_SURFACE_RENDERER", "cg")
+	mismatch = "(expect-visible (text \"Missing screenshot fixture\"))"
+	named = "(screenshot \"pass\")"
+	early = "(click (button \"Missing screenshot fixture\"))"
+	for (steps, status, enabled) in [
+		(mismatch, Exited(1), Bool.True),
+		(early, Exited(1), Bool.False),
+		(early, Exited(1), Bool.True),
+		("${mismatch} (require-metal)", Exited(1), Bool.True),
+		("(require-metal) ${mismatch}", Exited(0), Bool.True),
+		(named, Exited(0), Bool.True),
+	] {
+		Path.write_utf8!(spec, "(test \"failure-shot\" (steps ${steps}))\n") ? |_| "could not write the failure screenshot spec"
+		args = ["run", "macos", "test", "--skip-expects", name]
+		selected = if (enabled) args.append("--screenshot-on-failure") else args
+		result = command.args(selected.map(OsStr.from_str)).run!() ? |_| "test could not start for the failure screenshot spec"
+		out = Str.from_utf8_lossy(result.stdout_bytes)
+		png = Path.utf8("${app_dir}/${image}")
+		if result.status != status {
+			return Err("test --screenshot-on-failure gave ${Str.inspect(result.status)} for ${steps}:\n${out}\n${Str.from_utf8_lossy(result.stderr_bytes)}")
+		}
+		if status == Exited(1) and enabled {
+			bytes = Path.read_bytes!(png) ? |_| "the failed spec saved no screenshot at ${image}"
+			if bytes.take_first(8) != [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A] or !out.contains("FAIL ${file}") or !out.contains("Screenshot: ${image}") {
+				return Err("the failing spec did not report its PNG:\n${out}")
+			}
+			Path.copy!(png, Path.utf8("${app_dir}/${shots}/stale.png")) ? |_| "could not seed a stale screenshot"
+		} else {
+			stale = Path.exists!(Path.utf8("${app_dir}/${shots}/stale.png")) ? |_| "could not check for a stale screenshot"
+			failure = Path.exists!(png) ? |_| "could not check whether the failure screenshot was removed"
+			if stale or failure or out.contains("Screenshot: ${image}") {
+				return Err("a run that should keep no failure screenshot left stale output:\n${out}")
+			}
+			if status == Exited(0) and !out.contains("PASS ${file}") {
+				return Err("the spec did not report its pass:\n${out}")
+			}
+			if steps == named and !out.contains("Screenshot: ${shots}/pass.png") {
+				return Err("the passing spec did not report its named screenshot:\n${out}")
+			}
+		}
+	}
+	Path.delete!(spec) ? |_| "could not remove the failure screenshot spec"
+	Ok({})
+}
+
 ## `roc run macos ci package` the app `init` made, twice, as the release
 ## workflow `init` wrote does for a pushed pre-release tag
 ## with no secrets: both zips must be the same bytes, hold exactly the entries
@@ -402,7 +469,7 @@ package_app! = |dir| {
 	}
 	spec = "tests/specs/${Bundle.package_case}.scm"
 	note!("RUN the extracted my-app.app/Contents/MacOS/my-app with ${spec}")
-	passes!({ program: "${extracted_app}/Contents/MacOS/my-app", dir: app_dir, spec, update: Bool.False, bounds: Judged, metrics: Bool.False, args: [], env: [] }, "the extracted my-app.app's program")?
+	passes!({ program: "${extracted_app}/Contents/MacOS/my-app", dir: app_dir, spec, update: Bool.False, bounds: Judged, metrics: Bool.False, failure_shot: NoFailureShot, args: [], env: [] }, "the extracted my-app.app's program")?
 	locked_app!({ dir, app_dir, extracted_app, plist, spec })?
 	workflow = "${app_dir}/.github/workflows/release.yml"
 	if Cmd.check_available!("actionlint") {
@@ -486,7 +553,7 @@ assets_app! = |root, dir, url| {
 	}
 	# The program inside the bundle, which has no assets/ beside it.
 	note!("RUN ${name}.app/Contents/MacOS/${name} with ${spec}")
-	passes!({ program: "${app_dir}/${name}.app/Contents/MacOS/${name}", dir: app_dir, spec, update: Bool.False, bounds: Judged, metrics: Bool.False, args: [], env: [] }, "${name}.app's own program")?
+	passes!({ program: "${app_dir}/${name}.app/Contents/MacOS/${name}", dir: app_dir, spec, update: Bool.False, bounds: Judged, metrics: Bool.False, failure_shot: NoFailureShot, args: [], env: [] }, "${name}.app's own program")?
 	# Give only the app's inner Roc invocation the host argument. The
 	# published tool receives a local path relative to the app directory.
 	shim_dir = "${app_dir}/.macos/spec-launcher"
@@ -522,6 +589,7 @@ assets_app! = |root, dir, url| {
 			update: Bool.False,
 			bounds: Judged,
 			metrics: Bool.False,
+			failure_shot: NoFailureShot,
 			args: ["run", "macos", "dev", "--observe=lossless"],
 			env: [("ROC_CACHE_DIR", "${dir}/cache"), ("ROC_INSTALL_DIR", "${dir}/install"), ("PATH", "${shim_dir}:${path}"), ("SPEC_TEST_ROC", compiler.trim()), ("SPEC_TEST_PLATFORM", url), ("SPEC_TEST_REPLACEMENT", "${root}/build/bundle-stage/main.roc")],
 		},

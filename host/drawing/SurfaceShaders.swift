@@ -551,25 +551,34 @@ enum SurfaceDiagnostics {
 }
 
 extension MetalTarget {
-    /// Write the shown frame to `path` as a PNG (an sRGB, opaque image).
-    func writePNG(_ path: String) {
+    /// Read the shown frame in queue order, keeping the shared bytes alive
+    /// while the image is drawn or encoded.
+    func withFrameImage(_ use: (CGImage) -> Void) -> Bool {
         let rowBytes = width * 4
         guard let buffer = renderer.device.makeBuffer(length: rowBytes * height, options: .storageModeShared),
               let commands = renderer.queue.makeCommandBuffer(), let blit = commands.makeBlitCommandEncoder()
-        else { return }
+        else { return false }
         blit.copy(from: texture, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0), sourceSize: MTLSize(width: width, height: height, depth: 1),
                   to: buffer, destinationOffset: 0, destinationBytesPerRow: rowBytes, destinationBytesPerImage: rowBytes * height)
         blit.endEncoding()
         commands.commit()
         commands.waitUntilCompleted()
         // BGRA in memory, premultiplied: little-endian, alpha first.
-        guard let c = CGContext(data: buffer.contents(), width: width, height: height, bitsPerComponent: 8, bytesPerRow: rowBytes, space: DrawingSurface.sRGB,
+        guard commands.status == .completed,
+              let c = CGContext(data: buffer.contents(), width: width, height: height, bitsPerComponent: 8, bytesPerRow: rowBytes, space: DrawingSurface.sRGB,
                                 bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
-              let image = c.makeImage(),
-              let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
-        else { return }
-        guard let file = fopen(path, "wb") else { return }
-        png.withUnsafeBytes { _ = fwrite($0.baseAddress, 1, $0.count, file) }
-        fclose(file)
+              let image = c.makeImage() else { return false }
+        withExtendedLifetime(buffer) { use(image) }
+        return true
+    }
+
+    /// Write the shown frame to `path` as a PNG.
+    func writePNG(_ path: String) {
+        _ = withFrameImage { image in
+            guard let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]),
+                  let file = fopen(path, "wb") else { return }
+            png.withUnsafeBytes { _ = fwrite($0.baseAddress, 1, $0.count, file) }
+            fclose(file)
+        }
     }
 }

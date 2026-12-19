@@ -89,6 +89,14 @@ extension Host {
     func setUp(_ steps: SpecSteps, reloading: Bool) {
         for line in steps.lines where line.k == 0 {
             switch line.verb {
+            case "out":
+                guard line.fields.count == 1, let dir = line.fields.first, !dir.isEmpty else {
+                    fatal("spec input: out expects a directory")
+                }
+                steps.captureDirectory = dir
+            case "failure-shot":
+                guard line.fields.isEmpty else { fatal("spec input: failure-shot takes no arguments") }
+                steps.captureFailure = true
             case "time":
                 if !reloading { steps.clock = Int64(line.fields.first ?? "") ?? 0 }
             case "local-storage" where reloading, "session-storage" where reloading:
@@ -120,6 +128,7 @@ extension Host {
             while let host = await Host.settleSpec(window) {
                 while steps.next < steps.lines.count, steps.lines[steps.next].k == 0 { steps.next += 1 }
                 guard steps.next < steps.lines.count else {
+                    host.failureScreenshot()
                     host.emit("@done")
                     host.endSpec(0)
                 }
@@ -132,6 +141,8 @@ extension Host {
                     catch { return }
                 case .handedOver: return
                 case .skipped(let why):
+                    // The tool still judges the steps before the skip.
+                    host.failureScreenshot()
                     host.emit("@\(line.k) skip \(why)")
                     host.emit("@done")
                     host.endSpec(0)
@@ -140,6 +151,7 @@ extension Host {
                     guard !Task.isCancelled else { return }
                     if !settled, window.host === host, host.canTurn() {
                         host.emit("@\(line.k) fail worker jobs or file operations were still in flight after 30 s: \(host.serviceTable[8]?.jobSummary ?? "no worker pool")")
+                        host.failureScreenshot()
                         host.endSpec(1)
                     }
                 case .failed(let message, let located):
@@ -148,6 +160,7 @@ extension Host {
                         host.emit("|want \(SpecSteps.escape(located.want))")
                         for c in located.candidates { host.emit("|candidate \(SpecSteps.escape(c))") }
                     }
+                    host.failureScreenshot()
                     host.endSpec(1)
                 }
             }
@@ -296,6 +309,8 @@ extension Host {
         case "stats":
             guard let bench else { return .failed("stats needs ROC_BENCH=1", nil) }
             bench.report(self)
+        case "screenshot":
+            return screenshot(line)
         case "window":
             say("window \(primaryWindow.window.windowNumber)")
         case "wait":

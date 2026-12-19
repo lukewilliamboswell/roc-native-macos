@@ -2,7 +2,7 @@
 
 Time an activity and compare its laps, or start a three-second countdown.
 
-![Stopwatch running](https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/stopwatch.gif)
+![Stopwatch running](https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/stopwatch.png)
 
 After installing the tool, run this from the extracted examples archive.
 

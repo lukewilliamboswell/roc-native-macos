@@ -1001,9 +1001,46 @@ final class DrawingSurface: NSView {
 
     // MARK: Showing it
 
+    /// Supply the latest frame when AppKit draws this view into a spec PNG.
+    /// A surface before its first frame has no image to draw.
+    private func withLayerFrame(_ use: (CGImage) -> Void) -> Bool {
+        if let metal {
+            guard let target = metal.target, target.hasHistory else { return true }
+            return target.withFrameImage(use)
+        }
+        if trail != nil {
+            produceIfDue()
+            if let current { use(current) }
+        }
+        return true
+    }
+
+    private var capturing = false
+    private(set) var captureReadFailed = false
+
+    /// Use the view's drawing path just for the cache pass, then restore
+    /// both the presentation layer and the normal drawing policy.
+    func prepareCapture() -> (@MainActor () -> Void)? {
+        captureReadFailed = false
+        guard wantsUpdateLayer else { return nil }
+        let previous = layer?.contents
+        let metalLayer = metal?.layer
+        let wasHidden = metalLayer?.isHidden ?? false
+        capturing = true
+        layer?.contents = nil
+        metalLayer?.isHidden = true
+        needsDisplay = true
+        return {
+            self.capturing = false
+            self.layer?.contents = previous
+            metalLayer?.isHidden = wasHidden
+            self.needsDisplay = true
+        }
+    }
+
     /// With a trail the layer shows the latest history bitmap; without one,
     /// `draw(_:)` draws the frame at the backing scale.
-    override var wantsUpdateLayer: Bool { trail != nil || metal != nil }
+    override var wantsUpdateLayer: Bool { !capturing && (trail != nil || metal != nil) }
 
     override func updateLayer() {
         if metal != nil {
@@ -1016,6 +1053,14 @@ final class DrawingSurface: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        if capturing {
+            if !withLayerFrame({ image in
+                DrawingSurface.drawImage(image, width: bounds.width, height: bounds.height)
+            }) {
+                captureReadFailed = true
+            }
+            return
+        }
         produceIfDue()
         guard let c = NSGraphicsContext.current?.cgContext else { return }
         c.setFillColor(background.cgColor)

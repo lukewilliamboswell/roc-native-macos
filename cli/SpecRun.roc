@@ -23,7 +23,7 @@ SpecRun := [].{
 	## spec's path relative to that directory, whether to rewrite its dumps
 	## and bounds, which bounds are judged, and whether to only measure.
 	## It can also set the program's arguments and extra environment.
-	Run : { program : Str, dir : Str, spec : Str, update : Bool, bounds : Spec.Bounds, metrics : Bool, args : List(Str), env : List((Str, Str)) }
+	Run : { program : Str, dir : Str, spec : Str, update : Bool, bounds : Spec.Bounds, metrics : Bool, failure_shot : Spec.FailureShot, args : List(Str), env : List((Str, Str)) }
 
 	## Parse a spec file, for `--check`: its problem as `file:line:col: …`.
 	check! : Str, Str => Try({}, Str)
@@ -36,39 +36,102 @@ SpecRun := [].{
 	}
 
 	## The result of the run and the measurements of any bounds it did not judge.
-	Result : { outcome : Outcome, reported : List(Str), stderr : Str }
+	Result : { outcome : Outcome, reported : List(Str), shots : List(Shot), stderr : Str }
+
+	## A saved image and its expected size in backing pixels.
+	Shot : { path : Str, width : U32, height : U32 }
 
 	run! : Run => Try(Result, _)
 	run! = |run| SpecRun.run_at!(run, Path.utf8("${run.dir}/${run.spec}"))
 
+	## Both images and the database go under the same safe spec stem.
+	spec_output : Path.Path -> Try(Str, [RecordingSpecName(Str)])
+	spec_output = |path| {
+		filename = Path.filename(path).map_ok(Path.display) ?? ""
+		name = filename.drop_suffix(".scm")
+		if ["", ".", ".."].contains(name) {
+			return Err(RecordingSpecName(filename))
+		}
+		Ok(".macos/specs/${name}")
+	}
+
+	## Call after acquiring the spec output lock in the app tool.
+	prepare! : Str, Str => Try({}, Str)
+	prepare! = |dir, relative| clear_shots!(dir, relative)
+
 	## Run with a spec path as seen by the tool. The app starts in dir.
 	run_at! : Run, Path.Path => Try(Result, _)
 	run_at! = |run, path| {
+		relative = match SpecRun.spec_output(path) {
+			Ok(out) => out
+			Err(_) => return Ok({ outcome: Failed(["${run.spec}: choose a filename with a name before .scm"]), reported: [], shots: [], stderr: "" })
+		}
+		match SpecRun.prepare!(run.dir, relative) {
+			Ok({}) => {}
+			Err(problem) => return Ok({ outcome: Failed(["${run.spec}: ${problem}"]), reported: [], shots: [], stderr: "" })
+		}
 		source = Path.read_utf8!(path)?
 		match Spec.parse(source) {
-			Ok(parsed) => SpecRun.run_parsed!(run, path, source, parsed)
-			Err(problem) => Ok({ outcome: Failed([SpecRun.located(run.spec, problem)]), reported: [], stderr: "" })
+			Ok(parsed) => {
+				result = SpecRun.run_parsed!(run, path, source, parsed, relative)?
+				SpecRun.finish!(run, result, relative)
+			}
+			Err(problem) => Ok({ outcome: Failed([SpecRun.located(run.spec, problem)]), reported: [], shots: [], stderr: "" })
 		}
 	}
 
+	## Keep the failure image only for a final failure, including any
+	## recording problem reported after the host exits.
+	finish! : Run, Result, Str => Try(Result, _)
+	finish! = |options, result, relative| {
+		failure = "${relative}/failure.png"
+		image = Path.utf8("${options.dir}/${failure}")
+		if options.failure_shot == SaveFailureShot and (Path.is_file!(image) ?? Bool.False) {
+			match result.outcome {
+				Failed(problems) => return Ok({ ..result, outcome: Failed(problems.append("Screenshot: ${failure}")) })
+				_ => Path.delete!(image)?
+			}
+		}
+		Ok(result)
+	}
+
 	## Run the same parsed source that the caller validated before preparing outputs.
-	run_parsed! : Run, Path.Path, Str, Spec.Parsed => Try(Result, _)
-	run_parsed! = |{ program, dir, spec, update, bounds, metrics, args, env }, path, source, parsed| {
+	run_parsed! : Run, Path.Path, Str, Spec.Parsed, Str => Try(Result, _)
+	run_parsed! = |{ program, dir, spec, update, bounds, metrics, failure_shot, args, env }, path, source, parsed, out| {
+		# A run with no screenshots needs no new setup verb. The release
+		# checker also drives already-published hosts with these steps.
+		capture = failure_shot == SaveFailureShot or parsed.steps.any(
+			|step| match step.op {
+				Screenshot(_) => Bool.True
+				_ => Bool.False
+			},
+		)
+		setup_out = if (capture) out else ""
 		command = Cmd.new(OsStr.from_str(program))
 			.args(SpecRun.arguments(args).map(OsStr.from_str))
 			.cwd(Path.utf8(dir))
 			.envs(env.map(|(k, v)| (OsStr.from_str(k), OsStr.from_str(v))))
-			.stdin(Bytes((if (metrics) Spec.lower_measured(parsed) else Spec.lower(parsed)).to_utf8()))
+			.stdin(Bytes((Spec.lower_with(parsed, { out: setup_out, failure_shot, metrics })).to_utf8()))
 			.timeout(Duration.seconds(120))
 		output = match command.run!() {
 			Ok(done) => done
-			Err(CmdErr(error)) => return Ok({ outcome: Failed(["${spec}: the app did not finish: ${Str.inspect(error)}"]), reported: [], stderr: "" })
-			Err(Interrupted) => return Ok({ outcome: Failed(["${spec}: interrupted"]), reported: [], stderr: "" })
+			Err(CmdErr(error)) => return Ok({ outcome: Failed(["${spec}: the app did not finish: ${Str.inspect(error)}"]), reported: [], shots: [], stderr: "" })
+			Err(Interrupted) => return Ok({ outcome: Failed(["${spec}: interrupted"]), reported: [], shots: [], stderr: "" })
 		}
 		stderr = Str.from_utf8_lossy(output.stderr_bytes)
 		run = Spec.read_run(Str.from_utf8_lossy(output.stdout_bytes))
+		shots = parsed.steps.keep_oks(
+			|step| match step.op {
+				Screenshot(name) => {
+					record = run.observed.find_first(|row| row.step == step.number) ? |_| NotTaken
+					{ width, height } = Spec.shot_dimensions(record.lines) ? |_| NotTaken
+					Ok({ path: "${out}/${Spec.ShotName.to_str(name)}.png", width, height })
+				}
+				_ => Err(NotTaken)
+			},
+		)
 		if metrics and output.status == Exited(0) {
-			return Ok({ outcome: Measured(Spec.measure(parsed, run).map(|{ pos, text }| SpecRun.located(spec, { pos, message: text }))), reported: [], stderr })
+			return Ok({ outcome: Measured(Spec.measure(parsed, run).map(|{ pos, text }| SpecRun.located(spec, { pos, message: text }))), reported: [], shots, stderr })
 		}
 		(judged, wrote) = if update and output.status == Exited(0) {
 			rewritten = Spec.update(source, parsed, run, bounds)
@@ -80,7 +143,7 @@ SpecRun := [].{
 						Path.write_utf8!(path, rewritten)?
 						(again, Bool.True)
 					}
-					Err(problem) => return Ok({ outcome: Failed([SpecRun.located(spec, { ..problem, message: "could not record the updated spec because ${problem.message}" })]), reported: [], stderr })
+					Err(problem) => return Ok({ outcome: Failed([SpecRun.located(spec, { ..problem, message: "could not record the updated spec because ${problem.message}" })]), reported: [], shots, stderr })
 				}
 			}
 		} else {
@@ -98,7 +161,7 @@ SpecRun := [].{
 		} else {
 			Failed(all.concat(SpecRun.tail(stderr)))
 		}
-		Ok({ outcome, reported: reported.map(|line| SpecRun.located(spec, line)), stderr })
+		Ok({ outcome, reported: reported.map(|line| SpecRun.located(spec, line)), shots, stderr })
 	}
 
 	## The app starts in its own directory. A launcher such as Roc can
@@ -147,6 +210,33 @@ SpecRun := [].{
 			}
 		}
 		$kept
+	}
+}
+
+## Clear only this spec's PNGs. Leave its observatory database in place
+## on a plain run and never follow redirected directories.
+clear_shots! : Str, Str => Try({}, Str)
+clear_shots! = |dir, out| {
+	for folder in [".macos", ".macos/specs"] {
+		path = Path.utf8("${dir}/${folder}")
+		if Path.is_sym_link!(path) ? |error| "could not inspect ${folder}: ${Str.inspect(error)}" {
+			return Err("cannot clear screenshot output through a symbolic link at ${folder}")
+		}
+	}
+	path = Path.utf8("${dir}/${out}")
+	match Path.type!(path) {
+		Ok(IsDir) => {
+			entries = Path.list!(path) ? |error| "could not list ${out}: ${Str.inspect(error)}"
+			for entry in entries {
+				if entry.display().ends_with(".png") {
+					Path.delete!(entry) ? |error| "could not clear ${entry.display()}: ${Str.inspect(error)}"
+				}
+			}
+			Ok({})
+		}
+		Ok(IsSymLink) => Path.delete!(path).map_err(|error| "could not clear ${out}: ${Str.inspect(error)}")
+		Ok(_) | Err(PathErr(NotFound, _)) => Ok({})
+		Err(error) => Err("could not inspect ${out}: ${Str.inspect(error)}")
 	}
 }
 

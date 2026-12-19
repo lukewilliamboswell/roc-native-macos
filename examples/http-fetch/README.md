@@ -2,7 +2,7 @@
 
 Fetch a URL to read the response, with an option to cancel.
 
-![HTTP Fetch running](https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/http-fetch.gif)
+![HTTP Fetch running](https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/http-fetch.png)
 
 After installing the tool, run this from the extracted examples archive.
 

@@ -2,7 +2,7 @@
 
 Explore the Mandelbrot set by rendering and zooming into it.
 
-![Workers running](https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/workers.gif)
+![Workers running](https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/workers.png)
 
 After installing the tool, run this from the extracted examples archive.
 

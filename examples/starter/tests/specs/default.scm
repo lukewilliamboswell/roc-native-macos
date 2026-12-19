@@ -135,4 +135,7 @@
     (expect-snapshot :present true :rate 44100 :finite true)
     (expect-history :current true :ordered true :skipped false)
     (expect-visible (text "Three amps hum and the fourth one squeals."))
-    (expect-visible (text "One good KNOCK from the flat upstairs"))))
+    (expect-visible (text "One good KNOCK from the flat upstairs"))
+    (frame 100)
+    (frame 100)
+    (screenshot "readme")))

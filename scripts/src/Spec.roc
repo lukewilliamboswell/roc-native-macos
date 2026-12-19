@@ -42,6 +42,43 @@ Spec := [].{
 	## (`render`), and where it is written.
 	Tree : { text : Str, pos : Pos }
 
+	## A screenshot's filename stem, safe as one path component.
+	ShotName :: Str.{
+		from_str : Str -> Try(ShotName, [EmptyName, ReservedName, BadShotChar(U8), TooLong])
+		from_str = |name| {
+			bytes = name.to_utf8()
+			if bytes.is_empty() {
+				return Err(EmptyName)
+			}
+			if bytes.len() > 64 {
+				return Err(TooLong)
+			}
+			for byte in bytes {
+				if !((byte >= 'A' and byte <= 'Z') or (byte >= 'a' and byte <= 'z') or (byte >= '0' and byte <= '9') or byte == '-' or byte == '_') {
+					return Err(BadShotChar(byte))
+				}
+			}
+			if shot_key(name) == "failure" {
+				return Err(ReservedName)
+			}
+			Ok(ShotName.(name))
+		}
+
+		from_quote : Str -> Try(ShotName, [BadQuotedBytes(Str)])
+		from_quote = |name| ShotName.from_str(name).map_err(|_| BadQuotedBytes(name))
+
+		to_str : ShotName -> Str
+		to_str = |ShotName.(name)| name
+
+		to_inspect : ShotName -> Str
+		to_inspect = |ShotName.(name)| "ShotName(${name})"
+
+		is_eq : _
+	}
+
+	## Whether to keep a PNG when the spec fails.
+	FailureShot : [NoFailureShot, SaveFailureShot]
+
 	## The steps a spec can take.
 	Op : [
 		Click(Loc),
@@ -61,6 +98,7 @@ Spec := [].{
 		Phase(Str),
 		Stats,
 		Window,
+		Screenshot(ShotName),
 		Wait(I64),
 		Reload,
 		ExpectDump(Tree),
@@ -171,8 +209,22 @@ Spec := [].{
 								return Err({ pos: spos, message: "steps holds at least one step" })
 							}
 							$saw_steps = Bool.True
+							var $shots = Set.empty()
 							for form in forms {
-								$steps = $steps.append(step_form(form, $steps.len() + 1)?)
+								step = step_form(form, $steps.len() + 1)?
+								match step.op {
+									Screenshot(_) if demo => return Err({ pos: step.pos, message: "a screenshot step belongs in a test spec" })
+									Screenshot(shot) => {
+										name_to_save = ShotName.to_str(shot)
+										key = shot_key(name_to_save)
+										if $shots.contains(key) {
+											return Err({ pos: step.pos, message: "duplicate screenshot name ${Str.inspect(name_to_save)}" })
+										}
+										$shots = $shots.insert(key)
+									}
+									_ => {}
+								}
+								$steps = $steps.append(step)
 							}
 						}
 						other => return Err({ pos: pos_of(other), message: "expected a (setup …) or (steps …) section" })
@@ -207,7 +259,7 @@ Spec := [].{
 				Phase(_) | Stats => return Err(Unportable("the spec requires ROC_BENCH=1"))
 				Sweep(_) | Window | BenchSurfaces(_) => return Err(Unportable("the spec prints machine-dependent diagnostics"))
 				MarkMetrics | ExpectMetricDelta(_, _) | ExpectMetricDeltaAtMost(_, _, _) | ExpectAllocationsAtMost(_, _) | ExpectAllocatedBytesAtMost(_, _) | ExpectNoNewLiveAllocations => {}
-				MarkAvTiming | ExpectAvOffset(_) | ExpectFramePacing(_) => {}
+				MarkAvTiming | ExpectAvOffset(_) | ExpectFramePacing(_) | Screenshot(_) => {}
 				ExpectProbe(_, _, _, fields) if fields.any(|field| field.field == "tolerance" and (I64.from_str(field.value) ?? 0) > 0) => {}
 				_ => {
 					$steps = $steps.append(step)
@@ -222,14 +274,21 @@ Spec := [].{
 	## step's number from the source, starting at 1. A field escapes `\`,
 	## tab and line break.
 	lower : Parsed -> Str
-	lower = |{ setup, steps, .. }| {
+	lower = |parsed| Spec.lower_with(parsed, { out: "", failure_shot: NoFailureShot, metrics: Bool.False })
+
+	## Write runner setup and append a final metrics step when measuring.
+	lower_with : Parsed, { out : Str, failure_shot : FailureShot, metrics : Bool } -> Str
+	lower_with = |{ setup, steps, .. }, { out, failure_shot, metrics }| {
 		live = match setup.live {
 			None => []
 			All => ["0\tlive"]
 			HttpOnly => ["0\tlive\thttp"]
 			TimeOnly => ["0\tlive\ttime"]
 		}
-		head = ["roc-spec 1", "0\ttime\t${setup.time.to_str()}"]
+		head = ["roc-spec 1"]
+			.concat(if (out.is_empty()) [] else ["0\tout\t${escape(out)}"])
+			.concat(if (failure_shot == SaveFailureShot) ["0\tfailure-shot"] else [])
+			.append("0\ttime\t${setup.time.to_str()}")
 			.concat(if (setup.pool > 0) ["0\tpool\t${setup.pool.to_str()}"] else [])
 			.concat(setup.storage.map(|(key, value)| "0\tlocal-storage\t${escape(key)}\t${escape(value)}"))
 			.concat(setup.session.map(|(key, value)| "0\tsession-storage\t${escape(key)}\t${escape(value)}"))
@@ -239,8 +298,31 @@ Spec := [].{
 		for step in steps {
 			$lines = $lines.append(Str.join_with([step.number.to_str()].concat(lowered(step.op).map(escape)), "\t"))
 		}
+		if metrics {
+			$lines = $lines.append("${next_step_number(steps).to_str()}\tmetrics")
+		}
 		Str.join_with($lines, "\n").concat("\n")
 	}
+
+	## The backing-pixel dimensions reported after a shot is saved.
+	shot_dimensions : List(Str) -> Try({ width : U32, height : U32 }, [BadScreenshot])
+	shot_dimensions = |lines|
+		match lines {
+			[line] =>
+				match line.split_on(" ") {
+					["screenshot", w, h] => {
+						width = U32.from_str(w) ? |_| BadScreenshot
+						height = U32.from_str(h) ? |_| BadScreenshot
+						if width > 0 and height > 0 {
+							Ok({ width, height })
+						} else {
+							Err(BadScreenshot)
+						}
+					}
+					_ => Err(BadScreenshot)
+				}
+			_ => Err(BadScreenshot)
+		}
 
 	## What the host printed, read back: the observation of each step that
 	## made one, the step that failed and why, and whether it finished.
@@ -433,7 +515,7 @@ Spec := [].{
 	## The lowered steps with one more, a `metrics` observation after the
 	## last, for `measure`.
 	lower_measured : Parsed -> Str
-	lower_measured = |parsed| Spec.lower(parsed).concat("${next_step_number(parsed.steps).to_str()}\tmetrics\n")
+	lower_measured = |parsed| Spec.lower_with(parsed, { out: "", failure_shot: NoFailureShot, metrics: Bool.True })
 
 	## What a run measured (`roc run macos test --metrics`): for each step that
 	## expects a metric, every heap metric and each work metric that is not
@@ -492,7 +574,7 @@ Spec := [].{
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "fill", "submit", "toggle", "select", "hover", "choose", "press", "files", "drop", "move", "leave", "sweep", "scroll", "phase", "stats", "window", "wait", "reload", "expect-dump", "expect-tree", "expect-visible", "expect-absent", "expect-text", "expect-checked", "expect-disabled", "expect-workers", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "slide", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "fill", "submit", "toggle", "select", "hover", "choose", "press", "files", "drop", "move", "leave", "sweep", "scroll", "phase", "stats", "window", "screenshot", "wait", "reload", "expect-dump", "expect-tree", "expect-visible", "expect-absent", "expect-text", "expect-checked", "expect-disabled", "expect-workers", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "slide", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -794,6 +876,13 @@ show = |sx|
 		List(_, _) => "a list"
 	}
 
+# macOS volumes commonly compare filenames case-insensitively.
+shot_key : Str -> Str
+shot_key = |name| {
+	folded = name.to_utf8().map(|byte| if (byte >= 'A' and byte <= 'Z') byte + 32 else byte)
+	Str.from_utf8(folded) ?? name
+}
+
 # ------------------------------------------------------------------ grammar
 
 setup_form : Spec.Setup, Spec.Sx -> Try(Spec.Setup, Spec.Problem)
@@ -868,6 +957,8 @@ step_form = |form, number| {
 		("stats", []) => Stats
 		("stats", _) => return usage("(stats)")
 		("window", []) => Window
+		("screenshot", [Text(name, p)]) => Screenshot(Spec.ShotName.from_str(name) ? |_| { pos: p, message: "a screenshot name takes 1 to 64 ASCII letters, digits, hyphens or underscores, and failure is reserved" })
+		("screenshot", _) => return Err({ pos, message: "use (screenshot \"name\") to save a PNG of the window" })
 		("window", _) => return usage("(window)")
 		("wait", [Int(ms, _)]) if ms >= 0 => Wait(ms)
 		("wait", _) => return usage("(wait MS)")
@@ -1260,6 +1351,7 @@ lowered = |op|
 		Phase(s) => ["phase", s]
 		Stats => ["stats"]
 		Window => ["window"]
+		Screenshot(name) => ["screenshot", Spec.ShotName.to_str(name)]
 		Wait(ms) => ["wait", ms.to_str()]
 		Reload => ["reload"]
 		ExpectDump(_) => ["dump"]
@@ -1395,7 +1487,7 @@ found = |lines|
 observes : Spec.Op -> Bool
 observes = |op|
 	match op {
-		ExpectDump(_) | ExpectTree(_, _) | ExpectVisible(_) | ExpectAbsent(_) | ExpectText(_, _) | ExpectChecked(_, _) | ExpectDisabled(_, _) | ExpectWorkers(_) => Bool.True
+		Screenshot(_) | ExpectDump(_) | ExpectTree(_, _) | ExpectVisible(_) | ExpectAbsent(_) | ExpectText(_, _) | ExpectChecked(_, _) | ExpectDisabled(_, _) | ExpectWorkers(_) => Bool.True
 		ExpectPendingEffects(_) | ExpectInterval(_, _) | ExpectRequest(_, _) | ExpectEffectState(_, _) => Bool.True
 		ExpectMetricDelta(_, _) | ExpectMetricDeltaAtMost(_, _, _) | ExpectAllocationsAtMost(_, _) | ExpectAllocatedBytesAtMost(_, _) | ExpectNoNewLiveAllocations => Bool.True
 		Press({ heard: Heard(_), .. }) => Bool.True
@@ -1414,6 +1506,7 @@ expectation = |op, seen, mark| {
 		Err(Missing) => return Err("expected an observation of this step, saw none: the host printed nothing for it")
 	}
 	match op {
+		Screenshot(_) => Spec.shot_dimensions(lines).map_err(|_| "the host did not report valid screenshot dimensions").map_ok(|_| {})
 		ExpectDump(tree) => dump_matches(tree.text, lines)
 		ExpectTree(l, tree) =>
 			if lines.any(|line| line.starts_with("count ")) {
@@ -2430,3 +2523,29 @@ expect {
 		_ => Bool.False
 	}
 }
+
+expect {
+	name = "Music-A_0"
+	first = Spec.ShotName.from_str(name)
+	first == Spec.ShotName.from_quote(name)
+		and first.map_ok(Spec.ShotName.to_inspect) == Ok("ShotName(Music-A_0)")
+		and Spec.ShotName.from_str(Str.repeat("z", 64)).is_ok()
+		and Spec.ShotName.from_str("").is_err()
+		and Spec.ShotName.from_str("failure") == Err(ReservedName)
+		and Spec.ShotName.from_str("FAILURE") == Err(ReservedName)
+		and Spec.ShotName.from_str("../x") == Err(BadShotChar('.'))
+		and Spec.ShotName.from_str("a/b") == Err(BadShotChar('/'))
+		and Spec.ShotName.from_str(Str.repeat("z", 65)) == Err(TooLong)
+		and ["", "failure", "../x", "a/b", Str.repeat("z", 65)].all(|bad| Spec.ShotName.from_quote(bad) == Err(BadQuotedBytes(bad)))
+}
+
+expect {
+	source = "(test \"x\" (steps (screenshot \"Here\") (screenshot \"there\")))"
+	Spec.parse(source).map_ok(|parsed| Spec.lower_with(parsed, { out: "a\tb\nc\\d", failure_shot: SaveFailureShot, metrics: Bool.True }))
+		== Ok("roc-spec 1\n0\tout\ta\\tb\\nc\\\\d\n0\tfailure-shot\n0\ttime\t0\n1\tscreenshot\tHere\n2\tscreenshot\tthere\n3\tmetrics\n")
+		and Spec.parse(source.replace_each("there", "Here")).is_err()
+		and Spec.parse(source.replace_each("there", "here")).is_err()
+}
+
+expect Spec.parse("(demo \"x\" (steps (window)\n(screenshot \"here\")))")
+	== Err({ pos: { line: 2, column: 1 }, message: "a screenshot step belongs in a test spec" })

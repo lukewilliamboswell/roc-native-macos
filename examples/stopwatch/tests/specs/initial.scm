@@ -1,6 +1,7 @@
 ; A fresh stopwatch reads zero, with Lap disabled and no laps.
 (test "initial"
   (steps
+    (screenshot "readme")
     (expect-dump (window :width 516 :height 269
                    (vstack :views 1
                      (vstack :views 4

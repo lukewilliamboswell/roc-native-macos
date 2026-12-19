@@ -8,6 +8,7 @@
     (await-work)
     (expect-workers :limit 1 :live 1 :running 0 :queued 0 :started 1 :answered 8 :lost 0 :stopped 0 :timed-out 0 :dropped 0)
     (expect-text (text "Drawn: 8 bands.") "Drawn: 8 bands.")
+    (screenshot "readme")
     (expect-dump (window :width 600 :height 524
                    (vstack :views 1
                      (vstack :views 2

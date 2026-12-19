@@ -477,7 +477,7 @@ run_case! = |app_dir, exe, name| {
 		return Err("${exe} does not exist")
 	}
 	spec = name
-	match SpecRun.run!({ program: exe, dir: app_dir, spec, update: Bool.False, bounds: Judged, metrics: Bool.False, args: [], env: [] }) {
+	match SpecRun.run!({ program: exe, dir: app_dir, spec, update: Bool.False, bounds: Judged, metrics: Bool.False, failure_shot: NoFailureShot, args: [], env: [] }) {
 		Ok({ outcome: Passed, .. }) | Ok({ outcome: Updated, .. }) | Ok({ outcome: Measured(_), .. }) => Ok({})
 		Ok({ outcome: Failed(problems), .. }) => Err(Str.join_with(problems, "\n  "))
 		Err(error) => Err("${exe} could not run ${spec}: ${Str.inspect(error)}")

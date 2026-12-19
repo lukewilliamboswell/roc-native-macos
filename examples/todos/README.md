@@ -2,7 +2,7 @@
 
 Keep a short list and filter it by completion.
 
-![To-Do running](https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/todos.gif)
+![To-Do running](https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/todos.png)
 
 After installing the tool, run this from the extracted examples archive.
 

@@ -2,6 +2,7 @@ import BuildProfile
 import Meta
 import Observing
 import PlatformOverride
+import Spec
 import Variant
 
 ## The command line accepted by the installed tool and its error messages.
@@ -19,7 +20,7 @@ Command := [].{
 	Built : { fields : Meta.Fields, how : BuildMode, profile : BuildProfile.Profile, config : Variant.Option, override : PlatformOverride.Choice }
 
 	## How to run the specs and which build to run them against.
-	Tested : { mode : TestMode, specs : Str, names : List(Str), expects : [RunExpects, SkipExpects], profile : BuildProfile.Profile, config : Variant.Option, override : PlatformOverride.Choice, observing : Observing.Observing }
+	Tested : { mode : TestMode, failure_shot : Spec.FailureShot, specs : Str, names : List(Str), expects : [RunExpects, SkipExpects], profile : BuildProfile.Profile, config : Variant.Option, override : PlatformOverride.Choice, observing : Observing.Observing }
 
 	## How to handle the selected specs.
 	TestMode : [Judge, Update, Measure, Parse]
@@ -200,6 +201,8 @@ Command := [].{
 			["--specs", ..] => Err(TestProblem(MissingSpecsDir))
 			["--skip-expects", ..] if found.expects == SkipExpects => Err(TestProblem(DuplicateFlag("--skip-expects")))
 			["--skip-expects", .. as rest] => Command.test_options(rest, { ..found, expects: SkipExpects }, chosen, has_specs)
+			["--screenshot-on-failure", ..] if found.failure_shot == SaveFailureShot => Err(TestProblem(DuplicateFlag("--screenshot-on-failure")))
+			["--screenshot-on-failure", .. as rest] => Command.test_options(rest, { ..found, failure_shot: SaveFailureShot }, chosen, has_specs)
 			[flag, .. as rest] if ["--update", "--check", "--metrics"].contains(flag) => {
 				mode = match flag {
 					"--update" => Update
@@ -354,7 +357,7 @@ Command := [].{
 			"build" => "Use it as `${Command.tool_name} ${command} [--platform PLATFORM] [--target arm64mac|x64mac] [--profile dev|size|speed] [METADATA FLAGS]`; `${Command.tool_name} ${command} --help` lists the flags."
 			"package" => "Use it as `${Command.tool_name} package [--platform PLATFORM] [--sign] [--notarize] [--target arm64mac|x64mac] [--profile dev|size|speed] [METADATA FLAGS]`; `${Command.tool_name} package --help` lists the flags."
 			"ci" | "ci package" => "Use it as `${Command.tool_name} ci package [--target arm64mac|x64mac] [--profile dev|size|speed] [METADATA FLAGS]` or `${Command.tool_name} ci release`; ci decides how to sign from the secrets that are set. `${Command.tool_name} ci --help` describes them."
-			"test" => "Use it as `${Command.tool_name} test [--platform PLATFORM] [--update | --check | --metrics] [--profile dev|size|speed] [--specs DIR] [--skip-expects] [--observe[=SETTINGS]] [NAME...]`."
+			"test" => "Use it as `${Command.tool_name} test [--platform PLATFORM] [--update | --check | --metrics] [--profile dev|size|speed] [--specs DIR] [--skip-expects] [--observe[=SETTINGS]] [--screenshot-on-failure] [NAME...]`."
 			"star" => "Use it as `${Command.tool_name} star [--check | --time SECONDS] [TARGET...]` or `${Command.tool_name} star --growth`."
 			_ => "`${Command.tool_name} help` describes it."
 		}
@@ -462,12 +465,13 @@ Command := [].{
 			NotThisMac({ bundle, mac, built }) => { code: 1, text: "Built ${bundle} for ${built}, which this Mac, one of the ${mac}, cannot run: build it with --target x64mac, or without --target for a universal app." }
 			NotUniversal(_) => { code: 1, text: "roc build did not write one Mac program for Apple silicon and one for Intel in .macos/, so they cannot be joined into the app's universal program: build again, and report it if it recurs." }
 			DevFailed({ how, code, entry }) => { code, text: "roc ${entry} ${how}: its output is above." }
+			SpecOutput({ spec, problem: reason }) => { code: 1, text: "Could not prepare output for ${Command.quote(spec)} because the tool reports ${reason}." }
 			NoSpecsInDir(dir) => { code: 1, text: "Select a directory with runnable .scm specs because ${Command.quote(dir)} has none." }
 			UnknownSpecs({ unknown, known }) => { code: 2, text: "test could not find ${Command.names(unknown)} (available spec names without the .scm suffix are ${if (known.is_empty()) "none" else Command.names(known)})." }
 			SpecIsDemo(name) => { code: 2, text: "Spec ${Command.quote(name)} is a demo, which you can record for an example with `roc-stable scripts/record_demos.roc` from the platform checkout." }
 			RecordingSpecName(name) => { code: 2, text: "Rename ${Command.quote(name)} to give the spec a name other than an empty string, a dot or two dots before the .scm suffix." }
-			RecordingDirectory(path) => { code: 1, text: "Spec recording needs a directory at ${Command.quote(path)} that is inside the app and free of symbolic links." }
-			RecordingBusy(directory) => { code: 1, text: "Another spec recording holds ${Command.quote("${directory}/.observe.lock")}, so wait for it to finish or remove that empty directory if both the tool and its app have stopped." }
+			RecordingDirectory(path) => { code: 1, text: "Spec output needs a directory at ${Command.quote(path)} that is inside the app and free of symbolic links." }
+			RecordingBusy(directory) => { code: 1, text: "Another spec run holds ${Command.quote("${directory}/.observe.lock")}, so wait for it to finish or remove that empty directory if both the tool and its app have stopped." }
 			RecordingFile(path) => { code: 1, text: "Spec recording cannot replace ${Command.quote(path)} because it is not a regular file." }
 			MeasurementsFailed({ failed, total }) => { code: 1, text: "Measurements failed for ${failed.len().to_str()} of ${U64.to_str(total)} specs (${Command.names(failed)}), with details above." }
 			CasesFailed({ failed, total }) => { code: 1, text: "${failed.len().to_str()} of ${U64.to_str(total)} specs failed (${Command.names(failed)}), so rerun in `--update` mode with the same spec names and directory if the app changed on purpose." }
@@ -524,7 +528,7 @@ nothing = { fields: Meta.none, sign: Bool.False, notarize: Bool.False, how: Univ
 
 ## The usual test runs every spec after the app's expects.
 default_test : Command.Tested
-default_test = { mode: Judge, specs: "tests/specs", names: [], expects: RunExpects, profile: Dev, config: DefaultVariant, override: DefaultPlatform, observing: Unrecorded }
+default_test = { mode: Judge, failure_shot: NoFailureShot, specs: "tests/specs", names: [], expects: RunExpects, profile: Dev, config: DefaultVariant, override: DefaultPlatform, observing: Unrecorded }
 
 ## Each command line names its command, with the defaults filled in.
 expect {
@@ -878,3 +882,10 @@ expect {
 		and Command.parse(["run", "--observe", "--observe=1"]) == Err(DuplicateObserve)
 		and ["build", "package", "init", "star"].all(|command| Command.parse([command, "--observe"]).is_err())
 }
+
+expect Command.parse(["test", "reset", "--screenshot-on-failure"]) == Ok(Test({ ..default_test, names: ["reset"], failure_shot: SaveFailureShot }))
+
+expect Command.parse(["test", "--screenshot-on-failure", "--screenshot-on-failure"]) == Err(TestProblem(DuplicateFlag("--screenshot-on-failure")))
+
+expect Command.parse(["test", "--observe=lossless", "--screenshot-on-failure", "reset"])
+	== Ok(Test({ ..default_test, names: ["reset"], failure_shot: SaveFailureShot, observing: Recorded({ ..Observing.default, pressure: Wait }) }))

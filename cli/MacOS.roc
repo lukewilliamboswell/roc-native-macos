@@ -271,7 +271,7 @@ MacOS :: [].{
 				\\Run the app's expect tests, then build the app and run its specs.
 				\\
 				\\Usage: ${Command.tool_name} test [--observe[=SETTINGS]] [--platform PLATFORM] [--update | --check | --metrics] [--profile dev|size|speed]
-				\\                          [--config NAME] [--specs DIR] [--skip-expects] [NAME...]
+				\\                          [--config NAME] [--specs DIR] [--skip-expects] [--screenshot-on-failure] [NAME...]
 				\\
 				\\Run from the app's directory. It runs `roc test src/main.roc`, which runs
 				\\the expects of every module of the app and of the packages it names by
@@ -286,8 +286,9 @@ MacOS :: [].{
 				\\(click (button "+")), which drive the app's real controls without taking
 				\\focus, and expectations such as (expect-text (text "1") "1") or a whole
 				\\(expect-dump (window ...)), the window's view tree, compared node by node.
-				\\A failure names the spec's file, line and column. Allocation bounds are
-				\\judged with --profile speed. The dev and size profiles report the measurements
+				\\A failure names the spec's file, line and column. --screenshot-on-failure
+				\\also saves its window in .macos/specs/<spec>/failure.png.
+				\\Allocation bounds are judged with --profile speed. The dev and size profiles report the measurements
 				\\and judge the other expectations. --update rewrites expect-dump forms with
 				\\what the app shows now. With --profile speed it also lowers each allocation
 				\\bound the app beat. Review the change before committing it. --metrics prints
@@ -362,3 +363,8 @@ expect Command.commands.all(|command| MacOS.command_usage(command).contains("Usa
 
 ## A failed type-check points to the compiler report and exits with a failure.
 expect MacOS.explain(CheckFailed("src/main.roc")) == { code: 1, text: "`roc check src/main.roc` failed, with the compiler's report above." }
+
+expect {
+	help = MacOS.command_usage("test")
+	help.contains("[--screenshot-on-failure]") and help.contains(".macos/specs/<spec>/failure.png")
+}

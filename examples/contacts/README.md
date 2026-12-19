@@ -2,7 +2,7 @@
 
 Search 10,000 contacts and export the full directory as CSV.
 
-![Contacts running](https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/contacts.gif)
+![Contacts running](https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/contacts.png)
 
 After installing the tool, run this from the extracted examples archive.
 

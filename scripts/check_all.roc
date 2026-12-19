@@ -15,6 +15,7 @@ import cli.Random
 import cli.Stderr
 import cli.Stdout
 import tool.VariantFiles
+import src/Icon
 import src/Manual
 import src/StarPins
 import src/Spec
@@ -61,7 +62,9 @@ import src/Repo
 ##   but its demos, or
 ##   only the examples `EXAMPLES="counter todos"` names; `METRICS=1` prints
 ##   what each measured instead of judging it); `examples --update`
-##   updates the tables, rewrites dumps and lowers allocation bounds. Then the
+##   updates the tables, rewrites dumps and lowers allocation bounds.
+##   `REFRESH_EXAMPLE_SCREENSHOTS=1` also publishes each spec's readme.png
+##   into docs/images/, after checking its PNG header and backing size. Then the
 ##   counter's increment spec twice against one SQLite capture path, and the
 ##   counter's first spec once more through Roc's run mode, `roc
 ##   src/main.roc`, which links the host with the compiler's own run shim
@@ -434,7 +437,7 @@ bench! = |update| {
 		dir = script.drop_suffix("/run.sh")
 		name = dir.drop_prefix("bench/")
 		for spec in SpecRun.tests!(dir, SpecRun.names(names_in!("${dir}/${Repo.specs}")).map(|file| "${Repo.specs}/${file}")) {
-			{ outcome, .. } = SpecRun.run!({ program: "${root}/${dir}/${name}", dir: "${root}/${dir}", spec, update, bounds: Judged, metrics: measuring!(), args: [], env: [] })?
+			{ outcome, .. } = SpecRun.run!({ program: "${root}/${dir}/${name}", dir: "${root}/${dir}", spec, update, bounds: Judged, metrics: measuring!(), failure_shot: NoFailureShot, args: [], env: [] })?
 			match outcome {
 				Measured(lines) => note!(Str.join_with(lines.map(|line| "${dir}/${line}"), "\n"))
 				Passed => note!("PASS ${dir}/${spec}")
@@ -726,6 +729,21 @@ spec_stdin! = || {
 	if failed.status != Exited(1) or !failure.starts_with("@1 fail ") or failure.contains("@done") {
 		$problems = $problems.append("a failed spec step did not flush @1 fail and exit 1")
 	}
+	screenshot_command = in_root.args(["--spec", "."])
+	without_output = screenshot_command.stdin(Bytes("roc-spec 1\n1\tscreenshot\tmissing\n".to_utf8())).run!()?
+	if without_output.status != Exited(1) or Str.from_utf8_lossy(without_output.stdout_bytes) != "@1 fail screenshot requires an output directory\n" {
+		$problems = $problems.append("a screenshot without out setup did not fail the step")
+	}
+	blocked = "roc-spec 1\n0\tout\ttests/fixtures/hello.txt\n"
+	explicit = screenshot_command.stdin(Bytes(blocked.concat("1\tscreenshot\tblocked\n").to_utf8())).run!()?
+	if explicit.status != Exited(1) or !Str.from_utf8_lossy(explicit.stdout_bytes).starts_with("@1 fail ") {
+		$problems = $problems.append("a screenshot that cannot create its output directory did not fail the step")
+	}
+	fail_blocked = screenshot_command.stdin(Bytes(blocked.concat("0\tfailure-shot\n1\tclick\t1\tbutton\tnonexistent\n").to_utf8())).run!()?
+	if fail_blocked.status != failed.status or fail_blocked.stdout_bytes != failed.stdout_bytes or !Str.from_utf8_lossy(fail_blocked.stderr_bytes).contains("warning: could not save failure screenshot:") {
+		$problems = $problems.append("a failure screenshot write error changed the original failure or did not warn")
+	}
+
 	missing = in_root.args(["--spec", "."]).stdin(Bytes("roc-spec 1\n1\trequire-av-timing\n".to_utf8())).run!()?
 	if missing.status != Exited(1) or Str.from_utf8_lossy(missing.stdout_bytes) != "@1 fail require-av-timing needs Grants.audio in the app's grants\n" {
 		$problems = $problems.append("a spec step needing an ungranted service did not name its grant")
@@ -800,7 +818,7 @@ matrix! = |update, colour| {
 				var $failed = []
 				var $recorded = Bool.False
 				for spec in subject.specs {
-					{ outcome: result, .. } = SpecRun.run!({ program, dir, spec, update: $recording, bounds: Judged, metrics: Bool.False, args: [], env: [] })?
+					{ outcome: result, .. } = SpecRun.run!({ program, dir, spec, update: $recording, bounds: Judged, metrics: Bool.False, failure_shot: NoFailureShot, args: [], env: [] })?
 					match result {
 						Failed(problems) => {
 							$failed = $failed.append("${spec}: ${Str.join_with(problems, "\n  ")}")
@@ -862,7 +880,29 @@ run_spec! = |{ example, name, parent }, how| {
 		return Ok(Err("${parent}/${example}/${Repo.app_binary(example)} is not built: run `blueprint run build` first"))
 	}
 	(program, args) = if (how == RunMode) ("roc", ["src/main.roc"]) else (exe, [])
-	{ outcome, .. } = SpecRun.run!({ program, dir, spec: name, update: how == Update, bounds: Judged, metrics: how != RunMode and measuring!(), args, env: [] })?
+	surface_shot = parent == Repo.fixture_apps and example == "surface" and name.starts_with("${Repo.specs}/screenshot-")
+	env = if (surface_shot) [("ROC_APPEARANCE", "light")] else []
+	{ outcome, shots, .. } = SpecRun.run!({ program, dir, spec: name, update: how == Update, bounds: Judged, metrics: how != RunMode and measuring!(), failure_shot: NoFailureShot, args, env })?
+	if !is_failed(outcome) {
+		for shot in shots {
+			match check_screenshot!(dir, shot) {
+				Ok({}) => {}
+				Err(problem) => return Ok(Err(problem))
+			}
+			if surface_shot {
+				match check_surface_screenshot!("${dir}/${shot.path}") {
+					Ok({}) => {}
+					Err(problem) => return Ok(Err(problem))
+				}
+			}
+
+			if parent == "examples" and shot.path.ends_with("/readme.png") and (Env.var_str!(OsStr.from_str("REFRESH_EXAMPLE_SCREENSHOTS")) ?? "") == "1" {
+				Path.copy!(Path.utf8("${dir}/${shot.path}"), Path.utf8("docs/images/${example}.png"))?
+				note!("wrote docs/images/${example}.png")
+			}
+		}
+	}
+
 	Ok(
 		match outcome {
 			Measured(lines) => {
@@ -874,6 +914,39 @@ run_spec! = |{ example, name, parent }, how| {
 			Failed(problems) => Err(Str.join_with(problems, "\n  "))
 		},
 	)
+}
+
+is_failed : SpecRun.Outcome -> Bool
+is_failed = |outcome|
+	match outcome {
+		Failed(_) => Bool.True
+		_ => Bool.False
+	}
+
+## Check the file format and the size expected from the window's backing scale.
+check_screenshot! : Str, SpecRun.Shot => Try({}, Str)
+check_screenshot! = |dir, { path, width, height }| {
+	bytes = Path.read_bytes!(Path.utf8("${dir}/${path}")) ? |_| "could not read ${path}"
+	signature = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+	if bytes.take_first(8) != signature or bytes.drop_first(12).take_first(4) != "IHDR".to_utf8() {
+		return Err("${path} is not a PNG")
+	}
+	actual = (Icon.be32(bytes, 16), Icon.be32(bytes, 20))
+	if actual != (width, height) {
+		return Err("${path} is ${Str.inspect(actual)} pixels, expected ${width.to_str()} × ${height.to_str()}")
+	}
+	Ok({})
+}
+
+## Decode the fixture's PNG and sample the same marker and trail as its probe.
+check_surface_screenshot! : Str => Try({}, Str)
+check_surface_screenshot! = |path| {
+	checked = Cmd.new("xcrun").args(["swift", "scripts/check_surface_screenshot.swift", OsStr.from_str(path)]).run!() ? |_| "could not start the surface screenshot pixel check"
+	if checked.status == Exited(0) {
+		Ok({})
+	} else {
+		Err(Str.from_utf8_lossy(checked.stderr_bytes).trim())
+	}
 }
 
 ## Run a program with the terminal inherited; a non-zero exit is a problem.
