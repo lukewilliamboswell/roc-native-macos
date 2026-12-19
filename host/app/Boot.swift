@@ -38,7 +38,7 @@ enum LocalStorage {
 }
 
 /// Session storage lasts for the process. Commands 104 and 105 write here,
-/// while service 17 and boot section 11 read it back.
+/// while service 17 and boot section 11 read it back. Spec setup can seed it.
 @MainActor
 enum SessionStorage {
     static var values: [String: String] = [:]
@@ -48,7 +48,7 @@ enum SessionStorage {
 
 /// The boot bytes: sections 1–4, 6–11, 13 and 14 in ascending tag order.
 @MainActor
-func bootBytes(_ d: Declarations, now: Date = Date(), mounting: Bool = true) -> [UInt8] {
+func bootBytes(_ d: Declarations, now: Int64? = nil, mounting: Bool = true) -> [UInt8] {
     var out: [UInt8] = []
     func section(_ tag: UInt8, _ body: [UInt8]) {
         out.append(tag)
@@ -63,7 +63,7 @@ func bootBytes(_ d: Declarations, now: Date = Date(), mounting: Bool = true) -> 
         for (k, v) in found { Wire.putStr(&b, k); Wire.putStr(&b, v) }
         return b
     }
-    let nowMs = Int64((now.timeIntervalSince1970 * 1000).rounded(.down))
+    let nowMs = now ?? Int64((Date().timeIntervalSince1970 * 1000).rounded(.down))
 
     var url: [UInt8] = []
     Wire.putStr(&url, "/")
@@ -138,16 +138,17 @@ private func languages() -> [UInt8] {
 private func zone(days: UInt16, at nowMs: Int64) -> [UInt8] {
     let tz = Settings.current.timeZone
     let reach = Int64(days) * 86_400_000
-    let fromMs = nowMs - reach
-    var untilMs = nowMs + reach
+    let (start, beforeRange) = nowMs.subtractingReportingOverflow(reach)
+    let (end, afterRange) = nowMs.addingReportingOverflow(reach)
+    let fromMs = beforeRange ? Int64.min : start
+    var untilMs = afterRange ? Int64.max : end
     func minutes(_ ms: Int64) -> Int32 {
         Int32(tz.secondsFromGMT(for: Date(timeIntervalSince1970: Double(ms) / 1000)) / 60)
     }
     var offsets: [(Int64, Int32)] = [(fromMs, minutes(fromMs))]
     var cursor = Date(timeIntervalSince1970: Double(fromMs) / 1000)
     while let next = tz.nextDaylightSavingTimeTransition(after: cursor) {
-        let ms = Int64((next.timeIntervalSince1970 * 1000).rounded(.down))
-        if ms > untilMs { break }
+        guard let ms = Int64(exactly: (next.timeIntervalSince1970 * 1000).rounded(.down)), ms <= untilMs else { break }
         cursor = next
         if ms <= offsets.last!.0 { continue }
         let m = minutes(ms)

@@ -7,7 +7,7 @@ import star.Fuzz
 import star.Star
 import tool.Spec
 
-target = Star.suite([parse_text, locator_forms, read_output, lower_fields, update_from_run, report_bounds, portable_projection])
+target = Star.suite([parse_text, locator_forms, effect_setup, read_output, lower_fields, update_from_run, report_bounds, portable_projection])
 
 ## Any text produces a non-empty spec or a diagnostic at a source position.
 parse_text = Fuzz.target_with({
@@ -81,6 +81,37 @@ parse_locator = |source|
 		{ steps: [{ op: ExpectVisible(loc), .. }], .. } => Ok(loc)
 		_ => crash "expected one locator expectation"
 	}
+
+## Every live mode and ordered session seed lowers to its own protocol fields.
+effect_setup = Fuzz.target_with({
+	name: "spec-effect-setup",
+	generator: Fuzz.map2(Fuzz.str, Fuzz.str, |key, value| { key, value }),
+	test: |{ key, value }| {
+		k = key.replace_each("\r", "\n")
+		v = value.replace_each("\r", "\n")
+		for (form, row) in [("(live-effects)", "0\tlive"), ("(live-effects http)", "0\tlive\thttp"), ("(live-effects time)", "0\tlive\ttime")] {
+			source = "(test \"effects\" (setup ${form} (session-storage ${quote(k)} \"old\") (session-storage ${quote(k)} ${quote(v)})) (steps (advance-time 0)))"
+			expected = "roc-spec 1\n0\ttime\t0\n0\tsession-storage\t${escape_field(k)}\told\n0\tsession-storage\t${escape_field(k)}\t${escape_field(v)}\n${row}\n1\tadvance-time\t0\n"
+			if Spec.parse(source).map_ok(Spec.lower) != Ok(expected) {
+				crash "Spec.parse and Spec.lower changed an effect setup record"
+			}
+		}
+		for form in ["(live-effects unknown)", "(live-effects time http)"] {
+			match Spec.parse("(test \"effects\" (setup ${form}) (steps (advance-time 1)))") {
+				Err({ message, .. }) if message.contains("http") and message.contains("time") => {}
+				_ => crash "Expected a diagnostic naming both live effect kinds"
+			}
+		}
+		for ms in ["-1", "9223372036854775808"] {
+			if Spec.parse("(test \"effects\" (steps (advance-time ${ms})))").is_ok() {
+				crash "Spec.parse accepted an advance-time delay outside the signed 64-bit range"
+			}
+		}
+		Fuzz.keep
+	},
+	show: Str.inspect,
+	examples: [Fuzz.example({ name: "session-escapes", revision: "1", make: || { key: "clé\t\n", value: "🎵\n\\\t" } })],
+})
 
 ## Arbitrary host output is readable, and only a full @done line completes a run.
 read_output = Fuzz.target_with({

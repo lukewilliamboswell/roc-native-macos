@@ -29,7 +29,7 @@ final class EngineInstance {
 
     /// Mount with the boot facts the declarations ask for; returns the
     /// mount batch.
-    func mount(now: Date = Date()) -> [UInt8] {
+    func mount(now: Int64? = nil) -> [UInt8] {
         bootDeclarations = declarations()
         return take(Roc.initForHost(.ownedBytes(bootBytes(bootDeclarations, now: now))))
     }

@@ -111,8 +111,7 @@ final class Host: NSObject, NSTextFieldDelegate {
         if v != 26 { fatal("engine speaks protocol \(v), this host speaks 26") }
         bench?.begin(.mount)
         // A spec mounts at its virtual clock's time.
-        let now = specSteps.map { Date(timeIntervalSince1970: Double($0.clock) / 1000) } ?? Date()
-        timed(.mount) { engine.mount(now: now) }
+        timed(.mount) { engine.mount(now: specSteps?.clock) }
         guard !turnQueue.retired else { return }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in
             guard let self, let window = self.window(for: event.window) else { return event }

@@ -104,6 +104,28 @@ add `--skip-expects` to skip that stage.
 
 See xref:specs.adoc#steps[The spec reference] for all steps, locators and expectations.
 
+[#test-something-that-waits]
+== Test something that waits
+// spec: examples/stopwatch/tests/specs/countdown.scm
+
+Stopwatch starts a one-shot timer when you click *Count down*. The spec
+advances virtual time to one millisecond before the deadline, checks that
+the countdown is still pending, then advances the final millisecond and
+checks the completion text.
+
+[source,scheme]
+----
+(click (button "Count down"))
+(advance-time 2999)
+(expect-visible (text "0:03.00"))
+(advance-time 1)
+(expect-visible (text "Time’s up!"))
+----
+
+Use `(tick-interval MS)` to drive repeating intervals. For a spec that
+calls a loopback server, set `(live-effects http)` to use real HTTP while
+keeping timers on the virtual clock.
+
 [#run-one-spec-without-the-tool]
 == Run one spec without the tool
 // spec: examples/counter/tests/specs/increment.scm

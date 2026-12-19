@@ -3,8 +3,8 @@ app [main] { pf: platform "../../../platform/main.roc" }
 import pf.Engine exposing [Elem, Signal]
 import pf.Ui
 
-## A stopwatch: a store of three cells, an interval effect that runs only
-## while the watch does, and a list of laps.
+## A stopwatch with laps and a three-second countdown. The watch uses
+## a repeating interval, and the countdown uses a one-shot timer.
 main : Engine.Program(_)
 main = Engine.program_store({}, |_boot| store, |_boot| view())
 
@@ -12,16 +12,19 @@ store = Engine.store(
 	Stopwatch,
 	{
 		running: Engine.cell(Bool.False),
-		elapsed_ms: Engine.cell(0.I64),
-		last_tick: Engine.cell(Waiting),
+		watch: Engine.cell(zero),
 		laps: Engine.cell([]),
+		countdown: Engine.cell(Idle),
 	}.Engine.Cells,
 )
 
 cells = store.cells()
 
 view : () -> Elem(Engine.StoreRoot(_))
-view = || {
+view = || Engine.when(cells.countdown.signal().map(|state| state == Idle), stopwatch, countdown)
+
+stopwatch : () -> Elem(Engine.StoreRoot(_))
+stopwatch = || {
 	running = cells.running.signal()
 	laps = cells.laps.signal()
 	Ui.vstack(
@@ -29,13 +32,15 @@ view = || {
 		[
 			Ui.box(
 				{ fill: ControlBackground, radius: 16, padding: Axes({ horizontal: 18, vertical: 14 }), width: Fill },
-				Ui.text(cells.elapsed_ms.signal().map(clock), { size: Fixed(60), weight: Medium, design: MonospacedDigits, align: Center, width: Fill }),
+				Ui.text(cells.watch.signal().map(|watch| clock(watch.elapsed_ms)), { size: Fixed(60), weight: Medium, design: MonospacedDigits, align: Center, width: Fill }),
 			),
 			Ui.hstack(
 				{ spacing: 12, distribution: FillEqually, width: Fill },
 				[
-					Ui.button("Reset", { on_press: Engine.handle(|_| [cells.running.set(Bool.False), cells.elapsed_ms.set(0), cells.last_tick.set(Waiting), cells.laps.set([])]), size: Large, width: AtLeast(84) }),
-					Ui.button("Lap", { on_press: Engine.handle_by(cells.elapsed_ms.signal(), |at, _| [cells.laps.update(|held| held.append(at))]), enabled: running, size: Large, width: AtLeast(84) }),
+					Ui.button("Reset", { on_press: Engine.handle(|_| [cells.running.set(Bool.False), cells.watch.set(zero), cells.laps.set([])]), size: Large, width: AtLeast(84) }),
+					Ui.button("Lap", { on_press: Engine.handle_by(cells.watch.signal(), |watch, _| [cells.laps.update(|held| held.append(watch.elapsed_ms))]), enabled: running, size: Large, width: AtLeast(84) }),
+
+					Ui.button("Count down", { on_press: Engine.handle(|_| [cells.running.set(Bool.False), cells.countdown.set(Waiting)]), size: Large, width: AtLeast(110) }),
 
 					## The prominent button: Return starts and stops the watch.
 					Ui.button(running.map(|on| if (on) "Stop" else "Start"), { on_press: Engine.handle_by(running, |on, _| toggled(on)), role: Default, size: Large, width: AtLeast(84) }),
@@ -77,7 +82,36 @@ view = || {
 			Engine.watch_latest(
 				running,
 				|on| if (on) [Engine.interval(47)] else [],
-				Engine.react_by(cells.last_tick.signal(), ticked),
+				Engine.react(ticked),
+			),
+		],
+	)
+}
+
+## Mount the one-shot effect only while the countdown screen is open.
+countdown : () -> Elem(Engine.StoreRoot(_))
+countdown = || {
+	state = cells.countdown.signal()
+	Ui.vstack(
+		{ spacing: 18, align: Fill, width: AtLeast(380) },
+		[
+			Ui.text(state.map(|current| if (current == Complete) "Time’s up!" else "0:03.00"), { size: Fixed(60), weight: Medium, design: MonospacedDigits, align: Center, width: Fill }),
+			Ui.hstack(
+				{ spacing: 12 },
+				[
+					Ui.button("Reset", { on_press: Engine.handle(|_| [cells.countdown.set(Idle), cells.watch.set(zero), cells.laps.set([])]), size: Large }),
+					Ui.button("Count down", { on_press: Engine.handle(|_| [cells.countdown.set(Waiting)]), enabled: state.map(|current| current == Complete), size: Large }),
+				],
+			),
+			Engine.watch_latest(
+				state,
+				|current| if (current == Waiting) [Engine.timer(3000)] else [],
+				Engine.react(
+					|_, result| match result {
+						Ok(_) => [cells.countdown.set(Complete)]
+						Err(_) => []
+					},
+				),
 			),
 		],
 	)
@@ -137,19 +171,32 @@ splits = |times| {
 	marked.sort_with(|a, b| if (a.number > b.number) Before else if (a.number < b.number) After else Same)
 }
 
-## Starting forgets the last tick, so the first tick after it only sets it.
-toggled : Bool -> List(Engine.Write(_))
-toggled = |on| [cells.running.set(!on), cells.last_tick.set(Waiting)]
+Watch : { elapsed_ms : I64, last_tick : [Waiting, At(I64)] }
 
-## The first tick after a start only records its time. A tick at the
-## Unix epoch is a valid sample, including on a spec's virtual clock.
-ticked : [Waiting, At(I64)], Bool, Try(I64, _) -> List(Engine.Write(_))
-ticked = |last, _, result|
-	match (last, result) {
-		(Waiting, Ok(at_ms)) => [cells.last_tick.set(At(at_ms))]
-		(At(previous), Ok(at_ms)) => [cells.last_tick.set(At(at_ms)), cells.elapsed_ms.update(|elapsed| elapsed + at_ms - previous)]
-		(_, Err(_)) => []
-	}
+zero : Watch
+zero = { elapsed_ms: 0, last_tick: Waiting }
+
+## Starting forgets the last tick so time spent stopped is skipped.
+toggled : Bool -> List(Engine.Write(_))
+toggled = |on| [cells.running.set(!on), cells.watch.update(|watch| { ..watch, last_tick: Waiting })]
+
+## Update the elapsed and last tick together. The first tick after a start
+## records its time without adding to the elapsed time.
+ticked : Bool, Try(I64, _) -> List(Engine.Write(_))
+ticked = |_, result| match result {
+	Ok(at) => [
+		cells.watch.update(
+			|watch| {
+				elapsed_ms = match watch.last_tick {
+					Waiting => watch.elapsed_ms
+					At(previous) => watch.elapsed_ms + at - previous
+				}
+				{ elapsed_ms, last_tick: At(at) }
+			},
+		),
+	]
+	Err(_) => []
+}
 
 ## `m:ss.cc`
 clock : I64 -> Str

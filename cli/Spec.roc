@@ -121,13 +121,12 @@ Spec := [].{
 	## One step, its one-based number in the source, and where it is written.
 	Step : { number : U64, pos : Pos, op : Op }
 
-	## What a spec sets before the app mounts: the worker pool's size (0 for
-	## the host's own), the virtual clock's time at mount, in milliseconds
-	## since 1970, local storage's pairs, and whether effects are performed
-	## for real rather than held for the steps to answer (a demo's
-	## `(live-effects)`), and whether the playback session renders on a
-	## manual clock, offline and never to a speaker (`(audio-clock manual)`).
-	Setup : { pool : U64, time : I64, storage : List((Str, Str)), live : Bool, audio_manual : Bool }
+	## Which effect kinds the spec runs on the real system.
+	LiveEffects : [None, All, HttpOnly, TimeOnly]
+
+	## The setup gives the worker count, virtual time in Unix milliseconds,
+	## local and session storage pairs, live effects, and offline audio mode.
+	Setup : { pool : U64, time : I64, storage : List((Str, Str)), session : List((Str, Str)), live : LiveEffects, audio_manual : Bool }
 
 	## A parsed spec, and whether it is a demo, `(demo …)`, rather than a
 	## test, `(test …)`.
@@ -149,7 +148,7 @@ Spec := [].{
 		kind = if (demo) "demo" else "test"
 		match rest {
 			[Text(name, _), .. as sections] => {
-				var $setup = { pool: 0, time: 0, storage: [], live: Bool.False, audio_manual: Bool.False }
+				var $setup = { pool: 0, time: 0, storage: [], session: [], live: None, audio_manual: Bool.False }
 				var $steps = []
 				var $saw_setup = Bool.False
 				var $saw_steps = Bool.False
@@ -195,7 +194,7 @@ Spec := [].{
 	## Reject specs that may skip or produce machine-dependent diagnostics.
 	portable : Parsed -> Try(Parsed, [Unportable(Str)])
 	portable = |parsed| {
-		if parsed.setup.live {
+		if parsed.setup.live != None {
 			return Err(Unportable("(live-effects) uses the real system"))
 		}
 		var $steps = List.with_capacity(parsed.steps.len())
@@ -224,10 +223,17 @@ Spec := [].{
 	## tab and line break.
 	lower : Parsed -> Str
 	lower = |{ setup, steps, .. }| {
+		live = match setup.live {
+			None => []
+			All => ["0\tlive"]
+			HttpOnly => ["0\tlive\thttp"]
+			TimeOnly => ["0\tlive\ttime"]
+		}
 		head = ["roc-spec 1", "0\ttime\t${setup.time.to_str()}"]
 			.concat(if (setup.pool > 0) ["0\tpool\t${setup.pool.to_str()}"] else [])
 			.concat(setup.storage.map(|(key, value)| "0\tlocal-storage\t${escape(key)}\t${escape(value)}"))
-			.concat(if (setup.live) ["0\tlive"] else [])
+			.concat(setup.session.map(|(key, value)| "0\tsession-storage\t${escape(key)}\t${escape(value)}"))
+			.concat(live)
 			.concat(if (setup.audio_manual) ["0\taudio-clock\tmanual"] else [])
 		var $lines = head
 		for step in steps {
@@ -799,11 +805,15 @@ setup_form = |setup, form|
 		List([Sym("initial-time", p), ..], _) => Err({ pos: p, message: "(initial-time MS) takes milliseconds since 1970" })
 		List([Sym("local-storage", _), Text(key, _), Text(value, _)], _) => Ok({ ..setup, storage: setup.storage.append((key, value)) })
 		List([Sym("local-storage", p), ..], _) => Err({ pos: p, message: "(local-storage \"key\" \"value\") seeds one pair" })
-		List([Sym("live-effects", _)], _) => Ok({ ..setup, live: Bool.True })
-		List([Sym("live-effects", p), ..], _) => Err({ pos: p, message: "(live-effects) takes nothing" })
+		List([Sym("session-storage", _), Text(key, _), Text(value, _)], _) => Ok({ ..setup, session: setup.session.append((key, value)) })
+		List([Sym("session-storage", p), ..], _) => Err({ pos: p, message: "(session-storage \"key\" \"value\") seeds one pair" })
+		List([Sym("live-effects", _)], _) => Ok({ ..setup, live: All })
+		List([Sym("live-effects", _), Sym("http", _)], _) => Ok({ ..setup, live: HttpOnly })
+		List([Sym("live-effects", _), Sym("time", _)], _) => Ok({ ..setup, live: TimeOnly })
+		List([Sym("live-effects", p), ..], _) => Err({ pos: p, message: "use (live-effects), (live-effects http) or (live-effects time)" })
 		List([Sym("audio-clock", _), Sym("manual", _)], _) => Ok({ ..setup, audio_manual: Bool.True })
 		List([Sym("audio-clock", p), ..], _) => Err({ pos: p, message: "(audio-clock manual) renders the playback session offline, only when a (render MS) step says so" })
-		List([head, ..], _) => Err({ pos: pos_of(head), message: "unknown setup form ${show(head)}; the setup forms are worker-pool, initial-time, local-storage, live-effects and audio-clock" })
+		List([head, ..], _) => Err({ pos: pos_of(head), message: "unknown setup form ${show(head)}; the setup forms are worker-pool, initial-time, local-storage, session-storage, live-effects and audio-clock" })
 		other => Err({ pos: pos_of(other), message: "a setup form is a list, such as (worker-pool 1)" })
 	}
 
@@ -894,7 +904,7 @@ step_form = |form, number| {
 		("fire-timer", [Int(ms, _)]) if ms >= 0 => FireTimer(ms)
 		("fire-timer", _) => return usage("(fire-timer MS), a timer's delay")
 		("advance-time", [Int(ms, _)]) if ms >= 0 => AdvanceTime(ms)
-		("advance-time", _) => return usage("(advance-time MS)")
+		("advance-time", _) => return usage("(advance-time MS), MS is a non-negative 64-bit integer")
 		("await-work", []) => AwaitWork
 		("await-work", _) => return usage("(await-work)")
 		("expect-pending-effects", [Int(n, _)]) if n >= 0 => ExpectPendingEffects(n)
@@ -2066,6 +2076,40 @@ fetch =
 	\\    (expect-pending-effects 0)))
 	\\
 
+## Live selections and ordered session seeds become setup records.
+expect {
+	source = |setup| "(test \"x\" (setup ${setup}) (steps (advance-time 9223372036854775807)))"
+	prefix = "roc-spec 1\n0\ttime\t0\n"
+	suffix = "1\tadvance-time\t9223372036854775807\n"
+	forms = [
+		("(live-effects)", "0\tlive\n"),
+		("(live-effects http)", "0\tlive\thttp\n"),
+		("(live-effects time)", "0\tlive\ttime\n"),
+		("(session-storage \"key\" \"old\") (session-storage \"key\" \"new\")", "0\tsession-storage\tkey\told\n0\tsession-storage\tkey\tnew\n"),
+	]
+	forms.all(|(form, wire)| Spec.parse(source(form)).map_ok(Spec.lower) == Ok("${prefix}${wire}${suffix}"))
+}
+
+expect {
+	["(live-effects foo)", "(live-effects http time)", "(live-effects \"http\")"].all(
+		|form|
+			Spec.parse("(test \"x\" (setup ${form}) (steps (wait 1)))").map_err(|p| p.message)
+				== Err("use (live-effects), (live-effects http) or (live-effects time)"),
+	)
+}
+
+expect {
+	["(session-storage key \"value\")", "(session-storage \"key\" 42)"].all(
+		|form|
+			Spec.parse("(test \"x\" (setup ${form}) (steps (wait 1)))").map_err(|p| p.message)
+				== Err("(session-storage \"key\" \"value\") seeds one pair"),
+	)
+}
+
+expect {
+	["-1", "9223372036854775808"].all(|ms| Spec.parse("(test \"x\" (steps (advance-time ${ms})))").is_err())
+}
+
 ## Effect steps lower to the host's verbs; their expectations to one
 ## observation of every effect.
 expect
@@ -2311,7 +2355,7 @@ expect {
 	demo = Spec.parse("(demo \"d\" (setup (live-effects)) (steps (window) (wait 900)))")
 	test = Spec.parse("(test \"t\" (steps (window)))")
 	(demo.map_ok(|p| (p.demo, p.setup.live)), test.map_ok(|p| p.demo), Spec.parse("(demo 1 (steps (window)))").map_err(|p| p.message))
-		== (Ok((Bool.True, Bool.True)), Ok(Bool.False), Err("the demo's name is a string"))
+		== (Ok((Bool.True, All)), Ok(Bool.False), Err("the demo's name is a string"))
 }
 
 ## A probe matches each channel exactly unless it names a tolerance, in

@@ -79,21 +79,27 @@ extension Host {
 
     /// Drive this window by `steps`: its effects are held, and its setup
     /// is applied, before mount.
-    func drive(_ steps: SpecSteps) {
+    func drive(_ steps: SpecSteps, reloading: Bool = false) {
         specSteps = steps
-        // A demo's `(live-effects)` performs effects for real.
-        held = steps.lines.contains { $0.k == 0 && $0.verb == "live" } ? nil : HeldEffects()
-        setUp(steps)
+        held = HeldEffects()
+        setUp(steps, reloading: reloading)
     }
 
     /// Setup lines (`k` 0), before mount's first step.
-    func setUp(_ steps: SpecSteps) {
+    func setUp(_ steps: SpecSteps, reloading: Bool) {
         for line in steps.lines where line.k == 0 {
             switch line.verb {
             case "time":
-                steps.clock = Int64(line.fields.first ?? "") ?? 0
-            case "live":
+                if !reloading { steps.clock = Int64(line.fields.first ?? "") ?? 0 }
+            case "local-storage" where reloading, "session-storage" where reloading:
                 break
+            case "live":
+                switch line.fields {
+                case []: held?.live = .all
+                case ["http"]: held?.live = .httpOnly
+                case ["time"]: held?.live = .timeOnly
+                default: fatal("spec input: live expects http, time or no arguments")
+                }
             default:
                 guard let result = serviceSpecStep(line) else { fatal("spec input: unknown setup \(line.verb)") }
                 switch result {
@@ -328,10 +334,6 @@ extension Host {
             } else {
                 for c in found.candidates { emit("|candidate \(SpecSteps.escape(c))") }
             }
-        case "advance-time" where held != nil:
-            guard let steps = specSteps else { fatal("spec input: advance-time needs a virtual clock") }
-            steps.clock += Int64(f.first ?? "") ?? 0
-            if let done = serviceSpecStep(line) { return done }
         default:
             if let done = drawingStep(line) { return done }
             if let done = serviceSpecStep(line) { return done }

@@ -335,7 +335,7 @@ final class HttpHandler: ServiceHandler {
     func holds(_ kind: UInt16) -> Bool { kinds.contains(kind) }
 
     func specStep(_ line: SpecSteps.Line, host: Host) -> Host.Performed? {
-        guard line.k > 0, let held = host.held, let steps = host.specSteps else { return nil }
+        guard line.k > 0, let held = host.held else { return nil }
         let f = line.fields
         switch line.verb {
         case "stub-http":
@@ -365,14 +365,6 @@ final class HttpHandler: ServiceHandler {
             let total = UInt64(f[3])
             guard f[3] == "unknown" || total != nil else { return .failed("http-progress total is malformed", nil) }
             host.answer(effect.id, httpProgress(direction: direction, done: done, total: total), last: false)
-        case "advance-time":
-            // An HTTP request whose timeout has passed times out, in issue order.
-            for effect in held.issued where effect.state == .pending {
-                if case .http(let request) = effect.kind, request.timeoutMs > 0, effect.issuedAt + Int64(request.timeoutMs) <= steps.clock {
-                    effect.state = .answered
-                    host.answer(effect.id, [7], last: true)
-                }
-            }
         default:
             return nil
         }

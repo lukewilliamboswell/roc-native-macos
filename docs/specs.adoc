@@ -140,13 +140,11 @@ run. A spec ends after its last step, through the same teardown as quitting.
 [#effects-in-a-spec]
 == Effects
 
-In a spec nothing the app asks of the outside world happens on its own.
-HTTP requests, timers (`Engine.timer`) and intervals (`Engine.interval`) are
-held, numbered from 1 in the order the window issued them, and the spec
-answers them; the clock is virtual, starting at `(initial-time MS)` (0, the
-start of 1970, by default), and only `advance-time` moves it, so a stopwatch
-or a timeout reads the same time on every run. A reload restarts effect
-numbering and keeps the clock.
+A spec holds HTTP requests, timers (`Engine.timer`) and intervals
+(`Engine.interval`) by default and numbers held effects in issue order
+from 1. The virtual clock starts at `(initial-time MS)` (0 by default) and
+moves with `advance-time`. A reload restarts effect numbering and keeps
+the clock.
 
 Worker jobs, file operations and audio loads run for real. `(await-work)`
 waits for these requests and their callbacks, including work the callbacks
@@ -163,10 +161,17 @@ automatically.
 | `(http-progress N download BYTES TOTAL)` | delivers a sample to pending HTTP request `N` with progress enabled. Use `upload` for an upload, or `unknown` when the total is unknown. The request stays pending and any staged answer stays available
 | `(run-effect N)` | answers effect `N`, which must be pending: an HTTP request with the staged answer, a timer by firing it at the clock's time
 | `(tick-interval MS)` | ticks every live interval of that period, at the clock's time; fails when there is none
-| `(fire-timer MS)` | fires the first pending timer of that delay
-| `(advance-time MS)` | moves the clock on; an HTTP request whose timeout has passed answers `Timeout`, in issue order
+| `(fire-timer MS)` | fires the first pending timer of that delay early, at the clock's time
+| `(advance-time MS)` | adds non-negative milliseconds to the virtual clock, then fires due one-shot timers and answers `Timeout` to due HTTP requests in issue order
 | `(await-work)` | waits up to 30 seconds for worker jobs, file operations, audio loads and their callbacks
 |===
+
+A delay runs from the time the app issued the effect. Answers use the
+clock's new time. An earlier answer can cancel an effect later in the
+batch. A timer issued during a delivery waits for the next
+`advance-time`, even with a zero delay. Tick held intervals with
+`tick-interval`. The clock and the advance amount must fit in signed
+64-bit milliseconds.
 
 [cols="1,3",options="header"]
 |===
@@ -310,11 +315,17 @@ changing the compiler and record the bounds with the profile that ships.
 | Setup | Does
 
 | `(worker-pool N)` | at most `N` worker threads, so a spec runs alike on any machine
-| `(initial-time MS)` | the virtual clock at mount, in milliseconds since 1970 (0 by default); the boot facts and every tick read it
+| `(initial-time MS)` | the virtual clock at mount, in milliseconds since 1970 (0 by default); the boot facts and held timer and interval ticks read it
 | `(local-storage "key" "value")` | a pair in local storage at mount, which starts empty
-| `(live-effects)` | performs HTTP requests, timers and intervals for real, on the real clock, instead of holding them for the steps: for a demo, never a spec meant to pass the same way every time
+| `(session-storage "key" "value")` | a pair in session storage at mount. Use strings for both fields. If a key repeats, the last value wins
+| `(live-effects)` | runs HTTP requests, timers and intervals for real
+| `(live-effects http)` | runs HTTP requests for real and keeps timers and intervals virtual
+| `(live-effects time)` | runs timers and intervals on the real clock and keeps HTTP requests held
 | `(audio-clock manual)` | renders the playback session offline on a manual clock, which only `(render MS)` moves (xref:specs.adoc#surfaces-and-audio[Drawing surfaces and audio])
 |===
+
+A reload keeps app changes to local and session storage. Boot facts keep
+using the virtual clock. Live timers and intervals report real wall time.
 
 [#surfaces-and-audio]
 == Drawing surfaces and audio

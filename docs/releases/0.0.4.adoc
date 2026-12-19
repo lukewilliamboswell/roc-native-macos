@@ -12,6 +12,11 @@ Specs now run the next step as soon as posted callbacks and layout finish.
 Use `(await-work)` for worker jobs, file operations and audio loads. If a
 spec depends on real elapsed time, specify its duration with `(wait MS)`.
 
+In a spec, `(advance-time)` now fires timers that fall due. Drop any
+`(fire-timer)` for a timer that already fired. `(live-effects http)` and
+`(live-effects time)` run one kind of effect for real, and
+`(session-storage)` seeds session storage.
+
 The about, gallery, player and visualizer examples are now test fixtures
 and have left the examples archive. The starter is the app that plays
 audio and draws on a surface.

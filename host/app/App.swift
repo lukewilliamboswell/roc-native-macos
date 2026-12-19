@@ -108,7 +108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         old.retire()
         let fresh = Host(windowHost: window)
         host = fresh
-        if let spec = old.specSteps { fresh.drive(spec) }
+        if let spec = old.specSteps { fresh.drive(spec, reloading: true) }
         fresh.start()
         fresh.bench?.startHUD(fresh)
         fresh.trace("RELOAD")

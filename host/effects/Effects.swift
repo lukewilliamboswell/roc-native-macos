@@ -260,15 +260,11 @@ private final class TimerHandler: ServiceHandler {
         let ms = UInt32(line.fields.first ?? "") ?? 0
         switch line.verb {
         case "tick-interval":
-            let live = held.issued.filter { if case .interval(let p) = $0.kind { return p == ms && $0.state == .pending } else { return false } }
-            if live.isEmpty { return .failed("no interval of \(ms) ms is live", nil) }
-            for effect in live where effect.state == .pending { host.tick(effect.id, at: steps.clock, last: false) }
+            let ticked = held.tickInterval(ms) { host.tick($0.id, at: steps.clock, last: false) }
+            if !ticked { return .failed("no interval of \(ms) ms is live", nil) }
         case "fire-timer":
-            guard let effect = held.issued.first(where: { if case .timer(let d) = $0.kind { return d == ms && $0.state == .pending } else { return false } }) else {
-                return .failed("no timer of \(ms) ms is pending", nil)
-            }
-            effect.state = .answered
-            host.tick(effect.id, at: steps.clock, last: true)
+            let fired = held.fireTimer(ms) { host.tick($0.id, at: steps.clock, last: true) }
+            if !fired { return .failed("no timer of \(ms) ms is pending", nil) }
         default:
             return nil
         }
@@ -314,9 +310,11 @@ private final class StorageHandler: ServiceHandler {
     }
 
     func specStep(_ line: SpecSteps.Line, host: Host) -> Host.Performed? {
-        guard line.k == 0, line.verb == "local-storage" else { return nil }
-        guard line.fields.count == 2 else { fatal("spec input: local-storage needs a key and a value") }
-        LocalStorage.seed(line.fields[0], line.fields[1])
+        guard line.k == 0, line.verb == "local-storage" || line.verb == "session-storage" else { return nil }
+        guard line.fields.count == 2 else { fatal("spec input: \(line.verb) needs a key and a value") }
+        let key = line.fields[0], value = line.fields[1]
+        if line.verb == "local-storage" { LocalStorage.seed(key, value) }
+        else { SessionStorage.values[key] = value }
         return .next
     }
 }
@@ -342,8 +340,8 @@ private final class EnvironmentHandler: ServiceHandler {
         } else {
             host.post { [weak host] in
                 guard let host, host.request(id) == request else { return }
-                let now = host.specSteps.map { Date(timeIntervalSince1970: Double($0.clock) / 1000) } ?? Date()
-                host.answer(request, tag: 31, bootBytes(host.engine.bootDeclarations, now: now, mounting: false), last: true)
+                let bytes = bootBytes(host.engine.bootDeclarations, now: host.specSteps?.clock, mounting: false)
+                host.answer(request, tag: 31, bytes, last: true)
             }
         }
     }

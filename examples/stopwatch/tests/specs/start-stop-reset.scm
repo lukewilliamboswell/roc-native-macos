@@ -15,21 +15,21 @@
     (mark-metrics)
     (tick-interval 47)
     (expect-metric-delta set_text 1)
-    ; TODO(slow-lambda-sets): 9 with specialization enabled. Re-record when speed drops --specialize=no (cli/BuildProfile.roc).
-    (expect-allocations-at-most 149)
-    ; TODO(slow-lambda-sets): 3919 with specialization enabled. Re-record when speed drops --specialize=no (cli/BuildProfile.roc).
-    (expect-allocated-bytes-at-most 15610)
+    ; TODO(slow-lambda-sets): Re-record when speed drops --specialize=no (cli/BuildProfile.roc).
+    (expect-allocations-at-most 98)
+    (expect-allocated-bytes-at-most 13418)
     (click (button "Stop"))
     (expect-interval 47 0)
     (expect-visible (text "0:01.75"))
-    (expect-dump (window :width 420 :height 288
+    (expect-dump (window :width 516 :height 288
                    (vstack :views 1
                      (vstack :views 4
                        (box
                          (text "0:01.75" :design monospaced-digits :font-size 60 :weight medium))
-                       (hstack :views 3
+                       (hstack :views 4
                          (button "Reset")
                          (button "Lap" :enabled #f)
+                         (button "Count down")
                          (button "Start"))
                        (hstack :views 3
                          (text "Laps" :text-style headline)
@@ -49,14 +49,15 @@
                              (text "0:01.25" :color secondary-label :design monospaced-digits))))))))
     (click (button "Reset"))
     (expect-visible (text "0:00.00"))
-    (expect-dump (window :width 420 :height 269
+    (expect-dump (window :width 516 :height 269
                    (vstack :views 1
                      (vstack :views 4
                        (box
                          (text "0:00.00" :design monospaced-digits :font-size 60 :weight medium))
-                       (hstack :views 3
+                       (hstack :views 4
                          (button "Reset")
                          (button "Lap" :enabled #f)
+                         (button "Count down")
                          (button "Start"))
                        (hstack :views 3
                          (text "Laps" :text-style headline)
