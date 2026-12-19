@@ -39,7 +39,7 @@ Bundle := [].{
 		}
 
 	## The native inputs the bundle carries, relative to `platform/`: the
-	## Swift host for each target the platform declares, Apple silicon and
+	## native host for each target the platform declares, Apple silicon and
 	## Intel (`x64v1mac`, Roc's baseline Intel target, has a copy of the
 	## `x64mac` host), and the generated linker stubs
 	## (`targets/macos-sysroot`), which serve them all.

@@ -2,7 +2,7 @@
 #ifndef ROC_TEST_ENGINE_STUB_H
 #define ROC_TEST_ENGINE_STUB_H
 
-#include "../roc_swift_abi.h"
+#include "../bridging.h"
 
 typedef enum {
     ROC_TEST_ASK,
@@ -34,5 +34,8 @@ void roc_test_engine_reset(void);
 
 // Copy the first recorded calls into a caller-owned buffer.
 size_t roc_test_engine_calls(EngineStubCall *_Nullable out, size_t capacity);
+
+// Called on a coroutine. The switch leaves no Swift frame parked.
+void roc_test_zig_job(void *_Nullable context);
 
 #endif

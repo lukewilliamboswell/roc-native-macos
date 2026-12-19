@@ -198,7 +198,9 @@ and name each case `Suite.case`. Use `try check` for assertions. Keep
 recorded bytes under `host/tests/corpus/` with their origin. The script
 discovers suites in the flat test directory, generates
 `Cases.swift` in each build's directory, and compiles the tests with the
-Swift host using the pinned Xcode. The test runner replaces the app's
+Swift host using the pinned Xcode and Zig. The full plain run also
+runs `zig build test` against the C interface for the current architecture.
+The test runner replaces the app's
 `Main.swift` and a C stub provides the engine entry points. Sanitizer
 instrumentation and runtimes are confined to these test executables.
 
@@ -211,11 +213,13 @@ sanitizers use the runtimes supplied with the pinned Xcode and stop on
 the first report. To run one build, use `--sanitize none`, `--sanitize thread`
 or `--sanitize address` with `test-host` or `scripts/host_tests.roc --`.
 
-Mark a case using a signal-handler `_longjmp` (including SIGUSR1 or SIGUSR2
-preemption) with `unsafeUnwind: .signalHandlerLongJump`, and one switching
-to a coroutine stack with `unsafeUnwind: .coroutineStackSwitch`. The
-sanitized builds skip both tags because these operations bypass how the
-runtimes track stack frames. The plain build still runs these cases.
+Mark a case using a signal-handler `_longjmp` (including SIGUSR1 or
+SIGUSR2 preemption) with `unsafeUnwind: .signalHandlerLongJump`. Both
+sanitized builds skip that tag. zio registers each coroutine stack with
+Thread Sanitizer, so the migration test runs in both plain and thread
+builds. Mark it `.coroutineStackSwitch` only under `HOST_TEST_ASAN`.
+zio lacks the corresponding Address Sanitizer annotations. The panic
+and allocator routing tests run in all three builds.
 
 In a Thread Sanitizer report, compare the first host frame in each
 access stack to find the two operations on the same address, then use

@@ -5,6 +5,7 @@ struct Main {
     static func main() {
         Bench.launched = Bench.now()
         let spec = SpecSteps.launch()
+        registerWorkers()
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)
         let menu = NSMenu()

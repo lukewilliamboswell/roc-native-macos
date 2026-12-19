@@ -6,8 +6,9 @@ app [target] {
 import star.Fuzz
 import star.Star
 import scripts.Repo
+import scripts.Build
 
-target = Star.suite([header_reader, pin_drift])
+target = Star.suite([header_reader, pin_drift, worker_build])
 
 ## Generate lists of package names and URLs, interleaved with comment text.
 ## A second parse leaves the map open and must report the line where it ends.
@@ -125,3 +126,74 @@ detects_drift = |position, byte| {
 
 ## Include one case for every possible changed position independently of fuzz sampling.
 expect pin_url.to_utf8().map_with_index(|_, index| detects_drift(index, 0)).all(|ok| ok)
+
+## Vary the object, its position in the archive and the imported symbol
+## independently. An ordinary object may use a lock but cannot park.
+worker_build = Fuzz.target_with({
+	name: "worker-build",
+	generator: Fuzz.map2(Fuzz.u8, Fuzz.list(Fuzz.u8, 24), |choice, bytes| { choice, bytes }),
+	test: |{ choice, bytes }| {
+		if !park_rule(choice, bytes) {
+			crash "The park check disagrees with the imported symbol and calling object"
+		}
+		if !zig_version(choice) {
+			crash "The Zig pin or local override accepted the wrong version"
+		}
+		if !worker_archive(choice.to_u64(), bytes) {
+			crash "The worker archive order or input fingerprint lost a dependency"
+		}
+		Fuzz.keep
+	},
+	show: Str.inspect,
+	examples: [
+		Fuzz.example({ name: "no-imports", revision: "1", make: || { choice: 0, bytes: [] } }),
+		Fuzz.example({ name: "park-from-swift", revision: "1", make: || { choice: 1, bytes: [0] } }),
+		Fuzz.example({ name: "instance-lock", revision: "1", make: || { choice: 2, bytes: [1] } }),
+	],
+})
+
+park_rule : U8, List(U8) -> Bool
+park_rule = |choice, bytes| {
+	instance = choice % 2 == 0
+	object = if (instance) "Instance.o" else "Service.o"
+	symbols = ["_zl_yield", "_os_unfair_lock_lock", "_pthread_getspecific", "_pthread_self", "_OBJC_CLASS_$_NSThread", "__objc_autoreleasePoolPush", "_objc_autoreleasePoolPush", "_zl_current", "_zl_yielding", "_ordinary"]
+	codes = bytes.map(|byte| byte.to_u64() % symbols.len())
+	lines = codes.map(
+		|code| {
+			symbol = symbols.get(code) ?? ""
+			"out/${object}: ${symbol}"
+		},
+	)
+	forbidden = codes.any(|code| code == 0 or (instance and code <= 6))
+	Build.park_check(lines, ["Instance.o"]).is_err() == forbidden
+}
+
+zig_version : U8 -> Bool
+zig_version = |choice| {
+	expected = "0.17.1"
+	actual = "0.17.${choice.to_str()}"
+	local = Build.zig_check(expected, actual, "any")
+	default = Build.zig_check(expected, actual, "")
+	if actual == expected {
+		local == Ok(Pinned) and default == Ok(Pinned)
+	} else {
+		local == Ok(Differs(actual)) and default.is_err()
+	}
+}
+
+worker_archive : U64, List(U8) -> Bool
+worker_archive = |choice, bytes| {
+	names = bytes.map_with_index(|byte, index| "${byte.to_str()}-${index.to_str()}.o")
+	part = choice % (names.len() + 1)
+	rotated = names.drop_first(part).concat(names.take_first(part))
+	if Build.libtool_args("host.a", names) != Build.libtool_args("host.a", rotated) {
+		return Bool.False
+	}
+	files = bytes.append(0).map_with_index(|byte, index| { path: "host/zig/src/${index.to_str()}.zig", sha256: byte.to_str() })
+	target_info = Build.host_targets.first() ?? crash "No host target"
+	fingerprint = |version, inputs| Build.host_fingerprint_text({ target: target_info, zig: version, swiftc: "swift", xcode: "xcode", files: inputs })
+	index = choice % files.len()
+	original = fingerprint("0.17.1", files)
+	revised = files.map_with_index(|file, i| if (i == index) { ..file, sha256: "changed" } else file)
+	original != fingerprint("0.17.2", files) and original != fingerprint("0.17.1", revised)
+}

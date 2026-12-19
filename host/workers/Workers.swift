@@ -77,6 +77,27 @@ enum WorkFault {
 
 // MARK: - The worker context: what the runtime symbols reach on a worker thread
 
+/// Install the worker routes before an instance can call into Roc. Keep
+/// all references to the worker context on this side of the boundary.
+@_cdecl("roc_grant_register_workers")
+public func registerWorkers() {
+    precondition(Thread.isMainThread && workerRuntimeHooks == nil)
+    workerRuntimeHooks = WorkerRuntimeHooks(
+        allocate: { size, alignment in WorkerContext.current?.allocate(size, alignment) },
+        deallocate: { ptr in
+            guard let context = WorkerContext.current else { return false }
+            context.deallocate(ptr)
+            return true
+        },
+        reallocate: { ptr, size, alignment in WorkerContext.current?.reallocate(ptr, size, alignment) },
+        checkStop: { WorkerContext.current?.checkStop() },
+        fault: { isExpect, bytes, length in
+            guard let context = WorkerContext.current, context.pointee.inCall else { return }
+            context.fault(isExpect ? .expectFailed : nil, bytes, length)
+        }
+    )
+}
+
 /// The bytes before each allocation of a worker instance: the links of its
 /// heap list (previous, next), the size Roc asked for and the distance from
 /// the allocation's start to what Roc sees. Roc never sees them.

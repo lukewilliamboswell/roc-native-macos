@@ -163,7 +163,7 @@ Build := [].{
 	host_test_build = |sanitizer| match sanitizer {
 		Plain => { dir: "build/host-tests/plain", swift_flags: [], clang_flags: [], runtime: [] }
 		Thread => { dir: "build/host-tests/tsan", swift_flags: ["-sanitize=thread"], clang_flags: ["-fsanitize=thread"], runtime: [("TSAN_OPTIONS", "halt_on_error=1")] }
-		Address => { dir: "build/host-tests/asan", swift_flags: ["-sanitize=address"], clang_flags: ["-fsanitize=address"], runtime: [("ASAN_OPTIONS", "abort_on_error=1")] }
+		Address => { dir: "build/host-tests/asan", swift_flags: ["-sanitize=address", "-D", "HOST_TEST_ASAN"], clang_flags: ["-fsanitize=address"], runtime: [("ASAN_OPTIONS", "abort_on_error=1")] }
 	}
 
 	## Compile the test module from the repository root. The test bridge
@@ -177,7 +177,7 @@ Build := [].{
 		flags = if (sanitizer == Plain) [] else build.swift_flags.concat(bridge_flags).concat(["-D", "HOST_TEST_SANITIZED"])
 		# One Swift frontend reads the test module once per configuration.
 		# Keep -Onone for the sanitizer reports and the debugger.
-		["-target", target.swift, "-Onone", "-g", "-whole-module-optimization", "-parse-as-library", "-import-objc-header", "host/tests/EngineStub.h", "-D", "HOST_TEST", "-o", "${build.dir}/runner", "${build.dir}/engine_stub.o"].concat(flags).concat(sources.sort_with(Build.compare))
+		["-target", target.swift, "-Onone", "-g", "-whole-module-optimization", "-parse-as-library", "-import-objc-header", "host/tests/EngineStub.h", "-D", "HOST_TEST", "-o", "${build.dir}/runner", "${build.dir}/engine_stub.o", "${build.dir}/zig/lib/libzl.a"].concat(flags).concat(sources.sort_with(Build.compare))
 	}
 
 	## Generate one suite list, independent of directory enumeration order.
@@ -225,7 +225,7 @@ Build := [].{
 			"-Xcc",
 			"-fno-objc-msgsend-selector-stubs",
 			"-import-objc-header",
-			"../../host/roc_swift_abi.h",
+			"../../host/bridging.h",
 		].concat(sources.sort_with(Build.compare).map(|source| "../../${source}"))
 
 	## The Xcode that builds the host: its application under /Applications,
@@ -253,6 +253,16 @@ Build := [].{
 	## `version`, `build` and `swift` inputs.
 	toolchain_pin : Str -> Try(Toolchain, [NoPin(Str)])
 	toolchain_pin = |action| {
+		defaults = Build.input_defaults(action)
+		application = Build.input_default(defaults, "xcode")?
+		version = Build.input_default(defaults, "version")?
+		build = Build.input_default(defaults, "build")?
+		swift = Build.input_default(defaults, "swift")?
+		Ok({ application, version, build, swift })
+	}
+
+	input_defaults : Str -> List((Str, Str))
+	input_defaults = |action| {
 		var $input = ""
 		var $defaults = []
 		for line in action.split_on("\n") {
@@ -263,11 +273,134 @@ Build := [].{
 				$defaults = $defaults.append(($input, trimmed.drop_prefix("default:").trim().drop_prefix("\"").drop_suffix("\"")))
 			}
 		}
-		application = Build.input_default($defaults, "xcode")?
-		version = Build.input_default($defaults, "version")?
-		build = Build.input_default($defaults, "build")?
-		swift = Build.input_default($defaults, "swift")?
-		Ok({ application, version, build, swift })
+		$defaults
+	}
+
+	zig_pin_path : Str
+	zig_pin_path = ".github/actions/setup-zig/action.yml"
+
+	## Read the same pin that the CI and release jobs install.
+	zig_pin : Str -> Try(Str, [NoPin(Str)])
+	zig_pin = |action| Build.input_default(Build.input_defaults(action), "version")
+
+	zig_check : Str, Str, Str -> Try([Pinned, Differs(Str)], Str)
+	zig_check = |expected, actual, override| {
+		found = actual.trim()
+		if found == expected {
+			Ok(Pinned)
+		} else if found.is_empty() {
+			Err("Install Zig ${expected} from https://ziglang.org/download/ and put it on PATH before building the host.")
+		} else if override == "any" {
+			Ok(Differs(found))
+		} else {
+			Err("This host needs Zig ${expected} pinned in ${Build.zig_pin_path} but zig version reports ${found}, so install the pinned compiler from https://ziglang.org/download/ or use ROC_HOST_TOOLCHAIN=any for a local experiment.")
+		}
+	}
+
+	## Keep the compiler which built the archive visible in any audit failure.
+	zig_audit_note : Str, Str -> Str
+	zig_audit_note = |expected, actual|
+		if actual == expected {
+			""
+		} else {
+			"\nROC_HOST_TOOLCHAIN=any used Zig ${actual}, which may import other symbols, so check with Zig ${expected} pinned in ${Build.zig_pin_path}."
+		}
+
+	## Zig 0.17.1 calls its safe release mode `safe`. Keep each local cache
+	## with that target's objects, including when the host is built twice.
+	zig_args : HostTarget, Str, Sanitizer -> List(Str)
+	zig_args = |target, dir, sanitizer| {
+		arch = if target.tapi == "arm64-macos" {
+			"aarch64"
+		} else {
+			"x86_64"
+		}
+		args = [
+			"build",
+			"-Doptimize=safe",
+			"-Dtarget=${arch}-macos.${Build.deployment_target}",
+			"--prefix",
+			"${dir}/zig",
+			"--cache-dir",
+			"${dir}/zig-cache",
+			"--pkg-dir",
+			"${dir}/zig-packages",
+		]
+		if sanitizer == Thread {
+			args.append("-Dsanitize-thread=true")
+		} else {
+			args
+		}
+	}
+
+	## Swift must never park a Roc frame. These C entry points can resume
+	## on another thread. Put Swift objects that call Roc on a coroutine in
+	## `beneath_roc` when the worker loop moves to the new scheduler.
+	parking : List(Str)
+	parking = ["_zl_yield"]
+
+	beneath_roc : List(Str)
+	beneath_roc = []
+
+	thread_affine : List(Str)
+	thread_affine = ["__objc_autoreleasePoolPush", "_objc_autoreleasePoolPush", "_os_unfair_lock_lock", "_pthread_getspecific", "_pthread_self", "_OBJC_CLASS_$_NSThread"]
+
+	## The Zig compiler emits a single member, even for a stripped library.
+	archive_members : List(Str), U64, Str -> Try({}, Str)
+	archive_members = |objects, expected, dir| {
+		if objects.len() != expected {
+			return Err("Swift produced ${objects.len().to_str()} objects for ${expected.to_str()} host sources in ${dir}, but the host build requires one object per source.")
+		}
+		for object in objects {
+			if object.with_ascii_lowercased() == "zl_zcu.o" {
+				return Err("Rename the Swift source that produces ${object} because the worker runtime reserves zl_zcu.o.")
+			}
+		}
+		Ok({})
+	}
+
+	## `nm -A -u -j` gives one object and one undefined symbol per line.
+	park_check : List(Str), List(Str) -> Try({}, Str)
+	park_check = |lines, beneath| {
+		for line in lines {
+			if !line.is_empty() {
+				parts = line.split_on(": ")
+				symbol = parts.last() ?? ""
+				if parts.len() < 2 or symbol.is_empty() {
+					return Err("Could not read the Swift object and symbol from ${Str.inspect(line)}.")
+				}
+				path = line.drop_suffix(": ${symbol}")
+				object = path.split_on("/").last() ?? path
+				if object == "Runtime.o" or object == "RocGlueCore.o" {
+					if symbol.starts_with("_zl_") or symbol.starts_with("_roc_task_") or symbol.contains("WorkerContext") or symbol.contains("RocHosted") {
+						return Err("${object} imports ${symbol}, but page runtime and glue must link without worker services.")
+					}
+				}
+				if Build.parking.contains(symbol) {
+					return Err("${object} imports ${symbol}, but only a C or Zig frame may park a coroutine.")
+				}
+				if beneath.contains(object) and Build.thread_affine.contains(symbol) {
+					return Err("${object} imports ${symbol}, but a Swift frame below Roc cannot rely on the current thread.")
+				}
+			}
+		}
+		Ok({})
+	}
+
+	## A Swift @_cdecl definition is only type-checked against the bridging
+	## header if the same file also calls the imported C name.
+	defined_for_zig : Str, Str -> Try({}, Str)
+	defined_for_zig = |path, source| {
+		lines = source.split_on("\n").map(Str.trim).drop_if(|line| line.starts_with("//"))
+		for line in lines {
+			if line.starts_with("@_cdecl(\"zl_host_") {
+				name = line.split_on("\"").get(1) ?? ""
+				if !lines.any(|other| other.starts_with("${name}(")) {
+					return Err("${path} defines ${name} for Zig but needs a call through the C header in the same file to check its signature.")
+				}
+			}
+		}
+		Ok({})
 	}
 
 	input_default : List((Str, Str)), Str -> Try(Str, [NoPin(Str)])
@@ -320,12 +453,19 @@ Build := [].{
 	## `libtool -static -D` over the sorted objects: zero dates, IDs and modes
 	## in the archive (with `ZERO_AR_DATE=1` for the table of contents).
 	libtool_args : Str, List(Str) -> List(Str)
-	libtool_args = |output, objects| ["-static", "-D", "-o", output].concat(objects.sort_with(Build.compare))
+	libtool_args = |output, objects| ["-static", "-D", "-o", output].concat(objects.append("zig/lib/libzl.a").sort_with(Build.compare))
 
-	## The files whose contents make up the host: its Swift sources and the
-	## committed glue header, and this build recipe.
-	host_inputs : List(Str) -> List(Str)
-	host_inputs = |swift_sources| swift_sources.append("host/roc_swift_abi.h").sort_with(Build.compare).concat(["scripts/build.roc", "scripts/src/Build.roc", "scripts/src/HostSources.roc"])
+	## Every archive input, including custom bridge declarations and the
+	## dependency hash inside the Zig package manifest.
+	host_inputs : List(Str), List(Str) -> List(Str)
+	host_inputs = |swift_sources, zig_sources| swift_sources.concat(zig_sources).concat([
+		"host/bridging.h",
+		"host/roc_swift_abi.h",
+		"scripts/build.roc",
+		"scripts/src/Build.roc",
+		"scripts/src/HostSources.roc",
+		"scripts/src/ZigBuild.roc",
+	]).sort_with(Build.compare)
 
 	## The text a target's host fingerprint is the SHA-256 of: a version, the
 	## target, the Swift compiler and Xcode that build it, the swiftc
@@ -334,11 +474,11 @@ Build := [].{
 	## machine's default target, which the explicit `-target` overrides, so
 	## it is left out: the same host has the same fingerprint built on
 	## either architecture.
-	host_fingerprint_text : { target : HostTarget, swiftc : Str, xcode : Str, files : List({ path : Str, sha256 : Str }) } -> Str
-	host_fingerprint_text = |{ target, swiftc, xcode, files }| {
+	host_fingerprint_text : { target : HostTarget, swiftc : Str, xcode : Str, zig : Str, files : List({ path : Str, sha256 : Str }) } -> Str
+	host_fingerprint_text = |{ target, swiftc, xcode, zig, files }| {
 		swift = swiftc.trim().split_on("\n").drop_if(|line| line.starts_with("Target:"))
 		lines =
-			["roc-native-macos host v2", "target ${target.swift}", "swiftc ${Str.join_with(swift, " / ")}", "xcode ${Str.join_with(xcode.trim().split_on("\n"), " / ")}", "args ${Str.join_with(Build.swiftc_args(target, []), " ")}"]
+			["roc-native-macos host v3", "target ${target.swift}", "swiftc ${Str.join_with(swift, " / ")}", "xcode ${Str.join_with(xcode.trim().split_on("\n"), " / ")}", "zig ${zig.trim()}", "args ${Str.join_with(Build.swiftc_args(target, []), " ")}"]
 				.concat(files.map(|file| "${file.sha256}  ${file.path}"))
 		"${Str.join_with(lines, "\n")}\n"
 	}
@@ -350,7 +490,7 @@ Build := [].{
 
 	## The files `glue/SwiftGlue.roc` writes into `host/`, which are committed.
 	glue_files : List(Str)
-	glue_files = ["roc_swift_abi.h", "RocGlue.swift"]
+	glue_files = ["roc_swift_abi.h", "RocGlueCore.swift", "RocGlueWorkers.swift"]
 
 	## An example's `Contents/Info.plist`: its bundle identifier, name and
 	## executable, and its icon when its assets hold an `icon.icns`.
@@ -444,17 +584,17 @@ expect
 		and Build.swiftc_args(x64, []).contains("-disable-autolink-frameworks")
 		and Build.swiftc_args(x64, []).contains("-disable-force-load-symbols")
 
-expect Build.libtool_args("/x/libhost.a", ["Views.o", "App.o"]) == ["-static", "-D", "-o", "/x/libhost.a", "App.o", "Views.o"]
+expect Build.libtool_args("/x/libhost.a", ["Views.o", "App.o"]) == ["-static", "-D", "-o", "/x/libhost.a", "App.o", "Views.o", "zig/lib/libzl.a"]
 
 ## Fingerprint inputs include each nested source under its full path.
-expect Build.host_inputs(["host/window/menu/Menu.swift", "host/app/App.swift"]) == ["host/app/App.swift", "host/roc_swift_abi.h", "host/window/menu/Menu.swift", "scripts/build.roc", "scripts/src/Build.roc", "scripts/src/HostSources.roc"]
+expect Build.host_inputs(["host/window/menu/Menu.swift", "host/app/App.swift"], ["host/zig/src/zl.zig", "host/zig/build.zig.zon"]) == ["host/app/App.swift", "host/bridging.h", "host/roc_swift_abi.h", "host/window/menu/Menu.swift", "host/zig/build.zig.zon", "host/zig/src/zl.zig", "scripts/build.roc", "scripts/src/Build.roc", "scripts/src/HostSources.roc", "scripts/src/ZigBuild.roc"]
 
 ## The machine's default target is not part of the fingerprint: the
 ## explicit one is.
 expect {
-	text = Build.host_fingerprint_text({ target: x64, swiftc: "Apple Swift 6.2\nTarget: arm64-apple-macosx15.0\n", xcode: "Xcode 26.3\nBuild version 17C529\n", files: [{ path: "host/A.swift", sha256: "aa" }] })
-	on_intel = Build.host_fingerprint_text({ target: x64, swiftc: "Apple Swift 6.2\nTarget: x86_64-apple-macosx15.0\n", xcode: "Xcode 26.3\nBuild version 17C529\n", files: [{ path: "host/A.swift", sha256: "aa" }] })
-	text.starts_with("roc-native-macos host v2\ntarget x86_64-apple-macos15.0\nswiftc Apple Swift 6.2\nxcode Xcode 26.3 / Build version 17C529\nargs -target x86_64-apple-macos15.0 -O ")
+	text = Build.host_fingerprint_text({ target: x64, zig: "0.17.1\n", swiftc: "Apple Swift 6.2\nTarget: arm64-apple-macosx15.0\n", xcode: "Xcode 26.3\nBuild version 17C529\n", files: [{ path: "host/A.swift", sha256: "aa" }] })
+	on_intel = Build.host_fingerprint_text({ target: x64, zig: "0.17.1\n", swiftc: "Apple Swift 6.2\nTarget: x86_64-apple-macosx15.0\n", xcode: "Xcode 26.3\nBuild version 17C529\n", files: [{ path: "host/A.swift", sha256: "aa" }] })
+	text.starts_with("roc-native-macos host v3\ntarget x86_64-apple-macos15.0\nswiftc Apple Swift 6.2\nxcode Xcode 26.3 / Build version 17C529\nzig 0.17.1\nargs -target x86_64-apple-macos15.0 -O ")
 		and text.ends_with("\naa  host/A.swift\n")
 		and text == on_intel
 }
@@ -510,7 +650,7 @@ expect Build.parse_mode(["--filter"]) == Err(MissingFilter) and Build.parse_mode
 expect Build.parse_mode(["--unknown"]) == Err(UnknownFlag("--unknown")) and Build.parse_mode(["--list", "extra"]) == Err(UnexpectedArg("extra")) and Build.parse_mode(["--filter", "a", "b"]) == Err(UnexpectedArg("b"))
 
 ## The shipped main stays out of the test executable and all other sources are sorted.
-expect Build.host_test_args({ target: x64, host_sources: ["host/Z.swift", "host/app/Main.swift", "host/A.swift"], test_sources: ["host/tests/Runner.swift", "build/host-tests/plain/Cases.swift"], sanitizer: Plain }) == ["-target", "x86_64-apple-macos15.0", "-Onone", "-g", "-whole-module-optimization", "-parse-as-library", "-import-objc-header", "host/tests/EngineStub.h", "-D", "HOST_TEST", "-o", "build/host-tests/plain/runner", "build/host-tests/plain/engine_stub.o", "build/host-tests/plain/Cases.swift", "host/A.swift", "host/Z.swift", "host/tests/Runner.swift"]
+expect Build.host_test_args({ target: x64, host_sources: ["host/Z.swift", "host/app/Main.swift", "host/A.swift"], test_sources: ["host/tests/Runner.swift", "build/host-tests/plain/Cases.swift"], sanitizer: Plain }) == ["-target", "x86_64-apple-macos15.0", "-Onone", "-g", "-whole-module-optimization", "-parse-as-library", "-import-objc-header", "host/tests/EngineStub.h", "-D", "HOST_TEST", "-o", "build/host-tests/plain/runner", "build/host-tests/plain/engine_stub.o", "build/host-tests/plain/zig/lib/libzl.a", "build/host-tests/plain/Cases.swift", "host/A.swift", "host/Z.swift", "host/tests/Runner.swift"]
 
 ## All sanitizer spellings compose with a selection and specify a single build.
 expect Build.take_sanitizer(["--sanitize", "none"], Default, []) == Ok((Selected(Plain), []))
@@ -529,7 +669,7 @@ expect Build.host_test_sanitizers(RunAll, Selected(Thread)) == [Thread]
 
 ## Sanitized builds get distinct output paths, compiler flags and fatal runtime options.
 expect Build.host_test_build(Thread) == { dir: "build/host-tests/tsan", swift_flags: ["-sanitize=thread"], clang_flags: ["-fsanitize=thread"], runtime: [("TSAN_OPTIONS", "halt_on_error=1")] }
-expect Build.host_test_build(Address) == { dir: "build/host-tests/asan", swift_flags: ["-sanitize=address"], clang_flags: ["-fsanitize=address"], runtime: [("ASAN_OPTIONS", "abort_on_error=1")] }
+expect Build.host_test_build(Address) == { dir: "build/host-tests/asan", swift_flags: ["-sanitize=address", "-D", "HOST_TEST_ASAN"], clang_flags: ["-fsanitize=address"], runtime: [("ASAN_OPTIONS", "abort_on_error=1")] }
 expect {
 	thread_args = Build.host_test_args({ target: x64, host_sources: [], test_sources: [], sanitizer: Thread })
 	address_args = Build.host_test_args({ target: x64, host_sources: [], test_sources: [], sanitizer: Address })
@@ -557,4 +697,78 @@ expect {
 		and plist.contains("<key>CFBundleVersion</key><string>7</string>")
 		and plist.contains("<key>NSHumanReadableCopyright</key><string>© &lt;Authors&gt;</string>")
 		and plist.contains("<key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>")
+}
+
+## Read the compiler pin from the version input, independently of digest pins.
+expect {
+	action = "inputs:\n  version:\n    default: \"0.17.1\"\n  arm64-sha256:\n    default: \"aabb\"\n"
+	Build.zig_pin(action) == Ok("0.17.1")
+		and Build.zig_pin("inputs:\n  digest:\n    default: \"old\"\n") == Err(NoPin("version"))
+}
+
+## A missing compiler never qualifies for a toolchain override.
+expect {
+	Build.zig_check("0.17.1", "0.17.1\n", "") == Ok(Pinned)
+		and Build.zig_check("0.17.1", "0.17.0", "yes").is_err()
+		and Build.zig_check("0.17.1", "0.17.0\n", "any") == Ok(Differs("0.17.0"))
+		and Build.zig_check("0.17.1", " ", "any").is_err()
+}
+
+## The initial mismatch and a subsequent audit both identify the pin.
+expect {
+	mismatch = Build.zig_check("0.17.1", "0.17.2", "")
+	note = Build.zig_audit_note("0.17.1", "0.17.2")
+	Build.zig_audit_note("0.17.1", "0.17.1").is_empty()
+		and note.contains("ROC_HOST_TOOLCHAIN=any")
+		and ["0.17.1", "0.17.2", Build.zig_pin_path].all(|field| note.contains(field) and Str.inspect(mismatch).contains(field))
+}
+
+## Both targets use safe release mode. Only Thread Sanitizer instruments Zig.
+expect {
+	arm = { ..x64, roc: "arm64mac", tapi: "arm64-macos", swift: "arm64-apple-macos15.0", also: [] }
+	plain = ["build", "-Doptimize=safe", "-Dtarget=x86_64-macos.15.0", "--prefix", "out/zig", "--cache-dir", "out/zig-cache", "--pkg-dir", "out/zig-packages"]
+	Build.zig_args(x64, "out", Plain) == plain
+		and Build.zig_args(x64, "out", Thread) == plain.append("-Dsanitize-thread=true")
+		and Build.zig_args(x64, "out", Address) == plain
+		and Build.zig_args(arm, "out", Plain).get(2) == Ok("-Dtarget=aarch64-macos.15.0")
+}
+
+## These digests are for host/zig/build.zig before and after appending one LF.
+## A cached host from before the edit must not match the edited build recipe.
+expect {
+	recipe = |digest| Build.host_fingerprint_text({ target: x64, zig: "0.17.1", swiftc: "6.2", xcode: "26.3", files: [{ path: "host/zig/build.zig", sha256: digest }] })
+	recipe("49a04fc661c3911f2fc9a1fec6d9442b16236982ef79bdf32b8dc008bf056078") != recipe("6331043d3464e6ee3e4b374b0f839e09259ac2d09d7fa675921eaaa7f8f34e6c")
+}
+
+## A Swift file cannot use the Zig member's name even if it imports nothing.
+expect {
+	Build.archive_members(["App.o"], 1, "out") == Ok({})
+		and Build.archive_members([], 1, "out").is_err()
+		and Build.archive_members(["ZL_Zcu.o"], 1, "out").is_err()
+}
+
+## No Swift frame may park. Only the frames beneath Roc must avoid thread-local state.
+expect {
+	lock = "build/host-x64mac/Instance.o: _os_unfair_lock_lock"
+	Build.park_check(["build/host-arm64mac/Bridge.o: _zl_yield"], []) == Err("Bridge.o imports _zl_yield, but only a C or Zig frame may park a coroutine.")
+		and Build.park_check([lock], ["Instance.o"]) == Err("Instance.o imports _os_unfair_lock_lock, but a Swift frame below Roc cannot rely on the current thread.")
+		and Build.park_check([lock, "Instance.o: _zl_current", ""], ["Other.o"]) == Ok({})
+		and Build.park_check(["unexpected nm format"], []).is_err()
+}
+
+## Page-only archive members must not pull in worker entry points.
+expect {
+	["_zl_current", "_roc_task_size", "_$s7RocHost13WorkerContextV", "_$s7RocHost9RocHostedO"].all(
+		|symbol| Build.park_check(["Runtime.o: ${symbol}"], []).is_err()
+			and Build.park_check(["RocGlueCore.o: ${symbol}"], []).is_err()
+			and Build.park_check(["RocGlueWorkers.o: ${symbol}"], []).is_ok(),
+	)
+}
+
+## A comment mentioning the imported name does not prove the Swift signature.
+expect {
+	source = "@_cdecl(\"zl_host_fatal\")\npublic func fail() {}\n// zl_host_fatal(nil, 0)\n"
+	Build.defined_for_zig("Fatal.swift", source).is_err()
+		and Build.defined_for_zig("Fatal.swift", Str.concat(source, "    zl_host_fatal(nil, 0)\n")) == Ok({})
+		and Build.defined_for_zig("Runtime.swift", "@_cdecl(\"roc_alloc\")") == Ok({})
 }

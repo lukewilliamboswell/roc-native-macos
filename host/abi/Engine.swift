@@ -5,7 +5,7 @@ import Foundation
 // MARK: - The engine across the ABI
 
 /// The engine instance: one opaque state box and the two recycled buffers.
-/// Every value crosses through the generated glue (`RocGlue.swift`).
+/// Every value crosses through the generated glue (`RocGlueCore.swift`).
 final class EngineInstance {
     private var state: RocBox? = nil
     private var cmds = RocList.empty

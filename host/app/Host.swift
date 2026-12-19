@@ -14,7 +14,7 @@
 //
 // The ABI comes from glue/SwiftGlue.roc: `roc_swift_abi.h` declares the
 // symbols and record layouts and is this file's bridging header for every file here, and
-// `RocGlue.swift` builds and reads Roc lists and wraps each provided procedure.
+// `RocGlueCore.swift` builds and reads Roc lists and wraps the page procedures.
 
 import AppKit
 // MARK: - Applying commands to AppKit

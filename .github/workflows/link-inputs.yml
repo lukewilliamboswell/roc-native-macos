@@ -60,6 +60,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-xcode
+      - uses: ./.github/actions/setup-zig
       - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@c554614bc0fe370558c10845ba94e9ef355fe11e
       # The publisher's exact requested commit, then the stubs twice with
       # identical bytes required, bound to this repository, commit, branch and
@@ -107,6 +108,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-xcode
+      - uses: ./.github/actions/setup-zig
       - uses: ./.github/actions/setup-roc-tooling
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:

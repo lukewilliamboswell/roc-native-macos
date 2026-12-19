@@ -1,7 +1,7 @@
 {
   "schema_version": 3,
   "tapi_targets": ["arm64-macos", "x86_64-macos"],
-  "note": "Reviewed catalog of the system interfaces the Swift host links against, and that Roc's run-mode shims import when `roc main.roc` links the host (run_shim), for Apple silicon (arm64-macos) and Intel (x86_64-macos) Macs. Every library names its install name and every symbol its own public evidence; a symbol exported for one architecture alone names it in `only`. The generated stubs list only these names, and no Apple SDK file is read or shipped. PROVENANCE.md states the rules.",
+  "note": "Reviewed catalog of the system interfaces the Swift and Zig host code links against, and that Roc's run-mode shims import when `roc main.roc` links the host (run_shim), for Apple silicon (arm64-macos) and Intel (x86_64-macos) Macs. Every library names its install name and every symbol its own public evidence; a symbol exported for one architecture alone names it in `only`. The generated stubs list only these names, and no Apple SDK file is read or shipped. PROVENANCE.md states the rules.",
   "run_shim": {
     "evidence": "Roc's run mode (`roc main.roc`, `roc run`, `--opt=dev` or `--opt=interpreter`) links the platform host with one of the compiler's own shim archives, libroc_machine_code_shim.a or libroc_interpreter_shim.a, which roc embeds and extracts for every run. Their system imports are the macOS imports roc-lang/roc's src/machine_code_shim/archive_check.zig allows (darwin_imports, c_memory_set, c_math_set). These are the ones the shims of the supported compilers reference (`nm -u`, which scripts/build.roc's audit re-checks against the `roc` it builds with); each is owned by a library below with its own evidence.",
     "symbols": [
@@ -50,7 +50,7 @@
       "name": "libSystem",
       "path": "usr/lib/libSystem.tbd",
       "install_name": "/usr/lib/libSystem.B.dylib",
-      "evidence": "The C library, libdispatch, libplatform, the Blocks runtime and libcommonCrypto, which macOS links as one umbrella library at /usr/lib/libSystem.B.dylib (man 3 intro; apple-oss-distributions/Libc, libdispatch, libplatform, CommonCrypto).",
+      "evidence": "The C library, libdispatch, libplatform, the Blocks runtime and libcommonCrypto, which macOS links as one umbrella library at /usr/lib/libSystem.B.dylib (man 3 intro; apple-oss-distributions/Libsystem, requiredlibs and xcodescripts/linker_arguments.sh).",
       "symbols": [
         {
           "name": "_CC_SHA256_Final",
@@ -106,8 +106,16 @@
           "only": ["arm64-macos"]
         },
         {
+          "name": "___divti3",
+          "evidence": "__divti3, the signed 128-bit division helper (llvm-project, compiler-rt/lib/builtins/divti3.c), in libSystem's libcompiler_rt, called by compiled Zig to convert zio's file timestamps (src/os/fs.zig:2800)"
+        },
+        {
           "name": "___error",
           "evidence": "__error, the function errno names (`#define errno (*__error())`, apple-oss-distributions/xnu, bsd/sys/errno.h), in libSystem's libsystem_kernel: Roc's run-mode shims (roc-lang/roc src/machine_code_shim, src/interpreter_shim) read errno through it (Zig's lib/std/c/darwin.zig)"
+        },
+        {
+          "name": "___getdirentries64",
+          "evidence": "__getdirentries64, the 64-bit directory-reading entry point (apple-oss-distributions/xnu, bsd/kern/syscalls.master, getdirentries64, and libsyscall/xcodescripts/create-syscalls.pl; apple-oss-distributions/Libc, gen/FreeBSD/telldir.h), in libSystem's libsystem_kernel, called by zio (src/os/fs.zig:3356)"
         },
         {
           "name": "___lshrti3",
@@ -162,8 +170,16 @@
           "evidence": "abort (ISO C 7.22.4.1), in libSystem's libsystem_c: Roc's run-mode shims (roc-lang/roc src/machine_code_shim, src/interpreter_shim)' panic path"
         },
         {
+          "name": "_accept",
+          "evidence": "accept (POSIX.1, man 2 accept; apple-oss-distributions/xnu, bsd/kern/syscalls.master), in libSystem's libsystem_kernel, called by zio (src/os/net.zig:723)"
+        },
+        {
           "name": "_arc4random_buf",
           "evidence": "arc4random_buf, random bytes (man 3 arc4random), in libSystem's libsystem_c"
+        },
+        {
+          "name": "_bind",
+          "evidence": "bind (POSIX.1, man 2 bind; apple-oss-distributions/xnu, bsd/kern/syscalls.master), in libSystem's libsystem_kernel, called by zio (src/os/net.zig:535)"
         },
         {
           "name": "_bzero",
@@ -178,12 +194,20 @@
           "evidence": "ceilf (ISO C 7.12.9.1), in libSystem's libsystem_m: the x86-64 run shims of Roc (roc-lang/roc src/machine_code_shim, src/interpreter_shim) call it, one of the math imports a shim may have (src/builtins/shim_symbols.zig, c_math_set)"
         },
         {
+          "name": "_clock_gettime",
+          "evidence": "clock_gettime (POSIX.1; apple-oss-distributions/Libc, gen/clock_gettime.c), in libSystem's libsystem_c, called by zio (src/os/time.zig:94)"
+        },
+        {
           "name": "_close",
           "evidence": "close, POSIX.1 (man 2 close), in libSystem's libsystem_kernel: Roc's run-mode shims (roc-lang/roc src/machine_code_shim, src/interpreter_shim) (src/shim_io.zig, src/ipc/platform.zig)"
         },
         {
           "name": "_close$NOCANCEL",
           "evidence": "close under the name of its variant that is not a pthread cancellation point, `close$NOCANCEL` (apple-oss-distributions/Libc, include/sys/cdefs.h, __DARWIN_NOCANCEL; apple-oss-distributions/xnu, libsyscall), in libSystem's libsystem_kernel: Zig's std closes files through it on macOS (Zig's lib/std/c.zig, lib/std/c/darwin.zig), which Roc's run-mode shims (roc-lang/roc src/machine_code_shim, src/interpreter_shim) link"
+        },
+        {
+          "name": "_connect",
+          "evidence": "connect (POSIX.1, man 2 connect; apple-oss-distributions/xnu, bsd/kern/syscalls.master), in libSystem's libsystem_kernel, called by zio (src/os/net.zig:642)"
         },
         {
           "name": "_cos",
@@ -198,12 +222,44 @@
           "evidence": "exit (ISO C 7.22.4.4), in libSystem's libsystem_c"
         },
         {
+          "name": "_exp",
+          "evidence": "exp (ISO C 7.12.6.1; apple-oss-distributions/Libm, man3/exp.3), in libSystem's libsystem_m, called by compiled Zig for zio's task duration estimate (zio src/runtime.zig:928 and Zig lib/std/math/pow.zig:142)"
+        },
+        {
           "name": "_exp2",
           "evidence": "exp2 (ISO C 7.12.6.2), which the compiler calls for a power of two, in libSystem's libsystem_m"
         },
         {
+          "name": "_faccessat",
+          "evidence": "faccessat (POSIX.1-2008, man 2 access; apple-oss-distributions/xnu, bsd/kern/syscalls.master), in libSystem's libsystem_kernel, called by zio (src/os/fs.zig:3273)"
+        },
+        {
+          "name": "_fchmod",
+          "evidence": "fchmod (POSIX.1, man 2 chmod; apple-oss-distributions/xnu, libsyscall/wrappers/unix03/fchmod.c), in libSystem's libsystem_kernel, called by zio (src/os/fs.zig:2720)"
+        },
+        {
+          "name": "_fchmodat",
+          "evidence": "fchmodat (POSIX.1-2008, man 2 chmod; apple-oss-distributions/xnu, bsd/kern/syscalls.master), in libSystem's libsystem_kernel, called by zio (src/os/fs.zig:2889)"
+        },
+        {
+          "name": "_fchown",
+          "evidence": "fchown (POSIX.1, man 2 chown; apple-oss-distributions/xnu, bsd/kern/syscalls.master), in libSystem's libsystem_kernel, called by zio (src/os/fs.zig:2755)"
+        },
+        {
+          "name": "_fchownat",
+          "evidence": "fchownat (POSIX.1-2008, man 2 chown; apple-oss-distributions/xnu, bsd/kern/syscalls.master), in libSystem's libsystem_kernel, called by zio (src/os/fs.zig:2919)"
+        },
+        {
           "name": "_fclose",
           "evidence": "fclose (ISO C 7.21.5.1), in libSystem's libsystem_c"
+        },
+        {
+          "name": "_fcntl",
+          "evidence": "fcntl (POSIX.1, man 2 fcntl; apple-oss-distributions/xnu, libsyscall/wrappers/cancelable/fcntl-base.c), in libSystem's libsystem_kernel, called by zio (src/os/posix.zig:166)"
+        },
+        {
+          "name": "_fdatasync",
+          "evidence": "fdatasync (POSIX.1, man 2 fsync; apple-oss-distributions/xnu, bsd/kern/syscalls.master), in libSystem's libsystem_kernel, called by zio (src/os/fs.zig:1588)"
         },
         {
           "name": "_fflush",
@@ -246,6 +302,36 @@
           "evidence": "fseeko (POSIX.1-2008), in libSystem's libsystem_c"
         },
         {
+          "name": "_fstat",
+          "evidence": "fstat (POSIX.1; apple-oss-distributions/xnu, bsd/sys/stat.h and libsyscall/Platforms/MacOSX/arm64/syscall.map for the unsuffixed 64-bit-inode entry point), in libSystem's libsystem_kernel, called by zio (src/os/fs.zig:2477)"
+        },
+        {
+          "name": "_fstat$INODE64",
+          "evidence": "fstat's x86-64 64-bit-inode entry point (apple-oss-distributions/xnu, bsd/sys/stat.h, bsd/sys/cdefs.h and libsyscall/Platforms/MacOSX/x86_64/syscall.map), in libSystem's libsystem_kernel, called by zio (src/os/fs.zig:2477)",
+          "only": ["x86_64-macos"]
+        },
+        {
+          "name": "_fstatat",
+          "evidence": "fstatat (POSIX.1-2008; apple-oss-distributions/xnu, bsd/sys/stat.h and libsyscall/Platforms/MacOSX/arm64/syscall.map for the unsuffixed 64-bit-inode entry point), in libSystem's libsystem_kernel, called by zio (src/os/fs.zig:2551)"
+        },
+        {
+          "name": "_fstatat$INODE64",
+          "evidence": "fstatat's x86-64 64-bit-inode entry point (apple-oss-distributions/xnu, bsd/sys/stat.h, bsd/sys/cdefs.h and libsyscall/Platforms/MacOSX/x86_64/syscall.map), in libSystem's libsystem_kernel, called by zio (src/os/fs.zig:2551)",
+          "only": ["x86_64-macos"]
+        },
+        {
+          "name": "_fsync",
+          "evidence": "fsync (POSIX.1, man 2 fsync; apple-oss-distributions/xnu, bsd/kern/syscalls.master), in libSystem's libsystem_kernel, called by zio (src/os/fs.zig:1590)"
+        },
+        {
+          "name": "_ftruncate",
+          "evidence": "ftruncate (POSIX.1, man 2 truncate; apple-oss-distributions/xnu, bsd/kern/syscalls.master), in libSystem's libsystem_kernel, called by zio (src/os/fs.zig:2684)"
+        },
+        {
+          "name": "_futimens",
+          "evidence": "futimens (POSIX.1-2008, man 2 utimensat; apple-oss-distributions/xnu, libsyscall/wrappers/utimensat.c), in libSystem's libsystem_kernel, called by zio (src/os/fs.zig:2846)"
+        },
+        {
           "name": "_fwrite",
           "evidence": "fwrite (ISO C 7.21.8.2), in libSystem's libsystem_c"
         },
@@ -258,12 +344,44 @@
           "evidence": "getrusage (POSIX.1-2008; man 2 getrusage), whose peak resident set size ROC_BENCH reports, in libSystem's libsystem_kernel"
         },
         {
+          "name": "_getsockname",
+          "evidence": "getsockname (POSIX.1, man 2 getsockname; apple-oss-distributions/xnu, bsd/kern/syscalls.master), in libSystem's libsystem_kernel, called by zio (src/os/net.zig:768)"
+        },
+        {
+          "name": "_getsockopt",
+          "evidence": "getsockopt (POSIX.1, man 2 getsockopt; apple-oss-distributions/xnu, bsd/kern/syscalls.master), in libSystem's libsystem_kernel, called by zio (src/os/net.zig:831)"
+        },
+        {
+          "name": "_ioctl",
+          "evidence": "ioctl (BSD, man 2 ioctl; apple-oss-distributions/xnu, libsyscall/wrappers/ioctl.c), in libSystem's libsystem_kernel, called by zio (src/os/fs.zig:3814)"
+        },
+        {
+          "name": "_kevent",
+          "evidence": "kevent (BSD, man 2 kqueue; apple-oss-distributions/xnu, bsd/kern/syscalls.master), in libSystem's libsystem_kernel, called by zio (src/ev/backends/kqueue.zig:767)"
+        },
+        {
+          "name": "_kqueue",
+          "evidence": "kqueue (BSD, man 2 kqueue; apple-oss-distributions/xnu, bsd/kern/syscalls.master), in libSystem's libsystem_kernel, called by zio (src/ev/backends/kqueue.zig:252)"
+        },
+        {
+          "name": "_linkat",
+          "evidence": "linkat (POSIX.1-2008, man 2 link; apple-oss-distributions/xnu, bsd/kern/syscalls.master), in libSystem's libsystem_kernel, called by zio (src/os/fs.zig:3139)"
+        },
+        {
+          "name": "_listen",
+          "evidence": "listen (POSIX.1, man 2 listen; apple-oss-distributions/xnu, bsd/kern/syscalls.master), in libSystem's libsystem_kernel, called by zio (src/os/net.zig:596)"
+        },
+        {
           "name": "_log10",
           "evidence": "log10 (ISO C 7.12.6.8), in libSystem's libsystem_m: the scripted tone measurement (host/driver/AudioScript.swift)"
         },
         {
           "name": "_log10f",
           "evidence": "log10f (ISO C 7.12.6.8), in libSystem's libsystem_m: audio levels in dB (host/audio/AudioAnalysis.swift)"
+        },
+        {
+          "name": "_lseek",
+          "evidence": "lseek (POSIX.1, man 2 lseek; apple-oss-distributions/xnu, bsd/kern/syscalls.master), in libSystem's libsystem_kernel, called by zio (src/os/system/c.zig:357)"
         },
         {
           "name": "_mach_task_self_",
@@ -290,6 +408,10 @@
           "evidence": "memset (ISO C 7.24.6.1), which Roc-compiled code calls directly, in libSystem's libsystem_platform"
         },
         {
+          "name": "_mkdirat",
+          "evidence": "mkdirat (POSIX.1-2008, man 2 mkdir; apple-oss-distributions/xnu, bsd/kern/syscalls.master), in libSystem's libsystem_kernel, called by zio (src/os/fs.zig:2057)"
+        },
+        {
           "name": "_mmap",
           "evidence": "mmap, POSIX.1 (man 2 mmap), in libSystem's libsystem_kernel: Roc's run-mode shims (roc-lang/roc src/machine_code_shim, src/interpreter_shim) map the compiler's shared-memory run image (src/ipc/platform.zig)"
         },
@@ -300,6 +422,10 @@
         {
           "name": "_munmap",
           "evidence": "munmap, POSIX.1 (man 2 munmap), in libSystem's libsystem_kernel: Roc's run-mode shims (roc-lang/roc src/machine_code_shim, src/interpreter_shim) (src/ipc/platform.zig)"
+        },
+        {
+          "name": "_nanosleep",
+          "evidence": "nanosleep (POSIX.1; apple-oss-distributions/Libc, gen/nanosleep.c), in libSystem's libsystem_c, called by zio (src/runtime.zig:2237 through src/os/time.zig:214)"
         },
         {
           "name": "_openat",
@@ -318,6 +444,14 @@
           "evidence": "os_unfair_lock_unlock (apple-oss-distributions/libplatform, include/os/lock.h), in libSystem's libsystem_platform"
         },
         {
+          "name": "_pipe",
+          "evidence": "pipe (POSIX.1, man 2 pipe; apple-oss-distributions/xnu, bsd/kern/syscalls.master), in libSystem's libsystem_kernel, called by zio (src/os/posix.zig:227)"
+        },
+        {
+          "name": "_poll",
+          "evidence": "poll (POSIX.1, man 2 poll; apple-oss-distributions/xnu, bsd/kern/syscalls.master), in libSystem's libsystem_kernel, called by zio (src/os/net.zig:139)"
+        },
+        {
           "name": "_posix_memalign",
           "evidence": "posix_memalign (POSIX.1-2001), in libSystem's libsystem_malloc"
         },
@@ -330,16 +464,56 @@
           "evidence": "pread, POSIX.1 (man 2 pread), in libSystem's libsystem_kernel: Roc's run-mode shims (roc-lang/roc src/machine_code_shim, src/interpreter_shim) (src/shim_io.zig)"
         },
         {
+          "name": "_preadv",
+          "evidence": "preadv (BSD, man 2 preadv; apple-oss-distributions/xnu, bsd/kern/syscalls.master), in libSystem's libsystem_kernel, called by zio (src/os/fs.zig:1300)"
+        },
+        {
+          "name": "_pthread_attr_destroy",
+          "evidence": "pthread_attr_destroy (POSIX.1; apple-oss-distributions/libpthread, src/pthread.c), in libSystem's libsystem_pthread, called from Zig lib/std/Thread.zig:763"
+        },
+        {
+          "name": "_pthread_attr_init",
+          "evidence": "pthread_attr_init (POSIX.1; apple-oss-distributions/libpthread, src/pthread.c), in libSystem's libsystem_pthread, called from Zig lib/std/Thread.zig:762"
+        },
+        {
+          "name": "_pthread_attr_setguardsize",
+          "evidence": "pthread_attr_setguardsize (POSIX.1; apple-oss-distributions/libpthread, src/pthread.c), in libSystem's libsystem_pthread, called from Zig lib/std/Thread.zig:768"
+        },
+        {
+          "name": "_pthread_attr_setstacksize",
+          "evidence": "pthread_attr_setstacksize (POSIX.1; apple-oss-distributions/libpthread, src/pthread.c), in libSystem's libsystem_pthread, called from Zig lib/std/Thread.zig:767"
+        },
+        {
+          "name": "_pthread_create",
+          "evidence": "pthread_create (POSIX.1; apple-oss-distributions/libpthread, src/pthread.c), in libSystem's libsystem_pthread, called from Zig lib/std/Thread.zig:771"
+        },
+        {
+          "name": "_pthread_detach",
+          "evidence": "pthread_detach (POSIX.1; apple-oss-distributions/libpthread, src/pthread.c), in libSystem's libsystem_pthread, called from Zig lib/std/Thread.zig:790"
+        },
+        {
           "name": "_pthread_getspecific",
           "evidence": "pthread_getspecific, POSIX.1 (man 3 pthread_getspecific), in libSystem's libsystem_pthread: the runtime symbols find the worker instance running on their thread"
+        },
+        {
+          "name": "_pthread_join",
+          "evidence": "pthread_join (POSIX.1; apple-oss-distributions/libpthread, src/pthread_cancelable.c), in libSystem's libsystem_pthread, called from Zig lib/std/Thread.zig:799"
         },
         {
           "name": "_pthread_key_create",
           "evidence": "pthread_key_create, POSIX.1 (man 3 pthread_key_create), in libSystem's libsystem_pthread: the key of each worker thread's context, which the runtime symbols look up"
         },
         {
+          "name": "_pthread_kill",
+          "evidence": "pthread_kill (POSIX.1; apple-oss-distributions/libpthread, src/pthread.c), in libSystem's libsystem_pthread, called from zio src/os/syscall_cancel.zig:185"
+        },
+        {
           "name": "_pthread_main_np",
           "evidence": "pthread_main_np (man 3 pthread_main_np), in libSystem's libsystem_pthread"
+        },
+        {
+          "name": "_pthread_self",
+          "evidence": "pthread_self (POSIX.1; apple-oss-distributions/libpthread, src/pthread.c), in libSystem's libsystem_pthread, called from host/zig/src/runtime.zig:74 and zio src/os/syscall_cancel.zig:131"
         },
         {
           "name": "_pthread_setspecific",
@@ -350,8 +524,24 @@
           "evidence": "pthread_threadid_np (apple-oss-distributions/libpthread, include/pthread/pthread.h), in libSystem's libsystem_pthread: the thread id Zig's std (lib/std/Thread.zig) asks for, which Roc's run-mode shims (roc-lang/roc src/machine_code_shim, src/interpreter_shim) link"
         },
         {
+          "name": "_pwritev",
+          "evidence": "pwritev (BSD, man 2 pwritev; apple-oss-distributions/xnu, bsd/kern/syscalls.master), in libSystem's libsystem_kernel, called by zio (src/os/fs.zig:1344)"
+        },
+        {
+          "name": "_raise",
+          "evidence": "raise (ISO C 7.14.2.1; apple-oss-distributions/Libc, gen/raise.c), in libSystem's libsystem_c, called by zio (src/coro/stack.zig through src/os/posix.zig:312)"
+        },
+        {
           "name": "_read",
           "evidence": "read, POSIX.1 (man 2 read), in libSystem's libsystem_kernel: Roc's run-mode shims (roc-lang/roc src/machine_code_shim, src/interpreter_shim) (src/shim_io.zig)"
+        },
+        {
+          "name": "_readlinkat",
+          "evidence": "readlinkat (POSIX.1-2008, man 2 readlink; apple-oss-distributions/xnu, bsd/kern/syscalls.master), in libSystem's libsystem_kernel, called by zio (src/os/fs.zig:3070)"
+        },
+        {
+          "name": "_readv",
+          "evidence": "readv (POSIX.1, man 2 readv; apple-oss-distributions/xnu, bsd/kern/syscalls.master), in libSystem's libsystem_kernel, called by zio (src/os/fs.zig:1442)"
         },
         {
           "name": "_realloc",
@@ -362,8 +552,60 @@
           "evidence": "realpath (POSIX.1-2008), under the name macOS exports for its extended form (man 3 realpath), in libSystem's libsystem_c"
         },
         {
+          "name": "_recv",
+          "evidence": "recv (POSIX.1; apple-oss-distributions/Libc, net/FreeBSD/recv.c), in libSystem's libsystem_c, called by zio (src/os/net.zig:1185)"
+        },
+        {
+          "name": "_recvfrom",
+          "evidence": "recvfrom (POSIX.1, man 2 recv; apple-oss-distributions/xnu, bsd/kern/syscalls.master), in libSystem's libsystem_kernel, called by zio (src/os/net.zig:1372)"
+        },
+        {
+          "name": "_recvmsg",
+          "evidence": "recvmsg (POSIX.1, man 2 recv; apple-oss-distributions/xnu, bsd/kern/syscalls.master), in libSystem's libsystem_kernel, called by zio (src/os/net.zig:1548)"
+        },
+        {
+          "name": "_renameat",
+          "evidence": "renameat (POSIX.1-2008, man 2 rename; apple-oss-distributions/xnu, libsyscall/wrappers/renameat.c), in libSystem's libsystem_kernel, called by zio (src/os/fs.zig:1733)"
+        },
+        {
+          "name": "_renameatx_np",
+          "evidence": "renameatx_np (Darwin, man 2 rename; apple-oss-distributions/xnu, libsyscall/wrappers/renamex.c), in libSystem's libsystem_kernel, called by zio (src/os/fs.zig:1808)"
+        },
+        {
+          "name": "_sched_yield",
+          "evidence": "sched_yield (POSIX.1; apple-oss-distributions/libpthread, src/pthread.c), in libSystem's libsystem_pthread, called from zio src/os/thread.zig:36"
+        },
+        {
+          "name": "_send",
+          "evidence": "send (POSIX.1; apple-oss-distributions/Libc, net/FreeBSD/send.c), in libSystem's libsystem_c, called by zio (src/os/net.zig:1300)"
+        },
+        {
+          "name": "_sendmsg",
+          "evidence": "sendmsg (POSIX.1, man 2 send; apple-oss-distributions/xnu, bsd/kern/syscalls.master), in libSystem's libsystem_kernel, called by zio (src/os/net.zig:1729)"
+        },
+        {
+          "name": "_sendto",
+          "evidence": "sendto (POSIX.1, man 2 send; apple-oss-distributions/xnu, bsd/kern/syscalls.master), in libSystem's libsystem_kernel, called by zio (src/os/net.zig:1452)"
+        },
+        {
+          "name": "_shutdown",
+          "evidence": "shutdown (POSIX.1, man 2 shutdown; apple-oss-distributions/xnu, bsd/kern/syscalls.master), in libSystem's libsystem_kernel, called by zio (src/os/net.zig:212)"
+        },
+        {
+          "name": "_sigaction",
+          "evidence": "sigaction (POSIX.1; apple-oss-distributions/Libc, sys/sigaction.c), in libSystem's libsystem_c, called by zio (src/coro/stack.zig through src/os/posix.zig:301)"
+        },
+        {
+          "name": "_sigaltstack",
+          "evidence": "sigaltstack (POSIX.1; apple-oss-distributions/Libc, compat-43/sigaltstk.c), in libSystem's libsystem_c, called by zio (src/coro/stack.zig through src/os/posix.zig:158)"
+        },
+        {
           "name": "_sin",
           "evidence": "sin (ISO C 7.12.4.6), in libSystem's libsystem_m"
+        },
+        {
+          "name": "_socket",
+          "evidence": "socket (POSIX.1, man 2 socket; apple-oss-distributions/xnu, bsd/kern/syscalls.master), in libSystem's libsystem_kernel, called by zio (src/os/net.zig:363)"
         },
         {
           "name": "_stat",
@@ -377,6 +619,10 @@
         {
           "name": "_strlen",
           "evidence": "strlen (ISO C 7.24.6.3), in libSystem's libsystem_platform: one of the C memory routines Roc's machine-code run shim imports (roc-lang/roc src/builtins/shim_symbols.zig, c_memory_set)"
+        },
+        {
+          "name": "_symlinkat",
+          "evidence": "symlinkat (POSIX.1-2008, man 2 symlink; apple-oss-distributions/xnu, bsd/kern/syscalls.master), in libSystem's libsystem_kernel, called by zio (src/os/fs.zig:3005)"
         },
         {
           "name": "_sys_icache_invalidate",
@@ -399,8 +645,24 @@
           "evidence": "unlink, POSIX.1 (man 2 unlink), in libSystem's libsystem_kernel: removing the temporary file a worker job's builder wrote (Files.build!)"
         },
         {
+          "name": "_unlinkat",
+          "evidence": "unlinkat (POSIX.1-2008, man 2 unlink; apple-oss-distributions/xnu, libsyscall/wrappers/unlinkat.c), in libSystem's libsystem_kernel, called by zio (src/os/fs.zig:1953)"
+        },
+        {
+          "name": "_utimensat",
+          "evidence": "utimensat (POSIX.1-2008, man 2 utimensat; apple-oss-distributions/xnu, libsyscall/wrappers/utimensat.c), in libSystem's libsystem_kernel, called by zio (src/os/fs.zig:2953)"
+        },
+        {
+          "name": "_waitpid",
+          "evidence": "waitpid (POSIX.1; apple-oss-distributions/Libc, gen/FreeBSD/waitpid.c), in libSystem's libsystem_c, called by zio (src/ev/backends/kqueue.zig:1187)"
+        },
+        {
           "name": "_write",
           "evidence": "write, POSIX.1 (man 2 write), in libSystem's libsystem_kernel: Roc's run-mode shims (roc-lang/roc src/machine_code_shim, src/interpreter_shim) (src/shim_io.zig)"
+        },
+        {
+          "name": "_writev",
+          "evidence": "writev (POSIX.1, man 2 writev; apple-oss-distributions/xnu, bsd/kern/syscalls.master), in libSystem's libsystem_kernel, called by zio (src/os/fs.zig:1538)"
         },
         {
           "name": "dyld_stub_binder",

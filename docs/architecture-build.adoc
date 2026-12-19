@@ -52,13 +52,13 @@ xref:releasing.adoc#releasing[Releasing].
 
 `glue/SwiftGlue.roc` writes everything the host needs to cross the ABI:
 
-* `roc_swift_abi.h`, the Swift bridging header. Swift can call C functions
+* `roc_swift_abi.h`, included by `host/bridging.h`. Swift can call C functions
   only through a header clang imports; `@_silgen_name` uses Swift's calling
   convention, not the C ABI. The header declares `RocList` and `RocBox`, each
   record a provided procedure returns, the runtime symbols and the provided
   symbols. Record fields, padding and `_Static_assert`s of size, alignment
   and every offset come from the compiler's committed layout facts.
-* `RocGlue.swift`:
+* `RocGlueCore.swift` and `RocGlueWorkers.swift` together provide
 ** `RocList.ownedBytes` / `.bytes` / `.empty`, which encode a Roc list exactly
    as Roc does;
 ** for `List(Box(U64))` (the handles of a files-kind event): `RocBoxU64`, the
@@ -99,6 +99,72 @@ layout of every shape above, and the Intel `roc` generates byte-for-byte the
 glue the Apple silicon `roc` does; the Intel CI job's `glue` stage checks
 that on every pull request.
 
+[#zig-worker-runtime]
+== The Zig worker runtime
+
+Workers run isolated Roc instances. A job that waits for work to finish
+can occupy a thread for its whole wait. A coroutine can instead suspend
+on its own stack and let the executor run another job. The runtime in
+`host/zig/` supplies that mechanism through zio. The existing Swift worker
+loop still uses its own threads. Its typed heap, handles and guarded calls
+stay with the instance.
+
+[mermaid]
+----
+flowchart LR
+    Swift[Swift sources and generated glue] --> Objects[Swift objects]
+    Zig[Zig sources] --> Runtime[libzl.a]
+    Zio[zio] --> Runtime
+    Objects --> Tool[libtool]
+    Runtime --> Tool
+    Tool --> Host[libhost.a]
+    Host --> Audit[Import audit]
+    Catalog[Reviewed catalog] --> Audit
+----
+
+`host/zig/build.zig.zon` identifies the zio revision and its content
+hash. The build targets macOS 15 for each architecture, strips debugging
+information and leaves out Zig's compiler runtime. Bundling it would
+substitute local definitions for system functions such as `memcpy` and
+`cos`. The runtime uses libSystem instead. The Intel object includes a small stack
+probe for large frames. Zig's safe release mode keeps safety checks.
+A runtime panic calls `zl_host_fatal`, so a host failure prints its cause
+and exits even when the failing executor has no AppKit run loop.
+
+The C boundary is `host/zig/include/zl.h`. Zig translates it and checks
+function types at compile time. Swift sees it through `host/bridging.h`
+alongside `roc_swift_abi.h`. Each Swift export for Zig also has a call
+through the imported declaration in the same file so Swift checks both
+types. The generated Roc header keeps its atomic reference-count
+operation in a Swift-only inline function using `__atomic_*` builtins.
+Zig can import the record layouts and procedures without `<stdatomic.h>`
+or `_Atomic` parameter types.
+
+`libtool -static -D` puts `zl_zcu.o` alongside the Swift objects. The
+linker extracts an archive member only to resolve a reference. The page
+uses `RocGlueCore.swift`. Worker procedures and the hosted callbacks live
+in `RocGlueWorkers.swift`. The allocator in `Runtime.swift` sees only a
+nullable table of C function pointers in zero-initialized storage.
+`roc_grant_register_workers` installs the worker routes at startup,
+before worker threads start. Without registration the page allocator
+has no reference to the worker context or to `zl_current`. This separation
+lets an app that grants no workers keep the coroutine runtime out of its
+executable as the worker loop adopts it. The build checks the linked
+Counter executable with `nm -U` for any defined `zl_*` symbol.
+At present every app registers the worker hooks and the Swift worker
+loop uses no Zig entry point. The object audit checks `Runtime.o` and
+`RocGlueCore.o` separately for imports of the worker context, hosted
+procedures and Zig entry points.
+
+A coroutine may resume on another executor. `Build.park_check` checks
+undefined imports of every Swift object for a parking call such as
+`zl_yield`. Submitting a new job from a running coroutine could also
+park, so `zl_spawn` rejects nested submissions. The audit checks objects listed in `Build.beneath_roc` for
+thread-specific operations such as taking an unfair lock. That list
+starts empty while the instance loop still runs on a dedicated thread.
+The check sees inlined code. Review must also follow calls into other
+objects.
+
 [#targets]
 == Targets
 
@@ -136,6 +202,12 @@ for one target, which `package` names `<name>-<version>-<target>.zip`.
 
 [#linker-inputs]
 == Linker inputs: no Apple SDK files
+
+The host audit inventories the compiled Zig member and the Swift objects
+together. The Zig build uses its bundled headers. Imports must have
+public evidence of library ownership under the rules in
+https://github.com/lukewilliamboswell/roc-native-macos/blob/main/host/PROVENANCE.md[host/PROVENANCE.md].
+Neither Zig's headers nor its C declarations establish that ownership.
 
 Following roc-gui, the platform ships no Apple SDK material. Roc's linker
 links a platform's `targets/macos-sysroot`, the same one for every macOS

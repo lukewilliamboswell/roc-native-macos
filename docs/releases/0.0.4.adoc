@@ -50,5 +50,7 @@ allocation bounds.
 
 == For contributors
 
+Building the platform from source needs Zig 0.17.1.
+
 The scripts run on Roc 0.1.0 with roc-blueprint 0.15.0 and roc-automation
 tools 0.14.0.

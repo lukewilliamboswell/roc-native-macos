@@ -29,7 +29,7 @@ import src/Release
 ##     blueprint run release -- notes VERSION DIR OUT     # the release notes, as Markdown, to OUT
 ##     blueprint run release -- bump VERSION [LATEST URL] # roc bump --expect against the latest final release
 ##     blueprint run release -- cross-run DIR CROSS TARGET   # test DIR's cases on every CROSS/cross-<system>/ app for TARGET
-##     blueprint run release -- versions                  # the compilers and the Swift toolchain
+##     blueprint run release -- versions                  # the Swift, Zig and Roc toolchains
 ##
 ## `tool` writes `macos.roc`, the app author's tool: it stages the tool's
 ## package (`cli/`) with a generated `Bundle.roc` naming the release (its
@@ -66,7 +66,7 @@ import src/Release
 ##
 ## `notes` renders `docs/releases/VERSION.adoc` (for the dry-run version, the
 ## highest version there) with the real URLs, then adds the compilers, the
-## Swift toolchain and the SHA-256 of every published file in DIR.
+## Swift and Zig toolchains and the SHA-256 of every published file in DIR.
 ##
 ## The package compiler is the `roc` on PATH.
 main! : List(OsStr) => Try({}, _)
@@ -503,6 +503,7 @@ notes! = |version, dir, out| {
 	}
 	roc = capture!("roc", ["version"])?.trim()
 	stable = capture!("roc-stable", ["version"])?.trim()
+	zig = capture!("zig", ["version"])?.trim()
 	swift = capture!("swiftc", ["--version"])?.split_on("\n").first() ?? ""
 	xcode = Str.join_with(capture!("xcodebuild", ["-version"])?.trim().split_on("\n"), ", ")
 	sums = Str.join_with($sums, "\n")
@@ -517,6 +518,7 @@ notes! = |version, dir, out| {
 				"- Platform, examples and bundle: `${roc}`",
 				"- Repository scripts: `${stable}`",
 				"- Swift host: `${swift.trim()}` (${xcode})",
+				"- Worker runtime: Zig `${zig}`",
 				"",
 				"## Files",
 				"",
@@ -610,7 +612,7 @@ cross_run! = |root, dir, cross, target| {
 ## What builds and tests a release, as its log and notes record it.
 versions! : () => Try({}, Str)
 versions! = || {
-	for (program, args) in [("roc", ["version"]), ("roc-stable", ["version"]), ("swiftc", ["--version"]), ("xcodebuild", ["-version"])] {
+	for (program, args) in [("roc", ["version"]), ("roc-stable", ["version"]), ("swiftc", ["--version"]), ("xcodebuild", ["-version"]), ("zig", ["version"])] {
 		note!(capture!(program, args)?.trim())
 	}
 	Ok({})

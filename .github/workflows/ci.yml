@@ -10,7 +10,7 @@ name: CI
 #
 #   host     the Swift hosts for both targets, cross-compiled on Apple silicon
 #            in their own job and keyed by their fingerprint (target, sources,
-#            glue header, recipe, swiftc, Xcode): restored from the cache when
+#            Swift and Zig inputs, recipes and compiler versions): restored from the cache when
 #            nothing they are built from changed, otherwise each built twice
 #            with identical bytes required and saved
 #   check    the whole gate on Apple silicon, with those hosts; its build
@@ -59,6 +59,7 @@ jobs:
       # and so what the stub audit accepts: select the reviewed Xcode, the
       # same one release.yml builds with.
       - uses: ./.github/actions/setup-xcode
+      - uses: ./.github/actions/setup-zig
       - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@c554614bc0fe370558c10845ba94e9ef355fe11e
       - id: fingerprint
         run: blueprint run build -- host --fingerprint
@@ -111,6 +112,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-xcode
+      - uses: ./.github/actions/setup-zig
       - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@c554614bc0fe370558c10845ba94e9ef355fe11e
         with:
           cache: 'true'
@@ -139,6 +141,7 @@ jobs:
       # The same Xcode: the hosts' fingerprints then match, and the build
       # stage reuses the bytes the host job cross-compiled.
       - uses: ./.github/actions/setup-xcode
+      - uses: ./.github/actions/setup-zig
       - uses: ./.github/actions/setup-roc-tooling
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:

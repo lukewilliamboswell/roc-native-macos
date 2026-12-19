@@ -82,3 +82,15 @@ uint32_t roc_engine_version(void) {
 RocList roc_engine_work(RocList job, RocList handles) {
     return record(ROC_TEST_WORK).work;
 }
+
+// The Swift test owns one counter per coroutine and reads it only after
+// zl_stat(ZL_STAT_COMPLETED) has observed every callback's return.
+void roc_test_zig_job(void *context) {
+    if (!context || zl_current() != context) return;
+    uint32_t *checked = context;
+    for (unsigned i = 0; i < 100; ++i) {
+        zl_yield();
+        if (zl_current() != context) return;
+        ++*checked;
+    }
+}

@@ -1,21 +1,29 @@
 // Runtime symbols compiled Roc calls, defined by the host.
 //
-// Two kinds of Roc instance call them: the page's, on the main thread, and
-// a worker instance, on its own worker thread (Workers.swift). Each symbol
-// asks which one is running on the calling thread (`WorkerContext.current`,
-// a thread-specific pointer that only a worker thread sets) and acts for
-// that instance alone: a worker instance allocates from its own heap and
-// releases handles in its own table, and a crash in it unwinds only its
-// call. The page's instance keeps the plain allocator, and a crash in it
-// stops the app.
+// The page owns the main thread. Optional workers use their own heaps and
+// handle tables, and unwind a failure only as far as the current job.
 
 import AppKit
+
+/// A nil table leaves the page independent of the worker implementation.
+/// A hook returns nil or false when the caller runs no worker. These C
+/// functions carry no captured state across a guarded call's jump point.
+struct WorkerRuntimeHooks {
+    let allocate: @convention(c) (Int, Int) -> UnsafeMutableRawPointer?
+    let deallocate: @convention(c) (UnsafeMutableRawPointer) -> Bool
+    let reallocate: @convention(c) (UnsafeMutableRawPointer?, Int, Int) -> UnsafeMutableRawPointer?
+    let checkStop: @convention(c) () -> Void
+    let fault: @convention(c) (Bool, UnsafePointer<UInt8>?, Int) -> Void
+}
+
+// Zero-initialized storage. Written once on main, before workers can start.
+nonisolated(unsafe) var workerRuntimeHooks: WorkerRuntimeHooks?
 
 // MARK: - Runtime symbols Roc calls
 
 @_cdecl("roc_alloc")
 public func rocAlloc(_ size: Int, _ alignment: Int) -> UnsafeMutableRawPointer {
-    if let context = WorkerContext.current { return context.allocate(size, alignment) }
+    if let block = workerRuntimeHooks?.allocate(size, alignment) { return block }
     var out: UnsafeMutableRawPointer? = nil
     let align = max(alignment, 16)
     if posix_memalign(&out, align, max(size, 1)) != 0 || out == nil {
@@ -33,7 +41,7 @@ public func rocAlloc(_ size: Int, _ alignment: Int) -> UnsafeMutableRawPointer {
 /// for its allocation metrics: every `roc_alloc`,
 /// `roc_realloc` and `roc_dealloc` of the page's instance, and the bytes
 /// `roc_alloc` and `roc_realloc` were asked for. Main thread only, like
-/// the page's instance; a worker instance's heap (`WorkerContext`) is not
+/// the page's instance; a worker instance's heap is not
 /// counted. A file handle's release is not a heap release, so it is not
 /// counted either.
 struct HeapCounts {
@@ -56,7 +64,7 @@ let poisonAllocations = getenv("ROC_POISON") != nil
 @_cdecl("roc_dealloc")
 public func rocDealloc(_ ptr: UnsafeMutableRawPointer?, _ alignment: Int) {
     guard let ptr else { return }
-    if let context = WorkerContext.current { return context.deallocate(ptr) }
+    if workerRuntimeHooks?.deallocate(ptr) == true { return }
     // A file handle's box lives in the handle table, not the heap: releasing
     // it retires its slot (Files.swift).
     if fileHandles.contains(ptr) {
@@ -75,7 +83,7 @@ public func rocDealloc(_ ptr: UnsafeMutableRawPointer?, _ alignment: Int) {
 
 @_cdecl("roc_realloc")
 public func rocRealloc(_ ptr: UnsafeMutableRawPointer?, _ size: Int, _ alignment: Int) -> UnsafeMutableRawPointer {
-    if let context = WorkerContext.current { return context.reallocate(ptr, size, alignment) }
+    if let block = workerRuntimeHooks?.reallocate(ptr, size, alignment) { return block }
     // Every allocation is 16-byte aligned by posix_memalign, and realloc
     // keeps malloc's 16-byte alignment, which covers every Roc layout here.
     guard let next = realloc(ptr, max(size, 1)) else { fatal("out of memory reallocating \(size) bytes") }
@@ -88,7 +96,7 @@ public func rocRealloc(_ ptr: UnsafeMutableRawPointer?, _ size: Int, _ alignment
 
 @_cdecl("roc_dbg")
 public func rocDbg(_ bytes: UnsafePointer<UInt8>?, _ len: Int) {
-    if let context = WorkerContext.current { context.checkStop() }
+    workerRuntimeHooks?.checkStop()
     fputs("[dbg] \(text(bytes, len))\n", __stderrp)
 }
 
@@ -96,7 +104,7 @@ public func rocDbg(_ bytes: UnsafePointer<UInt8>?, _ len: Int) {
 public func rocExpectFailed(_ bytes: UnsafePointer<UInt8>?, _ len: Int) {
     // A failed `expect` in a job poisons its worker instance, as in
     // roc-signals (class expect_failed); on the page it is reported.
-    if let context = WorkerContext.current, context.pointee.inCall { context.fault(.expectFailed, bytes, len) }
+    workerRuntimeHooks?.fault(true, bytes, len)
     fputs("[expect failed] \(text(bytes, len))\n", __stderrp)
 }
 
@@ -104,7 +112,7 @@ public func rocExpectFailed(_ bytes: UnsafePointer<UInt8>?, _ len: Int) {
 public func rocCrashed(_ bytes: UnsafePointer<UInt8>?, _ len: Int) {
     // A crash in a job unwinds that job's call and discards its instance;
     // the page and every other worker are untouched (Workers.swift).
-    if let context = WorkerContext.current, context.pointee.inCall { context.fault(nil, bytes, len) }
+    workerRuntimeHooks?.fault(false, bytes, len)
     fatal("Roc crashed: \(text(bytes, len))")
 }
 
@@ -125,7 +133,9 @@ var fatalAlerts = true
 /// from inside a Roc call, so nothing after it calls Roc again.
 func fatal(_ message: String) -> Never {
     fputs("roc-native-macos: \(message)\n", __stderrp)
-    if !halted, fatalAlerts, !driven, Thread.isMainThread {
+    // A failing background task must not read or mutate the page's state.
+    guard Thread.isMainThread else { exit(1) }
+    if !halted, fatalAlerts, !driven {
         halted = true
         let alert = NSAlert()
         alert.alertStyle = .critical

@@ -14,6 +14,7 @@ import src/Build
 import src/Facade
 import src/HostSources
 import src/Icon
+import src/ZigBuild
 import src/Meta
 import src/Repo
 import src/LinkInputs
@@ -32,8 +33,8 @@ import src/Tar
 ##     blueprint run build -- host --fingerprint   # print the hosts' fingerprint (CI's cache key)
 ##     blueprint run build -- host --reproduce     # build each host twice and require identical bytes
 ##
-## The host: Swift sources under `host/`, with the committed glue
-## `host/roc_swift_abi.h` as its bridging header, compiled for each target
+## The host: Swift sources under `host/`, the runtime in `host/zig/` and
+## their shared `host/bridging.h`, compiled for each target
 ## (`Build.host_targets`: `arm64mac` and `x64mac`, with an explicit Swift
 ## `-target`, so either Mac cross-compiles both) object by object under
 ## `build/host-<target>` and archived by `libtool -static -D` into
@@ -77,7 +78,7 @@ main! = |raw_args| {
 		GlueCheck => glue!(roc, Bool.True)
 		Engine => engine!(Bool.False)
 		EngineCheck => engine!(Bool.True)
-		Host => host!()
+		Host => host!().map_ok(|_| {})
 		HostFingerprint => print_fingerprint!()
 		HostReproduce => reproduce!()
 	}
@@ -113,9 +114,10 @@ everything! = |roc, candidate| {
 print_fingerprint! : () => Try({}, Str)
 print_fingerprint! = || {
 	sources = swift_sources!()?
+	{ version, .. } = ZigBuild.check!(env!("ROC_HOST_TOOLCHAIN", ""))?
 	var $each = []
 	for target in Build.host_targets {
-		$each = $each.append((target, host_fingerprint!(target, sources)?))
+		$each = $each.append((target, host_fingerprint!(target, sources, version)?))
 	}
 	write!("build/hosts-fingerprint.txt", Build.hosts_fingerprint_text($each))?
 	found = sha256!("build/hosts-fingerprint.txt")?
@@ -133,9 +135,9 @@ print_fingerprint! = || {
 ## compiler's run shims against them.
 platform! : Str, Str => Try({}, Str)
 platform! = |roc, candidate| {
-	host!()?
+	zig_note = host!()?
 	link_inputs!(candidate)?
-	audit!(roc)
+	audit!(roc, zig_note)
 }
 
 ## The sorted Swift sources of the host, relative to the checkout.
@@ -151,13 +153,13 @@ swift_sources! = || {
 	}
 }
 
-host_fingerprint! : Build.HostTarget, List(Str) => Try(Str, Str)
-host_fingerprint! = |target, sources| {
+host_fingerprint! : Build.HostTarget, List(Str), Str => Try(Str, Str)
+host_fingerprint! = |target, sources, zig| {
 	var $files = []
-	for path in Build.host_inputs(sources) {
+	for path in Build.host_inputs(sources, HostSources.zig!()?) {
 		$files = $files.append({ path, sha256: sha256!(path)? })
 	}
-	text = Build.host_fingerprint_text({ target, swiftc: capture!("swiftc", ["--version"])?, xcode: capture!("xcodebuild", ["-version"])?, files: $files })
+	text = Build.host_fingerprint_text({ target, zig, swiftc: capture!("swiftc", ["--version"])?, xcode: capture!("xcodebuild", ["-version"])?, files: $files })
 	path = "build/host-fingerprint-${target.roc}.txt"
 	write!(path, text)?
 	sha256!(path)
@@ -191,12 +193,13 @@ require_toolchain! = || {
 
 ## Build each target's host unless its recorded fingerprint is this
 ## checkout's.
-host! : () => Try({}, Str)
+host! : () => Try(Str, Str)
 host! = || {
 	sources = swift_sources!()?
 	require_toolchain!()?
+	{ version, audit_note } = ZigBuild.check!(env!("ROC_HOST_TOOLCHAIN", ""))?
 	for target in Build.host_targets {
-		fingerprint = host_fingerprint!(target, sources)?
+		fingerprint = host_fingerprint!(target, sources, version)?
 		library = "platform/${Build.host_library(target)}"
 		recorded = "platform/${Build.host_fingerprint_file(target)}"
 		current = (Path.exists!(Path.utf8(library)) ?? Bool.False) and (read!(recorded) ?? "").trim() == fingerprint
@@ -209,7 +212,7 @@ host! = || {
 		}
 		copies!(target)?
 	}
-	Ok({})
+	Ok(audit_note)
 }
 
 ## Copy a target's host to the other Roc targets that link it (`also`).
@@ -233,12 +236,17 @@ compile! = |target, sources, dir, library| {
 	fresh!(dir)?
 	parent = Str.join_with(library.split_on("/").drop_last(1), "/")
 	Path.create_all!(Path.utf8(parent)) ? |error| "could not create ${parent}: ${Str.inspect(error)}"
+	for path in sources {
+		Build.defined_for_zig(path, read!(path)?)?
+	}
 	step!(Cmd.new("swiftc").args(Build.swiftc_args(target, sources).map(OsStr.from_str)).cwd(Path.utf8(dir)), "swiftc -target ${target.swift} (the host, into ${dir})")?
 	objects = list!(dir)?.keep_if(|name| name.ends_with(".o"))
-	if objects.len() != sources.len() {
-		return Err("Swift produced ${objects.len().to_str()} objects for ${sources.len().to_str()} host sources in ${dir}, but the host build requires one object per source.")
-	}
-	step!(Cmd.new("libtool").args(Build.libtool_args("${root}/${library}", objects).map(OsStr.from_str)).cwd(Path.utf8(dir)).env("ZERO_AR_DATE", "1"), "libtool -static -D (${objects.len().to_str()} objects)")
+	Build.archive_members(objects, sources.len(), dir)?
+	swift_imports = capture!("nm", ["-A", "-u", "-j"].concat(objects.map(|file| "${dir}/${file}")))?
+	Build.park_check(swift_imports.split_on("\n"), Build.beneath_roc)?
+	note!("RUN zig build (the worker runtime for ${target.roc}, into ${dir})")
+	ZigBuild.compile!(target, dir, Plain, Bool.False)?
+	step!(Cmd.new("libtool").args(Build.libtool_args("${root}/${library}", objects).map(OsStr.from_str)).cwd(Path.utf8(dir)).env("ZERO_AR_DATE", "1"), "libtool -static -D (${objects.len().to_str()} Swift objects and libzl.a)")
 }
 
 ## Build each target's host twice, in two directories, require the same
@@ -247,8 +255,9 @@ reproduce! : () => Try({}, Str)
 reproduce! = || {
 	sources = swift_sources!()?
 	require_toolchain!()?
+	{ version, .. } = ZigBuild.check!(env!("ROC_HOST_TOOLCHAIN", ""))?
 	for target in Build.host_targets {
-		fingerprint = host_fingerprint!(target, sources)?
+		fingerprint = host_fingerprint!(target, sources, version)?
 		first_path = "build/host-${target.roc}-first.a"
 		second_path = "build/host-${target.roc}-second.a"
 		compile!(target, sources, Build.objects_dir(target), first_path)?
@@ -365,8 +374,8 @@ install! = |archive| {
 ## Each target's host's unresolved references against what the catalog
 ## exports for that target, then the system imports of the compiler's run
 ## shims against what it exports for the compiler's own.
-audit! : Str => Try({}, Str)
-audit! = |roc| {
+audit! : Str, Str => Try({}, Str)
+audit! = |roc, zig_note| {
 	text = read!("host/interfaces.json")?
 	parsed : Try(LinkInputs.Catalog, _)
 	parsed = Json.parse(text)
@@ -381,12 +390,12 @@ audit! = |roc| {
 		exported = LinkInputs.exported(catalog, target.tapi)
 		result = LinkInputs.audit({ undefined, defined, owners: exported, run_shim: catalog.run_shim.symbols })
 		if !result.missing.is_empty() {
-			# A host built with another Xcode (ROC_HOST_TOOLCHAIN=any) says so.
+			# Name any compiler overrides used for this build.
 			note = match toolchain!() {
 				Ok(Differs(found)) => Build.toolchain_audit_note(pin!()?, found)
 				_ => ""
 			}
-			return Err("${target.roc}: ${LinkInputs.missing_message(result.missing)}${note}")
+			return Err("${target.roc}: ${LinkInputs.missing_message(result.missing)}${note}${zig_note}")
 		}
 		note!("build: the ${target.roc} host references only symbols the catalog exports for ${target.tapi} (${exported.len().to_str()} symbols)")
 		here = LinkInputs.audit({ undefined, defined, owners, run_shim: catalog.run_shim.symbols }).unused
@@ -556,6 +565,15 @@ build_app! = |roc, dir, project, is_example| {
 	# Match the default profile of `macos.roc build`.
 	args = ["build", main, "--output=${name}"].concat(Repo.speed_flags)
 	step!(Cmd.new(OsStr.from_str(roc)).args(args.map(OsStr.from_str)).cwd(Path.utf8(dir)), "${roc} build ${dir}/${main}")?
+	if dir == "examples/counter" {
+		# Inspect the actual app after the linker's lazy archive selection.
+		symbols = capture!("nm", ["-U", "-j", "${dir}/${name}"])?
+		for symbol in symbols.split_on("\n") {
+			if symbol.starts_with("_zl_") {
+				return Err("Counter does not use workers but the linker included ${symbol} from the worker runtime.")
+			}
+		}
+	}
 	fresh!(bundle_dir)?
 	resources = "${bundle_dir}/Contents/Resources"
 	Path.create_all!(Path.utf8("${bundle_dir}/Contents/MacOS")) ? |error| "could not create ${bundle_dir}: ${Str.inspect(error)}"

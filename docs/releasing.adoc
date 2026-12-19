@@ -23,7 +23,7 @@ examples, the scripts, the notes or the workflow runs it as a dry run under
 | Job | Does
 
 | Validate | reports the pinned compiler for the cross-build jobs, finds the latest final release, and refuses a version that is not SemVer, a dispatch off `main`, an existing tag, or a missing `docs/releases/<version>.adoc`
-| Build (`macos-15`) | selects the pinned Xcode, checks the version against the latest final release (`release -- bump`, below), runs `blueprint run check` (the whole gate, which builds the host and runs every spec against it), bundles that same `libhost.a` (`bundle -- --prebuilt`), makes the `macos.roc` tool naming it (`release -- tool`), writes the examples and fixtures archives (`release -- archive`), builds every archived app against the bundle served on localhost with an empty package cache and runs every spec, then with the served `macos.roc` creates, builds and tests an app (`release -- test`), binds the SBOM sidecars of the bundle, the examples archive and the tool (`actions/sbom-sidecars`, from `sbom/composition.json`, `sbom/examples.json` and `sbom/tool.json`) and renders the notes (`release -- notes`)
+| Build (`macos-15`) | selects the pinned Xcode and Zig, checks the version against the latest final release (`release -- bump`, below), runs `blueprint run check` (the whole gate, which builds the host and runs every spec against it), bundles that same `libhost.a` (`bundle -- --prebuilt`), makes the `macos.roc` tool naming it (`release -- tool`), writes the examples and fixtures archives (`release -- archive`), builds every archived app against the bundle served on localhost with an empty package cache and runs every spec, then with the served `macos.roc` creates, builds and tests an app (`release -- test`), binds the SBOM sidecars of the bundle, the examples archive and the tool (`actions/sbom-sidecars`, from `sbom/composition.json`, `sbom/examples.json` and `sbom/tool.json`) and renders the notes (`release -- notes`)
 | Intel (`macos-15-intel`) | the same candidate on an Intel Mac: builds every archived app natively against the served bundle and runs every spec, then with the served `macos.roc` creates, builds (universal) and tests an app (`release -- test`)
 | Cross-compile (`ubuntu-24.04`, `ubuntu-24.04-arm`, `windows-2025`) | with only Roc installed and no checkout, serves the candidate on localhost, builds every archived app with `--target=arm64mac` and `--target=x64mac`, and with `macos.roc` creates the starter app with `init` and builds `starter.app`; each program must be a Mach-O executable for its CPU, and each `.app`'s a universal one. It also records what `roc build` without `--target` does there.
 | Run the cross-compiled apps (`macos-15`, `macos-15-intel`) | on each Mac, runs every spec against each system's programs for that Mac and the universal `.app`s, the starter's against the `starter.app` `init` made (`release -- cross-run DIR CROSS TARGET`)
@@ -47,12 +47,12 @@ fixtures), each with its SBOM documents (`.spdx.json`, `.spdx-2.3.json`,
 `.cdx.json`, `.sbom-manifest.json`), and the exported attestations. The
 notes are `docs/releases/<version>.adoc` with `{platform-url}`,
 `{examples-url}` and `{launcher-url}` (`macos.roc`) filled in, followed by
-the compilers, the Xcode and Swift versions, and every file's SHA-256.
+the Roc, Xcode, Swift and Zig versions and every file's SHA-256.
 
 The bundle's hash depends on every byte it holds, `libhost.a` included, so
 the URL is known only once the build job has run. It is printed at the top of
 that job's summary, in the notes, and in the dry run's summary. The host is
-reproducible: the same commit, Xcode and catalog build the same `libhost.a`
+reproducible. The same commit, toolchains and catalog build the same `libhost.a`
 on any checkout path, so a rebuild of the tested commit names the same
 bundle.
 

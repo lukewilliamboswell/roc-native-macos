@@ -1,0 +1,45 @@
+import cli.Cmd
+import cli.Env
+import cli.OsStr
+import cli.Path
+import cli.Stderr
+import Build
+
+## The installed compiler and the checkout's own caches, shared by the
+## host build and by the headless Swift test runners.
+ZigBuild := [].{
+	check! : Str => Try({ version : Str, audit_note : Str }, Str)
+	check! = |override| {
+		path = Build.zig_pin_path
+		action = Path.read_utf8!(Path.utf8(path)) ? |_| "Could not read ${path}."
+		expected = Build.zig_pin(action) ? |NoPin(field)| "Missing Zig pin ${field} in ${path}."
+		found = (Cmd.new("zig").args(["version"]).capture!() ?? "").trim()
+		match Build.zig_check(expected, found, override)? {
+			Pinned => {}
+			Differs(version) => {
+				Stderr.line!("build: ROC_HOST_TOOLCHAIN=any allows Zig ${version} in place of ${expected} pinned in ${path}.") ? |_| "Could not report the Zig version."
+			}
+		}
+		Ok({ version: found, audit_note: Build.zig_audit_note(expected, found) })
+	}
+
+	## Zig 0.17.1 takes the global cache via its environment. Its `--cache-dir`
+	## and `--pkg-dir` switches put local files below the target directory,
+	## so a compile never writes into the fingerprinted `host/zig/`.
+	compile! : Build.HostTarget, Str, Build.Sanitizer, Bool => Try({}, Str)
+	compile! = |target, dir, sanitizer, tests| {
+		root = Env.cwd!() ? |_| "Could not find the checkout to build the worker runtime."
+		base = root.display()
+		args = Build.zig_args(target, "${base}/${dir}", sanitizer)
+		command = if (tests) args.concat(["install", "test"]) else args
+		zig = Cmd.new("zig")
+			.args(command.map(OsStr.from_str))
+			.cwd(Path.utf8("host/zig"))
+			.env("ZIG_GLOBAL_CACHE_DIR", OsStr.from_str("${base}/build/zig-cache"))
+		result = zig.inherit_stdio().run!() ? |_| "Could not run Zig for ${target.roc}."
+		match result.status {
+			Exited(0) => Ok({})
+			_ => Err("Zig could not build the worker runtime for ${target.roc} in ${dir} (${Str.inspect(result.status)}).")
+		}
+	}
+}

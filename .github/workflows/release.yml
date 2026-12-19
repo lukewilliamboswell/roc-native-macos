@@ -108,8 +108,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-xcode
+      - uses: ./.github/actions/setup-zig
       - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@c554614bc0fe370558c10845ba94e9ef355fe11e
-      - name: Report the compilers and the Swift toolchain
+      - name: Report the Roc, Swift and Zig toolchains
         run: blueprint run release -- versions
       # A version understating the API change stops here: `roc bump --expect`
       # against the latest final release (scripts/release.roc -- bump). A dry

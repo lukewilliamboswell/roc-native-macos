@@ -1,0 +1,69 @@
+const std = @import("std");
+
+pub fn build(b: *std.Build) void {
+    const target = b.standardTargetOptions(.{});
+    const optimize = b.option(std.builtin.OptimizeMode, "optimize", "Optimization mode") orelse .safe;
+    const sanitize_thread = b.option(bool, "sanitize-thread", "Instrument the runtime with Thread Sanitizer") orelse false;
+
+    const zio = b.dependency("zio", .{ .target = target, .optimize = optimize }).module("zio");
+    zio.sanitize_thread = sanitize_thread;
+    const header = b.addTranslateC(.{
+        .root_source_file = b.path("include/zl.h"),
+        .target = target,
+        .optimize = optimize,
+    });
+
+    const library = b.addLibrary(.{
+        .name = "zl",
+        .linkage = .static,
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/zl.zig"),
+            .target = target,
+            .optimize = optimize,
+            .strip = true,
+            .link_libc = true,
+            .sanitize_thread = sanitize_thread,
+            .imports = &.{
+                .{ .name = "zio", .module = zio },
+                .{ .name = "zl_header", .module = header.createModule() },
+            },
+        }),
+    });
+    library.bundle_compiler_rt = false;
+    b.installArtifact(library);
+
+    const tests = b.addExecutable(.{
+        .name = "zl-test",
+        .root_module = b.createModule(.{
+            .target = target,
+            .optimize = optimize,
+            .link_libc = true,
+            .sanitize_thread = sanitize_thread,
+        }),
+    });
+    tests.root_module.addIncludePath(b.path("include"));
+    tests.root_module.addCSourceFile(.{ .file = b.path("src/test.c"), .flags = &.{ "-Wall", "-Wextra", "-Werror" } });
+    tests.root_module.linkLibrary(library);
+
+    const test_step = b.step("test", "Check the runtime through its C interface and run a fatal-error child");
+    const stress = b.addRunArtifact(tests);
+    stress.expectExitCode(0);
+    test_step.dependOn(&stress.step);
+
+    const startup_failure = b.addRunArtifact(tests);
+    startup_failure.addArg("startup-failure");
+    startup_failure.expectExitCode(0);
+    test_step.dependOn(&startup_failure.step);
+
+    const nested = b.addRunArtifact(tests);
+    nested.addArg("nested");
+    nested.expectStdErrEqual("roc-native-macos: the worker runtime stopped: zl_spawn cannot run inside a worker coroutine\n");
+    nested.expectExitCode(73);
+    test_step.dependOn(&nested.step);
+
+    const panic_child = b.addRunArtifact(tests);
+    panic_child.addArg("panic");
+    panic_child.expectStdErrEqual("roc-native-macos: the worker runtime stopped: zl_spawn called before the worker runtime started\n");
+    panic_child.expectExitCode(73);
+    test_step.dependOn(&panic_child.step);
+}

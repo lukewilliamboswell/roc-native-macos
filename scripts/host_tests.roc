@@ -12,6 +12,7 @@ import cli.Stdout
 import src/Build
 import src/HostTestLock
 import src/HostSources
+import src/ZigBuild
 
 ## Compile headless test executables with the host's internal declarations
 ## visible to the tests. The real app entry point and engine are absent.
@@ -55,6 +56,7 @@ run! = |args| {
 	xcode = Cmd.new("xcodebuild").args(["-version"]).capture!() ?? ""
 	swift = Cmd.new("swiftc").args(["--version"]).capture!() ?? ""
 	_ = Build.toolchain_check(pin, Build.toolchain_found(xcode, swift), "")?
+	_ = ZigBuild.check!("")?
 	machine = (Cmd.new("uname").args(["-m"]).capture!() ?? "").trim()
 	target = Build.host_targets.find_first(|t| t.swift.starts_with("${machine}-")) ? |_| "Unsupported host architecture ${Str.inspect(machine)}."
 
@@ -92,6 +94,8 @@ test_build! = |target, host_sources, test_sources, generated, mode, sanitizer| {
 	}
 	Path.create_all!(Path.utf8(dir)) ? |_| "Could not create ${dir}."
 	Path.write_utf8!(Path.utf8(registry), generated) ? |_| "Could not write ${registry}."
+	# Run the C interface stress and panic tests once, in the plain pass.
+	ZigBuild.compile!(target, dir, sanitizer, sanitizer == Plain and mode == RunAll)?
 	clang_args = ["clang", "-target", target.swift, "-g", "-c", "host/tests/engine_stub.c", "-o", "${dir}/engine_stub.o"].concat(clang_flags)
 	step!(Cmd.new("xcrun").args(clang_args.map(OsStr.from_str)), "Compiling the stub engine in ${dir}")?
 	swift_args = Build.host_test_args({ target, host_sources, test_sources: sources, sanitizer })

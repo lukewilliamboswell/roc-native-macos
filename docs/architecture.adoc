@@ -92,6 +92,7 @@ error, not a silent skip.
 | `host/elements/` | Native element implementations, starting with lists and assets.
 | `host/effects/` | Effect dispatch, HTTP, files and ports.
 | `host/workers/` | Worker instances, their pool and hosted effects.
+| `host/zig/` | The coroutine runtime, its zio dependency and the `zl.h` C interface.
 | `host/drawing/` | Drawing surfaces, Metal rendering, shaders and surface sources.
 | `host/audio/` | Audio output, analysis, surface sources and audio/video timing.
 | `host/driver/` | Specs, simulated effects, scripts, dumps and bench instrumentation.
@@ -118,10 +119,11 @@ removed when that change lands.
   in a comment. Catalog size alone does not determine the construct.
 . Give every host source a distinct basename across directories.
   `swiftc` uses the file's name for its object and private declarations.
-. Keep `RocGlue.swift`, `roc_swift_abi.h`, `interfaces.json` and
-  `PROVENANCE.md` at `host/`. The glue generator writes the first two
-  there, and the linker-input fingerprint names the catalog and its
-  provenance by path.
+. Keep `RocGlueCore.swift`, `RocGlueWorkers.swift` and `roc_swift_abi.h`
+  at `host/`, where the glue generator writes them. The bridging header
+  includes the Roc ABI and the worker runtime's `zl.h`. Keep
+  `interfaces.json` and `PROVENANCE.md` there too, since the linker-input
+  fingerprint names them by path.
 . Limit `host/core/` to Foundation, Synchronization and generated glue.
   Pass time, environment and screen information as values so the core
   can compile and run without AppKit.

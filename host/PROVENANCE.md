@@ -26,8 +26,9 @@ library declares it. The evidence is limited to:
 
 - Apple's public developer documentation (developer.apple.com), which
   establishes the spelling of a class, function or constant;
-- identified open-source declarations: apple-oss-distributions (Libc,
-  libdispatch, libplatform, CommonCrypto, objc4, dyld), the Swift project
+- identified open-source declarations: apple-oss-distributions (Libsystem,
+  Libc, Libm, xnu, libpthread, libdispatch, libplatform, CommonCrypto, objc4,
+  dyld), the Swift project
   (swiftlang/swift, swift-foundation, swift-corelibs-foundation,
   swift-corelibs-libdispatch), LLVM and clang; and
 - the C and POSIX standards and the manual pages they are documented in.
@@ -66,6 +67,23 @@ library and its evidence, and a link error is never silenced by widening the
 catalog. A symbol only one architecture has, such as x86-64's
 `objc_msgSend_stret` or `stat$INODE64`, names that architecture in `only`,
 with the evidence that it is that architecture's alone.
+
+## The Zig worker runtime
+
+The pinned Zig compiler builds this repository's `host/zig` sources and the
+zio revision named in `host/zig/build.zig.zon`. The resulting `libzl.a` member
+joins the Swift objects in `libhost.a`, and the same undefined-symbol audit
+checks the combined archive for each architecture. The Zig build uses the
+headers shipped with Zig to compile the runtime. The platform ships the
+compiled host archive, without those headers.
+
+The catalog cites public Apple open-source declarations and build definitions,
+standards or manual pages as evidence that libSystem supplies an import.
+The source in zio or Zig's standard library identifies the caller. Zig's
+bundled headers and `std.c` declarations supply no evidence of library
+ownership. For the 64-bit-inode ABI, the public XNU declarations and
+`__DARWIN_INODE64` macro record that Intel macOS uses `fstat$INODE64` and
+`fstatat$INODE64` where Apple silicon macOS uses the unsuffixed names.
 
 ## Roc's run-mode shims
 

@@ -43,6 +43,59 @@ into this repository.
   which evaluates `Blueprint.roc`. Copyright © 2026 Luke Boswell and
   subsequent authors; UPL Version 1.0.
 
+## Zig worker runtime
+
+Each `libhost.a` contains the worker runtime built with
+[Zig 0.17.1](https://ziglang.org/download/0.17.1/zig-0.17.1.tar.xz).
+It includes [zio 0.20.1 at `c1c5371a0192`](https://github.com/lukewilliamboswell/zio/tree/c1c5371a019260a585064ac2c143aaeb080caef4),
+the Zig standard library code it uses and, on Intel, an adaptation of
+Zig's `lib/compiler_rt/stack_probe.zig`. The following MIT notices cover
+zio and the Zig code.
+
+Copyright (c) 2025 Lukas Lalinsky
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
+
+This project includes code from the Zig standard library:
+
+Copyright (c) Zig contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
 ## macOS system libraries and generated stubs
 
 Applications link AppKit, Foundation, CoreGraphics, libSystem, libobjc and the
@@ -56,7 +109,6 @@ catalog `host/interfaces.json`. The generator reads no Apple SDK header, `.tbd`
 file or framework binary, and the stubs contain no Apple SDK material.
 
 `platform/targets/arm64mac/libhost.a` and `platform/targets/x64mac/libhost.a`
-are this repository's Swift host, compiled with Xcode's `swiftc` for Apple
-silicon and for Intel Macs (`platform/targets/x64v1mac/libhost.a` is a copy of
-the Intel one). Each holds only the host's own object code, and links the
-Swift runtime from the system.
+contain the Swift host and the Zig worker runtime for Apple silicon and
+Intel Macs. The `x64v1mac` library is a copy of the Intel one. Applications
+link the Swift runtime from the system.

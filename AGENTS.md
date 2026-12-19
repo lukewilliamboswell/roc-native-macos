@@ -10,7 +10,7 @@ are the rules for anyone changing it, a person or an agent. The manual in
 
 `blueprint run check`, with Roc 0.1.0 pinned in `Blueprint.roc`, is the
 gate CI runs on `macos-15`: compiler pins, generated files, formatting, the manual,
-`expect` tests, the build, Swift unit tests and Quint model replays,
+`expect` tests, the build, Zig and Swift tests and Quint model replays,
 specs for examples, fixture apps and bench harnesses,
 the build matrix, and the platform bundle driven through `macos.roc` as an
 author would. Run it before you open a pull request; its stages are listed
@@ -26,12 +26,13 @@ with Node.js 18 or later and `npm ci --prefix models`.
   headers or framework binaries, and never commit generated stubs or
   `libhost.a`. A symbol the build's audit names joins the catalog in a
   reviewed edit that names its library and its evidence, never to silence a
-  link error; a catalog change is a new linker-input release.
-- **The host is built with exactly the pinned Xcode**, so its bytes and the
-  symbols it references are reproducible: `scripts/build.roc` stops before
-  compiling on any other Xcode or Swift than `.github/actions/setup-xcode`
-  pins, and moving the pin is a deliberate change (`docs/contributing.adoc`,
-  "The pinned Xcode").
+  link error. Inventory compiled Zig imports just like compiled Swift
+  imports. A catalog change is a new linker-input release.
+- **The host is built with exactly the pinned Xcode and the pinned Zig.**
+  `scripts/build.roc` checks Xcode and Swift against
+  `.github/actions/setup-xcode` and Zig against `.github/actions/setup-zig`
+  before compiling. Move these pins deliberately (`docs/contributing.adoc`,
+  "The pinned Xcode" and "The pinned Zig").
 - **Roc runs on the main thread, or on its own worker thread.** The page's
   engine is single-threaded and not re-entrant: its entry points are called
   on the AppKit main thread, one turn at a time, and work done elsewhere
@@ -42,7 +43,8 @@ with Node.js 18 or later and `npm ci --prefix models`.
   `docs/architecture-services.adoc`, "Workers").
 - **Generated files are regenerated, never hand-edited**, so they always
   match their generator, and the check fails when they do not:
-  - the glue, `host/roc_swift_abi.h` and `host/RocGlue.swift`, from
+  - the glue, `host/roc_swift_abi.h`, `host/RocGlueCore.swift` and
+    `host/RocGlueWorkers.swift`, from
     `glue/SwiftGlue.roc`: `blueprint run build -- glue`. Extend SwiftGlue
     for a new shape rather than encoding a Roc value by hand in Swift;
   - the engine facades, `platform/{Engine,Layout,Wire,Worker}.roc`:

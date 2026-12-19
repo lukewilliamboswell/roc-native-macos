@@ -25,7 +25,7 @@ import src/SpecRun
 ##
 ## It builds the platform's native inputs (`scripts/build.roc -- --platform`)
 ## unless `--prebuilt`, stages the tracked `platform/*.roc` modules, the
-## Swift hosts `targets/arm64mac/libhost.a` and `targets/x64mac/libhost.a`
+## native hosts `targets/arm64mac/libhost.a` and `targets/x64mac/libhost.a`
 ## (Apple silicon and Intel), the generated linker stubs
 ## `targets/macos-sysroot/` and the licence notices under `build/`, and runs
 ## `roc bundle` there. The output directory then holds exactly one

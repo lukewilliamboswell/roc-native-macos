@@ -21,10 +21,9 @@ HTML, no web view) and updates only what changed.
 Install [Roc 0.1.0](https://github.com/roc-lang/roc/releases/tag/0.1.0)
 as `roc` on your PATH on macOS, Linux or Windows. We also
 [check compatibility with the latest nightly each day](https://github.com/lukewilliamboswell/roc-native-macos/issues/14).
-The platform carries the
-prebuilt Swift host and its linker inputs, so no Xcode, Swift or Apple SDK is
-involved. The app is universal: it runs on Apple silicon and Intel Macs with
-macOS 15 or later.
+The platform carries the prebuilt native host and its linker inputs.
+You can build your app without Xcode, Swift, Zig or the Apple SDK.
+The universal app runs on Apple silicon and Intel Macs with macOS 15 or later.
 
 Download `macos.roc`, the tool for creating, building, running and testing an
 app, and create one:
@@ -87,7 +86,7 @@ or [download the PDF](https://lukewilliamboswell.github.io/roc-native-macos/roc-
 Each example is a complete app. To try one, download the examples archive
 from the [latest release](https://github.com/lukewilliamboswell/roc-native-macos/releases/latest)
 and run it with `macos.roc`, as [Try an example](https://lukewilliamboswell.github.io/roc-native-macos/get-started.html#try-an-example)
-describes. It needs only Roc: no checkout, Xcode or Swift. Building the
+describes. The archive needs only Roc. Building the
 examples from a checkout builds the platform from source, which is for
 contributors.
 

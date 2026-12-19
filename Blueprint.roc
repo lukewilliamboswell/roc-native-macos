@@ -17,8 +17,8 @@
 # the gate (roc). A daily report tests published releases with a nightly.
 # To reproduce that report locally, provide roc-nightly on PATH.
 #
-# The host is Swift and links AppKit, so the environment is macOS, and
-# Xcode's `swiftc` comes from the machine. It is Apple silicon only, since
+# The host links AppKit and includes a Zig worker runtime. Both Xcode's
+# `swiftc` and `zig` come from the machine. It is Apple silicon only, since
 # roc-policy and roc-docs have no x86_64-darwin build; Apple silicon
 # cross-compiles the Intel host, and CI's Intel jobs run the scripts with
 # `roc-stable` directly (.github/actions/setup-roc-tooling).
@@ -68,7 +68,7 @@ config = [
 				"https://github.com/lukewilliamboswell/roc-star/releases/download/0.10.0/HvZo5etN2kJru2755g1baLos2sRtLGWk4YAsX8k6Lokp.tar.zst",
 				"https://github.com/lukewilliamboswell/rocsat/releases/download/0.0.2/3vAUWAXKSUvBxELd63BG4FjmGjgrJoHscu2GVFQTHhu.tar.zst",
 			]),
-			# `swiftc` compiles the host and `libtool` archives it
+			# `swiftc` and `zig` compile the host and `libtool` archives it
 			# (scripts/build.roc), `nm` lists its references for the stub audit,
 			# `xcodebuild` names the Xcode in the host's fingerprint and a
 			# release's notes, `curl` downloads the locked linker inputs,
@@ -77,7 +77,7 @@ config = [
 			# fingerprints and release files need, `git` lists the tracked files
 			# the checks read, `zip` and `unzip` write and read the app
 			# archives, `node` runs Quint and `bash` runs the bench harnesses.
-			Expect(["bash", "env", "uname", "xcrun", "swiftc", "libtool", "nm", "xcodebuild", "curl", "python3", "node", "lockf", "shasum", "git", "zip", "unzip"]),
+			Expect(["bash", "env", "uname", "xcrun", "swiftc", "zig", "libtool", "nm", "xcodebuild", "curl", "python3", "node", "lockf", "shasum", "git", "zip", "unzip"]),
 		],
 	),
 	# The manual (docs/index.adoc) as a website, static Markdown and a PDF,

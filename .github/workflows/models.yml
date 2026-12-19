@@ -18,6 +18,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-xcode
+      - uses: ./.github/actions/setup-zig
       - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@c554614bc0fe370558c10845ba94e9ef355fe11e
         with:
           cache: 'true'
