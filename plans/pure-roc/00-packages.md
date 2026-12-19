@@ -25,7 +25,7 @@ No Roc API. The change is in two headers.
 # platform/main.roc
 packages {
 	engine: "https://github.com/lukewilliamboswell/roc-signals/releases/download/0.10.0/engine-….tar.zst",
-	time: "https://github.com/lukewilliamboswell/roc-time/releases/download/0.6.0/roc-time-EPUCLzWt4R5qArvySKHuGM1HM5Hc5q1X7pQwoQzx93jd.tar.zst",
+	time: "https://github.com/lukewilliamboswell/roc-time/releases/download/0.6.1/roc-time-BXJSgpnY5WHHL3ww6LnqE4M8K3uYU8p9G5bvvn2pdQAb.tar.zst",
 }
 ```
 
@@ -33,7 +33,7 @@ packages {
 # an app that uses a date picker
 app [main] {
 	pf: platform "…",
-	time: "https://github.com/lukewilliamboswell/roc-time/releases/download/0.6.0/roc-time-EPUCLzWt4R5qArvySKHuGM1HM5Hc5q1X7pQwoQzx93jd.tar.zst",
+	time: "https://github.com/lukewilliamboswell/roc-time/releases/download/0.6.1/roc-time-BXJSgpnY5WHHL3ww6LnqE4M8K3uYU8p9G5bvvn2pdQAb.tar.zst",
 }
 
 import pf.Ui
@@ -96,4 +96,4 @@ roc-star, under "Check pure Roc with roc-star correctness and performance suites
 
 - roc-lang/roc: `src/compile/package_identity.zig`, `src/compile/package_resolution.zig`, `src/base/module_identity.zig`, `src/compile/module_discovery.zig:98-112` (only a package's own modules are exposed).
 - `docs/contributing.adoc`, "The engine package".
-- roc-time 0.6.0, roc-parser 8.0.0, roc-graph-layout 0.4.0: their repositories' `package/main.roc` and release notes.
+- roc-time 0.6.1, roc-parser 8.0.0, roc-graph-layout 0.4.0: their repositories' `package/main.roc` and release notes.
