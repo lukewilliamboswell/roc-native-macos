@@ -91,8 +91,8 @@ class Surface: NSView {
     var radius: Double = 8 { didSet { needsDisplay = true } }
     private(set) var child: NSView?
     private var pins: [NSLayoutConstraint] = []
-    /// Top, leading, bottom, trailing (Doubles: a stored NSEdgeInsets would
-    /// make Swift emit field metadata naming CGFloat, an overlay symbol).
+    /// Top, leading, bottom, trailing. No admissible evidence identifies
+    /// the macOS 15 library exporting the CGFloat descriptor that NSEdgeInsets needs.
     var insets: [Double] = [12, 12, 12, 12] {
         didSet { place() }
     }

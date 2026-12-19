@@ -34,9 +34,9 @@ final class ListBox: Box, NSTableViewDataSource, NSTableViewDelegate {
     private(set) var rows: [Node] = []
     private var cells: [ObjectIdentifier: (row: Node, cell: NSTableCellView)] = [:]
 
-    /// Keep only the cells of rows `owner` still holds. A loop, not
-    /// `cells.filter`: Swift 6.3 specializes Dictionary's rethrowing
-    /// `filter` with typed-throws runtime calls.
+    /// Keep only the cells of rows `owner` still holds. Swift 6.3 emits
+    /// typed-throws runtime calls for `cells.filter`. Pinned Swift 6.2.4
+    /// emits no extra imports. Recheck at the next pin.
     private func keepCells(of owner: Node) {
         var gone: [ObjectIdentifier] = []
         for (key, entry) in cells where entry.row.parent !== owner { gone.append(key) }

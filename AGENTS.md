@@ -62,6 +62,7 @@ in `docs/contributing.adoc` ("The check gate").
 
 ## Where things go
 
+- The host layout and standing rules are in [Host structure](docs/architecture.adoc#host-structure).
 - The native vocabulary in `platform/Ui.roc`; the platform root in
   `platform/main.roc`.
 - An app's tests under its `tests/`: specs in `tests/specs/<name>.scm`

@@ -519,8 +519,8 @@ final class Host: NSObject, NSTextFieldDelegate {
             if !documentKeys.isEmpty { documentKeys.removeAll { $0 === d } }
             if !hovered.isEmpty { hovered.removeAll { $0 === d } }
         }
-        // A loop, not `refs.filter`: Swift 6.3 specializes Dictionary's
-        // rethrowing `filter` with typed-throws runtime calls.
+        // Swift 6.3 emits typed-throws runtime calls for `refs.filter`.
+        // Pinned Swift 6.2.4 emits no extra imports. Recheck at the next pin.
         var gone: [UInt32] = []
         for (key, value) in refs {
             var inside = false

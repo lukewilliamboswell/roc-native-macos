@@ -1466,9 +1466,9 @@ extension Host {
         return .next
     }
 
-    /// A surface's or an overlay's own attribute, applied; false for any
-    /// other. Not inlined into `applyAttr`, whose size would leave the
-    /// string helpers this uses out of line (symbols the catalog does not own).
+    /// Apply a surface or overlay attribute. Return false for other attributes.
+    /// Inlining can leave string helpers out of line. Measure their imports
+    /// when the element split shrinks `applyAttr`.
     @inline(never)
     func applyDrawingAttr(_ n: Node, _ name: String, _ value: String?) -> Bool {
         if let surface = n.view as? DrawingSurface, DrawingSurface.attributes.contains(name) {

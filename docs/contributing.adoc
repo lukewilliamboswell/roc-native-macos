@@ -678,6 +678,51 @@ so that the nightly builds each archived example against the published
 bundle. It also creates, builds and tests an app with the released
 `macos.roc`. See <<reporting,Reporting>> for reproducing a failure.
 
+[#change-the-host]
+== Change the host
+
+Find the owner of the code in xref:architecture.adoc#host-directories[The
+directories] and follow the xref:architecture.adoc#host-standing-rules[standing
+rules]. Keep a move in its own commit. To review it, run the reproducible
+host build on the parent commit and on the move, with the pinned toolchain
+in each checkout. Save the object hashes outside the checkouts so both
+lists are available for comparison.
+
+[source,sh]
+----
+# From the checkout of the parent commit
+blueprint run build -- host --reproduce
+shasum -a 256 build/host-arm64mac/*.o build/host-x64mac/*.o > /tmp/host-parent.sha256
+
+# From the checkout of the move commit
+blueprint run build -- host --reproduce
+shasum -a 256 build/host-arm64mac/*.o build/host-x64mac/*.o > /tmp/host-move.sha256
+
+diff -u /tmp/host-parent.sha256 /tmp/host-move.sha256
+----
+
+Every hash should match on each target except `Drawing.o`, whose
+source-path length can change. Check the differing bytes and undefined
+symbol set for any changed object and report the comparison in the pull
+request. Keep the specs and dumps intact.
+
+[#where-things-go]
+== Where things go
+
+The xref:architecture.adoc#host-directories[host directory layout] gives
+the responsibilities of each directory after the source move.
+
+* `host/` keeps the generated glue, linker catalog and provenance.
+* `host/abi/` holds the Roc ABI and runtime.
+* `host/app/` holds app startup, the page engine and command handling.
+* `host/window/` holds AppKit views, frame layout and input handling.
+* `host/elements/` holds element implementations.
+* `host/effects/` holds effect dispatch and services.
+* `host/workers/` holds worker instances, their pool and hosted effects.
+* `host/drawing/` holds rendering, shaders and surface sources.
+* `host/audio/` holds audio output, analysis and timing.
+* `host/driver/` holds specs, simulation, scripts, dumps and bench instrumentation.
+
 [#styling]
 == Styling
 
@@ -695,8 +740,8 @@ AppKit mapping in xref:architecture.adoc#looks[Looks]. Adding a look:
   (a template row applies them in dictionary order);
 . any new AppKit symbol in `host/interfaces.json`, by documented ownership;
   watch for Swift type metadata (a stored `NSEdgeInsets` or `[CGFloat]`
-  names CGFloat's descriptor in `libswiftCoreGraphics`, which the stubs do
-  not link);
+  needs the `CoreGraphics.CGFloat` type descriptor, whose exporting
+  library on macOS 15 still needs admissible evidence).
 . a row in `docs/ui.adoc` and `docs/architecture.adoc`.
 
 Check both appearances with `ROC_APPEARANCE=dark` and a screenshot

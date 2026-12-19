@@ -48,8 +48,8 @@ final class Stack: NSStackView {
     private(set) var framedWidth = 0.0
     private(set) var framedHeight = 0.0
     /// The content priorities the stack had before it was framed.
-    /// (Raw values: a stored priority would make Swift bridge and hash
-    /// Floats, symbols the catalog does not own.)
+    /// Store the raw Float values here. Storing a priority directly needs
+    /// Float hashing and NSNumber bridging, which have admissible declarations.
     private var savedHugWidth: Float = 250, savedHugHeight: Float = 250
     private var savedResistWidth: Float = 750, savedResistHeight: Float = 750
 

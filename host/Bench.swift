@@ -30,9 +30,9 @@ final class Bench: NSObject {
         }
     }
 
-    /// One operation's phases, in seconds. (A class: a struct of Doubles in
-    /// an array would make Swift reference Double's metadata, which the
-    /// catalog does not own.)
+    /// One operation's phases, in seconds. A struct needs Swift.Double
+    /// type metadata, with evidence like the other scalar types in the
+    /// catalog. Add it and switch to a struct when introducing the probe.
     final class Sample: NSObject { var engine = 0.0, apply = 0.0, layout = 0.0, display = 0.0, turns = 0, at = 0.0 }
 
     /// What the HUD summarises over its last second: when each sample

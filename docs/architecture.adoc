@@ -67,6 +67,192 @@ element one AppKit view (`ui-hover` lends its place to its child's). It routes A
 files-kind `change` and `drop`. Any other command or effect is a clear fatal
 error, not a silent skip.
 
+[#host-structure]
+== Host structure
+
+[#host-directories]
+=== The directories
+
+The layout below takes effect with "Move the host's Swift files into
+directories by concern". Each later refactor updates the entry for the
+code it moves.
+
+[cols="1,3",options="header"]
+|===
+| Directory | Responsibility
+| `host/` | Generated Swift and C glue, the linker catalog and its provenance.
+| `host/abi/` | Roc entry points, the engine bridge and runtime symbols.
+| `host/app/` | App startup, the page engine and its command stream, nodes and templates.
+| `host/window/` | AppKit views, frame layout, hover and key handling.
+| `host/elements/` | Native element implementations, starting with lists and assets.
+| `host/effects/` | Effect dispatch, HTTP, files and ports.
+| `host/workers/` | Worker instances, their pool and hosted effects.
+| `host/drawing/` | Drawing surfaces, Metal rendering, shaders and surface sources.
+| `host/audio/` | Audio output, analysis, surface sources and audio/video timing.
+| `host/driver/` | Specs, simulated effects, scripts, dumps and bench instrumentation.
+|===
+
+[#host-standing-rules]
+=== Standing rules
+
+Rules 1, 3, 4 and 6 apply from "Move the host's Swift files into directories
+by concern". Rule 2 applies now. An "Applies from" note names the
+change that establishes a rule and is removed when that change lands.
+
+. Keep each source move in its own commit. Change only the paths. Keep
+  basenames, file contents, file boundaries and specs intact. Compare
+  SHA-256 hashes for every object under `build/host-<target>` to check that
+  the move preserved the compiled code. A file passing a closure to an
+  Objective-C method that takes a non-escaping block can carry its source
+  path length in the object. Today only `Drawing.o` has that exception.
+. Preserve specs and dumps in a refactor so reviewers can check that
+  behaviour stayed the same. Resolve any newly audited symbol in the
+  pull request that first needs it. If the construct is clearest and the
+  symbol has admissible evidence, add the symbol and evidence to
+  `host/interfaces.json` in a reviewed edit. If evidence is missing,
+  choose another construct and name the symbol and the missing evidence
+  in a comment. Catalog size alone does not determine the construct.
+. Give every host source a distinct basename across directories.
+  `swiftc` uses the file's name for its object and private declarations.
+. Keep `RocGlue.swift`, `roc_swift_abi.h`, `interfaces.json` and
+  `PROVENANCE.md` at `host/`. The glue generator writes the first two
+  there, and the linker-input fingerprint names the catalog and its
+  provenance by path.
+. Limit `host/core/` to Foundation, Synchronization and generated glue.
+  Pass time, environment and screen information as values so the core
+  can compile and run without AppKit.
+  Applies from "Collect the AppKit-free logic in host/core and compile it alone".
+. Place every symbol Roc calls and every host export to Roc in
+  `host/abi/` or the generated glue. Keep C signatures there so the
+  whole ABI can be reviewed in one place.
+. Read the environment once into `Settings`. Keep all calls to
+  `getenv` and `ProcessInfo.processInfo.environment` in one file so
+  startup establishes one configuration for the host.
+  Applies from "Read the host's `ROC_*` variables once, into one Settings value".
+. Give each `ui-NAME` a single file that owns everything the host knows
+  about that element. Keep checks for the name and the view's class in
+  that file so an element change has one place to go.
+  Applies from "Give each element kind one file for its view, attributes and events".
+. Give each service one handler. Run a request that waits as one task,
+  cancel it through the shared request table and send every answer through
+  one function. That gives start, cancellation and answer delivery a
+  common point of control.
+  Applies from "Move each service's state into its handler, and make a request one task".
+. Put state machines whose transitions can interleave in a type that a
+  test can construct without a window or engine. Use a `host/core/` type
+  that decides without starting work, or inject transport, clock and
+  `answer` into a service. Give the type one Quint model with actions
+  named for its transitions, and one test under `host/tests/` that drives
+  the type through those names and asserts the model's invariants. This
+  makes the interleavings repeatable. Replay every model. Also validate
+  it from captures when a participant runs off the main thread.
+  Applies from "Validate logs of real host runs against the Quint models".
+. Use Swift concurrency in Swift 6 language mode for the page side.
+  Worker instances run on Zig runtime coroutines under rule 13.
+  Applies from "Adopt Swift 6 mode and the main actor as the page's threading model".
+.. Isolate the page engine, views and services to `@MainActor` so their
+   mutable state has a single owner.
+.. Keep the path from `Host.send` through `apply` to `answer` synchronous
+   so a turn cannot suspend. Queue events that arrive while a batch is
+   applied. AppKit can call back synchronously, and menus and modal
+   dialogs can run the run loop during a turn.
+.. Start work that waits as a task only through `Host.post` or
+   `Host.request`. Call synchronous entry points from the task, keep
+   engine state out of the task across an `await`, and check cancellation
+   after each `await` before answering so a cancelled request cannot
+   resume a turn.
+.. Send only `Sendable` values across threads. Keep `RocList` and Roc
+   boxes with their own instance. Document the lock or single owning
+   thread at every `@unchecked Sendable` and `nonisolated(unsafe)`.
+.. Do not use Swift concurrency for worker jobs, guarded calls or
+   anything Roc calls inside them, the audio render callback, the frame
+   callback, or AppKit calls that need an immediate answer. See
+   <<host-synchronous-callbacks,Where Swift concurrency is not used>>.
+. Never check in shipping code whether a spec is driving it or whether
+  it is being measured. Read named settings and attach bench timing, traces
+  and the observatory through the probe. Specs and measurement can then
+  drive or observe the same code path as an app.
+  Applies from "Report turns, layout and effects to observers through one probe".
+. Treat a worker instance as able to leave its current thread whenever
+  it enters Roc. The runtime may park it in a waiting hosted call or
+  move it at the end of a slice.
+  Applies from "Let a worker job wait without holding a pool slot".
+.. Write hosted functions that wait in Zig under `host/zig/`. Keep all
+   calls to runtime functions that park out of Swift so parking never
+   suspends a Swift frame above Roc.
+.. Ask the runtime for the current instance with `zl_current()` on
+   each lookup. Store the answer nowhere. Thread keys, thread dictionaries
+   and cached `Thread.current` or `pthread_self` identify a thread that
+   can change on resume.
+.. Keep the Swift below Roc in the instance loop and its guarded call,
+   in files of their own. Before entering Roc, exit every autorelease
+   pool, release every lock, close all exclusive access and discard
+   addresses of C thread-local values such as `errno`. An `inout`
+   argument or a mutating call on a stored property of a class or global
+   can hold exclusive access when its body enters Roc. Thread-local
+   storage that was current at entry can belong to the previous thread
+   after a resume, and releasing a thread-owned lock or ending Swift
+   exclusive access on another thread can abort.
+
+Stage B of the roadmap's `spike-report.md` exercised failures for each
+part of rule 13. Some were silent and others appeared only after a
+resume on a different thread. The build checks and tests below cover
+specific paths, and review covers what they cannot observe.
+
+[cols="2,3,3,3",options="header"]
+|===
+| Risk | Build check | Test | Review
+| Swift calls a parking function
+| Run `nm -u` on every Swift object and reject imports of the runtime's parking functions.
+| |
+| Swift discovers an instance through the thread
+| Instance objects must not import `_pthread_getspecific`, `_pthread_self` or `_OBJC_CLASS_$_NSThread`.
+| Have 2,000 coroutines yield and compare `zl_current()` with their own context after each resume.
+| Look for a value read from the thread in another file and passed in.
+| An autorelease pool stays open across Roc
+| Instance objects must not import `__objc_autoreleasePoolPush`.
+|
+| Look for a pool opened by a caller before entering the instance files.
+| A lock stays held across Roc
+| Instance objects must not import `_os_unfair_lock_lock`, which `Mutex` also uses.
+| Resume pool jobs on other threads. Unlocking an unfair lock on a different thread terminates the process.
+| Look for `NSLock`, `NSCondition` and `@synchronized`, whose Objective-C dispatch leaves no matching lock import.
+| Exclusive access stays open across Roc
+| `swift_beginAccess` appears in correct code too.
+| Resume pool jobs on other threads. Ending access on a different thread aborts.
+| Follow paths the tests do not reach.
+| A C thread-local address survives the call into Roc
+| |
+| Follow every path into Roc for retained addresses.
+|===
+
+The import checks come from measurements with the host flags and pinned
+Xcode 26.3. A class property mutation around a call imports
+`swift_beginAccess` and none of the other listed symbols. Object inspection
+sees constructs inlined from another file and misses a construct inside a
+function that the instance files only call. "Build the Zig worker runtime
+on zio into libhost.a" adds the build checks. Their instance file list stays
+empty until "Let a worker job wait without holding a pool slot" fills it.
+
+[#host-synchronous-callbacks]
+=== Where Swift concurrency is not used
+
+* A waiting worker job must suspend the compiled Roc frames along with
+  the hosted call. Swift tasks suspend their own async frames, so a
+  worker that can park uses a stackful coroutine when rule 13 lands.
+  See <<workers,Workers>>.
+* Guarded calls restore the machine stack with `longjmp` on a Roc crash.
+  The jump cannot unwind a Swift task's heap frames. The C runtime and
+  hosted functions along this path stay synchronous.
+* The audio render callback and analysis tap must avoid allocation, ARC,
+  spinning and waiting. Task creation allocates, and an `AsyncStream`
+  yield can lock and allocate.
+* The frame callback finishes drawing in the display-link call. An
+  `await` could run an engine turn after the frame starts and before it
+  draws.
+* AppKit requires answers before returning from callbacks such as
+  `viewFor:row:`, the key monitor and `windowShouldClose`.
+
 == The vocabulary on the wire
 
 [cols="2,2,3",options="header"]
