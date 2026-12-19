@@ -11,12 +11,14 @@ import AppKit
 /// gives it, within the room the spec's `(screen-size W H)` sets; otherwise
 /// it is constrained as any window is, and the host keeps it within its
 /// screen (`Host.windowRoom`).
+@MainActor
 final class HostWindow: NSWindow {
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
         Settings.current.screen == .virtual ? frameRect : super.constrainFrameRect(frameRect, to: screen)
     }
 }
 
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let spec: SpecSteps?
     var host: Host?
@@ -52,7 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             host.run(spec: spec)
         } else {
             window.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
+            NSApp.activate()
             // Sized again for the screen it is shown on.
             host.refit()
         }
@@ -85,6 +87,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         host = fresh
         if let spec = old.specSteps { fresh.drive(spec) }
         fresh.start()
+        fresh.bench?.startHUD(fresh)
         fresh.trace("RELOAD")
         return fresh
     }
@@ -101,7 +104,7 @@ extension Host {
     /// then release the engine (`roc_engine_drop`) once. No turn runs after it.
     func stop() {
         guard !halted, !engine.dropped else { return }
-        teardownEffects()
+        teardown()
         engine.drop()
         trace("DROP")
     }
@@ -113,11 +116,16 @@ extension Host {
     /// per reload is the safe trade in development.
     func retire() {
         guard !engine.dropped else { return }
+        teardown()
+        engine.abandon()
+    }
+
+    private func teardown() {
         teardownEffects()
+        bench?.teardown(self)
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
-        engine.abandon()
-        // Nodes hold their parents strongly: let go, so the old tree is freed.
+        // Nodes hold their parents strongly. Break the cycles before release.
         root.walk { $0.parent = nil }
     }
 }

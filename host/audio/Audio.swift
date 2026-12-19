@@ -21,6 +21,7 @@ enum AudioState: String {
     case idle = "Idle", loading = "Loading", stopped = "Stopped", playing = "Playing", paused = "Paused", ended = "Ended"
 }
 
+@MainActor
 final class AudioService: PortService {
     weak var host: Host?
 
@@ -268,9 +269,8 @@ final class AudioService: PortService {
     /// same settings): its node times start at zero again, and nothing the
     /// old graph scheduled or rendered can reach the new one.
     private func prepare(_ format: AVAudioFormat) throws {
-        if let old = self.engine, connected != format {
-            removeTap()
-            old.stop()
+        if self.engine != nil, connected != format {
+            stopGraph()
             self.engine = nil
             player = AVAudioPlayerNode()
             eq = AudioService.makeEq()
@@ -349,8 +349,7 @@ final class AudioService: PortService {
     private func close() {
         newGeneration()
         player.stop()
-        removeTap()
-        engine?.stop()
+        stopGraph()
         file = nil
         entry = nil
         cursor = 0
@@ -399,7 +398,7 @@ final class AudioService: PortService {
         let frames = f.length - start
         guard frames > 0 else { return }
         let gen = generation
-        player.scheduleSegment(f, startingFrame: start, frameCount: AVAudioFrameCount(frames), at: nil, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+        player.scheduleSegment(f, startingFrame: start, frameCount: AVAudioFrameCount(frames), at: nil, completionCallbackType: .dataPlayedBack) { @Sendable [weak self] _ in
             // On an AVAudioEngine thread: hop to the main thread, where the
             // generation decides whether this completion still counts.
             DispatchQueue.main.async { self?.finish(gen) }
@@ -527,23 +526,25 @@ final class AudioService: PortService {
     private var consumed: Bool { !analysisSubs.isEmpty || (!manual && Bench.now() - nativeLease < 1) }
 
     func updateAnalysis() {
-        if consumed, let engine {
-            if !analysis.isRunning { analysis.start() }
-            if !tapped {
-                _ = engine
-                let channels = Int(eq.outputFormat(forBus: 0).channelCount)
-                guard analysis.attach(to: eq.audioUnit, channels: channels) else { fatal("audio: the EQ's audio unit refused the measuring tap's render notification") }
-                tapped = true
-                anchor()
-            }
-        } else {
-            removeTap()
+        guard consumed, engine != nil else {
+            tapped = false
             analysis.stop()
+            return
+        }
+        if !tapped {
+            let channels = Int(eq.outputFormat(forBus: 0).channelCount)
+            guard analysis.attach(to: eq.audioUnit, channels: channels) else { fatal("audio: the EQ's audio unit refused the measuring tap's render notification") }
+            tapped = true
+            anchor()
+            analysis.start()
         }
     }
 
-    private func removeTap() {
-        if tapped { analysis.detach(from: eq.audioUnit); tapped = false }
+    /// Unregister only after the engine has finished rendering. A callback
+    /// selected by a live graph might not yet have touched its raw context.
+    private func stopGraph() {
+        tapped = false
+        analysis.stopGraph { engine?.stop() }
     }
 
     /// A native consumer sampled the measurements.
@@ -554,8 +555,10 @@ final class AudioService: PortService {
         if !was { updateAnalysis() }
         if leaseTimer == nil, !manual {
             leaseTimer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
-                guard let self else { return }
-                if !self.consumed { self.leaseTimer?.invalidate(); self.leaseTimer = nil; self.updateAnalysis() }
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    if !self.consumed { self.leaseTimer?.invalidate(); self.leaseTimer = nil; self.updateAnalysis() }
+                }
             }
             RunLoop.main.add(leaseTimer!, forMode: .common)
         }
@@ -669,11 +672,15 @@ final class AudioService: PortService {
         analysisTimer?.invalidate(); analysisTimer = nil
         if manual || state != .playing { return }
         if let every = statusSubs.values.min() {
-            statusTimer = Timer(timeInterval: Double(every) / 1000, repeats: true) { [weak self] _ in self?.tick() }
+            statusTimer = Timer(timeInterval: Double(every) / 1000, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.tick() }
+            }
             RunLoop.main.add(statusTimer!, forMode: .common)
         }
         if let every = analysisSubs.values.min() {
-            analysisTimer = Timer(timeInterval: Double(every) / 1000, repeats: true) { [weak self] _ in self?.publishSnapshot() }
+            analysisTimer = Timer(timeInterval: Double(every) / 1000, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.publishSnapshot() }
+            }
             RunLoop.main.add(analysisTimer!, forMode: .common)
         }
     }
@@ -762,9 +769,7 @@ final class AudioService: PortService {
         analysisTimer?.invalidate(); analysisTimer = nil
         leaseTimer?.invalidate(); leaseTimer = nil
         player.stop()
-        removeTap()
-        analysis.stop()
-        engine?.stop()
+        stopGraph()
         engine = nil
         file = nil
         entry = nil
@@ -837,14 +842,14 @@ final class AudioService: PortService {
 
     // MARK: Errors
 
-    static func describe(_ error: Error) -> String { error.localizedDescription }
+    nonisolated static func describe(_ error: Error) -> String { error.localizedDescription }
 
     /// Why a file did not open, as `Audio.Error`'s tag and text: Core
     /// Audio's status code, found in the error's description (the longest
     /// run of digits), named by its four-character code. `typ?` and `fmt?`
     /// are formats the decoder does not play; anything else is a file that is
     /// not the audio it claims to be.
-    static func openFailure(_ error: Error) -> (tag: String, why: String) {
+    nonisolated static func openFailure(_ error: Error) -> (tag: String, why: String) {
         var best: [UInt8] = [], run: [UInt8] = []
         for c in Array(describe(error).utf8) + [0x20] {
             if (c >= 0x30 && c <= 0x39) || (c == 0x2d && run.isEmpty) { run.append(c) } else {

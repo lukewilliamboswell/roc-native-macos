@@ -191,7 +191,7 @@ worker_archive = |choice, bytes| {
 	}
 	files = bytes.append(0).map_with_index(|byte, index| { path: "host/zig/src/${index.to_str()}.zig", sha256: byte.to_str() })
 	target_info = Build.host_targets.first() ?? crash "No host target"
-	fingerprint = |version, inputs| Build.host_fingerprint_text({ target: target_info, zig: version, swiftc: "swift", xcode: "xcode", files: inputs })
+	fingerprint = |version, inputs| Build.host_fingerprint_text({ target: target_info, allow_warnings: Bool.False, zig: version, swiftc: "swift", xcode: "xcode", files: inputs })
 	index = choice % files.len()
 	original = fingerprint("0.17.1", files)
 	revised = files.map_with_index(|file, i| if (i == index) { ..file, sha256: "changed" } else file)
@@ -228,7 +228,7 @@ core_imports = Fuzz.target_with({
 			Ok(name) => Err("${path} imports ${Str.inspect(name)}, but the host core allows only Foundation and Synchronization.")
 			Err(_) => Ok({})
 		}
-		if Build.core_import_check_mode(path, source, bare_regex) == expected {
+		if Build.core_import_check(path, source) == expected {
 			Fuzz.keep
 		} else {
 			crash "The Swift import check disagrees with the generated declarations"

@@ -20,6 +20,7 @@
 
 import AppKit
 
+@MainActor
 final class AVTiming {
     static let shared = AVTiming()
 

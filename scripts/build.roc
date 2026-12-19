@@ -159,7 +159,7 @@ host_fingerprint! = |target, sources, zig| {
 	for path in Build.host_inputs(sources, HostSources.zig!()?) {
 		$files = $files.append({ path, sha256: sha256!(path)? })
 	}
-	text = Build.host_fingerprint_text({ target, zig, swiftc: capture!("swiftc", ["--version"])?, xcode: capture!("xcodebuild", ["-version"])?, files: $files })
+	text = Build.host_fingerprint_text({ target, zig, allow_warnings: allow_warnings!(), swiftc: capture!("swiftc", ["--version"])?, xcode: capture!("xcodebuild", ["-version"])?, files: $files })
 	path = "build/host-fingerprint-${target.roc}.txt"
 	write!(path, text)?
 	sha256!(path)
@@ -191,6 +191,10 @@ require_toolchain! = || {
 	Ok({})
 }
 
+## Only the explicit toolchain override allows compiler warnings.
+allow_warnings! : () => Bool
+allow_warnings! = || env!("ROC_HOST_TOOLCHAIN", "") == "any"
+
 ## Verify the core's imports and typecheck it without the AppKit host.
 check_core! : () => Try({}, Str)
 check_core! = || {
@@ -198,7 +202,7 @@ check_core! = || {
 	for path in sources {
 		Build.core_import_check(path, read!(path)?)?
 	}
-	args = ["-typecheck"].concat(Build.core_swift_args(sources))
+	args = ["-typecheck"].concat(Build.swift_language_args(allow_warnings!())).concat(Build.core_swift_args(sources))
 	step!(Cmd.new("swiftc").args(args.map(OsStr.from_str)), "swiftc -typecheck (the AppKit-free host core)")
 }
 
@@ -251,7 +255,7 @@ compile! = |target, sources, dir, library| {
 	for path in sources {
 		Build.defined_for_zig(path, read!(path)?)?
 	}
-	step!(Cmd.new("swiftc").args(Build.swiftc_args(target, sources).map(OsStr.from_str)).cwd(Path.utf8(dir)), "swiftc -target ${target.swift} (the host, into ${dir})")?
+	step!(Cmd.new("swiftc").args(Build.swiftc_args(target, sources, allow_warnings!()).map(OsStr.from_str)).cwd(Path.utf8(dir)), "swiftc -target ${target.swift} (the host, into ${dir})")?
 	objects = list!(dir)?.keep_if(|name| name.ends_with(".o"))
 	Build.archive_members(objects, sources.len(), dir)?
 	swift_imports = capture!("nm", ["-A", "-u", "-j"].concat(objects.map(|file| "${dir}/${file}")))?

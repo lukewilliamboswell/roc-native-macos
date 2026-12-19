@@ -8,6 +8,7 @@ import AppKit
 /// keeps it in memory instead, so a spec never sees what an
 /// earlier run saved; `ROC_STORAGE_SUITE=<name>` gives a spec run a
 /// named `UserDefaults` suite, to check persistence across runs.
+@MainActor
 enum LocalStorage {
     private static let defaults: UserDefaults? = {
         let settings = Settings.current
@@ -38,6 +39,7 @@ enum LocalStorage {
 
 /// Session storage lasts for the process: STORAGE ops 3 and 4 write here,
 /// FX 17 and boot section 11 read it back.
+@MainActor
 enum SessionStorage {
     static var values: [String: String] = [:]
 }
@@ -59,6 +61,7 @@ extension Host {
 // MARK: - Boot sections (roc_engine_init)
 
 /// The boot bytes: sections 1–4, 6–11, 13 and 14 in ascending tag order.
+@MainActor
 func bootBytes(_ d: Declarations, now: Date = Date()) -> [UInt8] {
     var out: [UInt8] = []
     func section(_ tag: UInt8, _ body: [UInt8]) {
@@ -101,6 +104,7 @@ func bootBytes(_ d: Declarations, now: Date = Date()) -> [UInt8] {
 
 /// Section 13: an HTML `div` (namespace 0, no prefix), unless a profile-1
 /// declaration names its own root, which the actual root must match.
+@MainActor
 private func mountRoot(_ startup: [UInt8]) -> [UInt8] {
     if startup.first == 1 {
         var r = Reader(startup)
@@ -117,6 +121,7 @@ private func mountRoot(_ startup: [UInt8]) -> [UInt8] {
 }
 
 /// The few media queries the system answers directly; any other is false.
+@MainActor
 private func mediaMatches(_ query: String) -> Bool {
     let q = query.lowercased().filter { $0 != " " }
     // The system-wide setting (what a browser reports), not this window's.

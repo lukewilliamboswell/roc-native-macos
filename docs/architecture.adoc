@@ -155,22 +155,24 @@ removed when that change lands.
   it from captures when a participant runs off the main thread.
   Applies from "Validate logs of real host runs against the Quint models".
 . Use Swift concurrency in Swift 6 language mode for the page side.
-  Worker instances run on Zig runtime coroutines under rule 13.
-  Applies from "Adopt Swift 6 mode and the main actor as the page's threading model".
+  Worker instances stay outside the page's actor under rule 13.
 .. Isolate the page engine, views and services to `@MainActor` so their
    mutable state has a single owner.
 .. Keep the path from `Host.send` through `apply` to `answer` synchronous
    so a turn cannot suspend. Queue events that arrive while a batch is
    applied. AppKit can call back synchronously, and menus and modal
    dialogs can run the run loop during a turn.
-.. Start work that waits as a task only through `Host.post` or
-   `Host.request`. Call synchronous entry points from the task, keep
-   engine state out of the task across an `await`, and check cancellation
-   after each `await` before answering so a cancelled request cannot
-   resume a turn.
+.. Keep waits outside turns. When a task is used, call synchronous
+   entry points from it, keep engine state out of the task across an
+   `await`, and check cancellation before answering.
 .. Send only `Sendable` values across threads. Keep `RocList` and Roc
    boxes with their own instance. Document the lock or single owning
    thread at every `@unchecked Sendable` and `nonisolated(unsafe)`.
+.. Use `Synchronization.Mutex` or `Atomic` for shared synchronous state
+   outside real-time and signal callbacks. Release any lock before entering
+   Roc on a worker.
+.. Tear down actor-owned resources explicitly on the main actor before
+   dropping the last reference.
 .. Do not use Swift concurrency for worker jobs, guarded calls or
    anything Roc calls inside them, the audio render callback, the frame
    callback, or AppKit calls that need an immediate answer. See
@@ -244,21 +246,21 @@ empty until "Let a worker job wait without holding a pool slot" fills it.
 [#host-synchronous-callbacks]
 === Where Swift concurrency is not used
 
-* A waiting worker job must suspend the compiled Roc frames along with
-  the hosted call. Swift tasks suspend their own async frames, so a
-  worker that can park uses a stackful coroutine when rule 13 lands.
-  See xref:architecture-services.adoc#workers[Workers].
+* Worker jobs enter compiled Roc synchronously. See
+  xref:architecture-services.adoc#worker-stack[Why a job stays synchronous].
 * Guarded calls restore the machine stack with `longjmp` on a Roc crash.
-  The jump cannot unwind a Swift task's heap frames. The C runtime and
-  hosted functions along this path stay synchronous.
-* The audio render callback and analysis tap must avoid allocation, ARC,
-  spinning and waiting. Task creation allocates, and an `AsyncStream`
+  The jump unwinds machine frames, so the hosted functions along this path
+  stay synchronous. Runtime symbols such as `roc_alloc` and `roc_dealloc`
+  are nonisolated C entry points called on the thread running Roc.
+* The audio render callback and analysis tap avoid allocation, ARC,
+  spinning and waiting. Creating a task allocates, and an `AsyncStream`
   yield can lock and allocate.
-* The frame callback finishes drawing in the display-link call. An
-  `await` could run an engine turn after the frame starts and before it
-  draws.
-* AppKit requires answers before returning from callbacks such as
-  `viewFor:row:`, the key monitor and `windowShouldClose`.
+* The display-link callback draws its frame in one synchronous main-actor
+  call. A suspension would permit a turn between the frame's start and draw.
+* AppKit needs immediate answers from callbacks such as `viewFor:row:`,
+  the key monitor and `windowShouldClose`.
+* A fatal error sets the halt flag before displaying the alert on the main
+  actor. The alert runs a modal loop, and the process exits afterwards.
 
 == Boot and lifecycle
 
@@ -302,47 +304,60 @@ step. The tool judges the observations against the spec.
 [#effects-and-threads]
 == Effects and threads
 
-The page's Roc instance runs on the main thread only. An effect that blocks
-or waits (HTTP and files) follows the rules below: the work leaves the
-thread, Roc does not. The one other place Roc runs is a worker instance, on
-its own worker thread, which follows the same rules from the other side
-(xref:architecture-services.adoc#workers[Workers]). Each instance owns a
-handle table. The xref:conventions.adoc#the-models[handle table model]
-checks the lifetime of a slot across release and the end of the turn.
+Swift 6 checks the page's threading model at compile time. Its runtime also
+checks entry from Objective-C, where a selector or delegate callback can reach
+Swift without going through the Swift compiler.
 
-. *One handler for each request kind.* At startup `ServiceRegistry`
-  builds the host's handlers and a table from each `FX` kind to its handler.
-  Duplicate and unsupported kinds are fatal errors. A spec can hold the kinds
-  its handler marks with `holds`. The spec runner delegates service setup
-  lines and steps through `specStep`.
-. *Nothing Roc owns crosses a thread.* The `FX` operands are decoded on the
-  main thread into a plain Swift value (`HttpRequest`). The engine state, the
-  command and work lists and every Roc allocation stay on the main thread.
-. *Work runs on the effect's own queue.* `URLSession` performs HTTP with its
-  delegate on a private serial `OperationQueue`. State that queue owns (each
-  transfer's buffer and redirect count) is touched only there; state the
-  main thread owns (`Host.flights`: the task, its timers) only there. They
-  meet in two places: the main thread hands a task over with
-  `queue.addOperation`, which also resumes it, so no callback precedes the
-  hand-over; the queue hands back a finished, already encoded result payload
-  (`[UInt8]`: status, headers, body) with `DispatchQueue.main.async`.
-. *The main thread decides whether a result exists.* A payload enters Roc
-  only if its id is still tracked, by the same task. `CANCEL`, a timeout and
-  teardown untrack the id _first_, then cancel the task, so a completion that
-  races them is dropped on the main thread and never reaches the engine
-  (which would also drop it, as stale). Even a request refused before it
-  starts (a bad URL) answers one task later through the same check, so a
-  `CANCEL` later in the same batch still wins.
-. *One answer, one turn.* Every service calls `Host.answer` on the main
-  thread and supplies whether it is the request's last answer. Byte payloads
-  use the same queue as AppKit events through `Host.send`. A worker waits
-  for the batch to finish before answering with newly minted file handles.
-. *Frames never enter Roc.* A drawing surface's display link calls on the
-  main thread, between turns, and reads native sources, not the engine
-  (xref:architecture-media.adoc#drawing-surfaces[Drawing surfaces]). A native
-  producer feeding a surface publishes from its own thread into storage
-  that its `SurfaceSource` reads on the main thread.
-. *Cancel and teardown follow the registered handlers.* `CANCEL` first
-  tries a spec's held request, then asks services until one claims it.
-  On quit or reload, `teardownEffects` asks each handler once to stop its
-  in-flight work.
+[mermaid]
+....
+flowchart LR
+    AppKit["AppKit events, display link, main run-loop timers"] --> Page["Main actor: Host, engine, views, services and spec driver"]
+    Page -->|"Request and task identity"| HTTP["URLSession delegate queue"]
+    HTTP -->|"Task identity and encoded bytes"| Page
+    Page -->|"FileEntry and job parameters"| Files["File job queue"]
+    Files -->|"Job identity and byte outcome"| Page
+    Page -->|"JobOrder: bytes and FileEntry"| Worker["Worker thread: Roc instance and handle table"]
+    Worker -->|"WorkerReply: status, bytes and FileEntry"| Page
+    Metal["Metal callbacks"] -->|"Sendable result or frame timing"| Page
+    Audio["Audio render callback"] -->|"Sample buffers read by the analysis worker"| Analysis["Audio analysis"]
+    Analysis -->|"Snapshots read on the main actor"| Page
+....
+
+. *The main actor owns the page.* `Host`, `EngineInstance`, nodes, views,
+  service handlers and the spec driver use `@MainActor`. At startup
+  `ServiceRegistry` assigns one handler to each request kind. Unknown or
+  duplicate kinds are fatal errors.
+. *A turn is synchronous.* Engine entry points, `Host.send`, `apply`,
+  `sync` and service entry points have no suspension points. The
+  `Host.send` queue still defers events received while applying a batch.
+  AppKit may call the host synchronously while a control is updated, and
+  code that runs a nested run loop can deliver queued work mid-batch.
+. *Waiting happens at the edges.* URLSession delegates run on a private
+  serial queue and use `DispatchQueue.main.async` to hand encoded progress
+  or results to the main actor. File work and Metal completion handlers
+  use the same hop. A callback that fires on the main run loop uses
+  `MainActor.assumeIsolated` when the SDK declares it `@Sendable`. Put
+  delegates delivered on a background XPC queue, such as a
+  `UNUserNotificationCenterDelegate`, on a nonisolated helper.
+. *Only Sendable data crosses queues.* That includes bytes, `FileEntry`,
+  job orders and outcomes. `RocList` and `RocBox` stay with their instance.
+  Each instance has its own handle table. The
+  xref:conventions.adoc#the-models[handle table model] checks the lifetime
+  of a slot across release and the end of the turn.
+. *Synchronous callers share protected state.* The temporary-file registry
+  uses `Synchronization.Mutex`. The halt flag and cancellation flags use
+  `Synchronization.Atomic`. Workers release locks before entering Roc.
+  The real-time render callback must never spin or wait.
+. *Main-actor cleanup is explicit.* On the macOS 15.0 floor, `deinit` is
+  nonisolated. Quit, reload and view removal call synchronous teardown
+  methods to cancel work, invalidate timers and detach from AppKit before
+  releasing the owner.
+. *A running turn tracks its own requests.* HTTP flights, the worker pool
+  and a spec's held effects live on the main actor. `CANCEL` changes
+  their bookkeeping before the next command in the batch. Completions
+  check they still belong to the tracked request before calling
+  `Host.answer`.
+. *Workers stay synchronous and nonisolated.* Each worker runs Roc and its
+  hosted calls on its own stack, and returns bytes and file entries to the
+  page. See xref:architecture-services.adoc#workers[Workers] for the
+  instance lifecycle.

@@ -40,7 +40,7 @@ enum SurfaceRenderer {
 
     /// `ROC_SURFACE_RENDERER` (`auto`, `metal` or `cg`), or a spec's
     /// `(renderer …)` step; a spec draws with Core Graphics unless told.
-    static var choice: SurfaceRenderer = {
+    @MainActor static var choice: SurfaceRenderer = {
         if let word = Settings.current.surfaceRenderer {
             guard let chosen = named(word) else { fatal("ROC_SURFACE_RENDERER=\(word) is not auto, metal or cg") }
             return chosen
@@ -57,13 +57,14 @@ enum SurfaceRenderer {
 
     /// Whether a display-paced surface draws with Metal now: chosen and a
     /// device exists. `metal` without a device falls back to Core Graphics.
-    static var usesMetal: Bool { choice != .cg && MetalRenderer.device != nil }
+    @MainActor static var usesMetal: Bool { choice != .cg && MetalRenderer.device != nil }
 }
 
 // MARK: - The device and its pipelines
 
 /// The device, its queue and the pipeline states, while any surface renders
 /// with Metal.
+@MainActor
 final class MetalRenderer {
     /// The system's default device, looked up once (nil on a Mac or a
     /// virtual machine without one).
@@ -72,8 +73,8 @@ final class MetalRenderer {
     /// The pipelines, kept while a surface holds them.
     private static weak var live: MetalRenderer?
 
-    static let samples = 4
-    static let colorFormat = MTLPixelFormat.bgra8Unorm
+    nonisolated static let samples = 4
+    nonisolated static let colorFormat = MTLPixelFormat.bgra8Unorm
 
     let device: MTLDevice
     let queue: MTLCommandQueue
@@ -376,6 +377,7 @@ struct Tessellation {
 
 /// The textures one surface renders into at one size: the two history
 /// textures, and the multisampled colour and stencil they resolve from.
+@MainActor
 final class MetalTarget {
     let renderer: MetalRenderer
     let width: Int
@@ -562,6 +564,7 @@ final class MetalTarget {
 
 /// A display-paced surface's Metal state: its layer over the view's own,
 /// and its target at the current size.
+@MainActor
 final class MetalSurface {
     let renderer: MetalRenderer
     let layer = CAMetalLayer()
@@ -648,7 +651,7 @@ final class MetalSurface {
             // behind its target frames appear, and AVTiming's record.
             let aimed = aim
             awaiting += 1
-            drawable.addPresentedHandler { [weak self] d in
+            drawable.addPresentedHandler { @Sendable [weak self] d in
                 let at = d.presentedTime
                 DispatchQueue.main.async {
                     self?.presented(at: at, aimed: aimed)
@@ -662,15 +665,16 @@ final class MetalSurface {
         let shaded = shaders.map { $0.warp != nil || $0.composite != nil } ?? false
         let timed = timing
         let printing = Settings.current.surfaceTiming
+        let size = (target.width, target.height)
         inFlight += 1
-        commands.addCompletedHandler { [weak self] done in
+        commands.addCompletedHandler { @Sendable [weak self] done in
             let failed = done.status == .error ? (done.error.map { AudioService.describe($0) } ?? "the GPU failed the frame") : nil
             let gpu = (done.gpuEndTime - done.gpuStartTime) * 1000
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.inFlight -= 1
                 if let failed, shaded { self.onShaderFault?(failed) }
-                if printing { self.timed(gpu, label: label, size: (target.width, target.height)) }
+                if printing { self.timed(gpu, label: label, size: size) }
                 if timed != 0 { AVTiming.shared.gpu(timed, ms: gpu) }
             }
         }

@@ -1,5 +1,6 @@
 import Foundation
 
+@MainActor
 enum RunnerTests {
     static let cases: [Case] = [
         Case("RunnerTests.engineStubIsBounded") {

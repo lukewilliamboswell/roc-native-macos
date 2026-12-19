@@ -1,5 +1,6 @@
 import AppKit
 
+@MainActor
 enum ServiceTableTests {
     private final class Probe: ServiceHandler {
         let kinds: [UInt8]

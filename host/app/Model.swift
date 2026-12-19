@@ -14,6 +14,7 @@ struct Natural {
     let resist: NSLayoutConstraint.Priority
 }
 
+@MainActor
 final class Node {
     enum Kind { case element(String), text, comment }
 
@@ -141,6 +142,7 @@ final class Node {
 }
 
 /// A row template: its node tree and its hole table.
+@MainActor
 struct Template {
     struct Hole {
         let kind: UInt8
@@ -157,6 +159,7 @@ struct Template {
 
 /// A list row's template and the values of its holes, kept up to date by
 /// `TEXT`, `HATTR` and `HPROP` until the row is built.
+@MainActor
 final class LazyRow {
     let template: Template
     var values: [String?]

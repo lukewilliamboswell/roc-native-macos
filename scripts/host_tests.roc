@@ -73,7 +73,11 @@ run! = |args| {
 
 	_ = ZigBuild.check!("")?
 	host_sources = HostSources.collect!("host", ["host/tests", "host/zig"])?
-	test_sources = HostSources.collect!("host/tests", [])?.drop_if(|path| path == "host/tests/CoreShim.swift")
+	diagnostics = "host/tests/concurrency"
+	test_sources = HostSources.collect!("host/tests", [diagnostics])?.drop_if(|path| path == "host/tests/CoreShim.swift")
+	if mode == RunAll {
+		check_concurrency!(target, host_sources, diagnostics)?
+	}
 	var $names = []
 	for path in test_sources {
 		name = path.drop_prefix("host/tests/").drop_suffix(".swift")
@@ -90,6 +94,31 @@ run! = |args| {
 	generated = Build.cases_swift($names) ? |DuplicateSuiteName(name)| "Duplicate host test suite ${name}."
 	for sanitizer in sanitizers {
 		test_build!(target, host_sources, test_sources, generated, mode, sanitizer)?
+	}
+	Ok({})
+}
+
+## Compile negative fixtures individually against the production host.
+check_concurrency! : Build.HostTarget, List(Str), Str => Try({}, Str)
+check_concurrency! = |target, host_sources, dir| {
+	fixtures = HostSources.collect!(dir, [])?
+	if fixtures.len() != 2 {
+		return Err("Expected two Swift concurrency fixtures under ${dir}.")
+	}
+	flags = ["-target", target.swift, "-whole-module-optimization", "-typecheck", "-import-objc-header", "host/bridging.h"].concat(Build.swift_language_args(Bool.False))
+	for fixture in fixtures {
+		source = Path.read_utf8!(Path.utf8(fixture)) ? |_| "Could not read ${fixture}."
+		marker = "// expected-error: "
+		message = source.split_on("\n").map(Str.trim).find_first(|line| line.starts_with(marker)) ? |_| "${fixture} has no expected-error comment."
+		expected = message.drop_prefix(marker)
+		result = Cmd.new("swiftc").args(flags.concat(host_sources).append(fixture).map(OsStr.from_str)).run!() ? |err| "Could not typecheck ${fixture}: ${Str.inspect(err)}."
+		diagnostics = Str.from_utf8_lossy(result.stderr_bytes)
+		errors = diagnostics.split_on("\n").keep_if(|line| !line.starts_with(" ") and line.contains(": error: "))
+		match errors {
+			[error] if result.status == Exited(1) and error.starts_with(fixture) and error.contains(expected) => {}
+			_ => return Err("${fixture} did not produce exactly the expected diagnostic ${Str.inspect(expected)}:\n${diagnostics}")
+		}
+		Stdout.line!("PASS ${fixture}") ? |_| "Could not print the concurrency check result."
 	}
 	Ok({})
 }

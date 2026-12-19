@@ -1,3 +1,4 @@
+@MainActor
 enum KeymapTests {
     static let cases: [Case] = [
         Case("KeymapTests.namedAndPhysicalCodes") {

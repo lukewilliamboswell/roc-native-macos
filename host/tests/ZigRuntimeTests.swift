@@ -1,5 +1,7 @@
 import Foundation
+import Synchronization
 
+@MainActor
 enum ZigRuntimeTests {
     // zio informs TSan of stack switches. It has no ASan switch hooks.
     #if HOST_TEST_ASAN
@@ -23,7 +25,8 @@ enum ZigRuntimeTests {
             // Bind a test context only for these allocator calls. No job
             // or handle runs, so the worker pointer is never followed.
             let jump = UnsafeMutablePointer<jmp_buf>.allocate(capacity: 1)
-            let stop = UnsafeMutablePointer<UInt8>.allocate(capacity: 1)
+            let stop = UnsafeMutablePointer<Atomic<UInt8>>.allocate(capacity: 1)
+            stop.initialize(to: Atomic(0))
             let message = UnsafeMutablePointer<UInt8>.allocate(capacity: 512)
             let context = UnsafeMutablePointer<WorkerContext>.allocate(capacity: 1)
             context.initialize(to: WorkerContext(jump: jump, stop: stop, message: message,
@@ -33,6 +36,7 @@ enum ZigRuntimeTests {
                 context.deinitialize(count: 1)
                 context.deallocate()
                 message.deallocate()
+                stop.deinitialize(count: 1)
                 stop.deallocate()
                 jump.deallocate()
             }

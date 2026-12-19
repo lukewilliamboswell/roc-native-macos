@@ -10,6 +10,7 @@
 import AppKit
 
 /// One effect the app issued in this window, in issue order.
+@MainActor
 final class HeldEffect {
     enum Kind { case http(HttpRequest), timer(UInt32), interval(UInt32) }
     enum State { case pending, answered, cancelled }
@@ -53,6 +54,7 @@ final class HeldEffect {
 
 /// The held effects of one window, and the answer staged for the next
 /// HTTP request `run-effect` answers.
+@MainActor
 final class HeldEffects {
     var issued: [HeldEffect] = []
     var staged: (url: String, payload: [UInt8])?

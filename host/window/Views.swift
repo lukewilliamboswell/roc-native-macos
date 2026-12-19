@@ -3,6 +3,7 @@
 import AppKit
 
 /// A view whose origin is its top-left, so a scroll area's content starts at the top.
+@MainActor
 final class FlippedView: NSView {
     override var isFlipped: Bool { true }
 }
@@ -10,11 +11,13 @@ final class FlippedView: NSView {
 /// A scroll view that takes the window's slack: it opens at its
 /// `opening-height` and, once the window has been sized for it (`settled`),
 /// gives that up so the window can size it within its `height`.
+@MainActor
 class Box: NSScrollView {
     var settled = false
 }
 
 /// `ui-scroll`: a vertical stack in a vertically scrolling view.
+@MainActor
 final class ScrollBox: Box {
     let stack = NSStackView()
 
@@ -47,6 +50,7 @@ final class ScrollBox: Box {
 /// `ui-text`: a label. A wrapping one (`overflow` `wrap`) has no width of
 /// its own; it wraps to the width its frame is given (`width` `fill` or a
 /// bound), and its height follows from that width.
+@MainActor
 final class Label: NSTextField {
     private var wraps: Bool { maximumNumberOfLines != 1 }
 
@@ -75,6 +79,7 @@ enum Stroke {
 /// `ui-box`: one child inside `insets`, over a rounded fill with a border.
 /// It draws with `NSColor`s in `draw(_:)`, where AppKit has set the view's
 /// appearance, so a semantic or adaptive colour follows light and dark mode.
+@MainActor
 class Surface: NSView {
     var fill: NSColor = .clear { didSet { needsDisplay = true } }
     var border: Stroke = .none {

@@ -22,6 +22,7 @@ import AppKit
 /// the list asks the engine for a new window (a `window` event, `start
 /// count`), a screenful beyond the visible rows on each side, at most once
 /// per pass of the run loop.
+@MainActor
 final class ListBox: Box, NSTableViewDataSource, NSTableViewDelegate {
     static let bulkLimit = 64
     /// The fewest rows a windowed list draws beyond the visible ones, on

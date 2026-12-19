@@ -136,9 +136,13 @@ paths, for example,
 The build also checks that Swift produces one object per source, so file
 names that resolve to the same object on disk fail before archiving.
 Symbolic links in the source tree are rejected.
-Swift concurrency:: The linker catalog covers Swift 6's run-time main-actor
-isolation checks, `MainActor.assumeIsolated`, and the type descriptors used
-by `Synchronization.Mutex` and `Synchronization.Atomic`. Add any new symbol
+Swift concurrency:: The host, its AppKit-free core and the host tests all
+compile in Swift 6 language mode. Warnings fail the build. A host build
+with `ROC_HOST_TOOLCHAIN=any` allows warnings while keeping Swift 6 mode.
+A failed run-time isolation check traps in the Swift or dispatch runtime.
+The linker catalog covers the checks, `MainActor.assumeIsolated`, and the
+type descriptors for `Synchronization.Mutex` and `Synchronization.Atomic`.
+Add any new symbol
 to `host/interfaces.json`, with its library and source evidence, in the
 pull request that first uses the construct requiring it. See
 xref:architecture-build.adoc#linker-inputs[Linker inputs].

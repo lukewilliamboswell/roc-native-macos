@@ -79,7 +79,7 @@ enum Scene {
     /// The largest coordinate, in scene units, either side of zero.
     static let maxCoordinate = 1_000_000.0
 
-    static func parse(_ text: String) -> [SceneMark] {
+    @MainActor static func parse(_ text: String) -> [SceneMark] {
         var marks: [SceneMark] = []
         var points = 0
         var depth = 0
@@ -464,6 +464,7 @@ struct TrailSpec: Equatable {
 }
 
 /// `ui-surface`: a drawing surface (see the top of this file).
+@MainActor
 final class DrawingSurface: NSView {
     /// The most pixels one history bitmap holds; a larger surface keeps its
     /// history below its backing scale. Measured on Apple silicon (M-series,
@@ -1202,6 +1203,7 @@ final class DrawingSurface: NSView {
 /// (`NSView.displayLink`, on the main run loop in its common modes), or,
 /// under a spec, only when a `frame` step advances the controlled clock,
 /// so a spec runs the same everywhere.
+@MainActor
 final class FrameClock {
     static let shared = FrameClock()
 
@@ -1258,6 +1260,7 @@ final class FrameClock {
 /// A surface's display link. AppKit's (macOS 14) follows the screen the view
 /// is on, calls on the main thread, and skips refreshes the main thread was
 /// too busy for.
+@MainActor
 final class FrameLink: NSObject {
     private var link: CADisplayLink?
     private weak var surface: DrawingSurface?
@@ -1292,6 +1295,7 @@ final class FrameLink: NSObject {
 /// foreground over it, inside `padding`, placed by `horizontal` and
 /// `vertical`. The foreground is drawn by its own views, above the
 /// background's layer, so it never enters a surface's history.
+@MainActor
 final class Overlay: NSView {
     private(set) var back: NSView?
     private(set) var front: NSView?

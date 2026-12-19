@@ -6,16 +6,17 @@ enum UnsafeUnwind: String {
     case coroutineStackSwitch = "coroutine stack switch"
 }
 
+@MainActor
 struct Case {
     let name: String
     let fatalMessage: String?
     let unsafeUnwind: UnsafeUnwind?
     let file: StaticString
     let line: UInt
-    let body: () throws -> Void
+    let body: @MainActor () throws -> Void
 
     init(_ name: String, fatalMessage: String? = nil, unsafeUnwind: UnsafeUnwind? = nil,
-         file: StaticString = #filePath, line: UInt = #line, _ body: @escaping () throws -> Void) {
+         file: StaticString = #filePath, line: UInt = #line, _ body: @escaping @MainActor () throws -> Void) {
         self.name = name
         self.fatalMessage = fatalMessage
         self.unsafeUnwind = unsafeUnwind
@@ -54,13 +55,14 @@ func corpusBytes(_ name: String) throws -> [UInt8] {
 }
 
 @main
+@MainActor
 enum Runner {
     #if CORE_TEST
     private static let selfChecks: [Case] = []
     private static let childCases: [Case] = []
     #else
     private static let selfChecks = RunnerTests.selfChecks
-    private static let childCases = RunnerTests.childCases
+    private static let childCases = RunnerTests.childCases + [ActorIsolationTests.childCase]
     #endif
 
     static func main() {
@@ -103,10 +105,10 @@ enum Runner {
                 try test.run(inProcess: arguments.first == "--case")
                 print("PASS \(test.name)")
             } catch let error as CheckFailure {
-                fputs("FAIL \(error.file):\(error.line): \(test.name): \(error.message)\n", stderr)
+                fputs("FAIL \(error.file):\(error.line): \(test.name): \(error.message)\n", __stderrp)
                 failed = true
             } catch {
-                fputs("FAIL \(test.file):\(test.line): \(test.name): \(error)\n", stderr)
+                fputs("FAIL \(test.file):\(test.line): \(test.name): \(error)\n", __stderrp)
                 failed = true
             }
         }
@@ -141,7 +143,7 @@ enum Runner {
     }
 
     private static func die(_ message: String) -> Never {
-        fputs(message + "\n", stderr)
+        fputs(message + "\n", __stderrp)
         exit(1)
     }
 }

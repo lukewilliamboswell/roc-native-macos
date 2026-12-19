@@ -1,5 +1,6 @@
 import Foundation
 
+@MainActor
 enum SettingsTests {
     static let cases: [Case] = [
         Case("SettingsTests.liveDefaults") {

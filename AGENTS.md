@@ -33,14 +33,13 @@ with Node.js 18 or later and `npm ci --prefix models`.
   `.github/actions/setup-xcode` and Zig against `.github/actions/setup-zig`
   before compiling. Move these pins deliberately (`docs/contributing.adoc`,
   "The pinned Xcode" and "The pinned Zig").
-- **Roc runs on the main thread, or on its own worker thread.** The page's
-  engine is single-threaded and not re-entrant: its entry points are called
-  on the AppKit main thread, one turn at a time, and work done elsewhere
-  hops back with `DispatchQueue.main.async`. A worker's entry points run
-  only on that worker's thread, through their guarded calls, and only bytes
-  and `FileEntry` values cross between instances
-  (`docs/architecture.adoc`, "Effects and threads", and
-  `docs/architecture-services.adoc`, "Workers").
+- **Roc runs on the main thread, or on its own worker thread.** Swift 6
+  and its runtime check the page engine's `@MainActor` isolation. Its turns
+  are synchronous, and work done elsewhere hops back with
+  `DispatchQueue.main.async`. A worker's entry points run on that worker's
+  thread through guarded calls. Only bytes and `FileEntry` values cross
+  between instances. See [Effects and threads](docs/architecture.adoc#effects-and-threads)
+  and [Workers](docs/architecture-services.adoc#workers).
 - **Generated files are regenerated, never hand-edited**, so they always
   match their generator, and the check fails when they do not:
   - the glue, `host/roc_swift_abi.h`, `host/RocGlueCore.swift` and

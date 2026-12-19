@@ -1,3 +1,4 @@
+@MainActor
 enum ReaderTests {
     static let cases: [Case] = [
         Case("ReaderTests.widthsAndRawBytes") {

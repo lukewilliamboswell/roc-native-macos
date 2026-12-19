@@ -414,13 +414,15 @@ The notification, called before and after each render, takes only the
 post-render call of bus 0 with a valid sample time, and copies the buffer
 list's channels (read directly, not through the CoreAudio overlay's
 wrapper) into a ring of 32 preallocated slots of up to 8192 frames and 2
-channels, then returns: it tries the ring's `os_unfair_lock` a bounded
-number of times and never blocks (a buffer that finds it held is dropped),
-allocates nothing, calls nothing of AVFAudio's (asking the player from the
-render thread deadlocks against `AVAudioPlayerNode.stop` on the main
-thread), and overwrites the oldest slot when the worker is behind. It also
-keeps each buffer's render stamp (its node sample time and host time) in a
-preallocated ring of 2048. A worker `Thread`, looking every millisecond,
+channels. A live notification receives a pointer to `RenderState`. It
+never retains the analysis object. It tries the ring's mutex once. If the
+worker holds it, the notification increments an atomic count of missed
+buffers and returns. When the ring fills, the next chunk overwrites its
+oldest slot. The tap also keeps each buffer's render stamp (node sample
+time and host time) in a preallocated ring of 2048. It allocates nothing
+and makes no AVFAudio calls. Querying the player from the render thread
+can deadlock against `AVAudioPlayerNode.stop` on the main thread.
+A worker `Thread`, looking every millisecond,
 takes slots, keeps a rolling 2048-sample window, and every 512 samples
 measures it with Accelerate (`vDSP_measqv`, `vDSP_maxmgv`,
 `vDSP_hann_window`, `vDSP_ctoz`, `vDSP_fft_zrip`, `vDSP_zvmags`): levels,
@@ -430,8 +432,15 @@ the energy there) and the waveform. A snapshot (generation, window-centre
 frame, levels, bands, a 32-point envelope and a 1024-point waveform, mixed
 and of each of the first two channels) goes into a history of 128 (about
 1.4 s at 48 kHz) under its own lock, which readers copy. A new generation
-clears the ring and the history. The last consumer's going removes the
-notification and stops the worker.
+clears the ring and the history. A worker finishing an older window then
+discards its snapshot. The worker keeps click onsets under a separate mutex
+so that extending their array never holds the render lock. When the last
+consumer leaves, the main actor disables copying with an atomic flag
+and stops the worker. The notification stays registered on the same EQ
+until the engine stops. This keeps its raw context alive even for a callback
+selected for delivery that has yet to run. After stopping the graph, the
+host removes the notification and waits for any remaining callback to
+finish before releasing the render state, the FFT setup and the raw buffers.
 Publication:: The status and the snapshot for now are emitted on timers at
 the smallest interval their subscribers asked for, only while playing, and
 on every transport change. A native consumer samples the history directly
@@ -515,5 +524,5 @@ has stopped, which is fatal.
 reaches the end ends the source itself, through the same generation check.
 The node times follow from the frames rendered, so every spec
 reports the same on every run.
-Teardown:: quit and reload stop the player, remove the tap, stop the worker
-and the engine, and forget the file.
+Teardown:: quit and reload stop the player, the analysis worker and the
+engine, then remove the tap and forget the file.

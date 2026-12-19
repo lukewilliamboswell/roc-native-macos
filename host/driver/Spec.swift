@@ -7,10 +7,12 @@ import AppKit
 /// 1440 x 840 points of content (a 1440 x 900 screen less its menu bar and
 /// the window's title bar), or what a `(screen-size W H)` step gave
 /// (Views.swift, `windowRoom`). It outlives a reload, as a screen would.
+@MainActor
 enum SpecScreen {
     static var room = NSSize(width: 1440, height: 840)
 }
 
+@MainActor
 extension SpecSteps {
     /// Check the launch arguments and read bounded input before AppKit mounts
     /// a page. Spec input may come from a pipe, so a short read isn't EOF.

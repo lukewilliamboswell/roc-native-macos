@@ -1,3 +1,4 @@
+@MainActor
 enum WireTests {
     static let cases: [Case] = [
         Case("WireTests.littleEndianWidths") {

@@ -92,8 +92,7 @@ body) need the file heap; they remain a clear fatal error.
 
 Reads (`FX` 11), digests (13) and saves follow the same rules on a
 concurrent `DispatchQueue` (`host/effects/Files.swift`); `Host.files.jobs` plays the
-part of `Host.flights`. A job checks its cancellation flag (an
-`os_unfair_lock`ed `Bool`, the only state shared with the main thread)
+part of `Host.flights`. A job checks its atomic cancellation flag
 between 1 MiB chunks, so `CANCEL` (an inspected file superseded, or its site
 disposed) stops a long digest at the next chunk, and its completion is
 dropped. The handle table is touched only on the main thread; `roc_dealloc`
@@ -208,6 +207,16 @@ flowchart LR
     W1 -- "JobOutcome: answer bytes + FileEntry, or a fault" --> Pool
     Pool -- "result tag 10 / 11 / 7 through Host.answer" --> Page
 ....
+
+[#worker-stack]
+=== Why a job stays synchronous
+
+Compiled Roc calls hosted functions synchronously and takes their return
+values as answers. A waiting hosted call therefore holds the Roc frames
+below it on the machine stack. A Swift task suspends its Swift async
+frames, leaving that machine stack occupied. Suspending the whole job
+requires a stackful coroutine. The current pool gives each active worker
+its own thread.
 
 === Instances, heaps and threads
 

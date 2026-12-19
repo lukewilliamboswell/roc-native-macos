@@ -1,6 +1,7 @@
 import Foundation
-import os
+import Synchronization
 
+@MainActor
 enum RocListTests {
     static let cases: [Case] = [
         Case("RocListTests.concurrentReleaseFreesExactlyOnce") {
@@ -13,6 +14,9 @@ enum RocListTests {
                 return list
             }
 
+            // Pass test allocation addresses to the queues and construct
+            // each local wrapper there. The production list type is non-Sendable.
+            let elements = lists.map { UInt(bitPattern: $0.elements!) }
             try HostTestHeapFrees.check(lists) {
                 let queue = DispatchQueue(label: "roc-list-release", attributes: .concurrent)
                 let ready = DispatchSemaphore(value: 0)
@@ -22,13 +26,13 @@ enum RocListTests {
                     queue.async(group: group) {
                         ready.signal()
                         start.wait()
-                        for list in lists {
+                        for address in elements {
+                            let data = UnsafeMutableRawPointer(bitPattern: address)!
                             // The second owner holds a seamless slice of the same allocation.
-                            let reference = owner == 0 ? list : RocList(
-                                elements: list.elements! + 1,
-                                length: 1,
-                                capacity_or_alloc_ptr: Int(bitPattern: list.elements!) | 1
-                            )
+                            let reference = owner == 0
+                                ? RocList(elements: data, length: 2, capacity_or_alloc_ptr: 4)
+                                : RocList(elements: data + 1, length: 1,
+                                          capacity_or_alloc_ptr: Int(bitPattern: data) | 1)
                             reference.releaseBytes()
                         }
                     }
@@ -54,7 +58,7 @@ enum RocListTests {
 }
 
 enum HostTestHeapFrees {
-    private static let outstanding = OSAllocatedUnfairLock(initialState: Set<UInt>())
+    private static let outstanding = Mutex(Set<UInt>())
 
     static func didFree(_ address: UInt) {
         _ = outstanding.withLock { $0.remove(address) }

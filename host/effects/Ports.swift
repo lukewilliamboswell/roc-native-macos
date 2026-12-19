@@ -39,6 +39,7 @@ struct PortMessage {
 /// thread, while a batch is applied: a service decides, and anything it
 /// answers is delivered later through `PortHost.emit`, never re-entering
 /// the engine.
+@MainActor
 protocol PortService: AnyObject {
     /// The ports it serves, as the program must declare them.
     var declarations: [PortDeclaration] { get }
@@ -57,6 +58,7 @@ protocol PortService: AnyObject {
 
 /// The ports the program declared and the subscriptions it holds open, with
 /// the messages waiting for each. Main-thread state only.
+@MainActor
 final class PortHost {
     private(set) var declared: [String: PortDeclaration] = [:]
     private var services: [String: PortService] = [:]

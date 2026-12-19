@@ -1,3 +1,4 @@
+@MainActor
 enum DeclarationsTests {
     static let cases: [Case] = [
         Case("DeclarationsTests.unknownSection", fatalMessage: "declaration section 99 is not supported by this host") {

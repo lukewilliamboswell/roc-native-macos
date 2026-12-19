@@ -35,6 +35,7 @@ enum SurfaceSample {
 /// under a spec's controlled clock, the seconds its `frame` steps
 /// have advanced. Return nil when there is nothing to show yet; the mark then
 /// draws nothing, and a number reads as 0.
+@MainActor
 protocol SurfaceSource: AnyObject {
     /// The stable name a scene refers to, such as `audio.waveform`: letters,
     /// digits, `.`, `-` and `_`.
@@ -43,6 +44,7 @@ protocol SurfaceSource: AnyObject {
 }
 
 /// The registered sources, by name. Main thread only.
+@MainActor
 final class SurfaceSources {
     static let shared = SurfaceSources()
 
@@ -76,7 +78,7 @@ final class SurfaceSources {
     /// The registered names, sorted.
     var names: [String] { byName.keys.sorted() }
 
-    static func valid(_ name: String) -> Bool {
+    nonisolated static func valid(_ name: String) -> Bool {
         !name.isEmpty && name.utf8.allSatisfy { c in
             (c >= 0x30 && c <= 0x39) || (c >= 0x41 && c <= 0x5a) || (c >= 0x61 && c <= 0x7a) || c == 0x2e || c == 0x2d || c == 0x5f
         }
@@ -84,6 +86,7 @@ final class SurfaceSources {
 }
 
 /// Sources that a native producer registers and removes together.
+@MainActor
 final class SurfaceSourceGroup {
     private var sources: [SurfaceSource] = []
     var names: [String] { sources.map { $0.name } }
@@ -115,6 +118,7 @@ final class SurfaceSourceGroup {
 /// to just under 1. Each moves on by one step (an eighth of a cycle) for a
 /// spec's `(step-source NAME)`; with the display clock it also moves with time, two
 /// steps a second.
+@MainActor
 final class SyntheticSource: SurfaceSource {
     let name: String
     private let series: Bool

@@ -16,6 +16,7 @@
 import AppKit
 
 /// The window's content view: the one tracking area every hover comes from.
+@MainActor
 final class ContentView: NSView {
     weak var host: Host?
 

@@ -3,14 +3,14 @@
 // Accelerate on a native worker thread, published as a bounded history of
 // timestamped snapshots (docs/architecture-media.adoc, "Audio").
 
-import AVFAudio
+import Foundation
 import Accelerate
-import AppKit
 import AudioToolbox
+import Synchronization
 
 /// One measurement of one analysis window. Plain Swift data, safe to hand
 /// to any thread.
-struct AudioSnapshot {
+struct AudioSnapshot: Sendable {
     /// The playback generation it belongs to (Audio.swift): a seek, a
     /// replacement or a stop starts a new one, and invalidates the old one's.
     let generation: UInt64
@@ -46,7 +46,7 @@ struct AudioSnapshot {
 
 /// Where the tapped signal stands on the source timeline. The main thread
 /// sets it at every change of generation and transport; the tap reads it.
-struct AudioAnchor {
+struct AudioAnchor: Sendable {
     var generation: UInt64 = 0
     /// Whether the player is playing from a known start: a tapped buffer
     /// otherwise is silence or of unknown place, which is left out.
@@ -59,7 +59,11 @@ struct AudioAnchor {
     var sampleRate: Double = 44100
 }
 
-final class AudioAnalysis {
+/// Only the main actor starts or joins the single analysis thread. It owns
+/// the tap registration. The thread alone uses the FFT and scratch buffers,
+/// and shares the ring, snapshots and click marks through separate mutexes.
+/// The render callback receives only a stable pointer to RenderState.
+final class AudioAnalysis: @unchecked Sendable {
     static let window = 2048
     static let hop = 512
     static let log2n: vDSP_Length = 11
@@ -76,53 +80,131 @@ final class AudioAnalysis {
     static let slotFrames = 8192
     /// Channels measured: the first two (a mono source is one).
     static let maxChannels = 2
-    /// How many times the tap tries the lock before it drops a buffer.
-    static let lockAttempts = 4096
-    /// Whether buffers are rendered offline, by the manual clock's
-    /// `renderOffline` on the main thread: the tap then waits for the lock
-    /// rather than dropping a buffer. Set before the engine starts.
-    var offline = false
+    /// A manual render runs on the main thread. It can wait for space to
+    /// copy a chunk, which makes the measurements independent of scheduling.
+    @MainActor var offline = false
     /// Band edges in Hz: 24 bands, logarithmically spaced from 40 Hz to
     /// 16 kHz (each about a third of an octave wide, a ratio of 400^(1/24)).
     static let bandEdges: [Double] = (0...bandCount).map { 40 * pow(400, Double($0) / Double(bandCount)) }
 
-    // MARK: Shared with the tap thread, under `lock` (the tap only tries it)
+    // MARK: The render thread and the worker
 
-    private let lock: UnsafeMutablePointer<os_unfair_lock>
-    private var anchor = AudioAnchor()
-    private struct Slot { var generation: UInt64 = 0; var start: Int64 = 0; var frames = 0; var channels = 0; var rate: Double = 0 }
-    /// Raw storage, so the render thread's writes never copy or allocate.
-    private let slots: UnsafeMutablePointer<Slot>
-    private let slotData: UnsafeMutablePointer<Float>
-    private var head = 0, count = 0
-    private var stalled = false
-    /// Counters a spec's `expect-history` reports.
-    private(set) var tapped: Int64 = 0, skipped: Int64 = 0, busy: Int64 = 0, consumed: Int64 = 0, chunkFrames = 0
-    /// The newest render time a tap delivered, in the tapped node's frames.
-    private var tappedTo: Int64 = .min
-    /// Each tapped buffer's render stamp, newest last, in a ring
-    /// (AVTiming.swift): its first frame's node time and host time.
-    struct RenderStamp { var node: Int64 = 0; var host: UInt64 = 0; var frames: Int32 = 0 }
+    struct RenderStamp: Sendable { var node: Int64 = 0; var host: UInt64 = 0; var frames: Int32 = 0 }
     static let stampCount = 2048
-    private let stamps: UnsafeMutablePointer<RenderStamp>
-    private var stampNext = 0, stampFill = 0
-    /// Click onsets the worker found, in source frames (AVTiming.swift),
-    /// while `findOnsets` is on.
-    private var findOnsets = false
-    private var onsets: [Int64] = []
+    private struct Slot: Sendable { var generation: UInt64 = 0; var start: Int64 = 0; var frames = 0; var channels = 0; var rate: Double = 0 }
 
-    // MARK: The history, under `historyLock` (the worker writes, readers copy)
+    private struct RenderState: ~Copyable {
+        let ring = Mutex(Ring())
+        let busy = Atomic<Int64>(0)
+        let enabled = Atomic<Bool>(false)
+        let callbacks = Atomic<Int>(0)
+    }
 
-    private let historyLock: UnsafeMutablePointer<os_unfair_lock>
-    private var history: [AudioSnapshot] = []
-    private var seq: UInt64 = 0
+    /// Only value fields and raw, preallocated storage are reachable from
+    /// the tap. Neither the history nor a reference to the owner lives here.
+    /// Each pointer is owned by this noncopyable ring. No reference to
+    /// its storage leaves the locked section, including during teardown.
+    private struct Ring: ~Copyable, @unchecked Sendable {
+        var anchor = AudioAnchor()
+        var head = 0, count = 0
+        var stalled = false, running = false, exited = true, inFlight = false
+        var attached = false, tapChannels = 1
+        var tapped: Int64 = 0, skipped: Int64 = 0, consumed: Int64 = 0, chunkFrames = 0
+        var tappedTo: Int64 = .min
+        var stampNext = 0, stampFill = 0
+        let stamps: UnsafeMutablePointer<RenderStamp>
+        let slots: UnsafeMutablePointer<Slot>
+        let slotData: UnsafeMutablePointer<Float>
+
+        init() {
+            stamps = .allocate(capacity: stampCount)
+            stamps.initialize(repeating: RenderStamp(), count: stampCount)
+            slots = .allocate(capacity: slotCount)
+            slots.initialize(repeating: Slot(), count: slotCount)
+            slotData = AudioAnalysis.allocate(slotCount * slotFrames * maxChannels)
+        }
+
+        deinit {
+            stamps.deinitialize(count: stampCount)
+            stamps.deallocate()
+            slots.deinitialize(count: slotCount)
+            slots.deallocate()
+            slotData.deinitialize(count: slotCount * slotFrames * maxChannels)
+            slotData.deallocate()
+        }
+
+        mutating func copy(_ list: UnsafeMutablePointer<AudioBufferList>, frames: Int, at: Int64, host: UInt64) {
+            chunkFrames = frames
+            tappedTo = max(tappedTo, at + Int64(frames))
+            tapped += 1
+            stamps[stampNext] = RenderStamp(node: at, host: host, frames: Int32(frames))
+            stampNext = (stampNext + 1) % AudioAnalysis.stampCount
+            stampFill = min(stampFill + 1, AudioAnalysis.stampCount)
+            guard running, anchor.playing, frames > 0 else { return }
+            // The source frame of the buffer's first sample, and what of it was
+            // rendered before the player started.
+            let first = anchor.startSource + (at - anchor.startNode)
+            let skip = Int(max(0, min(Int64(frames), anchor.startNode - at)))
+            guard skip < frames else { return }
+            // The list's buffers follow its count, at the buffers' alignment (8),
+            // read directly: the CoreAudio overlay's buffer-list wrapper would
+            // need symbols the catalog does not own.
+            let lists = Int(list.pointee.mNumberBuffers)
+            let buffers = (UnsafeMutableRawPointer(list) + MemoryLayout<AudioBuffer>.alignment).assumingMemoryBound(to: AudioBuffer.self)
+            // Deinterleaved: one buffer a channel (AVAudioEngine's standard
+            // format). An interleaved buffer is read at its stride.
+            guard lists > 0 else { return }
+            let interleaved = lists == 1 && buffers[0].mNumberChannels > 1
+            let stride = interleaved ? Int(buffers[0].mNumberChannels) : 1
+            let channels = min(interleaved ? stride : lists, tapChannels, AudioAnalysis.maxChannels)
+            guard channels > 0 else { return }
+            var offset = skip
+            while offset < frames {
+                let n = min(frames - offset, AudioAnalysis.slotFrames)
+                let index: Int
+                if count == AudioAnalysis.slotCount {
+                    // The worker is behind: the oldest chunk is overwritten.
+                    index = head
+                    head = (head + 1) % AudioAnalysis.slotCount
+                    skipped += 1
+                } else {
+                    index = (head + count) % AudioAnalysis.slotCount
+                    count += 1
+                }
+                slots[index] = Slot(generation: anchor.generation, start: first + Int64(offset), frames: n, channels: channels, rate: anchor.sampleRate)
+                for c in 0..<channels {
+                    let to = slotData + (index * AudioAnalysis.maxChannels + c) * AudioAnalysis.slotFrames
+                    guard let raw = buffers[interleaved ? 0 : c].mData else { to.update(repeating: 0, count: n); continue }
+                    let from = raw.assumingMemoryBound(to: Float.self)
+                    if interleaved {
+                        for i in 0..<n { to[i] = from[(offset + i) * stride + c] }
+                    } else {
+                        to.update(from: from + offset, count: n)
+                    }
+                }
+                offset += n
+            }
+        }
+    }
+
+    private let render: UnsafeMutablePointer<RenderState>
+    private struct History: Sendable {
+        var generation: UInt64 = 0
+        var seq: UInt64 = 0
+        var snapshots: [AudioSnapshot] = []
+    }
+    private let history = Mutex(History())
+    private struct Clicks: Sendable {
+        var mark: UInt64 = 0
+        var frames: [Int64] = []
+    }
+    private let clicks = Mutex(Clicks())
 
     // MARK: The worker's own
 
-    private var worker: Thread?
-    private var running = false
-    /// Whether the worker thread has returned (under `lock`).
-    private var exited = true
+    @MainActor private var worker: Thread?
+    @MainActor private var registration: (AudioUnit, AURenderCallback)?
+    private let fifoInput: UnsafeMutablePointer<Float>
     private let fft: FFTSetup
     private let hann: UnsafeMutablePointer<Float>
     private let fifo: UnsafeMutablePointer<Float>
@@ -132,162 +214,142 @@ final class AudioAnalysis {
     private let power: UnsafeMutablePointer<Float>
     private let fifoCapacity = AudioAnalysis.window + AudioAnalysis.slotFrames
 
-    init() {
-        func alloc(_ n: Int) -> UnsafeMutablePointer<Float> {
-            let p = UnsafeMutablePointer<Float>.allocate(capacity: n)
-            p.initialize(repeating: 0, count: n)
-            return p
-        }
-        lock = .allocate(capacity: 1); lock.initialize(to: os_unfair_lock())
-        stamps = .allocate(capacity: AudioAnalysis.stampCount); stamps.initialize(repeating: RenderStamp(), count: AudioAnalysis.stampCount)
-        slots = .allocate(capacity: AudioAnalysis.slotCount); slots.initialize(repeating: Slot(), count: AudioAnalysis.slotCount)
-        historyLock = .allocate(capacity: 1); historyLock.initialize(to: os_unfair_lock())
-        slotData = alloc(AudioAnalysis.slotCount * AudioAnalysis.slotFrames * AudioAnalysis.maxChannels)
+    private static func allocate(_ count: Int) -> UnsafeMutablePointer<Float> {
+        let p = UnsafeMutablePointer<Float>.allocate(capacity: count)
+        p.initialize(repeating: 0, count: count)
+        return p
+    }
+
+    @MainActor init() {
+        render = .allocate(capacity: 1)
+        render.initialize(to: RenderState())
+        fifoInput = Self.allocate(Self.slotFrames * Self.maxChannels)
         guard let setup = vDSP_create_fftsetup(AudioAnalysis.log2n, FFTRadix(kFFTRadix2)) else { fatal("audio analysis: cannot create the FFT setup") }
         fft = setup
-        hann = alloc(AudioAnalysis.window)
+        hann = Self.allocate(AudioAnalysis.window)
         vDSP_hann_window(hann, vDSP_Length(AudioAnalysis.window), Int32(vDSP_HANN_DENORM))
-        fifo = alloc((AudioAnalysis.window + AudioAnalysis.slotFrames) * AudioAnalysis.maxChannels)
-        scratch = alloc(AudioAnalysis.window)
-        real = alloc(AudioAnalysis.window / 2)
-        imag = alloc(AudioAnalysis.window / 2)
-        power = alloc(AudioAnalysis.window / 2)
+        fifo = Self.allocate((AudioAnalysis.window + AudioAnalysis.slotFrames) * AudioAnalysis.maxChannels)
+        scratch = Self.allocate(AudioAnalysis.window)
+        real = Self.allocate(AudioAnalysis.window / 2)
+        imag = Self.allocate(AudioAnalysis.window / 2)
+        power = Self.allocate(AudioAnalysis.window / 2)
     }
 
     deinit {
-        stop()
+        precondition(render.pointee.ring.withLock { !$0.attached && $0.exited })
+        render.deinitialize(count: 1)
+        render.deallocate()
         vDSP_destroy_fftsetup(fft)
+        fifoInput.deinitialize(count: Self.slotFrames * Self.maxChannels)
+        fifoInput.deallocate()
+        fifo.deinitialize(count: fifoCapacity * Self.maxChannels)
+        fifo.deallocate()
+        hann.deinitialize(count: Self.window)
+        hann.deallocate()
+        scratch.deinitialize(count: Self.window)
+        scratch.deallocate()
+        real.deinitialize(count: Self.window / 2)
+        real.deallocate()
+        imag.deinitialize(count: Self.window / 2)
+        imag.deallocate()
+        power.deinitialize(count: Self.window / 2)
+        power.deallocate()
     }
 
     // MARK: The main thread's side
 
     /// Start the worker (the first consumer arrived).
-    func start() {
-        if running { return }
-        running = true
-        exited = false
-        // The thread holds the analysis until `stop` has seen it return.
+    @MainActor func start() {
+        guard worker == nil else { return }
+        render.pointee.ring.withLock { ring in
+            ring.running = true
+            ring.exited = false
+        }
         let thread = Thread { self.work() }
         thread.name = "roc-native-macos.audio-analysis"
         thread.qualityOfService = .userInitiated
         worker = thread
         thread.start()
+        render.pointee.enabled.store(true, ordering: .releasing)
     }
 
-    /// Stop the worker (the last consumer left) and forget everything.
-    func stop() {
-        guard running else { return }
-        os_unfair_lock_lock(lock)
-        running = false
-        head = 0; count = 0
-        os_unfair_lock_unlock(lock)
-        // The worker finishes at most the window it is measuring, and never
-        // waits on this thread, so this wait is short and cannot deadlock.
-        while true {
-            os_unfair_lock_lock(lock)
-            let done = exited
-            os_unfair_lock_unlock(lock)
-            if done { break }
+    /// A worker never waits on the main actor. Let it finish the last
+    /// window before resetting or freeing its private buffers.
+    @MainActor func stop() {
+        guard worker != nil else { return }
+        // The graph can keep playing with no consumers. Leave its original
+        // notification and context in place, inert until the next start.
+        render.pointee.enabled.store(false, ordering: .releasing)
+        render.pointee.ring.withLock { ring in
+            ring.running = false
+            ring.head = 0
+            ring.count = 0
+        }
+        while !render.pointee.ring.withLock({ $0.exited }) {
             Thread.sleep(forTimeInterval: 0.001)
         }
         worker = nil
         fifoGeneration = .max
-        clearHistory()
+        history.withLock { $0.snapshots.removeAll(keepingCapacity: true) }
     }
 
-    var isRunning: Bool { running }
+    var isRunning: Bool { render.pointee.ring.withLock { $0.running } }
 
-    /// A new anchor: from now on, a tapped buffer is measured against it.
-    /// A new generation clears the history, so no consumer sees the old
-    /// stream's measurements after a seek or a replacement.
+    /// Change the generation for readers first. An old window the worker
+    /// is still computing can no longer repopulate the cleared history.
     func setAnchor(_ a: AudioAnchor) {
-        os_unfair_lock_lock(lock)
-        let fresh = a.generation != anchor.generation
-        anchor = a
-        if fresh { head = 0; count = 0 }
-        os_unfair_lock_unlock(lock)
-        if fresh { clearHistory() }
+        history.withLock { view in
+            if view.generation != a.generation {
+                view.generation = a.generation
+                view.snapshots.removeAll(keepingCapacity: true)
+            }
+        }
+        render.pointee.ring.withLock { ring in
+            if ring.anchor.generation != a.generation { ring.head = 0; ring.count = 0 }
+            ring.anchor = a
+        }
     }
 
-    /// `audio:stall`: the worker takes nothing while stalled, as a worker
-    /// that has fallen behind would, so the tap overwrites the oldest chunks.
-    func setStalled(_ on: Bool) {
-        os_unfair_lock_lock(lock)
-        stalled = on
-        os_unfair_lock_unlock(lock)
-    }
+    /// The scripted stall exercises overwriting the oldest queued chunk.
+    func setStalled(_ on: Bool) { render.pointee.ring.withLock { $0.stalled = on } }
+    var isStalled: Bool { render.pointee.ring.withLock { $0.stalled } }
+    func snapshots() -> [AudioSnapshot] { history.withLock { $0.snapshots } }
+    func latest() -> AudioSnapshot? { history.withLock { $0.snapshots.last } }
 
-    var isStalled: Bool {
-        os_unfair_lock_lock(lock)
-        defer { os_unfair_lock_unlock(lock) }
-        return stalled
-    }
-
-    /// The history, oldest first, of the current generation only.
-    func snapshots() -> [AudioSnapshot] {
-        os_unfair_lock_lock(historyLock)
-        defer { os_unfair_lock_unlock(historyLock) }
-        return history
-    }
-
-    func latest() -> AudioSnapshot? {
-        os_unfair_lock_lock(historyLock)
-        defer { os_unfair_lock_unlock(historyLock) }
-        return history.last
-    }
-
-    private func clearHistory() {
-        os_unfair_lock_lock(historyLock)
-        history.removeAll(keepingCapacity: true)
-        os_unfair_lock_unlock(historyLock)
-    }
-
-    /// The counters and the ring's fill, for `audio:history`.
     func counters() -> (tapped: Int64, skipped: Int64, busy: Int64, consumed: Int64, waiting: Int, chunkFrames: Int, tappedTo: Int64) {
-        os_unfair_lock_lock(lock)
-        defer { os_unfair_lock_unlock(lock) }
-        return (tapped, skipped, busy, consumed, count, chunkFrames, tappedTo)
+        let misses = render.pointee.busy.load(ordering: .relaxed)
+        return render.pointee.ring.withLock { ($0.tapped, $0.skipped, misses, $0.consumed, $0.count, $0.chunkFrames, $0.tappedTo) }
     }
 
-    /// The newest render stamp, if any.
     func latestStamp() -> RenderStamp? {
-        os_unfair_lock_lock(lock)
-        defer { os_unfair_lock_unlock(lock) }
-        return stampFill > 0 ? stamps[(stampNext - 1 + AudioAnalysis.stampCount) % AudioAnalysis.stampCount] : nil
+        render.pointee.ring.withLock { ring in
+            ring.stampFill > 0 ? ring.stamps[(ring.stampNext - 1 + Self.stampCount) % Self.stampCount] : nil
+        }
     }
 
-    /// The render stamps kept, oldest first.
+    /// Copy under the render lock. Allocate the result beforehand.
     func renderStamps() -> [RenderStamp] {
-        os_unfair_lock_lock(lock)
-        defer { os_unfair_lock_unlock(lock) }
-        var out: [RenderStamp] = []
-        out.reserveCapacity(stampFill)
-        for i in 0..<stampFill { out.append(stamps[(stampNext - stampFill + i + AudioAnalysis.stampCount) % AudioAnalysis.stampCount]) }
-        return out
+        Array(unsafeUninitializedCapacity: Self.stampCount) { buffer, filled in
+            filled = render.pointee.ring.withLock { ring in
+                let start = ring.stampNext - ring.stampFill + Self.stampCount
+                for i in 0..<ring.stampFill {
+                    (buffer.baseAddress! + i).initialize(to: ring.stamps[(start + i) % Self.stampCount])
+                }
+                return ring.stampFill
+            }
+        }
     }
 
-    /// Find click onsets from now on, forgetting those found before.
+    /// Resetting the mark also invalidates any in-progress detection.
     func markOnsets() {
-        os_unfair_lock_lock(lock)
-        findOnsets = true
-        onsets.removeAll()
-        os_unfair_lock_unlock(lock)
+        clicks.withLock {
+            $0.mark &+= 1
+            $0.frames.removeAll(keepingCapacity: true)
+        }
     }
 
-    /// The click onsets found since `markOnsets`, in source frames.
-    func clickOnsets() -> [Int64] {
-        os_unfair_lock_lock(lock)
-        defer { os_unfair_lock_unlock(lock) }
-        return onsets
-    }
-
-    /// Whether the worker has measured everything tapped so far.
-    var drained: Bool {
-        os_unfair_lock_lock(lock)
-        defer { os_unfair_lock_unlock(lock) }
-        return count == 0 && !inFlight
-    }
-    private var inFlight = false
+    func clickOnsets() -> [Int64] { clicks.withLock { $0.frames } }
+    var drained: Bool { render.pointee.ring.withLock { $0.count == 0 && !$0.inFlight } }
 
     // MARK: The render thread's side: copy and return, never wait
 
@@ -297,151 +359,126 @@ final class AudioAnalysis {
     /// volume. AVAudioEngine's `installTap` delivers 100 ms at a time
     /// whatever buffer size is asked for, so its newest data is up to a
     /// chunk old. False if the unit refused it.
-    func attach(to unit: AudioUnit, channels: Int) -> Bool {
-        os_unfair_lock_lock(lock)
-        tapChannels = channels
-        os_unfair_lock_unlock(lock)
-        return AudioUnitAddRenderNotify(unit, AudioAnalysis.notify, Unmanaged.passUnretained(self).toOpaque()) == 0
+    @MainActor func attach(to unit: AudioUnit, channels: Int) -> Bool {
+        if let (current, _) = registration { return current == unit }
+        render.pointee.ring.withLock { $0.tapChannels = channels }
+        let callback = offline ? Self.offlineNotify : Self.notify
+        guard AudioUnitAddRenderNotify(unit, callback, render) == 0 else { return false }
+        registration = (unit, callback)
+        render.pointee.ring.withLock { $0.attached = true }
+        return true
     }
 
-    func detach(from unit: AudioUnit) {
-        _ = AudioUnitRemoveRenderNotify(unit, AudioAnalysis.notify, Unmanaged.passUnretained(self).toOpaque())
+    /// The engine owns the render barrier. Even a selected callback
+    /// that has yet to touch its context must finish before removal.
+    @MainActor func stopGraph(_ stopEngine: () -> Void) {
+        stop()
+        stopEngine()
+        guard let (unit, callback) = registration else { return }
+        guard AudioUnitRemoveRenderNotify(unit, callback, render) == 0 else {
+            fatal("audio: could not remove the measuring tap from the EQ's audio unit")
+        }
+        // The graph is stopped. Drain any last reader on the control side.
+        while render.pointee.callbacks.load(ordering: .acquiring) != 0 {
+            Thread.sleep(forTimeInterval: 0.001)
+        }
+        registration = nil
+        render.pointee.ring.withLock { $0.attached = false }
     }
 
-    /// Channels of the EQ's output format, set before the notification is on.
-    private var tapChannels = 1
-
-    /// Called on the audio render thread before and after each render of
-    /// the EQ: after it, with the rendered buffer list and its time stamp.
-    /// The time stamp's sample time is the EQ node's (the player's frames)
-    /// and its host time the render cycle's output time.
     private static let notify: AURenderCallback = { refcon, flags, stamp, bus, frames, data in
-        let done = flags.pointee.contains(.unitRenderAction_PostRender) && !flags.pointee.contains(.unitRenderAction_PostRenderError)
-        guard done, bus == 0, let data else { return 0 }
-        let me = Unmanaged<AudioAnalysis>.fromOpaque(refcon).takeUnretainedValue()
-        let t = stamp.pointee
-        let valid = t.mFlags.contains(.sampleTimeValid)
-        guard valid else { return 0 }
-        me.rendered(data, frames: Int(frames), at: Int64(t.mSampleTime), host: t.mFlags.contains(.hostTimeValid) ? t.mHostTime : 0)
+        receive(refcon, flags, stamp, bus, frames, data, offline: false)
+    }
+
+    /// The manual clock renders synchronously on the main thread. Only
+    /// that path can wait for the worker to release the ring.
+    private static let offlineNotify: AURenderCallback = { refcon, flags, stamp, bus, frames, data in
+        receive(refcon, flags, stamp, bus, frames, data, offline: true)
+    }
+
+    @inline(__always)
+    private static func receive(
+        _ refcon: UnsafeMutableRawPointer, _ flags: UnsafeMutablePointer<AudioUnitRenderActionFlags>,
+        _ stamp: UnsafePointer<AudioTimeStamp>, _ bus: UInt32, _ frames: UInt32,
+        _ data: UnsafeMutablePointer<AudioBufferList>?, offline: Bool
+    ) -> OSStatus {
+        let state = refcon.assumingMemoryBound(to: RenderState.self)
+        guard state.pointee.enabled.load(ordering: .acquiring) else { return 0 }
+        state.pointee.callbacks.wrappingAdd(1, ordering: .acquiringAndReleasing)
+        defer { state.pointee.callbacks.wrappingSubtract(1, ordering: .releasing) }
+        let action = flags.pointee.rawValue
+        let time = stamp.pointee.mFlags.rawValue
+        guard action & AudioUnitRenderActionFlags.unitRenderAction_PostRender.rawValue != 0,
+              action & AudioUnitRenderActionFlags.unitRenderAction_PostRenderError.rawValue == 0,
+              bus == 0, let data, time & AudioTimeStampFlags.sampleTimeValid.rawValue != 0 else { return 0 }
+        let at = Int64(stamp.pointee.mSampleTime)
+        let host = time & AudioTimeStampFlags.hostTimeValid.rawValue != 0 ? stamp.pointee.mHostTime : 0
+        if offline {
+            state.pointee.ring.withLock { $0.copy(data, frames: Int(frames), at: at, host: host) }
+        } else {
+            let copied: Void? = state.pointee.ring.withLockIfAvailable {
+                $0.copy(data, frames: Int(frames), at: at, host: host)
+            }
+            if copied == nil { state.pointee.busy.wrappingAdd(1, ordering: .relaxed) }
+        }
         return 0
     }
 
-    /// One rendered buffer, `at` its first frame's node time. It calls
-    /// nothing of AVFAudio's and nothing that allocates or can block: the
-    /// anchor alone places the buffer on the source timeline, the ring and
-    /// the stamps are preallocated, and the lock is only tried.
-    private func rendered(_ list: UnsafeMutablePointer<AudioBufferList>, frames: Int, at: Int64, host: UInt64) {
-        // The main thread and the worker hold the lock only to copy a few
-        // values or one chunk. Try it a bounded number of times, never
-        // blocking; if it is still held, drop the buffer rather than wait.
-        // Offline (the manual clock) this runs on the main thread inside
-        // `renderOffline`, where waiting is safe, so it takes the lock: a
-        // buffer dropped because the worker was descheduled holding it
-        // would make a spec's measurements depend on the machine's speed.
-        var attempts = 0
-        if offline {
-            os_unfair_lock_lock(lock)
-        } else {
-            while !os_unfair_lock_trylock(lock) {
-                attempts += 1
-                if attempts == AudioAnalysis.lockAttempts {
-                    busy += 1  // a benign race: counted only for the report
-                    return
-                }
-            }
-        }
-        defer { os_unfair_lock_unlock(lock) }
-        chunkFrames = frames
-        tappedTo = max(tappedTo, at + Int64(frames))
-        tapped += 1
-        stamps[stampNext] = RenderStamp(node: at, host: host, frames: Int32(frames))
-        stampNext = (stampNext + 1) % AudioAnalysis.stampCount
-        stampFill = min(stampFill + 1, AudioAnalysis.stampCount)
-        guard running, anchor.playing, frames > 0 else { return }
-        // The source frame of the buffer's first sample, and what of it was
-        // rendered before the player started.
-        let first = anchor.startSource + (at - anchor.startNode)
-        let skip = Int(max(0, min(Int64(frames), anchor.startNode - at)))
-        guard skip < frames else { return }
-        // The list's buffers follow its count, at the buffers' alignment (8),
-        // read directly: the CoreAudio overlay's buffer-list wrapper would
-        // need symbols the catalog does not own.
-        let lists = Int(list.pointee.mNumberBuffers)
-        let buffers = (UnsafeMutableRawPointer(list) + MemoryLayout<AudioBuffer>.alignment).assumingMemoryBound(to: AudioBuffer.self)
-        // Deinterleaved: one buffer a channel (AVAudioEngine's standard
-        // format). An interleaved buffer is read at its stride.
-        guard lists > 0 else { return }
-        let interleaved = lists == 1 && buffers[0].mNumberChannels > 1
-        let stride = interleaved ? Int(buffers[0].mNumberChannels) : 1
-        let channels = min(interleaved ? stride : lists, tapChannels, AudioAnalysis.maxChannels)
-        guard channels > 0 else { return }
-        var offset = skip
-        while offset < frames {
-            let n = min(frames - offset, AudioAnalysis.slotFrames)
-            let index: Int
-            if count == AudioAnalysis.slotCount {
-                // The worker is behind: the oldest chunk is overwritten.
-                index = head
-                head = (head + 1) % AudioAnalysis.slotCount
-                skipped += 1
-            } else {
-                index = (head + count) % AudioAnalysis.slotCount
-                count += 1
-            }
-            slots[index] = Slot(generation: anchor.generation, start: first + Int64(offset), frames: n, channels: channels, rate: anchor.sampleRate)
-            for c in 0..<channels {
-                let to = slotData + (index * AudioAnalysis.maxChannels + c) * AudioAnalysis.slotFrames
-                guard let raw = buffers[interleaved ? 0 : c].mData else { to.update(repeating: 0, count: n); continue }
-                let from = raw.assumingMemoryBound(to: Float.self)
-                if interleaved {
-                    for i in 0..<n { to[i] = from[(offset + i) * stride + c] }
-                } else {
-                    to.update(from: from + offset, count: n)
-                }
-            }
-            offset += n
+    #if HOST_TEST
+    var renderingForTest: Bool { render.pointee.callbacks.load(ordering: .acquiring) > 0 }
+    var enabledForTest: Bool { render.pointee.enabled.load(ordering: .acquiring) }
+
+    /// Exercise the actual callbacks with a synthetic buffer and no device.
+    func renderForTest(_ samples: [Float], at: Int64, offline: Bool) {
+        var stamp = AudioTimeStamp()
+        stamp.mFlags = [.sampleTimeValid, .hostTimeValid]
+        stamp.mSampleTime = Double(at)
+        stamp.mHostTime = 42
+        var flags: AudioUnitRenderActionFlags = .unitRenderAction_PostRender
+        samples.withUnsafeBytes { bytes in
+            let buffer = AudioBuffer(mNumberChannels: 1, mDataByteSize: UInt32(bytes.count), mData: UnsafeMutableRawPointer(mutating: bytes.baseAddress))
+            var data = AudioBufferList(mNumberBuffers: 1, mBuffers: buffer)
+            let callback = offline ? Self.offlineNotify : Self.notify
+            _ = callback(render, &flags, &stamp, 0, UInt32(samples.count), &data)
         }
     }
+
+    func withRenderLockForTest(_ body: () -> Void) {
+        render.pointee.ring.withLock { _ in body() }
+    }
+    #endif
 
     // MARK: The worker
 
+    private enum Read: Sendable { case stopped, idle, chunk(Slot) }
+
     private func work() {
         while true {
-            os_unfair_lock_lock(lock)
-            if !running { exited = true; os_unfair_lock_unlock(lock); return }
-            var taken: Slot?
-            let generation = anchor.generation
-            if !stalled, count > 0 {
-                let index = head
-                taken = slots[index]
-                let s = slots[index]
-                for c in 0..<s.channels {
-                    (fifoInput + c * AudioAnalysis.slotFrames).update(from: slotData + (index * AudioAnalysis.maxChannels + c) * AudioAnalysis.slotFrames, count: s.frames)
+            let next = render.pointee.ring.withLock { ring -> Read in
+                if !ring.running { ring.exited = true; return .stopped }
+                guard !ring.stalled, ring.count > 0 else { return .idle }
+                let slot = ring.slots[ring.head]
+                for c in 0..<slot.channels {
+                    let source = ring.slotData + (ring.head * Self.maxChannels + c) * Self.slotFrames
+                    (fifoInput + c * Self.slotFrames).update(from: source, count: slot.frames)
                 }
-                head = (head + 1) % AudioAnalysis.slotCount
-                count -= 1
-                consumed += 1
-                inFlight = true
+                ring.head = (ring.head + 1) % Self.slotCount
+                ring.count -= 1
+                ring.consumed += 1
+                ring.inFlight = true
+                return .chunk(slot)
             }
-            os_unfair_lock_unlock(lock)
-            guard let slot = taken else {
-                // A render cycle is 10.7 ms at 48 kHz: look again soon, so a
-                // measurement is ready within a millisecond of its samples.
+            switch next {
+            case .stopped:
+                return
+            case .idle:
                 Thread.sleep(forTimeInterval: 0.001)
-                continue
+            case .chunk(let slot):
+                measure(slot)
+                render.pointee.ring.withLock { $0.inFlight = false }
             }
-            if slot.generation == generation { measure(slot) }
-            os_unfair_lock_lock(lock)
-            inFlight = false
-            os_unfair_lock_unlock(lock)
         }
     }
-
-    private lazy var fifoInput: UnsafeMutablePointer<Float> = {
-        let p = UnsafeMutablePointer<Float>.allocate(capacity: AudioAnalysis.slotFrames * AudioAnalysis.maxChannels)
-        p.initialize(repeating: 0, count: AudioAnalysis.slotFrames * AudioAnalysis.maxChannels)
-        return p
-    }()
 
     /// Append a chunk to the rolling window and measure every full window,
     /// one hop apart. A chunk that does not continue the last one (a new
@@ -480,10 +517,8 @@ final class AudioAnalysis {
     /// A click starts where the first channel goes over 0.3 after at least
     /// 50 ms under 0.02 (AVTiming.swift's fixture: 5 ms bursts, 500 ms apart).
     private func findClicks(_ s: Slot) {
-        os_unfair_lock_lock(lock)
-        let on = findOnsets
-        os_unfair_lock_unlock(lock)
-        guard on else { return }
+        let mark = clicks.withLock { $0.mark }
+        guard mark != 0 else { return }
         let x = fifoInput
         let needed = Int(s.rate * 0.05)
         var found: [Int64] = []
@@ -493,14 +528,15 @@ final class AudioAnalysis {
             quiet = v < 0.02 ? quiet + 1 : 0
         }
         guard !found.isEmpty else { return }
-        os_unfair_lock_lock(lock)
-        if onsets.count < 4096 { onsets.append(contentsOf: found) }
-        os_unfair_lock_unlock(lock)
+        clicks.withLock { state in
+            if state.mark == mark {
+                state.frames.append(contentsOf: found.prefix(4096 - state.frames.count))
+            }
+        }
     }
 
-    private func snapshot(offset: Int) {
+    private func spectrum(offset: Int, channels: Int) -> (Float, Float, [Float], [Float]) {
         let n = AudioAnalysis.window, half = n / 2
-        let channels = max(fifoChannels, 1)
         var meanSquare: Float = 0, peak: Float = 0
         var bins = [Float](repeating: 0, count: half)
         var mono = [Float](repeating: 0, count: n)
@@ -521,8 +557,22 @@ final class AudioAnalysis {
             imag[0] = 0
             vDSP_zvmags(&split, 1, power, 1, vDSP_Length(half))
             // Channel powers are averaged, so opposite-phase stereo registers.
-            for k in 0..<half { bins[k] += power[k] / Float(channels) }
+            bins.withUnsafeMutableBufferPointer { bins in
+                Self.accumulate(power, into: bins.baseAddress!, channels: Float(channels))
+            }
         }
+        return (meanSquare, peak, mono, bins)
+    }
+
+    // With the class fields and array mutation in the same loop the
+    // pinned optimizer sometimes adds an alias check and sometimes
+    // does not. Give it the same pair of raw buffers on every build.
+    @inline(never) private static func accumulate(_ power: UnsafePointer<Float>, into bins: UnsafeMutablePointer<Float>, channels: Float) {
+        for k in 0..<(window / 2) { bins[k] += power[k] / channels }
+    }
+
+    private func bandLevels(_ bins: [Float]) -> [Float] {
+        let n = AudioAnalysis.window, half = n / 2
         // vDSP_fft_zrip's output is twice the DFT's, and a Hann-windowed sine
         // of amplitude A has a one-sided energy of 3 A² N² / 32 in the DFT:
         // a full-scale sine's energy reads 1 (0 dB).
@@ -548,6 +598,11 @@ final class AudioAnalysis {
             }
             bands[b] = AudioAnalysis.db(Float(sum) / norm, power: true)
         }
+        return bands
+    }
+
+    private func waveform(_ mono: [Float], channels: Int) -> ([Float], [Float], [Float]) {
+        let n = AudioAnalysis.window
         var lows = [Float](repeating: 0, count: AudioAnalysis.envelopePoints), highs = lows
         let per = n / AudioAnalysis.envelopePoints
         let scale = 1 / Float(channels)
@@ -563,6 +618,11 @@ final class AudioAnalysis {
             for i in (p * step)..<((p + 1) * step) { sum += mono[i] }
             wave[p] = sum * scale / Float(step)
         }
+        return (lows, highs, wave)
+    }
+
+    private func channelWaveforms(offset: Int, channels: Int) -> [[Float]] {
+        let step = AudioAnalysis.window / AudioAnalysis.waveformPoints
         // Each of the first two channels alone, at the same rate.
         var sides: [[Float]] = []
         for c in 0..<min(channels, 2) {
@@ -575,15 +635,26 @@ final class AudioAnalysis {
             }
             sides.append(side)
         }
+        return sides
+    }
+
+    private func snapshot(offset: Int) {
+        let n = AudioAnalysis.window, rate = fifoRate
+        let channels = max(fifoChannels, 1)
+        let (meanSquare, peak, mono, bins) = spectrum(offset: offset, channels: channels)
+        let bands = bandLevels(bins)
+        let (lows, highs, wave) = waveform(mono, channels: channels)
+        let sides = channelWaveforms(offset: offset, channels: channels)
         let centre = fifoStart + Int64(offset + n / 2)
-        os_unfair_lock_lock(historyLock)
-        seq += 1
-        var snap = AudioSnapshot(generation: fifoGeneration, seq: seq, centreFrame: centre, sampleRate: rate, rmsDb: AudioAnalysis.db(meanSquare, power: true), peakDb: AudioAnalysis.db(peak, power: false), bandsDb: bands, envelopeMin: lows, envelopeMax: highs, waveform: wave)
-        snap.left = sides.first ?? wave
-        snap.right = sides.count > 1 ? sides[1] : snap.left
-        if history.count >= AudioAnalysis.historyBound { history.removeFirst() }
-        history.append(snap)
-        os_unfair_lock_unlock(historyLock)
+        history.withLock { view in
+            guard view.generation == fifoGeneration else { return }
+            view.seq += 1
+            var snap = AudioSnapshot(generation: fifoGeneration, seq: view.seq, centreFrame: centre, sampleRate: rate, rmsDb: AudioAnalysis.db(meanSquare, power: true), peakDb: AudioAnalysis.db(peak, power: false), bandsDb: bands, envelopeMin: lows, envelopeMax: highs, waveform: wave)
+            snap.left = sides.first ?? wave
+            snap.right = sides.count > 1 ? sides[1] : snap.left
+            if view.snapshots.count >= Self.historyBound { view.snapshots.removeFirst() }
+            view.snapshots.append(snap)
+        }
     }
 
     /// A power or an amplitude in dB, never below -120.

@@ -186,11 +186,12 @@ enum ReplayEvent: Codable {
     case complete
 }
 
+@MainActor
 enum ReplayModels {
     static let workerOption = "--replay-models-worker"
 
     private enum Model {
-        case replay((URL, (ReplayEvent) throws -> Void) throws -> Int)
+        case replay(@MainActor (URL, (ReplayEvent) throws -> Void) throws -> Int)
         case witnessOnly
     }
 
@@ -255,7 +256,7 @@ enum ReplayModels {
             do {
                 try send(.failed(String(describing: error)))
             } catch {
-                fputs("Could not send replay failure to the supervisor: \(error)\n", stderr)
+                fputs("Could not send replay failure to the supervisor: \(error)\n", __stderrp)
             }
             exit(1)
         }

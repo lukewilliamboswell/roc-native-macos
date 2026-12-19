@@ -1,6 +1,7 @@
 import Foundation
-import os
+import Synchronization
 
+@MainActor
 enum FileJobTests {
     static let cases: [Case] = [
         Case("FileJobTests.cancelWhileRunningOnFileQueue") {
@@ -8,7 +9,7 @@ enum FileJobTests {
             let files = Files()
             let ready = DispatchSemaphore(value: 0)
             let done = DispatchSemaphore(value: 0)
-            let observed = OSAllocatedUnfairLock(initialState: false)
+            let observed = Mutex(false)
             for round in 1...1_000 {
                 let job = FileJob()
                 try check(!job.isCancelled, "A new file job was already cancelled.")

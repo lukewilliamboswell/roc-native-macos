@@ -1,3 +1,4 @@
+@MainActor
 enum TemplateTests {
     static let cases: [Case] = [
         Case("TemplateTests.recordedTodosRow") {

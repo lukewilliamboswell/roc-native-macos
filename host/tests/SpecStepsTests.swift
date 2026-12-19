@@ -1,3 +1,4 @@
+@MainActor
 enum SpecStepsTests {
     static let cases: [Case] = [
         Case("SpecStepsTests.readsNumberVerbAndFields") {

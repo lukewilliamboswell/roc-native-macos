@@ -22,6 +22,7 @@
 
 import AppKit
 import CommonCrypto
+import Synchronization
 
 // MARK: - Files and handles
 
@@ -58,42 +59,43 @@ extension HandleTable {
 typealias PageHandles = HandleTable
 
 /// The page instance's handles, offered every address it deallocates.
-let pageHandles = PageHandles()
+@MainActor var pageHandles: PageHandles { pageHandleStorage }
+
+// The process owns this table. Off-actor code can inspect only its fixed
+// address range. Mutation and resource lookup use the main-actor accessor.
+nonisolated(unsafe) private let pageHandleStorage = PageHandles()
+
+func isPageHandle(_ address: UnsafeMutableRawPointer) -> Bool {
+    pageHandleStorage.contains(address)
+}
 
 // MARK: - Jobs off the main thread
 
 /// One read, digest or save in flight. The worker reads `isCancelled`
 /// between chunks; the main thread decides whether its completion counts.
-final class FileJob {
-    private let lock = UnsafeMutablePointer<os_unfair_lock>.allocate(capacity: 1)
-    private var cancelled = false
+final class FileJob: Sendable {
+    private let cancelled = Atomic(false)
 
-    init() { lock.initialize(to: os_unfair_lock()) }
-    deinit { lock.deallocate() }
+    func cancel() { cancelled.store(true, ordering: .relaxed) }
 
-    func cancel() { os_unfair_lock_lock(lock); cancelled = true; os_unfair_lock_unlock(lock) }
-
-    var isCancelled: Bool {
-        os_unfair_lock_lock(lock)
-        defer { os_unfair_lock_unlock(lock) }
-        return cancelled
-    }
+    var isCancelled: Bool { cancelled.load(ordering: .relaxed) }
 }
 
 /// What a job hands back to the main thread: plain bytes, never Roc memory.
-enum FileOutcome {
+enum FileOutcome: Sendable {
     case bytes([UInt8])
     case failed(UInt8)
 }
 
 /// The host's file service: the job table (main thread only) and the queue
 /// jobs run on.
+@MainActor
 final class Files {
     /// How much a worker reads at once, and between cancellation checks.
-    static let chunk = 1 << 20
+    nonisolated static let chunk = 1 << 20
 
     /// `FileFailed` reasons (design.md, Appendix B, result tag 13).
-    static let unreadable: UInt8 = 1, tooLarge: UInt8 = 2, unavailable: UInt8 = 3
+    nonisolated static let unreadable: UInt8 = 1, tooLarge: UInt8 = 2, unavailable: UInt8 = 3
 
     /// Reads and digests run concurrently, bounded by the engine's in-flight
     /// limit; nothing on this queue touches Roc or the handle table.
@@ -198,7 +200,7 @@ extension Host {
 
     /// Run `work` on the file queue under effect `id`, and deliver its
     /// outcome on the main thread unless it was cancelled meanwhile.
-    func run(_ id: UInt32, _ work: @escaping (FileJob) -> FileOutcome?) {
+    func run(_ id: UInt32, _ work: @escaping @Sendable (FileJob) -> FileOutcome?) {
         let job = FileJob()
         files.jobs[id] = job
         files.queue.async {
@@ -317,6 +319,7 @@ extension Host {
 /// A drop target for files around one child (`ui-drop-zone`): a dashed
 /// outline, in the accent colour while files are dragged over it. Dropped
 /// file URLs become a `drop` event.
+@MainActor
 final class DropZoneView: Surface {
     weak var host: Host?
     private var targeted = false {
@@ -360,7 +363,7 @@ final class DropZoneView: Surface {
 // MARK: - The work itself (any thread; plain Swift data only)
 
 extension Files {
-    enum Progress {
+    enum Progress: Sendable {
         case done, cancelled, unreadable
 
         /// Whether every chunk was visited. A `switch`, not `== .done`, for
@@ -377,7 +380,7 @@ extension Files {
     /// (stdio: `fopen`, `fseeko`, `fread`), stopping when `job` is
     /// cancelled. A file that cannot be opened, or that now holds fewer
     /// bytes than the range, is unreadable.
-    static func chunks(_ entry: FileEntry, _ start: UInt64, _ len: UInt64, _ job: FileJob?, _ visit: (UnsafeRawBufferPointer) -> Void) -> Progress {
+    nonisolated static func chunks(_ entry: FileEntry, _ start: UInt64, _ len: UInt64, _ job: FileJob?, _ visit: (UnsafeRawBufferPointer) -> Void) -> Progress {
         guard let file = fopen(entry.path, "rb") else { return .unreadable }
         defer { fclose(file) }
         guard fseeko(file, off_t(start), SEEK_SET) == 0 else { return .unreadable }
@@ -396,7 +399,7 @@ extension Files {
 
     /// The range's bytes after the result tag (16 bytes, 17 text; the
     /// engine checks that text is UTF-8), or nil when cancelled.
-    static func read(_ entry: FileEntry, _ start: UInt64, _ len: UInt64, tag: UInt8, _ job: FileJob) -> FileOutcome? {
+    nonisolated static func read(_ entry: FileEntry, _ start: UInt64, _ len: UInt64, tag: UInt8, _ job: FileJob) -> FileOutcome? {
         var payload: [UInt8] = [tag]
         payload.reserveCapacity(Int(len) + 1)
         switch chunks(entry, start, len, job, { payload.append(contentsOf: $0) }) {
@@ -408,7 +411,7 @@ extension Files {
 
     /// The range's SHA-256 digest (result tag 18), streamed through
     /// CommonCrypto a chunk at a time, or nil when cancelled.
-    static func sha256(_ entry: FileEntry, _ start: UInt64, _ len: UInt64, _ job: FileJob) -> FileOutcome? {
+    nonisolated static func sha256(_ entry: FileEntry, _ start: UInt64, _ len: UInt64, _ job: FileJob) -> FileOutcome? {
         var context = CC_SHA256_CTX()
         CC_SHA256_Init(&context)
         let progress = chunks(entry, start, len, job) { _ = CC_SHA256_Update(&context, $0.baseAddress, CC_LONG($0.count)) }
@@ -423,7 +426,7 @@ extension Files {
     }
 
     /// Write the range to `destination`, replacing it.
-    static func copy(_ entry: FileEntry, _ start: UInt64, _ len: UInt64, to destination: String) -> Bool {
+    nonisolated static func copy(_ entry: FileEntry, _ start: UInt64, _ len: UInt64, to destination: String) -> Bool {
         guard let out = fopen(destination, "wb") else { return false }
         var failed = false
         let progress = chunks(entry, start, len, nil) { bytes in

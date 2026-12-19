@@ -1,6 +1,7 @@
 import AppKit
 
 @main
+@MainActor
 struct Main {
     static func main() {
         Bench.launched = Bench.now()

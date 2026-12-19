@@ -25,7 +25,7 @@ import AppKit
 import Metal
 
 /// The two stages.
-enum ShaderStage {
+enum ShaderStage: Sendable {
     case warp
     case composite
 
@@ -50,7 +50,7 @@ enum ShaderStage {
 
 /// One compile error, at the app's line and column (0 when it is in the
 /// host's part, such as a missing function).
-struct ShaderError {
+struct ShaderError: Sendable {
     let stage: ShaderStage
     let line: Int
     let column: Int
@@ -75,7 +75,7 @@ struct StageErrors {
 
 /// A compiled stage: its pipeline and the params, in the order its `Params`
 /// struct lays them out.
-final class ShaderProgram {
+final class ShaderProgram: Sendable {
     let pipeline: MTLRenderPipelineState
     let params: [String]
 
@@ -86,7 +86,7 @@ final class ShaderProgram {
 }
 
 /// What a stage's source compiled to, or is compiling to.
-enum ShaderOutcome {
+enum ShaderOutcome: Sendable {
     case ready(ShaderProgram)
     case failed([ShaderError])
     case pending(ShaderCompile)
@@ -95,6 +95,7 @@ enum ShaderOutcome {
 /// One compile. A person's runs on Metal's own queue, and its outcome
 /// arrives on the main thread; a spec's compiles at once, on the main
 /// thread, so a spec draws the same frames everywhere.
+@MainActor
 final class ShaderCompile {
     /// The outcome, once there is one (main thread).
     private(set) var outcome: ShaderOutcome?
@@ -104,17 +105,19 @@ final class ShaderCompile {
     init(_ stage: ShaderStage, source: String, params: [String], renderer: MetalRenderer, now: Bool) {
         let program = ShaderSource.program(stage, source, params: params)
         let lines = ShaderSource.appLines(source)
+        let device = renderer.device
+        let vertex = renderer.fullVertex
         if now {
             do {
-                outcome = ShaderCompile.link(try renderer.device.makeLibrary(source: program, options: nil), stage, params, renderer)
+                outcome = ShaderCompile.link(try device.makeLibrary(source: program, options: nil), stage, params, device: device, vertex: vertex)
             } catch {
                 outcome = .failed(ShaderSource.errors(stage, AudioService.describe(error), appLines: lines))
             }
             return
         }
-        renderer.device.makeLibrary(source: program, options: nil) { library, error in
+        device.makeLibrary(source: program, options: nil) { @Sendable library, error in
             // Metal's queue: make the pipeline here too, then hand it over.
-            let made = library.map { ShaderCompile.link($0, stage, params, renderer) }
+            let made = library.map { ShaderCompile.link($0, stage, params, device: device, vertex: vertex) }
                 ?? .failed(ShaderSource.errors(stage, error.map { AudioService.describe($0) } ?? "it did not compile", appLines: lines))
             DispatchQueue.main.async {
                 self.outcome = made
@@ -126,12 +129,13 @@ final class ShaderCompile {
     }
 
     /// A compiled library's stage as a pipeline.
-    private static func link(_ library: MTLLibrary, _ stage: ShaderStage, _ params: [String], _ renderer: MetalRenderer) -> ShaderOutcome {
+    nonisolated private static func link(_ library: MTLLibrary, _ stage: ShaderStage, _ params: [String],
+                                         device: MTLDevice, vertex: MTLFunction) -> ShaderOutcome {
         guard let fragment = library.makeFunction(name: "roc_stage") else {
             return .failed([ShaderError(stage: stage, line: 0, column: 0, message: "the \(stage.name) shader has no entry point")])
         }
         let d = MTLRenderPipelineDescriptor()
-        d.vertexFunction = renderer.fullVertex
+        d.vertexFunction = vertex
         d.fragmentFunction = fragment
         d.colorAttachments[0].pixelFormat = MetalRenderer.colorFormat
         if stage.isWarp {
@@ -139,7 +143,7 @@ final class ShaderCompile {
             d.rasterSampleCount = MetalRenderer.samples
             d.stencilAttachmentPixelFormat = .stencil8
         }
-        guard let pipeline = try? renderer.device.makeRenderPipelineState(descriptor: d) else {
+        guard let pipeline = try? device.makeRenderPipelineState(descriptor: d) else {
             return .failed([ShaderError(stage: stage, line: 0, column: 0, message: "the GPU could not make a pipeline of the \(stage.name) shader")])
         }
         return .ready(ShaderProgram(pipeline: pipeline, params: params))
@@ -529,6 +533,7 @@ extension DrawingSurface {
 /// every two seconds; `ROC_SURFACE_SHOTS=DIR` writes a PNG of each Metal
 /// surface's frame every two seconds of frame time, as
 /// `DIR/LABEL-N.png` (docs/tool.adoc, "Environment variables").
+@MainActor
 enum SurfaceDiagnostics {
     static let every = 2.0
 

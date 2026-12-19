@@ -10,8 +10,9 @@
 
 import AppKit
 
+@MainActor
 final class Bench: NSObject {
-    static func now() -> Double { ProcessInfo.processInfo.systemUptime }
+    nonisolated static func now() -> Double { ProcessInfo.processInfo.systemUptime }
     /// When the process reached `main`, for the time to first display.
     static var launched = 0.0
 
@@ -44,6 +45,7 @@ final class Bench: NSObject {
     /// The timestamp of the input event the operation in progress answers.
     var eventTime: Double?
     private var hud: NSTextField?
+    private var hudTimer: Timer?
     private var structureChanged = true
     private var views = 0, targets = 0
 
@@ -135,11 +137,24 @@ final class Bench: NSObject {
         host.window.addChildWindow(panel, ordered: .above)
         hud = label
         let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self, weak host] _ in
-            guard let self, let host else { return }
-            self.refreshHUD(host)
+            MainActor.assumeIsolated {
+                guard let self, let host else { return }
+                self.refreshHUD(host)
+            }
         }
         RunLoop.main.add(timer, forMode: .common)
+        hudTimer = timer
         refreshHUD(host)
+    }
+
+    func teardown(_ host: Host) {
+        hudTimer?.invalidate()
+        hudTimer = nil
+        if let panel = hud?.window {
+            host.window.removeChildWindow(panel)
+            panel.orderOut(nil)
+        }
+        hud = nil
     }
 
     private func refreshHUD(_ host: Host) {

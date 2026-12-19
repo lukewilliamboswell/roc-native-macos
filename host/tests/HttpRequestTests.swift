@@ -1,5 +1,6 @@
 import Foundation
 
+@MainActor
 enum HttpRequestTests {
     private static func requestBytes(method: String, headers: [(String, String)], body: String) -> [UInt8] {
         var bytes: [UInt8] = []

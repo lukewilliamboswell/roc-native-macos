@@ -1107,6 +1107,10 @@
           "evidence": "`protocol witness table for Swift.Int : Swift.CustomStringConvertible in Swift`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$sSp12deinitialize5countSvSi_tF",
+          "evidence": "`Swift.UnsafeMutablePointer.deinitialize(count: Swift.Int) -> Swift.UnsafeMutableRawPointer` (swiftlang/swift, stdlib/public/core/UnsafePointer.swift), called when AudioAnalysis releases its render state and buffers"
+        },
+        {
           "name": "_$sSs8UTF8ViewV8distance4from2toSiSS5IndexV_AGtF",
           "evidence": "`Swift.Substring.UTF8View.distance(from: Swift.String.Index, to: Swift.String.Index) -> Swift.Int`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
@@ -1415,6 +1419,10 @@
           "evidence": "`(extension in Swift):Swift.Error._userInfo.getter : Swift.AnyObject?` (swiftlang/swift, stdlib/public/core/ErrorType.swift), used by host/observe/SqliteLibrary.swift"
         },
         {
+          "name": "_$ss5Int16VMn",
+          "evidence": "`nominal type descriptor for Swift.Int16` (swiftlang/swift, stdlib/public/core/IntegerTypes.swift.gyb), referenced by the Swift 6 audio tap in host/audio/AudioAnalysis.swift"
+        },
+        {
           "name": "_$ss5Int32VMn",
           "evidence": "`nominal type descriptor for Swift.Int32`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
@@ -1569,6 +1577,10 @@
         {
           "name": "_$sypN",
           "evidence": "`type metadata for Any`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$sytN",
+          "evidence": "`type metadata for ()` (swiftlang/swift, stdlib/public/runtime/KnownMetadata.cpp, METADATA_SYM(EMPTY_TUPLE_MANGLING)), referenced by Swift 6 mutex operations in AudioAnalysis and Files"
         },
         {
           "name": "_$sytWV",
@@ -1761,6 +1773,10 @@
         {
           "name": "_swift_retain_n",
           "evidence": "`swift_retain_n`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_swift_runtimeSupportsNoncopyableTypes",
+          "evidence": "`swift_runtimeSupportsNoncopyableTypes` (swiftlang/swift, stdlib/public/runtime/Metadata.cpp), a weak runtime capability reference for the noncopyable state in AudioAnalysis and Files"
         },
         {
           "name": "_swift_setDeallocating",

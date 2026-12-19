@@ -1,5 +1,6 @@
 import Foundation
 
+@MainActor
 enum SqliteLibraryTests {
     private static func withDirectory(_ body: (URL) throws -> Void) throws {
         let files = FileManager.default
@@ -18,7 +19,7 @@ enum SqliteLibraryTests {
         throw CheckFailure(message: "SQLite unexpectedly succeeded.", file: #filePath, line: #line)
     }
 
-    private static func label(_ id: Int64) -> String {
+    nonisolated private static func label(_ id: Int64) -> String {
         id.isMultiple(of: 2) ? "" : "録音 '🎛' — sample \(id)"
     }
 

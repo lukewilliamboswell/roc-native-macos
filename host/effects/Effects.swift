@@ -2,6 +2,7 @@
 
 import AppKit
 
+@MainActor
 protocol ServiceHandler: AnyObject {
     /// The request kinds this handler serves.
     var kinds: [UInt8] { get }
@@ -24,12 +25,13 @@ extension ServiceHandler {
     func specStep(_ line: SpecSteps.Line, host: Host) -> Host.Performed? { nil }
 }
 
+@MainActor
 struct ServiceRegistry {
-    private var factories: [(teardownOrder: Int, make: (Host) -> ServiceHandler)] = []
+    private var factories: [(teardownOrder: Int, make: @MainActor (Host) -> ServiceHandler)] = []
 
     /// Register in cancellation order. Teardown also stops HTTP before
     /// files, workers and ports, so it has its own order.
-    mutating func register(teardownOrder: Int = .max, _ make: @escaping (Host) -> ServiceHandler) {
+    mutating func register(teardownOrder: Int = .max, _ make: @escaping @MainActor (Host) -> ServiceHandler) {
         factories.append((teardownOrder, make))
     }
 
@@ -107,10 +109,12 @@ private final class TimerHandler: ServiceHandler {
         let repeats = kind == 4
         if host.hold(id: id, kind: kind, repeats ? .interval(ms) : .timer(ms)) { return }
         let timer = Timer(timeInterval: Double(ms) / 1000, repeats: repeats) { [weak host] _ in
-            guard let host else { return }
-            if !repeats { host.timers.removeValue(forKey: id) }
-            let now = Int64(Date().timeIntervalSince1970 * 1000)
-            host.answer(id, timerPayload(at: now), last: !repeats, as: .timer)
+            MainActor.assumeIsolated {
+                guard let host else { return }
+                if !repeats { host.timers.removeValue(forKey: id) }
+                let now = Int64(Date().timeIntervalSince1970 * 1000)
+                host.answer(id, timerPayload(at: now), last: !repeats, as: .timer)
+            }
         }
         RunLoop.main.add(timer, forMode: .common)
         host.timers[id] = timer

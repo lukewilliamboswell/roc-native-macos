@@ -21,6 +21,7 @@ import AppKit
 /// An asset is read when a view first shows it, on the main thread, and an
 /// image is kept by name for the life of the process. A missing asset, or a
 /// file AppKit cannot read as an image, is a fatal error naming it.
+@MainActor
 enum Assets {
     /// The directories looked in, in order.
     static let searched: [String] = {
@@ -78,7 +79,7 @@ enum Assets {
 
     /// An absolute path with no symbolic links, `.` or `..`, or nil if
     /// nothing is there.
-    private static func resolved(_ path: String) -> String? {
+    nonisolated private static func resolved(_ path: String) -> String? {
         guard let real = realpath(path, nil) else { return nil }
         defer { free(real) }
         return String(cString: real)
@@ -86,7 +87,7 @@ enum Assets {
 
     /// The `S_IFMT` bits of what is at `path` (POSIX <sys/stat.h>:
     /// `0o040000` a directory, `0o100000` a regular file), or 0 if nothing.
-    private static func kind(_ path: String) -> UInt16 {
+    nonisolated private static func kind(_ path: String) -> UInt16 {
         var info = stat()
         return stat(path, &info) == 0 ? info.st_mode & 0o170000 : 0
     }
@@ -100,6 +101,7 @@ enum Assets {
 /// 750 the view hugs and resists with); `scaling` decides how it fits a
 /// frame of another shape. `label` names it to VoiceOver; without one it is
 /// decorative and VoiceOver skips it.
+@MainActor
 final class Picture: NSView {
     private(set) var name = ""
     private(set) var image: NSImage?

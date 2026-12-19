@@ -1,5 +1,7 @@
 import Foundation
+import Synchronization
 
+@MainActor
 enum HandleTableTests {
     private final class ReleaseProbe: HeldResource {
         private(set) var calls = 0
@@ -136,13 +138,15 @@ enum HandleTableTests {
             roc_test_engine_set_results(stub)
 
             let replied = DispatchSemaphore(value: 0)
-            var deliveredFile = false
-            var drained = false
+            let expectedFile = file
+            let result = Mutex((deliveredFile: false, drained: false))
             let worker = WorkerThread(seq: 0) { worker, reply in
                 if case .answered(_, .done(_, let files, _)) = reply {
-                    deliveredFile = files.count == 1 && files.first === file
                     let firstToken: UInt64 = (1 << 24) | (1 << 16) | 1
-                    drained = worker.table.liveCount == 0 && worker.table.batchFile(firstToken) == nil
+                    result.withLock {
+                        $0.deliveredFile = files.count == 1 && files.first === expectedFile
+                        $0.drained = worker.table.liveCount == 0 && worker.table.batchFile(firstToken) == nil
+                    }
                 }
                 replied.signal()
             }
@@ -150,8 +154,8 @@ enum HandleTableTests {
                                       prepare: [], prepareFiles: [], maxOutput: 0)))
             worker.send(.exit)
             guard replied.wait(timeout: .now() + 5) == .success else { fatal("the worker test did not reply") }
-            try check(deliveredFile, "The worker answer lost its retired file before copying the entry.")
-            try check(drained, "The worker answer still held the token after draining.")
+            try check(result.withLock { $0.deliveredFile }, "The worker answer lost its retired file before copying the entry.")
+            try check(result.withLock { $0.drained }, "The worker answer still held the token after draining.")
         },
         Case("HandleTableTests.drainReleasedOnce") {
             let table = HandleTable()

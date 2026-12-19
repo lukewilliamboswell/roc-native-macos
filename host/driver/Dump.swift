@@ -3,6 +3,7 @@
 import AppKit
 
 /// One item of a dumped node: a node, or a fixed form such as `(more)`.
+@MainActor
 enum DumpItem {
     case node(Node)
     case form(String)

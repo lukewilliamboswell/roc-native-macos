@@ -32,6 +32,7 @@ let maxHttpRedirects = 20
 // MARK: - The main thread's side
 
 /// One request in flight, owned by the main thread.
+@MainActor
 final class HttpFlight {
     let id: UInt32
     let progressMs: UInt32
@@ -77,7 +78,7 @@ extension Host {
         }
         if request.timeoutMs > 0 {
             let timer = Timer(timeInterval: Double(request.timeoutMs) / 1000, repeats: false) { [weak self] _ in
-                self?.expireHttp(id: id)
+                MainActor.assumeIsolated { self?.expireHttp(id: id) }
             }
             RunLoop.main.add(timer, forMode: .common)
             flight.timeout = timer
@@ -122,11 +123,13 @@ extension Host {
         flight.latest = payload
         guard flight.sample == nil else { return }
         let timer = Timer(timeInterval: Double(flight.progressMs) / 1000, repeats: false) { [weak self, weak flight] _ in
-            guard let self, let flight, self.flights[id] === flight else { return }
-            flight.sample = nil
-            if let report = flight.latest {
-                flight.latest = nil
-                self.answer(id, report, last: false)
+            MainActor.assumeIsolated {
+                guard let self, let flight, self.flights[id] === flight else { return }
+                flight.sample = nil
+                if let report = flight.latest {
+                    flight.latest = nil
+                    self.answer(id, report, last: false)
+                }
             }
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -143,9 +146,9 @@ extension Host {
 
 // MARK: - The transfer queue's side
 
-/// The URLSession and its delegate. Everything below `start` runs on
-/// `queue`, and reaches the main thread only through `deliver`.
-final class HttpTransport: NSObject, URLSessionDataDelegate {
+/// The URLSession delegate's transfer table belongs to its serial queue.
+/// Session setup and delivery callbacks belong to the main actor.
+final class HttpTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     /// What the queue keeps for one task: plain data, owned by the queue.
     final class Transfer {
         let id: UInt32
@@ -164,12 +167,12 @@ final class HttpTransport: NSObject, URLSessionDataDelegate {
 
     let queue: OperationQueue
     private var transfers: [Int: Transfer] = [:]
-    private lazy var session = URLSession(configuration: .default, delegate: self, delegateQueue: queue)
-    private var live = false
+    @MainActor private lazy var session = URLSession(configuration: .default, delegate: self, delegateQueue: queue)
+    @MainActor private var live = false
 
     /// Called on the main thread with a terminal payload or a progress report.
-    var finished: (UInt32, URLSessionTask, [UInt8]) -> Void = { _, _, _ in }
-    var progressed: (UInt32, URLSessionTask, [UInt8]) -> Void = { _, _, _ in }
+    @MainActor var finished: (UInt32, URLSessionTask, [UInt8]) -> Void = { _, _, _ in }
+    @MainActor var progressed: (UInt32, URLSessionTask, [UInt8]) -> Void = { _, _, _ in }
 
     override init() {
         queue = OperationQueue()
@@ -180,19 +183,18 @@ final class HttpTransport: NSObject, URLSessionDataDelegate {
 
     /// Main thread: make the task and hand it to the queue, which records it
     /// and resumes it.
-    func start(id: UInt32, _ request: URLRequest, noStore: Bool, progress: Bool) -> URLSessionTask {
+    @MainActor func start(id: UInt32, _ request: URLRequest, noStore: Bool, progress: Bool) -> URLSessionTask {
         live = true
         let task = session.dataTask(with: request)
-        let transfer = Transfer(id: id, noStore: noStore, progress: progress)
         queue.addOperation {
-            self.transfers[task.taskIdentifier] = transfer
+            self.transfers[task.taskIdentifier] = Transfer(id: id, noStore: noStore, progress: progress)
             task.resume()
         }
         return task
     }
 
     /// Main thread, at teardown.
-    func invalidate() {
+    @MainActor func invalidate() {
         if live { session.invalidateAndCancel() }
     }
 

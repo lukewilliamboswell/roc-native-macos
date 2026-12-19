@@ -28,6 +28,7 @@
 // the next job. The page's instance and every other worker are untouched.
 // docs/architecture-services.adoc states why unwinding is safe.
 
+import Synchronization
 import AppKit
 
 // MARK: - Fault classes
@@ -80,6 +81,7 @@ enum WorkFault {
 /// Install the worker routes before an instance can call into Roc. Keep
 /// all references to the worker context on this side of the boundary.
 @_cdecl("roc_grant_register_workers")
+@MainActor
 public func registerWorkers() {
     precondition(Thread.isMainThread && workerRuntimeHooks == nil)
     workerRuntimeHooks = WorkerRuntimeHooks(
@@ -122,7 +124,7 @@ struct WorkerContext {
     /// Set (non-zero) by the main thread when the job is stopped. Read on
     /// every allocation and hosted call; a stale read only delays the stop to
     /// the next one.
-    var stop: UnsafeMutablePointer<UInt8>
+    var stop: UnsafeMutablePointer<Atomic<UInt8>>
     /// Why the last call unwound: 0 when it was stopped, else a `WorkFault`.
     var fault: UInt8 = 0
     var message: UnsafeMutablePointer<UInt8>
@@ -193,7 +195,7 @@ extension UnsafeMutablePointer where Pointee == WorkerContext {
         if offset >= 0, offset < pointee.tableBytes {
             if pointee.thread.table.route(ptr) { return }
         }
-        if pageHandles.contains(ptr) { fatal("a page handle reached a worker instance") }
+        if isPageHandle(ptr) { fatal("a page handle reached a worker instance") }
         let link = ptr - linkBytes
         let prev = link.load(fromByteOffset: 0, as: UnsafeMutableRawPointer?.self)
         let next = link.load(fromByteOffset: 8, as: UnsafeMutableRawPointer?.self)
@@ -233,7 +235,7 @@ extension UnsafeMutablePointer where Pointee == WorkerContext {
 
     /// A stopped job unwinds at its next allocation or hosted call.
     func checkStop() {
-        if pointee.inCall, pointee.stop.pointee != 0 {
+        if pointee.inCall, pointee.stop.pointee.load(ordering: .relaxed) != 0 {
             pointee.fault = 0
             pointee.messageLength = 0
             roc_guard_unwind(pointee.jump)
@@ -280,28 +282,25 @@ extension UnsafeMutablePointer where Pointee == WorkerContext {
 final class TempFile: Sendable {
     let path: String
 
-    private static let lock: UnsafeMutablePointer<os_unfair_lock> = {
-        let lock = UnsafeMutablePointer<os_unfair_lock>.allocate(capacity: 1)
-        lock.initialize(to: os_unfair_lock())
-        return lock
-    }()
-    private static var serial = 0
-    private static var live: Set<String> = []
+    private struct Registry {
+        var serial = 0
+        var live: Set<String> = []
+    }
+
+    private static let registry = Mutex(Registry())
 
     /// A new, empty temporary file and a stream writing it, or nil.
     static func create() -> (TempFile, UnsafeMutableRawPointer)? {
-        os_unfair_lock_lock(lock)
-        serial += 1
-        let n = serial
-        os_unfair_lock_unlock(lock)
+        let n = registry.withLock { state in
+            state.serial += 1
+            return state.serial
+        }
         let dir = getenv("TMPDIR").map { String(cString: $0) } ?? "/tmp/"
         let path = (dir.hasSuffix("/") ? dir : dir + "/") + "roc-native-macos-\(Int(ProcessInfo.processInfo.processIdentifier))-\(n)"
         // "x": exclusive creation (ISO C 7.21.5.3), so another file is never
         // overwritten.
         guard let stream = fopen(path, "wbx") else { return nil }
-        os_unfair_lock_lock(lock)
-        live.insert(path)
-        os_unfair_lock_unlock(lock)
+        _ = registry.withLock { $0.live.insert(path) }
         return (TempFile(path), UnsafeMutableRawPointer(stream))
     }
 
@@ -309,17 +308,16 @@ final class TempFile: Sendable {
 
     deinit {
         unlink(path)
-        os_unfair_lock_lock(TempFile.lock)
-        TempFile.live.remove(path)
-        os_unfair_lock_unlock(TempFile.lock)
+        _ = TempFile.registry.withLock { $0.live.remove(path) }
     }
 
     /// At quit: remove every temporary file still held.
     static func removeAll() {
-        os_unfair_lock_lock(lock)
-        let paths = live
-        live.removeAll()
-        os_unfair_lock_unlock(lock)
+        let paths = registry.withLock { state in
+            let paths = state.live
+            state.live = []
+            return paths
+        }
         for path in paths { unlink(path) }
     }
 }
@@ -399,7 +397,7 @@ private final class FinishedBuilderHandle: HeldResource {
 
 // MARK: - Jobs as they cross threads
 
-enum WorkMode {
+enum WorkMode: Sendable {
     case work, prepare, ask
 
     var name: String {
@@ -414,7 +412,7 @@ enum WorkMode {
 /// One job, as the main thread hands it to a worker thread: plain Swift
 /// data. `payload` is `name:str input:rest`; for `prepare`, `prepare` is
 /// `prep:str init:rest` and `prepareFiles` the preparation's files.
-struct JobOrder {
+struct JobOrder: Sendable {
     let id: UInt32
     let task: String
     let mode: WorkMode
@@ -426,7 +424,7 @@ struct JobOrder {
 }
 
 /// How a job ended, as the worker thread hands it back: plain Swift data.
-enum JobOutcome {
+enum JobOutcome: Sendable {
     /// The answer's bytes (the task's `Wire` payload and its flag byte), the
     /// files it holds, and whether the instance holds a prepared state.
     case done(output: [UInt8], files: [FileEntry], held: Bool)
@@ -435,28 +433,29 @@ enum JobOutcome {
     case lost(UInt8, String)
 }
 
-enum WorkerMessage {
+enum WorkerMessage: Sendable {
     case run(JobOrder)
     case forget
     case exit
 }
 
-enum WorkerReply {
+enum WorkerReply: Sendable {
     case answered(UInt32, JobOutcome)
     case forgot
 }
 
 // MARK: - A worker thread and its instance
 
-/// One worker thread. The main thread posts it messages and may set its
-/// stop flag; everything else here belongs to the worker thread.
-final class WorkerThread {
+/// The main actor posts messages under the mailbox condition and sets the
+/// atomic stop flag. Each worker thread exclusively owns its Roc instance
+/// and invokes its Sendable reply callback there.
+final class WorkerThread: @unchecked Sendable {
     let seq: Int
     private let mailbox = NSCondition()
     private var inbox: [WorkerMessage] = []
     /// Written by the main thread (`stop()`), read by the worker.
-    let stopFlag: UnsafeMutablePointer<UInt8>
-    private let reply: (WorkerThread, WorkerReply) -> Void
+    let stopFlag: UnsafeMutablePointer<Atomic<UInt8>>
+    private let reply: @Sendable (WorkerThread, WorkerReply) -> Void
 
     // The worker thread's own state.
     private var context: UnsafeMutablePointer<WorkerContext>!
@@ -470,18 +469,21 @@ final class WorkerThread {
     /// thread's default stack is 512 KiB. Reserved, not committed.
     static let stackBytes = 64 << 20
 
-    init(seq: Int, reply: @escaping (WorkerThread, WorkerReply) -> Void) {
+    init(seq: Int, reply: @escaping @Sendable (WorkerThread, WorkerReply) -> Void) {
         self.seq = seq
         self.reply = reply
         stopFlag = .allocate(capacity: 1)
-        stopFlag.initialize(to: 0)
+        stopFlag.initialize(to: Atomic(0))
         let thread = Thread { [self] in self.main() }
         thread.name = "roc worker \(seq)"
         thread.stackSize = WorkerThread.stackBytes
         thread.start()
     }
 
-    deinit { stopFlag.deallocate() }
+    deinit {
+        stopFlag.deinitialize(count: 1)
+        stopFlag.deallocate()
+    }
 
     /// On the main thread: post a message.
     func send(_ message: WorkerMessage) {
@@ -495,7 +497,7 @@ final class WorkerThread {
     /// next allocation or hosted call; the thread then discards its instance
     /// and ends. Nothing it answers afterwards is delivered.
     func stop() {
-        stopFlag.pointee = 1
+        stopFlag.pointee.store(1, ordering: .relaxed)
         send(.exit)
     }
 
@@ -513,7 +515,7 @@ final class WorkerThread {
         context = .allocate(capacity: 1)
         context.initialize(to: WorkerContext(jump: jump, stop: stopFlag, message: message, tableStart: table.slots, tableBytes: table.slotBytes, worker: Unmanaged.passUnretained(self).toOpaque()))
         pthread_setspecific(workerKey, context)
-        loop: while stopFlag.pointee == 0 {
+        loop: while stopFlag.pointee.load(ordering: .relaxed) == 0 {
             switch take() {
             case .exit: break loop
             case .forget:
@@ -521,7 +523,7 @@ final class WorkerThread {
                 reply(self, .forgot)
             case .run(let order):
                 let outcome = run(order)
-                if stopFlag.pointee == 0 { reply(self, .answered(order.id, outcome)) }
+                if stopFlag.pointee.load(ordering: .relaxed) == 0 { reply(self, .answered(order.id, outcome)) }
             }
         }
         if Settings.current.trace { fputs("worker \(seq): ended; instance discarded (\(context.pointee.liveCount) allocations freed)\n", __stderrp) }
@@ -791,6 +793,7 @@ enum RocHosted: RocHostedFunctions {
 // MARK: - The pool, on the main thread
 
 /// One job in flight, on the main thread.
+@MainActor
 final class WorkJob {
     let id: UInt32
     let task: String
@@ -820,6 +823,7 @@ final class WorkJob {
 }
 
 /// A worker thread as the pool sees it.
+@MainActor
 final class WorkerSlot {
     let worker: WorkerThread
     var job: WorkJob?
@@ -835,6 +839,7 @@ final class WorkerSlot {
 
 /// The worker pool: its slots, the jobs waiting for one and every job in
 /// flight by id. Main thread only.
+@MainActor
 final class WorkPool {
     /// The longest a request may run (design.md: ten minutes).
     static let maxTimeoutMs: UInt32 = 600_000
@@ -906,7 +911,9 @@ extension Host {
         }
         work.jobs[id] = job
         if timeout > 0 {
-            let timer = Timer(timeInterval: Double(timeout) / 1000, repeats: false) { [weak self] _ in self?.timedOut(job) }
+            let timer = Timer(timeInterval: Double(timeout) / 1000, repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated { self?.timedOut(job) }
+            }
             RunLoop.main.add(timer, forMode: .common)
             job.timer = timer
         }
@@ -1088,7 +1095,9 @@ extension Host {
         } else if let slot = job.slot {
             if job.finish {
                 job.finishing = true
-                let timer = Timer(timeInterval: max(0, job.endBy - Date().timeIntervalSince1970), repeats: false) { [weak self] _ in self?.overran(job) }
+                let timer = Timer(timeInterval: max(0, job.endBy - Date().timeIntervalSince1970), repeats: false) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.overran(job) }
+                }
                 RunLoop.main.add(timer, forMode: .common)
                 job.timer = timer
                 trace("work \(id) \(job.task): cancelled; finishing on worker \(slot.worker.seq)")

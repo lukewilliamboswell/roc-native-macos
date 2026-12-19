@@ -35,6 +35,7 @@ import AppKit
 
 /// `ui-hstack`, `ui-vstack`, `ui-form`, `ui-row`: an NSStackView, or, while
 /// framed, a container that places its fixed-size children itself.
+@MainActor
 final class Stack: NSStackView {
     /// The children placed by frame, in order, and their sizes; nil while
     /// NSStackView arranges the children.

@@ -24,7 +24,7 @@ struct Settings: Sendable {
     static var poisonAllocations: Bool { installed!.value.poisonAllocations }
     static var countAllocations: Bool { installed!.value.countAllocations }
 
-    static func start(spec: Bool = false, allowsAlerts: Bool = true) {
+    @MainActor static func start(spec: Bool = false, allowsAlerts: Bool = true) {
         precondition(installed == nil)
         installed = Installed(Settings(environment: ProcessInfo.processInfo.environment,
                                        spec: spec, allowsAlerts: allowsAlerts))

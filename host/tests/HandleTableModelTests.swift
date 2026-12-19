@@ -1,8 +1,9 @@
 import Foundation
 
+@MainActor
 enum HandleTableModelTests {
     static let model = "handle_table"
-    private static let simulationCapacity = 3
+    nonisolated private static let simulationCapacity = 3
 
     static let cases: [Case] = [
         Case("HandleTableModelTests.batchLookupIncludesOnlyFilesBeforeDrain") {

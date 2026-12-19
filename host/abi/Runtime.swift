@@ -4,6 +4,7 @@
 // handle tables, and unwind a failure only as far as the current job.
 
 import AppKit
+import Synchronization
 
 /// A nil table leaves the page independent of the worker implementation.
 /// A hook returns nil or false when the caller runs no worker. These C
@@ -31,8 +32,10 @@ public func rocAlloc(_ size: Int, _ alignment: Int) -> UnsafeMutableRawPointer {
     }
     if Settings.poisonAllocations { memset(out!, 0x5A, max(size, 1)) }
     if Settings.countAllocations {
-        pageHeap.allocations += 1
-        pageHeap.bytes += size
+        MainActor.assumeIsolated {
+            pageHeap.allocations += 1
+            pageHeap.bytes += size
+        }
     }
     return out!
 }
@@ -50,18 +53,21 @@ struct HeapCounts {
     var bytes = 0
 }
 
-var pageHeap = HeapCounts()
+@MainActor var pageHeap = HeapCounts()
 
 @_cdecl("roc_dealloc")
 public func rocDealloc(_ ptr: UnsafeMutableRawPointer?, _ alignment: Int) {
     guard let ptr else { return }
     if workerRuntimeHooks?.deallocate(ptr) == true { return }
     // Releasing a handle's box retires its slot (Files.swift).
-    if pageHandles.contains(ptr) {
+    if isPageHandle(ptr) {
         if pthread_main_np() == 0 { fatal("a page handle was released off the main thread") }
-        if pageHandles.route(ptr) { return }
+        // The C entry point is already on main. Carry the checked address
+        // through the synchronous actor assertion as a Sendable value.
+        let address = UInt(bitPattern: ptr)
+        if MainActor.assumeIsolated({ pageHandles.route(UnsafeMutableRawPointer(bitPattern: address)!) }) { return }
     }
-    if Settings.countAllocations { pageHeap.deallocations += 1 }
+    if Settings.countAllocations { MainActor.assumeIsolated { pageHeap.deallocations += 1 } }
     #if HOST_TEST
     let address = UInt(bitPattern: ptr)
     #endif
@@ -78,8 +84,10 @@ public func rocRealloc(_ ptr: UnsafeMutableRawPointer?, _ size: Int, _ alignment
     // keeps malloc's 16-byte alignment, which covers every Roc layout here.
     guard let next = realloc(ptr, max(size, 1)) else { fatal("out of memory reallocating \(size) bytes") }
     if Settings.countAllocations {
-        pageHeap.reallocations += 1
-        pageHeap.bytes += size
+        MainActor.assumeIsolated {
+            pageHeap.reallocations += 1
+            pageHeap.bytes += size
+        }
     }
     return next
 }
@@ -113,7 +121,8 @@ private func text(_ bytes: UnsafePointer<UInt8>?, _ len: Int) -> String {
 
 /// Set once the app is stopping on an error: no further turn runs, so the
 /// alert's modal loop cannot re-enter Roc from a timer or queued event.
-var halted = false
+private let haltFlag = Atomic(false)
+var halted: Bool { haltFlag.load(ordering: .relaxed) }
 
 /// Stop on an error: print it, show it in an alert (not in a spec run,
 /// which must never block), then exit non-zero. A Roc crash arrives here
@@ -122,16 +131,19 @@ func fatal(_ message: String) -> Never {
     fputs("roc-native-macos: \(message)\n", __stderrp)
     // A failing background task must not read or mutate the page's state.
     guard Thread.isMainThread else { exit(1) }
-    if !halted, Settings.current.alerts {
-        halted = true
-        let alert = NSAlert()
-        alert.alertStyle = .critical
-        alert.messageText = "\(ProcessInfo.processInfo.processName) stopped"
-        alert.informativeText = message
-        alert.addButton(withTitle: "Quit")
-        NSApp.activate(ignoringOtherApps: true)
-        alert.runModal()
+    let wasHalted = haltFlag.exchange(true, ordering: .relaxed)
+    if !wasHalted, Settings.current.alerts {
+        MainActor.assumeIsolated { showFatalAlert(message) }
     }
-    halted = true
     exit(1)
+}
+
+@MainActor private func showFatalAlert(_ message: String) {
+    let alert = NSAlert()
+    alert.alertStyle = .critical
+    alert.messageText = "\(ProcessInfo.processInfo.processName) stopped"
+    alert.informativeText = message
+    alert.addButton(withTitle: "Quit")
+    NSApp.activate()
+    alert.runModal()
 }

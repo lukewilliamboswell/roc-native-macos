@@ -8,6 +8,7 @@
 
 import AppKit
 
+@MainActor
 final class AudioSurfaceSource: SurfaceSource {
     enum Kind {
         case waveform, left, right, bands, level, bass, mids, treble

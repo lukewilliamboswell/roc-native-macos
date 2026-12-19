@@ -19,6 +19,7 @@
 import AppKit
 // MARK: - Applying commands to AppKit
 
+@MainActor
 final class Host: NSObject, NSTextFieldDelegate {
     let engine = EngineInstance()
     let window: NSWindow

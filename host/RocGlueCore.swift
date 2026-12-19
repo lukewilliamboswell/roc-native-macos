@@ -103,6 +103,7 @@ extension RocList {
 }
 
 /// The page's provided procedures.
+@MainActor
 enum Roc {
     /// `drop_for_host` (`roc_engine_drop`). Every refcounted argument (list or box)
     /// moves into Roc: do not use or release it after the call. The
