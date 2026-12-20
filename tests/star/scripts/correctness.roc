@@ -245,12 +245,12 @@ core_imports = Fuzz.target_with({
 	],
 })
 
-## Each generated task is valid only in an allowed source or Host method.
+## A task needs a permitted source file or an approved method on its owner.
 host_tasks = Fuzz.target_with({
 	name: "host-task-placement",
 	generator: Fuzz.map2(Fuzz.u8, Fuzz.u8, |where_, spacing| { where_, spacing }),
 	test: |{ where_, spacing }| {
-		role = where_ % 12
+		role = where_ % 14
 		path = [
 			"host/app/Host.swift",
 			"host/app/Host.swift",
@@ -264,19 +264,28 @@ host_tasks = Fuzz.target_with({
 			"host/effects/Files.swift",
 			"host/app/Host.swift",
 			"host/app/Host.swift",
+			"host/core/Requests.swift",
+			"host/core/Requests.swift",
 		].get(role.to_u64()) ?? ""
 		gap = [" ", "\t", "\n", "/* job */"].get((spacing % 4).to_u64()) ?? ""
 		owner = if role <= 2 {
 			if (spacing % 2 == 0) "final class Host: NSObject" else "extension Host"
+		} else if role >= 12 {
+			if (spacing % 2 == 0) "final class Requests" else "extension Requests"
 		} else if role == 11 {
 			"extension Host.Nested"
 		} else {
 			"struct Owner"
 		}
-		method = if (role == 2) "start" else if (role % 2 == 0) "post" else "request"
+		method = match role {
+			2 | 12 => "start"
+			13 => "cancel"
+			_ => if (role % 2 == 0) "post" else "request"
+		}
 		decoys = "/* Task { ignored() } */ let text = \"Task { ignored() }\"\n"
 		source = "${decoys}${owner} { func ${method}() { Task${gap}{ work() } } }"
-		if Build.host_task_check(path, source).is_err() == (role == 2 or role >= 9) {
+		allowed = role == 0 or (role >= 3 and role <= 8) or role == 12
+		if Build.host_task_check(path, source).is_ok() == allowed {
 			Fuzz.keep
 		} else {
 			crash "The host task check disagrees with the generated task placement"
@@ -285,6 +294,10 @@ host_tasks = Fuzz.target_with({
 	show: Str.inspect,
 	examples: [
 		Fuzz.example({ name: "host-post", revision: "1", make: || { where_: 0, spacing: 0 } }),
+		Fuzz.example({ name: "retired-host-request", revision: "1", make: || { where_: 1, spacing: 90 } }),
+		Fuzz.example({ name: "requests-start", revision: "1", make: || { where_: 12, spacing: 0 } }),
+		Fuzz.example({ name: "requests-extension", revision: "1", make: || { where_: 12, spacing: 3 } }),
+		Fuzz.example({ name: "requests-cancel", revision: "1", make: || { where_: 13, spacing: 1 } }),
 		Fuzz.example({ name: "wrong-host-method", revision: "1", make: || { where_: 2, spacing: 3 } }),
 		Fuzz.example({ name: "wrong-source-file", revision: "1", make: || { where_: 9, spacing: 2 } }),
 		Fuzz.example({ name: "other-post", revision: "1", make: || { where_: 10, spacing: 1 } }),
