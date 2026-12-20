@@ -1,52 +1,139 @@
-app [grants, main] { pf: platform "../../../platform/main.roc" }
+app [grants, main] {
+	logic: "../logic/main.roc",
+	pf: platform "../../../platform/main.roc",
+}
 
+import logic.Clock exposing [LastSample]
+import logic.Countdown
+import logic.Laps
 import pf.Engine exposing [Elem, Signal]
 import pf.Grants
 import pf.Ui
 
+## Both clocks use the platform's timer service without optional grants.
 grants = Grants.none
 
-## Keep time with an interval owned by `watch_latest`. Stop cancels the
-## interval, and the lap list shows split times and totals.
+## Both clocks use a 47 ms interval only while running. The display has
+## hundredths of a second, and ticks need only sample the elapsed wall time.
+## Countdown owns its closed set of transitions in logic/Countdown.roc, so
+## the view can show a phase without constructing invalid state.
+##
+## Add a third clock mode to ActiveTab and the tab choices and page.
+## Keep state and clock effects outside the tab pages if it must run in the background.
 main : Engine.Program(_)
 main = Engine.program_store({}, |_boot| store, |_boot| view())
 
+WatchState : [Stopped, Running]
+
+ActiveTab : [Stopwatch, Timer]
+
+Watch : { elapsed_ms : U64, last : LastSample }
+
+Duration : { minutes : Str, seconds : Str }
+
+TimerReading : { clock : Countdown, last : LastSample, duration : Duration }
+
+zero : Watch
+zero = { elapsed_ms: 0, last: Waiting }
+
+initial_tab : ActiveTab
+initial_tab = Stopwatch
+
+initial_watch_state : WatchState
+initial_watch_state = Stopped
+
+waiting : LastSample
+waiting = Waiting
+
+initial_timer : TimerReading
+initial_timer = { clock: Countdown.idle(60_000), last: waiting, duration: { minutes: "1", seconds: "00" } }
+
 store = Engine.store(
-	Stopwatch,
+	Clocks,
 	{
-		running: Engine.cell(Bool.False),
-		watch: Engine.cell(zero),
+		elapsed: Engine.cell(zero),
+		watch_state: Engine.cell(initial_watch_state),
+		tab: Engine.cell(initial_tab),
 		laps: Engine.cell([]),
-		countdown: Engine.cell(Idle),
+		timer: Engine.cell(initial_timer),
 	}.Engine.Cells,
 )
 
 cells = store.cells()
 
 view : () -> Elem(Engine.StoreRoot(_))
-view = || Engine.when(cells.countdown.signal().map(|state| state == Idle), stopwatch, countdown)
+view = || {
+	selected = cells.tab.signal().map(
+		|tab| match tab {
+			Stopwatch => "Stopwatch"
+			Timer => "Timer"
+		},
+	)
+	Ui.vstack(
+		{ align: Fill, width: AtLeast(430) },
+		[
+			Ui.tabs(
+				selected,
+				{
+					choices: Ui.choices(["Stopwatch", "Timer"]),
+					on_change: Engine.handle(|key| [cells.tab.set(if (key == "Timer") Timer else Stopwatch)]),
+					page: |key| if (key == "Timer") timer_page() else watch_page(),
+				},
+			),
+			clock_effects(),
+			Engine.watch(Engine.const({}), |_| [Engine.command(Focus("start-stop"))], Engine.ignore({})),
+		],
+	)
+}
 
-stopwatch : () -> Elem(Engine.StoreRoot(_))
-stopwatch = || {
-	running = cells.running.signal()
+# tag::clock-effects[]
+## Take a starting timestamp, then sample the clock at the display cadence.
+## The first interval sample also works as a baseline if the snapshot fails.
+clock_requests = |running|
+	if running {
+		[Engine.timer(0), Engine.interval(47)]
+	} else {
+		[]
+	}
+
+## Mount the watchers above the tab pages so changing tabs leaves both
+## clocks running. Each watcher cancels its interval as soon as its clock stops.
+clock_effects : () -> Elem(Engine.StoreRoot(_))
+clock_effects = || {
+	watch_running = cells.watch_state.signal().map(|state| state == Running)
+	timer_running = cells.timer.signal().map(|reading| reading.clock.phase() == Running)
+	Ui.vstack(
+		{},
+		[
+			Engine.watch_latest(watch_running, clock_requests, Engine.react_by(cells.elapsed.signal(), watch_tick)),
+			Engine.watch_latest(timer_running, clock_requests, Engine.react_by(cells.timer.signal(), timer_tick)),
+		],
+	)
+}
+
+# end::clock-effects[]
+
+readout = |value|
+	Ui.box(
+		{ fill: ControlBackground, radius: 16, padding: Axes({ horizontal: 18, vertical: 14 }), width: Fill },
+		Ui.text(value, { size: Fixed(60), weight: Medium, design: MonospacedDigits, align: Center, width: Fill }),
+	)
+
+watch_page : () -> Elem(Engine.StoreRoot(_))
+watch_page = || {
+	watch = cells.elapsed.signal()
+	running = cells.watch_state.signal().map(|state| state == Running)
 	laps = cells.laps.signal()
 	Ui.vstack(
-		{ spacing: 18, align: Fill, width: AtLeast(380) },
+		{ spacing: 14, align: Fill },
 		[
-			Ui.box(
-				{ fill: ControlBackground, radius: 16, padding: Axes({ horizontal: 18, vertical: 14 }), width: Fill },
-				Ui.text(cells.watch.signal().map(|watch| clock(watch.elapsed_ms)), { size: Fixed(60), weight: Medium, design: MonospacedDigits, align: Center, width: Fill }),
-			),
+			readout(watch.map(|reading| Clock.format(reading.elapsed_ms))),
 			Ui.hstack(
 				{ spacing: 12, distribution: FillEqually, width: Fill },
 				[
-					Ui.button("Reset", { on_press: Engine.handle(|_| [cells.running.set(Bool.False), cells.watch.set(zero), cells.laps.set([])]), size: Large, width: AtLeast(84) }),
-					Ui.button("Lap", { on_press: Engine.handle_by(cells.watch.signal(), |watch, _| [cells.laps.update(|held| held.append(watch.elapsed_ms))]), enabled: running, size: Large, width: AtLeast(84) }),
-
-					Ui.button("Count down", { on_press: Engine.handle(|_| [cells.running.set(Bool.False), cells.countdown.set(Waiting)]), size: Large, width: AtLeast(110) }),
-
-					## The prominent button: Return starts and stops the watch.
-					Ui.button(running.map(|on| if (on) "Stop" else "Start"), { on_press: Engine.handle_by(running, |on, _| toggled(on)), role: Default, size: Large, width: AtLeast(84) }),
+					Ui.button("Reset", { on_press: Engine.handle(|_| reset_watch()), size: Large }),
+					Ui.button("Lap", { on_press: Engine.handle_by(watch, |reading, _| record_lap(reading.elapsed_ms)), enabled: running, size: Large }),
+					Ui.button(running.map(|on| if (on) "Stop" else "Start"), { on_press: Engine.handle_by(running, |on, _| toggle_watch(on)), focus_name: Named("start-stop"), role: Default, size: Large }),
 				],
 			),
 			Ui.hstack(
@@ -63,8 +150,8 @@ stopwatch = || {
 					{ spacing: 6, align: Fill },
 					[
 						Engine.when(
-							laps.map(|held| held.is_empty()),
-							|| Ui.text("Press Lap while the watch runs.", { color: TertiaryLabel }),
+							laps.map(List.is_empty),
+							|| Ui.text("Press Lap while the watch runs.", { color: SecondaryLabel }),
 							|| Ui.hstack(
 								{},
 								[
@@ -75,150 +162,233 @@ stopwatch = || {
 								],
 							),
 						),
-						# Lap numbers increase by one until reset.
-						Engine.each(laps.map(|times| Engine.Rows.distinct(splits(times), |lap| lap.number.to_str())), |row| lap_row(row.item())),
+						Engine.each(laps.map(|times| Engine.Rows.from_list(Laps.splits(times), |lap| lap.number.to_str()) ?? crash "Lap numbers must be unique."), |row| lap_row(row.item())),
 					],
 				),
 			),
-			# While the watch runs, an interval ticks every 47 ms; stopping it
-			# cancels the request (watch_latest supersedes it).
-			Engine.watch_latest(
-				running,
-				|on| if (on) [Engine.interval(47)] else [],
-				Engine.react(ticked),
+			Ui.shortcut(
+				[Ui.plain_key(" "), Ui.plain_key("l"), Ui.plain_key("Escape")],
+				{
+					on_key: Engine.handle_by(
+						running.map2(watch, |on, reading| (on, reading.elapsed_ms)),
+						|(on, elapsed), key| {
+							if key.heard == Ui.plain_key(" ") {
+								toggle_watch(on)
+							} else if key.heard == Ui.plain_key("l") and on {
+								record_lap(elapsed)
+							} else if key.heard == Ui.plain_key("Escape") and !on {
+								reset_watch()
+							} else {
+								[]
+							}
+						},
+					),
+				},
 			),
 		],
 	)
 }
 
-## Mount the one-shot effect only while the countdown screen is open.
-countdown : () -> Elem(Engine.StoreRoot(_))
-countdown = || {
-	state = cells.countdown.signal()
-	Ui.vstack(
-		{ spacing: 18, align: Fill, width: AtLeast(380) },
-		[
-			Ui.text(state.map(|current| if (current == Complete) "Time’s up!" else "0:03.00"), { size: Fixed(60), weight: Medium, design: MonospacedDigits, align: Center, width: Fill }),
-			Ui.hstack(
-				{ spacing: 12 },
-				[
-					Ui.button("Reset", { on_press: Engine.handle(|_| [cells.countdown.set(Idle), cells.watch.set(zero), cells.laps.set([])]), size: Large }),
-					Ui.button("Count down", { on_press: Engine.handle(|_| [cells.countdown.set(Waiting)]), enabled: state.map(|current| current == Complete), size: Large }),
-				],
-			),
-			Engine.watch_latest(
-				state,
-				|current| if (current == Waiting) [Engine.timer(3000)] else [],
-				Engine.react(
-					|_, result| match result {
-						Ok(_) => [cells.countdown.set(Complete)]
-						Err(_) => []
-					},
-				),
-			),
-		],
-	)
-}
-
-## One lap: its number, its own time (green for the fastest, red for the
-## slowest) and the total when it was taken.
-lap_row : Signal(r, Lap) -> Elem(r)
+## A lap keeps its capture number even when the newest row moves ahead of it.
+lap_row : Signal(r, Laps.Lap) -> Elem(r)
 lap_row = |lap|
 	Ui.hstack(
 		{},
 		[
-			Ui.text(lap.map(|l| "Lap ${l.number.to_str()}"), { color: SecondaryLabel, width: Fixed(64) }),
-			Ui.text_s(
-				lap.map(|l| clock(l.split)),
+			Ui.text(lap.map(|item| "Lap ${item.number.to_str()}"), { color: SecondaryLabel, width: Fixed(64) }),
+			Ui.text(lap.map(|item| Clock.format(item.split_ms)), { design: MonospacedDigits }),
+			Ui.text(
 				lap.map(
-					|l| {
-						color = match l.mark {
-							Fastest => Green
-							Slowest => Red
-							Ordinary => Label
-						}
-						{ design: MonospacedDigits, color }
+					|item| match item.mark {
+						Fastest => "Fastest"
+						Slowest => "Slowest"
+						Ordinary => ""
 					},
 				),
+				{ style: Caption1, color: SecondaryLabel },
 			),
 			Ui.spacer(),
-			Ui.text(lap.map(|l| clock(l.at)), { design: MonospacedDigits, color: SecondaryLabel }),
+			Ui.text(lap.map(|item| Clock.format(item.at_ms)), { design: MonospacedDigits, color: SecondaryLabel }),
 		],
 	)
 
-## A lap as the list shows it.
-Lap : { number : U64, at : I64, split : I64, mark : [Fastest, Slowest, Ordinary] }
+reset_watch = || [cells.watch_state.set(Stopped), cells.elapsed.set(zero), cells.laps.set([])]
 
-## Show laps newest first, with each split measured from the previous lap
-## or the start. Mark the fastest and slowest splits when they differ.
-splits : List(I64) -> List(Lap)
-splits = |times| {
-	timed = times.map_with_index(|at, index| { number: index + 1, at, split: at - (if (index == 0) 0 else times.get(index - 1) ?? 0) })
-	fastest = timed.map(|l| l.split).min() ?? 0
-	slowest = timed.map(|l| l.split).max() ?? 0
-	marked = timed.map(
-		|l| {
-			mark =
-				if timed.len() < 2 or fastest == slowest {
-					Ordinary
-				} else if l.split == fastest {
-					Fastest
-				} else if l.split == slowest {
-					Slowest
-				} else {
-					Ordinary
-				}
-			{ number: l.number, at: l.at, split: l.split, mark }
-		},
-	)
-	marked.sort_with(|a, b| if (a.number > b.number) Before else if (a.number < b.number) After else Same)
-}
+toggle_watch = |running| [
+	cells.watch_state.set(if (running) Stopped else Running),
+	cells.elapsed.update(|reading| { ..reading, last: Waiting }),
+]
 
-Watch : { elapsed_ms : I64, last_tick : [Waiting, At(I64)] }
+record_lap = |elapsed| [cells.laps.update(|held| held.append(elapsed))]
 
-zero : Watch
-zero = { elapsed_ms: 0, last_tick: Waiting }
-
-## Starting forgets the last tick so time spent stopped is skipped.
-toggled : Bool -> List(Engine.Write(_))
-toggled = |on| [cells.running.set(!on), cells.watch.update(|watch| { ..watch, last_tick: Waiting })]
-
-## Update the elapsed and last tick together. The first tick after a start
-## records its time without adding to the elapsed time.
-ticked : Bool, Try(I64, _) -> List(Engine.Write(_))
-ticked = |_, result| match result {
-	Ok(at) => [
-		cells.watch.update(
-			|watch| {
-				elapsed_ms = match watch.last_tick {
-					Waiting => watch.elapsed_ms
-					At(previous) => watch.elapsed_ms + at - previous
-				}
-				{ elapsed_ms, last_tick: At(at) }
-			},
-		),
-	]
+watch_tick = |reading, _, result| match result {
+	Ok(at) => match Clock.advance(reading.last, at) {
+		Ignored => []
+		Sampled(delta) => [cells.elapsed.set({ elapsed_ms: reading.elapsed_ms.plus_saturated(delta), last: At(at) })]
+	}
 	Err(_) => []
 }
 
-## `m:ss.cc`
-clock : I64 -> Str
-clock = |ms| {
-	centis = (ms // 10) % 100
-	seconds = (ms // 1000) % 60
-	minutes = ms // 60000
-	pad = |n| if (n < 10) "0${n.to_str()}" else n.to_str()
-	"${minutes.to_str()}:${pad(seconds)}.${pad(centis)}"
+timer_tick = |reading, _, result| match result {
+	Ok(at) => match Clock.advance(reading.last, at) {
+		Ignored => []
+		Sampled(delta) => [cells.timer.set({ ..reading, last: At(at), clock: reading.clock.tick({ delta_ms: delta }) })]
+	}
+	Err(_) => []
 }
 
-## Stopwatch time is displayed to hundredths of a second.
-expect clock(83_456) == "1:23.45"
-
-## Splits are the gaps between laps, newest first, with the extremes marked.
-expect {
-	actual = splits([1000, 2500, 3100]).map(|l| "${l.number.to_str()} ${l.split.to_str()} ${Str.inspect(l.mark)}")
-	actual == ["3 600 Fastest", "2 1500 Slowest", "1 1000 Ordinary"]
+timer_page : () -> Elem(Engine.StoreRoot(_))
+timer_page = || {
+	reading_signal = cells.timer.signal()
+	timer = reading_signal.map(|reading| reading.clock)
+	phase = timer.map(Countdown.phase)
+	duration = reading_signal.map(|reading| reading.duration)
+	parsed = duration.map(Clock.parse_duration)
+	editable = phase.map(|state| state == Idle or state == Finished)
+	controls = phase.map2(parsed, |state, value| (state, value))
+	Ui.vstack(
+		{ spacing: 14, align: Fill },
+		[
+			readout(
+				timer.map2(
+					parsed,
+					|clock, value| match clock.phase() {
+						Finished => "Time's up"
+						Idle => Clock.format(value ?? 0)
+						_ => Clock.format(clock.remaining_ms())
+					},
+				),
+			),
+			Ui.progress(
+				timer.map(
+					|clock|
+						if clock.phase() == Idle {
+							0
+						} else {
+							((clock.target_ms() - clock.remaining_ms()) * 100 // clock.target_ms()).to_i64_wrap()
+						},
+				),
+				{},
+			),
+			Ui.hstack(
+				{ spacing: 8, distribution: FillEqually, width: Fill },
+				[preset("1", editable), preset("5", editable), preset("10", editable), preset("25", editable)],
+			),
+			Ui.hstack(
+				{ spacing: 12, distribution: FillEqually, width: Fill },
+				[
+					Ui.vstack(
+						{ spacing: 4, align: Fill },
+						[
+							Ui.text("Minutes", { style: Caption1, color: SecondaryLabel }),
+							Ui.text_field(
+								duration.map(|draft| draft.minutes),
+								{
+									placeholder: "Minutes",
+									width: FillAtLeast(86),
+									enabled: editable,
+									on_input: Engine.handle(
+										|value| [
+											cells.timer.update(|reading| { ..reading, duration: { ..reading.duration, minutes: value }, clock: reading.clock.reset() }),
+										],
+									),
+								},
+							),
+						],
+					),
+					Ui.vstack(
+						{ spacing: 4, align: Fill },
+						[
+							Ui.text("Seconds", { style: Caption1, color: SecondaryLabel }),
+							Ui.text_field(
+								duration.map(|draft| draft.seconds),
+								{
+									placeholder: "Seconds",
+									width: FillAtLeast(86),
+									enabled: editable,
+									on_input: Engine.handle(
+										|value| [
+											cells.timer.update(|reading| { ..reading, duration: { ..reading.duration, seconds: value }, clock: reading.clock.reset() }),
+										],
+									),
+								},
+							),
+						],
+					),
+				],
+			),
+			Engine.when(
+				parsed.map(Try.is_err),
+				|| Ui.text("Enter minutes (0–999) and seconds (0–59).", { color: Red }),
+				|| Ui.empty(),
+			),
+			Ui.hstack(
+				{ spacing: 12, distribution: FillEqually, width: Fill },
+				[
+					Ui.button("Reset", { on_press: Engine.handle(|_| reset_timer()), size: Large }),
+					Ui.button(
+						phase.map(
+							|state| match state {
+								Idle => "Start"
+								Running => "Pause"
+								Paused => "Resume"
+								Finished => "Repeat"
+							},
+						),
+						{
+							on_press: Engine.handle_by(controls, |(state, value), _| toggle_timer(state, value)),
+							enabled: controls.map(|(state, value)| state != Idle or value.is_ok()),
+							role: Default,
+							size: Large,
+						},
+					),
+				],
+			),
+			Ui.shortcut(
+				[Ui.plain_key(" "), Ui.plain_key("Escape")],
+				{
+					on_key: Engine.handle_by(
+						controls,
+						|(state, value), key|
+							if key.heard == Ui.plain_key(" ") {
+								toggle_timer(state, value)
+							} else if state != Running {
+								reset_timer()
+							} else {
+								[]
+							},
+					),
+				},
+			),
+		],
+	)
 }
 
-## One lap marks nothing.
-expect splits([1200]).map(|l| l.mark) == [Ordinary]
+preset : Str, Signal(Engine.StoreRoot(_), Bool) -> Elem(Engine.StoreRoot(_))
+preset = |minutes, enabled|
+	Ui.button(
+		Engine.const("${minutes} min"),
+		{
+			enabled,
+			on_press: Engine.handle(
+				|_| [
+					cells.timer.update(|reading| { ..reading, duration: { minutes, seconds: "00" }, clock: reading.clock.reset() }),
+				],
+			),
+		},
+	)
+
+reset_timer = || [cells.timer.update(|reading| { ..reading, clock: reading.clock.reset(), last: Waiting })]
+
+toggle_timer = |phase, parsed| match phase {
+	Idle => match parsed {
+		Ok(target) => [cells.timer.update(|reading| { ..reading, clock: reading.clock.set_target(target).start(), last: Waiting })]
+		Err(_) => []
+	}
+	Running => [cells.timer.update(|reading| { ..reading, clock: reading.clock.pause() })]
+	Paused => [cells.timer.update(|reading| { ..reading, clock: reading.clock.resume(), last: Waiting })]
+	Finished => [cells.timer.update(|reading| { ..reading, clock: reading.clock.repeat(), last: Waiting })]
+}
+
+## Timers and controls need no service grants.
+expect Grants.check(grants) == Ok({})

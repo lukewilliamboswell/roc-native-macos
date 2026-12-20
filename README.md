@@ -117,7 +117,7 @@ contributors.
 <td width="33%" valign="top"><a href="examples/todos/README.md"><img src="docs/images/todos.gif" width="100%" alt="To-Do running"></a><br><a href="examples/todos/README.md">To-Do</a>. Keep a short list and filter it by completion.</td>
 </tr>
 <tr>
-<td width="33%" valign="top"><a href="examples/stopwatch/README.md"><img src="docs/images/stopwatch.gif" width="100%" alt="Stopwatch running"></a><br><a href="examples/stopwatch/README.md">Stopwatch</a>. Time an activity and compare its laps.</td>
+<td width="33%" valign="top"><a href="examples/stopwatch/README.md"><img src="docs/images/stopwatch.gif" width="100%" alt="Stopwatch showing lap splits and a countdown"></a><br><a href="examples/stopwatch/README.md">Stopwatch</a>. Compare laps or run a countdown.</td>
 <td width="33%" valign="top"><a href="examples/contacts/README.md"><img src="docs/images/contacts.gif" width="100%" alt="Contacts running"></a><br><a href="examples/contacts/README.md">Contacts</a>, an address book.</td>
 <td width="33%" valign="top"><a href="examples/http-fetch/README.md"><img src="docs/images/http-fetch.gif" width="100%" alt="HTTP Fetch running"></a><br><a href="examples/http-fetch/README.md">HTTP Fetch</a>. Fetch a URL to read the response, with an option to cancel.</td>
 </tr>

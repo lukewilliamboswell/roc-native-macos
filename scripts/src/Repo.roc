@@ -540,7 +540,7 @@ Repo := [].{
 
 	## Existing apps awaiting their polish. Remove an entry when it meets the bar.
 	examples_below_bar : List(Str)
-	examples_below_bar = ["file-inspector", "http-fetch", "stopwatch"]
+	examples_below_bar = ["file-inspector", "http-fetch"]
 
 	## One public feature whose use belongs in a checkout-only fixture.
 	FixtureOnly : { name : Str, fixture : Str, reason : Str }
@@ -560,7 +560,6 @@ Repo := [].{
 		{ name: "Ui.list", fixture: "builders", reason: "The control fixture displays a list of fixed rows from an in-memory collection." },
 		{ name: "Ui.secure_field", fixture: "builders", reason: "The fields fixture checks whether input is present without showing its contents." },
 		{ name: "Ui.split", fixture: "builders", reason: "The panes fixture checks dragging, controlled collapse and narrow splits." },
-		{ name: "Ui.tabs", fixture: "workers", reason: "The fixture separates the drawing screen from worker failure scenarios." },
 		{ name: "Ui.vstack_s", fixture: "builders", reason: "The shortcut counter varies vertical spacing as its count changes." },
 		{ name: "Worker.gather", fixture: "worker-resources", reason: "The resource fixture checks the order of results from multiple jobs." },
 		{ name: "Worker.preparation", fixture: "workers", reason: "The file job prepares the original lines once for repeated searches." },

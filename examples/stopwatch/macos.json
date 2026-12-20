@@ -1,0 +1,7 @@
+{
+  "name": "Stopwatch",
+  "id": "dev.roc-lang.native-macos.stopwatch",
+  "version": "0.1.0",
+  "category": "public.app-category.utilities",
+  "copyright": "© 2026 roc-native-macos contributors"
+}

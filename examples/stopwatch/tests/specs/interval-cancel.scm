@@ -1,6 +1,7 @@
 (test "interval-cancel"
   (steps
     (click (button "Start"))
+    (advance-time 0)
     (expect-interval 47 1)
     (tick-interval 47)
     (advance-time 1000)

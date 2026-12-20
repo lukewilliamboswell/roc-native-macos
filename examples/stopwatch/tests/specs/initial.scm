@@ -1,21 +1,96 @@
-; A fresh stopwatch reads zero, with Lap disabled and no laps.
+; A fresh app opens the Stopwatch tab with no laps and neither clock running.
 (test "initial"
   (steps
-    (screenshot "readme")
-    (expect-dump (window :width 516 :height 269
+    (expect-text (segmented) "Stopwatch")
+    (expect-tab-order (segmented) (button "Reset") (button "Start"))
+    (expect-accessibility (window "Roc" :enabled #f
+                            (scroll-area :enabled #f
+                              (radio-group
+                                (radio-button "Stopwatch" :value 1)
+                                (radio-button "Timer" :value 0))
+                              (static-text :value "0:00.00")
+                              (button "Reset")
+                              (button "Lap" :enabled #f)
+                              (button "Start" :focused #t)
+                              (static-text :value "Laps")
+                              (static-text :value "")
+                              (static-text :value "Press Lap while the watch runs."))))
+    (expect-interval 47 0)
+    (expect-disabled (button "Lap") true)
+    (expect-visible (text "0:00.00"))
+    (expect-dump (window :width 470 :height 303
                    (vstack :views 1
-                     (vstack :views 4
-                       (box
-                         (text "0:00.00" :design monospaced-digits :font-size 60 :weight medium))
-                       (hstack :views 4
-                         (button "Reset")
-                         (button "Lap" :enabled #f)
-                         (button "Count down")
-                         (button "Start"))
-                       (hstack :views 3
-                         (text "Laps" :text-style headline)
-                         (spacer)
-                         (text "" :color secondary-label :text-style caption1))
-                       (box :border line:1:separator
-                         (vstack :views 1
-                           (text "Press Lap while the watch runs." :color tertiary-label)))))))))
+                     (vstack :views 2
+                       (vstack :views 2
+                         (hstack :views 3
+                           (spacer)
+                           (segmented :items ("Stopwatch" "Timer") :selected "Stopwatch")
+                           (spacer))
+                         (vstack :views 5
+                           (box
+                             (text "0:00.00" :design monospaced-digits :font-size 60 :weight medium))
+                           (hstack :views 3
+                             (button "Reset")
+                             (button "Lap" :enabled #f)
+                             (button "Start"))
+                           (hstack :views 3
+                             (text "Laps" :text-style headline)
+                             (spacer)
+                             (text "" :color secondary-label :text-style caption1))
+                           (box :border line:1:separator
+                             (vstack :views 1
+                               (text "Press Lap while the watch runs." :color secondary-label)))
+                           (shortcut)))
+                       (vstack :views 0)))))
+    (choose "Timer")
+    (expect-text (segmented) "Timer")
+    (expect-tab-order (segmented) (button "1 min") (button "5 min") (button "10 min") (button "25 min")
+      (text-field "Minutes") (text-field "Seconds") (button "Reset") (button "Start"))
+    (expect-accessibility (window "Roc" :enabled #f
+                            (scroll-area :enabled #f
+                              (radio-group
+                                (radio-button "Stopwatch" :value 0)
+                                (radio-button "Timer" :value 1 :focused #t))
+                              (static-text :value "1:00.00")
+                              (progress-indicator :value 0 :enabled #f)
+                              (button "1 min")
+                              (button "5 min")
+                              (button "10 min")
+                              (button "25 min")
+                              (static-text :value "Minutes")
+                              (text-field :value "1")
+                              (static-text :value "Seconds")
+                              (text-field :value "00")
+                              (button "Reset")
+                              (button "Start"))))
+    (expect-visible (text "1:00.00"))
+    (expect-text (progress) "0/100")
+    (expect-dump (window :width 470 :height 345
+                   (vstack :views 1
+                     (vstack :views 2
+                       (vstack :views 2
+                         (hstack :views 3
+                           (spacer)
+                           (segmented :items ("Stopwatch" "Timer") :selected "Timer")
+                           (spacer))
+                         (vstack :views 6
+                           (box
+                             (text "1:00.00" :design monospaced-digits :font-size 60 :weight medium))
+                           (progress :value 0 :max 100)
+                           (hstack :views 4
+                             (button "1 min")
+                             (button "5 min")
+                             (button "10 min")
+                             (button "25 min"))
+                           (hstack :views 2
+                             (vstack :views 2
+                               (text "Minutes" :color secondary-label :text-style caption1)
+                               (text-field "1"))
+                             (vstack :views 2
+                               (text "Seconds" :color secondary-label :text-style caption1)
+                               (text-field "00")))
+                           (hstack :views 2
+                             (button "Reset")
+                             (button "Start"))
+                           (shortcut)))
+                       (vstack :views 0)))))))

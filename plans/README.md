@@ -8,14 +8,14 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-152 plans: 28 small, 85 medium, 39 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+151 plans: 28 small, 84 medium, 39 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 | Milestone | Plans | S | M | L |
 |---|---|---|---|---|
 | 1. Ground: toolchain, gate, tests, manual | 0 | 0 | 0 | 0 |
 | 2. Organise the host | 0 | 0 | 0 | 0 |
 | 3. Engine 0.10.0, grants, observatory | 3 | 2 | 1 | 0 |
-| 4. Apps and native UI | 52 | 10 | 29 | 13 |
+| 4. Apps and native UI | 51 | 10 | 28 | 13 |
 | 5. Files, desktop and security | 34 | 8 | 22 | 4 |
 | 6. Workers, network and media | 41 | 6 | 23 | 12 |
 | 7. Visualization and Harbourline | 22 | 2 | 10 | 10 |
@@ -50,7 +50,6 @@ Split the list's row model first, then give each element kind one file, so every
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
-| 87 | [Polish stopwatch into a stopwatch and a timer](examples/06-stopwatch.md) | examples | M | 1 |
 | 88 | [Present a sheet on a window with Ui.sheet](windows/07-sheet.md) | windows | M | 2 |
 | 89 | [Let Ui.scroll scroll sideways or both ways](collections/16-scroll-axes.md) | collections | S | 1 |
 | 90 | [Add Ui.popover to show content in an NSPopover beside an element](controls/10-popover.md) | controls | L | 1 |

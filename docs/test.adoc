@@ -198,25 +198,34 @@ by a tab. The images keep the content view's proportions.
 
 [#test-something-that-waits]
 == Test something that waits
-// spec: examples/stopwatch/tests/specs/countdown.scm
+// spec: examples/stopwatch/tests/specs/timer.scm
 
-Stopwatch starts a one-shot timer when you click *Count down*. The spec
-advances virtual time to one millisecond before the deadline, checks that
-the countdown is still pending, then advances the final millisecond and
-checks the completion text.
+The Stopwatch example's
+link:https://github.com/lukewilliamboswell/roc-native-macos/blob/main/examples/stopwatch/tests/specs/timer.scm[`timer.scm`]
+spec starts a one-minute countdown. Advance zero milliseconds to deliver
+the starting sample. Then advance the virtual clock and tick the 47 ms
+interval to deliver a sample at that time. Check both sides of
+the deadline and verify that finishing cancels the interval.
 
 [source,scheme]
 ----
-(click (button "Count down"))
-(advance-time 2999)
-(expect-visible (text "0:03.00"))
-(advance-time 1)
-(expect-visible (text "Time’s up!"))
+(choose "Timer")
+(click (button "1 min"))
+(click (button "Start"))
+(advance-time 0)
+(expect-interval 47 1)
+(advance-time 59990)
+(tick-interval 47)
+(expect-visible (text "0:00.01"))
+(expect-absent (text "Time's up"))
+(advance-time 10)
+(tick-interval 47)
+(expect-interval 47 0)
+(expect-visible (text "Time's up"))
 ----
 
-Use `(tick-interval MS)` to drive repeating intervals. For a spec that
-calls a loopback server, set `(live-effects http)` to use real HTTP while
-keeping timers on the virtual clock.
+For a spec that calls a loopback server, set `(live-effects http)` to use
+real HTTP while keeping timers on the virtual clock.
 
 [#take-a-screenshot]
 == Take a screenshot

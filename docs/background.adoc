@@ -2,9 +2,62 @@
 :form: how-to
 :audience: author
 
-Use a worker when your app needs to keep handling clicks and keystrokes
-while it computes a result. This guide shows how to send work to the
-pool and decide which answers still belong on screen.
+Use a timer to keep time while the app handles other events. Use a worker
+when your app needs to keep handling clicks and keystrokes while it
+computes a result.
+
+[#run-on-a-timer]
+== Run something on a timer
+// spec: examples/stopwatch/tests/specs/timer.scm
+
+Open `examples/stopwatch`. Use *Lap* while the stopwatch is running to
+compare splits. The list shows which splits are *Fastest* and *Slowest*.
+Switch to *Timer*, choose *1 min*, and press *Start*. Use *Pause* and
+*Resume* to interrupt the countdown. At zero, the display reads
+*Time's up* and *Repeat* starts another countdown of the same duration.
+
+link:https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/stopwatch.png[See Stopwatch with three recorded laps].
+
+Give each clock a watcher whose input says whether it is running.
+`Engine.watch_latest` starts a zero-delay timer for the first sample and a
+47 ms interval for later samples. When the input changes to false, its empty plan cancels
+the interval. Mount the watchers above the tab pages so a switch leaves
+a running clock in place.
+
+[source,roc]
+----
+include::../examples/stopwatch/src/main.roc[tag=clock-effects]
+----
+
+Keep the countdown's transitions in an opaque type. The view asks for
+its phase, remaining time and original duration. Each tick subtracts the
+positive difference between time samples. Repeated or earlier samples
+contribute zero. Keep the highest sample so a clock correction cannot
+count the same time twice as the clock catches up. When a tick reaches or passes zero, keep the original
+duration for *Repeat* and change the phase to `Finished`.
+
+[source,roc]
+----
+include::../examples/stopwatch/logic/Countdown.roc[tag=tick]
+----
+
+[mermaid]
+----
+stateDiagram-v2
+    [*] --> Idle
+    Idle --> Running: Start
+    Running --> Paused: Pause
+    Paused --> Running: Resume
+    Running --> Finished: Tick reaches zero
+    Finished --> Running: Repeat
+    Running --> Idle: Reset
+    Paused --> Idle: Reset
+    Finished --> Idle: Reset or edit duration
+----
+
+Run `roc run macos test timer timer-pause` in `examples/stopwatch` to
+drive the same clock with deterministic ticks. See
+xref:test.adoc#test-something-that-waits[Test something that waits].
 
 [#slow-work-off-main-thread]
 == Do slow work off the main thread

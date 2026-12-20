@@ -335,7 +335,10 @@ clock's new time. An earlier answer can cancel an effect later in the
 batch. A timer issued during a delivery waits for the next
 `advance-time`, even with a zero delay. Tick held intervals with
 `tick-interval`. The clock and the advance amount must fit in signed
-64-bit milliseconds.
+64-bit milliseconds. The Stopwatch example's
+link:https://github.com/lukewilliamboswell/roc-native-macos/blob/main/examples/stopwatch/tests/specs/timer.scm[`timer.scm`]
+advances an interval across its countdown deadline and checks that the
+app cancels it at zero.
 
 [cols="1,3",options="header"]
 |===
