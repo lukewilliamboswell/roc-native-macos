@@ -306,8 +306,8 @@ MacOS :: [].{
 				\\A failure names the spec's file, line and column. --screenshot-on-failure
 				\\also saves its window in .macos/specs/<spec>/failure.png.
 				\\Allocation bounds are judged with --profile speed. The dev and size profiles report the measurements
-				\\and judge the other expectations. --update rewrites expect-dump forms with
-				\\what the app shows now. With --profile speed it also lowers each allocation
+				\\and judge the other expectations. --update records expect-dump and expect-accessibility
+				\\trees. With --profile speed it also lowers each allocation
 				\\bound the app beat. Review the change before committing it. --metrics prints
 				\\the profile and each spec's measurements. Use --profile speed --metrics
 				\\to set allocation bounds.

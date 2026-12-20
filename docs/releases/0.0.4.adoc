@@ -36,6 +36,8 @@ Use `(screenshot "name")` in a spec to save a PNG of the window content.
 Pass `test --screenshot-on-failure` to keep a PNG when a spec fails.
 A spec can bound the host's native work with `expect-work`, and
 `test --observe` records each measured step.
+Specs can assert a control's accessible role, label and value with
+`expect-accessible` and `expect-accessibility`.
 
 In a spec, `(advance-time)` now fires timers that fall due. Drop any
 `(fire-timer)` for a timer that already fired. `(live-effects http)` and
@@ -68,8 +70,8 @@ The former `fuzz` command is now `roc run macos star`, on roc-star 0.10.0.
 Move `tests/fuzz/main.roc` to `tests/star/correctness.roc` and replace
 `Fuzz.suite` with `Star.suite`.
 
-Specs and dumps now accept up to 128 nested lists, including the outer
-list. Deeper inputs report the position of the excess opening parenthesis.
+Spec forms and view dumps now accept up to 128 nested lists, including the
+outer list. Accessibility trees accept up to 256 levels. Deeper inputs report the position of the excess opening parenthesis.
 
 A program runs a spec with `--spec DIR` and the steps on standard input.
 This replaces `ROC_SPEC`. A failed step exits 1.

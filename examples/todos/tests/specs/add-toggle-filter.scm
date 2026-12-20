@@ -5,9 +5,13 @@
     (submit (text-field))
     (fill (text-field) "Walk the dog")
     (submit (text-field))
+    ; Check the Add button’s AppKit role and name. Use your control’s locator
+    ; and the accessibility properties you want to check in its own spec.
+    (expect-accessible (button "Add") :role button :label "Add")
     (screenshot "readme")
     (toggle (checkbox "Buy milk"))
     (choose "Done")
+    (expect-accessible (button "Remove") :help "Remove this item")
     (expect-dump (window :width 480 :height 416
                    (vstack :views 1
                      (vstack :views 4

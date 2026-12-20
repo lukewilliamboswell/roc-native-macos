@@ -405,6 +405,30 @@ extension Host {
             // The window as an S-expression, a node a line (Dump.swift).
             emit("@\(line.k) obs")
             for l in primaryWindow.dumpWindow() { emit("|" + l) }
+        case "accessible":
+            let (node, miss) = one("accessible element")
+            guard let node else { return miss }
+            let control: NSView? = switch node.view {
+            case let list as ListBox: list.table
+            case let scroll as NSScrollView where node.name == "ui-text-area": scroll.documentView
+            default: node.view
+            }
+            guard let control else { return .failed("element is ignored by accessibility", nil) }
+            switch AccessibilityProbe.element(control) {
+            case .success(let fact):
+                emit("@\(line.k) obs")
+                emit("|" + fact)
+            case .failure(let failure):
+                return .failed(failure.message, nil)
+            }
+        case "accessibility":
+            do {
+                let tree = try AccessibilityProbe.window(primaryWindow.window)
+                emit("@\(line.k) obs")
+                for row in tree { emit("|" + row) }
+            } catch {
+                fatal((error as? AccessibilityProbe.Failure)?.message ?? "could not read the accessibility tree")
+            }
         case "tree":
             // The one node a locator finds, as an S-expression.
             let (parts, _) = Host.locator(f)

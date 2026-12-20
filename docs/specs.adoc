@@ -4,8 +4,9 @@
 
 App authors can look up the forms, locators and expectations accepted in
 `tests/specs/`, and the fixture files those specs use. Specs and dumps accept up to 128
-nested lists, counting the outermost list. The opening parenthesis of a
-deeper list is reported as the error location.
+nested lists, counting the outermost list. An
+xref:specs.adoc#accessibility-dumps[accessibility tree] has its own nesting
+limit. An error points to the opening parenthesis of a list beyond its limit.
 
 [#dumps]
 == Dumps
@@ -48,6 +49,29 @@ tests/specs/increment.scm:11:5: at window/vstack#1/vstack#1/hstack#3/button#2: e
 shows now, a node a line from where the tree starts. Write
 `(expect-dump _)` for it to fill in, and review the change before you commit
 it. With `--profile speed`, `--update` can also lower allocation bounds.
+
+[#accessibility-dumps]
+=== Accessibility trees
+
+`(expect-accessibility (window …))` records the accessibility hierarchy
+AppKit exposes for the window's content. Each node starts with its role
+(`AXButton` becomes `button`, and `AXStaticText` becomes `static-text`), then
+its quoted name if AppKit provides one. The name comes from the title, the
+accessibility label, or the title element's value or title, in that order.
+A node can hold `:value` (a number or quoted text), `:help` (quoted text),
+`:enabled #f`, `:selected #t` or `:focused #t`, followed by child nodes.
+A role without the `AX` prefix is lowercased as written. A missing role
+is `unknown`.
+
+A table reports its total `:rows` and the rows in sight. An unrealized
+visible row is `(placeholder)`, and `(more)` marks rows out of sight. Reading a
+tree does not create row views. A tree can contain up to 4,096 nodes and
+nest up to 256 levels. A mismatch identifies the first differing node.
+
+Write `(expect-accessibility _)` and run `roc run macos test --update` to
+record the tree, one node a line. Review the recorded tree before
+committing it. Individual `expect-accessible` assertions keep their
+hand-written values when you update.
 
 [#locators]
 == Locators
@@ -142,11 +166,21 @@ run. A spec ends after its last step, through the same teardown as quitting.
 | `(expect-workers …)` | the worker pool's counts it names, such as `:answered 8`, are these
 | `(expect-dump (window …))` | the window and its view tree are this tree (xref:specs.adoc#dumps[Dumps])
 | `(expect-tree LOC (kind …))` | the one node LOC finds is this tree
+| `(expect-accessible LOC :role button :label "Save")` | LOC finds exactly one accessible element whose named properties match
+| `(expect-accessibility (window …))` | AppKit exposes this xref:specs.adoc#accessibility-dumps[accessibility tree] for the window
 |===
 
 `expect-workers` names any of the pool's counts: `:limit`, `:live`,
 `:running`, `:queued`, `:started`, `:answered`, `:lost`, `:stopped`,
 `:timed-out` and `:dropped`.
+
+An `expect-accessible` step checks any of `:role`, `:label`, `:value`, `:help`,
+`:enabled` and `:selected`. Write a role by name, labels and help in quotes,
+values as numbers or quoted text, and the enabled and selected states as
+`true` or `false`. A locator for an element AppKit ignores fails if no
+single accessible descendant represents it. A text-area locator reads
+the document text view, and a list locator reads the table inside its
+scroll area.
 
 [#effects-in-a-spec]
 == Effects

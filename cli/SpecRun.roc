@@ -13,7 +13,7 @@ import Spec
 ## and `check` fails when the two differ. Change this one, then copy it.
 SpecRun := [].{
 
-	## What a spec came to: it passed, `--update` rewrote its dumps or
+	## What a spec came to: it passed, `--update` rewrote its trees or
 	## lowered its allocation bounds (and everything else held), why it
 	## failed, one line per problem, or with `metrics` what it measured, one
 	## line per step that expects a metric and one for the whole run.

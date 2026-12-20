@@ -10,7 +10,30 @@ import tool.Spec
 sizes : List(U64)
 sizes = [256, 512, 1024, 2048, 4096, 8192]
 
+accessibility_sizes : List(U64)
+accessibility_sizes = [64, 128, 256, 512, 1024, 2048, 4096]
+
 target = Star.suite([
+	Bench.workload({
+		name: "accessibility-parse",
+		cases: accessibility_sizes,
+		setup: accessibility_source,
+		run: Spec.parse_accessibility,
+		measure: Bench.input(|source| { bytes: source.count_utf8_bytes() }),
+		max_growth: Linear,
+	}),
+	Bench.workload({
+		name: "accessibility-judge",
+		cases: accessibility_sizes,
+		setup: |nodes| (nodes, parse_accessibility(accessibility_source(nodes)), parse_accessibility(accessibility_source(nodes))),
+		run: |(_, want, got)| Spec.judge_accessibility(want, got),
+		measure: Bench.input(
+			|(nodes, _, _)| {
+				nodes
+			},
+		),
+		max_growth: Linear,
+	}),
 	Bench.workload({
 		name: "spec-lower",
 		cases: [10, 100, 1000, 10000],
@@ -112,3 +135,16 @@ expect {
 		_ => Bool.False
 	}
 }
+
+accessibility_source : U64 -> Str
+accessibility_source = |nodes| "(window \"Growth\"${Str.repeat(" (button \"Action\" :help \"Continue\")", nodes - 1)})"
+
+parse_accessibility : Str -> Spec.AccessibilityNode
+parse_accessibility = |source|
+	match Spec.parse_accessibility(source) {
+		Ok(tree) => tree
+		Err(problem) => crash problem.message
+	}
+
+## The accessibility workloads use the requested number of nodes.
+expect accessibility_sizes.all(|nodes| parse_accessibility(accessibility_source(nodes)).children.len() + 1 == nodes)

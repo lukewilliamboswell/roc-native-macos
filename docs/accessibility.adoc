@@ -63,6 +63,26 @@ of both the light and dark values against the surrounding content. Pair
 colour with a second cue, such as a text label for an error. See
 xref:ui.adoc#ui-looks[Looks] for the available colours.
 
+[#assert-what-voiceover-is-given]
+== Assert what VoiceOver is given
+
+// spec: examples/todos/tests/specs/add-toggle-filter.scm
+Add `(expect-accessibility _)` to a spec after it opens the screen you want
+to check. Run `roc run macos test --update` and read the resulting tree.
+If an icon-only button appears as `(button)`, AppKit is offering no name
+for it. Give `Ui.button` a title that describes its action and set
+`title_display: Hidden` to keep the icon-only appearance. Record the tree
+again and check that the button carries the new name.
+
+For a control whose title already supplies a name, check that name in the
+app's task spec. The To-do app checks that AppKit exposes Add as a button
+named “Add.” See xref:specs.adoc#expectations[Expectations] for the step's
+syntax.
+
+The tree is AppKit's answer inside the running app. Check the screen in
+Accessibility Inspector or VoiceOver too, since attaching an assistive
+app can change which elements AppKit supplies.
+
 [#check-with-voiceover]
 == Check an app with VoiceOver
 

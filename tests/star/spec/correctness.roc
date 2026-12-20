@@ -7,7 +7,7 @@ import star.Fuzz
 import star.Star
 import tool.Spec
 
-target = Star.suite([parse_text, locator_forms, effect_setup, read_output, lower_fields, update_from_run, report_bounds, portable_projection, screenshot_names])
+target = Star.suite([parse_text, locator_forms, effect_setup, read_output, lower_fields, update_from_run, report_bounds, portable_projection, screenshot_names, accessibility_forms])
 
 ## Any text produces a non-empty spec or a diagnostic at a source position.
 parse_text = Fuzz.target_with({
@@ -453,3 +453,67 @@ portable_projection = Fuzz.target_with({
 
 escape_field : Str -> Str
 escape_field = |text| text.replace_each("\\", "\\\\").replace_each("\t", "\\t").replace_each("\n", "\\n")
+
+## Accessibility observations preserve names through parsing and printing,
+## locate a changed attribute by its tree path, and reject malformed forms.
+accessibility_forms = Fuzz.target_with({
+	name: "accessibility-forms",
+	generator: Fuzz.list(Fuzz.list(Fuzz.u8, 32), 31),
+	test: |names| {
+		children = names.map(
+			|bytes| {
+				name = byte_characters(bytes)
+				{ ..accessible_node("group", name), children: [accessible_node("static-text", name)] }
+			},
+		)
+		button = accessible_node("button", "Check")
+		tree = { ..accessible_node("window", "App"), children: [button].concat(children) }
+		changed = { ..tree, children: [{ ..button, enabled: Disabled }].concat(children) }
+		form = Spec.render_accessibility(tree)
+		if Spec.parse_accessibility(form) != Ok(tree) or Spec.judge_accessibility(tree, tree) != Ok({}) {
+			crash "An accessibility tree did not survive printing or comparison"
+		}
+		match Spec.judge_accessibility(tree, changed) {
+			Err({ message, .. }) if message.contains("window/button#1") => {}
+			_ => crash "The accessibility mismatch lost the path to its changed button"
+		}
+		bad = "(window (button :enabled maybe) ${form})"
+		match Spec.parse_accessibility(bad) {
+			Err({ pos, .. }) if pos.line == 1 and pos.column >= 9 and pos.column < 32 => Fuzz.keep
+			_ => crash "The malformed accessibility node lost its source position"
+		}
+	},
+	show: Str.inspect,
+	examples: [
+		Fuzz.example({ name: "all-byte-values", revision: "1", make: || [all_bytes({})] }),
+	],
+})
+
+## Preserve each possible byte as its corresponding Unicode code point.
+byte_characters : List(U8) -> Str
+byte_characters = |bytes| Str.from_utf8_lossy(bytes.join_map(|byte| if (byte < 128) [byte] else [192 + byte // 64, 128 + byte % 64]))
+
+accessible_node : Str, Str -> Spec.AccessibilityNode
+accessible_node = |role, name| {
+	role: Role(role),
+	name: Named(name),
+	value: NoValue,
+	help: NoHelp,
+	enabled: Enabled,
+	selected: Unselected,
+	focused: Unfocused,
+	rows: NotTable,
+	children: [],
+	truncated: Complete,
+}
+
+all_bytes : {} -> List(U8)
+all_bytes = |{}| {
+	var $i = 0.U16
+	var $out = []
+	while $i < 256 {
+		$out = $out.append($i.to_u8_wrap())
+		$i = $i + 1
+	}
+	$out
+}

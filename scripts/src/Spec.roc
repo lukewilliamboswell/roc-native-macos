@@ -76,6 +76,53 @@ Spec := [].{
 	## (`render`), and where it is written.
 	Tree : { text : Str, pos : Pos }
 
+	## Expected properties of the AppKit element found by a locator.
+	AccessibleCheck : {
+		role : [AnyRole, Role(Str)],
+		label : [AnyLabel, Label(Str)],
+		value : [AnyValue, Value(Str)],
+		help : [AnyHelp, Help(Str)],
+		enabled : [AnyEnabled, Enabled, Disabled],
+		selected : [AnySelected, Selected, Unselected],
+	}
+
+	## AppKit reports each value as text or as a number.
+	AccessibilityValue : [NoValue, Value(Str), Number(Str)]
+
+	## A single observation or a node in the recorded hierarchy.
+	AccessibilityNode := {
+		role : [Role(Str), Placeholder],
+		name : [Unnamed, Named(Str)],
+		value : AccessibilityValue,
+		help : [NoHelp, Help(Str)],
+		enabled : [Enabled, Disabled],
+		selected : [Selected, Unselected],
+		focused : [Focused, Unfocused],
+		rows : [NotTable, Rows(U64)],
+		children : List(AccessibilityNode),
+		truncated : [Complete, MoreRows],
+	}.{
+		is_eq : _
+		to_hash : _
+	}
+
+	## Read an AppKit observation, limited to the probe's maximum nesting.
+	parse_accessibility : Str -> Try(AccessibilityNode, Problem)
+	parse_accessibility = |source|
+		accessibility_node(read_form_bounded(source.to_utf8(), 0, max_accessibility_depth)?.expr)
+
+	## Print one accessibility tree as a spec expression.
+	render_accessibility : AccessibilityNode -> Str
+	render_accessibility = |tree| Str.join_with(accessibility_forms(tree, []), " ")
+
+	## Compare the checked properties, naming the first property that differs.
+	judge_accessible : AccessibleCheck, AccessibilityNode -> Try({}, Problem)
+	judge_accessible = |check, node| check_accessible(check, node).map_err(|message| { pos: { line: 1, column: 1 }, message })
+
+	## Compare two AppKit trees, naming the path to the first differing node.
+	judge_accessibility : AccessibilityNode, AccessibilityNode -> Try({}, Problem)
+	judge_accessibility = |want, got| compare_accessibility(want, got, [accessibility_role(want)]).map_err(|message| { pos: { line: 1, column: 1 }, message })
+
 	## A screenshot's filename stem, safe as one path component.
 	ShotName :: Str.{
 		from_str : Str -> Try(ShotName, [EmptyName, ReservedName, BadShotChar(U8), TooLong])
@@ -137,6 +184,8 @@ Spec := [].{
 		Reload,
 		ExpectDump(Tree),
 		ExpectTree(Loc, Tree),
+		ExpectAccessible(Loc, AccessibleCheck),
+		ExpectAccessibility({ tree : [Record, Expected(AccessibilityNode)], pos : Pos }),
 		ExpectVisible(Loc),
 		ExpectAbsent(Loc),
 		ExpectText(Loc, Str),
@@ -620,7 +669,7 @@ Spec := [].{
 		}
 	}
 
-	## The spec's source with each `expect-dump`'s tree replaced by the one
+	## The spec's source with each `expect-dump` and `expect-accessibility`'s tree replaced by the one
 	## the run showed, when it fits the spec, laid out a node a line from its
 	## column, and each allocation
 	## bound (`expect-allocations-at-most`, `expect-allocated-bytes-at-most`,
@@ -648,6 +697,21 @@ Spec := [].{
 							text = Str.from_utf8_lossy(dump.sublist({ start: from, len: to - from }))
 							$edits = $edits.append({ start, end: form_end(bytes, start), text })
 						}
+						_ => {}
+					}
+				}
+				(ExpectAccessibility({ pos, .. }), Ok(lines)) => {
+					dump = dump_literal(lines, pos.column - 1).to_utf8()
+					match read_form_bounded(dump, 3, max_accessibility_depth + 3) {
+						Ok({ expr, start: from, end: to }) if accessibility_expected(expr).is_ok() =>
+							match expr {
+								List(_, _) => {
+									start = offset_of(bytes, pos)
+									text = Str.from_utf8_lossy(dump.sublist({ start: from, len: to - from }))
+									$edits = $edits.append({ start, end: form_end(bytes, start), text })
+								}
+								_ => {}
+							}
 						_ => {}
 					}
 				}
@@ -746,7 +810,7 @@ Spec := [].{
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "fill", "submit", "toggle", "select", "hover", "choose", "press", "files", "drop", "move", "leave", "sweep", "scroll", "phase", "stats", "window", "screenshot", "wait", "reload", "expect-dump", "expect-tree", "expect-visible", "expect-absent", "expect-text", "expect-checked", "expect-disabled", "expect-workers", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "slide", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "fill", "submit", "toggle", "select", "hover", "choose", "press", "files", "drop", "move", "leave", "sweep", "scroll", "phase", "stats", "window", "screenshot", "wait", "reload", "expect-dump", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-checked", "expect-disabled", "expect-workers", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "slide", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -890,12 +954,18 @@ read_one = |text, enclosing_lists| read_form(text.to_utf8(), enclosing_lists).ma
 
 ## The one expression and its byte bounds, excluding surrounding whitespace and comments.
 read_form : List(U8), U64 -> Try({ expr : Spec.Sx, start : U64, end : U64 }, Spec.Problem)
-read_form = |bytes, enclosing_lists| {
+read_form = |bytes, enclosing_lists| read_form_bounded(bytes, enclosing_lists, max_list_depth)
+
+max_accessibility_depth : U64
+max_accessibility_depth = 256
+
+read_form_bounded : List(U8), U64, U64 -> Try({ expr : Spec.Sx, start : U64, end : U64 }, Spec.Problem)
+read_form_bounded = |bytes, enclosing_lists, depth_limit| {
 	r0 = skip_trivia({ bytes, at: 0, line: 1, column: 1 })
 	if r0.at >= r0.bytes.len() {
 		return Err({ pos: here(r0), message: "the file holds no (test …) form" })
 	}
-	(sx, r1) = read_expr(r0, enclosing_lists)?
+	(sx, r1) = read_expr(r0, enclosing_lists, depth_limit)?
 	r2 = skip_trivia(r1)
 	if r2.at < r2.bytes.len() {
 		return Err({ pos: here(r2), message: "a spec file holds exactly one (test …) form" })
@@ -1052,29 +1122,38 @@ skip_trivia = |r0| {
 	$r
 }
 
-read_expr : R, U64 -> Try((Spec.Sx, R), Spec.Problem)
-read_expr = |r0, depth| {
+read_expr : R, U64, U64 -> Try((Spec.Sx, R), Spec.Problem)
+read_expr = |r0, depth, depth_limit| {
 	r = skip_trivia(r0)
 	match peek(r) {
 		Err(End) => Err({ pos: here(r), message: "unexpected end of file" })
-		Ok('(') if depth == max_list_depth => Err({ pos: here(r), message: "lists may nest at most ${max_list_depth.to_str()} levels" })
-		Ok('(') => read_list(r, depth + 1)
+		Ok('(') if depth == depth_limit => Err({ pos: here(r), message: "lists may nest at most ${depth_limit.to_str()} levels" })
+		Ok('(') => read_list(r, depth + 1, depth_limit)
 		Ok(')') => Err({ pos: here(r), message: "unexpected closing parenthesis" })
 		Ok('"') => read_text(r)
 		Ok(_) => read_atom(r)
 	}
 }
 
-read_list : R, U64 -> Try((Spec.Sx, R), Spec.Problem)
-read_list = |r0, depth| {
+read_list : R, U64, U64 -> Try((Spec.Sx, R), Spec.Problem)
+read_list = |r0, depth, depth_limit| {
 	start = here(r0)
 	var $r = skip_trivia(advance(r0))
 	var $items = []
+	var $limit = depth_limit
 	while peek($r) != Ok(')') {
 		if $r.at >= $r.bytes.len() {
 			return Err({ pos: start, message: "this list is never closed" })
 		}
-		(item, next) = read_expr($r, depth)?
+		(item, next) = read_expr($r, depth, $limit)?
+		if depth == 3 and $items.is_empty() {
+			match item {
+				Sym("expect-accessibility", _) => {
+					$limit = depth + max_accessibility_depth
+				}
+				_ => {}
+			}
+		}
 		$items = $items.append(item)
 		$r = skip_trivia(next)
 	}
@@ -1100,9 +1179,10 @@ read_text = |r0| {
 			decoded = match peek($r) {
 				Ok('n') => '\n'
 				Ok('t') => '\t'
+				Ok('r') => '\r'
 				Ok('"') => '"'
 				Ok('\\') => '\\'
-				_ => return Err({ pos: at, message: "unknown escape; a string knows \\n, \\t, \\\" and \\\\" })
+				_ => return Err({ pos: at, message: "unknown escape; a string knows \\n, \\t, \\r, \\\" and \\\\" })
 			}
 			$out = $out.append(decoded)
 			$r = advance($r)
@@ -1252,6 +1332,10 @@ step_form = |form, number, source_bytes| {
 		("expect-dump", _) => return usage("(expect-dump (window …)), or (expect-dump _) for `test --update` to fill in")
 		("expect-tree", [l, tree]) => ExpectTree(loc(l)?, tree_of(tree, "")?)
 		("expect-tree", _) => return usage("(expect-tree LOCATOR (kind …))")
+		("expect-accessible", [l, first, .. as rest]) => ExpectAccessible(loc(l)?, accessible_check([first].concat(rest))?)
+		("expect-accessible", _) => return usage("(expect-accessible LOCATOR :role ROLE …), with at least one property")
+		("expect-accessibility", [tree]) => ExpectAccessibility(accessibility_expected(tree)?)
+		("expect-accessibility", _) => return usage("(expect-accessibility (window …)), or (expect-accessibility _) for `test --update` to fill in")
 		("expect-visible", [l]) => ExpectVisible(loc(l)?)
 		("expect-visible", _) => return usage("(expect-visible LOCATOR)")
 		("expect-absent", [l]) => ExpectAbsent(loc(l)?)
@@ -1607,15 +1691,9 @@ show_part = |{ kind, target }|
 	match target {
 		Only => "(${kind})"
 		Nth(k) => "(${kind} ${k.to_str()})"
-		Named(text) => "(${kind} ${quote_locator_text(text)})"
-		NamedNth(text, k) => "(${kind} ${quote_locator_text(text)} ${k.to_str()})"
+		Named(text) => "(${kind} ${quote(text)})"
+		NamedNth(text, k) => "(${kind} ${quote(text)} ${k.to_str()})"
 	}
-
-quote_locator_text : Str -> Str
-quote_locator_text = |text| {
-	body = text.replace_each("\\", "\\\\").replace_each("\"", "\\\"").replace_each("\n", "\\n").replace_each("\t", "\\t")
-	"\"${body}\""
-}
 
 frame_name : U64 -> Str
 frame_name = |index| {
@@ -1625,6 +1703,231 @@ frame_name = |index| {
 
 decimal : Str -> Bool
 decimal = |text| !text.is_empty() and text.to_utf8().all(|byte| byte >= '0' and byte <= '9')
+
+# ------------------------------------------------------------------ accessibility
+
+accessible_defaults : Spec.AccessibleCheck
+accessible_defaults = { role: AnyRole, label: AnyLabel, value: AnyValue, help: AnyHelp, enabled: AnyEnabled, selected: AnySelected }
+
+# Validate number spelling without rounding an integer AppKit can report exactly.
+accessibility_value : Spec.Sx -> Try(Spec.AccessibilityValue, Spec.Problem)
+accessibility_value = |sx|
+	match sx {
+		Text(text, _) => Ok(Value(text))
+		Int(number, _) => Ok(Number(number.to_str()))
+		Sym(raw, _) if F64.from_str(raw).is_ok() => Ok(Number(raw))
+		_ => Err({ pos: pos_of(sx), message: "an accessibility value is a number or quoted text" })
+	}
+
+value_text : Spec.AccessibilityValue -> Try(Str, [MissingValue])
+value_text = |value|
+	match value {
+		Value(text) | Number(text) => Ok(text)
+		NoValue => Err(MissingValue)
+	}
+
+accessible_check : List(Spec.Sx) -> Try(Spec.AccessibleCheck, Spec.Problem)
+accessible_check = |args| {
+	var $rest = args
+	var $check = accessible_defaults
+	while !$rest.is_empty() {
+		match $rest {
+			[Sym(key, pos), arg, .. as rest] => {
+				$rest = rest
+				$check = match (key, arg) {
+					(":role", Sym(role, _)) | (":role", Text(role, _)) if $check.role == AnyRole => { ..$check, role: Role(role) }
+					(":label", Text(label, _)) if $check.label == AnyLabel => { ..$check, label: Label(label) }
+					(":value", _) if $check.value == AnyValue => {
+						parsed = accessibility_value(arg)?
+						{ ..$check, value: Value(value_text(parsed) ?? "") }
+					}
+					(":help", Text(help, _)) if $check.help == AnyHelp => { ..$check, help: Help(help) }
+					(":enabled", Sym(bit, bp)) if $check.enabled == AnyEnabled =>
+						{ ..$check, enabled: if (boolean(bit, bp)?) Enabled else Disabled }
+					(":selected", Sym(bit, bp)) if $check.selected == AnySelected =>
+						{ ..$check, selected: if (boolean(bit, bp)?) Selected else Unselected }
+					_ => return Err({ pos, message: "use :role ROLE, :label \"text\", :value VALUE, :help \"text\", :enabled true or false, and :selected true or false at most once each" })
+				}
+			}
+			[form, ..] => return Err({ pos: pos_of(form), message: "an accessibility property is a :keyword followed by its value" })
+			[] => break
+		}
+	}
+	Ok($check)
+}
+
+accessibility_node : Spec.Sx -> Try(Spec.AccessibilityNode, Spec.Problem)
+accessibility_node = |sx| {
+	(role, args) = match sx {
+		List([Text(name, _), .. as items], _) if !name.is_empty() => (Role(name), items)
+		List([Sym("placeholder", _)], _) => (Placeholder, [])
+		List([Sym("placeholder", p), ..], _) => return Err({ pos: p, message: "(placeholder) has no accessibility properties" })
+		List([Sym(name, _), .. as items], _)
+		if name != "more" and name != "_" and !name.starts_with(":") => (Role(name), items)
+		_ => return Err({ pos: pos_of(sx), message: "an accessibility node starts with its role, such as (button \"Save\")" })
+	}
+	(name, initial) = match args {
+		[Text(title, _), .. as tail] => (Named(title), tail)
+		_ => (Unnamed, args)
+	}
+	var $rest = initial
+	var $node = { role, name, value: NoValue, help: NoHelp, enabled: Enabled, selected: Unselected, focused: Unfocused, rows: NotTable, children: [], truncated: Complete }
+	var $keys = []
+	while !$rest.is_empty() {
+		match $rest {
+			[Sym(key, pos), arg, .. as rest] if $node.children.is_empty() => {
+				if $keys.contains(key) {
+					return Err({ pos, message: "duplicate accessibility property ${key}" })
+				}
+				$keys = $keys.append(key)
+				$rest = rest
+				$node = match (key, arg) {
+					(":value", _) => { ..$node, value: accessibility_value(arg)? }
+					(":help", Text(help, _)) => { ..$node, help: Help(help) }
+					(":enabled", Sym("#f", _)) => { ..$node, enabled: Disabled }
+					(":enabled", Sym("#t", _)) => $node
+					(":selected", Sym("#t", _)) => { ..$node, selected: Selected }
+					(":selected", Sym("#f", _)) => $node
+					(":focused", Sym("#t", _)) => { ..$node, focused: Focused }
+					(":focused", Sym("#f", _)) => $node
+					(":rows", _) if role == Role("table") => {
+						bad = { pos: pos_of(arg), message: "a table row count is a non-negative integer" }
+						rows = match arg {
+							Int(n, _) if n >= 0 => n.to_u64_wrap()
+							Sym(raw, _) if decimal(raw) => U64.from_str(raw) ? |_| bad
+							_ => return Err(bad)
+						}
+						{ ..$node, rows: Rows(rows) }
+					}
+					_ => return Err({ pos, message: "invalid ${key} accessibility property" })
+				}
+			}
+			[List([Sym("more", pos)], _), .. as rest] =>
+				if rest.is_empty() and $node.rows != NotTable {
+					return Ok({ ..$node, truncated: MoreRows })
+				} else {
+					return Err({ pos, message: "(more) ends an accessibility table with :rows" })
+				}
+			[List([Sym("placeholder", pos)], _), ..] if $node.rows == NotTable =>
+				return Err({ pos, message: "(placeholder) is a row of an accessibility table with :rows" })
+			[List(_, _) as child, .. as rest] => {
+				$node = { ..$node, children: $node.children.append(accessibility_node(child)?) }
+				$rest = rest
+			}
+			[form, ..] => return Err({ pos: pos_of(form), message: "expected an accessibility property or child node" })
+			[] => break
+		}
+	}
+	Ok($node)
+}
+
+accessibility_expected : Spec.Sx -> Try({ tree : [Record, Expected(Spec.AccessibilityNode)], pos : Spec.Pos }, Spec.Problem)
+accessibility_expected = |sx|
+	match sx {
+		Sym("_", pos) => Ok({ tree: Record, pos })
+		List([Sym("window", _), ..], { pos, .. }) => Ok({ tree: Expected(accessibility_node(sx)?), pos })
+		_ => Err({ pos: pos_of(sx), message: "expected (window …), or _ to record the window's accessibility tree" })
+	}
+
+## A missing table row is different from a real role named "placeholder".
+accessibility_role : Spec.AccessibilityNode -> Str
+accessibility_role = |node| match node.role {
+	Placeholder => "placeholder"
+	Role(role) => if (role != "more" and role != "placeholder" and role.to_utf8().all(|b| (b >= 'a' and b <= 'z') or (b >= 'A' and b <= 'Z') or b == '-')) role else quote(role)
+}
+
+accessibility_head : Spec.AccessibilityNode -> Str
+accessibility_head = |node| {
+	atom = accessibility_role(node)
+	name = match node.name {
+		Named(text) => " ${quote(text)}"
+		Unnamed => ""
+	}
+	value = match node.value {
+		Value(text) => " :value ${quote(text)}"
+		Number(text) => " :value ${text}"
+		NoValue => ""
+	}
+	help = match node.help {
+		Help(text) => " :help ${quote(text)}"
+		NoHelp => ""
+	}
+	enabled = if (node.enabled == Disabled) " :enabled #f" else ""
+	selected = if (node.selected == Selected) " :selected #t" else ""
+	focused = if (node.focused == Focused) " :focused #t" else ""
+	rows = match node.rows {
+		Rows(n) => " :rows ${n.to_str()}"
+		NotTable => ""
+	}
+	"${atom}${name}${value}${help}${enabled}${selected}${focused}${rows}"
+}
+
+accessibility_forms : Spec.AccessibilityNode, List(Str) -> List(Str)
+accessibility_forms = |node, out| {
+	var $forms = out.append("(${accessibility_head(node)}")
+	for child in node.children {
+		$forms = accessibility_forms(child, $forms)
+	}
+	if node.truncated == MoreRows {
+		$forms = $forms.append("(more)")
+	}
+	$forms.append(")")
+}
+
+observed_accessibility : List(Str) -> Try(Spec.AccessibilityNode, Str)
+observed_accessibility = |lines|
+	Spec.parse_accessibility(Str.join_with(lines, "\n")).map_err(|{ message, .. }| "could not read AppKit’s accessibility tree: ${message}")
+
+check_accessible : Spec.AccessibleCheck, Spec.AccessibilityNode -> Try({}, Str)
+check_accessible = |check, node| {
+	wrong = |field| Err("expected accessibility ${field}, saw (${accessibility_head(node)})")
+	match check.role {
+		Role(role) if node.role != Role(role) => return wrong("role ${role}")
+		_ => {}
+	}
+	match check.label {
+		Label(label) if node.name != Named(label) => return wrong("label ${quote(label)}")
+		_ => {}
+	}
+	match check.value {
+		Value(value) if value_text(node.value) != Ok(value) => return wrong("value ${quote(value)}")
+		_ => {}
+	}
+	match check.help {
+		Help(help) if node.help != Help(help) => return wrong("help ${quote(help)}")
+		_ => {}
+	}
+	match check.enabled {
+		Enabled if node.enabled == Disabled => return wrong("enabled true")
+		Disabled if node.enabled == Enabled => return wrong("enabled false")
+		_ => {}
+	}
+	match check.selected {
+		Selected if node.selected == Unselected => return wrong("selected true")
+		Unselected if node.selected == Selected => return wrong("selected false")
+		_ => {}
+	}
+	Ok({})
+}
+
+compare_accessibility : Spec.AccessibilityNode, Spec.AccessibilityNode, List(Str) -> Try({}, Str)
+compare_accessibility = |want, got, trail| {
+	path = || Str.join_with(trail, "/")
+	if want.role != got.role or want.name != got.name or want.value != got.value or want.help != got.help
+		or want.enabled != got.enabled or want.selected != got.selected or want.focused != got.focused
+		or want.rows != got.rows or want.truncated != got.truncated {
+		return Err("at ${path()}: expected (${accessibility_head(want)}${if (want.truncated == MoreRows) " (more)" else ""}), saw (${accessibility_head(got)}${if (got.truncated == MoreRows) " (more)" else ""})")
+	}
+	if want.children.len() != got.children.len() {
+		return Err("at ${path()}: expected ${want.children.len().to_str()} children, saw ${got.children.len().to_str()}")
+	}
+	var $index = 1.U64
+	for (w, g) in List.map2(want.children, got.children, |a, b| (a, b)) {
+		compare_accessibility(w, g, trail.append("${accessibility_role(w)}#${$index.to_str()}"))?
+		$index = $index + 1
+	}
+	Ok({})
+}
 
 # ------------------------------------------------------------------ lowering
 
@@ -1657,6 +1960,8 @@ lowered = |op|
 		Reload => ["reload"]
 		ExpectDump(_) => ["dump"]
 		ExpectTree(l, _) => ["tree"].concat(loc_fields(l))
+		ExpectAccessible(l, _) => ["accessible"].concat(loc_fields(l))
+		ExpectAccessibility(_) => ["accessibility"]
 		ExpectVisible(l) => ["find"].concat(loc_fields(l))
 		ExpectAbsent(l) => ["find"].concat(loc_fields(l))
 		ExpectText(l, _) => ["find"].concat(loc_fields(l))
@@ -1788,7 +2093,7 @@ found = |lines|
 observes : Spec.Op -> Bool
 observes = |op|
 	match op {
-		Screenshot(_) | ExpectDump(_) | ExpectTree(_, _) | ExpectVisible(_) | ExpectAbsent(_) | ExpectText(_, _) | ExpectChecked(_, _) | ExpectDisabled(_, _) | ExpectWorkers(_) => Bool.True
+		Screenshot(_) | ExpectDump(_) | ExpectTree(_, _) | ExpectAccessible(_, _) | ExpectAccessibility(_) | ExpectVisible(_) | ExpectAbsent(_) | ExpectText(_, _) | ExpectChecked(_, _) | ExpectDisabled(_, _) | ExpectWorkers(_) => Bool.True
 		ExpectPendingEffects(_) | ExpectInterval(_, _) | ExpectRequest(_, _) | ExpectEffectState(_, _) => Bool.True
 		ExpectWork(_) | ExpectMetricDelta(_, _) | ExpectMetricDeltaAtMost(_, _, _) | ExpectAllocationsAtMost(_, _) | ExpectAllocatedBytesAtMost(_, _) | ExpectNoNewLiveAllocations => Bool.True
 		Press({ heard: Heard(_), .. }) => Bool.True
@@ -1815,6 +2120,20 @@ expectation = |op, seen, mark| {
 			} else {
 				dump_matches(tree.text, lines)
 			}
+		ExpectAccessible(l, check) => {
+			node = observed_accessibility(lines)?
+			check_accessible(check, node).map_err(|message| "for ${Spec.show_loc(l)}: ${message}")
+		}
+		ExpectAccessibility({ tree, .. }) => {
+			node = observed_accessibility(lines)?
+			if node.role != Role("window") {
+				return Err("expected the window’s accessibility tree")
+			}
+			match tree {
+				Record => Ok({})
+				Expected(want) => Spec.judge_accessibility(want, node).map_err(|{ message, .. }| "${message} (record an intended change with `test --update`)")
+			}
+		}
 		ExpectVisible(l) => one(l, found(lines)).map_ok(|_| {})
 		ExpectAbsent(l) => {
 			f = found(lines)
@@ -2322,7 +2641,7 @@ render_short = |sx|
 	}
 
 quote : Str -> Str
-quote = |text| "\"${text.replace_each("\\", "\\\\").replace_each("\"", "\\\"").replace_each("\n", "\\n").replace_each("\t", "\\t")}\""
+quote = |text| "\"${text.replace_each("\\", "\\\\").replace_each("\"", "\\\"").replace_each("\n", "\\n").replace_each("\t", "\\t").replace_each("\r", "\\r")}\""
 
 ## A tree a spec expects, of the kind `head` (any kind, when empty), or `_`.
 tree_of : Spec.Sx, Str -> Try(Spec.Tree, Spec.Problem)
@@ -3025,5 +3344,113 @@ expect {
 				}
 			}
 		}
+	}
+}
+
+## An element check reads a unique locator and matches just the requested fields.
+expect {
+	source = "(test \"accessibility\" (steps (expect-accessible (button \"Remove\") :role button :label \"Remove\" :value 1 :help \"Delete\" :enabled false :selected true)))"
+	run = Spec.read_run("@1 obs\n|(button \"Remove\" :value 1 :help \"Delete\" :enabled #f :selected #t)\n@done\n")
+	wrong = Spec.read_run("@1 obs\n|(button \"Remove\" :value 1 :help \"Archive\" :enabled #f :selected #t)\n@done\n")
+	match Spec.parse(source) {
+		Ok(spec) => Spec.lower(spec) == "roc-spec 1\n0\ttime\t0\n1\taccessible\t1\tbutton\tRemove\n"
+			and Spec.judge(spec, run, Judged).problems.is_empty()
+			and Spec.judge(spec, wrong, Judged).problems.map(|p| p.message) == ["for (button \"Remove\"): expected accessibility help \"Delete\", saw (button \"Remove\" :value 1 :help \"Archive\" :enabled #f :selected #t)"]
+			and Spec.update(source, spec, wrong, Judged) == source
+		Err(_) => Bool.False
+	}
+}
+
+## A real role and an unrealized table row stay distinct through recording.
+expect {
+	row = "(window (table :rows 1 (placeholder)))"
+	real = "(window (table :rows 1 (\"placeholder\")))"
+	match (Spec.parse_accessibility(row), Spec.parse_accessibility(real)) {
+		(Ok(marker), Ok(child)) =>
+			Spec.parse_accessibility(Spec.render_accessibility(marker)) == Ok(marker)
+				and Spec.parse_accessibility(Spec.render_accessibility(child)) == Ok(child)
+				and Spec.render_accessibility(marker) != Spec.render_accessibility(child)
+				and Spec.judge_accessibility(marker, child).is_err()
+		_ => Bool.False
+	}
+}
+
+## A window recording compares every property and reports the first differing node.
+expect {
+	tree = "(window \"Todos\" (table :rows 6 (row (checkbox \"Buy milk\" :value 0 :selected #t)) (placeholder) (more)))"
+	moved = tree.replace_each("Buy milk", "Walk the dog")
+	match (Spec.parse_accessibility(tree), Spec.parse_accessibility(moved)) {
+		(Ok(expected), Ok(actual)) => {
+			Spec.parse_accessibility(Spec.render_accessibility(expected)) == Ok(expected)
+				and Spec.judge_accessibility(expected, expected) == Ok({})
+				and match Spec.judge_accessibility(expected, actual) {
+					Err({ message, .. }) => message.contains("window/table#1/row#1/checkbox#1")
+					Ok(_) => Bool.False
+				}
+		}
+		_ => Bool.False
+	}
+}
+
+## Updating records the observed window, including literal CR in a quoted name.
+expect {
+	source = "(test \"accessibility\" (steps\n (expect-accessibility _)\n (expect-accessible (button \"Save\") :role button)))"
+	tree = "(window \"line\\rline\"\n  (button \"Save\" :focused #t))"
+	run = Spec.read_run("@1 obs\n|${tree.replace_each("\n", "\n|")}\n@2 obs\n|(button \"Save\")\n@done\n")
+	match Spec.parse(source) {
+		Ok(spec) => {
+			updated = Spec.update(source, spec, run, Judged)
+			updated.contains("(window \"line\\rline\"")
+				and updated.ends_with("(expect-accessible (button \"Save\") :role button)))")
+				and Spec.parse(updated).map_ok(|recorded| Spec.judge(recorded, run, Judged).problems) == Ok([])
+		}
+		Err(_) => Bool.False
+	}
+}
+
+## Ill-formed properties and trees point at their bad syntax.
+expect {
+	forms = [
+		"(expect-accessible (button \"Save\"))",
+		"(expect-accessible (button \"Save\") :name \"Save\")",
+		"(expect-accessible (button \"Save\") :role button :role link)",
+		"(expect-accessible (button \"Save\") :label save)",
+		"(expect-accessible (button \"Save\") :enabled maybe)",
+		"(expect-accessible (button \"Save\") :value (1))",
+		"(expect-accessibility (button \"Save\"))",
+		"(expect-accessibility (window (button :enabled false)))",
+		"(expect-accessibility (window (button :help \"a\" :help \"b\")))",
+		"(expect-accessibility (window (table :rows -1)))",
+		"(expect-accessibility (window (more)))",
+		"(expect-accessibility (window (table :rows 2 (more) (placeholder))))",
+	]
+	forms.all(
+		|form| match Spec.parse("(test \"bad\" (steps\n ${form}))") {
+			Err({ pos, message }) => pos.line == 2 and pos.column >= 2 and pos.column <= form.count_utf8_bytes() + 1 and !message.is_empty()
+			Ok(_) => Bool.False
+		},
+	)
+}
+
+## An AppKit snapshot at 256 levels fits in a spec without relaxing other limits.
+expect {
+	tree = |levels| "(window ${Str.repeat("(group ", levels - 1)}${Str.repeat(")", levels)}"
+	spec = |form| "(test \"deep\" (steps (expect-accessibility ${form})))"
+	Spec.parse(spec(tree(256))).is_ok() and Spec.parse(spec(tree(257))).is_err()
+}
+
+## A quoted AppKit role keeps its punctuation and exposes the selected state.
+expect {
+	source = "(test \"row selection\" (steps (expect-accessible (list-row 1) :role \":custom\" :selected true)))"
+	selected = "(\":custom\" \"Selected row\" :selected #t)"
+	unselected = "(\":custom\" \"Selected row\")"
+	run = |form| Spec.read_run("@1 obs\n|${form}\n@done\n")
+	match Spec.parse(source) {
+		Ok(spec) =>
+			Spec.parse_accessibility(selected).map_ok(Spec.render_accessibility).map_ok(Spec.parse_accessibility) == Ok(Spec.parse_accessibility(selected))
+				and Spec.judge(spec, run(selected), Judged).problems.is_empty()
+				and Spec.judge(spec, run(unselected), Judged).problems.map(|problem| problem.message)
+					== ["for (list-row 1): expected accessibility selected true, saw ${unselected}"]
+		Err(_) => Bool.False
 	}
 }

@@ -1,6 +1,6 @@
 app [grants, main] { pf: platform "../../../../platform/main.roc" }
 
-import pf.Engine exposing [Elem]
+import pf.Engine exposing [Elem, Table]
 import pf.Grants
 import pf.Ui
 import "../config/selected/build.txt" as caption : Str
@@ -27,6 +27,7 @@ store = Engine.store(
 		pointed: Engine.cell(""),
 		second_fruit: Engine.cell("Apple"),
 		file_target: Engine.cell("No files yet"),
+		sample_rows: Engine.table(Table.from_list([{ key: 1.U64, row: "First sample" }, { key: 2.U64, row: "Second sample" }]) ?? Table.empty({})),
 	}.Engine.Cells,
 )
 
@@ -251,7 +252,48 @@ shortcuts = || {
 							),
 					),
 				),
+				accessibility_sample(),
 			],
+		),
+	)
+}
+
+## The gallery also exposes the contents of custom drawing and layout builders.
+accessibility_sample : () -> Elem(Engine.StoreRoot(_))
+accessibility_sample = || {
+	submitted = Engine.handle(|_| [cells.presses.update(|n| n + 1)])
+	section(
+		"ACCESSIBLE CONTENT",
+		Ui.scroll(
+			{ opening_height: 204, height: Fixed(204) },
+			Ui.vstack(
+				{ spacing: 8, align: Fill },
+				[
+					Ui.hstack(
+						{ spacing: 12 },
+						[
+							Ui.asset_image("mark.png", { label: "Sample artwork", width: Fixed(48), height: Fixed(48) }),
+							Ui.overlay(
+								{},
+								Ui.surface(Engine.const([]), { label: "Sample drawing", background: Engine.const(UnderPageBackground), height: Fixed(48) }),
+								Ui.text("Drawing caption", {}),
+							),
+						],
+					),
+					Ui.divider(),
+					Ui.form(
+						{ on_submit: submitted },
+						[Ui.submit_button("Count from form", { enabled: Engine.const(Bool.True) })],
+					),
+					Ui.table_list(
+						{ opening_height: 64, height: Fixed(64) },
+						cells.sample_rows,
+						{ query: Engine.const({}), plan: |_| { keep: |_, _| Bool.True, sort: |key, _| key } },
+						|_key, label| Ui.row({ on_select: Engine.handle(|_| []) }, [Ui.text(label.signal(), {})]),
+					),
+					Ui.empty(),
+				],
+			),
 		),
 	)
 }

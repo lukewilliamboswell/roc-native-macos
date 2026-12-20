@@ -345,6 +345,12 @@ and emits tagged observations with the app path written as `<app>`. It flushes
 standard output at the end and returns a status for completion or a failed
 step. The tool judges the observations against the spec.
 
+Accessibility steps read the window's AppKit hierarchy on the main actor
+between turns. An outside accessibility client would use `AXUIElement` and
+need the user's permission in Privacy & Security. The probe uses AppKit's
+in-process accessibility protocol, so the gate can run without granting an
+app that permission.
+
 [#effects-and-threads]
 == Effects and threads
 

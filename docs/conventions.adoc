@@ -343,6 +343,10 @@ A pull request for a new or changed builder explains how it meets each rule.
 . Record what VoiceOver reads and which keys operate the control in
   xref:ui.adoc#builders[The Ui reference]. Verify the behaviour on a Mac
   before documenting it.
+. Add a spec for the builder's accessible role and name, and check its
+  value or state where relevant. Use the builders fixture to record a
+  changed accessibility tree and review the diff from
+  xref:specs.adoc#accessibility-dumps[Accessibility trees].
 
 [#what-an-example-is]
 == What an example is

@@ -923,6 +923,10 @@
           "evidence": "`value witness table for Builtin.Int32`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$sBi64_WV",
+          "evidence": "value witness table for Builtin.Int64, referenced by the accessibility probe (https://github.com/swiftlang/swift/blob/main/include/swift/Runtime/Metadata.h, VALUE_WITNESS_SYM(Bi64_), and https://github.com/swiftlang/swift/blob/main/docs/Runtime.md#standard-metadata)"
+        },
+        {
           "name": "_$sBi8_WV",
           "evidence": "`value witness table for Builtin.Int8` (swiftlang/swift, stdlib/public/runtime/KnownMetadata.cpp and include/swift/Runtime/BuiltinTypes.def, BUILTIN_TYPE(Bi8_, \"Builtin.Int8\"))"
         },
@@ -2977,6 +2981,14 @@
         {
           "name": "_NSAccessibilityLinkRole",
           "evidence": "NSAccessibilityLinkRole, the accessibility role of a link (https://developer.apple.com/documentation/appkit/nsaccessibility-swift.struct/role/link)"
+        },
+        {
+          "name": "_NSAccessibilityUnignoredChildren",
+          "evidence": "NSAccessibilityUnignoredChildren, the AppKit accessibility hierarchy helper (https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/Accessibility/cocoaAXManipulateHierarchy/cocoaAXManipulateHier.html)"
+        },
+        {
+          "name": "_NSAccessibilityUnignoredDescendant",
+          "evidence": "NSAccessibilityUnignoredDescendant, the AppKit accessibility hierarchy helper (https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/Accessibility/cocoaAXManipulateHierarchy/cocoaAXManipulateHier.html)"
         },
         {
           "name": "_NSApp",
