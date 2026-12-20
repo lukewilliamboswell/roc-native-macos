@@ -183,7 +183,7 @@ extension WindowHost: FocusWindow {
             if parent.name == "ui-split" {
                 let state = parent.attrs["collapsed"]
                 if state == "first" || state == "second" {
-                    let first = parent.children.first { $0.name != nil }
+                    let first = parent.children.first { $0.layoutName != nil }
                     if (first === ancestor) == (state == "first") { return nil }
                 }
             }

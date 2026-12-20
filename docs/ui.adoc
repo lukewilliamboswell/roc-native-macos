@@ -714,6 +714,31 @@ room for. A layout that suits small screens gives what is tall a scroll
 area of its own, so that part scrolls, not the window, as the starter's
 panels do.
 
+[#the-dock-tile]
+== The Dock tile
+
+Mount one `Ui.dock_tile(props)` per app. It takes no room in the window and
+needs no grants. Put it beside the content in a stack. A `Ui.table_list`
+template still needs a row for every record. Its row count comes from the
+query, so a tile cannot stand in for a row.
+
+Two signals in `Ui.DockTileProps(ctx)` set its appearance.
+
+* The `badge` signal holds a `Ui.DockBadge` and defaults to `NoBadge`. `Badge(text)` shows a
+  short label with NUL characters stripped. An empty label clears it.
+* The `progress` signal holds a `Ui.Progress` and defaults to `Idle`, which hides the bar.
+  `Indeterminate` shows ongoing work of unknown size.
+  `Determinate({ completed, total })` uses U64 counts. The builder caps
+  completed at total and draws a zero total as 0 of 1.
+
+A direct `roc build` on Roc 0.1.0 enables lambda-set specialization by
+default. Supply both Dock signals for that mode, or use
+`roc build --specialize=no` to allow omitted signals. The app tool's speed
+profile already builds without specialization.
+
+Unmounting the tile, reloading or quitting clears the badge and progress.
+See xref:desktop.adoc#show-a-count-or-progress-on-the-dock-icon[Show a count or progress on the Dock icon].
+
 [#alerts]
 == Alerts
 

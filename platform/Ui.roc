@@ -58,6 +58,7 @@ import time.GregorianDate
 ## | `segmented`, `tabs` | `ui-segmented` | `NSSegmentedControl` (`tabs` adds an `Engine.switch`) |
 ## | `image`, `image_s` | `ui-image` | `NSImageView` of an SF Symbol |
 ## | `asset_image`, `asset_image_s` | `ui-asset-image` | a view drawing an image from the app's `assets/` |
+## | `dock_tile` | `ui-dock-tile` | the app’s Dock tile, outside the window layout |
 ## | `progress`, `busy` | `ui-progress` | `NSProgressIndicator` (bar) |
 ## | `shortcut` | `ui-shortcut` | none: a document key handler |
 ## | `file_button` | `ui-file-button` | `NSButton` opening an `NSOpenPanel` |
@@ -1206,6 +1207,42 @@ Ui := [].{
 			[],
 		)
 
+	# Declare these tag unions directly where the signal defaults use them.
+	# Roc 0.1.0 can miscompile defaulted signals that use the UiWords aliases.
+	## Progress when the total amount of work may be unknown.
+	Progress : [Idle, Indeterminate, Determinate({ completed : U64, total : U64 })]
+
+	## Short text displayed beside the app's Dock icon, or no badge.
+	DockBadge : [NoBadge, Badge(Str)]
+
+	## What the Dock icon shows beside the app icon itself.
+	DockTileProps(ctx) := {
+		badge : Signal(ctx, DockBadge) ?? Engine.const(NoBadge),
+		progress : Signal(ctx, Progress) ?? Engine.const(Idle),
+	}
+
+	## Show a badge and progress on the app's Dock icon. Mount at most one
+	## beside the app's views. A tile takes no space, so it cannot replace
+	## the row that a `table_list` template must return for each record.
+	dock_tile : DockTileProps(ctx) -> Elem(ctx)
+	dock_tile = |props|
+		Engine.element(
+			"ui-dock-tile",
+			[
+				Engine.attr_s(
+					"badge",
+					props.badge.map(
+						|badge| match UiWords.dock_badge_word(badge) {
+							Absent => "none"
+							Word(word) => word
+						},
+					),
+				),
+				Engine.attr_s("progress", props.progress.map(UiWords.dock_progress_word)),
+			],
+			[],
+		)
+
 	## The progress range runs from zero to 100 by default. The bar fills
 	## the available width with a minimum of 160 points.
 	ProgressProps := {
@@ -1613,6 +1650,22 @@ Ui := [].{
 	## `box`, `overlay`, and `hover` skip it.
 	empty : () -> Elem(ctx)
 	empty = || Engine.text("")
+}
+
+## The Dock tile mounts only attributes, with defaults for both signals.
+expect {
+	(_, defaults, _) = (ProgramCore.driver(Engine.program(|| Ui.dock_tile({}))).init)([])
+	(_, custom, _) = (ProgramCore.driver(Engine.program(|| Ui.dock_tile({ badge: Engine.const(Badge("none")), progress: Engine.const(Determinate({ completed: 2, total: 0 })) }))).init)([])
+	(_, badge_only, _) = (ProgramCore.driver(Engine.program(|| Ui.dock_tile({ badge: Engine.const(Badge("2")) }))).init)([])
+	(_, progress_only, _) = (ProgramCore.driver(Engine.program(|| Ui.dock_tile({ progress: Engine.const(Indeterminate) }))).init)([])
+	default_words = Str.from_utf8_lossy(defaults)
+	custom_words = Str.from_utf8_lossy(custom)
+	badge_words = Str.from_utf8_lossy(badge_only)
+	progress_words = Str.from_utf8_lossy(progress_only)
+	["ui-dock-tile", "badge", "none", "progress", "idle"].all(|word| default_words.contains(word))
+		and ["text:none", "determinate 0 1"].all(|word| custom_words.contains(word))
+		and ["text:2", "idle"].all(|word| badge_words.contains(word))
+		and ["none", "indeterminate"].all(|word| progress_words.contains(word))
 }
 
 ## A disclosure keeps the section and body widths independent.

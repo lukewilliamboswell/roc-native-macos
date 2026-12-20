@@ -38,6 +38,7 @@ and native wrappers.
 | `ui-button` | Shared by `button, submit_button`
 | `ui-sheet` | Attached `HostWindow` with a content stack outside the owner layout
 | `ui-alert, ui-alert-button` | `NSAlert` sheet and answer buttons outside the view layout
+| `ui-dock-tile` | `NSDockTile` with a badge and a bar outside the window layout
 | `ui-link` | `LinkButton` gives the borderless button a link accessibility role
 | `ui-disclosure` | A disclosure `NSButton` takes its accessibility name from `label`. Its stack holds title text and a conditional body
 | `ui-segmented` | Shared by `segmented, tabs`. The tab builder adds an `Engine.switch` of pages
@@ -55,6 +56,12 @@ and native wrappers.
 A control's state crosses as attributes (`value, checked, title`,
 `enabled`), because the engine only allows its `value`/`checked` _props_ on
 HTML inputs.
+
+A `ui-dock-tile` has a `badge` of `none` or `text:` followed by a nonempty
+UTF-8 label without NUL bytes. Its `progress` is `idle`, `indeterminate`
+or `determinate C T`, with unsigned decimal counts separated by single
+spaces. A determinate pair satisfies `T >= 1` and `C <= T`. The host stops
+on malformed attributes or a second mounted declaration.
 
 Dispatch on the element name when handling an `NSTextField`. Labels,
 ordinary editors and all three specialised fields share that base class.

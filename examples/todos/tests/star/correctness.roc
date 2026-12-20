@@ -8,7 +8,7 @@ import star.Fuzz
 import star.Star
 
 ## Run `roc run macos star` from the app directory.
-target = Star.suite([decode_text, round_trip, list_decisions, add_remove])
+target = Star.suite([decode_text, round_trip, list_decisions, add_remove, dock_badge])
 
 ## Decode arbitrary UTF-8 both as a file and as the body of a versioned
 ## file. Re-encoding the decoded tasks keeps every valid record.
@@ -127,5 +127,23 @@ add_remove = Fuzz.target_with({
 	examples: [
 		Fuzz.example({ name: "only-whitespace", revision: "1", make: || { tasks: [{ title: "keep", state_bit: 0 }], title: " \r\n\t " } }),
 		Fuzz.example({ name: "new-task", revision: "1", make: || { tasks: [{ title: "keep", state_bit: 0 }], title: "New task" } }),
+	],
+})
+
+## The Dock badge counts open tasks across the entire list.
+dock_badge = Fuzz.target_with({
+	name: "remaining-badge",
+	generator: generated_tasks,
+	test: |generated| {
+		open = generated.keep_if(|row| row.state_bit % 2 == 0).len()
+		badge = Todos.remaining_badge(Todos.remaining(tasks_from(generated)).open)
+		expected = if (open == 0) NoBadge else Badge(open.to_str())
+		if (badge == expected) Fuzz.keep else crash "The Dock badge did not show the open task count."
+	},
+	show: Str.inspect,
+	examples: [
+		Fuzz.example({ name: "empty", revision: "1", make: || [] }),
+		Fuzz.example({ name: "all-done", revision: "1", make: || [{ title: "A", state_bit: 1 }] }),
+		Fuzz.example({ name: "one-open", revision: "1", make: || [{ title: "A", state_bit: 0 }, { title: "B", state_bit: 1 }] }),
 	],
 })

@@ -45,6 +45,8 @@ include::connections.adoc[leveloffset=+1]
 
 include::background.adoc[leveloffset=+1]
 
+include::desktop.adoc[leveloffset=+1]
+
 include::accessibility.adoc[leveloffset=+1]
 
 include::grants.adoc[leveloffset=+1]

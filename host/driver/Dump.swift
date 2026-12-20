@@ -25,6 +25,13 @@ extension WindowHost {
         tree(root, 1, &out)
         for entry in alerts.ordered { tree(entry.node, 1, &out) }
         if let entry = drivenSheet { entry.content.tree(entry.node, 1, &out) }
+        if let host, host.primaryWindow === self, host.dockTile.node != nil {
+            let tile = host.dockTile
+            var form = "  (dock-tile"
+            if let badge = tile.badge { form += " :badge \(Host.quote(badge))" }
+            if tile.progress != .idle { form += " :progress \(Host.quote(tile.progress.word))" }
+            out.append(form + ")")
+        }
         // The absolute path shown by a view can affect its natural size.
         // Preserve measurements for dumps whose size does not depend on it.
         if let specSteps = host?.specSteps, out.contains(where: { specSteps.normalize($0) != $0 }) {
@@ -59,7 +66,7 @@ extension WindowHost {
     func form(_ n: Node) -> (String, [DumpItem]) {
         var name = n.name ?? "text"
         if name.hasPrefix("ui-") { name = String(name.dropFirst(3)) }
-        let children = n.children.filter { $0.name != nil && $0.name != "ui-alert" && $0.name != "ui-sheet" }
+        let children = n.children.filter { $0.layoutName != nil && $0.name != "ui-alert" && $0.name != "ui-sheet" }
         let named = children.map { DumpItem.node($0) }
         if n.name == "ui-sheet" {
             let label = n.attrs["label"] ?? ""
@@ -75,7 +82,7 @@ extension WindowHost {
             return ("button \(Host.quote(n.textContent)) :role \(n.attrs["role"] ?? "normal")", [])
         }
         if n.name == "ui-popover" {
-            let anchor = n.popoverAnchor?.children.first { $0.name != nil }
+            let anchor = n.popoverAnchor?.children.first { $0.layoutName != nil }
             let children = [anchor, n.popoverContent].compactMap { $0 }.map(DumpItem.node)
             return ("popover :presentation \(n.attrs["presentation"] ?? "dismissed")", children)
         }

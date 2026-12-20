@@ -4,6 +4,15 @@ Outcome := [].{
 	Headers : List((Str, Str))
 	Result : [Http({ status : U16, project : Str, headers : Headers }), Limit({ headers : Headers, signed_in : Bool }), Timeout, Network, Refused, NotJson, NotReleases, Empty, Interrupted]
 
+	## A download without Content-Length has no fraction to show. A known
+	## empty body gets an empty bar, and samples never overfill a bar.
+	download : U64, [Known(U64), Unknown] -> [Indeterminate, Determinate({ completed : U64, total : U64 })]
+	download = |done, length| match length {
+		Unknown => Indeterminate
+		Known(0) => Determinate({ completed: 0, total: 1 })
+		Known(total) => Determinate({ completed: if (done > total) total else done, total })
+	}
+
 	## Header names ignore ASCII case. Space around a field value is optional.
 	find_header : Headers, Str -> Try(Str, [Missing])
 	find_header = |headers, name| {
@@ -61,6 +70,12 @@ Outcome := [].{
 
 two : U64 -> Str
 two = |n| if (n < 10) "0${n.to_str()}" else n.to_str()
+
+## The Dock bar follows only a known length, never a guessed one.
+expect Outcome.download(7, Unknown) == Indeterminate
+	and Outcome.download(7, Known(10)) == Determinate({ completed: 7, total: 10 })
+	and Outcome.download(7, Known(2)) == Determinate({ completed: 2, total: 2 })
+	and Outcome.download(7, Known(0)) == Determinate({ completed: 0, total: 1 })
 
 ## A reset partway through a minute waits until the following minute.
 expect {

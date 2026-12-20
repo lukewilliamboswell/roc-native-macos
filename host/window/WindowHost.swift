@@ -377,7 +377,7 @@ final class WindowHost {
         if box != nil, !(box is ScrollBox) { return true }
         let inside = insideScroll || box != nil
         var any = box != nil || n.view is SplitBox
-        for child in n.children where child.name != nil && child.name != "ui-sheet" {
+        for child in n.children where child.layoutName != nil && child.name != "ui-sheet" {
             if layoutPass(child, host, &unsettled, insideScroll: inside) { any = true }
         }
         if !inside, let stack = n.view as? NSStackView, (n.attrs["distribution"] ?? "gravity") == "gravity" {

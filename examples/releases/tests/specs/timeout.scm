@@ -2,10 +2,12 @@
   (steps
     (click (button "Load"))
     (expect-request 1 :method "GET" :url "https://api.github.com/repos/roc-lang/roc/releases" :timeout 10000)
+    (http-progress 1 download 4 8)
     (advance-time 9999)
     (expect-pending-effects 1)
     (advance-time 1)
     (expect-pending-effects 0)
+    (expect-dump (window :width _ :height _ _ (dock-tile)))
     (expect-visible (text "GitHub did not answer in 10 seconds."))
     (click (button "Retry"))
     (expect-pending-effects 1)

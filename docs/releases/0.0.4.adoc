@@ -43,6 +43,7 @@ focus to the draft after a task is added.
 
 `Ui.alert` asks a question in a native alert attached to the window.
 `Ui.sheet` presents a sheet on a window.
+`Ui.dock_tile` shows a badge and progress on the app’s Dock icon.
 
 New: `Ui.color_well`.
 

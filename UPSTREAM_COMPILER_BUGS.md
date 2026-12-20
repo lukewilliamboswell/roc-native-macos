@@ -328,3 +328,38 @@ build/alert-measure bench --time=1
 
 The explicit signal has the default value. Remove it when the omitted
 detail builds and the mount workload stays linear through 65,536 bytes.
+
+## Aliased Dock signal types can break optimized builds
+
+On Apple silicon with Roc 0.1.0, spell `Ui.DockBadge` and `Ui.Progress`
+as aliases of `UiWords.DockBadge` and `UiWords.Progress` in `Ui.roc`.
+Use this body in an app's `main`, with the usual platform imports and
+`Grants.none`.
+
+```roc
+main = Engine.program(|| Ui.vstack({}, [Ui.text("Dock probe", {}), Ui.dock_tile({ progress: Engine.const(Indeterminate) })]))
+```
+
+Build and start the app with the pinned compiler and a built platform.
+
+```sh
+roc build src/main.roc --opt=speed --specialize=no --output=build/dock-probe
+printf 'roc-spec 1\n1\tdump\n' | build/dock-probe --spec .
+```
+
+The app can stop at startup with `Roc crashed: runtime error`. The
+specialized build can also stop in `post-check lambda_solve`, including
+for a tile with both signals omitted. Naming default signal constructors
+did not resolve the specialization failure. Typed top-level signal
+constants are rejected because their context must be polymorphic.
+
+Declaring the structural tag unions directly in `Ui` preserves the props
+API and lets the app tool's speed profile build and run with either or both
+signals omitted. Keep the declarations in sync with `UiWords`. Before
+forwarding them again, check each combination of omitted and explicit
+signals in an optimized native build, then run the timer and badge specs.
+
+Specialized speed builds can still fail in `lambda_solve` when a Dock
+signal is omitted, even with the direct declarations. Use both explicit
+signals in specialized builds. The app tool uses `--specialize=no` for
+its speed profile, and the dev profile also accepts all four call shapes.

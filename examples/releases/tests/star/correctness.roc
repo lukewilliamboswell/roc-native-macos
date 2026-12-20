@@ -10,7 +10,31 @@ import star.Star
 import star.Fuzz
 
 ## Check both sides of the API boundary without making a request.
-target = Star.suite([arbitrary_body, round_trip, names, replies, limits])
+target = Star.suite([arbitrary_body, round_trip, names, replies, limits, progress])
+
+## Check all transfer sizes, including an empty body and a short estimate.
+progress = Fuzz.target_with({
+	name: "download-progress",
+	generator: { done: Fuzz.u64, length: Fuzz.u64 }.Fuzz,
+	test: |input| {
+		if Outcome.download(input.done, Unknown) != Indeterminate {
+			crash "An unknown download length gave a percentage."
+		}
+		match Outcome.download(input.done, Known(input.length)) {
+			Determinate({ completed, total }) => {
+				limit = if (input.length == 0) 1 else input.length
+				expected = if (input.length < input.done) input.length else input.done
+				if (total == limit and completed == expected and completed <= total) Fuzz.keep else crash "The download bar left its byte range."
+			}
+			Indeterminate => crash "A known length did not produce a download bar."
+		}
+	},
+	show: Str.inspect,
+	examples: [
+		Fuzz.example({ name: "empty", revision: "1", make: || { done: 5, length: 0 } }),
+		Fuzz.example({ name: "overrun", revision: "1", make: || { done: 18446744073709551615, length: 1 } }),
+	],
+})
 
 ## Any UTF-8 body gives either a stable list or a typed error.
 arbitrary_body = Fuzz.target_with({

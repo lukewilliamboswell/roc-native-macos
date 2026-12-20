@@ -37,6 +37,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
     let pageHandles = HandleTable(record: Observe.current?.handleTable("page"))
     private let pageHandleRange: PageHandleRange
     let primaryWindow: WindowHost
+    let dockTile = DockTile(screen: Settings.current.screen)
     var windows: [WindowHost] { [primaryWindow] + primaryWindow.sheets.ordered.map(\.content) }
     private(set) var eventWindow: WindowHost?
     let root = Node(.element("ui-vstack"))
@@ -227,6 +228,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
             }
         }
         turnQueue.retire()
+        dockTile.clear()
         primaryWindow.retirePopovers()
         primaryWindow.alerts.retire()
         unmountSheets(primaryWindow.sheets.ordered, from: primaryWindow)
@@ -774,6 +776,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
         switch node.name {
         case "ui-sheet": mountSheet(node)
         case "ui-alert": window(of: node).alerts.mount(node)
+        case "ui-dock-tile": dockTile.mount(node)
         case "ui-alert-button":
             guard node.parent?.name == "ui-alert" else {
                 fatal("ui-alert-button: expected a ui-alert parent")
@@ -846,6 +849,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
             let window = d.sheetWindow ?? containing
             if trackingWrites { window.syncChanges.remove(d) }
             if d.name == "ui-alert" { window.alerts.unmount(d) }
+            if d.name == "ui-dock-tile" { dockTile.unmount(d) }
             if d.name == "ui-popover" { window.forgetPopover(d) }
             d.parent = nil
             if let id = d.id, nodes[id] === d { nodes.removeValue(forKey: id) }

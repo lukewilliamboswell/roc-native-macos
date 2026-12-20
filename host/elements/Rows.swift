@@ -146,26 +146,26 @@ final class RowModel {
         var index = 0
         for child in parent.children {
             if child === row { return index }
-            if child.name != nil { index += 1 }
+            if child.layoutName != nil { index += 1 }
         }
         return index
     }
 
     func inserted(_ row: Node, in parent: Node) {
-        guard row.name != nil, begin() else { return }
+        guard row.layoutName != nil, begin() else { return }
         let index = index(of: row, in: parent)
         rows.insert(row, at: index)
         patches.append(.insert(index))
     }
 
     func removed(_ row: Node) {
-        guard row.name != nil, begin(), let index = rows.firstIndex(where: { $0 === row }) else { return }
+        guard row.layoutName != nil, begin(), let index = rows.firstIndex(where: { $0 === row }) else { return }
         rows.remove(at: index)
         patches.append(.remove(index))
     }
 
     func moved(_ row: Node, in parent: Node) {
-        guard row.name != nil, begin(), let from = rows.firstIndex(where: { $0 === row }) else { return }
+        guard row.layoutName != nil, begin(), let from = rows.firstIndex(where: { $0 === row }) else { return }
         rows.remove(at: from)
         let to = index(of: row, in: parent)
         rows.insert(row, at: to)
@@ -183,7 +183,7 @@ final class RowModel {
             selectedIndex = selected
             selectedNode = row
         }
-        if windowed || bulk { rows = owner.children.filter { $0.name != nil } }
+        if windowed || bulk { rows = owner.children.filter { $0.layoutName != nil } }
         start = nextStart
         total = windowed ? nextTotal : rows.count
         let stale = windowed && start + rows.count > total

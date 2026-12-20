@@ -3,13 +3,22 @@ app [target] {
 	star: platform "https://github.com/lukewilliamboswell/roc-star/releases/download/0.10.0/HvZo5etN2kJru2755g1baLos2sRtLGWk4YAsX8k6Lokp.tar.zst",
 }
 
+import logic.Outcome
 import logic.Release
 import star.Bench
 import star.Star
 
-## Double the number of distinct releases and the bytes of notes together.
-## This measures parsing, validation, ID checks and construction of the result.
+## Keep the number of samples fixed as the transfer size grows. A batch
+## makes the small calculation measurable. For parsing, double the number
+## of distinct releases and the bytes of notes together.
 target = Star.suite([
+	Bench.workload({
+		name: "update a download bar 64 times",
+		cases: sizes,
+		setup: |n| (1.U64).until(65).map(|sample| { done: sample * (n // 64), length: Known(n) }).collect(),
+		run: |inputs| List.map(inputs, |input| Outcome.download(input.done, input.length)),
+		max_growth: Constant,
+	}),
 	Bench.workload({
 		name: "decode a release page",
 		cases: sizes,

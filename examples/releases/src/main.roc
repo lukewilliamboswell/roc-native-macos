@@ -55,6 +55,7 @@ store = Engine.store(
 		recent: Engine.cell([]),
 		serial: Engine.cell(0.U64),
 		job: Engine.cell(Idle),
+		progress: Engine.cell(Indeterminate),
 		items: Engine.cell([]),
 		selected: Engine.cell(0.U64),
 		message: Engine.cell("Enter an owner and repository, then press Return."),
@@ -77,7 +78,7 @@ start = |boot| {
 ## cancels the job so an old response cannot cover the explanation.
 load : Entry -> List(Engine.Write(_))
 load = |entry| {
-	clear = [cells.items.set([]), cells.retry.set(Bool.False)]
+	clear = [cells.items.set([]), cells.retry.set(Bool.False), cells.progress.set(Indeterminate)]
 	match Repo.parse(entry.name) {
 		Err(_) => clear.concat([cells.job.set(Idle), cells.message.set("Enter a repository as owner/name, for example roc-lang/roc.")])
 		Ok(project) => {
@@ -195,6 +196,14 @@ ended = |message| [cells.job.set(Idle), cells.message.set(message), cells.retry.
 count : U64, Str -> Str
 count = |n, noun| if (n == 1) "1 ${noun}" else "${n.to_str()} ${noun}s"
 
+## The byte count belongs to the current GET. A transfer with no
+## Content-Length stays indeterminate until the response arrives.
+receiving : Job, Engine.Transfer -> List(Engine.Write(_))
+receiving = |job, sample| match (job, sample.direction) {
+	(Fetch(_), Receiving) => [cells.progress.set(Outcome.download(sample.done, sample.total))]
+	_ => []
+}
+
 ## No load is sent until the user asks for one.
 expect plan(github, Idle).is_empty()
 
@@ -300,10 +309,24 @@ view = |base| {
 					),
 				],
 			),
+			# tag::release-dock[]
+			# Only the network transfer needs a Dock bar. Decoding, error
+			# handling and cancellation all take the job out of Fetch.
+			Ui.dock_tile({
+				progress: cells.job.signal().map2(
+					cells.progress.signal(),
+					|job, progress|
+						match job {
+							Fetch(_) => progress
+							_ => Idle
+						},
+				),
+			}),
+			# end::release-dock[]
 			# tag::release-watch[]
 			## All phases share this site. Returning to Fetch cancels the
 			## old request and discards a superseded worker's answer.
-			Engine.watch_latest(cells.job.signal(), |job| plan(base, job), Engine.react(answered)),
+			Engine.watch_latest(cells.job.signal(), |job| plan(base, job), Engine.react(answered).with_progress({ every_ms: 100 }, Engine.react_progress(receiving))),
 			# end::release-watch[]
 			Engine.watch_changes(cells.recent.signal(), |names| [Engine.command(Engine.storage_set(Local, { key: "recent", value: Str.join_with(names, "\n") }))], Engine.ignore({})),
 		],

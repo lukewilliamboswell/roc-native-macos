@@ -403,6 +403,12 @@ presentation is still current and dispatches one button `click` turn.
 Unmounting the alert or retiring the host invalidates the presentation
 before ending the sheet.
 
+The Dock tile applies attributes on `@MainActor`. A live mounted tile
+with indeterminate progress requests a native redraw 10 times per second.
+The host invalidates the redraw timer when progress changes to idle or a
+known fraction, or when the tile unmounts or the host retires. Specs track
+only the decoded tile state and leave the real Dock alone.
+
 A captured transition belongs where it takes effect. The thread that
 owns the state records it before publishing the effect. If a lock
 guards the state, record while holding it. Crossing a thread boundary

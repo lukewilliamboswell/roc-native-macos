@@ -44,7 +44,12 @@ extension Host {
             holes.append(Template.Hole(kind: kind, path: path, attr: attr))
         }
         var hasPresentationNodes = false
-        root.walk { if $0.name == "ui-alert" || $0.name == "ui-alert-button" || $0.name == "ui-sheet" { hasPresentationNodes = true } }
+        root.walk {
+            switch $0.name {
+            case "ui-alert", "ui-alert-button", "ui-sheet", "ui-dock-tile": hasPresentationNodes = true
+            default: break
+            }
+        }
         return Template(root: root, holes: holes, hasPresentationNodes: hasPresentationNodes)
     }
 }

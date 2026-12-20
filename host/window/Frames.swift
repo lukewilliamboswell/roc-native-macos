@@ -195,7 +195,7 @@ extension Host {
             switch child.kind {
             case .comment: continue
             case .text: if child.text.isEmpty { continue } else { return nil }
-            case .element: break
+            case .element: if child.layoutName == nil { continue }
             }
             guard let shown = shownNode(child), let view = shown.view, !view.isHidden, !(view is Box), !(view is SplitBox), !(view is GridBox), shown.name != "ui-spacer" else { return nil }
             if let inner = view as? Stack, inner.framed {

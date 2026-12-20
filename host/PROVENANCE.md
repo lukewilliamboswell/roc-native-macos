@@ -60,6 +60,13 @@ demangler identifies the declaration from the mangled name. The compiler
 can supply that name as an undefined reference in a probe compiled from
 our own source.
 
+The Dock tile validates attribute words by UTF-8 code unit. The compiled
+host references the nominal descriptor, type metadata and subscript
+getter of Swift's public `Substring.UTF8View` in
+[Substring.swift](https://github.com/swiftlang/swift/blob/main/stdlib/public/core/Substring.swift).
+`nm -m` on an executable compiled from a small Swift probe identifies
+`libswiftCore` as the provider of those three references.
+
 The declaration's source directory and build definition establish its
 library. The Swift ABI mangles `_Concurrency` declarations such as
 `MainActor` and `Actor` under `Swift`, the same namespace as `Error` and

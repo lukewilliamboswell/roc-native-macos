@@ -12,6 +12,7 @@ target = Star.suite([
 	Bench.workload({ name: "encode", cases: sizes, setup: tasks, run: Todos.encode, max_growth: Linear }),
 	Bench.workload({ name: "decode", cases: sizes, setup: saved, run: Todos.decode, max_growth: Linear }),
 	Bench.workload({ name: "visible", cases: sizes, setup: tasks, run: open_tasks, max_growth: Linear }),
+	Bench.workload({ name: "remaining-badge", cases: sizes, setup: tasks, run: |rows| Todos.remaining_badge(Todos.remaining(rows).open), max_growth: Linear }),
 ])
 
 ## Tasks per workload, from a short list to a stress case.

@@ -1,0 +1,31 @@
+= Work with the desktop
+:form: how-to
+:audience: author
+
+[#show-a-count-or-progress-on-the-dock-icon]
+== Show a count or progress on the Dock icon
+
+// spec: examples/todos/tests/specs/add-toggle-filter.scm
+// spec: examples/releases/tests/specs/dock-progress.scm
+
+Mount `Ui.dock_tile` once. To-Do feeds the same count to the footer and
+badge, so the badge shows all open tasks regardless of the selected filter.
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=dock-badge]
+----
+
+To show a download, connect its progress signal. Set it to `Indeterminate`
+until you have a total byte count, then use `Determinate({ completed, total })`.
+Set it to `Idle` when the download ends. Releases samples the response
+every 100 ms and tracks its byte count separately from the request. A new
+project starts with an unknown total. The bar clears as soon as the network
+transfer ends, even while a worker is reading the page.
+
+[source,roc]
+----
+include::../examples/releases/src/main.roc[tag=release-dock]
+----
+
+See xref:ui.adoc#the-dock-tile[The Dock tile].

@@ -5,6 +5,7 @@ app [target] {
 
 import pf.Engine
 import pf.Ui
+import pf.UiWords
 import star.Bench
 import star.Star
 
@@ -15,6 +16,20 @@ target = Star.suite([
 		setup: |size| Str.repeat("a", size),
 		run: encode_message,
 		measure: Bench.input(|message| { bytes: message.to_utf8().len() }),
+		max_growth: Linear,
+	}),
+	Bench.workload({
+		name: "dock-progress",
+		cases: [1, 4, 16, 64, 256, 1024, 4096],
+		setup: |size| Determinate({ completed: 18446744073709540000 + size, total: 18446744073709551615 }),
+		run: UiWords.dock_progress_word,
+		max_growth: Constant,
+	}),
+	Bench.workload({
+		name: "dock-badge",
+		cases: [1, 4, 16, 64, 256, 1024, 4096],
+		setup: |size| Badge(Str.repeat("a", size)),
+		run: UiWords.dock_badge_word,
 		max_growth: Linear,
 	}),
 ])

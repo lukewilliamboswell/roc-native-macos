@@ -4,7 +4,7 @@ extension Node {
     // A stable slot keeps the popup content distinct when the anchor's
     // branch is empty or a batch swaps the view beneath the anchor.
     var popoverAnchor: Node? { children.first { $0.name == "ui-popover-anchor" } }
-    var popoverContent: Node? { children.first { $0.name != nil && $0.name != "ui-popover-anchor" } }
+    var popoverContent: Node? { children.first { $0.layoutName != nil && $0.name != "ui-popover-anchor" } }
     var popoverPresented: Bool { attrs["presentation"] == "presented" }
     var popoverLabel: String { attrs["label"] ?? "" }
 

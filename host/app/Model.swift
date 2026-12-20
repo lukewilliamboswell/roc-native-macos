@@ -98,6 +98,13 @@ final class Node {
 
     var name: String? { if case .element(let n) = kind { return n } else { return nil } }
 
+    /// The name used to select layout children. The application-level Dock
+    /// declaration stays in the engine tree for attributes and unmounting.
+    var layoutName: String? {
+        guard let name, name != "ui-dock-tile" else { return nil }
+        return name
+    }
+
     var textContent: String {
         switch kind {
         case .text: return text

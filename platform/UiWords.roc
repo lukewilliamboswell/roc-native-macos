@@ -1,6 +1,48 @@
 ## Translate native control attributes and events at the edge of the page.
 UiWords :: [].{
 
+	## Progress when the total amount of work may be unknown.
+	Progress : [Idle, Indeterminate, Determinate({ completed : U64, total : U64 })]
+
+	## Short text beside the app's Dock icon, or no badge.
+	DockBadge : [NoBadge, Badge(Str)]
+
+	## Clear an empty badge and keep the literal label separate from the wire prefix.
+	dock_badge_word : DockBadge -> [Absent, Word(Str)]
+	dock_badge_word = |badge| match badge {
+		NoBadge => Absent
+		Badge(text) => {
+			label = text.replace_each("\u(0000)", "")
+			if (label.is_empty()) Absent else Word("text:${label}")
+		}
+	}
+
+	## Keep the numerator within the range and use a nonzero denominator.
+	dock_progress_word : Progress -> Str
+	dock_progress_word = |progress| match progress {
+		Idle => "idle"
+		Indeterminate => "indeterminate"
+		Determinate({ completed, total }) => {
+			if (total == 0) "determinate 0 1" else "determinate ${completed.min(total).to_str()} ${total.to_str()}"
+		}
+	}
+
+	## Decode only the Dock progress wire grammar, with ASCII decimal counts.
+	parse_dock_progress_word : Str -> Try(Progress, [BadProgressWord(Str)])
+	parse_dock_progress_word = |word| match word.split_on(" ") {
+		["idle"] => Ok(Idle)
+		["indeterminate"] => Ok(Indeterminate)
+		["determinate", c, t] if decimal_word(c) and decimal_word(t) => {
+			completed = U64.from_str(c) ? |_| BadProgressWord(word)
+			total = U64.from_str(t) ? |_| BadProgressWord(word)
+			if (total > 0 and completed <= total) Ok(Determinate({ completed, total })) else Err(BadProgressWord(word))
+		}
+		_ => Err(BadProgressWord(word))
+	}
+
+	decimal_word : Str -> Bool
+	decimal_word = |word| !word.is_empty() and word.to_utf8().all(|byte| byte >= '0' and byte <= '9')
+
 	## Alert styles choose the native icon and emphasis.
 	AlertStyle : [Informational, Warning, Critical]
 
@@ -208,3 +250,20 @@ expect UiWords.parse_hex6("000000") == Ok(0)
 ## Refuse prefixes, wrong lengths, signs, spaces, non-hex ASCII and non-ASCII digits.
 expect ["", "+12345", "12345", "1234567", "#ff9500", "0xff00", "ab cd0", "00gg00", "０012"].all(|word|
 	UiWords.parse_hex6(word) == Err(InvalidHex6(word)))
+
+## An empty or NUL-only label clears the badge. Literal text keeps its prefix.
+expect UiWords.dock_badge_word(NoBadge) == Absent
+	and UiWords.dock_badge_word(Badge("")) == Absent
+	and UiWords.dock_badge_word(Badge("\u(0000)")) == Absent
+	and UiWords.dock_badge_word(Badge("none")) == Word("text:none")
+	and UiWords.dock_badge_word(Badge("🍵\u(0000)茶")) == Word("text:🍵茶")
+
+## A zero total gives an empty bar, and completing too much gives a full bar.
+expect UiWords.dock_progress_word(Determinate({ completed: 50, total: 0 })) == "determinate 0 1"
+	and UiWords.dock_progress_word(Determinate({ completed: 50, total: 40 })) == "determinate 40 40"
+	and UiWords.parse_dock_progress_word("determinate 0 18446744073709551615") == Ok(Determinate({ completed: 0, total: 18446744073709551615 }))
+
+## Invalid formatting, out-of-range pairs and overflowing counts name the rejected word.
+expect ["Idle", "busy", "indeterminate ", "determinate 0 0", "determinate 3 1", "determinate  0 1", "determinate +0 1", "determinate 0 18446744073709551616"].all(
+	|word| UiWords.parse_dock_progress_word(word) == Err(BadProgressWord(word)),
+)

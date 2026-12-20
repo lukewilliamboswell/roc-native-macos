@@ -8,14 +8,14 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-145 plans: 27 small, 80 medium, 38 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+144 plans: 27 small, 79 medium, 38 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 | Milestone | Plans | S | M | L |
 |---|---|---|---|---|
 | 1. Ground: toolchain, gate, tests, manual | 0 | 0 | 0 | 0 |
 | 2. Organise the host | 0 | 0 | 0 | 0 |
 | 3. Engine 0.10.0, grants, observatory | 3 | 2 | 1 | 0 |
-| 4. Apps and native UI | 45 | 9 | 24 | 12 |
+| 4. Apps and native UI | 44 | 9 | 23 | 12 |
 | 5. Files, desktop and security | 34 | 8 | 22 | 4 |
 | 6. Workers, network and media | 41 | 6 | 23 | 12 |
 | 7. Visualization and Harbourline | 22 | 2 | 10 | 10 |
@@ -50,7 +50,6 @@ Split the list's row model first, then give each element kind one file, so every
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
-| 94 | [Show a badge and progress on the Dock tile](windows/11-dock-tile.md) | windows | M |  |
 | 95 | [Use packaged fonts in text](windows/12-packaged-fonts.md) | windows | M |  |
 | 96 | [Add Ui.window to set a window's title, size limits and starting placement](windows/01-window-builder.md) | windows | M | 8 |
 | 97 | [Let the app own which list row is selected](collections/04-list-selection.md) | collections | M | 7 |

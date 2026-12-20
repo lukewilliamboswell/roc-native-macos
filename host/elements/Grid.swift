@@ -174,9 +174,9 @@ extension Host {
         let columns = word.isEmpty ? [] : word.split(separator: " ", omittingEmptySubsequences: false).map(String.init)
         guard !columns.isEmpty else { fatal("ui-form-grid: columns must not be empty") }
         let rows = owner.children.compactMap { row -> GridBox.Row? in
-            guard let name = row.name else { return nil }
+            guard let name = row.layoutName else { return nil }
             guard name == "ui-form-row" else { fatal("ui-form-grid: expected a ui-form-row child, got \(name)") }
-            let cells = row.children.filter { $0.name != nil }
+            let cells = row.children.filter { $0.layoutName != nil }
             guard cells.count <= columns.count else {
                 fatal("ui-form-grid: row has \(cells.count) cells for \(columns.count) columns")
             }

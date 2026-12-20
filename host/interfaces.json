@@ -1255,6 +1255,18 @@
           "evidence": "`Swift.Substring.UTF8View.distance(from: Swift.String.Index, to: Swift.String.Index) -> Swift.Int`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$sSs8UTF8ViewVMn",
+          "evidence": "`nominal type descriptor for Swift.Substring.UTF8View`, declared in swiftlang/swift, stdlib/public/core/Substring.swift and named by docs/ABI/Mangling.rst, emitted when Dock tile attributes are validated as UTF-8"
+        },
+        {
+          "name": "_$sSs8UTF8ViewVN",
+          "evidence": "`type metadata for Swift.Substring.UTF8View`, declared in swiftlang/swift, stdlib/public/core/Substring.swift and named by docs/ABI/Mangling.rst, emitted when Dock tile attributes are validated as UTF-8"
+        },
+        {
+          "name": "_$sSs8UTF8ViewVys5UInt8VSS5IndexVcig",
+          "evidence": "`Swift.Substring.UTF8View.subscript.getter : (Swift.String.Index) -> Swift.UInt8`, declared in swiftlang/swift, stdlib/public/core/Substring.swift and named by docs/ABI/Mangling.rst, used by the Dock tile's progress word parser"
+        },
+        {
           "name": "_$sSsN",
           "evidence": "`type metadata for Swift.Substring`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },

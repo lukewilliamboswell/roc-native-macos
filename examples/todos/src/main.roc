@@ -77,6 +77,10 @@ view = || {
 		[
 			Ui.text("To-Do", { style: LargeTitle, weight: Bold }),
 			saving(),
+			# tag::dock-badge[]
+			# Clear the badge when all tasks are complete.
+			Ui.dock_tile({ badge: count.map(|remaining| Todos.remaining_badge(remaining.open)) }),
+			# end::dock-badge[]
 			# Only a successful add advances the next key.
 			Engine.watch_changes(cells.next.signal(), |_| [Engine.command(Focus("draft"))], Engine.ignore({})),
 			# tag::add-form[]

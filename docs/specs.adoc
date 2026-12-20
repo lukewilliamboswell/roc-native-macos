@@ -42,6 +42,12 @@ A split appears as `(split :axis side-by-side :primary 220 :collapsed expanded â
 The axis is `side-by-side` or `stacked`. The primary size is in whole points.
 The collapse state is `expanded`, `first` or `second`.
 
+A mounted Dock tile appears directly under the window, for example
+`(dock-tile :badge "3" :progress "determinate 40 100")`. The `:badge`
+attribute is omitted for a clear badge. The `:progress` attribute is
+omitted for idle progress. Specs track this state without making changes
+to the real Dock or starting the redraw timer.
+
 Mounted alerts appear directly under the window. An alert includes its
 message, style and ordered buttons with their roles.
 

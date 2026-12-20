@@ -29,3 +29,6 @@ roc run macos star
 
 [Fetch from a web API](https://lukewilliamboswell.github.io/roc-native-macos/connections.html#fetch-web-api)
 walks through the request, cancellation and worker code.
+
+[Show a count or progress on the Dock icon](https://lukewilliamboswell.github.io/roc-native-macos/desktop.html#show-a-count-or-progress-on-the-dock-icon)
+explains the bar shown while Releases downloads a page.

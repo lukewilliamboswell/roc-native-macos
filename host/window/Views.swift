@@ -640,7 +640,7 @@ extension Host {
             bar.isIndeterminate = false
             bar.minValue = 0
             view = bar
-        case "ui-alert", "ui-alert-button":
+        case "ui-alert", "ui-alert-button", "ui-dock-tile":
             return
         case "ui-shortcut":
             // Only its key handler matters; a hidden view takes no room in a stack.
@@ -690,7 +690,7 @@ extension Host {
     func setAttr(_ n: Node, _ name: String, _ value: String?, record: Bool = true) {
         if record { recordNodeWrite(n) }
         if let value { n.attrs[name] = value } else { n.attrs.removeValue(forKey: name) }
-        if !Host.paintOnly(name) && !(n.name == "ui-color-well" && name == "value") {
+        if n.name != "ui-dock-tile", !Host.paintOnly(name) && !(n.name == "ui-color-well" && name == "value") {
             window(of: n).relayout = true
             remeasureFlows(above: n)
         }
@@ -714,6 +714,10 @@ extension Host {
     /// attributes use the closed grammar in docs/architecture-views.adoc; a word
     /// outside it is a fatal error.
     func applyAttr(_ n: Node, _ name: String, _ value: String?) {
+        if n.name == "ui-dock-tile" {
+            if dockTile.node === n { dockTile.setAttribute(name, value) }
+            return
+        }
         if n.name == "ui-popover", name == "presentation" {
             switch value ?? "dismissed" {
             case "dismissed": break
@@ -1518,25 +1522,25 @@ extension Host {
         case let box as RowContainer:
             box.rowModel.finish(owner)
         case let surface as Surface:
-            surface.hold(owner.children.first { $0.name != nil }.flatMap(shownView))
+            surface.hold(owner.children.first { $0.layoutName != nil }.flatMap(shownView))
             // A framed box that gains or loses its child changes how its
             // stack places it (Frames.swift).
             if framedViews.contains(ObjectIdentifier(surface)), let parent = owner.parent { markChildren(parent) }
         case let box as GroupBox:
-            box.hold(owner.children.first { $0.name != nil }.flatMap(shownView))
+            box.hold(owner.children.first { $0.layoutName != nil }.flatMap(shownView))
             if framedViews.contains(ObjectIdentifier(box)), let parent = owner.parent { markChildren(parent) }
         case let grid as GridBox:
             guard byView[ObjectIdentifier(grid)] === owner else { return }
             arrangeGrid(grid, owner)
         case let split as SplitBox:
             guard byView[ObjectIdentifier(split)] === owner else { return }
-            let children = owner.children.filter { $0.name != nil }
+            let children = owner.children.filter { $0.layoutName != nil }
             guard children.count == 2 else {
                 fatal("ui-split: expected exactly 2 element children, got \(children.count)")
             }
             split.hold(shownView(children[0]), shownView(children[1]))
         case let overlay as Overlay:
-            let kids = owner.children.filter { $0.name != nil }
+            let kids = owner.children.filter { $0.layoutName != nil }
             overlay.hold(kids.first.flatMap(shownView), kids.dropFirst().first.flatMap(shownView))
         case let link as LinkButton:
             link.title = owner.textContent

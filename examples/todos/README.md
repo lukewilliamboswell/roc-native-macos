@@ -2,7 +2,7 @@
 
 Keep a short checklist beside your work. Add a task with Return or
 Command-N, check it off, and clear completed tasks when you're ready.
-Your list is saved between launches.
+Your list is saved between launches. The Dock icon shows how many tasks are open.
 
 ![To-Do showing five tasks, two completed](https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/todos.png)
 
@@ -17,3 +17,6 @@ roc run macos test
 
 [Keep a list and save it between launches](https://lukewilliamboswell.github.io/roc-native-macos/lists.html#keep-a-list)
 walks through the store table, the filter, and local storage.
+
+[Show a count or progress on the Dock icon](https://lukewilliamboswell.github.io/roc-native-macos/desktop.html#show-a-count-or-progress-on-the-dock-icon)
+uses the same count for the app's badge.

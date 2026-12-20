@@ -5,6 +5,7 @@ document	guides	Manual overview	../index.html	index.adoc
 document	guides	Get started	../get-started.html	get-started.adoc
 document	guides	Write an app	../first-app.html	first-app.adoc
 document	guides	Build and run while you work	../develop.html	develop.adoc
+document	guides	Work with the desktop	../desktop.html	desktop.adoc
 document	guides	Lay out windows, sheets and panes	../windows.html	windows.adoc
 document	guides	Use controls and build forms	../controls.html	controls.adoc
 document	guides	Show lists, tables and trees	../lists.html	lists.adoc
@@ -52,6 +53,10 @@ term	api	rounded panel	Ui/#Ui.box	Ui.box
 term	api	reactive panel	Ui/#Ui.box_s	Ui.box_s
 term	api	titled group box	Ui/#Ui.group_box	Ui.group_box
 term	api	disclosure triangle	Ui/#Ui.disclosure	Ui.disclosure
+term	api	dock tile	Ui/#Ui.dock_tile	Ui.dock_tile
+term	api	dock tile properties	Ui/#Ui.DockTileProps	Ui.DockTileProps
+term	api	dock badge	Ui/#Ui.DockBadge	Ui.DockBadge
+term	api	dock progress	Ui/#Ui.Progress	Ui.Progress
 term	api	alert	Ui/#Ui.alert	Ui.alert
 term	api	sheet	Ui/#Ui.sheet	Ui.sheet
 term	api	draggable divider	Ui/#Ui.split	Ui.split

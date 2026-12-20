@@ -1,6 +1,6 @@
 app [grants, main] { pf: platform "../../../../platform/main.roc" }
 
-import pf.Engine exposing [Elem]
+import pf.Engine exposing [Elem, Signal]
 import pf.Grants
 import pf.Ui
 
@@ -16,6 +16,7 @@ store = Engine.store(
 		reviewing: Engine.cell(Dismissed),
 		saved: Engine.cell("None"),
 		last_action: Engine.cell("No result"),
+		timer_done: Engine.cell(Bool.False),
 		focus_requests: Engine.cell(Engine.outbox({})),
 	}.Engine.Cells,
 )
@@ -34,6 +35,7 @@ view = ||
 					on_press: Engine.handle(
 						|_| [
 							cells.adding.set(Presented),
+							cells.timer_done.set(Bool.False),
 							cells.focus_requests.update(|outbox| outbox.post(Focus("new-name"))),
 						],
 					),
@@ -46,8 +48,22 @@ view = ||
 			Engine.watch_latest(
 				cells.adding.signal(),
 				|presentation| if (presentation == Presented) [Engine.timer(50)] else [],
-				Engine.react(|_, result| if (result.is_ok()) [cells.last_action.set("Timer completed")] else []),
+				Engine.react(|_, result| if (result.is_ok()) [cells.timer_done.set(Bool.True), cells.last_action.set("Timer completed")] else []),
 			),
+			Ui.dock_tile({
+				badge: Engine.const(NoBadge),
+				progress: { adding: cells.adding.signal(), done: cells.timer_done.signal() }.Signal.map(
+					|{ adding, done }| {
+						if adding == Dismissed {
+							Idle
+						} else if done {
+							Determinate({ completed: 1, total: 1 })
+						} else {
+							Indeterminate
+						}
+					},
+				),
+			}),
 			contact_sheet(),
 			Ui.sheet(
 				{

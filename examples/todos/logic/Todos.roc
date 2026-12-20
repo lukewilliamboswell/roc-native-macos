@@ -91,6 +91,10 @@ Todos := [].{
 		{ open, total: tasks.len() }
 	}
 
+	## The Dock badge shows the open count. Zero clears the badge.
+	remaining_badge : U64 -> [NoBadge, Badge(Str)]
+	remaining_badge = |open| if (open == 0) NoBadge else Badge(open.to_str())
+
 	## Each line contains an id, the signed title and tab-separated notes.
 	format_header : Str
 	format_header = "todos/2\n"

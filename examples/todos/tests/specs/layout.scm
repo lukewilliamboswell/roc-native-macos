@@ -41,4 +41,5 @@
                          (text "1 of 1 left" :color secondary-label :design monospaced-digits :text-style subheadline)
                          (spacer)
                          (button "Clear Completed" :enabled #f))
-                       (shortcut)))))))
+                       (shortcut)))
+                   (dock-tile :badge "1")))))
