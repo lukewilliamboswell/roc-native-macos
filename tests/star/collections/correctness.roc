@@ -28,6 +28,17 @@ target = Star.suite([
 			Fuzz.example({ name: "trailing-space", revision: "1", make: || "second " }),
 		],
 	}),
+	Fuzz.target_with({
+		name: "form-grid-words",
+		generator: Fuzz.map2(Fuzz.list(Fuzz.u8, 32), Fuzz.str, |columns, noise| { columns, noise }),
+		test: |{ columns, noise }|
+			if (valid_grid(columns, noise)) Fuzz.keep else crash "A form grid spelling changed meaning",
+		show: Str.inspect,
+		examples: [
+			Fuzz.example({ name: "no-columns", revision: "1", make: || { columns: [], noise: "" } }),
+			Fuzz.example({ name: "all-placements", revision: "1", make: || { columns: [2, 0, 1, 3], noise: "unknown" } }),
+		],
+	}),
 ])
 
 valid = |window| {
@@ -54,3 +65,31 @@ valid_split = |word| {
 
 ## The two axes, three divider styles and all collapse states have distinct words.
 expect ["expanded", "first", "second", "second ", "", "FIRST"].all(valid_split)
+
+valid_grid = |raw, noise| {
+	columns = raw.map(
+		|value| match value % 4 {
+			0 => Leading
+			1 => Center
+			2 => Trailing
+			_ => Fill
+		},
+	)
+	column_words_hold = match ListWords.columns_placement_word(columns) {
+		Ok(word) =>
+			!columns.is_empty() and Str.split_on(word, " ").len() == columns.len() and ListWords.parse_columns_placement(word) == Ok(columns)
+		Err(EmptyFormGridColumns) => columns.is_empty()
+	}
+	baselines = [FirstBaseline, LastBaseline, Unaligned]
+	column_words_hold
+		and [Leading, Center, Trailing, Fill].map(ListWords.column_placement_word) == ["leading", "center", "trailing", "fill"]
+		and baselines.map(ListWords.baseline_word) == ["first-baseline", "last-baseline", "unaligned"]
+		and baselines.all(|baseline| ListWords.parse_baseline(ListWords.baseline_word(baseline)) == Ok(baseline))
+		and ListWords.parse_baseline("?${noise}") == Err(BadGridBaseline("?${noise}"))
+		and ListWords.parse_columns_placement("") == Err(EmptyFormGridColumns)
+		and ListWords.parse_columns_placement("trailing  leading") == Err(BadColumnPlacement(""))
+		and ListWords.parse_columns_placement("leading ?${noise}").is_err()
+}
+
+expect valid_grid([], "")
+expect valid_grid([2, 0, 1, 3], "unknown")

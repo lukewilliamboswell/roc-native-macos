@@ -13,6 +13,8 @@ turns it into native views, layout, lists and keyboard handling.
 
 | `vstack, hstack` (and `_s`) | `ui-vstack, ui-hstack` | `NSStackView`
 | `form` | `ui-form` | vertical `NSStackView`; Return submits
+| `form_grid` | `ui-form-grid` | `GridBox`, an Auto Layout container for `NSGridView`
+| `form_row` | `ui-form-row` | viewless row grouping of grid cells
 | `box, box_s` | `ui-box` | `Surface`: an `NSView` drawing a rounded fill and border around one child
 | `group_box` | `ui-group-box` | `GroupBox`, a titled `NSBox` with one child pinned inside its content view
 | `split` | `ui-split` | `SplitBox`, an `NSSplitView` with exactly two element children
@@ -85,6 +87,18 @@ An alert carries its message as text and its `style` and `detail` as
 attributes. Each answer child carries its title as text, its `role` as
 an attribute and a `click` listener. The host validates the children
 and submits the alert to its owning window after the batch sync.
+
+A form grid takes `columns`, a nonempty list of `leading`, `center`,
+`trailing` or `fill` separated by spaces. It takes `row-spacing` and
+`column-spacing` in whole points, and `baseline` as `first-baseline`,
+`last-baseline` or `unaligned`. Each element child must be a
+`ui-form-row` with at most as many element children as there are columns.
+A short row's last cell merges across the remaining columns. Placeholder
+cells retain the index of an empty row. Comments and text nodes consume
+no row or cell. The host updates native rows synchronously on the main
+actor. When a span must be removed or a column count changes, the host
+rebuilds the native grid inside its existing container, reuses surviving
+controls, and restores focus and text selection.
 
 [#looks]
 == Looks
@@ -231,9 +245,9 @@ anything places them by frame (`host/window/Frames.swift`). A stack is framed
 when its `distribution` is `gravity`, its `align` is not `fill` (nor
 `first-baseline`), its own `width`, `height` and `squeeze` are the usual
 ones, the window lays out left to right, and every child (at least one) is
-an element, visible, not a scroll area, list, split or spacer, with a `fixed`
-width and height or itself a framed stack. It places them where
-NSStackView would (spacing and padding along the stack; across it a
+a visible element with a `fixed` width and height or itself a framed
+stack. Scroll areas, lists, splits, form grids and spacers take part in
+Auto Layout. A framed stack places its children where NSStackView would (spacing and padding along the stack; across it a
 leading or top alignment keeps that edge's padding, a centred or trailing
 one keeps none; slack after the last child) and reports the total as its
 content size, with NSStackView's own hugging. A child with nothing to

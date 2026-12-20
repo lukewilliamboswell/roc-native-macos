@@ -68,7 +68,11 @@ extension WindowHost {
         if n.name == "ui-tooltip" {
             return ("\(name) \(Host.quote(n.attrs["text"] ?? ""))", named)
         }
+        if n.name == "ui-form-row" { return (name, named) }
         switch n.view {
+        case let grid as GridBox:
+            let columns = grid.columns.joined(separator: " ")
+            return ("\(name) :columns (\(columns)) :rows \(grid.numberOfRows) :height \(Int(grid.frame.height))", named)
         case let s as NSStackView where n.name != nil:
             return ("\(name) :views \((s as? Stack)?.shownCount ?? s.arrangedSubviews.count)", named)
         case let split as SplitBox:

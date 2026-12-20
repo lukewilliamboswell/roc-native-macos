@@ -330,7 +330,7 @@ extension Host {
     /// Give an element its AppKit view, decided once by its name.
     func makeView(_ n: Node) {
         // These wrappers use their child's view (Hover.swift).
-        guard n.view == nil, let name = n.name, name != "ui-hover", name != "ui-tooltip" else { return }
+        guard n.view == nil, let name = n.name, name != "ui-hover", name != "ui-tooltip", name != "ui-form-row" else { return }
         let view: NSView
         switch name {
         case "ui-hstack", "ui-vstack", "ui-form", "ui-row":
@@ -344,6 +344,9 @@ extension Host {
             view = Surface()
         case "ui-group-box":
             view = GroupBox()
+        case "ui-form-grid":
+            view = GridBox(frame: .zero)
+            markChildren(n)
         case "ui-split":
             let split = SplitBox()
             split.handlesCollapse = { [weak self, weak n, weak split] in
@@ -564,6 +567,9 @@ extension Host {
             markChildren(n)
         case (let box as Box, "opening-height"):
             setSize(box, "opening", value.map { Host.points($0, name) }, priority: .init(box.settled ? 49 : 300))
+        case (is GridBox, "columns"), (is GridBox, "baseline"),
+             (is GridBox, "row-spacing"), (is GridBox, "column-spacing"):
+            markChildren(n)
         case (let split as SplitBox, "axis"), (let split as SplitBox, "divider"),
              (let split as SplitBox, "opening-primary"), (let split as SplitBox, "min-primary"),
              (let split as SplitBox, "min-secondary"), (let split as SplitBox, "remember"),
@@ -1275,6 +1281,9 @@ extension Host {
         case let box as GroupBox:
             box.hold(owner.children.first { $0.name != nil }.flatMap(shownView))
             if framedViews.contains(ObjectIdentifier(box)), let parent = owner.parent { markChildren(parent) }
+        case let grid as GridBox:
+            guard byView[ObjectIdentifier(grid)] === owner else { return }
+            arrangeGrid(grid, owner)
         case let split as SplitBox:
             guard byView[ObjectIdentifier(split)] === owner else { return }
             let children = owner.children.filter { $0.name != nil }

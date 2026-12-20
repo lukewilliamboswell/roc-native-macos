@@ -36,6 +36,11 @@ term	api	reactive vertical stack	Ui/#Ui.vstack_s	Ui.vstack_s
 term	api	horizontal stack	Ui/#Ui.hstack	Ui.hstack
 term	api	reactive horizontal stack	Ui/#Ui.hstack_s	Ui.hstack_s
 term	api	submit form	Ui/#Ui.form	Ui.form
+term	api	align form labels	Ui/#Ui.form_grid	Ui.form_grid
+term	api	form cells	Ui/#Ui.form_row	Ui.form_row
+term	api	form grid spacing	Ui/#Ui.FormGridProps	Ui.FormGridProps
+term	api	column alignment	Ui/#Ui.ColumnPlacement	Ui.ColumnPlacement
+term	api	align text baselines	Ui/#Ui.GridBaseline	Ui.GridBaseline
 term	api	rounded panel	Ui/#Ui.box	Ui.box
 term	api	reactive panel	Ui/#Ui.box_s	Ui.box_s
 term	api	titled group box	Ui/#Ui.group_box	Ui.group_box

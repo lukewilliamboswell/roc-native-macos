@@ -280,23 +280,39 @@ editor = || {
 		{ on_submit: Engine.handle_by(at, |saving, _| save_contact(saving)), spacing: 7, align: Fill, width: Fill },
 		[
 			Ui.text(cells.editor.signal().map(|mode| if (mode == Creating) "New Contact" else "Edit Contact"), { style: Title2, weight: Semibold }),
-			edit_field("Name", draft.map(|d| d.name), |d, text| { ..d, name: text }),
-			Engine.when(cells.name_error.signal(), || Ui.text("Enter a name.", { style: Caption1, color: Red }), || Ui.empty()),
-			edit_field("Company", draft.map(|d| d.company), |d, text| { ..d, company: text }),
-			edit_field("Email", draft.map(|d| d.email), |d, text| { ..d, email: text }),
-			edit_field("Phone", draft.map(|d| d.phone), |d, text| { ..d, phone: text }),
-			Ui.text("City", { style: Caption1, color: SecondaryLabel }),
-			Ui.combo_box(
-				draft.map(|d| d.city),
-				{
-					label: "City",
-					suggestions: Engine.const(["Amsterdam", "Berlin", "Cambridge", "Dublin", "Edinburgh", "Helsinki", "Kyoto", "Lisbon", "Melbourne", "Montreal", "Oslo", "Paris", "Portland", "Toronto", "Vancouver", "Vienna", "Zurich"]),
-					on_input: edit_value(|d, text| { ..d, city: text }),
-					width: Fill,
-				},
+			# tag::contact-form[]
+			Ui.form_grid(
+				{ columns: [Trailing, Fill], width: Fill },
+				[
+					edit_field("Name", draft.map(|d| d.name), |d, text| { ..d, name: text }),
+					Engine.when(cells.name_error.signal(), || Ui.form_row([Ui.text("Enter a name.", { style: Caption1, color: Red })]), || Ui.empty()),
+					edit_field("Company", draft.map(|d| d.company), |d, text| { ..d, company: text }),
+					edit_field("Email", draft.map(|d| d.email), |d, text| { ..d, email: text }),
+					edit_field("Phone", draft.map(|d| d.phone), |d, text| { ..d, phone: text }),
+					Ui.form_row([
+						Ui.text("City", { style: Caption1, color: SecondaryLabel }),
+						Ui.combo_box(
+							draft.map(|d| d.city),
+							{
+								label: "City",
+								suggestions: Engine.const(["Amsterdam", "Berlin", "Cambridge", "Dublin", "Edinburgh", "Helsinki", "Kyoto", "Lisbon", "Melbourne", "Montreal", "Oslo", "Paris", "Portland", "Toronto", "Vancouver", "Vienna", "Zurich"]),
+								on_input: edit_value(|d, text| { ..d, city: text }),
+								width: Fill,
+							},
+						),
+					]),
+					Ui.form_row([
+						Ui.vstack(
+							{ spacing: 2, align: Fill, width: Fill },
+							[
+								Ui.text("Note", { style: Caption1, color: SecondaryLabel }),
+								Ui.text_area(draft.map(|d| d.note), { on_input: edit_value(|d, text| { ..d, note: text }), width: Fill, height: Fixed(65) }),
+							],
+						),
+					]),
+				],
 			),
-			Ui.text("Note", { style: Caption1, color: SecondaryLabel }),
-			Ui.text_area(draft.map(|d| d.note), { on_input: edit_value(|d, text| { ..d, note: text }), width: Fill, height: Fixed(65) }),
+			# end::contact-form[]
 			Ui.hstack(
 				{ spacing: 8, width: Fill },
 				[
@@ -314,13 +330,10 @@ editor = || {
 ## Give each draft field a label and update only that field on input.
 edit_field : Str, Signal(Engine.StoreRoot(_), Str), (Contact.Draft, Str -> Contact.Draft) -> Elem(Engine.StoreRoot(_))
 edit_field = |label, value, change|
-	Ui.vstack(
-		{ spacing: 2, align: Fill },
-		[
-			Ui.text(Engine.const(label), { style: Caption1, color: SecondaryLabel }),
-			Ui.text_field(value, { placeholder: label, bezel: Rounded, on_input: edit_value(change), width: Fill }),
-		],
-	)
+	Ui.form_row([
+		Ui.text(Engine.const(label), { style: Caption1, color: SecondaryLabel }),
+		Ui.text_field(value, { placeholder: label, bezel: Rounded, on_input: edit_value(change), width: Fill }),
+	])
 
 ## Normalize pasted CRLF or CR and discard control characters that vCard
 ## text cannot store. Escapes preserve literal backslashes and newlines.

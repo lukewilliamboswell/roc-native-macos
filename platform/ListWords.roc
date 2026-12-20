@@ -1,6 +1,6 @@
 import Engine
 
-## Wire values shared by list and split builders and their event handlers.
+## Wire values for collection builders and their event handlers.
 ListWords :: [].{
 
 	## Initial window for a table list before its viewport is measured.
@@ -57,6 +57,57 @@ ListWords :: [].{
 		"first" => Ok(FirstCollapsed)
 		"second" => Ok(SecondCollapsed)
 		_ => Err(BadSplitCollapse(word))
+	}
+
+	## Encode a cell's placement within its column.
+	column_placement_word : [Leading, Center, Trailing, Fill] -> Str
+	column_placement_word = |placement| match placement {
+		Leading => "leading"
+		Center => "center"
+		Trailing => "trailing"
+		Fill => "fill"
+	}
+
+	## Encode a nonempty list of placements, in column order.
+	columns_placement_word : List([Leading, Center, Trailing, Fill]) -> Try(Str, [EmptyFormGridColumns])
+	columns_placement_word = |columns|
+		if (columns.is_empty()) Err(EmptyFormGridColumns) else Ok(Str.join_with(columns.map(column_placement_word), " "))
+
+	## Decode the nonempty list of placements, rejecting unknown words.
+	parse_columns_placement : Str -> Try(List([Leading, Center, Trailing, Fill]), [EmptyFormGridColumns, BadColumnPlacement(Str)])
+	parse_columns_placement = |word| {
+		if word.is_empty() {
+			return Err(EmptyFormGridColumns)
+		}
+		var $columns = []
+		for part in Str.split_on(word, " ") {
+			placement = match part {
+				"leading" => Leading
+				"center" => Center
+				"trailing" => Trailing
+				"fill" => Fill
+				_ => return Err(BadColumnPlacement(part))
+			}
+			$columns = $columns.append(placement)
+		}
+		Ok($columns)
+	}
+
+	## Encode how text baselines in each row line up.
+	baseline_word : [FirstBaseline, LastBaseline, Unaligned] -> Str
+	baseline_word = |baseline| match baseline {
+		FirstBaseline => "first-baseline"
+		LastBaseline => "last-baseline"
+		Unaligned => "unaligned"
+	}
+
+	## Decode the row's baseline alignment.
+	parse_baseline : Str -> Try([FirstBaseline, LastBaseline, Unaligned], [BadGridBaseline(Str)])
+	parse_baseline = |word| match word {
+		"first-baseline" => Ok(FirstBaseline)
+		"last-baseline" => Ok(LastBaseline)
+		"unaligned" => Ok(Unaligned)
+		_ => Err(BadGridBaseline(word))
 	}
 }
 

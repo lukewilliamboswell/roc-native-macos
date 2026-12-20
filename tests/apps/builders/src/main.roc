@@ -43,6 +43,10 @@ store = Engine.store(
 		focus_row_order: Engine.cell(Bool.False),
 		focus_draft: Engine.cell(Bool.False),
 		focus_requests: Engine.cell(Engine.outbox({})),
+		grid_optional: Engine.cell(Bool.False),
+		grid_name: Engine.cell(""),
+		grid_company: Engine.cell(""),
+		grid_phone: Engine.cell(""),
 		file_target: Engine.cell("No files yet"),
 		sample_rows: Engine.table(Table.from_list([{ key: 1.U64, row: "First sample" }, { key: 2.U64, row: "Second sample" }]) ?? Table.empty({})),
 	}.Engine.Cells,
@@ -85,7 +89,7 @@ view = |boot|
 			Ui.tabs(
 				cells.tab.signal(),
 				{
-					choices: Ui.choices(["Controls", "Text", "Styles", "Shortcuts", "Locators"]).append({ key: "panes", label: "Panes" }).append({ key: "Focus", label: "Focus" }).append({ key: "Media", label: "Media" }),
+					choices: Ui.choices(["Controls", "Text", "Styles", "Shortcuts", "Locators"]).append({ key: "panes", label: "Panes" }).append({ key: "Focus", label: "Focus" }).append({ key: "Media", label: "Media" }).append({ key: "Forms", label: "Forms" }),
 					on_change: Engine.handle(|key| [cells.tab.set(key)]),
 					page: |name| page(name, boot),
 				},
@@ -106,6 +110,7 @@ page = |name, boot|
 		"panes" => panes()
 		"Focus" => focus_gallery()
 		"Media" => media(boot)
+		"Forms" => forms()
 		_ => shortcuts()
 	}
 
@@ -679,6 +684,49 @@ framed_focus_row = || {
 					],
 				),
 			),
+		],
+	)
+}
+
+forms : () -> Elem(Engine.StoreRoot(_))
+forms = || {
+	toggle = Engine.handle(|_| [cells.grid_optional.update(|show| !show)])
+	Ui.vstack(
+		{ align: Fill },
+		[
+			Ui.form_grid(
+				{ columns: [Trailing, Fill], width: Fill },
+				[
+					Ui.form_row([
+						Ui.text("Name", {}),
+						Ui.text_field(cells.grid_name.signal(), { placeholder: "Name", on_input: Engine.handle(|name| [cells.grid_name.set(name)]) }),
+					]),
+					Engine.when(
+						cells.grid_optional.signal(),
+						|| Ui.form_row([
+							Ui.text("Company", {}),
+							Ui.text_field(cells.grid_company.signal(), { placeholder: "Company", on_input: Engine.handle(|company| [cells.grid_company.set(company)]) }),
+						]),
+						|| Ui.empty(),
+					),
+					Ui.form_row([
+						Ui.text("Phone number", {}),
+						Ui.text_field(cells.grid_phone.signal(), { placeholder: "Phone number", on_input: Engine.handle(|phone| [cells.grid_phone.set(phone)]) }),
+					]),
+					Engine.when(
+						cells.grid_optional.signal(),
+						|| Ui.form_row([Ui.divider()]),
+						|| Ui.empty(),
+					),
+					Ui.form_row([]),
+				],
+			),
+			Ui.button("Toggle company", { on_press: toggle }),
+			Ui.form_grid(
+				{ columns: [Leading, Center, Trailing], baseline: Unaligned, row_spacing: 4, column_spacing: 12 },
+				[Ui.form_row([Ui.text("Home", {}), Ui.text("Work", {}), Ui.text("Other", {})])],
+			),
+			Ui.form_grid({}, []),
 		],
 	)
 }

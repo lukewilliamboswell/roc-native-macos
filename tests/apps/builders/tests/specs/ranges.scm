@@ -2,7 +2,7 @@
 ; end stops there, and one with a wide range takes a value far up it.
 (test "ranges"
   (steps
-    (expect-dump (window :width 560 :height 539
+    (expect-dump (window :width 561 :height 539
                    (vstack :views 1
                      (vstack :views 4
                        (hstack :views 2
@@ -13,7 +13,7 @@
                        (vstack :views 2
                          (hstack :views 3
                            (spacer)
-                           (segmented :items ("Controls" "Text" "Styles" "Shortcuts" "Locators" "Panes" "Focus" "Media") :selected "Controls")
+                           (segmented :items ("Controls" "Text" "Styles" "Shortcuts" "Locators" "Panes" "Focus" "Media" "Forms") :selected "Controls")
                            (spacer))
                          (vstack :views 4
                            (vstack :views 2
@@ -57,7 +57,7 @@
     (slide (slider 2) -13)
     (slide (slider 3) 750)
     (expect-text (text "-12") "-12")
-    (expect-dump (window :width 560 :height 539
+    (expect-dump (window :width 561 :height 539
                    (vstack :views 1
                      (vstack :views 4
                        (hstack :views 2
@@ -68,7 +68,7 @@
                        (vstack :views 2
                          (hstack :views 3
                            (spacer)
-                           (segmented :items ("Controls" "Text" "Styles" "Shortcuts" "Locators" "Panes" "Focus" "Media") :selected "Controls")
+                           (segmented :items ("Controls" "Text" "Styles" "Shortcuts" "Locators" "Panes" "Focus" "Media" "Forms") :selected "Controls")
                            (spacer))
                          (vstack :views 4
                            (vstack :views 2

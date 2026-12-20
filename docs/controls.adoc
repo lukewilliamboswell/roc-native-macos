@@ -78,3 +78,20 @@ include::../examples/starter/src/Widgets.roc[tag=section-disclosure]
 Closing a section disposes its body and the body's local state. Keep values
 that should survive closing, such as the EQ settings, in an outer state or
 the store.
+
+[#lay-out-a-form]
+== Lay out a form
+
+// spec: examples/contacts/tests/specs/add-edit-delete.scm
+
+In Contacts' New Contact form, put each label and its field in the same
+`Ui.form_row`. `Trailing` aligns the labels against the control column.
+`Fill` lets the fields use that column's width.
+
+[source,roc]
+----
+include::../examples/contacts/src/main.roc[tag=contact-form]
+----
+
+The single cell in the Note row spans both columns. Wrap the grid in
+`Ui.form` when Return or a submit button should save the contact.

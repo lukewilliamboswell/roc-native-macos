@@ -212,3 +212,5 @@ and GPU times. Use `roc run macos observe CAPTURE frames` to check pacing.
 New: `Ui.tooltip`, `Ui.link`, and the `Help` bezel.
 
 New: `Ui.disclosure`, `Ui.group_box`.
+
+`Ui.form_grid` and `Ui.form_row` align a form's labels and controls.

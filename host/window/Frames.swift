@@ -16,7 +16,7 @@
 //   `first-baseline` across a horizontal stack), its own `width` and
 //   `height` are `auto`, and the window lays out left to right;
 // * it has at least one child, and every child is an element (no bare text)
-//   whose shown view is visible, is not a scroll area, list, split or spacer, and
+//   whose shown view is visible, is not a scroll area, list, split, form grid or spacer, and
 //   either has a `fixed` width and a `fixed` height or is itself a framed
 //   stack (so a grid of rows of fixed cells is framed throughout, and only
 //   the outermost stack takes part in Auto Layout).
@@ -197,7 +197,7 @@ extension Host {
             case .text: if child.text.isEmpty { continue } else { return nil }
             case .element: break
             }
-            guard let shown = shownNode(child), let view = shown.view, !view.isHidden, !(view is Box), !(view is SplitBox), shown.name != "ui-spacer" else { return nil }
+            guard let shown = shownNode(child), let view = shown.view, !view.isHidden, !(view is Box), !(view is SplitBox), !(view is GridBox), shown.name != "ui-spacer" else { return nil }
             if let inner = view as? Stack, inner.framed {
                 widths.append(inner.framedWidth)
                 heights.append(inner.framedHeight)

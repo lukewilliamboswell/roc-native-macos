@@ -3167,8 +3167,16 @@
           "evidence": "the Objective-C class NSFont (https://developer.apple.com/documentation/appkit/nsfont)"
         },
         {
+          "name": "_OBJC_CLASS_$_NSGridCell",
+          "evidence": "the Objective-C class NSGridCell (https://developer.apple.com/documentation/appkit/nsgridcell), referenced by the host form grid"
+        },
+        {
           "name": "_OBJC_CLASS_$_NSGraphicsContext",
           "evidence": "the Objective-C class NSGraphicsContext (https://developer.apple.com/documentation/appkit/nsgraphicscontext)"
+        },
+        {
+          "name": "_OBJC_CLASS_$_NSGridView",
+          "evidence": "the Objective-C class NSGridView (https://developer.apple.com/documentation/appkit/nsgridview), referenced by the host form grid"
         },
         {
           "name": "_OBJC_CLASS_$_NSImage",

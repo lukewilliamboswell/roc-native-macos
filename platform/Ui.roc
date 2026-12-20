@@ -33,6 +33,7 @@ import time.GregorianDate
 ## | Builder | Element | AppKit view |
 ## |---|---|---|
 ## | `vstack`, `hstack`, `form` | `ui-vstack`, `ui-hstack`, `ui-form` | `NSStackView` |
+## | `form_grid`, `form_row` | `ui-form-grid`, `ui-form-row` | `NSGridView` with a grouping element for each row |
 ## | `box` | `ui-box` | a view drawing a fill, border and corners around one child |
 ## | `group_box` | `ui-group-box` | titled `NSBox` |
 ## | `split` | `ui-split` | `NSSplitView` with two panes |
@@ -272,6 +273,45 @@ Ui := [].{
 			kids,
 		)
 	}
+
+	## Where a column's cells sit across its width.
+	ColumnPlacement : [Leading, Center, Trailing, Fill]
+
+	## Vertical text baseline alignment within each form grid row.
+	GridBaseline : [FirstBaseline, LastBaseline, Unaligned]
+
+	## Column placement, spacing in points, baseline alignment and the grid's width.
+	FormGridProps := {
+		columns : List(ColumnPlacement) ?? [Trailing, Leading],
+		row_spacing : U32 ?? 8,
+		column_spacing : U32 ?? 8,
+		baseline : GridBaseline ?? FirstBaseline,
+		width : Length ?? Auto,
+	}
+
+	## Aligns form rows in columns, with trailing-aligned labels and leading controls
+	## by default. Each short row spans its last cell across the remaining
+	## columns. The column list must be nonempty. Use `list` for tabular data.
+	form_grid : FormGridProps, List(Elem(ctx)) -> Elem(ctx)
+	form_grid = |props, rows| {
+		columns = ListWords.columns_placement_word(props.columns) ?? crash "Ui.form_grid: columns must not be empty"
+		Engine.element(
+			"ui-form-grid",
+			[
+				Engine.attr("columns", columns),
+				Engine.attr("row-spacing", props.row_spacing.to_str()),
+				Engine.attr("column-spacing", props.column_spacing.to_str()),
+				Engine.attr("baseline", ListWords.baseline_word(props.baseline)),
+				Engine.attr("width", length_word(props.width)),
+			],
+			rows,
+		)
+	}
+
+	## One row of a `form_grid`. The row cannot have more cells than the grid
+	## has columns.
+	form_row : List(Elem(ctx)) -> Elem(ctx)
+	form_row = |cells| Engine.element("ui-form-row", [], cells)
 
 	## A surface around one child: a fill, a border and rounded corners,
 	## with `padding` between them and the child.

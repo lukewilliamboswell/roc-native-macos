@@ -73,6 +73,23 @@ enum WindowSyncTests {
             try check(changes.paths == ["ui-vstack/ui-alert/ui-alert-button", "ui-vstack/ui-alert"],
                       "A viewless alert and its buttons should keep their full capture paths.")
         },
+        Case("WindowSyncTests.recordsPathsThroughFormGrid") {
+            let root = Node(.element("ui-vstack"))
+            let grid = Node(.element("ui-form-grid"))
+            let row = Node(.element("ui-form-row"))
+            let field = Node(.element("ui-text-field"))
+            root.append(grid)
+            grid.append(row)
+            row.append(field)
+            defer { row.removeAllChildren(); grid.removeAllChildren(); root.removeAllChildren() }
+            var changes = SyncChanges()
+            changes.write(field)
+            changes.changeChildren(of: row)
+            changes.changeChildren(of: grid)
+            try check(changes.paths == ["ui-vstack/ui-form-grid/ui-form-row/ui-text-field",
+                                        "ui-vstack/ui-form-grid/ui-form-row", "ui-vstack/ui-form-grid"],
+                      "Record a grid, its viewless row and the row's field in the capture paths.")
+        },
         Case("WindowSyncTests.emptyBatchFlushesDeferredAttribute") {
             _ = NSApplication.shared
             let window = ResizeWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 700),

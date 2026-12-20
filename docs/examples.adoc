@@ -39,7 +39,7 @@ The Uses column comes from the platform features referenced in each app’s sour
 |===
 | App | Uses
 
-| `examples/contacts` | Files.build!, Ui.box, Ui.button, Ui.combo_box, Ui.command, Ui.divider, Ui.drop_zone, Ui.empty, Ui.file_button, Ui.form, Ui.hstack, Ui.image, Ui.row, Ui.search_field, Ui.shortcut, Ui.spacer, Ui.submit_button, Ui.table_list, Ui.text, Ui.text_area, Ui.text_field, Ui.vstack, Worker.task
+| `examples/contacts` | Files.build!, Ui.box, Ui.button, Ui.combo_box, Ui.command, Ui.divider, Ui.drop_zone, Ui.empty, Ui.file_button, Ui.form, Ui.form_grid, Ui.form_row, Ui.hstack, Ui.image, Ui.row, Ui.search_field, Ui.shortcut, Ui.spacer, Ui.submit_button, Ui.table_list, Ui.text, Ui.text_area, Ui.text_field, Ui.vstack, Worker.task
 | `examples/counter` | Ui.box, Ui.button, Ui.command, Ui.hstack, Ui.plain_key, Ui.shortcut, Ui.text, Ui.tooltip, Ui.vstack
 | `examples/file-inspector` | Ui.box, Ui.button, Ui.divider, Ui.drop_zone, Ui.empty, Ui.file_button, Ui.hstack, Ui.image, Ui.spacer, Ui.text, Ui.vstack
 | `examples/http-fetch` | Ui.box, Ui.box_s, Ui.button, Ui.checkbox, Ui.form, Ui.hstack, Ui.image, Ui.submit_button, Ui.text, Ui.text_field, Ui.text_s, Ui.vstack
