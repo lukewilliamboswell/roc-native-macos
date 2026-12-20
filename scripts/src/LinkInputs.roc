@@ -186,12 +186,14 @@ LinkInputs := [].{
 	## nor the run shims (`run_shim`) reference, which is only noted (the
 	## linker and Roc-compiled code may need it). `undefined` and `defined`
 	## are `nm -u` and `nm -gUj`: one member may reference another's
-	## definition, and `_roc_engine_*` are the Roc application's own.
+	## definition. `_roc_engine_*` are the Roc application's own. The
+	## Mach-O linker supplies exactly `___dso_handle` as a header symbol
+	## (LLVM lld/MachO/SyntheticSections.cpp, addHeaderSymbol).
 	audit : { undefined : List(Str), defined : List(Str), owners : List((Str, Str)), run_shim : List(Str) } -> { missing : List(Str), unused : List(Str) }
 	audit = |{ undefined, defined, owners, run_shim }| {
 		wanted = LinkInputs.references(undefined, defined)
 		owned = owners.map(|(name, _)| name)
-		missing = wanted.drop_if(|name| owned.contains(name) or LinkInputs.roc_provided(name)).sort_with(LinkInputs.compare)
+		missing = wanted.drop_if(|name| owned.contains(name) or LinkInputs.roc_provided(name) or name == "___dso_handle").sort_with(LinkInputs.compare)
 		unused = owned.drop_if(|name| wanted.contains(name) or run_shim.contains(name)).sort_with(LinkInputs.compare)
 		{ missing, unused }
 	}
@@ -508,8 +510,8 @@ expect LinkInputs.symbol_ok("_realpath$DARWIN_EXTSN") and LinkInputs.symbol_ok("
 ## entry point do not; an owned one never referenced is noted, unless the
 ## run shims import it.
 expect
-	LinkInputs.audit({ undefined: ["libhost.a(App.o):", "_objc_retain", "_new", "_local", "_roc_engine_init", ""], defined: ["_local"], owners: [("_objc_retain", "libobjc"), ("_free", "libSystem"), ("_mmap", "libSystem")], run_shim: ["_mmap"] })
-		== { missing: ["_new"], unused: ["_free"] }
+	LinkInputs.audit({ undefined: ["libhost.a(App.o):", "_objc_retain", "_new", "_local", "_roc_engine_init", "___dso_handle", "___dso_handle2", ""], defined: ["_local"], owners: [("_objc_retain", "libobjc"), ("_free", "libSystem"), ("_mmap", "libSystem")], run_shim: ["_mmap"] })
+		== { missing: ["___dso_handle2", "_new"], unused: ["_free"] }
 
 ## A shim's import the catalog does not own fails, one it owns but run_shim
 ## omits fails, and a listed one no shim imports is stale; `_roc_*` are not

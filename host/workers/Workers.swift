@@ -624,6 +624,9 @@ final class WorkerThread: @unchecked Sendable {
 
     /// Run a job; a fault replaces the instance.
     private func run(_ order: JobOrder) -> JobOutcome {
+        // Each C guard catches its own longjmp and returns to this scope.
+        let interval = Signposts.begin(.job(id: order.timing?.token.key ?? Int64(order.id)))
+        defer { interval?.end() }
         outputLeft = order.maxOutput
         if order.mode == .prepare {
             if let state = held {

@@ -57,6 +57,8 @@ final class Observe: Sendable {
     @MainActor static func start(_ options: Settings.Observation?) {
         guard let options else { return }
         precondition(current == nil)
+        if options.signposts { Signposts.start() }
+        if options.noFile { return }
         do {
             let session = try Observe(options: options, poison: Settings.poisonAllocations) { message in
                 ObserveReport.stderr("roc-native-macos: \(message)\n")
@@ -342,15 +344,34 @@ final class ObserveTick {
         }
     }
 
-    static func kind(_ event: QueuedEvent?, handles: Bool) -> String {
-        guard let event else { return "mount" }
-        if handles { return "handles" }
-        guard event.node == Wire.effectNode else { return "event" }
-        if event.handler == 0, event.service == nil {
-            if event.payload.first == 254 { return "private" }
-            if event.payload.first == 255 { return "opportunity" }
+    enum TurnKind: UInt8 {
+        case mount = 1, event, handles, effectAnswer, opportunity, enginePrivate
+
+        var name: String {
+            switch self {
+            case .mount: "mount"
+            case .event: "event"
+            case .handles: "handles"
+            case .effectAnswer: "effect-answer"
+            case .opportunity: "opportunity"
+            case .enginePrivate: "private"
+            }
         }
-        return "effect-answer"
+    }
+
+    static func kind(_ event: QueuedEvent?, handles: Bool) -> String {
+        turnKind(event, handles: handles).name
+    }
+
+    static func turnKind(_ event: QueuedEvent?, handles: Bool) -> TurnKind {
+        guard let event else { return .mount }
+        if handles { return .handles }
+        guard event.node == Wire.effectNode else { return .event }
+        if event.handler == 0, event.service == nil {
+            if event.payload.first == 254 { return .enginePrivate }
+            if event.payload.first == 255 { return .opportunity }
+        }
+        return .effectAnswer
     }
 }
 

@@ -647,6 +647,8 @@ final class DrawingSurface: NSView {
 
     /// A display refresh (or a spec's `frame`): one new frame now.
     func tick(at time: Double, link: (tick: Double, target: Double)? = nil, manualUsesUptime: Bool = false) {
+        let interval = Signposts.begin(.frame)
+        defer { interval?.end() }
         guard let session = Observe.current else {
             drawFrame(at: time, link: link, observed: nil)
             return

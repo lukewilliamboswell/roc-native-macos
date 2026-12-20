@@ -154,6 +154,50 @@ timestamp. Missing Metal callbacks also leave the corresponding measurements
 blank. See xref:captures.adoc#capture-frames[Surface frames and audio clicks]
 for the clock and units.
 
+[#profile-with-instruments]
+== Profile with Instruments
+// spec: examples/starter/tests/specs/transport.scm
+
+A capture can tell you which Roc handler took longest. To see which
+functions ran during that turn or when the GPU was busy, open the same
+run in Instruments. Instruments comes with Xcode. Recording and reading
+the SQLite file requires no Xcode.
+
+. From the Music example, start a development session with both outputs.
++
+[source,shell]
+----
+cd examples/starter
+roc run macos dev --observe=signposts
+----
++
+Keep the capture path printed at launch.
+. In Instruments, target the running app. Add the os_signpost instrument
+  and Time Profiler to the recording. Start recording and filter the
+  intervals to subsystem `roc-native-macos` and category `observatory`.
+. Press *Play* to start the default song. Seek within it and watch the
+  visualizer. Each `turn` covers one call into Roc. A `sync` covers the
+  subsequent native update. Select a long interval and inspect the
+  samples from the main thread in that time range.
+. Compare the `frame` intervals with GPU activity in a Metal trace.
+  A frame covers the host's work for a refresh. GPU work can continue
+  after the interval ends. To see a `job` on a worker thread, choose
+  *Edit*, press *Export…* and cancel the save panel.
+. Stop recording and quit Music. Substitute the printed path for
+  `CAPTURE` and read the turns with the most engine time.
++
+[source,shell]
+----
+sqlite3 -readonly -header -column CAPTURE \
+  'SELECT id, kind, node, handler, engine_ns FROM turns ORDER BY engine_ns DESC LIMIT 10'
+----
++
+Find the same `id` in a `turn` interval's message. Use a turn that
+occurred while Instruments was recording. The ID belongs to this run.
+
+To collect just the timeline, use `--observe=signposts,to=none`. There
+is then no capture to look up, and the turn ID in the message is zero.
+
 [#compare-two-captures]
 == Compare two captures
 // stage: examples

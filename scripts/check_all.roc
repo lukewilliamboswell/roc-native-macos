@@ -910,6 +910,7 @@ capture_counter! = || {
 		$problems = $problems.append("unexpected counter capture ${path}: ${Str.from_utf8_lossy(read.stdout_bytes)}${Str.from_utf8_lossy(read.stderr_bytes)}")
 	}
 	$problems = $problems.concat(check_capture_queries!(path)?)
+	$problems = $problems.concat(check_signposts!(dir, steps, "${root}/build/signposts-${nonce}")?)
 	if $problems.is_empty() {
 		for suffix in ["-shm", "-wal", ""] {
 			file = Path.utf8("${path}${suffix}")
@@ -920,6 +921,32 @@ capture_counter! = || {
 		note!("PASS counter observatory capture and refusal to overwrite it")
 	}
 	Ok($problems)
+}
+
+## A real spec must complete with both sinks, or with just Instruments.
+## Give the fileless run its own empty cwd to catch even a literal "none".
+check_signposts! : Str, Str, Str => Try(List(Str), _)
+check_signposts! = |dir, steps, scratch| {
+	work = Path.utf8(scratch)
+	Path.create_all!(work)?
+	program = Cmd.new(OsStr.from_str("${dir}/counter")).cwd(work).args(["--spec", dir].map(OsStr.from_str)).timeout(Duration.seconds(20)).stdin(Bytes(steps.to_utf8()))
+	alone = program.env("ROC_HOST_OBSERVE", "signposts,to=none").run!()?
+	if alone.status != Exited(0) or !Str.from_utf8_lossy(alone.stdout_bytes).ends_with("@done\n") or Str.from_utf8_lossy(alone.stderr_bytes).contains("observatory") or !Path.list!(work)?.is_empty() {
+		return Ok(["the fileless signpost run failed or recorded a capture: ${Str.from_utf8_lossy(alone.stderr_bytes)}"])
+	}
+	path = "${scratch}/paired.db"
+	paired = program.env("ROC_HOST_OBSERVE", OsStr.from_str("signposts,to=${path}")).run!()?
+	if paired.status != Exited(0) or !Str.from_utf8_lossy(paired.stdout_bytes).ends_with("@done\n") {
+		return Ok(["the counter's paired signpost run failed: ${Str.from_utf8_lossy(paired.stderr_bytes)}"])
+	}
+	sql = "SELECT value FROM metadata WHERE key='final_state'; SELECT count(*) FROM turns WHERE kind='event';"
+	read = Cmd.new("sqlite3").args(["-batch", "-bail", "-readonly", path, sql].map(OsStr.from_str)).run!()?
+	if read.status != Exited(0) or Str.from_utf8_lossy(read.stdout_bytes) != "complete\n4\n" {
+		return Ok(["unexpected signpost capture ${path}: ${Str.from_utf8_lossy(read.stdout_bytes)}${Str.from_utf8_lossy(read.stderr_bytes)}"])
+	}
+	Path.delete_all!(work)?
+	note!("PASS counter signposts with and without an observatory capture")
+	Ok([])
 }
 
 ## Read the driven capture with each SQL file. SQLite echoes the two .dbconfig

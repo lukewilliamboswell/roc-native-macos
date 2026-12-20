@@ -9,12 +9,14 @@ extension Settings {
         var destination: String?
         var sampleRate: UInt32 = 64
         var detailBuffer: UInt32?
+        var signposts = false
+        var noFile = false
 
         var detailBufferMiB: Int { detailBuffer.map(Int.init) ?? (detail == .full ? 256 : 16) }
     }
 
     struct InvalidObservation: Error {
-        let message = "Use ROC_HOST_OBSERVE or --host-observe with 1 or a comma-separated list of summary, standard or full, lossless, max=1 through 1048576, sample=1 through 1000000, buffer=1 through 4096 and a final to=PATH, each at most once."
+        let message = "Use ROC_HOST_OBSERVE or --host-observe with 1 or a comma-separated list of summary, standard or full, signposts, lossless, max=1 through 1048576, sample=1 through 1000000, buffer=1 through 4096 and a final to=PATH, each at most once, or use signposts,to=none without lossless or max=N."
     }
 
     /// The flag takes precedence over the environment, even if that value
@@ -46,7 +48,12 @@ extension Settings {
             if tail.starts(with: "to=".utf8) {
                 let path = String(decoding: tail.dropFirst(3), as: UTF8.self)
                 guard !path.isEmpty, !path.utf8.contains(0) else { throw InvalidObservation() }
-                result.destination = path
+                if path == "none" {
+                    guard result.signposts, !result.lossless, !limitSet else { throw InvalidObservation() }
+                    result.noFile = true
+                } else {
+                    result.destination = path
+                }
                 break
             }
             let comma = tail.firstIndex(of: 44)
@@ -54,6 +61,8 @@ extension Settings {
             if let level = Observation.Detail(rawValue: word), !detailSet {
                 result.detail = level
                 detailSet = true
+            } else if word == "signposts", !result.signposts {
+                result.signposts = true
             } else if word == "lossless", !result.lossless {
                 result.lossless = true
             } else if word.hasPrefix("max="), !limitSet {

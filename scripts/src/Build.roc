@@ -387,6 +387,12 @@ Build := [].{
 				}
 				path = line.drop_suffix(": ${symbol}")
 				object = path.split_on("/").last() ?? path
+				# Swift lowers OSSignposter to the emitter named in the open-source
+				# os API notes. Check new private C references even if the catalog
+				# already owns a symbol for a different translation unit.
+				if object == "Signposts.o" and symbol.starts_with("__os_") and symbol != "__os_signpost_emit_with_name_impl" {
+					return Err("Review the undocumented signpost import ${symbol} in ${object}.")
+				}
 				if object == "Runtime.o" or object == "RocGlueCore.o" {
 					if symbol.starts_with("_zl_") or symbol.starts_with("_roc_task_") or symbol.contains("WorkerContext") or symbol.contains("RocHosted") {
 						return Err("${object} imports ${symbol}, but page runtime and glue must link without worker services.")
@@ -1180,6 +1186,8 @@ expect {
 		and Build.park_check([lock], ["Instance.o"]) == Err("Instance.o imports _os_unfair_lock_lock, but a Swift frame below Roc cannot rely on the current thread.")
 		and Build.park_check([lock, "Instance.o: _zl_current", ""], ["Other.o"]) == Ok({})
 		and Build.park_check(["unexpected nm format"], []).is_err()
+		and Build.park_check(["Signposts.o: __os_signpost_emit_with_name_impl"], []).is_ok()
+		and Build.park_check(["build/host-x64mac/Signposts.o: __os_signpost_unreviewed"], []).is_err()
 }
 
 ## Page-only archive members must not pull in worker entry points.

@@ -125,6 +125,8 @@ file buttons, drop zones and lists, and aim `choose`, `files`, `drop` and
 `scroll` at a specific control.
 
 A recorded run prints a summary of its capture when the app quits.
+`--observe=signposts` shows turns, layout passes, worker jobs and frames
+in Instruments. Append `,to=none` for a trace without a capture file.
 A capture records Roc allocations per turn and per worker job.
 At `full` detail a capture samples individual allocations.
 A capture samples memory, queue depths and each thread's CPU time.

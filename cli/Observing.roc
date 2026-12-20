@@ -2,7 +2,7 @@
 Observing := [].{
 	Detail : [Summary, Standard, Full]
 	Pressure : [Drop, Wait]
-	Destination : [DefaultPath, At(Str)]
+	Destination : [DefaultPath, At(Str), NoFile]
 	DetailBuffer : [DefaultForDetail, MiB(U32)]
 
 	Settings := {
@@ -11,14 +11,15 @@ Observing := [].{
 		max_mib : U32 ?? 2048,
 		sample_rate : U32 ?? 64,
 		detail_buffer : DetailBuffer ?? DefaultForDetail,
+		signposts : [NoSignposts, Signposts] ?? NoSignposts,
 		to : Destination ?? DefaultPath,
 	}.{
 		is_eq : Settings, Settings -> Bool
-		is_eq = |a, b| a.detail == b.detail and a.pressure == b.pressure and a.max_mib == b.max_mib and a.sample_rate == b.sample_rate and a.detail_buffer == b.detail_buffer and a.to == b.to
+		is_eq = |a, b| a.detail == b.detail and a.pressure == b.pressure and a.max_mib == b.max_mib and a.sample_rate == b.sample_rate and a.detail_buffer == b.detail_buffer and a.signposts == b.signposts and a.to == b.to
 	}
 
 	Observing : [Unrecorded, Recorded(Settings)]
-	ParseError : [UnknownSetting(Str), ConflictingSetting(Str), InvalidLimit(Str), EmptyPath, EmptySettings]
+	ParseError : [UnknownSetting(Str), ConflictingSetting(Str), InvalidLimit(Str), EmptyPath, EmptySettings, NothingToRecord, NothingToKeep]
 
 	default : Settings
 	default = {}
@@ -37,7 +38,7 @@ Observing := [].{
 	host_variable = |observing|
 		match observing {
 			Unrecorded => Cleared
-			Recorded({ detail, pressure, max_mib, sample_rate, detail_buffer, to }) => {
+			Recorded({ detail, pressure, max_mib, sample_rate, detail_buffer, signposts, to }) => {
 				detail_words = match detail {
 					Summary => ["summary"]
 					Standard => []
@@ -50,9 +51,11 @@ Observing := [].{
 					DefaultForDetail => sampling
 					MiB(amount) => sampling.append("buffer=${amount.to_str()}")
 				}
+				sinks = if (signposts == Signposts) sized.append("signposts") else sized
 				words = match to {
-					DefaultPath => sized
-					At(path) => sized.append("to=${path}")
+					DefaultPath => sinks
+					NoFile => sinks.append("to=none")
+					At(path) => sinks.append("to=${path}")
 				}
 				Set(if (words.is_empty()) "1" else Str.join_with(words, ","))
 			}
@@ -86,6 +89,15 @@ scan = |tail, settings, seen| {
 		if path.is_empty() {
 			return Err(EmptyPath)
 		}
+		if path == "none" {
+			if settings.signposts == NoSignposts {
+				return Err(NothingToRecord)
+			}
+			if settings.pressure == Wait or seen.limit {
+				return Err(NothingToKeep)
+			}
+			return Ok({ ..settings, to: NoFile })
+		}
 		return Ok({ ..settings, to: At(path) })
 	}
 	split = tail.split_first(",")
@@ -104,6 +116,11 @@ scan = |tail, settings, seen| {
 			return Err(ConflictingSetting(word))
 		}
 		({ ..settings, detail: detail ?? Standard }, { ..seen, detail: Bool.True })
+	} else if word == "signposts" {
+		if settings.signposts == Signposts {
+			return Err(ConflictingSetting(word))
+		}
+		({ ..settings, signposts: Signposts }, seen)
 	} else if word == "lossless" {
 		if settings.pressure == Wait {
 			return Err(ConflictingSetting(word))
@@ -150,3 +167,13 @@ expect Observing.parse("sample=64,sample=1") == Err(ConflictingSetting("sample")
 expect Observing.parse("buffer=16,buffer=16") == Err(ConflictingSetting("buffer"))
 expect Observing.host_variable(Recorded({ detail: Full, pressure: Wait, sample_rate: 1, detail_buffer: MiB(1), to: At("run.db") })) == Set("full,lossless,sample=1,buffer=1,to=run.db")
 expect ["", "0", "+1", "-1", " 1", "1 ", "1a", "4294967296"].all(|digits| Observing.parse("sample=${digits}") == Err(InvalidLimit(digits)) and Observing.parse("buffer=${digits}") == Err(InvalidLimit(digits)))
+
+expect Observing.parse("signposts") == Ok({ signposts: Signposts })
+expect Observing.parse("signposts,to=none") == Ok({ signposts: Signposts, to: NoFile })
+expect Observing.parse("signposts,to=none,more") == Ok({ signposts: Signposts, to: At("none,more") })
+expect Observing.parse("to=./none") == Ok({ to: At("./none") })
+expect Observing.parse("to=none") == Err(NothingToRecord)
+expect Observing.parse("signposts,signposts") == Err(ConflictingSetting("signposts"))
+expect Observing.parse("signposts,lossless,to=none") == Err(NothingToKeep)
+expect Observing.parse("max=2048,signposts,to=none") == Err(NothingToKeep)
+expect Observing.host_variable(Observing.with_destination(Recorded({ signposts: Signposts, to: NoFile }), "test.db")) == Set("signposts,to=none")

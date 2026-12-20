@@ -198,6 +198,7 @@ MacOS :: [].{
 				\\flags build takes and defaults to the dev profile. An Apple silicon Mac runs
 				\\an x64mac build under Rosetta.
 				\\Use --observe to record to the app's Application Support directory.
+				\\Use --observe=signposts to include Instruments intervals, or --observe=signposts,to=none for intervals alone.
 			"dev" =>
 				\\Start the app on a Mac with its output in this terminal.
 				\\
@@ -219,6 +220,7 @@ MacOS :: [].{
 				\\
 				\\Both modes accept host development variables such as ROC_APPEARANCE and
 				\\ROC_TRACE. Use --observe to record to .macos/observatory/.
+				\\Use --observe=signposts to include Instruments intervals, or --observe=signposts,to=none for intervals alone.
 				\\Quit the app to return to the terminal.
 				\\
 				\\With --bundle, these flags override macos.json:
@@ -309,6 +311,7 @@ MacOS :: [].{
 				\\to set allocation bounds.
 				\\Use --observe to record one capture per spec under .macos/specs/.
 				\\It combines with --metrics and chooses the destination for each spec.
+				\\Use --observe=signposts to include Instruments intervals, or --observe=signposts,to=none for intervals alone.
 				\\
 				\\On any system, --check type-checks the source, runs the expect tests (unless
 				\\--skip-expects), validates macos.json and the icon, then parses the selected

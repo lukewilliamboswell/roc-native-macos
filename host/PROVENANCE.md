@@ -37,7 +37,11 @@ library declares it. The evidence is limited to:
   swift-corelibs-libdispatch), LLVM and clang; and
 - the C and POSIX standards and the manual pages they are documented in.
 
-A Swift symbol's evidence names its open-source declaration. The Swift
+A Swift symbol's evidence names its open-source declaration or an
+Apple-documented Swift overlay API and its module. For overlays the
+[Swift ABI mangling rules](https://github.com/swiftlang/swift/blob/swift-6.2-RELEASE/docs/ABI/Mangling.rst)
+identify the defining module of a Swift symbol, including the metadata
+and helper calls the compiler emits for an inlined public operation. The Swift
 demangler identifies the declaration from the mangled name. The compiler
 can supply that name as an undefined reference in a probe compiled from
 our own source.
@@ -71,6 +75,32 @@ library and its evidence, and a link error is never silenced by widening the
 catalog. A symbol only one architecture has, such as x86-64's
 `objc_msgSend_stret` or `stat$INODE64`, names that architecture in `only`,
 with the evidence that it is that architecture's alone.
+
+## Signpost intervals
+
+[OSSignposter](https://developer.apple.com/documentation/os/ossignposter)
+and its interval state belong to the `os` overlay. Swift's
+[overlay build definition](https://github.com/swiftlang/swift/blob/swift-5.1-RELEASE/stdlib/public/Darwin/os/CMakeLists.txt)
+names `swiftos`. The install name uses the Swift runtime directory
+`/usr/lib/swift`. The compiler emits references to interval state creation,
+ID access and double-end checks for `beginInterval` and `endInterval`.
+
+The host calls only the Swift API. The compiler lowers it to one C
+emitter, `_os_signpost_emit_with_name_impl`. Swift's open-source
+[os API notes](https://github.com/swiftlang/swift/blob/swift-5.1-RELEASE/apinotes/os.apinotes#L65-L67)
+name this entry point explicitly and direct Swift callers to use the
+overlay. It belongs to the tracing component of libSystem. The public
+[Libsystem initializer](https://github.com/apple-oss-distributions/Libsystem/blob/c23b51183e46e613375dc7639fb4bf11fbf59ba8/init.c#L87)
+identifies `libsystem_trace` and the
+[linker argument generator](https://github.com/apple-oss-distributions/Libsystem/blob/c23b51183e46e613375dc7639fb4bf11fbf59ba8/xcodescripts/linker_arguments.sh#L106)
+re-exports the components. The object audit rejects any other private
+`_os_` C import in `Signposts.o`.
+
+The compiler also passes the image's address. The Mach-O linker defines
+`___dso_handle` at the image header
+([LLVM lld](https://github.com/llvm/llvm-project/blob/llvmorg-21.1.0/lld/MachO/SyntheticSections.cpp#L2299)).
+The archive audit recognizes that exact name and the catalog has no
+library export for it.
 
 ## The Zig worker runtime
 

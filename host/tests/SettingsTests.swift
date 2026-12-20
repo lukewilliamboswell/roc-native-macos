@@ -27,6 +27,12 @@ enum SettingsTests {
                       "Recorder rejected supported bounds.")
             try check(Settings.Observation().sampleRate == 64 && Settings.Observation().detailBufferMiB == 16
                       && Settings.Observation(detail: .full).detailBufferMiB == 256, "Recorder defaults changed.")
+            let traceOnly = try Settings.observation(environment: [key: "signposts,to=none"], arguments: [])
+            try check(traceOnly.options == Settings.Observation(signposts: true, noFile: true),
+                      "Signposts alone still requested a file.")
+            let file = try Settings.observation(environment: [:], arguments: ["--host-observe=signposts,to=none,more"])
+            try check(file.options == Settings.Observation(destination: "none,more", signposts: true),
+                      "The destination did not consume its entire path.")
             let combiningPath = "\u{301}x, --full"
             let full = try Settings.observation(environment: [key: "full,lossless,to=" + combiningPath], arguments: [])
             try check(full.options == Settings.Observation(detail: .full, lossless: true, destination: combiningPath),
@@ -36,6 +42,7 @@ enum SettingsTests {
                         "max=-1", "max=1000000000000000000000", "max=1x",
                         "sample=0", "sample=1000001", "sample=1,sample=2", "sample=4294967297", "sample=+1", "sample=",
                         "buffer=0", "buffer=4097", "buffer=1,buffer=2", "buffer=4294967297", "buffer=１", "buffer=",
+                        "to=none", "signposts,signposts", "lossless,signposts,to=none", "signposts,max=2048,to=none",
                         "to=", "to=\0", "summary,", ",", ",standard"] {
                 do {
                     _ = try Settings.observation(environment: [key: raw], arguments: [])

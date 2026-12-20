@@ -562,8 +562,19 @@ stateDiagram-v2
 == The recorder
 
 The main thread reads the recording option after applying the bundle's
-development policy and before launching the spec driver. It reserves a
-new private file and starts `roc-observe`. That thread opens the file,
+development policy and before launching the spec driver. With `signposts`
+it installs one `OSSignposter` before starting any worker. The trace
+shares the recorder's turn, layout, worker job and surface frame
+boundaries. Scoped intervals end on the thread that opened them. Worker
+intervals surround the guarded call so a jump to its C guard still
+returns through the interval's Swift `defer`. The metadata contains
+only numeric IDs, counts and a turn kind (1 mount, 2 event, 3 handles,
+4 effect answer, 5 opportunity, 6 private). A paired capture supplies
+the turn ID and the worker job key. With `signposts,to=none` the host
+skips the recorder, its buffers and its thread.
+
+For a SQLite capture the host reserves a new private file and starts
+`roc-observe`. That thread opens the file,
 checks SQLite threading and WAL support, creates the schema and answers
 the launcher. The main thread publishes a session once, before any
 worker starts. When recording is off, a record point checks a nil

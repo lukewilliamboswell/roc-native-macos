@@ -158,6 +158,10 @@
           "evidence": "_longjmp, POSIX.1 (man 3 setjmp), in libSystem's libsystem_platform: unwinding a worker instance's call to its jump point on a crash, fault or stop (roc_guard_unwind; docs/architecture-services.adoc, \"Workers\")"
         },
         {
+          "name": "__os_signpost_emit_with_name_impl",
+          "evidence": "Swift's open-source os API notes (swiftlang/swift, swift-5.1-RELEASE, apinotes/os.apinotes, lines 65–67) name `_os_signpost_emit_with_name_impl` and direct source callers to os_signpost. Swift emits this tracing call for OSSignposter intervals. Libsystem re-exports libsystem_trace (apple-oss-distributions/Libsystem, c23b511, init.c and xcodescripts/linker_arguments.sh)."
+        },
+        {
           "name": "__setjmp",
           "evidence": "_setjmp, POSIX.1 (man 3 setjmp), in libSystem's libsystem_platform: the jump point a guarded call into a worker instance takes (the roc_guarded_* trampolines glue/SwiftGlue.roc generates; docs/architecture-services.adoc, \"Workers\")"
         },
@@ -2079,6 +2083,10 @@
           "evidence": "`swift_unownedRetainStrong` is defined in swiftlang/swift, swift-6.2-RELEASE, stdlib/public/runtime/HeapObject.cpp. Swift uses it for unowned references in host/observe/FrameRecords.swift."
         },
         {
+          "name": "_swift_updateClassMetadata2",
+          "evidence": "`swift_updateClassMetadata2` is defined in swiftlang/swift, swift-6.2-RELEASE, stdlib/public/runtime/Metadata.cpp. The compiler uses it to initialize class metadata in host/observe/Signposts.swift."
+        },
+        {
           "name": "_swift_weakAssign",
           "evidence": "`swift_weakAssign`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
@@ -2729,6 +2737,82 @@
         {
           "name": "_$s20AtomicRepresentation15Synchronization0A13RepresentablePTl",
           "evidence": "`associated type descriptor for Synchronization.AtomicRepresentable.AtomicRepresentation` (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/Synchronization/Atomics/AtomicRepresentable.swift and Synchronization/CMakeLists.txt)"
+        }
+      ]
+    },
+    {
+      "name": "libswiftos",
+      "path": "usr/lib/libswiftos.tbd",
+      "install_name": "/usr/lib/swift/libswiftos.dylib",
+      "evidence": "Apple documents OSSignposter in the os module (https://developer.apple.com/documentation/os/ossignposter). swiftlang/swift, swift-5.1-RELEASE, stdlib/public/Darwin/os/CMakeLists.txt names the swiftos overlay. Swift installs Darwin system libraries at /usr/lib/swift (SWIFT_DARWIN_STDLIB_INSTALL_NAME_DIR).",
+      "symbols": [
+        {
+          "name": "_$s2os12OSSignpostIDV3logACSo03OS_a1_D0C_tcfC",
+          "evidence": "`os.OSSignpostID.init(log: __C.OS_os_log) -> os.OSSignpostID`, emitted for OSSignposter.makeSignpostID in host/observe/Signposts.swift. Apple documents the os overlay at https://developer.apple.com/documentation/os/ossignposter. Swift ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst) identifies the os module."
+        },
+        {
+          "name": "_$s2os12OSSignpostIDV8rawValues6UInt64Vvg",
+          "evidence": "`os.OSSignpostID.rawValue.getter : Swift.UInt64`, emitted for OSSignposter.makeSignpostID in host/observe/Signposts.swift. Apple documents the os overlay at https://developer.apple.com/documentation/os/ossignposter. Swift ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst) identifies the os module."
+        },
+        {
+          "name": "_$s2os12OSSignpostIDVMa",
+          "evidence": "`type metadata accessor for os.OSSignpostID`, emitted for OSSignposter.makeSignpostID in host/observe/Signposts.swift. Apple documents the os overlay at https://developer.apple.com/documentation/os/ossignposter. Swift ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst) identifies the os module."
+        },
+        {
+          "name": "_$s2os12OSSignposterV9logHandleSo03OS_a1_C0Cvg",
+          "evidence": "`os.OSSignposter.logHandle.getter : __C.OS_os_log`, emitted for OSSignposter.beginInterval in host/observe/Signposts.swift. Apple documents the os overlay at https://developer.apple.com/documentation/os/ossignposter. Swift ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst) identifies the os module."
+        },
+        {
+          "name": "_$s2os12OSSignposterV9subsystem8categoryACSS_SStcfC",
+          "evidence": "`os.OSSignposter.init(subsystem: Swift.String, category: Swift.String) -> os.OSSignposter`, emitted for OSSignposter.beginInterval in host/observe/Signposts.swift. Apple documents the os overlay at https://developer.apple.com/documentation/os/ossignposter. Swift ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst) identifies the os module."
+        },
+        {
+          "name": "_$s2os12OSSignposterVMa",
+          "evidence": "`type metadata accessor for os.OSSignposter`, emitted for OSSignposter.beginInterval in host/observe/Signposts.swift. Apple documents the os overlay at https://developer.apple.com/documentation/os/ossignposter. Swift ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst) identifies the os module."
+        },
+        {
+          "name": "_$s2os12OSSignposterVMn",
+          "evidence": "`nominal type descriptor for os.OSSignposter`, emitted for OSSignposter.beginInterval in host/observe/Signposts.swift. Apple documents the os overlay at https://developer.apple.com/documentation/os/ossignposter. Swift ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst) identifies the os module."
+        },
+        {
+          "name": "_$s2os15OSSignpostErrorO9doubleEndyA2CmFWC",
+          "evidence": "`enum case for os.OSSignpostError.doubleEnd(os.OSSignpostError.Type) -> os.OSSignpostError`, emitted for OSSignposter.endInterval in host/observe/Signposts.swift. Apple documents the os overlay at https://developer.apple.com/documentation/os/ossignposter. Swift ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst) identifies the os module."
+        },
+        {
+          "name": "_$s2os15OSSignpostErrorOMa",
+          "evidence": "`type metadata accessor for os.OSSignpostError`, emitted for OSSignposter.endInterval in host/observe/Signposts.swift. Apple documents the os overlay at https://developer.apple.com/documentation/os/ossignposter. Swift ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst) identifies the os module."
+        },
+        {
+          "name": "_$s2os23OSSignpostIntervalStateC10signpostIDAA0bF0Vvg",
+          "evidence": "`os.OSSignpostIntervalState.signpostID.getter : os.OSSignpostID`, emitted for OSSignposter.beginInterval in host/observe/Signposts.swift. Apple documents the os overlay at https://developer.apple.com/documentation/os/ossignposter. Swift ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst) identifies the os module."
+        },
+        {
+          "name": "_$s2os23OSSignpostIntervalStateC2id6isOpenAcA0B2IDV_Sbtcfc",
+          "evidence": "`os.OSSignpostIntervalState.init(id: os.OSSignpostID, isOpen: Swift.Bool) -> os.OSSignpostIntervalState`, emitted for OSSignposter.beginInterval in host/observe/Signposts.swift. Apple documents the os overlay at https://developer.apple.com/documentation/os/ossignposter. Swift ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst) identifies the os module."
+        },
+        {
+          "name": "_$s2os23OSSignpostIntervalStateCMa",
+          "evidence": "`type metadata accessor for os.OSSignpostIntervalState`, emitted for OSSignposter.beginInterval in host/observe/Signposts.swift. Apple documents the os overlay at https://developer.apple.com/documentation/os/ossignposter. Swift ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst) identifies the os module."
+        },
+        {
+          "name": "_$s2os23OSSignpostIntervalStateCMn",
+          "evidence": "`nominal type descriptor for os.OSSignpostIntervalState`, emitted for OSSignposter.beginInterval in host/observe/Signposts.swift. Apple documents the os overlay at https://developer.apple.com/documentation/os/ossignposter. Swift ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst) identifies the os module."
+        },
+        {
+          "name": "_$s2os28checkForErrorAndConsumeState5stateAA010OSSignpostD0OAA0i8IntervalG0C_tF",
+          "evidence": "`os.checkForErrorAndConsumeState(state: os.OSSignpostIntervalState) -> os.OSSignpostError`, emitted for OSSignposter.endInterval in host/observe/Signposts.swift. Apple documents the os overlay at https://developer.apple.com/documentation/os/ossignposter. Swift ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst) identifies the os module."
+        },
+        {
+          "name": "_$sSo18os_signpost_type_ta0A0E3endABvgZ",
+          "evidence": "`static (extension in os):__C.os_signpost_type_t.end.getter : __C.os_signpost_type_t`, emitted for OSSignposter.endInterval in host/observe/Signposts.swift. Apple documents the os overlay at https://developer.apple.com/documentation/os/ossignposter. Swift ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst) identifies the os module."
+        },
+        {
+          "name": "_$sSo18os_signpost_type_ta0A0E5beginABvgZ",
+          "evidence": "`static (extension in os):__C.os_signpost_type_t.begin.getter : __C.os_signpost_type_t`, emitted for OSSignposter.beginInterval in host/observe/Signposts.swift. Apple documents the os overlay at https://developer.apple.com/documentation/os/ossignposter. Swift ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst) identifies the os module."
+        },
+        {
+          "name": "_$sSo9OS_os_logC0B0E16signpostsEnabledSbvg",
+          "evidence": "`(extension in os):__C.OS_os_log.signpostsEnabled.getter : Swift.Bool`, emitted for OSSignposter.beginInterval in host/observe/Signposts.swift. Apple documents the os overlay at https://developer.apple.com/documentation/os/ossignposter. Swift ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst) identifies the os module."
         }
       ]
     },

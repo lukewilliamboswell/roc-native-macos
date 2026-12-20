@@ -185,6 +185,23 @@ machine stays silent. Review each GIF before committing it. To record
 an app outside the checkout, follow
 xref:test.adoc#record-a-demo[Record a demo].
 
+[#check-instruments]
+== Check the Instruments timeline
+// stage: examples
+
+The `examples` stage drives Counter with a paired capture and with
+`signposts,to=none`. The host tests check the interval pairs, including
+a worker fault. Only a listening instrument can verify the trace.
+
+. Follow xref:observatory.adoc#profile-with-instruments[Profile with Instruments]
+  in Music with Instruments recording before you press *Play*.
+. Check that `turn`, `sync` and `frame` intervals close on the main
+  thread and that *Export…* produces a complete `job` on a worker.
+  Check that the messages contain only numbers with fixed field names.
+. Match the `id` of a `turn` interval to its row in the capture. Compare
+  the node and handler as well. Repeat with `signposts,to=none` and
+  check that intervals still appear and the tool prints no capture path.
+
 [#testing-the-host]
 == Testing the host
 // stage: host-tests

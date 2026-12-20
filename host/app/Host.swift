@@ -265,7 +265,11 @@ final class Host: NSObject, NSTextFieldDelegate {
             let turn = tick?.beginTurn()
             if let delivery = event?.service { finishDelivery(delivery) }
             let start = Bench.now()
-            let batch = callEngine(call)
+            let batch = Signposts.measure(.turn(id: turn?.id ?? 0,
+                                                kind: ObserveTick.turnKind(event, handles: handles).rawValue,
+                                                node: event?.node ?? 0, handler: event?.handler ?? 0)) {
+                callEngine(call)
+            }
             let observedEnd = tick?.session.now()
             let engineDone = Bench.now()
             bench?.engine(engineDone - start)
@@ -582,7 +586,7 @@ final class Host: NSObject, NSTextFieldDelegate {
         let b: Node? = before == 0 ? nil : node(before)
         if let b, let bp = b.parent { p = bp } else { p = node(parent) }
         p.insert(n, before: b)
-        if observation != nil {
+        if observation != nil || Signposts.active {
             let window = window(of: p)
             n.walk { window.syncChanges.write($0) }
         }
@@ -626,7 +630,7 @@ final class Host: NSObject, NSTextFieldDelegate {
     /// nodes let go of their parents, which they hold strongly.
     func forget(_ n: Node, in owner: WindowHost? = nil) {
         let window = owner ?? window(of: n)
-        let observed = observation == nil ? nil : window
+        let observed = observation != nil || Signposts.active ? window : nil
         if owner == nil { observed?.syncChanges.addPath(to: n) }
         n.walk { d in
             observed?.syncChanges.remove(d)

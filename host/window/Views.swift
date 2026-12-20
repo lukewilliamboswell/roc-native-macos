@@ -863,7 +863,7 @@ extension Host {
     func markText(_ n: Node) { markChildren(n) }
 
     func recordNodeWrite(_ node: Node) {
-        if observation != nil { window(of: node).syncChanges.write(node) }
+        if observation != nil || Signposts.active { window(of: node).syncChanges.write(node) }
     }
 
     /// Bring every view touched by the batch up to date: a text-bearing
@@ -881,11 +881,13 @@ extension Host {
         defer { if let tick, let started { tick.syncNs += tick.session.now() - started } }
         var passes: [ObjectIdentifier: SyncChanges] = [:]
         var arrangeNs: [ObjectIdentifier: Int64] = [:]
-        if tick != nil {
+        if tick != nil || Signposts.active {
             // Refresh and measure can reenter the host. This pass owns
             // the batches already applied; a nested sync starts afresh.
             for window in windows { passes[ObjectIdentifier(window)] = window.takeSyncChanges() }
         }
+        let interval = Signposts.begin(.sync(changed: passes.values.reduce(0) { $0 + $1.changed }))
+        defer { interval?.end() }
         let singleArrangeStart = windows.count == 1 && !dirty.isEmpty ? tick?.session.now() : nil
         let measureOwnerRefresh = tick != nil && windows.count > 1
         // Deepest first, so a stack is arranged after the stacks inside it

@@ -36,6 +36,10 @@ def check_hidden_and_invalid(command, app, fixtures, stored):
     assert f"PASS {hidden}\n  Observatory: {capture}\n" in recorded.stdout, recorded.stdout
     assert metadata(capture)["final_state"] == "complete"
     previous = capture.read_bytes()
+    fileless = invoke(command, app, "--specs", str(fixtures), "--observe=signposts,to=none")
+    assert f"PASS {hidden}" in fileless.stdout and "Observatory:" not in fileless.stdout, fileless.stdout
+    assert capture.read_bytes() == previous
+    assert not (capture.parent / ".observe.lock").exists() and not (app / "none").exists()
     hidden.write_text("(test malformed")
     failed = invoke(command, app, *args, code=1)
     assert f"FAIL {hidden}" in failed.stdout and "Observatory:" not in failed.stdout, failed.stdout

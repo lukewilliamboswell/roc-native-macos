@@ -236,7 +236,7 @@ standard error and opens normally.
 | Variable | Effect
 
 | `ROC_APPEARANCE=dark` (or `light`) | draws the app in that appearance whatever the system's, to check both looks
-| `ROC_HOST_OBSERVE` | writes a SQLite session capture using the xref:tool.adoc#recording-options[recording settings]
+| `ROC_HOST_OBSERVE` | selects SQLite capture and Instruments intervals with the xref:tool.adoc#recording-options[recording settings]
 | `ROC_TRACE=1` | logs effect requests, cancellations, minted and released file handles, worker jobs (queued, placed, answered, stopped, timed out, dropped) and worker threads (started, unwound, ended), the teardown (`DROP`), and each turn's engine and host time
 | `ROC_BENCH=1` | times each operation (a mount, an event, a pointer move, a timer, a spec's scroll) in four phases: engine, applying the commands, layout and a forced display, and shows them live in a panel over the window; `stats` prints them with the view count and RSS
 | `ROC_POISON=1` | fills every new allocation with `Z`, to expose reads of uninitialised memory
@@ -267,6 +267,7 @@ as one argument if a destination contains spaces.
 * `run` uses the bundled app's default directory in Application Support.
 * `test` writes `.macos/specs/<name>/observatory.db` for each runnable spec
   and prints the capture path beneath its result when a file was created.
+  With `signposts,to=none`, it leaves any earlier capture in place and prints no path.
   The name is the filename without `.scm`. It accepts `--metrics` alongside
   `--observe` and exits with an error if the recording cannot complete.
   Use `--check` and `--update` in separate invocations. With no `--observe`,
@@ -289,6 +290,8 @@ distribution ignores both forms and the variable.
 | `full` | Also records counts and bytes by opcode for each turn and xref:captures.adoc#sampled-allocations[sampled Roc allocations].
 | `sample=N` | At `full` detail, sample about one in N small blocks. The range is 1 through 1,000,000 and the default is 64. Blocks of 64 KiB or more always qualify.
 | `buffer=N` | Cap the pool for detail records in MiB. The range is 1 through 4,096. The default is 256 at `full` and 16 otherwise. Only `full` uses the pool today.
+| `signposts` | Emits `turn`, `sync`, `job` and `frame` intervals to Instruments as well as recording the capture. See xref:observatory.adoc#profile-with-instruments[Profile with Instruments].
+| `to=none` | Emits only signposts. Requires `signposts` and must come last. Omit `lossless` and `max=N` in this mode. Use `to=./none` to name a file `none`.
 | `lossless` | Waits for room in the buffer. By default the app drops and counts records when the buffer is full.
 | `max=N` | Stops after the first batch that exceeds N MiB or if the final allocation index would exceed it. The range is 1 through 1,048,576 and the default is 2,048.
 | `to=PATH` | Uses a new file or an existing directory. This setting consumes the rest of the value, including commas, and must come last.

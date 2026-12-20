@@ -167,10 +167,16 @@ run_locked! : SpecRun.Run, Path.Path, Str, Spec.Parsed, Observing.Observing, Str
 run_locked! = |run, path, source, parsed, observing, directory| {
 	relative = SpecRun.spec_output(path)?
 	SpecRun.prepare!(run.dir, relative) ? |problem| SpecOutput({ spec: run.spec, problem })
-	{ capture, result } = if observing == Unrecorded {
-		{ capture: "", result: SpecRun.run_parsed!(run, path, source, parsed, relative)? }
-	} else {
-		record!(run, path, source, parsed, observing, directory, relative)?
+	{ capture, result } = match observing {
+		Unrecorded => { capture: "", result: SpecRun.run_parsed!(run, path, source, parsed, relative)? }
+		Recorded({ to: NoFile, .. }) => {
+			setting = match Observing.host_variable(observing) {
+				Set(value) => value
+				Cleared => ""
+			}
+			{ capture: "", result: SpecRun.run_parsed!({ ..run, env: [("ROC_HOST_OBSERVE", setting)] }, path, source, parsed, relative)? }
+		}
+		Recorded(_) => record!(run, path, source, parsed, observing, directory, relative)?
 	}
 	Ok({ capture, result: SpecRun.finish!(run, result, relative)? })
 }

@@ -67,6 +67,8 @@ observation_roundtrip = Fuzz.target_with({
 		Fuzz.example({ name: "flag-prefix", revision: "1", make: || { choice: 4, path: "--observe" } }),
 		Fuzz.example({ name: "leading-combining-mark", revision: "1", make: || { choice: 0, path: "\u(0301)x, --full" } }),
 		Fuzz.example({ name: "per-spec", revision: "1", make: || { choice: 2, path: "" } }),
+		Fuzz.example({ name: "intervals-only", revision: "1", make: || { choice: 11, path: "ignored" } }),
+		Fuzz.example({ name: "intervals-and-file", revision: "1", make: || { choice: 7, path: "none" } }),
 	],
 })
 
@@ -76,13 +78,16 @@ command = |index| ["dev", "run", "test"].get(index.to_u64() % 3) ?? "dev"
 roundtrip : { choice : U8, path : Str } -> Bool
 roundtrip = |{ choice, path }| {
 	detail = [Summary, Standard, Full].get((choice.to_u64() // 3) % 3) ?? Standard
-	pressure = if (choice % 2 == 0) Wait else Drop
+	no_file = choice % 11 == 0 and choice != 0
+	signposts = if (no_file or choice % 4 == 3) Signposts else NoSignposts
+	pressure = if (choice % 2 == 0 and !no_file) Wait else Drop
+	max_mib = if (no_file) 2048 else (choice.to_u32() * 4096) + 1
 	name = command(choice)
-	to = if (path.is_empty() or name == "test") DefaultPath else At(path)
+	to = if (no_file) NoFile else if (path.is_empty() or name == "test") DefaultPath else if (path == "none") At("./none") else At(path)
 	sample_rate = if (choice % 5 == 0) 64 else (choice.to_u32() * 3921) + 1
 	detail_buffer = if (choice % 7 == 0) DefaultForDetail else MiB((choice.to_u32() + 1) * 16)
 	settings : Observing.Settings
-	settings = { detail, pressure, max_mib: (choice.to_u32() * 4096) + 1, sample_rate, detail_buffer, to }
+	settings = { detail, pressure, max_mib, sample_rate, detail_buffer, signposts, to }
 	recording = Recorded(settings)
 	other_args = match name {
 		"dev" => ["--platform", "platform/main.roc"]
@@ -115,6 +120,11 @@ expect {
 		("to=", EmptyPath),
 		("loseless", UnknownSetting("loseless")),
 		("summary,full", ConflictingSetting("full")),
+		("to=none", NothingToRecord),
+		("full,to=none", NothingToRecord),
+		("signposts,max=2048,to=none", NothingToKeep),
+		("signposts,lossless,to=none", NothingToKeep),
+		("signposts,summary,signposts", ConflictingSetting("signposts")),
 		("standard,standard", ConflictingSetting("standard")),
 		("lossless,lossless", ConflictingSetting("lossless")),
 		("max=1,max=2", ConflictingSetting("max")),
