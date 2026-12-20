@@ -19,9 +19,10 @@
     (expect-dump (window :width 640 :height 595
                    (vstack :views 1
                      (vstack :views 6
-                       (hstack :views 6
+                       (hstack :views 7
                          (image music.note)
                          (text "Player" :text-style title2 :weight semibold)
+                         (spinner "Playback position" 1000/1000)
                          (spacer)
                          (button "Play Sample")
                          (button "Escape Assets")

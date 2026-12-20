@@ -268,14 +268,12 @@ timer_page = || {
 					},
 				),
 			),
-			Ui.progress(
+			Ui.progress_bar(
 				timer.map(
-					|clock|
-						if clock.phase() == Idle {
-							0
-						} else {
-							((clock.target_ms() - clock.remaining_ms()) * 100 // clock.target_ms()).to_i64_wrap()
-						},
+					|clock| {
+						completed = if (clock.phase() == Idle) 0 else (clock.target_ms() - clock.remaining_ms()) * 100 // clock.target_ms()
+						Determinate({ completed, total: 100 })
+					},
 				),
 				{ label: "Elapsed timer progress" },
 			),

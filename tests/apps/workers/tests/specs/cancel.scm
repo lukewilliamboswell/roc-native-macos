@@ -37,9 +37,10 @@
                              (button "Reset")
                              (spacer)
                              (segmented :items ("Fast" "Fine" "Extreme") :selected "Extreme"))
-                           (hstack :views 3
-                             (progress :value 0 :max 8)
+                           (hstack :views 4
+                             (progress "Render progress" 0/8)
                              (text "Cancelled." :text-style callout)
-                             (spacer))
+                             (spacer)
+                             (spinner "Worker activity" idle))
                            (box :fill adaptive:142326:142326
                              (text "                                                                        \n                                                                        \n                                                                        \n                                                                        \n                                                                        \n                                                                        \n                                                                        \n                                                                        \n                                                                        \n                                                                        \n                                                                        \n                                                                        \n                                                                        \n                                                                        \n                                                                        \n                                                                        \n                                                                        \n                                                                        \n                                                                        \n                                                                        \n                                                                        \n                                                                        \n                                                                        \n                                                                        " :color adaptive:aff2dc:aff2dc :design monospaced :font-size 10))))))))))

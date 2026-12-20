@@ -25,9 +25,10 @@
                                (button "Cancel" :enabled #f)))
                            (checkbox "Time out after 2 s" :checked #f)))
                        (text "Response" :text-style headline)
-                       (hstack :views 2
+                       (hstack :views 3
                          (box :fill green
                            (text "200" :color adaptive:ffffff:ffffff :text-style caption1 :weight bold))
+                         (spinner "Request" idle)
                          (text "#1: 13 bytes from https://example.com/" :color secondary-label))
                        (box :border line:1:separator :fill text-background
                          (text "Hello, world." :design monospaced :text-style callout))))))))

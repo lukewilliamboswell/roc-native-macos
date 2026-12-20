@@ -498,7 +498,7 @@ controls = ||
 								Ui.text("${cells.level.signal()}", { design: MonospacedDigits, align: Trailing, width: Fixed(32) }),
 							],
 						),
-						Ui.progress(cells.level.signal(), { label: "Level progress" }),
+						Ui.progress_bar(cells.level.signal().map(|n| Determinate({ completed: n.to_u64_wrap(), total: 100 })), { label: "Level progress" }),
 					],
 				),
 			),
@@ -518,7 +518,7 @@ controls = ||
 					{ spacing: 12, width: Fill },
 					[
 						Ui.checkbox("Working", { checked: cells.busy.signal(), on_change: Engine.handle(|on| [cells.busy.set(on)]) }),
-						Ui.busy(cells.busy.signal(), { label: "Working activity" }),
+						Ui.progress_spinner(cells.busy.signal().map(|on| if (on) Indeterminate else Idle), { label: "Working activity", size: Small }),
 					],
 				),
 			),
@@ -803,8 +803,9 @@ locators = || {
 			Ui.hstack(
 				{},
 				[
-					Ui.progress(cells.level.signal(), { label: "Locator progress" }),
-					Ui.progress(Engine.const(9223372036854775806), { label: "Large integer progress", max: 9223372036854775807 }),
+					Ui.progress_bar(cells.level.signal().map(|n| Determinate({ completed: n.to_u64_wrap(), total: 100 })), { label: "Locator progress" }),
+					Ui.progress_bar(Engine.const(Determinate({ completed: 18446744073709551614, total: 18446744073709551615 })), { label: "Large integer progress" }),
+					Ui.progress_spinner(Engine.const(Determinate({ completed: 3, total: 8 })), { label: "Loaded items", size: Small }),
 				],
 			),
 			Ui.hstack(

@@ -27,6 +27,7 @@ store = Engine.store(
 		track: Engine.cell(0.U64),
 		name: Engine.cell(""),
 		status: Engine.cell(idle),
+		equalizer: Engine.cell(idle.eq),
 		event: Engine.cell("Choose or drop an audio file."),
 		measuring: Engine.cell(Bool.False),
 		level: Engine.cell(Nothing),
@@ -55,6 +56,16 @@ view = || {
 				[
 					Ui.image("music.note", { style: Title1, color: Accent }),
 					Ui.text("Player", { style: Title2, weight: Semibold }),
+					Ui.progress_spinner(
+						status.map(
+							|s| match s.state {
+								Idle => Idle
+								Loading => Indeterminate
+								_ => Determinate({ completed: s.position_ms, total: s.duration_ms })
+							},
+						),
+						{ label: "Playback position", size: Small },
+					),
 					Ui.spacer(),
 					Ui.button("Play Sample", { on_press: Engine.handle_by(cells.track.signal(), |track, _| sample(track + 1, "sample.wav")), icon: Symbol("music.note.list") }),
 					Ui.button("Escape Assets", { on_press: Engine.handle_by(cells.track.signal(), |track, _| sample(track + 1, "../tests/fixtures/clicks.wav")), size: Small }),
@@ -97,11 +108,11 @@ view = || {
 							[
 								Ui.text("Equalizer", { style: Headline }),
 								Ui.spacer(),
-								Ui.checkbox("Bypass", { checked: status.map(|s| s.eq.bypass), on_change: Engine.handle(|on| send([Bypass(on)])) }),
+								Ui.checkbox("Bypass", { checked: cells.equalizer.signal().map(|eq| eq.bypass), on_change: Engine.handle(|on| send([Bypass(on)])) }),
 								Ui.button("Flat", { on_press: Engine.handle(|_| send([Flat])) }),
 							],
 						),
-						Ui.vstack({ spacing: 2, align: Fill }, band_sliders(status)),
+						Ui.vstack({ spacing: 2, align: Fill }, band_sliders(cells.equalizer.signal())),
 					],
 				),
 			),
@@ -130,9 +141,12 @@ view = || {
 			Engine.watch(
 				Engine.const({}),
 				|_| [Audio.status({ every_ms: 200 })],
-				Engine.react(
-					|_, result| match result {
-						Ok(s) => [cells.status.set(s)]
+				# Playback advances without making every gain slider recompute.
+				Engine.react_by(
+					cells.equalizer.signal(),
+					|equalizer, _, result| match result {
+						Ok(s) if s.eq == equalizer => [cells.status.set(s)]
+						Ok(s) => [cells.status.set(s), cells.equalizer.set(s.eq)]
 						Err(_) => []
 					},
 				),
@@ -196,16 +210,16 @@ meter_glow =
 
 ## One row per EQ band and one for the preamp: a label, a slider in whole
 ## dB and the gain the host applies.
-band_sliders : Signal(Engine.StoreRoot(_), Audio.Status) -> List(Elem(Engine.StoreRoot(_)))
-band_sliders = |status| {
+band_sliders : Signal(Engine.StoreRoot(_), Audio.Eq) -> List(Elem(Engine.StoreRoot(_)))
+band_sliders = |equalizer| {
 	bands = Audio.band_centres_hz.map_with_index(
 		|hz, index| {
 			band = index.to_u8_wrap()
-			gain = status.map(|s| s.eq.gains_db.get(index) ?? 0)
+			gain = equalizer.map(|eq| eq.gains_db.get(index) ?? 0)
 			row(hz_label(hz.to_f64()), gain, { min: -12, max: 12 }, |db| Gain({ band, db }))
 		},
 	)
-	bands.append(row("Preamp", status.map(|s| s.eq.preamp_db), { min: -24, max: 12 }, |db| Preamp(db)))
+	bands.append(row("Preamp", equalizer.map(|eq| eq.preamp_db), { min: -24, max: 12 }, |db| Preamp(db)))
 }
 
 row : Str, Signal(Engine.StoreRoot(_), F32), { min : I64, max : I64 }, (F32 -> Audio.Command) -> Elem(Engine.StoreRoot(_))

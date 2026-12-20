@@ -48,7 +48,7 @@ enum HostSplitTests {
         return probe
     }
 
-    private static func waitUntil(_ completed: () -> Bool) {
+    static func waitUntil(_ completed: () -> Bool) {
         let deadline = Date(timeIntervalSinceNow: 3)
         while !completed(), Date() < deadline {
             RunLoop.current.run(until: min(deadline, Date(timeIntervalSinceNow: 0.01)))

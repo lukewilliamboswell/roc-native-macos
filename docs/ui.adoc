@@ -111,8 +111,8 @@ Follow a builder's name to its exact Roc type in the API reference.
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.tabs[`tabs`] | `Signal(ctx, Str), TabsProps(ctx) -> Elem(ctx)` | a centred segmented control above an `Engine.switch` of pages
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.image[`image`], https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.image_s[`image_s`] | `Str, ImageProps -> Elem(ctx)` | `NSImageView` of an SF Symbol (`"star.fill"`)
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.asset_image[`asset_image`], https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.asset_image_s[`asset_image_s`] | `Signal(ctx, Str), AssetImageProps -> Elem(ctx)` | an image from the app's `assets/` (`"logo.png"`), drawn to its frame; see xref:files.adoc#assets[Ship assets and an icon with an app]
-| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.progress[`progress`] | `Signal(ctx, I64), ProgressProps(ctx) -> Elem(ctx)` | determinate `NSProgressIndicator` bar
-| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.busy[`busy`] | `Signal(ctx, Bool), BusyProps(ctx) -> Elem(ctx)` | indeterminate bar, animating while true
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.progress_bar[`progress_bar`] | `Signal(ctx, Progress), ProgressBarProps(ctx) -> Elem(ctx)` | native bar with a filled fraction or an animated stripe
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.progress_spinner[`progress_spinner`] | `Signal(ctx, Progress), ProgressSpinnerProps(ctx) -> Elem(ctx)` | native spinner or filling ring
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.shortcut[`shortcut`] | `List(Engine.Chord), ShortcutProps(ctx) -> Elem(ctx)` | none: a document key handler
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.command[`command`] | `Str -> Engine.Chord` | the chord of Command and a key
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.plain_key[`plain_key`] | `Str -> Engine.Chord` | a key with no modifiers, such as `"Escape"`
@@ -136,7 +136,7 @@ Labels may repeat. A repeated key selects the first match. Use a distinct
 key for every option that needs to stay selected independently.
 
 The required `label` signal gives `text_field`, `text_area`, `slider`,
-`dropdown`, `segmented`, `radio_group`, `tabs`, `progress`, `busy`, `list` and
+`dropdown`, `segmented`, `radio_group`, `tabs`, `progress_bar`, `progress_spinner`, `list` and
 `table_list` their VoiceOver name. The label takes no space in the layout.
 Give a text field a placeholder to hint at input and supply its name in
 `label`. A label that Roc’s `Str.trim` reduces to an empty string leaves
@@ -344,8 +344,9 @@ the table gives a different default. Sizes are in points.
 | `TabsProps(ctx)` | `label : Signal(ctx, Str)` (required), `choices : List(Choice), on_change : Handler(ctx)` and `page : Str -> Elem(ctx)` (required), `spacing : U32 ?? 16, size, focus_name : FocusName(ctx) ?? Unnamed`
 | `ImageProps` | `description : Description ?? Decorative, color : Color ?? Label, style : TextStyle ?? Body` (the symbol is sized as that text), `scale : SymbolScale ?? Medium`, frame
 | `AssetImageProps` | `description : Description` (required), `scaling : ImageScaling ?? Fit`, frame (its natural size is the image's; bind one side and the other keeps the aspect ratio)
-| `ProgressProps(ctx)` | `label : Signal(ctx, Str)` (required), `max : I64 ?? 100, size, width : Length ?? FillAtLeast(160)`
-| `BusyProps(ctx)` | `label : Signal(ctx, Str)` (required), `size, width : Length ?? FillAtLeast(160)`
+| `Progress` | `[Idle, Indeterminate, Determinate({ completed : U64, total : U64 })]`
+| `ProgressBarProps(ctx)` | `label : Signal(ctx, Str)` (required), `size : ControlSize ?? Regular, width : Length ?? FillAtLeast(160)`
+| `ProgressSpinnerProps(ctx)` | `label : Signal(ctx, Str)` (required), `size : ControlSize ?? Regular`
 | `ShortcutProps(ctx)` | `on_key : HandlerOf(ctx, Engine.Key)` (required)
 | `FileButtonProps(ctx)` | `on_files : Engine.FilesHandler(ctx)` (required), `bezel, icon, title_display, size, width, squeeze, focus_name : FocusName(ctx) ?? Unnamed`
 | `DropZoneProps(ctx)` | `on_drop : Engine.FilesHandler(ctx)` (required), `padding : Insets ?? All(16), radius : U32 ?? 10, width : Length ?? Fill, height`
@@ -921,6 +922,32 @@ window can be made no smaller than its content needs or its screen has
 room for. A layout that suits small screens gives what is tall a scroll
 area of its own, so that part scrolls, not the window, as the starter's
 panels do.
+
+[#progress-indicators]
+== Progress indicators
+
+`Ui.progress_bar` and `Ui.progress_spinner` both follow a signal of
+`Ui.Progress`. Keep the same control mounted as the task changes state.
+
+[cols="1,1,1",options="header"]
+|===
+| State | Bar | Spinner
+| `Idle` | Empty | Invisible, with its space reserved
+| `Indeterminate` | Animated stripe | Spinning
+| `Determinate({ completed, total })` | Filled fraction | Filling ring
+|===
+
+With Reduce Motion on, an indeterminate bar or spinner stays visible
+without animating.
+
+Both counts are `U64`. A zero total gives `0/1`. Otherwise the displayed
+count stops at `total`. Use `Indeterminate` when the total is unknown.
+
+The required `label` names the task for VoiceOver and specs. While
+running, the indicator exposes the busy role for unknown progress and
+the progress role with a fraction for counted work. The indicators
+display information and have no keyboard action.
+See xref:background.adoc#show-progress[Show that work is under way].
 
 [#the-dock-tile]
 == The Dock tile

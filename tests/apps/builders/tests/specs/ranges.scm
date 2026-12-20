@@ -2,7 +2,7 @@
 ; end stops there, and one with a wide range takes a value far up it.
 (test "ranges"
   (steps
-    (expect-dump (window :width 609 :height 539
+    (expect-dump (window :width 609 :height 537
                    (vstack :views 1
                      (vstack :views 4
                        (hstack :views 2
@@ -33,7 +33,7 @@
                                    (image speaker.wave.2.fill)
                                    (slider :value 40.0)
                                    (text "40" :design monospaced-digits))
-                                 (progress :value 40 :max 100))))
+                                 (progress "Level progress" 40/100))))
                            (vstack :views 2
                              (text "RANGES" :color secondary-label :text-style subheadline :weight semibold)
                              (box :border line:1:separator :fill text-background
@@ -51,13 +51,13 @@
                              (box :border line:1:separator :fill text-background
                                (hstack :views 2
                                  (checkbox "Working" :checked #f)
-                                 (progress idle))))))
+                                 (spinner "Working activity" idle))))))
                        (shortcut)
                        (shortcut)))))
     (slide (slider 2) -13)
     (slide (slider 3) 750)
     (expect-text (text "-12") "-12")
-    (expect-dump (window :width 609 :height 539
+    (expect-dump (window :width 609 :height 537
                    (vstack :views 1
                      (vstack :views 4
                        (hstack :views 2
@@ -88,7 +88,7 @@
                                    (image speaker.wave.2.fill)
                                    (slider :value 40.0)
                                    (text "40" :design monospaced-digits))
-                                 (progress :value 40 :max 100))))
+                                 (progress "Level progress" 40/100))))
                            (vstack :views 2
                              (text "RANGES" :color secondary-label :text-style subheadline :weight semibold)
                              (box :border line:1:separator :fill text-background
@@ -106,6 +106,6 @@
                              (box :border line:1:separator :fill text-background
                                (hstack :views 2
                                  (checkbox "Working" :checked #f)
-                                 (progress idle))))))
+                                 (spinner "Working activity" idle))))))
                        (shortcut)
                        (shortcut)))))))

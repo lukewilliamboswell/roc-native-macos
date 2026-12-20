@@ -1,6 +1,7 @@
 ; The first screen offers a picker as well as a drop target.
 (test "empty"
   (steps
+    (expect-text (spinner "Computing digests") "idle")
     (expect-visible (text "Checksum"))
     (expect-visible (text "Choose a file to see its SHA-256 digest."))
     (expect-visible (text "0 of 0 match"))
@@ -37,8 +38,9 @@
                        (box :border line:1:separator :fill text-background
                          (scroll :views 1 :height 295 :axis vertical :content-width 604 :content-height 44 :visible (0 0 604 295)
                            (text "Choose a file to see its SHA-256 digest." :color secondary-label)))
-                       (hstack :views 4
+                       (hstack :views 5
                          (text "0 of 0 match" :design monospaced-digits :weight semibold)
+                         (spinner "Computing digests" idle)
                          (spacer)
                          (button "Clear")
                          (button "Save Report…" :enabled #f))

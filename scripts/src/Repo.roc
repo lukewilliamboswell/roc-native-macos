@@ -552,7 +552,6 @@ Repo := [].{
 		{ name: "Audio.band_edges_hz", fixture: "audio", reason: "The signal analysis fixture labels the loudest band with its frequency bounds." },
 		{ name: "Ui.accessible_label", fixture: "builders", reason: "The account fixture checks which Unicode labels leave a field unnamed." },
 		{ name: "Ui.asset_image_s", fixture: "assets", reason: "The asset fixture varies image layout while changing formats." },
-		{ name: "Ui.busy", fixture: "workers", reason: "A busy indicator beside the heartbeat makes stalls visible during worker jobs." },
 		{ name: "Ui.caret_at", fixture: "builders", reason: "The phone field counts digits before the caret while grouping them." },
 		{ name: "Ui.caret_field", fixture: "builders", reason: "The phone field updates its displayed text and selection together." },
 		{ name: "Ui.control", fixture: "builders", reason: "The keyboard fixture checks that a field keeps its Control bindings while a focused button leaves them available." },

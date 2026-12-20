@@ -37,7 +37,7 @@ extension WindowHost {
             let tile = host.dockTile
             var form = "  (dock-tile"
             if let badge = tile.badge { form += " :badge \(Host.quote(badge))" }
-            if tile.progress != .idle { form += " :progress \(Host.quote(tile.progress.word))" }
+            if tile.progress != .idle { form += " :progress \(Host.quote(tile.progress.dockWord))" }
             out.append(form + ")")
         }
         // The absolute path shown by a view can affect its natural size.
@@ -227,10 +227,9 @@ extension WindowHost {
         case let picture as Picture:
             let (wide, high) = picture.pixels
             return ("\(name) \(Host.atom(picture.name)) :pixels \(wide)x\(high) :width \(Int(picture.frame.width)) :height \(Int(picture.frame.height))\(looks(n, ["scaling": "fit", "label": ""]))", [])
-        case let bar as NSProgressIndicator:
-            if bar.isIndeterminate { return ("\(name) \(n.attrs["value"] == "1" ? "busy" : "idle")", []) }
-            let progress = Host.progressValues(bar, n)
-            return ("\(name) :value \(progress.value) :max \(progress.max)", [])
+        case is NSProgressIndicator:
+            let label = Host.quote(n.attrs["label"] ?? "")
+            return ("\(name) \(label) \(Host.progressText(n))", [])
         case let surface as DrawingSurface:
             // A drawing surface, and its last frame's scene (Drawing.swift).
             surface.produceIfDue()
@@ -258,16 +257,10 @@ extension WindowHost {
 }
 
 extension Host {
-    /// Preserve a progress bar's exact source integers when they round to the
-    /// native values. Other values are truncated within the host integer range.
-    static func progressValues(_ bar: NSProgressIndicator, _ node: Node) -> (value: Int, max: Int) {
-        func integer(_ native: Double, _ attribute: String?) -> Int {
-            if let attribute, let exact = Int(attribute), Double(exact) == native { return exact }
-            if native >= Double(Int.max) { return Int.max }
-            if native <= Double(Int.min) { return Int.min }
-            return native.isNaN ? 0 : Int(native)
-        }
-        return (integer(bar.doubleValue, node.attrs["value"]), integer(bar.maxValue, node.attrs["max"]))
+    /// Use the validated source counts. AppKit rounds them above 2^53.
+    static func progressText(_ node: Node) -> String {
+        let word = node.attrs["progress"] ?? "idle"
+        return word == "indeterminate" ? "busy" : word
     }
 
     /// A string, quoted with the escapes a spec reads.

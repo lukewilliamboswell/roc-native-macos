@@ -230,6 +230,17 @@ view = |base| {
 					Ui.image("shippingbox.fill", { style: Title1, color: Accent }),
 					Ui.text("Releases", { style: Title1, weight: Semibold }),
 					Ui.spacer(),
+					Ui.progress_spinner(
+						cells.job.signal().map2(
+							cells.progress.signal(),
+							|job, progress| match job {
+								Idle => Idle
+								Fetch(_) => progress
+								_ => Indeterminate
+							},
+						),
+						{ label: "Loading releases", size: Small },
+					),
 					Ui.text("GitHub", { style: Headline, color: SecondaryLabel }),
 				],
 			),

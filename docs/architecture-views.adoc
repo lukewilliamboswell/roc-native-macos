@@ -51,7 +51,7 @@ and native wrappers.
 | `ui-segmented` | Shared by `segmented, tabs`. The tab builder adds an `Engine.switch` of pages
 | `ui-asset-image` | The `Picture` subclass of `NSView` in `host/elements/Assets.swift` draws an `NSImage` read from app assets
 | `ui-date-picker, ui-time-picker` | `NSDatePicker` edits a date or a time of day
-| `ui-progress` | Shared by `progress, busy` for determinate and indeterminate bars
+| `ui-progress`, `ui-spinner` | `NSProgressIndicator` with the bar or spinning style
 | `ui-shortcut` | A hidden `Engine.on_document_key` handler
 | `ui-drop-zone` | `Surface` draws a dashed outline and registers for dragged file URLs
 | `ui-hover` | Occupies its child's view and uses one window-level `NSTrackingArea` in `Hover.swift`
@@ -67,6 +67,13 @@ HTML inputs. A switch or checkbox takes `true` and `false` for
 `checked`. A checkbox also accepts `mixed` and shows a dash. The switch
 and checkbox restore the displayed engine state before sending a Boolean
 `change`. A mixed checkbox requests `true` when toggled.
+
+The bar and spinner receive one paint-only `progress` attribute. It holds
+`idle`, `indeterminate` or `C/T` with unsigned decimal counts. The host
+rejects a zero total or a count above the total. It stops any animation
+before setting the new range and value. Only AppKit needs a floating-point
+fraction. Specs read the validated counts, so they keep every digit even
+above 9,007,199,254,740,992. The idle spinner stays in the layout with zero opacity.
 
 A `ui-dock-tile` has a `badge` of `none` or `text:` followed by a nonempty
 UTF-8 label without NUL bytes. Its `progress` is `idle`, `indeterminate`

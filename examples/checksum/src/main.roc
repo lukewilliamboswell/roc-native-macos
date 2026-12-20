@@ -131,6 +131,10 @@ view = || {
 				{ align: Center, spacing: 10 },
 				[
 					Ui.text(summary, { weight: Semibold, design: MonospacedDigits }),
+					Ui.progress_spinner(
+						rows.map(|all| if (all.any(|row| row.outcome == Pending)) Indeterminate else Idle),
+						{ label: "Computing digests", size: Small },
+					),
 					Ui.spacer(),
 					Ui.button("Clear", { on_press: Engine.handle(|_| clear()) }),
 					Ui.submit_button("Save Report…", { enabled: ready, icon: Symbol("square.and.arrow.up") }),

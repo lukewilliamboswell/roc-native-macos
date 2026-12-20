@@ -9,6 +9,30 @@ import star.Star
 
 target = Star.suite([
 	Fuzz.target_with({
+		name: "progress-words",
+		generator: { completed: Fuzz.u64, total: Fuzz.u64 }.Fuzz,
+		test: |counts| {
+			expected = if (counts.total == 0) { completed: 0, total: 1 } else { completed: counts.completed.min(counts.total), total: counts.total }
+			word = UiWords.progress_word(Determinate(counts))
+			if UiWords.parse_progress_word(word) != Ok(Determinate(expected)) or word != "${expected.completed.to_str()}/${expected.total.to_str()}" {
+				crash "A progress count or range changed in transit."
+			}
+			for invalid in ["${word}/1", "+${word}", "${counts.completed.to_str()}/0", "0${word}"] {
+				if UiWords.parse_progress_word(invalid) != Err(InvalidProgressWord(invalid)) {
+					crash "An invalid progress word reached the native indicator."
+				}
+			}
+			Fuzz.keep
+		},
+		show: Str.inspect,
+		examples: [
+			Fuzz.example({ name: "empty", revision: "1", make: || { completed: 0, total: 0 } }),
+			Fuzz.example({ name: "zero-total", revision: "1", make: || { completed: 1, total: 0 } }),
+			Fuzz.example({ name: "overfull", revision: "1", make: || { completed: 18446744073709551615, total: 1 } }),
+			Fuzz.example({ name: "full-width", revision: "1", make: || { completed: 18446744073709551614, total: 18446744073709551615 } }),
+		],
+	}),
+	Fuzz.target_with({
 		name: "text-states",
 		generator: { a: Fuzz.u64, b: Fuzz.u64, text: Fuzz.str }.Fuzz,
 		test: |sample| {

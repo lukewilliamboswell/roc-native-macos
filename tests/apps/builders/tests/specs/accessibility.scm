@@ -5,7 +5,9 @@
     (expect-accessible (dropdown "Fruit") :role pop-up-button :label "Fruit")
     (expect-accessible (slider "Level") :role slider :label "Level")
     (expect-accessible (progress "Level progress") :role progress-indicator :label "Level progress")
-    (expect-accessible (progress "Working activity") :role busy-indicator :label "Working activity")
+    (toggle (checkbox "Working"))
+    (expect-accessible (spinner "Working activity") :role busy-indicator :label "Working activity")
+    (toggle (checkbox "Working"))
     (expect-accessibility (window "Roc" :enabled #f :focused #t
                             (scroll-area :enabled #f
                               (static-text :value "Gallery")
@@ -40,8 +42,7 @@
                                 (value-indicator :value 200 :enabled #f))
                               (static-text :value "200")
                               (static-text :value "ACTIVITY")
-                              (check-box "Working" :value 0)
-                              (busy-indicator "Working activity" :value 0 :enabled #f))))
+                              (check-box "Working" :value 0))))
     (choose "Text")
     (expect-accessible (text-area "Notes") :role text-area :label "Notes" :value "")
     (expect-accessibility (window "Roc" :enabled #f :focused #t
@@ -192,6 +193,7 @@
                                 (value-indicator :value 40 :enabled #f))
                               (progress-indicator "Locator progress" :value 0.4 :enabled #f)
                               (progress-indicator "Large integer progress" :value 1 :enabled #f)
+                              (progress-indicator "Loaded items" :value 0.375 :enabled #f)
                               (button "Open first")
                               (button "Open\ńSecond\t́")
                               (static-text :value "Drop first")

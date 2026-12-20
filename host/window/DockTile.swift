@@ -4,41 +4,10 @@ import AppKit
 
 @MainActor
 final class DockTile {
-    enum Progress: Equatable {
-        case idle, indeterminate
-        case determinate(completed: UInt64, total: UInt64)
-
-        var word: String {
-            switch self {
-            case .idle: return "idle"
-            case .indeterminate: return "indeterminate"
-            case let .determinate(completed, total): return "determinate \(completed) \(total)"
-            }
-        }
-
-        init?(word: String) {
-            switch word {
-            case "idle": self = .idle
-            case "indeterminate": self = .indeterminate
-            default:
-                let parts = word.utf8.split(separator: 32, omittingEmptySubsequences: false)
-                guard parts.count == 3, parts[0].elementsEqual("determinate".utf8),
-                      let completed = Self.count(parts[1]), let total = Self.count(parts[2]),
-                      total > 0, completed <= total else { return nil }
-                self = .determinate(completed: completed, total: total)
-            }
-        }
-
-        private static func count(_ bytes: String.UTF8View.SubSequence) -> UInt64? {
-            guard !bytes.isEmpty, bytes.allSatisfy({ (48...57).contains($0) }) else { return nil }
-            return UInt64(String(decoding: bytes, as: UTF8.self))
-        }
-    }
-
     private let screen: Settings.Screen
     private(set) var node: Node?
     private(set) var badge: String?
-    private(set) var progress: Progress = .idle
+    private(set) var progress: TaskProgress = .idle
     private(set) var timer: Timer?
     private var view: DockTileView?
 
@@ -74,7 +43,7 @@ final class DockTile {
             }
         case "progress":
             let word = value ?? "idle"
-            guard let decoded = Progress(word: word) else {
+            guard let decoded = TaskProgress(dockWord: word) else {
                 fatal("ui-dock-tile: invalid progress \(Host.quote(word))")
             }
             progress = decoded
@@ -153,7 +122,7 @@ final class DockTileView: NSView {
 
     required init?(coder: NSCoder) { fatalError("DockTileView is built in code") }
 
-    func update(_ progress: DockTile.Progress) {
+    func update(_ progress: TaskProgress) {
         switch progress {
         case .idle:
             animate(false)

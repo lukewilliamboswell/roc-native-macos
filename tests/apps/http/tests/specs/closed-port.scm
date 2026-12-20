@@ -24,9 +24,10 @@
                                (button "Cancel" :enabled #f)))
                            (checkbox "Time out after 2 s" :checked #f)))
                        (text "Response" :text-style headline)
-                       (hstack :views 2
+                       (hstack :views 3
                          (box :fill orange
                            (text "NETWORK" :color adaptive:ffffff:ffffff :text-style caption1 :weight bold))
+                         (spinner "Request" idle)
                          (text "#1: Could not connect to the server." :color secondary-label))
                        (box :border line:1:separator :fill text-background
                          (text "The start of the body appears here." :color tertiary-label :design monospaced :text-style callout))))))))

@@ -4,6 +4,7 @@
   (setup
     (audio-clock manual))
   (steps
+    (expect-text (spinner "Playback position") "idle")
     (files "tests/fixtures/clicks.wav")
     (await-work)
     (click (button "Play"))
@@ -13,21 +14,21 @@
     (render 200)
     (expect-audio-status :state "Paused" :position 300 :duration 1000 :track 1 :ended 0 :analysis false)
     (slide (slider 1) 800)
+    (expect-text (spinner "Playback position") "800/1000")
     (expect-audio-status :state "Paused" :position 800 :duration 1000 :track 1 :ended 0 :analysis false)
     (mark-metrics)
     (click (button "Resume"))
     (render 100)
     (expect-audio-status :state "Playing" :position 900 :duration 1000 :track 1 :ended 0 :analysis false)
-    ; TODO(slow-lambda-sets): 212 with specialization enabled. Re-record when speed drops --specialize=no (cli/BuildProfile.roc).
-    ; The conditional backlight adds six allocations with measurement off.
-
-    (expect-allocations-at-most 669)
+    ; Playback updates the position and spinner without recomputing EQ controls.
+    (expect-allocations-at-most 635)
     (expect-dump (window :width 640 :height 595
                    (vstack :views 1
                      (vstack :views 6
-                       (hstack :views 6
+                       (hstack :views 7
                          (image music.note)
                          (text "Player" :text-style title2 :weight semibold)
+                         (spinner "Playback position" 900/1000)
                          (spacer)
                          (button "Play Sample")
                          (button "Escape Assets")

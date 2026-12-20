@@ -69,7 +69,7 @@ struct SyncChanges {
              "ui-drop-zone", "ui-dropdown", "ui-file-button", "ui-form", "ui-form-grid", "ui-form-row", "ui-grid", "ui-hover",
              "ui-group-box", "ui-hstack", "ui-image", "ui-level", "ui-link", "ui-list", "ui-overlay", "ui-popover", "ui-popover-anchor",
              "ui-progress", "ui-radio-group", "ui-row",
-             "ui-scroll", "ui-segmented", "ui-sheet", "ui-shortcut", "ui-slider", "ui-spacer", "ui-split", "ui-status-text", "ui-stepper",
+             "ui-scroll", "ui-segmented", "ui-sheet", "ui-shortcut", "ui-slider", "ui-spacer", "ui-spinner", "ui-split", "ui-status-text", "ui-stepper",
              "ui-surface", "ui-switch", "ui-text", "ui-text-area", "ui-text-field", "ui-time-picker", "ui-tooltip", "ui-vstack",
              "ui-secure-field", "ui-search-field", "ui-combo-box", "ui-window", "ui-wrap":
             return true

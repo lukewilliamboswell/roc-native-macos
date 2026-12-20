@@ -148,3 +148,23 @@ include::../examples/mandelbrot/src/main.roc[tag=band-answer]
 Run `roc run macos test home supersede` in `examples/mandelbrot` to
 check both an uninterrupted drawing and a change of view. For task
 inputs, cancellations and failures, see xref:services.adoc#workers[Workers].
+
+[#show-progress]
+== Show that work is under way
+
+// spec: tests/apps/workers/tests/specs/draw.scm
+Keep a spinner beside the result. In the workers fixture, `drawing`
+says whether the current request is active and `done` counts the bands
+that have arrived for it. Start spinning immediately. Once the first
+band arrives, let the same control show how much work is complete.
+
+[source,roc]
+----
+include::../tests/apps/workers/src/main.roc[tag=band-progress]
+----
+
+Set the task back to `Idle` on completion or cancellation. The spinner
+disappears without moving the surrounding controls. A separate bar
+keeps the last count visible. Run `roc run macos test draw cancel` in
+`tests/apps/workers` to check the initial `0/8`, the completed `8/8` and
+the effect of cancellation.

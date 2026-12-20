@@ -1164,7 +1164,7 @@ extension Host {
         case "text-field", "text-area", "dropdown", "dropdown#", "segmented", "segmented#", "slider", "slider#",
              "switch", "switch#", "radio-group", "radio-group#", "stepper", "stepper#", "level", "level#",
              "date-picker", "date-picker#", "time-picker", "time-picker#",
-             "color-well", "color-well#", "progress", "progress#", "image", "image#", "file-button", "file-button#",
+             "color-well", "color-well#", "progress", "progress#", "spinner", "spinner#", "image", "image#", "file-button", "file-button#",
              "drop-zone", "drop-zone#", "list", "list#", "scroll", "scroll#", "link", "link#",
              "disclosure", "disclosure#", "group-box", "group-box#", "split#", "popover", "popover#",
              "secure-field", "secure-field#", "search-field", "search-field#", "combo-box", "combo-box#":
@@ -1272,10 +1272,7 @@ extension Host {
         case is NSTextField where n.name == "ui-secure-field": return ""
         case let f as NSTextField: return f.stringValue
         case let s as NSScrollView where n.name == "ui-text-area": return (s.documentView as? NSTextView)?.string ?? ""
-        case let bar as NSProgressIndicator:
-            if bar.isIndeterminate { return n.attrs["value"] == "1" ? "busy" : "idle" }
-            let progress = Host.progressValues(bar, n)
-            return "\(progress.value)/\(progress.max)"
+        case is NSProgressIndicator: return Host.progressText(n)
         default: return n.textContent
         }
     }

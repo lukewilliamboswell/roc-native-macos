@@ -1081,7 +1081,7 @@ Spec := [].{
 
 	## The locator kinds.
 	locator_names : List(Str)
-	locator_names = ["button", "link", "checkbox", "disclosure", "group-box", "text", "text-field", "secure-field", "search-field", "combo-box", "text-area", "list-row", "hover-target", "split", "dropdown", "segmented", "switch", "radio-group", "slider", "stepper", "level", "progress", "image", "file-button", "drop-zone", "list", "scroll", "surface", "alert", "sheet", "popover", "color-well", "date-picker", "time-picker", "within"]
+	locator_names = ["button", "link", "checkbox", "disclosure", "group-box", "text", "text-field", "secure-field", "search-field", "combo-box", "text-area", "list-row", "hover-target", "split", "dropdown", "segmented", "switch", "radio-group", "slider", "stepper", "level", "progress", "spinner", "image", "file-button", "drop-zone", "list", "scroll", "surface", "alert", "sheet", "popover", "color-well", "date-picker", "time-picker", "within"]
 }
 
 # ------------------------------------------------------------------ reader
@@ -1989,9 +1989,9 @@ picker_pair = |value| if (value < 10) "0${value.to_str()}" else value.to_str()
 
 locator_target : Str, List(Spec.Sx), Spec.Pos -> Try(Spec.LocatorTarget, Spec.Problem)
 locator_target = |kind, args, pos| {
-	control = ["link", "disclosure", "group-box", "secure-field", "search-field", "combo-box", "dropdown", "segmented", "switch", "radio-group", "slider", "stepper", "level", "progress", "image", "file-button", "drop-zone", "list", "scroll", "popover", "color-well", "date-picker", "time-picker"].contains(kind)
+	control = ["link", "disclosure", "group-box", "secure-field", "search-field", "combo-box", "dropdown", "segmented", "switch", "radio-group", "slider", "stepper", "level", "progress", "spinner", "image", "file-button", "drop-zone", "list", "scroll", "popover", "color-well", "date-picker", "time-picker"].contains(kind)
 	field = kind == "text-field" or kind == "text-area"
-	labelled = field or ["dropdown", "segmented", "switch", "radio-group", "slider", "stepper", "level", "progress", "list", "image", "secure-field", "search-field", "combo-box", "popover", "color-well", "date-picker", "time-picker"].contains(kind)
+	labelled = field or ["dropdown", "segmented", "switch", "radio-group", "slider", "stepper", "level", "progress", "spinner", "list", "image", "secure-field", "search-field", "combo-box", "popover", "color-well", "date-picker", "time-picker"].contains(kind)
 	named_control = labelled or ["file-button", "link", "disclosure", "group-box"].contains(kind)
 	text_nth = ["button", "checkbox", "text"].contains(kind)
 	shape = || locator_shape(kind, control, named_control, labelled, text_nth)
@@ -3388,7 +3388,7 @@ expect
 
 ## Control locators keep all valid targets and the order of nested scopes.
 expect {
-	kinds = ["dropdown", "segmented", "switch", "radio-group", "slider", "color-well", "date-picker", "time-picker", "progress", "image", "file-button", "drop-zone", "list"]
+	kinds = ["dropdown", "segmented", "switch", "radio-group", "slider", "color-well", "date-picker", "time-picker", "progress", "spinner", "image", "file-button", "drop-zone", "list"]
 	forms = kinds.join_map(|kind| ["(expect-visible (${kind}))", "(expect-visible (${kind} 2))"])
 	source = "(test \"x\" (steps ${Str.join_with(forms, " ")} (expect-visible (within (image \"Cover\") (file-button \"Open\")))))"
 	rows = kinds.join_map(|kind| ["find\t1\t${kind}\t", "find\t1\t${kind}#\t2"]).append("find\t2\timage\tCover\tfile-button\tOpen")

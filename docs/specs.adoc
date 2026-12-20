@@ -117,6 +117,10 @@ shows now, a node a line from where the tree starts. Write
 `(expect-dump _)` for it to fill in, and review the change before you commit
 it. With `--profile speed`, `--update` can also lower allocation bounds.
 
+A progress control's tree includes its label followed by its state, as in
+`(progress "Render progress" 3/8)` and `(spinner "Request" busy)`.
+Use `(expect-text (spinner "Request") "idle")` to check that the task ended.
+
 [#menu-bar-dumps]
 === Menu bars
 
@@ -212,7 +216,8 @@ or use position where `K` is supported.
 | `(date-picker), (date-picker K), (date-picker "Due date")` | the only or K-th date picker, or a date picker with that label
 | `(time-picker), (time-picker K), (time-picker "Remind at")` | the only or K-th time picker, or a time picker with that label
 | `(color-well), (color-well K), (color-well "Layer colour")` | the only or K-th colour well, or a well with that label
-| `(progress [K]), (progress "Upload")` | the only or K-th progress bar or busy indicator, or the one with that label
+| `(progress [K]), (progress "Upload")` | the only or K-th progress bar, or the bar with that label
+| `(spinner [K]), (spinner "Fetch")` | the only or K-th spinner, or the spinner with that label, including an idle spinner
 | `(image), (image K), (image "label")` | the only or K-th SF Symbol or asset image, or either kind with that accessible label
 | `(file-button), (file-button K), (file-button "title")` | the only or K-th file button, or a file button with that title
 | `(drop-zone [K])` | the only or K-th drop zone
@@ -358,7 +363,7 @@ run. A spec ends after its last step, through the same teardown as quitting.
 |===
 | Expectation | Holds when
 
-| `(expect-text LOC "text")` | the one thing LOC finds shows exactly that text: a button, checkbox, disclosure or group box title, a field's value (except a secure field), the chosen label in a dropdown, segmented control or radio group, a slider's, stepper's or level indicator's integer value, a colour well's six lowercase hex digits, a progress bar's `3/8`, or a text
+| `(expect-text LOC "text")` | the one thing LOC finds shows exactly that text: a button, checkbox, disclosure or group box title, a field's value (except a secure field), the chosen label in a dropdown, segmented control or radio group, a slider's, stepper's or level indicator's integer value, a colour well's six lowercase hex digits, a bar's or spinner's `idle`, `busy` or exact count pair such as `3/8`, or a text
 | `(expect-visible LOC)` | LOC finds exactly one thing. A view inside `Ui.scroll` or a named-column list must be at least partly visible
 | `(expect-absent LOC)` | LOC finds nothing
 | `(expect-date LOC (date 2028 2 29))` | the date picker displays this Gregorian date

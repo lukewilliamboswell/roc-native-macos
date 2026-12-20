@@ -146,7 +146,7 @@ include::../examples/starter/src/Player.roc[tag=audio-level]
 
 Give the control a label with the unit so a screen reader can name the
 measurement. The native bar reflects the quantity in its fill. Use
-`Ui.progress` to show how much of a finite task is complete.
+xref:ui.adoc#progress-indicators[`Ui.progress_bar`] to show how much of a finite task is complete.
 
 [#lay-out-a-form]
 == Lay out a form

@@ -189,9 +189,26 @@ mandelbrot = || {
 			Ui.hstack(
 				{ spacing: 10 },
 				[
-					Ui.progress(cells.done.signal().map(|n| n.to_i64_wrap()), { label: "Render progress", max: band_count.to_i64_wrap(), width: Fixed(160) }),
+					Ui.progress_bar(cells.done.signal().map(|completed| Determinate({ completed, total: band_count })), { label: "Render progress", width: Fixed(160) }),
 					Ui.text(cells.status.signal(), { style: Callout, squeeze: Yield }),
 					Ui.spacer(),
+					# tag::band-progress[]
+					Ui.progress_spinner(
+						drawing.map2(
+							cells.done.signal(),
+							|active, completed| {
+								if !active {
+									Idle
+								} else if completed == 0 {
+									Indeterminate
+								} else {
+									Determinate({ completed, total: band_count })
+								}
+							},
+						),
+						{ label: "Worker activity", size: Small },
+					),
+					# end::band-progress[]
 					Engine.when(drawing, || heartbeat(), || Ui.empty()),
 				],
 			),
@@ -216,16 +233,10 @@ mandelbrot = || {
 	)
 }
 
-## A spinner and the count of heartbeats since the picture was asked for.
+## Count heartbeats since the picture was asked for.
 heartbeat : () -> Elem(Engine.StoreRoot(_))
 heartbeat = ||
-	Ui.hstack(
-		{ spacing: 6 },
-		[
-			Ui.busy(Engine.const(Bool.True), { label: "Worker activity", size: Small, width: Fixed(60) }),
-			Ui.text(cells.ticks.signal().map(|n| "heartbeat ${n.to_str()}"), { style: Caption1, design: MonospacedDigits, color: SecondaryLabel }),
-		],
-	)
+	Ui.text(cells.ticks.signal().map(|n| "heartbeat ${n.to_str()}"), { style: Caption1, design: MonospacedDigits, color: SecondaryLabel })
 
 ## The Lab: one row per kind of job, then the file panel.
 lab : () -> Elem(Engine.StoreRoot(_))

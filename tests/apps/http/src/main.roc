@@ -84,6 +84,7 @@ view = || {
 				[
 					## The badge's colour follows the outcome: a `box_s`.
 					Ui.box_s(outcome.map(badge_look), Ui.text(outcome.map(badge_text), { style: Caption1, weight: Bold, color: Adaptive({ light: 0xffffff, dark: 0xffffff }) })),
+					Ui.progress_spinner(request.map(|r| if (r.active) Indeterminate else Idle), { label: "Request", size: Small }),
 					Ui.text(cells.status.signal(), { color: SecondaryLabel, overflow: TruncateMiddle, squeeze: Yield }),
 				],
 			),

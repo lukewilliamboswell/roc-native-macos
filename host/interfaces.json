@@ -3623,6 +3623,10 @@
           "evidence": "The AppKit NSMenuItem metaclass, referenced by AppMenuItem in the compiled host menu object (https://developer.apple.com/documentation/appkit/nsmenuitem)."
         },
         {
+          "name": "_OBJC_METACLASS_$_NSProgressIndicator",
+          "evidence": "The AppKit NSProgressIndicator metaclass is referenced by the ProgressIndicator subclass that follows Reduce Motion (https://developer.apple.com/documentation/appkit/nsprogressindicator). The pinned arm64 and x86_64 builds of host/elements/Progress.swift reference this symbol (nm -um Progress.o)."
+        },
+        {
           "name": "_OBJC_METACLASS_$_NSScrollView",
           "evidence": "the metaclass of the Objective-C class NSScrollView, which a Swift subclass of NSScrollView references (https://developer.apple.com/documentation/appkit/nsscrollview)"
         },

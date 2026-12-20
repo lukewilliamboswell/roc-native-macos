@@ -1,6 +1,7 @@
 (test "progress"
   (steps
     (fill (text-field) "https://example.com/")
+    (expect-text (spinner "Request") "idle")
     (mark-metrics)
     (click (button "Fetch"))
     (expect-metric-delta effects_issued 1)
@@ -8,9 +9,11 @@
     (http-progress 1 download 2 unknown)
     (expect-visible (text "Fetching #1: 2 bytes"))
     (expect-pending-effects 1)
+    (expect-text (spinner "Request") "busy")
     (http-progress 1 download 4 5)
     (expect-visible (text "Fetching #1: 4 bytes of 5 bytes"))
     (expect-metric-delta effects_progress 2)
     (run-effect 1)
+    (expect-text (spinner "Request") "idle")
     (expect-visible (text "Hello"))
     (expect-pending-effects 0)))

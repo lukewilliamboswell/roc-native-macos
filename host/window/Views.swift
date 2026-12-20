@@ -721,12 +721,8 @@ extension Host {
             view = image
         case "ui-asset-image":
             view = Picture()  // Assets.swift
-        case "ui-progress":
-            let bar = NSProgressIndicator()
-            bar.style = .bar
-            bar.isIndeterminate = false
-            bar.minValue = 0
-            view = bar
+        case "ui-progress", "ui-spinner":
+            view = ProgressIndicator(style: name == "ui-spinner" ? .spinning : .bar)
         case "ui-alert", "ui-alert-button", "ui-dock-tile":
             return
         case "ui-shortcut", "ui-announce":
@@ -818,7 +814,7 @@ extension Host {
     /// a batch that only sets these needs a display, not a layout pass.
     static func paintOnly(_ name: String) -> Bool {
         switch name {
-        case "fill", "border", "radius", "color", "text", "selection": return true
+        case "fill", "border", "radius", "color", "text", "selection", "progress": return true
         // A drawing surface's scene and look redraw it alone (Drawing.swift).
         case "scene", "background", "pacing", "trail", "reset", "space", "label": return true
         default: return false
@@ -1069,16 +1065,12 @@ extension Host {
         case (let control as NSSegmentedControl, "value"):
             selectSegment(control, value)
         // Progress
-        case (let bar as NSProgressIndicator, "max"):
-            bar.maxValue = Double(value ?? "") ?? 100
-        case (let bar as NSProgressIndicator, "indeterminate"):
-            bar.isIndeterminate = value != nil
-        case (let bar as NSProgressIndicator, "value"):
-            if bar.isIndeterminate {
-                if value == "1" { bar.startAnimation(nil) } else { bar.stopAnimation(nil) }
-            } else {
-                bar.doubleValue = Double(value ?? "") ?? 0
+        case (let indicator as ProgressIndicator, "progress"):
+            let word = value ?? "idle"
+            guard let state = TaskProgress(indicatorWord: word) else {
+                fatal("\(n.name ?? "progress"): invalid progress \(Host.quote(word))")
             }
+            indicator.apply(state)
         case (let bar as NSProgressIndicator, "size"):
             bar.controlSize = Host.controlSize(value ?? "regular")
         // Text area

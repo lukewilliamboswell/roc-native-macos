@@ -124,8 +124,9 @@ term	api	SF Symbol	Ui/#Ui.image	Ui.image
 term	api	reactive SF Symbol	Ui/#Ui.image_s	Ui.image_s
 term	api	packaged image	Ui/#Ui.asset_image	Ui.asset_image
 term	api	reactive asset image	Ui/#Ui.asset_image_s	Ui.asset_image_s
-term	api	determinate progress	Ui/#Ui.progress	Ui.progress
-term	api	indeterminate progress	Ui/#Ui.busy	Ui.busy
+term	api	task progress state	Ui/#Ui.Progress	Ui.Progress
+term	api	determinate progress bar	Ui/#Ui.progress_bar	Ui.progress_bar
+term	api	indeterminate progress spinner	Ui/#Ui.progress_spinner	Ui.progress_spinner
 term	api	keyboard shortcut	Ui/#Ui.shortcut	Ui.shortcut
 term	api	command chord	Ui/#Ui.command	Ui.command
 term	api	unmodified key	Ui/#Ui.plain_key	Ui.plain_key

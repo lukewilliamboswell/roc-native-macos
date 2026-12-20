@@ -1,15 +1,19 @@
 ; A replacement GET never inherits the old request's byte count.
 (test "dock-progress"
   (steps
+    (expect-text (spinner "Loading releases") "idle")
     (expect-dump (window :width _ :height _ _ (dock-tile)))
     (click (button "Load"))
     (expect-dump (window :width _ :height _ _ (dock-tile :progress "indeterminate")))
+    (expect-text (spinner "Loading releases") "busy")
     (http-progress 1 download 3 unknown)
     (expect-dump (window :width _ :height _ _ (dock-tile :progress "indeterminate")))
     (http-progress 1 download 7 12)
+    (expect-text (spinner "Loading releases") "7/12")
     (expect-dump (window :width _ :height _ _ (dock-tile :progress "determinate 7 12")))
     (click (button "Load"))
     (expect-cancelled 1)
+    (expect-text (spinner "Loading releases") "busy")
     (expect-dump (window :width _ :height _ _ (dock-tile :progress "indeterminate")))
     (http-progress 2 download 10 12)
     (expect-dump (window :width _ :height _ _ (dock-tile :progress "determinate 10 12")))
@@ -18,4 +22,5 @@
     (expect-dump (window :width _ :height _ _ (dock-tile)))
     (await-work)
     (expect-visible (text "Stable"))
+    (expect-text (spinner "Loading releases") "idle")
     (expect-dump (window :width _ :height _ _ (dock-tile)))))

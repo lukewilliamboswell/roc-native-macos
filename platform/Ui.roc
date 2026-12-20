@@ -69,7 +69,7 @@ import time.GregorianDate
 ## | `image`, `image_s` | `ui-image` | `NSImageView` of an SF Symbol |
 ## | `asset_image`, `asset_image_s` | `ui-asset-image` | a view drawing an image from the app's `assets/` |
 ## | `dock_tile` | `ui-dock-tile` | the app’s Dock tile, outside the window layout |
-## | `progress`, `busy` | `ui-progress` | `NSProgressIndicator` (bar) |
+## | `progress_bar`, `progress_spinner` | `ui-progress`, `ui-spinner` | `NSProgressIndicator` (bar or ring) |
 ## | `shortcut` | `ui-shortcut` | none: a document key handler |
 ## | `file_button` | `ui-file-button` | `NSButton` opening an `NSOpenPanel` |
 ## | `drop_zone` | `ui-drop-zone` | a dashed drop target around one child |
@@ -1710,7 +1710,8 @@ Ui := [].{
 
 	# Declare these tag unions directly where the signal defaults use them.
 	# Roc 0.1.0 can miscompile defaulted signals that use the UiWords aliases.
-	## Progress when the total amount of work may be unknown.
+	## A task at rest, working toward an unknown total, or counting completed units.
+	## A zero total draws as 0/1 and completed units stop at the total.
 	Progress : [Idle, Indeterminate, Determinate({ completed : U64, total : U64 })]
 
 	## Short text displayed beside the app's Dock icon, or no badge.
@@ -1744,50 +1745,44 @@ Ui := [].{
 			[],
 		)
 
-	## The progress range runs from zero to 100 by default. The bar fills
-	## the available width with a minimum of 160 points.
-	ProgressProps(ctx) := {
+	## Name the bar for VoiceOver and specs. It fills at least 160 points by default.
+	ProgressBarProps(ctx) := {
 		label : Signal(ctx, Str),
-		max : I64 ?? 100,
 		size : ControlSize ?? Regular,
 		width : Length ?? FillAtLeast(160),
 	}
 
-	## A determinate progress bar from 0 to `max` following `value`.
-	## VoiceOver names the control from `props.label`.
-	progress : Signal(ctx, I64), ProgressProps(ctx) -> Elem(ctx)
-	progress = |value, props|
+	## Show an empty bar for `Idle`, an animated bar for `Indeterminate`
+	## and a filled fraction for `Determinate`.
+	progress_bar : Signal(ctx, Progress), ProgressBarProps(ctx) -> Elem(ctx)
+	progress_bar = |progress, props|
 		Engine.element(
 			"ui-progress",
 			[
 				Engine.attr_s("label", props.label.map(label_attr_word)),
-				Engine.attr("max", props.max.to_str()),
-				Engine.attr_s("value", value.map(|n| n.to_str())),
+				Engine.attr_s("progress", progress.map(UiWords.progress_word)),
 				Engine.attr("size", control_size_word(props.size)),
 			].concat(frame_attrs(Engine.const({ width: props.width, height: Auto, squeeze: Standard }))),
 			[],
 		)
 
-	## The busy bar fills the available width with a minimum of 160 points
-	## by default.
-	BusyProps(ctx) := {
+	## Name the spinner for VoiceOver and specs and choose a native size.
+	ProgressSpinnerProps(ctx) := {
 		label : Signal(ctx, Str),
 		size : ControlSize ?? Regular,
-		width : Length ?? FillAtLeast(160),
 	}
 
-	## An indeterminate progress bar, animating while `active` is true.
-	## VoiceOver names the control from `props.label`.
-	busy : Signal(ctx, Bool), BusyProps(ctx) -> Elem(ctx)
-	busy = |active, props|
+	## Spin while work is `Indeterminate` and draw a filling ring for
+	## `Determinate`. An `Idle` spinner keeps its space without drawing.
+	progress_spinner : Signal(ctx, Progress), ProgressSpinnerProps(ctx) -> Elem(ctx)
+	progress_spinner = |progress, props|
 		Engine.element(
-			"ui-progress",
+			"ui-spinner",
 			[
 				Engine.attr_s("label", props.label.map(label_attr_word)),
-				Engine.attr("indeterminate", ""),
-				Engine.attr_s("value", active.map(|on| if (on) "1" else "0")),
+				Engine.attr_s("progress", progress.map(UiWords.progress_word)),
 				Engine.attr("size", control_size_word(props.size)),
-			].concat(frame_attrs(Engine.const({ width: props.width, height: Auto, squeeze: Standard }))),
+			],
 			[],
 		)
 
@@ -2415,8 +2410,8 @@ expect {
 					Ui.dropdown("Light", { label: "Theme menu", choices: Ui.choices(["Light"]), on_change: state.update(|_| {}) }),
 					Ui.segmented("Normal", { label: "Playback mode", choices: Ui.choices(["Normal"]), on_change: state.update(|_| {}) }),
 					Ui.tabs("General", { label: "Settings tabs", choices: Ui.choices(["General"]), on_change: state.update(|_| {}), page: |_| Ui.empty() }),
-					Ui.progress(Engine.const(0), { label: "Upload progress" }),
-					Ui.busy(Engine.const(Bool.True), { label: "Import activity" }),
+					Ui.progress_bar(Engine.const(Idle), { label: "Upload progress" }),
+					Ui.progress_spinner(Engine.const(Indeterminate), { label: "Import activity" }),
 					Ui.list({ label: "Contacts list" }, Ui.empty()),
 				],
 			),

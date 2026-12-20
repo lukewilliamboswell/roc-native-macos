@@ -308,7 +308,7 @@ page = || {
 				[
 					Ui.text(view.map(coordinates), { style: Caption1, color: SecondaryLabel, design: MonospacedDigits, squeeze: Yield }),
 					Ui.spacer(),
-					Engine.when(working, || Ui.progress(cells.done.signal().map(|n| n.to_i64()), { label: "Render progress", max: band_count.to_i64(), width: Fixed(96) }), || Ui.empty()),
+					Engine.when(working, || Ui.progress_bar(cells.done.signal().map(|n| Determinate({ completed: n.to_u64(), total: band_count.to_u64() })), { label: "Render progress", width: Fixed(96) }), || Ui.empty()),
 					# Bands arrive too often to read progress aloud. Speak once per finished picture.
 					Ui.status_text(progress.map(status), { announcement: Quiet, text: { style: Caption1, design: MonospacedDigits } }),
 				],

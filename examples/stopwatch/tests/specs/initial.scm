@@ -79,7 +79,7 @@
                          (vstack :views 6
                            (box
                              (text "1:00.00" :font-size 60 :font "IBMPlexMono-Medm"))
-                           (progress :value 0 :max 100)
+                           (progress "Elapsed timer progress" 0/100)
                            (hstack :views 4
                              (button "1 min")
                              (button "5 min")

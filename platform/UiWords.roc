@@ -90,13 +90,46 @@ UiWords :: [].{
 		}
 	}
 
-	## Keep the numerator within the range and use a nonzero denominator.
+	## Empty work has an empty, non-zero range. Excess work fills it.
+	bounded_counts : { completed : U64, total : U64 } -> { completed : U64, total : U64 }
+	bounded_counts = |{ completed, total }| if (total == 0) { completed: 0, total: 1 } else { completed: completed.min(total), total }
+
+	## A native bar or spinner receives the entire state as one attribute.
+	progress_word : Progress -> Str
+	progress_word = |progress| match progress {
+		Idle => "idle"
+		Indeterminate => "indeterminate"
+		Determinate(counts) => {
+			{ completed, total } = bounded_counts(counts)
+			"${completed.to_str()}/${total.to_str()}"
+		}
+	}
+
+	## Decode canonical unsigned decimal counts and reject out-of-range pairs.
+	parse_progress_word : Str -> Try(Progress, [InvalidProgressWord(Str)])
+	parse_progress_word = |word| match word.split_on("/") {
+		["idle"] => Ok(Idle)
+		["indeterminate"] => Ok(Indeterminate)
+		[c, t] if decimal_word(c) and decimal_word(t) => {
+			completed = U64.from_str(c) ? |_| InvalidProgressWord(word)
+			total = U64.from_str(t) ? |_| InvalidProgressWord(word)
+			if total > 0 and completed <= total and c == completed.to_str() and t == total.to_str() {
+				Ok(Determinate({ completed, total }))
+			} else {
+				Err(InvalidProgressWord(word))
+			}
+		}
+		_ => Err(InvalidProgressWord(word))
+	}
+
+	## The Dock uses the same counts in its own wire format.
 	dock_progress_word : Progress -> Str
 	dock_progress_word = |progress| match progress {
 		Idle => "idle"
 		Indeterminate => "indeterminate"
-		Determinate({ completed, total }) => {
-			if (total == 0) "determinate 0 1" else "determinate ${completed.min(total).to_str()} ${total.to_str()}"
+		Determinate(counts) => {
+			{ completed, total } = bounded_counts(counts)
+			"determinate ${completed.to_str()} ${total.to_str()}"
 		}
 	}
 
@@ -557,6 +590,23 @@ expect UiWords.dock_badge_word(NoBadge) == Absent
 	and UiWords.dock_badge_word(Badge("\u(0000)")) == Absent
 	and UiWords.dock_badge_word(Badge("none")) == Word("text:none")
 	and UiWords.dock_badge_word(Badge("🍵\u(0000)茶")) == Word("text:🍵茶")
+
+## The two uncounted states have distinct words and round-trip.
+expect UiWords.progress_word(Idle) == "idle"
+	and UiWords.progress_word(Indeterminate) == "indeterminate"
+	and UiWords.parse_progress_word("idle") == Ok(Idle)
+	and UiWords.parse_progress_word("indeterminate") == Ok(Indeterminate)
+
+## Clamping prevents a zero range or overfull bar. Large counts stay exact.
+expect UiWords.progress_word(Determinate({ completed: 99, total: 0 })) == "0/1"
+	and UiWords.progress_word(Determinate({ completed: 9, total: 8 })) == "8/8"
+	and UiWords.progress_word(Determinate({ completed: 3, total: 8 })) == "3/8"
+	and UiWords.parse_progress_word("18446744073709551614/18446744073709551615") == Ok(Determinate({ completed: 18446744073709551614, total: 18446744073709551615 }))
+
+## Reject signs, extra separators, overflows, leading zeros and invalid ranges.
+expect ["", "Idle", "busy", "/2", "1/", "1/2/3", "1//2", "+1/2", "1/-2", "0/0", "3/2", "nan/1", "1/inf", "1/2.0", "1/02", "00/1", "٠/١", "1/2\n", "1/18446744073709551616"].all(
+	|word| UiWords.parse_progress_word(word) == Err(InvalidProgressWord(word)),
+)
 
 ## A zero total gives an empty bar, and completing too much gives a full bar.
 expect UiWords.dock_progress_word(Determinate({ completed: 50, total: 0 })) == "determinate 0 1"
