@@ -7,6 +7,7 @@ final class Observe: Sendable {
     nonisolated(unsafe) private(set) static var current: Observe?
 
     let writer: ObserveWriter
+    private let registry = ObserveThreadRegistry()
     let ui: Int64
     let origin: UInt64
     let output: ObserveOutput
@@ -55,13 +56,15 @@ final class Observe: Sendable {
                                        limitMessage: "roc-native-macos: The observatory capture exceeded its \(options.maxMiB) MiB limit.\n",
                                        write: ObserveReport.stderr)
             self.writer = try ObserveWriter(lossless: options.lossless, quitReserve: ObserveWriter.quitTallySize,
-                                            report: report, makeSink: {
+                                            report: report, registry: registry, makeSink: {
                 try ObserveDatabase(output: output, options: options, ui: ui, origin: origin, poison: poison)
             }, reportFailure: onFailure, reportOutputLimit: onLimit)
         } catch {
             output.discardEmptyFile()
             throw error
         }
+        _ = registry.registerThread(ui, name: "ui", port: pthread_mach_thread_np(pthread_self())) { 0 }
+        ObserveSampler.start(writer: writer, registry: registry, origin: origin)
     }
 
     func stop(crashed: Bool = false, diagnostic: String? = nil) {
@@ -96,8 +99,15 @@ final class Observe: Sendable {
         return workerRuntimeHooks?.observedJob() ?? 0
     }
 
-    func thread(_ name: String) {
-        writer.record(.threads, ObserveRecord([Self.threadID(), now()], [name]).bytes)
+    func registerThread(_ name: String) {
+        let id = Self.threadID()
+        guard let at = registry.registerThread(id, name: name, port: pthread_mach_thread_np(pthread_self()), now: now)
+        else { return }
+        writer.record(.threads, ObserveRecord([id, at], [name]).bytes)
+    }
+
+    func threadExit() {
+        _ = registry.threadExit(Self.threadID(), now: now)
     }
 
     func log(_ kind: String, _ message: String) {

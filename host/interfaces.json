@@ -548,6 +548,10 @@
           "evidence": "pthread_main_np (man 3 pthread_main_np), in libSystem's libsystem_pthread"
         },
         {
+          "name": "_pthread_mach_thread_np",
+          "evidence": "pthread_mach_thread_np (apple-oss-distributions/libpthread, include/pthread/pthread.h), in libSystem's libsystem_pthread, for the observatory thread registry"
+        },
+        {
           "name": "_pthread_mutex_destroy",
           "evidence": "pthread_mutex_destroy (POSIX.1, man 3 pthread_mutex_destroy), in libSystem's libsystem_pthread, for the recorder mutex, waiters and writer in host/observe/ObserveWriter.swift"
         },
@@ -565,7 +569,7 @@
         },
         {
           "name": "_pthread_self",
-          "evidence": "pthread_self (POSIX.1; apple-oss-distributions/libpthread, src/pthread.c), in libSystem's libsystem_pthread, called from host/zig/src/runtime.zig:74 and zio src/os/syscall_cancel.zig:131"
+          "evidence": "pthread_self (POSIX.1; apple-oss-distributions/libpthread, include/pthread/pthread.h and src/pthread.c), in libSystem's libsystem_pthread, called by Zig workers and the observatory thread registry"
         },
         {
           "name": "_pthread_setspecific",
@@ -682,7 +686,11 @@
         },
         {
           "name": "_task_info",
-          "evidence": "task_info, with MACH_TASK_BASIC_INFO for the current resident size ROC_BENCH reports (apple-oss-distributions/xnu, osfmk/mach/task_info.h), in libSystem's libsystem_kernel"
+          "evidence": "task_info with MACH_TASK_BASIC_INFO for resident size and TASK_VM_INFO for physical footprint (apple-oss-distributions/xnu, osfmk/mach/task_info.h), in libSystem's libsystem_kernel"
+        },
+        {
+          "name": "_thread_info",
+          "evidence": "thread_info with THREAD_BASIC_INFO (apple-oss-distributions/xnu, osfmk/mach/thread_act.defs and thread_info.h), in libSystem's libsystem_kernel, for user and system CPU time in a capture"
         },
         {
           "name": "_trunc",

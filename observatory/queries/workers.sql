@@ -102,7 +102,7 @@ LEFT JOIN report AS r ON 1
 ORDER BY r.total_ms DESC;
 
 -- 3. Queues over time, one row per second: the deepest effect queue,
---    running workers, image backlog and storage queue seen in its samples.
+--    and the most running workers seen in its samples.
 WITH
 wanted (family) AS (SELECT 'samples'),
 evidence AS (
@@ -114,7 +114,8 @@ evidence AS (
         END AS evidence_status,
         group_concat(w.family || '=' || COALESCE(m.status || CASE WHEN m.reason <> '' THEN ' (' || m.reason || ')' ELSE '' END, 'no status row'), '; ')
             || CASE WHEN (SELECT value FROM metadata WHERE key = 'pressure') = 'wait'
-             THEN '; lossless recording: timings include producer waits' ELSE '' END AS evidence_reason
+             THEN '; lossless recording: timings include producer waits' ELSE '' END
+            || '; raster and storage queues were not measured on macOS' AS evidence_reason
     FROM wanted AS w
     LEFT JOIN measurement_status AS m ON m.family = w.family
 ),
@@ -124,11 +125,11 @@ report AS (
         COUNT(*) AS samples,
         MAX(effects_queued) AS max_effects_queued,
         MAX(workers_running) AS max_workers_running,
-        MAX(raster_backlog) AS max_raster_backlog,
-        MAX(storage_queued) AS max_storage_queued
+        NULL AS max_raster_backlog,
+        NULL AS max_storage_queued
     FROM samples
     GROUP BY ts_ns / 1000000000
-    HAVING MAX(effects_queued) + MAX(workers_running) + MAX(raster_backlog) + MAX(storage_queued) > 0
+    HAVING MAX(effects_queued) + MAX(workers_running) > 0
 )
 SELECT e.evidence_status, e.evidence_reason, r.*
 FROM evidence AS e

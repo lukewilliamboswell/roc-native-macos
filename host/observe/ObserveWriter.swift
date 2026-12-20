@@ -1,7 +1,8 @@
 import Foundation
+import Synchronization
 
 enum ObserveFamily: UInt8, CaseIterable, Sendable {
-    case threads, ticks, turns, logs, transitions, allocTotals, arenaReleased
+    case threads, ticks, turns, logs, transitions, allocTotals, arenaReleased, samples
 }
 
 enum ObserveWriterState: String, Sendable {
@@ -40,6 +41,9 @@ struct ObserveBatch {
     static let headerSize = 13
     fileprivate let storage: UnsafeRawBufferPointer
     let gaps: [ObserveGap]
+    let samples: [ObserveSample]
+    let exits: [ObserveThreadRegistry.Retirement]
+    let firstSampleID: Int64
 
     // The supplied payload is borrowed for the visit, until write returns.
     func forEachRecord(_ visit: (ObserveFamily, Int64, UnsafeRawBufferPointer) throws -> Void) rethrows {
@@ -175,7 +179,16 @@ final class ObserveBuffer {
     private var lost: [ObserveGap] = []
     private var drainingCount: Int64 = 0
     private var drainingBytes = 0
-    var pendingBytes: Int { used + drainingBytes }
+    private var drainingSampleBytes = 0
+    var pendingBytes: Int { used + drainingBytes + drainingSampleBytes }
+    var reservedBytes: Int { 2 * capacity }
+    let observedBacklogBytes = Atomic(0)
+    let observedSampleBytes = Atomic(0)
+
+    private func publishBacklog() {
+        observedBacklogBytes.store(pendingBytes, ordering: .relaxed)
+        observedSampleBytes.store(drainingSampleBytes, ordering: .relaxed)
+    }
     private var gaps = [ObserveGap?](repeating: nil, count: ObserveFamily.allCases.count)
     private var accepted = [ObserveGap?](repeating: nil, count: ObserveFamily.allCases.count)
     private var inFlight = [ObserveGap?](repeating: nil, count: ObserveFamily.allCases.count)
@@ -240,6 +253,7 @@ final class ObserveBuffer {
             (frame + ObserveBatch.headerSize).copyMemory(from: bytes, byteCount: payload.count)
         }
         used += length
+        publishBacklog()
         peakBytes = max(peakBytes, used)
         activeCount += 1
         Self.count(family, sequence, in: &accepted[Int(family.rawValue)])
@@ -257,14 +271,40 @@ final class ObserveBuffer {
         }
     }
 
-    func swapBatch() -> ObserveBatch {
+    private func reserve(_ family: ObserveFamily, _ count: Int) -> ObserveGap {
+        let first = sequence + 1
+        sequence += Int64(count)
+        return ObserveGap(family: family, first: first, last: sequence, count: Int64(count))
+    }
+
+    func drop(_ family: ObserveFamily, count: Int) {
+        guard count > 0 else { return }
+        let gap = reserve(family, count)
+        let index = Int(family.rawValue)
+        dropped[index] += gap.count
+        gaps[index] = gaps[index]?.merged(with: gap) ?? gap
+    }
+
+    private func accept(_ family: ObserveFamily, count: Int) {
+        guard count > 0 else { return }
+        let range = reserve(family, count)
+        let index = Int(family.rawValue)
+        accepted[index] = accepted[index]?.merged(with: range) ?? range
+    }
+
+    func swapBatch(samples: [ObserveSample] = [], exits: [ObserveThreadRegistry.Retirement] = []) -> ObserveBatch {
+        let firstSampleID = sequence + 1
+        accept(.samples, count: samples.count)
+        accept(.threads, count: exits.count)
         Swift.swap(&active, &draining)
         let batch = ObserveBatch(storage: UnsafeRawBufferPointer(start: draining, count: used),
-                                 gaps: gaps.compactMap { $0 })
+                                 gaps: gaps.compactMap { $0 }, samples: samples, exits: exits, firstSampleID: firstSampleID)
         detachedGaps = batch.gaps
         drainingBytes = used
         used = 0
-        drainingCount = activeCount
+        drainingCount = activeCount + Int64(samples.count + exits.count)
+        drainingSampleBytes = samples.reduce(0) { $0 + MemoryLayout<ObserveSample>.stride + $1.cpuBytes }
+        publishBacklog()
         activeCount = 0
         Swift.swap(&accepted, &inFlight)
         for index in gaps.indices { gaps[index] = nil }
@@ -276,6 +316,8 @@ final class ObserveBuffer {
         committed += drainingCount
         drainingCount = 0
         drainingBytes = 0
+        drainingSampleBytes = 0
+        publishBacklog()
         batches += 1
         for index in inFlight.indices { inFlight[index] = nil }
     }
@@ -327,6 +369,8 @@ final class ObserveBuffer {
         activeCount = 0
         drainingCount = 0
         drainingBytes = 0
+        drainingSampleBytes = 0
+        publishBacklog()
     }
 
     func noteHeap(delta: Int, peakDelta: Int) {
@@ -346,7 +390,8 @@ final class ObserveBuffer {
 
     #if HOST_TEST
     var pendingBatch: ObserveBatch {
-        ObserveBatch(storage: UnsafeRawBufferPointer(start: active, count: used), gaps: gaps.compactMap { $0 })
+        ObserveBatch(storage: UnsafeRawBufferPointer(start: active, count: used),
+                     gaps: gaps.compactMap { $0 }, samples: [], exits: [], firstSampleID: 0)
     }
     #endif
 }
@@ -355,6 +400,9 @@ final class ObserveWriter: @unchecked Sendable {
     private let mutex = UnsafeMutablePointer<pthread_mutex_t>.allocate(capacity: 1)
     private let condition = UnsafeMutablePointer<pthread_cond_t>.allocate(capacity: 1)
     private let buffer: ObserveBuffer
+    let gauges = ObserveGauges()
+    let samples = ObserveSampleQueue()
+    private let registry: ObserveThreadRegistry
     let lossless: Bool
     private var started = false
     private var startupError: (any Error)?
@@ -375,12 +423,14 @@ final class ObserveWriter: @unchecked Sendable {
     // call stop or host/AppKit. A fatal limit has a bounded output wait.
     init(lossless: Bool, capacity: Int = 8 * 1024 * 1024, quitReserve: Int = 0,
          report: ObserveReport? = nil, clock: ObserveQuitClock = ObserveQuitClock(),
+         registry: ObserveThreadRegistry = ObserveThreadRegistry(),
          makeSink: @escaping @Sendable () throws -> any ObserveSink,
          reportFailure: @escaping @Sendable (String) -> Void = { _ in },
          reportOutputLimit: @escaping @Sendable () -> Void = {}) throws {
         self.lossless = lossless
         self.report = report
         self.clock = clock
+        self.registry = registry
         buffer = ObserveBuffer(capacity: capacity, quitReserve: quitReserve)
         precondition(pthread_mutex_init(mutex, nil) == 0)
         precondition(pthread_cond_init(condition, nil) == 0)
@@ -484,12 +534,19 @@ final class ObserveWriter: @unchecked Sendable {
         pthread_mutex_lock(mutex)
         defer { pthread_mutex_unlock(mutex) }
         buffer.noteHeap(delta: delta, peakDelta: peakDelta)
+        gauges.heap(live: buffer.rocLiveBytes, peak: buffer.rocPeakBytes)
     }
 
     func heapUsage() -> (live: Int64, peak: Int64) {
         pthread_mutex_lock(mutex)
         defer { pthread_mutex_unlock(mutex) }
         return (buffer.rocLiveBytes, buffer.rocPeakBytes)
+    }
+
+    func recorderMemory() -> (bytes: Int64, backlog: Int64) {
+        (Int64(buffer.reservedBytes + samples.reservedBytes + samples.cpuBytes
+               + buffer.observedSampleBytes.load(ordering: .relaxed)),
+         Int64(buffer.observedBacklogBytes.load(ordering: .relaxed) + samples.backlogBytes))
     }
 
     /// Queue messages in the same critical section that decides their
@@ -525,6 +582,8 @@ final class ObserveWriter: @unchecked Sendable {
         let drain = deadline - min(20_000_000, deadline / 20)
         pthread_mutex_lock(mutex)
         defer { pthread_mutex_unlock(mutex) }
+        samples.close()
+        registry.close()
         buffer.stop(crashed: crashed)
         pthread_cond_broadcast(condition)
         if let diagnostic { enqueue(diagnostic) }
@@ -612,8 +671,14 @@ final class ObserveWriter: @unchecked Sendable {
         var reachedLimit = false
         do {
             while true {
-                if buffer.hasBatch {
-                    let detached = buffer.swapBatch()
+                if buffer.hasBatch || samples.hasPending || registry.hasPendingExits {
+                    let queued = samples.take()
+                    let retired = registry.takeExits()
+                    let discarding = buffer.ending == .outputLimit
+                    buffer.drop(.samples, count: queued.dropped + (discarding ? queued.samples.count : 0))
+                    buffer.drop(.threads, count: retired.dropped + (discarding ? retired.exits.count : 0))
+                    let detached = buffer.swapBatch(samples: discarding ? [] : queued.samples,
+                                                    exits: discarding ? [] : retired.exits)
                     pthread_cond_broadcast(condition)
                     pthread_mutex_unlock(mutex)
 
@@ -626,6 +691,8 @@ final class ObserveWriter: @unchecked Sendable {
                     if limited, buffer.ending != .appCrashed {
                         reachedLimit = true
                         limitReached = true
+                        samples.close()
+                        registry.close()
                         buffer.outputLimit()
                         pthread_cond_broadcast(condition)
                     }
@@ -635,19 +702,18 @@ final class ObserveWriter: @unchecked Sendable {
                     try sink.finish(final, deferCompletion: report != nil && final.state == .complete)
                     return (try summarize(sink, final.state), nil, reachedLimit)
                 } else {
-                    var deadline = timespec()
-                    clock_gettime(CLOCK_REALTIME, &deadline)
-                    deadline.tv_nsec += 50_000_000
-                    if deadline.tv_nsec >= 1_000_000_000 {
-                        deadline.tv_sec += 1
-                        deadline.tv_nsec -= 1_000_000_000
-                    }
-                    pthread_cond_timedwait(condition, mutex, &deadline)
+                    waitForChange(50_000_000)
                 }
             }
         } catch {
             pthread_mutex_lock(mutex)
             quit.endPublication()
+            samples.close()
+            registry.close()
+            let queued = samples.take()
+            let retired = registry.takeExits()
+            buffer.drop(.samples, count: queued.dropped + queued.samples.count)
+            buffer.drop(.threads, count: retired.dropped + retired.exits.count)
             buffer.fail()
             pthread_cond_broadcast(condition)
             while waiting != 0 { pthread_cond_wait(condition, mutex) }

@@ -113,6 +113,7 @@ final class ServiceTable {
         guard flights[id] == nil else { fatal("effect id \(id) is already in flight") }
         sequence += 1
         flights[id] = Flight(request: ServiceRequest(id: id, sequence: sequence), handler: handler, allowsUpdates: allowsUpdates)
+        Observe.current?.writer.gauges.effects(1)
     }
 }
 
@@ -206,6 +207,7 @@ extension Host {
 
     func cancelEffect(id: UInt32) {
         guard let flight = serviceTable.flights.removeValue(forKey: id) else { return }
+        Observe.current?.writer.gauges.effects(-1)
         flight.recordEnd("cancelEffect")
         dropServiceDeliveries(for: flight.request)
         if !cancelHeld(id: id) { _ = flight.handler?.cancel(id) }
@@ -217,6 +219,7 @@ extension Host {
         if Observe.current != nil {
             for flight in serviceTable.flights.values { flight.recordEnd("cancelEffect") }
         }
+        Observe.current?.writer.gauges.effects(-serviceTable.flights.count)
         serviceTable.flights.removeAll()
         dropServiceDeliveries()
         held?.cancelAll()
@@ -261,7 +264,10 @@ extension Host {
     func finishDelivery(_ delivery: ServiceDelivery) {
         guard delivery.last else { return }
         observation?.effectsCompleted += 1
-        serviceTable.flights.removeValue(forKey: delivery.request.id)?.recordEnd("turn")
+        if let flight = serviceTable.flights.removeValue(forKey: delivery.request.id) {
+            Observe.current?.writer.gauges.effects(-1)
+            flight.recordEnd("turn")
+        }
         dropServiceDeliveries(for: delivery.request)
     }
 

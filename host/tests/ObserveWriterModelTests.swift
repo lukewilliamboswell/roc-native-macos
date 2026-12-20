@@ -501,6 +501,10 @@ enum ObserveWriterModelTests {
             let query = try reader.prepare("SELECT value FROM metadata WHERE key='final_state'")
             return try query.step() ? query.text(0) : nil
         }
+        let cpu = try reader.prepare("SELECT status FROM measurement_status WHERE family='thread_samples'")
+        try check(try cpu.step() && cpu.text(0) == (afterCommit ? "complete" : "partial"),
+                  "Thread sample status did not follow the capture's publication.")
+        _ = try cpu.step()
         if afterCommit {
             try check(try storedState() == "complete", "An independent reader did not see the published state.")
             try check(messages.lines.last?.contains("check final_state") == true &&

@@ -8,6 +8,7 @@ Queries := [].{
 		{ name: "compare", filename: "compare.sql", sql: sql_compare },
 		{ name: "effects", filename: "effects.sql", sql: sql_effects },
 		{ name: "health", filename: "health.sql", sql: sql_health },
+		{ name: "resources", filename: "resources.sql", sql: sql_resources },
 		{ name: "slow_ticks", filename: "slow_ticks.sql", sql: sql_slow_ticks },
 		{ name: "summary", filename: "summary.sql", sql: sql_summary },
 		{ name: "syncs", filename: "syncs.sql", sql: sql_syncs },
@@ -947,6 +948,36 @@ sql_health =
 	\\FROM metadata ORDER BY key;
 	\\
 
+sql_resources =
+	\\-- Memory and queue depth over the session, in sample order.
+	\\-- sqlite3 -readonly -header -column capture.db < observatory/queries/resources.sql
+	\\
+	\\WITH evidence AS (
+	\\    SELECT CASE WHEN status = 'complete' THEN 'complete'
+	\\                WHEN status = 'partial' THEN 'partial: ' || omitted_events || ' omitted'
+	\\                ELSE 'not known' END AS evidence_status,
+	\\           CASE WHEN status = 'partial' THEN reason
+	\\                WHEN status = 'complete' THEN ''
+	\\                ELSE COALESCE(reason, 'No sample status in this capture.') END AS evidence_reason
+	\\    FROM (SELECT 1) AS session
+	\\    LEFT JOIN measurement_status ON family = 'samples'
+	\\),
+	\\trend AS (
+	\\    SELECT id,
+	\\           ROUND(ts_ns / 1000000.0, 2) AS at_ms,
+	\\           working_set AS resident_bytes,
+	\\           private_bytes AS footprint_bytes,
+	\\           roc_live_bytes, roc_peak_bytes, recorder_bytes,
+	\\           MAX(0, private_bytes - roc_live_bytes - recorder_bytes) AS other_bytes_estimate,
+	\\           recorder_backlog_bytes, effects_queued, workers_running, threads_live
+	\\    FROM samples
+	\\)
+	\\SELECT evidence_status, evidence_reason, trend.*
+	\\FROM evidence
+	\\LEFT JOIN trend ON 1
+	\\ORDER BY trend.at_ms, trend.id;
+	\\
+
 sql_slow_ticks =
 	\\-- Ported from roc-native-windows (Copyright © 2026 Luke Boswell, UPL 1.0).
 	\\
@@ -1638,7 +1669,7 @@ sql_workers =
 	\\ORDER BY r.total_ms DESC;
 	\\
 	\\-- 3. Queues over time, one row per second: the deepest effect queue,
-	\\--    running workers, image backlog and storage queue seen in its samples.
+	\\--    and the most running workers seen in its samples.
 	\\WITH
 	\\wanted (family) AS (SELECT 'samples'),
 	\\evidence AS (
@@ -1650,7 +1681,8 @@ sql_workers =
 	\\        END AS evidence_status,
 	\\        group_concat(w.family || '=' || COALESCE(m.status || CASE WHEN m.reason <> '' THEN ' (' || m.reason || ')' ELSE '' END, 'no status row'), '; ')
 	\\            || CASE WHEN (SELECT value FROM metadata WHERE key = 'pressure') = 'wait'
-	\\             THEN '; lossless recording: timings include producer waits' ELSE '' END AS evidence_reason
+	\\             THEN '; lossless recording: timings include producer waits' ELSE '' END
+	\\            || '; raster and storage queues were not measured on macOS' AS evidence_reason
 	\\    FROM wanted AS w
 	\\    LEFT JOIN measurement_status AS m ON m.family = w.family
 	\\),
@@ -1660,11 +1692,11 @@ sql_workers =
 	\\        COUNT(*) AS samples,
 	\\        MAX(effects_queued) AS max_effects_queued,
 	\\        MAX(workers_running) AS max_workers_running,
-	\\        MAX(raster_backlog) AS max_raster_backlog,
-	\\        MAX(storage_queued) AS max_storage_queued
+	\\        NULL AS max_raster_backlog,
+	\\        NULL AS max_storage_queued
 	\\    FROM samples
 	\\    GROUP BY ts_ns / 1000000000
-	\\    HAVING MAX(effects_queued) + MAX(workers_running) + MAX(raster_backlog) + MAX(storage_queued) > 0
+	\\    HAVING MAX(effects_queued) + MAX(workers_running) > 0
 	\\)
 	\\SELECT e.evidence_status, e.evidence_reason, r.*
 	\\FROM evidence AS e

@@ -98,11 +98,11 @@ enum HandleTableTests {
             for i in 1...2 {
                 group.enter()
                 Thread {
-                    recording.thread("capture-worker-\(i)")
+                    recording.registerThread("capture-worker-\(i)")
                     ready.signal()
                     run.wait()
                     churn(HandleTable(capacity: i, record: recording.handleTable("worker-\(i)")))
-                    recording.thread("")
+                    recording.threadExit()
                     group.leave()
                 }.start()
             }

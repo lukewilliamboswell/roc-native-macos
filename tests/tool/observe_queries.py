@@ -38,7 +38,27 @@ def check_turns(db, allocation_measured):
             assert "allocation totals were not recorded" in turn["evidence_reason"], turn
 
 
+def check_resources(db):
+    (trend,) = reports(db, "resources")
+    expected = list(db.execute(
+        "SELECT id, working_set, private_bytes, roc_live_bytes, recorder_bytes "
+        "FROM samples ORDER BY ts_ns, id"
+    ))
+    if expected:
+        assert [row["id"] for row in trend] == [row["id"] for row in expected], trend
+        for report, row in zip(trend, expected):
+            assert report["resident_bytes"] == row["working_set"] and report["footprint_bytes"] == row["private_bytes"], report
+            assert report["other_bytes_estimate"] == max(0, row["private_bytes"] - row["roc_live_bytes"] - row["recorder_bytes"]), report
+    else:
+        assert len(trend) == 1 and trend[0]["id"] is None, trend
+    _, _, queues = reports(db, "workers")
+    for sample in queues:
+        assert sample["max_raster_backlog"] is None and sample["max_storage_queued"] is None, sample
+        assert "raster and storage queues were not measured" in sample["evidence_reason"], sample
+
+
 def check_capture(db):
+    check_resources(db)
     expected = {
         row["id"]: (row["apply_ms"], row["host_other_ms"])
         for row in db.execute(

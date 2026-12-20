@@ -8,15 +8,16 @@ final class ObserveDatabase: ObserveSink {
     private let ui: Int64
     private let origin: UInt64
     private var statements: [String: SqliteLibrary.Statement] = [:]
-    private var threads = Set<Int64>()
+    private var threads: [Int64: Bool] = [:] // whether the real name is known
     private var measured = [Int64](repeating: 0, count: ObserveFamily.allCases.count)
+    private var missedThreadReads: Int64 = 0
     private var activeNs: Int64 = 0
     private var outputBytes: Int64 = 0
     private var deferringCompletion = false
 
     private static let unavailable = ["messages", "preempt_ticker", "worker_slices", "worker_budget", "native_calls"]
     private static let reserved = [
-        "syncs", "sync_work", "findings", "effects", "spans", "input", "samples", "thread_samples",
+        "syncs", "sync_work", "findings", "effects", "spans", "input",
         "commands", "allocations", "worker_jobs", "spec_steps",
         "spec_step_work", "spec_step_spans",
     ]
@@ -47,6 +48,7 @@ final class ObserveDatabase: ObserveSink {
             for family in Self.reserved {
                 try status(family, "not_recorded", "This host does not record this family.")
             }
+            try status("thread_samples", "partial", "Recording is in progress.", detail: "summary")
             for family in ObserveFamily.allCases {
                 if family == .transitions, options.detail == .summary {
                     try status(family.name, "not_recorded", "Transitions require standard detail.", detail: "standard")
@@ -66,6 +68,7 @@ final class ObserveDatabase: ObserveSink {
         // transaction succeeds. Its totals must describe committed rows.
         let previousThreads = threads
         let previousCounts = measured
+        let previousMisses = missedThreadReads
         let previousBytes = outputBytes
         try db.execute("BEGIN")
         do {
@@ -79,6 +82,7 @@ final class ObserveDatabase: ObserveSink {
             try? db.execute("ROLLBACK")
             threads = previousThreads
             measured = previousCounts
+            missedThreadReads = previousMisses
             outputBytes = previousBytes
             throw error
         }
@@ -126,16 +130,47 @@ final class ObserveDatabase: ObserveSink {
             """, [dropped, rows], [family, status, reason, detail])
     }
 
-    private func addThread(_ id: Int64, at: Int64, name: String, role: String) throws {
-        if !threads.insert(id).inserted { return }
+    private func addThread(_ id: Int64, at: Int64, name: String, role: String, named: Bool = true) throws {
+        if let known = threads[id], known || !named { return }
         try insert("""
             INSERT INTO threads(id,name,role,started_ns,os_tid,first_ns) VALUES(?1,?3,?4,?2,?1,?2)
+            ON CONFLICT(id) DO UPDATE SET name=excluded.name,role=excluded.role,
+                started_ns=excluded.started_ns,first_ns=excluded.first_ns
             """, [id, at], [name, role])
+        threads[id] = named
+    }
+
+    private func writeSample(_ sample: ObserveSample, id: Int64) throws {
+        try insert("""
+            INSERT INTO samples(id,ts_ns,working_set,private_bytes,roc_live_bytes,roc_peak_bytes,
+                recorder_bytes,recorder_backlog_bytes,effects_queued,workers_running,threads_live,
+                gdi_handles,user_handles,raster_backlog,storage_queued)
+            VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,0,0,0,0)
+            """, [id, sample.threads.at, sample.workingSet, sample.footprint, sample.gauges.rocLive,
+                  sample.gauges.rocPeak, sample.recorderBytes, sample.backlog, sample.gauges.effects,
+                  sample.gauges.workers, Int64(sample.threads.live)])
+        for cpu in sample.threads.cpu {
+            let thread = cpu.thread
+            try addThread(thread.id, at: thread.started, name: thread.name, role: thread.id == ui ? "ui" : "worker")
+            try insert("""
+                INSERT INTO thread_samples(sample_id,thread_id,user_ns,kernel_ns) VALUES(?1,?2,?3,?4)
+                """, [id, thread.id, cpu.user, cpu.system])
+        }
+        missedThreadReads += Int64(sample.threads.live - sample.threads.cpu.count)
+        measured[Int(ObserveFamily.samples.rawValue)] += 1
     }
 
     func write(_ batch: ObserveBatch) throws -> Bool {
         let start = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
         try transaction {
+            for (offset, sample) in batch.samples.enumerated() {
+                try writeSample(sample, id: batch.firstSampleID + Int64(offset))
+            }
+            for exit in batch.exits {
+                let thread = exit.thread
+                try addThread(thread.id, at: thread.started, name: thread.name, role: thread.id == ui ? "ui" : "worker")
+                try retireThread(thread.id, at: exit.at)
+            }
             try batch.forEachRecord { family, seq, bytes in
                 var record = ObserveRecord.Cursor(bytes: bytes)
                 try writeRow(family, seq, &record)
@@ -159,19 +194,25 @@ final class ObserveDatabase: ObserveSink {
         }
     }
 
+    private func retireThread(_ id: Int64, at: Int64) throws {
+        try insert("UPDATE threads SET exited_ns=?1 WHERE id=?2 AND exited_ns IS NULL", [at, id])
+    }
+
     private func writeRow(_ family: ObserveFamily, _ seq: Int64, _ record: inout ObserveRecord.Cursor) throws {
         let thread = try record.integer()
         let at = try record.integer()
         // A start notification can itself be lost under pressure. Preserve
         // the foreign key of the first surviving record on that thread.
-        if !threads.contains(thread), family != .threads {
-            try addThread(thread, at: at, name: "thread-\(thread)", role: "worker")
+        if threads[thread] == nil, family != .threads {
+            try addThread(thread, at: at, name: "thread-\(thread)", role: "worker", named: false)
         }
         switch family {
+        case .samples: throw ObserveRecord.Malformed() // samples bypass producer frames
         case .threads:
             let name = try record.text()
             if name.isEmpty {
-                try insert("UPDATE threads SET exited_ns=?1 WHERE id=?2", [at, thread])
+                try addThread(thread, at: at, name: "thread-\(thread)", role: "worker", named: false)
+                try retireThread(thread, at: at)
             } else {
                 try addThread(thread, at: at, name: name, role: "worker")
             }
@@ -309,6 +350,14 @@ final class ObserveDatabase: ObserveSink {
                 try status(family.name, complete && !deferringCompletion ? "complete" : "partial", reason, detail: required(family),
                            dropped: dropped, rows: rows)
             }
+            let samplesLost = final.dropped[Int(ObserveFamily.samples.rawValue)] > 0
+            let cpuComplete = final.state == .complete && !samplesLost && missedThreadReads == 0
+            let cpuReason = if samplesLost { "Process samples were dropped." }
+                else if missedThreadReads > 0 { "Thread CPU time could not be read." }
+                else if cpuComplete { deferringCompletion ? "Awaiting the exit summary." : "" }
+                else { final.state.rawValue }
+            try status("thread_samples", cpuComplete && !deferringCompletion ? "complete" : "partial", cpuReason,
+                       detail: "summary", dropped: missedThreadReads, rows: try scalar("SELECT COUNT(*) FROM thread_samples"))
             // Shared queries cross-join the single writer summary.
             try insert("""
                 INSERT INTO recorder_health(key,value,id,transactions,chunks,chunk_high_water,summary_high_water_bytes,

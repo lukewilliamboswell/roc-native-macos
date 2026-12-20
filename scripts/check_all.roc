@@ -624,6 +624,7 @@ app_specs! = |kind, update, colour| {
 	}
 	if kind == Examples and !update and (only.is_empty() or only.contains("workers")) {
 		$problems = $problems.concat(capture_worker_allocations!()?)
+		$problems = $problems.concat(capture_worker_samples!()?)
 	}
 	if kind == Examples and !update and (only.is_empty() or only.contains("starter")) {
 		root = Env.cwd!()?.display()
@@ -679,6 +680,33 @@ capture_worker_allocations! = || {
 	Ok([])
 }
 
+capture_worker_samples! : () => Try(List(Str), _)
+capture_worker_samples! = || {
+	capture = allocation_capture!("examples/workers", "workers", "draw", Bool.False, [])?
+	if capture.outcome != Passed {
+		return Ok(["Workers draw spec failed while recording ${capture.path}: ${Str.inspect(capture.outcome)}"])
+	}
+	sql = Str.join_with(
+		[
+			"SELECT COUNT(*)>=2 AND MIN(recorder_bytes)>0 AND MIN(working_set)>0 AND MIN(private_bytes)>0 FROM samples;",
+			"SELECT EXISTS(SELECT 1 FROM thread_samples AS s JOIN threads AS t ON s.thread_id=t.id WHERE t.name='roc-worker-1' GROUP BY t.id HAVING COUNT(*)>=2 AND MAX(s.user_ns+s.kernel_ns)>MIN(s.user_ns+s.kernel_ns));",
+			"SELECT COUNT(*)=0 FROM thread_samples AS cpu JOIN threads AS t ON cpu.thread_id=t.id JOIN samples AS s ON s.id=cpu.sample_id WHERE s.ts_ns<t.started_ns OR s.ts_ns>t.exited_ns;",
+			"SELECT COUNT(*)=2 FROM measurement_status WHERE family IN ('samples','thread_samples') AND status='complete';",
+		],
+		"\n",
+	)
+	read = allocation_query!(capture.path, sql)?
+	if read != "1\n1\n1\n1\n" {
+		return Ok(["Workers draw did not record complete process samples and rising CPU time in ${capture.path}: ${Str.inspect(read)}"])
+	}
+	for name in ["resources", "workers"] {
+		query = Path.read_utf8!(Path.utf8("observatory/queries/${name}.sql"))?
+		_ = allocation_query!(capture.path, ".dbconfig dqs_dml off\n.dbconfig dqs_ddl off\n${query}")?
+	}
+	allocation_pass!(capture.path, "Worker draw recorded memory and rising thread CPU time")?
+	Ok([])
+}
+
 capture_rows_allocations! : () => Try(List(Str), _)
 capture_rows_allocations! = || {
 	var $results = []
@@ -714,7 +742,7 @@ allocation_capture! = |app_path, binary, name, metrics, env| {
 	spec = "tests/specs/${name}.scm"
 	run = SpecRun.run!({ program: "${dir}/${binary}", dir, spec, update: Bool.False, bounds: Judged, metrics, failure_shot: NoFailureShot, args: [], env: env.append(("ROC_HOST_OBSERVE", "summary,lossless,to=${path}")) })?
 	peak = allocation_query!(path, "SELECT value FROM metadata WHERE key='roc_peak_bytes';")?.trim()
-	actual = run.stderr.split_on("\n").keep_if(|line| line.starts_with("  memory        peak Roc heap ")).map(|line| Str.join_with(line.drop_prefix("  memory        peak Roc heap ").drop_suffix(" bytes").split_on(","), ""))
+	actual = run.stderr.split_on("\n").keep_if(|line| line.starts_with("  memory        ") and line.contains("peak Roc heap ")).map(|line| Str.join_with((line.split_on("peak Roc heap ").last() ?? "").drop_suffix(" bytes").split_on(","), ""))
 	if (U64.from_str(peak) ?? 0) == 0 or actual != [peak] {
 		return Err(AllocationQueryFailed("The peak in the exit summary did not match the ${peak} bytes recorded in ${path}."))
 	}
@@ -723,9 +751,9 @@ allocation_capture! = |app_path, binary, name, metrics, env| {
 
 allocation_query! : Str, Str => Try(Str, _)
 allocation_query! = |path, sql| {
-	read = Cmd.new("sqlite3").args(["-batch", "-bail", "-readonly", path, sql].map(OsStr.from_str)).run!() ? |error| AllocationQueryFailed(Str.inspect(error))
+	read = Cmd.new("sqlite3").args(["-batch", "-bail", "-readonly", path].map(OsStr.from_str)).stdin(Bytes(sql.to_utf8())).run!() ? |error| AllocationQueryFailed(Str.inspect(error))
 	if read.status != Exited(0) {
-		return Err(AllocationQueryFailed("Could not query allocator measurements in ${path}: ${Str.from_utf8_lossy(read.stderr_bytes)}"))
+		return Err(AllocationQueryFailed("Could not query measurements in ${path}: ${Str.from_utf8_lossy(read.stderr_bytes)}"))
 	}
 	Ok(Str.from_utf8_lossy(read.stdout_bytes))
 }

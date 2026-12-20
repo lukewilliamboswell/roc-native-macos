@@ -38,6 +38,7 @@ query_list =
 	\\syncs          Which window updates did the most work?
 	\\effects        How long did effects wait, run and take to deliver?
 	\\workers        What work ran on other threads?
+	\\resources      How did memory use and queue depths change?
 	\\allocations    Where did allocations occur, and did the live heap grow?
 	\\transitions    Which model actions ran, and how often?
 	\\compare OTHER  How did timings and work change between captures?

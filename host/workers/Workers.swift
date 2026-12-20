@@ -512,7 +512,7 @@ final class WorkerThread: @unchecked Sendable {
         context = .allocate(capacity: 1)
         context.initialize(to: WorkerContext(jump: jump, stop: stopFlag, message: message, tableStart: table.slots, tableBytes: table.slotBytes, worker: Unmanaged.passUnretained(self).toOpaque()))
         pthread_setspecific(workerKey, context)
-        observation?.thread("worker-\(seq)")
+        observation?.registerThread("roc-worker-\(seq)")
         loop: while stopFlag.pointee.load(ordering: .relaxed) == 0 {
             switch take() {
             case .exit: break loop
@@ -532,7 +532,7 @@ final class WorkerThread: @unchecked Sendable {
         }
         if Settings.current.trace { fputs("worker \(seq): ended; instance discarded (\(context.pointee.liveCount) allocations freed)\n", __stderrp) }
         discard()
-        observation?.thread("")
+        observation?.threadExit()
         pthread_setspecific(workerKey, nil)
         context.deinitialize(count: 1)
         context.deallocate()
@@ -1029,6 +1029,7 @@ extension Host {
 
     private func post(_ job: WorkJob, to slot: WorkerSlot, _ mode: WorkMode) {
         slot.job = job
+        Observe.current?.writer.gauges.workers(1)
         job.slot = slot
         work.clock += 1
         slot.used = work.clock
@@ -1057,6 +1058,7 @@ extension Host {
             guard let job = slot.job, job.id == id else { return }
             defer { job.claim.finish() }
             slot.job = nil
+            Observe.current?.writer.gauges.workers(-1)
             job.slot = nil
             job.timer?.invalidate()
             job.timer = nil
@@ -1174,6 +1176,7 @@ extension Host {
     private func stopWorker(_ slot: WorkerSlot, _ why: String) {
         work.slots.removeAll { $0 === slot }
         if let job = slot.job {
+            Observe.current?.writer.gauges.workers(-1)
             job.slot = nil
             job.claim.finish()
         }
@@ -1213,6 +1216,7 @@ extension Host {
         work.jobs.removeAll()
         work.queue.removeAll()
         for slot in work.slots {
+            if slot.job != nil { Observe.current?.writer.gauges.workers(-1) }
             slot.job?.timer?.invalidate()
             slot.job?.claim.finish()
             slot.worker.stop()

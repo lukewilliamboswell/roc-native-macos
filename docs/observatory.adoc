@@ -55,9 +55,12 @@ The `pressure` line appears when producers had to wait for the writer.
 Those waits contribute to the recorded times. To compare two versions of
 Contacts, use the same pressure setting for both runs.
 
-The `memory` line reports the peak observed Roc heap in bytes. It covers
-the page and worker arenas. The process also holds AppKit objects, image
-buffers and other memory outside that heap.
+The `memory` line reports the highest sampled resident size and physical
+footprint, and the peak observed Roc heap across the page and worker arenas.
+Run `roc run macos observe CAPTURE resources` to follow those values and
+the number of outstanding requests over time. Use `roc run macos observe
+CAPTURE workers` for CPU time by thread. Substitute the path on the
+`file` line for `CAPTURE`.
 
 Read `p50` for the typical duration and `p95` for the duration that covers
 95% of the recorded operations. A high `max` might come from launching the

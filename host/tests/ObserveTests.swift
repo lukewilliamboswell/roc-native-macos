@@ -91,7 +91,7 @@ enum ObserveTests {
                     ("SELECT name FROM threads WHERE exited_ns=3", "worker-8"),
                     ("SELECT COUNT(*) FROM threads WHERE name='ui'", "1"),
                     ("SELECT COUNT(*) FROM measurement_status WHERE status='unavailable'", "5"),
-                    ("SELECT COUNT(*) FROM measurement_status WHERE status='complete'", "7"),
+                    ("SELECT COUNT(*) FROM measurement_status WHERE status='complete'", "9"),
                     ("SELECT turns FROM ticks WHERE command_bytes=40", "2"),
                     ("SELECT COUNT(*) FROM turns WHERE kind='handles' AND coalesced=0", "1"),
                     ("SELECT COUNT(*) FROM turns WHERE kind='event' AND handler=42 AND coalesced=1 AND payload_bytes=2", "1"),

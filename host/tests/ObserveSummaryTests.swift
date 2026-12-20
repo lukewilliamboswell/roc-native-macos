@@ -32,6 +32,13 @@ enum ObserveSummaryTests {
                         header + "  memory        peak Roc heap 37,792 bytes\n" + table)
             try compare("INSERT INTO metadata VALUES ('roc_peak_bytes','0');", header + table)
         },
+        Case("ObserveSummaryTests.sampledMemory") {
+            try compare("""
+                INSERT INTO metadata VALUES ('roc_peak_bytes','37792');
+                INSERT INTO samples VALUES (1,1,0,0,200000,100000,0,0,0,0,0,0,1,100,0),
+                                           (2,2,0,0,100000,300000,0,0,0,0,0,0,1,100,0);
+                """, header + "  memory        peak resident size 200,000 bytes, peak footprint 300,000 bytes, peak Roc heap 37,792 bytes\n" + table)
+        },
         Case("ObserveSummaryTests.outputLimit") {
             try compare("UPDATE metadata SET value='output_limit' WHERE key='final_state'; DELETE FROM turns;",
                         prefix + "  status        output_limit\n" + tick + link)

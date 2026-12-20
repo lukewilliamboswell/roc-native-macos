@@ -89,6 +89,17 @@ ownership. For the 64-bit-inode ABI, the public XNU declarations and
 `__DARWIN_INODE64` macro record that Intel macOS uses `fstat$INODE64` and
 `fstatat$INODE64` where Apple silicon macOS uses the unsuffixed names.
 
+## Capture sampler
+
+The observatory registers each recording thread with `pthread_self` and
+`pthread_mach_thread_np` in libSystem's libsystem_pthread, as declared in
+[libpthread's public header](https://github.com/apple-oss-distributions/libpthread/blob/main/include/pthread/pthread.h).
+It reads CPU time through libsystem_kernel's `thread_info`, declared in
+[XNU's Mach interface](https://github.com/apple-oss-distributions/xnu/blob/main/osfmk/mach/thread_act.defs).
+The existing `task_info` import reads resident size with
+`MACH_TASK_BASIC_INFO` and physical footprint with `TASK_VM_INFO`, both
+declared in [XNU](https://github.com/apple-oss-distributions/xnu/blob/main/osfmk/mach/task_info.h).
+
 ## Roc's run-mode shims
 
 The stubs have one other consumer: the run shims of the Roc compiler,
