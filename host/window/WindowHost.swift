@@ -45,6 +45,9 @@ final class WindowHost {
     private var plainTitle: String?
     private var plainStyle: NSWindow.StyleMask?
     var hasWindowDeclaration: Bool { declaration != nil }
+    var hasAttachedSheet: Bool {
+        window.attachedSheet != nil || drivenSheet != nil || drivenAlert != nil || focusSheetCount != 0
+    }
     private var workBaseline = WorkCounters()
     private var pendingWork = WorkCounters()
     private var activeWork: WorkSpan?
@@ -127,14 +130,17 @@ final class WindowHost {
         self.content = content
     }
 
-    /// A wrapper is either the only root element or an invalid declaration.
-    /// Marker nodes have no view, even when the engine puts them alongside it.
+    /// A wrapper is the sole visible root. The engine's conditional sites
+    /// can place empty text anchors beside it.
     func configure(_ children: [Node]) {
         let wrapper = children.first { $0.name == "ui-window" }
         if let wrapper {
             for child in children where child !== wrapper {
-                if case .comment = child.kind { continue }
-                fatal("Ui.window must be the outermost element")
+                switch child.kind {
+                case .comment: continue
+                case .text where child.text.isEmpty: continue
+                default: fatal("Ui.window must be the outermost element")
+                }
             }
         }
         guard wrapper?.attrs != windowAttributes else { return }

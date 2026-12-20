@@ -25,8 +25,28 @@ import Words
 Player := [].{
 
 	## The whole window, which `src/main.roc` mounts.
+	# tag::preset-close-window[]
 	view : () -> Elem(Engine.StoreRoot(_))
-	view = ||
+	view = || {
+		state = Store.cells.leave.signal()
+		editor = Store.cells.editor.signal()
+		unsaved = editor.map(Store.unsaved)
+		Engine.when(
+			state.map(|s| s != Closed),
+			|| Ui.window(
+				{
+					edited: unsaved,
+					close: Handle(Engine.handle_by({ state, editor }.Signal.map(|x| x), |x, _| Store.request_close(x.state, x.editor))),
+				},
+				Player.page(unsaved),
+			),
+			|| Ui.empty(),
+		)
+	}
+	# end::preset-close-window[]
+
+	page : Signal(Engine.StoreRoot(_), Bool) -> Elem(Engine.StoreRoot(_))
+	page = |unsaved|
 		Ui.vstack(
 			{ spacing: 12, align: Fill, width: AtLeast(720), padding: Axes({ horizontal: 4, vertical: 4 }) },
 			[
@@ -39,6 +59,9 @@ Player := [].{
 				Ui.status_text(Store.cells.notice.signal(), { text: { style: Callout, color: SecondaryLabel, overflow: Wrap, width: Fill } }),
 				Words.reading(),
 				Editor.importing(),
+				Editor.leave_alert(Player.prefs_signal()),
+				# Use the same unsaved signal for the dot and the app-wide quit guard.
+				Engine.guard_leave(unsaved),
 				Export.site(),
 				Export.saving(),
 				Media.measuring({ player: Store.cells.player.signal(), heard: |reading| [Store.cells.measured.set(reading)] }),
@@ -360,11 +383,19 @@ Player := [].{
 				Engine.ignore({}),
 			),
 			Engine.watch_changes(
-				{ lyrics: Store.cells.lyrics_on.signal(), lyric_size: Store.cells.lyric_size.signal(), chosen: Store.cells.chosen.signal(), volume: Store.cells.volume.signal(), eq: Store.cells.eq.signal(), offsets: Store.cells.offsets.signal() }.Signal.map(|s| Prefs.encode(Store.prefs(s))),
+				Player.prefs_signal().map(Prefs.encode),
 				|text| [Engine.command(Engine.storage_set(Local, { key: Store.prefs_key, value: text }))],
 				Engine.ignore({}),
 			),
+			Engine.on_post(
+				Store.cells.exit_commands.signal(),
+				|commands| commands.map(Engine.command),
+				Engine.ignore({}),
+			),
 		]
+
+	prefs_signal : () -> Signal(Engine.StoreRoot(_), Prefs.Choices)
+	prefs_signal = || { lyrics: Store.cells.lyrics_on.signal(), lyric_size: Store.cells.lyric_size.signal(), chosen: Store.cells.chosen.signal(), volume: Store.cells.volume.signal(), eq: Store.cells.eq.signal(), offsets: Store.cells.offsets.signal() }.Signal.map(Store.prefs)
 }
 
 ## Format elapsed time and show a placeholder for unknown duration.

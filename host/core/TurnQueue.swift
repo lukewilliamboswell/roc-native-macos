@@ -21,9 +21,10 @@ struct QueuedEvent: Equatable {
     let popoverDismissalID: UInt64?
     var input: Int64?
     let sheetID: UInt64?
+    let windowClose: UInt64?
 
     init(node: UInt32, handler: UInt32, payload: [UInt8], service: ServiceDelivery? = nil, input: Int64? = nil,
-         sheetID: UInt64? = nil, popoverDismissalID: UInt64? = nil) {
+         sheetID: UInt64? = nil, popoverDismissalID: UInt64? = nil, windowClose: UInt64? = nil) {
         self.node = node
         self.handler = handler
         self.payload = payload
@@ -31,6 +32,7 @@ struct QueuedEvent: Equatable {
         self.popoverDismissalID = popoverDismissalID
         self.input = input
         self.sheetID = sheetID
+        self.windowClose = windowClose
     }
 
     @MainActor static let startupAcknowledgement = QueuedEvent(node: Wire.effectNode, handler: 0, payload: [254])

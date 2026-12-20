@@ -5,7 +5,9 @@ app [target] {
 
 import "../fixtures/clicks.lrc" as clicks : Str
 import logic.JsonValue
+import logic.Library
 import logic.Lyrics
+import logic.Preset
 import logic.Queue
 import star.Bench
 import star.Star
@@ -29,6 +31,13 @@ target = Star.suite([
 		setup: json_of_objects,
 		run: JsonValue.parse,
 		measure: Bench.input(Str.count_utf8_bytes),
+		max_growth: Linear,
+	}),
+	Bench.workload({
+		name: "preset comparison",
+		cases: [1, 2, 4, 8, 16, 32, 64],
+		setup: preset_pairs,
+		run: compare_presets,
 		max_growth: Linear,
 	}),
 	Bench.workload({
@@ -96,4 +105,29 @@ expect [3, 48].all(
 			},
 		).all(|ok| ok)
 	},
+)
+
+## A mismatch in the last layer exercises comparison of every earlier layer.
+## Repeat across separate pairs so the smallest case can also be timed.
+preset_pairs : U64 -> List((Preset.Doc, Preset.Doc))
+preset_pairs = |count| List.repeat(0.U8, batch_count).map_with_index(
+	|_, i| {
+		layer = { ..Preset.layer(Ring), size: i.to_i64_wrap() }
+		draft_layers = List.repeat(layer, count - 1).append({ ..layer, opacity: 99 })
+		saved_layers = List.repeat(layer, count)
+		({ ..Library.blank, layers: draft_layers }, { ..Library.blank, layers: saved_layers })
+	},
+)
+
+compare_presets : List((Preset.Doc, Preset.Doc)) -> List(Bool)
+compare_presets = |pairs| pairs.map(|(draft, saved)| Preset.changed(draft, saved))
+
+## Each pair differs only at its last layer, and an unchanged draft compares equal.
+expect [1, 64].all(
+	|count| preset_pairs(count).all(
+		|(draft, saved)| draft.layers.len() == count
+			and draft.layers.drop_last(1) == saved.layers.drop_last(1)
+			and Preset.changed(draft, saved)
+			and !Preset.changed(saved, saved),
+	),
 )

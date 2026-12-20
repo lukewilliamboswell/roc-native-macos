@@ -11,7 +11,7 @@
     (frame)
     (expect-visible (button "Next"))
     (expect-tree (button "Export…") (button "Export…"))
-    (expect-dump (window :width 760 :height 560 :content-height 711
+    (expect-dump (window :width 760 :height 560 :content-height 711 :title _
                    (vstack :views 1
                      (vstack :views 8
                        (hstack :views 6

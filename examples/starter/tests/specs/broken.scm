@@ -19,7 +19,7 @@
     (fill (text-area) "float4 warp(Frame f, Params p) {\n    return sample(f, f.uv) * p.decay;\n}")
     (frame 100)
     (expect-absent (text "warp, line 2: use of undeclared identifier 'brightness'"))
-    (expect-dump (window :width 760 :height 840
+    (expect-dump (window :width 760 :height 840 :title _ :edited #t
                    (vstack :views 1
                      (vstack :views 8
                        (hstack :views 6

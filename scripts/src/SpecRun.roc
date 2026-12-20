@@ -174,10 +174,10 @@ SpecRun := [].{
 				_ => Err(NotTaken)
 			},
 		)
-		if metrics and output.status == Exited(0) {
+		if metrics and output.status == Exited(0) and run.done {
 			return Ok({ outcome: Measured(Spec.measure(parsed, run).map(|{ pos, text }| SpecRun.located(spec, { pos, message: text }))), reported: [], shots, stderr })
 		}
-		(judged, wrote) = if update and output.status == Exited(0) {
+		(judged, wrote) = if update and output.status == Exited(0) and run.done {
 			rewritten = Spec.update(source, parsed, run, bounds)
 			if rewritten == source {
 				(parsed, Bool.False)

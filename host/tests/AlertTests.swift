@@ -79,8 +79,8 @@ enum AlertTests {
         return elem("ui-alert-button", id, in: parent) + attr("role", role, at: id) + text(title, id + 1, in: id) + listen
     }
 
-    static func alert(_ message: String, id: UInt32, firstRole: String = "destructive") -> [UInt8] {
-        var batch = elem("ui-alert", id, in: 0) + text(message, id + 1, in: id)
+    static func alert(_ message: String, id: UInt32, firstRole: String = "destructive", in parent: UInt32 = 0) -> [UInt8] {
+        var batch = elem("ui-alert", id, in: parent) + text(message, id + 1, in: id)
         batch += attr("style", "warning", at: id)
         batch += attr("detail", "Read carefully.", at: id)
         batch += button("Continue", firstRole, id + 2, in: id)

@@ -35,7 +35,7 @@
     (expect-audio-status :state "Playing" :position 20102)
     (expect-absent (text "The second line, at twelve"))
     (frame)
-    (expect-dump (window :width 760 :height 539
+    (expect-dump (window :width 760 :height 539 :title _
                    (vstack :views 1
                      (vstack :views 7
                        (hstack :views 7

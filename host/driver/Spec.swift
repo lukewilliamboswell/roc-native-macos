@@ -86,6 +86,22 @@ extension Host {
         exit(status)
     }
 
+    /// Only the final expectation may account for a lifecycle exit.
+    func cleanSpecExit() {
+        guard let steps = specSteps else { return }
+        let remaining = steps.lines.dropFirst(steps.next).filter { $0.k != 0 }
+        if remaining.count == 1, let line = remaining.first, line.verb == "expect-exit", line.fields.isEmpty {
+            emit("@\(line.k) obs")
+            emit("|clean-exit")
+            if primaryWindow.specRecording != nil {
+                Task { @MainActor in await finishSpec() }
+                return
+            }
+            emit("@done")
+        }
+        endSpec(0)
+    }
+
     /// Drive this window by `steps`: its effects are held, and its setup
     /// is applied, before mount.
     func drive(_ steps: SpecSteps, reloading: Bool = false) {
@@ -328,6 +344,16 @@ extension Host {
             return (node, miss)
         }
         switch line.verb {
+        case "close-window":
+            guard line.fields.isEmpty else { return .failed("close-window takes no arguments", nil) }
+            primaryWindow.window.performClose(nil)
+            return .next
+        case "quit":
+            guard line.fields.isEmpty else { return .failed("quit takes no arguments", nil) }
+            if shouldTerminate(keyWindow: primaryWindow.window) == .terminateNow { cleanSpecExit() }
+            return .next
+        case "expect-exit":
+            return .failed("the app is still running", nil)
         case "dismiss":
             let (node, miss) = one("sheet or popover", observationOnly: false)
             guard let node else { return miss }

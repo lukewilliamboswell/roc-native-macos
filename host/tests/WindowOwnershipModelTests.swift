@@ -3,7 +3,7 @@ import AppKit
 @MainActor
 enum WindowOwnershipModelTests {
     static let model = "window_ownership"
-    static let cases = alertCases + sheetCases + nativeCases + reviewCases + [
+    static let cases = alertCases + sheetCases + nativeCases + reviewCases + lifecycleCases + [
         Case("WindowOwnershipModelTests.seededWalk") { try seededWalk() },
     ]
 
@@ -312,6 +312,194 @@ enum WindowOwnershipModelTests {
         },
     ]
 
+    private static let lifecycleCases: [Case] = [
+        Case("WindowOwnershipModelTests.closeDeclinedThenAcceptedTest") {
+            try AlertTests.withHost(deferredWindow: false) { host in
+                let app = AppDelegate(spec: nil)
+                app.host = host
+                let window = host.primaryWindow.window
+                window.delegate = app
+                window.styleMask.insert(.closable)
+                var exits = 0
+                host.terminateApplication = { exits += 1 }
+                // Engine.when mounts its branch beside a zero-length text anchor.
+                host.apply([0] + AlertTests.text("", 2, in: 0) + declaredWindow() + AlertTests.attr("edited", "true", at: 1))
+                try check(host.node(2).view == nil, "The conditional branch anchor entered the layout.")
+                try check(window.isDocumentEdited && host.primaryWindow.dumpWindow()[0].contains(":edited #t"),
+                          "The edited flag did not reach the window and its dump.")
+                window.performClose(nil)
+                try check(AlertTests.events.last == closeEvent && exits == 0, "Declining close did not retain the window.")
+                host.apply([0] + AlertTests.remove(1))
+                try check(exits == 0 && !host.canTurn(), "The window accepted input while its exit was queued.")
+                try ServiceTableTests.wait { exits == 1 }
+                try check(window.delegate == nil && !host.canTurn(),
+                          "Unmounting the last window did not commit exit.")
+            }
+        },
+        Case("WindowOwnershipModelTests.closeWithoutHandlerEndsAppTest") {
+            try AlertTests.withHost(deferredWindow: false) { host in
+                let app = AppDelegate(spec: nil)
+                app.host = host
+                let window = host.primaryWindow.window
+                window.delegate = app
+                window.styleMask.insert(.closable)
+                var exits = 0
+                host.terminateApplication = { exits += 1 }
+                host.apply([0, 25, 1] + AlertTests.elem("ui-window", 1, in: 0))
+                try check(!window.isDocumentEdited, "A guard marked a clean declared window edited.")
+                window.performClose(nil)
+                try ServiceTableTests.wait { exits == 1 }
+                try check(AlertTests.events.isEmpty && !host.canTurn(), "Default close dispatched a Roc turn.")
+            }
+        },
+        Case("WindowOwnershipModelTests.guardedQuitAsksThenQuitsTest") {
+            try AlertTests.withHost { host in
+                var replies: [Bool] = []
+                host.replyToTermination = { replies.append($0) }
+                host.apply([0, 25, 1] + declaredWindow())
+                try check(host.shouldTerminate(keyWindow: nil) == .terminateLater, "The guard did not hold quit.")
+                try check(AlertTests.events.isEmpty, "The close handler ran before AppKit received terminateLater.")
+                host.apply([0] + AlertTests.remove(1))
+                try ServiceTableTests.wait { !replies.isEmpty }
+                try check(replies == [true] && !host.canTurn(), "Unmounting a held window failed to reply once.")
+            }
+        },
+        Case("WindowOwnershipModelTests.guardedQuitCancelRepliesFalseTest") {
+            try ServiceTableTests.recording(.core) { host in
+                var replies: [Bool] = []
+                host.replyToTermination = { replies.append($0) }
+                host.apply([0, 25, 1] + declaredWindow())
+                try check(host.shouldTerminate(keyWindow: nil) == .terminateLater, "The guard did not hold quit.")
+                host.apply([0] + appCommand(.cancel) + appCommand(.cancel))
+                try check(replies == [false] && !host.lifecycle.terminationPending && host.canTurn(),
+                          "Cancel did not consume exactly one held reply.")
+                try ServiceTableTests.wait { host.pending.posted == 0 }
+                try check(!host.lifecycle.terminationPending, "A cancelled close request started another hold.")
+            }
+        },
+        Case("WindowOwnershipModelTests.savePanelCancellationReleasesHeldQuit") {
+            try ServiceTableTests.recording(.core) { host in
+                let files = try require(host.fileService, "Missing save service.")
+                let window = host.primaryWindow.window
+                let entry = try require(host.fileEntry("host/tests/corpus/todos-declarations.bin"), "Missing save fixture.")
+                let box = try require(host.pageHandles.mint(entry, as: .file), "Missing save token.")
+                defer { host.pageHandles.releaseUnsent(box) }
+                var body: [UInt8] = []
+                Wire.putU64(&body, 0)
+                Wire.putU64(&body, entry.size)
+                Wire.putStr(&body, "Quit export")
+                let save = ServiceTableTests.command(107, handles: [RocBoxU64.value(of: box)], body: body)
+                var replies: [Bool] = []
+                var panel: NSSavePanel?
+                host.replyToTermination = { replies.append($0) }
+                files.didShowSavePanel = { panel = $0 }
+                host.apply([0, 25, 1] + declaredWindow())
+                try check(host.shouldTerminate(keyWindow: nil) == .terminateLater, "The guard did not hold quit.")
+                // The alert answer starts a save command before the ask settles.
+                host.post { host.apply([0] + save) }
+                try ServiceTableTests.wait { panel?.sheetParent === window && host.pending.posted == 0 }
+                try check(host.lifecycle.terminationPending && files.hasSaveWork && replies.isEmpty,
+                          "Quit was cancelled in the gap before the save panel attached.")
+                panel?.cancel(nil)
+                try ServiceTableTests.wait { !replies.isEmpty }
+                try check(replies == [false] && !files.hasSaveWork && host.canTurn(),
+                          "Dismissing the native save panel without choosing a file did not cancel quit.")
+            }
+        },
+        Case("WindowOwnershipModelTests.guardedQuitRoutesToEditedWindowTest") {
+            var run = QuitWalk()
+            run.perform("guard", 1)
+            run.perform("edited", 2)
+            run.perform("quit", 0)
+            try check(run.target == 2 && run.decision == "later", "Guarded quit targeted the clean key window.")
+            run.perform("cancel", 0)
+            run.perform("edited", 1)
+            run.perform("quit", 0)
+            try check(run.target == 1, "An edited key window should come first.")
+        },
+        Case("WindowOwnershipModelTests.guardWithNoHandlerQuitsTest") {
+            try AlertTests.withHost { host in
+                host.apply([0, 25, 1] + AlertTests.elem("ui-window", 1, in: 0))
+                try check(host.shouldTerminate(keyWindow: nil) == .terminateNow && !host.canTurn(),
+                          "A guard with no close handler held quit.")
+            }
+        },
+        Case("WindowOwnershipModelTests.secondQuitUnderAlertTest") {
+            let alert = AlertTests.alert("Save?", id: 20, in: 1)
+            try ServiceTableTests.recording(.core, firstEventBatch: [0] + alert) { host in
+                var replies: [Bool] = []
+                host.replyToTermination = { replies.append($0) }
+                host.apply([0, 25, 1] + declaredWindow())
+                try check(host.shouldTerminate(keyWindow: nil) == .terminateLater, "The guard did not hold quit.")
+                try ServiceTableTests.wait { host.primaryWindow.drivenAlert != nil }
+                try check(host.shouldTerminate(keyWindow: nil) == .terminateCancel,
+                          "A second quit scheduled an extra close handler.")
+                try check(!host.shouldClose(host.primaryWindow.window) && replies.isEmpty,
+                          "A close under the alert reached Roc or cancelled quit.")
+                host.apply([0] + AlertTests.remove(20))
+                try check(replies == [false], "Dismissal without a save or decision did not cancel held quit.")
+            }
+        },
+        Case("WindowOwnershipModelTests.quitNowAfterHeldQuitTest") {
+            try ServiceTableTests.recording(.core) { host in
+                var replies: [Bool] = []
+                host.replyToTermination = { replies.append($0) }
+                host.apply([0, 25, 1] + declaredWindow())
+                try check(host.shouldTerminate(keyWindow: nil) == .terminateLater, "The guard did not hold quit.")
+                host.apply([0] + appCommand(.quitNow) + appCommand(.cancel))
+                try ServiceTableTests.wait { !replies.isEmpty }
+                try check(replies == [true] && host.shouldTerminate(keyWindow: nil) == .terminateNow,
+                          "Force quit did not resolve an outstanding reply or bypass the guard.")
+            }
+        },
+        Case("WindowOwnershipModelTests.closeArrivesDuringBatchTest") {
+            try AlertTests.withHost { host in
+                host.apply([0] + declaredWindow())
+                host.turnQueue.beginApply()
+                let allowed = host.shouldClose(host.primaryWindow.window)
+                host.turnQueue.endApply()
+                try check(!allowed && AlertTests.events.isEmpty && host.turnQueue.queued.count == 1,
+                          "A close request reentered an applying batch.")
+                host.drain()
+                try check(AlertTests.events == [closeEvent], "The deferred close did not deliver once.")
+                host.turnQueue.beginApply()
+                _ = host.shouldClose(host.primaryWindow.window)
+                host.turnQueue.endApply()
+                // Reuse the wire node and listener IDs for a fresh declaration.
+                host.apply([0] + AlertTests.remove(1) + declaredWindow())
+                host.drain()
+                try check(AlertTests.events == [closeEvent], "An old close reached the replacement window.")
+            }
+        },
+        Case("WindowOwnershipModelTests.nativeTerminateLaterRunsTheCloseCallback") {
+            try AlertTests.withHost(deferredWindow: false) { host in
+                let app = AppDelegate(spec: nil)
+                app.host = host
+                let application = NSApplication.shared
+                let previous = application.delegate
+                application.delegate = app
+                defer { application.delegate = previous }
+                host.replyToTermination = { application.reply(toApplicationShouldTerminate: $0) }
+                host.apply([0, 25, 1] + declaredWindow())
+                // The close handler declines without opening a sheet. The reply must
+                // make it out through AppKit's modal termination run loop.
+                application.terminate(nil)
+                try check(AlertTests.events == [closeEvent] && !host.lifecycle.terminationPending && host.canTurn(),
+                          "A real terminateLater did not run the close handler and resume.")
+            }
+        },
+    ]
+
+    private static let closeEvent = QueuedEvent(node: 1, handler: 90, payload: [])
+
+    private static func declaredWindow() -> [UInt8] {
+        AlertTests.elem("ui-window", 1, in: 0) + listener(1, handler: 90, type: "close-request")
+    }
+
+    private static func appCommand(_ command: WindowLifecycle.Command) -> [UInt8] {
+        ServiceTableTests.command(command.rawValue, body: [])
+    }
+
     @MainActor private final class ButtonAction: NSObject {
         let body: () -> Void
         init(_ body: @escaping () -> Void) { self.body = body }
@@ -586,8 +774,11 @@ enum WindowOwnershipModelTests {
             }
             return .record(["alerts": .list(alerts), "sequence": .int(presentations.count - 1),
                             "clicks": .list(clicks.map(ItfValue.int)), "retired": .bool(retired),
-                            "lastDelivery": .int(lastDelivery), "syncPending": .bool(syncPending), "sheet": sheets.observed])
+                            "lastDelivery": .int(lastDelivery), "syncPending": .bool(syncPending),
+                            "sheet": sheets.observed, "quit": quit.observed])
         }
+
+        var quit = QuitWalk()
 
         func perform(_ step: ItfTrace.State) throws {
             var picks = step.picks
@@ -597,6 +788,11 @@ enum WindowOwnershipModelTests {
             }
             switch step.action {
             case "init": break
+            case "changeQuit":
+                guard case .text(let op)? = picks.removeValue(forKey: "op") else {
+                    throw ItfProblem("Missing the quit operation.")
+                }
+                quit.perform(op, try int("owner"))
             case "mountAlert": mount(try int("alert"), owner: try int("owner"))
             case "sync": sync()
             case "chooseButton": choose(try int("alert"), id: try int("presentation"))
@@ -613,6 +809,123 @@ enum WindowOwnershipModelTests {
             default: throw ItfProblem("Unknown alert action \(step.action)")
             }
             try check(picks.isEmpty && !staleCallback && !sheets.staleCompletion, "Unexpected picks or cancellation callback in \(step.action).")
+        }
+    }
+
+    private struct QuitWalk {
+        var lifecycle = WindowLifecycle()
+        var mounted: Set<Int> = [1, 2]
+        var edited: Set<Int> = []
+        var handlers: Set<Int> = [1, 2]
+        var covered: Set<Int> = []
+        var key = 1
+        var pending = 0
+        var saving = false
+        var applying = false
+        var queued: [Int] = []
+        var dispatched = 0
+        var decision = ""
+        var target = 0
+        var holds = 0
+        var allowed = 0
+        var refused = 0
+        var autoRefused = false
+
+        func candidate(_ owner: Int) -> WindowLifecycle.Candidate {
+            .init(id: UInt32(owner), edited: edited.contains(owner),
+                  hasHandler: handlers.contains(owner), hasSheet: covered.contains(owner))
+        }
+
+        mutating func reply(_ allow: Bool) {
+            if lifecycle.finish(allow: allow) {
+                if allow { allowed += 1 } else { refused += 1 }
+            }
+            pending = 0
+            if allow {
+                mounted.removeAll()
+                covered.removeAll()
+                queued.removeAll()
+            }
+        }
+
+        mutating func perform(_ op: String, _ owner: Int) {
+            dispatched = 0
+            decision = ""
+            target = 0
+            autoRefused = false
+            if op == "quit" {
+                switch lifecycle.quit(key: UInt32(key), windows: mounted.sorted().map(candidate)) {
+                case .now: reply(true); decision = "now"
+                case .cancel: decision = "cancel"
+                case .ask(let id):
+                    pending = Int(id)
+                    target = pending
+                    holds += 1
+                    decision = "later"
+                }
+                return
+            }
+            guard !lifecycle.exiting else { return }
+            switch op {
+            case "close":
+                guard mounted.contains(owner) else { break }
+                switch WindowLifecycle.close(candidate(owner)) {
+                case .native: mounted.remove(owner)
+                case .blocked: break
+                case .dispatch:
+                    if applying { queued.append(owner) } else { dispatched = owner }
+                }
+            case "guard": lifecycle.guardOn = owner != 0
+            case "handler": handlers.remove(owner)
+            case "edited": edited.insert(owner)
+            case "key": key = owner
+            case "unmount": mounted.remove(owner); covered.remove(owner)
+            case "cover":
+                if mounted.contains(owner) { covered.insert(owner) }
+            case "uncover": covered.remove(owner)
+            case "ask":
+                if lifecycle.beginAsk(UInt32(pending)) {
+                    let window = pending
+                    pending = 0
+                    if mounted.contains(window), WindowLifecycle.close(candidate(window)) == .dispatch {
+                        dispatched = window
+                    } else { reply(false) }
+                }
+            case "save": saving = true
+            case "saved": saving = false
+            case "cancel": reply(false)
+            case "reload": reply(false); lifecycle.guardOn = false
+            case "quitNow", "fatal", "specEnd": reply(true); decision = "now"
+            case "begin": applying = true
+            case "end": applying = false
+            case "drain":
+                if !applying, !queued.isEmpty {
+                    let window = queued.removeFirst()
+                    if mounted.contains(window), WindowLifecycle.close(candidate(window)) == .dispatch { dispatched = window }
+                }
+            case "settle":
+                if !applying {
+                    if mounted.isEmpty { reply(true) }
+                    else if queued.isEmpty, lifecycle.shouldCancel(hasSheet: !covered.isEmpty, saving: saving) {
+                        reply(false)
+                        autoRefused = true
+                    }
+                }
+            default: preconditionFailure("Unknown quit action \(op)")
+            }
+        }
+
+        var observed: ItfValue {
+            func set(_ numbers: Set<Int>) -> ItfValue { .set(Set(numbers.map(ItfValue.int))) }
+            return .record([
+                "mounted": set(mounted), "edited": set(edited), "dots": set(edited),
+                "handlers": set(handlers), "covered": set(covered), "guardOn": .bool(lifecycle.guardOn),
+                "key": .int(key), "pending": .int(pending), "holding": .bool(lifecycle.terminationPending),
+                "saving": .bool(saving), "applying": .bool(applying), "queued": .list(queued.map(ItfValue.int)),
+                "dispatched": .int(dispatched), "decision": .text(decision), "target": .int(target),
+                "exited": .bool(lifecycle.exiting), "holds": .int(holds), "allowed": .int(allowed),
+                "refused": .int(refused), "autoRefused": .bool(autoRefused),
+            ])
         }
     }
 
@@ -648,6 +961,20 @@ enum WindowOwnershipModelTests {
         func draw(_ bound: Int) -> Int {
             seed = seed &* 6364136223846793005 &+ 1
             return Int((seed >> 32) % UInt64(bound))
+        }
+        let quitActions = ["quit", "quitNow", "close", "guard", "handler", "edited", "key", "unmount", "cover",
+                           "uncover", "ask", "save", "saved", "cancel", "reload", "begin", "end", "drain", "settle"]
+        for _ in 0..<24 {
+            var quit = QuitWalk()
+            for _ in 0..<100 {
+                quit.perform(quitActions[draw(quitActions.count)], draw(3))
+                let pending = quit.lifecycle.terminationPending ? 1 : 0
+                try check(quit.holds == quit.allowed + quit.refused + pending, "A native quit lost or repeated a reply.")
+                try check(!quit.autoRefused || !quit.saving, "The quit fallback raced an active save.")
+                try check(quit.dispatched == 0 || (!quit.lifecycle.exiting && !quit.covered.contains(quit.dispatched)),
+                          "A close reached Roc after exit or under a sheet.")
+                if quit.lifecycle.exiting { break }
+            }
         }
         for _ in 0..<12 {
             let run = Walk()

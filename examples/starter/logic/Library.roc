@@ -147,38 +147,62 @@ Library := [].{
 		if (text.is_empty()) "preset" else text
 	}
 
+	Saved : { mine : List(Preset.Doc), saved : Preset.Doc }
+
 	## Saving `preset` as `name` among the listener's presets: under the ID
 	## its name gives, replacing a preset of that ID, after the others
 	## otherwise. A built-in's name cannot be taken.
-	saved_as : List(Preset.Doc), Preset.Doc, Str -> Try({ mine : List(Preset.Doc), saved : Preset.Doc }, [NeedsName, BuiltinName])
+	saved_as : List(Preset.Doc), Preset.Doc, Str -> Try(Saved, List(Preset.FieldError))
 	saved_as = |mine, preset, name| {
 		clean = name.trim()
-		if clean.is_empty() {
-			return Err(NeedsName)
-		}
 		if Library.builtins.any(|b| b.name == clean) {
-			return Err(BuiltinName)
+			return Err([{ field: "name", problem: "is a built-in preset's; choose another" }])
 		}
-		saved = { ..preset, id: "user.${Library.slug(clean)}", name: clean }
+		saved = Library.checked({ ..preset, id: "user.${Library.slug(clean)}", name: clean })?
 		replaced = if (mine.any(|p| p.id == saved.id)) mine.map(|p| if (p.id == saved.id) saved else p) else mine.append(saved)
 		# Another of the listener's presets may hold this name under an older ID.
 		Ok({ mine: replaced.drop_if(|p| p.name == clean and p.id != saved.id), saved })
 	}
 
 	## A copy of `preset` under the first free name of `<name> Copy`,
-	## `<name> Copy 2` and so on, after the others.
-	duplicated : List(Preset.Doc), Preset.Doc -> { mine : List(Preset.Doc), saved : Preset.Doc }
+	## `<name> Copy 2` and so on. Leave room for the suffix in the saved name.
+	duplicated : List(Preset.Doc), Preset.Doc -> Try(Saved, List(Preset.FieldError))
 	duplicated = |mine, preset| {
-		taken = |candidate| Library.all(mine).any(|p| p.name == candidate or p.id == "user.${Library.slug(candidate)}")
+		available = Library.all(mine)
+		taken = |candidate| available.any(|p| p.name == candidate or p.id == "user.${Library.slug(candidate)}")
 		var $n = 1.U64
-		var $name = "${preset.name} Copy"
+		var $name = Library.copy_name(preset.name, " Copy")
 		while taken($name) {
 			$n = $n + 1
-			$name = "${preset.name} Copy ${$n.to_str()}"
+			$name = Library.copy_name(preset.name, " Copy ${$n.to_str()}")
 		}
-		saved = { ..preset, id: "user.${Library.slug($name)}", name: $name }
-		{ mine: mine.append(saved), saved }
+		saved = Library.checked({ ..preset, id: "user.${Library.slug($name)}", name: $name })?
+		Ok({ mine: mine.append(saved), saved })
 	}
+
+	copy_name : Str, Str -> Str
+	copy_name = |name, suffix| {
+		room = Preset.most_name_bytes - suffix.count_utf8_bytes()
+		if name.count_utf8_bytes() <= room {
+			return name.concat(suffix)
+		}
+		# At most three trailing bytes can belong to an incomplete UTF-8 code point.
+		var $bytes = name.to_utf8().take_first(room)
+		var $prefix = Str.from_utf8($bytes)
+		while $prefix.is_err() {
+			$bytes = $bytes.drop_last(1)
+			$prefix = Str.from_utf8($bytes)
+		}
+		($prefix ?? "").trim().concat(suffix)
+	}
+
+	## Validate the final name, ID and content with the same rules as loading.
+	checked : Preset.Doc -> Try(Preset.Doc, List(Preset.FieldError))
+	checked = |preset|
+		match Preset.problems(preset) {
+			[] => Ok(preset)
+			problems => Err(problems)
+		}
 
 	## The listener's presets without `id`; a built-in stays.
 	removed : List(Preset.Doc), Str -> List(Preset.Doc)
@@ -231,21 +255,46 @@ expect {
 			saved == Library.ember_tunnel
 				and mine == [saved]
 				and Library.saved_as(mine, { ..saved, layers: [] }, "Ember Tunnel").map_ok(|r| r.mine.len()) == Ok(1)
-				and Library.saved_as(mine, saved, "Scope") == Err(BuiltinName)
-				and Library.saved_as(mine, saved, "  ") == Err(NeedsName)
+				and Library.saved_as(mine, saved, "Scope") == Err([{ field: "name", problem: "is a built-in preset's; choose another" }])
+				and Library.saved_as(mine, saved, "  ") == Err([{ field: "name", problem: "needs a name" }])
 		Err(_) => Bool.False
 	}
 }
 
 ## Duplicating finds a free name; a built-in cannot be removed.
 expect {
-	once = Library.duplicated([Library.ember_tunnel], Library.ember_tunnel)
-	twice = Library.duplicated(once.mine, Library.ember_tunnel)
+	once = Library.duplicated([Library.ember_tunnel], Library.ember_tunnel)?
+	twice = Library.duplicated(once.mine, Library.ember_tunnel)?
 	once.saved.name == "Ember Tunnel Copy"
 		and twice.saved.name == "Ember Tunnel Copy 2"
 		and twice.saved.id == "user.ember-tunnel-copy-2"
 		and Library.removed(twice.mine, "user.ember-tunnel-copy") == [Library.ember_tunnel, twice.saved]
 		and Library.find(Library.removed([], "builtin.scope"), "builtin.scope") == Ok(Library.scope)
+}
+
+## Saving checks the final name in UTF-8 bytes. The 40-byte preset and
+## both uniquely named copies can all be reopened, including split-byte cases.
+expect {
+	name = Str.repeat("é", 20)
+	original = Library.saved_as([Library.ember_tunnel], Library.blank, " ${name} ")?
+	once = Library.duplicated(original.mine, original.saved)?
+	twice = Library.duplicated(once.mine, original.saved)?
+	too_long = [{ field: "name", problem: "is longer than 40 UTF-8 bytes" }]
+	original.saved.name == name
+		and Library.saved_as([], Library.blank, Str.repeat("a", 41)) == Err(too_long)
+		and Library.saved_as([], Library.blank, name.concat("é")) == Err(too_long)
+		and once.saved.name == "${Str.repeat("é", 17)} Copy"
+		and twice.saved.name == "${Str.repeat("é", 16)} Copy 2"
+		and twice.saved.id == "user.copy-2"
+		and Library.from_storage(Library.to_storage(twice.mine)) == twice.mine
+}
+
+## A valid name does not let either save path store invalid preset contents.
+expect {
+	bad = { ..Library.blank, feedback: { ..Preset.no_feedback, zoom: 4_001 } }
+	problems = [{ field: "feedback.zoom", problem: "must be between 500 and 4000" }]
+	Library.saved_as([], bad, "Aurora") == Err(problems)
+		and Library.duplicated([], bad) == Err(problems)
 }
 
 ## Storage round-trips the listener's presets, and drops what does not read.

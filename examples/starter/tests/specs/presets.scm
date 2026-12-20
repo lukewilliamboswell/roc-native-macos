@@ -14,7 +14,7 @@
     (expect-metric-delta create_element 0)
     (frame)
     (expect-surfaces :shown 1 :ticking 1)
-    (expect-dump (window :width 760 :height 539
+    (expect-dump (window :width 760 :height 539 :title _
                    (vstack :views 1
                      (vstack :views 7
                        (hstack :views 6
@@ -123,7 +123,7 @@
     (click (button "Scope"))
     (frame)
     (expect-checked (checkbox "Lyrics") true)
-    (expect-dump (window :width 760 :height 539
+    (expect-dump (window :width 760 :height 539 :title _
                    (vstack :views 1
                      (vstack :views 7
                        (hstack :views 7

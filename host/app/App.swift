@@ -112,9 +112,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case .system: break
         }
         let host = Host(window: window, services: grants.services, probes: probes)
-        self.host = host
+        attach(host)
+        window.delegate = self
         if let spec { host.drive(spec) }
         host.start()
+        guard host.canTurn() else { return }
         if !host.primaryWindow.hasWindowDeclaration { window.center() }
         if let spec {
             // The spec can set the first responder and send scoped key
@@ -127,7 +129,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             // Sized again for the screen it is shown on.
             host.primaryWindow.refit()
         }
-        window.delegate = self
         host.primaryWindow.shown()
     }
 
@@ -155,17 +156,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    func windowShouldClose(_ sender: NSWindow) -> Bool {
-        if sender === host?.primaryWindow.window { host?.stopForExit() }
-        return true
+    func windowShouldClose(_ sender: NSWindow) -> Bool { host?.shouldClose(sender) ?? true }
+
+    func windowWillClose(_ note: Notification) {
+        if let window = note.object as? NSWindow { host?.windowDidCommitClose(window) }
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { true }
+    // The window close callback already commits an unguarded termination.
+    func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { host == nil }
+
+    func applicationShouldTerminate(_ app: NSApplication) -> NSApplication.TerminateReply {
+        host?.shouldTerminate(keyWindow: app.keyWindow) ?? .terminateNow
+    }
+
+    private func attach(_ host: Host) {
+        self.host = host
+        host.terminateApplication = { NSApp.terminate(nil) }
+        host.replyToTermination = { NSApp.reply(toApplicationShouldTerminate: $0) }
+    }
 
     /// Closing the window or quitting tears the engine down once.
     func applicationWillTerminate(_ note: Notification) {
         host?.stopForExit()
         Observe.current?.stop()
+        // A fatal can release an already held native termination.
+        if halted { exit(1) }
     }
 
     /// Reload (Cmd-R, or a spec's `(reload)` step): retire the engine and
@@ -175,7 +190,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// newest code hot reloading has loaded (docs/develop.adoc, "Reload as you save").
     @discardableResult
     func reload() -> Host? {
-        guard let old = host, !halted, !old.turnQueue.retired else { return nil }
+        guard let old = host, old.canTurn() else { return nil }
         if old.turnDepth > 0 {
             old.post { [weak self, weak old] in
                 if let self, let old, old.canTurn(), self.host === old { self.reload() }
@@ -187,7 +202,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         Observe.current?.log("notice", "Reloading the page.")
         old.retire()
         let fresh = Host(windowHost: window, services: grants.services)
-        host = fresh
+        attach(fresh)
         if let spec = old.specSteps { fresh.drive(spec, reloading: true) }
         fresh.start()
         fresh.bench?.startHUD()
@@ -241,6 +256,7 @@ extension Host {
     /// then release the engine (`roc_engine_drop`) once. No turn runs after it.
     func stop() {
         guard !halted, !turnQueue.retired else { return }
+        cancelHeldTermination()
         retireTurns()
         if turnDepth > 0 {
             stopPending = true
@@ -267,6 +283,7 @@ extension Host {
     func retire() {
         guard !turnQueue.retired else { return }
         precondition(turnDepth == 0, "reload must wait for the running turn")
+        cancelHeldTermination()
         retireTurns()
         teardown()
         engine.abandon()

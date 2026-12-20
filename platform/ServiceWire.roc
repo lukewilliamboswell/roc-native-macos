@@ -5,6 +5,10 @@ import engine.EngineHost
 ## service envelope.
 ServiceWire := [].{
 
+	## A lifecycle command has no operands or handles.
+	app_command : U16 -> Engine.Command
+	app_command = |kind| EngineHost.service_command({ kind, payload: [], handles: [] })
+
 	## An HTTP method token, excluding CONNECT, TRACE and TRACK.
 	Method :: Str.{
 

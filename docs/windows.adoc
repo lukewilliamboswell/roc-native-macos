@@ -96,6 +96,51 @@ Return and Escape keep the queue.
 Run the `clear-queue` spec to exercise both answers. See
 xref:ui.adoc#alerts[Alerts] for the button rules and presentation lifecycle.
 
+[#ask-before-closing-with-unsaved-work]
+== Ask before closing with unsaved work
+
+// spec: examples/starter/tests/specs/close-discard.scm
+// spec: examples/starter/tests/specs/quit-save.scm
+
+In Music, choose *New* and name the preset *Aurora*. Close the window
+or press Command-Q. Both requests ask whether to save the edits.
+
+Compare the draft with the saved preset in a signal. Pass it to the
+window's `edited` prop to show the edited dot and to
+`Engine.guard_leave` inside the window to hold Quit while there are edits.
+Music keeps tracking the draft when the Editor panel is hidden.
+
+[source,roc]
+----
+include::../examples/starter/src/Player.roc[tag=preset-close-window]
+----
+
+With a close handler, remove `Ui.window` to accept a close. Doing so
+ends the app if this is its last window. Music removes the window at
+once if the preset is clean. If the preset has unsaved changes, the
+handler records the request and presents an alert.
+
+[source,roc]
+----
+include::../examples/starter/src/Editor.roc[tag=preset-close-alert]
+----
+
+* *Save* validates the draft, writes the preset and chosen preset ID to
+  local storage, then sends `Engine.command(App.quit_now())`. If the
+  draft fails validation, Music keeps the editor open and sends
+  `Engine.command(App.cancel_quit())`.
+* *Don't Save* removes the window. Closing the last window also
+  completes a held quit.
+* *Cancel* dismisses the alert, keeps the draft and sends
+  `Engine.command(App.cancel_quit())`. The same command is safe to send
+  when the user requested a window close.
+
+When the host begins an asynchronous file save or save panel from the
+Save handler, it keeps the quit pending. Send `App.quit_now()` when the
+save succeeds. If the save fails or the user cancels it, send
+`App.cancel_quit()` and keep the draft. macOS can then wait for the save
+to finish during Quit or logout.
+
 [#flow-content-onto-new-lines]
 == Flow content onto new lines
 

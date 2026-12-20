@@ -9,7 +9,7 @@
     (frame 100)
     (expect-visible (text "Simple visuals"))
     (expect-probe (surface "Visualizer") 120 40 :r 10 :g 2 :b 19 :a 100)
-    (expect-dump (window :width 760 :height 539
+    (expect-dump (window :width 760 :height 539 :title _
                    (vstack :views 1
                      (vstack :views 7
                        (hstack :views 6

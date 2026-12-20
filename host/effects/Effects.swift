@@ -123,6 +123,7 @@ struct ServiceRegistry {
         registry.register(teardownOrder: 2, FileService.init)
         registry.register { context, _ in StorageService(context) }
         registry.register { context, _ in MediaService(context) }
+        registry.register { _, window in AppLifecycleService(window) }
         return registry
     }
 }

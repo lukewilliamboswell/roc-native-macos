@@ -23,13 +23,14 @@ extension WindowHost {
         let taller = whole.height > size.height + 0.5 ? " :content-height \(Int(whole.height))" : ""
         let title = hasWindowDeclaration ? " :title \(Host.quote(window.title))" : ""
         let subtitle = hasWindowDeclaration && !window.subtitle.isEmpty ? " :subtitle \(Host.quote(window.subtitle))" : ""
+        let edited = window.isDocumentEdited ? " :edited #t" : ""
         let position: String
         if case .at = declaration?.position, Settings.current.screen == .virtual {
             position = " :position (\(Int(window.frame.minX)) \(Int(SpecScreen.frame(for: window).maxY - window.frame.maxY)))"
         } else {
             position = ""
         }
-        var out = ["(window :width \(Int(size.width)) :height \(Int(size.height))\(wider)\(taller)\(title)\(subtitle)\(position)"]
+        var out = ["(window :width \(Int(size.width)) :height \(Int(size.height))\(wider)\(taller)\(title)\(subtitle)\(edited)\(position)"]
         tree(root, 1, &out)
         for entry in alerts.ordered { tree(entry.node, 1, &out) }
         if let entry = drivenSheet { entry.content.tree(entry.node, 1, &out) }

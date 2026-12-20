@@ -10,7 +10,7 @@
     (fill (text-area) "{\"version\": 2}")
     (expect-visible (text "version is 2; this app reads version 1"))
     (frame)
-    (expect-dump (window :width 760 :height 840
+    (expect-dump (window :width 760 :height 840 :title _ :edited #t
                    (vstack :views 1
                      (vstack :views 8
                        (hstack :views 6

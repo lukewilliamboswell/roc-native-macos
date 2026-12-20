@@ -1879,6 +1879,10 @@
           "evidence": "`Swift.Hasher._combine(Swift.UInt8) -> ()`, the Swift standard library overload for UInt8 (swiftlang/swift, stdlib/public/core/Hasher.swift), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$ss6HasherV8_combineyys6UInt16VF",
+          "evidence": "Swift Hasher's UInt16 overload for the lifecycle command kind (nm -u on WindowLifecycle.o and nm -m on the linked Counter fixture identify libswiftCore; https://github.com/swiftlang/swift/blob/main/stdlib/public/core/Hasher.swift)."
+        },
+        {
           "name": "_$ss6HasherV8_combineyys6UInt64VF",
           "evidence": "`Swift.Hasher._combine(Swift.UInt64) -> ()`, declared in swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/Hasher.swift, named by Swift's ABI mangling (docs/ABI/Mangling.rst)"
         },

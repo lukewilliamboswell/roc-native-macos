@@ -13,8 +13,114 @@ module window_ownership_rules {
     pending: Set[int], lastCancel: int, lastKey: int, keyOwner: int, keySheet: int,
     syncPending: bool, ends: List[End],
   }
+  type QuitState = {
+    mounted: Set[int], edited: Set[int], dots: Set[int], handlers: Set[int], covered: Set[int],
+    guardOn: bool, key: int, pending: int, holding: bool, saving: bool, applying: bool,
+    queued: List[int], dispatched: int, decision: str, target: int, exited: bool,
+    holds: int, allowed: int, refused: int, autoRefused: bool,
+  }
+
+  val initialQuit = {
+    mounted: windows, edited: Set(), dots: Set(), handlers: windows, covered: Set(),
+    guardOn: false, key: 1, pending: 0, holding: false, saving: false, applying: false,
+    queued: List(), dispatched: 0, decision: "", target: 0, exited: false,
+    holds: 0, allowed: 0, refused: 0, autoRefused: false,
+  }
+
+  pure def replyToTerminate(q: QuitState, allow: bool): QuitState = {
+    val reply = if (q.holding) 1 else 0
+    { ...q, pending: 0, holding: false,
+      allowed: q.allowed + (if (allow) reply else 0), refused: q.refused + (if (allow) 0 else reply),
+      mounted: if (allow) Set() else q.mounted, covered: if (allow) Set() else q.covered,
+      queued: if (allow) List() else q.queued, exited: q.exited or allow }
+  }
+
+  pure def canDispatch(q: QuitState, owner: int): bool =
+    not(q.exited) and q.mounted.contains(owner) and q.handlers.contains(owner) and not(q.covered.contains(owner))
+
+  pure def windowShouldClose(q: QuitState, owner: int): QuitState =
+    if (q.exited or not(q.mounted.contains(owner)) or q.covered.contains(owner)) q
+    else if (not(q.handlers.contains(owner))) { ...q, mounted: q.mounted.exclude(Set(owner)) }
+    else if (q.applying) { ...q, queued: q.queued.append(owner) }
+    else { ...q, dispatched: owner }
+
+  pure def applicationShouldTerminate(q: QuitState): QuitState = {
+    val edited = q.edited.intersect(q.mounted)
+    val eligible = (if (edited.size() == 0) q.mounted else edited).intersect(q.handlers)
+    val first = eligible.fold(0, (best, id) => if (best == 0 or id < best) id else best)
+    val target = if (eligible.contains(q.key)) q.key else first
+    if (q.exited) { ...q, decision: "now" }
+    else if (q.holding) { ...q, decision: "cancel" }
+    else if (not(q.guardOn) or target == 0) { ...replyToTerminate(q, true), decision: "now" }
+    else if (q.covered.contains(target)) { ...q, decision: "cancel" }
+    else { ...q, pending: target, holding: true, holds: q.holds + 1, decision: "later", target: target }
+  }
+
+  pure def dispatchCloseRequest(q: QuitState): QuitState = {
+    val owner = q.pending
+    if (owner == 0 or q.exited) q
+    else if (canDispatch(q, owner)) { ...q, pending: 0, dispatched: owner }
+    else replyToTerminate(q, false)
+  }
+
+  pure def turnSettles(q: QuitState): QuitState =
+    if (q.applying or q.exited) q
+    else if (q.mounted.size() == 0) replyToTerminate(q, true)
+    else if (q.holding and q.pending == 0 and q.queued.length() == 0 and q.covered.size() == 0 and not(q.saving))
+      { ...replyToTerminate(q, false), autoRefused: true }
+    else q
+
+  pure def change(q0: QuitState, op: str, owner: int): QuitState = {
+    val q = { ...q0, dispatched: 0, decision: "", target: 0, autoRefused: false }
+    if (op == "quit") applicationShouldTerminate(q)
+    else if (q.exited) q
+    else if (op == "close") windowShouldClose(q, owner)
+    else if (op == "guard") { ...q, guardOn: owner != 0 }
+    else if (op == "handler") { ...q, handlers: q.handlers.exclude(Set(owner)) }
+    else if (op == "edited") { ...q, edited: q.edited.union(Set(owner)), dots: q.dots.union(Set(owner)) }
+    else if (op == "key") { ...q, key: owner }
+    else if (op == "unmount") { ...q, mounted: q.mounted.exclude(Set(owner)), covered: q.covered.exclude(Set(owner)) }
+    else if (op == "cover" and q.mounted.contains(owner)) { ...q, covered: q.covered.union(Set(owner)) }
+    else if (op == "uncover") { ...q, covered: q.covered.exclude(Set(owner)) }
+    else if (op == "ask") dispatchCloseRequest(q)
+    else if (op == "save") { ...q, saving: true }
+    else if (op == "saved") { ...q, saving: false }
+    else if (op == "cancel") replyToTerminate(q, false)
+    else if (op == "reload") { ...replyToTerminate(q, false), guardOn: false }
+    else if (op.in(Set("quitNow", "fatal", "specEnd"))) { ...replyToTerminate(q, true), decision: "now" }
+    else if (op == "begin") { ...q, applying: true }
+    else if (op == "end") { ...q, applying: false }
+    else if (op == "drain" and not(q.applying) and q.queued.length() > 0) {
+      val queuedOwner = q.queued[0]
+      { ...q, queued: q.queued.tail(), dispatched: if (canDispatch(q, queuedOwner)) queuedOwner else 0 }
+    }
+    else if (op == "settle") turnSettles(q)
+    else q
+  }
+
+  action changeQuit(op, owner) = state' = { ...state, quit: change(state.quit, op, owner) }
+
+  val invLastWindowEndsApp = and {
+    state.quit.exited implies state.quit.mounted.size() == 0,
+    not(state.quit.applying) implies (turnSettles(state.quit).exited == (state.quit.mounted.size() == 0)),
+  }
+  val invNoDispatchAfterExit = state.quit.exited implies state.quit.dispatched == 0
+  val invNoCloseRequestUnderSheet = state.quit.dispatched == 0 or not(state.quit.covered.contains(state.quit.dispatched))
+  val invQuitHeldOnlyWithGuardAndHandler = state.quit.decision == "later" implies
+    (state.quit.guardOn and state.quit.handlers.contains(state.quit.target) and state.quit.holding)
+  val invQuitRoutesToEditedWindow =
+    (state.quit.decision == "later" and state.quit.edited.intersect(state.quit.mounted).size() > 0)
+      implies state.quit.edited.contains(state.quit.target)
+  val invEditedDotMatchesWindow = state.quit.edited == state.quit.dots
+  val invTerminateReplyBalanced = state.quit.holds == state.quit.allowed + state.quit.refused +
+      (if (state.quit.holding) 1 else 0) and (state.quit.autoRefused implies not(state.quit.saving))
+  val invForcedQuitNeverHeld = Set("quitNow", "fatal", "specEnd").forall(op => {
+    val forced = change(state.quit, op, 0)
+    forced.exited and not(forced.holding)
+  })
+
   type State = {
-    alerts: List[Slot], sequence: int, clicks: List[int], retired: bool, lastDelivery: int, syncPending: bool, sheet: PageSheets,
+    alerts: List[Slot], sequence: int, clicks: List[int], retired: bool, lastDelivery: int, syncPending: bool, sheet: PageSheets, quit: QuitState,
   }
   var state: State
 
@@ -48,7 +154,7 @@ module window_ownership_rules {
   }
 
   action init = state' = {
-    alerts: empty, sequence: 0, clicks: List(0), retired: false, lastDelivery: 0, syncPending: false, sheet: initialSheets,
+    alerts: empty, sequence: 0, clicks: List(0), retired: false, lastDelivery: 0, syncPending: false, sheet: initialSheets, quit: initialQuit,
   }
 
   action mountAlert(alert, owner) = all {
@@ -207,6 +313,10 @@ module window_ownership_rules {
   }
 
   action step = any {
+    nondet op = Set("quit", "quitNow", "close", "guard", "handler", "edited", "key", "unmount", "cover", "uncover",
+      "ask", "save", "saved", "cancel", "reload", "fatal", "specEnd", "begin", "end", "drain", "settle").oneOf()
+    nondet owner = 0.to(WINDOW_COUNT).oneOf()
+    all { not(state.quit.exited), changeQuit(op, owner) },
     nondet alert = slots.oneOf()
     nondet owner = windows.oneOf()
     mountAlert(alert, owner),
@@ -282,6 +392,8 @@ module window_ownership_rules {
     invNoOrphanedAlert, invShownMatchesTreeAtRest,
     invNoOrphanedSheet, invSheetEndsBeforeOwnerCloses, invOneAttachedSheetPerWindow,
     invKeysStayInKeyWindow, invNoCancelAfterUnmount,
+    invLastWindowEndsApp, invNoDispatchAfterExit, invNoCloseRequestUnderSheet, invQuitHeldOnlyWithGuardAndHandler,
+    invQuitRoutesToEditedWindow, invEditedDotMatchesWindow, invTerminateReplyBalanced, invForcedQuitNeverHeld,
   }
 }
 
@@ -339,4 +451,49 @@ module window_ownership {
   run shortcutSilentUnderSheetTest = init.then(mountSheet(0, 1)).then(beginSheet)
     .then(keyDown(1, 0)).expect(allInvariants and state.sheet.lastKey == 0)
     .then(keyDown(1, 1)).expect(allInvariants and state.sheet.lastKey == 2)
+
+  run closeDeclinedThenAcceptedTest = init.then(changeQuit("close", 1)).then(changeQuit("settle", 0))
+    .expect(state.quit.mounted.contains(1) and not(state.quit.exited))
+    .then(changeQuit("close", 1)).expect(state.quit.dispatched == 1)
+    .then(changeQuit("unmount", 1)).then(changeQuit("unmount", 2)).then(changeQuit("settle", 0))
+    .expect(allInvariants and state.quit.exited)
+
+  run closeWithoutHandlerEndsAppTest = init.then(changeQuit("unmount", 2)).then(changeQuit("handler", 1))
+    .then(changeQuit("close", 1)).then(changeQuit("settle", 0)).expect(allInvariants and state.quit.exited)
+
+  run guardedQuitAsksThenQuitsTest = init.then(changeQuit("guard", 1)).then(changeQuit("quit", 0))
+    .then(changeQuit("ask", 0)).expect(state.quit.dispatched == 1)
+    .then(changeQuit("unmount", 1)).then(changeQuit("unmount", 2)).then(changeQuit("settle", 0))
+    .expect(allInvariants and state.quit.allowed == 1)
+
+  run guardedQuitCancelRepliesFalseTest = init.then(changeQuit("guard", 1)).then(changeQuit("quit", 0))
+    .then(changeQuit("ask", 0)).then(changeQuit("cancel", 0)).then(changeQuit("cancel", 0))
+    .expect(allInvariants and state.quit.refused == 1 and not(state.quit.exited))
+
+  run asyncSaveOnQuitWaitsThenQuitsTest = init.then(changeQuit("guard", 1)).then(changeQuit("quit", 0))
+    .then(changeQuit("ask", 0)).then(changeQuit("cover", 1)).then(changeQuit("settle", 0))
+    .then(changeQuit("uncover", 1)).then(changeQuit("save", 0)).then(changeQuit("settle", 0))
+    .expect(state.quit.holding and state.quit.refused == 0)
+    .then(changeQuit("saved", 0)).then(changeQuit("quitNow", 0))
+    .expect(allInvariants and state.quit.allowed == 1 and state.quit.refused == 0 and state.quit.exited)
+
+  run guardedQuitRoutesToEditedWindowTest = init.then(changeQuit("guard", 1)).then(changeQuit("edited", 2))
+    .then(changeQuit("quit", 0)).then(changeQuit("ask", 0)).expect(allInvariants and state.quit.dispatched == 2)
+
+  run guardWithNoHandlerQuitsTest = init.then(changeQuit("guard", 1)).then(changeQuit("handler", 1))
+    .then(changeQuit("handler", 2)).then(changeQuit("quit", 0)).expect(allInvariants and state.quit.decision == "now")
+
+  run secondQuitUnderAlertTest = init.then(changeQuit("guard", 1)).then(changeQuit("quit", 0))
+    .then(changeQuit("ask", 0)).then(changeQuit("cover", 1)).then(changeQuit("quit", 0))
+    .then(changeQuit("close", 1)).then(changeQuit("settle", 0))
+    .expect(allInvariants and state.quit.holds == 1 and state.quit.holding and state.quit.dispatched == 0)
+
+  run quitNowAfterHeldQuitTest = init.then(changeQuit("guard", 1)).then(changeQuit("quit", 0))
+    .then(changeQuit("quitNow", 0)).then(changeQuit("ask", 0))
+    .expect(allInvariants and state.quit.exited and state.quit.allowed == 1)
+
+  run closeArrivesDuringBatchTest = init.then(changeQuit("begin", 0)).then(changeQuit("close", 1))
+    .expect(state.quit.queued == List(1) and state.quit.dispatched == 0)
+    .then(changeQuit("end", 0)).then(changeQuit("drain", 0))
+    .expect(allInvariants and state.quit.dispatched == 1)
 }

@@ -335,11 +335,50 @@ input and install no settings observer.
 So `todos` saves its table under the local key `todos` and reads it back at
 the next launch (`Engine.boot_storage`, `Engine.watch_changes`).
 
-Quitting, or closing the window, cancels every effect in flight and calls
-`roc_engine_drop` once; no turn runs after it. A Roc crash or a host fatal
-error prints the message and exits with status 1. Interactive runs also
-show an alert. Its modal loop runs no turns, so a timer cannot re-enter Roc
-after a crash. `dbg` prints to stderr.
+Every programmatic `HostWindow` sets `isReleasedWhenClosed = false`
+so ARC owns its lifetime. In `windowShouldClose` the host checks the
+owner's sheets and finds the declared window's `close-request` listener.
+A handler keeps the window open and runs through the normal turn queue.
+When that handler removes the last declared window, the host detaches
+its delegate, closes the native window and commits termination after
+the turn. A window with the default close commits when AppKit closes it.
+
+The engine's `GUARD` opcode records the app's leave guard. A declared
+window's `edited` attribute supplies its native document-edited state.
+For a guarded Quit, `applicationShouldTerminate` picks an edited
+window with a close listener when one is available. It returns
+`.terminateLater` before posting the close request. While AppKit runs
+its modal-panel run loop, the host continues to deliver main-actor
+callbacks for close, sheet and file operations. It keeps track of
+queued saves, save panels and disk writes. The host replies once to
+the held quit, after the sheet answer and its resulting batch have run.
+
+[mermaid]
+....
+flowchart TD
+    Quit[Quit requested] --> Guard{Guard and close handler?}
+    Guard -->|No| Exit[Terminate]
+    Guard -->|Yes| Sheet{Already held or target has a sheet?}
+    Sheet -->|Yes| Decline[Decline this request]
+    Sheet -->|No| Await[Return terminateLater and post the close request]
+    Await --> Decide{Close handler or later turn}
+    Decide -->|Quit now or last window unmounts| Allow[Reply true]
+    Decide -->|Cancel quit or sheets and saves settle| Cancel[Reply false]
+    Decide -->|Sheet or save active| Decide
+    Allow --> Exit
+....
+
+App commands complete after the engine batch has applied its other
+effects, including storage writes. An accepted quit stops new turns
+immediately and lets the current input finish recording before it closes
+the window or replies to AppKit. Teardown cancels every effect in flight
+and calls `roc_engine_drop` once. Reload resets the guard and replies false to a held quit before
+retiring the old page.
+
+A Roc crash or a host fatal error prints the message and exits with
+status 1. Interactive runs also show an alert. Its modal loop runs no
+turns, so a timer cannot re-enter Roc after a crash. Fatal termination
+releases any held native quit. `dbg` prints to stderr.
 
 A bare development reload retires the old host and discards its handle resources.
 The new engine mounts in the same window with a fresh page and an empty

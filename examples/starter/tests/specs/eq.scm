@@ -42,7 +42,7 @@
     (render 100)
     (expect-eq :volume 50)
     (expect-snapshot :present true :loudest "7 -20, 18 -20")
-    (expect-accessibility (window "Roc" :enabled #f :focused #t
+    (expect-accessibility (window _ :enabled #f :focused #t
                             (scroll-area :enabled #f
                               (static-text :value "Music")
                               (static-text :value "tones-44100")
@@ -174,7 +174,7 @@
                                   (button :enabled #f)
                                   (button :enabled #f)
                                   (button :enabled #f))))))
-    (expect-dump (window :width 760 :height 840
+    (expect-dump (window :width 760 :height 840 :title _
                    (vstack :views 1
                      (vstack :views 8
                        (hstack :views 6

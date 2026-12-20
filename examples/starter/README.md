@@ -25,7 +25,9 @@ includes the links to the checked examples. See
 to replay a failing lyrics input and read the parser's growth report.
 
 See [Ask before a destructive action](https://lukewilliamboswell.github.io/roc-native-macos/windows.html#ask-before-a-destructive-action)
-for the alerts that confirm Clear Queue and Delete.
+for the alerts that confirm Clear Queue and Delete. See
+[Ask before closing with unsaved work](https://lukewilliamboswell.github.io/roc-native-macos/windows.html#ask-before-closing-with-unsaved-work)
+for the preset editor's Save, Don't Save and Cancel choices.
 
 The bundled song is *Polymorphic Defunctionalization Through Lambda Set
 Specialization* by Luke Boswell. Keep its [credits](assets/CREDITS.md)

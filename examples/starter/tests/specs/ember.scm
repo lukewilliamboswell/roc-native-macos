@@ -19,10 +19,11 @@
     (frame)
     (click (button "Ember Tunnel"))
     (toggle (checkbox "Lyrics"))
+    ; A mounted Ui.window keeps its native frame across a reload.
     (reload)
     (frame)
     (expect-checked (checkbox "Lyrics") true)
-    (expect-dump (window :width 760 :height 539
+    (expect-dump (window :width 760 :height 840 :title _
                    (vstack :views 1
                      (vstack :views 7
                        (hstack :views 7
@@ -42,8 +43,8 @@
                        (hstack :views 2
                          (drop-zone
                            (overlay
-                             (surface "Visualizer" :width 506 :height 332 :pacing display :ticking #t :trail held
-                               (space :fit 1000.0 1000.0 :scale 0.332 :offset 87.0 0.0)
+                             (surface "Visualizer" :width 506 :height 633 :pacing display :ticking #t :trail held
+                               (space :fit 1000.0 1000.0 :scale 0.506 :offset 0.0 63.5)
                                (save)
                                (transform 1.000 0.000 0.000 1.000 500.000 500.000)
                                (transform 1.000 0.000 0.000 1.000 0.000 0.000)

@@ -1,7 +1,9 @@
+import pf.App
 import pf.SystemFacts
 import pf.Engine exposing [File, Signal]
 import pf.Ui
 import logic.Eq
+import logic.Leave
 import logic.Library
 import logic.Lyrics
 import logic.Pairing
@@ -39,9 +41,15 @@ Store := [Music].{
 	LyricRead : { entry : U64, file : File }
 
 	## The preset editor: the draft (always a valid preset, the last one
-	## that was), the text of its file as the listener edits it, the fields
-	## that need attention, and the name to save it as.
-	Editor : { draft : Preset.Doc, text : Str, problems : List(Preset.FieldError), name : Str }
+	## that was), its saved baseline, and the raw JSON text and Save As name.
+	Editor : {
+		draft : Preset.Doc,
+		saved : Try(Preset.Doc, [NewPreset]),
+		text : Str,
+		valid_text : Bool,
+		problems : List(Preset.FieldError),
+		name : Str,
+	}
 
 	## An export a worker is building (`Export`): the preset's name and file
 	## text, and a count so that exporting the same preset again asks again.
@@ -83,6 +91,8 @@ Store := [Music].{
 			## Which panel is open below the transport.
 			panel: Engine.cell("Hide Panels"),
 			editor: Engine.cell(Store.editing(Library.default)),
+			leave: Engine.cell(Leave.initial),
+			exit_commands: Engine.cell(Engine.outbox({})),
 
 			## What the surface's shaders are doing: running, drawing the simple
 			## fallback, or failing to compile.
@@ -536,7 +546,12 @@ Store := [Music].{
 
 	## The editor opened on a preset: its draft, its file and its name.
 	editing : Preset.Doc -> Editor
-	editing = |preset| { draft: preset, text: Preset.encode(preset), problems: [], name: preset.name }
+	editing = |preset| { draft: preset, saved: Ok(preset), text: Preset.encode(preset), valid_text: Bool.True, problems: [], name: preset.name }
+
+	## JSON that fails validation is still an edit. The visualizer keeps using
+	## the last valid draft, and whitespace-only changes do not mark it edited.
+	unsaved : Editor -> Bool
+	unsaved = |editor| Leave.unsaved(editor.draft, editor.saved, editor.name, editor.valid_text)
 
 	## The preset the visualization shows: the editor's draft while the
 	## editor is open, so every edit is seen as it is made; otherwise the
@@ -595,8 +610,8 @@ Store := [Music].{
 	edited_text : Editor, Str -> List(Engine.Write(_))
 	edited_text = |editor, typed|
 		match Preset.decode(typed) {
-			Ok(preset) => [Store.cells.editor.set({ ..editor, draft: preset, text: typed, problems: [] })]
-			Err(found) => [Store.cells.editor.set({ ..editor, text: typed, problems: found })]
+			Ok(preset) => [Store.cells.editor.set({ ..editor, draft: preset, text: typed, valid_text: Bool.True, problems: [] })]
+			Err(found) => [Store.cells.editor.set({ ..editor, text: typed, valid_text: Bool.False, problems: found })]
 		}
 
 	## A change made with the editor's controls, which keep every value in
@@ -605,7 +620,7 @@ Store := [Music].{
 	edited = |editor, change| {
 		draft = change(editor.draft)
 		match Preset.problems(draft) {
-			[] => [Store.cells.editor.set({ ..editor, draft, text: Preset.encode(draft), problems: [] })]
+			[] => [Store.cells.editor.set({ ..editor, draft, text: Preset.encode(draft), valid_text: Bool.True, problems: [] })]
 			found => [Store.cells.editor.set({ ..editor, problems: found })]
 		}
 	}
@@ -615,23 +630,84 @@ Store := [Music].{
 
 	## New: a blank preset in the editor, not yet saved.
 	started_new : List(Engine.Write(_))
-	started_new = [Store.cells.editor.set(Store.editing(Library.blank)), Store.cells.notice.set("A new preset: add a layer, then Save As.")]
+	started_new = [Store.cells.editor.set({ ..Store.editing(Library.blank), saved: Err(NewPreset) }), Store.cells.notice.set("A new preset: add a layer, then Save As.")]
 
 	## Save As: the draft saved under the editor's name, and chosen.
 	saved : List(Preset.Doc), Editor -> List(Engine.Write(_))
 	saved = |mine, editor|
-		match Library.saved_as(mine, editor.draft, editor.name) {
+		match Store.prepare_save(mine, editor, SaveAs) {
 			Ok({ mine: kept, saved: preset }) => [Store.cells.mine.set(kept), Store.cells.chosen.set(preset.id), Store.cells.editor.set(Store.editing(preset)), Store.cells.notice.set("Saved ${preset.name}.")]
-			Err(NeedsName) => [Store.cells.editor.set({ ..editor, problems: [{ field: "name", problem: "needs a name" }] })]
-			Err(BuiltinName) => [Store.cells.editor.set({ ..editor, problems: [{ field: "name", problem: "is a built-in preset's; choose another" }] })]
+			Err(problems) => [Store.cells.editor.set({ ..editor, problems })]
 		}
+
+	prepare_save : List(Preset.Doc), Editor, [SaveAs, SaveOnClose] -> Try(Library.Saved, List(Preset.FieldError))
+	prepare_save = |mine, editor, intent| {
+		if !editor.valid_text {
+			return Err(editor.problems)
+		}
+		# A built-in is read-only. Save on close can give its draft a free copy name.
+		match editor.saved {
+			Ok(baseline) if intent == SaveOnClose and Library.is_builtin(baseline.id) and editor.name.trim() == baseline.name =>
+				return Library.duplicated(mine, { ..editor.draft, name: baseline.name })
+			_ => {}
+		}
+		Library.saved_as(mine, editor.draft, editor.name)
+	}
+
+	## The window and the guarded quit route to the same close request.
+	## When edited, record the request and let the alert decide how to leave.
+	request_close : Leave.State, Editor -> List(Engine.Write(_))
+	request_close = |state, editor|
+		match Leave.decide(state, Store.unsaved(editor), CloseRequest) {
+			Ask => [Store.cells.leave.set(Asking)]
+			Exit => [Store.cells.leave.set(Closed)]
+			_ => []
+		}
+
+	answer_close : Leave.State, Leave.Action -> List(Engine.Write(_))
+	answer_close = |state, action|
+		match Leave.decide(state, Bool.True, action) {
+			Exit => [Store.cells.leave.set(Closed)]
+			CancelQuit => Store.cancel_close()
+			_ => []
+		}
+
+	cancel_close : () -> List(Engine.Write(_))
+	cancel_close = || [Store.cells.leave.set(Open), Store.cells.exit_commands.update(|box| box.post([App.cancel_quit()]))]
+
+	## Persist the library and chosen preset before the window closes.
+	## If the draft fails validation, keep its text and release the held quit.
+	save_and_close : { state : Leave.State, mine : List(Preset.Doc), editor : Editor, prefs : Prefs.Choices } -> List(Engine.Write(_))
+	save_and_close = |{ state, mine, editor, prefs: choices }| {
+		if Leave.decide(state, Bool.True, SaveAndClose) != SaveThenExit {
+			return []
+		}
+		match Store.prepare_save(mine, editor, SaveOnClose) {
+			Ok({ mine: kept, saved: preset }) =>
+				[
+					Store.cells.exit_commands.update(
+						|box| box.post([
+							Engine.storage_set(Local, { key: Store.presets_key, value: Library.to_storage(kept) }),
+							Engine.storage_set(Local, { key: Store.prefs_key, value: Prefs.encode({ ..choices, preset: preset.id }) }),
+							App.quit_now(),
+						]),
+					),
+				]
+			Err(problems) => Store.cancel_close().concat([
+				Store.cells.editor.set({ ..editor, problems }),
+				Store.cells.panel.set("Editor"),
+				Store.cells.notice.set("Correct the preset before saving."),
+			])
+		}
+	}
 
 	## Duplicate: a copy of the draft, saved and chosen.
 	duplicated : List(Preset.Doc), Editor -> List(Engine.Write(_))
-	duplicated = |mine, editor| {
-		{ mine: kept, saved: copy } = Library.duplicated(mine, editor.draft)
-		[Store.cells.mine.set(kept), Store.cells.chosen.set(copy.id), Store.cells.editor.set(Store.editing(copy)), Store.cells.notice.set("Saved ${copy.name}.")]
-	}
+	duplicated = |mine, editor|
+		match Library.duplicated(mine, editor.draft) {
+			Ok({ mine: kept, saved: copy }) => [Store.cells.mine.set(kept), Store.cells.chosen.set(copy.id), Store.cells.editor.set(Store.editing(copy)), Store.cells.notice.set("Saved ${copy.name}.")]
+			Err(problems) => [Store.cells.editor.set({ ..editor, problems }), Store.cells.panel.set("Editor"), Store.cells.notice.set("Correct the preset before duplicating.")]
+		}
 
 	## Delete: one of the listener's presets goes, and Scope is chosen.
 	deleted : List(Preset.Doc), Str -> List(Engine.Write(_))
@@ -660,7 +736,7 @@ Store := [Music].{
 			Err(why) => [done, Store.cells.notice.set("Could not import ${name}: ${Store.read_problem(why)}.")]
 			Ok(text) =>
 				match Preset.decode(text) {
-					Err(found) => [done, Store.cells.editor.set({ ..editor, text, problems: found }), Store.cells.panel.set("Editor"), Store.cells.notice.set("${name} needs attention before it can be imported.")]
+					Err(found) => [done, Store.cells.editor.set({ ..editor, text, valid_text: Bool.False, problems: found }), Store.cells.panel.set("Editor"), Store.cells.notice.set("${name} needs attention before it can be imported.")]
 					Ok(preset) =>
 						match Library.saved_as(mine, preset, preset.name) {
 							Ok({ mine: kept, saved: added }) => [done, Store.cells.mine.set(kept), Store.cells.chosen.set(added.id), Store.cells.editor.set(Store.editing(added)), Store.cells.notice.set("Imported ${added.name}.")]
@@ -776,6 +852,42 @@ expect {
 	broken = Preset.encode({ ..Library.scope, layers: Library.scope.layers.map(|l| { ..l, size: 1200 }) })
 	after = Store.store.after(Store.edited_text(editor, broken)).read(Store.cells.editor)
 	after.draft == Library.scope and after.text == broken and after.problems == [{ field: "layers[0].size", problem: "must be between 0 and 1000" }]
+}
+
+## Save on close posts the edited preset and selected ID before requesting exit.
+expect {
+	preset = { ..Library.ember_tunnel, id: "user.aurora", name: "Aurora" }
+	editor = { ..Store.editing(Library.ember_tunnel), name: "Aurora" }
+	after = Store.store.after(Store.save_and_close({ state: Asking, mine: [], editor, prefs: Prefs.defaults }))
+	after.read(Store.cells.exit_commands).last() == Posted([
+		Engine.storage_set(Local, { key: Store.presets_key, value: Library.to_storage([preset]) }),
+		Engine.storage_set(Local, { key: Store.prefs_key, value: Prefs.encode({ ..Prefs.defaults, preset: preset.id }) }),
+		App.quit_now(),
+	])
+}
+
+## A failed save keeps the bad text and sends only Cancel Quit.
+expect {
+	broken = "{\"version\": 2}"
+	editor = Store.store.after(Store.edited_text(Store.editing(Library.scope), broken)).read(Store.cells.editor)
+	after = Store.store.after(Store.save_and_close({ state: Asking, mine: [], editor, prefs: Prefs.defaults }))
+	Store.unsaved(editor)
+		and after.read(Store.cells.editor) == editor
+		and after.read(Store.cells.leave) == Open
+		and after.read(Store.cells.exit_commands).last() == Posted([App.cancel_quit()])
+}
+
+## Both Save As and Save on Quit keep a valid draft with an invalid save name.
+expect {
+	editor = { ..Store.editing(Library.ember_tunnel), name: Str.repeat("é", 21) }
+	kept = { ..editor, problems: [{ field: "name", problem: "is longer than 40 UTF-8 bytes" }] }
+	save_as = Store.store.after(Store.saved([], editor))
+	quit = Store.store.after(Store.save_and_close({ state: Asking, mine: [], editor, prefs: Prefs.defaults }))
+	save_as.read(Store.cells.mine) == []
+		and save_as.read(Store.cells.editor) == kept
+		and quit.read(Store.cells.leave) == Open
+		and quit.read(Store.cells.editor) == kept
+		and quit.read(Store.cells.exit_commands).last() == Posted([App.cancel_quit()])
 }
 
 ## A built-in cannot be deleted, nor its name taken.

@@ -13,7 +13,7 @@
     (expect-accessible (slider "Volume") :role slider :label "Volume")
     (expect-audio-status :state "Stopped" :position 0 :track 1 :ended 0)
     (frame)
-    (expect-accessibility (window "Roc" :enabled #f :focused #t
+    (expect-accessibility (window _ :enabled #f :focused #t
                             (scroll-area :enabled #f
                               (static-text :value "Music")
                               (static-text :value "Polymorphic Defunctionalization Through Lambda Set Specialization")
@@ -82,7 +82,7 @@
                                 (radio-button "EQ" :value 0)
                                 (radio-button "Editor" :value 0))
                               (static-text :value "Press Play for the default song, or drop your own songs here with their .lrc or .txt lyrics."))))
-    (expect-dump (window :width 760 :height 539
+    (expect-dump (window :width 760 :height 539 :title _
                    (vstack :views 1
                      (vstack :views 7
                        (hstack :views 6

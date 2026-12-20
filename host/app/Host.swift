@@ -23,6 +23,13 @@ import AppKit
 final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
     let engine = EngineInstance()
     let turnQueue = TurnQueue()
+    var lifecycle = WindowLifecycle()
+    var lifecycleCommands: [WindowLifecycle.Command] = []
+    var declaredWindowGeneration: UInt64 = 0
+    var quitScheduled = false
+    var quitAfterTurn = false
+    var terminateApplication: (() -> Void)?
+    var replyToTermination: ((Bool) -> Void)?
     // Fileless sessions start before any host. Cache their flags with
     // the active tick so node writes still test just one Boolean.
     private(set) var trackingWork = WorkSentry.current != nil
@@ -104,6 +111,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
     var stopPending = false
     private(set) var turnDepth = 0
     private var callingEngine = false
+    var lifecycleCanSettle: Bool { turnDepth == 0 && syncDepth == 0 && !turnQueue.applying }
 
     convenience init(window: NSWindow, services: ServiceRegistry = .core, grants: GrantTable? = nil,
                      probes: Probes = .empty) {
@@ -213,7 +221,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
     }
 
     @objc private func sheetEnded(_ notification: Notification) {
-        guard let owner = window(for: notification.object as? NSWindow), owner.alertFocusHeld else { return }
+        guard let owner = window(for: notification.object as? NSWindow) else { return }
         // AppKit posts this before exposing the next queued sheet.
         post { [weak owner] in
             owner?.restoreAlertKeys()
@@ -227,7 +235,10 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
         guard !turnQueue.retired else { return }
         pending.begin(.posted)
         MainActorFIFO.shared.post { [weak self, pending] in
-            defer { pending.end(.posted) }
+            defer {
+                pending.end(.posted)
+                self?.settleWindowLifecycle()
+            }
             guard self?.canTurn() == true else { return }
             body()
         }
@@ -237,7 +248,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
 
     func canTurn() -> Bool {
         if halted || engine.dropped { retireTurns() }
-        return !turnQueue.retired
+        return !turnQueue.retired && !lifecycle.exiting
     }
 
     func retireTurns() {
@@ -265,11 +276,11 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
     }
 
     func send(_ node: UInt32, _ handler: UInt32, _ payload: [UInt8], as kind: TurnKind = .event,
-              sheetID: UInt64? = nil, popoverDismissalID: UInt64? = nil) {
+              sheetID: UInt64? = nil, popoverDismissalID: UInt64? = nil, windowClose: UInt64? = nil) {
         guard canTurn() else { return }
         let input = node == Wire.effectNode ? nil : observeInput()
         deliver(QueuedEvent(node: node, handler: handler, payload: payload, input: input, sheetID: sheetID,
-                            popoverDismissalID: popoverDismissalID), as: kind)
+                            popoverDismissalID: popoverDismissalID, windowClose: windowClose), as: kind)
     }
 
     private func deliver(_ event: QueuedEvent, as kind: TurnKind) {
@@ -340,6 +351,10 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
 
     @discardableResult
     private func run(_ event: QueuedEvent, as kind: TurnKind, layout: Bool = true) -> Bool {
+        if event.windowClose != nil, !canDeliverWindowClose(event) {
+            if let input = event.input { Observe.current?.runLoop?.cancelQueuedInput(input) }
+            return false
+        }
         if let id = event.sheetID, primaryWindow.sheets.entry(id: id) == nil {
             if let input = event.input { Observe.current?.runLoop?.cancelQueuedInput(input) }
             return false
@@ -360,7 +375,10 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
     func drain() {
         let standalone = observation?.isInCurrentRunLoop != true && !turnQueue.queued.isEmpty && Observe.current != nil
         let previous = standalone ? observeTick(primaryWindow) : nil
-        defer { if standalone { endTick(previous) } }
+        defer {
+            if standalone { endTick(previous) }
+            settleWindowLifecycle()
+        }
         while canTurn(), let event = turnQueue.drain() {
             guard let delivery = event.service else {
                 run(event, as: .event)
@@ -703,7 +721,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
             case 24: // TRANSITION n types
                 for _ in 0..<r.u32() { _ = r.str() }
             case 25: // GUARD on
-                _ = r.u8()
+                lifecycle.guardOn = r.u8() != 0
             case 26: // COMMENT node parent before data
                 let id = r.u32(), parent = r.u32(), before = r.u32()
                 _ = r.str()
@@ -739,7 +757,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
         }
         if !turnQueue.retired {
             menuMirror.rebuildMarked()
-            primaryWindow.configure(root.children)
+            updateWindowDeclaration()
             reconcileText()
         }
         // Freeze this batch before a layout or probe calls into another turn.
@@ -754,7 +772,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
         if acknowledge { turnQueue.acknowledge() }
         // Direct turns do not drain ordinary callbacks. Give a service
         // reply queued during such a turn a chance to run after the batch.
-        if turnQueue.queued.contains(where: { $0.service != nil }) {
+        if turnQueue.queued.contains(where: { $0.service != nil || $0.windowClose != nil }) {
             post { [weak self] in self?.drain() }
         }
         for generation in opportunities {
@@ -786,6 +804,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
     private func finishTurnOrSync() {
         guard turnDepth == 0, syncDepth == 0 else { return }
         if stopPending { finishStop() }
+        settleWindowLifecycle()
         guard !postingAnnouncements, !syncedAnnouncements.isEmpty else { return }
         postingAnnouncements = true
         defer { postingAnnouncements = false }
@@ -866,6 +885,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
         switch node.name {
         case "ui-window":
             guard node.parent === root else { fatal("Ui.window must be the outermost element") }
+            declaredWindowGeneration += 1
         case "ui-sheet": mountSheet(node)
         case "ui-alert": window(of: node).alerts.mount(node)
         case "ui-dock-tile": dockTile.mount(node)

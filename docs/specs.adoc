@@ -22,6 +22,9 @@ selection is set shows `:selected #t`. `(expect-tree LOCATOR
 TREE)` expects the one node a locator finds, such as
 `(expect-tree (list-row "Ada A. Liskov") (row :views 2 (image _) _))`.
 
+An edited window includes `:edited #t` on its `(window …)` line.
+A clean window omits the attribute.
+
 Packaged text fonts add a `:font` attribute with AppKit's resolved font name.
 For example, `(text "0:00.00" :font-size 60 :font "IBMPlexMono-Medm")`.
 
@@ -249,6 +252,11 @@ Include each submenu title between the top-level menu and final item.
 The path must identify one enabled app command. System items and commands
 under an active sheet or alert are unavailable.
 
+`(close-window)` requests the same native close as the close button or
+Command-W. `(quit)` requests the same termination as Command-Q and
+can open the app's unsaved-work alert. End a spec that intentionally
+exits the app with `(expect-exit)`.
+
 The driver finishes posted callbacks and lays out the window before the
 next step. You can still act while a worker job or file load runs. For
 example, a spec can start a job, click Cancel and then use `(await-work)`
@@ -373,6 +381,7 @@ run. A spec ends after its last step, through the same teardown as quitting.
 | Expectation | Holds when
 
 | `(expect-text LOC "text")` | the one thing LOC finds shows exactly that text: a button, checkbox, disclosure or group box title, a field's value (except a secure field), the chosen label in a dropdown, segmented control or radio group, a slider's, stepper's or level indicator's integer value, a colour well's six lowercase hex digits, a bar's or spinner's `idle`, `busy` or exact count pair such as `3/8`, or a text
+| `(expect-exit)` | the app exited cleanly by the final step. Use it only as the final step. A crash, an earlier exit or a window that stays open fails the spec.
 | `(expect-visible LOC)` | LOC finds exactly one thing. A view inside `Ui.scroll` or a named-column list must be at least partly visible
 | `(expect-absent LOC)` | LOC finds nothing
 | `(expect-date LOC (date 2028 2 29))` | the date picker displays this Gregorian date
@@ -799,6 +808,9 @@ apply times are sums across those turns. Both observations work without
 writing a capture.
 
 The app prints one tagged observation per expectation on standard output.
+A successful final `expect-exit` reports the `|clean-exit` observation
+and `@done`. A lifecycle exit before any other pending step leaves the run
+incomplete.
 For example, `@3 obs` starts an observation and `|count 1` and `|text 2`
 are two of its lines. A `metrics` observation marks native work as
 available with `|native-work`, followed by a `|step NAME COUNT` line for

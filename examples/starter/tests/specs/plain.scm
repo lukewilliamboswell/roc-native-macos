@@ -11,7 +11,7 @@
     (await-work)
     (expect-visible (text "Read the words of verses.txt."))
     (choose (segmented) "Queue")
-    (expect-dump (window :width 760 :height 840
+    (expect-dump (window :width 760 :height 840 :title _
                    (vstack :views 1
                      (vstack :views 8
                        (hstack :views 7

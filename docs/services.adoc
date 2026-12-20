@@ -143,6 +143,28 @@ and the clock. `Engine.media_changes(query)` requires a query listed in
 the program's `media` declaration. Read the initial match from
 `Engine.boot_media`, then subscribe to changes.
 
+[#app-termination]
+== App termination
+
+Use `Engine.command` to send an `App` command in an effect plan.
+
+[cols="1,2",options="header"]
+|===
+| Command | Behavior
+
+| `App.quit : () -> Engine.Command` | Requests Quit as Command-Q does. An active leave guard can send a close request to the window's handler and hold termination.
+| `App.quit_now : () -> Engine.Command` | Finishes a held quit or quits immediately, even with an active leave guard.
+| `App.cancel_quit : () -> Engine.Command` | Cancels held termination, for example when the user chooses Cancel or a save fails. With no held quit, it has no effect.
+|===
+
+The commands run after the current engine batch. A close handler can
+present an alert or begin a save while Quit waits. If the handler leaves
+the app running and all sheets and saves settle, the host cancels the
+held termination. `File.save` exports a file without reporting its result
+to Roc. It can hold Quit while the panel or disk write is active, then
+the host cancels the held quit if the app has given no other decision. See xref:ui.adoc#the-window[The window] for close
+handlers and the edited dot.
+
 [#audio]
 == Audio
 

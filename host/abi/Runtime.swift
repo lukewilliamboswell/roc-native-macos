@@ -312,6 +312,7 @@ func fatal(_ message: String) -> Never {
         MainActor.assumeIsolated {
             livePage?.retireTurns()
             if Settings.current.alerts { showFatalAlert(message) }
+            livePage?.allowTerminationOnFatal()
         }
     }
     exit(1)

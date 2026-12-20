@@ -1,6 +1,7 @@
 import pf.Engine exposing [Elem, Signal]
 import pf.Ui
 import logic.Library
+import logic.Prefs
 import logic.Preset
 import Store
 import Widgets
@@ -17,6 +18,29 @@ Editor := [].{
 	view : () -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	view = || Engine.state(Keeping, Editor.panel)
+
+	## Attach the question to the window so it works with the editor panel hidden.
+	# tag::preset-close-alert[]
+	leave_alert : Signal(ctx, Prefs.Choices) -> Elem(ctx)
+		where [ctx.store : () -> Engine.Reach(ctx, _)]
+	leave_alert = |prefs| {
+		state = Store.cells.leave.signal()
+		editor = Store.cells.editor.signal()
+		to_save = { state, editor, mine: Store.cells.mine.signal(), prefs }.Signal.map(|x| x)
+		Ui.alert(
+			editor.map(|e| "Save changes to “${e.name}”?"),
+			{
+				presentation: state.map(|s| if (s == Asking) Presented else Dismissed),
+				style: Warning,
+				buttons: [
+					{ title: "Save", role: Normal, on_press: Engine.handle_by(to_save, |x, _| Store.save_and_close(x)) },
+					{ title: "Don't Save", role: Destructive, on_press: Engine.handle_by(state, |s, _| Store.answer_close(s, Discard)) },
+					{ title: "Cancel", role: Cancel, on_press: Engine.handle_by(state, |s, _| Store.answer_close(s, Cancel)) },
+				],
+			},
+		)
+	}
+	# end::preset-close-alert[]
 
 	## Keep the saved identity and name fixed while asking the question.
 	Deletion : [Keeping, Removing({ id : Str, name : Str })]

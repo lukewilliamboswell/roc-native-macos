@@ -39,6 +39,8 @@ final class FileService: ServiceHandler {
     private let window: ServiceWindow
     private var activeReads: Set<UInt32> = []
     private var saves: [Save] = []
+    private var activeWrites = 0
+    var hasSaveWork: Bool { !saves.isEmpty || activeWrites != 0 || savePanel != nil }
     private var saveObservations: [Int64: EffectObservation] = [:]
     private var savePanel: NSSavePanel?
     private var openPanel: NSOpenPanel?
@@ -234,6 +236,7 @@ final class FileService: ServiceHandler {
         let token = save.observation?.token
         let entry = save.entry, start = save.start, length = save.length
         let claim = context.requests.claimWork()
+        activeWrites += 1
         queue.async { [weak self] in
             let timing = token.map(EffectJob.init)
             let outcome: ObserveOutcome = Self.copy(entry, start, length, to: destination) ? .ok : .failed
@@ -241,6 +244,10 @@ final class FileService: ServiceHandler {
             MainActorHop.post {
                 defer { claim.finish() }
                 guard let self else { return }
+                self.activeWrites -= 1
+                // Let any answer and sheet callback already posted by AppKit
+                // finish before the quit fallback observes an idle page.
+                self.context.post {}
                 if let command = self.takeSaveObservation(save.observation) {
                     if let result { command.accept(result) }
                     command.step(.complete, outcome: outcome)

@@ -3,23 +3,124 @@ import Foundation
 @MainActor
 enum EffectSpanTests {
     static let cases = [
-        Case("EffectSpanTests.transferCapture") {
-            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
-            defer { try? FileManager.default.removeItem(at: directory) }
-            let previous = getenv("ROC_SAVE_DIR").map { String(cString: $0) }
-            defer {
-                if let previous { setenv("ROC_SAVE_DIR", previous, 1) }
-                else { unsetenv("ROC_SAVE_DIR") }
-            }
-            try check(setenv("ROC_SAVE_DIR", directory.path, 1) == 0, "Could not set the test save directory.")
-            let child = try ChildRun.run(["--case", "EffectSpanTests.driveTransfers"], timeout: 25)
-            try check(!child.timedOut && child.reason == .exit && child.status == 0,
-                      "Transfer capture child failed.\n\(child.errorText)")
-        },
+        Case("EffectSpanTests.transferCapture") { try runChild("driveTransfers") },
+        Case("EffectSpanTests.appCommandsFinishTheirCapture") { try runChild("driveAppCommands") },
+        Case("EffectSpanTests.asyncSaveOnQuitWaitsThenQuitsTest") { try runChild("driveQuitSaves") },
     ]
 
-    static let childCases = [Case("EffectSpanTests.driveTransfers", driveTransfers)]
+    static let childCases = [
+        Case("EffectSpanTests.driveTransfers", driveTransfers),
+        Case("EffectSpanTests.driveAppCommands", driveAppCommands),
+        Case("EffectSpanTests.driveQuitSaves", driveQuitSaves),
+    ]
+
+    private static func runChild(_ name: String) throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let previous = getenv("ROC_SAVE_DIR").map { String(cString: $0) }
+        defer {
+            if let previous { setenv("ROC_SAVE_DIR", previous, 1) }
+            else { unsetenv("ROC_SAVE_DIR") }
+        }
+        try check(setenv("ROC_SAVE_DIR", directory.path, 1) == 0, "Could not set the test save directory.")
+        let child = try ChildRun.run(["--case", "EffectSpanTests.\(name)"], timeout: 25)
+        try check(!child.timedOut && child.reason == .exit && child.status == 0,
+                  "Effect capture child failed.\n\(child.errorText)")
+    }
+
+    private static func driveAppCommands() throws {
+        guard case .directory(let path) = Settings.current.saves else {
+            throw CheckFailure(message: "Missing test capture directory.", file: #filePath, line: #line)
+        }
+        Observe.start(.init(lossless: true, destination: path))
+        let capture = try require(Observe.current, "The app command capture did not start.")
+        defer { capture.stop() }
+        let commands = WindowLifecycle.Command.allCases.flatMap {
+            ServiceTableTests.command($0.rawValue, body: [])
+        }
+        try ServiceTableTests.recording(.core, firstEventBatch: [0] + commands) { host in
+            var terminated = false
+            host.terminateApplication = { [weak host] in
+                host?.stopForExit()
+                capture.stop()
+                terminated = true
+            }
+            host.send(51, 73, [])
+            try check(!host.canTurn() && !terminated, "Exit ran before the delivering turn finished its tick.")
+            try ServiceTableTests.wait { terminated }
+        }
+        let db = try SqliteLibrary(path: capture.output.path, flags: SqliteLibrary.reader)
+        let foreignKeys = try db.prepare("PRAGMA foreign_key_check")
+        try check(try !foreignKeys.step(), "The exit capture has an invalid reference.")
+        let tick = try db.prepare("""
+            SELECT ticks.end_ns > ticks.start_ns, ticks.turns, ticks.end_ns >= turns.end_ns
+            FROM turns JOIN ticks ON ticks.id = turns.tick_id WHERE turns.node = 51 AND turns.handler = 73
+            """)
+        try check(try tick.step() && tick.integer(0) == 1 && tick.integer(1) == 1 && tick.integer(2) == 1,
+                  "The exit turn did not finish its parent tick.")
+        let effectRows = try db.prepare("""
+            SELECT kind, group_concat(event, ' ')
+            FROM (SELECT kind, event FROM effects WHERE kind BETWEEN 231 AND 233 ORDER BY id)
+            GROUP BY kind ORDER BY kind
+            """)
+        for kind in [231, 232, 233] {
+            try check(try effectRows.step() && effectRows.integer(0) == Int64(kind)
+                      && effectRows.text(1) == "requested completed", "App command \(kind) lost its completion record.")
+        }
+        try check(try !effectRows.step(), "The capture recorded an extra app command.")
+    }
+
+    private static func driveQuitSaves() throws {
+        guard case .directory(let path) = Settings.current.saves else {
+            throw CheckFailure(message: "Missing test save directory.", file: #filePath, line: #line)
+        }
+        let directory = URL(fileURLWithPath: path)
+        let input = directory.appendingPathComponent("source")
+        let contents = Data("Save before quitting.".utf8)
+        try contents.write(to: input)
+        for name in ["exported", "missing/failed"] {
+            try ServiceTableTests.recording(.core) { host in
+                let fileService = try require(host.fileService, "Missing file service.")
+                let file = try require(host.fileEntry(input.path), "Missing save fixture.")
+                let box = try require(host.pageHandles.mint(file, as: .file), "Missing save handle.")
+                defer { host.pageHandles.releaseUnsent(box) }
+                var body: [UInt8] = []
+                Wire.putU64(&body, 0)
+                Wire.putU64(&body, file.size)
+                Wire.putStr(&body, name)
+                let save = ServiceTableTests.command(107, handles: [RocBoxU64.value(of: box)], body: body)
+                var replies: [Bool] = []
+                host.replyToTermination = { replies.append($0) }
+                host.apply([0, 25, 1] + AlertTests.elem("ui-window", 1, in: 0))
+                host.node(1).listeners["close-request"] = (handler: 71, kind: 0, policies: 0)
+                try check(host.shouldTerminate(keyWindow: nil) == .terminateLater, "The guard did not hold quit.")
+                fileService.queue.suspend()
+                do {
+                    defer { fileService.queue.resume() }
+                    host.post { host.apply([0] + save) }
+                    try ServiceTableTests.wait { host.pending.requests == 1 && host.pending.posted == 0 }
+                    try check(fileService.hasSaveWork && host.lifecycle.terminationPending && replies.isEmpty,
+                              "Quit ended before the submitted save had a chance to write.")
+                }
+                try ServiceTableTests.wait { host.pending.requests == 0 && !replies.isEmpty }
+                try check(replies == [false] && !host.lifecycle.terminationPending && host.canTurn(),
+                          "A save without a Roc result failed to release the held quit.")
+                try check(ServiceTableTests.received.isEmpty, "File.save unexpectedly delivered a Roc answer.")
+                let output = directory.appendingPathComponent(name)
+                if name == "exported" {
+                    try check(try Data(contentsOf: output) == contents, "The save callback finished without writing the file.")
+                    var terminated = false
+                    host.terminateApplication = { terminated = true }
+                    host.apply([0] + ServiceTableTests.command(WindowLifecycle.Command.quitNow.rawValue, body: []))
+                    try ServiceTableTests.wait { terminated }
+                    try check(replies == [false] && !host.canTurn(), "Quit now repeated a refused native reply.")
+                } else {
+                    try check(!FileManager.default.fileExists(atPath: output.path), "A rejected write created a file.")
+                }
+            }
+        }
+    }
 
     private static func driveTransfers() throws {
         guard case .directory(let path) = Settings.current.saves else {

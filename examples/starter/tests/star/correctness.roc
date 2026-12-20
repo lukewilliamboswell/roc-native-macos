@@ -4,8 +4,11 @@ app [target] {
 }
 
 import star.Fuzz
+import star.Model
 import star.Star
 import logic.JsonValue
+import logic.Leave
+import logic.Library
 import logic.Lyrics
 import logic.Preset
 import logic.Queue
@@ -19,7 +22,7 @@ import logic.Queue
 ## generator, and examples that reach both success and error paths. Call the
 ## parser in `test`, check what downstream code relies on, and return
 ## `Fuzz.keep` or crash with a diagnostic. Add the target to `Star.suite`.
-target = Star.suite([lrc_parse, lrc_round_trip, json_round_trip, preset_decode, preset_round_trip, queue_invariants, playback_commands, clear_confirmation])
+target = Star.suite([lrc_parse, lrc_round_trip, json_round_trip, preset_decode, preset_round_trip, queue_invariants, playback_commands, clear_confirmation, leave_explore, leave_walk])
 
 # ------------------------------------------------------------------ lyrics
 
@@ -344,5 +347,107 @@ clear_confirmation = Fuzz.target_with({
 	examples: [
 		Fuzz.example({ name: "late-confirm", revision: "1", make: || { songs: [42], actions: [1, 0, 2, 1] } }),
 		Fuzz.example({ name: "one-confirm", revision: "1", make: || { songs: [1, 2], actions: [0, 1, 1] } }),
+	],
+})
+
+# ------------------------------------------------------------------ closing and quitting
+
+## Use two actual document contents for the saved and draft versions. Each
+## edit can change the content, rename it, or leave invalid raw text.
+LeaveState : {
+	phase : Leave.State,
+	draft : Bool,
+	saved : Bool,
+	renamed : Bool,
+	valid : Bool,
+	held_quit : Bool,
+}
+
+LeaveEvent : [Edit, Rename, BreakJson, FixJson, Save, CloseRequest, Quit, SaveAndClose, Discard, Cancel]
+
+leave_machine : Model.Machine(LeaveState, LeaveEvent)
+leave_machine = {
+	init: { phase: Open, draft: Bool.False, saved: Bool.False, renamed: Bool.False, valid: Bool.True, held_quit: Bool.False },
+	enabled: |s| match s.phase {
+		Open => [Edit, Rename, BreakJson, FixJson, Save, CloseRequest, Quit]
+		Asking => [SaveAndClose, Discard, Cancel]
+		Closed => []
+	},
+	step: leave_step,
+	rules: [
+		Model.always("the guard matches unsaved work", |s| leave_unsaved(s) == (s.draft != s.saved or s.renamed or !s.valid)),
+		Model.always("only the question holds a quit", |s| !s.held_quit or s.phase == Asking),
+		Model.step_always(
+			"closing an edited window takes Discard or a successful Save",
+			|{ before, event, after }| after.phase != Closed or !leave_unsaved(before)
+				or (before.phase == Asking and (event == Discard or (event == SaveAndClose and before.valid and !leave_unsaved(after)))),
+		),
+		Model.step_always(
+			"a refusal keeps the draft and the window",
+			|{ before, event, after }|
+				if event == Cancel or (event == SaveAndClose and !before.valid) {
+					after == { ..before, phase: Open, held_quit: Bool.False }
+				} else {
+					Bool.True
+				},
+		),
+		Model.step_sometimes("a held quit can save and exit", |{ before, event, after }| before.held_quit and event == SaveAndClose and after.phase == Closed),
+		Model.step_sometimes("an invalid draft can cancel a held quit", |{ before, event, after }| before.held_quit and !before.valid and event == SaveAndClose and after.phase == Open),
+	],
+}
+
+leave_unsaved : LeaveState -> Bool
+leave_unsaved = |s| Leave.unsaved(
+	leave_doc(s.draft),
+	Ok(leave_doc(s.saved)),
+	if (s.renamed) "Aurora" else Library.blank.name,
+	s.valid,
+)
+
+leave_doc : Bool -> Preset.Doc
+leave_doc = |changed| if (changed) { ..Library.blank, layers: [Preset.layer(Ring)] } else Library.blank
+
+leave_step : LeaveState, LeaveEvent -> LeaveState
+leave_step = |s, event|
+	match event {
+		Edit => { ..s, draft: !s.draft }
+		Rename => { ..s, renamed: !s.renamed }
+		BreakJson => { ..s, valid: Bool.False }
+		FixJson => { ..s, valid: Bool.True }
+		Save => if (s.valid) { ..s, saved: s.draft, renamed: Bool.False } else s
+		Quit if !leave_unsaved(s) => { ..s, phase: Closed }
+		Quit => follow_leave({ ..s, held_quit: Bool.True }, CloseRequest)
+		CloseRequest => follow_leave(s, CloseRequest)
+		SaveAndClose => follow_leave(s, SaveAndClose)
+		Discard => follow_leave(s, Discard)
+		Cancel => follow_leave(s, Cancel)
+	}
+
+follow_leave : LeaveState, Leave.Action -> LeaveState
+follow_leave = |s, action|
+	match Leave.decide(s.phase, leave_unsaved(s), action) {
+		Ask => { ..s, phase: Asking }
+		Exit => { ..s, phase: Closed, held_quit: Bool.False }
+		SaveThenExit if s.valid => { ..s, phase: Closed, saved: s.draft, renamed: Bool.False, held_quit: Bool.False }
+		SaveThenExit | CancelQuit => { ..s, phase: Open, held_quit: Bool.False }
+		Keep => s
+	}
+
+leave_explore = Model.explore_exact_target({
+	name: "preset-leave-explore",
+	machine: leave_machine,
+	depth: 12,
+	show_state: Str.inspect,
+	show_event: Str.inspect,
+	paired_target_name: "preset-leave-walk",
+})
+
+leave_walk = Model.walk_target({
+	name: "preset-leave-walk",
+	machine: leave_machine,
+	examples: [
+		Model.walk_example(leave_machine, { name: "edit-save-quit", revision: "1", trace: [Edit, Quit, SaveAndClose] }),
+		Model.walk_example(leave_machine, { name: "invalid-save-cancel-quit", revision: "1", trace: [BreakJson, Quit, SaveAndClose, FixJson, CloseRequest] }),
+		Model.walk_example(leave_machine, { name: "cancel-then-discard", revision: "1", trace: [Rename, CloseRequest, Cancel, CloseRequest, Discard] }),
 	],
 })

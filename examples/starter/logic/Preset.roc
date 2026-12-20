@@ -183,6 +183,10 @@ Preset := [].{
 	layer : Kind -> Layer
 	layer = |kind| { kind, colors: [{ r: 0x39, g: 0xFF, b: 0x7A }], size: 200, thickness: 20, opacity: 100, brightness: 100, rotation: 0, mappings: [] }
 
+	## The name limit after trimming the saved name.
+	most_name_bytes : U64
+	most_name_bytes = 40
+
 	## Everything wrong with a preset, every field at once, or nothing. A
 	## preset with no problems can be drawn, saved and shared.
 	problems : Doc -> List(FieldError)
@@ -191,8 +195,8 @@ Preset := [].{
 		about_name =
 			if name.is_empty() {
 				[{ field: "name", problem: "needs a name" }]
-			} else if name.count_utf8_bytes() > 40 {
-				[{ field: "name", problem: "is longer than 40 characters" }]
+			} else if name.count_utf8_bytes() > Preset.most_name_bytes {
+				[{ field: "name", problem: "is longer than ${Preset.most_name_bytes.to_str()} UTF-8 bytes" }]
 			} else {
 				[]
 			}
@@ -308,6 +312,10 @@ Preset := [].{
 				),
 			),
 		])
+
+	## Compare the document data, including layer order, regardless of JSON formatting.
+	changed : Doc, Doc -> Bool
+	changed = |draft, saved| draft != saved
 
 	## A preset as text, ready to save or export.
 	encode : Doc -> Str

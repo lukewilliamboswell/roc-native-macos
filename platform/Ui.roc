@@ -112,7 +112,10 @@ Ui := [].{
 		size : UiWords.WindowSize ?? FitContent,
 	}
 
-	## Reactive title, subtitle and limits, with fixed startup settings.
+	## How the app responds to the close button and Command-W.
+	WindowClose(ctx) : [UseDefaultClose, Handle(HandlerOf(ctx, {}))]
+
+	## Reactive title, subtitle, limits and edited state, with fixed startup settings.
 	WindowProps(ctx) := {
 		title : Signal(ctx, WindowTitle) ?? Engine.const(AppTitle),
 		subtitle : Signal(ctx, Str) ?? Engine.const(""),
@@ -120,6 +123,8 @@ Ui := [].{
 		min_size : Signal(ctx, WindowBounds) ?? Engine.const(Unbounded),
 		max_size : Signal(ctx, WindowBounds) ?? Engine.const(Unbounded),
 		resizing : WindowResizing ?? Resizable,
+		close : WindowClose(ctx) ?? UseDefaultClose,
+		edited : Signal(ctx, Bool) ?? Engine.const(Bool.False),
 	}
 
 	## Encode the app name or a literal title for the native host.
@@ -148,7 +153,7 @@ Ui := [].{
 
 	## Configure the app's native window. Use it as the outermost element.
 	window : WindowProps(ctx), Elem(ctx) -> Elem(ctx)
-	window = |WindowProps.({ title, subtitle, startup: WindowStartup.({ position, size }), min_size, max_size, resizing }), content|
+	window = |WindowProps.({ title, subtitle, startup: WindowStartup.({ position, size }), min_size, max_size, resizing, close, edited }), content|
 		Engine.element(
 			"ui-window",
 			[
@@ -159,7 +164,8 @@ Ui := [].{
 				Engine.attr("startup-position", UiWords.encode_window_startup_pos(position)),
 				Engine.attr("startup-size", UiWords.encode_window_startup_size(size)),
 				Engine.attr("resizing", UiWords.encode_window_resizing(resizing)),
-			],
+				Engine.attr_s("edited", edited.map(|value| if (value) "true" else "false")),
+			].concat(window_close_attrs(close)),
 			[content],
 		)
 
@@ -3307,4 +3313,23 @@ expect {
 	batch.contains("ui-menu-bar") and batch.contains("ui-menu-separator")
 		and batch.contains("select") and batch.contains("change") and batch.contains("checked")
 		and batch.contains("pa----P1:n")
+}
+
+window_close_attrs : Ui.WindowClose(ctx) -> List(Engine.Attr(ctx))
+window_close_attrs = |close| match close {
+	UseDefaultClose => []
+	Handle(handler) => [Engine.on("close-request", handler.from_payload_by(Engine.const({}), |_, _| {}))]
+}
+
+## Only a handled window mounts a close-request listener, and edited defaults to false.
+expect {
+	(_, ordinary, _) = (ProgramCore.driver(Engine.program(|| Ui.window({}, Ui.empty()))).init)([])
+	(_, handled, _) = (
+		ProgramCore.driver(
+			Engine.program(|| Ui.window({ close: Handle(Engine.handle_by(Engine.const({}), |_, _| [])), edited: Engine.const(Bool.True) }, Ui.empty())),
+		).init
+	)([])
+	plain = Str.from_utf8_lossy(ordinary)
+	custom = Str.from_utf8_lossy(handled)
+	!plain.contains("close-request") and plain.contains("false") and custom.contains("close-request") and custom.contains("true")
 }

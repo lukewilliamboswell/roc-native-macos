@@ -292,6 +292,9 @@ Spec := [].{
 		Screenshot(ShotName),
 		Wait(I64),
 		Reload,
+		CloseWindow,
+		Quit,
+		ExpectExit,
 		ExpectDump(Tree),
 		ExpectMenuBar({ tree : [Record, Expected(List(MenuNode)), Contains(List(MenuNode))], pos : Pos }),
 		ExpectTree(Loc, Tree),
@@ -425,6 +428,7 @@ Spec := [].{
 							for form in forms {
 								step = step_form(form, $steps.len() + 1, bytes)?
 								match step.op {
+									ExpectExit if step.number != forms.len() => return Err({ pos: step.pos, message: "(expect-exit) must be the final step" })
 									Screenshot(_) if demo => return Err({ pos: step.pos, message: "a screenshot step belongs in a test spec" })
 									Screenshot(shot) => {
 										name_to_save = ShotName.to_str(shot)
@@ -955,7 +959,7 @@ Spec := [].{
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "dismiss", "fill", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "activate", "deselect", "move-column", "hover", "choose", "focus", "press", "menu", "files", "drop", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-text-range", "expect-checked", "expect-selected", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "dismiss", "fill", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "activate", "deselect", "move-column", "hover", "choose", "focus", "press", "menu", "files", "drop", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-text-range", "expect-checked", "expect-selected", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -1537,6 +1541,12 @@ step_form = |form, number, source_bytes| {
 		("wait", _) => return usage("(wait MS)")
 		("reload", []) => Reload
 		("reload", _) => return usage("(reload)")
+		("close-window", []) => CloseWindow
+		("close-window", _) => return usage("(close-window)")
+		("quit", []) => Quit
+		("quit", _) => return usage("(quit)")
+		("expect-exit", []) => ExpectExit
+		("expect-exit", _) => return usage("(expect-exit)")
 		("expect-dump", [tree]) => ExpectDump(tree_of(tree, "window")?)
 		("expect-dump", _) => return usage("(expect-dump (window …)), or (expect-dump _) for `test --update` to fill in")
 		("expect-menu-bar", [Sym(":contains", _), tree]) => {
@@ -2464,6 +2474,9 @@ lowered = |op|
 		Screenshot(name) => ["screenshot", Spec.ShotName.to_str(name)]
 		Wait(ms) => ["wait", ms.to_str()]
 		Reload => ["reload"]
+		CloseWindow => ["close-window"]
+		Quit => ["quit"]
+		ExpectExit => ["expect-exit"]
 		ExpectDump(_) => ["dump"]
 		ExpectMenuBar(_) => ["menu-bar"]
 		ExpectTree(l, _) => ["tree"].concat(loc_fields(l))
@@ -2622,7 +2635,7 @@ found = |lines|
 observes : Spec.Op -> Bool
 observes = |op|
 	match op {
-		Screenshot(_) | ExpectDump(_) | ExpectMenuBar(_) | ExpectTree(_, _) | ExpectAccessible(_, _) | ExpectAccessibility(_) | ExpectVisible(_) | ExpectAbsent(_) | ExpectText(_, _) | ExpectTextRange(_, _, _) | ExpectChecked(_, _) | ExpectSelected(_, _) | ExpectSplit(_, _) | ExpectDisabled(_, _) | ExpectFocused(_) | ExpectTabOrder(_) | ExpectWorkers(_) => Bool.True
+		Screenshot(_) | ExpectExit | ExpectDump(_) | ExpectMenuBar(_) | ExpectTree(_, _) | ExpectAccessible(_, _) | ExpectAccessibility(_) | ExpectVisible(_) | ExpectAbsent(_) | ExpectText(_, _) | ExpectTextRange(_, _, _) | ExpectChecked(_, _) | ExpectSelected(_, _) | ExpectSplit(_, _) | ExpectDisabled(_, _) | ExpectFocused(_) | ExpectTabOrder(_) | ExpectWorkers(_) => Bool.True
 		Picker(_, { set, .. }) => !set
 		ExpectMediaSubscriptions(_, _) | ExpectPendingEffects(_) | ExpectInterval(_, _) | ExpectRequest(_, _) | ExpectEffectState(_, _) => Bool.True
 		ExpectWork(_) | ExpectMetricDelta(_, _) | ExpectMetricDeltaAtMost(_, _, _) | ExpectAllocationsAtMost(_, _) | ExpectAllocatedBytesAtMost(_, _) | ExpectNoNewLiveAllocations => Bool.True
@@ -2672,6 +2685,7 @@ expectation = |op, seen, mark| {
 	}
 	match op {
 		Screenshot(_) => Spec.shot_dimensions(lines).map_err(|_| "the host did not report valid screenshot dimensions").map_ok(|_| {})
+		ExpectExit => if (lines == ["clean-exit"]) Ok({}) else Err("expected a clean app exit")
 		ExpectDump(tree) => dump_matches(tree.text, lines)
 		ExpectTree(l, tree) =>
 			if lines.any(|line| line.starts_with("count ")) {
@@ -4502,4 +4516,23 @@ expect {
 	Spec.parse(script).map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n1\tmenu\tFile\tOpen Recent\tNote\n")
 		and Spec.parse("(test \"menu\" (steps (menu \"File\")))").is_err()
 		and Spec.parse("(test \"menu\" (steps (menu \"File\" \"Open Recent\" Note)))").is_err()
+}
+
+## Native close and quit lower directly, and only a final expectation can accept clean exit.
+expect {
+	source = "(test \"close\" (steps (close-window) (quit) (expect-exit)))"
+	parsed = Spec.parse(source)?
+	Spec.lower(parsed) == "roc-spec 1\n0\ttime\t0\n1\tclose-window\n2\tquit\n3\texpect-exit\n"
+		and Spec.parse("(test \"close\" (steps (expect-exit) (quit)))").is_err()
+		and Spec.parse("(test \"close\" (steps (close-window extra)))").is_err()
+}
+
+## Early exit and even ordinary completion cannot satisfy an exit expectation.
+expect {
+	terminal = Spec.parse("(test \"quit\" (steps (quit) (expect-exit)))")?
+	ordinary = Spec.parse("(test \"quit\" (steps (quit)))")?
+	clean = Spec.read_run("@2 obs\n|clean-exit\n@done\n")
+	Spec.judge(terminal, clean, Judged).problems.is_empty()
+		and !Spec.judge(terminal, Spec.read_run("@done\n"), Judged).problems.is_empty()
+		and !Spec.judge(ordinary, Spec.read_run(""), Judged).problems.is_empty()
 }

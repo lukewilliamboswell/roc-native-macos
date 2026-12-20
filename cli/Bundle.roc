@@ -13,6 +13,7 @@ import "../examples/starter/config/release/build.txt" as starter_config_release_
 import "../examples/starter/logic/Eq.roc" as starter_logic_eq_roc : Str
 import "../examples/starter/logic/Gallery.roc" as starter_logic_gallery_roc : Str
 import "../examples/starter/logic/JsonValue.roc" as starter_logic_jsonvalue_roc : Str
+import "../examples/starter/logic/Leave.roc" as starter_logic_leave_roc : Str
 import "../examples/starter/logic/Library.roc" as starter_logic_library_roc : Str
 import "../examples/starter/logic/Lyrics.roc" as starter_logic_lyrics_roc : Str
 import "../examples/starter/logic/Pairing.roc" as starter_logic_pairing_roc : Str
@@ -40,6 +41,9 @@ import "../examples/starter/tests/fixtures/tones-44100.wav" as starter_tests_fix
 import "../examples/starter/tests/fixtures/verses.txt" as starter_tests_fixtures_verses_txt : Str
 import "../examples/starter/tests/specs/broken.scm" as starter_tests_specs_broken_scm : Str
 import "../examples/starter/tests/specs/clear-queue.scm" as starter_tests_specs_clear_queue_scm : Str
+import "../examples/starter/tests/specs/close-clean.scm" as starter_tests_specs_close_clean_scm : Str
+import "../examples/starter/tests/specs/close-discard.scm" as starter_tests_specs_close_discard_scm : Str
+import "../examples/starter/tests/specs/close-save.scm" as starter_tests_specs_close_save_scm : Str
 import "../examples/starter/tests/specs/default.scm" as starter_tests_specs_default_scm : Str
 import "../examples/starter/tests/specs/delete-preset.scm" as starter_tests_specs_delete_preset_scm : Str
 import "../examples/starter/tests/specs/demo.scm" as starter_tests_specs_demo_scm : Str
@@ -54,6 +58,9 @@ import "../examples/starter/tests/specs/menus.scm" as starter_tests_specs_menus_
 import "../examples/starter/tests/specs/plain.scm" as starter_tests_specs_plain_scm : Str
 import "../examples/starter/tests/specs/presets.scm" as starter_tests_specs_presets_scm : Str
 import "../examples/starter/tests/specs/problem.scm" as starter_tests_specs_problem_scm : Str
+import "../examples/starter/tests/specs/quit-invalid-name.scm" as starter_tests_specs_quit_invalid_name_scm : Str
+import "../examples/starter/tests/specs/quit-invalid.scm" as starter_tests_specs_quit_invalid_scm : Str
+import "../examples/starter/tests/specs/quit-save.scm" as starter_tests_specs_quit_save_scm : Str
 import "../examples/starter/tests/specs/reduced-motion.scm" as starter_tests_specs_reduced_motion_scm : Str
 import "../examples/starter/tests/specs/shaders.scm" as starter_tests_specs_shaders_scm : Str
 import "../examples/starter/tests/specs/small-screen.scm" as starter_tests_specs_small_screen_scm : Str
@@ -109,6 +116,7 @@ Bundle := [].{
 		{ path: "logic/Eq.roc", contents: Text(Scaffold.source(starter_logic_eq_roc, "#")) },
 		{ path: "logic/Gallery.roc", contents: Text(Scaffold.source(starter_logic_gallery_roc, "#")) },
 		{ path: "logic/JsonValue.roc", contents: Text(Scaffold.source(starter_logic_jsonvalue_roc, "#")) },
+		{ path: "logic/Leave.roc", contents: Text(Scaffold.source(starter_logic_leave_roc, "#")) },
 		{ path: "logic/Library.roc", contents: Text(Scaffold.source(starter_logic_library_roc, "#")) },
 		{ path: "logic/Lyrics.roc", contents: Text(Scaffold.source(starter_logic_lyrics_roc, "#")) },
 		{ path: "logic/Pairing.roc", contents: Text(Scaffold.source(starter_logic_pairing_roc, "#")) },
@@ -136,6 +144,9 @@ Bundle := [].{
 		{ path: "tests/fixtures/verses.txt", contents: Text(starter_tests_fixtures_verses_txt) },
 		{ path: "tests/specs/broken.scm", contents: Text(Scaffold.source(starter_tests_specs_broken_scm, ";")) },
 		{ path: "tests/specs/clear-queue.scm", contents: Text(Scaffold.source(starter_tests_specs_clear_queue_scm, ";")) },
+		{ path: "tests/specs/close-clean.scm", contents: Text(Scaffold.source(starter_tests_specs_close_clean_scm, ";")) },
+		{ path: "tests/specs/close-discard.scm", contents: Text(Scaffold.source(starter_tests_specs_close_discard_scm, ";")) },
+		{ path: "tests/specs/close-save.scm", contents: Text(Scaffold.source(starter_tests_specs_close_save_scm, ";")) },
 		{ path: "tests/specs/default.scm", contents: Text(Scaffold.source(starter_tests_specs_default_scm, ";")) },
 		{ path: "tests/specs/delete-preset.scm", contents: Text(Scaffold.source(starter_tests_specs_delete_preset_scm, ";")) },
 		{ path: "tests/specs/demo.scm", contents: Text(Scaffold.source(starter_tests_specs_demo_scm, ";")) },
@@ -150,6 +161,9 @@ Bundle := [].{
 		{ path: "tests/specs/plain.scm", contents: Text(Scaffold.source(starter_tests_specs_plain_scm, ";")) },
 		{ path: "tests/specs/presets.scm", contents: Text(Scaffold.source(starter_tests_specs_presets_scm, ";")) },
 		{ path: "tests/specs/problem.scm", contents: Text(Scaffold.source(starter_tests_specs_problem_scm, ";")) },
+		{ path: "tests/specs/quit-invalid-name.scm", contents: Text(Scaffold.source(starter_tests_specs_quit_invalid_name_scm, ";")) },
+		{ path: "tests/specs/quit-invalid.scm", contents: Text(Scaffold.source(starter_tests_specs_quit_invalid_scm, ";")) },
+		{ path: "tests/specs/quit-save.scm", contents: Text(Scaffold.source(starter_tests_specs_quit_save_scm, ";")) },
 		{ path: "tests/specs/reduced-motion.scm", contents: Text(Scaffold.source(starter_tests_specs_reduced_motion_scm, ";")) },
 		{ path: "tests/specs/shaders.scm", contents: Text(Scaffold.source(starter_tests_specs_shaders_scm, ";")) },
 		{ path: "tests/specs/small-screen.scm", contents: Text(Scaffold.source(starter_tests_specs_small_screen_scm, ";")) },
