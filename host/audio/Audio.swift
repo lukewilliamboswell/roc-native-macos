@@ -22,7 +22,6 @@ nonisolated func rocGrantRegisterAudio() -> UInt8 {
 
 @MainActor
 final class AudioService: ServiceHandler, TimingAudio {
-    func markOnsets() { analysis.markOnsets() }
     weak var host: Host?
 
     // MARK: Settings
@@ -45,7 +44,12 @@ final class AudioService: ServiceHandler, TimingAudio {
     // MARK: State (main thread only)
 
     /// `audio:manual`: render offline, advanced only by `audio:render`.
-    var manual = false { didSet { analysis.offline = manual } }
+    var manual = false {
+        didSet {
+            analysis.offline = manual
+            refreshClickCapture()
+        }
+    }
     private var engine: AVAudioEngine?
     private var player = AVAudioPlayerNode()
     private var eq = AudioService.makeEq()
@@ -98,6 +102,7 @@ final class AudioService: ServiceHandler, TimingAudio {
     var nativeLease: Double = 0
     let analysis = AudioAnalysis()
     private var tapped = false
+    private var capturesClicks = false
     /// The output of the last `audio:render`, channel 0, for `audio:tone`.
     private(set) var rendered: [Float] = []
     /// Ended events sent, for `audio:status`.
@@ -107,6 +112,7 @@ final class AudioService: ServiceHandler, TimingAudio {
         self.host = host
         AVTiming.shared.audio = self
         for kind in AudioSurfaceSource.Kind.all { surfaceSources.register(AudioSurfaceSource(kind, audio: self)) }
+        if AVTiming.shared.recording { markOnsets() }
     }
 
     /// A flat 10-band EQ of one-octave parametric bands at `centres`.
@@ -287,6 +293,13 @@ final class AudioService: ServiceHandler, TimingAudio {
         if wantsPlay { play() } else { publishStatus() }
     }
 
+    #if HOST_TEST
+    func prepareOfflineForTest(_ format: AVAudioFormat) throws {
+        precondition(manual)
+        try prepare(format)
+    }
+    #endif
+
     /// The engine running with the player and the EQ connected at the
     /// source's format (the EQ runs at the source's rate).
     ///
@@ -370,7 +383,7 @@ final class AudioService: ServiceHandler, TimingAudio {
         publishStatus()
     }
 
-    /// Close: stop, and let go of the file and the engine.
+    /// Close the file and stop the graph. A later track can reuse the engine.
     private func close() {
         newGeneration()
         player.stop()
@@ -457,7 +470,11 @@ final class AudioService: ServiceHandler, TimingAudio {
 
     private func ensureRunning() {
         guard let engine, !engine.isRunning else { return }
-        do { engine.prepare(); try engine.start() } catch {
+        do {
+            engine.prepare()
+            try engine.start()
+            updateAnalysis()
+        } catch {
             failed(track, .output, AudioService.describe(error))
         }
     }
@@ -497,6 +514,7 @@ final class AudioService: ServiceHandler, TimingAudio {
     /// Ask Core Audio for the output device's latency again: when the
     /// engine starts, and when its configuration changes (another device).
     private func measureOutput() {
+        defer { refreshClickCapture() }
         guard let engine, !manual else { deviceLatency = 0; return }
         let l = AudioOutput.latency(AudioOutput.device(of: engine))
         deviceLatency = l.rate > 0 ? Double(l.device + l.stream) / l.rate : 0
@@ -552,13 +570,29 @@ final class AudioService: ServiceHandler, TimingAudio {
 
     // MARK: Analysis: on while anyone consumes it
 
-    /// Whether a consumer holds the analysis: a Roc subscription, or a
-    /// native source sampled within the last second. Under the manual clock,
-    /// whose time only the script moves, only a subscription holds it.
-    private var consumed: Bool { feeds.contains { $0.kind == 343 } || (!manual && Bench.now() - nativeLease < 1) }
+    /// Under the manual clock only a Roc subscription holds the analysis.
+    /// A real output can also be measured for a surface or a capture.
+    private var consumed: Bool {
+        capturesClicks || feeds.contains { $0.kind == 343 } || (!manual && Bench.now() - nativeLease < 1)
+    }
+
+    private func refreshClickCapture() {
+        let enabled = !manual && AVTiming.shared.recording && Observe.current?.recordsSurfaceFrames == true
+        guard enabled || capturesClicks else { return }
+        capturesClicks = enabled
+        analysis.captureClicks(latency: enabled ? outputLatency : nil)
+    }
+
+    func markOnsets() {
+        analysis.markOnsets()
+        refreshClickCapture()
+        if capturesClicks { updateAnalysis() }
+    }
+
+    func takeTimedClicks() -> [AudioAnalysis.TimedClick] { analysis.takeTimedClicks() }
 
     func updateAnalysis() {
-        guard consumed, engine != nil else {
+        guard consumed, engine?.isRunning == true else {
             tapped = false
             analysis.stop()
             return
@@ -570,13 +604,20 @@ final class AudioService: ServiceHandler, TimingAudio {
             anchor()
             analysis.start()
         }
+        if capturesClicks {
+            // A timing mark can precede the first track or the spec's switch
+            // to offline rendering. Only an active output runs the detector.
+            Observe.current?.writer.noteAudioTiming()
+            startLeaseTimer()
+        }
     }
 
     /// Unregister only after the engine has finished rendering. A callback
     /// selected by a live graph might not yet have touched its raw context.
-    private func stopGraph() {
+    private func stopGraph(mayWaitForCapture: Bool = true) {
         tapped = false
         analysis.stopGraph { engine?.stop() }
+        if capturesClicks { AVTiming.shared.drainAudioClicks(to: Observe.current, mayWait: mayWaitForCapture) }
     }
 
     /// A native consumer sampled the measurements.
@@ -585,15 +626,24 @@ final class AudioService: ServiceHandler, TimingAudio {
         let was = consumed
         nativeLease = Bench.now()
         if !was { updateAnalysis() }
-        if leaseTimer == nil, !manual {
-            leaseTimer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    guard let self else { return }
-                    if !self.consumed { self.leaseTimer?.invalidate(); self.leaseTimer = nil; self.updateAnalysis() }
+        startLeaseTimer()
+    }
+
+    private func startLeaseTimer() {
+        guard leaseTimer == nil else { return }
+        leaseTimer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if self.capturesClicks { AVTiming.shared.drainAudioClicks(to: Observe.current) }
+                let consumed = self.consumed
+                if !consumed || (self.capturesClicks && !self.tapped && Bench.now() - self.nativeLease >= 1) {
+                    self.leaseTimer?.invalidate()
+                    self.leaseTimer = nil
+                    if !consumed { self.updateAnalysis() }
                 }
             }
-            RunLoop.main.add(leaseTimer!, forMode: .common)
         }
+        RunLoop.main.add(leaseTimer!, forMode: .common)
     }
     private var leaseTimer: Timer?
 
@@ -648,7 +698,7 @@ final class AudioService: ServiceHandler, TimingAudio {
         return frames.map { c in
             let node = s.node + (c - s.source)
             guard let st = stamps.last(where: { $0.node <= node && node < $0.node + Int64($0.frames) }) else { return nil }
-            return AVAudioTime.seconds(forHostTime: st.host) + Double(node - st.node) / sampleRate + outputLatency
+            return AVTiming.audibleTime(host: st.host, offset: node - st.node, rate: sampleRate, latency: outputLatency)
         }
     }
 
@@ -847,7 +897,8 @@ final class AudioService: ServiceHandler, TimingAudio {
         analysisTimer?.invalidate(); analysisTimer = nil
         leaseTimer?.invalidate(); leaseTimer = nil
         player.stop()
-        stopGraph()
+        // Teardown must finish even if the capture writer has stalled.
+        stopGraph(mayWaitForCapture: false)
         engine = nil
         file = nil
         entry = nil

@@ -38,6 +38,7 @@ query_list =
 	\\syncs          Which window updates did the most work?
 	\\effects        How long did effects wait, run and take to deliver?
 	\\workers        What work ran on other threads?
+	\\frames         How regularly did surfaces draw and reach the screen?
 	\\resources      How did memory use and queue depths change?
 	\\allocations    Where did allocations occur, and did the live heap grow?
 	\\transitions    Which model actions ran, and how often?
@@ -97,11 +98,15 @@ verify_capture! = |capture, reading| {
 	primary = "SELECT COALESCE((SELECT value FROM main.metadata WHERE key='schema_version'), 'missing')"
 	(sql, expected, setup) = match reading {
 		Compare(_) => ("${primary} UNION ALL SELECT COALESCE((SELECT value FROM other.metadata WHERE key='schema_version'), 'missing');", "3\n3", Observe.setup_args(reading))
+		One(Frames) => ("${primary} UNION ALL SELECT EXISTS(SELECT 1 FROM pragma_table_info('surface_frames') WHERE name='surface_id');", "3\n1", [])
 		_ => ("${primary};", "3", [])
 	}
 	args = ["-batch", "-bail", "-readonly", "-noheader", "-list"].concat(setup).concat([Observe.file_arg(capture), sql])
 	output = run_sqlite!(Cmd.new("sqlite3").args(args.map(OsStr.from_str)), "schema_version")?
 	versions = Str.from_utf8_lossy(output.stdout_bytes).replace_each("\r\n", "\n").trim()
+	if reading == One(Frames) and versions == "3\n0" {
+		return Err(FramesUnavailable)
+	}
 	if versions != expected {
 		return Err(QueryFailed({ query: "schema_version", exit_code: 1, stderr: "Expected capture schema 3, found ${Str.join_with(versions.split_on("\n"), ", ")}" }))
 	}

@@ -19,6 +19,7 @@
 //   offset         = visible - audible   (positive: the picture trails the sound)
 
 import AppKit
+import AVFAudio
 
 @MainActor
 protocol TimingAudio: AnyObject {
@@ -27,6 +28,7 @@ protocol TimingAudio: AnyObject {
     var drawnShort: Double { get }
     var outputLatency: Double { get }
     func audibleClicks() -> [Double]
+    func takeTimedClicks() -> [AudioAnalysis.TimedClick]
     func audibleTimes(_ frames: [Int64]) -> [Double?]
     func outputReport() -> String
 }
@@ -70,10 +72,23 @@ final class AVTiming {
 
     /// Start again from now (a spec's `(mark-av-timing)`).
     func mark() {
+        drainAudioClicks(to: Observe.current)
         recording = true
         frames = [Frame](repeating: Frame(), count: AVTiming.capacity)
         skipped = 0
         audio?.markOnsets()
+    }
+
+    func drainAudioClicks(to session: Observe?, mayWait: Bool = true) {
+        guard recording, let session, session.recordsSurfaceFrames, let audio else { return }
+        for click in audio.takeTimedClicks() {
+            let heard = Self.audibleTime(host: click.host, offset: click.offset, rate: click.rate, latency: click.latency)
+            session.audioClick(heard: heard, latency: click.latency, mayWait: mayWait)
+        }
+    }
+
+    static func audibleTime(host: UInt64, offset: Int64, rate: Double, latency: Double) -> Double {
+        AVAudioTime.seconds(forHostTime: host) + Double(offset) / rate + latency
     }
 
     /// A frame drawn for a display-link tick: its id, for `presented`.

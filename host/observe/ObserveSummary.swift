@@ -111,6 +111,12 @@ struct ObserveSummary {
             output += "  workers       \(Self.grouped(count)) \(noun), \(Self.grouped(ok)) ok, " +
                 "\(Self.milliseconds(total)) run, \(Self.milliseconds(longest)) longest\n"
         }
+        let frames = try db.prepare("SELECT COUNT(*), SUM(skipped), MAX(draw_ns) FROM surface_frames")
+        if try frames.step(), let count = frames.integer(0), count > 0 {
+            guard let skipped = frames.integer(1), let longest = frames.integer(2) else { throw ObserveRecord.Malformed() }
+            output += "  frames        \(Self.grouped(count)) total, \(Self.grouped(skipped)) skipped, " +
+                "\(Self.milliseconds(longest)) longest draw\n"
+        }
         return output + "  Run `roc run macos observe CAPTURE` to read it.\n"
     }
 

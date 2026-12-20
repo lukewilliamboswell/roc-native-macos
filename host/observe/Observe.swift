@@ -15,6 +15,37 @@ final class Observe: Sendable {
     private let counter = Atomic<Int64>(0)
     fileprivate let uiTurn = Atomic<Int64>(0)
 
+    @MainActor private var frameRecords: FrameRecords?
+    @MainActor var frames: FrameRecords {
+        if let frameRecords { return frameRecords }
+        let records = FrameRecords(self)
+        frameRecords = records
+        return records
+    }
+
+    var recordsSurfaceFrames: Bool { detail != .summary }
+
+    @MainActor
+    func surfaceFrame(id: Int64, tick: Int64, tickStart: Int64, window: Int64, surface: Int64,
+                      label: String, metal: Bool, refresh: Int64, target: Int64,
+                      drawnFor: Int64, draw: Int64, presented: Int64?, gpu: Int64?, skipped: Bool, mayWait: Bool = true) {
+        guard recordsSurfaceFrames else { return }
+        let row = ObserveRecord([
+            ui, tickStart, window, id, tick, refresh, target, drawnFor, draw,
+            presented ?? Int64.min, gpu ?? Int64.min, skipped ? 1 : 0, surface,
+        ], [ObserveRecord.label(label), metal ? "metal" : "core-graphics"])
+        writer.record(.surfaceFrames, row.bytes, mayWait: mayWait)
+    }
+
+    @MainActor
+    func audioClick(heard: Double, latency: Double, mayWait: Bool = true) {
+        guard recordsSurfaceFrames, heard > 0, latency >= 0,
+              let at = FrameRecords.relative(heard, origin: origin),
+              let delay = FrameRecords.nanoseconds(latency) else { return }
+        let row = ObserveRecord([ui, at, nextID(), delay])
+        writer.record(.audioClicks, row.bytes, mayWait: mayWait)
+    }
+
     @MainActor private var pageCheckpoint = AllocTally()
     @MainActor private var reportedPageLive = 0
     // The first entry holds calls outside turns. Only the innermost turn
@@ -40,6 +71,17 @@ final class Observe: Sendable {
             if options.lossless { exit(1) }
         }
     }
+
+    #if HOST_TEST
+    // Exercise shutdown with a deliberately stalled writer.
+    init(testWriter: ObserveWriter, output: ObserveOutput) {
+        self.writer = testWriter
+        self.output = output
+        ui = Self.threadID()
+        origin = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+        detail = .standard
+    }
+    #endif
 
     init(options: Settings.Observation, poison: Bool = false,
          onFailure: @escaping @Sendable (String) -> Void,
@@ -70,6 +112,12 @@ final class Observe: Sendable {
     func stop(crashed: Bool = false, diagnostic: String? = nil) {
         if Thread.isMainThread {
             MainActor.assumeIsolated {
+                // The writer's bounded quit wait starts below. A full
+                // lossless buffer must not strand the main thread here.
+                frameRecords?.stop()
+                if recordsSurfaceFrames {
+                    AVTiming.shared.drainAudioClicks(to: self, mayWait: false)
+                }
                 checkpointPage()
                 let unscoped = pageAllocations[0]
                 if !unscoped.isEmpty {
@@ -195,6 +243,7 @@ final class ObserveTick {
     let id: Int64
     let window: Int64
     let start: Int64
+    var paint = false
     var engineNs: Int64 = 0
     var applyNs: Int64 = 0
     var syncNs: Int64 = 0
@@ -219,7 +268,7 @@ final class ObserveTick {
             session.ui, start, id, window, session.now(), engineNs, applyNs, syncNs,
             layoutNs, effectsStarted, effectsCompleted, turns, commands,
             allocations.allocatedBytes, allocations.allocs, allocations.frees, heap.live, heap.peak, arrangeNs,
-        ], [window == 0 ? "other" : "deliver"])
+        ], [paint ? "paint" : window == 0 ? "other" : "deliver"])
         session.writer.record(.ticks, row.bytes)
     }
 
@@ -281,12 +330,13 @@ extension Host {
     func observeTick(_ window: WindowHost?) -> ObserveTick? {
         guard let session = Observe.current else { return nil }
         let previous = observation
+        if previous?.paint == true { return previous }
         observation = ObserveTick(session, window: window?.observationID ?? 0)
         return previous
     }
 
     func endTick(_ previous: ObserveTick?) {
-        guard let observation else { return }
+        guard let observation, observation !== previous else { return }
         self.observation = previous
         observation.finish()
     }

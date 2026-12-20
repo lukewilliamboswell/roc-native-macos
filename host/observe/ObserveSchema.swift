@@ -44,6 +44,28 @@ enum ObserveSchema {
             rasters_queued INTEGER NOT NULL DEFAULT 0
         );
 
+        CREATE TABLE surface_frames (
+            id INTEGER PRIMARY KEY,
+            tick_id INTEGER NOT NULL REFERENCES ticks (id),
+            surface_id INTEGER NOT NULL,
+            surface TEXT NOT NULL,
+            renderer TEXT NOT NULL CHECK (renderer IN ('metal', 'core-graphics')),
+            refresh_ns INTEGER NOT NULL,
+            target_ns INTEGER NOT NULL,
+            drawn_for_ns INTEGER NOT NULL,
+            draw_ns INTEGER NOT NULL,
+            presented_ns INTEGER,
+            gpu_ns INTEGER,
+            skipped INTEGER NOT NULL CHECK (skipped IN (0, 1))
+        );
+        CREATE INDEX frames_by_tick ON surface_frames (tick_id);
+
+        CREATE TABLE audio_clicks (
+            id INTEGER PRIMARY KEY,
+            heard_ns INTEGER NOT NULL,
+            latency_ns INTEGER NOT NULL
+        );
+
         CREATE TABLE turns (
             id INTEGER PRIMARY KEY,
             tick_id INTEGER NOT NULL REFERENCES ticks (id),

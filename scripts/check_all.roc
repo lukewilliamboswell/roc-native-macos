@@ -624,6 +624,9 @@ app_specs! = |kind, update, colour| {
 			}
 		}
 	}
+	if kind == Examples and !update and only.is_empty() {
+		$problems = $problems.concat(capture_surface_frames!()?)
+	}
 	if kind == Examples and !update and (only.is_empty() or only.contains("http-fetch")) {
 		$problems = $problems.concat(capture_http_answer!()?)
 	}
@@ -650,6 +653,47 @@ app_specs! = |kind, update, colour| {
 
 ## Run the same measured Counter spec as the tool. Its first metric follows
 ## the first click and uses the mark immediately before it.
+## The fixture drives the clock, so this requires neither a display refresh
+## nor a Metal device. An explicit Metal request can fall back to Core Graphics.
+capture_surface_frames! : () => Try(List(Str), _)
+capture_surface_frames! = || {
+	root = Env.cwd!()?.display()
+	dir = "${root}/tests/apps/surface"
+	query = Path.read_utf8!(Path.utf8("observatory/queries/frames.sql"))?
+	for name in ["bands", "bands-metal"] {
+		spec = "tests/specs/${name}.scm"
+		nonce = Random.seed_u64!()?.to_str()
+		path = "${root}/build/${name}-frames-${nonce}.db"
+		env = [("ROC_HOST_OBSERVE", "standard,lossless,to=${path}"), ("ROC_SURFACE_RENDERER", "cg")]
+		run = SpecRun.run!({ program: "${dir}/surface", dir, spec, update: Bool.False, bounds: Judged, metrics: Bool.False, failure_shot: NoFailureShot, args: [], env })?
+		if run.outcome != Passed or !run.stderr.contains("\n  frames ") {
+			return Ok(["Surface ${name} failed to record a frame summary in ${path}: ${Str.inspect(run.outcome)}"])
+		}
+		# Each spec steps once at 100 ms and again at 200 ms.
+		rows = allocation_query!(
+			path,
+			Str.join_with(
+				[
+					"SELECT COUNT(*)=2 AND COUNT(DISTINCT f.tick_id)=2 AND MIN(refresh_ns)=100000000 AND MAX(refresh_ns)=200000000 AND MIN(draw_ns)>=0 FROM surface_frames f JOIN ticks t ON t.id=f.tick_id WHERE t.kind='paint' AND t.paint_ns=t.end_ns-t.start_ns AND t.paint_ns>0;",
+					"SELECT COUNT(*)=2 AND COUNT(DISTINCT surface_id)=1 FROM surface_frames;",
+					"SELECT COUNT(*)=0 FROM surface_frames WHERE (renderer='core-graphics' AND (gpu_ns IS NOT NULL OR presented_ns IS NOT NULL)) OR gpu_ns<=0;",
+					"SELECT COUNT(*)=2 FROM measurement_status WHERE family IN ('paint','surface_frames') AND status='complete';",
+					"SELECT status FROM measurement_status WHERE family='audio_clicks';",
+					"SELECT COUNT(*)=0 FROM gaps;",
+					if (name == "bands") "SELECT COUNT(*)=2 FROM surface_frames WHERE renderer='core-graphics';" else "SELECT 1;",
+				],
+				"\n",
+			),
+		)?
+		if rows != "1\n1\n1\n1\nnot_recorded\n1\n1\n" {
+			return Ok(["Surface ${name} did not record one row per stepped paint in ${path}: ${Str.inspect(rows)}"])
+		}
+		_ = allocation_query!(path, ".dbconfig dqs_dml off\n.dbconfig dqs_ddl off\n${query}")?
+		allocation_pass!(path, "Surface ${name} recorded both stepped frames and ran the frames query")?
+	}
+	Ok([])
+}
+
 capture_counter_allocations! : () => Try(List(Str), _)
 capture_counter_allocations! = || {
 	capture = allocation_capture!("examples/counter", "counter", "work", Bool.True, [("ROC_POISON", "1")])?
@@ -911,6 +955,14 @@ check_capture_queries! = |capture| {
 	root = Env.cwd!()?.display()
 	work = Path.utf8("${root}/build/query-pack")
 	Path.create_all!(work)?
+	listing = Cmd.new("roc").cwd(work).args(["${root}/cli/main.roc", "--", "observe", "--list"].map(OsStr.from_str)).run!()?
+	listed = Str.from_utf8_lossy(listing.stdout_bytes).split_on("\n").map(|line| line.split_on(" ").first() ?? "")
+	for { filename, .. } in files {
+		name = if (filename == "transition_at.sql") "--seq" else filename.drop_suffix(".sql")
+		if listing.status != Exited(0) or !listed.contains(name) {
+			$problems = $problems.append("observe --list did not include ${name}")
+		}
+	}
 	reading = Cmd.new("roc").cwd(work).args(["${root}/cli/main.roc", "--", "observe", capture, "turns"].map(OsStr.from_str)).run!()?
 	if reading.status != Exited(0) or !Str.from_utf8_lossy(reading.stdout_bytes).contains("evidence_status") {
 		$problems = $problems.append("the app tool could not read Counter's capture: ${Str.from_utf8_lossy(reading.stderr_bytes)}")

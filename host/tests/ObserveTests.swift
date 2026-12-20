@@ -112,7 +112,9 @@ enum ObserveTests {
                     ("SELECT name FROM threads WHERE exited_ns=3", "worker-8"),
                     ("SELECT COUNT(*) FROM threads WHERE name='ui'", "1"),
                     ("SELECT COUNT(*) FROM measurement_status WHERE status='unavailable'", "5"),
-                    ("SELECT COUNT(*) FROM measurement_status WHERE status='complete'", "14"),
+                    ("SELECT COUNT(*) FROM measurement_status WHERE status='complete'", "16"),
+                    ("SELECT status FROM measurement_status WHERE family='audio_clicks'", "not_recorded"),
+                    ("SELECT value FROM metadata WHERE key='platform_tables'", "surface_frames,audio_clicks"),
                     ("SELECT turns FROM ticks WHERE command_bytes=40", "2"),
                     ("SELECT command_bytes FROM syncs WHERE window_id=22 AND full_sync=1 AND changed_paths='ui-vstack/ui-button' AND arrange_ns=5 AND layout_ns=16 AND changed=2 AND structure=1 AND removed=1", "17"),
                     ("SELECT arrange_ns FROM ticks", "5"),
@@ -161,6 +163,63 @@ enum ObserveTests {
                     try check(try query(db, "SELECT COUNT(*) FROM transitions WHERE model='handle_table' AND kind='step' AND action='mint'") == steps,
                               "Wrong handle-table mint count for \(detail).")
                     table.discard()
+                }
+            }
+        },
+        Case("ObserveTests.paintTickBeforeClose") {
+            try inDirectory { directory in
+                let session = try record(.init(lossless: true, destination: directory))
+                defer { session.writer.stop() }
+                session.writer.noteAudioTiming()
+                let tick = ObserveTick(session, window: 1)
+                tick.paint = true
+                let turn = tick.beginTurn()
+                tick.finishTurn(turn, engineDone: session.now(), event: nil, handles: false, bytes: 0, layout: true)
+                session.surfaceFrame(id: session.nextID(), tick: tick.id, tickStart: tick.start, window: tick.window, surface: 71,
+                                     label: "test", metal: true, refresh: 1, target: 2, drawnFor: 2, draw: 1,
+                                     presented: nil, gpu: nil, skipped: false)
+                // A nested turn inserted the provisional parent, then the
+                // frame arrived without the closing tick.
+                try check(session.writer.stop() == .complete, "Writer failed before closing the paint.")
+                let db = try SqliteLibrary(path: session.output.path, flags: SqliteLibrary.reader)
+                try check(try query(db, "SELECT kind FROM ticks WHERE end_ns=start_ns AND paint_ns=0") == "paint",
+                          "A provisional paint tick was misclassified as a delivery.")
+                try check(try query(db, "SELECT status FROM measurement_status WHERE family='audio_clicks' AND rows_recorded=0") == "complete",
+                          "An enabled detector with no clicks was reported as disabled.")
+            }
+        },
+        Case("ObserveTests.paintFramesAndLabels") {
+            try inDirectory { directory in
+                for detail in [Settings.Observation.Detail.summary, .standard, .full] {
+                    let recorded = detail != .summary
+                    let session = try record(.init(detail: detail, lossless: true,
+                                                   destination: directory + "/\(detail.rawValue).db"))
+                    defer { session.writer.stop() }
+                    let tick = ObserveTick(session, window: 20)
+                    tick.paint = true
+                    let label = "a\0" + String(repeating: "b", count: 124) + "🐑"
+                    session.surfaceFrame(id: session.nextID(), tick: tick.id, tickStart: tick.start, window: tick.window, surface: 71,
+                                         label: label, metal: false, refresh: 100, target: 110,
+                                         drawnFor: 110, draw: 40, presented: nil, gpu: nil, skipped: false)
+                    session.audioClick(heard: 1, latency: 0.04)
+                    tick.finish()
+                    try check(session.writer.stop() == .complete, "Unable to finish \(detail) paint capture.")
+                    let db = try SqliteLibrary(path: session.output.path, flags: SqliteLibrary.reader)
+                    let expected = recorded ? "complete" : "not_recorded"
+                    for (sql, value) in [
+                        ("SELECT COUNT(*) FROM ticks WHERE kind='paint' AND paint_ns=end_ns-start_ns AND paint_ns>0", "1"),
+                        ("SELECT rows_recorded FROM measurement_status WHERE family='paint' AND status='complete'", "1"),
+                        ("SELECT COUNT(*) FROM measurement_status WHERE family IN ('surface_frames','audio_clicks') AND status='\(expected)'", "2"),
+                        ("SELECT COUNT(*) FROM surface_frames", recorded ? "1" : "0"),
+                        ("SELECT COUNT(*) FROM audio_clicks WHERE latency_ns=40000000", recorded ? "1" : "0"),
+                    ] {
+                        try check(try query(db, sql) == value, "Unexpected \(detail) result from \(sql).")
+                    }
+                    if recorded {
+                        let stored = try query(db, "SELECT surface FROM surface_frames WHERE surface_id=71 AND gpu_ns IS NULL AND presented_ns IS NULL")
+                        try check(stored == "a\\0" + String(repeating: "b", count: 124), "Frame label split a scalar or lost its suffix.")
+                    }
+                    try check(try query(db, "PRAGMA foreign_key_check") == nil, "Frame lost its paint tick.")
                 }
             }
         },

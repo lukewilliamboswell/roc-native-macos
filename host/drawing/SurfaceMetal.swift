@@ -638,29 +638,40 @@ final class MetalSurface {
     private var gpuTimes: [Double] = []
     private var reportedAt: Double?
 
+    private var observation: (session: Observe, surface: Int64)?
+
     /// Render a frame and present it; false when it was skipped because
     /// the GPU is behind.
     @discardableResult
-    func frame(_ scene: Tessellation, background: [Float], trail: Affine?, fade: Double, shaders: ShaderFrame? = nil, label: String = "", timing: Int = 0, aim: Double? = nil) -> Bool {
-        guard inFlight < MetalSurface.maxInFlight || Settings.current.frames == .manual else { return false }
-        guard awaiting < MetalSurface.maxAwaiting || Settings.current.frames == .manual else { return false }
+    func frame(_ scene: Tessellation, background: [Float], trail: Affine?, fade: Double, shaders: ShaderFrame? = nil,
+               label: String = "", timing: Int = 0, aim: Double? = nil, observed: FrameRecords.Draw? = nil) -> Bool {
+        guard Settings.current.frames == .manual
+                || (inFlight < MetalSurface.maxInFlight && awaiting < MetalSurface.maxAwaiting) else {
+            if let observed { _ = record(observed, skipped: true) }
+            return false
+        }
         guard let target, let commands = target.render(scene, background: background, trail: trail, fade: fade, shaders: shaders) else { return false }
-        if let drawable = layer.nextDrawable() {
-            target.copy(into: commands, drawable)
+        let drawable = layer.nextDrawable()
+        if let drawable { target.copy(into: commands, drawable) }
+        let frame = observed.flatMap { record($0, skipped: false) }
+        if let drawable {
             // When the frame reached the glass (0 if it never did): how far
             // behind its target frames appear, and AVTiming's record.
             let aimed = aim
             awaiting += 1
             drawable.addPresentedHandler { @Sendable [weak self] d in
                 let at = d.presentedTime
+                frame?.step(.presentedPosted)
                 MainActorFIFO.shared.post { [weak self] in
+                    frame?.presented(at: at)
                     self?.presented(at: at, aimed: aimed)
                     if timing != 0 { AVTiming.shared.presented(timing, at: at) }
                 }
             }
             commands.present(drawable)
-        } else if timing != 0 {
-            AVTiming.shared.presented(timing, at: 0)
+        } else {
+            if let frame, let observed { observed.session.frames.noDrawable(frame) }
+            if timing != 0 { AVTiming.shared.presented(timing, at: 0) }
         }
         let shaded = shaders.map { $0.warp != nil || $0.composite != nil } ?? false
         let timed = timing
@@ -669,8 +680,11 @@ final class MetalSurface {
         inFlight += 1
         commands.addCompletedHandler { @Sendable [weak self] done in
             let failed = done.status == .error ? (done.error.map { $0.localizedDescription } ?? "the GPU failed the frame") : nil
-            let gpu = (done.gpuEndTime - done.gpuStartTime) * 1000
+            let end = done.gpuEndTime, start = done.gpuStartTime
+            let gpu = (end - start) * 1000
+            frame?.step(.gpuPosted)
             MainActorFIFO.shared.post { [weak self] in
+                frame?.gpu(start: start, end: end)
                 guard let self else { return }
                 self.inFlight -= 1
                 if let failed, shaded { self.onShaderFault?(failed) }
@@ -680,6 +694,15 @@ final class MetalSurface {
         }
         commands.commit()
         return true
+    }
+
+    private func record(_ draw: FrameRecords.Draw, skipped: Bool) -> ObservedMetalFrame? {
+        let session = draw.session
+        if observation?.session !== session {
+            observation = (session, session.nextID())
+        }
+        guard let observation else { return nil }
+        return session.frames.metal(draw, surface: observation.surface, skipped: skipped)
     }
 
     /// A frame's presented handler ran (main thread).
@@ -709,7 +732,11 @@ final class MetalSurface {
     }
 
     /// Off the view: the layer, the textures and (with the last surface) the pipelines go.
-    func remove() {
+    func remove(mayWait: Bool) {
+        if let observation {
+            observation.session.frames.retire(observation.surface, mayWait: mayWait)
+            self.observation = nil
+        }
         target = nil
         CATransaction.begin()
         CATransaction.setDisableActions(true)

@@ -6,8 +6,8 @@
 --   sqlite3 -readonly -header -column cap.db < observatory/queries/slow_ticks.sql
 --
 -- On macOS, apply_ns already excludes sync_ns, and layout is inside sync.
--- Split sync into layout and the remaining native work. Paint and arrange
--- are reserved columns. The slowest turn is named by its kind and the
+-- Layout and arrangement are included in sync. Paint spans the whole
+-- display tick, which may contain turns. The slowest turn names the
 -- node and handler IDs the app assigned to the event.
 
 WITH
@@ -20,7 +20,9 @@ evidence AS (
             ELSE 'complete'
         END AS evidence_status,
         group_concat(w.family || '=' || COALESCE(m.status || CASE WHEN m.reason <> '' THEN ' (' || m.reason || ')' ELSE '' END, 'no status row'), '; ')
-            || '; paint and arrange times were not recorded'
+            || CASE WHEN NOT EXISTS (
+                SELECT 1 FROM measurement_status WHERE family = 'paint' AND status IN ('complete', 'partial')
+            ) THEN '; paint timings were not recorded' ELSE '' END
             || CASE WHEN NOT EXISTS (
                 SELECT 1 FROM measurement_status
                 WHERE family = 'alloc_totals' AND status IN ('complete', 'partial')
@@ -77,8 +79,12 @@ report AS (
         ROUND(s.apply / 1000000.0, 2) AS apply_ms,
         ROUND(s.sync / 1000000.0, 2) AS sync_ms,
         ROUND(s.layout / 1000000.0, 2) AS layout_ms,
-        NULL AS arrange_ms,
-        NULL AS paint_ms,
+        CASE WHEN EXISTS (
+            SELECT 1 FROM measurement_status WHERE family = 'syncs' AND status IN ('complete', 'partial')
+        ) THEN ROUND(t.arrange_ns / 1000000.0, 2) END AS arrange_ms,
+        CASE WHEN t.paint_ns > 0 AND EXISTS (
+            SELECT 1 FROM measurement_status WHERE family = 'paint' AND status IN ('complete', 'partial')
+        ) THEN ROUND(t.paint_ns / 1000000.0, 2) END AS paint_ms,
         ROUND(s.host_other / 1000000.0, 2) AS host_other_ms,
         t.turns,
         t.command_bytes,

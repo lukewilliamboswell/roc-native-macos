@@ -138,10 +138,87 @@ enum AudioAnalysisTests {
                 while !analysis.drained && Date() < end { Thread.sleep(forTimeInterval: 0.001) }
                 try check(analysis.drained, "The analysis worker stalled.")
                 try check(analysis.clickOnsets() == [2_500], "A click was lost across a restart.")
+                try check(analysis.takeTimedClicks().isEmpty, "The report enabled capture onsets without a capture.")
                 try check(analysis.latest()?.generation == generation && analysis.snapshots().count == 5, "Unexpected snapshot history.")
                 analysis.setAnchor(playing(generation + 1))
                 try check(analysis.latest() == nil, "A previous generation leaked into the history.")
             }
+        },
+        Case("AudioAnalysisTests.queuedClicksKeepTheirRenderClocks") {
+            let analysis = AudioAnalysis()
+            analysis.setAnchor(playing())
+            analysis.markOnsets()
+            analysis.captureClicks(latency: 0.125)
+            analysis.setStalled(true)
+            analysis.start()
+            defer { analysis.stop() }
+
+            var samples = [Float](repeating: 0, count: 3_200)
+            samples[2_500] = 1
+            analysis.renderForTest(samples, at: 0, offline: true, host: 100)
+            var anchor = playing()
+            anchor.playing = false
+            analysis.setAnchor(anchor)
+            analysis.captureClicks(latency: 0.25)
+            anchor.playing = true
+            anchor.startNode = 10_000
+            anchor.startSource = 3_200
+            analysis.setAnchor(anchor)
+            analysis.renderForTest(samples, at: 10_000, offline: true, host: 200)
+            analysis.renderForTest(samples, at: 13_200, offline: true, host: 0)
+            analysis.setStalled(false)
+
+            let deadline = Date().addingTimeInterval(5)
+            while !analysis.drained, Date() < deadline { Thread.sleep(forTimeInterval: 0.001) }
+            try check(analysis.drained, "The queued click analysis did not finish.")
+            try check(analysis.clickOnsets() == [2_500, 5_700, 8_900], "The report lost an onset around pause and resume.")
+            let clicks = analysis.takeTimedClicks()
+            try check(clicks.map(\.host) == [100, 200] && clicks.map(\.offset) == [2_500, 2_500] &&
+                      clicks.map(\.rate) == [48_000, 48_000] && clicks.map(\.latency) == [0.125, 0.25],
+                      "Queued onsets must use their own render clocks, and need a valid host timestamp.")
+            try check(analysis.takeTimedClicks().isEmpty, "The same timed onset was returned twice.")
+        },
+        Case("AudioAnalysisTests.queuedClicksSurviveStampOverwrite") {
+            let analysis = AudioAnalysis()
+            var anchor = playing()
+            anchor.startNode = 64
+            analysis.setAnchor(anchor)
+            analysis.markOnsets()
+            analysis.captureClicks(latency: 0.125)
+            analysis.setStalled(true)
+            analysis.start()
+            defer { analysis.stop() }
+
+            var samples = [Float](repeating: 0, count: 3_200)
+            samples[2_500] = 1
+            analysis.renderForTest(samples, at: 0, offline: true, host: 100)
+            analysis.renderForTest(samples, at: 3_200, offline: true, host: 101)
+            anchor.playing = false
+            analysis.setAnchor(anchor)
+
+            let silence = [Float](repeating: 0, count: 64)
+            for i in 0..<AudioAnalysis.stampCount {
+                analysis.renderForTest(silence, at: 6_400 + Int64(i * 64), offline: true, host: 200)
+            }
+            analysis.renderForTest(silence, at: 3_200, offline: true, host: 999)
+            let stamps = analysis.renderStamps()
+            try check(analysis.counters().waiting == 2 && !stamps.contains { $0.host == 100 || $0.host == 101 } &&
+                      stamps.last?.host == 999, "The paused renders must replace the previous stamps without queuing samples.")
+
+            anchor.playing = true
+            anchor.startNode = 150_000
+            anchor.startSource = 6_336
+            analysis.setAnchor(anchor)
+            analysis.setStalled(false)
+
+            let deadline = Date().addingTimeInterval(5)
+            while !analysis.drained, Date() < deadline { Thread.sleep(forTimeInterval: 0.001) }
+            try check(analysis.drained, "The queued click analysis did not finish.")
+            try check(analysis.clickOnsets() == [2_436, 5_636], "The report lost queued onsets after the stamp ring wrapped.")
+            let clicks = analysis.takeTimedClicks()
+            try check(clicks.map(\.host) == [100, 101] && clicks.map(\.offset) == [2_500, 2_500] &&
+                      clicks.map(\.latency) == [0.125, 0.125],
+                      "Queued clicks must retain their original host times and buffer offsets after stamp overwrite.")
         },
     ]
 }

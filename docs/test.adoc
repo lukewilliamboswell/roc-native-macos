@@ -405,6 +405,13 @@ otherwise:
     (expect-frame-pacing :dropped-at-most 6 :p99-at-most 25)))
 ----
 
+To inspect the same run in a capture, add `--observe` and read
+`roc run macos observe CAPTURE frames`. The
+xref:observatory.adoc#check-frame-pacing[frame pacing report] shows draw,
+GPU and presentation timings. The xref:captures.adoc#capture-frames[audio
+clicks] table gives each timed onset and the latency used to estimate when
+it was heard.
+
 An app run with `ROC_AV_TIMING=1` (no spec) prints the same report on
 standard error every five seconds: the clicks and flashes matched, the
 offsets' mean, 95th percentile and extremes, every offset, the output

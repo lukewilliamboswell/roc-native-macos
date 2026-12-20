@@ -3,7 +3,7 @@ import Synchronization
 
 enum ObserveFamily: UInt8, CaseIterable, Sendable {
     case threads, ticks, turns, logs, transitions, allocTotals, arenaReleased, samples
-    case syncs, commands, effects, workerJobs, spans
+    case syncs, commands, effects, workerJobs, spans, surfaceFrames, audioClicks
 }
 
 enum ObserveWriterState: String, Sendable {
@@ -36,6 +36,7 @@ struct ObserveFinal {
     let waits: Int64
     let waitNanoseconds: Int64
     let rocPeakBytes: Int64
+    let timedAudio: Bool
 }
 
 struct ObserveBatch {
@@ -200,6 +201,7 @@ final class ObserveBuffer {
     private var peakBytes = 0
     private(set) var rocLiveBytes: Int64 = 0
     private(set) var rocPeakBytes: Int64 = 0
+    var timedAudio = false
     private(set) var waits: Int64 = 0
     var waitNanoseconds: Int64 = 0
     private(set) var ending: ObserveWriterState?
@@ -386,7 +388,7 @@ final class ObserveBuffer {
         sealed = true
         return ObserveFinal(state: ending!, stoppedSequence: stoppedSequence, dropped: dropped, lost: lost,
                             committed: committed, batches: batches, peakBytes: peakBytes, waits: waits,
-                            waitNanoseconds: waitNanoseconds, rocPeakBytes: rocPeakBytes)
+                            waitNanoseconds: waitNanoseconds, rocPeakBytes: rocPeakBytes, timedAudio: timedAudio)
     }
 
     #if HOST_TEST
@@ -532,6 +534,13 @@ final class ObserveWriter: @unchecked Sendable {
                 if waiting == 0, buffer.ending != nil { pthread_cond_broadcast(condition) }
             }
         }
+    }
+
+    /// Distinguish a detector that heard no clicks from a disabled detector.
+    func noteAudioTiming() {
+        pthread_mutex_lock(mutex)
+        buffer.timedAudio = true
+        pthread_mutex_unlock(mutex)
     }
 
     // Only turn and job boundaries publish changes to shared heap usage.

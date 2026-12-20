@@ -110,7 +110,7 @@ Record each turn and unit of main-thread work to a SQLite file with
 `ROC_HOST_OBSERVE=1`. Use `ROC_HOST_OBSERVE=lossless` to slow the app
 when the writer needs time to keep up.
 
-`macos.roc observe` reads a capture with the query pack.
+`roc run macos observe` reads a capture with the query pack.
 `roc run macos record SPEC` records a `(demo …)` spec as a GIF or PNG frames.
 
 == For contributors
@@ -128,3 +128,5 @@ A recorded run prints a summary of its capture when the app quits.
 A capture records Roc allocations per turn and per worker job.
 A capture samples memory, queue depths and each thread's CPU time.
 A capture records layout passes, each effect's life and each worker job.
+A capture records every display-paced surface frame, with Metal's presented
+and GPU times. Use `roc run macos observe CAPTURE frames` to check pacing.

@@ -90,6 +90,46 @@ In a spec run the clock is controlled instead. It starts at 0, a spec's
 `(frame)` step moves it and ticks every surface on it, and no display link
 runs, so a spec draws the same frames everywhere.
 
+While recording, `FrameLink.fire` and a manual step both enter
+`DrawingSurface.tick` on the main thread. Its `paint` tick covers one
+logical frame. The scene and the tick share the capture clock for live
+display. The spec keeps its own scene clock. Core Graphics finishes the
+record when the surface has resolved the frame, before any later AppKit
+repaints. A Metal command and its drawable can finish in either order.
+
+[mermaid]
+....
+sequenceDiagram
+    participant UI as Main thread
+    participant GPU as Metal completion
+    participant View as Metal presentation
+    participant DB as Capture writer
+    UI->>UI: Start paint tick and reserve frame id
+    UI->>GPU: Commit command buffer
+    UI->>View: Schedule drawable
+    UI->>DB: Close paint tick
+    par Either callback can arrive first
+        GPU-->>UI: Post GPU duration
+    and
+        View-->>UI: Post presentation time
+    end
+    UI->>DB: Send one frame row after both deliveries
+....
+
+Metal can invoke a presentation callback on the UI thread or on a worker.
+Both handlers record the post on the calling thread. Even on the UI
+thread they enqueue delivery through `MainActorFIFO`.
+
+The main actor owns the pending records in `FrameRecords`. If a drawable
+is unavailable, its presentation is already known to be missing. Skipping
+a frame, retiring a surface or stopping the capture closes affected entries
+without waiting for Metal. A late delivery then finds no pending id.
+Teardown flushes pending records without waiting for buffer space so it
+can reach the writer's quit deadline. A full buffer counts the omissions.
+Audio analysis associates a click with its render stamp off the render
+thread. `AVTiming` drains those observations on the main thread, so the
+render callback never calls the recorder.
+
 [#renderers]
 === Renderers
 

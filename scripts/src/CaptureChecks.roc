@@ -18,14 +18,21 @@ CaptureChecks := [].{
 		thread = "${dir}/tsan.db"
 		effects = "${dir}/threaded-effects.db"
 		thread_effects = "${dir}/tsan-effects.db"
-		CaptureChecks.threaded!("none", plain, effects)?
-		CaptureChecks.threaded!("thread", thread, thread_effects)?
+		frames = "${dir}/threaded-frames.db"
+		thread_frames = "${dir}/tsan-frames.db"
+		CaptureChecks.threaded!("none", plain, effects, frames)?
+		CaptureChecks.threaded!("thread", thread, thread_effects, thread_frames)?
 		effect_rows_sql = Path.read_utf8!(Path.utf8("tests/models/effect_rows.sql")) ? |_| "Could not read the effect row check."
-		CaptureChecks.effect_rows!(effects, effect_rows_sql)?
-		CaptureChecks.effect_rows!(thread_effects, effect_rows_sql)?
-		var $paths = [plain, thread, effects, thread_effects]
+		CaptureChecks.check_rows!(effects, effect_rows_sql)?
+		CaptureChecks.check_rows!(thread_effects, effect_rows_sql)?
+		frame_rows_sql = Path.read_utf8!(Path.utf8("tests/models/frame_rows.sql")) ? |_| "Could not read the frame row check."
+		CaptureChecks.check_rows!(frames, frame_rows_sql)?
+		CaptureChecks.check_rows!(thread_frames, frame_rows_sql)?
+		var $paths = [plain, thread, effects, thread_effects, frames, thread_frames]
 		for (app_dir, name) in [
 			("examples/starter", "plain"),
+			("examples/starter", "shaders"),
+			("tests/apps/surface", "bands-metal"),
 			("examples/http-fetch", "denied"),
 			("examples/http-fetch", "after-denial"),
 			("examples/http-fetch", "answer"),
@@ -45,8 +52,12 @@ CaptureChecks := [].{
 			if name == "denied" or name == "after-denial" {
 				CaptureChecks.denial!(path, dir, name)?
 			}
-			CaptureChecks.effect_rows!(path, effect_rows_sql)?
+			CaptureChecks.check_rows!(path, effect_rows_sql)?
 			CaptureChecks.effect_fixture!(path, name)?
+			if name == "bands-metal" or name == "shaders" {
+				CaptureChecks.check_rows!(path, frame_rows_sql)?
+				CaptureChecks.frame_fixture!(path, name)?
+			}
 			$paths = $paths.append(path)
 		}
 		if mode == Full {
@@ -59,16 +70,18 @@ CaptureChecks := [].{
 		Validate.run!({ ..Validate.defaults, paths: $paths }, cap)?
 		CaptureChecks.corruptions!(dir, plain)?
 		CaptureChecks.effect_corruption!(dir, effects, effect_rows_sql)?
+		CaptureChecks.frame_corruption!(dir, frames, frame_rows_sql)?
 		CaptureChecks.worker_corruption!(dir, "${dir}/examples-workers-file.db")?
 		Path.delete_all!(Path.utf8(dir)).map_err(|_| "Could not remove successful capture checks from ${dir}.")
 	}
 
-	threaded! : Str, Str, Str => Try({}, Str)
-	threaded! = |sanitizer, path, effects| {
+	threaded! : Str, Str, Str, Str => Try({}, Str)
+	threaded! = |sanitizer, path, effects, frames| {
 		result = Cmd.new("roc-stable")
 			.args(["scripts/host_tests.roc", "--", "--sanitize", OsStr.from_str(sanitizer), "--filter", "threadedCapture"])
 			.env("ROC_HANDLE_TABLE_TEST_CAPTURE", OsStr.from_str(path))
 			.env("ROC_EFFECT_RECORDS_TEST_CAPTURE", OsStr.from_str(effects))
+			.env("ROC_FRAME_RECORDS_TEST_CAPTURE", OsStr.from_str(frames))
 			.inherit_stdio().run!() ? |_| "Could not run the ${sanitizer} threaded capture case."
 		match result.status {
 			Exited(0) => Ok({})
@@ -76,8 +89,8 @@ CaptureChecks := [].{
 		}
 	}
 
-	effect_rows! : Str, Str => Try({}, Str)
-	effect_rows! = |path, sql| {
+	check_rows! : Str, Str => Try({}, Str)
+	check_rows! = |path, sql| {
 		problem = Validate.sqlite!(path, sql)?.trim()
 		if (problem.is_empty()) Ok({}) else Err("${path}: ${problem}.")
 	}
@@ -100,6 +113,51 @@ CaptureChecks := [].{
 		if (matched.trim() == "1") Ok({}) else Err("The ${name} capture did not record its expected effect outcome.")
 	}
 
+	frame_fixture! : Str, Str => Try({}, Str)
+	frame_fixture! = |path, name| {
+		sql = if name == "bands-metal" {
+			"SELECT count(*) > 0 FROM surface_frames;"
+		} else {
+			# Music's (require-metal) stops before the first stepped frame on
+			# Macs without Metal. A stepped run must exercise the Metal model.
+			"SELECT NOT EXISTS (SELECT 1 FROM ticks WHERE kind='paint') OR EXISTS (SELECT 1 FROM surface_frames WHERE renderer='metal');"
+		}
+		matched = Validate.sqlite!(path, sql)?
+		if (matched.trim() == "1") Ok({}) else Err("The ${name} capture did not record its expected frames.")
+	}
+
+	frame_corruption! : Str, Str, Str => Try({}, Str)
+	frame_corruption! = |dir, source, sql| {
+		bad_crossing = "${dir}/bad-frame-crossing.db"
+		CaptureChecks.change!(source, bad_crossing, "UPDATE transitions SET action='gpu' WHERE seq=(SELECT min(seq) FROM transitions WHERE model='frame_records' AND action='gpuPosted');")?
+		CaptureChecks.refused!(bad_crossing, ["frame_records/", "gpu failed at seq", "QNT513"])?
+
+		# The callback can arrive on the UI thread. Delivery must always run there.
+		on_ui = "${dir}/ui-presentation.db"
+		CaptureChecks.change!(source, on_ui, "UPDATE transitions SET thread_id=(SELECT id FROM threads WHERE role='ui') WHERE model='frame_records' AND action='presentedPosted';")?
+		CaptureChecks.check_rows!(on_ui, sql)?
+		off_ui = "${dir}/off-ui-delivery.db"
+		CaptureChecks.change!(source, off_ui, "UPDATE transitions SET thread_id=(SELECT id FROM threads WHERE name='capture-gpu') WHERE model='frame_records' AND action='gpu';")?
+		match CaptureChecks.check_rows!(off_ui, sql) {
+			Err(message) if message.contains("Unexpected thread for frame transition") => {}
+			_ => return Err("The frame row check accepted delivery off the main thread.")
+		}
+
+		misattributed = "${dir}/other-surface.db"
+		CaptureChecks.change!(source, misattributed, "UPDATE surface_frames SET surface_id=-1 WHERE id=(SELECT min(id) FROM surface_frames);")?
+		match CaptureChecks.check_rows!(misattributed, sql) {
+			Err(message) if message.contains("Missing or different frame row") => {}
+			_ => return Err("The frame row check accepted a frame from the wrong surface.")
+		}
+
+		missing = "${dir}/missing-frame-row.db"
+		CaptureChecks.change!(source, missing, "DELETE FROM surface_frames WHERE id=(SELECT min(id) FROM surface_frames);")?
+		match CaptureChecks.check_rows!(missing, sql) {
+			Err(message) if message.contains("Missing or different frame row") => Ok({})
+			_ => Err("The frame row check accepted a capture missing a frame.")
+		}
+	}
+
 	effect_corruption! : Str, Str, Str => Try({}, Str)
 	effect_corruption! = |dir, source, sql| {
 		invalid_crossing = "${dir}/bad-effect-crossing.db"
@@ -108,7 +166,7 @@ CaptureChecks := [].{
 
 		missing_row = "${dir}/missing-effect-row.db"
 		CaptureChecks.change!(source, missing_row, "DELETE FROM effects WHERE event='delivered';")?
-		match CaptureChecks.effect_rows!(missing_row, sql) {
+		match CaptureChecks.check_rows!(missing_row, sql) {
 			Err(message) if message.contains("Missing or different effect row") => Ok({})
 			_ => Err("The effect row check accepted a capture missing a delivery.")
 		}

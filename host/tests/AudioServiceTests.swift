@@ -1,4 +1,5 @@
 import Foundation
+import AVFAudio
 
 @MainActor
 enum AudioServiceTests {
@@ -16,7 +17,120 @@ enum AudioServiceTests {
         try Services.wait { done }
     }
 
+    private static func observeClicks() throws {
+        let path = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+            .appendingPathComponent(UUID().uuidString + ".db").path
+        Observe.start(.init(lossless: true, destination: path))
+        let session = try require(Observe.current, "Missing capture.")
+        defer {
+            session.stop()
+            try? FileManager.default.removeItem(atPath: path)
+        }
+        var samples = [Float](repeating: 0, count: 7_000)
+        samples[2_400] = 1
+        samples[2_401] = 1
+        samples[4_800] = 1
+        samples[4_900] = 1
+        let firstHost = AVAudioTime.hostTime(forSeconds: 60)
+        let secondHost = AVAudioTime.hostTime(forSeconds: 61)
+        let enabledAtLaunch = Settings.current.avTiming
+        try Services.recording { host in
+            let audio = try require(host.serviceTable[343] as? AudioService, "Missing audio service.")
+            let analysis = audio.analysis
+            @MainActor func render(_ anchor: AudioAnchor, host: UInt64) throws {
+                analysis.setAnchor(anchor)
+                analysis.start()
+                analysis.renderForTest(samples, at: anchor.startNode, offline: true, host: host)
+                try Services.wait { analysis.drained }
+            }
+            let anchor = AudioAnchor(playing: true, sampleRate: 48_000)
+            try render(anchor, host: firstHost)
+            AVTiming.shared.drainAudioClicks(to: session)
+            analysis.stop()
+
+            audio.manual = true
+            AVTiming.shared.mark()
+            try render(anchor, host: firstHost)
+            try check(analysis.clickOnsets() == [2_400], "The manual timing report lost its onset.")
+            AVTiming.shared.drainAudioClicks(to: session)
+            analysis.stop()
+            audio.manual = false
+
+            AVTiming.shared.mark()
+            // Emulate the measured latency without opening an audio device.
+            analysis.captureClicks(latency: 0.125)
+            try render(AudioAnchor(generation: 1, playing: true, startNode: 10_000, startSource: 100, sampleRate: 48_000), host: firstHost)
+            try check(analysis.clickOnsets() == [2_500], "The existing onset report lost its source frame.")
+            AVTiming.shared.mark()
+            AVTiming.shared.drainAudioClicks(to: session)
+            AVTiming.shared.drainAudioClicks(to: session)
+
+            analysis.captureClicks(latency: 0.25)
+            try render(AudioAnchor(generation: 2, playing: true, startNode: 0, startSource: 100, sampleRate: 48_000), host: secondHost)
+            // Host teardown drains the second playback, even though the
+            // source frame of its onset is the same as the first's.
+        }
+        session.stop()
+        let db = try SqliteLibrary(path: session.output.path, flags: SqliteLibrary.reader)
+        let rows = try db.prepare("SELECT heard_ns, latency_ns FROM audio_clicks ORDER BY id")
+        var expected: [(Int64, Int64)] = enabledAtLaunch ? [(60_050_000_000, 0)] : []
+        expected += [(60_175_000_000, 125_000_000), (61_300_000_000, 250_000_000)]
+        for (time, latency) in expected {
+            try check(try rows.step() && rows.integer(0) == time - Int64(session.origin) && rows.integer(1) == latency,
+                      "The capture lost a click or changed its render offset or output latency.")
+        }
+        try check(try !rows.step(), "An inactive timing window, manual render, repeated drain, or sustained click wrote an extra row.")
+    }
+
+    private static func offlineCapture() throws {
+        let path = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+            .appendingPathComponent(UUID().uuidString + ".db").path
+        Observe.start(.init(lossless: true, destination: path))
+        let session = try require(Observe.current, "Missing recording.")
+        defer {
+            session.stop()
+            try? FileManager.default.removeItem(atPath: path)
+        }
+        try Services.recording { host in
+            let audio = try require(host.serviceTable[343] as? AudioService, "Missing audio service.")
+            AVTiming.shared.mark()
+            audio.manual = true
+            AVTiming.shared.mark()
+            let format = try require(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2),
+                                     "Missing test format.")
+            try audio.prepareOfflineForTest(format)
+            audio.updateAnalysis()
+            // Close retains the engine for a later track. A timing mark
+            // after close must not report a stopped graph as measured.
+            host.apply([0] + Services.command(340, body: [13]), layout: false)
+            audio.manual = false
+            AVTiming.shared.mark()
+        }
+        session.stop()
+        let db = try SqliteLibrary(path: session.output.path, flags: SqliteLibrary.reader)
+        let status = try db.prepare("SELECT status FROM measurement_status WHERE family='audio_clicks'")
+        try check(try status.step() && status.text(0) == "not_recorded", "Timing was requested but no real output ran.")
+    }
+
     static let cases: [Case] = [
+        Case("AudioServiceTests.offlineCapture") {
+            let arguments = ["--case", "AudioServiceTests.offlineCapture"]
+            if CommandLine.arguments.dropFirst().elementsEqual(arguments) {
+                try offlineCapture()
+            } else {
+                let child = try ChildRun.run(arguments)
+                try check(!child.timedOut && child.reason == .exit && child.status == 0, child.errorText)
+            }
+        },
+        Case("AudioServiceTests.observeClicks") {
+            let arguments = ["--case", "AudioServiceTests.observeClicks"]
+            if CommandLine.arguments.dropFirst().elementsEqual(arguments) {
+                try observeClicks()
+            } else {
+                let child = try ChildRun.run(arguments)
+                try check(!child.timedOut && child.reason == .exit && child.status == 0, child.errorText)
+            }
+        },
         Case("AudioServiceTests.statusWireAndCoalescing") {
             try Services.recording { host in
                 var batch = [UInt8(0)] + Services.effect(5, kind: 342, body: period)

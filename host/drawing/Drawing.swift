@@ -493,6 +493,8 @@ final class DrawingSurface: NSView {
     private var trail: TrailSpec?
     private var resetWord: String?
     private(set) var label = ""
+    // A label may be truncated, repeated or changed while this view is alive.
+    private var coreGraphicsID: Int64?
 
     /// Logical frames drawn so far, and the last one's time and steps.
     private(set) var frames = 0
@@ -644,9 +646,29 @@ final class DrawingSurface: NSView {
     // MARK: Frames
 
     /// A display refresh (or a spec's `frame`): one new frame now.
-    func tick(at time: Double, link: (tick: Double, target: Double)? = nil) {
+    func tick(at time: Double, link: (tick: Double, target: Double)? = nil, manualUsesUptime: Bool = false) {
+        guard let session = Observe.current else {
+            drawFrame(at: time, link: link, observed: nil)
+            return
+        }
+        let host = host
+        let previous = host?.observation
+        let tick = ObserveTick(session, window: host?.window(for: window)?.observationID ?? 0)
+        tick.paint = true
+        host?.observation = tick
+        defer {
+            host?.observation = previous
+            tick.finish()
+        }
+        let observed = session.recordsSurfaceFrames ? FrameRecords.Draw(
+            tick, label: label, time: time, link: link, manualUsesUptime: manualUsesUptime
+        ) : nil
+        drawFrame(at: time, link: link, observed: observed)
+    }
+
+    private func drawFrame(at time: Double, link: (tick: Double, target: Double)?, observed: FrameRecords.Draw?) {
         tickedBy = link
-        produce(at: time)
+        produce(at: time, observed: observed)
         tickedBy = nil
         needsDisplay = true
     }
@@ -665,17 +687,22 @@ final class DrawingSurface: NSView {
     private var tickedBy: (tick: Double, target: Double)?
 
     /// Draw one logical frame at `time`.
-    private func produce(at time: Double) {
+    private func produce(at time: Double, observed: FrameRecords.Draw? = nil) {
         settleShaders()
         let steps = DrawingSurface.resolve(marks, at: time)
         if let metal {
             // A frame the GPU is too far behind for is skipped; the next
             // covers its time.
-            guard render(steps, with: metal, at: time) else { return }
+            guard render(steps, with: metal, at: time, observed: observed) else { return }
             snapshotIfDue(at: time)
         } else {
             if let link = tickedBy { _ = AVTiming.shared.frame(label: label, tick: link.tick, target: link.target, drawnFor: time, metal: false) }
             if let trail { composite(steps, trail, at: time) }
+            if let observed {
+                let id = coreGraphicsID ?? observed.session.nextID()
+                coreGraphicsID = id
+                observed.session.frames.coreGraphics(observed, surface: id)
+            }
         }
         last = steps
         lastTime = time
@@ -741,7 +768,7 @@ final class DrawingSurface: NSView {
     /// backing resolution; a warp shader takes the trail's place, and a
     /// composite shader maps the result to the screen. False when the
     /// frame was skipped.
-    private func render(_ steps: [DrawStep], with metal: MetalSurface, at time: Double) -> Bool {
+    private func render(_ steps: [DrawStep], with metal: MetalSurface, at time: Double, observed: FrameRecords.Draw?) -> Bool {
         layoutMetal()
         var move: Affine?
         var fade = 1.0
@@ -770,7 +797,8 @@ final class DrawingSurface: NSView {
             }
         }
         let timing = tickedBy.map { AVTiming.shared.frame(label: label, tick: $0.tick, target: $0.target, drawnFor: time, metal: true) } ?? 0
-        let drawn = metal.frame(scene, background: paint, trail: move, fade: fade, shaders: stages, label: label, timing: timing, aim: tickedBy?.target)
+        let drawn = metal.frame(scene, background: paint, trail: move, fade: fade, shaders: stages,
+                                label: label, timing: timing, aim: tickedBy?.target, observed: observed)
         if !drawn { AVTiming.shared.skippedFrame() }
         if drawn, stages != nil { shaderFrames &+= 1 }
         return drawn
@@ -976,7 +1004,7 @@ final class DrawingSurface: NSView {
             layoutMetal()
             needsDisplay = true
         } else if !wants, let old = metal {
-            old.remove()
+            old.remove(mayWait: host?.turnQueue.retired == false)
             metal = nil
             wantFrame()
         }
@@ -1257,6 +1285,7 @@ final class FrameClock {
     private(set) var manual = Settings.current.frames == .manual
     /// The controlled clock's time, in seconds.
     private(set) var manualTime = 0.0
+    private var manualUsesUptime = false
     /// The surfaces on the clock, in the order they started.
     private var ticking: [DrawingSurface] = []
     private var links: [ObjectIdentifier: FrameLink] = [:]
@@ -1287,7 +1316,7 @@ final class FrameClock {
     /// surface on it.
     func advance(_ seconds: Double) {
         manualTime += seconds
-        for s in ticking { s.tick(at: manualTime) }
+        for s in ticking { s.tick(at: manualTime, manualUsesUptime: manualUsesUptime) }
     }
 
     /// Frames from the display from here on (`clock:display`), or from
@@ -1297,7 +1326,10 @@ final class FrameClock {
         let surfaces = ticking
         for s in surfaces { stop(s) }
         self.manual = manual
-        if manual { manualTime = ProcessInfo.processInfo.systemUptime }
+        if manual {
+            manualTime = ProcessInfo.processInfo.systemUptime
+            manualUsesUptime = true
+        }
         SyntheticSource.followsTime = !manual
         for s in surfaces { start(s) }
     }

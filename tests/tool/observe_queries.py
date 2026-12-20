@@ -57,6 +57,68 @@ def check_resources(db):
         assert "raster and storage queues were not measured" in sample["evidence_reason"], sample
 
 
+def check_frames(capture):
+    with closing(sqlite3.connect(":memory:")) as db:
+        capture.backup(db)
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA foreign_keys=ON")
+        db.execute("DELETE FROM surface_frames")
+        db.execute("UPDATE measurement_status SET status='not_recorded' WHERE family='surface_frames'")
+        for result in reports(db, "frames"):
+            assert len(result) == 1 and result[0]["evidence_status"] == "not known", result
+        db.execute("UPDATE measurement_status SET status='complete', reason='' WHERE family='surface_frames'")
+        ticks = [row[0] for row in db.execute("SELECT id FROM ticks ORDER BY id LIMIT 4")]
+        turn = db.execute("SELECT MIN(id) FROM turns").fetchone()[0]
+        db.execute("UPDATE turns SET start_ns=0, end_ns=10")
+        db.execute("UPDATE turns SET start_ns=202000000, end_ns=215000000 WHERE id=?", (turn,))
+        # Insert callbacks in a different order from their paint ticks.
+        db.executemany(
+            "INSERT INTO surface_frames(id,tick_id,surface_id,surface,renderer,refresh_ns,target_ns,drawn_for_ns,"
+            "draw_ns,presented_ns,gpu_ns,skipped) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            [
+                (3, ticks[2], 10, "F", "metal", 320000000, 330000000, 330000000, 8000000, None, None, 1),
+                (2, ticks[1], 10, "F", "metal", 200000000, 210000000, 210000000, 2000000, 220000000, 3000000, 0),
+                (1, ticks[0], 10, "F", "metal", 100000000, 110000000, 110000000, 1000000, 109000000, 5000000, 0),
+                (4, ticks[3], 11, "S", "core-graphics", 100000000, 100000000, 100000000, 6000000, None, None, 0),
+            ],
+        )
+        summary, late = reports(db, "frames")
+        stats = {(r["surface"], r["metric"]): r for r in summary}
+        assert set(stats) == {("F", m) for m in ("interval", "draw", "gpu", "offset")} | {("S", "draw")}, stats
+        for metric, values in (("interval", (100, 120)), ("draw", (2, 8)), ("gpu", (3, 5)), ("offset", (-1, 10))):
+            row = stats["F", metric]
+            assert (row["p50_ms"], row["p95_ms"]) == values, row
+            assert (row["frames"], row["skipped"], row["late"]) == (3, 1, 1), row
+        assert [r["frame_id"] for r in late] == [2, 1], late
+        assert late[0]["turn_id"] == turn and late[0]["overlap_ms"] == 13 and late[1]["turn_id"] is None, late
+        # Crossing between the synthetic clock and a live display is not a refresh interval.
+        db.execute("UPDATE surface_frames SET target_ns=refresh_ns WHERE id=2")
+        stats, _ = reports(db, "frames")
+        assert all(row["metric"] != "interval" for row in stats), stats
+        db.execute("UPDATE surface_frames SET target_ns=refresh_ns")
+        db.execute("UPDATE measurement_status SET status='partial', omitted_events=2 WHERE family='surface_frames'")
+        summary, late = reports(db, "frames")
+        assert all(r["metric"] != "offset" and r["evidence_status"] == "partial: 2 omitted" for r in summary), summary
+        assert late[0]["frame_id"] is None and late[0]["evidence_status"] == "partial: 2 omitted", late
+
+        # Same-label surfaces run at 16 ms, phase shifted by 8 ms.
+        # The oldest presentation has the largest offset from target.
+        db.execute("DELETE FROM surface_frames")
+        for index in range(24):
+            refresh = index * 8_000_000
+            db.execute(
+                "INSERT INTO surface_frames(id,tick_id,surface_id,surface,renderer,refresh_ns,target_ns,"
+                "drawn_for_ns,draw_ns,presented_ns,skipped) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                (index, ticks[index // 6], 1 + index % 2, "Plot", "metal", refresh, refresh + 1_000_000,
+                 refresh, 1000, refresh + (6_000_000 if index == 0 else 2_000_000), 0),
+            )
+        summary, newest = reports(db, "frames")
+        assert [(r["surface_id"], r["frames"], r["p50_ms"]) for r in summary if r["metric"] == "interval"] == [
+            (1, 12, 16.0), (2, 12, 16.0),
+        ], summary
+        assert [r["frame_id"] for r in newest] == list(range(23, 3, -1)), newest
+
+
 def check_sync_paint(capture):
     # macOS paints on its display link. Windows measures paint within a sync.
     with closing(sqlite3.connect(":memory:")) as db:
@@ -134,8 +196,7 @@ def check_capture(db):
     assert rates["rasters_queued"] is None, rates
     assert "raster queue counts were not recorded" in rates["evidence_reason"], rates
     paint = next(row for row in durations if row["metric"] == "paint")
-    assert paint["evidence_status"] == "not known" and paint["count"] is None, paint
-    assert "paint timings were not recorded" in paint["evidence_reason"], paint
+    assert paint["evidence_status"] == "complete" and paint["count"] == 0, paint
     measured = db.execute(
         "SELECT EXISTS (SELECT 1 FROM measurement_status "
         "WHERE family = 'alloc_totals' AND status IN ('complete', 'partial'))"
@@ -149,6 +210,8 @@ def check_capture(db):
 def controlled_capture(capture, path, duration, allocation_status):
     with closing(sqlite3.connect(path)) as db:
         capture.backup(db)
+        # Simulate a pair of earlier captures without paint instrumentation.
+        db.execute("DELETE FROM measurement_status WHERE family = 'paint'")
         db.execute("UPDATE ticks SET end_ns = start_ns + ?", (duration,))
         db.execute("UPDATE turns SET end_ns = start_ns + ?, alloc_bytes = 512, alloc_calls = 4", (duration,))
         db.execute(
@@ -199,5 +262,6 @@ if __name__ == "__main__":
         db.row_factory = sqlite3.Row
         check_capture(db)
         check_sync_paint(db)
+        check_frames(db)
         check_comparison(db, Path(tmp))
     print("Observatory phase timings, measurement evidence and comparison values passed.")

@@ -284,9 +284,9 @@ distribution ignores both forms and the variable.
 [cols="1,3",options="header"]
 |===
 | Setting | Effect
-| `summary` | Records ticks, turns, threads and diagnostics
-| `standard` | Also enables state-machine transitions. This is the default.
-| `full` | Requests full detail. It currently records the same families as `standard` and labels the capture `full`.
+| `summary` | Records ticks, turns, native updates, effects, worker jobs, allocation totals, samples and diagnostics
+| `standard` | Also records state-machine transitions, display-paced surface frames and timed audio clicks. This is the default.
+| `full` | Also records counts and bytes by opcode for each turn.
 | `lossless` | Waits for room in the buffer. By default the app drops and counts records when the buffer is full.
 | `max=N` | Stops after the first batch that exceeds N MiB. The range is 1 through 1,048,576 and the default is 2,048.
 | `to=PATH` | Uses a new file or an existing directory. This setting consumes the rest of the value, including commas, and must come last.

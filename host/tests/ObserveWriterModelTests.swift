@@ -5,6 +5,7 @@ enum ObserveWriterModelTests {
     static let model = "observe_writer"
     static let cases = [
         Case("ObserveWriterModelTests.slowWriterAtQuitTest") { try delayedQuit(expire: false) },
+        Case("ObserveWriterModelTests.frameFlushBeforeQuit") { try frameFlushBeforeQuit() },
         Case("ObserveWriterModelTests.blockedDiagnostic") { try blockedDiagnostic() },
         Case("ObserveWriterModelTests.noticePrecedesSummary") { try noticePrecedesSummary() },
         Case("ObserveWriterModelTests.summaryDeadline") { try summaryDeadline(afterCommit: false) },
@@ -140,6 +141,34 @@ enum ObserveWriterModelTests {
 
     private static func dropCounts(_ drops: [ObserveFamily: Int64]) -> [Int64] {
         ObserveFamily.allCases.map { drops[$0, default: 0] }
+    }
+
+    private static func frameFlushBeforeQuit() throws {
+        let sink = Sink(.block)
+        let writer = try ObserveWriter(lossless: true, capacity: 1024, makeSink: { sink })
+        defer { sink.resume.signal(); writer.stop() }
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".db").path
+        let output = try ObserveOutput.reserve(path)
+        defer { output.discardEmptyFile() }
+        let session = Observe(testWriter: writer, output: output)
+        try check(writer.record(.threads, [1]), "Missing initial row.")
+        try check(sink.entered.wait(timeout: .now() + 5) == .success, "The writer did not enter the test transaction.")
+        let tick = ObserveTick(session, window: 1)
+        tick.paint = true
+        let draw = FrameRecords.Draw(tick, label: "test", time: 0.1, link: nil)
+        for id: Int64 in [1, 2] {
+            _ = try require(session.frames.metal(draw, surface: id), "Missing pending frame.")
+        }
+        while writer.record(.logs, [0], mayWait: false) {}
+        // Release an incorrect implementation too. Waiting even once here
+        // means teardown can block before the writer starts its deadline.
+        DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(200)) { sink.resume.signal() }
+        session.frames.retire(1, mayWait: false)
+        session.stop()
+        let final = try require(sink.snapshot.final, "The writer did not close.")
+        try check(final.waits == 0 && final.dropped[Int(ObserveFamily.surfaceFrames.rawValue)] == 2 &&
+                  final.dropped[Int(ObserveFamily.transitions.rawValue)] == 2,
+                  "Retirement and stop must account for both pending frames without waiting.")
     }
 
     private static func fillBuffer(lossless: Bool) throws {

@@ -8,8 +8,8 @@
 -- Percentiles are nearest rank: the value at rank ceil(p * n / 100) of
 -- the n values sorted ascending. Times are milliseconds.
 
--- 1. Duration distributions. Paint durations require explicit evidence
---    because the macOS host leaves ticks.paint_ns at its reserved zero.
+-- 1. Duration distributions. Older hosts left paint_ns at zero and
+--    had no status for paint timings. Keep that distinct from no paints.
 WITH
 wanted (family) AS (VALUES ('ticks'), ('turns'), ('syncs'), ('paint')),
 evidence AS (

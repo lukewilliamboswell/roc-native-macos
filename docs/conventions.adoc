@@ -31,7 +31,7 @@ the Xcode tools. The stages run in the order shown.
 | `models` | Quint witnesses, simulated invariants, trace replay with seed 1 and validation of real host captures (xref:checking.adoc#model-the-hosts-state-machines[Model the host's state machines])
 | `test` | `roc test` on `platform/main.roc`, every fixture app and every example (its `src/main.roc`, with the starter's logic package)
 | `star` | `roc check` and `roc test` on all roc-star suites, plus seeded correctness campaigns and growth ceilings where the runner is available (xref:checking.adoc#check-pure-roc[Check pure Roc with roc-star])
-| `examples` | example layout, public feature coverage and generated tables in xref:examples.adoc#the-examples[The examples], then all example specs against the `speed` build (`--opt=speed --specialize=no`), with allocation bounds judged, and every SQL query against Counter’s capture with double-quoted string literals disabled
+| `examples` | example layout, public feature coverage and generated tables in xref:examples.adoc#the-examples[The examples], then all example specs against the `speed` build (`--opt=speed --specialize=no`), with allocation bounds judged, and every SQL query against Counter’s capture and frame checks against Surface with double-quoted string literals disabled
 | `fixtures` | the specs of the apps in `tests/apps/`, optionally selected with `FIXTURES`
 | `bench` | every harness under `bench/`, built and run at a token size (`bench/<name>/run.sh --smoke`) so it never goes stale, failing unless the run does what it measures; then its specs, `bench/<name>/tests/specs/*.scm`, which count a turn's work with the same bounds at two sizes: a hover or a cooling timer at N=20 and N=60 cells, a tick writing 3 rows and a selection at 2,000 and 200,000 rows. The harnesses' timing ratios are reported as diagnostics and never fail
 | `matrix` | every build an author can ask `roc build` for, of the fixture `tests/matrix/arith` (the library calls 128-bit, `Dec` and float arithmetic lower to, at every count its Next button reaches) and `examples/workers` (worker threads, and a crashed job's unwind): each built with every `--opt` (`speed`, `size`, `dev`, `interpreter`) and `--specialize` (`yes`, `no`) for this Mac's own target and run against its specs (`arith`'s `rows` and `highest`, `workers`' `crash`; `matrix --update` rewrites their dumps from the first build), then `arith` with every `--opt` but `interpreter` (which builds only for the native target) for the other Mac targets, each linked, and run too where this Mac runs it: `x64v1mac` under Rosetta on Apple silicon, natively on an Intel Mac. Programs go to `build/matrix/`. It takes about 10 minutes on an M-series Mac, most of it `workers` with `--specialize=yes` (`TODO(slow-lambda-sets)`). A missing system symbol fails here first, so take it into `host/interfaces.json` with its evidence
@@ -109,6 +109,10 @@ when you expose a module or rename an entry.
 
 | `effect_records` for `EffectRecords` in `host/observe/EffectRecords.swift`
 | A request precedes its rows. Only one outcome can win. A cancelled flight cannot deliver a result, even if the producer posted it first.
+| Validated from captures and replayed
+
+| `frame_records` for `FrameRecords` in `host/observe/FrameRecords.swift`
+| Either Metal callback may arrive first. Skipping, retiring or stopping closes a frame once. Late callbacks cannot change a closed row.
 | Validated from captures and replayed
 
 | `service_requests` for `Host` and `ServiceTable` in `host/effects/Effects.swift`

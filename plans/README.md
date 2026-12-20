@@ -8,13 +8,13 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-184 plans: 32 small, 113 medium, 39 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+183 plans: 32 small, 112 medium, 39 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 | Milestone | Plans | S | M | L |
 |---|---|---|---|---|
 | 1. Ground: toolchain, gate, tests, manual | 0 | 0 | 0 | 0 |
 | 2. Organise the host | 0 | 0 | 0 | 0 |
-| 3. Engine 0.10.0, grants, observatory | 14 | 2 | 12 | 0 |
+| 3. Engine 0.10.0, grants, observatory | 13 | 2 | 11 | 0 |
 | 4. Apps and native UI | 73 | 14 | 46 | 13 |
 | 5. Files, desktop and security | 34 | 8 | 22 | 4 |
 | 6. Workers, network and media | 41 | 6 | 23 | 12 |
@@ -41,7 +41,6 @@ The engine upgrade is the one large change everything after it assumes. Grants a
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
 | 52 | [Adopt roc-automation's shared nightly workflow and show its badges](foundation/09-shared-nightly.md) | foundation | S | 1 |
-| 53 | [Record surface frames and audio/visual timing in a capture](observatory/13-surface-frames-av-timing.md) | observatory | M | 1 |
 | 55 | [Sample individual Roc allocations at full detail](observatory/08-sampled-allocations.md) | observatory | M |  |
 | 56 | [Emit signpost intervals so Instruments shows turns and frames](observatory/15-signposts-instruments.md) | observatory | M | 1 |
 | 57 | [Count the host's native work and record it per layout pass](observatory/10-native-work-counters.md) | observatory | M | 2 |

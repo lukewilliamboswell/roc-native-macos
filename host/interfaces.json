@@ -2051,6 +2051,18 @@
           "evidence": "`swift_unknownObjectWeakLoadStrong`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_swift_unownedRelease",
+          "evidence": "`swift_unownedRelease` is defined in swiftlang/swift, swift-6.2-RELEASE, stdlib/public/runtime/HeapObject.cpp. Swift uses it for unowned references in host/observe/FrameRecords.swift."
+        },
+        {
+          "name": "_swift_unownedRetain",
+          "evidence": "`swift_unownedRetain` is defined in swiftlang/swift, swift-6.2-RELEASE, stdlib/public/runtime/HeapObject.cpp. Swift uses it for unowned references in host/observe/FrameRecords.swift."
+        },
+        {
+          "name": "_swift_unownedRetainStrong",
+          "evidence": "`swift_unownedRetainStrong` is defined in swiftlang/swift, swift-6.2-RELEASE, stdlib/public/runtime/HeapObject.cpp. Swift uses it for unowned references in host/observe/FrameRecords.swift."
+        },
+        {
           "name": "_swift_weakAssign",
           "evidence": "`swift_weakAssign`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },

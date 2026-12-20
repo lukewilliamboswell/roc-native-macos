@@ -34,6 +34,7 @@ final class ObserveDatabase: ObserveSink {
             try db.execute(ObserveSchema.create)
             for (key, value) in [
                 ("schema_version", "3"), ("platform", "macos"), ("pressure", options.lossless ? "wait" : "drop"),
+                ("platform_tables", "surface_frames,audio_clicks"),
                 ("detail", options.detail.rawValue), ("sqlite_version", SqliteLibrary.version),
                 ("clock_source", "clock_gettime_nsec_np(CLOCK_UPTIME_RAW)"), ("clean_shutdown", "0"),
                 ("final_state", "recording"), ("stopped_seq", "0"), ("capture_path", output.path),
@@ -47,12 +48,13 @@ final class ObserveDatabase: ObserveSink {
             for family in Self.reserved {
                 try status(family, "not_recorded", "This host does not record this family.")
             }
+            try status("paint", "partial", "Recording is in progress.", detail: "summary")
             try status("thread_samples", "partial", "Recording is in progress.", detail: "summary")
             for family in ObserveFamily.allCases {
                 if family == .commands, options.detail != .full {
                     try status(family.name, "not_recorded", "Command counts require full detail.", detail: "full")
-                } else if family == .transitions, options.detail == .summary {
-                    try status(family.name, "not_recorded", "Transitions require standard detail.", detail: "standard")
+                } else if required(family) == "standard", options.detail == .summary {
+                    try status(family.name, "not_recorded", "\(family.name) requires standard detail.", detail: "standard")
                 } else {
                     try status(family.name, "partial", "Recording is in progress.", detail: required(family))
                 }
@@ -62,7 +64,7 @@ final class ObserveDatabase: ObserveSink {
 
     private func required(_ family: ObserveFamily) -> String {
         switch family {
-        case .transitions: "standard"
+        case .transitions, .surfaceFrames, .audioClicks: "standard"
         case .commands: "full"
         default: "summary"
         }
@@ -205,14 +207,19 @@ final class ObserveDatabase: ObserveSink {
 
     // A swap may separate a pass or a turn from the end of its tick.
     // Keep the parent even if the process exits or drops the closing row.
-    private func ensureTick(_ tick: Int64, _ thread: Int64, _ window: Int64, _ tickStart: Int64) throws {
-        let tickKind = window == 0 ? "other" : "deliver"
+    private func ensureTick(_ tick: Int64, _ thread: Int64, _ window: Int64, _ tickStart: Int64, paint: Bool = false) throws {
+        let tickKind = paint ? "paint" : window == 0 ? "other" : "deliver"
         try insert("""
             INSERT OR IGNORE INTO ticks(id,thread_id,window_id,kind,start_ns,end_ns,turn_ns,apply_ns,
                 sync_ns,layout_ns,paint_ns,effects_started,effects_completed,alloc_bytes,alloc_calls,
                 free_calls,live_bytes,peak_live_bytes,turns,command_bytes)
             VALUES(?1,?2,?3,?5,?4,?4,0,0,0,0,0,0,0,0,0,0,0,0,0,0)
             """, [tick, thread, window, tickStart], [tickKind])
+        // A nested turn or sync can have inserted the placeholder first.
+        // Preserve its identity even if the closing paint tick is dropped.
+        if paint {
+            try insert("UPDATE ticks SET kind='paint' WHERE id=?1 AND end_ns=start_ns AND kind<>'paint'", [tick])
+        }
     }
 
     private func writeRow(_ family: ObserveFamily, _ seq: Int64, _ record: inout ObserveRecord.Cursor) throws {
@@ -241,7 +248,8 @@ final class ObserveDatabase: ObserveSink {
                 INSERT OR REPLACE INTO ticks(id,thread_id,window_id,kind,start_ns,end_ns,turn_ns,apply_ns,
                     sync_ns,layout_ns,paint_ns,effects_started,effects_completed,alloc_bytes,alloc_calls,
                     free_calls,live_bytes,peak_live_bytes,turns,command_bytes,arrange_ns)
-                VALUES(?3,?1,?4,?20,?2,?5,?6,?7,?8,?9,0,?10,?11,?14,?15,?16,?17,?18,?12,?13,?19)
+                VALUES(?3,?1,?4,?20,?2,?5,?6,?7,?8,?9,CASE WHEN ?20='paint' THEN ?5-?2 ELSE 0 END,
+                       ?10,?11,?14,?15,?16,?17,?18,?12,?13,?19)
                 """, numbers, [try record.text()])
         case .turns:
             let tick = try record.integer()
@@ -279,6 +287,23 @@ final class ObserveDatabase: ObserveSink {
                 INSERT INTO effects(thread_id,ts_ns,id,effect_id,kind,turn_id,bytes,event,outcome)
                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,NULLIF(?9,''))
                 """, numbers, [try record.text(), try record.text()])
+        case .surfaceFrames:
+            let window = try record.integer()
+            let id = try record.integer()
+            let tick = try record.integer()
+            try ensureTick(tick, thread, window, at, paint: true)
+            var numbers = [id, tick]
+            for _ in 0..<8 { numbers.append(try record.integer()) }
+            // Real clock stamps can precede the capture origin. Only the
+            // reserved minimum value denotes a missing callback.
+            try insert("""
+                INSERT INTO surface_frames(id,tick_id,surface_id,surface,renderer,refresh_ns,target_ns,drawn_for_ns,
+                    draw_ns,presented_ns,gpu_ns,skipped)
+                VALUES(?1,?2,?10,?11,?12,?3,?4,?5,?6,NULLIF(?7,-9223372036854775808),NULLIF(?8,-9223372036854775808),?9)
+                """, numbers, [try record.text(), try record.text()])
+        case .audioClicks:
+            try insert("INSERT INTO audio_clicks(id,heard_ns,latency_ns) VALUES(?1,?2,?3)",
+                       [try record.integer(), at, try record.integer()])
         case .spans:
             let id = try record.integer()
             let effect = try record.integer()
@@ -387,10 +412,14 @@ final class ObserveDatabase: ObserveSink {
             try metadata("roc_peak_bytes", String(final.rocPeakBytes))
             try insert("UPDATE threads SET exited_ns=?1 WHERE id=?2", [duration, ui])
             for family in ObserveFamily.allCases {
-                if family == .transitions && options.detail == .summary { continue }
+                if required(family) == "standard" && options.detail == .summary { continue }
                 if family == .commands && options.detail != .full { continue }
                 let index = Int(family.rawValue)
                 let dropped = final.dropped[index]
+                if family == .audioClicks, !final.timedAudio, measured[index] == 0, dropped == 0 {
+                    try status(family.name, "not_recorded", "Audio timing was not active on a real output.")
+                    continue
+                }
                 let complete = dropped == 0 && final.state == .complete
                 let reason = complete ? (deferringCompletion ? "Awaiting the exit summary." : "")
                     : dropped > 0 ? "Records were dropped." : final.state.rawValue
@@ -402,6 +431,13 @@ final class ObserveDatabase: ObserveSink {
                 }
                 try status(family.name, complete && !deferringCompletion ? "complete" : "partial", reason, detail: required(family),
                            dropped: dropped, rows: rows)
+                // A paint duration lives in the closing tick. A missing tick
+                // can be a missing paint even if its frame arrived intact.
+                if family == .ticks {
+                    let paints = try scalar("SELECT COUNT(*) FROM ticks WHERE kind='paint' AND paint_ns>0")
+                    try status("paint", complete && !deferringCompletion ? "complete" : "partial",
+                               dropped > 0 ? "Tick records were dropped." : reason, detail: "summary", rows: paints)
+                }
             }
             let samplesLost = final.dropped[Int(ObserveFamily.samples.rawValue)] > 0
             let cpuComplete = final.state == .complete && !samplesLost && missedThreadReads == 0

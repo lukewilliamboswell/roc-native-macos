@@ -91,7 +91,25 @@ final class AudioAnalysis: @unchecked Sendable {
 
     struct RenderStamp: Sendable { var node: Int64 = 0; var host: UInt64 = 0; var frames: Int32 = 0 }
     static let stampCount = 2048
-    private struct Slot: Sendable { var generation: UInt64 = 0; var start: Int64 = 0; var frames = 0; var channels = 0; var rate: Double = 0 }
+    private struct Slot: Sendable {
+        var generation: UInt64 = 0
+        var start: Int64 = 0
+        var frames = 0
+        var channels = 0
+        var rate: Double = 0
+        /// The render buffer's host time, or zero if unavailable or capture is off.
+        var captureHost: UInt64 = 0
+        /// Where this chunk starts in its render buffer, in node frames.
+        var bufferOffset: Int64 = 0
+        var captureLatency: Double = 0
+    }
+
+    struct TimedClick: Sendable {
+        let host: UInt64
+        let offset: Int64
+        let rate: Double
+        let latency: Double
+    }
 
     private struct RenderState: ~Copyable {
         let ring = Mutex(Ring())
@@ -112,6 +130,7 @@ final class AudioAnalysis: @unchecked Sendable {
         var tapped: Int64 = 0, skipped: Int64 = 0, consumed: Int64 = 0, chunkFrames = 0
         var tappedTo: Int64 = .min
         var stampNext = 0, stampFill = 0
+        var captureLatency: Double?
         let stamps: UnsafeMutablePointer<RenderStamp>
         let slots: UnsafeMutablePointer<Slot>
         let slotData: UnsafeMutablePointer<Float>
@@ -158,6 +177,8 @@ final class AudioAnalysis: @unchecked Sendable {
             let stride = interleaved ? Int(buffers[0].mNumberChannels) : 1
             let channels = min(interleaved ? stride : lists, tapChannels, AudioAnalysis.maxChannels)
             guard channels > 0 else { return }
+            let captureHost = captureLatency == nil ? 0 : host
+            let latency = captureLatency ?? 0
             var offset = skip
             while offset < frames {
                 let n = min(frames - offset, AudioAnalysis.slotFrames)
@@ -171,7 +192,12 @@ final class AudioAnalysis: @unchecked Sendable {
                     index = (head + count) % AudioAnalysis.slotCount
                     count += 1
                 }
-                slots[index] = Slot(generation: anchor.generation, start: first + Int64(offset), frames: n, channels: channels, rate: anchor.sampleRate)
+                // A paused graph can keep stamping long after this chunk was queued.
+                // Keep the original timestamp and latency with its samples.
+                let bufferOffset = Int64(offset)
+                slots[index] = Slot(generation: anchor.generation, start: first + bufferOffset, frames: n,
+                                    channels: channels, rate: anchor.sampleRate, captureHost: captureHost,
+                                    bufferOffset: bufferOffset, captureLatency: latency)
                 for c in 0..<channels {
                     let to = slotData + (index * AudioAnalysis.maxChannels + c) * AudioAnalysis.slotFrames
                     guard let raw = buffers[interleaved ? 0 : c].mData else { to.update(repeating: 0, count: n); continue }
@@ -197,6 +223,7 @@ final class AudioAnalysis: @unchecked Sendable {
     private struct Clicks: Sendable {
         var mark: UInt64 = 0
         var frames: [Int64] = []
+        var pending: [TimedClick] = []
     }
     private let clicks = Mutex(Clicks())
 
@@ -349,6 +376,19 @@ final class AudioAnalysis: @unchecked Sendable {
     }
 
     func clickOnsets() -> [Int64] { clicks.withLock { $0.frames } }
+
+    @MainActor func captureClicks(latency: Double?) {
+        render.pointee.ring.withLock { $0.captureLatency = latency }
+    }
+
+    @MainActor func takeTimedClicks() -> [TimedClick] {
+        clicks.withLock { state in
+            let pending = state.pending
+            state.pending = []
+            return pending
+        }
+    }
+
     var drained: Bool { render.pointee.ring.withLock { $0.count == 0 && !$0.inFlight } }
 
     // MARK: The render thread's side: copy and return, never wait
@@ -429,11 +469,11 @@ final class AudioAnalysis: @unchecked Sendable {
     var enabledForTest: Bool { render.pointee.enabled.load(ordering: .acquiring) }
 
     /// Exercise the actual callbacks with a synthetic buffer and no device.
-    func renderForTest(_ samples: [Float], at: Int64, offline: Bool) {
+    func renderForTest(_ samples: [Float], at: Int64, offline: Bool, host: UInt64 = 42) {
         var stamp = AudioTimeStamp()
         stamp.mFlags = [.sampleTimeValid, .hostTimeValid]
         stamp.mSampleTime = Double(at)
-        stamp.mHostTime = 42
+        stamp.mHostTime = host
         var flags: AudioUnitRenderActionFlags = .unitRenderAction_PostRender
         samples.withUnsafeBytes { bytes in
             let buffer = AudioBuffer(mNumberChannels: 1, mDataByteSize: UInt32(bytes.count), mData: UnsafeMutableRawPointer(mutating: bytes.baseAddress))
@@ -531,6 +571,12 @@ final class AudioAnalysis: @unchecked Sendable {
         clicks.withLock { state in
             if state.mark == mark {
                 state.frames.append(contentsOf: found.prefix(4096 - state.frames.count))
+            }
+            if s.captureHost != 0 {
+                for frame in found {
+                    let offset = s.bufferOffset + (frame - s.start)
+                    state.pending.append(TimedClick(host: s.captureHost, offset: offset, rate: s.rate, latency: s.captureLatency))
+                }
             }
         }
     }

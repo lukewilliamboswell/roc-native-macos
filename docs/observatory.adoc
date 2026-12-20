@@ -118,6 +118,42 @@ of total turn time in `pct_of_turn_time`, and how many `command_bytes`
 it produced. Run `slow_ticks` to include window work that can be shared
 by several turns.
 
+[#check-frame-pacing]
+== Check frame pacing
+// stage: examples
+
+From Music's directory (`examples/starter` in the checkout), record while
+the visualizer is visible.
+
+[source,shell]
+----
+roc run macos dev --observe=standard,to=music.db
+----
+
+Press *Play*, let the first song run for a few seconds, change the preset,
+then quit with Command-Q. Use a new filename for the next recording.
+
+[source,shell]
+----
+roc run macos observe music.db frames
+----
+
+Start with `evidence_status`. A partial capture can have gaps between
+refreshes. In a complete capture, compare the median (`p50_ms`) and
+`p95_ms` of `interval` to see how regularly the surface drew. At 60 Hz a
+refresh takes about 16.7 ms. A higher `draw` time means the main thread
+spent longer preparing frames. Compare it with `gpu` on Metal, and look
+at `skipped` for frames the renderer could not take.
+
+A positive `offset` means the frame reached the screen after its target.
+The second table lists the 20 most recent presentations with display
+deadlines, newest first. It shows the turn with the longest overlap from refresh to
+presentation, when there was one. Look up its node and handler in `turns`
+before attributing a delay to that turn. Core Graphics has no presentation
+timestamp. Missing Metal callbacks also leave the corresponding measurements
+blank. See xref:captures.adoc#capture-frames[Surface frames and audio clicks]
+for the clock and units.
+
 [#compare-two-captures]
 == Compare two captures
 // stage: examples

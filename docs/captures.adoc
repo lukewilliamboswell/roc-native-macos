@@ -19,7 +19,7 @@ including typed input, file names, URLs and bodies. Diagnostics contain
 the app's own text and can include any of these. The executable and the
 capture path are also stored. Worker jobs include the task name chosen by
 the app author. Like a handler ID, it identifies part of the app. Keep
-personal data out of task names.
+personal data out of task names and surface labels.
 
 [#capture-metadata]
 == Session metadata
@@ -31,6 +31,7 @@ personal data out of task names.
 | Key | Meaning
 | `schema_version`, `platform` | `3` and `macos`
 | `detail` | `summary`, `standard` or `full`
+| `platform_tables` | Additional macOS tables, `surface_frames,audio_clicks`
 | `pressure` | `drop` counts losses when the writer falls behind. `wait` waits for space and can increase measured durations.
 | `sqlite_version` | System SQLite version used for writing
 | `clock_source` | `clock_gettime_nsec_np(CLOCK_UPTIME_RAW)`
@@ -75,6 +76,7 @@ driver. See xref:observatory.adoc#read-the-summary[Read the summary].
 | `tick`, `turn` and `sync` | Count and durations (`end_ns - start_ns`) from each nonempty table
 | `slowest turn` | Duration, kind, node and handler from `turns`. The lowest id wins a tie.
 | `slowest sync` | Duration, window, layout flag and node counts of the longest window update
+| `frames` | Total and skipped surface frames, and longest draw time, when any frames were recorded
 | `effects` | Requests including commands, final deliveries, cancellations and timeouts
 | `workers` | Jobs, successful jobs and total and longest run time inside Roc
 |===
@@ -117,6 +119,7 @@ query, the tool shows `health` followed by `summary`. Use
 | `syncs` | `syncs.sql` | Which native updates and view operations cost the most
 | `effects` | `effects.sql` | Queue, run and delivery times for effects and their outcomes
 | `workers` | `workers.sql` | Work on other threads and queue depth over time
+| `frames` | `frames.sql` | Frame pacing by surface and renderer, and the latest presentations with their overlapping turns
 | `resources` | `resources.sql` | Resident size, physical footprint, Roc heap, recorder memory and queue depths in sample order
 | `allocations` | `allocations.sql` | Allocator calls and live heap size where measured
 | `transitions` | `transitions.sql` | Actions observed per model and instance, counts, first and last sequences, and snapshot counts
@@ -149,7 +152,8 @@ is the observed exit or session end on the main thread, otherwise null.
 
 `ticks.id` identifies an operation on `thread_id`. `window_id` is stable
 across a page reload and zero for the mount. `kind` is `other` for the
-mount and `deliver` for a delivery and the turns it drains.
+mount, `deliver` for a delivery and the turns it drains, and `paint` for a
+display-paced surface's tick, including a manual frame step.
 
 [cols="1,3",options="header"]
 |===
@@ -157,7 +161,7 @@ mount and `deliver` for a delivery and the turns it drains.
 | `start_ns`, `end_ns` | Time range of the operation. Equal times with zero totals can indicate a parent whose closing record has yet to arrive.
 | `turn_ns`, `apply_ns` | Time executing the engine and time applying commands, respectively
 | `sync_ns`, `layout_ns` | Window update time and the portion spent measuring and laying out the window
-| `paint_ns` | Zero. AppKit paints later.
+| `paint_ns` | Duration of a `paint` tick, including any work nested in it. Zero for other ticks.
 | `effects_started`, `effects_completed` | Requests started and final replies delivered. A command increments both counts when accepted.
 | `turns`, `command_bytes` | Turn count and total size of returned command streams in bytes
 | `alloc_bytes` | Bytes the tick's page turns requested through `roc_alloc` and `roc_realloc`
@@ -166,6 +170,49 @@ mount and `deliver` for a delivery and the turns it drains.
 | `rasters_queued` | Reserved count, currently zero
 | `arrange_ns` | Time refreshing the owners of changed views, included in `sync_ns`
 |===
+
+[#capture-frames]
+== Surface frames and audio clicks
+
+At `standard` and `full` detail, each display-paced frame has a
+`surface_frames` row. Its `id` identifies the frame and `tick_id` joins
+`ticks.id`. A row can arrive after a later frame. Use `tick_id` for draw
+order. The `paint` measurement in `measurement_status` covers the tick
+durations even at `summary` detail.
+
+[cols="1,3",options="header"]
+|===
+| Column | Meaning
+| `surface_id` | Capture-local identity of the renderer instance. Two surfaces can have the same label. Recreating a Metal layer starts a new series.
+| `surface`, `renderer` | Author's label up to 128 UTF-8 bytes and `metal` or `core-graphics`
+| `refresh_ns`, `target_ns` | Display link's last refresh and next target, relative to capture start
+| `drawn_for_ns` | Time the scene represents, including compensation for presentation lag
+| `draw_ns` | Main-thread frame preparation, including Metal encoding or Core Graphics trail compositing. Later AppKit repaints are outside the tick.
+| `presented_ns` | Metal presentation time. NULL for Core Graphics, an invalid time or a presentation still pending at retirement or quit.
+| `gpu_ns` | Time between Metal's GPU start and end. NULL for Core Graphics, invalid times or a missing completion.
+| `skipped` | One when the renderer skipped a frame under load, zero otherwise
+|===
+
+In a manual `(frame)` step, refresh, target and scene time all come from
+the spec's clock. The `frames` report omits presentation offsets for these
+steps. The manual clock starts at zero unless the spec switches from a
+live clock, in which case it continues on the capture's time base.
+An interval is the positive difference between successive refreshes
+for the same surface ID and renderer, excluding switches between manual
+and display clocks. The report shows the latest label for each surface,
+uses nearest-rank percentiles
+and gives the sample count for each metric.
+
+With `ROC_AV_TIMING=1` or after `(mark-av-timing)`, `audio_clicks` has
+one row per timed click on a real output. With no detector active,
+`measurement_status` gives `not_recorded`. An enabled detector with no
+clicks can have a complete measurement and zero rows. `heard_ns` is its estimated
+audible time on the capture clock, including the output latency stored in
+`latency_ns`. The `id` identifies the click. For a flash with a known frame
+id, subtract `heard_ns` from `presented_ns` to find how long the picture
+trailed the sound. A Core Graphics frame has only a display target for this
+comparison. See xref:test.adoc#av-sync[Measure audio/visual sync] for the
+flash detection rule.
 
 [#capture-turns]
 == Turns

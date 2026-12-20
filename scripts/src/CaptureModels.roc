@@ -4,7 +4,39 @@ import Trace
 ## the same Quint capture interface for every registered model.
 CaptureModels := [].{
 	schemas : List(Trace.Schema)
-	schemas = [CaptureModels.handle_table, CaptureModels.service_requests, CaptureModels.effect_records]
+	schemas = [CaptureModels.handle_table, CaptureModels.service_requests, CaptureModels.effect_records, CaptureModels.frame_records]
+
+	frame_records : Trace.Schema
+	frame_records = {
+		model: "frame_records",
+		constants: ["FRAMES"],
+		valid_snapshot: CaptureModels.frame_snapshot,
+		check_action: CaptureModels.frame_action,
+	}
+
+	frame_snapshot : List(I64) -> Bool
+	frame_snapshot = |args| match args {
+		[1, id, surface] => id > 0 and surface > 0
+		_ => Bool.False
+	}
+
+	frame_action : Str, List(I64) -> [Valid, Malformed, Unknown]
+	frame_action = |action, args| match action {
+		"frame"
+		| "skippedFrame"
+		| "noDrawable"
+		| "presentedPosted"
+		| "gpuPosted"
+		| "presented"
+		| "gpu"
+		| "retire"
+		| "stop" =>
+			match args {
+				[id, surface] if id > 0 and surface > 0 => Valid
+				_ => Malformed
+			}
+		_ => Unknown
+	}
 
 	effect_records : Trace.Schema
 	effect_records = {
@@ -132,3 +164,11 @@ expect CaptureModels.effect_action("resultPosted", [1, 8, 5]) == Valid
 expect CaptureModels.effect_action("resultDelivered", [1, 8, 6]) == Malformed
 expect CaptureModels.effect_action("send", [0, 1]) == Malformed
 expect CaptureModels.effect_action("invented", [1, 8, 0]) == Unknown
+
+expect CaptureModels.frame_snapshot([1, 7, 4])
+expect !CaptureModels.frame_snapshot([2, 7, 4])
+expect !CaptureModels.frame_snapshot([1, 7, 0])
+expect CaptureModels.frame_action("noDrawable", [7, 4]) == Valid
+expect CaptureModels.frame_action("gpuPosted", [-7, 4]) == Malformed
+expect CaptureModels.frame_action("gpu", [7, 4, 1]) == Malformed
+expect CaptureModels.frame_action("invented", [7, 4]) == Unknown

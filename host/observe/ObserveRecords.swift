@@ -76,6 +76,8 @@ extension ObserveFamily {
         case .effects: "effects"
         case .workerJobs: "worker_jobs"
         case .spans: "spans"
+        case .surfaceFrames: "surface_frames"
+        case .audioClicks: "audio_clicks"
         }
     }
 }
