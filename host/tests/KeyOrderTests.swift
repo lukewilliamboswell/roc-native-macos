@@ -7,6 +7,7 @@ enum KeyOrderTests {
         Case("KeyOrderTests.nativeResponderMatrix") { try nativeResponderMatrix() },
         Case("KeyOrderTests.colorWellOwnsSpaceAndYieldsUnrelatedKeys") { try colorWell() },
         Case("KeyOrderTests.modifiedNativeControlGesturesYieldOnlyUnusedKeys") { try modifiedControlGestures() },
+        Case("KeyOrderTests.switchKeepsOnlyNativeGestures") { try switchGestures() },
         Case("KeyOrderTests.tabWithoutDrivenFocusMoveReachesResponders") { try nativeTab() },
         Case("KeyOrderTests.composingTabFollowsNativeEditing") { try composingTab() },
         Case("KeyOrderTests.sheetEscapeYieldsToEditorAndCancelButton") { try sheetEscape() },
@@ -35,12 +36,13 @@ enum KeyOrderTests {
 
     private static let shortcut: UInt32 = 50
 
-    private static func listen(at id: UInt32, handler: UInt32, policies: UInt32 = 0, event: String = "keydown") -> [UInt8] {
+    private static func listen(at id: UInt32, handler: UInt32, policies: UInt32 = 0,
+                               event: String = "keydown", kind: UInt8? = nil) -> [UInt8] {
         var result: [UInt8] = [11]
         Wire.putU32(&result, id)
         Wire.putU32(&result, handler)
         Wire.putStr(&result, event)
-        result.append(event == "keydown" ? 4 : 0)
+        result.append(kind ?? (event == "keydown" ? 4 : 0))
         Wire.putU32(&result, policies)
         return result
     }
@@ -257,6 +259,39 @@ enum KeyOrderTests {
                     try sendNative(" ", modifiers: modifier.flags, to: host)
                     try check(AlertTests.events.map(\.handler) == [shortcut],
                               "\(modifier.prefix)Space should pass through a segmented control.")
+                }
+            }
+        }
+    }
+
+    private static func switchGestures() throws {
+        try AlertTests.withHost(deferredWindow: false, nativeKeys: true) { host in
+            host.apply([0] + AlertTests.elem("ui-switch", 1, in: 0) + listen(at: 1, handler: 21, event: "change", kind: 5))
+            gestureShortcuts(host)
+            let owner = host.primaryWindow
+            let node = host.node(1)
+            let toggle = try require(node.view as? NSSwitch, "Expected a native switch.")
+            owner.window.setFrameOrigin(NSPoint(x: -2400, y: -1600))
+            owner.window.makeKeyAndOrderFront(nil)
+            defer { owner.window.orderOut(nil) }
+            try check(owner.setFocus(toggle), "Could not focus the switch.")
+            for modifier in gestureModifiers {
+                for (key, initial) in [("ArrowLeft", true), ("ArrowRight", false), (" ", false)] {
+                    host.setAttr(node, "checked", initial ? "true" : "false")
+                    try sendNative(key, modifiers: modifier.flags, to: host)
+                    if key == " " && !modifier.flags.isEmpty {
+                        try check(AlertTests.events.map(\.handler) == [shortcut],
+                                  "\(modifier.prefix)Space should pass through a switch.")
+                    } else {
+                        let change = QueuedEvent(node: 1, handler: 21, payload: [initial ? 0 : 1])
+                        try check(AlertTests.events == [change] && toggle.state == (initial ? .on : .off),
+                                  "\(modifier.prefix)\(key) should change the switch once and restore its controlled state.")
+                    }
+                }
+                for arrow in ["ArrowUp", "ArrowDown"] {
+                    try sendNative(arrow, modifiers: modifier.flags, to: host)
+                    try check(AlertTests.events.map(\.handler) == [shortcut],
+                              "\(modifier.prefix)\(arrow) should pass through a switch.")
                 }
             }
         }

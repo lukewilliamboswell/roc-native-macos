@@ -3227,6 +3227,10 @@
           "evidence": "the accessibility role of the level indicator mounted by Host.makeView (https://developer.apple.com/documentation/appkit/nsaccessibility/role/levelindicator). The pinned arm64 and x86_64 builds of host/window/Views.swift reference this symbol (nm -um Views.o)."
         },
         {
+          "name": "_NSAccessibilityRadioGroupRole",
+          "evidence": "NSAccessibilityRadioGroupRole, the accessibility role used to name a group of mutually exclusive radio buttons (https://developer.apple.com/documentation/appkit/nsaccessibility-swift.struct/role/radiogroup)"
+        },
+        {
           "name": "_NSAccessibilityLinkRole",
           "evidence": "NSAccessibilityLinkRole, the accessibility role of a link (https://developer.apple.com/documentation/appkit/nsaccessibility-swift.struct/role/link)"
         },
@@ -3539,6 +3543,10 @@
           "evidence": "the Objective-C class NSStackView (https://developer.apple.com/documentation/appkit/nsstackview)"
         },
         {
+          "name": "_OBJC_CLASS_$_NSSwitch",
+          "evidence": "The native switch in host/window/Views.swift uses AppKit NSSwitch (https://developer.apple.com/documentation/appkit/nsswitch). The pinned arm64 and x86_64 builds both import the class (nm -um Views.o)."
+        },
+        {
           "name": "_OBJC_CLASS_$_NSTableCellView",
           "evidence": "the Objective-C class NSTableCellView (https://developer.apple.com/documentation/appkit/nstablecellview)"
         },
@@ -3641,6 +3649,10 @@
         {
           "name": "_OBJC_METACLASS_$_NSStackView",
           "evidence": "the metaclass of the Objective-C class NSStackView, which a Swift subclass of NSStackView references (https://developer.apple.com/documentation/appkit/nsstackview)"
+        },
+        {
+          "name": "_OBJC_METACLASS_$_NSSwitch",
+          "evidence": "InputSwitch in host/window/Views.swift subclasses AppKit NSSwitch (https://developer.apple.com/documentation/appkit/nsswitch) to preserve native Space activation. The pinned arm64 and x86_64 builds both import its metaclass (nm -um Views.o)."
         },
         {
           "name": "_OBJC_METACLASS_$_NSTableCellView",

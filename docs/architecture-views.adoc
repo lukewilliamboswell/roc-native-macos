@@ -20,7 +20,7 @@ wire names:
   `deselect`, and rows receive `select` and `activate`.
   Both `list, table_list` use the same list element.
 * Text entry uses `ui-text-field, ui-text-area, ui-secure-field, ui-search-field, ui-combo-box`.
-* Standard controls use `ui-checkbox, ui-slider, ui-stepper, ui-level, ui-color-well, ui-dropdown, ui-image, ui-file-button`.
+* Standard controls use `ui-checkbox, ui-switch, ui-slider, ui-stepper, ui-level, ui-color-well, ui-dropdown, ui-image, ui-file-button`.
 * Other direct views use `ui-divider, ui-spacer`. The spacer is a flexible `NSView`.
 
 The table below covers names shared by several builders, metadata elements
@@ -47,6 +47,7 @@ and native wrappers.
 | `ui-dock-tile` | `NSDockTile` with a badge and a bar outside the window layout
 | `ui-link` | `LinkButton` gives the borderless button a link accessibility role
 | `ui-disclosure` | A disclosure `NSButton` takes its accessibility name from `label`. Its stack holds title text and a conditional body
+| `ui-radio-group` | An `NSStackView` with native radio buttons and the radio group accessibility role. `direction` takes `vertical` or `horizontal`
 | `ui-segmented` | Shared by `segmented, tabs`. The tab builder adds an `Engine.switch` of pages
 | `ui-asset-image` | The `Picture` subclass of `NSView` in `host/elements/Assets.swift` draws an `NSImage` read from app assets
 | `ui-date-picker, ui-time-picker` | `NSDatePicker` edits a date or a time of day
@@ -62,7 +63,10 @@ and native wrappers.
 
 A control's state crosses as attributes (`value, checked, title`,
 `enabled`), because the engine only allows its `value`/`checked` _props_ on
-HTML inputs.
+HTML inputs. A switch or checkbox takes `true` and `false` for
+`checked`. A checkbox also accepts `mixed` and shows a dash. The switch
+and checkbox restore the displayed engine state before sending a Boolean
+`change`. A mixed checkbox requests `true` when toggled.
 
 A `ui-dock-tile` has a `badge` of `none` or `text:` followed by a nonempty
 UTF-8 label without NUL bytes. Its `progress` is `idle`, `indeterminate`
@@ -80,7 +84,7 @@ delegate. The host sends just one empty edit. A combo box receives
 newline-separated `suggestions`. AppKit changes its selected index
 before its text, so the delegate reads the item at that index.
 
-For `ui-dropdown` and `ui-segmented`, `choices` carries labels joined
+For `ui-dropdown`, `ui-segmented` and `ui-radio-group`, `choices` carries labels joined
 by newlines. Roc replaces each carriage return or newline inside a label
 with a space. No attribute means no choices. A present empty string
 means one blank label. Each pop-up item is inserted separately so

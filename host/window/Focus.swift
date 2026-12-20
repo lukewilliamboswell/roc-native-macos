@@ -30,6 +30,7 @@ extension WindowHost: FocusWindow {
     /// The control associated with a Roc node can be inside a native scroll view.
     func focusView(_ node: Node) -> NSView? {
         if let list = node.view as? ListBox { return list.table }
+        if let group = node.view as? RadioGroup { return group.keyboardButton }
         if node.name == "ui-text-area" { return (node.view as? NSScrollView)?.documentView }
         return node.view
     }
@@ -41,6 +42,7 @@ extension WindowHost: FocusWindow {
         case is NSTableView, is SplitBox: return true
         case let scroll as ScrollBox: return scroll.keyboardFocusable
         case let level as InputLevelIndicator: return level.acceptsFirstResponder
+        case let radio as RadioButton: return radio.acceptsFirstResponder
         case let control as NSControl: return control.isEnabled && Host.controls.contains(focusNode(view)?.name ?? "")
         default: return false
         }

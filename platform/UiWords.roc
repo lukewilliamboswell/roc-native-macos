@@ -339,6 +339,38 @@ UiWords :: [].{
 		_ => Err(MalformedFontAttr(value))
 	}
 
+	## The state an aggregate checkbox shows.
+	CheckState : [Unchecked, Checked, Mixed]
+
+	## Empty and entirely false lists are unchecked. A nonempty list of true
+	## values is checked. A list containing both values is mixed.
+	check_state : List(Bool) -> CheckState
+	check_state = |items|
+		if !items.any(|on| on) {
+			Unchecked
+		} else if items.all(|on| on) {
+			Checked
+		} else {
+			Mixed
+		}
+
+	## Encode the native checkbox's three states.
+	check_state_word : CheckState -> Str
+	check_state_word = |state| match state {
+		Unchecked => "false"
+		Checked => "true"
+		Mixed => "mixed"
+	}
+
+	## Decode exactly the three native checkbox state words.
+	parse_check_state : Str -> Try(CheckState, [InvalidCheckState(Str)])
+	parse_check_state = |word| match word {
+		"false" => Ok(Unchecked)
+		"true" => Ok(Checked)
+		"mixed" => Ok(Mixed)
+		_ => Err(InvalidCheckState(word))
+	}
+
 	## Keep the value an app stores separate from the words it shows.
 	Choice : { key : Str, label : Str }
 
@@ -453,6 +485,13 @@ single_line = |text| text.replace_each("\n", " ").replace_each("\r", " ")
 
 digits : Str -> Bool
 digits = |word| !word.is_empty() and word.to_utf8().all(|c| c >= '0' and c <= '9')
+
+## Empty and uniform lists are unchecked or checked, and order does not change a mixed state.
+expect [[], [Bool.False], [Bool.True, Bool.True], [Bool.True, Bool.False], [Bool.False, Bool.True]].map(UiWords.check_state) == [Unchecked, Unchecked, Checked, Mixed, Mixed]
+
+## Every checkbox state round trips, and other words are rejected verbatim.
+expect [Unchecked, Checked, Mixed].all(|state| UiWords.parse_check_state(UiWords.check_state_word(state)) == Ok(state))
+	and ["", "TRUE", "mixed "].all(|word| UiWords.parse_check_state(word) == Err(InvalidCheckState(word)))
 
 ## An empty control has no selectable index.
 expect UiWords.choice_value_word([], "") == "none" and UiWords.choice_key_at([], 0) == Err(IndexOutOfBounds({ index: 0, count: 0 }))

@@ -99,7 +99,7 @@ locator_forms = Fuzz.target_with({
 				"hover-target" | "split" => (["(${kind} ${k})"], ["", "0", "-1", "1.5", name])
 				"sheet" => (["(sheet)", "(sheet ${text})"], ["0", k, "${text} 1"])
 				"surface" | "alert" => (["(${kind} ${text})"], ["", "0", "${text} 1"])
-				"disclosure" | "group-box" | "link" | "image" | "file-button" | "secure-field" | "search-field" | "combo-box" | "popover" | "color-well" | "dropdown" | "segmented" | "slider" | "stepper" | "level" | "date-picker" | "time-picker" | "progress" | "list" => (["(${kind})", "(${kind} ${k})", "(${kind} ${name})"], ["0", "-1", "1.5", "\"\""])
+				"disclosure" | "group-box" | "link" | "image" | "file-button" | "secure-field" | "search-field" | "combo-box" | "popover" | "color-well" | "dropdown" | "segmented" | "switch" | "radio-group" | "slider" | "stepper" | "level" | "date-picker" | "time-picker" | "progress" | "list" => (["(${kind})", "(${kind} ${k})", "(${kind} ${name})"], ["0", "-1", "1.5", "\"\""])
 				_ => (["(${kind})", "(${kind} ${k})"], ["0", "-1", "1.5", name])
 			}
 			for form in valid {

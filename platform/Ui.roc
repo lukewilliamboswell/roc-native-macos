@@ -55,7 +55,8 @@ import time.GregorianDate
 ## | `search_field` | `ui-search-field` | `NSSearchField` |
 ## | `combo_box` | `ui-combo-box` | `NSComboBox` |
 ## | `text_area` | `ui-text-area` | `NSTextView` in an `NSScrollView` |
-## | `checkbox` | `ui-checkbox` | `NSButton` (checkbox) |
+## | `checkbox`, `aggregate_checkbox` | `ui-checkbox` | `NSButton` (checkbox) |
+## | `toggle_switch` | `ui-switch` | `NSSwitch` |
 ## | `disclosure` | `ui-disclosure` | `NSButton` (disclosure triangle) with adjacent text |
 ## | `slider` | `ui-slider` | `NSSlider` |
 ## | `stepper` | `ui-stepper` | `NSStepper` |
@@ -63,6 +64,7 @@ import time.GregorianDate
 ## | `date_picker`, `time_picker` | `ui-date-picker`, `ui-time-picker` | `NSDatePicker` |
 ## | `color_well` | `ui-color-well` | `NSColorWell` |
 ## | `dropdown` | `ui-dropdown` | `NSPopUpButton` |
+## | `radio_group` | `ui-radio-group` | Radio buttons in an `NSStackView` |
 ## | `segmented`, `tabs` | `ui-segmented` | `NSSegmentedControl` (`tabs` adds an `Engine.switch`) |
 ## | `image`, `image_s` | `ui-image` | `NSImageView` of an SF Symbol |
 ## | `asset_image`, `asset_image_s` | `ui-asset-image` | a view drawing an image from the app's `assets/` |
@@ -1225,6 +1227,60 @@ Ui := [].{
 			[],
 		)
 
+	## A switch; `on_change` receives its new state.
+	ToggleSwitchProps(ctx) := {
+		checked : Signal(ctx, Bool),
+		on_change : HandlerOf(ctx, Bool),
+		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
+		size : ControlSize ?? Regular,
+	}
+
+	## VoiceOver names the switch from `label`. Use adjacent text for a visible label.
+	toggle_switch : Signal(ctx, Str), ToggleSwitchProps(ctx) -> Elem(ctx)
+	toggle_switch = |label, props|
+		Engine.element(
+			"ui-switch",
+			[
+				Engine.attr_s("label", label.map(label_attr_word)),
+				Engine.attr_s("checked", props.checked.map(bool_word)),
+				Engine.attr_s("enabled", props.enabled.map(bool_word)),
+				Engine.attr("size", control_size_word(props.size)),
+				Engine.on_checked(props.on_change),
+			],
+			[],
+		)
+
+	## What an aggregate checkbox shows.
+	CheckState : UiWords.CheckState
+
+	## Derive the aggregate state. An empty list is unchecked.
+	check_state : List(Bool) -> CheckState
+	check_state = UiWords.check_state
+
+	## A checkbox for several items. `on_change` requests true from unchecked
+	## or mixed, and false from checked.
+	AggregateCheckboxProps(ctx) := {
+		state : Signal(ctx, CheckState),
+		on_change : HandlerOf(ctx, Bool),
+		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
+		size : ControlSize ?? Regular,
+	}
+
+	## A checkbox titled `title` that can show a dash.
+	aggregate_checkbox : Signal(ctx, Str), AggregateCheckboxProps(ctx) -> Elem(ctx)
+	aggregate_checkbox = |title, props|
+		Engine.element(
+			"ui-checkbox",
+			[
+				Engine.attr_s("title", title),
+				Engine.attr_s("checked", props.state.map(UiWords.check_state_word)),
+				Engine.attr_s("enabled", props.enabled.map(bool_word)),
+				Engine.attr("size", control_size_word(props.size)),
+				Engine.on_checked(props.on_change),
+			],
+			[],
+		)
+
 	## A disclosure triangle and its title; `on_toggle` receives the new state.
 	DisclosureProps(ctx) := {
 		focus_name : FocusName(ctx) ?? Unnamed,
@@ -1499,7 +1555,7 @@ Ui := [].{
 		)
 	}
 
-	## A dropdown, segment or tab stores `key` and shows `label`. Labels
+	## A dropdown item, segment, tab or radio button stores `key` and shows `label`. Labels
 	## can repeat. A selected key matches its first occurrence.
 	Choice : UiWords.Choice
 
@@ -1529,6 +1585,28 @@ Ui := [].{
 	## VoiceOver names the control from `props.label`.
 	segmented : Signal(ctx, Str), ChoiceProps(ctx) -> Elem(ctx)
 	segmented = |selected, props| Engine.element("ui-segmented", choice_attrs("Ui.segmented", selected, props), [])
+
+	## Radio buttons share the group's enabled state. The handler receives the chosen key.
+	RadioGroupProps(ctx) := {
+		label : Signal(ctx, Str),
+		choices : List(Choice),
+		on_change : Handler(ctx),
+		direction : [Vertical, Horizontal] ?? Vertical,
+		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
+		size : ControlSize ?? Regular,
+	}
+
+	## Select the first choice with the matching key, or leave all buttons unselected.
+	## VoiceOver names the group from `props.label` and each button from its choice label.
+	radio_group : Signal(ctx, Str), RadioGroupProps(ctx) -> Elem(ctx)
+	radio_group = |selected, props| {
+		direction = match props.direction {
+			Vertical => "vertical"
+			Horizontal => "horizontal"
+		}
+		attrs = choice_attrs("Ui.radio_group", selected, { label: props.label, choices: props.choices, on_change: props.on_change, enabled: props.enabled, size: props.size })
+		Engine.element("ui-radio-group", attrs.append(Engine.attr("direction", direction)), [])
+	}
 
 	## A segmented control above `page(key)`. Each possible selected key
 	## must appear in `choices` because `Engine.switch` uses them as cases.

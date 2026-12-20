@@ -26,6 +26,7 @@ main = Engine.program_store(
 		"color-wells" => color_wells()
 		"number-controls" => number_controls()
 		"pickers" => pickers()
+		"toggles" => toggles()
 		"list-selection" => list_selection(Bool.False)
 		"list-selection-conflict" => list_selection(Bool.True)
 		"list-columns" => list_columns()
@@ -43,6 +44,9 @@ store = Engine.store(
 		snapshot: Engine.cell("Not sampled"),
 		pane: Engine.cell(Expanded),
 		show_details: Engine.cell(Bool.True),
+		wifi: Engine.cell(Bool.False),
+		method: Engine.cell("get"),
+		delivery: Engine.cell("missing"),
 		fruit: Engine.cell("Apple"),
 		level: Engine.cell(40.I64),
 		stopping: Engine.cell(2.I64),
@@ -86,6 +90,52 @@ store = Engine.store(
 )
 
 cells = store.cells()
+
+toggles : () -> Elem(Engine.StoreRoot(_))
+toggles = || {
+	wifi = cells.wifi.signal()
+	Ui.vstack(
+		{ padding: All(12), align: Leading },
+		[
+			Ui.hstack(
+				{},
+				[
+					Ui.text("Wi-Fi", {}),
+					Ui.toggle_switch("Wi-Fi", { checked: wifi, on_change: Engine.handle(|on| [cells.wifi.set(on)]) }),
+				],
+			),
+			Ui.toggle_switch("Locked switch", { checked: Engine.const(Bool.True), enabled: Engine.const(Bool.False), on_change: Engine.handle(|_| []) }),
+			Ui.radio_group(
+				cells.method.signal(),
+				{
+					label: "Method",
+					choices: [{ key: "get", label: "GET" }, { key: "head", label: "HEAD" }],
+					on_change: Engine.handle(|key| [cells.method.set(key)]),
+				},
+			),
+			Ui.radio_group(
+				cells.delivery.signal(),
+				{
+					label: "Delivery",
+					choices: Ui.choices(["Local", "Remote"]),
+					direction: Horizontal,
+					size: Small,
+					enabled: wifi,
+					on_change: Engine.handle(|key| [cells.delivery.set(key)]),
+				},
+			),
+			Ui.radio_group("", { label: "Empty", choices: [], on_change: Engine.handle(|_| []) }),
+			Ui.shortcut([Ui.plain_key(" "), Ui.plain_key("ArrowDown")], { on_key: Engine.handle(|_| [cells.wifi.set(Bool.False)]) }),
+			Ui.aggregate_checkbox(
+				"All settings",
+				{
+					state: wifi.map2(cells.method.signal(), |on, key| Ui.check_state([on, key == "head"])),
+					on_change: Engine.handle(|on| [cells.wifi.set(on), cells.method.set(if (on) "head" else "get")]),
+				},
+			),
+		],
+	)
+}
 
 number_controls : () -> Elem(Engine.StoreRoot(_))
 number_controls = ||

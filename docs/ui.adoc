@@ -95,6 +95,9 @@ Follow a builder's name to its exact Roc type in the API reference.
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.combo_box[`combo_box`] | `Signal(ctx, Str), ComboBoxProps(ctx) -> Elem(ctx)` | `NSComboBox` that offers suggestions and accepts free text
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.text_area[`text_area`] | `Signal(ctx, Str), TextAreaProps(ctx) -> Elem(ctx)` | `NSTextView` in an `NSScrollView`
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.checkbox[`checkbox`] | `Signal(ctx, Str), CheckboxProps(ctx) -> Elem(ctx)` | checkbox `NSButton`, titled by the subject
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.toggle_switch[`toggle_switch`] | `Signal(ctx, Str), ToggleSwitchProps(ctx) -> Elem(ctx)` | native switch with an accessible name
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.aggregate_checkbox[`aggregate_checkbox`] | `Signal(ctx, Str), AggregateCheckboxProps(ctx) -> Elem(ctx)` | titled checkbox with a mixed state
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.check_state[`check_state`] | `List(Bool) -> CheckState` | aggregate state for a list of Boolean values
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.disclosure[`disclosure`] | `DisclosureProps(ctx), (() -> Elem(ctx)) -> Elem(ctx)` | disclosure triangle beside title text
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.slider[`slider`] | `Signal(ctx, I64), SliderProps(ctx) -> Elem(ctx)` | `NSSlider`
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.stepper[`stepper`] | `Signal(ctx, I64), StepperProps(ctx) -> Elem(ctx)` | two arrows in an `NSStepper`
@@ -104,6 +107,7 @@ Follow a builder's name to its exact Roc type in the API reference.
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.color_well[`color_well`] | `Signal(ctx, U32), ColorWellProps(ctx) -> Elem(ctx)` | `NSColorWell`
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.dropdown[`dropdown`] | `Signal(ctx, Str), ChoiceProps(ctx) -> Elem(ctx)` | `NSPopUpButton` showing the selection
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.segmented[`segmented`] | `Signal(ctx, Str), ChoiceProps(ctx) -> Elem(ctx)` | `NSSegmentedControl` showing the selection
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.radio_group[`radio_group`] | `Signal(ctx, Str), RadioGroupProps(ctx) -> Elem(ctx)` | one radio button per choice
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.tabs[`tabs`] | `Signal(ctx, Str), TabsProps(ctx) -> Elem(ctx)` | a centred segmented control above an `Engine.switch` of pages
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.image[`image`], https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.image_s[`image_s`] | `Str, ImageProps -> Elem(ctx)` | `NSImageView` of an SF Symbol (`"star.fill"`)
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.asset_image[`asset_image`], https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.asset_image_s[`asset_image_s`] | `Signal(ctx, Str), AssetImageProps -> Elem(ctx)` | an image from the app's `assets/` (`"logo.png"`), drawn to its frame; see xref:files.adoc#assets[Ship assets and an icon with an app]
@@ -132,7 +136,7 @@ Labels may repeat. A repeated key selects the first match. Use a distinct
 key for every option that needs to stay selected independently.
 
 The required `label` signal gives `text_field`, `text_area`, `slider`,
-`dropdown`, `segmented`, `tabs`, `progress`, `busy`, `list` and
+`dropdown`, `segmented`, `radio_group`, `tabs`, `progress`, `busy`, `list` and
 `table_list` their VoiceOver name. The label takes no space in the layout.
 Give a text field a placeholder to hint at input and supply its name in
 `label`. A label that Roc’s `Str.trim` reduces to an empty string leaves
@@ -162,7 +166,8 @@ submits the enclosing `form`. The app receives the full text in `on_input`.
   An empty list clears the suggestions. The menu skips empty strings
   and replaces each carriage return or newline with a space.
 
-A `dropdown` or `segmented` with an unmatched key shows no selection.
+A `dropdown`, `segmented` or `radio_group` with an unmatched key shows no selection.
+`radio_group` lays out its buttons vertically by default. Set `direction: Horizontal` to place them side by side.
 `tabs` requires a matching key for every possible page. It keeps its
 segmented control enabled and builds only `page(key)` for the selected
 key. Switching disposes the old page and its local state.
@@ -171,6 +176,19 @@ See xref:controls.adoc#offer-a-choice-and-store-its-key[Offer a choice and store
 With keyboard focus on a control, use these keys. AppKit supplies the
 names, values and selected states to VoiceOver.
 
+* `toggle_switch` draws a switch with no visible text. Put a `Ui.text` beside it
+  for a caption. VoiceOver reads the supplied name and the on or off state.
+  Press Space to toggle, Left to turn it off or Right to turn it on.
+  Left and Right also work with Shift, Option or both.
+* `checkbox` and `aggregate_checkbox` expose the title and state. The
+  aggregate draws a dash for `Mixed` and VoiceOver reads it as mixed.
+  Press Space to toggle. The aggregate sends `Bool.True` when unchecked or
+  mixed and `Bool.False` when checked.
+* `radio_group` exposes its label and one radio button per choice. VoiceOver
+  reads each choice's label and selection state. Tab enters the group at
+  the selected button, or the first button when the selection is empty.
+  Arrow keys move focus and select the next or previous button. Space
+  selects the focused button.
 * `dropdown` exposes a named pop-up button whose value is the selected choice label.
   Press Space, Up or Down to open its menu. With no selection there is no
   value.
@@ -310,6 +328,9 @@ the table gives a different default. Sizes are in points.
 | `ComboBoxProps(ctx)` | The same props and a required `suggestions : Signal(ctx, List(Str))`
 | `TextAreaProps(ctx)` | `label : Signal(ctx, Str)` (required), `on_input : Handler(ctx)` (required), `design : Design ?? Proportional, width : Length ?? FillAtLeast(220), height : Length ?? AtLeast(96), focus_name : FocusName(ctx) ?? Unnamed`
 | `CheckboxProps(ctx)` | `checked : Signal(ctx, Bool)` and `on_change : HandlerOf(ctx, Bool)` (required), `enabled, title_display : TitleDisplay ?? Visible, size, width, squeeze, focus_name : FocusName(ctx) ?? Unnamed`
+| `ToggleSwitchProps(ctx)` | Required `checked : Signal(ctx, Bool)` and `on_change : HandlerOf(ctx, Bool)`. Defaults to `enabled: true, size: Regular`.
+| `CheckState` | `[Unchecked, Checked, Mixed]`. `check_state` returns `Unchecked` for an empty or entirely false list, `Checked` for a nonempty list of true values, and `Mixed` when both values occur.
+| `AggregateCheckboxProps(ctx)` | Required `state : Signal(ctx, CheckState)` and `on_change : HandlerOf(ctx, Bool)`. Defaults to `enabled: true, size: Regular`.
 | `DisclosureProps(ctx)` | `title : Signal(ctx, Str), expanded : Signal(ctx, Bool)` and `on_toggle : HandlerOf(ctx, Bool)` (required), `enabled, spacing : U32 ?? 8, size, width, focus_name : FocusName(ctx) ?? Unnamed`
 | `SliderProps(ctx)` | `label : Signal(ctx, Str)` (required), `range : { min : I64, max : I64 }` and `on_input : HandlerOf(ctx, I64)` (required), `enabled, size, width : Length ?? AtLeast(220), squeeze, focus_name : FocusName(ctx) ?? Unnamed`
 | `StepperProps(ctx)` | Required `label : Signal(ctx, Str), range : { min : I64, max : I64 }, on_change : HandlerOf(ctx, I64)`. Defaults to `step: 1, ends: Stops, enabled: true, size: Regular`.
@@ -319,6 +340,7 @@ the table gives a different default. Sizes are in points.
 | `ColorWellProps(ctx)` | `label : Signal(ctx, Str)` and `on_change : HandlerOf(ctx, U32)` (required), `style : ColorWellStyle ?? Standard, enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), size : ControlSize ?? Regular`
 | `Choice` | `{ key : Str, label : Str }`
 | `ChoiceProps(ctx)` | `label : Signal(ctx, Str)` (required), `choices : List(Choice)` and `on_change : Handler(ctx)` (required), `enabled, size, width, squeeze, focus_name : FocusName(ctx) ?? Unnamed`
+| `RadioGroupProps(ctx)` | Required `label : Signal(ctx, Str), choices : List(Choice), on_change : Handler(ctx)`. Defaults to `direction: Vertical, enabled: true, size: Regular`.
 | `TabsProps(ctx)` | `label : Signal(ctx, Str)` (required), `choices : List(Choice), on_change : Handler(ctx)` and `page : Str -> Elem(ctx)` (required), `spacing : U32 ?? 16, size, focus_name : FocusName(ctx) ?? Unnamed`
 | `ImageProps` | `description : Description ?? Decorative, color : Color ?? Label, style : TextStyle ?? Body` (the symbol is sized as that text), `scale : SymbolScale ?? Medium`, frame
 | `AssetImageProps` | `description : Description` (required), `scaling : ImageScaling ?? Fit`, frame (its natural size is the image's; bind one side and the other keeps the aspect ratio)
@@ -784,8 +806,9 @@ the props' defaults, so it fails to type-check where the props are expected.
 | `date_picker` (`on_change`) | `change` | the chosen `GregorianDate` within the effective limits
 | `time_picker` (`on_change`) | `change` | the chosen `ClockTime` at the requested precision
 | `color_well` (`on_change`) | `change` | the chosen alpha-free sRGB value as a `U32`
-| `checkbox` (`on_change`), `disclosure` (`on_toggle`) | `change` | its new Boolean state
-| `dropdown, segmented, tabs` (`on_change`) | `change` | the chosen key (`Str`)
+| `checkbox, toggle_switch` (`on_change`), `disclosure` (`on_toggle`) | `change` | its new Boolean state
+| `aggregate_checkbox` (`on_change`) | `change` | `Bool.True` from `Unchecked` or `Mixed`, `Bool.False` from `Checked`
+| `dropdown, segmented, radio_group, tabs` (`on_change`) | `change` | the chosen key (`Str`)
 | `row` (`on_select`) | `select` | the user requests selection of the row, with empty text
 | `row` (`on_activate`) | `activate` | the user double-clicks the row or presses Return while the list has focus and the row is selected, with empty text
 | `list, table_list` (`on_deselect`) | `deselect` | the user clears the native selection, with empty text
@@ -1237,8 +1260,9 @@ Control-A, Control-E and Control-K, as well as Control-Space input-source
 switching.
 
 A chord from `Ui.plain_key("ArrowRight")` runs only if AppKit's focused
-control leaves the key available. Arrow keys can move a slider, list selection
-or caret, and Space can activate a button or type into an editor.
+control leaves the key available. Arrow keys can adjust a slider, select
+a radio button, move a list selection or position a caret. Space can
+activate a button, flip a switch or type into an editor.
 `Ui.with_shift(chord)` adds Shift and `Ui.with_alt(chord)` adds Option.
 Chords with neither Command nor Control wait for the responder chain,
 including chords that use Shift or Option. A marked-text composition

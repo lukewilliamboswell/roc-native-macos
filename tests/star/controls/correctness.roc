@@ -70,6 +70,22 @@ target = Star.suite([
 		],
 	}),
 	Fuzz.target_with({
+		name: "check-states",
+		generator: Fuzz.map2(
+			Fuzz.list(Fuzz.map(Fuzz.u8, |n| n % 2 == 0), 64),
+			Fuzz.str,
+			|items, word| { items, word },
+		),
+		test: |sample| if (check_state_ok(sample)) Fuzz.keep else crash "An aggregate checkbox lost its state or requested the wrong value",
+		show: Str.inspect,
+		examples: [
+			Fuzz.example({ name: "empty", revision: "1", make: || { items: [], word: "" } }),
+			Fuzz.example({ name: "unchecked", revision: "1", make: || { items: [Bool.False, Bool.False], word: "false" } }),
+			Fuzz.example({ name: "checked", revision: "1", make: || { items: [Bool.True, Bool.True], word: "true" } }),
+			Fuzz.example({ name: "mixed", revision: "1", make: || { items: [Bool.True, Bool.False], word: "mixed" } }),
+		],
+	}),
+	Fuzz.target_with({
 		name: "whole-number-words",
 		generator: Fuzz.map2(Fuzz.u64, Fuzz.str, |bits, noise| { number: bits.to_i64_wrap(), noise }),
 		test: |sample| if (number_ok(sample)) Fuzz.keep else crash "A whole number did not round trip",
@@ -187,4 +203,21 @@ colour_ok = |{ rgb, word }| {
 	UiWords.parse_hex6(lower) == Ok(rgb % 0x1000000)
 		and UiWords.parse_hex6(upper) == UiWords.parse_hex6(lower)
 		and UiWords.parse_hex6(word).is_ok() == valid
+}
+
+check_state_ok : { items : List(Bool), word : Str } -> Bool
+check_state_ok = |{ items, word }| {
+	state = UiWords.check_state(items)
+	count = items.count_if(|on| on)
+	want = if (count == 0) Unchecked else if (count == items.len()) Checked else Mixed
+	next = state != Checked
+	applied = UiWords.check_state(items.map(|_| next))
+	request_ok = items.is_empty() or applied == (if (next) Checked else Unchecked)
+	parsed = match word {
+		"true" => Ok(Checked)
+		"false" => Ok(Unchecked)
+		"mixed" => Ok(Mixed)
+		_ => Err(InvalidCheckState(word))
+	}
+	state == want and UiWords.parse_check_state(UiWords.check_state_word(state)) == Ok(state) and UiWords.parse_check_state(word) == parsed and request_ok
 }

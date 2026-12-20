@@ -204,7 +204,7 @@ task_list = |showing| {
 		|{ filter, todos }| todos.fold(Bool.False, |found, _, todo| found or Todos.matches(todo, filter)),
 	)
 	Ui.vstack(
-		{ spacing: 10, align: Fill, height: Fill },
+		{ spacing: 8, align: Fill, height: Fill },
 		[
 			# tag::filter-control[]
 			Ui.segmented(
@@ -217,6 +217,16 @@ task_list = |showing| {
 				},
 			),
 			# end::filter-control[]
+			# tag::aggregate-checkbox[]
+			Ui.aggregate_checkbox(
+				"Mark all as done",
+				{
+					state: cells.todos.signal().map(|table| Ui.check_state(task_values(table).map(|todo| Todos.matches(todo, Done)))),
+					enabled: cells.todos.signal().map(|table| table.len() > 0),
+					on_change: Engine.handle(|done| [cells.todos.update(|table| mark_all(table, done))]),
+				},
+			),
+			# end::aggregate-checkbox[]
 			Ui.box(
 				theme.panel,
 				Engine.when(
@@ -532,6 +542,25 @@ plan = |filter| { keep: |_, todo| Todos.matches(todo, filter), sort: Todos.sort_
 ## Read the tasks in any order for decisions over the whole table.
 task_values : Table(U64, Todos.Todo) -> List(Todos.Todo)
 task_values = |table| table.fold([], |tasks, _, task| tasks.append(task))
+
+# tag::mark-all[]
+## Write the changed rows in the same table, keeping their keys and other fields.
+mark_all : Table(U64, Todos.Todo), Bool -> Table(U64, Todos.Todo)
+mark_all = |table, done| {
+	state = if (done) Done else Open
+	table.fold(
+		table,
+		|updated, key, task| {
+			if task.state == state {
+				updated
+			} else {
+				updated.update(key, |item| { ..item, state })
+			}
+		},
+	)
+}
+
+# end::mark-all[]
 
 ## Remove only the completed keys. Leaving the open rows in the table
 ## keeps their view identity and leaves the next key alone.

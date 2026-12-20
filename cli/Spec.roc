@@ -300,7 +300,7 @@ Spec := [].{
 		ExpectAbsent(Loc),
 		ExpectText(Loc, Str),
 		ExpectTextRange(Loc, U64, U64),
-		ExpectChecked(Loc, Bool),
+		ExpectChecked(Loc, Str),
 		ExpectSelected(Loc, Bool),
 		ExpectSplit(Loc, [Primary(I64), Collapsed(Str)]),
 		ExpectDisabled(Loc, Bool),
@@ -1081,7 +1081,7 @@ Spec := [].{
 
 	## The locator kinds.
 	locator_names : List(Str)
-	locator_names = ["button", "link", "checkbox", "disclosure", "group-box", "text", "text-field", "secure-field", "search-field", "combo-box", "text-area", "list-row", "hover-target", "split", "dropdown", "segmented", "slider", "stepper", "level", "progress", "image", "file-button", "drop-zone", "list", "scroll", "surface", "alert", "sheet", "popover", "color-well", "date-picker", "time-picker", "within"]
+	locator_names = ["button", "link", "checkbox", "disclosure", "group-box", "text", "text-field", "secure-field", "search-field", "combo-box", "text-area", "list-row", "hover-target", "split", "dropdown", "segmented", "switch", "radio-group", "slider", "stepper", "level", "progress", "image", "file-button", "drop-zone", "list", "scroll", "surface", "alert", "sheet", "popover", "color-well", "date-picker", "time-picker", "within"]
 }
 
 # ------------------------------------------------------------------ reader
@@ -1548,8 +1548,13 @@ step_form = |form, number, source_bytes| {
 			ExpectText(target, s)
 		}
 		("expect-text", _) => return usage("(expect-text LOCATOR \"text\")")
-		("expect-checked", [l, Sym(b, bp)]) => ExpectChecked(loc(l)?, boolean(b, bp)?)
-		("expect-checked", _) => return usage("(expect-checked LOCATOR true)")
+		("expect-checked", [l, Sym(state, p)]) => {
+			if !["true", "false", "mixed"].contains(state) {
+				return Err({ pos: p, message: "expected true, false or mixed, saw ${state}" })
+			}
+			ExpectChecked(loc(l)?, state)
+		}
+		("expect-checked", _) => return usage("(expect-checked LOCATOR true|false|mixed)")
 		("expect-selected", [l, Sym(b, bp)]) => ExpectSelected(loc(l)?, boolean(b, bp)?)
 		("expect-selected", _) => return usage("(expect-selected LOCATOR true|false)")
 		("expect-split", [l, Sym(":primary", _), Int(points, _)]) if points >= 0 => ExpectSplit(loc(l)?, Primary(points))
@@ -1736,6 +1741,13 @@ parse_tab_order = |args, pos| {
 		$targets = $targets.append(loc(target)?)
 	}
 	Ok(ExpectTabOrder($targets))
+}
+
+check_description : Str -> Str
+check_description = |word| match word {
+	"true" => "checked"
+	"false" => "unchecked"
+	_ => word
 }
 
 boolean : Str, Spec.Pos -> Try(Bool, Spec.Problem)
@@ -1977,9 +1989,9 @@ picker_pair = |value| if (value < 10) "0${value.to_str()}" else value.to_str()
 
 locator_target : Str, List(Spec.Sx), Spec.Pos -> Try(Spec.LocatorTarget, Spec.Problem)
 locator_target = |kind, args, pos| {
-	control = ["link", "disclosure", "group-box", "secure-field", "search-field", "combo-box", "dropdown", "segmented", "slider", "stepper", "level", "progress", "image", "file-button", "drop-zone", "list", "scroll", "popover", "color-well", "date-picker", "time-picker"].contains(kind)
+	control = ["link", "disclosure", "group-box", "secure-field", "search-field", "combo-box", "dropdown", "segmented", "switch", "radio-group", "slider", "stepper", "level", "progress", "image", "file-button", "drop-zone", "list", "scroll", "popover", "color-well", "date-picker", "time-picker"].contains(kind)
 	field = kind == "text-field" or kind == "text-area"
-	labelled = field or ["dropdown", "segmented", "slider", "stepper", "level", "progress", "list", "image", "secure-field", "search-field", "combo-box", "popover", "color-well", "date-picker", "time-picker"].contains(kind)
+	labelled = field or ["dropdown", "segmented", "switch", "radio-group", "slider", "stepper", "level", "progress", "list", "image", "secure-field", "search-field", "combo-box", "popover", "color-well", "date-picker", "time-picker"].contains(kind)
 	named_control = labelled or ["file-button", "link", "disclosure", "group-box"].contains(kind)
 	text_nth = ["button", "checkbox", "text"].contains(kind)
 	shape = || locator_shape(kind, control, named_control, labelled, text_nth)
@@ -2679,13 +2691,12 @@ expectation = |op, seen, mark| {
 		}
 		ExpectChecked(l, want) => {
 			f = one(l, found(lines))?
-			wanted = if (want) "true" else "false"
 			if f.checked.is_empty() {
-				Err("expected ${Spec.show_loc(l)} to be ${if (want) "checked" else "unchecked"}, saw something that is neither a checkbox nor a disclosure")
-			} else if f.checked == wanted {
+				Err("expected ${Spec.show_loc(l)} to be ${check_description(want)}, saw a control without a checked state")
+			} else if f.checked == want {
 				Ok({})
 			} else {
-				Err("expected ${Spec.show_loc(l)} to be ${if (want) "checked" else "unchecked"}, saw it ${if (want) "unchecked" else "checked"}")
+				Err("expected ${Spec.show_loc(l)} to be ${check_description(want)}, saw it ${check_description(f.checked)}")
 			}
 		}
 		ExpectSelected(l, want) => {
@@ -3377,12 +3388,18 @@ expect
 
 ## Control locators keep all valid targets and the order of nested scopes.
 expect {
-	kinds = ["dropdown", "segmented", "slider", "color-well", "date-picker", "time-picker", "progress", "image", "file-button", "drop-zone", "list"]
+	kinds = ["dropdown", "segmented", "switch", "radio-group", "slider", "color-well", "date-picker", "time-picker", "progress", "image", "file-button", "drop-zone", "list"]
 	forms = kinds.join_map(|kind| ["(expect-visible (${kind}))", "(expect-visible (${kind} 2))"])
 	source = "(test \"x\" (steps ${Str.join_with(forms, " ")} (expect-visible (within (image \"Cover\") (file-button \"Open\")))))"
 	rows = kinds.join_map(|kind| ["find\t1\t${kind}\t", "find\t1\t${kind}#\t2"]).append("find\t2\timage\tCover\tfile-button\tOpen")
 	wire = "roc-spec 1\n0\ttime\t0\n".concat(Str.join_with(rows.map_with_index(|row, i| "${(i + 1).to_str()}\t${row}\n"), ""))
 	Spec.parse(source).map_ok(Spec.lower) == Ok(wire)
+}
+
+## A switch and radio group can be named, and a mixed checkbox uses the find wire step.
+expect {
+	source = "(test \"x\" (steps (toggle (switch \"Wi-Fi\")) (choose (radio-group \"Method\") \"HEAD\") (expect-checked (checkbox \"All\") mixed)))"
+	Spec.parse(source).map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n1\ttoggle\t1\tswitch\tWi-Fi\n2\tchoose-at\t1\tradio-group\tMethod\tHEAD\n3\tfind\t1\tcheckbox\tAll\n")
 }
 
 ## Only located actions introduce locator fields on the wire.

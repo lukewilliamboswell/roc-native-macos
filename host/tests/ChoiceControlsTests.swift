@@ -5,6 +5,65 @@ enum ChoiceControlsTests {
     private static var events: [QueuedEvent] = []
 
     static let cases = [
+        Case("ChoiceControlsTests.radioRestoresIndexAndAppliesGroupAttributes") {
+            try withControl("radio-group", listens: "change") { host, node in
+                let group = try require(node.view as? RadioGroup, "Expected a native radio group.")
+                host.setAttr(node, "label", "Method")
+                host.setAttr(node, "direction", "horizontal")
+                host.setAttr(node, "size", "small")
+                host.setAttr(node, "value", "1")
+                host.setAttr(node, "choices", "Same\nSame\nLast")
+                try check(group.orientation == .horizontal && group.buttons.map(\.controlSize) == [.small, .small, .small],
+                          "Radio buttons should inherit layout and size even when choices arrive last.")
+                try check(group.buttons.map(\.state) == [.off, .on, .off], "The second duplicate should be selected.")
+                let accessibility = try AccessibilityProbe.element(group).get()
+                try check(accessibility == #"(radio-group "Method")"#, "The radio group should expose its native name. \(accessibility)")
+                let roles = (group.accessibilityChildren() ?? []).compactMap { ($0 as? NSAccessibilityProtocol)?.accessibilityRole()?.rawValue }
+                try check(roles == Array(repeating: "AXRadioButton", count: 3),
+                          "The group should directly expose all three native radio buttons.")
+                group.buttons[2].performClick(nil)
+                try check(group.buttons.map(\.state) == [.off, .on, .off] && events == [event("2")],
+                          "A radio click should dispatch its index and restore the engine's selection.")
+                host.setAttr(node, "enabled", "false")
+                try check(group.buttons.allSatisfy { !$0.isEnabled }, "Disabling the radio group should disable every button.")
+                group.buttons[0].performClick(nil)
+                try check(events == [event("2")], "A disabled button should send no event.")
+                host.setAttr(node, "value", "99")
+                try check(group.selectedButton == nil, "An out-of-range index should clear the selection.")
+                host.setAttr(node, "choices", nil)
+                try check(group.buttons.isEmpty && group.arrangedSubviews.isEmpty, "Removing choices should remove every native button.")
+            }
+        },
+        Case("ChoiceControlsTests.checkboxRestoresMixedAndRequestsBoolean") {
+            try withControl("checkbox", listens: "change", kind: 5) { host, node in
+                let button = try require(node.view as? NSButton, "Expected a native checkbox.")
+                host.setAttr(node, "checked", "mixed")
+                try check(button.allowsMixedState && button.state == .mixed, "The native checkbox should show mixed.")
+                button.state = .off
+                try check(button.sendAction(button.action, to: button.target), "The checkbox should send its action.")
+                try check(button.state == .mixed && events.map(\.payload) == [[1]],
+                          "The checkbox should restore mixed and request true regardless of AppKit's transition.")
+                host.setAttr(node, "checked", "true")
+                button.performClick(nil)
+                try check(!button.allowsMixedState && button.state == .on && events.map(\.payload) == [[1], [0]],
+                          "The checkbox should restore checked and request false.")
+            }
+        },
+        Case("ChoiceControlsTests.switchRestoresEngineState") {
+            try withControl("switch", listens: "change", kind: 5) { host, node in
+                let toggle = try require(node.view as? NSSwitch, "Expected a native switch.")
+                host.setAttr(node, "checked", "false")
+                toggle.state = .on
+                try check(toggle.sendAction(toggle.action, to: toggle.target), "The switch should send its native action.")
+                try check(toggle.state == .off && events.map(\.payload) == [[1]],
+                          "The switch should dispatch its next state and restore its engine state.")
+                host.setAttr(node, "checked", "true")
+                toggle.state = .off
+                try check(toggle.sendAction(toggle.action, to: toggle.target), "The switch should send its native action.")
+                try check(toggle.state == .on && events.map(\.payload) == [[1], [0]],
+                          "The switch should restore its checked value and dispatch false.")
+            }
+        },
         Case("ChoiceControlsTests.popupUsesLabelAndRestoresIndex") {
             try withControl("dropdown", listens: "change") { host, node in
                 let popup = try require(node.view as? NSPopUpButton, "Expected a native pop-up.")
@@ -309,7 +368,7 @@ enum ChoiceControlsTests {
         },
     ]
 
-    private static func withControl(_ name: String, listens: String, _ body: (Host, Node) throws -> Void) throws {
+    private static func withControl(_ name: String, listens: String, kind: UInt8 = 0, _ body: (Host, Node) throws -> Void) throws {
         var batch: [UInt8] = [0, 8]
         for id: UInt32 in [1, 0, 0] { Wire.putU32(&batch, id) }
         batch.append(0)
@@ -319,7 +378,7 @@ enum ChoiceControlsTests {
         Wire.putU32(&batch, 1)
         Wire.putU32(&batch, 11)
         Wire.putStr(&batch, listens)
-        batch.append(0)
+        batch.append(kind)
         Wire.putU32(&batch, 0)
 
         var stub = HostSplitTests.mountStub(batch: batch)

@@ -426,3 +426,18 @@ The expect passes, but the diagnostic makes the command exit with status
 2. The spec parser keeps `Spec.parse` and names its chord decoder
 `Spec.SpecChord.from_str`. Recheck the standalone expect and both
 `Spec.roc` copies before renaming the chord decoder.
+
+## Direct tests of the copied Ui module crash during lowering
+
+In the #111 candidate on `f1f30db` with staged tree
+`8c4f2ce6abba3946e7801de950f77c78fcf9daa0`, run
+`blueprint run prepare-star`, then `roc test build/star/platform/Ui.roc`.
+Roc 0.1.0 segfaults at `0x101010101010101` during
+`post-check boxy_lowering`. The same crash occurs with the staged versions
+of `Ui.roc` and `UiWords.roc` in a separate copy of that prepared platform.
+
+Run `roc test platform/Ui.roc` for the production module's expects and
+`roc test tests/star/ui/correctness.roc` for the prepared test platform.
+Both pass. The prepared platform substitutes the hosted stub for
+`Hosted.roc`, so testing the copied module directly exercises a different
+import tree.

@@ -114,6 +114,12 @@ extension WindowHost {
         case let grid as GridBox:
             let columns = grid.columns.joined(separator: " ")
             return ("\(name) :columns (\(columns)) :rows \(grid.numberOfRows) :height \(Int(grid.frame.height))", named)
+        case let group as RadioGroup:
+            let label = Host.quote(n.attrs["label"] ?? "")
+            let items = group.buttons.map { Host.quote($0.title) }.joined(separator: " ")
+            let selected = group.selectedButton.map { " :selected \(Host.quote($0.title))" } ?? ""
+            let enabled = n.attrs["enabled"] == "false" ? " :enabled #f" : ""
+            return ("\(name) \(label) :items (\(items))\(selected)\(enabled)", [])
         case let s as NSStackView where n.name != nil:
             return ("\(name) :views \((s as? Stack)?.shownCount ?? s.arrangedSubviews.count)\(rowSelection)", named)
         case let flow as Flow:
@@ -160,8 +166,14 @@ extension WindowHost {
             let titles = (0..<control.segmentCount).map { Host.quote(control.label(forSegment: $0) ?? "") }
             let chosen = control.selectedSegment >= 0 ? " :selected \(Host.quote(control.label(forSegment: control.selectedSegment) ?? ""))" : ""
             return ("\(name) :items (\(titles.joined(separator: " ")))\(chosen)", [])
+        case let toggle as NSSwitch:
+            let label = Host.quote(n.attrs["label"] ?? "")
+            return ("\(name) \(label) :checked \(toggle.state == .on ? "#t" : "#f")\(toggle.isEnabled ? "" : " :enabled #f")", [])
         case let b as NSButton:
-            if n.name == "ui-checkbox" { return ("\(name) \(Host.quote(b.title)) :checked \(b.state == .on ? "#t" : "#f")", []) }
+            if n.name == "ui-checkbox" {
+                let checked = b.state == .mixed ? "mixed" : b.state == .on ? "#t" : "#f"
+                return ("\(name) \(Host.quote(b.title)) :checked \(checked)\(b.isEnabled ? "" : " :enabled #f")", [])
+            }
             if n.name == "ui-disclosure" {
                 let label = Host.quote(n.attrs["label"] ?? "")
                 return ("\(name) \(label) :expanded \(b.state == .on ? "#t" : "#f")\(b.isEnabled ? "" : " :enabled #f")", [])

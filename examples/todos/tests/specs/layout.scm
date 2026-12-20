@@ -12,6 +12,7 @@
                                 (radio-button "All" :value 1)
                                 (radio-button "Active" :value 0)
                                 (radio-button "Done" :value 0))
+                              (check-box "Mark all as done" :value 0 :enabled #f)
                               (static-text :value "Nothing to do")
                               (static-text :value "Add a task above to start your list.")
                               (static-text :value "0 of 0 left")
@@ -28,10 +29,11 @@
                          (hstack :views 2
                            (text-field "")
                            (button "Add")))
-                       (vstack :views 2
+                       (vstack :views 3
                          (segmented :items ("All" "Active" "Done") :selected "All")
+                         (checkbox "Mark all as done" :checked #f)
                          (box :border line:1:separator :fill text-background
-                           (scroll :views 1 :height 364 :axis vertical :content-width _ :content-height _ :visible _
+                           (scroll :views 1 :height 342 :axis vertical :content-width _ :content-height _ :visible _
                              (hstack :views 3
                                (checkbox "Review the longer task in the larger window" :checked #f)
                                (tooltip "Remove Review the longer task in the larger window"

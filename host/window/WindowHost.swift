@@ -539,7 +539,7 @@ final class WindowHost {
         for child in n.children where child.layoutName != nil && child.name != "ui-sheet" {
             if layoutPass(child, host, &unsettled, insideScroll: inside) { any = true }
         }
-        if !inside, let stack = n.view as? NSStackView, (n.attrs["distribution"] ?? "gravity") == "gravity" {
+        if !inside, let stack = n.view as? NSStackView, !(stack is RadioGroup), (n.attrs["distribution"] ?? "gravity") == "gravity" {
             // A child that fills along the stack (a spacer, or a `fill`
             // width in a horizontal stack, height in a vertical one) takes
             // the stack's spare room: the stack fills (`.fill`) and the

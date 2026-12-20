@@ -8,14 +8,14 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-131 plans: 24 small, 72 medium, 35 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+130 plans: 24 small, 71 medium, 35 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 | Milestone | Plans | S | M | L |
 |---|---|---|---|---|
 | 1. Ground: toolchain, gate, tests, manual | 0 | 0 | 0 | 0 |
 | 2. Organise the host | 0 | 0 | 0 | 0 |
 | 3. Engine 0.10.0, grants, observatory | 3 | 2 | 1 | 0 |
-| 4. Apps and native UI | 31 | 6 | 16 | 9 |
+| 4. Apps and native UI | 30 | 6 | 15 | 9 |
 | 5. Files, desktop and security | 34 | 8 | 22 | 4 |
 | 6. Workers, network and media | 41 | 6 | 23 | 12 |
 | 7. Visualization and Harbourline | 22 | 2 | 10 | 10 |
@@ -52,7 +52,6 @@ Split the list's row model first, then give each element kind one file, so every
 |---|---|---|---|---|
 | 104 | [Draw a hand-ordered table in a windowed list](collections/08-ordered-list.md) | collections | S | 1 |
 | 108 | [Audit every builder with VoiceOver and the keyboard, and record a baseline](accessibility/03-voiceover-keyboard-audit.md) | accessibility | M |  |
-| 111 | [Add Ui.toggle_switch, Ui.radio_group and a mixed state for checkboxes](controls/03-switch-radio-group-mixed-checkbox.md) | controls | M | 1 |
 | 112 | [Replace Ui.progress and Ui.busy with one Progress state, and add a spinner](controls/07-progress-state-and-spinner.md) | controls | M | 1 |
 | 113 | [Declare an app's commands and menus with Ui.menu_bar](menus/03-menu-bar.md) | menus | L | 6 |
 | 114 | [Let a window hear its close request, and hold quit while work is unsaved](windows/03-close-request.md) | windows | M | 3 |

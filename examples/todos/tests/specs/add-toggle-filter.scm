@@ -31,6 +31,7 @@
                                 (radio-button "All" :value 1)
                                 (radio-button "Active" :value 0)
                                 (radio-button "Done" :value 0))
+                              (check-box "Mark all as done" :value 2)
                               (scroll-area :enabled #f
                                 (check-box "Buy milk" :value 1)
                                 (button "Remove Buy milk" :help "Remove Buy milk")
@@ -64,10 +65,11 @@
                          (hstack :views 2
                            (text-field "")
                            (button "Add")))
-                       (vstack :views 2
+                       (vstack :views 3
                          (segmented :items ("All" "Active" "Done") :selected "Done")
+                         (checkbox "Mark all as done" :checked mixed)
                          (box :border line:1:separator :fill text-background
-                           (scroll :views 2 :height 384 :axis vertical :content-width _ :content-height _ :visible _
+                           (scroll :views 2 :height 362 :axis vertical :content-width _ :content-height _ :visible _
                              (hstack :views 3
                                (checkbox "Buy milk" :checked #t)
                                (tooltip "Remove Buy milk"

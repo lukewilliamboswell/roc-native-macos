@@ -56,8 +56,25 @@ class InputButton: NSButton {
 }
 
 @MainActor
+final class InputSwitch: NSSwitch {
+    override func keyDown(with event: NSEvent) {
+        retainHorizontalGesture(event)
+        super.keyDown(with: event)
+    }
+}
+
+@MainActor
 final class InputSegments: NSSegmentedControl {
     override func keyDown(with event: NSEvent) {
+        retainHorizontalGesture(event)
+        super.keyDown(with: event)
+    }
+}
+
+private extension NSControl {
+    /// Switches and segmented controls handle Left and Right even with
+    /// Shift or Option, but use Space only without modifiers.
+    func retainHorizontalGesture(_ event: NSEvent) {
         switch event.keyCode {
         case 123, 124:
             retainNativeKey(event)
@@ -66,11 +83,8 @@ final class InputSegments: NSSegmentedControl {
         default:
             break
         }
-        super.keyDown(with: event)
     }
-}
 
-private extension NSControl {
     /// Some cells forward key-down while processing their keyboard gesture
     /// through AppKit's window handling or the matching key-up.
     func retainNativeKey(_ event: NSEvent) {
@@ -636,6 +650,13 @@ extension Host {
                 byView[ObjectIdentifier(text)] = n
             }
             view = scroll
+        case "ui-switch":
+            let toggle = InputSwitch()
+            toggle.target = self
+            toggle.action = #selector(switched(_:))
+            view = toggle
+        case "ui-radio-group":
+            view = RadioGroup(frame: .zero)
         case "ui-checkbox":
             view = InputButton(checkboxWithTitle: "", target: self, action: #selector(toggled(_:)))
         case "ui-disclosure":
@@ -996,7 +1017,42 @@ extension Host {
             control.setAccessibilityLabel(label)
             // AppKit can expose a control's cell in its accessibility tree.
             control.cell?.setAccessibilityLabel(label)
+        case (let group as RadioGroup, "label"):
+            group.setAccessibilityLabel(Host.controlLabel(value))
+        case (let toggle as NSSwitch, "label"):
+            toggle.setAccessibilityLabel(Host.controlLabel(value))
         // Choices
+        case (let group as RadioGroup, "choices"):
+            window(of: n).focusWillChange(in: group)
+            group.setChoices(Host.choices(value), target: self, action: #selector(radioChanged(_:)))
+            applyAttr(n, "size", n.attrs["size"])
+            applyAttr(n, "enabled", n.attrs["enabled"])
+            group.select(n.attrs["value"])
+        case (let group as RadioGroup, "direction"):
+            switch value ?? "vertical" {
+            case "vertical":
+                group.orientation = .vertical
+                group.alignment = .leading
+            case "horizontal":
+                group.orientation = .horizontal
+                group.alignment = .firstBaseline
+            case let other: fatal("radio group direction \(other) is not vertical or horizontal")
+            }
+        case (let group as RadioGroup, "size"):
+            let size = Host.controlSize(value ?? "regular")
+            for button in group.buttons {
+                button.controlSize = size
+                button.font = .systemFont(ofSize: NSFont.systemFontSize(for: size))
+            }
+        case (let group as RadioGroup, "enabled"):
+            let enabled = controlEnabled(value)
+            if enabled { window(of: n).loopDirty = true }
+            else { window(of: n).focusWillChange(in: group) }
+            group.setAccessibilityEnabled(enabled)
+            for button in group.buttons { button.isEnabled = enabled }
+        case (let group as RadioGroup, "value"):
+            group.select(value)
+            window(of: n).loopDirty = true
         case (let popup as NSPopUpButton, "choices"):
             popup.menu?.removeAllItems()
             for label in Host.choices(value) {
@@ -1048,10 +1104,12 @@ extension Host {
             case "rounded": field.bezelStyle = .roundedBezel
             case let other: fatal("text field bezel \(other) is not square or rounded")
             }
+        case (let toggle as NSSwitch, "checked"):
+            toggle.state = checkValue(value)
         case (let button as NSButton, "checked"):
-            let checked = value == "true"
-            button.state = checked ? .on : .off
+            setChecked(button, value, mixed: n.name == "ui-checkbox")
             if n.name == "ui-disclosure" {
+                let checked = button.state == .on
                 button.setAccessibilityExpanded(checked)
                 button.setAccessibilityValue(NSNumber(value: checked))
             }
@@ -1086,14 +1144,11 @@ extension Host {
         case (let control as NSControl, "size"):
             let size = Host.controlSize(value ?? "regular")
             control.controlSize = size
-            if !(control is NSSlider || control is InputStepper || control is InputLevelIndicator) { control.font = .systemFont(ofSize: NSFont.systemFontSize(for: size)) }
-        case (let control as NSControl, "enabled"):
-            let enabled: Bool
-            switch value ?? "true" {
-            case "true": enabled = true
-            case "false": enabled = false
-            case let other: fatal("enabled \(other) is not true or false")
+            if !(control is NSSlider || control is InputStepper || control is InputLevelIndicator || control is NSSwitch) {
+                control.font = .systemFont(ofSize: NSFont.systemFontSize(for: size))
             }
+        case (let control as NSControl, "enabled"):
+            let enabled = controlEnabled(value)
             if control.isEnabled != enabled {
                 if enabled { window(of: n).loopDirty = true }
                 else { window(of: n).focusWillChange(in: control) }
@@ -1314,6 +1369,14 @@ extension Host {
         case "medium": return .medium
         case "large": return .large
         default: fatal("symbol scale \(word) is not small, medium or large")
+        }
+    }
+
+    private func controlEnabled(_ value: String?) -> Bool {
+        switch value ?? "true" {
+        case "true": return true
+        case "false": return false
+        case let other: fatal("enabled \(other) is not true or false")
         }
     }
 
@@ -1669,6 +1732,8 @@ extension Host {
             return
         }
         switch owner.view {
+        case is RadioGroup:
+            break // The group's native buttons come from its choices attribute.
         case let stack as NSStackView:
             arrange(stack, owner)
         case let flow as Flow:
@@ -1790,10 +1855,12 @@ extension Host {
 
     @objc func toggled(_ sender: NSButton) {
         guard let n = byView[ObjectIdentifier(sender)] else { return }
-        let on = sender.state == .on
+        let checked = n.attrs["checked"]
+        let checkbox = n.name == "ui-checkbox"
+        let next = checkbox ? checked != "true" : sender.state == .on
         // Keep showing the engine's state until it answers.
-        sender.state = n.attrs["checked"] == "true" ? .on : .off
-        dispatch("change", at: n, flag: on)
+        setChecked(sender, checked, mixed: checkbox)
+        dispatch("change", at: n, flag: next)
     }
 
     static func sliderBounds(_ n: Node) -> ClosedRange<Int64> {

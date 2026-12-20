@@ -202,6 +202,8 @@ or use position where `K` is supported.
 | `(list-row "Ada"), (list-row 3)` | the list row holding an element whose text is exactly that (built to be searched, if the list has not shown it yet), or the k-th row from 1 of the one list
 | `(scroll [K]), (split K)` | the only or K-th scroll area, or the K-th split
 | `(hover-target 3)` | the k-th element, from 1 in tree order, that listens for hover
+| `(switch [K]), (switch "Wi-Fi")` | the only or K-th switch, or the switch with that accessible label
+| `(radio-group [K]), (radio-group "Method")` | the only or K-th radio group, or the group with that label
 | `(dropdown [K]), (dropdown "Theme")` | the only or K-th pop-up menu, or the menu with that label
 | `(segmented [K]), (segmented "Mode")` | the only or K-th segmented control or tab bar, or the group with that label
 | `(slider [K]), (slider "Volume")` | the only or K-th slider, or the slider with that label
@@ -301,9 +303,9 @@ Check the question with the alert locator and each answer by its title.
 | `(commit LOC "text")` | replaces the marked text with the committed text
 | `(clear (search-field "Search contacts"))` | activates the search field's clear action. Clearing a nonempty query sends one empty edit. Clearing an empty field sends none
 | `(submit LOC)` | submits the text field's form, as Return does
-| `(toggle LOC)` | toggles the checkbox or disclosure triangle. A disabled control fails the step
-| `(choose LOC "title")` | chooses an item in a dropdown or segmented control, or a suggestion in a combo box. For example, `(choose (combo-box "City") "Paris")`
-| `(choose "title")` | chooses by title when exactly one dropdown or segmented control offers it. A combo box always needs its locator.
+| `(toggle LOC)` | toggles the checkbox, switch or disclosure triangle. A disabled control fails the step
+| `(choose LOC "title")` | chooses an item in a dropdown, segmented control or radio group, or a suggestion in a combo box. For example, `(choose (combo-box "City") "Paris")`
+| `(choose "title")` | chooses by title when exactly one dropdown or segmented control offers it. A radio group or combo box always needs its locator.
 | `(select LOC)` | requests selection of a list row, as a click does. Use `(list-row "text")` or `(list-row K)`
 | `(activate LOC)` | activates a held list row, as a double-click does
 | `(deselect)` | requests that the active window's one list clear its selection
@@ -356,14 +358,14 @@ run. A spec ends after its last step, through the same teardown as quitting.
 |===
 | Expectation | Holds when
 
-| `(expect-text LOC "text")` | the one thing LOC finds shows exactly that text: a button, checkbox, disclosure or group box title, a field's value (except a secure field), a dropdown's or segmented control's chosen item, a slider's, stepper's or level indicator's integer value, a colour well's six lowercase hex digits, a progress bar's `3/8`, or a text
+| `(expect-text LOC "text")` | the one thing LOC finds shows exactly that text: a button, checkbox, disclosure or group box title, a field's value (except a secure field), the chosen label in a dropdown, segmented control or radio group, a slider's, stepper's or level indicator's integer value, a colour well's six lowercase hex digits, a progress bar's `3/8`, or a text
 | `(expect-visible LOC)` | LOC finds exactly one thing. A view inside `Ui.scroll` or a named-column list must be at least partly visible
 | `(expect-absent LOC)` | LOC finds nothing
 | `(expect-date LOC (date 2028 2 29))` | the date picker displays this Gregorian date
 | `(expect-time LOC (time 9 15))` | the time picker displays this time. Omitted seconds mean zero
 | `(expect-split LOC :primary 220)` | the primary pane is 220 points wide for a side-by-side split or 220 points tall for a stacked split
 | `(expect-split LOC :collapsed first)` | the first pane is hidden. Use `second` for the second pane or `expanded` for both panes visible.
-| `(expect-checked LOC true)` | the checkbox is checked or the disclosure is expanded (`false` means unchecked or collapsed)
+| `(expect-checked LOC STATE)` | `true` or `false` for a checkbox, switch or disclosure. An aggregate checkbox can also show `mixed`
 | `(expect-disabled LOC true)` | the control is disabled (`false`: enabled)
 | `(expect-selected LOC true)` | AppKit has selected the row (`false` checks that the row is unselected)
 | `(expect-text-range LOC START END)` | the focused editor's selection begins and ends at these Unicode scalar offsets

@@ -55,6 +55,11 @@ term	api	align text baselines	Ui/#Ui.GridBaseline	Ui.GridBaseline
 term	api	rounded panel	Ui/#Ui.box	Ui.box
 term	api	reactive panel	Ui/#Ui.box_s	Ui.box_s
 term	api	titled group box	Ui/#Ui.group_box	Ui.group_box
+term	api	native toggle switch	Ui/#Ui.toggle_switch	Ui.toggle_switch
+term	api	mixed select all checkbox	Ui/#Ui.aggregate_checkbox	Ui.aggregate_checkbox
+term	api	derive aggregate checkbox state	Ui/#Ui.check_state	Ui.check_state
+term	api	checked unchecked mixed	Ui/#Ui.CheckState	Ui.CheckState
+term	api	exclusive radio buttons	Ui/#Ui.radio_group	Ui.radio_group
 term	api	disclosure triangle	Ui/#Ui.disclosure	Ui.disclosure
 term	api	dock tile	Ui/#Ui.dock_tile	Ui.dock_tile
 term	api	dock tile properties	Ui/#Ui.DockTileProps	Ui.DockTileProps

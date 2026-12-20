@@ -65,6 +65,8 @@ New: `Ui.date_picker` and `Ui.time_picker` use roc-time's
 
 New: `Ui.color_well`.
 
+New: `Ui.toggle_switch`, `Ui.radio_group`, `Ui.aggregate_checkbox`.
+
 `Ui.wrap` and `Ui.grid` flow their children onto new lines.
 
 `Ui.scroll` takes `axis: Horizontal` or `Both`, and `opening_width`.

@@ -213,6 +213,29 @@ include::../examples/todos/src/main.roc[tag=filter-plan]
 include::../examples/todos/src/main.roc[tag=table-view]
 ----
 
+=== Act on every row at once
+
+// spec: examples/todos/tests/specs/mark-all.scm
+
+Use an aggregate checkbox above the filtered list. Pass every task’s
+completion flag to `Ui.check_state`, including flags from tasks outside
+the filter. When some tasks are done, the checkbox shows a dash.
+Disable it when there are no tasks.
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=aggregate-checkbox]
+----
+
+The change handler receives the Boolean to apply to the whole table.
+Keep the row keys so filtering, saving and native row identity continue
+to use the same tasks.
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=mark-all]
+----
+
 === Save the whole list
 
 Watch the table so a change to a hidden task is saved too. Sort by table

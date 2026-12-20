@@ -445,14 +445,19 @@ extension Host {
             }
             submit(from: n)
         case "toggle":
-            let (n, miss) = one("checkbox or disclosure", observationOnly: false)
+            let (n, miss) = one("checkbox, switch or disclosure", observationOnly: false)
             guard let n else { return miss }
-            guard let b = n.view as? NSButton, Host.toggles.contains(n.name ?? "") else {
-                return .failed("\(Host.describe(Host.locator(f).0)) is not a checkbox or disclosure", nil)
+            guard let control = n.view as? NSControl, Host.toggles.contains(n.name ?? "") else {
+                return .failed("\(Host.describe(Host.locator(f).0)) is not a checkbox, switch or disclosure", nil)
             }
-            if !b.isEnabled { return .failed("\(Host.describe(Host.locator(f).0)) is disabled", nil) }
-            b.state = b.state == .on ? .off : .on
-            toggled(b)
+            if !control.isEnabled { return .failed("\(Host.describe(Host.locator(f).0)) is disabled", nil) }
+            if let toggle = control as? NSSwitch {
+                toggle.state = toggle.state == .on ? .off : .on
+                switched(toggle)
+            } else if let b = control as? NSButton {
+                b.state = b.state == .on ? .off : .on
+                toggled(b)
+            }
         case "select", "activate":
             let (parts, _) = Host.locator(f)
             if let last = parts.last, last.kind == "list-row#" {
@@ -741,9 +746,11 @@ extension Host {
                         emit("|clipped true")
                     }
                 }
-                if Host.toggles.contains(n.name ?? ""), let b = n.view as? NSButton { emit("|checked \(b.state == .on)") }
+                if let toggle = n.view as? NSSwitch { emit("|checked \(Host.checkWord(toggle.state))") }
+                if Host.toggles.contains(n.name ?? ""), let b = n.view as? NSButton { emit("|checked \(Host.checkWord(b.state))") }
                 if let list = rowContainer(containing: n) { emit("|selected \(list.isSelected(n))") }
                 if Host.controls.contains(n.name ?? ""), let c = n.view as? NSControl { emit("|disabled \(!c.isEnabled)") }
+                if n.view is RadioGroup { emit("|disabled \(n.attrs["enabled"] == "false")") }
                 if let split = n.view as? SplitBox {
                     emit("|primary \(split.primaryPoints)")
                     emit("|collapsed \(split.actual.rawValue)")
@@ -823,17 +830,17 @@ extension Host {
         let target: Node
         let index: Int
         if located {
-            let (node, miss) = locateOne(parts, as: "dropdown, segmented control or combo box")
+            let (node, miss) = locateOne(parts, as: "dropdown, segmented control, radio group or combo box")
             guard let node else { return miss }
             if let blocked = blockedInteraction(at: node) { return blocked }
             let choices: [String]
             switch node.name {
-            case "ui-dropdown", "ui-segmented":
+            case "ui-dropdown", "ui-segmented", "ui-radio-group":
                 choices = Host.choices(node.attrs["choices"])
             case "ui-combo-box":
                 choices = Host.suggestions(node.attrs["suggestions"])
             default:
-                return .failed("\(Host.describe(parts)) is not a dropdown, segmented control or combo box", nil)
+                return .failed("\(Host.describe(parts)) is not a dropdown, segmented control, radio group or combo box", nil)
             }
             guard let match = choices.firstIndex(of: arg) else {
                 return .failed("\(Host.describe(parts)) does not offer \(Host.quote(arg))", Located(nodes: [node], candidates: choices, want: arg))
@@ -862,6 +869,10 @@ extension Host {
         } else if let control = target.view as? NSSegmentedControl {
             control.selectedSegment = index
             segmentChanged(control)
+        } else if let group = target.view as? RadioGroup, group.buttons.indices.contains(index) {
+            let button = group.buttons[index]
+            if !button.isEnabled { return .failed("\(Host.describe(parts)) is disabled", nil) }
+            button.performClick(nil)
         } else if let combo = target.view as? NSComboBox {
             if !combo.isEnabled { return .failed("\(Host.describe(parts)) is disabled", nil) }
             if combo.indexOfSelectedItem == index {
@@ -872,7 +883,7 @@ extension Host {
                 textEditing(target)?.reconcile()
             }
         } else {
-            return .failed("the chosen control has no dropdown, segmented control or combo box view", nil)
+            return .failed("the chosen control has no dropdown, segmented control, radio group or combo box view", nil)
         }
         return .next
     }
@@ -1009,8 +1020,8 @@ extension Host {
     }
 
     /// The elements that can be disabled.
-    static let toggles: [String] = ["ui-checkbox", "ui-disclosure"]
-    static let controls = ["ui-button", "ui-link", "ui-checkbox", "ui-disclosure", "ui-text-field",
+    static let toggles: [String] = ["ui-checkbox", "ui-switch", "ui-disclosure"]
+    static let controls = ["ui-button", "ui-link", "ui-checkbox", "ui-switch", "ui-disclosure", "ui-text-field",
                            "ui-dropdown", "ui-segmented", "ui-slider", "ui-stepper", "ui-level", "ui-color-well", "ui-date-picker", "ui-time-picker", "ui-file-button"] + namedFieldKinds
 
     /// A locator's parts from a step's fields (`n kind text …`), and the
@@ -1151,7 +1162,7 @@ extension Host {
                 nodes.append(row)
             }
         case "text-field", "text-area", "dropdown", "dropdown#", "segmented", "segmented#", "slider", "slider#",
-             "stepper", "stepper#", "level", "level#",
+             "switch", "switch#", "radio-group", "radio-group#", "stepper", "stepper#", "level", "level#",
              "date-picker", "date-picker#", "time-picker", "time-picker#",
              "color-well", "color-well#", "progress", "progress#", "image", "image#", "file-button", "file-button#",
              "drop-zone", "drop-zone#", "list", "list#", "scroll", "scroll#", "link", "link#",
@@ -1248,6 +1259,7 @@ extension Host {
         if n.name == "ui-popover" { return n.popoverLabel }
         switch n.view {
         case let popup as NSPopUpButton: return popup.titleOfSelectedItem ?? ""
+        case let group as RadioGroup: return group.selectedButton?.title ?? ""
         case let control as NSSegmentedControl: return control.selectedSegment >= 0 ? control.label(forSegment: control.selectedSegment) ?? "" : ""
         case is NSButton where n.name == "ui-disclosure": return n.attrs["label"] ?? ""
         case let b as NSButton: return b.bezelStyle == .helpButton ? n.textContent : b.title
