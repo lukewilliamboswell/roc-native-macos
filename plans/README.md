@@ -8,14 +8,14 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-149 plans: 27 small, 83 medium, 39 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+148 plans: 27 small, 83 medium, 38 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 | Milestone | Plans | S | M | L |
 |---|---|---|---|---|
 | 1. Ground: toolchain, gate, tests, manual | 0 | 0 | 0 | 0 |
 | 2. Organise the host | 0 | 0 | 0 | 0 |
 | 3. Engine 0.10.0, grants, observatory | 3 | 2 | 1 | 0 |
-| 4. Apps and native UI | 49 | 9 | 27 | 13 |
+| 4. Apps and native UI | 48 | 9 | 27 | 12 |
 | 5. Files, desktop and security | 34 | 8 | 22 | 4 |
 | 6. Workers, network and media | 41 | 6 | 23 | 12 |
 | 7. Visualization and Harbourline | 22 | 2 | 10 | 10 |
@@ -50,7 +50,6 @@ Split the list's row model first, then give each element kind one file, so every
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
-| 90 | [Add Ui.popover to show content in an NSPopover beside an element](controls/10-popover.md) | controls | L | 1 |
 | 91 | [Add Ui.color_well to choose a colour](controls/11-color-well.md) | controls | M | 1 |
 | 92 | [Replace file-inspector with Checksum, an app that verifies downloads](examples/08-checksum.md) | examples | M |  |
 | 93 | [Replace http-fetch with Releases, a browser of a project's releases](examples/09-releases.md) | examples | M |  |

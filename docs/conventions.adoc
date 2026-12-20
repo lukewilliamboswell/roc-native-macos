@@ -127,6 +127,10 @@ when you expose a module or rename an entry.
 | Each window shows one alert at a time and queues the others in order. Every alert has a live owner. Each presentation delivers at most one answer. Unmounting or retiring the alert drops a pending answer. At rest, the mounted tree agrees with the submitted alerts. Five runs cover normal transitions and races. Two more show that a stalled first presentation or reopening would violate that agreement. Five sheet runs cover cancellation, queue order, owner removal, stale delivery and key-window routing.
 | Replay only
 
+| `models/popover.qnt` for `PopoverHost` in `host/elements/Popover.swift`
+| At rest, native presentation has live content and an attached anchor. A dismissal request goes to the app once while awaiting an answer. Removal and owner retirement close silently. Each content view has a single holder.
+| Replay only, with a seeded walk and native AppKit checks
+
 | `observe_writer` for `ObserveBuffer` and `ObserveWriter` in `host/observe/ObserveWriter.swift`
 | Committed, buffered and dropped counts agree. A swap, stop, crash or writer failure releases waiters. A producer never waits after stopping. The quit deadline suppresses the summary and returns even while SQLite is busy. Before publication it leaves an incomplete capture. Once publication starts, the capture's final state depends on the transaction outcome.
 | Replay only

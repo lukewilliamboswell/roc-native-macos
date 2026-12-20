@@ -24,7 +24,7 @@ title = "Pay 📋\nDad\\shop\r"
 
 ## Half the rows are open, half done, in alternating order.
 tasks : U64 -> List(Todos.Todo)
-tasks = |size| (0.U64).until(size).map(|id| { id, title, state: if (id % 2 == 0) Open else Done }).collect()
+tasks = |size| (0.U64).until(size).map(|id| { id, title, state: if (id % 2 == 0) Open else Done, notes: "" }).collect()
 
 ## Use the same rows for decoding, but provide the encoded text up front.
 saved : U64 -> Str

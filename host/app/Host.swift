@@ -148,7 +148,9 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
     func window(for window: NSWindow?) -> WindowHost? {
         guard let window else { return nil }
         let id = ObjectIdentifier(window)
-        return windows.first { ObjectIdentifier($0.window) == id }
+        return windows.first { owner in
+            ObjectIdentifier(owner.window) == id || owner.popovers.contains { $0.nativeWindow === window }
+        }
     }
 
     func start() {
@@ -171,13 +173,22 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
         guard !turnQueue.retired else { return }
         NotificationCenter.default.addObserver(self, selector: #selector(sheetEnded(_:)),
                                                name: NSWindow.didEndSheetNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(popoverOwnerClosed(_:)),
+                                               name: NSWindow.willCloseNotification, object: nil)
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in
             guard let self else { return event }
-            if let window = self.window(for: event.window), window.window.isKeyWindow {
-                return self.key(event, in: window) ? nil : event
+            if let origin = event.window, origin === NSApp.keyWindow, let owner = self.window(for: origin) {
+                return self.key(event, in: owner) ? nil : event
             }
             return self.windows.contains { $0.alertKey(event) } ? nil : event
         }
+    }
+
+    @objc private func popoverOwnerClosed(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow,
+              let owner = windows.first(where: { $0.window === window }) else { return }
+        owner.closedForPopovers = true
+        owner.retirePopovers()
     }
 
     @objc private func sheetEnded(_ notification: Notification) {
@@ -216,6 +227,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
             }
         }
         turnQueue.retire()
+        primaryWindow.retirePopovers()
         primaryWindow.alerts.retire()
         unmountSheets(primaryWindow.sheets.ordered, from: primaryWindow)
         pending.cancelAllWaiters()
@@ -226,10 +238,12 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
         return turnQueue.sendDirect()
     }
 
-    func send(_ node: UInt32, _ handler: UInt32, _ payload: [UInt8], as kind: TurnKind = .event, sheetID: UInt64? = nil) {
+    func send(_ node: UInt32, _ handler: UInt32, _ payload: [UInt8], as kind: TurnKind = .event,
+              sheetID: UInt64? = nil, popoverDismissalID: UInt64? = nil) {
         guard canTurn() else { return }
         let input = node == Wire.effectNode ? nil : observeInput()
-        deliver(QueuedEvent(node: node, handler: handler, payload: payload, input: input, sheetID: sheetID), as: kind)
+        deliver(QueuedEvent(node: node, handler: handler, payload: payload, input: input, sheetID: sheetID,
+                            popoverDismissalID: popoverDismissalID), as: kind)
     }
 
     private func deliver(_ event: QueuedEvent, as kind: TurnKind) {
@@ -260,7 +274,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
             event.input = input
             let layout = i == events.count - 1
             if !run(event, as: kind, layout: layout), layout {
-                // An earlier event can close the sheet while leaving the
+                // An earlier event can close a presentation and leave its
                 // owner with changes that still need their final layout.
                 withinTurn { sync() }
             }
@@ -301,6 +315,12 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
     @discardableResult
     private func run(_ event: QueuedEvent, as kind: TurnKind, layout: Bool = true) -> Bool {
         if let id = event.sheetID, primaryWindow.sheets.entry(id: id) == nil {
+            if let input = event.input { Observe.current?.runLoop?.cancelQueuedInput(input) }
+            return false
+        }
+        if let id = event.popoverDismissalID, !windows.contains(where: { owner in
+            owner.popovers.contains { $0.canDeliverDismissal(id) }
+        }) {
             if let input = event.input { Observe.current?.runLoop?.cancelQueuedInput(input) }
             return false
         }
@@ -780,7 +800,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
             makeView(n)
             n.attrs.forEach { applyAttr(n, $0.key, $0.value) }
         }
-        row.walk { n in if n.view != nil || n.name == "ui-tooltip" { refresh(n) } }
+        row.walk { n in if n.view != nil || n.name == "ui-tooltip" || n.name == "ui-popover" { refresh(n) } }
     }
 
     /// Build a deferred list row's nodes from its template and hole
@@ -826,6 +846,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
             let window = d.sheetWindow ?? containing
             if trackingWrites { window.syncChanges.remove(d) }
             if d.name == "ui-alert" { window.alerts.unmount(d) }
+            if d.name == "ui-popover" { window.forgetPopover(d) }
             d.parent = nil
             if let id = d.id, nodes[id] === d { nodes.removeValue(forKey: id) }
             if let v = d.view {

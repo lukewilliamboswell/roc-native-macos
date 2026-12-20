@@ -176,19 +176,20 @@ include::../examples/todos/src/main.roc[tag=table-view]
 
 Watch the table so a change to a hidden task is saved too. Sort by table
 key before encoding, since a table can yield rows in any order. The codec
-escapes backslashes and line breaks so that a title always occupies one
+escapes backslashes, line breaks and tabs so that a task occupies one
 line. Each row starts with its decimal task ID, a colon, and `+` for done
-or `-` for open. Everything after the sign belongs to the escaped title,
-including any colons. Store the result under `"todos"` in local storage.
+or `-` for open. A literal tab separates the escaped title from the
+escaped notes. Store the result under `"todos"` in local storage.
 
 [source,roc]
 ----
 include::../examples/todos/src/main.roc[tag=save-todos]
 ----
 
-At launch, read the same key from `Engine.Boot`. The `todos/1` header marks
-the format with escaped titles. Earlier versions saved titles as plain
-text. If the header is missing or unrecognized, the app starts with an
+At launch, read the same key from `Engine.Boot`. The `todos/2` header marks
+the format with escaped titles and notes. The decoder also reads the
+`todos/1` format with title-only records. If the header is missing or
+unrecognized, the app starts with an
 empty list. The decoder preserves IDs. The table uses the positions of
 decoded tasks as fresh keys so that even repeated IDs yield distinct rows.
 When adding a task, choose an unused persistent ID separately. Deleting a

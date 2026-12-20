@@ -43,7 +43,7 @@ generated_tasks = Fuzz.list({ title: Fuzz.str, state_bit: Fuzz.u8 }.Fuzz, 32)
 ## Make tasks from generated fields, assigning their ids in list order.
 tasks_from : List(Generated) -> List(Todos.Todo)
 tasks_from = |generated|
-	generated.map_with_index(|{ title, state_bit }, id| { title, id, state: if (state_bit % 2 == 0) Open else Done })
+	generated.map_with_index(|{ title, state_bit }, id| { title, id, state: if (state_bit % 2 == 0) Open else Done, notes: "" })
 
 ## The codec round-trips whole records with arbitrary ids, including
 ## duplicates and gaps, and titles with arbitrary UTF-8 and escapes.
@@ -51,7 +51,7 @@ round_trip = Fuzz.target_with({
 	name: "round-trip",
 	generator: Fuzz.list({ id: Fuzz.u64, title: Fuzz.str, state_bit: Fuzz.u8 }.Fuzz, 32),
 	test: |generated| {
-		tasks = generated.map(|{ id, title, state_bit }| { id, title, state: if (state_bit % 2 == 0) Open else Done })
+		tasks = generated.map(|{ id, title, state_bit }| { id, title, state: if (state_bit % 2 == 0) Open else Done, notes: "" })
 		if Todos.decode(Todos.encode(tasks)) == tasks {
 			Fuzz.keep
 		} else {
@@ -109,7 +109,7 @@ add_remove = Fuzz.target_with({
 		match Todos.add(tasks, { id, title: generated.title }) {
 			Ok(added) =>
 				if !generated.title.trim().is_empty()
-					and added == tasks.append({ id, title: generated.title, state: Open })
+					and added == tasks.append({ id, title: generated.title, state: Open, notes: "" })
 					and Todos.remove(added, id) == tasks {
 					Fuzz.keep
 				} else {

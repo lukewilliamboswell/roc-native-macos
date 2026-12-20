@@ -139,5 +139,8 @@ term	api	conditional worker job	Worker/#Worker.resource_when	Worker.resource_whe
 term	api	parallel worker jobs	Worker/#Worker.gather	Worker.gather
 term	api	worker pending or failed	Worker/#Worker.status	Worker.status
 term	api	reuse prepared state	Worker/#Worker.preparation	Worker.preparation
+term	api	popover	Ui/#Ui.popover	Ui.popover
+term	api	popover presentation	Ui/#Ui.PopoverPresentation	Ui.PopoverPresentation
+term	api	popover edge	Ui/#Ui.PopoverEdge	Ui.PopoverEdge
 term	api	tooltip	Ui/#Ui.tooltip	Ui.tooltip
 term	api	clickable link	Ui/#Ui.link	Ui.link

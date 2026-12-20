@@ -125,3 +125,26 @@ fresh draft each time the sheet mounts and discards the draft on close.
 Use xref:ui.adoc#alerts[`Ui.alert`] for a short question that can be
 answered with up to three buttons. Run the `submit`, `dismiss` and `queue`
 specs in the Windows fixture to exercise the form and its lifecycle.
+
+
+[#show-details-in-a-popover]
+== Show details in a popover
+
+// spec: examples/todos/tests/specs/details.scm
+
+Use `Ui.popover` for details someone can edit alongside the main window.
+To-Do keeps a draft in a local state cell belonging to each task row.
+The Details button copies the saved notes into the draft and changes the
+`presentation` signal to `Presented`.
+
+The dismissal handler closes the popover when the draft matches the
+saved notes. Save Notes leaves the popover open for further edits. An
+unchanged draft can then be dismissed. Discard closes it immediately.
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=task-popover]
+----
+
+The note is part of the task saved to local storage. Deleting the task
+also removes its anchor and closes the popover.

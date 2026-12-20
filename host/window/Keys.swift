@@ -16,12 +16,17 @@ extension Host {
         if m.contains(.shift) { flags |= 4 }
         if m.contains(.command) { flags |= 8 }
         if event.type == .keyDown, event.isARepeat { flags |= 16 }
-        return routeKey(down: event.type == .keyDown, name: name, code: Keymap.keyCode(event.keyCode), flags: flags, in: owner)
+        if event.type == .keyDown, name == "Escape", flags == 0,
+           let popover = owner.popovers.first(where: { $0.nativeWindow === event.window && $0.nativeWindow != nil }) {
+            _ = popover.requestDismissal()
+            return true
+        }
+        return routeKey(down: event.type == .keyDown, name: name, code: Keymap.keyCode(event.keyCode), flags: flags, in: owner, from: event.window)
     }
 
-    func routeKey(down: Bool, name: String, code: String, flags modifiers: UInt8, in owner: WindowHost) -> Bool {
+    func routeKey(down: Bool, name: String, code: String, flags modifiers: UInt8, in owner: WindowHost, from window: NSWindow? = nil) -> Bool {
         var flags = modifiers
-        let responder = owner.window.firstResponder
+        let responder = (window ?? owner.window).firstResponder
         var inText = false
         var view = responder as? NSView
         if let text = responder as? NSTextView {

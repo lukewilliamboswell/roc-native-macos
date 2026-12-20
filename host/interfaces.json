@@ -3103,6 +3103,10 @@
           "evidence": "NSViewNoIntrinsicMetric (https://developer.apple.com/documentation/appkit/nsview/nointrinsicmetric)"
         },
         {
+          "name": "_NSWindowWillCloseNotification",
+          "evidence": "AppKit NSWindowWillCloseNotification, which Swift imports as NSWindow.willCloseNotification (https://developer.apple.com/documentation/appkit/nswindow/willclosenotification?language=objc)"
+        },
+        {
           "name": "_NSWindowDidEndSheetNotification",
           "evidence": "NSWindow.didEndSheetNotification, the AppKit notification when a sheet closes, used to restore the key equivalents of the sheet AppKit promotes (https://developer.apple.com/documentation/appkit/nswindow/didendsheetnotification)"
         },
@@ -3113,6 +3117,18 @@
         {
           "name": "_OBJC_CLASS_$_NSAlert",
           "evidence": "the Objective-C class NSAlert (https://developer.apple.com/documentation/appkit/nsalert)"
+        },
+        {
+          "name": "_NSAccessibilityPopoverRole",
+          "evidence": "the AppKit popover accessibility role, which Swift imports as NSAccessibility.Role.popover (https://developer.apple.com/documentation/appkit/nsaccessibility-swift.struct/role/popover)"
+        },
+        {
+          "name": "_OBJC_CLASS_$_NSPopover",
+          "evidence": "the Objective-C class NSPopover (https://developer.apple.com/documentation/appkit/nspopover)"
+        },
+        {
+          "name": "_OBJC_CLASS_$_NSViewController",
+          "evidence": "the Objective-C class NSViewController (https://developer.apple.com/documentation/appkit/nsviewcontroller)"
         },
         {
           "name": "_OBJC_CLASS_$_NSAppearance",
@@ -3552,7 +3568,7 @@
         },
         {
           "name": "_CGRectIsEmpty",
-          "evidence": "CGRectIsEmpty supplies CGRect.isEmpty for the native spec driver's visibility check. A linked local Swift probe resolves it to CoreGraphics (nm -m). See https://developer.apple.com/documentation/coregraphics/cgrectisempty(_:)"
+          "evidence": "CGRectIsEmpty supplies CGRect.isEmpty for the native spec driver's visibility check and popover anchor bounds. A linked local Swift probe resolves it to CoreGraphics (nm -m). See https://developer.apple.com/documentation/coregraphics/cgrectisempty(_:)"
         },
         {
           "name": "_CGRectOffset",

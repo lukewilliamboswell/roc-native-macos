@@ -374,6 +374,50 @@ shortcuts = || {
 	)
 }
 
+## Each anchor exercises one edge and can independently refuse a request.
+popovers : () -> Elem(Engine.StoreRoot(_))
+popovers = || Ui.hstack(
+	{ spacing: 12 },
+	[
+		popover_sample("Above", Above),
+		popover_sample("Below", Below),
+		popover_sample("Leading", Leading),
+		popover_sample("Trailing", Trailing),
+	],
+)
+
+popover_sample : Str, Ui.PopoverEdge -> Elem(ctx)
+popover_sample = |label, edge| Engine.state(
+	{ open: Bool.False, held: Bool.False },
+	|state| {
+		Ui.popover(
+			{
+				label: Engine.const(label),
+				edge,
+				presentation: state.signal().map(|at| if (at.open) Presented else Dismissed),
+				on_dismiss: state.update(|at| if (at.held) at else { ..at, open: Bool.False }),
+				content: || Ui.tooltip(
+					"Popover contents",
+					Ui.vstack(
+						{ padding: All(12) },
+						[
+							Ui.checkbox(
+								"Keep open",
+								{
+									checked: state.signal().map(|at| at.held),
+									on_change: state.set_value(|at, held| { ..at, held }),
+								},
+							),
+							Ui.button("Close", { on_press: state.update(|_| { open: Bool.False, held: Bool.False }) }),
+						],
+					),
+				),
+			},
+			Ui.button(Engine.const(label), { on_press: state.update(|at| { ..at, open: Bool.True }) }),
+		)
+	},
+)
+
 ## Keep the count unchanged until the person answers the alert.
 reset_confirmation : () -> Elem(Engine.StoreRoot(_))
 reset_confirmation = || Engine.state(
@@ -548,6 +592,7 @@ locators = || {
 			),
 			Ui.text(cells.file_target.signal(), {}),
 			Ui.hstack({}, [locator_list("First"), locator_list("Second")]),
+			popovers(),
 		],
 	)
 }

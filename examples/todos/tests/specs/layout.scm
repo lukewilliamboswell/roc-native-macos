@@ -31,10 +31,12 @@
                          (segmented :items ("All" "Active" "Done") :selected "All")
                          (box :border line:1:separator :fill text-background
                            (scroll :views 1 :height 364 :axis vertical :content-width _ :content-height _ :visible _
-                             (hstack :views 2
+                             (hstack :views 3
                                (checkbox "Review the longer task in the larger window" :checked #f)
                                (tooltip "Remove Review the longer task in the larger window"
-                                 (button "Remove Review the longer task in the larger window"))))))
+                                 (button "Remove Review the longer task in the larger window"))
+                               (popover :presentation dismissed
+                                 (button "Details for Review the longer task in the larger window"))))))
                        (hstack :views 3
                          (text "1 of 1 left" :color secondary-label :design monospaced-digits :text-style subheadline)
                          (spacer)

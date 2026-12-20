@@ -1,0 +1,201 @@
+import AppKit
+
+extension Node {
+    // A stable slot keeps the popup content distinct when the anchor's
+    // branch is empty or a batch swaps the view beneath the anchor.
+    var popoverAnchor: Node? { children.first { $0.name == "ui-popover-anchor" } }
+    var popoverContent: Node? { children.first { $0.name != nil && $0.name != "ui-popover-anchor" } }
+    var popoverPresented: Bool { attrs["presentation"] == "presented" }
+    var popoverLabel: String { attrs["label"] ?? "" }
+
+    func popoverEdge(for anchor: NSView) -> NSRectEdge {
+        let leftToRight = anchor.userInterfaceLayoutDirection == .leftToRight
+        switch attrs["edge"] ?? "below" {
+        case "above": return anchor.isFlipped ? .minY : .maxY
+        case "below": return anchor.isFlipped ? .maxY : .minY
+        case "leading": return leftToRight ? .minX : .maxX
+        case "trailing": return leftToRight ? .maxX : .minX
+        case let word: fatal("ui-popover: unknown edge \(word)")
+        }
+    }
+}
+
+/// The host owns the content view and the app owns presentation. The
+/// presenter bridges to AppKit, or records show and close in model replays.
+@MainActor
+protocol PopoverPresenting: AnyObject {
+    var window: NSWindow? { get }
+    func show(anchor: NSView, edge: NSRectEdge, holder: NSView, animates: Bool)
+    func resize(_ size: NSSize)
+    func close()
+}
+
+@MainActor
+final class NativePopover: NSObject, PopoverPresenting, NSPopoverDelegate {
+    let popover = NSPopover()
+    var requestDismissal: (() -> Void)?
+
+    var window: NSWindow? { popover.contentViewController?.view.window }
+
+    func show(anchor: NSView, edge: NSRectEdge, holder: NSView, animates: Bool) {
+        let controller = NSViewController()
+        controller.view = holder
+        popover.contentViewController = controller
+        popover.behavior = .transient
+        popover.animates = animates
+        popover.delegate = self
+        popover.contentSize = holder.frame.size
+        popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: edge)
+    }
+
+    func resize(_ size: NSSize) {
+        if size != popover.contentSize { popover.contentSize = size }
+    }
+
+    func close() {
+        popover.delegate = nil
+        popover.close()
+        popover.contentViewController = nil
+    }
+
+    func popoverShouldClose(_ popover: NSPopover) -> Bool {
+        requestDismissal?()
+        return false
+    }
+}
+
+@MainActor
+final class PopoverHost {
+    private static var nextDismissalID: UInt64 = 0
+    private var showing = false
+    private var driven = false
+    private(set) var alive = true
+    private(set) var dismissalID: UInt64?
+    var awaitingAnswer: Bool { dismissalID != nil }
+    private(set) weak var shownAnchor: NSView?
+    private weak var shownWindow: NSWindow?
+    private(set) var holder: ContentView?
+    private var child: NSView?
+    private var pins: [NSLayoutConstraint] = []
+    let node: Node
+    private let presenter: any PopoverPresenting
+    private let dispatch: (PopoverHost, UInt64) -> Bool
+
+    init(_ node: Node, presenter: (any PopoverPresenting)? = nil, dispatch: @escaping (PopoverHost, UInt64) -> Bool) {
+        self.node = node
+        self.presenter = presenter ?? NativePopover()
+        self.dispatch = dispatch
+        (self.presenter as? NativePopover)?.requestDismissal = { [weak self] in
+            // AppKit also asks during removeFromSuperview, after clearing
+            // the anchor's window. The next sync closes that presentation.
+            _ = self?.requestDismissal()
+        }
+    }
+
+    var nativeWindow: NSWindow? { showing ? presenter.window : nil }
+    func canDeliverDismissal(_ id: UInt64) -> Bool {
+        dismissalID == id && alive && node.popoverPresented && (hasAttachedAnchor || driven)
+    }
+
+    private var hasAttachedAnchor: Bool {
+        guard showing, let shownAnchor, let shownWindow else { return false }
+        return shownAnchor.window === shownWindow && !shownAnchor.bounds.isEmpty
+    }
+
+    #if HOST_TEST
+    var nativePopover: NSPopover? { (presenter as? NativePopover)?.popover }
+    #endif
+
+    func requestDismissal() -> Bool {
+        guard alive, node.popoverPresented, holder != nil, !awaitingAnswer,
+              hasAttachedAnchor || driven else { return false }
+        Self.nextDismissalID += 1
+        let id = Self.nextDismissalID
+        dismissalID = id
+        if dispatch(self, id) { return true }
+        answerDismissal(id)
+        return false
+    }
+
+    func answerDismissal(_ id: UInt64) {
+        if dismissalID == id { dismissalID = nil }
+    }
+
+    func sync(anchor: NSView?, content: NSView?, owner: WindowHost, driven: Bool,
+              measure: Bool, prepare: () -> Void = {}) {
+        self.driven = driven
+        guard alive, node.popoverPresented, let content else {
+            dismissalID = nil
+            close()
+            unhold()
+            return
+        }
+        let targetWindow = anchor?.window
+        let canShow = !driven && targetWindow != nil && anchor?.bounds.isEmpty == false
+        if shownAnchor !== anchor || shownWindow !== targetWindow || !canShow { close() }
+        let holder = holder ?? ContentView(tracksPointer: false)
+        let changed = child !== content
+        if changed {
+            unhold()
+            self.holder = holder
+            child = content
+            content.translatesAutoresizingMaskIntoConstraints = false
+            holder.addSubview(content)
+            pins = [
+                content.leadingAnchor.constraint(equalTo: holder.leadingAnchor),
+                content.trailingAnchor.constraint(equalTo: holder.trailingAnchor),
+                content.topAnchor.constraint(equalTo: holder.topAnchor),
+                content.bottomAnchor.constraint(equalTo: holder.bottomAnchor),
+            ]
+            NSLayoutConstraint.activate(pins)
+        }
+        holder.setAccessibilityElement(true)
+        holder.setAccessibilityRole(.popover)
+        holder.setAccessibilityLabel(node.popoverLabel)
+        if measure || changed {
+            prepare()
+            content.layoutSubtreeIfNeeded()
+            let fit = content.fittingSize
+            let room = owner.windowRoom()
+            let size = NSSize(width: min(max(1, fit.width), room.width), height: min(max(1, fit.height), room.height))
+            holder.setFrameSize(size)
+            holder.layoutSubtreeIfNeeded()
+            if showing { presenter.resize(size) }
+        }
+        guard canShow, let anchor, !showing else { return }
+        showing = true
+        shownAnchor = anchor
+        shownWindow = targetWindow
+        holder.windowHost = owner
+        holder.trackPointer(true)
+        presenter.show(anchor: anchor, edge: node.popoverEdge(for: anchor), holder: holder,
+                       animates: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+    }
+
+    func retire() {
+        alive = false
+        dismissalID = nil
+        close()
+        unhold()
+    }
+
+    private func close() {
+        guard showing else { return }
+        dismissalID = nil
+        showing = false
+        shownAnchor = nil
+        shownWindow = nil
+        if let owner = holder?.windowHost { node.popoverContent?.walk { owner.forgetHover($0) } }
+        holder?.windowHost = nil
+        holder?.trackPointer(false)
+        presenter.close()
+    }
+
+    private func unhold() {
+        NSLayoutConstraint.deactivate(pins)
+        pins.removeAll()
+        child?.removeFromSuperview()
+        child = nil
+        holder = nil
+    }
+}

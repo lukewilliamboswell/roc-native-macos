@@ -20,6 +20,6 @@
     (expect-absent (checkbox "Water the plants"))
     (expect-tab-order
       (text-field "What needs doing?") (button "Add") (segmented)
-      (checkbox "Pack tea\nBring mug\\ lid") (button "Remove Pack tea\nBring mug\\ lid")
-      (checkbox "Book a haircut") (button "Remove Book a haircut")
+      (checkbox "Pack tea\nBring mug\\ lid") (button "Remove Pack tea\nBring mug\\ lid") (button "Details for Pack tea\nBring mug\\ lid")
+      (checkbox "Book a haircut") (button "Remove Book a haircut") (button "Details for Book a haircut")
       (button "Clear Completed"))))

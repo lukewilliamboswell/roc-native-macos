@@ -104,6 +104,7 @@ extension Host {
     func unmountSheets(_ entries: [SheetPresentations.Entry], from owner: WindowHost, discardNodes: () -> Void = {}) {
         for entry in entries.reversed() {
             fileService?.cancelPanels(in: entry.content)
+            entry.content.retirePopovers()
             entry.content.alerts.retire()
         }
         owner.sheets.unmount(entries, discardNodes: discardNodes)

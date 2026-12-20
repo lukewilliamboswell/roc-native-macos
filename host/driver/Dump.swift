@@ -74,6 +74,11 @@ extension WindowHost {
         if n.name == "ui-alert-button" {
             return ("button \(Host.quote(n.textContent)) :role \(n.attrs["role"] ?? "normal")", [])
         }
+        if n.name == "ui-popover" {
+            let anchor = n.popoverAnchor?.children.first { $0.name != nil }
+            let children = [anchor, n.popoverContent].compactMap { $0 }.map(DumpItem.node)
+            return ("popover :presentation \(n.attrs["presentation"] ?? "dismissed")", children)
+        }
         if n.name == "ui-hover" {
             return (name + (hovered.contains { $0 === n } ? " :pointer-inside #t" : ""), named)
         }

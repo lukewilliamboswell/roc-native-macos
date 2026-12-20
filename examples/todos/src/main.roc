@@ -243,9 +243,86 @@ row = |key, todo| {
 					},
 				),
 			),
+			Engine.state(closed_draft, |draft| details(key.lift(), held.lift(), draft)),
 		],
 	)
 }
+
+## Draft notes belong to the row. Dropping the row drops its popover.
+DetailDraft : [Closed, Opened(Str)]
+
+closed_draft : DetailDraft
+closed_draft = Closed
+
+# tag::task-popover[]
+## Use row state for presentation and protect edits until saved or discarded.
+details : Signal(r, U64), Signal(r, Todos.Todo), State(r, DetailDraft) -> Elem(r)
+	where [r.store : () -> Engine.Reach(r, _)]
+details = |key, task, draft| {
+	saved = task.map(|item| item.notes)
+	text = draft.signal().map(
+		|current| match current {
+			Closed => ""
+			Opened(value) => value
+		},
+	)
+	changed = { text, saved }.Signal.map(|at| at.text != at.saved)
+	Ui.popover(
+		{
+			presentation: draft.signal().map(
+				|current| match current {
+					Closed => Dismissed
+					Opened(_) => Presented
+				},
+			),
+			label: "Details",
+			edge: Leading,
+			on_dismiss: draft.set_value(|current, dirty| if (dirty) current else Closed).from_payload_by(changed, |dirty, _| dirty),
+			content: || Ui.vstack(
+				{ spacing: 8, padding: All(12) },
+				[
+					Ui.text(task.map(|item| item.title), { style: Headline }),
+					Ui.text_area(text, { on_input: draft.set_value(|_, notes| Opened(notes)) }),
+					Ui.hstack(
+						{ spacing: 8 },
+						[
+							Ui.button("Discard", { on_press: draft.update(|_| Closed) }),
+							Ui.button(
+								"Save Notes",
+								{
+									enabled: changed,
+									on_press: Engine.handle_by(
+										{ key, text }.Signal.map(|at| at),
+										|at, _| [
+											cells.todos.update(|table| table.update(at.key, |item| { ..item, notes: at.text })),
+										],
+									),
+								},
+							),
+						],
+					),
+				],
+			),
+		},
+		Ui.button(
+			task.map(|item| "Details for ${item.title}"),
+			{
+				icon: Symbol("info.circle"),
+				title_display: Hidden,
+				bezel: Borderless,
+				size: Small,
+				on_press: draft.set_value(
+					|current, notes| match current {
+						Closed => Opened(notes)
+						Opened(_) => current
+					},
+				).from_payload_by(saved, |notes, _| notes),
+			},
+		),
+	)
+}
+
+# end::task-popover[]
 
 ## Table keys are reassigned at launch. The saved ids can have gaps, so
 ## append above the largest saved id. If it is already at the limit, find
@@ -314,7 +391,7 @@ expect Grants.check(grants) == Ok({})
 ## Submitting writes a task under the current key and advances that key.
 expect {
 	after = store.after(added({ title: "Buy milk", key: 0, id: 0 }))
-	after.read(cells.todos).get(0) == Ok({ id: 0, title: "Buy milk", state: Open }) and after.read(cells.next) == 1
+	after.read(cells.todos).get(0) == Ok({ id: 0, title: "Buy milk", state: Open, notes: "" }) and after.read(cells.next) == 1
 }
 
 ## Removing the middle task and restoring the other two leaves saved id
@@ -341,9 +418,9 @@ expect added({ title: " \t", key: 3, id: 5 }).is_empty()
 ## shares a saved id with a completed task.
 expect {
 	table = Table.from_list([
-		{ key: 2, row: { id: 42, title: "Buy milk", state: Done } },
-		{ key: 5, row: { id: 42, title: "Get tea", state: Open } },
+		{ key: 2, row: { id: 42, title: "Buy milk", state: Done, notes: "" } },
+		{ key: 5, row: { id: 42, title: "Get tea", state: Open, notes: "" } },
 	])?
 	kept = cleared(table)
-	kept.len() == 1 and kept.get(5) == Ok({ id: 42, title: "Get tea", state: Open })
+	kept.len() == 1 and kept.get(5) == Ok({ id: 42, title: "Get tea", state: Open, notes: "" })
 }

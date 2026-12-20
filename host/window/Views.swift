@@ -477,7 +477,9 @@ extension Host {
     /// Give an element its AppKit view, decided once by its name.
     func makeView(_ n: Node) {
         // These wrappers use their child's view (Hover.swift).
-        guard n.view == nil, let name = n.name, name != "ui-hover", name != "ui-tooltip", name != "ui-form-row" else { return }
+        guard n.view == nil, let name = n.name,
+              name != "ui-hover", name != "ui-tooltip", name != "ui-popover",
+              name != "ui-popover-anchor", name != "ui-form-row" else { return }
         let view: NSView
         switch name {
         case "ui-hstack", "ui-vstack", "ui-form", "ui-row", "ui-sheet":
@@ -678,6 +680,14 @@ extension Host {
     /// attributes use the closed grammar in docs/architecture-views.adoc; a word
     /// outside it is a fatal error.
     func applyAttr(_ n: Node, _ name: String, _ value: String?) {
+        if n.name == "ui-popover", name == "presentation" {
+            switch value ?? "dismissed" {
+            case "dismissed": break
+            case "presented": markChildren(n)
+            case let word: fatal("ui-popover: unknown presentation \(word)")
+            }
+            return
+        }
         if n.name == "ui-tooltip", name == "text" {
             refreshTooltip(n)
             return
@@ -1405,7 +1415,7 @@ extension Host {
                 // list rows also need a refresh after their children change.
                 var cursor: Node? = start
                 while let c = cursor, c.view == nil || c.name == nil {
-                    if c.name == "ui-tooltip" || (c.name == "ui-hover" && c.parent?.view is RowContainer) { markOwner(c) }
+                    if c.name == "ui-tooltip" || c.name == "ui-popover" || (c.name == "ui-hover" && c.parent?.view is RowContainer) { markOwner(c) }
                     cursor = c.parent
                 }
                 if let owner = cursor { markOwner(owner) }
@@ -1444,7 +1454,8 @@ extension Host {
     func refresh(_ owner: Node) {
         window(of: owner).work.refresh += 1
         if owner.name == "ui-tooltip" { refreshTooltip(owner) }
-        if owner.name == "ui-tooltip" || owner.name == "ui-hover" {
+        if owner.name == "ui-popover", owner.parent != nil { window(of: owner).mountPopover(owner) }
+        if owner.name == "ui-tooltip" || owner.name == "ui-hover" || owner.name == "ui-popover" {
             (owner.parent?.view as? RowContainer)?.refreshCell(owner)
             return
         }

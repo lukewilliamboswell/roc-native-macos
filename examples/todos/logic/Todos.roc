@@ -7,7 +7,7 @@ Todos := [].{
 
 	## Add new task fields here, then update the row and the codec. The
 	## codec preserves the id independently of the app's table key.
-	Todo : { id : U64, title : Str, state : TodoState }
+	Todo : { id : U64, title : Str, state : TodoState, notes : Str }
 	# end::todo-type[]
 
 	## The three ways to look at the same list of tasks.
@@ -41,7 +41,7 @@ Todos := [].{
 		if title.trim().is_empty() {
 			Err(BlankTitle)
 		} else {
-			Ok({ id, title, state: Open })
+			Ok({ id, title, state: Open, notes: "" })
 		}
 	}
 
@@ -91,43 +91,54 @@ Todos := [].{
 		{ open, total: tasks.len() }
 	}
 
-	## The header identifies the format before any title escapes are read.
+	## Each line contains an id, the signed title and tab-separated notes.
 	format_header : Str
-	format_header = "todos/1\n"
+	format_header = "todos/2\n"
 
-	## Save each task as an id, a colon, a completion sign and an escaped title.
+	## Save titles and notes with the same escapes, including literal tabs.
 	encode : List(Todo) -> Str
 	encode = |tasks| {
 		lines = tasks.map(
 			|task| {
 				sign = if (Todos.matches(task, Done)) "+" else "-"
-				title = task.title.replace_each("\\", "\\\\").replace_each("\n", "\\n").replace_each("\r", "\\r")
-				"${task.id.to_str()}:${sign}${title}"
+				title = escape(task.title)
+				notes = escape(task.notes)
+				"${task.id.to_str()}:${sign}${title}\t${notes}"
 			},
 		)
 		"${format_header}${Str.join_with(lines, "\n")}"
 	}
 
-	## Load valid lines from this format in order, retaining their ids.
-	## Keep a trailing backslash as literal title text.
+	escape : Str -> Str
+	escape = |text| text.replace_each("\\", "\\\\").replace_each("\n", "\\n").replace_each("\r", "\\r").replace_each("\t", "\\t")
+
+	## Read the current format and the original title-only format.
 	decode : Str -> List(Todo)
 	decode = |text| {
 		if text.starts_with(format_header) {
-			text.drop_prefix(format_header).split_on("\n").keep_oks(decode_line)
+			text.drop_prefix(format_header).split_on("\n").keep_oks(|line| decode_line(line, Bool.True))
+		} else if text.starts_with("todos/1\n") {
+			text.drop_prefix("todos/1\n").split_on("\n").keep_oks(|line| decode_line(line, Bool.False))
 		} else {
 			[]
 		}
 	}
 
-	## Split off the id, then read the sign and unescape the remaining title.
-	decode_line : Str -> Try(Todo, [BadLine])
-	decode_line = |line| {
-		{ before: id_text, after: signed_title } = line.split_first(":") ? |_| BadLine
+	## Split off the id and notes, then read the completion sign.
+	decode_line : Str, Bool -> Try(Todo, [BadLine])
+	decode_line = |line, has_notes| {
+		{ before: id_text, after: rest } = line.split_first(":") ? |_| BadLine
 		id = U64.from_str(id_text) ? |_| BadLine
+		{ before: signed_title, after: notes_text } = if has_notes {
+			rest.split_first("\t") ? |_| BadLine
+		} else {
+			{ before: rest, after: "" }
+		}
+		notes = unescape(notes_text, has_notes)?
 		if signed_title.starts_with("+") {
-			Ok({ id, title: unescape(signed_title.drop_prefix("+"))?, state: Done })
+			Ok({ id, title: unescape(signed_title.drop_prefix("+"), has_notes)?, state: Done, notes })
 		} else if signed_title.starts_with("-") {
-			Ok({ id, title: unescape(signed_title.drop_prefix("-"))?, state: Open })
+			Ok({ id, title: unescape(signed_title.drop_prefix("-"), has_notes)?, state: Open, notes })
 		} else {
 			Err(BadLine)
 		}
@@ -135,8 +146,8 @@ Todos := [].{
 
 	## Copy UTF-8 bytes, giving only ASCII backslash and carriage return
 	## special meaning. A replacement never changes neighboring bytes.
-	unescape : Str -> Try(Str, [BadLine])
-	unescape = |text| {
+	unescape : Str, Bool -> Try(Str, [BadLine])
+	unescape = |text, has_notes| {
 		var $out = []
 		var $escaped = Bool.False
 		for byte in text.to_utf8() {
@@ -145,13 +156,14 @@ Todos := [].{
 					'\\' => '\\'
 					'n' => '\n'
 					'r' => '\r'
+					't' if has_notes => '\t'
 					_ => return Err(BadLine)
 				}
 				$out = $out.append(decoded)
 				$escaped = Bool.False
 			} else if byte == '\\' {
 				$escaped = Bool.True
-			} else if byte == '\r' {
+			} else if byte == '\r' or (has_notes and byte == '\t') {
 				return Err(BadLine)
 			} else {
 				$out = $out.append(byte)
@@ -170,22 +182,22 @@ expect [All, Open, Done].all(|filter| Todos.filter_from_name(Todos.filter_name(f
 ## Adding rejects whitespace and keeps the exact title of a valid task.
 expect {
 	Todos.add([], { id: 4, title: " \r\n\t " }) == Err(BlankTitle)
-		and Todos.add([], { id: 4, title: " Write\nnotes " }) == Ok([{ id: 4, title: " Write\nnotes ", state: Open }])
+		and Todos.add([], { id: 4, title: " Write\nnotes " }) == Ok([{ id: 4, title: " Write\nnotes ", state: Open, notes: "" }])
 }
 
 ## Toggling affects only the matching id, and removing does not reuse it.
 expect {
-	tasks = [{ id: 1, title: "Milk", state: Done }, { id: 2, title: "Bread", state: Open }]
-	Todos.toggle(tasks, 1) == [{ id: 1, title: "Milk", state: Open }, { id: 2, title: "Bread", state: Open }]
-		and Todos.remove(tasks, 1) == [{ id: 2, title: "Bread", state: Open }]
+	tasks = [{ id: 1, title: "Milk", state: Done, notes: "" }, { id: 2, title: "Bread", state: Open, notes: "" }]
+	Todos.toggle(tasks, 1) == [{ id: 1, title: "Milk", state: Open, notes: "" }, { id: 2, title: "Bread", state: Open, notes: "" }]
+		and Todos.remove(tasks, 1) == [{ id: 2, title: "Bread", state: Open, notes: "" }]
 		and Todos.toggle(tasks, 99) == tasks
 		and Todos.remove(tasks, 99) == tasks
 }
 
 ## Counts and filters work over the whole list, with exact order preserved.
 expect {
-	open = [{ id: 1, title: "Milk", state: Open }, { id: 7, title: "Bread", state: Open }]
-	done = [{ id: 3, title: "Tea", state: Done }]
+	open = [{ id: 1, title: "Milk", state: Open, notes: "" }, { id: 7, title: "Bread", state: Open, notes: "" }]
+	done = [{ id: 3, title: "Tea", state: Done, notes: "" }]
 	tasks = [open.get(0)?].concat(done).concat([open.get(1)?])
 	Todos.remaining(tasks) == { open: 2, total: 3 }
 		and Todos.visible(tasks, Open) == open
@@ -198,11 +210,11 @@ expect {
 ## Titles may be empty or contain signs, colons, line breaks and backslashes.
 expect {
 	tasks = [
-		{ id: 18446744073709551615, title: "🍵+:\r\n-\\n\\", state: Open },
-		{ id: 0, title: "", state: Done },
-		{ id: 18446744073709551615, title: "Duplicate id", state: Done },
+		{ id: 18446744073709551615, title: "🍵+:\r\n-\\n\\", state: Open, notes: "" },
+		{ id: 0, title: "", state: Done, notes: "" },
+		{ id: 18446744073709551615, title: "Duplicate id", state: Done, notes: "" },
 	]
-	Todos.encode(tasks) == "todos/1\n18446744073709551615:-🍵+:\\r\\n-\\\\n\\\\\n0:+\n18446744073709551615:+Duplicate id"
+	Todos.encode(tasks) == "todos/2\n18446744073709551615:-🍵+:\\r\\n-\\\\n\\\\\t\n0:+\t\n18446744073709551615:+Duplicate id\t"
 		and Todos.decode(Todos.encode(tasks)) == tasks
 		and Todos.decode(Todos.encode([])) == []
 }
@@ -211,7 +223,13 @@ expect {
 ## A final unpaired backslash stays in the title.
 expect {
 	Todos.decode("todos/1\nunknown\n2:-open\\q\n8:+ok\\\n\n0:-raw\rreturn\n18446744073709551616:+overflow\n9:-keep")
-		== [{ id: 8, title: "ok\\", state: Done }, { id: 9, title: "keep", state: Open }]
+		== [{ id: 8, title: "ok\\", state: Done, notes: "" }, { id: 9, title: "keep", state: Open, notes: "" }]
 		and Todos.decode("-Raw\\nold title\n+Another task") == []
-		and Todos.decode("todos/2\n9:-keep") == []
+		and Todos.decode("todos/3\n9:-keep") == []
+}
+
+## Tabs and line breaks in the title and notes survive a reload.
+expect {
+	tasks = [{ id: 1, title: "Tea\tand biscuits", state: Open, notes: "Bring\nTea\t🍵\r\\t" }]
+	Todos.decode(Todos.encode(tasks)) == tasks
 }

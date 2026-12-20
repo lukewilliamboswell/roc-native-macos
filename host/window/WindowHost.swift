@@ -26,6 +26,8 @@ final class WindowHost {
     let sheets = SheetPresentations()
     weak var sheetOwner: WindowHost?
     var sheetID: UInt64?
+    private(set) var popovers: [PopoverHost] = []
+    var closedForPopovers = false
     var alertFocusHeld = false
     #if HOST_TEST
     var didShowNativeAlert: ((NSAlert) -> Void)?
@@ -115,6 +117,7 @@ final class WindowHost {
     }
 
     func detach() {
+        retirePopovers()
         content?.windowHost = nil
         NSLayoutConstraint.deactivate(attachmentConstraints)
         attachmentConstraints.removeAll()
@@ -235,6 +238,7 @@ final class WindowHost {
         let layoutStart = full ? pass?.tick?.session.now() : nil
         if relayout { measure() }
         syncFocus()
+        syncPopovers(measure: full)
         if let pass {
             let (tick, changes, span, started, arrange) = pass
             let end = tick?.session.now() ?? Int64(HostClock.now())
@@ -299,6 +303,61 @@ final class WindowHost {
         flexible = flexibleNow
     }
 
+    func popover(_ node: Node) -> PopoverHost? { popovers.first { $0.node === node } }
+
+    func mountPopover(_ node: Node) {
+        guard node.popoverPresented, popover(node) == nil, !closedForPopovers, let host else { return }
+        popovers.append(PopoverHost(node) { [weak host] popover, dismissalID in
+            guard let host, host.canTurn(), let listener = node.listeners["dismiss"],
+                  let id = host.route(node) else { return false }
+            let queued = host.turnQueue.applying
+            host.send(id, listener.handler, [], popoverDismissalID: dismissalID)
+            if queued {
+                host.post { [weak host, weak popover] in
+                    // Some direct turns leave ordinary callbacks for the next send.
+                    host?.drain()
+                    popover?.answerDismissal(dismissalID)
+                }
+            } else {
+                popover.answerDismissal(dismissalID)
+            }
+            return true
+        })
+    }
+
+    func forgetPopover(_ node: Node) {
+        guard let index = popovers.firstIndex(where: { $0.node === node }) else { return }
+        popovers.remove(at: index).retire()
+    }
+
+    func retirePopovers() {
+        let retiring = popovers.reversed()
+        popovers.removeAll()
+        for popover in retiring { popover.retire() }
+    }
+
+    private func syncPopovers(measure: Bool) {
+        guard !popovers.isEmpty, let host, !host.turnQueue.retired else { return }
+        // Reconcile outer popovers before nested anchors get their windows.
+        func depth(_ node: Node) -> Int {
+            var depth = 0
+            var parent = node.parent
+            while let next = parent { depth += 1; parent = next.parent }
+            return depth
+        }
+        for popover in popovers.sorted(by: { depth($0.node) < depth($1.node) }) {
+            let node = popover.node
+            guard node.popoverPresented else { forgetPopover(node); continue }
+            let content = node.popoverContent
+            popover.sync(anchor: node.popoverAnchor.flatMap(host.shownView), content: content.flatMap(host.shownView),
+                         owner: self, driven: host.specSteps != nil, measure: measure) {
+                guard let content else { return }
+                var unsettled: [Box] = []
+                _ = layoutPass(content, host, &unsettled)
+            }
+        }
+    }
+
     /// Whether `n` holds a scroll area or list outside any other one. A
     /// vertical stack that does, and whose distribution is `gravity`, fills
     /// its height (`.fill`), so the scroll area, which hugs least, takes the
@@ -309,6 +368,9 @@ final class WindowHost {
         if let box, !box.settled {
             unsettled.append(box)
             if let scroll = box as? ScrollBox { host.setScrollOpeningWidth(scroll, n) }
+        }
+        if n.name == "ui-popover" {
+            return n.popoverAnchor.map { layoutPass($0, host, &unsettled, insideScroll: insideScroll) } ?? false
         }
         // A scroll area's descendants can have opening preferences too.
         // A list's rows realize on demand and do not enter this layout pass.

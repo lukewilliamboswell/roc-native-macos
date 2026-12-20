@@ -62,6 +62,7 @@ import time.GregorianDate
 ## | `file_button` | `ui-file-button` | `NSButton` opening an `NSOpenPanel` |
 ## | `drop_zone` | `ui-drop-zone` | a dashed drop target around one child |
 ## | `hover` | `ui-hover` | none: its child's view, hit-tested on each pointer move |
+## | `popover` | `ui-popover`, `ui-popover-anchor` | `NSPopover` beside the anchor |
 ## | `tooltip` | `ui-tooltip` | none: sets help text on its child's view |
 ## | `surface` | `ui-surface` | one view drawing a scene with Core Graphics |
 ## | `overlay` | `ui-overlay` | a view holding a background and a foreground over it |
@@ -1304,6 +1305,42 @@ Ui := [].{
 	tooltip = |help, content|
 		Engine.element("ui-tooltip", [Engine.attr_s("text", help)], [content])
 
+	## The preferred edge of the anchor. AppKit can choose a different
+	## edge when the popover would not fit there.
+	PopoverEdge : [Above, Below, Leading, Trailing]
+
+	## Whether to present the popover beside its anchor.
+	PopoverPresentation : [Presented, Dismissed]
+
+	## Controlled presentation, a dismissal handler, accessible label,
+	## preferred edge, and content built only while presented.
+	PopoverProps(ctx) := {
+		presentation : Signal(ctx, PopoverPresentation),
+		on_dismiss : HandlerOf(ctx, {}),
+		label : Signal(ctx, Str),
+		content : () -> Elem(ctx),
+		edge : PopoverEdge ?? Below,
+	}
+
+	## Wrap an anchor with a popover the app opens and closes through
+	## `presentation`. Escape or a click outside calls `on_dismiss`. Set
+	## the signal to `Dismissed` to close and dispose of its content.
+	popover : PopoverProps(ctx), Elem(ctx) -> Elem(ctx)
+	popover = |props, anchor|
+		Engine.element(
+			"ui-popover",
+			[
+				Engine.attr_s("presentation", props.presentation.map(popover_presentation_word)),
+				Engine.attr_s("label", props.label),
+				Engine.attr("edge", popover_edge_word(props.edge)),
+				Engine.on("dismiss", props.on_dismiss.from_payload_by(Engine.const({}), |_, _| {})),
+			],
+			[
+				Engine.element("ui-popover-anchor", [], [anchor]),
+				Engine.when(props.presentation.map(|state| state == Presented), props.content, || empty()),
+			],
+		)
+
 	# --- Drawing ---
 
 	## A point of a surface's scene, in its `space`'s units.
@@ -2248,3 +2285,23 @@ expect {
 		\\fill-equally first-baseline accessory-bar
 	actual == expected
 }
+
+popover_presentation_word : Ui.PopoverPresentation -> Str
+popover_presentation_word = |state| match state {
+	Presented => "presented"
+	Dismissed => "dismissed"
+}
+
+popover_edge_word : Ui.PopoverEdge -> Str
+popover_edge_word = |edge| match edge {
+	Above => "above"
+	Below => "below"
+	Leading => "leading"
+	Trailing => "trailing"
+}
+
+## The host receives one of two closed presentation words.
+expect [Presented, Dismissed].map(popover_presentation_word) == ["presented", "dismissed"]
+
+## Leading and trailing preserve their logical sides on the wire.
+expect [Above, Below, Leading, Trailing].map(popover_edge_word) == ["above", "below", "leading", "trailing"]

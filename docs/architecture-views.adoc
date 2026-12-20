@@ -41,6 +41,7 @@ turns it into native views, layout, lists and keyboard handling.
 | `file_button` | `ui-file-button` | `NSButton` opening an `NSOpenPanel`
 | `drop_zone` | `ui-drop-zone` | a `Surface` with a dashed outline, registered for dragged file URLs
 | `hover` | `ui-hover` | none: its child's view stands in its place; one window-level `NSTrackingArea` (Hover.swift)
+| `popover` | `ui-popover, ui-popover-anchor` | its first child's view anchors an `NSPopover` holding the second child
 | `tooltip` | `ui-tooltip` | none: its child’s view stands in its place and receives the tooltip and accessibility help
 | `surface` | `ui-surface` | `DrawingSurface` (`host/drawing/Drawing.swift`): one `NSView` drawing a scene with Core Graphics; see xref:architecture-media.adoc#drawing-surfaces[Drawing surfaces]
 | `overlay` | `ui-overlay` | `Overlay` (`host/drawing/Drawing.swift`): an `NSView` holding a background pinned to its edges and a foreground over it
@@ -106,6 +107,42 @@ no row or cell. The host updates native rows synchronously on the main
 actor. When a span must be removed or a column count changes, the host
 rebuilds the native grid inside its existing container, reuses surviving
 controls, and restores focus and text selection.
+
+[#popovers]
+== Popovers
+
+`ui-popover` is a viewless wrapper. Its `ui-popover-anchor` child occupies
+its place in the window through the first view beneath it. The anchor
+slot stays in place when its branch is empty. While `presentation` is
+`presented`, the engine mounts the second element child. The owning `WindowHost` lays out that
+content in a separate holder bounded to the window's room. The
+`label` names the holder for accessibility and `edge` sets AppKit's
+preferred placement.
+
+After batch layout, the host shows the popover only when its anchor
+has a window and nonempty bounds and its content is mounted. It
+routes keys from the popover's native window to the owning host and
+uses the content holder's tracking area for hover. Driven specs keep
+the holder unattached so the controls remain available to locators
+without bringing another window forward.
+
+AppKit asks the host whether it may close. The host sends `dismiss` once
+while awaiting an answer and leaves presentation to the engine.
+Detachment, removal, reload and window close clear the native
+presentation silently.
+
+[mermaid]
+----
+stateDiagram-v2
+    [*] --> Closed
+    Closed --> Waiting: presented
+    Waiting --> Showing: batch layout attaches anchor and content
+    Showing --> Showing: dismiss requested and app keeps presented
+    Showing --> Closed: app dismisses
+    Showing --> Waiting: anchor detaches
+    Waiting --> Closed: app dismisses or owner retires
+    Showing --> Closed: owner retires
+----
 
 [#looks]
 == Looks

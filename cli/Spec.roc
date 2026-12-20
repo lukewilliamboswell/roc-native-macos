@@ -1029,7 +1029,7 @@ Spec := [].{
 
 	## The locator kinds.
 	locator_names : List(Str)
-	locator_names = ["button", "link", "checkbox", "disclosure", "group-box", "text", "text-field", "secure-field", "search-field", "combo-box", "text-area", "list-row", "hover-target", "split", "dropdown", "segmented", "slider", "progress", "image", "file-button", "drop-zone", "list", "scroll", "surface", "alert", "sheet", "within"]
+	locator_names = ["button", "link", "checkbox", "disclosure", "group-box", "text", "text-field", "secure-field", "search-field", "combo-box", "text-area", "list-row", "hover-target", "split", "dropdown", "segmented", "slider", "progress", "image", "file-button", "drop-zone", "list", "scroll", "surface", "alert", "sheet", "popover", "within"]
 }
 
 # ------------------------------------------------------------------ reader
@@ -1396,12 +1396,12 @@ step_form = |form, number, source_bytes| {
 		("click", _) => return usage("(click LOCATOR)")
 		("dismiss", [l]) => {
 			target = loc(l)?
-			if target.last().map_ok(|part| part.kind) != Ok("sheet") {
-				return usage("(dismiss (sheet)) or (dismiss (sheet \"label\"))")
+			match target.last() {
+				Ok(part) if part.kind == "sheet" or part.kind == "popover" => Dismiss(target)
+				_ => return usage("(dismiss SHEET) or (dismiss POPOVER)")
 			}
-			Dismiss(target)
 		}
-		("dismiss", _) => return usage("(dismiss (sheet)) or (dismiss (sheet \"label\"))")
+		("dismiss", _) => return usage("(dismiss SHEET) or (dismiss POPOVER)")
 		("fill", [l, Text(s, _)]) => Fill(loc(l)?, s)
 		("fill", _) => return usage("(fill LOCATOR \"text\")")
 		("clear", [l]) => {
@@ -1811,8 +1811,8 @@ loc = |sx|
 
 locator_target : Str, List(Spec.Sx), Spec.Pos -> Try(Spec.LocatorTarget, Spec.Problem)
 locator_target = |kind, args, pos| {
-	control = ["link", "disclosure", "group-box", "secure-field", "search-field", "combo-box", "dropdown", "segmented", "slider", "progress", "image", "file-button", "drop-zone", "list", "scroll"].contains(kind)
-	named_control = ["image", "file-button", "link", "disclosure", "group-box", "secure-field", "search-field", "combo-box"].contains(kind)
+	control = ["link", "disclosure", "group-box", "secure-field", "search-field", "combo-box", "dropdown", "segmented", "slider", "progress", "image", "file-button", "drop-zone", "list", "scroll", "popover"].contains(kind)
+	named_control = ["image", "file-button", "link", "disclosure", "group-box", "secure-field", "search-field", "combo-box", "popover"].contains(kind)
 	field = kind == "text-field" or kind == "text-area"
 	text_nth = ["button", "checkbox", "text"].contains(kind)
 	shape = || locator_shape(kind, control, named_control, text_nth)
@@ -1845,7 +1845,7 @@ locator_index = |arg, shape| {
 locator_shape : Str, Bool, Bool, Bool -> Str
 locator_shape = |kind, control, named_control, text_nth|
 	if named_control {
-		what = if (["image", "secure-field", "search-field", "combo-box"].contains(kind)) "label" else "title"
+		what = if (["image", "secure-field", "search-field", "combo-box", "popover"].contains(kind)) "label" else "title"
 		"(${kind}), (${kind} K) or (${kind} \"${what}\")"
 	} else if control {
 		"(${kind}) or (${kind} K)"
@@ -4023,3 +4023,9 @@ expect
 		== Ok(Bool.True)
 
 expect Spec.parse("(test \"scroll to\" (steps (scroll-to)))").is_err()
+
+## Dismissal targets an open popover by label or index, including within a scope.
+expect {
+	source = "(test \"details\" (steps (dismiss (within (list-row 1) (popover \"Details\"))) (expect-absent (popover 1))))"
+	Spec.parse(source).map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n1\tdismiss\t2\tlist-row#\t1\tpopover\tDetails\n2\tfind\t1\tpopover#\t1\n")
+}

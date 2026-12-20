@@ -105,6 +105,7 @@ Follow a builder's name to its exact Roc type in the API reference.
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.file_button[`file_button`] | `Signal(ctx, Str), FileButtonProps(ctx) -> Elem(ctx)` | `NSButton` opening an `NSOpenPanel`
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.drop_zone[`drop_zone`] | `DropZoneProps(ctx), Elem(ctx) -> Elem(ctx)` | a dashed drop target around one child, accent while files are over it
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.hover[`hover`] | `HoverProps(ctx), Elem(ctx) -> Elem(ctx)` | none: its child's own view, which hears the pointer enter and leave
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.popover[`popover`] | `PopoverProps(ctx), Elem(ctx) -> Elem(ctx)` | shows a native popover beside the anchor
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.tooltip[`tooltip`] | `Signal(ctx, Str), Elem(ctx) -> Elem(ctx)` | adds help to the child’s existing view
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.surface[`surface`] | `Signal(ctx, List(Mark)), SurfaceProps(ctx) -> Elem(ctx)` | one native view drawing a scene of shapes. Display-paced surfaces use Metal when available and enabled, with Core Graphics as the fallback. See xref:ui.adoc#drawing[Drawing]
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.overlay[`overlay`] | `OverlayProps, Elem(ctx), Elem(ctx) -> Elem(ctx)` | a background (a `surface`, say) with a foreground of native views over it
@@ -238,6 +239,9 @@ the table gives a different default. Sizes are in points.
 | `ShortcutProps(ctx)` | `on_key : HandlerOf(ctx, Engine.Key)` (required)
 | `FileButtonProps(ctx)` | `on_files : Engine.FilesHandler(ctx)` (required), `bezel, icon, title_display, size, width, squeeze, focus_name : FocusName(ctx) ?? Unnamed`
 | `DropZoneProps(ctx)` | `on_drop : Engine.FilesHandler(ctx)` (required), `padding : Insets ?? All(16), radius : U32 ?? 10, width : Length ?? Fill, height`
+| `PopoverProps(ctx)` | `presentation : Signal(ctx, PopoverPresentation), on_dismiss : HandlerOf(ctx, {}), label : Signal(ctx, Str), content : () -> Elem(ctx)` (required), `edge : PopoverEdge ?? Below`
+| `PopoverPresentation` | `[Presented, Dismissed]`
+| `PopoverEdge` | `[Above, Below, Leading, Trailing]`
 | `HoverProps(ctx)` | `on_hover : HandlerOf(ctx, Bool)` (required); `hover` has no frame of its own, its child's is used
 | `SurfaceProps(ctx)` | `label : Str` (required; names it to VoiceOver), `space : Signal(ctx, Space) ?? Engine.const(Points), background : Signal(ctx, Color) ?? Engine.const(Clear), pacing : Signal(ctx, Pacing) ?? Engine.const(OnDemand), trail : Signal(ctx, Trail) ?? Engine.const(NoTrail), reset : Signal(ctx, U64) ?? Engine.const(0)` (a new value clears the trail), `shader : Signal(ctx, Shader) ?? Engine.const(NoShader)` and `on_shader : [Ignored, Handled(HandlerOf(ctx, ShaderStatus))] ?? Ignored` (xref:ui.adoc#shaders[Shaders]), `width : Length ?? Fill, height : Length ?? Fixed(160), squeeze`
 | `OverlayProps` | `horizontal : HorizontalAlign ?? Fill, vertical : [Top, Center, Bottom, Fill] ?? Bottom, padding : Insets ?? All(16)` (between the background's edges and the foreground), `width : Length ?? Fill, height, squeeze`
@@ -640,6 +644,7 @@ the props' defaults, so it fails to type-check where the props are expected.
 | `shortcut` (`on_key`) | `keydown` | the `Engine.Key`; compare its `heard` with a chord to tell several apart
 | `file_button` (`on_files`) | `change` | the chosen files, as `Engine.Received`
 | `drop_zone` (`on_drop`) | `drop` | the dropped files, as `Engine.Received`
+| `popover` (`on_dismiss`) | `dismiss` | Escape or a click outside requests dismissal with `{}`; the app decides whether to close
 | `hover` (`on_hover`) | `hover` | `True` when the pointer enters its child, `False` when it leaves it or the window
 |===
 
@@ -720,6 +725,28 @@ Listen for the question, the detail text and both button titles.
 Press Escape and check that focus returns to `Reset Count…` and the count
 stays at one. Open the alert again. Return chooses Keep Counting, the
 first button. To clear the count, choose Reset explicitly.
+
+[#popovers]
+== Popovers
+
+`Ui.popover(props, anchor)` keeps the anchor in the window's layout and
+opens a native popover beside it when `presentation` is `Presented`.
+`edge` is a preference. AppKit can flip it to fit the available space.
+
+Escape and clicks outside request dismissal. Set `presentation` to
+`Dismissed` in `on_dismiss` to accept the request. Leave it at `Presented`
+to keep the popover open. Closing disposes `content()` and its local
+state. Keep data you need on reopening in a longer-lived cell or row.
+
+For keyboard access, use a button as the anchor and open it with Space.
+Tab moves through the popover's controls while it has focus, and focus
+returns to the parent window on close. The popover's accessible name is
+`label`. VoiceOver can identify the popover by this name and read its
+controls as focus moves through them. Reduce Motion disables the native
+presentation animation.
+
+See xref:windows.adoc#show-details-in-a-popover[Show details in a popover]
+for a controlled popover that protects a draft.
 
 [#form-grid]
 == Form grids

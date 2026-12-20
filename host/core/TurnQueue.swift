@@ -18,14 +18,17 @@ struct QueuedEvent: Equatable {
     let handler: UInt32
     let payload: [UInt8]
     let service: ServiceDelivery?
+    let popoverDismissalID: UInt64?
     var input: Int64?
     let sheetID: UInt64?
 
-    init(node: UInt32, handler: UInt32, payload: [UInt8], service: ServiceDelivery? = nil, input: Int64? = nil, sheetID: UInt64? = nil) {
+    init(node: UInt32, handler: UInt32, payload: [UInt8], service: ServiceDelivery? = nil, input: Int64? = nil,
+         sheetID: UInt64? = nil, popoverDismissalID: UInt64? = nil) {
         self.node = node
         self.handler = handler
         self.payload = payload
         self.service = service
+        self.popoverDismissalID = popoverDismissalID
         self.input = input
         self.sheetID = sheetID
     }

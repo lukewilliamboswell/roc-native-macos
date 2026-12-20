@@ -1,0 +1,31 @@
+(test "controlled popovers on four edges"
+  (steps
+    (choose "Locators")
+    (expect-absent (popover))
+    (click (button "Above"))
+    (expect-visible (popover "Above"))
+    (expect-accessible (popover "Above") :role popover :label "Above")
+    (expect-tree (popover "Above")
+      (popover :presentation presented
+        (button "Above")
+        (tooltip "Popover contents"
+          (vstack :views 2
+            (checkbox "Keep open" :checked #f)
+            (button "Close")))))
+    (expect-visible (within (popover "Above") (checkbox "Keep open")))
+    (toggle (within (popover "Above") (checkbox "Keep open")))
+    (dismiss (popover "Above"))
+    (expect-visible (popover))
+    (click (within (popover "Above") (button "Close")))
+    (expect-absent (popover))
+    (click (button "Below"))
+    (expect-visible (popover 1))
+    (dismiss (popover 1))
+    (expect-absent (popover))
+    (click (button "Leading"))
+    (expect-visible (popover "Leading"))
+    (dismiss (popover "Leading"))
+    (click (button "Trailing"))
+    (expect-visible (popover "Trailing"))
+    (choose "Text")
+    (expect-absent (popover))))

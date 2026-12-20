@@ -20,11 +20,24 @@ import AppKit
 final class ContentView: NSView {
     weak var windowHost: WindowHost?
 
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        addTrackingArea(NSTrackingArea(
-            rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
-            owner: self, userInfo: nil))
+    private var pointerTracking: NSTrackingArea?
+
+    init(tracksPointer: Bool = true) {
+        super.init(frame: .zero)
+        trackPointer(tracksPointer)
+    }
+
+    func trackPointer(_ enable: Bool) {
+        if enable, pointerTracking == nil {
+            let area = NSTrackingArea(
+                rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                owner: self, userInfo: nil)
+            pointerTracking = area
+            addTrackingArea(area)
+        } else if !enable, let pointerTracking {
+            removeTrackingArea(pointerTracking)
+            self.pointerTracking = nil
+        }
     }
 
     required init?(coder: NSCoder) { fatal("ContentView is not archived") }
@@ -38,17 +51,17 @@ final class ContentView: NSView {
     // never by wherever the person's pointer happens to be.
     private var live: Bool { Settings.current.pointer == .live }
 
-    override func mouseMoved(with event: NSEvent) { if live { windowHost?.pointer(at: event.locationInWindow, time: event.timestamp) } }
-    override func mouseEntered(with event: NSEvent) { if live { windowHost?.pointer(at: event.locationInWindow, time: event.timestamp) } }
+    override func mouseMoved(with event: NSEvent) { if live { windowHost?.pointer(at: event.locationInWindow, time: event.timestamp, in: self) } }
+    override func mouseEntered(with event: NSEvent) { if live { windowHost?.pointer(at: event.locationInWindow, time: event.timestamp, in: self) } }
     override func mouseExited(with event: NSEvent) { if live { windowHost?.pointerLeft() } }
 }
 
 extension WindowHost {
     /// The pointer is at `point`, in window coordinates, moved by an event
     /// at `time` (`systemUptime`; a driven move is now).
-    func pointer(at point: NSPoint, time: Double = HostClock.seconds(HostClock.now())) {
+    func pointer(at point: NSPoint, time: Double = HostClock.seconds(HostClock.now()), in source: NSView? = nil) {
         probes.report { $0.pointerMoved(eventTime: time, at: $1) }
-        guard let content = window.contentView, let frame = content.superview else { return }
+        guard let content = source ?? window.contentView, let frame = content.superview else { return }
         let hit = content.hitTest(frame.convert(point, from: nil))
         hover(chain(under: hit), time: time)
     }
@@ -99,9 +112,13 @@ extension Host {
     /// The node whose view shows `n` in its parent: `n`, or for a viewless
     /// wrapper, its element child's (`nil` without one).
     func shownNode(_ n: Node) -> Node? {
-        if n.name == "ui-sheet" { return nil }
-        guard n.name == "ui-hover" || n.name == "ui-tooltip" else { return n }
-        return n.children.first { $0.name != nil }.flatMap(shownNode)
+        switch n.name {
+        case "ui-sheet": return nil
+        case "ui-popover": return n.popoverAnchor.flatMap(shownNode)
+        case "ui-hover", "ui-tooltip", "ui-popover-anchor":
+            return n.children.first { $0.name != nil }.flatMap(shownNode)
+        default: return n
+        }
     }
 
     func shownView(_ n: Node) -> NSView? { shownNode(n)?.view }
@@ -121,7 +138,10 @@ extension Host {
         // Adjacent wrappers can share a view. The innermost tooltip owns
         // its help, regardless of which wrapper refreshed last.
         var parent = node.parent
-        while let current = parent, current.name == "ui-hover" { parent = current.parent }
+        while let current = parent,
+              current.name == "ui-hover" || current.name == "ui-popover" || current.name == "ui-popover-anchor" {
+            parent = current.parent
+        }
         let text = parent?.attrs["text"] ?? ""
         let help = text.isEmpty ? nil : text
         target.toolTip = help

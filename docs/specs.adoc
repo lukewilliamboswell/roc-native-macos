@@ -56,6 +56,17 @@ The presented sheet appears as the last child of its owner window.
 The dump shows `(sheet "New Contact" :width W :height H …)` with
 the sheet's content below it. An empty label is omitted.
 
+A popover's dump places the anchor first and its content second.
+When `presentation` is `dismissed`, only the anchor appears.
+
+[source,scheme]
+----
+(popover :presentation presented
+  (button "Details")
+  (vstack :views 1
+    (text-area "Bring a mug")))
+----
+
 A tooltip appears in the tree as `(tooltip "Remove this item" (button "Remove"))`.
 A driven pointer does not display AppKit's tooltip bubble. A help button
 appears as `(button "Help")`, using the title supplied by the app.
@@ -148,6 +159,7 @@ text. Use position to find an untitled group box among other groups.
 | Locator | Finds
 
 | `(button "Save")` | the button with that title, including a help button
+| `(popover "Details")`, `(popover)`, `(popover K)` | a presented popover by accessible label, the single presented popover, or the K-th presented popover
 | `(alert "Clear the queue?")` | a mounted alert with that message
 | `(sheet), (sheet "New Contact")` | the presented sheet, or a presented sheet with exactly that label
 | `(link), (link K), (link "Licence")` | the only or K-th link, or a link with that title
@@ -208,6 +220,24 @@ underlying window. Locators skip the controls of queued sheets until they
 are presented. A detached sheet has accessibility role `window` and the
 label supplied to `Ui.sheet`. While a sheet is presented,
 `expect-accessibility` reads that sheet's accessibility tree.
+
+Use `(dismiss (popover "Details"))` to request dismissal through the same
+handler as Escape or an outside click. The app can keep the popover open.
+With `within`, the locator scopes actions to the popover's content.
+
+[source,scheme]
+----
+(fill (within (popover "Details") (text-area)) "Bring a mug")
+(dismiss (popover "Details"))
+----
+
+The spec keeps presented content in an off-window AppKit holder.
+An empty popover body matches no popover locator.
+`expect-visible`, `expect-absent` and `expect-accessible` can check the
+popover by its locator without affecting the user's key window.
+Use `fill` and `click` to interact directly with controls in this holder.
+`focus` and `press` use the containing window's native focus and keyboard
+loop, so keyboard navigation inside a popover is checked in a running app.
 
 A spec can read the native alert's accessibility properties before it
 appears as a sheet. The detached AppKit window has role `window` and

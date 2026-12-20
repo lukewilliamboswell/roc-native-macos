@@ -217,6 +217,17 @@ Run these checks before you release.
   legible and Reduce motion pauses the visualizer until you choose Show
   motion. Restore the original settings.
 
+[#popovers-by-hand]
+=== Popovers
+
+In To-Do, add a task and open Details with Space from its anchor. Verify
+placement beside the task, focus inside the popover and the Details name
+in VoiceOver. Move the window near a screen edge and reopen to check
+AppKit's alternate placement. Edit the notes and press Escape. Verify the
+popover stays open until you save or discard the draft. Reopen and check
+that Escape and an outside click each close the unchanged draft and
+return focus to the parent window. Repeat with Reduce Motion enabled.
+
 [#av-sync-by-hand]
 === Audio/visual sync
 

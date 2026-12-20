@@ -315,14 +315,20 @@ extension Host {
         }
         switch line.verb {
         case "dismiss":
-            let (node, miss) = one("sheet")
+            let (node, miss) = one("sheet or popover", observationOnly: false)
             guard let node else { return miss }
-            guard let owner = window(of: node).sheetOwner,
-                  let entry = owner.drivenSheet, entry.node === node else {
-                return .failed("the sheet is unavailable", nil)
+            let window = window(of: node)
+            if node.name == "ui-popover" {
+                guard window.popover(node)?.requestDismissal() == true else {
+                    return .failed("the popover is unavailable", nil)
+                }
+            } else {
+                guard let owner = window.sheetOwner,
+                      let entry = owner.drivenSheet, entry.node === node else {
+                    return .failed("the sheet is unavailable", nil)
+                }
+                cancelSheet(entry.id, on: owner)
             }
-            if let blocked = blockedInteraction(at: node) { return blocked }
-            cancelSheet(entry.id, on: owner)
         case "click":
             let (n, miss) = one("button")
             guard let n else { return miss }
@@ -511,7 +517,9 @@ extension Host {
             let (node, miss) = one("accessible element")
             guard let node else { return miss }
             let fact: Result<String, AccessibilityProbe.Failure>
-            if let alert = WindowHost.accessibleAlert(node) {
+            if let holder = window(of: node).popover(node)?.holder {
+                fact = AccessibilityProbe.element(holder)
+            } else if let alert = WindowHost.accessibleAlert(node) {
                 fact = alert
             } else if node.name == "ui-sheet" {
                 fact = AccessibilityProbe.element(window(of: node).window)
@@ -898,7 +906,10 @@ extension Host {
                 // `(button "Remove" 2)`: the K-th of what the part before found.
                 guard let k = Int(part.text), k >= 1, k <= result.nodes.count else { return Located(nodes: [], candidates: result.candidates, want: part.text) }
                 result = Located(nodes: [result.nodes[k - 1]], candidates: [], want: part.text)
-                if i < parts.count - 1 { scope = result.nodes[0] }
+                if i < parts.count - 1 {
+                    let found = result.nodes[0]
+                    scope = found.popoverLocatorScope
+                }
                 continue
             }
             if i < parts.count - 1, parts[i + 1].kind == "nth#" {
@@ -908,7 +919,7 @@ extension Host {
             result = locate(part.kind, part.text, in: scope)
             if i < parts.count - 1 {
                 guard result.nodes.count == 1 else { return result }
-                scope = result.nodes[0]
+                scope = result.nodes[0].popoverLocatorScope
             }
         }
         return result
@@ -978,7 +989,7 @@ extension Host {
         case "dropdown", "dropdown#", "segmented", "segmented#", "slider", "slider#",
              "progress", "progress#", "image", "image#", "file-button", "file-button#",
              "drop-zone", "drop-zone#", "list", "list#", "scroll", "scroll#", "link", "link#",
-             "disclosure", "disclosure#", "group-box", "group-box#", "split#",
+             "disclosure", "disclosure#", "group-box", "group-box#", "split#", "popover", "popover#",
              "secure-field", "secure-field#", "search-field", "search-field#", "combo-box", "combo-box#":
             let indexed = kind.hasSuffix("#")
             let control = indexed ? String(kind.dropLast()) : kind
@@ -986,6 +997,7 @@ extension Host {
             walkSpecTree(scope) { n in
                 guard n.name == name || (control == "image" && n.name == "ui-asset-image")
                     || (control == "list" && n.view is RowContainer) else { return }
+                if control == "popover", window(of: n).popover(n)?.holder == nil { return }
                 if indexed || text.isEmpty {
                     nodes.append(n)
                 } else {
@@ -1065,6 +1077,7 @@ extension Host {
     /// The text a node shows: a control's title or value, a text's string.
     func shown(_ n: Node) -> String {
         if n.name == "ui-alert" { return n.alertMessage }
+        if n.name == "ui-popover" { return n.popoverLabel }
         switch n.view {
         case let popup as NSPopUpButton: return popup.titleOfSelectedItem ?? ""
         case let control as NSSegmentedControl: return control.selectedSegment >= 0 ? control.label(forSegment: control.selectedSegment) ?? "" : ""
@@ -1081,5 +1094,14 @@ extension Host {
             return "\(progress.value)/\(progress.max)"
         default: return n.textContent
         }
+    }
+}
+
+
+extension Node {
+    /// A popover scope contains its presented controls, beside its anchor.
+    fileprivate var popoverLocatorScope: Node {
+        guard name == "ui-popover" else { return self }
+        return popoverContent ?? Node(.comment)
     }
 }

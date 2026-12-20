@@ -22,7 +22,7 @@ A dash in the Keys column means the app lists no dedicated shortcuts.
 | `examples/mandelbrot` | Explore a fractal drawn in parallel bands. | Arrows pan. `+` and `-` zoom. Command-0 returns home. | xref:background.adoc#slow-work-off-main-thread[Split a drawing across worker jobs]
 | `examples/starter` | Play local songs with reactive visuals and timed lyrics. | Space plays or pauses. Left and Right skip five seconds. Focused controls keep the playback keys they use. Command-L toggles lyrics and Command-T starts the picture sync test. | xref:get-started.adoc#create-and-run-starter[Create and run Music], xref:get-started.adoc#work-on-the-starter[State and effects], xref:get-started.adoc#edit-a-preset[Edit a visualizer preset], xref:get-started.adoc#export-a-preset[Follow a worker job], xref:observatory.adoc#profile-with-instruments[Profile with Instruments]
 | `examples/stopwatch` | Compare lap times or run a countdown from a preset or a custom duration. | Space activates a focused control or operates the selected clock when no control uses it. L records a lap, Esc resets a stopped clock, and Return activates the default button. | xref:background.adoc#run-on-a-timer[Run intervals only while needed and model countdown states]
-| `examples/todos` | Save a task list, filter the rows of a store table and clear completed tasks. | Return or Command-N adds the typed task. | xref:lists.adoc#keep-a-list[Keep a list and save it between launches]
+| `examples/todos` | Save and filter a task list and edit notes in a task’s Details popover. | Return or Command-N adds the typed task. | xref:lists.adoc#keep-a-list[Keep a list and save it between launches], xref:windows.adoc#show-details-in-a-popover[Show details in a popover]
 |===
 // END example-apps
 
@@ -46,7 +46,7 @@ The Uses column comes from the platform features referenced in each app’s sour
 | `examples/mandelbrot` | Ui.button, Ui.choices, Ui.command, Ui.dropdown, Ui.empty, Ui.hstack, Ui.overlay, Ui.plain_key, Ui.progress, Ui.segmented, Ui.shortcut, Ui.spacer, Ui.surface, Ui.text, Ui.vstack, Worker.task
 | `examples/starter` | Audio.analysis, Audio.events, Audio.send, Audio.status, Files.build!, Ui.alert, Ui.asset_image, Ui.box, Ui.button, Ui.checkbox, Ui.choices, Ui.command, Ui.disclosure, Ui.drop_zone, Ui.dropdown, Ui.empty, Ui.file_button, Ui.group_box, Ui.hstack, Ui.image, Ui.overlay, Ui.plain_key, Ui.scroll, Ui.segmented, Ui.shortcut, Ui.slider, Ui.spacer, Ui.surface, Ui.text, Ui.text_area, Ui.text_field, Ui.text_s, Ui.tooltip, Ui.validate_alert_buttons, Ui.vstack, Worker.task
 | `examples/stopwatch` | Ui.box, Ui.button, Ui.choices, Ui.empty, Ui.hstack, Ui.plain_key, Ui.progress, Ui.shortcut, Ui.spacer, Ui.tabs, Ui.text, Ui.text_field, Ui.vstack
-| `examples/todos` | Ui.box, Ui.button, Ui.checkbox, Ui.command, Ui.form, Ui.hstack, Ui.image, Ui.scroll, Ui.segmented, Ui.shortcut, Ui.spacer, Ui.submit_button, Ui.text, Ui.text_field, Ui.tooltip, Ui.vstack
+| `examples/todos` | Ui.box, Ui.button, Ui.checkbox, Ui.command, Ui.form, Ui.hstack, Ui.image, Ui.popover, Ui.scroll, Ui.segmented, Ui.shortcut, Ui.spacer, Ui.submit_button, Ui.text, Ui.text_area, Ui.text_field, Ui.tooltip, Ui.vstack
 |===
 // END example-uses
 

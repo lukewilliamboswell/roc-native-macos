@@ -216,6 +216,7 @@ enum ReplayModels {
         RowWindowModelTests.model: .replay(RowWindowModelTests.replay),
         WindowOwnershipModelTests.model: .replay(WindowOwnershipModelTests.replay),
         SplitPanesModelTests.model: .replay(SplitPanesModelTests.replay),
+        PopoverModelTests.model: .replay(PopoverModelTests.replay),
     ]
     #endif
 
