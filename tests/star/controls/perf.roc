@@ -9,6 +9,13 @@ import star.Star
 
 target = Star.suite([
 	Bench.workload({
+		name: "edit payloads",
+		cases: [16, 32, 64, 128, 256, 512, 1024, 2048, 4096],
+		setup: |bytes| "0,1\n${Str.repeat("a", bytes - 4)}",
+		run: UiWords.parse_text_state,
+		max_growth: Linear,
+	}),
+	Bench.workload({
 		name: "suggestion-lines",
 		cases: [16, 32, 64, 128, 256, 512, 1024, 2048, 4096],
 		setup: suggestions,

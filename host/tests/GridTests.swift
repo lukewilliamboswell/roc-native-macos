@@ -97,7 +97,9 @@ enum GridTests {
             }
         },
         Case("GridTests.changingFocusedRowSpanRetainsFieldAndSelection") {
-            try withHost { host in
+            // Accept the user's edit before changing the grid's shape.
+            let accepted = [UInt8(0)] + AlertTests.attr("value", "Margaret draft", at: 3)
+            try withHost(editReply: accepted) { host in
                 let gridNode = add("ui-form-grid", 1, to: 0, in: host)
                 add("ui-form-row", 2, to: 1, in: host)
                 let entry = add("ui-text-field", 3, to: 2, in: host, attrs: ["value": "Margaret", "width": "fill"])
@@ -111,7 +113,9 @@ enum GridTests {
                 let parent = sibling.superview
                 try check(window.setFocus(field), "The spanning field should take focus.")
                 let editor = try require(field.currentEditor() as? NSTextView, "Expected a live field editor.")
+                entry.listeners["input"] = (1, 0, 0)
                 editor.insertText(" draft", replacementRange: NSRange(location: 8, length: 0))
+                try check(entry.attrs["value"] == "Margaret draft", "The grid fixture must accept the draft.")
                 let selection = NSRange(location: 2, length: 3)
                 editor.setSelectedRange(selection)
 
@@ -236,9 +240,14 @@ enum GridTests {
         },
     ]
 
-    private static func withHost(_ body: (Host) throws -> Void) rethrows {
-        let stub = HostSplitTests.mountStub()
-        defer { stub.keys.releaseBytes() }
+    private static func withHost(editReply: [UInt8] = [], _ body: (Host) throws -> Void) rethrows {
+        var stub = HostSplitTests.mountStub()
+        stub.event.cmds = .ownedBytes(editReply)
+        stub.eventCall = { _, _, payload in payload.releaseBytes() }
+        defer {
+            stub.event.cmds.releaseBytes()
+            stub.keys.releaseBytes()
+        }
         roc_test_engine_set_results(stub)
         let host = HostSplitTests.makeHost()
         defer { host.stop() }

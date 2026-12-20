@@ -475,26 +475,6 @@ final class LinkButton: InputButton {
     }
 }
 
-/// A cancel click can deliver the control action and text delegate callbacks.
-@MainActor
-final class SearchField: NSSearchField {
-    private var reportedEmpty = true
-
-    func show(_ value: String) {
-        if stringValue != value {
-            stringValue = value
-            reportedEmpty = value.isEmpty
-        }
-    }
-
-    func edit() -> String? {
-        let value = stringValue
-        if value.isEmpty && reportedEmpty { return nil }
-        reportedEmpty = value.isEmpty
-        return value
-    }
-}
-
 extension Host {
     // MARK: Views
 
@@ -571,7 +551,7 @@ extension Host {
             field.delegate = self
             view = field
         case "ui-search-field":
-            let field = SearchField(frame: .zero)
+            let field = NSSearchField(frame: .zero)
             field.delegate = self
             // Edits arrive through the delegate. Keep the action available
             // for the cancel button without an extra search action per edit.
@@ -687,6 +667,11 @@ extension Host {
         n.view = view
         window(of: n).work.viewCreate += 1
         byView[ObjectIdentifier(view)] = n
+        switch name {
+        case "ui-text-field", "ui-secure-field", "ui-search-field", "ui-combo-box", "ui-text-area":
+            mountTextControl(n)
+        default: break
+        }
     }
 
     func setAttr(_ n: Node, _ name: String, _ value: String?, record: Bool = true) {
@@ -724,7 +709,7 @@ extension Host {
     /// a batch that only sets these needs a display, not a layout pass.
     static func paintOnly(_ name: String) -> Bool {
         switch name {
-        case "fill", "border", "radius", "color", "text": return true
+        case "fill", "border", "radius", "color", "text", "selection": return true
         // A drawing surface's scene and look redraw it alone (Drawing.swift).
         case "scene", "background", "pacing", "trail", "reset", "space", "label": return true
         default: return false
@@ -906,29 +891,18 @@ extension Host {
         case (let bar as NSProgressIndicator, "size"):
             bar.controlSize = Host.controlSize(value ?? "regular")
         // Text area
-        case (let scroll as NSScrollView, "value") where n.name == "ui-text-area":
-            if let text = scroll.documentView as? NSTextView, text.string != (value ?? "") { text.string = value ?? "" }
+        case (_ as NSScrollView, "value") where n.name == "ui-text-area":
+            updateText(n)
         case (let scroll as NSScrollView, "design") where n.name == "ui-text-area":
             let size = NSFont.systemFontSize
             (scroll.documentView as? NSTextView)?.font = (value ?? "proportional") == "proportional"
                 ? .systemFont(ofSize: size) : .monospacedSystemFont(ofSize: size, weight: .regular)
         // Controls
-        case (let field as SearchField, "value") where n.name == "ui-search-field":
-            field.show(value ?? "")
-        case (let combo as NSComboBox, "value"):
-            let text = value ?? ""
-            // AppKit commits the highlighted suggestion after the Return delegate
-            // runs. A form can clear or replace the value in that same turn.
-            let index = combo.indexOfSelectedItem
-            if index >= 0, index < combo.numberOfItems, combo.itemObjectValue(at: index) as? String != text {
-                combo.deselectItem(at: index)
-            }
-            if combo.stringValue != text { combo.stringValue = text }
-        case (let field as NSTextField, "value"):
-            if field.stringValue != (value ?? "") { field.stringValue = value ?? "" }
+        case (_ as NSTextField, "value"), (_ as NSTextField, "selection"):
+            updateText(n)
         case (let field as NSTextField, "placeholder"):
             field.placeholderString = value
-        case (let field as NSTextField, "label") where Host.namedFieldKinds.contains(n.name ?? ""):
+        case (let field as NSTextField, "label") where n.name == "ui-text-field" || Host.namedFieldKinds.contains(n.name ?? ""):
             field.setAccessibilityLabel(value)
             // AppKit may expose the cell as the accessible control.
             field.cell?.setAccessibilityLabel(value)
@@ -1745,10 +1719,10 @@ extension Host {
         if index >= 0 { dispatch("change", at: n, text: String(index)) }
     }
 
-    @objc func searchAction(_ field: SearchField) {
+    @objc func searchAction(_ field: NSSearchField) {
         guard let n = byView[ObjectIdentifier(field)], n.name == "ui-search-field",
               field.isEnabled, field.stringValue.isEmpty else { return }
-        textFieldEdited(field, at: n)
+        textEditing(n)?.changed(host: self, replacement: "")
     }
 
     func comboBoxSelectionDidChange(_ note: Notification) {
@@ -1758,27 +1732,7 @@ extension Host {
         guard index >= 0, index < combo.numberOfItems else { return }
         // AppKit changes the selection before updating the text field.
         let text = combo.itemObjectValue(at: index) as? String ?? combo.stringValue
-        dispatchFieldChange(text, at: n)
-    }
-
-    func dispatchFieldChange(_ text: String, at node: Node) {
-        if text != (node.attrs["value"] ?? "") { dispatch("input", at: node, text: text) }
-    }
-
-    func controlTextDidChange(_ note: Notification) {
-        guard let field = note.object as? NSTextField, let n = byView[ObjectIdentifier(field)] else { return }
-        textFieldEdited(field, at: n)
-    }
-
-    func textFieldEdited(_ field: NSTextField, at n: Node) {
-        switch n.name {
-        case "ui-search-field":
-            if let value = (field as? SearchField)?.edit() { dispatch("input", at: n, text: value) }
-        case "ui-text-field", "ui-secure-field", "ui-combo-box":
-            dispatch("input", at: n, text: field.stringValue)
-        default:
-            break
-        }
+        textEditing(n)?.chose(text, host: self)
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
@@ -1802,14 +1756,5 @@ extension Host {
             cursor = c.parent
         }
         if let form = cursor { dispatch("submit", at: form) }
-    }
-}
-
-extension Host: NSTextViewDelegate {
-    /// A text area's edit: the engine gets the whole text. The text view is
-    /// left alone when the engine echoes the same text back.
-    func textDidChange(_ note: Notification) {
-        guard let text = note.object as? NSTextView, let n = byView[ObjectIdentifier(text)] else { return }
-        dispatch("input", at: n, text: text.string)
     }
 }

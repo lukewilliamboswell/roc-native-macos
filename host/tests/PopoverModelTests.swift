@@ -69,6 +69,37 @@ enum PopoverModelTests {
         Case("PopoverModelTests.drivenLocatorRequiresContentAndDismissRequiresListener") {
             try drivenLocatorRequiresContent()
         },
+        Case("PopoverModelTests.fillInDrivenHolder") {
+            for kind in ["text-field", "text-area"] {
+                try AlertTests.withHost { host in
+                    host.specSteps = SpecSteps("roc-spec 1\n")
+                    var batch = [0] + element("ui-popover", 10, 0)
+                    batch += attr("presentation", "presented", 10) + attr("label", "Details", 10)
+                    batch += element("ui-popover-anchor", 11, 10) + element("ui-button", 12, 11)
+                    batch += element("ui-" + kind, 13, 10) + attr("value", "old", 13)
+                    batch += listen("input", at: 13, handler: 42)
+                    host.apply(batch)
+                    let owner = host.primaryWindow
+                    let before = owner.window.firstResponder
+                    let parts = ["2", "popover", "Details", kind, ""]
+                    let field = host.node(13)
+                    try check(field.view?.window == nil, "A driven popover should not need a window.")
+                    guard case .next = host.perform(.init(k: 1, verb: "fill", fields: parts + ["new"])) else {
+                        throw ItfProblem("The detached \(kind) could not be filled.")
+                    }
+                    let shown = host.textEditing(field)?.editor?.string ?? (field.view as? NSTextField)?.stringValue
+                    try check(AlertTests.events.count == 1 && AlertTests.events[0].handler == 42 &&
+                              AlertTests.events[0].payload == Array("new".utf8),
+                              "A detached fill must offer the replacement to the app once.")
+                    try check(shown == "old" && owner.window.firstResponder === before,
+                              "A refused replacement changed the field or stole keyboard focus.")
+                    guard case .failed = host.perform(.init(k: 2, verb: "type", fields: parts + ["x"])) else {
+                        throw ItfProblem("Typing without a focused editor should fail.")
+                    }
+                    try check(AlertTests.events.count == 1, "A failed key edit reached the app.")
+                }
+            }
+        },
         Case("PopoverModelTests.dismissalBelongsToThePresentedSheet") {
             try AlertTests.withHost { host in
                 host.specSteps = SpecSteps("roc-spec 1\n")

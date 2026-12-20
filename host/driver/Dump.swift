@@ -176,7 +176,13 @@ extension WindowHost {
             let label = Host.quote(n.attrs["label"] ?? "")
             return ("\(name) \(label) :filled \(f.stringValue.isEmpty ? "#f" : "#t")", [])
         case let f as NSTextField:
-            return ("\(name) \(Host.quote(f.stringValue))", [])
+            var selection = ""
+            if n.attrs["selection"] != nil, let editor = f.currentEditor() as? NSTextView,
+               editor === window.firstResponder {
+                let range = ScalarSelection(range: editor.selectedRange(), in: editor.string)
+                selection = " :selection (\(range.start) \(range.end))"
+            }
+            return ("\(name) \(Host.quote(f.stringValue))\(selection)", [])
         case let well as NSColorWell:
             let label = Host.quote(n.attrs["label"] ?? "")
             let value = Host.colorWellText(well.color) ?? ""

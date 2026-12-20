@@ -88,6 +88,10 @@ term	api	focus name	Ui/#Ui.FocusName	Ui.FocusName
 term	api	push button	Ui/#Ui.button	Ui.button
 term	api	default button	Ui/#Ui.submit_button	Ui.submit_button
 term	api	single-line input	Ui/#Ui.text_field	Ui.text_field
+term	api	format as you type	Ui/#Ui.caret_field	Ui.caret_field
+term	api	caret offset	Ui/#Ui.caret_at	Ui.caret_at
+term	api	selection range	Ui/#Ui.TextRange	Ui.TextRange
+term	api	text and selection	Ui/#Ui.TextState	Ui.TextState
 term	api	password input	Ui/#Ui.secure_field	Ui.secure_field
 term	api	search field	Ui/#Ui.search_field	Ui.search_field
 term	api	editable suggestions	Ui/#Ui.combo_box	Ui.combo_box

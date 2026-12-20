@@ -66,6 +66,8 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
     var tooltipTargets: [ObjectIdentifier: NSView] = [:]
     /// Nodes whose view needs its children or text refreshed after a batch.
     var dirty: [Node] = []
+    var textControls: [ObjectIdentifier: TextEditing] = [:]
+    var dirtyText = Set<ObjectIdentifier>()
     /// The spec this run performs (Spec.swift); nil otherwise.
     var specSteps: SpecSteps?
     /// The effects a spec holds for its steps to answer (Simulated.swift).
@@ -493,6 +495,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
             for window in windows { window.syncChanges.addBatch(bytes: batch.count, mount: mount) }
         }
         guard !batch.isEmpty else {
+            reconcileText()
             probes.report { $0.batchApplied(commands: 0, nodesChanged: 0, at: $1) }
             // An earlier attribute can require layout without marking an owner dirty.
             if layout { sync() }
@@ -706,7 +709,10 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
                 commands[op, default: CommandTotals()].bytes += r.at - commandStart
             }
         }
-        if !turnQueue.retired { primaryWindow.configure(root.children) }
+        if !turnQueue.retired {
+            primaryWindow.configure(root.children)
+            reconcileText()
+        }
         turnQueue.endApply()
         probes.report { $0.batchApplied(commands: commandCount, nodesChanged: max(0, dirty.count - dirtyBefore), at: $1) }
         guard !turnQueue.retired else { return commands }
@@ -859,6 +865,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
             d.parent = nil
             if let id = d.id, nodes[id] === d { nodes.removeValue(forKey: id) }
             if let v = d.view {
+                if !textControls.isEmpty { forgetTextControl(d) }
                 (v as? NSColorWell)?.deactivate()
                 if v.window === window.window { window.focusWillChange(in: v) }
                 window.work.viewRemove += 1

@@ -359,23 +359,68 @@ extension Host {
             guard let b = n.view as? NSButton, n.name == "ui-button" || n.name == "ui-checkbox" || n.name == "ui-link" else { return .failed("\(Host.describe(Host.locator(f).0)) is not a button", nil) }
             if !b.isEnabled { return .failed("\(Host.describe(Host.locator(f).0)) is disabled", nil) }
             if n.name == "ui-checkbox" { b.state = b.state == .on ? .off : .on; toggled(b) } else { pressed(b) }
-        case "fill":
-            let (n, miss) = one("text field or area", observationOnly: false)
+        case "fill", "type", "compose", "commit", "select-text", "text-range":
+            let observing = line.verb == "text-range"
+            let (n, miss) = one("text field or area", observationOnly: observing)
             guard let n else { return miss }
-            let (_, rest) = Host.locator(f)
-            let value = rest.first ?? ""
-            if let field = n.view as? NSTextField,
-               n.name == "ui-text-field" || Host.namedFieldKinds.contains(n.name ?? "") {
-                if n.name != "ui-text-field", !field.isEnabled {
-                    return .failed("\(Host.describe(Host.locator(f).0)) is disabled", nil)
+            let (parts, rest) = Host.locator(f)
+            guard let editing = textEditing(n) else {
+                return .failed("\(Host.describe(parts)) is not a text field or text area", nil)
+            }
+            let owner = window(of: n)
+            if !observing {
+                if let field = n.view as? NSTextField, !field.isEnabled {
+                    return .failed("\(Host.describe(parts)) is disabled", nil)
                 }
-                field.stringValue = value
-                textFieldEdited(field, at: n)
-            } else if let text = (n.view as? NSScrollView)?.documentView as? NSTextView, n.name == "ui-text-area" {
-                text.string = value
-                dispatch("input", at: n, text: value)
-            } else {
-                return .failed("\(Host.describe(Host.locator(f).0)) is not a text field or text area", nil)
+                // A driven popover's content has no window to lend it a
+                // field editor. A whole-value fill still runs the same
+                // controlled edit and reconciliation as a focused field.
+                if line.verb == "fill", let view = n.view, view.window == nil,
+                   owner.popovers.contains(where: { popover in
+                       guard let holder = popover.holder else { return false }
+                       return view.isDescendant(of: holder)
+                   }) {
+                    editing.changed(host: self, replacement: rest.first ?? "")
+                    return .next
+                }
+                if owner.focusResponder !== owner.focusView(n), !owner.focus(n) {
+                    return .failed("\(Host.describe(parts)) could not take keyboard focus", nil)
+                }
+            }
+            guard let editor = editing.editor, editor === owner.window.firstResponder else {
+                return .failed("\(Host.describe(parts)) is not being edited", nil)
+            }
+            let value = rest.first ?? ""
+            switch line.verb {
+            case "text-range":
+                let range = ScalarSelection(range: editor.selectedRange(), in: editor.string)
+                emit("@\(line.k) obs")
+                emit("|selection \(range.start) \(range.end)")
+            case "select-text":
+                guard rest.count == 2, let a = UInt64(value), let last = rest.last, let b = UInt64(last) else {
+                    return .failed("select-text needs two unsigned scalar offsets", nil)
+                }
+                editor.setSelectedRange(ScalarSelection(a, b).range(in: editor.string))
+                editing.selected(editor, host: self)
+            case "compose":
+                if value.isEmpty {
+                    if editor.hasMarkedText() {
+                        editor.setMarkedText("", selectedRange: NSRange(location: 0, length: 0), replacementRange: editor.markedRange())
+                        if editor.hasMarkedText() { editor.unmarkText() }
+                        // Removing a mark also removes what the mark
+                        // replaced. Restore the app's text and selection.
+                        editing.reconcile()
+                    }
+                } else {
+                    let target = editor.hasMarkedText() ? editor.markedRange() : editor.selectedRange()
+                    editor.setMarkedText(value, selectedRange: NSRange(location: value.utf16.count, length: 0),
+                                         replacementRange: target)
+                    editing.changed(host: self)
+                }
+            default:
+                let target = line.verb == "fill" ? NSRange(location: 0, length: editor.string.utf16.count)
+                    : (editor.hasMarkedText() ? editor.markedRange() : editor.selectedRange())
+                editor.insertText(value, replacementRange: target)
             }
         case "clear":
             let (n, miss) = one("search field", observationOnly: false)
@@ -385,8 +430,12 @@ extension Host {
             }
             if !field.isEnabled { return .failed("\(Host.describe(Host.locator(f).0)) is disabled", nil) }
             if !field.stringValue.isEmpty {
-                field.stringValue = ""
-                _ = field.sendAction(field.action, to: field.target)
+                if let editor = field.currentEditor() as? NSTextView {
+                    editor.insertText("", replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+                } else {
+                    field.stringValue = ""
+                    _ = field.sendAction(field.action, to: field.target)
+                }
             }
         case "submit":
             let (n, miss) = one("text field", observationOnly: false)
@@ -757,10 +806,10 @@ extension Host {
             if !combo.isEnabled { return .failed("\(Host.describe(parts)) is disabled", nil) }
             if combo.indexOfSelectedItem == index {
                 // AppKit will not notify the delegate if the row was already selected.
-                combo.stringValue = arg
-                dispatchFieldChange(arg, at: target)
+                textEditing(target)?.changed(host: self, replacement: arg)
             } else {
                 combo.selectItem(at: index)
+                textEditing(target)?.reconcile()
             }
         } else {
             return .failed("the chosen control has no dropdown, segmented control or combo box view", nil)
@@ -1024,7 +1073,9 @@ extension Host {
             walkSpecTree(scope) { n in
                 guard n.name == name else { return }
                 let placeholder = n.attrs["placeholder"] ?? ""
-                if text.isEmpty || placeholder == text { nodes.append(n) } else { note(placeholder) }
+                let label = n.attrs["label"] ?? ""
+                if text.isEmpty || placeholder == text || label == text { nodes.append(n) }
+                else { note(label.isEmpty ? placeholder : label) }
             }
         case "list-row":
             for box in lists(in: scope) { box.rowModel.rows.forEach(materialize) }

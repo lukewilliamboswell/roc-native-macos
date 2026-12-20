@@ -9,6 +9,27 @@ import star.Star
 
 target = Star.suite([
 	Fuzz.target_with({
+		name: "text-states",
+		generator: { a: Fuzz.u64, b: Fuzz.u64, text: Fuzz.str }.Fuzz,
+		test: |sample| {
+			selection = UiWords.TextRange.{ start: sample.a, end: sample.b }
+			state = UiWords.TextState.{ text: sample.text, selection }
+			header = UiWords.text_range_word(selection)
+			if UiWords.parse_text_state("${header}\n${sample.text}") != Ok(state) {
+				crash "A field edit lost text or changed its range."
+			}
+			if UiWords.parse_text_state(header).is_ok() or UiWords.parse_text_state("1\n${sample.text}").is_ok() or UiWords.parse_text_state("x,3\n${sample.text}").is_ok() {
+				crash "A malformed field edit was accepted."
+			}
+			Fuzz.keep
+		},
+		show: Str.inspect,
+		examples: [
+			Fuzz.example({ name: "unicode", revision: "1", make: || { a: 5, b: 1, text: "👩‍🚀,に\ne\u(0301)" } }),
+			Fuzz.example({ name: "empty", revision: "1", make: || { a: 0, b: 0, text: "" } }),
+		],
+	}),
+	Fuzz.target_with({
 		name: "line-lists",
 		generator: Fuzz.list(
 			Fuzz.map2(

@@ -1027,6 +1027,18 @@
           "evidence": "`Swift.String.hash(into: inout Swift.Hasher) -> ()`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$sSS5IndexV11utf16Offset2inABSi_xtcSyRzlufC",
+          "evidence": "`Swift.String.Index.init(utf16Offset:in:)`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$sSS5IndexV11utf16Offset2inSix_tSyRzlF",
+          "evidence": "`Swift.String.Index.utf16Offset(in:)`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$sSS5IndexV12samePosition2inABSgSS17UnicodeScalarViewV_tF",
+          "evidence": "`Swift.String.Index.samePosition(in: Swift.String.UnicodeScalarView)`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
           "name": "_$sSS5IndexVMn",
           "evidence": "`nominal type descriptor for Swift.String.Index`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
@@ -1093,6 +1105,10 @@
         {
           "name": "_$sSS8UTF8ViewVN",
           "evidence": "`type metadata for Swift.String.UTF8View`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$sSS9UTF16ViewV5countSivg",
+          "evidence": "`Swift.String.UTF16View.count.getter`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$sSS9UTF16ViewV5index_8offsetBySS5IndexVAF_SitF",
@@ -1721,6 +1737,10 @@
         {
           "name": "_$ss3maxyxx_xtSLRzlF",
           "evidence": "`Swift.max<T: Comparable>(_:_:)` chooses the later timer deadline (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/Algorithm.swift:54)."
+        },
+        {
+          "name": "_$ss3neeoiySbyXlSg_ABtF",
+          "evidence": "`Swift.!== (Swift.AnyObject?, Swift.AnyObject?) -> Swift.Bool`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$ss4Int8VMn",
@@ -3275,6 +3295,10 @@
           "evidence": "NSScrollView.willStartLiveScrollNotification, the AppKit notification for user scrolling (https://developer.apple.com/documentation/appkit/nsscrollview/willstartlivescrollnotification)"
         },
         {
+          "name": "_NSTextViewDidChangeSelectionNotification",
+          "evidence": "AppKit NSTextView.didChangeSelectionNotification, observed for a field editor's selection changes (https://developer.apple.com/documentation/appkit/nstextview/didchangeselectionnotification)"
+        },
+        {
           "name": "_NSViewNoIntrinsicMetric",
           "evidence": "NSViewNoIntrinsicMetric (https://developer.apple.com/documentation/appkit/nsview/nointrinsicmetric)"
         },
@@ -3592,7 +3616,7 @@
         },
         {
           "name": "_OBJC_CLASS_$_NSNotificationCenter",
-          "evidence": "the Foundation class NSNotificationCenter used to receive user-initiated scroll notifications (https://developer.apple.com/documentation/foundation/notificationcenter)"
+          "evidence": "the Foundation class NSNotificationCenter used to receive user-initiated scroll and text selection notifications (https://developer.apple.com/documentation/foundation/notificationcenter)"
         },
         {
           "name": "_OBJC_CLASS_$_NSNumber",

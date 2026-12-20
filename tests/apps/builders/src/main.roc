@@ -11,14 +11,15 @@ grants = Grants.none
 ## Command-K from any tab.
 main : Engine.Program(_)
 main = Engine.program_store(
-	{ media: queries, storage_keys: ["gallery-page"] },
+	{ media: queries, storage_keys: ["gallery-page"], env_vars: ["MACOS_GALLERY_PAGE"] },
 	|_boot| store,
-	|boot| match Engine.boot_storage(boot, "gallery-page") {
-		Ok("flow") => flow_gallery()
-		Ok("color-wells") => color_wells()
-		Ok("list-selection") => list_selection(Bool.False)
-		Ok("list-selection-conflict") => list_selection(Bool.True)
-		Ok("list-columns") => list_columns()
+	|boot| match Engine.boot_storage(boot, "gallery-page") ?? (Engine.boot_env(boot, "MACOS_GALLERY_PAGE") ?? "") {
+		"editing" => editing_gallery()
+		"flow" => flow_gallery()
+		"color-wells" => color_wells()
+		"list-selection" => list_selection(Bool.False)
+		"list-selection-conflict" => list_selection(Bool.True)
+		"list-columns" => list_columns()
 		_ => view(boot)
 	},
 )
@@ -963,3 +964,93 @@ list_columns = || {
 		),
 	)
 }
+
+editing_gallery : () -> Elem(Engine.StoreRoot(_))
+editing_gallery = || {
+	Ui.vstack(
+		{ align: Fill, width: Fixed(340) },
+		[
+			phone_field(),
+			Ui.text_field(
+				cells.query.signal(),
+				{ placeholder: "Digits", on_input: Engine.handle(|typed| [cells.query.set(only_digits(typed))]) },
+			),
+			Ui.text_field(
+				cells.city.signal(),
+				{ placeholder: "Uppercase", on_input: Engine.handle(|typed| [cells.city.set(uppercase(typed))]) },
+			),
+			composing_field(),
+		],
+	)
+}
+
+# tag::caret-phone[]
+phone_field : () -> Elem(Engine.StoreRoot(_))
+phone_field = ||
+	Engine.state(
+		Ui.TextState.{ text: "", selection: Ui.caret_at(0) },
+		|phone| Ui.caret_field(
+			phone.signal(),
+			{
+				label: "Phone",
+				on_edit: phone.set_value(|_, typed| regroup(typed)),
+				on_select: phone.set_value(|shown, range| { ..shown, selection: range }),
+			},
+		),
+	)
+
+## Keep ASCII digits and insert a space before each new group of four.
+## Count the digits that came before the caret in the unformatted input.
+regroup : Ui.TextState -> Ui.TextState
+regroup = |typed| {
+	var $seen = 0.U64
+	var $digits = 0.U64
+	var $output = []
+	var $offset = 0.U64
+	for byte in typed.text.to_utf8() {
+		if byte < 128 or byte >= 192 {
+			$seen = $seen + 1
+		}
+		if byte >= '0' and byte <= '9' {
+			if $digits > 0 and $digits % 4 == 0 {
+				$output = $output.append(' ')
+			}
+			$output = $output.append(byte)
+			$digits = $digits + 1
+			if $seen <= typed.selection.end {
+				$offset = $output.len()
+			}
+		}
+	}
+	Ui.TextState.{ text: Str.from_utf8($output) ?? "", selection: Ui.caret_at($offset) }
+}
+
+# end::caret-phone[]
+
+only_digits : Str -> Str
+only_digits = |input| Str.from_utf8(input.to_utf8().keep_if(|b| b >= '0' and b <= '9')) ?? ""
+
+uppercase : Str -> Str
+uppercase = |input| Str.from_utf8(input.to_utf8().map(|b| if (b >= 'a' and b <= 'z') b - 32 else b)) ?? input
+
+composing_field : () -> Elem(Engine.StoreRoot(_))
+composing_field = ||
+	Engine.state(
+		"abc",
+		|draft| Ui.vstack(
+			{ align: Fill },
+			[
+				Ui.text_field(draft.signal(), { placeholder: "Compose", on_input: draft.set_value(|_, input| input) }),
+				Ui.text(draft.signal().map(|input| "Committed <${input}>"), {}),
+				Ui.button("Clear from app", { on_press: draft.update(|_| "") }),
+			],
+		),
+	)
+
+## Ignore a non-digit even when its UTF-8 bytes straddle the scalar offset.
+expect regroup(Ui.TextState.{ text: "12🍵934 5", selection: Ui.caret_at(4) })
+	== Ui.TextState.{ text: "1293 45", selection: Ui.caret_at(3) }
+
+## Reformatting after a paste keeps the caret beside the last digit typed.
+expect regroup(Ui.TextState.{ text: "12345", selection: Ui.caret_at(5) })
+	== Ui.TextState.{ text: "1234 5", selection: Ui.caret_at(6) }

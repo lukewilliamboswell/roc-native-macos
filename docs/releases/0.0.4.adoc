@@ -247,3 +247,9 @@ New: `Ui.disclosure`, `Ui.group_box`.
 
 Stopwatch has a countdown timer, accessible lap labels, keyboard shortcuts, a
 `logic/` package, and a README.
+
+`Ui.caret_field` lets an app format text and place the caret as the user
+types. Every text control shows the app's value after an edit, waits for
+an input method to commit its text and preserves an active composition
+during app updates. Returning no change from a handler now rejects the
+edit. Rewriting text clears the editor's Undo history.

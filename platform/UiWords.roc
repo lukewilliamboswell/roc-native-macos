@@ -1,6 +1,39 @@
 ## Translate native control attributes and events at the edge of the page.
 UiWords :: [].{
 
+	## Offsets count Unicode scalars from the start of the text.
+	TextRange := { start : U64, end : U64 }.{
+		is_eq : _
+	}
+
+	## Text and its selected range travel together on each committed edit.
+	TextState := { text : Str, selection : TextRange }.{
+		is_eq : _
+	}
+
+	## Keep both endpoints. The editor orders and bounds them against its text.
+	text_range_word : TextRange -> Str
+	text_range_word = |range| "${range.start.to_str()},${range.end.to_str()}"
+
+	## A selection holds exactly two unsigned decimal offsets.
+	parse_text_range : Str -> Try(TextRange, [InvalidTextRange(Str)])
+	parse_text_range = |word| match word.split_on(",") {
+		[a, b] if decimal_word(a) and decimal_word(b) => {
+			start = U64.from_str(a) ? |_| InvalidTextRange(word)
+			end = U64.from_str(b) ? |_| InvalidTextRange(word)
+			Ok(TextRange.{ start, end })
+		}
+		_ => Err(InvalidTextRange(word))
+	}
+
+	## Only the first newline is structural. The text may itself contain newlines.
+	parse_text_state : Str -> Try(TextState, [InvalidTextState(Str)])
+	parse_text_state = |payload| {
+		{ before, after } = payload.split_first("\n") ? |_| InvalidTextState(payload)
+		selection = parse_text_range(before) ? |_| InvalidTextState(payload)
+		Ok(TextState.{ text: after, selection })
+	}
+
 	## Progress when the total amount of work may be unknown.
 	Progress : [Idle, Indeterminate, Determinate({ completed : U64, total : U64 })]
 
@@ -515,3 +548,19 @@ expect UiWords.decode_window_startup_size("fit") == Ok(FitContent)
 expect UiWords.decode_window_resizing(UiWords.encode_window_resizing(Resizable)) == Ok(Resizable)
 	and UiWords.decode_window_resizing(UiWords.encode_window_resizing(FixedSize)) == Ok(FixedSize)
 	and UiWords.decode_window_resizing("fixed-size") == Err(MalformedWindowResizing("fixed-size"))
+
+## A caret has equal endpoints. A reversed range survives a round trip.
+expect {
+	caret = UiWords.TextRange.{ start: 0, end: 0 }
+	reversed = UiWords.TextRange.{ start: 18446744073709551615, end: 3 }
+	UiWords.parse_text_state("0,0\n") == Ok(UiWords.TextState.{ text: "", selection: caret })
+		and UiWords.parse_text_range(UiWords.text_range_word(reversed)) == Ok(reversed)
+}
+
+## Preserve punctuation, further lines and non-ASCII scalars.
+expect UiWords.parse_text_state("2,3\n🙂,e\u(0301)\nline 2") == Ok(UiWords.TextState.{ text: "🙂,e\u(0301)\nline 2", selection: UiWords.TextRange.{ start: 2, end: 3 } })
+
+## Refuse a missing separator, signs, extra endpoints and numeric overflow.
+expect ["", "01", "1,", ",2", "1, 0", "1,2,3", "0,-1", "+1,2", "18446744073709551616,2"].all(
+	|bad| UiWords.parse_text_range(bad) == Err(InvalidTextRange(bad)) and UiWords.parse_text_state("${bad}\ntext") == Err(InvalidTextState("${bad}\ntext")),
+) and UiWords.parse_text_state("1,2") == Err(InvalidTextState("1,2"))

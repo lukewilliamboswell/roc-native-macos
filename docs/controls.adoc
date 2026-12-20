@@ -122,3 +122,25 @@ include::../examples/contacts/src/main.roc[tag=contact-form]
 
 The single cell in the Note row spans both columns. Wrap the grid in
 `Ui.form` when Return or a submit button should save the contact.
+
+[#format-text-as-the-user-types]
+== Format text as the user types
+
+// spec: tests/apps/builders/tests/specs/caret-phone.scm
+
+A phone field can insert spaces while keeping the caret beside the last
+digit the user typed. Give `Ui.caret_field` one state for its text and
+selection. Save a selection move as it arrives. On an edit, count digits
+before the caret, then place the new caret after those digits and any
+spaces you inserted between them.
+
+[source,roc]
+----
+include::../tests/apps/builders/src/main.roc[tag=caret-phone]
+----
+
+Typing `12345` produces `1234 5` with the caret at scalar offset 6.
+Move the caret after the 2 and type 9. The field now shows `1293 45`
+with the caret after the 9. The formatter counts the first byte of each
+Unicode scalar in the UTF-8 text. A pasted tea emoji (`U+1F375`) advances
+the original offset by one even though it occupies four bytes.

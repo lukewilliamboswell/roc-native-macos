@@ -3,7 +3,8 @@ import AppKit
 @MainActor
 enum NativeFieldsTests {
     private static var events: [QueuedEvent] = []
-    private static var submitResponse: EngineStubResults?
+    private static var replies: [RocList] = []
+    private static var clearsOnSubmit = false
     private static let form: UInt32 = 1
     private static let secure: UInt32 = 2
     private static let search: UInt32 = 3
@@ -54,7 +55,7 @@ enum NativeFieldsTests {
                 try submit(editor, after: search)
                 try clickCancel(field, in: window)
                 try check(field.stringValue.isEmpty && events == [event(search, "north"), event(form, ""), event(search, "")],
-                          "The native cancel button must send exactly one empty edit even without an engine echo.")
+                          "The native cancel button must send exactly one empty edit.")
 
                 host.setAttr(node, "value", "east")
                 try step(host, "clear", ["1", "search-field", "Find cities"])
@@ -494,31 +495,32 @@ enum NativeFieldsTests {
         attr(combo, "suggestions", "North Sydney\nParis")
 
         var stub = HostSplitTests.mountStub(batch: batch)
-        stub.eventCall = { node, handler, payload in
+        // These tests exercise accepted edits. An empty reply would refuse
+        // the edit and put the old value back into the active editor.
+        clearsOnSubmit = clearComboOnSubmit
+        stub.eventCommands = { node, handler, payload, out in
             MainActor.assumeIsolated {
                 let event = QueuedEvent(node: node, handler: handler, payload: payload.bytes)
                 NativeFieldsTests.events.append(event)
-                // The stub snapshots its result before this callback. Prepare the next
-                // turn to clear the field when the selected suggestion is submitted.
-                if let response = NativeFieldsTests.submitResponse, event == NativeFieldsTests.event(NativeFieldsTests.combo, "Rome") {
-                    roc_test_engine_set_results(response)
+                let command: [UInt8]
+                if node == NativeFieldsTests.form {
+                    guard NativeFieldsTests.clearsOnSubmit else { return }
+                    command = AlertTests.attr("value", "", at: NativeFieldsTests.combo)
+                } else {
+                    command = AlertTests.attr("value", String(decoding: payload.bytes, as: UTF8.self), at: node)
                 }
+                let reply = RocList.ownedBytes([0] + command)
+                NativeFieldsTests.replies.append(reply)
+                out.pointee = reply
             }
-            payload.releaseBytes()
         }
-        batch = [0]
-        attr(combo, "value", "")
-        let reset = RocList.ownedBytes(batch)
-        if clearComboOnSubmit {
-            var response = stub
-            response.event.cmds = reset
-            submitResponse = response
-        }
+        stub.eventCall = { _, _, payload in payload.releaseBytes() }
         let host = HostSplitTests.makeHost()
         defer {
             host.stop()
-            submitResponse = nil
-            reset.releaseBytes()
+            clearsOnSubmit = false
+            for reply in replies { reply.releaseBytes() }
+            replies.removeAll()
             events.removeAll()
             stub.keys.releaseBytes()
             stub.`init`.cmds.releaseBytes()

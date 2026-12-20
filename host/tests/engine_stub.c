@@ -53,6 +53,7 @@ void roc_engine_drop(RocBox state, RocList commands, RocList work) {
 EventForHost roc_engine_event(RocBox state, RocList commands, RocList work,
                               uint32_t node, uint32_t handler, RocList payload) {
     EngineStubResults current = record(ROC_TEST_EVENT);
+    if (current.eventCommands) current.eventCommands(node, handler, payload, &current.event.cmds);
     if (current.eventCall) current.eventCall(node, handler, payload);
     return current.event;
 }

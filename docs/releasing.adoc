@@ -201,6 +201,27 @@ creates, builds, tests and packages an app. See xref:contributing.adoc#reporting
 
 Run these checks before you release.
 
+[#text-input-by-hand]
+=== Text input
+
+After `blueprint run build`, open the builders fixture's editing page
+from the repository root.
+
+[source,shell]
+----
+MACOS_GALLERY_PAGE=editing tests/apps/builders/builders
+----
+
+Compose Japanese and Korean text in the last field. Cancel a
+composition after an app update, then commit another.
+The app should see only the committed text. Try a dead key, a
+press-and-hold accent, the emoji picker and dictation. Confirm that
+typing between digits in the phone field keeps the caret by the inserted
+digit. Tab to Phone with VoiceOver on. Check its name and formatted
+value, move with the arrow keys and extend a selection with Shift.
+Undo should work for an accepted edit. After the app rewrites a
+value, Undo should leave the rewritten value intact.
+
 [#accessibility-by-hand]
 === Keyboard focus
 

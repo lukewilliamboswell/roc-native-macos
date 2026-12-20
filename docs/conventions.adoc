@@ -145,6 +145,10 @@ when you expose a module or rename an entry.
 | At rest, native presentation has live content and an attached anchor. A dismissal request goes to the app once while awaiting an answer. Removal and owner retirement close silently. Each content view has a single holder.
 | Replay only, with a seeded walk and native AppKit checks
 
+| `models/text_field.qnt` for `TextEditing` in `host/elements/TextEditing.swift`
+| Engine writes leave marked text intact. A settled field shows the engine's text and selection. Composition sends no events until commit. An edit sends at most one event. A deferred write stays pending through commit or cancellation until reconciliation, or until the field is removed.
+| Replay only, with a seeded walk and native AppKit checks
+
 | `observe_writer` for `ObserveBuffer` and `ObserveWriter` in `host/observe/ObserveWriter.swift`
 | Committed, buffered and dropped counts agree. A swap, stop, crash or writer failure releases waiters. A producer never waits after stopping. The quit deadline suppresses the summary and returns even while SQLite is busy. Before publication it leaves an incomplete capture. Once publication starts, the capture's final state depends on the transaction outcome.
 | Replay only

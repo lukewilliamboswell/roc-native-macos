@@ -87,6 +87,7 @@ Follow a builder's name to its exact Roc type in the API reference.
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.link[`link`] | `Signal(ctx, Str), LinkProps(ctx) -> Elem(ctx)` | borderless `NSButton` in the system link colour
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.submit_button[`submit_button`] | `Signal(ctx, Str), SubmitProps(ctx) -> Elem(ctx)` | the window's default button; submits its `form`
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.text_field[`text_field`] | `Signal(ctx, Str), TextFieldProps(ctx) -> Elem(ctx)` | editable `NSTextField` showing the value
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.caret_field[`caret_field`] | `Signal(ctx, TextState), CaretFieldProps(ctx) -> Elem(ctx)` | editable `NSTextField` whose text and selection the app controls
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.secure_field[`secure_field`] | `Signal(ctx, Str), SecureFieldProps(ctx) -> Elem(ctx)` | `NSSecureTextField` that shows bullets
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.search_field[`search_field`] | `Signal(ctx, Str), SearchFieldProps(ctx) -> Elem(ctx)` | `NSSearchField` with a search icon and a clear button
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.combo_box[`combo_box`] | `Signal(ctx, Str), ComboBoxProps(ctx) -> Elem(ctx)` | `NSComboBox` that offers suggestions and accepts free text
@@ -244,6 +245,7 @@ the table gives a different default. Sizes are in points.
 | `LinkProps(ctx)` | `on_press : HandlerOf(ctx, Engine.Click)` (required), `enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), size : ControlSize ?? Regular, width : Length ?? Auto, squeeze : Squeeze ?? Standard, focus_name : FocusName(ctx) ?? Unnamed`
 | `SubmitProps(ctx)` | as `ButtonProps` without `on_press` and `role` (it is always the default button)
 | `TextFieldProps(ctx)` | `on_input : Handler(ctx)` (required), `placeholder : Str ?? "", enabled, bezel : [Square, Rounded] ?? Square, size : ControlSize ?? Regular, width : Length ?? AtLeast(220), height, squeeze, focus_name : FocusName(ctx) ?? Unnamed`
+| `CaretFieldProps(ctx)` | `label : Signal(ctx, Str)`, `on_edit : HandlerOf(ctx, TextState)` and `on_select : HandlerOf(ctx, TextRange)` are required. The optional props are the same as on `TextFieldProps`.
 | `SecureFieldProps(ctx), SearchFieldProps(ctx)` | `label : Signal(ctx, Str)` and `on_input : Handler(ctx)` (required), `placeholder : Str ?? "", enabled, size : ControlSize ?? Regular, width : Length ?? AtLeast(220), squeeze : Squeeze ?? Standard, focus_name : FocusName(ctx) ?? Unnamed`
 | `ComboBoxProps(ctx)` | The same props and a required `suggestions : Signal(ctx, List(Str))`
 | `TextAreaProps(ctx)` | `on_input : Handler(ctx)` (required), `design : Design ?? Proportional, width : Length ?? FillAtLeast(220), height : Length ?? AtLeast(96), focus_name : FocusName(ctx) ?? Unnamed`
@@ -675,7 +677,9 @@ the props' defaults, so it fails to type-check where the props are expected.
 
 | `split` (`on_collapse`) | `collapse` | the requested `SplitCollapse` after a user hides or restores a pane
 | `button` (`on_press`) | `click` | an `Engine.Click`
-| `text_field, text_area` (`on_input`) | `input` | the whole text, on every edit
+| `text_field, text_area` (`on_input`) | `input` | the whole text on each committed edit
+| `caret_field` (`on_edit`) | `edit` | the whole text and selection after typing, deleting, pasting, dropping, undoing or committing composed text
+| `caret_field` (`on_select`) | `select` | a selection change without a text edit
 | `secure_field, search_field, combo_box` (`on_input`) | `input` | the full text after an edit, including `""` when cleared or the chosen suggestion
 | `slider` (`on_input`) | `input` | the new `I64` value while it is dragged
 | `color_well` (`on_change`) | `change` | the chosen alpha-free sRGB value as a `U32`
@@ -714,10 +718,29 @@ layout change under a still pointer are not hover moves; the next move
 catches up. You can wrap an entire `Ui.row` in `Ui.tooltip` or `Ui.hover`.
 The row still receives selection events.
 
-A control's state comes from its signals: a text field shows its subject, a
-checkbox its `checked` signal. Write the new value in the handler, as
-`Ui.text_field(cells.url.signal(), { on_input: Engine.handle(|typed| [cells.url.set(typed)]) })`
-does.
+A control shows the state in its signals. For example, bind a checkbox
+to its `checked` signal. For a text field, store each accepted edit in
+the signal that supplies the value. After the handler returns, every
+text control shows the app's value, even if the handler did nothing.
+Ignoring an edit restores the old text. An input method keeps its marked
+text until the user commits or cancels it. The app sees only committed
+text. Replacing the editor's text clears its Undo history.
+
+A `Ui.caret_field` shows `Ui.TextState`, a record with `text : Str` and
+`selection : Ui.TextRange`. The range contains `start` and `end`,
+both `U64` counts of Unicode scalars from the start of the text. The end
+is exclusive. `Ui.caret_at(0)` puts the insertion point at the start.
+The host orders the ends, clamps them to the text and keeps a composed
+character intact. A caret inside a character moves to its end.
+
+To let the user move the caret freely, save the range from `on_select`.
+Ignoring the event pins the selection to the app's range. Tab focuses
+the field. Use the arrow keys to move the caret and Shift with an arrow
+key to extend the selection. VoiceOver uses the field's `label` and
+reads the displayed text, including any formatting the app adds.
+Ordinary fields
+keep their distance from the end during a rewrite. See
+xref:controls.adoc#format-text-as-the-user-types[Format text as the user types].
 
 [#the-window]
 == The window

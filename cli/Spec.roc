@@ -234,6 +234,8 @@ Spec := [].{
 		Click(Loc),
 		Dismiss(Loc),
 		Fill(Loc, Str),
+		InsertText(Loc, [Type, Compose, Commit], Str),
+		SelectText(Loc, U64, U64),
 		Clear(Loc),
 		Submit(Loc),
 		Toggle(Loc),
@@ -267,6 +269,7 @@ Spec := [].{
 		ExpectVisible(Loc),
 		ExpectAbsent(Loc),
 		ExpectText(Loc, Str),
+		ExpectTextRange(Loc, U64, U64),
 		ExpectChecked(Loc, Bool),
 		ExpectSelected(Loc, Bool),
 		ExpectSplit(Loc, [Primary(I64), Collapsed(Str)]),
@@ -913,7 +916,7 @@ Spec := [].{
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "dismiss", "fill", "clear", "submit", "toggle", "select", "activate", "deselect", "move-column", "hover", "choose", "focus", "press", "files", "drop", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-checked", "expect-selected", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "dismiss", "fill", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "activate", "deselect", "move-column", "hover", "choose", "focus", "press", "files", "drop", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-text-range", "expect-checked", "expect-selected", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -1417,6 +1420,12 @@ step_form = |form, number, source_bytes| {
 		("dismiss", _) => return usage("(dismiss SHEET) or (dismiss POPOVER)")
 		("fill", [l, Text(s, _)]) => Fill(loc(l)?, s)
 		("fill", _) => return usage("(fill LOCATOR \"text\")")
+		("type", [l, Text(s, _)]) => InsertText(loc(l)?, Type, s)
+		("compose", [l, Text(s, _)]) => InsertText(loc(l)?, Compose, s)
+		("commit", [l, Text(s, _)]) => InsertText(loc(l)?, Commit, s)
+		("type", _) | ("compose", _) | ("commit", _) => return usage("(${head} LOCATOR \"text\")")
+		("select-text", [l, a, b]) => SelectText(loc(l)?, scalar_offset(a)?, scalar_offset(b)?)
+		("select-text", _) => return usage("(select-text LOCATOR START END)")
 		("clear", [l]) => {
 			target = loc(l)?
 			if target.last().map_ok(|part| part.kind) != Ok("search-field") {
@@ -1491,6 +1500,8 @@ step_form = |form, number, source_bytes| {
 		("expect-visible", _) => return usage("(expect-visible LOCATOR)")
 		("expect-absent", [l]) => ExpectAbsent(loc(l)?)
 		("expect-absent", _) => return usage("(expect-absent LOCATOR)")
+		("expect-text-range", [l, a, b]) => ExpectTextRange(loc(l)?, scalar_offset(a)?, scalar_offset(b)?)
+		("expect-text-range", _) => return usage("(expect-text-range LOCATOR START END)")
 		("expect-text", [l, Text(s, _)]) => {
 			target = loc(l)?
 			if target.last().map_ok(|part| part.kind) == Ok("secure-field") {
@@ -1639,10 +1650,22 @@ step_form = |form, number, source_bytes| {
 	## Keep the literal only in the operation that drives the edit. Work
 	## failures and observed specs both quote this display text.
 	text = match op {
+		InsertText(target, _, _) if target.last().map_ok(|part| part.kind) == Ok("secure-field") => "(${head} (secure-field) \"[redacted]\")"
 		Fill(target, _) if target.last().map_ok(|part| part.kind) == Ok("secure-field") => "(fill (secure-field) \"[redacted]\")"
 		_ => Str.from_utf8_lossy(source_bytes.sublist({ start, len: end - start }))
 	}
 	Ok({ number, pos, op, text })
+}
+
+## Scalar offsets on the spec wire are unsigned decimal integers, including zero.
+scalar_offset : Spec.Sx -> Try(U64, Spec.Problem)
+scalar_offset = |part| {
+	problem = { pos: pos_of(part), message: "A text offset must be a nonnegative decimal integer that fits in a U64." }
+	match part {
+		Int(n, _) if n >= 0 => Ok(n.to_u64_wrap())
+		Sym(s, _) if decimal(s) => U64.from_str(s).map_err(|_| problem)
+		_ => Err(problem)
+	}
 }
 
 parse_focus_step : List(Spec.Sx), Spec.Pos -> Try(Spec.Op, Spec.Problem)
@@ -2239,6 +2262,15 @@ lowered = |op|
 		Click(l) => ["click"].concat(loc_fields(l))
 		Dismiss(l) => ["dismiss"].concat(loc_fields(l))
 		Fill(l, s) => ["fill"].concat(loc_fields(l)).append(s)
+		InsertText(l, mode, s) => {
+			verb = match mode {
+				Type => "type"
+				Compose => "compose"
+				Commit => "commit"
+			}
+			[verb].concat(loc_fields(l)).append(s)
+		}
+		SelectText(l, a, b) => ["select-text"].concat(loc_fields(l)).concat([a.to_str(), b.to_str()])
 		Clear(l) => ["clear"].concat(loc_fields(l))
 		Submit(l) => ["submit"].concat(loc_fields(l))
 		Toggle(l) => ["toggle"].concat(loc_fields(l))
@@ -2276,6 +2308,7 @@ lowered = |op|
 		ExpectVisible(l) => ["find"].concat(loc_fields(l))
 		ExpectAbsent(l) => ["find"].concat(loc_fields(l))
 		ExpectText(l, _) => ["find"].concat(loc_fields(l))
+		ExpectTextRange(l, _, _) => ["text-range"].concat(loc_fields(l))
 		ExpectChecked(l, _) | ExpectSelected(l, _) | ExpectSplit(l, _) => ["find"].concat(loc_fields(l))
 		ExpectDisabled(l, _) => ["find"].concat(loc_fields(l))
 		ExpectFocused(l) => ["focused"].concat(loc_fields(l))
@@ -2416,7 +2449,7 @@ found = |lines|
 observes : Spec.Op -> Bool
 observes = |op|
 	match op {
-		Screenshot(_) | ExpectDump(_) | ExpectMenuBar(_) | ExpectTree(_, _) | ExpectAccessible(_, _) | ExpectAccessibility(_) | ExpectVisible(_) | ExpectAbsent(_) | ExpectText(_, _) | ExpectChecked(_, _) | ExpectSelected(_, _) | ExpectSplit(_, _) | ExpectDisabled(_, _) | ExpectFocused(_) | ExpectTabOrder(_) | ExpectWorkers(_) => Bool.True
+		Screenshot(_) | ExpectDump(_) | ExpectMenuBar(_) | ExpectTree(_, _) | ExpectAccessible(_, _) | ExpectAccessibility(_) | ExpectVisible(_) | ExpectAbsent(_) | ExpectText(_, _) | ExpectTextRange(_, _, _) | ExpectChecked(_, _) | ExpectSelected(_, _) | ExpectSplit(_, _) | ExpectDisabled(_, _) | ExpectFocused(_) | ExpectTabOrder(_) | ExpectWorkers(_) => Bool.True
 		ExpectMediaSubscriptions(_, _) | ExpectPendingEffects(_) | ExpectInterval(_, _) | ExpectRequest(_, _) | ExpectEffectState(_, _) => Bool.True
 		ExpectWork(_) | ExpectMetricDelta(_, _) | ExpectMetricDeltaAtMost(_, _, _) | ExpectAllocationsAtMost(_, _) | ExpectAllocatedBytesAtMost(_, _) | ExpectNoNewLiveAllocations => Bool.True
 		Press({ heard: Heard(_), .. }) => Bool.True
@@ -2499,6 +2532,10 @@ expectation = |op, seen, mark| {
 		ExpectAbsent(l) => {
 			f = found(lines)
 			if (f.count == 0) Ok({}) else Err("expected no ${Spec.show_loc(l)}, saw ${count_text(f.count)}")
+		}
+		ExpectTextRange(l, a, b) => {
+			want = "selection ${a.to_str()} ${b.to_str()}"
+			if (lines == [want]) Ok({}) else Err("expected ${want} for ${Spec.show_loc(l)}, saw ${Str.join_with(lines, ", ")}")
 		}
 		ExpectText(l, want) => {
 			f = one(l, found(lines))?
@@ -4138,3 +4175,24 @@ expect {
 	Spec.parse(source).map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n1\tmove-column\temail\t0\n")
 		and Spec.parse(source.replace_each("0)", "-1)")).is_err()
 }
+
+## Edits retain their content. Selection assertions ask for the observed range.
+expect {
+	source = "(test \"caret\" (steps (type (text-area) \"🙂\") (select-text (text-field \"Phone\") 3 0) (compose (search-field) \"に\") (commit (search-field) \"日\") (expect-text-range (text-area) 1 1)))"
+	Spec.parse(source).map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n1\ttype\t1\ttext-area\t\t🙂\n2\tselect-text\t1\ttext-field\tPhone\t3\t0\n3\tcompose\t1\tsearch-field\t\tに\n4\tcommit\t1\tsearch-field\t\t日\n5\ttext-range\t1\ttext-area\t\n")
+}
+
+## Reject negative, malformed and overflowing ranges before sending a step.
+expect ["select-text", "expect-text-range"].all(|key|
+	["1", "1 -1", "x 1", "1 2 3", "0 18446744073709551616"].all(|args| Spec.parse("(test \"invalid\" (steps (${key} (text-field) ${args})))").is_err()))
+
+## Displayed spec source never includes new secure-field text.
+expect ["type", "compose", "commit"].all(
+	|verb| {
+		source = "(test \"edits\" (steps (${verb} (secure-field) \"fixture-only\")))"
+		match Spec.parse(source) {
+			Ok(parsed) => parsed.steps.first().map_ok(|step| step.text) == Ok("(${verb} (secure-field) \"[redacted]\")")
+			Err(_) => Bool.False
+		}
+	},
+)

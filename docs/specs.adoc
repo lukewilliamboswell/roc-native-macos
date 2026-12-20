@@ -29,11 +29,14 @@ A named-column list also shows `:columns (name city email)` and
 `:headings ("Name" "City" "Email")` in displayed order. Its rows show their
 cell children in the same order. A headerless list omits both attributes.
 
+A focused `Ui.caret_field` includes its selection, for example
+`(text-field "1234 5" :selection (6 6))`. Other fields omit that attribute.
+
 A search field or combo box shows its current text. A secure field shows
 its label and whether it contains text. Use
 `(expect-tree (secure-field "Password") (secure-field "Password" :filled #t))`
 or `:filled #f` for an empty field. The parser rejects `expect-text` on a
-secure field. Use dummy input in `fill`. The fixture and the instructions
+secure field. Use dummy input in `fill`, `type`, `compose` and `commit`. The fixture and the instructions
 sent to the app contain the literal, even though work reports redact it.
 
 A wrap appears as `(wrap :lines 2 …)` and a grid as
@@ -190,7 +193,7 @@ text. Use position to find an untitled group box among other groups.
 | `(disclosure), (disclosure K), (disclosure "Bands")` | the only or K-th disclosure triangle, or a triangle with that label
 | `(group-box), (group-box K), (group-box "Equalizer")` | the only or K-th group box, or a group box with that title
 | `(text "Ready")` | the innermost element showing exactly that text: a text, a button's title, a text field's value
-| `(text-field), (text-field "Search")` | every text field, or the one with that placeholder
+| `(text-field), (text-field "Search")` | every text field, or the one with that placeholder or accessibility label
 | `(secure-field), (secure-field "Password"), (secure-field K)` | every secure field, one with that label, or the K-th
 | `(search-field), (search-field "Search contacts"), (search-field K)` | every search field, one with that label, or the K-th
 | `(combo-box), (combo-box "City"), (combo-box K)` | every editable combo box, one with that label, or the K-th
@@ -256,6 +259,9 @@ An empty popover body matches no popover locator.
 `expect-visible`, `expect-absent` and `expect-accessible` can check the
 popover by its locator without affecting the user's key window.
 Use `fill` and `click` to interact directly with controls in this holder.
+A `fill` sends the whole replacement to the app without changing focus.
+The app can reject or rewrite it. Typing, composition and text selection
+require an editor in a window.
 `focus` and `press` use the containing window's native focus and keyboard
 loop, so keyboard navigation inside a popover is checked in a running app.
 
@@ -277,7 +283,11 @@ Check the question with the alert locator and each answer by its title.
 
 | `(dismiss (sheet)), (dismiss (sheet "New Contact"))` | sends the cancel event to the sheet. The step requires exactly one match.
 | `(click LOC)` | clicks the button or link, or toggles a checkbox. A disabled control fails the step
-| `(fill LOC "text")` | edits a text field, secure field, search field, combo box or text area
+| `(fill LOC "text")` | focuses a text field, secure field, search field, combo box or text area and replaces its text through the editor
+| `(type LOC "text")` | focuses the control and inserts text at the caret or replaces the selection
+| `(select-text LOC START END)` | sets a selection in Unicode scalars from offset zero. Equal offsets place the caret.
+| `(compose LOC "text")` | starts or updates marked text. Use `""` to cancel it and restore the selection, applying any deferred app update.
+| `(commit LOC "text")` | replaces the marked text with the committed text
 | `(clear (search-field "Search contacts"))` | activates the search field's clear action. Clearing a nonempty query sends one empty edit. Clearing an empty field sends none
 | `(submit LOC)` | submits the text field's form, as Return does
 | `(toggle LOC)` | toggles the checkbox or disclosure triangle. A disabled control fails the step
@@ -332,6 +342,7 @@ run. A spec ends after its last step, through the same teardown as quitting.
 | `(expect-checked LOC true)` | the checkbox is checked or the disclosure is expanded (`false` means unchecked or collapsed)
 | `(expect-disabled LOC true)` | the control is disabled (`false`: enabled)
 | `(expect-selected LOC true)` | AppKit has selected the row (`false` checks that the row is unselected)
+| `(expect-text-range LOC START END)` | the focused editor's selection begins and ends at these Unicode scalar offsets
 | `(expect-focused LOC)` | the control owns keyboard focus, including a text field's field editor
 | `(expect-tab-order LOC …)` | the window's complete key-view loop contains the given controls, in order. Supply at least one locator
 | `(expect-media-subscriptions "QUERY" N)` | exactly `N` subscriptions to that declared query are active

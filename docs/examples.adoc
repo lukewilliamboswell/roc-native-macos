@@ -65,6 +65,8 @@ These source paths belong to the platform’s checkout tests.
 | `Audio.band_edges_hz` | `tests/apps/audio` | The signal analysis fixture labels the loudest band with its frequency bounds.
 | `Ui.asset_image_s` | `tests/apps/assets` | The asset fixture varies image layout while changing formats.
 | `Ui.busy` | `tests/apps/workers` | A busy indicator beside the heartbeat makes stalls visible during worker jobs.
+| `Ui.caret_at` | `tests/apps/builders` | The phone field counts digits before the caret while grouping them.
+| `Ui.caret_field` | `tests/apps/builders` | The phone field updates its displayed text and selection together.
 | `Ui.decode_packaged_font` | `tests/apps/windows` | The windows fixture recovers the face, path and family of its packaged font.
 | `Ui.decode_window_bounds` | `tests/apps/windows` | The windows fixture reads its axis limits back from the native attribute grammar.
 | `Ui.decode_window_startup_pos` | `tests/apps/windows` | The windows fixture reads its signed startup coordinates back from the native attribute grammar.

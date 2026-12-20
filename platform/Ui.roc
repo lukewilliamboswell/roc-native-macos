@@ -46,7 +46,7 @@ import time.GregorianDate
 ## | `sheet` | `ui-sheet` | AppKit sheet window |
 ## | `alert` | `ui-alert`, `ui-alert-button` | `NSAlert` attached to the window |
 ## | `link` | `ui-link` | borderless `NSButton` with the link accessibility role |
-## | `text_field` | `ui-text-field` | editable `NSTextField` |
+## | `text_field`, `caret_field` | `ui-text-field` | editable `NSTextField` |
 ## | `secure_field` | `ui-secure-field` | `NSSecureTextField` |
 ## | `search_field` | `ui-search-field` | `NSSearchField` |
 ## | `combo_box` | `ui-combo-box` | `NSComboBox` |
@@ -987,6 +987,60 @@ Ui := [].{
 				),
 				Engine.attr("size", control_size_word(props.size)),
 				Engine.on("input", props.on_input),
+			].concat(focus_attrs(props.focus_name)).concat(frame_attrs(Engine.const({ width: props.width, height: props.height, squeeze: props.squeeze }))),
+			[],
+		)
+
+	## An undirected range of Unicode scalar offsets. Equal endpoints mark a caret.
+	TextRange : UiWords.TextRange
+
+	## Place an insertion point before the scalar at `offset`.
+	caret_at : U64 -> TextRange
+	caret_at = |offset| UiWords.TextRange.{ start: offset, end: offset }
+
+	## The field's text and selection, updated together after an edit.
+	TextState : UiWords.TextState
+
+	## Receive committed edits and selection moves separately. Accept a move by
+	## saving the range in the field's state. Ignoring it holds the caret still.
+	CaretFieldProps(ctx) := {
+		label : Signal(ctx, Str),
+		on_edit : HandlerOf(ctx, TextState),
+		on_select : HandlerOf(ctx, TextRange),
+		focus_name : FocusName(ctx) ?? Unnamed,
+		placeholder : Str ?? "",
+		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
+		bezel : [Square, Rounded] ?? Square,
+		size : ControlSize ?? Regular,
+		width : Length ?? AtLeast(220),
+		height : Length ?? Auto,
+		squeeze : Squeeze ?? Standard,
+	}
+
+	## A single-line field that shows the app's text and, while editing, its
+	## selection. The host leaves an input method's marked text alone.
+	caret_field : Signal(ctx, TextState), CaretFieldProps(ctx) -> Elem(ctx)
+	caret_field = |state, props|
+		Engine.element(
+			"ui-text-field",
+			[
+				Engine.attr_s("value", state.map(|current| current.text)),
+				Engine.attr_s("selection", state.map(|current| UiWords.text_range_word(current.selection))),
+				Engine.attr_s("label", props.label),
+				Engine.attr("placeholder", props.placeholder),
+				Engine.attr_s("enabled", props.enabled.map(bool_word)),
+				Engine.attr(
+					"bezel",
+					match props.bezel {
+						Square => "square"
+						Rounded => "rounded"
+					},
+				),
+				Engine.attr("size", control_size_word(props.size)),
+				Engine.on("edit", props.on_edit.from_payload_by(Engine.const({}), |_, payload|
+					UiWords.parse_text_state(payload) ?? crash "Ui.caret_field received a malformed edit from the host.")),
+				Engine.on("select", props.on_select.from_payload_by(Engine.const({}), |_, word|
+					UiWords.parse_text_range(word) ?? crash "Ui.caret_field received a malformed selection from the host.")),
 			].concat(focus_attrs(props.focus_name)).concat(frame_attrs(Engine.const({ width: props.width, height: props.height, squeeze: props.squeeze }))),
 			[],
 		)
@@ -2671,3 +2725,7 @@ list_deselect_attrs = |deselect| match deselect {
 	Ignored => []
 	Handled(handler) => [Engine.on("deselect", handler)]
 }
+
+## The caret is a zero-width scalar selection, including at the start.
+expect Ui.caret_at(0) == Ui.TextRange.{ start: 0, end: 0 }
+	and Ui.caret_at(5) == Ui.TextRange.{ start: 5, end: 5 }

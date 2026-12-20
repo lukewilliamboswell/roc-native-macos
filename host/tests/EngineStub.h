@@ -30,6 +30,8 @@ typedef struct {
     uint32_t version;
     RocList work;
     RocList (*_Nullable workCall)(RocList job, RocList handles);
+    // Optionally produce a response from this event before eventCall consumes the payload.
+    void (*_Nullable eventCommands)(uint32_t node, uint32_t handler, RocList payload, RocList *_Nonnull out);
     void (*_Nullable eventCall)(uint32_t node, uint32_t handler, RocList payload);
     void (*_Nullable handlesCall)(uint32_t node, uint32_t handler, RocList record, RocList handles);
     void (*_Nullable dropCall)(RocBox state, RocList commands, RocList work);

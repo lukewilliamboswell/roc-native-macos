@@ -154,6 +154,7 @@ extension WindowHost: FocusWindow {
         guard window.attachedSheet == nil else { return false }
         if let view {
             guard mountedFocusControl(view), window.makeFirstResponder(view), focusResponder === view else { return false }
+            if let node = focusNode(view) { host?.textEditing(node)?.begin() }
             // Each enclosing scroller needs the focused rectangle, from the
             // text or row's scroller out to the page's own scroll view.
             var cursor = view

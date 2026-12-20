@@ -84,6 +84,14 @@ demangler identifies the declaration from the mangled name. The compiler
 can supply that name as an undefined reference in a probe compiled from
 our own source.
 
+The text editor observes AppKit's
+[selection changes](https://developer.apple.com/documentation/appkit/nstextview/didchangeselectionnotification)
+through Foundation's notification center. The host converts UTF-16
+offsets with `String.Index`, checks Unicode scalar boundaries and
+compares editor identities with `!==`. Swift's demangler identifies the
+five standard library declarations for these operations. On the linked
+host test runner, `nm -m` identifies `libswiftCore` as their provider.
+
 The Dock tile validates attribute words by UTF-8 code unit. The compiled
 host references the nominal descriptor, type metadata and subscript
 getter of Swift's public `Substring.UTF8View` in

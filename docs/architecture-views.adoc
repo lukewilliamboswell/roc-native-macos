@@ -37,6 +37,7 @@ and native wrappers.
 | `ui-group-box` | `GroupBox` pins its child inside the titled box's content view
 | `ui-split` | `SplitBox` expects exactly two children
 | `ui-text` | `Label` wraps the native text label
+| `ui-text-field` | `NSTextField` sends `input` for a plain field or `edit` and `select` for a field with a `selection` attribute
 | `ui-button` | Shared by `button, submit_button`
 | `ui-window` | Viewless root wrapper that configures the app’s `NSWindow`
 | `ui-sheet` | Attached `HostWindow` with a content stack outside the owner layout
@@ -146,6 +147,58 @@ stop the host with the attribute’s name.
 
 Limits are unsigned decimal point counts. The host clamps zero
 dimensions to one point.
+
+[#text-editing]
+== Text editing
+
+A focused `NSTextField` borrows the window's shared `NSTextView` through
+`currentEditor()`. Secure fields, search fields and combo boxes do the
+same. A text area owns its text view. On the main actor, the host keeps
+one `TextEditing` record per mounted editable control and drops it when
+the node leaves the tree.
+
+The `selection` attribute and the `select` event carry two unsigned
+decimal scalar offsets separated by a comma. The `edit` payload adds a
+line feed and the entire text. Only the first line feed separates the
+range from the text. The host converts between these offsets and AppKit's
+UTF-16 ranges. For example, the grinning face (`U+1F600`) takes one scalar and two
+UTF-16 units. The host extends selections to composed character boundaries.
+
+[mermaid]
+----
+sequenceDiagram
+    participant Editor as NSTextView
+    participant Host as TextEditing
+    participant App as Roc
+    Editor->>Host: Change text and move caret
+    Host->>App: Send committed edit and range
+    App->>Host: Return batch, possibly empty
+    Host->>Editor: Reconcile text and selection once
+----
+
+The last value and range told to the app distinguish a real change from
+a delegate notification for the same edit. The host observes selection
+changes only from the active editor. If the text has already changed, the
+edit carries both changes. An ordinary field never sends a selection event.
+
+Each batch marks the fields whose value or selection changed. A turn
+started by a field also marks it, so an empty reply can refuse an edit.
+While `hasMarkedText()` is true the host leaves the editor alone and
+records a waiting update. On commit it dispatches the edit before applying
+the reply. A cancellation can finish with no text-change callback.
+A selection notification during composition schedules one check after
+AppKit returns. If the same editor still belongs to the mounted field
+and the mark is gone, the host restores the selected text and range or
+applies the latest waiting app value. On focus loss AppKit may still
+commit the mark and then copy its own text into the cell. The host waits
+for the text-change callback to report a commit and checks the field
+again after AppKit has finished, even if it already regained focus.
+
+A host write guards against callbacks. A rewrite saves and restores
+`typingAttributes`, clears the editor's Undo actions and scrolls the
+selection into view. Search fields also receive `didChangeText()` and a
+cell update to keep the clear button in sync. A combo box finishes
+selecting its item before the host corrects a refused choice.
 
 [#popovers]
 == Popovers
