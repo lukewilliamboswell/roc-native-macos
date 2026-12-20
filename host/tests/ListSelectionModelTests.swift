@@ -95,13 +95,59 @@ enum ListSelectionModelTests {
                 run.host.apply([0] + AlertTests.attr("selection", "both", at: 10))
             }
         },
+    ] + sectionCases
+
+    private static let sectionCases = [
+        Case("ListSelectionModelTests.selectedRowBecomesSectionTest") { try selectedRowBecomesSection() },
+        Case("ListSelectionModelTests.sectionPolicy") {
+            for windowed in [false, true] {
+                for policy in ["auto", "floating", "scrolling"] {
+                    try AlertTests.withHost { host in
+                        var batch: [UInt8] = [0]
+                        batch += AlertTests.elem("ui-list", 10, in: 0)
+                        if windowed {
+                            batch += AlertTests.attr("window-start", "0", at: 10)
+                            batch += AlertTests.attr("view-rows", "0", at: 10)
+                        }
+                        batch += AlertTests.attr("section-headers", policy, at: 10)
+                        host.apply(batch)
+                        let box = try require(host.node(10).view as? ListBox, "The policy fixture needs a list.")
+                        let floats = policy == "floating" || (policy == "auto" && !windowed)
+                        try check(box.table.floatsGroupRows == floats,
+                                  "Section policy \(policy) was ignored (windowed = \(windowed)).")
+                    }
+                }
+            }
+        },
+        Case("ListSelectionModelTests.headerLeavesWindowTest") { try headerLeavesWindow() },
+        Case("ListSelectionModelTests.sectionSkipsRange") {
+            try witness([("engineMany", 0), ("engineSetKind", 1), ("engineToggleSelected", 1),
+                         ("engineInsertRow", 2), ("finish", 0), ("userSelect", 0), ("userShiftClick", 2)]) { run in
+                try check(run.changes.map(\.node) == [102] && run.words == ["added"] && Array(run.box.selectedRows) == [0],
+                          "A section header entered the Shift-click range.")
+            }
+        },
+        Case("ListSelectionModelTests.placeholderArrivesAsSection") {
+            try witness([("userSelectPlaceholder", 2), ("engineInsertRow", 2), ("engineSetKind", 2), ("finish", 0)]) { run in
+                try check(run.events.isEmpty && run.selected == 0 && run.box.rowModel.pendingRow == nil,
+                          "A placeholder that became a section header delivered selection.")
+            }
+        },
+        Case("ListSelectionModelTests.invalidKind", fatalMessage: "ui-row: kind must be item or section, got other") {
+            try witness([(String, Int)]()) { run in
+                run.host.apply([0] + AlertTests.attr("kind", "other", at: 100))
+            }
+        },
     ]
 
     private struct Row: Equatable {
         let key: Int
         var wants = false
+        var section = false
 
-        var observed: ItfValue { .record(["key": .int(key), "wants": .bool(wants)]) }
+        var observed: ItfValue {
+            .record(["key": .int(key), "wants": .bool(wants), "kind": .text(section ? "section" : "item")])
+        }
     }
 
     private struct Table {
@@ -125,12 +171,18 @@ enum ListSelectionModelTests {
         var changes: [QueuedEvent] { events.filter { $0.handler == 1 } }
         var words: [String] { changes.map { String(decoding: $0.payload, as: UTF8.self) } }
         var finished = true
+        let sectionHeaders: String
 
-        init(_ host: Host) throws {
+        init(_ host: Host, sectionHeaders: String = "auto") throws {
             self.host = host
-            host.apply([0] + AlertTests.elem("ui-list", 10, in: 0)
-                       + AlertTests.attr("window-start", "0", at: 10)
-                       + AlertTests.attr("view-rows", "0", at: 10) + Self.listen("deselect", 3, at: 10))
+            self.sectionHeaders = sectionHeaders
+            var batch: [UInt8] = [0]
+            batch += AlertTests.elem("ui-list", 10, in: 0)
+            batch += AlertTests.attr("window-start", "0", at: 10)
+            batch += AlertTests.attr("view-rows", "0", at: 10)
+            batch += AlertTests.attr("section-headers", sectionHeaders, at: 10)
+            batch += Self.listen("deselect", 3, at: 10)
+            host.apply(batch)
             box = try require(host.node(10).view as? ListBox, "No native list for model replay.")
         }
 
@@ -168,6 +220,7 @@ enum ListSelectionModelTests {
                     batch += Self.listen("select", 1, at: node) + Self.listen("activate", 2, at: node)
                 }
                 batch += AlertTests.attr("selected", row.wants ? "true" : "false", at: node)
+                batch += AlertTests.attr("kind", row.section ? "section" : "item", at: node)
             }
             host.apply(batch)
             held = next
@@ -203,6 +256,11 @@ enum ListSelectionModelTests {
                 for index in next.rows.indices { next.rows[index].wants = next.rows[index].key == value }
             case "engineToggleSelected":
                 if let row = next.rows.firstIndex(where: { $0.key == value }) { next.rows[row].wants.toggle() }
+            case "engineSetKind":
+                if let row = next.rows.firstIndex(where: { $0.key == value }) { next.rows[row].section.toggle() }
+            case "scroll":
+                box.scroll(toRow: value)
+                box.table.layoutSubtreeIfNeeded()
             case "windowDropsRows":
                 next.start += 1
                 next.rows.removeFirst()
@@ -227,7 +285,7 @@ enum ListSelectionModelTests {
             let eventCount = selectedEvents.count + activatedEvents.count + deselections.count
             let distinct = [selectedEvents, activatedEvents, deselections].filter { !$0.isEmpty }.count
             let nativeRows = box.rowModel.rows.map {
-                Row(key: Int($0.id ?? 0) - 100, wants: box.selectionWord(for: $0) == "true")
+                Row(key: Int($0.id ?? 0) - 100, wants: box.selectionWord(for: $0) == "true", section: box.isSectionHeader($0))
             }
             let nativeHeld = Table(rows: nativeRows, start: box.rowModel.start, total: box.rowCount)
             let delivered = selectedEvents.first.map { Int($0.node) - 100 } ?? -1
@@ -245,6 +303,8 @@ enum ListSelectionModelTests {
                 "activated": .int(activatedEvents.first.map { Int($0.node) - 100 } ?? -1),
                 "deselected": .bool(!deselections.isEmpty), "quietEvents": .int(eventCount - distinct),
                 "finished": .bool(finished), "stopped": .bool(false),
+                "floating": .int(box.floatingSectionIndex ?? -1),
+                "floatsPolicy": .text(sectionHeaders),
                 "selectWasHeld": .bool(delivered == -1 || nativeRows.contains { $0.key == delivered }),
             ])
         }
@@ -269,6 +329,60 @@ enum ListSelectionModelTests {
             try check(run.selected == 0 && run.events.isEmpty, "Mount did not display selection quietly.")
             for (action, value, total) in actions { try run.perform(action, value, total) }
             try verify(run)
+        }
+    }
+
+    private static func selectedRowBecomesSection() throws {
+        try witness([("engineMany", 0), ("userSelect", 0), ("engineSetKind", 0), ("finish", 0)]) { run in
+            try check(run.selected == -1 && run.box.rowModel.anchorRow == nil && run.events.isEmpty,
+                      "Turning the selected row into a section did not silently clear its highlight and anchor.")
+            let table = run.box.table
+            try check(table.rowView(atRow: 0, makeIfNecessary: true)?.isGroupRowStyle == true
+                      && !run.box.tableView(table, shouldSelectRow: 0),
+                      "AppKit did not redraw the changed row as a section.")
+            try run.perform("userSelect", 0)
+            try check(run.events.isEmpty, "Selecting a section produced an event.")
+            try run.perform("userActivate", 0)
+            try check(run.events.isEmpty, "Activating a section produced an event.")
+            try run.perform("engineSetKind", 0)
+            try run.perform("finish", 0)
+            try check(table.rowView(atRow: 0, makeIfNecessary: true)?.isGroupRowStyle == false
+                      && run.selected == 0 && run.events.isEmpty,
+                      "Returning to an item did not quietly restore app-owned selection.")
+        }
+        // Keep one selected item and one header that still asks for selection in One mode.
+        try witness([("engineSetKind", 0), ("engineSetSelected", 1), ("finish", 0)]) { run in
+            run.host.apply([0] + AlertTests.attr("selected", "true", at: 100))
+            try check(run.selected == 1 && run.events.isEmpty, "A section affected the single-selection limit.")
+        }
+    }
+
+    private static func headerLeavesWindow() throws {
+        try AlertTests.withHost(deferredWindow: false) { host in
+            let run = try Run(host, sectionHeaders: "floating")
+            try run.perform("engineWindow", 0, 96)
+            try run.perform("engineInsertRow", 0)
+            try run.perform("engineSetKind", 0)
+            try run.perform("engineInsertRow", 1)
+            try run.perform("finish", 0)
+            host.apply([0] + AlertTests.elem("ui-text", 200, in: 100) + AlertTests.text("L", 201, in: 200))
+            try run.perform("scroll", 12)
+            try check(run.box.floatingSectionIndex == 0 && !run.box.visibleRowRange().contains(0),
+                      "AppKit did not float the held section header above its original position.")
+            var tree: [String] = []
+            host.primaryWindow.tree(host.node(10), 0, &tree)
+            try check(tree.first?.contains(" :floating \"L\"") == true, "The list dump lost the native floating header.")
+            try run.perform("windowDropsRows", 0)
+            try run.perform("finish", 0)
+            var nativeFloating = false
+            run.box.table.enumerateAvailableRowViews { view, _ in
+                if view.isFloating { nativeFloating = true }
+            }
+            try check(!nativeFloating && run.box.floatingSectionIndex == nil && !run.box.isSectionHeader(at: 0)
+                      && run.events.isEmpty, "A header continued to float after the engine replaced it with a placeholder.")
+            try run.perform("scroll", 0)
+            try check(run.box.table.view(atColumn: 0, row: 0, makeIfNecessary: true)?.identifier == ListBox.placeholderID,
+                      "AppKit reused the departed header in the placeholder row.")
         }
     }
 
@@ -324,9 +438,12 @@ enum ListSelectionModelTests {
             var template: [UInt8] = [1, 0]
             Wire.putStr(&template, "")
             Wire.putStr(&template, "ui-row")
-            template += [0, 0, 0, 1, 2, 0, 0]
+            template += [0, 0, 0, 2, 2, 0, 0]
             Wire.putStr(&template, "")
             Wire.putStr(&template, "selected")
+            template += [2, 0, 0]
+            Wire.putStr(&template, "")
+            Wire.putStr(&template, "kind")
             var batch: [UInt8] = [0, 7]
             Wire.putU32(&batch, 1)
             Wire.putU32(&batch, UInt32(template.count))
@@ -337,6 +454,8 @@ enum ListSelectionModelTests {
             for field: UInt32 in [100, 10, 0, 1] { Wire.putU32(&batch, field) }
             batch.append(1)
             Wire.putStr(&batch, "true")
+            batch.append(1)
+            Wire.putStr(&batch, "item")
             host.apply(batch)
 
             let row = host.node(100)
@@ -345,6 +464,24 @@ enum ListSelectionModelTests {
             var tree: [String] = []
             host.primaryWindow.tree(row, 0, &tree)
             try check(tree == ["(row :selected #t)"], "The deferred row dump lost the selection hole.")
+
+            @MainActor
+            func setKind(_ word: String) {
+                var patch: [UInt8] = [0, 3]
+                Wire.putU32(&patch, 100)
+                patch += [1, 1]
+                Wire.putStr(&patch, word)
+                host.apply(patch)
+            }
+
+            setKind("section")
+            tree.removeAll()
+            host.primaryWindow.tree(row, 0, &tree)
+            try check(run.selected == -1 && row.lazy != nil && row.view == nil && run.events.isEmpty
+                      && tree == ["(row :section #t)"],
+                      "Changing the deferred kind did not clear selection and update the dump without realizing the row.")
+            setKind("item")
+            try check(run.selected == 79 && row.lazy != nil, "Restoring a deferred item lost its app-owned selection.")
 
             let located = host.locate([LocPart(kind: "list-row#", text: "80")])
             try check(located.nodes.first === row && row.lazy == nil && row.view == nil,
@@ -751,7 +888,7 @@ enum ListSelectionModelTests {
                 }
                 // The model also keeps the user's proposal to check the emitted diff.
                 let expected = ItfValue.record(state.filter { ![
-                    "pendingRange", "rangeAsked", "proposed", "replacement", "handlesSelectAll",
+                    "pendingRange", "rangeAsked", "proposed", "replacement", "handlesSelectAll", "scrollRow",
                 ].contains($0.key) })
                 do {
                     try report(.step(ReplayFailure(model: model, trace: file.path, step: index,

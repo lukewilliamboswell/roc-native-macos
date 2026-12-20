@@ -126,6 +126,40 @@ ListWords :: [].{
 		Err(BadSortEvent(word))
 	}
 
+	## Whether a row is an ordinary item or a section heading.
+	RowKind : [Item, SectionHeader]
+
+	row_kind_word : RowKind -> Str
+	row_kind_word = |kind| match kind {
+		Item => "item"
+		SectionHeader => "section"
+	}
+
+	parse_row_kind : Str -> Try(RowKind, [BadRowKind(Str)])
+	parse_row_kind = |word| match word {
+		"item" => Ok(Item)
+		"section" => Ok(SectionHeader)
+		_ => Err(BadRowKind(word))
+	}
+
+	## How section headings scroll in a list.
+	SectionHeaders : [Auto, Floating, Scrolling]
+
+	section_headers_word : SectionHeaders -> Str
+	section_headers_word = |policy| match policy {
+		Auto => "auto"
+		Floating => "floating"
+		Scrolling => "scrolling"
+	}
+
+	parse_section_headers : Str -> Try(SectionHeaders, [BadSectionHeaders(Str)])
+	parse_section_headers = |word| match word {
+		"auto" => Ok(Auto)
+		"floating" => Ok(Floating)
+		"scrolling" => Ok(Scrolling)
+		_ => Err(BadSectionHeaders(word))
+	}
+
 	## How a row's selection changed.
 	SelectChange : [Replaced, Added, Removed]
 
@@ -161,8 +195,13 @@ ListWords :: [].{
 	}
 
 	## Initial window for a table list before its viewport is measured.
-	first_window : Engine.Window
-	first_window = { start: 0, count: 100 }
+	opening_window : U64 -> Engine.Window
+	opening_window = |count| {
+		if count == 0 {
+			crash "Ui.table_list: initial_rows must be positive"
+		}
+		{ start: 0, count }
+	}
 
 	## Encode a window request as two unsigned decimal numbers.
 	window_word : Engine.Window -> Str

@@ -111,7 +111,9 @@ extension WindowHost {
         var rowSelection = ""
         if n.name == "ui-row" {
             let selected = n.lazy == nil ? n.attrs["selected"] : (n.parent?.view as? ListBox)?.selectionWord(for: n)
-            if selected == "true" { rowSelection = " :selected #t" }
+            let section = (n.parent?.view as? ListBox)?.isSectionHeader(n) ?? ListBox.isSectionWord(n.attrs["kind"])
+            if section { rowSelection = " :section #t" }
+            else if selected == "true" { rowSelection = " :selected #t" }
             if let (list, _) = host?.columnList(of: n) {
                 return (name + rowSelection, list.displayedChildren(of: n).map(DumpItem.node))
             }
@@ -156,6 +158,10 @@ extension WindowHost {
             else if selected >= 0 { head += " :selected \(selected)" }
             head += " :height \(Int(n.view?.frame.height ?? 0))"
             if !shown.isEmpty { head += " :visible-from \(shown.lowerBound) :visible-to \(shown.upperBound - 1)" }
+            if let list = box as? ListBox, let index = list.floatingSectionIndex,
+               let row = list.rowModel.node(at: index), let heading = host?.shownNode(row) {
+                head += " :floating \(Host.quote(heading.textContent))"
+            }
             if let columnList {
                 let keys = columnList.displayedColumnKeys.map(Host.atom).joined(separator: " ")
                 let headings = columnList.table.tableColumns.map { Host.quote($0.headerCell.title) }.joined(separator: " ")

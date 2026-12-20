@@ -1375,12 +1375,20 @@
           "evidence": "`method descriptor for Swift.SetAlgebra.subtracting(A) -> A` (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/SetAlgebra.swift; Swift ABI mangling, docs/ABI/Mangling.rst). The compiled WindowHost references this symbol while updating NSWindow.StyleMask."
         },
         {
+          "name": "_$ss10SetAlgebraP12intersectionyxxFTj",
+          "evidence": "`dispatch thunk of Swift.SetAlgebra.intersection(A) -> A` (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/SetAlgebra.swift and docs/ABI/Mangling.rst). The compiled Rows object references this symbol for section updates. A generic SetAlgebra probe imports it from libswiftCore (nm -um)."
+        },
+        {
           "name": "_$ss10SetAlgebraP12intersectionyxxFTq",
           "evidence": "`method descriptor for Swift.SetAlgebra.intersection(A) -> A` (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/SetAlgebra.swift; Swift ABI mangling, docs/ABI/Mangling.rst). The compiled WindowHost references this symbol while updating NSWindow.StyleMask."
         },
         {
           "name": "_$ss10SetAlgebraP16formIntersectionyyxFTq",
           "evidence": "`method descriptor for Swift.SetAlgebra.formIntersection(A) -> ()` (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/SetAlgebra.swift; Swift ABI mangling, docs/ABI/Mangling.rst). The compiled WindowHost references this symbol while updating NSWindow.StyleMask."
+        },
+        {
+          "name": "_$ss10SetAlgebraP19symmetricDifferenceyxxnFTj",
+          "evidence": "`dispatch thunk of Swift.SetAlgebra.symmetricDifference(__owned A) -> A` (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/SetAlgebra.swift and docs/ABI/Mangling.rst). The compiled Rows object references this symbol for section updates. A generic SetAlgebra probe imports it from libswiftCore (nm -um)."
         },
         {
           "name": "_$ss10SetAlgebraP19symmetricDifferenceyxxnFTq",
@@ -1393,6 +1401,10 @@
         {
           "name": "_$ss10SetAlgebraP5unionyxxnFTq",
           "evidence": "`method descriptor for Swift.SetAlgebra.union(__owned A) -> A` (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/SetAlgebra.swift; Swift ABI mangling, docs/ABI/Mangling.rst). The compiled WindowHost references this symbol while updating NSWindow.StyleMask."
+        },
+        {
+          "name": "_$ss10SetAlgebraP6insertySb8inserted_7ElementQz17memberAfterInserttAFnFTj",
+          "evidence": "`dispatch thunk of Swift.SetAlgebra.insert(__owned A.Element) -> (inserted: Swift.Bool, memberAfterInsert: A.Element)` (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/SetAlgebra.swift and docs/ABI/Mangling.rst). The compiled Rows object references this symbol for section updates. A generic SetAlgebra probe imports it from libswiftCore (nm -um)."
         },
         {
           "name": "_$ss10SetAlgebraP6insertySb8inserted_7ElementQz17memberAfterInserttAFnFTq",
@@ -1437,6 +1449,10 @@
         {
           "name": "_$ss10SetAlgebraPsEyxqd__ncSTRd__7ElementQyd__ACRtzlufC",
           "evidence": "`(extension in Swift):Swift.SetAlgebra.init<A where A1: Swift.Sequence, A.Element == A1.Element>(__owned A1) -> A` (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/SetAlgebra.swift; Swift ABI mangling, docs/ABI/Mangling.rst). The compiled WindowHost references this symbol while updating NSWindow.StyleMask."
+        },
+        {
+          "name": "_$ss10SetAlgebraPxycfCTj",
+          "evidence": "`dispatch thunk of Swift.SetAlgebra.init() -> A` (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/SetAlgebra.swift and docs/ABI/Mangling.rst). The compiled Rows object references this symbol for section updates. A generic SetAlgebra probe imports it from libswiftCore (nm -um)."
         },
         {
           "name": "_$ss10SetAlgebraPxycfCTq",
@@ -2213,6 +2229,10 @@
         {
           "name": "_swift_getSingletonMetadata",
           "evidence": "`swift_getSingletonMetadata` (swiftlang/swift, stdlib/public/runtime/Metadata.cpp)"
+        },
+        {
+          "name": "_swift_getTupleTypeLayout2",
+          "evidence": "Swift runtime tuple layout for the two associated values of RowBatchChange in host/elements/Rows.swift (https://github.com/swiftlang/swift/blob/main/include/swift/Runtime/Metadata.h). The compiled Rows.o imports it and nm -m on our linked host test runner resolves it to libswiftCore."
         },
         {
           "name": "_swift_getTypeByMangledNameInContext2",
@@ -3619,6 +3639,10 @@
           "evidence": "the AppKit table header view (https://developer.apple.com/documentation/appkit/nstableheaderview), constructed for named columns in host/elements/Lists.swift"
         },
         {
+          "name": "_OBJC_CLASS_$_NSTableRowView",
+          "evidence": "AppKit NSTableRowView (https://developer.apple.com/documentation/appkit/nstablerowview) for the native floating section header in host/elements/Lists.swift. The compiled Lists.o imports the class and nm -m on our linked host test runner resolves it to AppKit."
+        },
+        {
           "name": "_OBJC_CLASS_$_NSTableView",
           "evidence": "the Objective-C class NSTableView (https://developer.apple.com/documentation/appkit/nstableview)"
         },
@@ -3805,6 +3829,18 @@
         {
           "name": "_$s10Foundation8IndexSetVSQAAMc",
           "evidence": "`protocol conformance descriptor for Foundation.IndexSet : Swift.Equatable in Foundation` for multiple row selection (https://developer.apple.com/documentation/foundation/indexset). The pinned Swift IndexSet probe imports this symbol from Foundation (nm -um)."
+        },
+        {
+          "name": "_$s10Foundation8IndexSetV12intersectionyA2CF",
+          "evidence": "`Foundation.IndexSet.intersection(Foundation.IndexSet) -> Foundation.IndexSet` when updating list section rows (https://developer.apple.com/documentation/foundation/indexset). The pinned host archive references it and nm -um on the linked host test runner identifies Foundation."
+        },
+        {
+          "name": "_$s10Foundation8IndexSetV19symmetricDifferenceyA2CF",
+          "evidence": "`Foundation.IndexSet.symmetricDifference(Foundation.IndexSet) -> Foundation.IndexSet` when updating list section rows (https://developer.apple.com/documentation/foundation/indexset). The pinned host archive references it and nm -um on the linked host test runner identifies Foundation."
+        },
+        {
+          "name": "_$s10Foundation8IndexSetVs0C7AlgebraAAMc",
+          "evidence": "`Foundation.IndexSet conformance to Swift.SetAlgebra` when updating list section rows (https://developer.apple.com/documentation/foundation/indexset). The pinned host archive references it and nm -um on the linked host test runner identifies Foundation."
         },
         {
           "name": "_$sSS10FoundationE6format_S2Sh_s7CVarArg_pdtcfC",

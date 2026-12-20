@@ -36,7 +36,22 @@ target = Star.suite([
 		test: |window|
 			if (valid(window)) Fuzz.keep else crash "A window failed to round trip or a malformed word was accepted",
 		show: Str.inspect,
-		examples: [Fuzz.example({ name: "first-window", revision: "1", make: || ListWords.first_window })],
+		examples: [Fuzz.example({ name: "first-window", revision: "1", make: || ListWords.opening_window(100) })],
+	}),
+	Fuzz.target_with({
+		name: "kind-words",
+		generator: Fuzz.str,
+		test: |word| if (valid_kind_words(word)) Fuzz.keep else crash "A row kind or section header policy changed meaning",
+		show: Str.inspect,
+		examples: [
+			Fuzz.example({ name: "item", revision: "1", make: || "item" }),
+			Fuzz.example({ name: "section", revision: "1", make: || "section" }),
+			Fuzz.example({ name: "auto", revision: "1", make: || "auto" }),
+			Fuzz.example({ name: "floating", revision: "1", make: || "floating" }),
+			Fuzz.example({ name: "scrolling", revision: "1", make: || "scrolling" }),
+			Fuzz.example({ name: "wrong-case", revision: "1", make: || "Section" }),
+			Fuzz.example({ name: "trailing-space", revision: "1", make: || "floating " }),
+		],
 	}),
 	Fuzz.target_with({
 		name: "selected-words",
@@ -117,7 +132,7 @@ valid = |window| {
 		and ["", "40", "40 0", "-1 10", "40 12 0", " 40 12", "4x 12", "40 1\t", "40 １２", "${word}x"].all(|bad| ListWords.window_of(bad) == Err(BadWindow))
 }
 
-expect valid(ListWords.first_window)
+expect valid(ListWords.opening_window(100)) and ListWords.opening_window(64) == { start: 0, count: 64 }
 
 ## Check the exact native spellings, including unrecognised event payloads.
 valid_split = |word| {
@@ -263,4 +278,22 @@ valid_select_change = |word| {
 	ListWords.parse_select_change(word) == expected
 		and ListWords.selection_mode_word(One) == "one"
 		and ListWords.selection_mode_word(Many({})) == "many"
+}
+
+valid_kind_words : Str -> Bool
+valid_kind_words = |word| {
+	kind = match word {
+		"item" => Ok(Item)
+		"section" => Ok(SectionHeader)
+		_ => Err(BadRowKind(word))
+	}
+	policy = match word {
+		"auto" => Ok(Auto)
+		"floating" => Ok(Floating)
+		"scrolling" => Ok(Scrolling)
+		_ => Err(BadSectionHeaders(word))
+	}
+	round_trips = [Item, SectionHeader].all(|row_kind| ListWords.parse_row_kind(ListWords.row_kind_word(row_kind)) == Ok(row_kind)) and
+		[Auto, Floating, Scrolling].all(|section_headers| ListWords.parse_section_headers(ListWords.section_headers_word(section_headers)) == Ok(section_headers))
+	round_trips and ListWords.parse_row_kind(word) == kind and ListWords.parse_section_headers(word) == policy
 }

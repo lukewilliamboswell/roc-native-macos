@@ -1,5 +1,5 @@
 module list_selection_rules {
-  type Row = { key: int, wants: bool }
+  type Row = { key: int, wants: bool, kind: str }
   type Table = { rows: List[Row], start: int, total: int }
   type Change = { key: int, kind: str }
   type Span = { low: int, high: int, clicked: int }
@@ -8,7 +8,8 @@ module list_selection_rules {
     deselected: bool, quietEvents: int, stopped: bool, finished: bool, selectWasHeld: bool,
     mode: str, highlights: List[int], anchor: int, pendingRange: Span, rangeAsked: bool,
     changes: List[Change], proposed: List[int], replacement: bool,
-    handlesSelectAll: bool, selectAllSent: bool
+    handlesSelectAll: bool, selectAllSent: bool,
+    floatsPolicy: str, floating: int, scrollRow: int
   }
   var state: Selection
   pure val noRange: Span = { low: -1, high: -1, clicked: -1 }
@@ -16,12 +17,19 @@ module list_selection_rules {
   pure def at(table, index) =
     if (index >= table.start and index < table.total and index - table.start < table.rows.length())
       table.rows[index - table.start].key else -1
+  pure def kindAt(table, index) =
+    if (at(table, index) == -1) "item" else table.rows[index - table.start].kind
   pure def listSet(items) = items.foldl(Set(), (itemsSet, entry) => itemsSet.union(Set(entry)))
   pure def listFilter(items, keep) = items.foldl(List(), (out, entry) => if (keep(entry)) out.append(entry) else out)
   pure def listMap(items, transform) = items.foldl(List(), (out, entry) => out.append(transform(entry)))
   pure def rowIndexes(table) = table.rows.foldl({ index: table.start, indexes: List() }, (acc, _) =>
     { index: acc.index + 1, indexes: acc.indexes.append(acc.index) }).indexes
-  pure def wanted(table) = listFilter(rowIndexes(table), i => i < table.total and table.rows[i - table.start].wants)
+  pure def wanted(table) = listFilter(rowIndexes(table),
+    i => i < table.total and kindAt(table, i) == "item" and table.rows[i - table.start].wants)
+  // This model's tables are windowed, so Auto scrolls with the rows.
+  pure def floated(table, policy, top) = listFilter(rowIndexes(table),
+    i => policy == "floating" and i <= top and kindAt(table, i) == "section")
+    .foldl(-1, (_, index) => index)
   pure def highlight(table) = wanted(table).foldl(-1, (_, index) => index)
   pure def change(table, index, kind) = { key: at(table, index), kind: kind }
   pure def min(a, b) = if (a < b) a else b
@@ -31,7 +39,8 @@ module list_selection_rules {
     else { low: clicked, high: min(anchor, clicked + 9999), clicked: clicked }
   pure def holds(table, bounds) = at(table, bounds.low) >= 0 and at(table, bounds.high) >= 0
   pure def additions(table, bounds) = listFilter(rowIndexes(table),
-    i => i >= bounds.low and i <= bounds.high and not(table.rows[i - table.start].wants))
+    i => i >= bounds.low and i <= bounds.high and kindAt(table, i) == "item"
+      and not(table.rows[i - table.start].wants))
   pure def diff(table, before, after) =
     listMap(listFilter(before, i => not(listSet(after).contains(i))), i => change(table, i, "removed"))
       .concat(listMap(listFilter(after, i => not(listSet(before).contains(i))), i => change(table, i, "added")))
@@ -46,12 +55,14 @@ module list_selection_rules {
   }
   pure def changeEvents(before, after, quiet) = if (before == after or quiet) 0 else 1
 
-  action init = state' = {
+  action initWithPolicy(policy) = state' = {
     held: empty, next: empty, highlight: -1, pending: -1, selected: -1, activated: -1,
     deselected: false, quietEvents: 0, stopped: false, finished: true, selectWasHeld: true,
     mode: "one", highlights: List(), anchor: -1, pendingRange: noRange, rangeAsked: false,
     changes: List(), proposed: List(), replacement: false, handlesSelectAll: false, selectAllSent: false,
+    floatsPolicy: policy, floating: -1, scrollRow: -1,
   }
+  action init = initWithPolicy("auto")
   action update(s) = all {
     not(state.stopped),
     state' = clear(s)
@@ -69,7 +80,8 @@ module list_selection_rules {
     val replaced = index != state.highlight or many
     all {
       key != -1, not(state.stopped),
-      state' = { ...clear(state), pending: -1, pendingRange: noRange, rangeAsked: false,
+      state' = if (kindAt(state.held, index) == "section") clear(state)
+      else { ...clear(state), pending: -1, pendingRange: noRange, rangeAsked: false,
         anchor: if (many) index else -1, selected: if (replaced) key else -1,
         changes: if (replaced) List(change(state.held, index, "replaced")) else List(),
         proposed: if (replaced) List(index) else state.highlights, replacement: replaced },
@@ -83,7 +95,8 @@ module list_selection_rules {
     state.mode == "many", not(state.stopped), at(state.held, index) != -1,
     val after = if (listSet(state.highlights).contains(index)) listFilter(state.highlights, i => i != index)
       else state.highlights.append(index)
-    state' = { ...clear(state), pending: -1, pendingRange: noRange, rangeAsked: false, anchor: index,
+    state' = if (kindAt(state.held, index) == "section") clear(state)
+    else { ...clear(state), pending: -1, pendingRange: noRange, rangeAsked: false, anchor: index,
       proposed: after, changes: if (after.length() == 0) List() else diff(state.held, state.highlights, after),
       deselected: after.length() == 0 },
   }
@@ -94,7 +107,8 @@ module list_selection_rules {
     } else all {
       state.mode == "many", not(state.stopped), index >= 0, index < state.held.total,
       val reply = { ...clear(state), pending: -1, pendingRange: bounds, rangeAsked: false }
-      state' = if (holds(state.held, bounds)) sendRange(reply, bounds) else reply,
+      state' = if (kindAt(state.held, index) == "section") clear(state)
+        else if (holds(state.held, bounds)) sendRange(reply, bounds) else reply,
     }
   }
   action rangeAsksWindow = all {
@@ -114,14 +128,20 @@ module list_selection_rules {
       deselected: state.mode == "many" or state.highlight >= 0 },
   }
   action userActivate(index) = all {
-    not(state.stopped), state' = { ...clear(state), activated: at(state.held, index) },
+    not(state.stopped),
+    state' = { ...clear(state), activated: if (kindAt(state.held, index) == "section") -1 else at(state.held, index) },
   }
   action engineSetSelected(key) = update({ ...state, next: { ...state.next,
     rows: state.next.rows.foldl(List(), (out, row) => out.append({ ...row, wants: row.key == key })) } })
+  action engineSetKind(key) = all {
+    state.next.rows.foldl(Set(), (ids, row) => ids.union(Set(row.key))).contains(key),
+    update({ ...state, next: { ...state.next, rows: listMap(state.next.rows, row =>
+      if (row.key != key) row else { ...row, kind: if (row.kind == "section") "item" else "section" }) } }),
+  }
   action engineInsertRow(key) = all {
     not(state.next.rows.foldl(Set(), (ids, row) => ids.union(Set(row.key))).contains(key)),
     state.next.rows.length() + state.next.start < state.next.total,
-    update({ ...state, next: { ...state.next, rows: state.next.rows.append({ key: key, wants: false }) } }),
+    update({ ...state, next: { ...state.next, rows: state.next.rows.append({ key: key, wants: false, kind: "item" }) } }),
   }
   action engineRemoveRow(key) = all {
     state.next.rows.foldl(Set(), (ids, row) => ids.union(Set(row.key))).contains(key),
@@ -143,6 +163,10 @@ module list_selection_rules {
     update({ ...state, next: { ...state.next, start: start,
       rows: state.next.rows.slice(1, state.next.rows.length()) } }),
   }
+  action scroll(index) = all {
+    index >= 0, index < state.held.total,
+    update({ ...state, scrollRow: index, floating: floated(state.held, state.floatsPolicy, index) }),
+  }
   action reload = update({ ...state, next: state.held })
 
   action finish = all {
@@ -151,17 +175,20 @@ module list_selection_rules {
     val tooMany = not(many) and wanted(state.next).length() > 1
     val shrank = state.next.total < state.held.total
     val index = if (shrank) -1 else state.pending
-    val key = at(state.next, index)
+    val arrived = at(state.next, index)
+    val key = if (kindAt(state.next, index) == "section") -1 else arrived
     val atAnchor = at(state.next, state.anchor)
     val anchorHeld = atAnchor >= 0 and atAnchor == at(state.held, state.anchor)
+      and kindAt(state.next, state.anchor) == "item"
     val replacedAnchor = atAnchor >= 0 and not(anchorHeld)
     val bounds = if (shrank or replacedAnchor) noRange else state.pendingRange
     val highlights = if (tooMany) List() else wanted(state.next)
     val reply = { ...clear(state), held: state.next, highlights: highlights, highlight: if (tooMany) -1 else highlight(state.next),
-      pending: if (key != -1) -1 else index, selected: key, proposed: if (key == -1) highlights else List(index),
+      pending: if (arrived != -1) -1 else index, selected: key, proposed: if (key == -1) highlights else List(index),
       changes: if (key == -1) List() else List(change(state.next, index, "replaced")), replacement: key != -1,
       stopped: tooMany, finished: true, anchor: if (many and key >= 0) index else if (anchorHeld) state.anchor else -1,
-      pendingRange: bounds, rangeAsked: bounds != noRange and state.rangeAsked }
+      pendingRange: bounds, rangeAsked: bounds != noRange and state.rangeAsked,
+      floating: floated(state.next, state.floatsPolicy, state.scrollRow) }
     state' = if (bounds != noRange and holds(state.next, bounds)) sendRange(reply, bounds) else reply,
   }
   action step = any {
@@ -180,6 +207,8 @@ module list_selection_rules {
     nondet key = Set(-1, 0, 1, 2, 3, 4, 5).oneOf()
     engineSetSelected(key),
     nondet key = Set(0, 1, 2, 3, 4, 5).oneOf()
+    engineSetKind(key),
+    nondet key = Set(0, 1, 2, 3, 4, 5).oneOf()
     engineInsertRow(key),
     nondet key = Set(0, 1, 2, 3, 4, 5).oneOf()
     engineRemoveRow(key),
@@ -189,6 +218,8 @@ module list_selection_rules {
     nondet start = Set(0, 1, 2, 3).oneOf()
     nondet total = Set(0, 2, 4, 6).oneOf()
     engineWindow(start, total),
+    nondet index = Set(0, 1, 2, 3).oneOf()
+    scroll(index),
     reload, finish,
   }
 
@@ -212,12 +243,23 @@ module list_selection_rules {
     state.pendingRange.low <= state.pendingRange.clicked,
     state.pendingRange.clicked <= state.pendingRange.high,
   }
-  val invAnchorHeld = state.anchor == -1 or at(state.held, state.anchor) >= 0
+  val invAnchorHeld = state.anchor == -1 or
+    (at(state.held, state.anchor) >= 0 and kindAt(state.held, state.anchor) == "item")
+  val invSectionNeverHighlighted = listSet(state.highlights).forall(i => kindAt(state.held, i) == "item")
+  val invNoSelectAtSection = listSet(state.changes).forall(c =>
+    not(listSet(listFilter(state.held.rows, row => row.kind == "section")).exists(row => row.key == c.key)))
+  val invActivateAtItem = state.activated == -1 or
+    listSet(state.held.rows).exists(row => row.key == state.activated and row.kind == "item")
+  val invFloatingIsHeld = state.floating == -1 or
+    (at(state.held, state.floating) >= 0 and kindAt(state.held, state.floating) == "section")
+  val invPlaceholderIsItem = 0.to(state.held.total - 1).exclude(listSet(rowIndexes(state.held)))
+    .forall(i => kindAt(state.held, i) == "item")
   val invSelectAllSelectsNothing = not(state.selectAllSent) or state.changes.length() == 0
     and state.highlights == wanted(state.held)
   val allInvariants = and {
     invHighlightIsEngine, invNoEcho, invSelectAtHeldRow, invPendingInTable, invAtMostOne,
     invEventsAreTheDifference, invAddedAtHeldRow, invRangeBounded, invAnchorHeld, invSelectAllSelectsNothing,
+    invSectionNeverHighlighted, invNoSelectAtSection, invActivateAtItem, invFloatingIsHeld, invPlaceholderIsItem,
   }
 
   action mount = engineWindow(0, 4).then(engineInsertRow(0)).then(engineInsertRow(1))
@@ -262,4 +304,15 @@ module list_selection_rules {
     .then(engineInsertRow(0)).then(finish).then(userSelect(20000)).then(userShiftClick(1))
     .expect(state.pendingRange == { low: 1, high: 10000, clicked: 1 } and allInvariants)
 
+  run selectedRowBecomesSectionTest = init.then(mount).then(engineMany).then(userSelect(0))
+    .then(engineSetKind(0)).then(finish)
+    .expect(state.highlight == -1 and state.anchor == -1 and state.changes.length() == 0 and allInvariants)
+    .then(userSelect(0)).expect(state.changes.length() == 0 and allInvariants)
+    .then(userActivate(0)).expect(state.activated == -1 and allInvariants)
+    .then(userActivate(1)).expect(state.activated == 1 and allInvariants)
+
+  run headerLeavesWindowTest = initWithPolicy("floating").then(engineWindow(0, 96))
+    .then(engineInsertRow(0)).then(engineSetKind(0)).then(engineInsertRow(1)).then(finish)
+    .then(scroll(12)).expect(state.floating == 0 and allInvariants)
+    .then(windowDropsRows).then(finish).expect(state.floating == -1 and allInvariants)
 }

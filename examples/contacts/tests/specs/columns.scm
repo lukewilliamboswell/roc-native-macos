@@ -44,10 +44,15 @@
     (expect-focused (list 1))
     (expect-sort "name" ascending)
     (expect-tree (list 1)
-      (list :rows 1 :with-views 1 :selected-count 1 :height _ :visible-from 0 :visible-to 0
+      (list :rows 2 :with-views 2 :selected-count 1 :height _ :visible-from 0 :visible-to 1 :floating "L"
         :columns (name email company city) :headings ("Name" "Email" "Company" "City")
         :sort (name ascending)
-        _))
+        (row :section #t (text "L" :text-style headline))
+        (row :selected #t
+          (text "Ada A. Liskov" :text-style headline)
+          (text "ada@example.com" :color secondary-label :text-style caption1)
+          (text "Computing Group" :color secondary-label :text-style caption1)
+          (text "Boston" :color secondary-label :text-style caption1))))
     (press "opt+Space")
     (expect-sort "name" descending)
     (expect-focused (list 1))))

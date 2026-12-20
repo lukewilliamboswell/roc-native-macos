@@ -171,7 +171,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         guard let self, let host, host.canTurn() else { return false }
         return host.byView[ObjectIdentifier(self)] === owner
     })
-    private var cells: [ObjectIdentifier: (row: Node, views: [NSTableCellView])] = [:]
+    private var cells: [ObjectIdentifier: (row: Node, section: Bool, views: [NSTableCellView])] = [:]
     private var columns: [ListColumn] = []
     // Restoring the app's selection after each key loses AppKit's lead.
     // Keep the row itself so a replacement at the same index cannot inherit it.
@@ -338,6 +338,12 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
                 restoreColumnLayout(named: String(decoding: bytes.dropFirst(prefix.count), as: UTF8.self))
             }
         }
+        switch owner.attrs["section-headers"] ?? "auto" {
+        case "auto": table.floatsGroupRows = !rowModel.windowed
+        case "floating": table.floatsGroupRows = true
+        case "scrolling": table.floatsGroupRows = false
+        default: fatal("\(name): unknown section-headers policy")
+        }
         applySort(owner)
     }
 
@@ -471,6 +477,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
 
     func displayedChildren(of row: Node) -> [Node] {
         let children = row.children.filter { $0.layoutName != nil }
+        if isSectionHeader(row) { return children }
         return table.tableColumns.compactMap { column in
             guard let index = declaredIndex[column.identifier], children.indices.contains(index) else { return nil }
             return children[index]
@@ -577,12 +584,32 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
 
     func visibleCells() -> [NSView] {
         var views: [NSView] = []
-        for row in visibleRowRange() {
-            for column in 0..<table.numberOfColumns {
-                if let cell = table.view(atColumn: column, row: row, makeIfNecessary: false) { views.append(cell) }
+        let visible = visibleRowRange()
+        if let floating = floatingSectionIndex, !visible.contains(floating),
+           let row = rowModel.node(at: floating), let cell = cells[ObjectIdentifier(row)]?.views.first {
+            views.append(cell)
+        }
+        for index in visible {
+            if let row = rowModel.node(at: index), isSectionHeader(row) {
+                if let cell = cells[ObjectIdentifier(row)]?.views.first { views.append(cell) }
+            } else {
+                for column in 0..<table.numberOfColumns {
+                    if let cell = table.view(atColumn: column, row: index, makeIfNecessary: false) {
+                        views.append(cell)
+                    }
+                }
             }
         }
         return views
+    }
+
+    var floatingSectionIndex: Int? {
+        guard table.floatsGroupRows else { return nil }
+        var floating: Int?
+        table.enumerateAvailableRowViews { view, index in
+            if view.isFloating && self.tableView(self.table, isGroupRow: index) { floating = index }
+        }
+        return floating
     }
 
     func preparedRowRange() -> Range<Int> {
@@ -593,7 +620,13 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     }
 
     func isDisplayedRowStale(at index: Int, expected: Node?) -> Bool {
+        guard let shownRow = table.rowView(atRow: index, makeIfNecessary: false) else { return false }
+        let section = expected.map(isSectionHeader) ?? false
+        if shownRow.isGroupRowStyle != section { return true }
         let held = expected.flatMap { cells[ObjectIdentifier($0)]?.views }
+        if section {
+            return (shownRow.view(atColumn: 0) as? NSView) !== held?.first
+        }
         for (displayed, column) in table.tableColumns.enumerated() {
             guard let shown = table.view(atColumn: displayed, row: index, makeIfNecessary: false) else { continue }
             if expected == nil {
@@ -606,8 +639,9 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     }
 
     func applyRowChange(_ change: RowBatchChange, selecting indexes: IndexSet) {
+        let previous = quiet
         quiet = true
-        defer { quiet = false }
+        defer { quiet = previous }
         let owner = host?.byView[ObjectIdentifier(self)]
         let workWindow = owner.flatMap { host?.window(of: $0) }
         // Keep only the cells that still belong to this collection. The
@@ -617,6 +651,8 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
             for (key, entry) in cells where entry.row.parent !== owner { gone.append(key) }
             for key in gone { cells.removeValue(forKey: key) }
         }
+        var refresh = IndexSet()
+        var replace = IndexSet()
         switch change {
         case .reloadAll:
             rememberFocusedRow()
@@ -625,7 +661,8 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
             reportInput = nil
             workWindow?.work.listReload += 1
             table.reloadData()
-        case .patch(let patches):
+        case .patch(let patches, let replacing):
+            replace = replacing
             rememberFocusedRow()
             refreshFocusLoop()
             table.beginUpdates()
@@ -637,15 +674,29 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
                 }
             }
             table.endUpdates()
-        case .refreshRows(let indices) where !indices.isEmpty:
+        case .refreshRows(let indices, let replacing):
+            refresh = indices
+            replace = replacing
+        case .none:
+            break
+        }
+        if !replace.isEmpty || !refresh.isEmpty {
             rememberFocusedRow()
             refreshFocusLoop()
-            for index in indices {
+            if !replace.isEmpty {
+                // A column reload does not ask AppKit to reevaluate group style
+                // or retire a floating row. Reinsert the affected rows at the
+                // same indexes so AppKit refreshes their native row roles.
+                workWindow?.work.listRowReload += Int64(replace.count)
+                table.beginUpdates()
+                table.removeRows(at: replace, withAnimation: [])
+                table.insertRows(at: replace, withAnimation: [])
+                table.endUpdates()
+            }
+            for index in refresh {
                 workWindow?.work.listRowReload += 1
                 table.reloadData(forRowIndexes: IndexSet(integer: index), columnIndexes: IndexSet(integersIn: 0..<table.numberOfColumns))
             }
-        case .refreshRows, .none:
-            break
         }
         showSelection(indexes)
     }
@@ -679,8 +730,9 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
 
     /// Look up an existing AppKit row without creating or retaining one.
     func rowAnchor(for row: Node, visible: Bool) -> NSView? {
-        guard let anchor = rowAnchors[ObjectIdentifier(row)],
-              !visible || visibleRowRange().contains(table.row(for: anchor)) else { return nil }
+        guard let anchor = rowAnchors[ObjectIdentifier(row)] else { return nil }
+        if visible, !visibleRowRange().contains(table.row(for: anchor)),
+           (anchor as? NSTableRowView)?.isFloating != true { return nil }
         return anchor
     }
 
@@ -730,48 +782,54 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        let rowNode = rowModel.node(at: row)
+        let section = rowNode.map(isSectionHeader) ?? false
         let index: Int
-        if hasColumns {
+        if hasColumns && !section {
             guard let tableColumn, let declared = declaredIndex[tableColumn.identifier] else { return nil }
             index = declared
         } else {
             index = 0
         }
-        let rowNode = rowModel.node(at: row)
         if hasColumns, let anchor = table.rowView(atRow: row, makeIfNecessary: false) {
             bindAnchor(anchor, to: rowNode)
         }
         guard let node = rowNode else { return placeholder() }
         refreshFocusLoop()
         let key = ObjectIdentifier(node)
-        if let held = cells[key] { return held.views[index] }
+        if let held = cells[key], held.section == section { return held.views[index] }
 
         if host?.shownView(node) == nil { host?.realize(node) }
         var views: [NSTableCellView] = []
-        for _ in 0..<max(columns.count, 1) {
+        for _ in 0..<(section ? 1 : max(columns.count, 1)) {
             let cell = FocusListCell()
             cell.list = self
             views.append(cell)
         }
-        cells[key] = (node, views)
+        cells[key] = (node, section, views)
         refreshCell(node)
         return views[index]
     }
 
     /// Keep native cell identity when the engine edits or replaces a child.
     func refreshCell(_ row: Node) {
-        guard let host, let held = cells[ObjectIdentifier(row)] else { return }
+        guard let host, let held = cells[ObjectIdentifier(row)],
+              held.section == isSectionHeader(row) else { return }
         let contents: [NSView?]
         if hasColumns {
             if let node = host.shownNode(row) {
                 let children = node.name == "ui-row" ? node.children.filter { $0.layoutName != nil } : []
-                guard children.count == columns.count else {
+                let expected = held.section ? 1 : columns.count
+                guard children.count == expected else {
                     let list = host.byView[ObjectIdentifier(self)]?.id ?? 0
-                    fatal("ui-list \(list): expected \(columns.count) element children in its row, got \(children.count)")
+                    if held.section {
+                        fatal("ui-list \(list): expected 1 element child in its section header, got \(children.count)")
+                    }
+                    fatal("ui-list \(list): expected \(expected) element children in its row, got \(children.count)")
                 }
                 contents = children.map(host.shownView)
             } else {
-                contents = Array(repeating: nil, count: columns.count)
+                contents = Array(repeating: nil, count: held.views.count)
             }
             refreshRowTooltips(row)
         } else {
@@ -786,7 +844,9 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
             }
         }
         for (index, cell) in held.views.enumerated() {
-            if let view = contents[index], view.superview !== cell { place(view, in: cell, at: index) }
+            if let view = contents[index], view.superview !== cell {
+                place(view, in: cell, alignment: hasColumns && !held.section ? columns[index].alignment : .natural)
+            }
         }
         if rowModel.windowed, estimate == 0, contents.contains(where: { $0 != nil }) {
             var height = 16.0
@@ -799,7 +859,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         }
     }
 
-    private func place(_ view: NSView, in cell: NSTableCellView, at index: Int) {
+    private func place(_ view: NSView, in cell: NSTableCellView, alignment: NSTextAlignment) {
         view.translatesAutoresizingMaskIntoConstraints = false
         cell.addSubview(view)
         let leading = view.leadingAnchor
@@ -807,7 +867,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         let left = cell.leadingAnchor
         let right = cell.trailingAnchor
         let horizontal: [NSLayoutConstraint]
-        switch hasColumns ? columns[index].alignment : .natural {
+        switch alignment {
         case .left:
             horizontal = [leading.constraint(equalTo: left, constant: 4),
                           trailing.constraint(lessThanOrEqualTo: right, constant: -4)]
@@ -874,6 +934,26 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
 
     func tableViewColumnDidResize(_ note: Notification) { saveColumnLayout() }
 
+    static let rowStateAttributes: Set<String> = ["selected", "kind"]
+
+    static func isSectionWord(_ word: String?) -> Bool {
+        switch word {
+        case "section": return true
+        case "item", nil: return false
+        case let other?: fatal("ui-row: kind must be item or section, got \(other)")
+        }
+    }
+
+    func isSectionHeader(_ row: Node) -> Bool {
+        Self.isSectionWord(rowAttribute("kind", for: row))
+    }
+
+    func tableView(_ tableView: NSTableView, isGroupRow index: Int) -> Bool {
+        rowModel.node(at: index).map(isSectionHeader) ?? false
+    }
+
+    func isSectionHeader(at index: Int) -> Bool { tableView(table, isGroupRow: index) }
+
     func selectionTarget(for row: Node) -> Node? {
         guard isSelectable(row) else { return nil }
         host?.materialize(row)
@@ -881,22 +961,27 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     }
 
     func selectionWord(for row: Node) -> String? {
+        rowAttribute("selected", for: row)
+    }
+
+    /// Read a row signal without materializing a deferred view.
+    private func rowAttribute(_ name: String, for row: Node) -> String? {
         guard let host else { return nil }
         guard let lazy = row.lazy else {
             guard let shown = host.shownNode(row), shown.name == "ui-row" else { return nil }
-            return shown.attrs["selected"]
+            return shown.attrs[name]
         }
         guard let shown = host.shownNode(lazy.template.root), shown.name == "ui-row" else { return nil }
-        for (index, hole) in lazy.template.holes.enumerated() where hole.attr == "selected" {
+        for (index, hole) in lazy.template.holes.enumerated() where hole.attr == name {
             var target = lazy.template.root
             for offset in hole.path { target = target.children[offset] }
             if target === shown { return lazy.values[index] }
         }
-        return shown.attrs["selected"]
+        return shown.attrs[name]
     }
 
     private func selectableTarget(for row: Node) -> Node? {
-        guard let target = host?.shownNode(row.lazy?.template.root ?? row),
+        guard !isSectionHeader(row), let target = host?.shownNode(row.lazy?.template.root ?? row),
               target.name == "ui-row", target.listeners["select"] != nil else { return nil }
         return target
     }
@@ -1113,7 +1198,9 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
 
     fileprivate func activationTarget(row index: Int) -> Node? {
         guard let host, !host.turnQueue.applying, let row = rowModel.node(at: index),
-              let target = selectionTarget(for: row), target.listeners["activate"] != nil else { return nil }
+              !isSectionHeader(row) else { return nil }
+        host.materialize(row)
+        guard let target = host.shownNode(row), target.listeners["activate"] != nil else { return nil }
         return target
     }
 

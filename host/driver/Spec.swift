@@ -558,14 +558,22 @@ extension Host {
                 let boxes = lists(in: target)
                 guard boxes.count == 1, let box = boxes.first else { return .failed("found \(boxes.count) lists; (list-row K) needs exactly one", nil) }
                 guard let k = Int(last.text), k >= 1, k <= box.rowCount else { return .failed("the list has \(box.rowCount) rows, so no row \(last.text)", nil) }
-                if line.verb == "select" { box.select(row: k - 1, gesture: gesture) }
-                else { box.activate(row: k - 1) }
+                if line.verb == "select" {
+                    if (box as? ListBox)?.isSectionHeader(at: k - 1) == true {
+                        return .failed("section headers cannot be selected", nil)
+                    }
+                    box.select(row: k - 1, gesture: gesture)
+                } else { box.activate(row: k - 1) }
             } else {
                 let (n, miss) = one("list row", observationOnly: false)
                 guard let n else { return miss }
                 guard let box = rowContainer(containing: n) else { return .failed("\(Host.describe(parts)) is not a list row", nil) }
-                if line.verb == "select" { box.select(n, gesture: gesture) }
-                else { box.activate(n) }
+                if line.verb == "select" {
+                    if (box as? ListBox)?.isSectionHeader(n) == true {
+                        return .failed("section headers cannot be selected", nil)
+                    }
+                    box.select(n, gesture: gesture)
+                } else { box.activate(n) }
             }
         case "deselect", "select-all":
             let scope = primaryWindow.drivenSheet?.node ?? root

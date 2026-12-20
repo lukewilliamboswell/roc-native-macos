@@ -92,7 +92,7 @@ view = |every, with_columns| {
 				{ spacing: 8 },
 				[
 					Ui.image("magnifyingglass", { color: SecondaryLabel }),
-					# Roc 0.1.0 needs enabled and the unsorted lists’ sort signals supplied explicitly
+					# Roc 0.1.0 needs explicit enabled, sort and row kind signals
 					# during lambda-set solving (https://github.com/roc-lang/roc/issues/13835
 					# and https://github.com/roc-lang/roc/issues/13898).
 					Ui.text_field(cells.search.signal(), { label: "Filter rows", enabled: Engine.const(Bool.True), placeholder: "Filter rows", on_input: Engine.handle(|typed| [cells.search.set(typed)]), bezel: Rounded, width: Fill }),
@@ -161,6 +161,7 @@ many_rows = || {
 				{ query: Engine.const(""), plan },
 				|key, item| Ui.row(
 					{
+						kind: Engine.const(Item),
 						selected: chosen.lift().select(),
 						on_select: Engine.handle_by(
 							key,
@@ -190,7 +191,7 @@ row_cells : Signal(r, Ui.RowSelection), Signal(r, U64), State(r, Item), Bool -> 
 row_cells = |selected, key, item, with_columns| {
 	middle = if (with_columns) Ui.text(key.map(|id| id.to_str()), { design: MonospacedDigits }) else Ui.spacer()
 	Ui.row(
-		{ selected, on_select: cells.selected.state().update_by(key, |_, id| Picked(id)), spacing: 8, padding: Axes({ horizontal: 4, vertical: 2 }) },
+		{ kind: Engine.const(Item), selected, on_select: cells.selected.state().update_by(key, |_, id| Picked(id)), spacing: 8, padding: Axes({ horizontal: 4, vertical: 2 }) },
 		[
 			Ui.text(item.signal().map(|i| i.name), {}),
 			middle,

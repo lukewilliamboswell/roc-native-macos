@@ -13,8 +13,8 @@ enum RowPatchOp: Equatable {
 
 enum RowBatchChange {
     case reloadAll
-    case patch([RowPatchOp])
-    case refreshRows(IndexSet)
+    case patch([RowPatchOp], replacing: IndexSet)
+    case refreshRows(IndexSet, replacing: IndexSet)
     case none
 }
 
@@ -30,9 +30,14 @@ protocol RowPresenter: AnyObject {
     var allowsMultipleSelection: Bool { get }
     func applyRowChange(_ change: RowBatchChange, selecting indexes: IndexSet)
     func isSelectable(_ row: Node) -> Bool
+    func isSectionHeader(_ row: Node) -> Bool
     func selectionWord(for row: Node) -> String?
     func selectionTarget(for row: Node) -> Node?
     func reportWindow(_ window: RowWindow?, for owner: Node)
+}
+
+extension RowPresenter {
+    func isSectionHeader(_ row: Node) -> Bool { false }
 }
 
 @MainActor
@@ -78,6 +83,8 @@ final class RowModel {
     private var nextTotal = 0
     private var patches: [RowPatchOp] = []
     private var bulk = false
+    // Retain former headers until finish can invalidate their AppKit rows.
+    private var sectionRows: [ObjectIdentifier: (node: Node, index: Int)] = [:]
     private var reportQueued = false
     private var pendingSelection: (row: Int, deliver: @MainActor @Sendable (Node) -> Void)?
     private var selectionRevision = 0
@@ -214,29 +221,21 @@ final class RowModel {
         let stale = windowed && start + rows.count > total
         if previousTotal != total { asked = nil }
 
-        let change: RowBatchChange
-        if windowed {
-            if previousTotal != total || stale {
-                change = .reloadAll
-            } else {
-                var staleRows = IndexSet()
-                for index in presenter.preparedRowRange().clamped(to: 0..<total)
-                    where presenter.isDisplayedRowStale(at: index, expected: node(at: index)) {
-                    staleRows.insert(index)
-                }
-                change = .refreshRows(staleRows)
-            }
-        } else if bulk {
-            change = .reloadAll
-        } else {
-            change = patches.isEmpty ? .none : .patch(patches)
-        }
-        patches.removeAll(keepingCapacity: true)
-        bulk = false
+        var sections: [ObjectIdentifier: (node: Node, index: Int)] = [:]
+        var reloadSections = IndexSet()
+        var replaced = IndexSet()
         var selected = IndexSet()
         for (offset, row) in rows.enumerated() {
             let index = start + offset
-            if Self.wantsSelection(presenter.selectionWord(for: row)), index < total {
+            guard index < total else { break }
+            let id = ObjectIdentifier(row)
+            if presenter.isSectionHeader(row) {
+                sections[id] = (row, index)
+                if !windowed, sectionRows[id] == nil { replaced.insert(index) }
+                continue
+            }
+            if !windowed, sectionRows[id] != nil { replaced.insert(index) }
+            if Self.wantsSelection(presenter.selectionWord(for: row)) {
                 guard presenter.allowsMultipleSelection || selected.isEmpty else {
                     let name = owner.attrs["focus-name"] ?? owner.id.map(String.init) ?? "?"
                     fatal("ui-list \(name): more than one row is selected")
@@ -244,6 +243,41 @@ final class RowModel {
                 selected.insert(index)
             }
         }
+        // An old floating header can be outside AppKit's prepared range.
+        // Invalidate its former index even after its node leaves the window.
+        if windowed {
+            let formerIndexes = IndexSet(sectionRows.values.map(\.index))
+            let sectionIndexes = IndexSet(sections.values.map(\.index))
+            replaced = formerIndexes.symmetricDifference(sectionIndexes).intersection(IndexSet(integersIn: 0..<total))
+            for (id, current) in sections where sectionRows[id]?.index != current.index {
+                reloadSections.insert(current.index)
+            }
+        }
+        sectionRows = sections
+
+        let change: RowBatchChange
+        if windowed {
+            if previousTotal != total || stale {
+                change = .reloadAll
+            } else {
+                var staleRows = reloadSections
+                for index in presenter.preparedRowRange().clamped(to: 0..<total)
+                    where presenter.isDisplayedRowStale(at: index, expected: node(at: index)) {
+                    staleRows.insert(index)
+                }
+                change = .refreshRows(staleRows.subtracting(replaced), replacing: replaced)
+            }
+        } else if bulk {
+            change = .reloadAll
+        } else {
+            if patches.isEmpty {
+                change = replaced.isEmpty ? .none : .refreshRows([], replacing: replaced)
+            } else {
+                change = .patch(patches, replacing: replaced)
+            }
+        }
+        patches.removeAll(keepingCapacity: true)
+        bulk = false
         selectedIndexes = selected
         presenter.applyRowChange(change, selecting: selected)
         var replacedAnchor = false
@@ -296,8 +330,13 @@ final class RowModel {
 
     func setAnchor(_ index: Int?) {
         let node = index.flatMap(node(at:))
-        anchorNode = node
-        anchorRow = node == nil ? nil : index
+        if let node, presenter?.isSelectable(node) == true {
+            anchorNode = node
+            anchorRow = index
+        } else {
+            anchorNode = nil
+            anchorRow = nil
+        }
     }
 
     func shiftRange(to clicked: Int) -> ClosedRange<Int>? {

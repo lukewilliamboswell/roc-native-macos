@@ -46,6 +46,7 @@ store = Engine.store(
 	Contacts,
 	{
 		contacts: Engine.table(Table.empty({})),
+		lines: Engine.table(Table.empty({})),
 		next: Engine.cell(0.U64),
 		search: Engine.cell(""),
 		order: Engine.cell(Unsorted),
@@ -75,7 +76,7 @@ start = |boot| {
 		Err(_) => VCard.parse(seed_vcard).map_ok(Book.from_contacts).map_err(|_| InvalidStorage)
 	}
 	match saved {
-		Ok(book) => store.with_initial(cells.contacts, book.table()).with_initial(cells.next, book.next_id()).with_initial(cells.selected, book.first_selection())
+		Ok(book) => store.with_initial(cells.contacts, book.table()).with_initial(cells.lines, Book.directory(book.table(), "", Book.default_order, Bool.False)).with_initial(cells.next, book.next_id()).with_initial(cells.selected, book.first_selection())
 		Err(_) => store.with_initial(cells.notice, "Could not read the saved address book, so import a vCard backup.")
 	}
 }
@@ -134,7 +135,7 @@ search_bar = |find| Ui.hstack(
 				label: "Search contacts",
 				focus_name: Named("search"),
 				placeholder: "Name, company or city",
-				on_input: Engine.handle(|typed| [cells.search.set(typed)]),
+				on_input: Engine.handle(|typed| [cells.search.set(typed)]).also(refresh_directory()),
 				width: Fill,
 			},
 		),
@@ -145,13 +146,34 @@ search_bar = |find| Ui.hstack(
 	],
 )
 
-## AppKit gives the table its visible row range. The query combines the
-## requested order with the search text. Selection stays on the contact's key.
+## Read the new search, order and committed cards after their handler writes.
+## Book.sectioned interleaves letters with people in a single windowed list.
+## The opening order stays flat until someone explicitly sorts by Name.
+directory_lines : () -> Signal(ctx, Table(U64, Book.Line))
+	where [ctx.store : () -> Engine.Reach(ctx, _)]
+directory_lines = || { contacts: cells.contacts.signal(), search: cells.search.signal(), order: cells.order.signal() }.Engine.Signal.map(
+	|{ contacts, search, order }| {
+		requested = directory_order(order)
+		Book.directory(contacts, search, requested, order != Unsorted and requested.column == Name)
+	},
+)
+
+refresh_directory : () -> Engine.HandlerOf(ctx, payload)
+	where [ctx.store : () -> Engine.Reach(ctx, _)]
+refresh_directory = || Engine.handle_by(directory_lines(), |lines, _| [cells.lines.set(lines)])
+
+## AppKit gives the table its visible range. Selection stays on the contact's key.
 # tag::contact-directory[]
 directory : Signal(Engine.StoreRoot(_), U64), Signal(Engine.StoreRoot(_), Str) -> Elem(Engine.StoreRoot(_))
 directory = |matches, search| {
 	order = cells.order.signal()
-	query = order.map2(search, |requested, text| { order: directory_order(requested), search: text })
+	people = Engine.keyed_table(
+		cells.contacts,
+		|held| match held {
+			Ok(contact) => contact.draft()
+			Err(_) => Contact.blank
+		},
+	)
 	# tag::contact-selection[]
 	selected = Engine.keyed_table(cells.selected, |held| if (held.is_ok()) Selected else Unselected)
 	# end::contact-selection[]
@@ -167,6 +189,7 @@ directory = |matches, search| {
 			Ui.table_list(
 				{
 					label: "Contacts",
+					section_headers: Floating,
 					width: Fill,
 					opening_height: 405,
 					# tag::contact-columns[]
@@ -180,16 +203,18 @@ directory = |matches, search| {
 					# Save the user's column widths and order across launches.
 					remember: Remember("contacts"),
 					sort: order,
-					on_sort: Handled(Engine.handle(|requested| [cells.order.set(requested)])),
+					on_sort: Handled(Engine.handle(|requested| [cells.order.set(requested)]).also(refresh_directory())),
 					# end::contact-columns[]
 					selection: Many({
 						on_select_all: Handled(Engine.handle_by(cells.contacts.signal().map2(search, |table, text| (table, text)), |(table, text), _| [cells.selected.set(Book.select_all_shown(table, text))])),
 					}),
 					on_deselect: Handled(Engine.handle(|_| [cells.selected.set(Table.empty({}))])),
 				},
-				cells.contacts,
-				{ query: query.lift(), plan },
-				|key, contact| row(selected.lift().select(), key, contact),
+				cells.lines,
+				# Start with enough rows for the opening height and overscan.
+				# AppKit adjusts the window as the user scrolls and resizes.
+				{ query: Engine.const({}), plan, initial_rows: 64 },
+				|key, line| row(selected.lift().select(), key, line, people.lift().select()),
 			),
 		],
 	)
@@ -212,12 +237,9 @@ sort_column = |key| match key {
 	_ => crash "Unknown Contacts sort column: ${key}"
 }
 
-## Use the book's comparison keys for each row that passes the search.
-plan : { order : Book.Order, search : Str } -> Engine.QueryPlan(U64, Contact, Book.SortKey)
-plan = |{ order, search }| {
-	keep = Search.matcher(search.trim())
-	{ keep: |_, contact| keep(contact), sort: |id, contact| Book.sort_key_by(order, id, contact) }
-}
+## Ties retain insertion order, so the window follows Book.directory exactly.
+plan : {} -> Engine.QueryPlan(U64, Book.Line, U64)
+plan = |_| { keep: |_, _| Bool.True, sort: |_, _| 0 }
 
 # end::contact-directory[]
 
@@ -232,29 +254,50 @@ matched_count = |table, query| {
 	table.fold(0.U64, |n, _, contact| if (keep(contact)) n + 1 else n)
 }
 
-## Render a visible row and select it by key when the user clicks it.
-row : Signal(r, Ui.RowSelection), Signal(r, U64), State(r, Contact) -> Elem(r)
+## A letter has one child spanning all the columns. A person has one
+## child per column, in declaration order even after the user moves one.
+row : Signal(r, Ui.RowSelection), Signal(r, U64), State(r, Book.Line), Signal(r, Contact.Draft) -> Elem(r)
 	where [r.store : () -> Engine.Reach(r, _)]
-row = |selected, key, contact|
+row = |selected, key, line, contact| {
+	kind = line.signal().map(
+		|entry| match entry {
+			Letter(_) => SectionHeader
+			Person(_) => Item
+		},
+	)
+	item = kind.map(|value| value == Item)
 	Ui.row(
 		{
+			kind,
 			selected,
 			on_select: Engine.handle_by(key, change_selection),
 			on_activate: Handled(
 				Engine.handle_by(
-					{ id: key, value: contact.signal(), mode: cells.editor.signal() }.Engine.Signal,
-					|{ id, value, mode }, _| if (mode == Closed) edit_contact(Shown({ id, contact: value })) else [],
+					{ id: key, contacts: cells.contacts.signal(), mode: cells.editor.signal() }.Engine.Signal,
+					|{ id, contacts, mode }, _| match contacts.get(id) {
+						Ok(value) if mode == Closed => edit_contact(Shown({ id, contact: value }))
+						_ => []
+					},
 				),
 			),
 		},
-		# Match the declared order even after the user reorders the header.
 		[
-			Ui.text(contact.signal().map(|c| c.name), { style: Headline }),
-			Ui.text(contact.signal().map(|c| c.company), { style: Caption1, color: SecondaryLabel, squeeze: Yield }),
-			Ui.text(contact.signal().map(|c| c.city), { style: Caption1, color: SecondaryLabel, squeeze: Yield }),
-			Ui.text(contact.signal().map(|c| c.email), { style: Caption1, color: SecondaryLabel, squeeze: Yield }),
+			Ui.text(
+				line.signal().map2(
+					contact,
+					|entry, card_value| match entry {
+						Letter(letter) => letter
+						Person(_) => card_value.name
+					},
+				),
+				{ style: Headline },
+			),
+			Engine.when(item, || Ui.text(contact.map(|c| c.company), { style: Caption1, color: SecondaryLabel, squeeze: Yield }), Ui.empty),
+			Engine.when(item, || Ui.text(contact.map(|c| c.city), { style: Caption1, color: SecondaryLabel, squeeze: Yield }), Ui.empty),
+			Engine.when(item, || Ui.text(contact.map(|c| c.email), { style: Caption1, color: SecondaryLabel, squeeze: Yield }), Ui.empty),
 		],
 	)
+}
 
 ## Change a single key in the selection table for a Command- or Shift-click.
 change_selection : U64, Ui.SelectChange -> List(Engine.Write(_))
@@ -353,7 +396,7 @@ selection_summary = |shown| Ui.vstack(
 delete_button : () -> Elem(Engine.StoreRoot(_))
 delete_button = || {
 	at = { contacts: cells.contacts.signal(), selected: cells.selected.signal(), search: cells.search.signal() }.Engine.Signal
-	Ui.button("Delete", { on_press: Engine.handle_by(at, |{ contacts, selected, search }, _| delete_contacts(Book.selected_ids_shown(contacts, selected, search))) })
+	Ui.button("Delete", { on_press: Engine.handle_by(at, |{ contacts, selected, search }, _| delete_contacts(Book.selected_ids_shown(contacts, selected, search))).also(refresh_directory()) })
 }
 
 # tag::contact-tags[]
@@ -405,7 +448,7 @@ editor = || {
 	draft = cells.draft.signal()
 	at = { mode: cells.editor.signal(), next: cells.next.signal(), draft, tags: cells.tags.signal() }.Signal.map(|value| value)
 	Ui.form(
-		{ on_submit: Engine.handle_by(at, |saving, _| save_contact(saving)), spacing: 7, align: Fill, width: Fill },
+		{ on_submit: Engine.handle_by(at, |saving, _| save_contact(saving)).also(refresh_directory()), spacing: 7, align: Fill, width: Fill },
 		[
 			Ui.text(cells.editor.signal().map(|mode| if (mode == Creating) "New Contact" else "Edit Contact"), { style: Title2, weight: Semibold }),
 			# tag::contact-form[]
@@ -546,7 +589,7 @@ effect_sites = |contacts| [
 	Engine.on_post(
 		cells.importing.signal(),
 		|file| [import_book.ask(file)],
-		Engine.react_by(cells.next.signal(), |next, _, answer| imported(next, answer)),
+		Engine.react_by(cells.next.signal(), |next, _, answer| imported(next, answer)).also(Engine.react_by(directory_lines(), |lines, _, _| [cells.lines.set(lines)])),
 	),
 	Engine.on_post_by(
 		cells.exporting.signal(),

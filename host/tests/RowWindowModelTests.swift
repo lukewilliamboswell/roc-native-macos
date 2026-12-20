@@ -306,12 +306,12 @@ enum RowWindowModelTests {
         run.presenter.displayed = [58: 100, 59: 60, 60: 100, 61: 62, 62: 63,
                                    63: 64, 64: 65, 65: 100, 69: 100]
         run.finish()
-        guard case .refreshRows(let rows) = run.presenter.change else {
+        guard case .refreshRows(let rows, let replacing) = run.presenter.change else {
             throw ItfProblem("An unchanged row count should only refresh stale prepared rows.")
         }
         var expected = IndexSet(integer: 60)
         expected.insert(65)
-        try check(rows == expected && run.presenter.scan == Array(59..<69),
+        try check(rows == expected && replacing.isEmpty && run.presenter.scan == Array(59..<69),
                   "A window refresh must redraw exactly its stale prepared rows.")
     }
 
@@ -319,7 +319,7 @@ enum RowWindowModelTests {
         let run = Run()
         run.inserted(at: 0, amount: 64)
         run.finish()
-        guard case .patch(let patches) = run.presenter.change else { throw ItfProblem("64 edits should patch.") }
+        guard case .patch(let patches, _) = run.presenter.change else { throw ItfProblem("64 edits should patch.") }
         try check(patches == (0..<64).map(RowPatchOp.insert), "A patch lost edits or used the wrong indices.")
         run.inserted(at: 0, amount: 65)
         run.finish()

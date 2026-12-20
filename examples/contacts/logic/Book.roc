@@ -12,6 +12,71 @@ Book := { table : Table(U64, Contact), next : U64 }.{
 	## Pair a card with its stable key in the sorted view of the table.
 	Row : { id : U64, contact : Contact }
 
+	## A section heading occupies a row in the same stream as the people.
+	Line : [Letter(Str), Person(U64)]
+
+	## Use the first Unicode scalar of the same folded family name as the
+	## directory sort. Missing family names form their own contiguous group.
+	family_initial : SortKey -> Str
+	family_initial = |key| {
+		bytes = key.primary.to_utf8()
+		match bytes.first() {
+			Err(_) => "No family name"
+			Ok(c) if c >= 'a' and c <= 'z' => Str.from_utf8_lossy([c - 32])
+			Ok(c) => {
+				width = if (c < 128) 1 else if (c < 224) 2 else if (c < 240) 3 else 4
+				Str.from_utf8_lossy(bytes.take_first(width))
+			}
+		}
+	}
+
+	## Pass the matching contacts in ascending or descending family-name
+	## order. The first person in each run supplies its heading.
+	sectioned : List(SortKey) -> List(Line)
+	sectioned = |rows| {
+		var $lines = List.with_capacity(rows.len() + 26)
+		var $last = ""
+		for row in rows {
+			letter = Book.family_initial(row)
+			if letter != $last {
+				$lines = $lines.append(Letter(letter))
+				$last = letter
+			}
+			$lines = $lines.append(Person(row.id))
+		}
+		$lines
+	}
+
+	## The directory holds only keys and headings. The committed cards stay
+	## in their own table for search, selection, editing, storage and export.
+	directory : Table(U64, Contact), Str, Order, Bool -> Table(U64, Line)
+	directory = |contacts, search, order, grouped| {
+		keep = Search.matcher(search.trim())
+		keys = contacts.fold(
+			List.with_capacity(contacts.len()),
+			|all, id, contact| if (keep(contact)) all.append(Book.sort_key_by(order, id, contact)) else all,
+		).sort_by(|key| key)
+		lines = if (grouped) Book.sectioned(keys) else keys.map(|key| Person(key.id))
+		# Preserve the contact keys for the keyed selection. Give each
+		# heading a key the book does not use, even after a sparse import.
+		var $candidate = contacts.len()
+		var $entries = List.with_capacity(lines.len())
+		for row in lines {
+			key = match row {
+				Person(id) => id
+				Letter(_) => {
+					while contacts.contains($candidate) {
+						$candidate = $candidate + 1
+					}
+					$candidate = $candidate + 1
+					$candidate - 1
+				}
+			}
+			$entries = $entries.append({ key, row })
+		}
+		Table.from_list($entries) ?? crash "Directory keys repeat."
+	}
+
 	## Create a new book with no contacts and the first available key.
 	empty : () -> Book
 	empty = || Book.{ table: Table.empty({}), next: 0 }
@@ -128,9 +193,13 @@ Book := { table : Table(U64, Contact), next : U64 }.{
 	## a change record and copying a shared table for each new row.
 	append_rows : Table(U64, Contact), U64, List(Contact) -> Table(U64, Contact)
 	append_rows = |held, next, contacts| {
-		rows = held.fold([], |all, key, row| all.append({ key, row }))
-		added = contacts.map_with_index(|row, index| { key: next + index, row })
-		Table.from_list(rows.concat(added)) ?? crash "Contact IDs repeat."
+		var $rows = held.fold(List.with_capacity(held.len() + contacts.len()), |all, key, row| all.append({ key, row }))
+		var $key = next
+		for row in contacts {
+			$rows = $rows.append({ key: $key, row })
+			$key = $key + 1
+		}
+		Table.from_list($rows) ?? crash "Contact IDs repeat."
 	}
 
 	## The directory supports name, company and city. Add a column's
@@ -324,4 +393,27 @@ expect {
 		and Book.shown(table, bells, "Park") == Nobody
 		and Book.selected_ids_shown(table, all, "Bell").sort_by(|id| id) == [0, 2]
 		and bells.len() == 2 and bells.contains(0) and bells.contains(2)
+}
+
+## Preserve repeated family initials and the complete leading Unicode scalar.
+expect {
+	cards = ["Ada Bell", "Bea brown", "Lin 林", "Zoe Éta"].keep_oks(|name| Contact.validate({ ..Contact.blank, name }))
+	rows = Book.from_contacts(cards).sorted()
+	match Book.sectioned(rows.map(|row| Book.sort_key(row.id, row.contact))) {
+		[Letter("B"), Person(a), Person(b), Letter("É"), Person(c), Letter("林"), Person(d)] => [a, b, c, d] == rows.map(|row| row.id)
+		_ => Bool.False
+	}
+}
+
+expect Book.sectioned([]) == []
+
+## A heading must not borrow a hidden contact’s key, even after a deletion.
+expect {
+	cards = ["Ada Bell", "Bea Brown", "Lin Park", "Zoe Young"].keep_oks(|name| Contact.validate({ ..Contact.blank, name }))
+	book = Book.from_contacts(cards).remove(1)
+	lines = Book.directory(book.table(), "Park", Book.default_order, Bool.True)
+	lines.len() == 2 and lines.get(2) == Ok(Person(2))
+		and !lines.contains(0) and !lines.contains(3)
+		and lines.fold(Bool.False, |found, _, row| found or row == Letter("P"))
+		and Book.directory(book.table(), "no matches", Book.default_order, Bool.True).len() == 0
 }

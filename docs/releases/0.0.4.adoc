@@ -27,6 +27,11 @@ to let VoiceOver read the parts of a picture.
 Use `label_placement: Above` or `Leading` to show a control's label as
 its VoiceOver title. The default `Hidden` keeps the original layout.
 
+Use `kind: SectionHeader` on a row to start a section. The list's
+`section_headers` setting controls whether its headings float.
+The view argument to `Ui.table_list` is now a `Ui.ListView`. Set
+`initial_rows` in that record to change the first window from 100 rows.
+
 Set `selection: Many({})` to select several list rows. A row's
 `on_select` now receives a `Ui.SelectChange`. A single-selection
 handler can ignore the argument.

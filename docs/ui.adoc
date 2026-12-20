@@ -337,13 +337,16 @@ the table gives a different default. Sizes are in points.
 | `SplitProps(ctx)` | `axis : SplitAxis ?? SideBySide, opening_primary : U32 ?? 260, min_primary : U32 ?? 140, min_secondary : U32 ?? 180, divider : SplitDivider ?? Thin, remember : [Forget, Remember(Str)] ?? Forget, collapsed : Signal(ctx, SplitCollapse) ?? Engine.const(Expanded), on_collapse : [Ignored, Handled(HandlerOf(ctx, SplitCollapse))] ?? Ignored, width : Length ?? Fill, height : Length ?? Fill, focus_name : FocusName(ctx) ?? Unnamed`
 | `ScrollProps` | `axis : ScrollAxis ?? Vertical, opening_width : U32 ?? 320, opening_height : U32 ?? 240, height : Length ?? AtLeast(80), width : Length ?? Fill, spacing : U32 ?? 8, padding : Insets ?? Zero`
 | `Column` | `key : Str` and `heading : Str` (required), `width : U32 ?? 120, min_width : U32 ?? 40, max_width : [Unbounded, AtMost(U32)] ?? Unbounded, align : [Leading, Center, Trailing] ?? Leading, resize : [Resizable, Locked] ?? Resizable, sort : [Unsortable, Sortable] ?? Unsortable`
-| `ListProps(ctx)` | `label : Signal(ctx, Str)` (required), `columns : Columns ?? OneColumn, column_order : [Fixed, Reorderable] ?? Fixed, sort : Signal(ctx, ColumnSort) ?? Engine.const(Unsorted), on_sort : [Ignored, Handled(HandlerOf(ctx, ColumnSort))] ?? Ignored, remember : [Forget, Remember(Str)] ?? Forget, style : ListStyle ?? Inset, stripes : [Plain, Striped] ?? Plain, opening_height : U32 ?? 320, height : Length ?? AtLeast(120), width : Length ?? FillAtLeast(240), focus_name : FocusName(ctx) ?? Unnamed, selection : ListSelection(ctx) ?? One, on_deselect : [Ignored, Handled(Handler(ctx))] ?? Ignored`
+| `ListView(ctx, q, k, v, s)` | `query : Signal(ctx, q)` and `plan : (q -> Engine.QueryPlan(k, v, s))` (both required), `initial_rows : U64 ?? 100`
+| `ListProps(ctx)` | `label : Signal(ctx, Str)` (required), `columns : Columns ?? OneColumn, column_order : [Fixed, Reorderable] ?? Fixed, section_headers : SectionHeaders ?? Auto, sort : Signal(ctx, ColumnSort) ?? Engine.const(Unsorted), on_sort : [Ignored, Handled(HandlerOf(ctx, ColumnSort))] ?? Ignored, remember : [Forget, Remember(Str)] ?? Forget, style : ListStyle ?? Inset, stripes : [Plain, Striped] ?? Plain, opening_height : U32 ?? 320, height : Length ?? AtLeast(120), width : Length ?? FillAtLeast(240), focus_name : FocusName(ctx) ?? Unnamed, selection : ListSelection(ctx) ?? One, on_deselect : [Ignored, Handled(Handler(ctx))] ?? Ignored`
 | `FocusName(ctx)` | `[Unnamed, Named(Signal(ctx, Str))]`
 | `ListSelection(ctx)` | `[One, Many(ManySelection(ctx))]`
 | `ManySelection(ctx)` | `on_select_all : [Ignored, Handled(Handler(ctx))] ?? Ignored`
 | `SelectChange` | `[Replaced, Added, Removed]`
+| `SectionHeaders` | `[Auto, Floating, Scrolling]`
+| `RowKind` | `[Item, SectionHeader]`
 | `RowSelection` | `[Selected, Unselected]`
-| `RowProps(ctx)` | `selected : Signal(ctx, RowSelection)` and `on_select : HandlerOf(ctx, SelectChange)` (both required), `on_activate : [Ignored, Handled(Handler(ctx))] ?? Ignored`, `spacing : U32 ?? 8, padding : Insets ?? Zero, align : VerticalAlign ?? Center`
+| `RowProps(ctx)` | `kind : Signal(ctx, RowKind) ?? Engine.const(Item)`, `selected : Signal(ctx, RowSelection)` and `on_select : HandlerOf(ctx, SelectChange)` (both required), `on_activate : [Ignored, Handled(Handler(ctx))] ?? Ignored`, `spacing : U32 ?? 8, padding : Insets ?? Zero, align : VerticalAlign ?? Center`
 | `TextProps` | `style : TextStyle ?? Body, size : FontSize ?? Standard, weight : Weight ?? Standard, design : Design ?? Proportional, font : TextFont ?? SystemFont, color : Color ?? Label, overflow : TextOverflow ?? TruncateTail, align : TextAlign ?? Natural`, frame
 | `ButtonProps(ctx)` | `on_press : HandlerOf(ctx, Engine.Click)` (required), `enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), bezel : Bezel ?? Push, role : ButtonRole ?? Normal, icon : Icon ?? NoIcon, title_display : TitleDisplay ?? Visible, size : ControlSize ?? Regular`, frame, `focus_name : FocusName(ctx) ?? Unnamed`
 | `LinkProps(ctx)` | `on_press : HandlerOf(ctx, Engine.Click)` (required), `enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), size : ControlSize ?? Regular, width : Length ?? Auto, squeeze : Squeeze ?? Standard, focus_name : FocusName(ctx) ?? Unnamed`
@@ -1265,10 +1268,15 @@ Ui.table_list(
 )
 ----
 
+The third argument is a `Ui.ListView`. Its optional `initial_rows`
+sets the size of the first window. Choose a positive count that covers
+the opening height with room to scroll. The default is 100. After the
+first measurement the table asks for rows around its visible area.
+
 === Columns and headers
 
 Use `columns: Columns([…])` on either list builder to show a native header.
-Supply one child of `Ui.row` per column in declaration order. Each child
+Give each item row one child per column in declaration order. Each child
 can be any element. The app stops with a row child-count diagnostic when a
 realized row has a different number of element children. `OneColumn`
 lays out each row's children together in a single headerless cell.
@@ -1317,6 +1325,24 @@ Press Option-Space to sort by a highlighted sortable column.
 Add Shift to move it in a reorderable list or Command to resize it by
 eight points. The native table exposes its column headings, the accepted sort direction
 and the rows to accessibility clients. See xref:lists.adoc#show-rows-in-a-table[Show rows in a table].
+
+=== Section headers
+
+Use `kind: Engine.const(SectionHeader)` to put a section heading in the same sequence
+as the items it introduces. It counts as one row. In a list with named
+columns, give a heading one element spanning all columns. Item rows
+still take one child per column. The list ignores a heading's `selected`
+signal. A heading cannot be selected, activated or used as the anchor of
+a range. Changing an item into a heading clears its native highlight.
+Use visible text for the heading. VoiceOver can read the text in the
+group row, and arrow-key selection skips the heading.
+
+`section_headers: Auto` lets headings float at the top of a `Ui.list` and
+scroll with the rows of a `Ui.table_list`. Choose `Scrolling` to make them
+scroll in either builder. With `Floating`, a heading can stay pinned while
+the table holds it. A long section can outlast a `Ui.table_list` window,
+so its heading scrolls away when it leaves that window.
+See xref:lists.adoc#group-rows[Group rows under headers].
 
 === Selection
 

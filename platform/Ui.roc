@@ -675,6 +675,10 @@ Ui := [].{
 	## How many rows a list lets the user select.
 	ListSelection(ctx) : [One, Many(ManySelection(ctx))]
 
+	## Whether a section header stays pinned while its section scrolls.
+	## `Auto` floats in `list` and scrolls in `table_list`.
+	SectionHeaders : ListWords.SectionHeaders
+
 	## A list's columns, appearance, sorting, selection and size.
 	ListProps(ctx) := {
 		label : Signal(ctx, Str),
@@ -683,6 +687,7 @@ Ui := [].{
 		remember : [Forget, Remember(Str)] ?? Forget,
 		style : ListStyle ?? Inset,
 		stripes : [Plain, Striped] ?? Plain,
+		section_headers : SectionHeaders ?? Auto,
 		sort : Signal(ctx, ColumnSort) ?? Engine.const(Unsorted),
 		on_sort : [Ignored, Handled(HandlerOf(ctx, ColumnSort))] ?? Ignored,
 		selection : ListSelection(ctx) ?? One,
@@ -706,13 +711,18 @@ Ui := [].{
 	list = |props, rows|
 		Engine.element(
 			"ui-list",
-			[Engine.attr_s("label", props.label.map(label_attr_word)), Engine.attr("opening-height", props.opening_height.to_str())].concat(list_appearance_attrs(props.columns, props.column_order, props.remember, props.style, props.stripes)).concat(list_sort_attrs(props.sort, props.on_sort)).concat(list_selection_attrs(props.selection)).concat(list_deselect_attrs(props.on_deselect)).concat(focus_attrs(props.focus_name)).concat(frame_attrs(Engine.const({ width: props.width, height: props.height, squeeze: Standard }))),
+			[Engine.attr_s("label", props.label.map(label_attr_word)), Engine.attr("opening-height", props.opening_height.to_str())].concat(list_appearance_attrs(props.columns, props.column_order, props.remember, props.style, props.stripes, props.section_headers)).concat(list_sort_attrs(props.sort, props.on_sort)).concat(list_selection_attrs(props.selection)).concat(list_deselect_attrs(props.on_deselect)).concat(focus_attrs(props.focus_name)).concat(frame_attrs(Engine.const({ width: props.width, height: props.height, squeeze: Standard }))),
 			[rows],
 		)
 
-	## What a `table_list` shows of its table: an `Engine.table_view`'s
-	## `query` and `plan`, without the window, which the list keeps.
-	ListView(ctx, q, k, v, s) : { query : Signal(ctx, q), plan : (q -> Engine.QueryPlan(k, v, s)) }
+	## The query and plan for a `table_list`. Set `initial_rows` to cover
+	## the opening viewport and some extra rows for scrolling. After the
+	## first measurement the host requests the rows around the viewport.
+	ListView(ctx, q, k, v, s) := {
+		query : Signal(ctx, q),
+		plan : (q -> Engine.QueryPlan(k, v, s)),
+		initial_rows : U64 ?? 100,
+	}
 
 	## A `list` of the rows of a table, as `list` of an `Engine.table_view`,
 	## that draws only the rows around those in sight: the list keeps the
@@ -732,7 +742,7 @@ Ui := [].{
 		where [ctx.store : () -> Engine.Reach(ctx, st), k.is_eq : k, k -> Bool, k.to_hash : k, Hasher -> Hasher, q.is_eq : q, q -> Bool, s.order_relative_to : s, s -> [Before, Same, After]]
 	table_list = |props, table, view, template|
 		Engine.state(
-			ListWords.first_window,
+			ListWords.opening_window(view.initial_rows),
 			|row_window|
 				Engine.element(
 					"ui-list",
@@ -741,7 +751,7 @@ Ui := [].{
 						Engine.attr("opening-height", props.opening_height.to_str()),
 						Engine.attr_s("window-start", row_window.signal().map(|w| w.start.to_str())),
 						Engine.on("window", row_window.set_value(|_, asked| ListWords.window_of(asked) ?? crash "Ui.table_list: the host asked for the window \"${asked}\", not \"start count\"")),
-					].concat(list_appearance_attrs(props.columns, props.column_order, props.remember, props.style, props.stripes)).concat(
+					].concat(list_appearance_attrs(props.columns, props.column_order, props.remember, props.style, props.stripes, props.section_headers)).concat(
 						list_sort_attrs(
 							props.sort.lift(),
 							match props.on_sort {
@@ -780,6 +790,9 @@ Ui := [].{
 				),
 		)
 
+	## Whether a row in a list is an item or a section header.
+	RowKind : ListWords.RowKind
+
 	## Whether the app has selected this row.
 	RowSelection : [Selected, Unselected]
 
@@ -788,6 +801,7 @@ Ui := [].{
 
 	## One row of a `list`, with app-owned selection.
 	RowProps(ctx) := {
+		kind : Signal(ctx, RowKind) ?? Engine.const(Item),
 		selected : Signal(ctx, RowSelection),
 		on_select : HandlerOf(ctx, SelectChange),
 		on_activate : [Ignored, Handled(Handler(ctx))] ?? Ignored,
@@ -797,12 +811,14 @@ Ui := [].{
 	}
 
 	## Lays out the children side by side in a headerless list, or places one
-	## child in each named column. `on_select` runs when the user selects the row.
+	## child in each named column. A section header spans the named columns
+	## with a single child and cannot be selected.
 	row : RowProps(ctx), List(Elem(ctx)) -> Elem(ctx)
 	row = |props, kids|
 		Engine.element(
 			"ui-row",
 			horizontal_attrs(Engine.const({ spacing: props.spacing, padding: props.padding, align: props.align, distribution: Gravity, width: Fill, height: Auto, squeeze: Standard }))
+				.append(Engine.attr_s("kind", props.kind.map(ListWords.row_kind_word)))
 				.append(Engine.attr_s("selected", props.selected.map(ListWords.selected_word)))
 				.append(Engine.on("select", props.on_select.from_payload_by(Engine.const({}), |_, word|
 					ListWords.parse_select_change(word) ?? crash "Ui.row: unknown selection change ${Str.inspect(word)}")))
@@ -3501,8 +3517,8 @@ expect Ui.decode_window_startup_pos(Ui.encode_window_startup_pos(At({ x: -80, y:
 	and Ui.decode_window_startup_size("1,-2") == Err(MalformedWindowSize("1,-2"))
 
 ## Encode static list display options in either list builder context.
-list_appearance_attrs : Ui.Columns, [Fixed, Reorderable], [Forget, Remember(Str)], Ui.ListStyle, [Plain, Striped] -> List(Engine.Attr(ctx))
-list_appearance_attrs = |columns, order, remember, style, stripes| {
+list_appearance_attrs : Ui.Columns, [Fixed, Reorderable], [Forget, Remember(Str)], Ui.ListStyle, [Plain, Striped], Ui.SectionHeaders -> List(Engine.Attr(ctx))
+list_appearance_attrs = |columns, order, remember, style, stripes, section_headers| {
 	wire_columns = match columns {
 		OneColumn => OneColumn
 		Columns(items) => Columns(
@@ -3533,6 +3549,7 @@ list_appearance_attrs = |columns, order, remember, style, stripes| {
 		.concat(if (saved == "forget") [] else [Engine.attr("remember", saved)])
 		.concat(if (style == Inset) [] else [Engine.attr("style", ListWords.style_word(style))])
 		.concat(if (stripes == Plain) [] else [Engine.attr("stripes", ListWords.stripes_word(stripes))])
+		.concat(if (section_headers == Auto) [] else [Engine.attr("section-headers", ListWords.section_headers_word(section_headers))])
 }
 
 ## Publish the current order and listen when the app handles sort requests.

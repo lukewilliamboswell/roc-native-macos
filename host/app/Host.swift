@@ -620,7 +620,9 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
                 let row = node(r.u32()), index = Int(r.u8())
                 if let lazy = row.lazy, lazy.template.holes[index].kind == 2 {
                     lazy.values[index] = r.presence()
-                    if lazy.template.holes[index].attr == "selected" { markListSelection(above: row) }
+                    if let name = lazy.template.holes[index].attr, ListBox.rowStateAttributes.contains(name) {
+                        markListSelection(above: row)
+                    }
                     recordNodeWrite(row)
                 } else {
                     materialize(row)
@@ -713,7 +715,9 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
                 let row = node(r.u32()), index = Int(r.u8())
                 if let lazy = row.lazy, lazy.template.holes[index].kind == 6 {
                     lazy.values[index] = r.str()
-                    if lazy.template.holes[index].attr == "selected" { markListSelection(above: row) }
+                    if let name = lazy.template.holes[index].attr, ListBox.rowStateAttributes.contains(name) {
+                        markListSelection(above: row)
+                    }
                     recordNodeWrite(row)
                 } else {
                     materialize(row)

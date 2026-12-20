@@ -17,7 +17,7 @@ import star.Fuzz
 import star.Star
 
 ## Exercise the same pure modules the address book and its workers use.
-target = Star.suite([parse_bytes, round_trip, batch_round_trip, search_narrows, book_order, book_comparison, selection_changes, tag_acceptance])
+target = Star.suite([parse_bytes, round_trip, batch_round_trip, search_narrows, book_order, book_comparison, selection_changes, tag_acceptance, sectioned])
 
 ## Normalizing twice keeps the list and its order. Compare the number
 ## of distinct values independently of the editor's deduplication.
@@ -111,6 +111,50 @@ search_narrows = Fuzz.target_with({
 	show: Str.inspect,
 	examples: [Fuzz.example({ name: "ascii-case", revision: "1", make: || { raw: "ANA MARKU", query: "ana", suffix: " marku" } })],
 })
+
+## A filtered book in either name order has one nonempty heading per
+## initial and the same people in the same order.
+sectioned = Fuzz.target_with({
+	name: "sectioned",
+	generator: Fuzz.list(card_fields_generator, 32),
+	test: |fields| {
+		book = Book.from_contacts(fields.map(sortable_card))
+		if [Ascending, Descending].all(|direction| sections_match(book.sorted_by({ column: Name, direction }))) {
+			Fuzz.keep
+		} else {
+			crash "A section was empty or repeated, or a contact had the wrong heading or order."
+		}
+	},
+	show: Str.inspect,
+	examples: [Fuzz.example({ name: "tied initials", revision: "1", make: || sort_fields })],
+})
+
+sections_match : List(Book.Row) -> Bool
+sections_match = |rows| {
+	var $people = []
+	var $letters = []
+	var $want_person = Bool.False
+	for line in Book.sectioned(rows.map(|row| Book.sort_key(row.id, row.contact))) {
+		match line {
+			Letter(text) => {
+				if $want_person or $letters.contains(text) {
+					return Bool.False
+				}
+				$letters = $letters.append(text)
+				$want_person = Bool.True
+			}
+			Person(person) => {
+				row = rows.get($people.len()) ?? return Bool.False
+				if $letters.last() != Ok(Book.family_initial(Book.sort_key(row.id, row.contact))) {
+					return Bool.False
+				}
+				$people = $people.append(person)
+				$want_person = Bool.False
+			}
+		}
+	}
+	!$want_person and $people == rows.map(|row| row.id)
+}
 
 ## Every order preserves each keyed row and is idempotent. Adding then
 ## deleting another row leaves the ordered book intact.

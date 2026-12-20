@@ -849,8 +849,9 @@ extension Host {
             menuMirror.attribute(n, name)
             return
         }
-        if n.name == "ui-row", name == "selected" {
-            _ = RowModel.wantsSelection(value)
+        if n.name == "ui-row", ListBox.rowStateAttributes.contains(name) {
+            if name == "selected" { _ = RowModel.wantsSelection(value) }
+            else { _ = ListBox.isSectionWord(value) }
             markListSelection(above: n)
             return
         }
@@ -865,7 +866,7 @@ extension Host {
         applyAttr(n, name, value)
     }
 
-    /// Mark a list when a held row or a viewless wrapper's row changes.
+    /// Mark a list when a held row or a viewless wrapper's row state changes.
     func markListSelection(above row: Node) {
         var cursor = row.parent
         while let parent = cursor {
@@ -990,7 +991,7 @@ extension Host {
         case (let box as ScrollBox, "opening-width"):
             setScrollOpeningWidth(box, n)
         case (is ListBox, "columns"), (is ListBox, "column-order"), (is ListBox, "remember"),
-             (is ListBox, "style"), (is ListBox, "stripes"):
+             (is ListBox, "style"), (is ListBox, "stripes"), (is ListBox, "section-headers"):
             markChildren(n)
         case (let box as ListBox, "selection"):
             box.configureSelection(value ?? "one")

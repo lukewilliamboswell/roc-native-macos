@@ -205,6 +205,9 @@ term	api	tooltip	Ui/#Ui.tooltip	Ui.tooltip
 term	api	clickable link	Ui/#Ui.link	Ui.link
 term	api	colour picker	Ui/#Ui.color_well	Ui.color_well
 term	api	colour well style	Ui/#Ui.ColorWellStyle	Ui.ColorWellStyle
+term	api	initial list window rows	Ui/#Ui.ListView	Ui.ListView
+term	api	section header row	Ui/#Ui.RowKind	Ui.RowKind
+term	api	floating section headings	Ui/#Ui.SectionHeaders	Ui.SectionHeaders
 term	api	row selection change	Ui/#Ui.SelectChange	Ui.SelectChange
 term	api	select all matching rows	Ui/#Ui.ManySelection	Ui.ManySelection
 term	api	multiple row selection	Ui/#Ui.ListSelection	Ui.ListSelection

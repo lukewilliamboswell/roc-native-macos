@@ -54,6 +54,13 @@ target = Star.suite([
 		max_growth: Linear,
 	}),
 	Bench.workload({
+		name: "sectioned",
+		cases: [250, 500, 1000, 2000, 4000, 8000, 16000],
+		setup: |count| Book.from_contacts(sample(count)).sorted().map(|row| Book.sort_key(row.id, row.contact)),
+		run: Book.sectioned,
+		max_growth: Linear,
+	}),
+	Bench.workload({
 		name: "book sort",
 		cases: [250, 500, 1000, 2000, 4000, 8000, 16000],
 		setup: |count| Book.from_contacts(sample(count)),

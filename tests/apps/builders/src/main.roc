@@ -10,13 +10,20 @@ import "../config/selected/build.txt" as caption : Str
 
 grants = Grants.none
 
+gallery_page : Engine.Boot -> Str
+gallery_page = |boot| Engine.boot_storage(boot, "gallery-page") ?? (Engine.boot_env(boot, "MACOS_GALLERY_PAGE") ?? "")
+
 ## Explore native controls, text styles, semantic colours and layout. Hover over a swatch to see its colour name, or try Command-N and
 ## Command-K from any tab.
 main : Engine.Program(_)
 main = Engine.program_store(
 	{ media: queries, storage_keys: ["gallery-page"], env_vars: ["MACOS_GALLERY_PAGE"] },
-	|_boot| store,
-	|boot| match Engine.boot_storage(boot, "gallery-page") ?? (Engine.boot_env(boot, "MACOS_GALLERY_PAGE") ?? "") {
+	|boot| if gallery_page(boot) == "list-sections" {
+		store.with_initial(cells.sample_rows, long_section({}))
+	} else {
+		store
+	},
+	|boot| match gallery_page(boot) {
 		"system-facts" => facts_gallery(boot)
 		"editing" => editing_gallery()
 		"key-order" => key_order_gallery()
@@ -30,6 +37,7 @@ main = Engine.program_store(
 		"toggles" => toggles()
 		"list-selection" => list_selection(Bool.False)
 		"list-selection-conflict" => list_selection(Bool.True)
+		"list-sections" => sections()
 		"list-many" => many_selection(Bool.False)
 		"list-empty" => many_selection(Bool.True)
 		"list-columns" => list_columns()
@@ -1170,6 +1178,36 @@ scroll_gallery = || {
 			),
 		],
 	)
+}
+
+## The section is longer than the table's held window. Scrolling to
+## row 300 evicts the only header even under the Floating policy.
+long_section : {} -> Table(U64, Str)
+long_section = |_| {
+	rows = (0.U64).until(401).map(|key| { key, row: if (key == 0) "Long section" else "Item ${key.to_str()}" }).collect()
+	Table.from_list(rows) ?? crash "Section keys must be unique."
+}
+
+sections : () -> Elem(Engine.StoreRoot(_))
+sections = ||
+	Ui.table_list(
+		{ label: "Sectioned rows", section_headers: Floating, height: Fixed(176), sort: Engine.const(Unsorted) },
+		cells.sample_rows,
+		{ query: Engine.const({}), plan: |_| { keep: |_, _| Bool.True, sort: |key, _| key } },
+		|key, label| Ui.row(
+			{
+				kind: key.map(|k| if (k == 0) SectionHeader else Item),
+				selected: key.map(|k| if (k < 2) Selected else Unselected),
+				on_select: Engine.does([]),
+			},
+			[Ui.text(label.signal(), {})],
+		),
+	)
+
+## Header and first item have different keys in the same flat table.
+expect {
+	rows = long_section({})
+	rows.len() == 401 and rows.get(0) == Ok("Long section") and rows.get(1) == Ok("Item 1")
 }
 
 ## The populated list deliberately ignores Select All. The empty list

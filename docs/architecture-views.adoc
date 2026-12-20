@@ -496,6 +496,15 @@ or `descending KEY` when the app listens. A key can contain spaces.
 Restoring before dispatch lets a synchronous turn install the new arrow
 without the delegate undoing it.
 
+`kind` (row)::
+`item` or `section`. A section is a group row in `NSTableView`. It
+spans the columns and never participates in selection. A placeholder
+outside the held window has no section information.
+
+`section-headers` (list)::
+`auto` (also the default when omitted), `floating` or `scrolling`.
+`Auto` enables `floatsGroupRows` only when the table holds all rows.
+
 `column-order` (list)::
 `fixed` or `reorderable`. AppKit: `allowsColumnReordering`.
 
@@ -635,6 +644,13 @@ decides whether that state persists.
 [#lists]
 == Lists
 
+A section heading has an ordinary row index. When the kind changes,
+`RowModel` drops any selection and anchor on a new heading. The table
+replaces the row at that index in one update so AppKit recalculates the
+group style and releases any floating header. A cell reload alone leaves
+the previous group style in place. A floating heading is a held row whose
+native `NSTableRowView` reports `isFloating`.
+
 A collection view implements `RowContainer` for node commands and driver
 actions and `RowPresenter` for viewport queries and redraws. `ListBox`
 implements both for `NSTableView`. `RowModel` holds the rows, tracks the
@@ -666,7 +682,7 @@ The node tree stays in declaration order.
 A windowed list (`Ui.table_list`) keeps the engine window and shows
 placeholders for the other rows. The engine sends the window's first
 row as `window-start` and the filtered row count as `view-rows`. The first
-window covers 100 rows from the top. Placeholders use the height of the
+window starts at the top with `ListView.initial_rows` rows (default 100). Placeholders use the height of the
 first drawn row. The presenter reloads the table when its count changes,
 and refreshes only stale cells within the prepared range when the window
 moves at the same count.

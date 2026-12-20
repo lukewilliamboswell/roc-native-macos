@@ -130,6 +130,18 @@ grow with the table. Before removing the explicit defaults, build in both
 modes and run `blueprint run check -- bench`. Five ticks should still
 update 15 rows with the same allocation bounds at 2,000 and 200,000 rows.
 
+The `kind` signal on `Ui.row` has the same failure mode. With Roc
+0.1.0 on Apple silicon, remove `kind: Engine.const(Item)` from the two
+row builders in `bench/rows/src/main.roc`, build the platform, then run
+`roc build src/main.roc --output=rows` in `bench/rows`. The compiler can
+stop in `post-check lambda_solve` before linking.
+
+Keep both explicit `kind` signals. With `--opt=speed --specialize=no`
+the benchmark builds, but five ticks allocate about 1.5 MB at 2,000
+rows and 153 MB at 200,000 rows. The specialized build passes both
+original allocation budgets. Recheck the raw build and `blueprint run
+check -- bench` before removing the signals.
+
 ## An omitted list sort signal also crashes lambda-set solving
 
 On the same Roc 0.1.0 build on Apple silicon, remove only the explicit
@@ -448,6 +460,17 @@ roc ../../cli/main.roc test --profile speed
 
 Retry the raw build when updating the compiler, then run the Contacts
 specs on the resulting binary.
+
+The builders fixture can hit the same phase on Roc 0.1.0 on Apple
+silicon. With the grouped-list gallery in place, the first command
+stopped with `SIGSEGV` in `post-check lambda_solve`. The fixture gate
+uses the Speed profile flags shown in the second command. The Dev
+profile also runs the grouped-list spec.
+
+```sh
+roc build tests/apps/builders/src/main.roc --output=build/selection-actions
+roc build tests/apps/builders/src/main.roc --opt=speed --specialize=no --output=build/selection-actions
+```
 
 ## A nested opaque parser triggers a duplicate definition diagnostic
 

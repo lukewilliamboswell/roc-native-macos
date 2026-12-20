@@ -88,6 +88,29 @@ arrow independently of the values in each row.
 (expect-sort "company" descending)
 ----
 
+[#group-rows]
+=== Group rows under headers
+
+// spec: examples/contacts/tests/specs/sections.scm
+In Contacts, click *Name* to group the search results by family name.
+Scroll to the first person under *L*. The letter takes one row, so the
+next row holds a contact. Selecting a range skips the letter.
+
+Filter and sort the contacts first. Then call `Book.sectioned` to insert
+a `Letter` before the first `Person` of each group. This order keeps the
+list free of headings for groups with no matches. Preserve the person's
+key so the selection survives a change of order.
+
+Contacts uses `initial_rows: 64` to fill its 405-point opening
+height with room to scroll. The first window includes both headings
+and people. AppKit requests a new window after measuring the rows.
+
+Set the row's `kind` signal to `SectionHeader` for a letter and `Item`
+for a person. Put a single text element in the heading row, even in a
+table with four columns. Use `section_headers: Floating` to pin a header
+while the window of held rows includes it. The default `Auto` scrolls
+headings with their rows in a windowed table.
+
 [#select-several-rows]
 === Select several rows
 
@@ -145,8 +168,9 @@ changes when the user filters the list or corrects a spelling.
 include::../examples/contacts/src/main.roc[tag=contact-directory]
 ----
 
-`Ui.table_list` tells the engine which rows are visible. Its plan filters
-on name, company and city. `Book.sort_key_by` orders matches by the
+`Book.directory` filters on name, company and city. `Ui.table_list`
+tells the engine which rows of that directory are visible.
+`Book.sort_key_by` orders matches by the
 chosen column and direction, initially by family name, given names
 and then key. A click on a row stores its key. The detail pane shows the card for
 one key or the number of selected contacts.

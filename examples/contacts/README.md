@@ -2,10 +2,14 @@
 
 Keep an address book, starting with 200 fictional contacts. Search by name,
 company or city. Click Name, Company or City to sort the results, then
-click again to reverse the order. Add and edit cards, drop a vCard to
-import it, or export the whole book as vCard or CSV. A card's categories
-appear as tags. Editing a contact keeps its categories in the book and in
-vCard exports.
+click again to reverse the order. Clicking Name groups the results by
+family initial. The letter stays pinned while its row is in the table's
+window. Search hides letters with no matches, and Shift-click skips
+the headings.
+
+Add and edit cards, drop a vCard to import it, or export the whole book
+as vCard or CSV. A card's categories appear as tags. Editing a contact
+keeps its categories in the book and in vCard exports.
 Press Command-N for a new contact and Return to save the form. Command-F
 selects the current search text. The table remembers the column widths
 and order you set by dragging its headers. Shift-click selects a range,
