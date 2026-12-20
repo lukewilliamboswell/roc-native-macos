@@ -1133,8 +1133,27 @@ check_signposts! = |dir, steps, scratch| {
 	Ok([])
 }
 
-## Read the driven capture with each SQL file. SQLite echoes the two .dbconfig
-## changes before the query's output, so check the actual column headers.
+## SQLite can echo .dbconfig changes before the columns. Look for the
+## header itself, independent of how many setting lines the shell prints.
+has_evidence_columns : Str -> Bool
+has_evidence_columns = |report| {
+	header = report.split_on("\n").find_first(|line| !["", "dqs_dml off", "dqs_ddl off"].contains(line.trim())) ?? ""
+	columns = header.trim().split_on("|")
+	columns.contains("evidence_status") and columns.contains("evidence_reason")
+}
+
+expect {
+	header = "metric|stat|evidence_status|evidence_reason|a|b|change|change_pct\n"
+	["", "  dqs_dml off\n", "  dqs_dml off\n  dqs_ddl off\n"].all(|preamble| has_evidence_columns(preamble.concat(header)))
+		and !has_evidence_columns("evidence_status|count\nevidence_reason|count\n")
+		and !has_evidence_columns("metric|stat|no_evidence_status|evidence_reason\n")
+		and !has_evidence_columns("dqs_dml off\n\nmetric|stat\nevidence_status|evidence_reason\n")
+		and has_evidence_columns("  dqs_dml off\r\n\r\nevidence_status|evidence_reason\r\ncomplete|ok\r\n")
+		and !has_evidence_columns("")
+}
+
+## Read the driven capture with each SQL file. Even a silent failure must
+## name the process status and say whether the required columns appeared.
 check_capture_queries! : Str => Try(List(Str), _)
 check_capture_queries! = |capture| {
 	files = query_sources!()?
@@ -1149,15 +1168,13 @@ check_capture_queries! = |capture| {
 			.concat(setup)
 			.concat([capture, ".read observatory/queries/${filename}"])
 		output = Cmd.new("sqlite3").args(args.map(OsStr.from_str)).run!()?
-		report = Str.from_utf8_lossy(output.stdout_bytes).split_on("\n").drop_first(2)
-		has_evidence = report.any(
-			|line| {
-				columns = line.split_on("|")
-				columns.contains("evidence_status") and columns.contains("evidence_reason")
-			},
-		)
+		has_evidence = has_evidence_columns(Str.from_utf8_lossy(output.stdout_bytes))
 		if output.status != Exited(0) or !output.stderr_bytes.is_empty() or !has_evidence {
-			$problems = $problems.append("observatory query ${filename} failed against ${capture}: ${Str.from_utf8_lossy(output.stderr_bytes)}")
+			status = Str.inspect(output.status)
+			header = if (has_evidence) "read the evidence columns" else "missing evidence_status and evidence_reason columns"
+			detail = Str.from_utf8_lossy(output.stderr_bytes).trim()
+			suffix = if (detail.is_empty()) "" else ": ${detail}"
+			$problems = $problems.append("observatory query ${filename} failed against ${capture} (sqlite3 ${status}, ${header})${suffix}")
 		}
 	}
 	$problems = $problems.concat(run!("python3", ["tests/tool/observe_queries.py", capture])?)
