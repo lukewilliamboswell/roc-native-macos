@@ -41,6 +41,7 @@ main = Engine.program_store(
 		"list-many" => many_selection(Bool.False)
 		"list-empty" => many_selection(Bool.True)
 		"list-columns" => list_columns()
+		"list-edit" => list_edit()
 		"tokens" => token_fields()
 		"list-sort-ignored" => list_sort(Bool.True)
 		"list-sort-refused" => list_sort(Bool.False)
@@ -1345,6 +1346,44 @@ token_fields = ||
 				),
 				Ui.token_field(Engine.const(["Locked"]), { label: "Read only", enabled: Engine.const(Bool.False), on_change: Engine.handle(|_| []) }),
 				Ui.text(notice.signal(), {}),
+			],
+		),
+	)
+
+## A pending draft must stay with the name when the columns move.
+## Command-L removes the row while the editor still has focus.
+list_edit : () -> Elem(Engine.StoreRoot(_))
+list_edit = ||
+	Engine.state(
+		{ name: "Ada", note: "Outside", commits: 0.U64, present: Bool.True },
+		|state| Ui.vstack(
+			{ spacing: 8 },
+			[
+				Ui.list(
+					{
+						label: "People",
+						sort: Engine.const(Unsorted),
+						columns: Columns([{ key: "name", heading: "Name", width: 140 }, { key: "role", heading: "Role", width: 140 }]),
+						column_order: Reorderable,
+						width: Fixed(340),
+						height: Fixed(120),
+					},
+					Engine.when(
+						state.signal().map(|s| s.present),
+						|| Ui.row(
+							{ selected: Engine.const(Selected), on_select: Engine.does([]) },
+							[
+								Ui.editable_text(state.signal().map(|s| s.name), { on_commit: state.set_value(|s, name| { ..s, name, commits: s.commits + 1 }) }),
+								Ui.editable_text("Writer", { editing: Engine.const(Locked), on_commit: state.set_value(|s, _| { ..s, commits: s.commits + 1 }) }),
+							],
+						),
+						|| Ui.empty(),
+					),
+				),
+				Ui.editable_text(state.signal().map(|s| s.note), { on_commit: state.set_value(|s, note| { ..s, note, commits: s.commits + 1 }) }),
+				Ui.text(state.signal().map(|s| "Commits: ${s.commits.to_str()}"), {}),
+				Ui.text(state.signal().map(|s| if (s.present) s.name else "Row removed"), {}),
+				Ui.shortcut([Ui.command_key("l")], { on_key: state.update(|s| { ..s, present: Bool.False }) }),
 			],
 		),
 	)

@@ -98,7 +98,10 @@ private final class FocusListCell: NSTableCellView {
     weak var list: ListBox?
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
-        if newWindow == nil, window != nil { list?.rememberFocus(whenRemoving: self) }
+        if newWindow == nil, window != nil {
+            list?.cellWillLeaveWindow(self)
+            list?.rememberFocus(whenRemoving: self)
+        }
         super.viewWillMove(toWindow: newWindow)
     }
 }
@@ -110,6 +113,7 @@ final class ListTable: NSTableView {
     override func mouseDown(with event: NSEvent) {
         let index = row(at: convert(event.locationInWindow, from: nil))
         if let list {
+            list.noteEditorClick(event, row: index)
             let command = event.modifierFlags.contains(.command)
             if index < 0 || (!list.allowsMultipleSelection && index == selectedRow && command) {
                 list.deselectAll()
@@ -123,7 +127,9 @@ final class ListTable: NSTableView {
             // Selection is synchronous. It can move or delete the row
             // before the second click activates it.
             let clicked = event.clickCount == 2 ? list.rowModel.node(at: index) : nil
-            if list.notePlainClick(at: index) {
+            let selectedDoubleClick = clicked != nil && selectedRowIndexes.contains(index)
+                && event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty
+            if list.notePlainClick(at: index) || selectedDoubleClick {
                 window?.makeFirstResponder(self)
                 if let clicked { list.activate(clicked) }
                 return
@@ -141,7 +147,11 @@ final class ListTable: NSTableView {
 
     override func keyDown(with event: NSEvent) {
         if let list {
-            if (event.keyCode == 36 || event.keyCode == 76), list.activateSelection() { return }
+            if event.keyCode == 36 || event.keyCode == 76 {
+                if event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
+                   list.editSelection() { return }
+                if list.activateSelection() { return }
+            }
             if list.selectionKeyDown(event) || list.columnKeyDown(event) { return }
         }
         super.keyDown(with: event)
@@ -187,6 +197,188 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     private var quiet = false
     private var focusSyncQueued = false
     private var focusViewport = 0..<0
+    private weak var editedField: EditableLabel?
+    private weak var editedRow: Node?
+    private var clickRevision = 0
+
+    fileprivate func noteEditorClick(_ event: NSEvent, row index: Int) {
+        clickRevision += 1
+        guard event.clickCount == 1, index >= 0, selectedRows.contains(index),
+              event.modifierFlags.intersection([.shift, .command, .control, .option]).isEmpty,
+              let row = rowModel.node(at: index), !isSectionHeader(row) else { return }
+        let point = table.convert(event.locationInWindow, from: nil)
+        let column = table.column(at: point)
+        guard column >= 0, let view = table.view(atColumn: column, row: index, makeIfNecessary: false),
+              let field = labels(in: view).first(where: { field in
+                  canEdit(field) && (field.bounds.contains(field.convert(point, from: table))
+                      || (field.superview === view && field.value.isEmpty))
+              }) else { return }
+        let revision = clickRevision
+        DispatchQueue.main.asyncAfter(deadline: .now() + NSEvent.doubleClickInterval) { [weak self, weak field, weak row] in
+            guard let self, let field, let row, self.clickRevision == revision,
+                  self.table.window?.firstResponder === self.table,
+                  let index = self.rowModel.index(of: row), self.selectedRows.contains(index),
+                  self.visibleRowRange().contains(index) else { return }
+            _ = self.beginEdit(field)
+        }
+    }
+
+    private func labels(in view: NSView) -> [EditableLabel] {
+        if let field = view as? EditableLabel { return [field] }
+        // A list nested inside an arbitrary cell owns its own editing.
+        if view is ListBox { return [] }
+        return view.subviews.flatMap(labels)
+    }
+
+    private func canEdit(_ field: EditableLabel) -> Bool {
+        !field.locked && field.isEnabled && !field.isHiddenOrHasHiddenAncestor
+    }
+
+    fileprivate func editSelection() -> Bool {
+        let index = selectedRow
+        guard let row = rowModel.node(at: index), !isSectionHeader(row) else { return false }
+        for column in 0..<table.numberOfColumns {
+            if let cell = cellForEditing(row: index, column: column),
+               let field = labels(in: cell).first(where: canEdit) {
+                _ = beginEdit(field, row: index, column: column)
+                return true
+            }
+        }
+        return false
+    }
+
+    private func cellForEditing(row: Int, column: Int) -> NSView? {
+        table.view(atColumn: column, row: row, makeIfNecessary: true)
+            ?? tableView(table, viewFor: table.tableColumns[column], row: row)
+    }
+
+    func beginEdit(_ field: EditableLabel, row: Int? = nil, column: Int? = nil) -> Bool {
+        let index = row ?? table.row(for: field)
+        let displayedColumn = column ?? table.column(for: field)
+        guard !field.locked, displayedColumn >= 0, let row = rowModel.node(at: index), !isSectionHeader(row),
+              table.window != nil else { return false }
+        clickRevision += 1
+        if editedField === field, field.editor != nil { return true }
+        editedField?.end()
+        table.scrollColumnToVisible(displayedColumn)
+        table.layoutSubtreeIfNeeded()
+        attachEditorCell(field)
+        if !field.begin(in: self, opening: {
+            self.table.editColumn(displayedColumn, row: index, with: nil, select: true)
+        }) {
+            return false
+        }
+        editedField = field
+        editedRow = row
+        return true
+    }
+
+    private func attachEditorCell(_ field: EditableLabel) {
+        guard field.window == nil, table.window != nil else { return }
+        // AppKit can retain a detached row after interleaved row and
+        // column moves. Invalidate the row cache before requesting its editor.
+        editedField?.end()
+        let wasQuiet = quiet
+        quiet = true
+        defer { quiet = wasQuiet }
+        ownerWindow?.work.listReload += 1
+        table.reloadData()
+        showSelection(rowModel.selectedIndexes)
+        table.layoutSubtreeIfNeeded()
+    }
+
+    func beginEdit(_ target: Node, in row: Node) -> Bool {
+        guard let index = rowModel.index(of: row), let column = displayedColumn(containing: target, in: row) else {
+            return false
+        }
+        guard let field = target.view as? EditableLabel else { return false }
+        return beginEdit(field, row: index, column: column)
+    }
+
+    func endedEdit(_ field: EditableLabel) {
+        guard editedField === field else { return }
+        editedField = nil
+        editedRow = nil
+    }
+
+    fileprivate func cellWillLeaveWindow(_ cell: NSView) {
+        if !quiet, let editedField, editedField.isDescendant(of: cell) { editedField.end() }
+    }
+
+    func tabAfterEdit(_ field: EditableLabel, direction: Int) -> (@MainActor @Sendable () -> Void)? {
+        guard let row = editedRow, let index = rowModel.index(of: row), let owner = ownerWindow,
+              let cell = table.tableColumns.indices.first(where: { column in
+                  guard let view = table.view(atColumn: column, row: index, makeIfNecessary: false) else { return false }
+                  return field.isDescendant(of: view)
+              }) else { return nil }
+        let column = table.tableColumns[cell].identifier
+        let focusRevision = owner.keyFocus.focusRevision
+        // Keep the order until the commit returns. The row array shares
+        // its storage until a structural edit, even in a large list.
+        let rows = rowModel.rows
+        let offset = index - rowModel.start
+        let view = table.view(atColumn: cell, row: index, makeIfNecessary: false)
+        var order = view.map { labels(in: $0) } ?? []
+        if direction < 0 { order.reverse() }
+        let following = order.drop(while: { $0 !== field }).dropFirst()
+        return { [weak self, weak field] in
+            guard let self, self.editedField == nil,
+                  self.table.window?.firstResponder === self.table,
+                  self.ownerWindow?.keyFocus.focusRevision == focusRevision else { return }
+            if let current = self.rowModel.index(of: row) {
+                self.advanceEdit(from: current, column: self.table.column(withIdentifier: column),
+                                 field: field, following: following, direction: direction)
+                return
+            }
+            // A filter can remove the source, either neighbor, and rows
+            // ahead of them. Detached rows no longer have this parent.
+            var next = offset + direction
+            while rows.indices.contains(next) {
+                let candidate = rows[next]
+                if candidate.parent?.view === self, let current = self.rowModel.index(of: candidate) {
+                    self.advanceEdit(from: current, column: nil, field: nil, following: [], direction: direction)
+                    return
+                }
+                next += direction
+            }
+        }
+    }
+
+    private func advanceEdit(from index: Int, column: Int?, field: EditableLabel?,
+                             following: ArraySlice<EditableLabel>, direction: Int) {
+        let firstColumn = direction > 0 ? 0 : table.numberOfColumns - 1
+        var row = index
+        var col = column ?? firstColumn
+        while let item = rowModel.node(at: row) {
+            if !isSectionHeader(item) {
+                while (0..<table.numberOfColumns).contains(col) {
+                    if let cell = cellForEditing(row: row, column: col) {
+                        var fields = labels(in: cell)
+                        if direction < 0 { fields.reverse() }
+                        if row == index, col == column {
+                            // The commit can lock the source. Find its position
+                            // before filtering for a destination that can edit.
+                            if let current = fields.firstIndex(where: { $0 === field }) {
+                                fields.removeFirst(current + 1)
+                            } else {
+                                // The source label itself was removed, but
+                                // another editor in the same cell can survive.
+                                let remaining = Set(following.map { ObjectIdentifier($0) })
+                                fields.removeAll { !remaining.contains(ObjectIdentifier($0)) }
+                            }
+                        }
+                        if let next = fields.first(where: canEdit) {
+                            reveal(item)
+                            if beginEdit(next, row: row, column: col) { return }
+                        }
+                    }
+                    col += direction
+                }
+            }
+            row += direction
+            col = firstColumn
+        }
+    }
 
     private var ownerWindow: WindowHost? { host?.window(for: window) }
 
@@ -203,13 +395,14 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     }
 
     fileprivate func rememberFocus(whenRemoving cell: NSView) {
-        guard let ownerWindow, let view = ownerWindow.focusResponder, view.isDescendant(of: cell) else { return }
+        guard let ownerWindow, let view = ownerWindow.focusResponder, view !== editedField,
+              view.isDescendant(of: cell) else { return }
         ownerWindow.focusWillChange(in: cell)
         refreshFocusLoop()
     }
 
     private func rememberFocusedRow() {
-        guard let ownerWindow, let view = ownerWindow.focusResponder, view !== table,
+        guard let ownerWindow, let view = ownerWindow.focusResponder, view !== table, view !== editedField,
               view.isDescendant(of: table) else { return }
         let index = table.row(for: view)
         if index >= 0, let row = table.rowView(atRow: index, makeIfNecessary: false) {
@@ -218,11 +411,29 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         }
     }
 
-    func reveal(_ row: Node) {
-        guard let index = rowModel.index(of: row), index >= 0, index < rowCount,
-              !visibleRowRange().contains(index) else { return }
-        table.scrollRowToVisible(index)
+    private func displayedColumn(containing target: Node, in row: Node) -> Int? {
+        guard !isSectionHeader(row) else { return nil }
+        guard hasColumns else { return 0 }
+        guard let item = host?.shownNode(row) else { return nil }
+        var child = target
+        while let parent = child.parent, parent !== item { child = parent }
+        guard let index = item.children.filter({ $0.layoutName != nil }).firstIndex(where: { $0 === child }),
+              columns.indices.contains(index) else { return nil }
+        return table.column(withIdentifier: columns[index].identifier)
+    }
+
+    func reveal(_ row: Node, containing target: Node? = nil) {
+        guard let index = rowModel.index(of: row), index >= 0, index < rowCount else { return }
+        let needsRow = !visibleRowRange().contains(index)
+        if needsRow { table.scrollRowToVisible(index) }
+        if let target, let column = displayedColumn(containing: target, in: row) {
+            table.scrollColumnToVisible(column)
+            _ = cellForEditing(row: index, column: column)
+        } else if !needsRow {
+            return
+        }
         table.layoutSubtreeIfNeeded()
+        if let field = target?.view as? EditableLabel { attachEditorCell(field) }
     }
 
     private var wheelInput: ObserveRunLoop.DeferredInput?
@@ -542,6 +753,10 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     override func reflectScrolledClipView(_ clip: NSClipView) {
         super.reflectScrolledClipView(clip)
         let visible = visibleRowRange()
+        if !quiet, let field = editedField, let row = editedRow,
+           let index = rowModel.index(of: row), !visible.contains(index) {
+            field.end()
+        }
         if visible != focusViewport {
             focusViewport = visible
             refreshFocusLoop()
@@ -644,6 +859,26 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         defer { quiet = previous }
         let owner = host?.byView[ObjectIdentifier(self)]
         let workWindow = owner.flatMap { host?.window(of: $0) }
+        let movingField: EditableLabel?
+        let movingDraft: EditableLabel.DraftSnapshot?
+        if let field = editedField, let row = editedRow, let index = rowModel.index(of: row),
+           !isSectionHeader(row), movesEditor(field, to: index, in: change) {
+            movingField = field
+            movingDraft = field.beforeMoving()
+        } else {
+            movingField = nil
+            movingDraft = nil
+            if let field = editedField, let row = editedRow {
+                if case .reloadAll = change { field.end() }
+                else if rowModel.index(of: row) == nil || isSectionHeader(row) { field.end() }
+            }
+        }
+        defer {
+            if let movingField, let movingDraft, let row = editedRow {
+                reveal(row)
+                movingField.afterMoving(movingDraft)
+            }
+        }
         // Keep only the cells that still belong to this collection. The
         // explicit loop keeps the linker imports stable across Swift pins.
         if let owner {
@@ -699,6 +934,22 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
             }
         }
         showSelection(indexes)
+    }
+
+    private func movesEditor(_ field: EditableLabel, to index: Int, in change: RowBatchChange) -> Bool {
+        switch change {
+        case .patch(let patches, _):
+            return patches.contains { patch in
+                if case .move = patch { return true }
+                return false
+            }
+        case .refreshRows(let indexes, let replacing):
+            let previous = table.row(for: field)
+            return previous >= 0 && (indexes.contains(previous) || replacing.contains(previous)
+                || indexes.contains(index) || replacing.contains(index))
+        default:
+            return false
+        }
     }
 
     private func showSelection(_ indexes: IndexSet) {
@@ -842,6 +1093,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
                 ownerWindow?.focusWillChange(in: old)
                 old.removeFromSuperview()
             }
+            cell.textField = nil
         }
         for (index, cell) in held.views.enumerated() {
             if let view = contents[index], view.superview !== cell {
@@ -862,6 +1114,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     private func place(_ view: NSView, in cell: NSTableCellView, alignment: NSTextAlignment) {
         view.translatesAutoresizingMaskIntoConstraints = false
         cell.addSubview(view)
+        cell.textField = view as? EditableLabel
         let leading = view.leadingAnchor
         let trailing = view.trailingAnchor
         let left = cell.leadingAnchor

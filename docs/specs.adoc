@@ -25,6 +25,9 @@ A section header has `:section #t`. While AppKit pins it, the list shows
 TREE)` expects the one node a locator finds, such as
 `(expect-tree (list-row "Ada A. Liskov") (row :views 2 (image _) _))`.
 
+An editable label prints `(editable-text "Buy milk")`. An open editor
+shows its draft with `:editing #t`. A read-only label has `:locked #t`.
+
 A token field prints its label and committed list, for example
 `(token-field "Tags" :tokens ("family" "work"))`. A disabled field
 also includes `:enabled #f`. Unfinished text stays outside `:tokens`.
@@ -228,6 +231,7 @@ or use position where `K` is supported.
 | `(text-field), (text-field "Search")` | the only text field or the one with that accessibility label
 | `(secure-field), (secure-field "Password"), (secure-field K)` | every secure field, one with that label, or the K-th
 | `(search-field), (search-field "Search contacts"), (search-field K)` | every search field, one with that label, or the K-th
+| `(editable-text "Buy milk"), (editable-text "Buy milk" K)` | the label with that committed value, or its K-th match. During an edit, locate the label by the value supplied by the app
 | `(token-field), (token-field "Tags"), (token-field K)` | the only token field, one with that label, or the K-th
 | `(combo-box), (combo-box "City"), (combo-box K)` | every editable combo box, one with that label, or the K-th
 | `(text-area), (text-area "Notes")` | the only text area or the one with that accessibility label
@@ -339,8 +343,9 @@ Check the question with the alert locator and each answer by its title.
 
 | `(dismiss (sheet)), (dismiss (sheet "New Contact"))` | sends the cancel event to the sheet. The step requires exactly one match.
 | `(click LOC)` | clicks the button or link, or toggles a checkbox. A disabled control fails the step
-| `(fill LOC "text")` | focuses a text field, secure field, search field, combo box or text area and replaces its text through the editor
+| `(fill LOC "text")` | focuses a text field, secure field, search field, combo box or text area and replaces its text through the editor. For an editable label, first use `focus` or Return to open the editor. Then `fill` changes only the draft
 | `(type LOC "text")` | focuses the control and inserts text at the caret or replaces the selection. In a token field this edits the draft and requests completions
+| `(edit LOC "text")` | opens an editable label, replaces its draft and presses Return. Use `(edit LOC "text" :cancel)` to press Escape instead
 | `(add-token LOC "work")` | asks to append a nonblank token. Use this in place of `fill` for a token field
 | `(remove-token LOC "work")` | asks to remove the first matching token
 | `(move-token LOC "work" 0)` | asks to move the first matching token to a zero-based position in the resulting list

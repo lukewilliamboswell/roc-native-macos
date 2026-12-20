@@ -126,6 +126,22 @@ ListWords :: [].{
 		Err(BadSortEvent(word))
 	}
 
+	## Whether a label can be edited in place.
+	EditingMode : [Editable, Locked]
+
+	editing_mode_word : EditingMode -> Str
+	editing_mode_word = |mode| match mode {
+		Editable => "editable"
+		Locked => "locked"
+	}
+
+	parse_editing_mode : Str -> Try(EditingMode, [BadEditingMode(Str)])
+	parse_editing_mode = |word| match word {
+		"editable" => Ok(Editable)
+		"locked" => Ok(Locked)
+		_ => Err(BadEditingMode(word))
+	}
+
 	## Whether a row is an ordinary item or a section heading.
 	RowKind : [Item, SectionHeader]
 

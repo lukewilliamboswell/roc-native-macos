@@ -8,14 +8,14 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-120 plans: 22 small, 65 medium, 33 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+119 plans: 22 small, 64 medium, 33 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 | Milestone | Plans | S | M | L |
 |---|---|---|---|---|
 | 1. Ground: toolchain, gate, tests, manual | 0 | 0 | 0 | 0 |
 | 2. Organise the host | 0 | 0 | 0 | 0 |
 | 3. Engine 0.10.0, grants, observatory | 3 | 2 | 1 | 0 |
-| 4. Apps and native UI | 20 | 4 | 9 | 7 |
+| 4. Apps and native UI | 19 | 4 | 8 | 7 |
 | 5. Files, desktop and security | 34 | 8 | 22 | 4 |
 | 6. Workers, network and media | 41 | 6 | 23 | 12 |
 | 7. Visualization and Harbourline | 22 | 2 | 10 | 10 |
@@ -52,7 +52,6 @@ Split the list's row model first, then give each element kind one file, so every
 |---|---|---|---|---|
 | 104 | [Draw a hand-ordered table in a windowed list](collections/08-ordered-list.md) | collections | S | 1 |
 | 108 | [Audit every builder with VoiceOver and the keyboard, and record a baseline](accessibility/03-voiceover-keyboard-audit.md) | accessibility | M |  |
-| 122 | [Edit a list cell's text in place](collections/07-edit-cell-text.md) | collections | M | 1 |
 | 123 | [Drag rows to reorder a list and to move them between lists](collections/09-drag-rows.md) | collections | L | 1 |
 | 124 | [Add Ui.outline for trees and tree tables](collections/10-outline.md) | collections | L | 1 |
 | 125 | [Add Ui.tiles for a windowed grid of items](collections/15-tiles.md) | collections | L | 1 |

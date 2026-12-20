@@ -36,6 +36,9 @@ Set `selection: Many({})` to select several list rows. A row's
 `on_select` now receives a `Ui.SelectChange`. A single-selection
 handler can ignore the argument.
 
+Click a `Ui.editable_text` label to edit it in place. To-Do uses it
+to rename tasks without losing their notes or reminders.
+
 Use `Ui.token_field` to edit an ordered list of tags and offer
 completions as the user types.
 

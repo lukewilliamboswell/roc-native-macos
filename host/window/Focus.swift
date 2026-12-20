@@ -15,6 +15,7 @@ extension WindowHost: FocusWindow {
 
     func selectFocusedText() {
         switch focusResponder {
+        case let field as EditableLabel where field.standalone && !field.editing: _ = field.begin()
         case let field as NSTextField: field.selectText(nil)
         case let editor as NSTextView: editor.selectAll(nil)
         default: break
@@ -37,6 +38,7 @@ extension WindowHost: FocusWindow {
 
     private func isFocusControl(_ view: NSView) -> Bool {
         switch view {
+        case let field as EditableLabel: return field.keyboardFocusable
         case let text as NSTextField: return text.isEditable && text.isEnabled
         case let text as NSTextView: return text.isEditable && !text.isFieldEditor
         case is NSTableView, is SplitBox: return true
@@ -75,7 +77,10 @@ extension WindowHost: FocusWindow {
     }
 
     func canFocus(_ view: NSView) -> Bool {
-        mountedFocusControl(view) && listRowIsVisible(view)
+        // The active table editor can retain focus across a row change.
+        // Its cell is still omitted from the ordinary key loop.
+        let editing = (view as? EditableLabel)?.editor != nil && view.window === window && !view.isHiddenOrHasHiddenAncestor
+        return (mountedFocusControl(view) || editing) && listRowIsVisible(view)
     }
 
     /// Read the raw links. nextValidKeyView also consults the system's
@@ -155,6 +160,16 @@ extension WindowHost: FocusWindow {
 
     @discardableResult func setFocus(_ view: NSView?) -> Bool {
         guard window.attachedSheet == nil else { return false }
+        if let field = view as? EditableLabel, !field.standalone, let target = focusNode(field) {
+            var row = target
+            while let parent = row.parent {
+                if let list = parent.view as? ListBox {
+                    return list.window === window && list.beginEdit(target, in: row)
+                }
+                row = parent
+            }
+            return false
+        }
         if let view {
             guard mountedFocusControl(view), window.makeFirstResponder(view), focusResponder === view else { return false }
             if let node = focusNode(view) { host?.textEditing(node)?.begin() }
@@ -173,7 +188,12 @@ extension WindowHost: FocusWindow {
     }
 
     @discardableResult func focus(_ node: Node) -> Bool {
-        guard let view = revealedFocusView(node), setFocus(view) else { return false }
+        guard let view = revealedFocusView(node) else { return false }
+        if let field = view as? EditableLabel, field.standalone {
+            guard field.window === window, field.begin() else { return false }
+        } else {
+            guard setFocus(view) else { return false }
+        }
         keyFocus.cancelRecovery()
         return true
     }
@@ -193,7 +213,7 @@ extension WindowHost: FocusWindow {
             }
             if let list = parent.view as? ListBox {
                 guard list.window === window, !list.isHiddenOrHasHiddenAncestor else { return nil }
-                list.reveal(ancestor)
+                list.reveal(ancestor, containing: node.name == "ui-editable-text" ? node : nil)
                 break
             }
             ancestor = parent

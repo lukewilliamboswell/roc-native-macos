@@ -324,7 +324,7 @@ final class ScrollBox: Box {
 /// its own; it wraps to the width its frame is given (`width` `fill` or a
 /// bound), and its height follows from that width.
 @MainActor
-final class Label: NSTextField {
+class Label: NSTextField {
     var wraps: Bool { maximumNumberOfLines != 1 }
 
     override var intrinsicContentSize: NSSize {
@@ -663,6 +663,10 @@ extension Host {
             view = makeListView()
         case "ui-text", "ui-status-text":
             view = Label(labelWithString: "")
+        case "ui-editable-text":
+            let field = EditableLabel(labelWithString: "")
+            field.connect(host: self, node: n)
+            view = field
         case "ui-button":
             view = InputButton(title: "", target: self, action: #selector(pressed(_:)))
         case "ui-link":
@@ -1045,6 +1049,10 @@ extension Host {
         case (let button as NSButton, "label") where n.name == "ui-disclosure":
             button.setAccessibilityLabel(value)
         // Text
+        case (let field as EditableLabel, "value"):
+            field.write(value ?? "")
+        case (let field as EditableLabel, "editing"):
+            field.setEditingMode(value ?? "editable")
         case (let label as NSTextField, "font") where n.name == "ui-text" || n.name == "ui-status-text":
             label.font = Host.font(n.attrs)
         case (let label as NSTextField, "text-style"), (let label as NSTextField, "font-size"),

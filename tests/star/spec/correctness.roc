@@ -93,7 +93,7 @@ locator_forms = Fuzz.target_with({
 		for kind in Spec.locator_names {
 			(valid, invalid) = match kind {
 				"within" => (["(within (dropdown 1) (slider))"], [])
-				"button" | "checkbox" | "text" => (["(${kind} ${text})", "(${kind} ${text} ${k})"], ["0", "${text} 0"])
+				"button" | "checkbox" | "text" | "editable-text" => (["(${kind} ${text})", "(${kind} ${text} ${k})"], ["0", "${text} 0"])
 				"text-field" | "text-area" => (["(${kind})", "(${kind} ${name})"], ["0", "\"\""])
 				"list-row" => (["(list-row ${text})", "(list-row ${k})"], ["0", "-1", "1.5"])
 				"hover-target" | "split" => (["(${kind} ${k})"], ["", "0", "-1", "1.5", name])

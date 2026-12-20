@@ -5,12 +5,13 @@ app [target] {
 }
 
 import logic.Todos
+import time.ClockTime
 import time.GregorianDate
 import star.Fuzz
 import star.Star
 
 ## Run `roc run macos star` from the app directory.
-target = Star.suite([decode_text, round_trip, list_decisions, add_remove, dock_badge, due_dates])
+target = Star.suite([decode_text, round_trip, list_decisions, add_remove, retitle, dock_badge, due_dates])
 
 ## Decode arbitrary UTF-8 both as a file and as the body of a versioned
 ## file. Re-encoding the decoded tasks keeps every valid record.
@@ -129,6 +130,31 @@ add_remove = Fuzz.target_with({
 	examples: [
 		Fuzz.example({ name: "only-whitespace", revision: "1", make: || { tasks: [{ title: "keep", state_bit: 0 }], title: " \r\n\t " } }),
 		Fuzz.example({ name: "new-task", revision: "1", make: || { tasks: [{ title: "keep", state_bit: 0 }], title: "New task" } }),
+	],
+})
+
+## Retitling changes only the title and applying the same edit again is harmless.
+retitle = Fuzz.target_with({
+	name: "retitle",
+	generator: { id: Fuzz.u64, title: Fuzz.str, notes: Fuzz.str, state_bit: Fuzz.u8, typed: Fuzz.str }.Fuzz,
+	test: |{ id, title, notes, state_bit, typed }| {
+		due = GregorianDate.parse("2028-02-29") ?? crash "Invalid test date."
+		reminder = ClockTime.parse("02:30:00") ?? crash "Invalid test time."
+		before = { id, title, notes, state: if (state_bit % 2 == 0) Open else Done, due: Due(due), reminder: Reminder(reminder) }
+		after = Todos.retitle(before, typed)
+		trimmed = typed.trim()
+		expected = if (trimmed.is_empty()) before else { ..before, title: trimmed }
+		if after == expected and Todos.retitle(after, typed) == after {
+			Fuzz.keep
+		} else {
+			crash "Retitling failed to trim the title, reject a blank edit, or preserve task details."
+		}
+	},
+	show: Str.inspect,
+	examples: [
+		Fuzz.example({ name: "empty", revision: "1", make: || { id: 42, title: "Keep title", notes: "Keep notes", state_bit: 1, typed: "" } }),
+		Fuzz.example({ name: "only-whitespace", revision: "1", make: || { id: 42, title: "Keep title", notes: "Keep notes", state_bit: 1, typed: " \r\n\t " } }),
+		Fuzz.example({ name: "trim-edges", revision: "1", make: || { id: 42, title: "Old title", notes: "Keep notes", state_bit: 1, typed: "\t Buy  tea 🍵 \n" } }),
 	],
 })
 

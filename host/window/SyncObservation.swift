@@ -66,7 +66,7 @@ struct SyncChanges {
         switch name {
         case "ui-alert", "ui-alert-button", "ui-announce", "ui-asset-image", "ui-box", "ui-button", "ui-checkbox", "ui-color-well",
              "ui-date-picker", "ui-disclosure", "ui-divider", "ui-dock-tile",
-             "ui-drop-zone", "ui-dropdown", "ui-file-button", "ui-form", "ui-form-grid", "ui-form-row", "ui-grid", "ui-hover",
+             "ui-drop-zone", "ui-dropdown", "ui-editable-text", "ui-file-button", "ui-form", "ui-form-grid", "ui-form-row", "ui-grid", "ui-hover",
              "ui-group-box", "ui-hstack", "ui-image", "ui-labeled", "ui-level", "ui-link", "ui-list",
              "ui-menu-bar", "ui-menu", "ui-menu-item", "ui-menu-separator", "ui-overlay", "ui-popover", "ui-popover-anchor",
              "ui-progress", "ui-radio-group", "ui-row",

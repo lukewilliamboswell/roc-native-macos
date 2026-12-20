@@ -3,7 +3,385 @@ import AppKit
 @MainActor
 enum ListColumnsModelTests {
     static let model = "list_columns"
-    static let cases = [
+    static let cases = editingCases + columnCases
+
+    private static let editingCases = [
+        Case("ListColumnsModelTests.reorderColumnWhileEditingTest") {
+            try withRun(editing: true) { run in
+                let field = try run.beginEdit(1, 0)
+                try run.draft("new")
+                try run.perform("reorder", 0, 2)
+                try run.moveRows()
+                try check(field.editor?.string == "new" && run.box.table.column(for: field) == 2
+                          && run.box.table.row(for: field) == 1, "The editor did not follow its row and column keys.")
+                try run.press("Enter")
+                try run.wait()
+                try run.checkEdits([(1, 0, "new")])
+                try check(field.stringValue == "original" && !field.editing, "The edit did not restore the engine's value.")
+            }
+        },
+        Case("ListColumnsModelTests.rowScrollsOutWhileEditingTest") {
+            try withRun(editing: true) { run in
+                let field = try run.beginEdit(0, 0)
+                try run.draft("new")
+                run.box.scroll(toRow: run.box.rowCount - 1)
+                try run.wait()
+                try run.checkEdits([(0, 0, "new")])
+                try check(!field.editing, "Scrolling left the field editor open.")
+            }
+        },
+        Case("ListColumnsModelTests.windowReportFollowsScrollCommit") {
+            try withRun(editing: true, windowed: true) { run in
+                let field = try run.beginEdit(0, 0)
+                try run.wait()
+                try run.draft("scrolled")
+                let remove = AlertTests.remove(run.editRowID(0))
+                try withEditorReply(handler: run.id, commands: remove) {
+                    run.box.scroll(toRow: 0)
+                    run.box.scroll(toRow: 149)
+                    try check(!field.editing && run.box.rowModel.node(at: 1)?.id == run.editRowID(0),
+                              "Scrolling must close the field before the engine evicts the held row.")
+                    try check(AlertTests.events.isEmpty, "Scrolling called the engine from AppKit layout.")
+                    try run.wait()
+                    try check(AlertTests.events.map(\.handler) == [run.fieldID(0, 0), run.id],
+                              "The viewport report evicted the row before its draft could commit.")
+                    try run.checkEdits([(0, 0, "scrolled")])
+                    try check(run.box.rowModel.node(at: 1)?.id == run.editRowID(1), "The viewport reply did not remove the row.")
+                }
+            }
+        },
+        Case("ListColumnsModelTests.deletedRowDropsDeferredScrollCommit") {
+            try withRun(editing: true, windowed: true) { run in
+                let field = try run.beginEdit(0, 0)
+                try run.wait()
+                try run.draft("deleted")
+                run.box.scroll(toRow: 0)
+                run.box.scroll(toRow: 149)
+                try check(!field.editing, "Scrolling did not close the field.")
+                run.host.apply([0] + AlertTests.remove(run.editRowID(0)))
+                try run.wait()
+                try run.checkEdits([])
+                try check(AlertTests.events.map(\.handler) == [run.id], "The latest viewport was not reported once.")
+            }
+        },
+        Case("ListColumnsModelTests.windowedRowMovePreservesDraft") {
+            try withRun(editing: true, windowed: true) { run in
+                let field = try run.beginEdit(1, 0)
+                try run.wait()
+                try run.draft("moved")
+                try run.moveRows()
+                try run.wait()
+                try check(field.editor?.string == "moved" && run.box.table.row(for: field) == 1
+                          && run.host.primaryWindow.focusResponder === field, "Refreshing a moved row lost its editor.")
+                try run.checkEdits([])
+                try run.press("Enter")
+                try run.wait()
+                try run.checkEdits([(1, 0, "moved")])
+            }
+        },
+        Case("ListColumnsModelTests.tabFromLockedEditorInSameCell") {
+            try tabInStack(removing: false)
+        },
+        Case("ListColumnsModelTests.tabFromRemovedEditorInSameCell") {
+            try tabInStack(removing: true)
+        },
+        Case("ListColumnsModelTests.tabAfterRemovingSourceAndNeighbor") {
+            for backward in [false, true] {
+                try withRun(editing: true, editableRows: 4) { run in
+                    // The commit removes both middle rows. The leading row
+                    // also disappears on Tab, but stays on Shift-Tab.
+                    let source = backward ? 2 : 1
+                    let target = backward ? 0 : 3
+                    try run.beginEdit(source, 1)
+                    try run.draft("filtered")
+                    var commands = AlertTests.remove(run.editRowID(1)) + AlertTests.remove(run.editRowID(2))
+                    if !backward {
+                        commands += AlertTests.remove(run.id + 1)
+                        commands += AlertTests.remove(run.editRowID(0))
+                    }
+                    let id = run.fieldID(source, 1)
+                    try withEditorReply(handler: id, commands: commands) {
+                        try run.press(backward ? "shift+Tab" : "Tab")
+                        try run.wait()
+                        let field = try run.editField(target, backward ? 2 : 0)
+                        try check(field.editing && field.editor === run.host.primaryWindow.window.firstResponder,
+                                  "Tab missed the first surviving editor after the adjacent rows were removed.")
+                        try check(AlertTests.events.map(\.handler) == [id], "Tab committed more than the source.")
+                    }
+                }
+            }
+        },
+        Case("ListColumnsModelTests.tabAfterFilteredRowForward") {
+            try tabAfterFiltering(backward: false)
+        },
+        Case("ListColumnsModelTests.tabAfterFilteredRowBackward") {
+            try tabAfterFiltering(backward: true)
+        },
+        Case("ListColumnsModelTests.tabAfterFilteredRowRespectsRequestedFocus") {
+            try tabAfterFiltering(backward: false, requestFocus: true)
+        },
+        Case("ListColumnsModelTests.tabRespectsExplicitFocusOnSameList") {
+            try withRun(editing: true) { run in
+                let source = try run.beginEdit(0, 0)
+                try run.draft("keep table focus")
+                var commands: [UInt8] = [18, 1]
+                Wire.putU32(&commands, run.id)
+                try withEditorReply(handler: run.fieldID(0, 0), commands: commands) {
+                    try run.press("Tab")
+                    try run.wait()
+                    try run.checkEdits([(0, 0, "keep table focus")])
+                    try check(!source.editing && run.host.primaryWindow.window.firstResponder === run.box.table,
+                              "Tab opened another editor after the commit explicitly focused the table.")
+                }
+            }
+        },
+        Case("ListColumnsModelTests.rowDeletedWhileEditingTest") {
+            try withRun(editing: true) { run in
+                let field = try run.beginEdit(0, 0)
+                try run.draft("new")
+                run.host.apply([0] + AlertTests.remove(run.editRowID(0)))
+                try run.wait()
+                try run.checkEdits([])
+                try check(!field.editing && field.currentEditor() == nil, "Deleting the row retained its editor.")
+            }
+        },
+        Case("ListColumnsModelTests.engineWritesDuringEditTest") {
+            try withRun(editing: true) { run in
+                let field = try run.beginEdit(0, 0)
+                try run.draft("new")
+                run.write("latest", row: 0, column: 0)
+                try check(field.editor?.string == "new", "The engine replaced the draft.")
+                try run.press("Enter")
+                try run.wait()
+                try run.checkEdits([(0, 0, "new")])
+                try check(field.stringValue == "latest", "Ending the edit did not show the held write.")
+            }
+        },
+        Case("ListColumnsModelTests.escapeSendsNothingTest") {
+            try withRun(editing: true) { run in
+                let field = try run.beginEdit(0, 0)
+                try run.draft("new")
+                run.write("latest", row: 0, column: 0)
+                try run.press("Escape")
+                try run.wait()
+                try run.checkEdits([])
+                try check(field.stringValue == "latest" && !field.editing, "Escape did not restore the held write.")
+            }
+        },
+        Case("ListColumnsModelTests.inlineEditCommandsAndLifecycle") {
+            try withRun(editing: true) { run in
+                let first = try run.beginEdit(0, 0)
+                let editor = try require(first.editor, "The table did not install its editor.")
+                editor.setMarkedText("あ", selectedRange: NSRange(location: 1, length: 0),
+                                     replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+                try check(editor.hasMarkedText(), "The text system did not compose marked text.")
+                for command in [#selector(NSResponder.insertNewline(_:)), #selector(NSResponder.cancelOperation(_:)),
+                                #selector(NSResponder.insertTab(_:))] {
+                    try check(!first.control(first, textView: editor, doCommandBy: command) && first.editing,
+                              "The edit command consumed marked text.")
+                }
+                editor.unmarkText()
+                try run.draft("one")
+                run.lock(0, 1)
+                try run.press("Tab")
+                try run.wait()
+                let third = try run.editField(0, 2)
+                try check(!first.editing && third.editing, "Tab did not skip a locked column.")
+                try run.draft("two")
+                try run.press("Tab")
+                try run.wait()
+                let next = try run.editField(1, 0)
+                try check(next.editing, "Tab did not advance to the adjacent row.")
+                try run.draft("three")
+                try run.press("shift+Tab")
+                try run.wait()
+                try check(third.editing, "Shift-Tab did not return to the previous editable row.")
+                try run.draft("four")
+                try check(run.host.primaryWindow.window.makeFirstResponder(run.box.table), "The table could not take focus.")
+                try run.wait()
+                let locked = try run.beginEdit(0, 0)
+                try run.draft("five")
+                run.lock(0, 0)
+                try run.wait()
+                try check(!locked.editing && locked.locked, "The locked cell kept editing.")
+                _ = try run.beginEdit(1, 0)
+                try run.draft("six")
+                try run.reload()
+                try run.wait()
+                try run.checkEdits([(0, 0, "one"), (0, 2, "two"), (1, 0, "three"),
+                                   (0, 2, "four"), (0, 0, "five"), (1, 0, "six")])
+            }
+        },
+        Case("ListColumnsModelTests.selectedRowClickAndReturn") {
+            try withRun(editing: true) { run in
+                let window = run.host.primaryWindow.window
+                let table = run.box.table
+                let row = run.editRowID(0)
+                run.host.apply([0] + AlertTests.attr("selected", "true", at: row))
+                try check(window.makeFirstResponder(table), "The table could not take focus.")
+                let first = try run.editField(0, 0)
+                try run.press("Enter")
+                try check(first.editing && AlertTests.events.isEmpty, "Return activated the row rather than opening its editor.")
+                try check(!run.host.primaryWindow.keyViewLoop().contains { $0 === first },
+                          "The table editor became an ordinary Tab stop.")
+                try run.press("Escape")
+
+                @MainActor func click(_ count: Int) throws {
+                    let rect = first.bounds
+                    let point = first.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)
+                    @MainActor func event(_ type: NSEvent.EventType) throws -> NSEvent {
+                        try require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                                                       timestamp: HostClock.seconds(HostClock.now()),
+                                                       windowNumber: window.windowNumber, context: nil,
+                                                       eventNumber: count, clickCount: count, pressure: 0),
+                                    "Could not create a click on the selected label.")
+                    }
+                    NSApp.postEvent(try event(.leftMouseUp), atStart: true)
+                    table.mouseDown(with: try event(.leftMouseDown))
+                }
+
+                try click(1)
+                try check(!first.editing, "A single click opened the editor before the double-click interval.")
+                try click(2)
+                try check(AlertTests.events.last?.handler == row + 400_000 && !first.editing, "A double-click did not activate the selected row.")
+                let start = HostClock.now()
+                let interval = NSEvent.doubleClickInterval + 0.02
+                try ServiceTableTests.wait {
+                    HostClock.seconds(HostClock.elapsed(from: start, to: HostClock.now())) >= interval
+                }
+                try check(!first.editing, "The first half of a double-click started a delayed edit.")
+                try click(1)
+                try ServiceTableTests.wait { first.editing }
+                try run.press("Escape")
+            }
+        },
+        Case("ListColumnsModelTests.nativeStandaloneTabAndEdit") {
+            try AlertTests.withHost(deferredWindow: false, nativeKeys: true) { host in
+                var batch: [UInt8] = [0]
+                batch += AlertTests.elem("ui-text-field", 10, in: 0)
+                for id: UInt32 in [20, 30] {
+                    batch += AlertTests.elem("ui-editable-text", id, in: 0)
+                    batch += AlertTests.attr("value", "Title", at: id)
+                    batch += listen("commit", at: id)
+                }
+                batch += AlertTests.attr("editing", "locked", at: 30)
+                batch += AlertTests.elem("ui-text-field", 40, in: 0)
+                host.apply(batch)
+                let owner = host.primaryWindow
+                let window = owner.window
+                window.makeKeyAndOrderFront(nil)
+                defer { window.orderOut(nil) }
+                let field = try require(host.node(20).view as? EditableLabel, "Missing standalone label.")
+                let locked = try require(host.node(30).view as? EditableLabel, "Missing locked label.")
+                let before = try require(host.node(10).view, "Missing previous field.")
+                let after = try require(host.node(40).view, "Missing next field.")
+                try check(owner.keyViewLoop().contains { $0 === field } && !owner.keyViewLoop().contains { $0 === locked },
+                          "Only the unlocked label belongs in the native key loop.")
+
+                @MainActor func key(_ name: String, modifiers: NSEvent.ModifierFlags = []) throws {
+                    let spec = Keymap.specKey(name, flags: Menus.keyFlags(modifiers))
+                    let event = try require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers,
+                                                             timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                                             characters: spec.characters, charactersIgnoringModifiers: spec.ignoringModifiers,
+                                                             isARepeat: false, keyCode: spec.keyCode ?? UInt16.max),
+                                            "Could not create a native key for the label.")
+                    window.sendEvent(event)
+                }
+
+                try check(window.makeFirstResponder(before), "Could not focus the previous native field.")
+                try key("Tab")
+                try check(window.firstResponder === field && !field.editing && field.focusRingType == .exterior,
+                          "Tab did not give the idle label visible focus.")
+                try check(field.focusRingMaskBounds == field.bounds, "The focus ring did not enclose the label.")
+                let accessibility = try AccessibilityProbe.element(field).get()
+                try check(accessibility == #"(text-field :value "Title" :focused #t)"#,
+                          "The focused label exposed \(accessibility).")
+                try key("Tab")
+                try check(owner.focusResponder === after && !field.editing, "Tab from the idle label did not skip the locked label.")
+                try key("Tab", modifiers: [.shift])
+                try check(window.firstResponder === field && !field.editing, "Shift-Tab did not return to the idle label.")
+                try key("Enter")
+                let editor = try require(field.editor, "Return did not open the native field editor.")
+                try check(window.firstResponder === editor, "Editing did not focus the field editor.")
+                field.replaceDraft(with: "cancelled", range: NSRange(location: 0, length: editor.string.utf16.count))
+                try key("Escape")
+                try check(window.firstResponder === field && !field.editing && field.stringValue == "Title",
+                          "Escape did not discard the draft and return focus to the label.")
+                try key("Enter")
+                let next = try require(field.editor, "Return did not reopen the editor.")
+                field.replaceDraft(with: "saved", range: NSRange(location: 0, length: next.string.utf16.count))
+                try key("Tab")
+                try ServiceTableTests.wait { host.pending.posted == 0 }
+                try check(owner.focusResponder === after && !field.editing, "Tab did not leave the editor and skip the locked label.")
+                try check(AlertTests.events == [QueuedEvent(node: 20, handler: 20, payload: Array("saved".utf8))],
+                          "Escape or Tab emitted an incorrect edit event.")
+                try key("Tab", modifiers: [.shift])
+                try check(window.firstResponder === field && !field.editing, "Shift-Tab did not return to the idle label.")
+            }
+        },
+        Case("ListColumnsModelTests.drivenTabAfterStandaloneCancel") {
+            try AlertTests.withHost(deferredWindow: false, nativeKeys: true) { host in
+                var batch: [UInt8] = [0]
+                batch += AlertTests.elem("ui-text-field", 10, in: 0)
+                batch += AlertTests.elem("ui-editable-text", 20, in: 0)
+                batch += AlertTests.attr("value", "Title", at: 20)
+                batch += listen("commit", at: 20)
+                batch += AlertTests.elem("ui-button", 30, in: 0) + AlertTests.text("Remove", 31, in: 30)
+                host.apply(batch)
+                let owner = host.primaryWindow
+                owner.window.orderFrontRegardless()
+                defer { owner.window.orderOut(nil) }
+                let field = try require(host.node(20).view as? EditableLabel, "Missing standalone label.")
+                let button = try require(host.node(30).view, "Missing next button.")
+
+                @MainActor func press(_ key: String) throws {
+                    if case .failed(let reason) = host.press(key) { throw ItfProblem(reason) }
+                }
+
+                try check(owner.setFocus(host.node(10).view), "Could not focus the preceding field.")
+                try press("Tab")
+                try check(owner.focusResponder === field && !field.editing, "Tab did not focus the idle label.")
+                try press("Enter")
+                try check(field.editor != nil, "Return did not open the editor.")
+                try press("x")
+                try press("Escape")
+                try check(owner.focusResponder === field && !field.editing && field.stringValue == "Title",
+                          "Escape did not restore the label with focus.")
+                try press("Tab")
+                try check(owner.focusResponder === button, "Tab did not follow the driven loop to the next button.")
+                try press("shift+Tab")
+                try check(owner.focusResponder === field && !field.editing, "Shift-Tab did not return to the idle label.")
+                try ServiceTableTests.wait { host.pending.posted == 0 }
+                try check(AlertTests.events.isEmpty, "Escape emitted a commit.")
+            }
+        },
+        Case("ListColumnsModelTests.editSpecUsesStandaloneFieldEditor") {
+            try AlertTests.withHost(deferredWindow: false, nativeKeys: true) { host in
+                host.apply([0] + AlertTests.elem("ui-editable-text", 10, in: 0) + listen("commit", at: 10))
+                host.primaryWindow.window.makeKeyAndOrderFront(nil)
+                defer { host.primaryWindow.window.orderOut(nil) }
+                @MainActor func edit(_ label: String, _ draft: String, cancel: Bool = false) throws {
+                    let args = ["1", "editable-text", label, draft] + (cancel ? ["cancel"] : [])
+                    guard case .next = host.perform(SpecSteps.Line(k: 1, verb: "edit", fields: args)) else {
+                        throw ItfProblem("The edit spec could not edit the standalone label.")
+                    }
+                    try ServiceTableTests.wait { host.pending.posted == 0 }
+                }
+                try edit("", "new")
+                let committed = QueuedEvent(node: 10, handler: 10, payload: Array("new".utf8))
+                try check(AlertTests.events == [committed], "Editing the blank label did not emit one commit.")
+                host.apply([0] + AlertTests.attr("value", "new", at: 10))
+                try edit("new", "", cancel: true)
+                try edit("new", "new")
+                try check(AlertTests.events == [committed], "Cancelling or retaining the original title emitted a commit.")
+                try edit("new", "")
+                try check(AlertTests.events == [committed, QueuedEvent(node: 10, handler: 10, payload: [])],
+                          "Removing all text did not commit an empty value.")
+            }
+        },
+    ]
+
+    private static let columnCases = [
         Case("ListColumnsModelTests.pressTwiceReversesTest") {
             try withRun { run in
                 try run.perform("reorder", 2, 0)
@@ -484,7 +862,8 @@ enum ListColumnsModelTests {
     private static func mount(_ host: Host, id: UInt32, schema: Int, name: String? = nil,
                               style: String = "inset", locked: Bool = false,
                               names: [String]? = nil, listenSort: Bool = true, sort: String = "none",
-                              empty: Bool = false) throws -> ListBox {
+                              empty: Bool = false, editing: Bool = false, windowed: Bool = false,
+                              stacked: Bool = false, editableRows: Int = 2) throws -> ListBox {
         let keys = declared(schema)
         let maximum = schema == 1 ? 100 : 180
         let lines = keys.enumerated().map { index, key in
@@ -520,8 +899,141 @@ enum ListColumnsModelTests {
                 batch += AlertTests.text("c\(key)", cell + 50_000, in: cell)
             }
         }
+        if windowed {
+            batch += AlertTests.attr("window-start", "0", at: id)
+            batch += AlertTests.attr("view-rows", "150", at: id)
+            batch += listen("window", at: id)
+        }
+        if editing {
+            batch += AlertTests.attr("height", "fixed:130", at: id)
+            for row in 0..<editableRows {
+                let target = Run.editRowID(row, list: id)
+                batch += AlertTests.elem("ui-row", target, in: id)
+                batch += listen("select", at: target)
+                batch += listen("activate", at: target, handler: target + 400_000)
+                for key in keys {
+                    let field = target + UInt32(key) + 1
+                    if stacked && row == 0 && key == 0 {
+                        let stack = field + 70_000
+                        batch += AlertTests.elem("ui-vstack", stack, in: target)
+                        for label in [field, field + 60_000] {
+                            batch += AlertTests.elem("ui-editable-text", label, in: stack)
+                            batch += AlertTests.attr("value", "original", at: label)
+                            batch += listen("commit", at: label)
+                        }
+                    } else {
+                        batch += AlertTests.elem("ui-editable-text", field, in: target)
+                        batch += AlertTests.attr("value", "original", at: field)
+                        batch += listen("commit", at: field)
+                    }
+                }
+            }
+            for row in 0..<(windowed ? 30 : 12) {
+                let target = Run.editRowID(row + editableRows, list: id)
+                batch += AlertTests.elem("ui-row", target, in: id)
+                for key in keys {
+                    let field = target + UInt32(key) + 1
+                    batch += AlertTests.elem("ui-text", field, in: target)
+                    batch += AlertTests.text("filler", field + 50_000, in: field)
+                }
+            }
+        }
         host.apply(batch)
         return try require(host.node(id).view as? ListBox, "No native list for column replay.")
+    }
+
+    private static func tabInStack(removing: Bool) throws {
+        for backward in [false, true] {
+            try withRun(editing: true, stacked: true) { run in
+                let first = run.fieldID(0, 0)
+                let second = first + 60_000
+                let source = backward ? second : first
+                let target = backward ? first : second
+                try check(run.host.primaryWindow.focus(run.host.node(source)), "Could not open the source editor.")
+                try run.draft("changed")
+                let commands = removing ? AlertTests.remove(source) : AlertTests.attr("editing", "locked", at: source)
+                try withEditorReply(handler: source, commands: commands) {
+                    try run.press(backward ? "shift+Tab" : "Tab")
+                    try run.wait()
+                    let field = try require(run.host.node(target).view as? EditableLabel, "No neighboring label.")
+                    try check(field.editing && field.editor === run.host.primaryWindow.window.firstResponder,
+                              "Tab skipped the remaining unlocked editor in the same cell.")
+                    try check(AlertTests.events.map(\.handler) == [source], "Tab did not commit the source once.")
+                }
+            }
+        }
+    }
+
+    private static func tabAfterFiltering(backward: Bool, requestFocus: Bool = false) throws {
+        try withRun(editing: true) { run in
+            let source = backward ? 1 : 0
+            let target = backward ? 0 : 1
+            let outside: UInt32 = 20
+            run.host.apply([0] + AlertTests.elem("ui-text-field", outside, in: 0))
+            run.lock(target, backward ? 2 : 0)
+            try run.beginEdit(source, 1)
+            try run.draft("filtered")
+            // The leading row also leaves the filter, shifting the
+            // surviving editor away from the source's old row index.
+            var commands = AlertTests.remove(run.id + 1) + AlertTests.remove(run.editRowID(source))
+            if requestFocus {
+                commands += [18, 1]
+                Wire.putU32(&commands, outside)
+            }
+            try withEditorReply(handler: run.fieldID(source, 1), commands: commands) {
+                try run.press(backward ? "shift+Tab" : "Tab")
+                try run.wait()
+                try run.checkEdits([(source, 1, "filtered")])
+                try check(run.host.nodes[run.editRowID(source)] == nil, "The commit reply did not filter out the source row.")
+                let owner = run.host.primaryWindow
+                if requestFocus {
+                    try check(owner.focusResponder === run.host.node(outside).view,
+                              "Tab replaced the focus explicitly requested by the commit.")
+                } else {
+                    let field = try run.editField(target, 1)
+                    try check(field.editing && field.editor === owner.window.firstResponder,
+                              "Tab did not open the next unlocked editor after the source row was filtered out.")
+                }
+            }
+        }
+    }
+
+    private static func listen(_ event: String, at id: UInt32, handler: UInt32? = nil) -> [UInt8] {
+        var bytes: [UInt8] = [11]
+        Wire.putU32(&bytes, id)
+        Wire.putU32(&bytes, handler ?? id)
+        Wire.putStr(&bytes, event)
+        bytes.append(0)
+        Wire.putU32(&bytes, 0)
+        return bytes
+    }
+
+    private static var editorReply: (handler: UInt32, commands: RocList)?
+
+    private static func withEditorReply(handler: UInt32, commands: [UInt8], _ run: () throws -> Void) rethrows {
+        var stub = HostSplitTests.mountStub()
+        let reply = RocList.ownedBytes([0] + commands)
+        defer {
+            editorReply = nil
+            reply.releaseBytes()
+            stub.keys.releaseBytes()
+        }
+        editorReply = (handler, reply)
+        stub.eventCommands = { _, handler, _, out in
+            MainActor.assumeIsolated {
+                guard let reply = ListColumnsModelTests.editorReply, reply.handler == handler else { return }
+                ListColumnsModelTests.editorReply = nil
+                out.pointee = reply.commands
+            }
+        }
+        stub.eventCall = { node, handler, payload in
+            MainActor.assumeIsolated {
+                AlertTests.events.append(QueuedEvent(node: node, handler: handler, payload: payload.bytes))
+            }
+            payload.releaseBytes()
+        }
+        roc_test_engine_set_results(stub)
+        try run()
     }
 
     @MainActor
@@ -535,10 +1047,167 @@ enum ListColumnsModelTests {
         var restored = true
         var pending: (key: Int, ascending: Bool)?
         var requests = 0
+        let editing: Bool
+        weak var activeField: EditableLabel?
+        var editBaseline = ""
 
-        init(_ host: Host) throws {
+        init(_ host: Host, editing: Bool, windowed: Bool = false, stacked: Bool = false, editableRows: Int = 2) throws {
             self.host = host
-            box = try mount(host, id: id, schema: 0)
+            self.editing = editing
+            box = try mount(host, id: id, schema: 0, editing: editing, windowed: windowed, stacked: stacked, editableRows: editableRows)
+            if editing {
+                host.primaryWindow.window.makeKeyAndOrderFront(nil)
+                host.primaryWindow.window.contentView?.layoutSubtreeIfNeeded()
+                box.table.layoutSubtreeIfNeeded()
+            }
+        }
+
+        static func editRowID(_ row: Int, list: UInt32) -> UInt32 { list * 1_000 + 10 * UInt32(row) }
+
+        func editRowID(_ row: Int) -> UInt32 { Self.editRowID(row, list: id) }
+
+        func fieldID(_ row: Int, _ column: Int) -> UInt32 { editRowID(row) + UInt32(column) + 1 }
+
+        func editField(_ row: Int, _ column: Int) throws -> EditableLabel {
+            try require(host.node(fieldID(row, column)).view as? EditableLabel, "The editable cell is not realized.")
+        }
+
+        @discardableResult func beginEdit(_ row: Int, _ column: Int) throws -> EditableLabel {
+            let node = host.node(fieldID(row, column))
+            let focused = host.primaryWindow.focus(node)
+            let list = box.table
+            let field = try editField(row, column)
+            try check(focused, "The cell could not open for editing at logical cell \(row), \(column); "
+                      + "AppKit reported \(list.row(for: field)), \(list.column(for: field)), "
+                      + "attached: \(field.window != nil), viewport: \(list.visibleRect).")
+
+            try check(field.editor === host.primaryWindow.window.firstResponder, "The active native editor does not own focus.")
+            activeField = field
+            editBaseline = field.value
+            return field
+        }
+
+        func draft(_ text: String) throws {
+            let field = try require(host.primaryWindow.focusResponder as? EditableLabel, "No active editable label.")
+            let editor = try require(field.editor, "No active text editor.")
+            field.replaceDraft(with: text, range: NSRange(location: 0, length: editor.string.utf16.count))
+        }
+
+        func write(_ text: String, row: Int, column: Int) {
+            host.apply([0] + AlertTests.attr("value", text, at: fieldID(row, column)))
+        }
+
+        func lock(_ row: Int, _ column: Int) {
+            host.apply([0] + AlertTests.attr("editing", "locked", at: fieldID(row, column)))
+        }
+
+        func press(_ chord: String) throws {
+            guard case .delivered = host.press(chord) else { throw ItfProblem("Could not press \(chord).") }
+        }
+
+        func wait() throws { try ServiceTableTests.wait { self.host.pending.posted == 0 } }
+
+        func moveRows() throws {
+            let first = try require(box.rowModel.node(at: 1)?.id, "No first editable row.")
+            let second = try require(box.rowModel.node(at: 2)?.id, "No second editable row.")
+            var batch: [UInt8] = [0, 4]
+            Wire.putU32(&batch, second)
+            Wire.putU32(&batch, first)
+            host.apply(batch)
+        }
+
+        func reload() throws {
+            var batch: [UInt8] = [0]
+            // The 65th patch triggers a full native reload. Remove the
+            // temporary rows in the same batch to preserve the final order.
+            for row in 0...RowModel.bulkLimit {
+                let temp = UInt32(300_000 + row)
+                batch += AlertTests.elem("ui-row", temp, in: id)
+                batch += AlertTests.remove(temp)
+            }
+            host.apply(batch)
+        }
+
+        private var editEvents: [QueuedEvent] {
+            AlertTests.events.filter { (editRowID(0)..<editRowID(2)).contains($0.node) }
+        }
+
+        func checkEdits(_ expected: [(Int, Int, String)]) throws {
+            let events = expected.map { row, column, text in
+                let target = fieldID(row, column)
+                return QueuedEvent(node: target, handler: target, payload: Array(text.utf8))
+            }
+            try check(editEvents == events, "Cell editing delivered the wrong commit events.")
+        }
+
+        func performEditor(_ action: String, picks: [String: ItfValue]) throws -> Bool {
+            let row = picks["editRow"]?.int ?? 0
+            let column = picks["editColumn"]?.int ?? 0
+            let text = if case .text(let value) = picks["text"] { value } else { "" }
+            switch action {
+            case "beginEdit": try beginEdit(row, column)
+            case "typeDraft": try draft(text)
+            case "engineWritesValue": write(text, row: row, column: column)
+            case "engineLocksCell": lock(row, column)
+            case "engineMovesRow": try moveRows()
+            case "engineRemovesRow": host.apply([0] + AlertTests.remove(editRowID(row)))
+            case "commit": try press("Enter")
+            case "cancel": try press("Escape")
+            case "rowLeavesWindow": box.scroll(toRow: box.rowCount - 1)
+            case "reload": try reload()
+            default: return false
+            }
+            try wait()
+            return true
+        }
+
+        func verifyEditor(_ expected: ItfValue) throws {
+            guard case .record(let edits) = expected,
+                  case .list(let rows) = edits["rows"], case .list(let cells) = edits["cells"],
+                  case .list(let endings) = edits["endings"] else {
+                throw ItfProblem("Missing editor state.")
+            }
+            let actual = box.rowModel.rows.compactMap { node -> ItfValue? in
+                guard let id = node.id, (editRowID(0)..<editRowID(2)).contains(id) else { return nil }
+                return .int(Int((id - editRowID(0)) / 10))
+            }
+            try check(actual == rows, "Editable rows diverged.")
+            for cell in cells {
+                guard case .record(let data) = cell, let row = data["rowKey"]?.int, let column = data["colKey"]?.int,
+                      case .text(let value) = data["value"] else { throw ItfProblem("Malformed editor cell.") }
+                let node = host.node(fieldID(row, column))
+                let field = node.view as? EditableLabel
+                let lock = data["locked"] == .bool(true)
+                try check((node.attrs["editing"] == "locked") == lock && (field == nil || field?.locked == lock),
+                          "Editing mode diverged.")
+                if field?.editing != true {
+                    try check(node.attrs["value"] == value && (field == nil || field?.stringValue == value),
+                              "The idle cell did not display its authoritative value.")
+                }
+            }
+            let draft = activeField?.editor?.string
+            if case .variant("Editing", .record(let expectedDraft)) = edits["editor"],
+               let row = expectedDraft["rowKey"]?.int, let column = expectedDraft["colKey"]?.int {
+                let field = try editField(row, column)
+                try check(field === activeField, "The edit moved to a different field.")
+                try check(draft.map(ItfValue.text) == expectedDraft["draft"],
+                          "The editor draft was \(String(describing: draft)).")
+                try check(.text(editBaseline) == expectedDraft["baseline"], "The editor's baseline changed.")
+                if case .variant("Held", .text(let value)) = edits["heldWrite"] {
+                    try check(field.value == value, "Holding an engine write lost its value.")
+                }
+            } else {
+                try check(draft == nil, "An ended edit left its native editor open.")
+            }
+            let commits = try endings.compactMap { value -> (Int, Int, String)? in
+                guard case .record(let ending) = value, ending["committed"] == .bool(true) else { return nil }
+                guard case .record(let edit) = ending["edit"], let row = edit["rowKey"]?.int,
+                      let column = edit["colKey"]?.int, case .text(let draft) = edit["draft"] else {
+                    throw ItfProblem("Malformed ending.")
+                }
+                return (row, column, draft)
+            }
+            try checkEdits(commits)
         }
 
         func clean() {
@@ -562,7 +1231,7 @@ enum ListColumnsModelTests {
             host.apply([0] + AlertTests.remove(id))
             id += 10
             schema = next
-            box = try mount(host, id: id, schema: schema, name: name)
+            box = try mount(host, id: id, schema: schema, name: name, editing: editing)
             box.table.autosaveTableColumns = false
             restored = true
         }
@@ -653,7 +1322,8 @@ enum ListColumnsModelTests {
             }
             let displayed = box.displayedSort.map { "\($0.direction):\($0.key)" }
             let sortable = box.table.tableColumns.filter { $0.sortDescriptorPrototype != nil }.map(Self.key)
-            let reports = AlertTests.events.map { observedSort(String(decoding: $0.payload, as: UTF8.self), separator: " ") }
+            let reports = AlertTests.events.filter { $0.handler == $0.node + 100 }
+                .map { observedSort(String(decoding: $0.payload, as: UTF8.self), separator: " ") }
             try check(box.table.sortDescriptors.count <= 1, "The header kept a secondary sort descriptor.")
             return .record(["schema": .int(schema), "declared": .list(keys.map(ItfValue.int)),
                             "shown": .list(shown.map(ItfValue.int)), "widths": .list(widths(of: box)),
@@ -666,17 +1336,21 @@ enum ListColumnsModelTests {
         }
     }
 
-    private static func withRun(_ verify: (Run) throws -> Void) throws {
-        try AlertTests.withHost { host in
-            let run = try Run(host)
-            defer { run.clean() }
+    private static func withRun(editing: Bool = false, windowed: Bool = false, stacked: Bool = false,
+                                editableRows: Int = 2, _ verify: (Run) throws -> Void) throws {
+        try AlertTests.withHost(deferredWindow: !editing, nativeKeys: editing) { host in
+            let run = try Run(host, editing: editing, windowed: windowed, stacked: stacked, editableRows: editableRows)
+            defer {
+                if editing { host.primaryWindow.window.orderOut(nil) }
+                run.clean()
+            }
             try verify(run)
         }
     }
 
     static func replay(_ file: URL, report: (ReplayEvent) throws -> Void) throws -> Int {
         let trace = try ItfTrace(data: Data(contentsOf: file))
-        try withRun { run in
+        try withRun(editing: true) { run in
             for index in trace.states.indices {
                 let step = try trace.state(at: index)
                 guard case .record(let envelope) = step.values, let expected = envelope["state"] else {
@@ -690,8 +1364,15 @@ enum ListColumnsModelTests {
                         ?? step.picks["key"]?.int ?? step.picks["sortKey"]?.int ?? 0
                     let second = step.picks["destination"]?.int ?? step.picks["points"]?.int
                         ?? (step.picks["ascending"] == .bool(true) ? 1 : 0)
-                    try run.perform(step.action, first, second)
-                    try check(try run.observe() == expected, "Columns differ after \(step.action).")
+                    if try !run.performEditor(step.action, picks: step.picks) {
+                        try run.perform(step.action, first, second)
+                        try run.wait()
+                    }
+                    guard case .record(var fields) = expected, let edits = fields.removeValue(forKey: "edits") else {
+                        throw ItfProblem("Missing list editor state.")
+                    }
+                    try check(try run.observe() == .record(fields), "Columns differ after \(step.action).")
+                    try run.verifyEditor(edits)
                 } catch {
                     throw ReplayFailure(model: model, trace: file.path, step: index, problem: String(describing: error),
                                         expected: expected.description, observed: try run.observe())

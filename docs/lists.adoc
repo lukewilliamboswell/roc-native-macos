@@ -300,6 +300,26 @@ include::../examples/todos/src/main.roc[tag=filter-plan]
 include::../examples/todos/src/main.roc[tag=table-view]
 ----
 
+[#rename-a-task]
+=== Rename a task in place
+
+// spec: examples/todos/tests/specs/rename.scm
+In To-Do, Tab from a task’s checkbox to its title and press Return,
+or click the title. Type a new title and press Return to save it.
+The checkbox, notes, due date and reminder stay with the same task.
+Try a second edit and press Escape to keep the first title.
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=rename-task]
+----
+
+The title signal supplies the label. The editor keeps the draft until
+the user finishes. `Todos.retitle` trims the proposed title and returns
+the original task if the result is blank. `todo.set_value` updates just
+that row. Keep the key independent of the title so a rename preserves
+the task’s identity.
+
 === Act on every row at once
 
 // spec: examples/todos/tests/specs/mark-all.scm

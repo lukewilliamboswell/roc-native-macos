@@ -383,6 +383,16 @@ expect {
 	Spec.parse(source).map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n1\tactivate\t1\tlist-row#\t1\n2\tdeselect\n3\tfind\t1\tlist-row#\t1\n")
 }
 
+## An edit drives one native session. Cancellation keeps its typed text
+## distinct from the modifier, even if the new title itself is "cancel".
+expect {
+	source = "(test \"rename\" (steps (edit (within (list-row 3) (editable-text \"Old\")) \"cancel\") (edit (editable-text \"cancel\") \"\" :cancel)))"
+	Spec.parse(source).map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n1\tedit\t2\tlist-row#\t3\teditable-text\tOld\tcancel\n2\tedit\t1\teditable-text\tcancel\t\tcancel\n")
+		and Spec.parse(source.replace_each(":cancel", ":save")).is_err()
+		and Spec.parse("(test \"bad\" (steps (edit (editable-text \"A\"))))").is_err()
+		and Spec.parse("(test \"bad\" (steps (edit (editable-text) \"B\")))").is_err()
+}
+
 ## Selection modifiers and Select All lower to the native list steps.
 expect {
 	source = "(test \"multi\" (steps (select (list-row 1)) (select (list-row 2) :command) (select (list-row 4) :shift) (select-all)))"

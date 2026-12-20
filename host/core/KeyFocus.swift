@@ -44,7 +44,7 @@ final class KeyFocus {
     private var pending: [Request] = []
     private var removal: Recovery?
     private var sheet: Recovery?
-    private var focusRevision: UInt64 = 0
+    private(set) var focusRevision: UInt64 = 0
 
     var fallback: NSObject? { (sheet ?? removal)?.following.first?.view }
 

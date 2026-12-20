@@ -34,8 +34,9 @@
                          (checkbox "Mark all as done" :checked #f)
                          (box :border line:1:separator :fill text-background
                            (scroll :views 1 :height 342 :axis vertical :content-width _ :content-height _ :visible _
-                             (hstack :views 3
+                             (hstack :views 4
                                (checkbox "Review the longer task in the larger window" :checked #f)
+                               (editable-text "Review the longer task in the larger window")
                                (tooltip "Remove Review the longer task in the larger window"
                                  (button "Remove Review the longer task in the larger window"))
                                (popover :presentation dismissed

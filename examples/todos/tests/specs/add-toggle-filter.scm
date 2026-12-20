@@ -34,18 +34,23 @@
                               (check-box "Mark all as done" :value 2)
                               (scroll-area :enabled #f
                                 (check-box "Buy milk" :value 1)
+                                (text-field :value "Buy milk")
                                 (button "Remove Buy milk" :help "Remove Buy milk")
                                 (button "Details for Buy milk")
                                 (check-box "Walk the dog" :value 0)
+                                (text-field :value "Walk the dog")
                                 (button "Remove Walk the dog" :help "Remove Walk the dog")
                                 (button "Details for Walk the dog")
                                 (check-box "Read a chapter" :value 1)
+                                (text-field :value "Read a chapter")
                                 (button "Remove Read a chapter" :help "Remove Read a chapter")
                                 (button "Details for Read a chapter")
                                 (check-box "Water the plants" :value 0)
+                                (text-field :value "Water the plants")
                                 (button "Remove Water the plants" :help "Remove Water the plants")
                                 (button "Details for Water the plants")
                                 (check-box "Book a haircut" :value 0)
+                                (text-field :value "Book a haircut")
                                 (button "Remove Book a haircut" :help "Remove Book a haircut")
                                 (button "Details for Book a haircut"))
                               (static-text :value "3 of 5 left")
@@ -70,14 +75,16 @@
                          (checkbox "Mark all as done" :checked mixed)
                          (box :border line:1:separator :fill text-background
                            (scroll :views 2 :height 362 :axis vertical :content-width _ :content-height _ :visible _
-                             (hstack :views 3
+                             (hstack :views 4
                                (checkbox "Buy milk" :checked #t)
+                               (editable-text "Buy milk")
                                (tooltip "Remove Buy milk"
                                  (button "Remove Buy milk"))
                                (popover :presentation dismissed
                                  (button "Details for Buy milk")))
-                             (hstack :views 3
+                             (hstack :views 4
                                (checkbox "Read a chapter" :checked #t)
+                               (editable-text "Read a chapter")
                                (tooltip "Remove Read a chapter"
                                  (button "Remove Read a chapter"))
                                (popover :presentation dismissed

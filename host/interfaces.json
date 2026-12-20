@@ -3299,6 +3299,10 @@
           "evidence": "NSAccessibilityRadioGroupRole, the accessibility role used to name a group of mutually exclusive radio buttons (https://developer.apple.com/documentation/appkit/nsaccessibility-swift.struct/role/radiogroup)"
         },
         {
+          "name": "_NSAccessibilityTextFieldRole",
+          "evidence": "AppKit NSAccessibility.Role.textField (https://developer.apple.com/documentation/appkit/nsaccessibility-swift.struct/role/textfield) identifies an editable standalone label in host/elements/EditableText.swift. The linked host test runner imports this role from AppKit (nm -um)."
+        },
+        {
           "name": "_NSAccessibilityLinkRole",
           "evidence": "NSAccessibilityLinkRole, the accessibility role of a link (https://developer.apple.com/documentation/appkit/nsaccessibility-swift.struct/role/link)"
         },
@@ -3771,6 +3775,14 @@
       "evidence": "Foundation, /System/Library/Frameworks/Foundation.framework/Versions/C/Foundation (https://developer.apple.com/documentation/foundation).",
       "symbols": [
         {
+          "name": "_$s10Foundation10NSNotFoundSivg",
+          "evidence": "The NSNotFound getter (https://developer.apple.com/documentation/foundation/nsnotfound) identifies an absent marked range when moving a cell. Swift demangling identifies the getter in EditableText.o and nm -um on our linked host tests names Foundation."
+        },
+        {
+          "name": "_$sSn10FoundationSS5IndexVRszrlE_2inSnyACGSgSo8_NSRangeV_SShtcfC",
+          "evidence": "Swift.Range<String.Index>.init(_:in:) converts marked text from an NSRange into indices in the draft (https://developer.apple.com/documentation/swift/range/init(_:in:)-5qfor). Swift demangling identifies the initializer in EditableText.o and nm -um on our linked host tests names Foundation."
+        },
+        {
           "name": "_NSStringFromSelector",
           "evidence": "Foundation's NSStringFromSelector returns the selector name so a read-only drawing region can decline accessibility action methods (https://developer.apple.com/documentation/foundation/nsstringfromselector(_:)?language=objc). The pinned arm64 and x86_64 builds of SurfaceAccessibility.swift reference this symbol."
         },
@@ -4069,6 +4081,10 @@
         {
           "name": "_CGContextTranslateCTM",
           "evidence": "CGContextTranslateCTM, which Swift calls as CGContext.translateBy(x:y:) (https://developer.apple.com/documentation/coregraphics/cgcontext/translateby(x:y:))"
+        },
+        {
+          "name": "_CGRectContainsPoint",
+          "evidence": "CGRectContainsPoint (https://developer.apple.com/documentation/coregraphics/cgrectcontainspoint(_:_:)) tests a click against an editable cell in Lists.swift. The compiled Lists object references it and nm -um on our linked host tests names CoreGraphics."
         },
         {
           "name": "_CGRectGetHeight",

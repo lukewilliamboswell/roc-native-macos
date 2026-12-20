@@ -115,6 +115,7 @@ final class Node {
         case .text: return text
         case .comment: return ""
         case .element("ui-status-text"): return attrs["text"] ?? ""
+        case .element("ui-editable-text"): return attrs["value"] ?? ""
         case .element: return children.map(\.textContent).joined()
         }
     }

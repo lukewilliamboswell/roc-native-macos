@@ -96,6 +96,9 @@ term	api	scroll view	Ui/#Ui.scroll	Ui.scroll
 term	api	scrolling list	Ui/#Ui.list	Ui.list
 term	api	virtualized table	Ui/#Ui.table_list	Ui.table_list
 term	api	table row	Ui/#Ui.row	Ui.row
+term	api	rename edit in place	Ui/#Ui.editable_text	Ui.editable_text
+term	api	editable label properties	Ui/#Ui.EditableTextProps	Ui.EditableTextProps
+term	api	lock editable label	Ui/#Ui.EditingMode	Ui.EditingMode
 term	api	text label	Ui/#Ui.text	Ui.text
 term	api	reactive text label	Ui/#Ui.text_s	Ui.text_s
 term	api	focus name	Ui/#Ui.FocusName	Ui.FocusName

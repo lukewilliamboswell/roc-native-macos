@@ -265,6 +265,7 @@ Spec := [].{
 		Click(Loc),
 		Dismiss(Loc),
 		Fill(Loc, Str),
+		Edit(Loc, Str, [Accept, Cancel]),
 		TokenEdit(Loc, [Add, Remove, Move(I64)], Str),
 		InsertText(Loc, [Type, Compose, Commit], Str),
 		SelectText(Loc, U64, U64),
@@ -966,7 +967,7 @@ Spec := [].{
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "dismiss", "fill", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "drop", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-worker-replies", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "drop", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-worker-replies", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -1093,7 +1094,7 @@ Spec := [].{
 
 	## The locator kinds.
 	locator_names : List(Str)
-	locator_names = ["button", "link", "checkbox", "disclosure", "group-box", "text", "text-field", "secure-field", "search-field", "combo-box", "token-field", "text-area", "list-row", "hover-target", "split", "dropdown", "segmented", "switch", "radio-group", "slider", "stepper", "level", "progress", "spinner", "image", "file-button", "drop-zone", "list", "scroll", "surface", "alert", "sheet", "status-bar", "popover", "color-well", "date-picker", "time-picker", "within"]
+	locator_names = ["button", "link", "checkbox", "disclosure", "group-box", "text", "editable-text", "text-field", "secure-field", "search-field", "combo-box", "token-field", "text-area", "list-row", "hover-target", "split", "dropdown", "segmented", "switch", "radio-group", "slider", "stepper", "level", "progress", "spinner", "image", "file-button", "drop-zone", "list", "scroll", "surface", "alert", "sheet", "status-bar", "popover", "color-well", "date-picker", "time-picker", "within"]
 }
 
 # ------------------------------------------------------------------ reader
@@ -1468,6 +1469,9 @@ step_form = |form, number, source_bytes| {
 			}
 		}
 		("dismiss", _) => return usage("(dismiss SHEET) or (dismiss POPOVER)")
+		("edit", [l, Text(s, _)]) => Edit(loc(l)?, s, Accept)
+		("edit", [l, Text(s, _), Sym(":cancel", _)]) => Edit(loc(l)?, s, Cancel)
+		("edit", _) => return usage("(edit LOCATOR \"text\" [:cancel])")
 		("fill", [l, Text(s, _)]) => Fill(loc(l)?, s)
 		("fill", _) => return usage("(fill LOCATOR \"text\")")
 		("add-token", [l, Text(s, _)]) if !s.trim().is_empty() => TokenEdit(loc(l)?, Add, s)
@@ -2050,7 +2054,7 @@ locator_target = |kind, args, pos| {
 	field = kind == "text-field" or kind == "text-area"
 	labelled = field or ["dropdown", "segmented", "switch", "radio-group", "slider", "stepper", "level", "progress", "spinner", "list", "image", "secure-field", "search-field", "combo-box", "token-field", "popover", "color-well", "date-picker", "time-picker"].contains(kind)
 	named_control = labelled or ["file-button", "link", "disclosure", "group-box"].contains(kind)
-	text_nth = ["button", "checkbox", "text"].contains(kind)
+	text_nth = ["button", "checkbox", "text", "editable-text"].contains(kind)
 	shape = || locator_shape(kind, control, named_control, labelled, text_nth)
 	match args {
 		[] if control or field or kind == "sheet" or kind == "status-bar" => Ok(Only)
@@ -2470,6 +2474,13 @@ lowered = |op|
 		Click(l) => ["click"].concat(loc_fields(l))
 		Dismiss(l) => ["dismiss"].concat(loc_fields(l))
 		Fill(l, s) => ["fill"].concat(loc_fields(l)).append(s)
+		Edit(l, s, ending) => {
+			fields = ["edit"].concat(loc_fields(l)).append(s)
+			match ending {
+				Accept => fields
+				Cancel => fields.append("cancel")
+			}
+		}
 		TokenEdit(l, edit, s) => match edit {
 			Add => ["add-token"].concat(loc_fields(l)).append(s)
 			Remove => ["remove-token"].concat(loc_fields(l)).append(s)

@@ -1043,6 +1043,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
             if let id = d.id, nodes[id] === d { nodes.removeValue(forKey: id) }
             if let v = d.view {
                 if !textControls.isEmpty { forgetTextControl(d) }
+                (v as? EditableLabel)?.end(cancelled: true)
                 (v as? NSColorWell)?.deactivate()
                 if v.window === window.window { window.focusWillChange(in: v) }
                 window.work.viewRemove += 1

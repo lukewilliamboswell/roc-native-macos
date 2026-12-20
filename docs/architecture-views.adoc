@@ -21,7 +21,7 @@ wire names:
   Rows receive `activate` and a `select` carrying `replaced`, `added` or
   `removed`.
   Both `list, table_list` use the same list element.
-* Text entry uses `ui-text-field, ui-text-area, ui-secure-field, ui-search-field, ui-combo-box, ui-token-field`.
+* Text entry uses `ui-text-field, ui-text-area, ui-secure-field, ui-search-field, ui-combo-box, ui-token-field, ui-editable-text`.
 * Standard controls use `ui-checkbox, ui-switch, ui-slider, ui-stepper, ui-level, ui-color-well, ui-dropdown, ui-image, ui-file-button`.
 * Other direct views use `ui-divider, ui-spacer`. The spacer is a flexible `NSView`.
 
@@ -39,6 +39,7 @@ and native wrappers.
 | `ui-group-box` | `GroupBox` pins its child inside the titled box's content view
 | `ui-split` | `SplitBox` expects exactly two children
 | `ui-text` | `Label` wraps the native text label
+| `ui-editable-text` | `EditableLabel` displays `value`, accepts `editing` as `editable` or `locked` and sends `commit` with the changed UTF-8 text
 | `ui-text-field` | `NSTextField` sends `input` for a plain field or `edit` and `select` for a field with a `selection` attribute
 | `ui-token-field` | `NSTokenField` reads `tokens` and optional `completions`, requests an ordered list with `change` and reports unfinished text with `typing`
 | `ui-status-text` | native `Label` with explicit text and announcement attributes
@@ -759,6 +760,27 @@ selecting, scrolling and repainting a written row cost the same at every
 size. Windowed, mounting the list and clearing a filter cost the window in
 the host and the engine's build of the view (the query over the table),
 not a node per row; see `bench/rows/README.adoc`.
+
+=== How a cell keeps its draft
+
+`EditableLabel` draws a plain label until an edit begins. Outside a list,
+an unlocked label has its own key view. In a list the table handles
+Return and takes the user to the first editable cell. The label remembers
+the initial text and lets the window's field editor hold the draft.
+An incoming `value` changes what the label will display after editing.
+It leaves the editor’s text, selection and input method alone.
+
+`ListBox` follows the row and its declared column through moves. If
+AppKit gives up the editor during a move, the host restores its text,
+selection and marked range. A cell leaving the viewport or a bulk
+reload finishes the edit while its handler is still available. A queued
+viewport report waits for that commit before asking the engine for
+a new window of rows. Removing the logical row cancels the session.
+
+Closing the editor clears the session before any callback can send a
+second event. Escape restores the current label. Other exits compare
+the draft with the initial UTF-8 bytes and dispatch `commit` only for
+a change. The app's next `value` determines the displayed title.
 
 [#keys]
 == Keys

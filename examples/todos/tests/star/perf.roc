@@ -15,6 +15,8 @@ target = Star.suite([
 	Bench.workload({ name: "decode", cases: sizes, setup: saved, run: Todos.decode, max_growth: Linear }),
 	Bench.workload({ name: "sort-by-due-date", cases: sizes, setup: dated, run: |rows| rows.sort_by(|row| Todos.sort_key(row.id, row)), max_growth: NLogN }),
 	Bench.workload({ name: "visible", cases: sizes, setup: tasks, run: open_tasks, max_growth: Linear }),
+	Bench.workload({ name: "retitle by title bytes", cases: title_sizes, setup: retitle_draft, run: rename, max_growth: Linear }),
+	Bench.workload({ name: "retitle by task count", cases: sizes, setup: retitle_row, run: rename, max_growth: Constant }),
 	Bench.workload({ name: "remaining-badge", cases: sizes, setup: tasks, run: |rows| Todos.remaining_badge(Todos.remaining(rows).open), max_growth: Linear }),
 ])
 
@@ -37,6 +39,44 @@ saved = |size| Todos.encode(tasks(size))
 ## Time just the selection of open tasks from the prepared list.
 open_tasks : List(Todos.Todo) -> List(Todos.Todo)
 open_tasks = |rows| Todos.visible(rows, Open)
+
+title_sizes : List(U64)
+title_sizes = [16, 32, 64, 128, 256, 512, 1024, 2048, 4096]
+
+RetitleInput : { task : Todos.Todo, draft : Str }
+
+## Whitespace at both ends makes the trim visit bytes at every scale.
+retitle_draft : U64 -> RetitleInput
+retitle_draft = |bytes| {
+	task = Todos.new_task({ id: 0, title }) ?? crash "Invalid benchmark task."
+	edge = Str.repeat(" ", bytes // 2 - 1)
+	{ task, draft: "${edge}OK${edge}" }
+}
+
+## The app passes an already resolved row to the retitle handler. Measure
+## only that operation as the number of tasks surrounding the row changes.
+retitle_row : U64 -> RetitleInput
+retitle_row = |count| {
+	task = tasks(count).get(count - 1) ?? crash "Missing benchmark task."
+	{ task, draft: " Bring tea " }
+}
+
+rename : RetitleInput -> Todos.Todo
+rename = |{ task, draft }| Todos.retitle(task, draft)
+
+expect title_sizes.all(
+	|bytes| {
+		at = retitle_draft(bytes)
+		at.draft.count_utf8_bytes() == bytes and rename(at) == { ..at.task, title: "OK" }
+	},
+)
+
+expect sizes.all(
+	|count| {
+		at = retitle_row(count)
+		at.task.id == count - 1 and rename(at) == { ..at.task, title: "Bring tea" }
+	},
+)
 
 ## At both ends the encoded input has a header and one line per task.
 ## The decoder consumes them all and the filter keeps half the rows.

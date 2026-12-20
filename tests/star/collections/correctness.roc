@@ -39,6 +39,19 @@ target = Star.suite([
 		examples: [Fuzz.example({ name: "first-window", revision: "1", make: || ListWords.opening_window(100) })],
 	}),
 	Fuzz.target_with({
+		name: "editing-words",
+		generator: Fuzz.str,
+		test: |word| if (valid_editing_mode(word)) Fuzz.keep else crash "An editing mode changed or an unknown mode was accepted",
+		show: Str.inspect,
+		examples: [
+			Fuzz.example({ name: "editable", revision: "1", make: || "editable" }),
+			Fuzz.example({ name: "locked", revision: "1", make: || "locked" }),
+			Fuzz.example({ name: "case", revision: "1", make: || "Editable" }),
+			Fuzz.example({ name: "trailing-space", revision: "1", make: || "locked " }),
+			Fuzz.example({ name: "missing", revision: "1", make: || "" }),
+		],
+	}),
+	Fuzz.target_with({
 		name: "kind-words",
 		generator: Fuzz.str,
 		test: |word| if (valid_kind_words(word)) Fuzz.keep else crash "A row kind or section header policy changed meaning",
@@ -278,6 +291,18 @@ valid_select_change = |word| {
 	ListWords.parse_select_change(word) == expected
 		and ListWords.selection_mode_word(One) == "one"
 		and ListWords.selection_mode_word(Many({})) == "many"
+}
+
+valid_editing_mode : Str -> Bool
+valid_editing_mode = |word| {
+	expected = match word {
+		"editable" => Ok(Editable)
+		"locked" => Ok(Locked)
+		_ => Err(BadEditingMode(word))
+	}
+	ListWords.editing_mode_word(Editable) == "editable" and ListWords.editing_mode_word(Locked) == "locked" and
+		[Editable, Locked].all(|mode| ListWords.parse_editing_mode(ListWords.editing_mode_word(mode)) == Ok(mode)) and
+			ListWords.parse_editing_mode(word) == expected
 }
 
 valid_kind_words : Str -> Bool

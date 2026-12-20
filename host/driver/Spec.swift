@@ -385,11 +385,30 @@ extension Host {
             guard let b = n.view as? NSButton, n.name == "ui-button" || n.name == "ui-checkbox" || n.name == "ui-link" else { return .failed("\(Host.describe(Host.locator(f).0)) is not a button", nil) }
             if !b.isEnabled { return .failed("\(Host.describe(Host.locator(f).0)) is disabled", nil) }
             if n.name == "ui-checkbox" { b.state = b.state == .on ? .off : .on; toggled(b) } else { pressed(b) }
+        case "edit":
+            let (n, miss) = one("editable text", observationOnly: false)
+            guard let n else { return miss }
+            let (parts, args) = Host.locator(f)
+            guard n.name == "ui-editable-text" else {
+                return .failed("\(Host.describe(parts)) is not editable text", nil)
+            }
+            guard let value = args.first, args.count == 1 || args.count == 2 && args.last == "cancel" else {
+                return .failed("edit needs replacement text and optionally cancel", nil)
+            }
+            guard window(of: n).focus(n), let field = n.view as? EditableLabel, let editor = field.editor else {
+                return .failed("\(Host.describe(parts)) could not begin editing", nil)
+            }
+            field.replaceDraft(with: value, range: NSRange(location: 0, length: editor.string.utf16.count))
+            let command = args.count == 2 ? #selector(NSResponder.cancelOperation(_:)) : #selector(NSResponder.insertNewline(_:))
+            editor.doCommand(by: command)
         case "fill", "type", "compose", "commit", "select-text", "text-range":
             let observing = line.verb == "text-range"
             let (n, miss) = one("text field or area", observationOnly: observing)
             guard let n else { return miss }
             let (parts, rest) = Host.locator(f)
+            if n.name == "ui-editable-text" {
+                return editDraft(n, line: line, args: rest, description: Host.describe(parts))
+            }
             if let field = n.view as? TokenField {
                 if line.verb == "fill" {
                     return .failed("\(Host.describe(parts)) takes tokens, so use (add-token …) to add one", nil)
@@ -920,6 +939,36 @@ extension Host {
         return .next
     }
 
+    private func editDraft(_ node: Node, line: SpecSteps.Line, args: [String], description: String) -> Performed {
+        guard let field = node.view as? EditableLabel, let editor = field.editor else {
+            return .failed("\(description) is not being edited", nil)
+        }
+        let value = args.first ?? ""
+        switch line.verb {
+        case "fill":
+            field.replaceDraft(with: value, range: NSRange(location: 0, length: editor.string.utf16.count))
+        case "type", "commit":
+            let range = editor.hasMarkedText() ? editor.markedRange() : editor.selectedRange()
+            field.replaceDraft(with: value, range: range)
+        case "compose":
+            let range = editor.hasMarkedText() ? editor.markedRange() : editor.selectedRange()
+            editor.setMarkedText(value, selectedRange: NSRange(location: value.utf16.count, length: 0),
+                                 replacementRange: range)
+            if value.isEmpty, editor.hasMarkedText() { editor.unmarkText() }
+        case "select-text":
+            guard args.count == 2, let a = UInt64(value), let last = args.last, let b = UInt64(last) else {
+                return .failed("select-text needs two unsigned scalar offsets", nil)
+            }
+            editor.setSelectedRange(ScalarSelection(a, b).range(in: editor.string))
+        case "text-range":
+            let range = ScalarSelection(range: editor.selectedRange(), in: editor.string)
+            emit("@\(line.k) obs")
+            emit("|selection \(range.start) \(range.end)")
+        default: preconditionFailure("unexpected draft operation")
+        }
+        return .next
+    }
+
     private func locateOne(_ parts: [LocPart], as what: String) -> (Node?, Performed) {
         let found = locate(parts)
         if found.nodes.count == 1 { return (found.nodes[0], .next) }
@@ -1250,6 +1299,13 @@ extension Host {
                 guard n.name == "ui-alert" else { return }
                 if n.alertMessage == text { nodes.append(n) } else { note(n.alertMessage) }
             }
+        case "editable-text":
+            for box in lists(in: scope) { box.rowModel.rows.forEach(materialize) }
+            walkSpecTree(scope) { n in
+                guard n.name == "ui-editable-text" else { return }
+                let value = n.attrs["value"] ?? ""
+                if value.utf8.elementsEqual(text.utf8) { nodes.append(n) } else { note(value) }
+            }
         case "button", "checkbox":
             let name = "ui-\(kind)"
             walkSpecTree(scope) { n in
@@ -1350,7 +1406,7 @@ extension Host {
         var text = ""
         walkSpecTree(node) { child in
             if case .text = child.kind { text += child.text }
-            if child.name == "ui-status-text" { text += child.textContent }
+            if child.name == "ui-status-text" || child.name == "ui-editable-text" { text += child.textContent }
         }
         return text
     }

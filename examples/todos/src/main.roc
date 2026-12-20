@@ -312,10 +312,15 @@ row = |key, todo| {
 				{
 					checked: done,
 					on_change: todo.set_value(|was, checked| if (checked == Todos.matches(was, Done)) was else Todos.toggled(was)),
-					width: Fill,
-					squeeze: Yield,
+					# The name still identifies this checkbox to VoiceOver.
+					title_display: Hidden,
 				},
 			),
+			# The editor keeps its draft until commit. Only this row's title
+			# can change, and a blank commit restores the previous title.
+			# tag::rename-task[]
+			Ui.editable_text(title, { on_commit: todo.set_value(Todos.retitle), squeeze: Yield }),
+			# end::rename-task[]
 			Engine.when(
 				held.map(|task| task.due != NoDueDate),
 				|| Ui.text_s(

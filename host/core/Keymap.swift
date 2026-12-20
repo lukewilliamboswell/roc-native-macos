@@ -199,7 +199,7 @@ struct Keymap {
         } else {
             keyCode = name == "Enter" ? 36 : namedKeys.first { $0.value == name }?.key
             logical = name
-            characters = namedCharacters(name)
+            characters = name == "Tab" && shifted ? "\u{19}" : namedCharacters(name)
         }
 
         let typed: String

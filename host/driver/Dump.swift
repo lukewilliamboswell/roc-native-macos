@@ -76,6 +76,13 @@ extension WindowHost {
     func form(_ n: Node) -> (String, [DumpItem]) {
         var name = n.name ?? "text"
         if name.hasPrefix("ui-") { name = String(name.dropFirst(3)) }
+        if n.name == "ui-editable-text" {
+            let field = n.view as? EditableLabel
+            let text = field?.editor?.string ?? n.attrs["value"] ?? ""
+            let editing = field?.editing == true ? " :editing #t" : ""
+            let locked = n.attrs["editing"] == "locked" ? " :locked #t" : ""
+            return ("editable-text \(Host.quote(text))\(editing)\(locked)", [])
+        }
         let children = n.children.flatMap { $0.name == "ui-window" ? $0.children : [$0] }
             .filter { $0.layoutName != nil && $0.name != "ui-alert" && $0.name != "ui-sheet" }
         let named = children.map(DumpItem.node)

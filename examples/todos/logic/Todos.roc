@@ -50,6 +50,13 @@ Todos := [].{
 		}
 	}
 
+	## Trim a committed title. A blank edit leaves the task as it was.
+	retitle : Todo, Str -> Todo
+	retitle = |task, typed| {
+		title = typed.trim()
+		if (title.is_empty()) task else { ..task, title }
+	}
+
 	## Append a task under the fresh id supplied by the caller.
 	add : List(Todo), { id : U64, title : Str } -> Try(List(Todo), [BlankTitle])
 	add = |tasks, draft| Ok(tasks.append(Todos.new_task(draft)?))

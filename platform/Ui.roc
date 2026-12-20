@@ -854,6 +854,47 @@ Ui := [].{
 	text : Signal(ctx, Str), TextProps -> Elem(ctx)
 	text = |content, props| Engine.element("ui-text", static_text_attrs(props), [Engine.text_s(content)])
 
+	## Whether a label can be edited in place.
+	EditingMode : ListWords.EditingMode
+
+	## A label with the same style and sizing options as ordinary list text.
+	EditableTextProps(ctx) := {
+		on_commit : HandlerOf(ctx, Str),
+		editing : Signal(ctx, EditingMode) ?? Engine.const(Editable),
+		style : TextStyle ?? Body,
+		color : Color ?? Label,
+		design : Design ?? Proportional,
+		overflow : TextOverflow ?? TruncateTail,
+		align : TextAlign ?? Natural,
+		width : Length ?? Fill,
+		squeeze : Squeeze ?? Standard,
+	}
+
+	## Click to edit. Outside a list, Tab to the label and press Return.
+	## In a list, press Return on the selected row. Return, Tab or leaving
+	## the field sends the changed text once. Escape discards the draft.
+	## The label then shows the app's value, even if it refused the edit.
+	editable_text : Signal(ctx, Str), EditableTextProps(ctx) -> Elem(ctx)
+	editable_text = |value, props| {
+		appearance = TextProps.{
+			style: props.style,
+			color: props.color,
+			design: props.design,
+			overflow: props.overflow,
+			align: props.align,
+			width: props.width,
+			squeeze: props.squeeze,
+		}
+		Engine.element(
+			"ui-editable-text",
+			static_text_attrs(appearance)
+				.append(Engine.attr_s("value", value))
+				.append(Engine.attr_s("editing", props.editing.map(ListWords.editing_mode_word)))
+				.append(Engine.on("commit", props.on_commit)),
+			[],
+		)
+	}
+
 	## Text whose look follows a signal:
 	## `Ui.text_s(total, over.map(|o| if (o) { color: Red } else {}))`.
 	text_s : Signal(ctx, Str), Signal(ctx, TextProps) -> Elem(ctx)
