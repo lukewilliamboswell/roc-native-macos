@@ -16,6 +16,18 @@ target = Star.suite([
 		show: Str.inspect,
 		examples: [Fuzz.example({ name: "first-window", revision: "1", make: || ListWords.first_window })],
 	}),
+	Fuzz.target_with({
+		name: "split-words",
+		generator: Fuzz.str,
+		test: |word| if (valid_split(word)) Fuzz.keep else crash "A split word changed meaning",
+		show: Str.inspect,
+		examples: [
+			Fuzz.example({ name: "expanded", revision: "1", make: || "expanded" }),
+			Fuzz.example({ name: "primary-hidden", revision: "1", make: || "first" }),
+			Fuzz.example({ name: "secondary-hidden", revision: "1", make: || "second" }),
+			Fuzz.example({ name: "trailing-space", revision: "1", make: || "second " }),
+		],
+	}),
 ])
 
 valid = |window| {
@@ -25,3 +37,20 @@ valid = |window| {
 }
 
 expect valid(ListWords.first_window)
+
+## Check the exact native spellings, including unrecognised event payloads.
+valid_split = |word| {
+	decoded = match word {
+		"expanded" => Ok(Expanded)
+		"first" => Ok(FirstCollapsed)
+		"second" => Ok(SecondCollapsed)
+		_ => Err(BadSplitCollapse(word))
+	}
+	ListWords.parse_split_collapse(word) == decoded
+		and [Expanded, FirstCollapsed, SecondCollapsed].all(|value| ListWords.parse_split_collapse(ListWords.split_collapse_word(value)) == Ok(value))
+		and [SideBySide, Stacked].map(ListWords.split_axis_word) == ["side-by-side", "stacked"]
+		and [Thin, Thick, PaneSplitter].map(ListWords.split_divider_word) == ["thin", "thick", "pane-splitter"]
+}
+
+## The two axes, three divider styles and all collapse states have distinct words.
+expect ["expanded", "first", "second", "second ", "", "FIRST"].all(valid_split)

@@ -47,7 +47,7 @@ locator_forms = Fuzz.target_with({
 				"button" | "checkbox" | "text" => (["(${kind} ${text})", "(${kind} ${text} ${k})"], ["0", "${text} 0"])
 				"text-field" | "text-area" => (["(${kind})", "(${kind} ${text})"], ["0"])
 				"list-row" => (["(list-row ${text})", "(list-row ${k})"], ["0", "-1", "1.5"])
-				"hover-target" => (["(hover-target ${k})"], ["0", "1.5", name])
+				"hover-target" | "split" => (["(${kind} ${k})"], ["", "0", "-1", "1.5", name])
 				"surface" => (["(surface ${text})"], ["0"])
 				"disclosure" | "group-box" | "link" | "image" | "file-button" => (["(${kind})", "(${kind} ${k})", "(${kind} ${name})"], ["0", "-1", "1.5", "\"\""])
 				_ => (["(${kind})", "(${kind} ${k})"], ["0", "-1", "1.5", name])
@@ -62,8 +62,10 @@ locator_forms = Fuzz.target_with({
 			}
 			for args in invalid {
 				form = "(${kind} ${args})"
+				# A missing argument points at the kind itself in column 20.
+				# A present but invalid argument must point beyond it.
 				match parse_locator(form) {
-					Err({ pos, message }) if pos.line == 2 and pos.column >= 21 and message.contains("(${kind}") => {}
+					Err({ pos, message }) if pos.line == 2 and (if (args.is_empty()) pos.column == 20 else pos.column >= 21) and message.contains("(${kind}") => {}
 					_ => crash "invalid locator did not report the accepted forms: ${form}"
 				}
 			}

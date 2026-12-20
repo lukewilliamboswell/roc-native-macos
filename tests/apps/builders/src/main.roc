@@ -7,8 +7,7 @@ import "../config/selected/build.txt" as caption : Str
 
 grants = Grants.none
 
-## Explore native controls, text styles and semantic colours across four
-## tabs. Hover over a swatch to see its colour name, or try Command-N and
+## Explore native controls, text styles, semantic colours and layout. Hover over a swatch to see its colour name, or try Command-N and
 ## Command-K from any tab.
 main : Engine.Program(_)
 main = Engine.program_store({}, |_boot| store, |_boot| view())
@@ -17,6 +16,8 @@ store = Engine.store(
 	Gallery,
 	{
 		tab: Engine.cell("Controls"),
+		pane: Engine.cell(Expanded),
+		show_details: Engine.cell(Bool.True),
 		fruit: Engine.cell("Apple"),
 		level: Engine.cell(40.I64),
 		gain: Engine.cell(-6.I64),
@@ -66,7 +67,7 @@ view = ||
 					),
 				],
 			),
-			Ui.tabs(cells.tab.signal(), { choices: ["Controls", "Text", "Styles", "Shortcuts", "Locators"], on_change: Engine.handle(|name| [cells.tab.set(name)]), page }),
+			Ui.tabs(cells.tab.signal(), { choices: ["Controls", "Text", "Styles", "Shortcuts", "Locators", "Panes"], on_change: Engine.handle(|name| [cells.tab.set(name)]), page }),
 			Ui.shortcut([Ui.command("n")], { on_key: Engine.handle(|_key| [cells.presses.update(|n| n + 1)]) }),
 			Ui.shortcut([Ui.command("k")], { on_key: Engine.handle(|_key| [cells.presses.set(0)]) }),
 		],
@@ -79,6 +80,7 @@ page = |name|
 		"Text" => text()
 		"Styles" => styles()
 		"Locators" => locators()
+		"Panes" => panes()
 		_ => shortcuts()
 	}
 
@@ -407,3 +409,58 @@ locator_list = |title| {
 		),
 	)
 }
+
+## Try an independent divider, a controlled split and a split narrower
+## than the requested minimums. The first two can be embedded in other panes.
+panes : () -> Elem(Engine.StoreRoot(_))
+panes = ||
+	Ui.vstack(
+		{ spacing: 10 },
+		[
+			# tag::split-divider[]
+			Ui.split(
+				{ opening_primary: 220, min_primary: 100, min_secondary: 120, remember: Remember("library"), height: Fixed(90) },
+				{
+					primary: Ui.vstack(
+						{},
+						[
+							Ui.text("Library", {}),
+							Ui.checkbox("Details", { checked: cells.show_details.signal(), on_change: Engine.handle(|on| [cells.show_details.set(on)]) }),
+						],
+					),
+					secondary: Ui.box({ width: Fill, height: Fill }, Engine.when(cells.show_details.signal(), || Ui.text("Details", {}), || Ui.empty())),
+				},
+			),
+			# end::split-divider[]
+			# tag::controlled-split[]
+			Ui.split(
+				{
+					axis: Stacked,
+					divider: Thick,
+					height: Fixed(180),
+					opening_primary: 90,
+					min_primary: 60,
+					min_secondary: 60,
+					collapsed: cells.pane.signal(),
+					on_collapse: Handled(Engine.handle(|state| [cells.pane.set(state)])),
+				},
+				{
+					primary: Ui.box({ width: Fill, height: Fill }, Ui.text("Preview", {})),
+					secondary: Ui.box({ width: Fill, height: Fill }, Ui.text("Notes", {})),
+				},
+			),
+			# end::controlled-split[]
+			Ui.hstack(
+				{ spacing: 10 },
+				[
+					Ui.button("Hide preview", { on_press: Engine.handle(|_| [cells.pane.set(FirstCollapsed)]) }),
+					Ui.button("Hide notes", { on_press: Engine.handle(|_| [cells.pane.set(SecondCollapsed)]) }),
+					Ui.button("Show both", { on_press: Engine.handle(|_| [cells.pane.set(Expanded)]) }),
+				],
+			),
+			Ui.split(
+				{ divider: PaneSplitter, width: Fixed(180), height: Fixed(56) },
+				{ primary: Ui.text("A", {}), secondary: Ui.text("B", {}) },
+			),
+		],
+	)

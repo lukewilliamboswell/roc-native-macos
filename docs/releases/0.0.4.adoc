@@ -131,6 +131,8 @@ when the writer needs time to keep up.
 keep working and share the recorder's measurements.
 `roc run macos record SPEC` records a `(demo …)` spec as a GIF or PNG frames.
 
+`Ui.split` puts two panes on either side of a divider the user drags.
+
 `Ui.empty()` is the element for a branch that shows nothing.
 
 The manual explains how to make an app accessible. The conventions

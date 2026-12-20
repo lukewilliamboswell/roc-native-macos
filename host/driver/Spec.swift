@@ -374,6 +374,15 @@ extension Host {
             guard let value = Double(rest.first ?? "") else { return .failed("slide needs a value", nil) }
             s.doubleValue = value
             slid(s)
+        case "drag-divider":
+            let (parts, rest) = Host.locator(f)
+            let (node, result) = locateOne(parts, as: "split")
+            guard let node else { return result }
+            guard let split = node.view as? SplitBox else {
+                return .failed("\(Host.describe(parts)) is not a split", nil)
+            }
+            guard rest.count == 1, let points = Int(rest[0]) else { return .failed("drag-divider needs a whole number of points", nil) }
+            split.dragDivider(to: CGFloat(Double(points)))
         case "move":
             guard f.count == 2, let x = Double(f[0]), let y = Double(f[1]) else { return .failed("move needs x and y", nil) }
             let window = primaryWindow
@@ -458,6 +467,10 @@ extension Host {
                 emit("|text \(SpecSteps.escape(shown(n)))")
                 if Host.toggles.contains(n.name ?? ""), let b = n.view as? NSButton { emit("|checked \(b.state == .on)") }
                 if Host.controls.contains(n.name ?? ""), let c = n.view as? NSControl { emit("|disabled \(!c.isEnabled)") }
+                if let split = n.view as? SplitBox {
+                    emit("|primary \(split.primaryPoints)")
+                    emit("|collapsed \(split.actual.rawValue)")
+                }
             } else {
                 for c in found.candidates { emit("|candidate \(SpecSteps.escape(c))") }
             }
@@ -692,7 +705,7 @@ extension Host {
         case "dropdown", "dropdown#", "segmented", "segmented#", "slider", "slider#",
              "progress", "progress#", "image", "image#", "file-button", "file-button#",
              "drop-zone", "drop-zone#", "list", "list#", "link", "link#",
-             "disclosure", "disclosure#", "group-box", "group-box#":
+             "disclosure", "disclosure#", "group-box", "group-box#", "split#":
             let indexed = kind.hasSuffix("#")
             let control = indexed ? String(kind.dropLast()) : kind
             let name = "ui-\(control)"

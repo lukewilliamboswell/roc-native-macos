@@ -1,0 +1,250 @@
+import AppKit
+
+@MainActor
+enum SplitInteractionTests {
+    private static var events: [QueuedEvent] = []
+
+    static let cases = [
+        Case("SplitInteractionTests.replacingSiblingPreservesFieldEditor") { try replacingSiblingPreservesFieldEditor() },
+        Case("SplitInteractionTests.keyboardKeepsNativeNavigation") { try keyboardKeepsNativeNavigation() },
+        Case("SplitInteractionTests.keyboardCollapseFollowsEngine") { try keyboardCollapseFollowsEngine() },
+        Case("SplitInteractionTests.nativeAccessibilityUsesLiveDivider") { try nativeAccessibilityUsesLiveDivider() },
+    ]
+
+    private static func element(_ name: String, id: UInt32, parent: UInt32 = 0) -> [UInt8] {
+        var bytes: [UInt8] = [8]
+        for value in [id, parent, 0] { Wire.putU32(&bytes, value) }
+        bytes.append(0)
+        Wire.putStr(&bytes, "")
+        Wire.putStr(&bytes, name)
+        bytes.append(0)
+        return bytes
+    }
+
+    private static func attr(_ name: String, _ value: String, at id: UInt32 = 1) -> [UInt8] {
+        var bytes: [UInt8] = [9]
+        Wire.putU32(&bytes, id)
+        bytes.append(0)
+        Wire.putStr(&bytes, "")
+        Wire.putStr(&bytes, name)
+        bytes.append(1)
+        Wire.putStr(&bytes, value)
+        return bytes
+    }
+
+    private static func listener(_ name: String, id: UInt32, handler: UInt32, kind: UInt8, policies: UInt32 = 0) -> [UInt8] {
+        var bytes: [UInt8] = [11]
+        Wire.putU32(&bytes, id)
+        Wire.putU32(&bytes, handler)
+        Wire.putStr(&bytes, name)
+        bytes.append(kind)
+        Wire.putU32(&bytes, policies)
+        return bytes
+    }
+
+    private static func withSplit(axis: String = "side-by-side", handled: Bool = true,
+                                  _ check: (Host, SplitBox, (SplitCollapse?) -> Void) throws -> Void) throws {
+        var stub = HostSplitTests.mountStub()
+        stub.eventCall = { node, handler, payload in
+            MainActor.assumeIsolated {
+                SplitInteractionTests.events.append(QueuedEvent(node: node, handler: handler, payload: payload.bytes))
+            }
+            payload.releaseBytes()
+        }
+        roc_test_engine_set_results(stub)
+        var replies: [RocList] = []
+        let host = HostSplitTests.makeHost()
+        defer {
+            host.stop()
+            roc_test_engine_reset()
+            stub.keys.releaseBytes()
+            for reply in replies { reply.releaseBytes() }
+            events.removeAll()
+        }
+        host.start()
+        var batch: [UInt8] = [0] + element("ui-split", id: 1)
+        for (name, value) in [("axis", axis), ("width", "fixed:420"), ("height", "fixed:360"),
+                              ("opening-primary", "150"), ("min-primary", "80"), ("min-secondary", "100")] {
+            batch += attr(name, value)
+        }
+        if handled { batch += listener("collapse", id: 1, handler: 42, kind: 0) }
+        batch += element("ui-text-field", id: 2, parent: 1) + attr("value", "First", at: 2)
+        batch += element("ui-text-field", id: 3, parent: 1) + attr("value", "Second", at: 3)
+        host.apply(batch)
+        host.primaryWindow.window.contentView?.layoutSubtreeIfNeeded()
+        let split = try require(host.node(1).view as? SplitBox, "Expected the mounted native split.")
+        try check(host, split) { state in
+            let reply = state.map { RocList.ownedBytes([0] + attr("collapsed", $0.rawValue)) } ?? .empty
+            replies.append(reply)
+            stub.event.cmds = reply
+            roc_test_engine_set_results(stub)
+        }
+    }
+
+    private static func key(_ code: UInt16, _ characters: String, in host: Host,
+                            modifiers: NSEvent.ModifierFlags = []) throws -> Bool {
+        let owner = host.primaryWindow
+        let event = try require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers,
+                                                timestamp: 0, windowNumber: owner.window.windowNumber, context: nil,
+                                                characters: characters, charactersIgnoringModifiers: characters,
+                                                isARepeat: false, keyCode: code), "Could not create a keyboard event.")
+        if host.key(event, in: owner) { return true }
+        owner.window.sendEvent(event)
+        return false
+    }
+
+    private static func replacingSiblingPreservesFieldEditor() throws {
+        for axis in ["side-by-side", "stacked"] {
+            try withSplit(axis: axis) { host, split, _ in
+                let window = host.primaryWindow.window
+                let first = try require(host.node(2).view as? NSTextField, "Expected the primary field.")
+                let wrapper = try require(first.superview, "Expected its pane wrapper.")
+                let pins = wrapper.constraints.filter { $0.firstItem === first || $0.secondItem === first }
+                try check(pins.count == 4 && pins.allSatisfy(\.isActive), "Expected four live pins before editing.")
+                try check(window.makeFirstResponder(first), "The primary text field must take focus.")
+                let editor = try require(first.currentEditor() as? NSTextView, "Expected a live field editor.")
+                editor.string = "in-progress text"
+                editor.setSelectedRange(NSRange(location: 3, length: 4))
+
+                var remove: [UInt8] = [5]
+                Wire.putU32(&remove, 3)
+                host.apply([0] + remove + element("ui-text-field", id: 4, parent: 1) + attr("value", "New", at: 4))
+                let replacement = try require(host.node(4).view, "Expected the replacement field.")
+                try check(first.superview === wrapper && pins.allSatisfy(\.isActive) && window.firstResponder === editor &&
+                          first.currentEditor() === editor && editor.string == "in-progress text" &&
+                          editor.selectedRange() == NSRange(location: 3, length: 4),
+                          "Replacing the sibling must preserve the original pins, field editor, text and selection.")
+                try check(replacement.superview === split.arrangedSubviews[1], "The replacement must occupy the secondary pane.")
+
+                split.dragDivider(to: 215)
+                let before = split.primaryPoints
+                var swap: [UInt8] = [0, 4]
+                Wire.putU32(&swap, 4)
+                Wire.putU32(&swap, 2)
+                host.apply(swap)
+                try check(replacement.superview === split.arrangedSubviews[0] && first.superview === split.arrangedSubviews[1] &&
+                          first.superview === wrapper && pins.allSatisfy(\.isActive) &&
+                          first.currentEditor() === editor && editor.string == "in-progress text" &&
+                          editor.selectedRange() == NSRange(location: 3, length: 4),
+                          "Moving an editing pane must preserve its wrapper, pins, field editor, draft and selection.")
+                try check(split.primaryPoints == before && split.actual == .expanded,
+                          "Moving an editing pane must preserve the divider position.")
+                try check(window.makeFirstResponder(nil), "Expected to leave the editing pane.")
+                split.setCollapsed(.first)
+                var restore: [UInt8] = [0, 4]
+                Wire.putU32(&restore, 2)
+                Wire.putU32(&restore, 4)
+                host.apply(restore)
+                try check(first.superview === split.arrangedSubviews[0] && split.actual == .first &&
+                          first.isHiddenOrHasHiddenAncestor && !replacement.isHiddenOrHasHiddenAncestor,
+                          "The collapsed side must follow the position, not the moving field.")
+                split.setCollapsed(.expanded)
+                try check(split.primaryPoints == before, "The divider must return to its last expanded position.")
+                split.handlesCollapse = { false }
+                split.dragDivider(to: 0)
+                try check(split.primaryPoints == 80, "The minimum of the first pane must survive reordering.")
+                split.dragDivider(to: 500)
+                try check(split.primaryPoints == Int((split.extent - split.dividerThickness - 100).rounded()),
+                          "The minimum of the second pane must survive reordering.")
+            }
+        }
+    }
+
+    private static func keyboardKeepsNativeNavigation() throws {
+        for axis in ["side-by-side", "stacked"] {
+            try withSplit(axis: axis, handled: false) { host, split, _ in
+                let window = host.primaryWindow.window
+                let horizontal = axis == "side-by-side"
+                let parallel = horizontal ? "ArrowRight" : "ArrowDown"
+                let other = horizontal ? "ArrowDown" : "ArrowRight"
+                let keys = "pa-----\(parallel.count):\(parallel)pa-----\(other.count):\(other)pa----P\(parallel.count):\(parallel)"
+                host.apply([0] + element("ui-shortcut", id: 4) + attr("keymap-down", keys, at: 4)
+                           + listener("keydown", id: 4, handler: 44, kind: 4, policies: 16))
+                try check(window.makeFirstResponder(split) && split.canBecomeKeyView && window.firstResponder === split,
+                          "The divider should join the AppKit key-view loop.")
+                let original = split.primaryPoints
+                let arrow = (horizontal ? UInt16(124) : UInt16(125), horizontal ? "\u{F703}" : "\u{F701}")
+                let perpendicular = (horizontal ? UInt16(125) : UInt16(124), horizontal ? "\u{F701}" : "\u{F703}")
+                try check(try !key(arrow.0, arrow.1, in: host) && split.primaryPoints == original + 10 && events.isEmpty,
+                          "A parallel arrow should resize only the divider and take precedence over a plain shortcut.")
+                try check(split.focusRingMaskBounds.size == (horizontal ? NSSize(width: split.dividerThickness, height: split.bounds.height)
+                                                                        : NSSize(width: split.bounds.width, height: split.dividerThickness)),
+                          "The focus ring should outline the divider's native dimensions.")
+                try check(try key(perpendicular.0, perpendicular.1, in: host) &&
+                          key(arrow.0, arrow.1, in: host, modifiers: .command) && events.map(\.handler) == [44, 44],
+                          "A perpendicular arrow and a modified shortcut must stay available.")
+                try check(!split.usesPlainKey("Home") && !split.usesPlainKey("End"),
+                          "An uncontrolled divider must leave Home and End available.")
+                window.recalculateKeyViewLoop()
+                window.selectNextKeyView(nil)
+                try check(window.firstResponder is NSTextView && window.firstResponder !== split,
+                          "Tab navigation must leave the divider and reach an editable pane.")
+            }
+        }
+    }
+
+    private static func keyboardCollapseFollowsEngine() throws {
+        try withSplit { host, split, reply in
+            let window = host.primaryWindow.window
+            try check(window.makeFirstResponder(split), "Expected focus on the divider.")
+            _ = try key(115, "\u{F729}", in: host)
+            try check(events.map(\.payload) == [Array("first".utf8)] && split.actual == .expanded,
+                      "A refused Home collapse must leave both panes expanded.")
+
+            reply(.second)
+            _ = try key(119, "\u{F72B}", in: host)
+            try check(events.map(\.payload).last == Array("second".utf8) && split.actual == .second &&
+                      split.arrangedSubviews[1].isHidden && window.firstResponder === split,
+                      "An accepted End should hide the second pane and keep divider focus.")
+            window.recalculateKeyViewLoop()
+            try check(split.nextValidKeyView === host.node(2).view,
+                      "The hidden pane should be skipped by the key-view loop.")
+
+            reply(nil)
+            _ = try key(123, "\u{F702}", in: host)
+            try check(events.map(\.payload).last == Array("expanded".utf8) && split.actual == .second,
+                      "A refused inward arrow must keep the pane hidden.")
+            reply(.expanded)
+            _ = try key(123, "\u{F702}", in: host)
+            try check(events.map(\.payload).last == Array("expanded".utf8) && split.actual == .expanded &&
+                      split.primaryPoints == 150 && window.firstResponder === split,
+                      "An accepted inward arrow should reopen at the previous coordinate.")
+        }
+    }
+
+    private static func nativeAccessibilityUsesLiveDivider() throws {
+        try withSplit { host, split, reply in
+            let window = host.primaryWindow.window
+            let divider = try require(split.accessibilitySplitters()?.first as? NSAccessibilityProtocol,
+                                      "Expected AppKit's native splitter accessibility element.")
+            try check(split.accessibilityRole()?.rawValue == "AXSplitGroup" && split.isAccessibilityEnabled() &&
+                      AccessibilityProbe.name(split) == "Split view" && divider.accessibilityRole()?.rawValue == "AXSplitter" &&
+                      AccessibilityProbe.name(divider) == "Divider" && divider.isAccessibilityEnabled() &&
+                      divider.isAccessibilityExpanded() && (divider.accessibilityValue() as? NSNumber)?.intValue == 150,
+                      "The native split group and divider need names, roles and live state.")
+            try check(window.makeFirstResponder(split) && divider.isAccessibilityFocused(),
+                      "AppKit keyboard focus must be reflected on the divider's accessibility element.")
+
+            divider.setAccessibilityValue(NSNumber(value: 175))
+            host.apply([0] + attr("width", "fixed:470"))
+            window.contentView?.layoutSubtreeIfNeeded()
+            try check(split.bounds.width == 470 && split.primaryPoints == 175 && events.isEmpty,
+                      "A native AX value adjustment should survive a real window layout without a Roc turn.")
+
+            host.setAttr(host.node(1), "collapsed", "first")
+            try check(!divider.isAccessibilityExpanded() && (divider.accessibilityValue() as? NSNumber)?.intValue == 0 &&
+                      divider.accessibilityPreviousContents()?.isEmpty != false && divider.accessibilityNextContents()?.isEmpty == false,
+                      "The hidden first pane should disappear from the divider's native accessibility relationship.")
+            divider.setAccessibilityValue(NSNumber(value: 190))
+            try check(split.actual == .first && events.map(\.payload) == [Array("expanded".utf8)],
+                      "An AX value write should request reopening and restore a refused collapse.")
+            reply(.expanded)
+            divider.setAccessibilityValue(NSNumber(value: 195))
+            try check(split.actual == .expanded && divider.isAccessibilityExpanded() && split.primaryPoints == 195 &&
+                      events.map(\.payload) == [Array("expanded".utf8), Array("expanded".utf8)],
+                      "An accepted native AX adjustment should reopen the pane at the new value.")
+            try check(window.makeFirstResponder(nil) && !divider.isAccessibilityFocused(),
+                      "Leaving the divider must clear its accessibility focus state.")
+        }
+    }
+}

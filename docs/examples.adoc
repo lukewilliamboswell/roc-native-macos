@@ -49,6 +49,7 @@ These source paths belong to the platform’s checkout tests.
 | `Ui.image_s` | `tests/apps/builders` | The shortcut counter varies its symbol color as its count changes.
 | `Ui.link` | `tests/apps/builders` | The locators fixture activates a link and checks a disabled link.
 | `Ui.list` | `tests/apps/builders` | The control fixture displays a list of fixed rows from an in-memory collection.
+| `Ui.split` | `tests/apps/builders` | The panes fixture checks dragging, controlled collapse and narrow splits.
 | `Ui.vstack_s` | `tests/apps/builders` | The shortcut counter varies vertical spacing as its count changes.
 | `Worker.gather` | `tests/apps/workers` | The resource fixture checks the order of results from multiple jobs.
 | `Worker.resource` | `tests/apps/workers` | The resource fixture checks that changes to input start a new job.

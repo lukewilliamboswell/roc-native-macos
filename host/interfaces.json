@@ -3207,6 +3207,10 @@
           "evidence": "the Objective-C class NSSlider (https://developer.apple.com/documentation/appkit/nsslider)"
         },
         {
+          "name": "_OBJC_CLASS_$_NSSplitView",
+          "evidence": "the Objective-C class NSSplitView (https://developer.apple.com/documentation/appkit/nssplitview)"
+        },
+        {
           "name": "_OBJC_CLASS_$_NSStackView",
           "evidence": "the Objective-C class NSStackView (https://developer.apple.com/documentation/appkit/nsstackview)"
         },
@@ -3261,6 +3265,10 @@
         {
           "name": "_OBJC_METACLASS_$_NSSlider",
           "evidence": "the metaclass of the AppKit NSSlider class, referenced by InputSlider when tracking a native drag (https://developer.apple.com/documentation/appkit/nsslider)"
+        },
+        {
+          "name": "_OBJC_METACLASS_$_NSSplitView",
+          "evidence": "the metaclass of the AppKit NSSplitView class, referenced by the SplitBox subclass for draggable panes (https://developer.apple.com/documentation/appkit/nssplitview)"
         },
         {
           "name": "_OBJC_METACLASS_$_NSStackView",
@@ -3465,6 +3473,14 @@
         {
           "name": "_CGRectGetHeight",
           "evidence": "CGRectGetHeight (https://developer.apple.com/documentation/coregraphics/cgrectgetheight(_:))"
+        },
+        {
+          "name": "_CGRectGetMinX",
+          "evidence": "CGRectGetMinX, used by SplitBox to recover the divider position from a hidden pane’s saved frame. The linked host tests resolve it to CoreGraphics (nm -m). See https://developer.apple.com/documentation/coregraphics/cgrectgetminx(_:)"
+        },
+        {
+          "name": "_CGRectGetMinY",
+          "evidence": "CGRectGetMinY, used by SplitBox to recover the divider position from a hidden pane’s saved frame. The linked host tests resolve it to CoreGraphics (nm -m). See https://developer.apple.com/documentation/coregraphics/cgrectgetminy(_:)"
         },
         {
           "name": "_CGRectGetWidth",

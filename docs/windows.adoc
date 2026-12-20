@@ -1,0 +1,49 @@
+= Lay out windows, sheets and panes
+:form: how-to
+:audience: author
+
+Use these layouts to let people decide how much space each part of
+your app needs.
+
+[#lay-out-a-window-in-panes]
+== Lay out a window in panes
+
+// spec: tests/apps/builders/tests/specs/split.scm
+
+Put a divider between two panes with `Ui.split`. Use `primary` for the pane
+that should keep its size as the window grows. Use `secondary`
+for the pane that can take the extra space.
+
+[source,roc]
+----
+include::../tests/apps/builders/src/main.roc[tag=split-divider]
+----
+
+The library opens at 220 points. Once a person drags the divider,
+AppKit remembers the position under `"library"`. Use a distinct name
+for each divider. Omit `remember` to start at the opening size each
+time. Specs start there even when the app remembers a position.
+
+The checkbox changes the contents of the secondary box. The box stays
+in place even when `Ui.empty()` leaves it blank, so the split keeps
+both of its panes and the divider stays where the person put it.
+
+To let people hide the preview or the notes, store the collapse state
+in a cell initially set to `Expanded`. Set `axis: Stacked` to put the
+preview above the notes.
+
+[source,roc]
+----
+include::../tests/apps/builders/src/main.roc[tag=controlled-split]
+----
+
+When a user collapses a pane, the handler stores the requested state.
+To keep a pane visible during an edit, leave the cell unchanged.
+A button can also set `FirstCollapsed`, `SecondCollapsed` or `Expanded`
+directly. Restoring the panes brings the divider back to its previous
+position, adjusted for the space available.
+
+In the Builders fixture, choose *Panes* and move the first divider.
+The last split shows what happens when the two requested minimums
+exceed the space available. See xref:ui.adoc#split-panes[Split panes]
+for the sizing rules.

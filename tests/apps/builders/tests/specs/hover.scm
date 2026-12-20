@@ -15,7 +15,7 @@
                        (vstack :views 2
                          (hstack :views 3
                            (spacer)
-                           (segmented :items ("Controls" "Text" "Styles" "Shortcuts" "Locators") :selected "Styles")
+                           (segmented :items ("Controls" "Text" "Styles" "Shortcuts" "Locators" "Panes") :selected "Styles")
                            (spacer))
                          (vstack :views 2
                            (vstack :views 2
@@ -78,7 +78,7 @@
                        (vstack :views 2
                          (hstack :views 3
                            (spacer)
-                           (segmented :items ("Controls" "Text" "Styles" "Shortcuts" "Locators") :selected "Styles")
+                           (segmented :items ("Controls" "Text" "Styles" "Shortcuts" "Locators" "Panes") :selected "Styles")
                            (spacer))
                          (vstack :views 2
                            (vstack :views 2

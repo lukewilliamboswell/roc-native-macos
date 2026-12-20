@@ -5,6 +5,7 @@ document	guides	Manual overview	../index.html	index.adoc
 document	guides	Get started	../get-started.html	get-started.adoc
 document	guides	Write an app	../first-app.html	first-app.adoc
 document	guides	Build and run while you work	../develop.html	develop.adoc
+document	guides	Lay out windows, sheets and panes	../windows.html	windows.adoc
 document	guides	Work with files and folders	../files.html	files.adoc
 document	guides	Make an app accessible	../accessibility.html	accessibility.adoc
 document	guides	Declare what an app may do	../grants.html	grants.adoc
@@ -36,6 +37,12 @@ term	api	rounded panel	Ui/#Ui.box	Ui.box
 term	api	reactive panel	Ui/#Ui.box_s	Ui.box_s
 term	api	titled group box	Ui/#Ui.group_box	Ui.group_box
 term	api	disclosure triangle	Ui/#Ui.disclosure	Ui.disclosure
+term	api	draggable divider	Ui/#Ui.split	Ui.split
+term	api	split axis	Ui/#Ui.SplitAxis	Ui.SplitAxis
+term	api	split divider style	Ui/#Ui.SplitDivider	Ui.SplitDivider
+term	api	collapse a pane	Ui/#Ui.SplitCollapse	Ui.SplitCollapse
+term	api	primary and secondary panes	Ui/#Ui.SplitPanes	Ui.SplitPanes
+term	api	split pane sizes	Ui/#Ui.SplitProps	Ui.SplitProps
 term	api	scroll view	Ui/#Ui.scroll	Ui.scroll
 term	api	scrolling list	Ui/#Ui.list	Ui.list
 term	api	virtualized table	Ui/#Ui.table_list	Ui.table_list

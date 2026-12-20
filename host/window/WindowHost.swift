@@ -273,7 +273,7 @@ final class WindowHost {
             if !box.settled { unsettled.append(box) }
             return true
         }
-        var any = false
+        var any = n.view is SplitBox
         for child in n.children where child.name != nil {
             if layoutPass(child, host, &unsettled) { any = true }
         }

@@ -556,6 +556,7 @@ Repo := [].{
 		{ name: "Ui.image_s", fixture: "builders", reason: "The shortcut counter varies its symbol color as its count changes." },
 		{ name: "Ui.link", fixture: "builders", reason: "The locators fixture activates a link and checks a disabled link." },
 		{ name: "Ui.list", fixture: "builders", reason: "The control fixture displays a list of fixed rows from an in-memory collection." },
+		{ name: "Ui.split", fixture: "builders", reason: "The panes fixture checks dragging, controlled collapse and narrow splits." },
 		{ name: "Ui.vstack_s", fixture: "builders", reason: "The shortcut counter varies vertical spacing as its count changes." },
 		{ name: "Worker.gather", fixture: "workers", reason: "The resource fixture checks the order of results from multiple jobs." },
 		{ name: "Worker.resource", fixture: "workers", reason: "The resource fixture checks that changes to input start a new job." },

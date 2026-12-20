@@ -147,6 +147,10 @@ when you expose a module or rename an entry.
 | Rows keep unique positions. Requests stay within the table. Identical consecutive requests are suppressed while the count holds. Large batches reload, and a windowed table updates only its prepared rows when the count holds. Deferred selections clear on shrink or arrive with the matching row.
 | Replay only, with a seeded walk over 200,000 rows
 
+| `split_panes` for `SplitBox` in `host/elements/Split.swift`
+| The engine's collapse state wins after a drag. An ignored drag clamps at the minimums, and programmatic collapse or restore emits no event. The divider stays within the available extent, and the initial position yields to an autosaved position.
+| Replayed against AppKit
+
 | `effect_records` for `EffectRecords` in `host/observe/EffectRecords.swift`
 | A request precedes its rows. Only one outcome can win. A cancelled flight cannot deliver a result, even if the producer posted it first.
 | Validated from captures and replayed

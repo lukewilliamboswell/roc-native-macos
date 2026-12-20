@@ -245,6 +245,7 @@ Spec := [].{
 		Leave,
 		Sweep(List(I64)),
 		Scroll(Loc, I64),
+		DragDivider(Loc, I64),
 		Phase(Str),
 		Stats,
 		Window,
@@ -260,6 +261,7 @@ Spec := [].{
 		ExpectAbsent(Loc),
 		ExpectText(Loc, Str),
 		ExpectChecked(Loc, Bool),
+		ExpectSplit(Loc, [Primary(I64), Collapsed(Str)]),
 		ExpectDisabled(Loc, Bool),
 		ExpectWorkers(List({ field : Str, count : I64 })),
 		StubHttp({ url : Str, status : I64, body : Str, headers : List((Str, Str)) }),
@@ -891,7 +893,7 @@ Spec := [].{
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "fill", "submit", "toggle", "select", "hover", "choose", "press", "files", "drop", "move", "leave", "sweep", "scroll", "phase", "stats", "window", "screenshot", "wait", "reload", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-checked", "expect-disabled", "expect-workers", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "slide", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "fill", "submit", "toggle", "select", "hover", "choose", "press", "files", "drop", "move", "leave", "sweep", "scroll", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-checked", "expect-split", "expect-disabled", "expect-workers", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "slide", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -1018,7 +1020,7 @@ Spec := [].{
 
 	## The locator kinds.
 	locator_names : List(Str)
-	locator_names = ["button", "link", "checkbox", "disclosure", "group-box", "text", "text-field", "text-area", "list-row", "hover-target", "dropdown", "segmented", "slider", "progress", "image", "file-button", "drop-zone", "list", "surface", "within"]
+	locator_names = ["button", "link", "checkbox", "disclosure", "group-box", "text", "text-field", "text-area", "list-row", "hover-target", "split", "dropdown", "segmented", "slider", "progress", "image", "file-button", "drop-zone", "list", "surface", "within"]
 }
 
 # ------------------------------------------------------------------ reader
@@ -1397,6 +1399,8 @@ step_form = |form, number, source_bytes| {
 		("scroll", [Int(k, _)]) if k >= 0 => Scroll([], k)
 		("scroll", [l, Int(k, _)]) if k >= 0 => Scroll(loc(l)?, k)
 		("scroll", _) => return usage("(scroll ROW) or (scroll LOCATOR ROW), with rows from 0")
+		("drag-divider", [l, Int(points, _)]) => DragDivider(loc(l)?, points)
+		("drag-divider", _) => return usage("(drag-divider LOCATOR POINTS)")
 		("phase", [Text(s, _)]) => Phase(s)
 		("phase", _) => return usage("(phase \"name\")")
 		("stats", []) => Stats
@@ -1427,6 +1431,9 @@ step_form = |form, number, source_bytes| {
 		("expect-text", _) => return usage("(expect-text LOCATOR \"text\")")
 		("expect-checked", [l, Sym(b, bp)]) => ExpectChecked(loc(l)?, boolean(b, bp)?)
 		("expect-checked", _) => return usage("(expect-checked LOCATOR true)")
+		("expect-split", [l, Sym(":primary", _), Int(points, _)]) if points >= 0 => ExpectSplit(loc(l)?, Primary(points))
+		("expect-split", [l, Sym(":collapsed", _), Sym(state, _)]) if ["expanded", "first", "second"].contains(state) => ExpectSplit(loc(l)?, Collapsed(state))
+		("expect-split", _) => return usage("(expect-split LOCATOR :primary POINTS) with nonnegative whole points or (expect-split LOCATOR :collapsed expanded|first|second)")
 		("expect-disabled", [l, Sym(b, bp)]) => ExpectDisabled(loc(l)?, boolean(b, bp)?)
 		("expect-disabled", _) => return usage("(expect-disabled LOCATOR true)")
 		("expect-workers", [_, ..]) => ExpectWorkers(worker_counts(args)?)
@@ -1732,7 +1739,7 @@ locator_target = |kind, args, pos| {
 		[Text(text, _)] if text_nth or field or kind == "list-row" or kind == "surface" =>
 			Ok(if (field and text.is_empty()) Only else Named(text))
 		[Text(_, p)] if control => Err({ pos: p, message: "${kind} is written ${shape()}" })
-		[arg] if control or kind == "list-row" or kind == "hover-target" =>
+		[arg] if control or kind == "list-row" or kind == "hover-target" or kind == "split" =>
 			locator_index(arg, shape).map_ok(|k| Nth(k))
 		[Text(text, _), arg] if text_nth =>
 			locator_index(arg, shape).map_ok(|k| NamedNth(text, k))
@@ -1764,7 +1771,7 @@ locator_shape = |kind, control, named_control, text_nth|
 		match kind {
 			"text-field" | "text-area" => "(${kind}) or (${kind} \"placeholder\")"
 			"list-row" => "(list-row \"text in the row\") or (list-row K)"
-			"hover-target" => "(hover-target K)"
+			"hover-target" | "split" => "(${kind} K)"
 			_ => "(surface \"label\")"
 		}
 	}
@@ -2127,6 +2134,7 @@ lowered = |op|
 		Sweep(values) => ["sweep"].concat(values.map(|v| v.to_str()))
 		Scroll([], k) => ["scroll", k.to_str()]
 		Scroll(l, k) => ["scroll-at"].concat(loc_fields(l)).append(k.to_str())
+		DragDivider(l, points) => ["drag-divider"].concat(loc_fields(l)).append(points.to_str())
 		Phase(s) => ["phase", s]
 		Stats => ["stats"]
 		Window => ["window"]
@@ -2141,7 +2149,7 @@ lowered = |op|
 		ExpectVisible(l) => ["find"].concat(loc_fields(l))
 		ExpectAbsent(l) => ["find"].concat(loc_fields(l))
 		ExpectText(l, _) => ["find"].concat(loc_fields(l))
-		ExpectChecked(l, _) => ["find"].concat(loc_fields(l))
+		ExpectChecked(l, _) | ExpectSplit(l, _) => ["find"].concat(loc_fields(l))
 		ExpectDisabled(l, _) => ["find"].concat(loc_fields(l))
 		ExpectWorkers(_) => ["workers"]
 		StubHttp({ url, status, body, headers }) => ["stub-http", url, status.to_str(), body, headers.len().to_str()].concat(headers.join_map(|(n, v)| [n, v]))
@@ -2243,12 +2251,12 @@ observation = |run, k| run.observed.find_first(|o| o.step == k).map_ok(|o| o.lin
 ## A found thing's properties, from `key value` lines: `count`, `text`,
 ## `checked`, `disabled`, and a `candidate` line per thing of the kind
 ## looked for when the count was not one.
-Found : { count : U64, text : Str, checked : Str, disabled : Str, candidates : List(Str) }
+Found : { count : U64, text : Str, checked : Str, disabled : Str, primary : Str, collapsed : Str, candidates : List(Str) }
 
 found : List(Str) -> Found
 found = |lines|
 	lines.fold(
-		{ count: 0, text: "", checked: "", disabled: "", candidates: [] },
+		{ count: 0, text: "", checked: "", disabled: "", primary: "", collapsed: "", candidates: [] },
 		|acc, line| {
 			(key, value) = match line.split_on(" ") {
 				[k, .. as rest] => (k, unescape(Str.join_with(rest, " ")))
@@ -2259,6 +2267,8 @@ found = |lines|
 				"text" => { ..acc, text: value }
 				"checked" => { ..acc, checked: value }
 				"disabled" => { ..acc, disabled: value }
+				"primary" => { ..acc, primary: value }
+				"collapsed" => { ..acc, collapsed: value }
 				"candidate" => { ..acc, candidates: acc.candidates.append(value) }
 				_ => acc
 			}
@@ -2269,7 +2279,7 @@ found = |lines|
 observes : Spec.Op -> Bool
 observes = |op|
 	match op {
-		Screenshot(_) | ExpectDump(_) | ExpectMenuBar(_) | ExpectTree(_, _) | ExpectAccessible(_, _) | ExpectAccessibility(_) | ExpectVisible(_) | ExpectAbsent(_) | ExpectText(_, _) | ExpectChecked(_, _) | ExpectDisabled(_, _) | ExpectWorkers(_) => Bool.True
+		Screenshot(_) | ExpectDump(_) | ExpectMenuBar(_) | ExpectTree(_, _) | ExpectAccessible(_, _) | ExpectAccessibility(_) | ExpectVisible(_) | ExpectAbsent(_) | ExpectText(_, _) | ExpectChecked(_, _) | ExpectSplit(_, _) | ExpectDisabled(_, _) | ExpectWorkers(_) => Bool.True
 		ExpectPendingEffects(_) | ExpectInterval(_, _) | ExpectRequest(_, _) | ExpectEffectState(_, _) => Bool.True
 		ExpectWork(_) | ExpectMetricDelta(_, _) | ExpectMetricDeltaAtMost(_, _, _) | ExpectAllocationsAtMost(_, _) | ExpectAllocatedBytesAtMost(_, _) | ExpectNoNewLiveAllocations => Bool.True
 		Press({ heard: Heard(_), .. }) => Bool.True
@@ -2335,6 +2345,20 @@ expectation = |op, seen, mark| {
 				Ok({})
 			} else {
 				Err("expected ${Spec.show_loc(l)} to be ${if (want) "checked" else "unchecked"}, saw it ${if (want) "unchecked" else "checked"}")
+			}
+		}
+		ExpectSplit(l, check) => {
+			f = one(l, found(lines))?
+			(field, want, saw) = match check {
+				Primary(points) => ("primary", points.to_str(), f.primary)
+				Collapsed(state) => ("collapsed", state, f.collapsed)
+			}
+			if saw.is_empty() {
+				Err("expected ${Spec.show_loc(l)} to be a split pane")
+			} else if saw == want {
+				Ok({})
+			} else {
+				Err("expected ${Spec.show_loc(l)} :${field} ${want}, saw ${saw}")
 			}
 		}
 		ExpectDisabled(l, want) => {
@@ -3700,3 +3724,37 @@ expect {
 	)
 		and Spec.parse("(test \"menu\" (steps (expect-menu-bar ${nested(16)})))").is_ok()
 }
+
+## A drag may overshoot an edge. The next observation is the actual primary size.
+expect {
+	source = "(test \"split\" (steps (drag-divider (split 1) -20) (expect-split (split 1) :primary 80) (expect-split (split 1) :collapsed expanded)))"
+	run = |width| Spec.read_run("@2 obs\n|count 1\n|primary ${width}\n|collapsed expanded\n@3 obs\n|count 1\n|primary 80\n|collapsed expanded\n@done\n")
+	match Spec.parse(source) {
+		Ok(spec) =>
+			Spec.lower(spec) == "roc-spec 1\n0\ttime\t0\n1\tdrag-divider\t1\tsplit#\t1\t-20\n2\tfind\t1\tsplit#\t1\n3\tfind\t1\tsplit#\t1\n"
+				and Spec.judge(spec, run("80"), Judged).problems.is_empty()
+				and Spec.judge(spec, run("90"), Judged).problems.map(|p| p.message) == ["expected (split 1) :primary 80, saw 90"]
+		Err(_) => Bool.False
+	}
+}
+
+## Collapse checks share the ordinary scoped locator and remain unchanged on update.
+expect {
+	source = "(test \"state\" (steps (expect-split (within (group-box \"Info\") (split 2)) :collapsed second)))"
+	run = Spec.read_run("@1 obs\n|count 1\n|collapsed first\n@done\n")
+	match Spec.parse(source) {
+		Ok(spec) => Spec.judge(spec, run, Judged).problems.map(|p| p.message) == ["expected (within (group-box \"Info\") (split 2)) :collapsed second, saw first"]
+			and Spec.update(source, spec, run, Judged) == source
+		Err(_) => Bool.False
+	}
+}
+
+## A split has a one-based index and exactly one size or collapse expectation per step.
+expect [
+	"(drag-divider (split) 10)",
+	"(drag-divider (split 0) 10)",
+	"(drag-divider (split 1) 2.5)",
+	"(expect-split (split 1) :collapsed left)",
+	"(expect-split (split 1) :primary -1)",
+	"(expect-split (split 1) :primary 10 :collapsed expanded)",
+].all(|step| Spec.parse("(test \"bad\" (steps ${step}))").is_err())

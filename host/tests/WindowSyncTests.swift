@@ -47,6 +47,19 @@ enum WindowSyncTests {
     }
 
     static let cases = [
+        Case("WindowSyncTests.recordsPathsThroughSplit") {
+            let root = Node(.element("ui-vstack"))
+            let split = Node(.element("ui-split"))
+            let field = Node(.element("ui-text-field"))
+            root.append(split)
+            split.append(field)
+            defer { split.removeAllChildren(); root.removeAllChildren() }
+            var changes = SyncChanges()
+            changes.write(field)
+            changes.changeChildren(of: split)
+            try check(changes.paths == ["ui-vstack/ui-split/ui-text-field", "ui-vstack/ui-split"],
+                      "A split and its nested controls should keep their full capture paths.")
+        },
         Case("WindowSyncTests.emptyBatchFlushesDeferredAttribute") {
             _ = NSApplication.shared
             let window = ResizeWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 700),

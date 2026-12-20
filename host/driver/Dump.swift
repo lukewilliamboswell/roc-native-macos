@@ -64,6 +64,8 @@ extension WindowHost {
         switch n.view {
         case let s as NSStackView where n.name != nil:
             return ("\(name) :views \((s as? Stack)?.shownCount ?? s.arrangedSubviews.count)", named)
+        case let split as SplitBox:
+            return ("\(name) :axis \(split.axisWord) :primary \(split.primaryPoints) :collapsed \(split.actual.rawValue)", named)
         case let box as ScrollBox:
             return ("\(name) :views \(box.stack.arrangedSubviews.count) :height \(Int(box.frame.height))", named)
         case let box as RowContainer:

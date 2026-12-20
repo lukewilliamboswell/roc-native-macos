@@ -15,6 +15,7 @@ turns it into native views, layout, lists and keyboard handling.
 | `form` | `ui-form` | vertical `NSStackView`; Return submits
 | `box`, `box_s` | `ui-box` | `Surface`: an `NSView` drawing a rounded fill and border around one child
 | `group_box` | `ui-group-box` | `GroupBox`, a titled `NSBox` with one child pinned inside its content view
+| `split` | `ui-split` | `SplitBox`, an `NSSplitView` with exactly two element children
 | `scroll` | `ui-scroll` | `NSScrollView` around a vertical `NSStackView`
 | `list`, `table_list`, `row` | `ui-list`, `ui-row` | view-based `NSTableView`; each `ui-row` is a table row
 | `text`, `text_s` | `ui-text` | `Label`, an `NSTextField` label
@@ -42,6 +43,14 @@ A control's state crosses as attributes (`value`, `checked`, `title`,
 `enabled`), because the engine only allows its `value`/`checked` _props_ on
 HTML inputs. A `dropdown`'s `choices` cross as one attribute, joined by
 newlines.
+
+A split takes `axis` (`side-by-side` or `stacked`), `divider`
+(`thin`, `thick` or `pane-splitter`), and `opening-primary`,
+`min-primary` and `min-secondary` as whole points. Its `collapsed`
+attribute and `collapse` event payload use `expanded`, `first` or
+`second`. An optional `remember` names AppKit's saved divider
+configuration. The engine's collapse attribute takes effect after
+restoring the saved configuration. Specs skip AppKit's autosave.
 
 [#looks]
 == Looks
@@ -188,7 +197,7 @@ anything places them by frame (`host/window/Frames.swift`). A stack is framed
 when its `distribution` is `gravity`, its `align` is not `fill` (nor
 `first-baseline`), its own `width`, `height` and `squeeze` are the usual
 ones, the window lays out left to right, and every child (at least one) is
-an element, visible, not a scroll area, list or spacer, with a `fixed`
+an element, visible, not a scroll area, list, split or spacer, with a `fixed`
 width and height or itself a framed stack. It places them where
 NSStackView would (spacing and padding along the stack; across it a
 leading or top alignment keeps that edge's padding, a centred or trailing
@@ -211,6 +220,18 @@ for paint-only updates. A window measurement adds `layout-pass` and
 `fitting-size`, plus `window-resize` if the content size changes.
 `refresh` and `arrange` count dirty owners and stack arrangements.
 Hit testing a framed stack searches its children by position.
+
+Auto Layout sizes a split within its parent. AppKit lays out the two
+pane wrappers, and each child pins to all four edges of its wrapper.
+The minimum along the split axis has priority 490 so panes can shrink
+below the combined minimums in a narrow window. The primary pane has
+holding priority 251 and the secondary 250. The primary keeps its
+divider position as the secondary absorbs space when the window resizes.
+The first layout with space for the divider applies the opening position
+and restores any autosaved position. AppKit moves the divider without
+engine turns. A drag that changes the native collapse state can send a
+`collapse` request when a handler is attached. The engine's signal
+decides whether that state persists.
 
 [#lists]
 == Lists

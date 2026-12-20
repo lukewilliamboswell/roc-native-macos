@@ -34,6 +34,7 @@ import time.GregorianDate
 ## | `vstack`, `hstack`, `form` | `ui-vstack`, `ui-hstack`, `ui-form` | `NSStackView` |
 ## | `box` | `ui-box` | a view drawing a fill, border and corners around one child |
 ## | `group_box` | `ui-group-box` | titled `NSBox` |
+## | `split` | `ui-split` | `NSSplitView` with two panes |
 ## | `scroll` | `ui-scroll` | `NSScrollView` around a vertical `NSStackView` |
 ## | `list`, `table_list`, `row` | `ui-list`, `ui-row` | view-based `NSTableView`; each `ui-row` is a table row |
 ## | `text`, `text_s` | `ui-text` | `NSTextField` label |
@@ -313,6 +314,69 @@ Ui := [].{
 			),
 			[content],
 		)
+
+	## Side by side, or the primary pane above the secondary pane.
+	SplitAxis : [SideBySide, Stacked]
+
+	## The native divider's thickness and appearance.
+	SplitDivider : [Thin, Thick, PaneSplitter]
+
+	## Both panes visible, the primary hidden or the secondary hidden.
+	SplitCollapse : [Expanded, FirstCollapsed, SecondCollapsed]
+
+	## Each pane holds one element. Use a stack for several controls.
+	SplitPanes(ctx) : { primary : Elem(ctx), secondary : Elem(ctx) }
+
+	## Distances are points along the split axis. AppKit owns the divider
+	## position. The app owns `collapsed` and can accept a user's request
+	## to hide or restore a pane by changing that signal.
+	SplitProps(ctx) := {
+		axis : SplitAxis ?? SideBySide,
+		opening_primary : U32 ?? 260,
+		min_primary : U32 ?? 140,
+		min_secondary : U32 ?? 180,
+		divider : SplitDivider ?? Thin,
+		remember : [Forget, Remember(Str)] ?? Forget,
+		collapsed : Signal(ctx, SplitCollapse) ?? Engine.const(Expanded),
+		on_collapse : [Ignored, Handled(HandlerOf(ctx, SplitCollapse))] ?? Ignored,
+		width : Length ?? Fill,
+		height : Length ?? Fill,
+	}
+
+	## Put two panes on either side of a draggable divider. Each pane needs
+	## one element, even if its content disappears. Put a conditional that
+	## can return `Ui.empty()` inside a `Ui.box`. Give each remembered split
+	## a distinct nonempty name. Specs ignore saved positions.
+	split : SplitProps(ctx), SplitPanes(ctx) -> Elem(ctx)
+	split = |props, panes| {
+		saved = match props.remember {
+			Forget => []
+			Remember("") => crash "Ui.split: remember name must not be empty"
+			Remember(name) => [Engine.attr("remember", name)]
+		}
+		events = match props.on_collapse {
+			Ignored => []
+			Handled(handler) => [
+				Engine.on("collapse", handler.from_payload_by(Engine.const({}), |_, word|
+					ListWords.parse_split_collapse(word) ?? crash "Ui.split: unknown collapse state ${Str.inspect(word)}")),
+			]
+		}
+		Engine.element(
+			"ui-split",
+			[
+				Engine.attr("axis", ListWords.split_axis_word(props.axis)),
+				Engine.attr("divider", ListWords.split_divider_word(props.divider)),
+				Engine.attr("opening-primary", props.opening_primary.to_str()),
+				Engine.attr("min-primary", props.min_primary.to_str()),
+				Engine.attr("min-secondary", props.min_secondary.to_str()),
+				Engine.attr_s("collapsed", props.collapsed.map(ListWords.split_collapse_word)),
+			]
+				.concat(saved)
+				.concat(events)
+				.concat(frame_attrs(Engine.const({ width: props.width, height: props.height, squeeze: Standard }))),
+			[panes.primary, panes.secondary],
+		)
+	}
 
 	## A scroll area. It opens `opening_height` points high (the window opens
 	## to fit it) and from then on the window decides its height, within

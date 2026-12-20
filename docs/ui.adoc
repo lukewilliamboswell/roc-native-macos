@@ -71,6 +71,7 @@ Follow a builder's name to its exact Roc type in the API reference.
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.form[`form`] | `FormProps(ctx), List(Elem(ctx)) -> Elem(ctx)` | vertical `NSStackView`; Return in a text field, or its `submit_button`, runs `on_submit`
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.box[`box`], https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.box_s[`box_s`] | `BoxProps, Elem(ctx) -> Elem(ctx)` | a surface: a rounded fill and border around one child
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.group_box[`group_box`] | `GroupBoxProps(ctx), Elem(ctx) -> Elem(ctx)` | native `NSBox` with one child
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.split[`split`] | `SplitProps(ctx), SplitPanes(ctx) -> Elem(ctx)` | `NSSplitView` with a draggable divider
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.scroll[`scroll`] | `ScrollProps, Elem(ctx) -> Elem(ctx)` | `NSScrollView` around a vertical `NSStackView`
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.list[`list`] | `ListProps, Elem(ctx) -> Elem(ctx)` | view-based `NSTableView`
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.table_list[`table_list`] | `ListProps, Engine.Cell(st, Table(k, v)), ListView(Engine.In(ctx, Engine.Window), q, k, v, s), (key, row -> Elem(...)) -> Elem(ctx)` | a `list` of a table's rows that draws only those near the visible ones
@@ -152,6 +153,8 @@ the table gives a different default. Sizes are in points.
 | `FormProps(ctx)` | `on_submit : Handler(ctx)` (required), `spacing : U32 ?? 8`, `padding : Insets ?? Zero`, `align : HorizontalAlign ?? Leading`, frame
 | `BoxProps` | `fill : Color ?? ControlBackground`, `border : Border ?? NoBorder`, `radius : U32 ?? 8`, `padding : Insets ?? All(12)`, frame
 | `GroupBoxProps(ctx)` | `title : Signal(ctx, Str)` (required), `padding : Insets ?? All(12)`, frame
+| `SplitPanes(ctx)` | `primary : Elem(ctx)` and `secondary : Elem(ctx)` (both required)
+| `SplitProps(ctx)` | `axis : SplitAxis ?? SideBySide`, `opening_primary : U32 ?? 260`, `min_primary : U32 ?? 140`, `min_secondary : U32 ?? 180`, `divider : SplitDivider ?? Thin`, `remember : [Forget, Remember(Str)] ?? Forget`, `collapsed : Signal(ctx, SplitCollapse) ?? Engine.const(Expanded)`, `on_collapse : [Ignored, Handled(HandlerOf(ctx, SplitCollapse))] ?? Ignored`, `width : Length ?? Fill`, `height : Length ?? Fill`
 | `ScrollProps` | `opening_height : U32 ?? 240`, `height : Length ?? AtLeast(80)`, `width : Length ?? Fill`, `spacing : U32 ?? 8`, `padding : Insets ?? Zero`
 | `ListProps` | `opening_height : U32 ?? 320`, `height : Length ?? AtLeast(120)`, `width : Length ?? FillAtLeast(240)`
 | `RowProps(ctx)` | `on_select : Handler(ctx)` (required), `spacing : U32 ?? 8`, `padding : Insets ?? Zero`, `align : VerticalAlign ?? Center`
@@ -541,6 +544,7 @@ the props' defaults, so it fails to type-check where the props are expected.
 |===
 | Builder | Event | When, and what the handler receives
 
+| `split` (`on_collapse`) | `collapse` | the requested `SplitCollapse` after a user hides or restores a pane
 | `button` (`on_press`) | `click` | an `Engine.Click`
 | `text_field`, `text_area` (`on_input`) | `input` | the whole text, on every edit
 | `slider` (`on_input`) | `input` | the new whole value, as text, while it is dragged
@@ -599,6 +603,44 @@ window can be made no smaller than its content needs or its screen has
 room for. A layout that suits small screens gives what is tall a scroll
 area of its own, so that part scrolls, not the window, as the starter's
 panels do.
+
+[#split-panes]
+== Split panes
+
+`Ui.split` requires exactly two element children. Each of `primary`
+and `secondary` supplies one. Wrap several controls in a stack.
+`Ui.empty()` creates no element, so it cannot stand alone as a pane.
+To keep a pane in place when its content disappears, put the conditional
+inside a `Ui.box`. See xref:windows.adoc#lay-out-a-window-in-panes[Lay out a window in panes].
+
+[source,roc]
+----
+Ui.box({ width: Fill, height: Fill }, Engine.when(visible, || Ui.text("Details", {}), || Ui.empty()))
+----
+
+* `SplitAxis` places the primary pane on the left (`SideBySide`) or
+  above the secondary pane (`Stacked`). Distances are points along that axis.
+* `SplitDivider` selects the native `Thin`, `Thick` or `PaneSplitter` style.
+* `opening_primary` sets the first size of the primary pane. The secondary
+  pane takes changes in window size first. Both minimums yield if the window
+  has too little space for the two panes and the divider.
+* `Remember(name)` uses AppKit's saved position in preference to the
+  opening size. The name must be nonempty. Specs always ignore saved positions.
+* `SplitCollapse` is `Expanded`, `FirstCollapsed` (primary hidden) or
+  `SecondCollapsed` (secondary hidden). A drag can request collapse only
+  with `Handled(handler)`. Update `collapsed` to accept the request. Keeping
+  the signal unchanged restores the state the app chose. Moving the divider
+  within the visible range sends no event.
+
+With Keyboard navigation enabled, Tab to the divider. Left and Right
+move it in a side-by-side split. Up and Down move it in a stacked split.
+Each press moves ten points, subject to the pane limits. With a collapse
+handler, Home requests hiding the first pane and End the second. Move
+the divider back toward the middle to request both panes again.
+
+The accessibility tree exposes a split group named “Split view”.
+Its “Divider” splitter reports the position in points, between the
+contents of the two panes. Hidden pane contents leave the tree.
 
 == Lists
 

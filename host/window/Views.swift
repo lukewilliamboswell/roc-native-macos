@@ -19,7 +19,7 @@ class Box: NSScrollView {
 /// AppKit controls can retrieve events inside mouseDown and send actions
 /// without returning those events through NSApplication.sendEvent.
 @MainActor
-private func sendTrackedAction(_ press: NSEvent?, continuous: Bool, send: () -> Bool) -> Bool {
+func sendTrackedAction(_ press: NSEvent?, continuous: Bool, send: () -> Bool) -> Bool {
     guard let press, let session = Observe.current, let loop = session.runLoop else { return send() }
     let tracked = NSApp.currentEvent.flatMap { event -> NSEvent? in
         guard event.windowNumber == press.windowNumber, event.timestamp >= press.timestamp else { return nil }
@@ -322,6 +322,18 @@ extension Host {
             view = Surface()
         case "ui-group-box":
             view = GroupBox()
+        case "ui-split":
+            let split = SplitBox()
+            split.handlesCollapse = { [weak self, weak n, weak split] in
+                guard let self, let n, let split, !self.turnQueue.applying, self.canTurn() else { return false }
+                return self.byView[ObjectIdentifier(split)] === n && n.listeners["collapse"] != nil
+            }
+            split.onCollapse = { [weak self, weak n] state in
+                guard let self, let n else { return }
+                self.dispatch("collapse", at: n, text: state.rawValue)
+            }
+            markChildren(n)
+            view = split
         case "ui-scroll":
             let box = ScrollBox()
             box.setContentHuggingPriority(.init(1), for: .vertical)
@@ -509,6 +521,11 @@ extension Host {
             markChildren(n)
         case (let box as Box, "opening-height"):
             setSize(box, "opening", value.map { Host.points($0, name) }, priority: .init(box.settled ? 49 : 300))
+        case (let split as SplitBox, "axis"), (let split as SplitBox, "divider"),
+             (let split as SplitBox, "opening-primary"), (let split as SplitBox, "min-primary"),
+             (let split as SplitBox, "min-secondary"), (let split as SplitBox, "remember"),
+             (let split as SplitBox, "collapsed"):
+            split.setAttribute(name, value, inSpec: specSteps != nil)
         // Surfaces
         case (let surface as Surface, "fill"):
             surface.fill = Host.color(value ?? "clear")
@@ -1146,6 +1163,13 @@ extension Host {
         case let box as GroupBox:
             box.hold(owner.children.first { $0.name != nil }.flatMap(shownView))
             if framedViews.contains(ObjectIdentifier(box)), let parent = owner.parent { markChildren(parent) }
+        case let split as SplitBox:
+            guard byView[ObjectIdentifier(split)] === owner else { return }
+            let children = owner.children.filter { $0.name != nil }
+            guard children.count == 2 else {
+                fatal("ui-split: expected exactly 2 element children, got \(children.count)")
+            }
+            split.hold(shownView(children[0]), shownView(children[1]))
         case let overlay as Overlay:
             let kids = owner.children.filter { $0.name != nil }
             overlay.hold(kids.first.flatMap(shownView), kids.dropFirst().first.flatMap(shownView))
