@@ -365,3 +365,14 @@ expect {
 		Err(_) => Bool.False
 	}
 }
+
+## A clipped view is present in the tree but fails a visibility expectation.
+expect {
+	source = "(test \"scroll to\" (steps (expect-visible (button \"End\")) (scroll-to (button \"End\")) (expect-visible (button \"End\"))))"
+	printed = "@1 obs\n|count 1\n|clipped true\n@3 obs\n|count 1\n@done\n"
+	match Spec.parse(source) {
+		Ok(parsed) => Spec.judge(parsed, Spec.read_run(printed), Judged).problems.map(|problem| problem.message)
+			== ["expected (button \"End\") to be visible, saw it outside the visible area"]
+		Err(_) => Bool.False
+	}
+}

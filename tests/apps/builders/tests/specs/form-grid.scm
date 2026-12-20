@@ -23,7 +23,7 @@
                        (vstack :views 2
                          (hstack :views 3
                            (spacer)
-                           (segmented :items ("Controls" "Text" "Styles" "Shortcuts" "Locators" "Panes" "Focus" "Media" "Forms") :selected "Forms")
+                           (segmented :items ("Controls" "Text" "Styles" "Shortcuts" "Locators" "Panes" "Focus" "Media" "Forms" "Scroll") :selected "Forms")
                            (spacer))
                          (vstack :views 4
                            (form-grid :columns (trailing fill) :rows 5 :height 96
@@ -66,7 +66,7 @@
                        (vstack :views 2
                          (hstack :views 3
                            (spacer)
-                           (segmented :items ("Controls" "Text" "Styles" "Shortcuts" "Locators" "Panes" "Focus" "Media" "Forms") :selected "Forms")
+                           (segmented :items ("Controls" "Text" "Styles" "Shortcuts" "Locators" "Panes" "Focus" "Media" "Forms" "Scroll") :selected "Forms")
                            (spacer))
                          (vstack :views 4
                            (form-grid :columns (trailing fill) :rows 3 :height 58
@@ -107,7 +107,8 @@
                                 (radio-button "Panes" :value 0)
                                 (radio-button "Focus" :value 0)
                                 (radio-button "Media" :value 0)
-                                (radio-button "Forms" :value 1))
+                                (radio-button "Forms" :value 1)
+                                (radio-button "Scroll" :value 0))
                               (static-text :value "Name")
                               (text-field :value "")
                               (static-text :value "Phone number")

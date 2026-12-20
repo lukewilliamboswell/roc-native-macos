@@ -30,7 +30,7 @@
                        (vstack :views 2
                          (segmented :items ("All" "Active" "Done") :selected "All")
                          (box :border line:1:separator :fill text-background
-                           (scroll :views 1 :height 364
+                           (scroll :views 1 :height 364 :axis vertical :content-width _ :content-height _ :visible _
                              (hstack :views 2
                                (checkbox "Review the longer task in the larger window" :checked #f)
                                (tooltip "Remove Review the longer task in the larger window"

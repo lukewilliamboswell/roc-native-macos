@@ -19,7 +19,8 @@
                                 (radio-button "Panes" :value 1)
                                 (radio-button "Focus" :value 0)
                                 (radio-button "Media" :value 0)
-                                (radio-button "Forms" :value 0))
+                                (radio-button "Forms" :value 0)
+                                (radio-button "Scroll" :value 0))
                               (split-group "Split view"
                                 (static-text :value "Library")
                                 (check-box "Details" :value 1)
@@ -55,7 +56,8 @@
                                 (radio-button "Panes" :value 1)
                                 (radio-button "Focus" :value 0)
                                 (radio-button "Media" :value 0)
-                                (radio-button "Forms" :value 0))
+                                (radio-button "Forms" :value 0)
+                                (radio-button "Scroll" :value 0))
                               (split-group "Split view"
                                 (static-text :value "Library")
                                 (check-box "Details" :value 0)
@@ -95,7 +97,8 @@
                                 (radio-button "Panes" :value 1)
                                 (radio-button "Focus" :value 0)
                                 (radio-button "Media" :value 0)
-                                (radio-button "Forms" :value 0))
+                                (radio-button "Forms" :value 0)
+                                (radio-button "Scroll" :value 0))
                               (split-group "Split view"
                                 (static-text :value "Library")
                                 (check-box "Details" :value 1)

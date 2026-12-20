@@ -482,6 +482,8 @@ extension Host {
             return .handedOver
         case "scroll", "scroll-at":
             return specScroll(f, located: line.verb == "scroll-at")
+        case "scroll-to":
+            return specScrollTo(Host.locator(f).0)
         case "phase":
             guard let bench else { return .failed("phase needs ROC_BENCH=1", nil) }
             bench.phase = f.first ?? ""
@@ -559,6 +561,9 @@ extension Host {
             if found.nodes.count == 1 {
                 let n = found.nodes[0]
                 emit("|text \(SpecSteps.escape(shown(n)))")
+                if let view = shownView(n), enclosingScroll(of: n) != nil, !hasVisibleBounds(view) {
+                    emit("|clipped true")
+                }
                 if Host.toggles.contains(n.name ?? ""), let b = n.view as? NSButton { emit("|checked \(b.state == .on)") }
                 if Host.controls.contains(n.name ?? ""), let c = n.view as? NSControl { emit("|disabled \(!c.isEnabled)") }
                 if let split = n.view as? SplitBox {
@@ -767,6 +772,63 @@ extension Host {
         return .next
     }
 
+    private func hasVisibleBounds(_ view: NSView) -> Bool {
+        guard !view.isHiddenOrHasHiddenAncestor else { return false }
+        // AppKit may report the clip rectangle in the view's coordinates,
+        // even when it falls entirely outside the view's own bounds.
+        return !view.visibleRect.intersection(view.bounds).isEmpty
+    }
+
+    private func enclosingScroll(of target: Node) -> ScrollBox? {
+        var node = target.parent
+        while let ancestor = node, ancestor.name != "ui-sheet" {
+            if let box = ancestor.view as? ScrollBox { return box }
+            node = ancestor.parent
+        }
+        return nil
+    }
+
+    private func specScrollTo(_ parts: [LocPart]) -> Performed {
+        let (node, miss) = locateOne(parts, as: "scroll target")
+        guard let node else { return miss }
+        if let blocked = blockedInteraction(at: node) { return blocked }
+        guard let box = enclosingScroll(of: node) else {
+            return .failed("\(Host.describe(parts)) is outside a scroll area", nil)
+        }
+        guard let view = shownView(node), view.isDescendant(of: box.document) else {
+            return .failed("\(Host.describe(parts)) has no view in its scroll area", nil)
+        }
+        let description = Host.describe(parts)
+        guard !view.isHiddenOrHasHiddenAncestor else {
+            return .failed("\(description) is hidden in its scroll area", nil)
+        }
+        let clip = box.contentView
+        let exposed = clip.visibleRect.intersection(clip.bounds)
+        guard !exposed.isEmpty else {
+            return .failed("\(description) cannot be reached because its nearest scroll area is clipped", nil)
+        }
+        let target = view.convert(view.bounds, to: box.document)
+        let visible = box.documentVisibleRect
+        let exposedDocument = box.document.convert(exposed, from: clip)
+        // The two edges define a range of acceptable origins. If the
+        // target is larger than the viewport, keep it across the viewport.
+        // Fit the target into the exposed part of the viewport. For a
+        // nested scroll area, the outer clip can cover part of the viewport.
+        func offset(_ origin: CGFloat, _ exposedOrigin: CGFloat, _ exposedLength: CGFloat,
+                    _ start: CGFloat, _ end: CGFloat) -> CGFloat {
+            let trailing = end - exposedLength
+            let nearest = min(max(exposedOrigin, min(start, trailing)), max(start, trailing))
+            return origin + (nearest - exposedOrigin)
+        }
+        let x = offset(visible.minX, exposedDocument.minX, exposedDocument.width, target.minX, target.maxX)
+        let y = offset(visible.minY, exposedDocument.minY, exposedDocument.height, target.minY, target.maxY)
+        box.scrollDocument(to: NSPoint(x: x, y: y))
+        guard hasVisibleBounds(view) else {
+            return .failed("\(description) cannot be brought into view by its nearest scroll area", nil)
+        }
+        return .next
+    }
+
     /// The elements that can be disabled.
     static let toggles: [String] = ["ui-checkbox", "ui-disclosure"]
     static let controls = ["ui-button", "ui-link", "ui-checkbox", "ui-disclosure", "ui-text-field",
@@ -915,7 +977,7 @@ extension Host {
             }
         case "dropdown", "dropdown#", "segmented", "segmented#", "slider", "slider#",
              "progress", "progress#", "image", "image#", "file-button", "file-button#",
-             "drop-zone", "drop-zone#", "list", "list#", "link", "link#",
+             "drop-zone", "drop-zone#", "list", "list#", "scroll", "scroll#", "link", "link#",
              "disclosure", "disclosure#", "group-box", "group-box#", "split#",
              "secure-field", "secure-field#", "search-field", "search-field#", "combo-box", "combo-box#":
             let indexed = kind.hasSuffix("#")

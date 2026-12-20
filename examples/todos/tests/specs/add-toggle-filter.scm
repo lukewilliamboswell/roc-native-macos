@@ -61,7 +61,7 @@
                        (vstack :views 2
                          (segmented :items ("All" "Active" "Done") :selected "Done")
                          (box :border line:1:separator :fill text-background
-                           (scroll :views 2 :height 220
+                           (scroll :views 2 :height 220 :axis vertical :content-width _ :content-height _ :visible _
                              (hstack :views 2
                                (checkbox "Buy milk" :checked #t)
                                (tooltip "Remove Buy milk"

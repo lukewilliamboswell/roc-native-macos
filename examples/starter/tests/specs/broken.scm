@@ -12,6 +12,7 @@
     (frame 100)
     (fill (text-area) "float4 warp(Frame f, Params p) {\n    return sample(f, f.uv) * brightness;\n}")
     (frame 100)
+    (scroll-to (text "warp, line 2: use of undeclared identifier 'brightness'"))
     (expect-visible (text "warp, line 2: use of undeclared identifier 'brightness'"))
     (expect-visible (text "The warp, line 2: use of undeclared identifier 'brightness'. The last good shader goes on drawing."))
     (expect-probe (surface "Visualizer") 253 140 :r 24 :g 22 :b 45 :a 100 :tolerance 3)
@@ -66,7 +67,7 @@
                              (spacer))
                            (text "Using Orb Garden" :color secondary-label :text-style caption1)
                            (box :border line:1:separator :fill text-background
-                             (scroll :views 16 :height 190
+                             (scroll :views 16 :height 190 :axis vertical :content-width _ :content-height _ :visible _
                                (hstack :views 2
                                  (text "" :color accent)
                                  (button "Scope"))
@@ -133,7 +134,7 @@
                            (image speaker.wave.2.fill)
                            (slider :value 100.0)))
                        (segmented :items ("Hide Panels" "Queue" "EQ" "Editor") :selected "Editor")
-                       (scroll :views 1 :height 289
+                       (scroll :views 1 :height 289 :axis vertical :content-width _ :content-height _ :visible _
                          (vstack :views 1
                            (vstack :views 8
                              (hstack :views 4

@@ -54,6 +54,7 @@ term	api	disclosure triangle	Ui/#Ui.disclosure	Ui.disclosure
 term	api	alert	Ui/#Ui.alert	Ui.alert
 term	api	sheet	Ui/#Ui.sheet	Ui.sheet
 term	api	draggable divider	Ui/#Ui.split	Ui.split
+term	api	scroll axis	Ui/#Ui.ScrollAxis	Ui.ScrollAxis
 term	api	split axis	Ui/#Ui.SplitAxis	Ui.SplitAxis
 term	api	split divider style	Ui/#Ui.SplitDivider	Ui.SplitDivider
 term	api	collapse a pane	Ui/#Ui.SplitCollapse	Ui.SplitCollapse

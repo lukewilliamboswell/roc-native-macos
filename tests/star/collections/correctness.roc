@@ -17,6 +17,18 @@ target = Star.suite([
 		examples: [Fuzz.example({ name: "first-window", revision: "1", make: || ListWords.first_window })],
 	}),
 	Fuzz.target_with({
+		name: "scroll-words",
+		generator: Fuzz.str,
+		test: |word| if (valid_scroll(word)) Fuzz.keep else crash "A scroll axis changed meaning",
+		show: Str.inspect,
+		examples: [
+			Fuzz.example({ name: "vertical", revision: "1", make: || "vertical" }),
+			Fuzz.example({ name: "horizontal", revision: "1", make: || "horizontal" }),
+			Fuzz.example({ name: "both", revision: "1", make: || "both" }),
+			Fuzz.example({ name: "wrong-case", revision: "1", make: || "Both" }),
+		],
+	}),
+	Fuzz.target_with({
 		name: "split-words",
 		generator: Fuzz.str,
 		test: |word| if (valid_split(word)) Fuzz.keep else crash "A split word changed meaning",
@@ -125,3 +137,16 @@ valid_flow = |count| {
 }
 
 expect [0, 1, 8, 220, 4294967295].all(valid_flow)
+
+valid_scroll = |word| {
+	decoded = match word {
+		"vertical" => Ok(Vertical)
+		"horizontal" => Ok(Horizontal)
+		"both" => Ok(Both)
+		_ => Err(BadScrollAxis(word))
+	}
+	ListWords.parse_scroll_axis(word) == decoded
+		and [Vertical, Horizontal, Both].all(|axis| ListWords.parse_scroll_axis(ListWords.scroll_axis_word(axis)) == Ok(axis))
+}
+
+expect ["vertical", "horizontal", "both", "", "BOTH", "both "].all(valid_scroll)

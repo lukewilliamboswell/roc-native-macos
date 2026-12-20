@@ -2,7 +2,7 @@
 (test "styles-text"
   (steps
     (choose "Styles")
-    (expect-dump (window :width 561 :height 440
+    (expect-dump (window :width 609 :height 440
                    (vstack :views 1
                      (vstack :views 4
                        (hstack :views 2
@@ -13,7 +13,7 @@
                        (vstack :views 2
                          (hstack :views 3
                            (spacer)
-                           (segmented :items ("Controls" "Text" "Styles" "Shortcuts" "Locators" "Panes" "Focus" "Media" "Forms") :selected "Styles")
+                           (segmented :items ("Controls" "Text" "Styles" "Shortcuts" "Locators" "Panes" "Focus" "Media" "Forms" "Scroll") :selected "Styles")
                            (spacer))
                          (vstack :views 2
                            (vstack :views 2
@@ -66,7 +66,7 @@
                        (shortcut)))))
     (choose "Text")
     (fill (text-area) "Hello\nworld")
-    (expect-dump (window :width 561 :height 504
+    (expect-dump (window :width 609 :height 504
                    (vstack :views 1
                      (vstack :views 4
                        (hstack :views 2
@@ -77,7 +77,7 @@
                        (vstack :views 2
                          (hstack :views 3
                            (spacer)
-                           (segmented :items ("Controls" "Text" "Styles" "Shortcuts" "Locators" "Panes" "Focus" "Media" "Forms") :selected "Text")
+                           (segmented :items ("Controls" "Text" "Styles" "Shortcuts" "Locators" "Panes" "Focus" "Media" "Forms" "Scroll") :selected "Text")
                            (spacer))
                          (vstack :views 2
                            (text "NOTES" :color secondary-label :text-style subheadline :weight semibold)

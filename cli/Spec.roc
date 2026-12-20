@@ -248,6 +248,7 @@ Spec := [].{
 		Leave,
 		Sweep(List(I64)),
 		Scroll(Loc, I64),
+		ScrollTo(Loc),
 		DragDivider(Loc, I64),
 		Phase(Str),
 		Stats,
@@ -901,7 +902,7 @@ Spec := [].{
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "dismiss", "fill", "clear", "submit", "toggle", "select", "hover", "choose", "focus", "press", "files", "drop", "move", "leave", "sweep", "scroll", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-checked", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "slide", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "dismiss", "fill", "clear", "submit", "toggle", "select", "hover", "choose", "focus", "press", "files", "drop", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-checked", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "slide", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -1028,7 +1029,7 @@ Spec := [].{
 
 	## The locator kinds.
 	locator_names : List(Str)
-	locator_names = ["button", "link", "checkbox", "disclosure", "group-box", "text", "text-field", "secure-field", "search-field", "combo-box", "text-area", "list-row", "hover-target", "split", "dropdown", "segmented", "slider", "progress", "image", "file-button", "drop-zone", "list", "surface", "alert", "sheet", "within"]
+	locator_names = ["button", "link", "checkbox", "disclosure", "group-box", "text", "text-field", "secure-field", "search-field", "combo-box", "text-area", "list-row", "hover-target", "split", "dropdown", "segmented", "slider", "progress", "image", "file-button", "drop-zone", "list", "scroll", "surface", "alert", "sheet", "within"]
 }
 
 # ------------------------------------------------------------------ reader
@@ -1441,6 +1442,8 @@ step_form = |form, number, source_bytes| {
 		("scroll", [Int(k, _)]) if k >= 0 => Scroll([], k)
 		("scroll", [l, Int(k, _)]) if k >= 0 => Scroll(loc(l)?, k)
 		("scroll", _) => return usage("(scroll ROW) or (scroll LOCATOR ROW), with rows from 0")
+		("scroll-to", [l]) => ScrollTo(loc(l)?)
+		("scroll-to", _) => return usage("(scroll-to LOCATOR)")
 		("drag-divider", [l, Int(points, _)]) => DragDivider(loc(l)?, points)
 		("drag-divider", _) => return usage("(drag-divider LOCATOR POINTS)")
 		("phase", [Text(s, _)]) => Phase(s)
@@ -1808,7 +1811,7 @@ loc = |sx|
 
 locator_target : Str, List(Spec.Sx), Spec.Pos -> Try(Spec.LocatorTarget, Spec.Problem)
 locator_target = |kind, args, pos| {
-	control = ["link", "disclosure", "group-box", "secure-field", "search-field", "combo-box", "dropdown", "segmented", "slider", "progress", "image", "file-button", "drop-zone", "list"].contains(kind)
+	control = ["link", "disclosure", "group-box", "secure-field", "search-field", "combo-box", "dropdown", "segmented", "slider", "progress", "image", "file-button", "drop-zone", "list", "scroll"].contains(kind)
 	named_control = ["image", "file-button", "link", "disclosure", "group-box", "secure-field", "search-field", "combo-box"].contains(kind)
 	field = kind == "text-field" or kind == "text-area"
 	text_nth = ["button", "checkbox", "text"].contains(kind)
@@ -2220,6 +2223,7 @@ lowered = |op|
 		Sweep(values) => ["sweep"].concat(values.map(|v| v.to_str()))
 		Scroll([], k) => ["scroll", k.to_str()]
 		Scroll(l, k) => ["scroll-at"].concat(loc_fields(l)).append(k.to_str())
+		ScrollTo(l) => ["scroll-to"].concat(loc_fields(l))
 		DragDivider(l, points) => ["drag-divider"].concat(loc_fields(l)).append(points.to_str())
 		Phase(s) => ["phase", s]
 		Stats => ["stats"]
@@ -2449,7 +2453,10 @@ expectation = |op, seen, mark| {
 				Expected(want) => Spec.judge_accessibility(want, node).map_err(|{ message, .. }| "${message} (record an intended change with `test --update`)")
 			}
 		}
-		ExpectVisible(l) => one(l, found(lines)).map_ok(|_| {})
+		ExpectVisible(l) => {
+			_ = one(l, found(lines))?
+			if (lines.contains("clipped true")) Err("expected ${Spec.show_loc(l)} to be visible, saw it outside the visible area") else Ok({})
+		}
 		ExpectAbsent(l) => {
 			f = found(lines)
 			if (f.count == 0) Ok({}) else Err("expected no ${Spec.show_loc(l)}, saw ${count_text(f.count)}")
@@ -4008,3 +4015,11 @@ expect {
 	source = "(test \"cancel\" (steps (dismiss (sheet \"New Contact\")) (dismiss (sheet))))"
 	Spec.parse(source).map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n1\tdismiss\t1\tsheet\tNew Contact\n2\tdismiss\t1\tsheet-only\t\n")
 }
+
+expect
+	Spec.parse("(test \"scroll to\" (steps (scroll-to (within (scroll 2) (button \"End\")))))")
+		.map_ok(Spec.lower)
+		.map_ok(|input| input.contains("1\tscroll-to\t2\tscroll#\t2\tbutton\tEnd\n"))
+		== Ok(Bool.True)
+
+expect Spec.parse("(test \"scroll to\" (steps (scroll-to)))").is_err()

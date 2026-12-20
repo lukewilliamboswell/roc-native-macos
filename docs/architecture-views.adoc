@@ -205,6 +205,18 @@ a path inside `assets/`. AppKit: `NSImage(contentsOfFile:)` of the file `Assets.
 `label` (asset image)::
 text. AppKit: `setAccessibilityLabel`; empty leaves the view out of the accessibility tree (`setAccessibilityElement(false)`).
 
+`axis` (scroll)::
+`vertical` (default) enables vertical scrolling and pins the document's
+width to the clip view. `horizontal` enables horizontal scrolling, uses a
+horizontal stack and pins the document's height. `both` enables both
+scrollers and lets the vertical stack size the document in both dimensions.
+
+`opening-width` (scroll)::
+An unsigned 32-bit number of points. It is a width preference for
+`horizontal` and `both`, clamped to the room on screen. The priority is
+300 until the window is sized for the scroll area, then 49. Zero omits the
+preference.
+
 `opening-height` (scroll, list)::
 `N`. AppKit: a height preference (priority 300) until the window has been sized for it, then 49.
 

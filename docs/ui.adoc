@@ -76,7 +76,7 @@ Follow a builder's name to its exact Roc type in the API reference.
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.box[`box`], https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.box_s[`box_s`] | `BoxProps, Elem(ctx) -> Elem(ctx)` | a surface: a rounded fill and border around one child
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.group_box[`group_box`] | `GroupBoxProps(ctx), Elem(ctx) -> Elem(ctx)` | native `NSBox` with one child
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.split[`split`] | `SplitProps(ctx), SplitPanes(ctx) -> Elem(ctx)` | `NSSplitView` with a draggable divider
-| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.scroll[`scroll`] | `ScrollProps, Elem(ctx) -> Elem(ctx)` | `NSScrollView` around a vertical `NSStackView`
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.scroll[`scroll`] | `ScrollProps, Elem(ctx) -> Elem(ctx)` | `NSScrollView` around an `NSStackView`
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.list[`list`] | `ListProps(ctx), Elem(ctx) -> Elem(ctx)` | view-based `NSTableView`
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.table_list[`table_list`] | `ListProps(ctx), Engine.Cell(st, Table(k, v)), ListView(Engine.In(ctx, Engine.Window), q, k, v, s), (key, row -> Elem(...)) -> Elem(ctx)` | a `list` of a table's rows that draws only those near the visible ones
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.row[`row`] | `RowProps(ctx), List(Elem(ctx)) -> Elem(ctx)` | one table row of a `list`, its children leading to trailing
@@ -213,7 +213,7 @@ the table gives a different default. Sizes are in points.
 | `GroupBoxProps(ctx)` | `title : Signal(ctx, Str)` (required), `padding : Insets ?? All(12)`, frame
 | `SplitPanes(ctx)` | `primary : Elem(ctx)` and `secondary : Elem(ctx)` (both required)
 | `SplitProps(ctx)` | `axis : SplitAxis ?? SideBySide, opening_primary : U32 ?? 260, min_primary : U32 ?? 140, min_secondary : U32 ?? 180, divider : SplitDivider ?? Thin, remember : [Forget, Remember(Str)] ?? Forget, collapsed : Signal(ctx, SplitCollapse) ?? Engine.const(Expanded), on_collapse : [Ignored, Handled(HandlerOf(ctx, SplitCollapse))] ?? Ignored, width : Length ?? Fill, height : Length ?? Fill, focus_name : FocusName(ctx) ?? Unnamed`
-| `ScrollProps` | `opening_height : U32 ?? 240, height : Length ?? AtLeast(80), width : Length ?? Fill, spacing : U32 ?? 8, padding : Insets ?? Zero`
+| `ScrollProps` | `axis : ScrollAxis ?? Vertical, opening_width : U32 ?? 320, opening_height : U32 ?? 240, height : Length ?? AtLeast(80), width : Length ?? Fill, spacing : U32 ?? 8, padding : Insets ?? Zero`
 | `ListProps(ctx)` | `opening_height : U32 ?? 320, height : Length ?? AtLeast(120), width : Length ?? FillAtLeast(240), focus_name : FocusName(ctx) ?? Unnamed`
 | `FocusName(ctx)` | `[Unnamed, Named(Signal(ctx, Str))]`
 | `RowProps(ctx)` | `on_select : Handler(ctx)` (required), `spacing : U32 ?? 8, padding : Insets ?? Zero, align : VerticalAlign ?? Center`
@@ -871,8 +871,47 @@ its `window` holds: 10,000 rows cost the engine and the host a small node
 each. Each row the engine inserts, removes or moves is one incremental
 change to the table. See xref:architecture-views.adoc#lists[Lists] for the costs.
 
-`Ui.scroll` suits short lists and mixed content: it is a stack, and every
-element in it gets its views.
+[#scroll]
+=== Scroll areas
+
+`Ui.scroll` eagerly creates the views for every element it holds. Use
+`Ui.list` or `Ui.table_list` for large collections. Scrollers hide
+automatically when the content fits.
+
+The default `ScrollAxis`, `Vertical`, stacks content top to bottom and
+fills the viewport's width. `Horizontal` arranges content from leading
+to trailing and matches the document height to the viewport. `Both` arranges
+content from top to bottom and gives children their natural width. For text to scroll
+sideways, use `overflow: Clip` and leave its width at `Auto`.
+
+[source,roc]
+----
+Ui.scroll(
+    { axis: Both, opening_width: 480, opening_height: 240 },
+    Ui.text(preview, { design: Monospaced, overflow: Clip }),
+)
+----
+
+On first layout, `opening_width` is a preferred width for `Horizontal`
+and `Both`, within the screen and the scroll area's `width`. Set it to
+`0` to leave initial sizing to the content around the scroll area and the
+frame bounds. The window then sizes the viewport within `width` and
+`height`.
+
+Tab visits the focusable controls inside the scroll area and brings each
+one into view. An overflowing area without focusable content is itself a
+Tab stop with a focus ring. Use the arrow keys to scroll along its
+available axes. Page Up and Page Down scroll vertically if the area
+overflows vertically, or horizontally if it overflows only sideways.
+Use Shift-Page Up or Shift-Page Down to page sideways in either case.
+Home and End go to the start and end along the same axis as Page Up and
+Page Down. If the focused area is at an edge or lacks the requested axis,
+the nearest enclosing area that can move in that direction scrolls. Focus
+stays on the original area.
+
+AppKit exposes the scroll area and its contents to VoiceOver. Apple
+describes the keyboard commands in its
+https://support.apple.com/guide/voiceover/vo2702/mac[VoiceOver scrolling guide].
 
 [#keyboard-shortcuts]
 == Keys

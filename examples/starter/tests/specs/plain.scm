@@ -36,7 +36,7 @@
                              (vstack :views 1
                                (box :fill adaptive:141210:141210
                                  (vstack :views 1
-                                   (scroll :views 1 :height 140
+                                   (scroll :views 1 :height 140 :axis vertical :content-width _ :content-height _ :visible _
                                      (text "A click, and then the quiet,\na click, and then the room.\n\nCount them in the silence:\none, and two, and boom." :color adaptive:f4f1ea:f4f1ea :font-size 15)))))))
                          (vstack :views 4
                            (hstack :views 3
@@ -45,7 +45,7 @@
                              (text "Simple visuals" :color secondary-label :text-style caption1))
                            (text "Using Orb Garden" :color secondary-label :text-style caption1)
                            (box :border line:1:separator :fill text-background
-                             (scroll :views 16 :height 190
+                             (scroll :views 16 :height 190 :axis vertical :content-width _ :content-height _ :visible _
                                (hstack :views 2
                                  (text "" :color accent)
                                  (button "Scope"))
@@ -112,14 +112,14 @@
                            (image speaker.wave.2.fill)
                            (slider :value 100.0)))
                        (segmented :items ("Hide Panels" "Queue" "EQ" "Editor") :selected "Queue")
-                       (scroll :views 1 :height 289
+                       (scroll :views 1 :height 289 :axis vertical :content-width _ :content-height _ :visible _
                          (vstack :views 1
                            (vstack :views 2
                              (hstack :views 3
                                (text "Queue · 2 songs of 60" :text-style headline)
                                (spacer)
                                (button "Clear Queue"))
-                             (scroll :views 2 :height 160
+                             (scroll :views 2 :height 160 :axis vertical :content-width _ :content-height _ :visible _
                                (hstack :views 6
                                  (text "1." :color secondary-label :design monospaced-digits)
                                  (text "Polymorphic Defunctionalization Through Lambda Set Specialization")

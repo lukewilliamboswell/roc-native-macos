@@ -93,7 +93,7 @@ view = |boot|
 			Ui.tabs(
 				cells.tab.signal(),
 				{
-					choices: Ui.choices(["Controls", "Text", "Styles", "Shortcuts", "Locators"]).append({ key: "panes", label: "Panes" }).append({ key: "Focus", label: "Focus" }).append({ key: "Media", label: "Media" }).append({ key: "Forms", label: "Forms" }),
+					choices: Ui.choices(["Controls", "Text", "Styles", "Shortcuts", "Locators"]).append({ key: "panes", label: "Panes" }).append({ key: "Focus", label: "Focus" }).append({ key: "Media", label: "Media" }).append({ key: "Forms", label: "Forms" }).append({ key: "Scroll", label: "Scroll" }),
 					on_change: Engine.handle(|key| [cells.tab.set(key)]),
 					page: |name| page(name, boot),
 				},
@@ -115,6 +115,7 @@ page = |name, boot|
 		"Focus" => focus_gallery()
 		"Media" => media(boot)
 		"Forms" => forms()
+		"Scroll" => scroll_gallery()
 		_ => shortcuts()
 	}
 
@@ -784,3 +785,63 @@ flow_gallery = ||
 			),
 		],
 	)
+
+## Short native scroll areas whose content extends beyond the viewport.
+scroll_gallery : () -> Elem(Engine.StoreRoot(_))
+scroll_gallery = || {
+	cards = ["First card", "Second card", "Third card", "Last card"]
+	padding = Ui.box({ height: Fixed(132), padding: Zero }, Ui.empty())
+	Ui.vstack(
+		{ spacing: 12, align: Fill },
+		[
+			Ui.scroll(
+				{ axis: Horizontal, opening_width: 820, height: Fixed(64), spacing: 8 },
+				Engine.each(
+					Engine.const(Engine.Rows.distinct(cards, |title| title)),
+					|row| Ui.box(
+						{ width: Fixed(224), height: Fixed(44), padding: All(6) },
+						Ui.button(row.item(), { on_press: Engine.handle(|_| []), enabled: Engine.const(Bool.True) }),
+					),
+				),
+			),
+			Ui.scroll(
+				{ axis: Both, opening_width: 0, height: Fixed(90) },
+				Ui.vstack(
+					{},
+					[
+						Ui.text("Preview start", {}),
+						padding,
+						Ui.hstack(
+							{},
+							[
+								Ui.text(
+									"012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789",
+									{ design: Monospaced, overflow: Clip },
+								),
+								Ui.text("Far corner", {}),
+							],
+						),
+					],
+				),
+			),
+			Ui.scroll(
+				{ opening_width: 4000, height: Fixed(80) },
+				Ui.vstack({}, [Ui.text("Vertical start", {}), padding, Ui.text("Vertical end", {})]),
+			),
+			Ui.scroll({ axis: Both, opening_width: 0, height: Fixed(40) }, Ui.empty()),
+			Ui.scroll(
+				{ axis: Horizontal, opening_width: 0, height: Fixed(40) },
+				Ui.hstack(
+					{},
+					[
+						Ui.text(
+							"01234567890123456789012345678901234567890123456789012345678901234567890123456789",
+							{ design: Monospaced, overflow: Clip },
+						),
+						Ui.text("Resize end", {}),
+					],
+				),
+			),
+		],
+	)
+}

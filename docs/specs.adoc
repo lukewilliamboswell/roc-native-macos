@@ -33,6 +33,11 @@ A wrap appears as `(wrap :lines 2 …)` and a grid as
 `:frame (X Y WIDTH HEIGHT)` giving its frame in whole points, measured
 from the flow's top-left corner.
 
+A scroll area reports its `:axis` (`vertical`, `horizontal` or `both`),
+`:content-width` and `:content-height` in points, and `:visible (X Y W H)`.
+The last tuple is the visible rectangle in the document, measured from
+the document's top-left corner.
+
 A split appears as `(split :axis side-by-side :primary 220 :collapsed expanded …)`.
 The axis is `side-by-side` or `stacked`. The primary size is in whole points.
 The collapse state is `expanded`, `first` or `second`.
@@ -156,6 +161,7 @@ text. Use position to find an untitled group box among other groups.
 | `(combo-box), (combo-box "City")`, `(combo-box K)` | every editable combo box, one with that label, or the K-th
 | `(text-area), (text-area "Notes")` | likewise for text areas
 | `(list-row "Ada"), (list-row 3)` | the list row holding an element whose text is exactly that (built to be searched, if the list has not shown it yet), or the k-th row from 1 of the one list
+| `(scroll)`, `(scroll K)` | the only or K-th scroll area in tree order, starting at 1
 | `(split K)` | the K-th split in tree order, starting at 1
 | `(hover-target 3)` | the k-th element, from 1 in tree order, that listens for hover
 | `(dropdown), (dropdown K)` | the only or K-th pop-up menu
@@ -231,6 +237,7 @@ Check the question with the alert locator and each answer by its title.
 | `(slide LOC VALUE)` | moves the slider LOC finds to that value, as a drag ending there would
 | `(drag-divider LOC POINTS)` | drags the divider to an absolute position in whole points from the primary edge. A drag beyond an edge can request collapse when the split handles it. Otherwise the pane sizes clamp to the available space.
 | `(scroll LOC ROW), (scroll ROW)` | scrolls the list LOC finds to that row, numbered from 0. The short form picks the first list.
+| `(scroll-to LOC)` | brings LOC into view by scrolling its nearest enclosing `Ui.scroll` while preserving keyboard focus. The step fails if scrolling that area alone cannot expose LOC
 | `(focus LOC)` | makes the control the window's first responder and brings it into view
 | `(press "cmd+shift+n")` | delivers a key to the focused control and the applicable key handlers. Modifiers are `cmd, shift, ctrl` and `alt` (or `opt`). Use `:heard true` or `:heard false` to check whether a key handler prevented native delivery
 | `(files LOC "path" …)`, `(files "path" …)` | gives files to the enabled file button LOC finds without opening a panel. The short form uses the sole file button, or the sole drop zone if there are no file buttons. Paths are relative to the app's directory.
@@ -264,7 +271,7 @@ run. A spec ends after its last step, through the same teardown as quitting.
 | Expectation | Holds when
 
 | `(expect-text LOC "text")` | the one thing LOC finds shows exactly that text: a button, checkbox, disclosure or group box title, a field's value (except a secure field), a dropdown's or segmented control's chosen item, a slider's integer value, a progress bar's `3/8`, or a text
-| `(expect-visible LOC)` | LOC finds exactly one thing
+| `(expect-visible LOC)` | LOC finds exactly one thing. A view inside `Ui.scroll` must be at least partly visible
 | `(expect-absent LOC)` | LOC finds nothing
 | `(expect-split LOC :primary 220)` | the primary pane is 220 points wide for a side-by-side split or 220 points tall for a stacked split
 | `(expect-split LOC :collapsed first)` | the first pane is hidden. Use `second` for the second pane or `expanded` for both panes visible.

@@ -8,9 +8,9 @@ final class FlippedView: NSView {
     override var isFlipped: Bool { true }
 }
 
-/// A scroll view that takes the window's slack: it opens at its
-/// `opening-height` and, once the window has been sized for it (`settled`),
-/// gives that up so the window can size it within its `height`.
+/// A scroll view that takes the window's slack. Once the window has been
+/// sized for its opening preferences (`settled`), the window sizes it
+/// within its frame bounds.
 @MainActor
 class Box: NSScrollView {
     var settled = false
@@ -70,20 +70,29 @@ final class InputSlider: NSSlider {
     }
 }
 
-/// `ui-scroll`: a vertical stack in a vertically scrolling view.
+/// The allowed scroll directions and their wire words.
+enum ScrollAxis: String {
+    case vertical, horizontal, both
+}
+
+/// `ui-scroll`: an eagerly realized stack in a native scroll view.
 @MainActor
 final class ScrollBox: Box {
     let stack = NSStackView()
+    let document = FlippedView()
+    private(set) var axis: ScrollAxis = .vertical
+    weak var focusOwner: WindowHost?
+    private(set) var keyboardFocusable = false
+    private var wasOverflowing = false
+    private lazy var pinnedWidth = document.trailingAnchor.constraint(equalTo: contentView.trailingAnchor)
+    private lazy var pinnedHeight = document.bottomAnchor.constraint(equalTo: contentView.bottomAnchor)
 
     init() {
         super.init(frame: .zero)
-        hasVerticalScroller = true
         autohidesScrollers = true
         drawsBackground = false
-        let document = FlippedView()
+        focusRingType = .exterior
         document.translatesAutoresizingMaskIntoConstraints = false
-        stack.orientation = .vertical
-        stack.alignment = .leading
         stack.translatesAutoresizingMaskIntoConstraints = false
         document.addSubview(stack)
         documentView = document
@@ -94,11 +103,145 @@ final class ScrollBox: Box {
             stack.bottomAnchor.constraint(equalTo: document.bottomAnchor),
             document.topAnchor.constraint(equalTo: contentView.topAnchor),
             document.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
-            document.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
         ])
+        setAxis(.vertical)
     }
 
     required init?(coder: NSCoder) { fatal("ScrollBox is not archived") }
+
+    func setAxis(_ axis: ScrollAxis) {
+        self.axis = axis
+        pinnedWidth.isActive = false
+        pinnedHeight.isActive = false
+        stack.orientation = axis == .horizontal ? .horizontal : .vertical
+        stack.alignment = axis == .horizontal ? .centerY : .leading
+        hasHorizontalScroller = axis != .vertical
+        hasVerticalScroller = axis != .horizontal
+        pinnedWidth.isActive = axis == .vertical
+        pinnedHeight.isActive = axis == .horizontal
+    }
+
+    private var scrollsHorizontally: Bool {
+        axis != .vertical && document.bounds.width > contentView.bounds.width + 0.5
+    }
+
+    private var scrollsVertically: Bool {
+        axis != .horizontal && document.bounds.height > contentView.bounds.height + 0.5
+    }
+
+    var overflows: Bool { scrollsHorizontally || scrollsVertically }
+
+    override func reflectScrolledClipView(_ clip: NSClipView) {
+        super.reflectScrolledClipView(clip)
+        let overflowing = overflows
+        if wasOverflowing != overflowing {
+            wasOverflowing = overflowing
+            focusOwner?.scrollOverflowChanged()
+        }
+    }
+
+    func allowKeyboardFocus(_ allowed: Bool) {
+        guard keyboardFocusable != allowed else { return }
+        keyboardFocusable = allowed
+        setAccessibilityEnabled(allowed)
+    }
+
+    override var acceptsFirstResponder: Bool { keyboardFocusable }
+
+    override func becomeFirstResponder() -> Bool {
+        guard keyboardFocusable else { return false }
+        // Keep the scroll view as the responder. AppKit ordinarily defers
+        // to a focusable control in its document.
+        setAccessibilityFocused(true)
+        needsDisplay = true
+        return true
+    }
+
+    override func resignFirstResponder() -> Bool {
+        setAccessibilityFocused(false)
+        needsDisplay = true
+        return true
+    }
+
+    override var focusRingMaskBounds: NSRect { bounds }
+
+    override func drawFocusRingMask() {
+        NSBezierPath(rect: focusRingMaskBounds).fill()
+    }
+
+    private func keyboardAxis(_ key: String, sidewaysPage: Bool = false) -> ScrollAxis? {
+        switch key {
+        case "ArrowLeft", "ArrowRight": .horizontal
+        case "ArrowUp", "ArrowDown": .vertical
+        case "PageUp", "PageDown", "Home", "End": sidewaysPage || !scrollsVertically ? .horizontal : .vertical
+        default: nil
+        }
+    }
+
+    private func scrollArea(along axis: ScrollAxis, startingAt start: NSView?) -> ScrollBox? {
+        var cursor = start
+        while let view = cursor {
+            if let scroll = view as? ScrollBox,
+               axis == .horizontal ? scroll.scrollsHorizontally : scroll.scrollsVertically {
+                return scroll
+            }
+            cursor = view.superview
+        }
+        return nil
+    }
+
+    func usesPlainKey(_ key: String) -> Bool {
+        guard let axis = keyboardAxis(key) else { return false }
+        return scrollArea(along: axis, startingAt: self) != nil
+    }
+
+    override func keyDown(with event: NSEvent) {
+        let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        guard let key = Host.keyName(event) else { return super.keyDown(with: event) }
+        let page = key == "PageUp" || key == "PageDown"
+        guard modifiers.isEmpty || (page && modifiers == .shift),
+              let axis = keyboardAxis(key, sidewaysPage: modifiers == .shift),
+              let first = scrollArea(along: axis, startingAt: self) else { return super.keyDown(with: event) }
+        let horizontal = axis == .horizontal
+        let boundary = key == "Home" || key == "End"
+        let forward = key == "ArrowDown" || key == "ArrowRight" || key == "PageDown" || key == "End"
+        // A nested scroll area can supply its ancestors' only Tab stop.
+        // Keep it focused while a clamped move goes to the next eligible area.
+        var area: ScrollBox? = first
+        while let scroll = area {
+            let visible = scroll.documentVisibleRect
+            let rtl = horizontal && (page || boundary) && scroll.userInterfaceLayoutDirection == .rightToLeft
+            let direction: CGFloat = forward != rtl ? 1 : -1
+            let distance: CGFloat
+            if boundary {
+                distance = horizontal ? scroll.document.bounds.width : scroll.document.bounds.height
+            } else if page {
+                distance = horizontal ? visible.width : visible.height
+            } else {
+                distance = 32
+            }
+            var origin = visible.origin
+            if horizontal { origin.x += direction * distance }
+            else { origin.y += direction * distance }
+            if scroll.scrollDocument(to: origin) { return }
+            area = scrollArea(along: axis, startingAt: scroll.superview)
+        }
+    }
+
+    @discardableResult
+    func scrollDocument(to origin: NSPoint) -> Bool {
+        let visible = documentVisibleRect
+        let bounds = document.bounds
+        let x = axis == .vertical ? 0 : min(max(0, origin.x), max(0, bounds.width - visible.width))
+        let y = axis == .horizontal ? 0 : min(max(0, origin.y), max(0, bounds.height - visible.height))
+        let clamped = NSPoint(x: x, y: y)
+        guard clamped != visible.origin else { return false }
+        // A trailing-pinned document can have a negative frame origin in RTL.
+        let clip = contentView
+        clip.scroll(to: clip.convert(clamped, from: document))
+        reflectScrolledClipView(clip)
+        return documentVisibleRect.origin != visible.origin
+    }
 }
 
 /// `ui-text`: a label. A wrapping one (`overflow` `wrap`) has no width of
@@ -369,6 +512,7 @@ extension Host {
             view = split
         case "ui-scroll":
             let box = ScrollBox()
+            box.focusOwner = window(of: n)
             box.setContentHuggingPriority(.init(1), for: .vertical)
             view = box
         case "ui-list":
@@ -569,6 +713,19 @@ extension Host {
             configure(flow, n)
         case (let box as ScrollBox, "spacing"), (let box as ScrollBox, "padding"):
             configure(box.stack, n)
+        case (let box as ScrollBox, "axis"):
+            let word = value ?? "vertical"
+            guard let axis = ScrollAxis(rawValue: word) else { fatal("scroll axis \(word) is not vertical, horizontal or both") }
+            if axis != box.axis {
+                // A cross-axis fill is a constraint on the old orientation.
+                for view in box.stack.arrangedSubviews { setFill(view, in: box.stack, false) }
+                box.setAxis(axis)
+                configure(box.stack, n)
+                window(of: n).loopDirty = true
+                setScrollOpeningWidth(box, n)
+            }
+        case (let box as ScrollBox, "opening-width"):
+            setScrollOpeningWidth(box, n)
         case (let box as RowContainer, "window-start"):
             // A windowed list (`Ui.table_list`) and where its window starts.
             let text = value ?? ""
@@ -582,7 +739,7 @@ extension Host {
             box.rowModel.viewRows(Int(count))
             markChildren(n)
         case (let box as Box, "opening-height"):
-            setSize(box, "opening", value.map { Host.points($0, name) }, priority: .init(box.settled ? 49 : 300))
+            setSize(box, "opening-height", value.map { Host.points($0, name) }, priority: .init(box.settled ? 49 : 300))
         case (is GridBox, "columns"), (is GridBox, "baseline"),
              (is GridBox, "row-spacing"), (is GridBox, "column-spacing"):
             markChildren(n)
@@ -1112,15 +1269,22 @@ extension Host {
         if view is Stack { markChildren(n) }
     }
 
+    func setScrollOpeningWidth(_ box: ScrollBox, _ n: Node) {
+        let width = Host.points(n.attrs["opening-width"] ?? "320", "opening-width")
+        let opening = width > 0 && box.axis != .vertical
+            ? min(width, window(of: n).windowRoom().width) : nil
+        setSize(box, "opening-width", opening, priority: .init(box.settled ? 49 : 300))
+    }
+
     /// Set (or, for nil, drop) one of a view's size constraints, by purpose:
-    /// `KEY-exact`, `KEY-least` and `KEY-most` bound a side; `opening` is a
-    /// scroll area's starting height, a preference.
+    /// `KEY-exact`, `KEY-least` and `KEY-most` bound a side; opening sizes
+    /// are preferences for a scroll area's starting dimensions.
     func setSize(_ view: NSView, _ key: String, _ value: CGFloat?, priority: NSLayoutConstraint.Priority = .required) {
         let id = ObjectIdentifier(view)
         constraints[id]?[key]?.isActive = false
         constraints[id]?[key] = nil
         guard let value else { return }
-        let anchor = key.hasPrefix("width") ? view.widthAnchor : view.heightAnchor
+        let anchor = (key.hasPrefix("width") || key == "opening-width") ? view.widthAnchor : view.heightAnchor
         let c: NSLayoutConstraint
         if key.hasSuffix("-least") {
             c = anchor.constraint(greaterThanOrEqualToConstant: value)
@@ -1290,7 +1454,7 @@ extension Host {
         case let flow as Flow:
             arrange(flow, owner)
         case let box as ScrollBox:
-            arrange(box.stack, owner, fillAll: true)
+            arrange(box.stack, owner, fillAll: box.axis == .vertical, fillAcross: box.axis != .both)
         case let box as RowContainer:
             box.rowModel.finish(owner)
         case let surface as Surface:
@@ -1332,7 +1496,7 @@ extension Host {
     /// and stretch across the stack each child that fills that way: every
     /// child when the stack's `align` is `fill`, else each whose `width` (in
     /// a vertical stack) or `height` (in a horizontal one) is a fill.
-    func arrange(_ stack: NSStackView, _ owner: Node, fillAll: Bool = false) {
+    func arrange(_ stack: NSStackView, _ owner: Node, fillAll: Bool = false, fillAcross: Bool = true) {
         let window = window(of: owner)
         window.work.arrange += 1
         // Fixed-size children are placed by frame (Frames.swift).
@@ -1374,7 +1538,7 @@ extension Host {
                 stack.insertArrangedSubview(v, at: i)
             }
         }
-        for v in views { setFill(v, in: stack, fills[ObjectIdentifier(v)] ?? all) }
+        for v in views { setFill(v, in: stack, fillAcross && (fills[ObjectIdentifier(v)] ?? all)) }
         // Spacers in one stack share its spare room equally, so two of them
         // centre what is between them.
         for (i, v) in spacers.enumerated() {

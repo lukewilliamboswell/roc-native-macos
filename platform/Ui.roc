@@ -38,7 +38,7 @@ import time.GregorianDate
 ## | `group_box` | `ui-group-box` | titled `NSBox` |
 ## | `wrap`, `grid` | `ui-wrap`, `ui-grid` | Flow layout with native child views |
 ## | `split` | `ui-split` | `NSSplitView` with two panes |
-## | `scroll` | `ui-scroll` | `NSScrollView` around a vertical `NSStackView` |
+## | `scroll` | `ui-scroll` | `NSScrollView` around an `NSStackView` |
 ## | `list`, `table_list`, `row` | `ui-list`, `ui-row` | view-based `NSTableView`; each `ui-row` is a table row |
 ## | `text`, `text_s` | `ui-text` | `NSTextField` label |
 ## | `button`, `submit_button` | `ui-button` | `NSButton` |
@@ -496,11 +496,18 @@ Ui := [].{
 		)
 	}
 
+	## The direction an area scrolls. Content lays out top to bottom for
+	## `Vertical` and `Both`, and leading to trailing for `Horizontal`.
+	ScrollAxis : [Vertical, Horizontal, Both]
+
 	## A scroll area. It opens `opening_height` points high (the window opens
 	## to fit it) and from then on the window decides its height, within
 	## `height`. A window holding a scroll area or a list stops growing to
-	## fit its content: the scroll area takes the slack.
+	## fit its content: the scroll area takes the slack. `opening_width` is
+	## the preferred starting width for `Horizontal` and `Both`.
 	ScrollProps := {
+		axis : ScrollAxis ?? Vertical,
+		opening_width : U32 ?? 320,
 		opening_height : U32 ?? 240,
 		height : Length ?? AtLeast(80),
 		width : Length ?? Fill,
@@ -508,14 +515,17 @@ Ui := [].{
 		padding : Insets ?? Zero,
 	}
 
-	## A vertically scrolling area holding `content` top to bottom; each of
-	## its elements fills the area's width. `content` may be several
-	## elements, such as the rows of an `Engine.table_view`.
+	## A scroll area holding `content`, which may stand for several elements.
+	## Vertical content fills the viewport's width. Horizontal content
+	## lays out in a row. In `Both`, content keeps its natural width.
+	## Use `overflow: Clip` for a label that should scroll without wrapping.
 	scroll : ScrollProps, Elem(ctx) -> Elem(ctx)
 	scroll = |props, content|
 		Engine.element(
 			"ui-scroll",
 			[
+				Engine.attr("axis", ListWords.scroll_axis_word(props.axis)),
+				Engine.attr("opening-width", props.opening_width.to_str()),
 				Engine.attr("opening-height", props.opening_height.to_str()),
 				Engine.attr("spacing", props.spacing.to_str()),
 				Engine.attr("padding", insets_word(props.padding)),

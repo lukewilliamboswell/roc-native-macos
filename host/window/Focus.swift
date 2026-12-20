@@ -39,6 +39,7 @@ extension WindowHost: FocusWindow {
         case let text as NSTextField: return text.isEditable && text.isEnabled
         case let text as NSTextView: return text.isEditable && !text.isFieldEditor
         case is NSTableView, is SplitBox: return true
+        case let scroll as ScrollBox: return scroll.keyboardFocusable
         case let control as NSControl: return control.isEnabled && Host.controls.contains(focusNode(view)?.name ?? "")
         default: return false
         }
@@ -224,8 +225,34 @@ extension WindowHost: FocusWindow {
         return view === subtree || view.isDescendant(of: subtree)
     }
 
+    /// Native clip layout can change during a resize without an engine turn.
+    func scrollOverflowChanged() {
+        guard !loopDirty else { return }
+        loopDirty = true
+        host?.post { [weak self] in self?.syncFocus() }
+    }
+
+    /// Give an overflowing scroll area a key stop when its contents
+    /// supply none. Read children first so a nested area can be that stop.
+    private func updateScrollStops(_ view: NSView) -> Bool {
+        guard !view.isHidden else { return false }
+        var hasChildStop = false
+        for child in focusChildren(of: view) {
+            if updateScrollStops(child) { hasChildStop = true }
+        }
+        if let scroll = view as? ScrollBox {
+            let allowed = scroll.overflows && !hasChildStop
+            if scroll.keyboardFocusable && !allowed {
+                keyFocus.forget(in: self) { $0 === scroll }
+            }
+            scroll.allowKeyboardFocus(allowed)
+        }
+        return hasChildStop || isFocusControl(view)
+    }
+
     func syncFocus() {
         if loopDirty {
+            if let content = window.contentView { _ = updateScrollStops(content) }
             loopDirty = false
             window.recalculateKeyViewLoop()
             linkListRows()

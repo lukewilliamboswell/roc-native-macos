@@ -64,6 +64,90 @@ enum NativeFieldsTests {
                           "The two spec clears should send only one edit.")
             }
         },
+        Case("NativeFieldsTests.specReportsClippedUntilScrollTo") {
+            try withFields(searchInScroll: true) { host in
+                let target = ["1", "search-field", "Find cities"]
+                let before = try specObservation(host, "find", target)
+                try check(before.contains("|count 1") && before.contains("|clipped true"),
+                          "The native driver must report the mounted search field as clipped.")
+                try step(host, "scroll-to", target)
+                let after = try specObservation(host, "find", target)
+                try check(after.contains("|count 1") && !after.contains("|clipped true"),
+                          "The native driver must report the same search field as visible after scrolling.")
+            }
+        },
+        Case("NativeFieldsTests.textScrollIsAKeyboardStop") {
+            try withFields(textInScroll: true) { host in
+                let owner = host.primaryWindow
+                let scroll = try require(host.node(6).view as? ScrollBox, "Expected a native scroll area.")
+                try check(owner.keyViewLoop().contains { $0 === scroll } && owner.setFocus(scroll),
+                          "The overflowing text-only scroll area must accept focus.")
+                try check(AccessibilityProbe.role(scroll.accessibilityRole()?.rawValue) == "scroll-area",
+                          "The native scroll area must retain its AppKit accessibility role.")
+                try check(scroll.focusRingType == .exterior && scroll.focusRingMaskBounds == scroll.bounds,
+                          "The native scroll area's focus ring must outline the viewport.")
+                try step(host, "press", ["ArrowDown"])
+                try check(scroll.documentVisibleRect.minY == 32 && owner.focusResponder === scroll,
+                          "Arrow Down must move the viewport while preserving focus.")
+                try step(host, "press", ["PageDown"])
+                try check(scroll.documentVisibleRect.minY == 112, "Page Down must advance one viewport.")
+            }
+        },
+        Case("NativeFieldsTests.nestedScrollKeysReachEnclosingArea") {
+            try withFields(textInScroll: true, wrapScroll: true) { host in
+                let owner = host.primaryWindow
+                let inner = try require(host.node(6).view as? ScrollBox, "Expected the inner scroll area.")
+                let outer = try require(host.node(10).view as? ScrollBox, "Expected the outer scroll area.")
+                let stops = owner.keyViewLoop().compactMap { $0 as? ScrollBox }
+                try check(stops.count == 1 && stops.first === inner && owner.setFocus(inner),
+                          "Only the inner scroll area must supply a Tab stop.")
+                let innerEnd = inner.document.bounds.height - inner.documentVisibleRect.height
+                let outerEnd = outer.document.bounds.height - outer.documentVisibleRect.height
+                try check(innerEnd > 32 && outerEnd > 80 && outer.document.bounds.width > outer.documentVisibleRect.width + 32,
+                          "Both viewports must overflow vertically, with room to scroll sideways in the outer area.")
+
+                try step(host, "press", ["ArrowDown"])
+                try check(inner.documentVisibleRect.minY == 32 && outer.documentVisibleRect.minY == 0,
+                          "Arrow Down must move the inner viewport first.")
+                inner.scrollDocument(to: NSPoint(x: 0, y: innerEnd - 16))
+                try step(host, "press", ["ArrowDown"])
+                try check(inner.documentVisibleRect.minY == innerEnd && outer.documentVisibleRect.minY == 0,
+                          "A partial move at the inner boundary must stay in the inner viewport.")
+                try step(host, "press", ["ArrowDown"])
+                try check(outer.documentVisibleRect.minY == 32 && inner.documentVisibleRect.minY == innerEnd,
+                          "Arrow Down at the inner bottom must move the outer viewport.")
+                try step(host, "press", ["PageDown"])
+                try check(outer.documentVisibleRect.minY == 32 + outer.documentVisibleRect.height,
+                          "Page Down at the inner bottom must advance the outer viewport by one page.")
+                try step(host, "press", ["End"])
+                try check(outer.documentVisibleRect.minY == outerEnd,
+                          "End at the inner bottom must reach the outer bottom.")
+
+                inner.scrollDocument(to: .zero)
+                try step(host, "press", ["ArrowUp"])
+                try check(outer.documentVisibleRect.minY == outerEnd - 32 && inner.documentVisibleRect.minY == 0,
+                          "Arrow Up at the inner top must move the outer viewport.")
+                try step(host, "press", ["PageUp"])
+                try check(outer.documentVisibleRect.minY == outerEnd - 32 - outer.documentVisibleRect.height,
+                          "Page Up at the inner top must move the outer viewport back by one page.")
+                try step(host, "press", ["Home"])
+                try check(outer.documentVisibleRect.minY == 0,
+                          "Home at the inner top must reach the outer top.")
+
+                try step(host, "press", ["ArrowRight"])
+                try check(outer.documentVisibleRect.minX == 32 && inner.documentVisibleRect.minX == 0,
+                          "Arrow Right must reach the outer viewport from a vertical-only inner area.")
+                try step(host, "press", ["shift+PageDown"])
+                let expectedX = min(32 + outer.documentVisibleRect.width,
+                                    outer.document.bounds.width - outer.documentVisibleRect.width)
+                try check(outer.documentVisibleRect.minX == expectedX,
+                          "Shift-Page Down must page the outer viewport sideways.")
+                try step(host, "press", ["shift+PageUp"])
+                try step(host, "press", ["ArrowLeft"])
+                try check(outer.documentVisibleRect.minX == 0 && owner.focusResponder === inner,
+                          "Leftward scrolling must reach the outer start while focus stays on the inner area.")
+            }
+        },
         Case("NativeFieldsTests.nativeFocusReferences") {
             try withFields(searchInScroll: true) { host in
                 let owner = host.primaryWindow
@@ -78,6 +162,8 @@ enum NativeFieldsTests {
 
                 let scroll = try require(searchField.enclosingScrollView as? ScrollBox, "Expected the search field inside its own scroll view.")
                 let document = try require(scroll.documentView, "Expected a scrollable document.")
+                try check(!scroll.acceptsFirstResponder && !owner.keyViewLoop().contains { $0 === scroll },
+                          "The field must supply the key stop for its scroll area.")
                 @MainActor func fieldIsVisible() -> Bool {
                     scroll.documentVisibleRect.contains(searchField.convert(searchField.bounds, to: document))
                 }
@@ -305,6 +391,26 @@ enum NativeFieldsTests {
         field.mouseDown(with: down)
     }
 
+    private static func specObservation(_ host: Host, _ verb: String, _ fields: [String]) throws -> [String] {
+        let pipe = Pipe()
+        let original = dup(STDOUT_FILENO)
+        try check(original >= 0, "Could not save standard output.")
+        defer { close(original) }
+        fflush(__stdoutp)
+        try check(dup2(pipe.fileHandleForWriting.fileDescriptor, STDOUT_FILENO) >= 0,
+                  "Could not capture spec output.")
+        do {
+            defer {
+                fflush(__stdoutp)
+                dup2(original, STDOUT_FILENO)
+                pipe.fileHandleForWriting.closeFile()
+            }
+            try step(host, verb, fields)
+        }
+        return String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            .split(separator: "\n").map(String.init)
+    }
+
     private static func step(_ host: Host, _ verb: String, _ fields: [String]) throws {
         guard case .next = host.perform(.init(k: 1, verb: verb, fields: fields)) else {
             throw ItfProblem("The spec \(verb) step failed.")
@@ -315,7 +421,10 @@ enum NativeFieldsTests {
         QueuedEvent(node: node, handler: node + 10, payload: Array(text.utf8))
     }
 
-    private static func withFields(secureValue: String? = nil, clearComboOnSubmit: Bool = false, searchInScroll: Bool = false, _ body: (Host) throws -> Void) throws {
+    private static func withFields(
+        secureValue: String? = nil, clearComboOnSubmit: Bool = false, searchInScroll: Bool = false,
+        textInScroll: Bool = false, wrapScroll: Bool = false, _ body: (Host) throws -> Void
+    ) throws {
         var batch: [UInt8] = [0]
         func element(_ id: UInt32, _ parent: UInt32, _ name: String) {
             batch.append(8)
@@ -345,11 +454,30 @@ enum NativeFieldsTests {
         element(form, 0, "ui-form")
         listen(form, "submit")
         let innerScroll: UInt32 = 6
-        if searchInScroll {
-            element(innerScroll, form, "ui-scroll")
+        let outerScroll: UInt32 = 10
+        if wrapScroll {
+            element(outerScroll, form, "ui-scroll")
+            attr(outerScroll, "axis", "both")
+            attr(outerScroll, "width", "fixed:160")
+            attr(outerScroll, "height", "fixed:80")
+        }
+        if searchInScroll || textInScroll {
+            element(innerScroll, wrapScroll ? outerScroll : form, "ui-scroll")
             attr(innerScroll, "height", "fixed:80")
+            if wrapScroll { attr(innerScroll, "width", "fixed:120") }
             element(7, innerScroll, "ui-box")
             attr(7, "height", "fixed:200")
+        }
+        if textInScroll {
+            element(8, innerScroll, "ui-text")
+            batch.append(10)
+            for word in [9, 8, 0] as [UInt32] { Wire.putU32(&batch, word) }
+            Wire.putStr(&batch, "Below the viewport")
+        }
+        if wrapScroll {
+            element(11, outerScroll, "ui-box")
+            attr(11, "width", "fixed:400")
+            attr(11, "height", "fixed:240")
         }
         for (id, kind, label) in [(secure, "secure-field", "Password"), (search, "search-field", "Find cities"), (combo, "combo-box", "City")] {
             element(id, searchInScroll && id == search ? innerScroll : form, "ui-\(kind)")

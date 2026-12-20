@@ -65,7 +65,7 @@
                              (text "Simple visuals" :color secondary-label :text-style caption1))
                            (text "Using Orb Garden" :color secondary-label :text-style caption1)
                            (box :border line:1:separator :fill text-background
-                             (scroll :views 16 :height 190
+                             (scroll :views 16 :height 190 :axis vertical :content-width _ :content-height _ :visible _
                                (hstack :views 2
                                  (text "" :color accent)
                                  (button "Scope"))
@@ -132,7 +132,7 @@
                            (image speaker.wave.2.fill)
                            (slider :value 50.0)))
                        (segmented :items ("Hide Panels" "Queue" "EQ" "Editor") :selected "EQ")
-                       (scroll :views 1 :height 289
+                       (scroll :views 1 :height 289 :axis vertical :content-width _ :content-height _ :visible _
                          (vstack :views 1
                            (group-box "Equalizer"
                              (vstack :views 4

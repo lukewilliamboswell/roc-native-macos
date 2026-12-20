@@ -3523,6 +3523,14 @@
           "evidence": "CGRectGetHeight (https://developer.apple.com/documentation/coregraphics/cgrectgetheight(_:))"
         },
         {
+          "name": "_CGRectGetMaxX",
+          "evidence": "CGRectGetMaxX supplies CGRect.maxX for the native spec driver's scroll target. A linked local Swift probe resolves it to CoreGraphics (nm -m). See https://developer.apple.com/documentation/coregraphics/cgrectgetmaxx(_:)"
+        },
+        {
+          "name": "_CGRectGetMaxY",
+          "evidence": "CGRectGetMaxY supplies CGRect.maxY for the native spec driver's scroll target. A linked local Swift probe resolves it to CoreGraphics (nm -m). See https://developer.apple.com/documentation/coregraphics/cgrectgetmaxy(_:)"
+        },
+        {
           "name": "_CGRectGetMinX",
           "evidence": "CGRectGetMinX, used by SplitBox to recover the divider position from a hidden pane’s saved frame. The linked host tests resolve it to CoreGraphics (nm -m). See https://developer.apple.com/documentation/coregraphics/cgrectgetminx(_:)"
         },
@@ -3537,6 +3545,14 @@
         {
           "name": "_CGRectInset",
           "evidence": "CGRectInset (https://developer.apple.com/documentation/coregraphics/cgrectinset(_:_:_:))"
+        },
+        {
+          "name": "_CGRectIntersection",
+          "evidence": "CGRectIntersection supplies CGRect.intersection(_:) for the native spec driver's visibility check. A linked local Swift probe resolves it to CoreGraphics (nm -m). See https://developer.apple.com/documentation/coregraphics/cgrectintersection(_:_:)"
+        },
+        {
+          "name": "_CGRectIsEmpty",
+          "evidence": "CGRectIsEmpty supplies CGRect.isEmpty for the native spec driver's visibility check. A linked local Swift probe resolves it to CoreGraphics (nm -m). See https://developer.apple.com/documentation/coregraphics/cgrectisempty(_:)"
         },
         {
           "name": "_CGRectOffset",

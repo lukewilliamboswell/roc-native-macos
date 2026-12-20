@@ -1,6 +1,6 @@
 import Engine
 
-## Wire values for collection builders and their event handlers.
+## Wire values for list, grid, wrap, scroll and split builders and their event handlers.
 ListWords :: [].{
 
 	## Initial window for a table list before its viewport is measured.
@@ -25,6 +25,23 @@ ListWords :: [].{
 				}
 			_ => Err(BadWindow)
 		}
+	}
+
+	## Encode the directions a scroll area moves.
+	scroll_axis_word : [Vertical, Horizontal, Both] -> Str
+	scroll_axis_word = |axis| match axis {
+		Vertical => "vertical"
+		Horizontal => "horizontal"
+		Both => "both"
+	}
+
+	## Refuse an unknown scroll axis and retain the word for the diagnostic.
+	parse_scroll_axis : Str -> Try([Vertical, Horizontal, Both], [BadScrollAxis(Str)])
+	parse_scroll_axis = |word| match word {
+		"vertical" => Ok(Vertical)
+		"horizontal" => Ok(Horizontal)
+		"both" => Ok(Both)
+		_ => Err(BadScrollAxis(word))
 	}
 
 	## A split arranges its panes across the window or from top to bottom.

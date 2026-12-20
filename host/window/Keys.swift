@@ -75,6 +75,7 @@ extension Host {
     /// Keep the activation and navigation keys used by native responders.
     private static func controlUsesPlainKey(_ key: String, responder: NSResponder?) -> Bool {
         if let split = responder as? SplitBox { return split.usesPlainKey(key) }
+        if let scroll = responder as? ScrollBox { return scroll.usesPlainKey(key) }
         switch key {
         case " ":
             return responder is NSButton || responder is NSSegmentedControl || responder is NSTextView

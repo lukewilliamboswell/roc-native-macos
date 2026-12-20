@@ -4,7 +4,7 @@
     (choose "Styles")
     (hover (hover-target 3))
     (hover (hover-target 10))
-    (expect-dump (window :width 561 :height 440
+    (expect-dump (window :width 609 :height 440
                    (vstack :views 1
                      (vstack :views 4
                        (hstack :views 2
@@ -15,7 +15,7 @@
                        (vstack :views 2
                          (hstack :views 3
                            (spacer)
-                           (segmented :items ("Controls" "Text" "Styles" "Shortcuts" "Locators" "Panes" "Focus" "Media" "Forms") :selected "Styles")
+                           (segmented :items ("Controls" "Text" "Styles" "Shortcuts" "Locators" "Panes" "Focus" "Media" "Forms" "Scroll") :selected "Styles")
                            (spacer))
                          (vstack :views 2
                            (vstack :views 2
@@ -67,7 +67,7 @@
                        (shortcut)
                        (shortcut)))))
     (leave)
-    (expect-dump (window :width 561 :height 440
+    (expect-dump (window :width 609 :height 440
                    (vstack :views 1
                      (vstack :views 4
                        (hstack :views 2
@@ -78,7 +78,7 @@
                        (vstack :views 2
                          (hstack :views 3
                            (spacer)
-                           (segmented :items ("Controls" "Text" "Styles" "Shortcuts" "Locators" "Panes" "Focus" "Media" "Forms") :selected "Styles")
+                           (segmented :items ("Controls" "Text" "Styles" "Shortcuts" "Locators" "Panes" "Focus" "Media" "Forms" "Scroll") :selected "Styles")
                            (spacer))
                          (vstack :views 2
                            (vstack :views 2

@@ -62,7 +62,7 @@
                              (spacer))
                            (text "Using Plasma Weave" :color secondary-label :text-style caption1)
                            (box :border line:1:separator :fill text-background
-                             (scroll :views 16 :height 190
+                             (scroll :views 16 :height 190 :axis vertical :content-width _ :content-height _ :visible _
                                (hstack :views 2
                                  (text "" :color accent)
                                  (button "Scope"))

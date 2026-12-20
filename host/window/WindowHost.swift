@@ -278,11 +278,23 @@ final class WindowHost {
                 window.setContentSize(size)
             }
         }
-        // The window now has room for each new scroll area's opening
-        // height; from here on the window decides it.
+        // The window now has room for each new scroll area's opening sizes.
+        var settledOpeningWidth = false
         for box in unsettled {
             box.settled = true
-            host.constraints[ObjectIdentifier(box)]?["opening"]?.priority = .init(49)
+            let preferences = host.constraints[ObjectIdentifier(box)]
+            preferences?["opening-height"]?.priority = .init(49)
+            if let opening = preferences?["opening-width"] {
+                opening.priority = .init(49)
+                settledOpeningWidth = true
+            }
+        }
+        if settledOpeningWidth {
+            // The opening preference sizes the window but must not set the
+            // minimum width AppKit enforces during a user resize.
+            work.fittingSize += 1
+            let width = min(document.fittingSize.width, windowRoom().width)
+            window.contentMinSize = NSSize(width: width, height: window.contentMinSize.height)
         }
         flexible = flexibleNow
     }
@@ -292,16 +304,21 @@ final class WindowHost {
     /// its height (`.fill`), so the scroll area, which hugs least, takes the
     /// slack; so does a stack with a child that fills along it. Any other
     /// keeps its children at their natural sizes (`.gravityAreas`).
-    private func layoutPass(_ n: Node, _ host: Host, _ unsettled: inout [Box]) -> Bool {
-        if let box = n.view as? Box {
-            if !box.settled { unsettled.append(box) }
-            return true
+    private func layoutPass(_ n: Node, _ host: Host, _ unsettled: inout [Box], insideScroll: Bool = false) -> Bool {
+        let box = n.view as? Box
+        if let box, !box.settled {
+            unsettled.append(box)
+            if let scroll = box as? ScrollBox { host.setScrollOpeningWidth(scroll, n) }
         }
-        var any = n.view is SplitBox
+        // A scroll area's descendants can have opening preferences too.
+        // A list's rows realize on demand and do not enter this layout pass.
+        if box != nil, !(box is ScrollBox) { return true }
+        let inside = insideScroll || box != nil
+        var any = box != nil || n.view is SplitBox
         for child in n.children where child.name != nil && child.name != "ui-sheet" {
-            if layoutPass(child, host, &unsettled) { any = true }
+            if layoutPass(child, host, &unsettled, insideScroll: inside) { any = true }
         }
-        if let stack = n.view as? NSStackView, (n.attrs["distribution"] ?? "gravity") == "gravity" {
+        if !inside, let stack = n.view as? NSStackView, (n.attrs["distribution"] ?? "gravity") == "gravity" {
             // A child that fills along the stack (a spacer, or a `fill`
             // width in a horizontal stack, height in a vertical one) takes
             // the stack's spare room: the stack fills (`.fill`) and the

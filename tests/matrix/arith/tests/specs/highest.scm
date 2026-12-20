@@ -23,7 +23,7 @@
                          (spacer)
                          (text "n 12" :design monospaced-digits :text-style headline)
                          (button "Next" :enabled #f))
-                       (scroll :views 1 :height 490
+                       (scroll :views 1 :height 490 :axis vertical :content-width _ :content-height _ :visible _
                          (vstack :views 3
                            (box
                              (vstack :views 8

@@ -97,7 +97,11 @@ extension WindowHost {
         case let split as SplitBox:
             return ("\(name) :axis \(split.axisWord) :primary \(split.primaryPoints) :collapsed \(split.actual.rawValue)", named)
         case let box as ScrollBox:
-            return ("\(name) :views \(box.stack.arrangedSubviews.count) :height \(Int(box.frame.height))", named)
+            let size = box.document.bounds.size
+            let visible = box.documentVisibleRect
+            let rect = "\(Int(visible.minX)) \(Int(visible.minY)) \(Int(visible.width)) \(Int(visible.height))"
+            let head = "\(name) :views \(box.stack.arrangedSubviews.count) :height \(Int(box.frame.height)) :axis \(box.axis.rawValue)"
+            return ("\(head) :content-width \(Int(size.width)) :content-height \(Int(size.height)) :visible (\(rect))", named)
         case let box as RowContainer:
             let selected = box.selectedRow
             let shown = box.visibleRowRange()
