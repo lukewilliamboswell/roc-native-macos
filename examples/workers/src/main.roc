@@ -191,7 +191,7 @@ mandelbrot = || {
 					Ui.progress(cells.done.signal().map(|n| n.to_i64_wrap()), { max: band_count.to_i64_wrap(), width: Fixed(160) }),
 					Ui.text(cells.status.signal(), { style: Callout, squeeze: Yield }),
 					Ui.spacer(),
-					Engine.when(drawing, || heartbeat(), || Engine.text("")),
+					Engine.when(drawing, || heartbeat(), || Ui.empty()),
 				],
 			),
 			Ui.box(
@@ -260,7 +260,7 @@ lab = || {
 			Engine.when(
 				cells.report.signal().map(|r| r != NoReport),
 				|| report_panel(),
-				|| Engine.text(""),
+				|| Ui.empty(),
 			),
 			# One site per kind of job.
 			Engine.watch_latest(cells.crash_run.signal(), |n| if (n == 0) [] else [crasher.ask(n)], Engine.react(|_, res| [cells.crash_status.set(outcome(res.map_ok(|v| v.to_str())))])),

@@ -1,15 +1,16 @@
 import Engine exposing [Elem, Handler, HandlerOf, Signal]
+import ProgramCore
 import time.GregorianDate
 
 ## Native macOS controls for the roc-signals engine.
 ##
-## Each builder is an ordinary `Engine.element` with a native element name;
-## the engine's command stream is unchanged. The Swift host
+## Control builders use `Engine.element` with native element names.
+## The Swift host
 ## (`../host/window/Views.swift`) reads these names and builds the AppKit view each
 ## one stands for. Nothing here is HTML: there is no document, no CSS and no
 ## browser.
 ##
-## Every builder takes its subject first (a text, a value, a selection) and a
+## A control builder takes its subject first (a text, a value, a selection) and a
 ## props record of defaulted fields beside it; containers take their props
 ## first and their children last:
 ##
@@ -52,6 +53,7 @@ import time.GregorianDate
 ## | `overlay` | `ui-overlay` | a view holding a background and a foreground over it |
 ## | `divider` | `ui-divider` | `NSBox` separator |
 ## | `spacer` | `ui-spacer` | flexible empty `NSView` |
+## | `empty` | empty text node | none |
 ##
 ## Every prop crosses as one attribute, always sent, so its default lives
 ## only here; `docs/architecture-views.adoc` lists the attribute grammar.
@@ -1062,6 +1064,19 @@ Ui := [].{
 	## same stack share that space equally.
 	spacer : () -> Elem(ctx)
 	spacer = || Engine.element("ui-spacer", [], [])
+
+	## An empty element for a branch of `Engine.when` or `match` that shows
+	## nothing. It takes no layout space in a stack.
+	## `box`, `overlay`, and `hover` skip it.
+	empty : () -> Elem(ctx)
+	empty = || Engine.text("")
+}
+
+## An empty element mounts with the same command stream as an empty text node.
+expect {
+	(_, empty_commands, _) = (ProgramCore.driver(Engine.program(Ui.empty)).init)([])
+	(_, text_commands, _) = (ProgramCore.driver(Engine.program(|| Engine.text(""))).init)([])
+	empty_commands == text_commands
 }
 
 # --- Attribute encoding (private) ---

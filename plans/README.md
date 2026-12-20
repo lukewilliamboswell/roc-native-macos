@@ -8,14 +8,14 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-179 plans: 32 small, 108 medium, 39 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+178 plans: 31 small, 108 medium, 39 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 | Milestone | Plans | S | M | L |
 |---|---|---|---|---|
 | 1. Ground: toolchain, gate, tests, manual | 0 | 0 | 0 | 0 |
 | 2. Organise the host | 0 | 0 | 0 | 0 |
 | 3. Engine 0.10.0, grants, observatory | 9 | 2 | 7 | 0 |
-| 4. Apps and native UI | 73 | 14 | 46 | 13 |
+| 4. Apps and native UI | 72 | 13 | 46 | 13 |
 | 5. Files, desktop and security | 34 | 8 | 22 | 4 |
 | 6. Workers, network and media | 41 | 6 | 23 | 12 |
 | 7. Visualization and Harbourline | 22 | 2 | 10 | 10 |
@@ -56,7 +56,6 @@ Split the list's row model first, then give each element kind one file, so every
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
-| 67 | [Add Ui.empty for a branch that shows nothing](controls/01-empty-element.md) | controls | S | 2 |
 | 68 | [Add Ui.tooltip, Ui.link and a help button](controls/08-tooltip-link-help-button.md) | controls | M | 2 |
 | 69 | [Write the accessibility chapter and the contract every builder must meet](accessibility/01-accessibility-chapter-and-builder-contract.md) | accessibility | S |  |
 | 70 | [Add Ui.disclosure and Ui.group_box](controls/09-disclosure-and-group-box.md) | controls | M | 1 |

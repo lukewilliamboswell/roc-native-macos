@@ -75,7 +75,7 @@ view = || {
 			Ui.text({ files, refused: cells.refused.signal() }.Signal.map(summary), theme.caption),
 			Engine.when(
 				files.map(|held| held.is_empty()),
-				|| Engine.text(""),
+				|| Ui.empty(),
 				|| Ui.box(
 					{ ..theme.panel, padding: Axes({ horizontal: 10, vertical: 6 }) },
 					Ui.vstack(
@@ -138,7 +138,7 @@ view = || {
 						],
 					),
 				),
-				|| Engine.text(""),
+				|| Ui.empty(),
 			),
 			# Each watch belongs to the current selection. When it changes,
 			# `watch_latest` cancels requests still in flight.

@@ -45,7 +45,7 @@ Widgets := [].{
 								),
 							],
 						),
-						Engine.when(open, body, || Engine.text("")),
+						Engine.when(open, body, || Ui.empty()),
 					],
 				)
 			},

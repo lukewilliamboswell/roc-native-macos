@@ -287,6 +287,8 @@ release workflow.
   from outside a local state or a row enters it with `.lift()`.
 * A dropdown's `choices` and a slider's `range` are fixed when it is built:
   a list that changes is an `Engine.each` of buttons.
+* Return xref:ui.adoc#empty-branches[`Ui.empty()`] from a branch of `Engine.when`
+  or `match` that shows nothing.
 * An `Engine.each` row's template builds a single element: a widget with
   local state, an `Engine.when` or a `switch` is not one, so wrap it in a
   stack.

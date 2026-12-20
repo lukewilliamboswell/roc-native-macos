@@ -57,7 +57,7 @@ view = || {
 			),
 			Engine.on_post_by(cells.exporting.signal(), contacts, |table, _| [export_csv.ask(csv_rows(table))], Engine.react(|_, answer| exported(answer))),
 			Engine.on_post(cells.saving.signal(), |file| [Engine.command(File.save(file, {}))], Engine.ignore({})),
-			Engine.when(cells.notice.signal().map(|value| !value.is_empty()), || Ui.text(cells.notice.signal(), { style: Caption1 }), || Engine.text("")),
+			Engine.when(cells.notice.signal().map(|value| !value.is_empty()), || Ui.text(cells.notice.signal(), { style: Caption1 }), || Ui.empty()),
 			Ui.hstack(
 				{ spacing: 16, align: Fill, width: Fill, height: Fill },
 				[

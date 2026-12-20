@@ -98,10 +98,19 @@ Follow a builder's name to its exact Roc type in the API reference.
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.overlay[`overlay`] | `OverlayProps, Elem(ctx), Elem(ctx) -> Elem(ctx)` | a background (a `surface`, say) with a foreground of native views over it
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.divider[`divider`] | `() -> Elem(ctx)` | `NSBox` separator
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.spacer[`spacer`] | `() -> Elem(ctx)` | empty space that grows; spacers in one stack share it equally
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.empty[`empty`] | `() -> Elem(ctx)` | takes no room in a stack. `box`, `overlay`, and `hover` skip it.
 |===
 
 `tabs` keeps its segmented control enabled and builds only the selected
 page. Switching disposes the old page and its local state.
+
+[#empty-branches]
+=== Empty branches
+
+[source,roc]
+----
+Engine.when(busy, || Ui.text("Working", {}), || Ui.empty())
+----
 
 == Props
 
@@ -422,7 +431,7 @@ surface's picture, so it never enters a trail:
 Ui.overlay(
     { vertical: Bottom, padding: All(12) },
     visualizer,
-    Engine.when(show_lyrics, || Ui.box({ fill: Adaptive({ light: 0x000000, dark: 0x000000 }) }, Ui.text(line, { overflow: Wrap, align: Center, width: Fill })), || Engine.text("")),
+    Engine.when(show_lyrics, || Ui.box({ fill: Adaptive({ light: 0x000000, dark: 0x000000 }) }, Ui.text(line, { overflow: Wrap, align: Center, width: Fill })), || Ui.empty()),
 )
 ----
 

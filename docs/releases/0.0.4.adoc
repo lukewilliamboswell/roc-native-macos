@@ -113,6 +113,8 @@ when the writer needs time to keep up.
 `roc run macos observe` reads a capture with the query pack.
 `roc run macos record SPEC` records a `(demo …)` spec as a GIF or PNG frames.
 
+`Ui.empty()` is the element for a branch that shows nothing.
+
 == For contributors
 
 Building the platform from source needs Zig 0.17.1.

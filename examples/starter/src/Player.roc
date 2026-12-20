@@ -79,7 +79,7 @@ Player := [].{
 			"Queue" => Player.scrolled(Panels.queue())
 			"EQ" => Player.scrolled(Panels.eq())
 			"Editor" => Player.scrolled(Editor.view())
-			_ => Engine.text("")
+			_ => Ui.empty()
 		}
 
 	## A panel in a scroll area of its own, so a tall one (the editor, with
@@ -118,7 +118,7 @@ Player := [].{
 							Ui.file_button("Add lyrics…", { on_files: Engine.handle_by(Store.cells.queue.signal(), |q, received| Store.added_lyrics(q, received.files)), size: Small }),
 						],
 					),
-					|| Engine.text(""),
+					|| Ui.empty(),
 				),
 				Engine.when(
 					on,
@@ -129,7 +129,7 @@ Player := [].{
 							Ui.button("Larger Lyrics", { on_press: Engine.handle(|_| [Store.cells.lyric_size.update(Prefs.larger)]), icon: Symbol("textformat.size.larger"), title_display: Hidden, bezel: Borderless }),
 						],
 					),
-					|| Engine.text(""),
+					|| Ui.empty(),
 				),
 				Ui.checkbox("Lyrics", { checked: on, on_change: Engine.handle(|checked| Store.toggled_lyrics(!checked)) }),
 			],
@@ -164,7 +164,7 @@ Player := [].{
 						Engine.when(
 							Store.cells.shader_status.signal().map(|s| s == Fallback),
 							|| Ui.text("Simple visuals", { style: Caption1, color: SecondaryLabel }),
-							|| Engine.text(""),
+							|| Ui.empty(),
 						),
 					],
 				),

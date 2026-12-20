@@ -60,7 +60,7 @@ view = || {
 							Ui.text(cells.status.signal(), { style: Caption1, color: SecondaryLabel, overflow: Wrap, width: Fill }),
 						],
 					),
-					|| Engine.text(""),
+					|| Ui.empty(),
 				),
 				Ui.hstack(
 					{ spacing: 12, align: Top, width: Fill },
@@ -73,7 +73,7 @@ view = || {
 								Ui.checkbox("Caption", { checked: cells.caption.signal(), on_change: Engine.handle(|on| [cells.caption.set(on)]) }),
 							],
 						),
-						Engine.when(shown, || plot(mode), || Engine.text("")),
+						Engine.when(shown, || plot(mode), || Ui.empty()),
 					],
 				),
 			],
@@ -203,7 +203,7 @@ plot = |mode| {
 	caption = Engine.when(
 		cells.caption.signal(),
 		|| Ui.box({ fill: black, radius: 6, padding: Axes({ horizontal: 10, vertical: 4 }) }, Ui.text("Echo, echo, fading slow: the old light under the new.", { color: white, overflow: Wrap, align: Center, width: Fill })),
-		|| Engine.text(""),
+		|| Ui.empty(),
 	)
 	Ui.overlay({ vertical: Bottom, padding: All(8) }, surface, caption)
 }

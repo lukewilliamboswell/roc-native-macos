@@ -64,6 +64,7 @@ term	api	drawing canvas	Ui/#Ui.surface	Ui.surface
 term	api	foreground layer	Ui/#Ui.overlay	Ui.overlay
 term	api	separator line	Ui/#Ui.divider	Ui.divider
 term	api	flexible space	Ui/#Ui.spacer	Ui.spacer
+term	api	empty element	Ui/#Ui.empty	Ui.empty
 term	api	typed effect request	Engine/#Engine.Ask	Engine.Ask
 term	api	nonzero duration	Engine/#Engine.Milliseconds	Engine.Milliseconds
 term	api	keyed list	Engine/#Engine.Rows	Engine.Rows

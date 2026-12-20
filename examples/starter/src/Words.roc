@@ -31,7 +31,7 @@ Words := [].{
 								match kind {
 									"following" => Words.following(shown, size.lift())
 									"reading" => Words.reading_all(shown, size.lift())
-									_ => Engine.text("")
+									_ => Ui.empty()
 								},
 						),
 				),
@@ -101,7 +101,7 @@ Words := [].{
 					Engine.when(
 						shown.map(Words.is_timed),
 						|| Ui.hstack({}, [Ui.spacer(), Words.toggle_button("Follow")]),
-						|| Engine.text(""),
+						|| Ui.empty(),
 					),
 				],
 			),

@@ -34,7 +34,7 @@ Editor := [].{
 				Engine.when(
 					editor.map(|e| !e.problems.is_empty()),
 					|| Ui.text(Store.cells.editor.signal().map(Editor.problems_text), { style: Callout, color: Red, overflow: Wrap, width: Fill }),
-					|| Engine.text(""),
+					|| Ui.empty(),
 				),
 				# A layer is edited by its position in the draft.
 				Engine.each(
@@ -238,11 +238,11 @@ Editor := [].{
 					Engine.when(
 						Store.cells.shader_status.signal().map(|s| Editor.failing(s) != ""),
 						|| Ui.text(Store.cells.shader_status.signal().map(Editor.failing), { style: Callout, color: Red, overflow: Wrap, width: Fill }),
-						|| Engine.text(""),
+						|| Ui.empty(),
 					),
 				],
 			),
-			|| Engine.text(""),
+			|| Ui.empty(),
 		)
 	}
 
@@ -403,7 +403,7 @@ Editor := [].{
 							Widgets.labelled_slider("Half-life", Store.cells.editor.signal().map(|e| e.draft.feedback.half_life_ms), Preset.half_life_range, change(|f, typed| { ..f, half_life_ms: Editor.clamped(typed, Preset.half_life_range) }), Store.cells.editor.signal().map(|e| "${e.draft.feedback.half_life_ms.to_str()} ms")),
 						],
 					),
-					|| Engine.text(""),
+					|| Ui.empty(),
 				),
 			],
 		)
