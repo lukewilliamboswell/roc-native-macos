@@ -50,7 +50,8 @@
                               (static-text :value "3 of 5 left")
                               (button "Clear Completed"))))
     (choose "Done")
-    (expect-accessible (button "Remove Buy milk") :label "Remove Buy milk" :help "Remove Buy milk")
+    ; The hidden title names the button. Its trash symbol has no separate name.
+    (expect-accessible (button "Remove Buy milk") :role button :label "Remove Buy milk" :help "Remove Buy milk")
     (expect-accessible (checkbox "Buy milk") :role check-box :label "Buy milk" :value 1)
     (expect-checked (checkbox "Buy milk") true)
     (expect-checked (checkbox "Read a chapter") true)

@@ -204,7 +204,7 @@ text. Use position to find an untitled group box among other groups.
 | `(dropdown [K]), (segmented [K]), (slider [K])` | the only or K-th pop-up menu, segmented control (including tab bars), or slider
 | `(color-well), (color-well K), (color-well "Layer colour")` | the only or K-th colour well, or a well with that label
 | `(progress), (progress K)` | the only or K-th progress bar or busy indicator
-| `(image), (image K), (image "label")` | the only or K-th SF Symbol or asset image, or an asset image with that accessible label
+| `(image), (image K), (image "label")` | the only or K-th SF Symbol or asset image, or either kind with that accessible label
 | `(file-button), (file-button K), (file-button "title")` | the only or K-th file button, or a file button with that title
 | `(drop-zone [K]), (list [K])` | the only or K-th drop zone or list
 | `(surface "Visualizer")` | the drawing surface with that label

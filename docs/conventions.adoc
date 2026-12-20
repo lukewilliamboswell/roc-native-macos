@@ -356,7 +356,9 @@ A pull request for a new or changed builder explains how it meets each rule.
 . Use the AppKit control that supplies the right role and value, and the
   enabled and selected states where applicable. A custom view sets its role
   and value through `NSAccessibilityProtocol` and updates them in the turn
-  its state changes.
+  its state changes. Name informative graphics with `Described(text)` and
+  leave `Decorative` graphics out of the accessibility tree. A button's
+  title names it even when only its icon is visible.
 . Make every pointer action possible from the keyboard. A control accepts
   first responder, participates in the key view loop, shows a focus ring
   and responds to the keys used by the corresponding AppKit control. Use

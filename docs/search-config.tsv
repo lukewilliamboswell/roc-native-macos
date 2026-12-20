@@ -60,6 +60,7 @@ term	api	dock tile	Ui/#Ui.dock_tile	Ui.dock_tile
 term	api	dock tile properties	Ui/#Ui.DockTileProps	Ui.DockTileProps
 term	api	dock badge	Ui/#Ui.DockBadge	Ui.DockBadge
 term	api	dock progress	Ui/#Ui.Progress	Ui.Progress
+term	api	image description	Ui/#Ui.Description	Ui.Description
 term	api	PackagedFont	Ui/#Ui.TextFont	Ui.TextFont
 term	api	FontFace	Ui/#Ui.FontFace	Ui.FontFace
 term	api	PackagedFontProps	Ui/#Ui.PackagedFontProps	Ui.PackagedFontProps

@@ -4,7 +4,6 @@
     (expect-tab-order (combo-box "Repository") (secure-field "GitHub token") (button "Load"))
     (expect-accessibility (window "Roc" :enabled #f
                             (scroll-area :enabled #f
-                              (image "shippingbox.fill")
                               (static-text :value "Releases")
                               (static-text :value "GitHub")
                               (static-text :value "Repository")
@@ -31,7 +30,6 @@
     (expect-visible (text "Original notes."))
     (expect-accessibility (window "Roc" :enabled #f
                             (scroll-area :enabled #f
-                              (image "shippingbox.fill")
                               (static-text :value "Releases")
                               (static-text :value "GitHub")
                               (static-text :value "Repository")

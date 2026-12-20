@@ -256,8 +256,8 @@ the table gives a different default. Sizes are in points.
 | `Choice` | `{ key : Str, label : Str }`
 | `ChoiceProps(ctx)` | `choices : List(Choice)` and `on_change : Handler(ctx)` (required), `enabled, size, width, squeeze, focus_name : FocusName(ctx) ?? Unnamed`
 | `TabsProps(ctx)` | `choices : List(Choice), on_change : Handler(ctx)` and `page : Str -> Elem(ctx)` (required), `spacing : U32 ?? 16, size, focus_name : FocusName(ctx) ?? Unnamed`
-| `ImageProps` | `color : Color ?? Label, style : TextStyle ?? Body` (the symbol is sized as that text), `scale : SymbolScale ?? Medium`, frame
-| `AssetImageProps` | `label : Str ?? ""` (names it to VoiceOver; empty is decorative), `scaling : ImageScaling ?? Fit`, frame (its natural size is the image's; bind one side and the other keeps the aspect ratio)
+| `ImageProps` | `description : Description ?? Decorative, color : Color ?? Label, style : TextStyle ?? Body` (the symbol is sized as that text), `scale : SymbolScale ?? Medium`, frame
+| `AssetImageProps` | `description : Description` (required), `scaling : ImageScaling ?? Fit`, frame (its natural size is the image's; bind one side and the other keeps the aspect ratio)
 | `ProgressProps` | `max : I64 ?? 100, size, width : Length ?? FillAtLeast(160)`
 | `BusyProps` | `size, width : Length ?? FillAtLeast(160)`
 | `ShortcutProps(ctx)` | `on_key : HandlerOf(ctx, Engine.Key)` (required)
@@ -609,6 +609,7 @@ The shared types, all inside `Ui` (`Ui.Length`, `Ui.Color`, …):
 | `Icon` | `NoIcon` or `Symbol(name)`: an SF Symbol beside a title
 | `TitleDisplay` | `Visible` or `Hidden`; a hidden title still names the control to VoiceOver, so an icon-only button keeps one: `Ui.button("Remove", { on_press, icon: Symbol("trash"), title_display: Hidden, bezel: Borderless })`
 | `Border` | `NoBorder, Line({ color, width }), Dashed({ color, width })`
+| `Description` | `Decorative` skips the graphic in VoiceOver. `Described(text)` names it. Empty text also skips it.
 | `SymbolScale` | `Small, Medium, Large`
 | `ImageScaling` | how an asset image fits a frame of another shape: `Fit` (all of it, letterboxed), `Fill` (covers the frame, cropped), `Stretch` (distorted to the frame), `Original` (its own size, centred and clipped)
 |===

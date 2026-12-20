@@ -12,7 +12,6 @@
     (expect-tab-order (file-button "Choose Files…") (text-field "Expected SHA-256") (button "Clear") (button "Save Report…"))
     (expect-accessibility (window "Roc" :enabled #f
                             (scroll-area :enabled #f
-                              (image "checkmark.seal.fill")
                               (static-text :value "Checksum")
                               (button "Choose Files…")
                               (static-text :value "Drop downloads and a SHA256SUMS file here")
@@ -20,7 +19,6 @@
                               (static-text :value "Expected")
                               (text-field :value "db63d1790f91ee7b4a53c5ddbe554d5338f089c478f8a0a4432c0d2e03d9e55c" :focused #t)
                               (scroll-area :enabled #f
-                                (image "doc")
                                 (static-text :value "Guide.txt")
                                 (static-text :value "43 bytes")
                                 (static-text :value "✓")

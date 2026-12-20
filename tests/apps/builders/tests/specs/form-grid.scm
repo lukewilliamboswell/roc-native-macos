@@ -95,7 +95,6 @@
     (expect-text (text-field "Phone number") "123")
     (expect-accessibility (window "Roc" :enabled #f
                             (scroll-area :enabled #f
-                              (image "square.grid.2x2.fill")
                               (static-text :value "Gallery")
                               (static-text :value "Controls, typography, colors, and shortcuts")
                               (radio-group

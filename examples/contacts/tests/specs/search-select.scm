@@ -9,6 +9,8 @@
     (expect-visible (text "alma.ruiz@example.com" 2))
     (expect-visible (text "Send the updated workshop schedule on Friday."))
     (expect-work (view-create <= 40))
+    (expect-accessible (image "Email") :role image :label "Email")
+    (expect-accessible (image "City") :role image :label "City")
     (screenshot "readme")
     (expect-dump (window :width 1060 :height 559
                    (vstack :views 1
@@ -58,19 +60,19 @@
                                  (text "Photography" :text-style caption1 :weight medium)))
                              (divider)
                              (hstack :views 2
-                               (image building.2)
+                               (image building.2 :label Company)
                                (text "Juniper Press"))
                              (hstack :views 2
-                               (image envelope)
+                               (image envelope :label Email)
                                (text "alma.ruiz@example.com"))
                              (hstack :views 2
-                               (image phone)
+                               (image phone :label Phone)
                                (text "+1-415-555-0100"))
                              (hstack :views 2
-                               (image mappin.and.ellipse)
+                               (image mappin.and.ellipse :label City)
                                (text "Lisbon"))
                              (hstack :views 2
-                               (image note.text)
+                               (image note.text :label Note)
                                (text "Send the updated workshop schedule on Friday."))
                              (spacer)
                              (hstack :views 2

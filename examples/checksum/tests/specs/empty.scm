@@ -8,7 +8,6 @@
     (expect-tab-order (file-button "Choose Files…") (text-field "Expected SHA-256") (button "Clear"))
     (expect-accessibility (window "Roc" :enabled #f
                             (scroll-area :enabled #f
-                              (image "checkmark.seal.fill")
                               (static-text :value "Checksum")
                               (button "Choose Files…")
                               (static-text :value "Drop downloads and a SHA256SUMS file here")

@@ -292,11 +292,11 @@ detail = |shown|
 			),
 			tag_chips(shown),
 			Ui.divider(),
-			detail_line("building.2", shown.map(|s| field(s, |c| c.company))),
-			detail_line("envelope", shown.map(|s| field(s, |c| c.email))),
-			detail_line("phone", shown.map(|s| field(s, |c| c.phone))),
-			detail_line("mappin.and.ellipse", shown.map(|s| field(s, |c| c.city))),
-			detail_line("note.text", shown.map(|s| field(s, |c| c.note))),
+			detail_line("building.2", "Company", shown.map(|s| field(s, |c| c.company))),
+			detail_line("envelope", "Email", shown.map(|s| field(s, |c| c.email))),
+			detail_line("phone", "Phone", shown.map(|s| field(s, |c| c.phone))),
+			detail_line("mappin.and.ellipse", "City", shown.map(|s| field(s, |c| c.city))),
+			detail_line("note.text", "Note", shown.map(|s| field(s, |c| c.note))),
 			Ui.spacer(),
 			Ui.hstack(
 				{ spacing: 8 },
@@ -340,12 +340,13 @@ tag_chips = |shown| {
 
 # end::contact-tags[]
 
-## Keep empty fields out of the card and wrap long values.
-detail_line : Str, Signal(ctx, Str) -> Elem(ctx)
-detail_line = |symbol, value|
+## The symbol identifies the field when the value alone is ambiguous.
+## The portrait and the search field already have a name beside or on them.
+detail_line : Str, Str, Signal(ctx, Str) -> Elem(ctx)
+detail_line = |symbol, label, value|
 	Engine.when(
 		value.map(|text| !text.is_empty()),
-		|| Ui.hstack({ spacing: 9 }, [Ui.image(symbol, { color: SecondaryLabel }), Ui.text(value, { overflow: Wrap, width: Fill })]),
+		|| Ui.hstack({ spacing: 9 }, [Ui.image(symbol, { description: Described(label), color: SecondaryLabel }), Ui.text(value, { overflow: Wrap, width: Fill })]),
 		|| Ui.empty(),
 	)
 

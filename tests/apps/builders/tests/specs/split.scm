@@ -7,7 +7,6 @@
     (expect-accessible (split 1) :role split-group :label "Split view")
     (expect-accessibility (window "Roc" :enabled #f :focused #t
                             (scroll-area :enabled #f
-                              (image "square.grid.2x2.fill")
                               (static-text :value "Gallery")
                               (static-text :value "Controls, typography, colors, and shortcuts")
                               (radio-group
@@ -44,7 +43,6 @@
     (expect-split (split 1) :primary 180)
     (expect-accessibility (window "Roc" :enabled #f :focused #t
                             (scroll-area :enabled #f
-                              (image "square.grid.2x2.fill")
                               (static-text :value "Gallery")
                               (static-text :value "Controls, typography, colors, and shortcuts")
                               (radio-group
@@ -85,7 +83,6 @@
     (expect-split (split 2) :collapsed first)
     (expect-accessibility (window "Roc" :enabled #f :focused #t
                             (scroll-area :enabled #f
-                              (image "square.grid.2x2.fill")
                               (static-text :value "Gallery")
                               (static-text :value "Controls, typography, colors, and shortcuts")
                               (radio-group

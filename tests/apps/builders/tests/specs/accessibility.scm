@@ -3,7 +3,6 @@
   (steps
     (expect-accessibility (window "Roc" :enabled #f :focused #t
                             (scroll-area :enabled #f
-                              (image "square.grid.2x2.fill")
                               (static-text :value "Gallery")
                               (static-text :value "Controls, typography, colors, and shortcuts")
                               (radio-group
@@ -18,12 +17,10 @@
                                 (radio-button "Forms" :value 0)
                                 (radio-button "Scroll" :value 0))
                               (static-text :value "CHOICE")
-                              (image "leaf.fill")
                               (static-text :value "Fruit")
                               (pop-up-button :value "Apple")
                               (static-text :value "You picked Apple")
                               (static-text :value "LEVEL")
-                              (image "speaker.wave.2.fill")
                               (slider :value 40
                                 (value-indicator :value 40 :enabled #f))
                               (static-text :value "40")
@@ -44,7 +41,6 @@
     (expect-accessible (text-area) :role text-area :value "")
     (expect-accessibility (window "Roc" :enabled #f :focused #t
                             (scroll-area :enabled #f
-                              (image "square.grid.2x2.fill")
                               (static-text :value "Gallery")
                               (static-text :value "Controls, typography, colors, and shortcuts")
                               (radio-group
@@ -72,7 +68,6 @@
     (choose "Styles")
     (expect-accessibility (window "Roc" :enabled #f :focused #t
                             (scroll-area :enabled #f
-                              (image "square.grid.2x2.fill")
                               (static-text :value "Gallery")
                               (static-text :value "Controls, typography, colors, and shortcuts")
                               (radio-group
@@ -104,9 +99,9 @@
     (click (button "Count from form"))
     (select (list-row "Count a press"))
     (expect-visible (text "2"))
+    (expect-accessible (image "Repeated shortcut") :role image :label "Repeated shortcut")
     (expect-accessibility (window "Roc" :enabled #f :focused #t
                             (scroll-area :enabled #f
-                              (image "square.grid.2x2.fill")
                               (static-text :value "Gallery")
                               (static-text :value "Controls, typography, colors, and shortcuts")
                               (radio-group
@@ -122,7 +117,7 @@
                                 (radio-button "Scroll" :value 0))
                               (static-text :value "SHORTCUTS")
                               (static-text :value "2")
-                              (image "command")
+                              (image "Repeated shortcut")
                               (static-text :value "Command-N counts a press, Command-K resets it.")
                               (scroll-area :enabled #f
                                 (table :rows 2
@@ -156,7 +151,6 @@
     (expect-accessible (disclosure "Locked details") :role disclosure-triangle :label "Locked details" :value "0" :enabled false)
     (expect-accessibility (window "Roc" :enabled #f :focused #t
                             (scroll-area :enabled #f
-                              (image "square.grid.2x2.fill")
                               (static-text :value "Gallery")
                               (static-text :value "Controls, typography, colors, and shortcuts")
                               (radio-group
@@ -174,7 +168,6 @@
                               (pop-up-button :value "Apple")
                               (radio-group :enabled #f
                                 (radio-button "Locked" :value 1 :enabled #f))
-                              (image "leaf.fill")
                               (button "Locked button" :enabled #f)
                               (check-box "Locked check" :value 0 :enabled #f)
                               (text-field :value "" :enabled #f)

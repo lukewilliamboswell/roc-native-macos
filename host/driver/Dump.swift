@@ -192,7 +192,8 @@ extension WindowHost {
         case let s as NSScrollView where n.name == "ui-text-area":
             return ("\(name) \(Host.quote((s.documentView as? NSTextView)?.string ?? ""))", [])
         case let image as NSImageView:
-            return ("\(name) \(Host.atom(n.attrs["symbol"] ?? ""))\(image.image == nil ? " :missing #t" : "")", [])
+            let label = looks(n, ["label": ""])
+            return ("\(name) \(Host.atom(n.attrs["symbol"] ?? ""))\(image.image == nil ? " :missing #t" : "")\(label)", [])
         case let picture as Picture:
             let (wide, high) = picture.pixels
             return ("\(name) \(Host.atom(picture.name)) :pixels \(wide)x\(high) :width \(Int(picture.frame.width)) :height \(Int(picture.frame.height))\(looks(n, ["scaling": "fit", "label": ""]))", [])

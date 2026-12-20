@@ -13,6 +13,10 @@ Releases replaces the `http-fetch` example. It lists a GitHub project’s
 releases, notes and downloadable files. The original screen moves to
 `tests/apps/http` and the boot environment fixture to `tests/apps/effects`.
 
+`Ui.asset_image` and `Ui.asset_image_s` replace `label` with a required
+`description` of `Described(text)` or `Decorative`. Symbols take the same
+field and default to `Decorative`. VoiceOver no longer reads symbol names.
+
 `Ui.text` can use a font file from `assets/` with
 `font: PackagedFont(…)`.
 

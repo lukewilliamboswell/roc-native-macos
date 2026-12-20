@@ -124,7 +124,7 @@ with `Engine.boot_storage` and write them with
 `Engine.command(Engine.storage_set(Local, { key, value: text }))`.
 
 Images:: `Ui.image("star.fill", {})` draws an SF Symbol;
-`Ui.asset_image("logo.png", { width: Fixed(64), label: "Logo" })` draws an
+`Ui.asset_image("logo.png", { width: Fixed(64), description: Described("Logo") })` draws an
 image the app ships in `assets/` (xref:files.adoc#assets[Assets and the icon]).
 
 xref:ui.adoc#builders[The Ui reference] lists every builder with its

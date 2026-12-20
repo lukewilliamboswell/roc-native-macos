@@ -475,6 +475,29 @@ final class LinkButton: InputButton {
     }
 }
 
+// Even a nil description lets AppKit supply a name such as "trash".
+// Only the button title or the image's explicit label should be spoken.
+@MainActor
+private func symbolImage(_ name: String) -> NSImage? {
+    let icon = NSImage(systemSymbolName: name, accessibilityDescription: nil)
+    icon?.accessibilityDescription = ""
+    return icon
+}
+
+// AppKit exposes the cell as AXImage. Exposing its parent too produces
+// a second, AXUnknown element with the same name. Keep both labels current
+// after symbol replacement and expose just the image.
+private extension NSImageView {
+    func describeSymbol(_ text: String) {
+        let label = text.isEmpty ? nil : text
+        setAccessibilityLabel(label)
+        if cell == nil { setAccessibilityRole(.image) }
+        setAccessibilityElement(cell == nil && label != nil)
+        cell?.setAccessibilityLabel(label)
+        cell?.setAccessibilityElement(label != nil)
+    }
+}
+
 extension Host {
     // MARK: Views
 
@@ -613,6 +636,7 @@ extension Host {
         case "ui-image":
             let image = NSImageView()
             image.symbolConfiguration = NSImage.SymbolConfiguration(textStyle: .body, scale: .medium)
+            image.describeSymbol("")
             view = image
         case "ui-asset-image":
             view = Picture()  // Assets.swift
@@ -849,7 +873,10 @@ extension Host {
         case (let image as NSImageView, "color"):
             image.contentTintColor = Host.color(value ?? "label")
         case (let image as NSImageView, "symbol"):
-            image.image = value.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: $0) }
+            image.image = value.flatMap { symbolImage($0) }
+            image.describeSymbol(n.attrs["label"] ?? "")
+        case (let image as NSImageView, "label"):
+            image.describeSymbol(value ?? "")
         case (let image as NSImageView, "text-style"), (let image as NSImageView, "scale"):
             image.symbolConfiguration = NSImage.SymbolConfiguration(
                 textStyle: Host.textStyle(n.attrs["text-style"] ?? "body"),
@@ -945,7 +972,7 @@ extension Host {
                 button.image = nil
             } else if icon.hasPrefix("symbol:") {
                 let symbol = String(icon.dropFirst("symbol:".count))
-                button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+                button.image = symbolImage(symbol)
             } else {
                 fatal("icon \(icon) is not none or symbol:NAME")
             }

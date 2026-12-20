@@ -337,8 +337,15 @@ a path inside `assets/`. AppKit: `NSImage(contentsOfFile:)` of the file `Assets.
 `scaling` (asset image)::
 `fit, fill, stretch, original`. AppKit: the rectangle `Picture.draw(_:)` draws the image in, clipped to its bounds.
 
-`label` (asset image)::
-text. AppKit: `setAccessibilityLabel`; empty leaves the view out of the accessibility tree (`setAccessibilityElement(false)`).
+`label` (symbol or asset image)::
+The text names the image in the accessibility tree. Empty text hides it
+with `setAccessibilityElement(false)`. The host keeps the label on the
+`NSImageView` and its cell across symbol changes. Only the cell appears
+as an image, or the view itself when it has no cell. Exposing both would
+announce the same name twice. Even with a `nil` description, AppKit can
+supply a default name such as “trash”. The host clears that fallback on
+symbols and button icons so the control supplies the name.
+A dump includes `:label` only for a named image.
 
 `axis` (scroll)::
 `vertical` (default) enables vertical scrolling and pins the document's

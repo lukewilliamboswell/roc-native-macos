@@ -25,7 +25,7 @@ view = |shown|
 							width: Fixed(if (file == "mark.pdf") 128 else 144),
 							height: Fixed(116),
 							scaling: Fit,
-							label: "The chosen image",
+							description: if (file == "icon.png") Described("The chosen image") else Decorative,
 						},
 					),
 				),
@@ -39,7 +39,7 @@ view = |shown|
 			Ui.hstack(
 				{ spacing: 6 },
 				[
-					Ui.asset_image("mark.pdf", { height: Fixed(14) }),
+					Ui.asset_image("mark.pdf", { description: Decorative, height: Fixed(14) }),
 					Ui.text("Images from assets/, beside src/", { style: Caption1, color: TertiaryLabel }),
 				],
 			),

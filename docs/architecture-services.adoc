@@ -41,7 +41,8 @@ resisted at 750; a width-to-height constraint at the image's ratio, priority
 760, makes a frame bound on one side follow the aspect ratio. It draws in
 `draw(_:)`, so `fill` can crop, which `NSImageView`'s scalings cannot. A
 dump prints the name, the first representation's pixel size (a PDF's is its
-size in points) and the frame.
+size in points) and the frame. As for a symbol, a nonempty `label` names
+`Picture` in the accessibility tree. An empty one leaves it out.
 The icon:: `CFBundleIconFile` names `Contents/Resources/AppIcon.icns`.
 `cli/Icon.roc` makes it from a square PNG with no Apple tool: an `.icns` is
 `icns`, a big-endian length, then entries of an OSType, a length and data,

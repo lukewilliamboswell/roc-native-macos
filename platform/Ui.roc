@@ -1316,9 +1316,14 @@ Ui := [].{
 			],
 		)
 
+	## Describe what an image tells the reader. Leave it out of the
+	## accessibility tree if nearby text already says the same thing.
+	Description : [Decorative, Described(Str)]
+
 	## How an SF Symbol is drawn: its colour, and its size as the text style
 	## it sits beside, at a scale.
 	ImageProps := {
+		description : Description ?? Decorative,
 		color : Color ?? Label,
 		style : TextStyle ?? Body,
 		scale : SymbolScale ?? Medium,
@@ -1331,14 +1336,15 @@ Ui := [].{
 	image : Str, ImageProps -> Elem(ctx)
 	image = |symbol, props| image_s(symbol, Engine.const(props))
 
-	## Draws the named SF Symbol with a colour, text style and scale that can
-	## follow state. The symbol name stays fixed.
+	## The description, colour, text style and scale can follow state.
+	## The symbol name stays fixed.
 	image_s : Str, Signal(ctx, ImageProps) -> Elem(ctx)
 	image_s = |symbol, props|
 		Engine.element(
 			"ui-image",
 			[
 				Engine.attr("symbol", symbol),
+				look("label", props, |p| image_description_word(p.description)),
 				look("color", props, |p| color_word(p.color)),
 				look("text-style", props, |p| text_style_word(p.style)),
 				look("scale", props, |p| symbol_scale_word(p.scale)),
@@ -1354,10 +1360,10 @@ Ui := [].{
 
 	## How an image from the app's assets is drawn. Its natural size is the
 	## image's own, in points; bound one side and the other follows the
-	## image's aspect ratio, bound both and `scaling` fits it. `label` names
-	## it to VoiceOver; without one it is decorative and VoiceOver skips it.
+	## image's aspect ratio, bound both and `scaling` fits it. Choose
+	## `Described(text)` for an informative image or `Decorative` to skip it.
 	AssetImageProps := {
-		label : Str ?? "",
+		description : Description,
 		scaling : ImageScaling ?? Fit,
 		width : Length ?? Auto,
 		height : Length ?? Auto,
@@ -1365,13 +1371,13 @@ Ui := [].{
 	}
 
 	## An image from the app's `assets/` directory, by its path there:
-	## `Ui.asset_image("logo.png", { width: Fixed(64), label: "Logo" })`.
+	## `Ui.asset_image("logo.png", { width: Fixed(64), description: Described("Logo") })`.
 	## PNG, JPEG, PDF or any other file AppKit reads as an image. A name that
 	## is not in `assets/` stops the app with an error naming it.
 	asset_image : Signal(ctx, Str), AssetImageProps -> Elem(ctx)
 	asset_image = |name, props| asset_image_s(name, Engine.const(props))
 
-	## Draws an asset with a frame and scaling that can follow state. When
+	## The asset, description, frame and scaling can follow state. When
 	## only one dimension is set, the other keeps the aspect ratio.
 	asset_image_s : Signal(ctx, Str), Signal(ctx, AssetImageProps) -> Elem(ctx)
 	asset_image_s = |name, props|
@@ -1379,7 +1385,7 @@ Ui := [].{
 			"ui-asset-image",
 			[
 				Engine.attr_s("asset", name),
-				look("label", props, |p| p.label),
+				look("label", props, |p| image_description_word(p.description)),
 				look("scaling", props, |p| image_scaling_word(p.scaling)),
 			].concat(frame_attrs(props.map(|p| { width: p.width, height: p.height, squeeze: p.squeeze }))),
 			[],
@@ -2340,6 +2346,13 @@ symbol_scale_word = |scale|
 		Large => "large"
 	}
 
+image_description_word : Ui.Description -> Str
+image_description_word = |description|
+	match description {
+		Decorative => ""
+		Described(text) => text
+	}
+
 image_scaling_word : Ui.ImageScaling -> Str
 image_scaling_word = |scaling|
 	match scaling {
@@ -2539,6 +2552,11 @@ expect {
 				Failed([{ stage: Warp, line: 3, column: 12, message: "use of undeclared identifier 'x'" }, { stage: Composite, line: 0, column: 0, message: "too long" }]),
 			]
 }
+
+## A blank description leaves the graphic out of the accessibility tree.
+expect image_description_word(Decorative) == ""
+	and image_description_word(Described("Done")) == "Done"
+	and image_description_word(Described("")) == ""
 
 ## Image scalings in their grammar.
 expect {

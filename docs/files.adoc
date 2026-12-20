@@ -92,10 +92,9 @@ PDF (drawn as vectors at any size) or any other file AppKit reads as an
 image. The name may name a subdirectory (`"icons/star.pdf"`), but never leave
 `assets/`. The name is a signal, so `shown.signal()` switches the image. An
 image's natural size is its size in points (a PNG's pixels, unless it records
-a resolution); bind one side, `{ width: Fixed(64) }`, and the other follows
-its aspect ratio; bind both and `scaling` (`Fit`, `Fill`, `Stretch` or
-`Original`) fits it to the frame. Give it a `label` for VoiceOver unless it is
-decorative. For a square PNG, see `examples/starter/assets/icon.png`.
+a resolution). Set `width: Fixed(64)` and the height follows the aspect
+ratio. Bind both and `scaling` (`Fit`, `Fill`, `Stretch` or `Original`) fits
+it to the frame. Set `description` to `Described(text)` or `Decorative`. For a square PNG, see `examples/starter/assets/icon.png`.
 
 Missing assets:: An asset is read when
 it is first shown and kept for the rest of the run. A name that is not in

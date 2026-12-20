@@ -135,7 +135,7 @@ Player := [].{
 			{ spacing: 10 },
 			[
 				## `assets/icon.png` is also the app's icon.
-				Ui.asset_image("icon.png", { width: Fixed(30) }),
+				Ui.asset_image("icon.png", { description: Decorative, width: Fixed(30) }),
 				Ui.text("Music", { style: Title2, weight: Bold }),
 				Ui.text(current.map(|t| t.map_ok(|track| track.title) ?? "Nothing playing"), { style: Title3, color: SecondaryLabel, squeeze: Yield, overflow: TruncateTail }),
 				Ui.spacer(),

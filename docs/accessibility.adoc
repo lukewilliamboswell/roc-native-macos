@@ -15,6 +15,16 @@ Give buttons and checkboxes titles that make sense on their own, such as
 button a title and set `title_display: Hidden` to keep the name while hiding
 the visible title. See `TitleDisplay` in xref:ui.adoc#ui-looks[Looks].
 
+// spec: tests/apps/assets/tests/specs/switch.scm
+// spec: examples/contacts/tests/specs/search-select.scm
+If you removed the image, what would a reader miss? Give that information
+in `description: Described("Email")`, for example, on the envelope beside
+an address. Use `description: Decorative` for a portrait beside the person's
+name. `Ui.image` defaults to `Decorative`. `Ui.asset_image` requires the
+choice. Check the name with `(expect-accessible (image "Email") :role image
+:label "Email")` and check that decorative graphics are absent with
+`expect-accessibility`.
+
 Give a text field a persistent visible caption. Use a placeholder only to
 suggest a format or give an example. `Ui.text_field` accepts a placeholder.
 It has no prop for an accessible name or for associating the field with a

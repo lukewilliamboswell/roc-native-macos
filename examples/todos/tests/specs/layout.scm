@@ -12,7 +12,6 @@
                                 (radio-button "All" :value 1)
                                 (radio-button "Active" :value 0)
                                 (radio-button "Done" :value 0))
-                              (image "checkmark.circle")
                               (static-text :value "Nothing to do")
                               (static-text :value "Add a task above to start your list.")
                               (static-text :value "0 of 0 left")

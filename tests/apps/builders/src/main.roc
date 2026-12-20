@@ -379,7 +379,15 @@ shortcuts = || {
 				Ui.hstack_s(
 					presses.map(|n| { spacing: if (n == 0) 6 else 18 }),
 					[
-						Ui.image_s("command", presses.map(|n| { color: if (n == 0) SecondaryLabel else Accent })),
+						Ui.image_s(
+							"command",
+							presses.map(
+								|n| {
+									color: if (n == 0) SecondaryLabel else Accent,
+									description: Described(if (n == 0) "Command key" else if (n == 1) "" else "Repeated shortcut"),
+								},
+							),
+						),
 						Ui.text("Command-N counts a press, Command-K resets it.", theme.caption),
 					],
 				),
@@ -485,7 +493,7 @@ accessibility_sample = || {
 					Ui.hstack(
 						{ spacing: 12 },
 						[
-							Ui.asset_image("mark.png", { label: "Sample artwork", width: Fixed(48), height: Fixed(48) }),
+							Ui.asset_image("mark.png", { description: Described("Sample artwork"), width: Fixed(48), height: Fixed(48) }),
 							Ui.overlay(
 								{},
 								Ui.surface(Engine.const([]), { label: "Sample drawing", background: Engine.const(UnderPageBackground), height: Fixed(48) }),
@@ -587,7 +595,7 @@ locators = || {
 						|| Ui.vstack(
 							{ align: Fill, width: Fixed(80) },
 							[
-								Ui.asset_image("mark.png", { label: "Disclosure artwork", width: Fill, height: Fixed(20) }),
+								Ui.asset_image("mark.png", { description: Described("Disclosure artwork"), width: Fill, height: Fixed(20) }),
 								Engine.state(
 									"third",
 									|choice| Ui.vstack(

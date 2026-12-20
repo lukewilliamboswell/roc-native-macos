@@ -3,6 +3,52 @@ import AppKit
 @MainActor
 enum AccessibilityProbeTests {
     static let cases: [Case] = [
+        Case("AccessibilityProbeTests.buttonSymbolsHaveNoDescription") {
+            let host = HostSplitTests.makeHost()
+            defer { host.stop() }
+            for kind in ["ui-button", "ui-file-button"] {
+                let node = Node(.element(kind))
+                host.makeView(node)
+                let button = try require(node.view as? NSButton, "Missing icon button.")
+                for symbol in ["trash", "magnifyingglass"] {
+                    host.setAttr(node, "icon", "symbol:" + symbol)
+                    let icon = try require(button.image, "Missing button icon.")
+                    try check((icon.accessibilityDescription ?? "").isEmpty, "AppKit supplied its own icon name.")
+                }
+            }
+        },
+        Case("AccessibilityProbeTests.symbolDescriptionSurvivesImageChanges") {
+            let host = HostSplitTests.makeHost()
+            defer { host.stop() }
+            let node = Node(.element("ui-image"))
+            host.makeView(node)
+            let image = try require(node.view as? NSImageView, "Missing symbol view.")
+            host.setAttr(node, "symbol", "star")
+            try check(!image.isAccessibilityElement(), "A symbol without a description needs to be ignored.")
+            host.setAttr(node, "label", "Favourite")
+            for symbol in ["star.fill", "heart"] {
+                host.setAttr(node, "symbol", symbol)
+                let cell = try require(image.cell, "Missing symbol cell.")
+                let icon = try require(image.image, "Expected an SF Symbol.")
+                try check((icon.accessibilityDescription ?? "").isEmpty, "A symbol must not supply another name.")
+                try check(!image.isAccessibilityElement() && image.accessibilityLabel() == "Favourite", "Don't expose both the symbol and its cell.")
+                let exposed = NSAccessibility.unignoredChildren(from: [image])
+                try check(exposed.count == 1 && (exposed.first as AnyObject?) === cell, "Expected only the image cell.")
+                let named = try AccessibilityProbe.element(image).get()
+                try check(named.hasPrefix("(image \"Favourite\""), "Changing the symbol lost its role or name.")
+                try check(cell.isAccessibilityElement() && cell.accessibilityLabel() == "Favourite", "The cell lost its name.")
+            }
+            for value in ["", nil] {
+                host.setAttr(node, "label", value)
+                host.setAttr(node, "symbol", "trash")
+                let cell = try require(image.cell, "Missing decorative symbol cell.")
+                try check(!image.isAccessibilityElement() && !cell.isAccessibilityElement(), "Decorative symbol must stay hidden.")
+                try check(NSAccessibility.unignoredChildren(from: [image]).isEmpty, "The decorative image still has a child.")
+                try check((image.accessibilityLabel() ?? "").isEmpty, "Decorative symbol retained its name.")
+                try check((cell.accessibilityLabel() ?? "").isEmpty, "Decorative cell retained its name.")
+            }
+            try check(Host.paintOnly("label"), "A description must not trigger layout.")
+        },
         Case("AccessibilityProbeTests.roles") {
             try check(AccessibilityProbe.role("AXStaticText") == "static-text", "Expected a hyphenated AppKit role.")
             try check(AccessibilityProbe.role("CustomRole") == "customrole", "A role without an AX prefix lost characters.")
