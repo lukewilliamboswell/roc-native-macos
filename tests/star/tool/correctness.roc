@@ -4,8 +4,10 @@ app [target] {
 }
 
 import star.Fuzz
+import star.Model
 import star.Star
 import tool.Command
+import tool.Dev
 import tool.InfoPlist
 import tool.Meta
 import tool.PlatformOverride
@@ -402,3 +404,44 @@ platform_replacements = Fuzz.target_with({
 		Fuzz.example({ name: "truncated", revision: "1", make: || { header: "app [main] { pf: platform \"../missing", replacement: "../platform/main.roc" } }),
 	],
 })
+
+DevRun : { prior : Dev.DevBinary, action : Dev.DevAction }
+
+## Include multiple reloads, a failed rebuild after a good build, and all
+## ways the child can finish. The reachable graph is finite.
+dev_loop : Model.Machine(DevRun, Dev.DevOutcome)
+dev_loop = {
+	init: { prior: NoPriorBuild, action: Dev.step({ outcome: InitialBuild, prior: NoPriorBuild }) },
+	enabled: |{ prior, action }| match action {
+		StopWith(_) => []
+		BuildAndRelaunch => [Built, BuildFailed]
+		BuildAndRun if prior == NoPriorBuild => [Built, BuildFailed]
+		_ => [Exited(82), Exited(0), Exited(5), Signaled(15)]
+	},
+	step: |before, event| {
+		action = Dev.step({ outcome: event, prior: before.prior })
+		prior = if (event == Built) HasPriorBuild else before.prior
+		{ action, prior }
+	},
+	rules: [
+		Model.step_always("A build failure stops the first launch or relaunches the prior build.", |{ before, event, after }|
+			event != BuildFailed or (after.prior == before.prior and after.action == (if (before.prior == HasPriorBuild) RelaunchPrior else StopWith(1)))),
+		Model.step_always("Exit 82 always requests a rebuild.", |{ event, after, .. }|
+			event != Exited(82) or after.action == BuildAndRelaunch),
+		Model.step_always(
+			"A build or a reload keeps the loop running, and any other child exit terminates it.",
+			|{ event, after, .. }|
+				match event {
+					Exited(code) if code != 82 => after.action == StopWith(code)
+					Signaled(signal) => after.action == StopWith(128 + signal)
+					Built => after.action == BuildAndRun
+					_ => Bool.True
+				},
+		),
+		Model.sometimes("An initial failure reaches a terminal state.", |state| state.action == StopWith(1)),
+		Model.sometimes("A failed rebuild reaches the prior executable.", |state| state.action == RelaunchPrior),
+		Model.sometimes("A reload requests another build.", |state| state.action == BuildAndRelaunch),
+	],
+}
+
+expect Model.check(dev_loop, { depth: 10 }).verdict == Holds(Exhausted)

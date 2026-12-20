@@ -33,11 +33,9 @@ roc run macos dev
 makes a `.zig-cache/` directory in the directory it runs in, for the list of
 files it watches (https://github.com/roc-lang/roc/issues/13420[roc-lang/roc#13420]); run yourself, `roc src/main.roc` makes it where you run it,
 and the `.gitignore` `init` writes leaves it out. The bare program finds its
-images in `assets/` of the app's directory, as the `.app` does: `dev` sets
-`ROC_ASSETS` to it, unless you have. `macos.json` and the icon belong to the
-`.app`, which `dev` does not make, so they do not apply and `dev` takes none
-of the metadata flags; `roc run macos run` shows the app as people will see
-it.
+images in `assets/` of the app's directory. Plain `dev` sets `ROC_ASSETS`
+to it if that variable is unset. For `macos.json`, the icon and other bundle
+features, use xref:#develop-inside-the-bundle[`dev --bundle`].
 
 What reloads:: Roc swaps the code in at the next call into the app, but this
 platform's window keeps the views and the state it mounted with the old
@@ -54,14 +52,40 @@ cells) only with Command-R right after saving: until then the new code is
 handed the state the old code built. A change to the platform's interface
 asks you to restart `roc run macos dev`. A reload keeps the old state's memory
 rather than release it with code that may describe it differently, which is
-harmless while you develop. *Reload* appears only in a bare program, such as
-the one `roc src/main.roc` runs, never in an `.app`.
+harmless while you develop.
 Compiler:: Use Roc 0.1.0. `roc --opt=interpreter
 src/main.roc` runs the app too, but only the default development backend hot
 reloads.
 
-`roc run macos run` builds the real `.app` and is still how to check the app
-as people will see it.
+[#develop-inside-the-bundle]
+== Develop inside the bundle
+// stage: bundle
+
+Use `dev --bundle` on a Mac when you need the app's `Info.plist`, icon or
+bundle identifier. These are used by macOS features such as notifications,
+registered URL schemes and document types.
+
+[source,sh]
+----
+roc run macos dev --bundle
+----
+
+The command builds `.macos/dev/<name>.app` for this Mac with the fast
+development profile. Save your changes and press Command-R (*Rebuild and
+Reload*) in the app menu. The terminal shows the build, and the tool starts
+the new app. If a rebuild fails, the terminal reports the error and starts
+the last successful build with its original resources. The `<name>.app`
+path is a link to the current build under `.macos/dev/.generations/`.
+The tool switches the link after the new bundle is complete and retains
+the previous build until the next replacement. Name edits that leave the
+same filename on your volume reuse that bundle path.
+
+Local storage persists across restarts. macOS uses the bundle identifier
+for a bundled app's `UserDefaults` domain and the executable's name for a
+bare program. Expect separate saved values when switching between the two
+development modes. Session storage, window placement and work in flight
+start fresh on a bundled relaunch. Run `roc run macos run` to try a build of
+the app you intend to ship.
 
 [#declared-environment]
 == Read declared environment variables
@@ -126,6 +150,7 @@ Roc directly.
 | Command | With `--config NAME` | Default when `config/` exists
 | `build`, `run`, `test` (including `--check`) | Select `NAME` | `release`
 | `dev` | | `dev` if present, otherwise `release`
+| `dev --bundle` | Select `NAME` | `dev` if present, otherwise `release`
 | `package`, `ci package` | Select `NAME` except `dev` and `dev-*` | `release`
 |===
 
@@ -137,11 +162,12 @@ To set up a developer's own values, commit a template such as
 `config/dev/local.example.txt` and add `/config/dev/local.txt` to
 `.gitignore`. Copy the template to `local.txt` and edit that copy.
 The tool requires a filled file beside each template and copies only
-the filled file into the selection. Restart `dev` after editing variant
-files, since it selects them once at startup. Stop `dev` before another
-command selects a variant in the same checkout. Roc's watcher reads
-`config/selected/` on reload, so it can pick up the other command's
-selection. See xref:security.adoc#keep-secrets-out-of-builds[Keep secrets out of builds]
+the filled file into the selection. Restart plain `dev` after editing
+variant files, since it selects them once at startup. With `dev --bundle`,
+press Command-R to select the variant again and rebuild. Stop plain `dev`
+before another command selects a variant in the same checkout. Roc's
+watcher reads `config/selected/` on reload and can pick up the other
+command's selection. See xref:security.adoc#keep-secrets-out-of-builds[Keep secrets out of builds]
 before deciding what belongs in these files.
 
 [#use-a-package]

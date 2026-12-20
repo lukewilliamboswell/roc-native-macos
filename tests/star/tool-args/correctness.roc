@@ -6,6 +6,7 @@ app [target] {
 import star.Fuzz
 import star.Star
 import tool.Command
+import tool.Meta
 import tool.Observing
 
 target = Star.suite([arguments, raw_settings, observation_roundtrip])
@@ -33,8 +34,8 @@ raw_settings = Fuzz.target_with({
 	generator: Fuzz.list(Fuzz.str, 8),
 	test: |words| {
 		text = Str.join_with(words, ",")
-		expected = Observing.parse(text).map_ok(|settings| Dev({ override: DefaultPlatform, observing: Recorded(settings) })).map_err(|problem| BadObserve(problem))
-		if Command.parse(["dev", "--observe=${text}"]) == expected {
+		expected = |home| Observing.parse(text).map_ok(|settings| Dev({ home, fields: Meta.none, config: DefaultVariant, override: DefaultPlatform, observing: Recorded(settings) })).map_err(|problem| BadObserve(problem))
+		if Command.parse(["dev", "--observe=${text}"]) == expected(Bare) and Command.parse(["dev", "--bundle", "--observe=${text}"]) == expected(Bundled) {
 			Fuzz.keep
 		} else {
 			crash "The command must preserve the parser's recording or error"

@@ -18,7 +18,8 @@ and `macos.json`:
 | `roc run macos init [--simple] [DIR]` | create Music, or xref:first-app.adoc#build-the-counter[Counter] with `--simple`. The directory defaults to the current one. The tool checks all destinations before writing and never overwrites a file.
 | `roc run macos build` | build `<name>.app`, universal, on any system; `--target arm64mac` or `--target x64mac` builds it for that Mac alone
 | `roc run macos run [--observe[=SETTINGS]]` | build the app and start it, on a Mac; it takes `--target` as `build` does
-| `roc run macos dev [--observe[=SETTINGS]]` | start the app with `roc src/main.roc`, which reloads it as you save, on a Mac; no `.app`, so `macos.json` and the icon do not apply (xref:develop.adoc#hot-reloading[Hot reloading])
+| `roc run macos dev [--observe[=SETTINGS]]` | start the bare app with Roc's file watcher on a Mac (xref:develop.adoc#hot-reloading[Hot reloading])
+| `roc run macos dev --bundle [--config NAME] [METADATA FLAGS]` | build and start a native development app at `.macos/dev/<name>.app` on a Mac. Command-R rebuilds and relaunches it. Accepts the metadata flags from `run` and `--observe` (xref:develop.adoc#develop-inside-the-bundle[Develop inside the bundle]).
 | `roc run macos test [--observe[=SETTINGS]] [NAME...]` | run the app's `expect` tests, then build the app for this Mac and run its specs. Use `--skip-expects` to run the specs alone or `--specs DIR` to pick a directory in place of `tests/specs/`. Use `--check` on any system to type-check the source, run the expects, check `macos.json` and the icon, and parse specs. See xref:test.adoc#run-app-tests[Run an app's tests].
 | `roc run macos observe CAPTURE [QUERY]` | read a finished SQLite capture on any system using `sqlite3` from `PATH`; also accepts `compare OTHER`, `--seq SEQ`, and `observe --list` (xref:captures.adoc#query-pack[The query pack])
 | `roc run macos star` | run the app's roc-star suites on Apple silicon Macs, Linux x64 or Windows x64. On Intel Macs, run `roc check` and `roc test` on both suite files. See xref:test.adoc#fuzz-the-logic[Check the logic with roc-star].
@@ -101,7 +102,8 @@ With a `config/` directory, `build`, `run`, `test`, `package` and
 `ci package` accept `--config NAME`. Each defaults to `release` and
 prints `Using config NAME` to standard error before invoking Roc. This
 also applies to `test --check`, so its source check sees the same values as
-the build. `dev` prefers `dev` if it exists and otherwise uses `release`.
+the build. Both development modes prefer `dev` if it exists and
+otherwise use `release`. `dev --bundle` also accepts `--config NAME`.
 If the app has no `config/`, omit `--config`.
 
 The tool stages the entire selection before installing it in
@@ -137,13 +139,14 @@ flags.
 |===
 | Profile | Roc build flags | Default commands
 
-| `dev` | `--opt=dev` | `run`, `test`
+| `dev` | `--opt=dev` | `run`, `test`, `dev --bundle`
 | `size` | `--opt=size` | Choose explicitly for a smaller program
 | `speed` | `--opt=speed --specialize=no` | `build`, `package`, `ci package`
 |===
 
-`dev` the command runs `roc src/main.roc` for hot reloading, using Roc's
-development backend. The command takes no flags. `test --check` runs
+Plain `dev` runs `roc src/main.roc` for hot reloading, using Roc's
+development backend. `dev --bundle` fixes the profile to `dev` and
+builds for the Mac running the tool. `test --check` runs
 without a build.
 
 The `speed` profile uses LLVM's speed optimizations. It disables Roc's
@@ -256,8 +259,10 @@ Use `--observe` with `dev`, `run` or `test` to record with the defaults,
 or use `--observe=SETTINGS` to choose the settings below. Quote the flag
 as one argument if a destination contains spaces.
 
-* `dev` puts captures in `.macos/observatory/` by default. A capture
-  continues through hot reloads.
+* Both development modes put captures in `.macos/observatory/` by
+  default. A bare app's capture continues through hot reloads. Use the
+  default or an existing capture directory with `dev --bundle` to create
+  a separate recording on each launch.
 * `run` uses the bundled app's default directory in Application Support.
 * `test` writes `.macos/specs/<name>/observatory.db` for each runnable spec
   and prints the capture path beneath its result when a file was created.

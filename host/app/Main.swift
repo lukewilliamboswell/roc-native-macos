@@ -5,8 +5,9 @@ import AppKit
 struct Main {
     static func main() {
         Bench.launched = Bench.now()
-        let options = Settings.launchOptions(bundlePath: Bundle.main.bundlePath,
-                                             infoDictionary: Bundle.main.infoDictionary,
+        let bundle = Bundle.main
+        let options = Settings.launchOptions(bundlePath: bundle.bundlePath,
+                                             infoDictionary: bundle.infoDictionary,
                                              environment: ProcessInfo.processInfo.environment,
                                              arguments: Array(CommandLine.arguments.dropFirst()))
         if let warning = options.warning {
@@ -27,9 +28,10 @@ struct Main {
         let menu = NSMenu()
         let item = NSMenuItem()
         item.submenu = NSMenu()
-        let delegate = AppDelegate(spec: spec)
-        if AppDelegate.reloads {
-            item.submenu?.addItem(withTitle: "Reload", action: #selector(AppDelegate.reloadEngine(_:)), keyEquivalent: "r").target = delegate
+        let reloadMode = AppDelegate.reloadMode(bundlePath: bundle.bundlePath, infoDictionary: bundle.infoDictionary)
+        let delegate = AppDelegate(spec: spec, reloadMode: reloadMode)
+        if let reloadMode {
+            item.submenu?.addItem(withTitle: reloadMode.title, action: #selector(AppDelegate.reloadEngine(_:)), keyEquivalent: "r").target = delegate
         }
         item.submenu?.addItem(withTitle: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         menu.addItem(item)

@@ -2,11 +2,14 @@ import cli.Cmd
 import cli.Env
 import cli.OsStr
 import cli.Path
+import cli.Signal
 import cli.Stderr
 import cli.Stdout
 import cli.System
 import BuildProfile
 import Command
+import Dev
+import DevBundle
 import Icon
 import InfoPlist
 import Meta
@@ -112,7 +115,14 @@ App := [].{
 
 	## Compile into a stage that the caller owns, separate from other invocations.
 	compile_in! : Str, Build, List(Str), VariantFiles.Selection, Str => Try({ name : Str, program : Str }, _)
-	compile_in! = |entry, { how, profile }, replacements, selection, stage_dir| {
+	compile_in! = |entry, build, replacements, selection, stage_dir| {
+		compiled = App.compile_program!(entry, build, replacements, selection, stage_dir)?
+		App.place_assets!("${stage_dir}/assets")?
+		Ok(compiled)
+	}
+
+	compile_program! : Str, Build, List(Str), VariantFiles.Selection, Str => Try({ name : Str, program : Str }, _)
+	compile_program! = |entry, { how, profile }, replacements, selection, stage_dir| {
 		if !Cmd.check_available!("roc") {
 			return Err(RocMissing)
 		}
@@ -145,7 +155,6 @@ App := [].{
 				Path.write_bytes!(Path.utf8(program), universal)?
 			}
 		}
-		App.place_assets!("${stage_dir}/assets")?
 		Ok({ name, program })
 	}
 
@@ -291,6 +300,13 @@ App := [].{
 		meta = Meta.resolve(Meta.over(flags, fields), name)
 		bundle = "${Meta.bundle_name(meta.name)}.app"
 		path = if (selection == NoSelection) bundle else "${App.stage(selection)}/${bundle}"
+		App.write_bundle!({ bundle, path, name, meta }, program, icon, dev_vars)?
+		Stdout.line!("Built ${bundle}: ${meta.name} ${meta.release} (${meta.id}), for ${App.built_for(how)} with macOS ${meta.minimum_macos} or later.")?
+		Ok({ bundle, path, name, meta })
+	}
+
+	write_bundle! : Bundle, Str, Icon.Checked, InfoPlist.DevelopmentVariables => Try({}, _)
+	write_bundle! = |{ path, name, meta, .. }, program, icon, dev_vars| {
 		if Path.exists!(Path.utf8(path))? {
 			Path.delete_all!(Path.utf8(path))?
 		}
@@ -305,9 +321,7 @@ App := [].{
 			}
 			NoIcon => Bool.False
 		}
-		Path.write_utf8!(Path.utf8("${path}/Contents/Info.plist"), App.info_plist({ meta, executable: name, icon: has_icon, dev_vars }))?
-		Stdout.line!("Built ${bundle}: ${meta.name} ${meta.release} (${meta.id}), for ${App.built_for(how)} with macOS ${meta.minimum_macos} or later.")?
-		Ok({ bundle, path, name, meta })
+		Path.write_utf8!(Path.utf8("${path}/Contents/Info.plist"), App.info_plist({ meta, executable: name, icon: has_icon, dev_vars }))
 	}
 
 	## Publish a complete public bundle. A running app retains its private
@@ -326,7 +340,7 @@ App := [].{
 		} else {
 			Path.utf8(built.path)
 		}
-		publish_outputs!(built.bundle, source, [])
+		publish_outputs!(App.work, built.bundle, source, [])
 	}
 
 	## Make both public artifacts visible under one publication lock. The
@@ -339,7 +353,7 @@ App := [].{
 			backup: Path.utf8(archive.backup),
 			kind: ArchiveFile,
 		}
-		publish_outputs!(built.bundle, Path.utf8(built.path), [output])
+		publish_outputs!(App.work, built.bundle, Path.utf8(built.path), [output])
 	}
 
 	## Publish the bundle and run this build's program until the app quits.
@@ -415,6 +429,114 @@ App := [].{
 		}
 	}
 
+	## Hold this project's development bundle exclusively through launch and
+	## rebuild. Its publication and temporary files are separate from build/run.
+	dev_bundle! : Command.Developed => Try({}, _)
+	dev_bundle! = |chosen| {
+		host = System.target!()
+		target = match App.system(host) {
+			Mac(own) => own
+			Other(here) => return Err(NotAMac({ command: "dev", system: here, bundle: "" }))
+		}
+		# Let Cmd reap its child and return an error so the session lock is
+		# removed when the tool is interrupted from the terminal.
+		match host.os() {
+			MacOS(os) => Signal.catch!([Interrupt, Terminate(os.unix())])?
+			_ => {}
+		}
+		directory = "${App.work}/dev"
+		lock = "${directory}/.session.lock"
+		DevBundle.directory!(Path.utf8(App.work))?
+		DevBundle.directory!(Path.utf8(directory))?
+		match Path.create_dir!(Path.utf8(lock)) {
+			Err(PathErr(AlreadyExists, _)) => return Err(DevBundleBusy(lock))
+			Err(problem) => return Err(problem)
+			Ok({}) => {}
+		}
+		result = App.dev_loop!(chosen, target, directory, lock)
+		signals = Signal.poll!()
+		cleaned = DevBundle.discard!(Path.utf8(lock))
+		if signals.contains(Terminate) {
+			return Err(DevBundleInterrupted(143))
+		}
+		if signals.contains(Interrupt) {
+			return Err(DevBundleInterrupted(130))
+		}
+		result?
+		cleaned
+	}
+
+	dev_loop! : Command.Developed, Str, Str, Str => Try({}, _)
+	dev_loop! = |chosen, target, directory, stage_dir| {
+		recording = match chosen.observing {
+			Recorded({ to: DefaultPath, .. }) => {
+				Path.create_all!(Path.utf8("${App.work}/observatory"))?
+				Observing.with_destination(chosen.observing, "${App.work}/observatory/")
+			}
+			_ => chosen.observing
+		}
+		var $prior = Err(NoPriorBuild)
+		var $action = Dev.step({ outcome: InitialBuild, prior: NoPriorBuild })
+		while $action == BuildAndRun or $action == BuildAndRelaunch {
+			built = App.rebuild_dev_bundle!(chosen, target, directory, stage_dir)
+			current = match built {
+				Ok(bundle) => bundle
+				Err(Interrupted) => return Err(Interrupted)
+				Err(problem) => {
+					prior = if ($prior.is_ok()) HasPriorBuild else NoPriorBuild
+					if Dev.step({ outcome: BuildFailed, prior }) != RelaunchPrior {
+						return Err(problem)
+					}
+					bundle = $prior ? |_| problem
+					Stderr.line!(Command.explain_failure(problem).text)?
+					Stderr.line!("Relaunching the last successful build of ${bundle.bundle}.")?
+					bundle
+				}
+			}
+			$prior = Ok(current)
+			Stdout.line!("Running ${current.path}. Command-R rebuilds and relaunches it, and Command-Q quits it.")?
+			command = Cmd.new(OsStr.from_str(current.program)).inherit_stdio()
+			ran = App.observe_command(command, recording).run!()?
+			outcome = match ran.status {
+				Exited(code) => Exited(code)
+				Signaled(signal) => Signaled(signal)
+			}
+			$action = Dev.step({ outcome, prior: HasPriorBuild })
+			match $action {
+				BuildAndRelaunch | StopWith(0) => {}
+				StopWith(code) => {
+					how = match ran.status {
+						Exited(status) => "exited with code ${status.to_str()}"
+						Signaled(signal) => "stopped on signal ${signal.to_str()}"
+					}
+					return Err(DevBundleFailed({ bundle: current.bundle, how, code }))
+				}
+				_ => crash "Unexpected development action after launching an app"
+			}
+		}
+		Ok({})
+	}
+
+	rebuild_dev_bundle! : Command.Developed, Str, Str, Str => Try({ bundle : Str, path : Str, program : Str }, _)
+	rebuild_dev_bundle! = |chosen, target, directory, stage_dir| {
+		Meta.check(chosen.fields, Flag)?
+		{ fields, icon } = App.validate_app_inputs!()?
+		entry = App.entry!()?
+		replacements = App.replacement_args!(entry, chosen.override)?
+		selection = VariantFiles.select!(DevCmd, chosen.config)?
+		{ name, program } = App.compile_program!(entry, { how: Native(target), profile: Dev }, replacements, selection, stage_dir)?
+		meta = Meta.resolve(Meta.over(chosen.fields, fields), name)
+		bundle = "${Meta.bundle_name(meta.name)}.app"
+		generation = "${stage_dir}/generation"
+		DevBundle.discard!(Path.utf8(generation))?
+		Path.create_dir!(Path.utf8(generation))?
+		path = "${directory}/${bundle}"
+		App.write_bundle!({ bundle, path: "${generation}/${bundle}", name, meta }, program, icon, AllowDevVariables)?
+		VariantFiles.verify!(selection)?
+		published = DevBundle.publish!(directory, stage_dir, bundle)?
+		Ok({ bundle, path, program: "${published}/Contents/MacOS/${name}" })
+	}
+
 	observe_command : Cmd.Command, Observing.Observing -> Cmd.Command
 	observe_command = |command, observing|
 		match Observing.host_variable(observing) {
@@ -475,15 +597,16 @@ App := [].{
 Publication : { source : Path.Path, destination : Path.Path, backup : Path.Path, kind : [AppDirectory, ArchiveFile] }
 
 ## Hold the lock through both replacements, rollback and backup cleanup.
-publish_outputs! : Str, Path.Path, List(Publication) => Try({}, _)
-publish_outputs! = |bundle, source, additional| {
-	lock = Path.utf8("${App.work}/.bundle.lock")
+publish_outputs! : Str, Str, Path.Path, List(Publication) => Try({}, _)
+publish_outputs! = |work, bundle, source, additional| {
+	lock = Path.utf8("${work}/.bundle.lock")
 	match Path.create_dir!(lock) {
-		Err(PathErr(AlreadyExists, _)) => return Err(BundleBusy)
+		Err(PathErr(AlreadyExists, _)) => return Err(PublicationBusy(lock.display()))
 		Err(problem) => return Err(problem)
 		Ok({}) => {}
 	}
-	output = { source, destination: Path.utf8(bundle), backup: lock.join(bundle), kind: AppDirectory }
+	destination = Path.utf8(bundle)
+	output = { source, destination, backup: lock.join(Path.filename(destination).map_ok(Path.display) ?? "previous.app"), kind: AppDirectory }
 	match replace_outputs!([output].concat(additional)) {
 		Err(PublicationRestoreFailed(paths)) => Err(PublicationRestoreFailed(paths))
 		Err(problem) => {

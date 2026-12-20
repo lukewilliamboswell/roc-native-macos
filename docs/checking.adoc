@@ -47,6 +47,11 @@ roc-stable scripts/lower_spec.roc -- '(test "t" (setup (live-effects)) (steps (f
 The run prints each expectation's observation on standard output (`@3 obs`,
 then its lines). The bench harnesses drive their timed sessions the same way.
 
+To verify a development bundle's reload by hand, start the To-Do app
+with `roc run macos dev --bundle`, add a distinctive to-do, and press
+Command-R. The terminal should report a new native build and the new
+window should still list your to-do. Remove that to-do when done.
+
 [#specs]
 == Write and check specs
 // spec: examples/counter/tests/specs/increment.scm

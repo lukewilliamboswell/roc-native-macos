@@ -296,10 +296,21 @@ error prints the message and exits with status 1. Interactive runs also
 show an alert. Its modal loop runs no turns, so a timer cannot re-enter Roc
 after a crash. `dbg` prints to stderr.
 
-A development reload retires the old host and discards its handle resources.
+A bare development reload retires the old host and discards its handle resources.
 The new engine mounts in the same window with a fresh page and an empty
 64-slot handle table. The abandoned engine never runs again, since a hot
 reload can change the layout of the store it would have to release.
+A spec's `(reload)` step also remounts in the running process.
+
+The *Rebuild and Reload* menu item in a development bundle waits for the
+current main-actor turn to finish, flushes `UserDefaults.standard`, and
+stops the host, including `roc_engine_drop`. It closes any observatory
+recording and exits with status `82`. The `dev --bundle` tool handles
+that status by staging a complete bundle under a new generation directory.
+A single rename switches the public symbolic link to the new generation,
+and the old generation remains available through the swap. A failed
+compilation leaves the link pointing at the previous successful build
+for the relaunch. The new process starts with fresh session storage.
 
 At launch, `Main` filters the process environment and arguments for
 `Settings` on the main thread. The host identifies app bundles by an
@@ -307,8 +318,8 @@ At launch, `Main` filters the process environment and arguments for
 in `Info.plist`. In these bundles, host development options require
 `RocDevelopmentVariables` to be a boolean true. The tool includes this
 key in development builds and ad hoc packages and omits it before
-signing for distribution. The same bundle classification leaves Reload
-available to bare executables. macOS grants a signed app access based on
+signing for distribution. Bare executables offer *Reload*. Bundles with
+the development marker offer *Rebuild and Reload*. macOS grants a signed app access based on
 its identity. The lock prevents a launcher from using the host's spec
 driver or development overrides with that access. Only `Settings` reads
 host development variables. This filtering leaves the process's

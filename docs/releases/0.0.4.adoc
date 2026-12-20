@@ -94,6 +94,9 @@ allocation bounds.
 `ROC_HOST_OBSERVE` takes.
 
 A development reload no longer uses up file-handle slots.
+
+`macos.roc dev --bundle` runs the app from a development bundle, for
+features that need one.
 `config/<variant>/` and `--config` select values at build time.
 
 `--platform PLATFORM` on `build`, `run`, `dev`, `test` and `package`

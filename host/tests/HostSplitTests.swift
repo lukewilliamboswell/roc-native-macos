@@ -48,7 +48,7 @@ enum HostSplitTests {
         return probe
     }
 
-    private static func waitForSweep(_ completed: () -> Bool) {
+    private static func waitUntil(_ completed: () -> Bool) {
         let deadline = Date(timeIntervalSinceNow: 3)
         while !completed(), Date() < deadline {
             RunLoop.current.run(until: min(deadline, Date(timeIntervalSinceNow: 0.01)))
@@ -223,7 +223,7 @@ enum HostSplitTests {
             let probe = try observeSweep(host)
             var completions: [Host] = []
             host.sweep([1, 1, 2, 2, 2, 1]) { completions.append($0) }
-            waitForSweep { !completions.isEmpty }
+            waitUntil { !completions.isEmpty }
             try check(probe.moves == 2 && completions.count == 1 && completions.first === host,
                       "The sweep did not deliver both moves and complete once on its host.")
         },
@@ -242,7 +242,7 @@ enum HostSplitTests {
             let fresh = try require(app.reload(), "The delegate did not reload the engine.")
             defer { fresh.stop() }
             let freshProbe = try observeSweep(fresh)
-            waitForSweep { !completions.isEmpty }
+            waitUntil { !completions.isEmpty }
             try check(oldProbe.moves == 1 && freshProbe.moves == 0 &&
                       completions.count == 1 && completions.first === fresh,
                       "Reload did not stop the old moves and hand off completion once to the fresh host.")
@@ -265,11 +265,67 @@ enum HostSplitTests {
                 return []
             }
             try check(app.host === old && completions.isEmpty, "The reload or completion ran inside the last move.")
-            waitForSweep { !completions.isEmpty }
+            waitUntil { !completions.isEmpty }
             let fresh = try require(app.host, "The window has no host after the last move.")
             try check(fresh !== old && probe.moves == 1 &&
                       completions.count == 1 && completions.first === fresh,
                       "The last move did not hand off completion once after the pending reload.")
+        },
+        Case("HostSplitTests.developmentBundleReloadStopsBeforeExiting") {
+            let mode = AppDelegate.reloadMode(bundlePath: "/dev/Example.app",
+                                              infoDictionary: ["RocDevelopmentVariables": true])
+            try check(mode?.title == "Rebuild and Reload", "The development bundle did not offer rebuild.")
+            try check(AppDelegate.reloadMode(bundlePath: "/dist/Example.app", infoDictionary: [:]) == nil,
+                      "A distribution bundle offered reload.")
+            try check(AppDelegate.reloadMode(bundlePath: "/dev/example", infoDictionary: nil)?.title == "Reload",
+                      "A bare program did not offer reload.")
+            var stub = mountStub()
+            defer { stub.keys.releaseBytes() }
+            stub.dropCall = { _, commands, work in
+                MainActor.assumeIsolated { events.append(ack) }
+                commands.releaseBytes()
+                work.releaseBytes()
+            }
+            roc_test_engine_set_results(stub)
+            let app = AppDelegate(spec: nil, reloadMode: mode)
+            let host = makeHost()
+            app.host = host
+            host.start()
+            defer {
+                host.stop()
+                events.removeAll()
+            }
+            var statuses: [Int32] = []
+            host.apply {
+                app.requestReload(flush: { events.append(fromBatch) }, terminate: { status in
+                    statuses.append(status)
+                    events.append(nextSend)
+                })
+                return []
+            }
+            try check(events.isEmpty && statuses.isEmpty, "A rebuild interrupted a running turn.")
+            waitUntil { !statuses.isEmpty }
+            try check(statuses == [82] && events == [fromBatch, ack, nextSend] && host.turnQueue.retired,
+                      "Rebuild did not flush and drop before requesting exit 82.")
+        },
+        Case("HostSplitTests.developmentBundleSpecRemountsInPlace") {
+            let stub = mountStub()
+            defer { stub.keys.releaseBytes() }
+            roc_test_engine_set_results(stub)
+            let spec = SpecSteps("roc-spec 1")
+            let app = AppDelegate(spec: spec, reloadMode: .rebuild)
+            app.grants.seal([0, 0, 0, 0, 0], register: {})
+            let old = makeHost()
+            app.host = old
+            old.drive(spec)
+            old.start()
+            defer { app.host?.stop() }
+            var flushed = false
+            var statuses: [Int32] = []
+            app.requestReload(flush: { flushed = true }, terminate: { statuses.append($0) })
+            try check(app.host !== old && app.host?.specSteps === spec && old.turnQueue.retired,
+                      "The development bundle did not remount in the spec process.")
+            try check(!flushed && statuses.isEmpty, "A spec remount requested a process restart.")
         },
         Case("HostSplitTests.rejectsInactiveHandle", fatalMessage: "a handle from an inactive page was released") {
             let stub = mountStub()

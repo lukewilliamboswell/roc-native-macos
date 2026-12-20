@@ -90,7 +90,8 @@ MacOS :: [].{
 				Ok(selection) => App.run!(build, selection, observing)
 				Err(problem) => Err(problem)
 			}
-			Dev({ override, observing }) => App.dev!(override, observing)
+			Dev({ home: Bare, override, observing, .. }) => App.dev!(override, observing)
+			Dev(chosen) => App.dev_bundle!(chosen)
 			Test(chosen) => Cases.run!(chosen)
 			Observe(chosen) => ObserveRun.run!(chosen).map_err(|problem| ObserveFailed(problem))
 			Star(chosen) => Star.run!(chosen)
@@ -114,7 +115,7 @@ MacOS :: [].{
 		\\  ${Command.tool_name} init --simple [DIR]  Create a counter with its specs.
 		\\  ${Command.tool_name} build            Build the app, a universal <name>.app, on any system.
 		\\  ${Command.tool_name} run              Build it and start it, its output in this terminal.
-		\\  ${Command.tool_name} dev              Start it with roc src/main.roc, which reloads it as you save.
+		\\  ${Command.tool_name} dev              Start it with hot reloading. Add --bundle to rebuild and relaunch with Command-R.
 		\\  ${Command.tool_name} test [NAME...]   Run its expect tests, then all or selected specs.
 		\\  ${Command.tool_name} test --check     Check its source, expects, metadata, icon and specs on any system.
 		\\  ${Command.tool_name} observe CAPTURE  Read a SQLite capture and report its health and timings.
@@ -125,6 +126,7 @@ MacOS :: [].{
 		\\
 		\\build, run, test, package and ci package take --profile dev|size|speed and --config NAME.
 		\\init, build, run, dev, test and package take --platform PLATFORM.
+		\\dev --bundle takes --config NAME and the metadata flags.
 		\\
 		\\<name> is the app's directory, which holds src/main.roc. The app's metadata
 		\\is in macos.json there: its name, bundle identifier (by default
@@ -194,26 +196,30 @@ MacOS :: [].{
 				\\an x64mac build under Rosetta.
 				\\Use --observe to record to the app's Application Support directory.
 			"dev" =>
-				\\Start the app with hot reloading, with its output in this terminal.
+				\\Start the app on a Mac with its output in this terminal.
 				\\
 				\\Usage: ${Command.tool_name} dev [--observe[=SETTINGS]] [--platform PLATFORM]
+				\\       ${Command.tool_name} dev --bundle [--config NAME] [--observe[=SETTINGS]]
+				\\                            [--platform PLATFORM] [METADATA FLAGS]
 				\\
-				\\Run from the app's directory, on a Mac. It runs
-				\\`roc src/main.roc`, from .macos/:
-				\\Roc builds the app with its development backend and starts it, with no
-				\\.app, and watches the modules and packages it imports. When you save a
-				\\change that compiles, Roc rebuilds the app and
-				\\swaps the new code in; press Command-R (Reload in the app menu) to remount
-				\\the window with it, which starts the state again. A change that does not
-				\\compile prints its errors and leaves the app running. Quit the app to return.
+				\\Run from the app's directory. Plain dev uses Roc's watcher to swap in new
+				\\code when you save. Command-R (Reload) remounts it in the same window.
+				\\Plain dev selects config/dev or config/release once at startup.
 				\\
-				\\The app finds its images in assets/ here. macos.json and the icon belong to
-				\\the .app, which dev does not make, so they do not apply here and dev takes
-				\\no metadata flags; run builds and starts the app as people will see it.
-				\\Variables such as ROC_APPEARANCE and ROC_TRACE reach the app as under run.
-				\\With config/ present, dev selects dev or falls back to release once at startup.
-				\\Restart dev after changing variant files.
-				\\Use --observe to record to .macos/observatory/.
+				\\With --bundle, dev builds .macos/dev/<name>.app with macos.json, the icon
+				\\and assets. It uses --opt=dev for this Mac's native architecture.
+				\\Command-R (Rebuild and Reload) recompiles and relaunches the app. If a
+				\\rebuild fails, dev relaunches the previous successful build.
+				\\The bundle preserves local storage across reloads. Session storage,
+				\\windows and in-flight work start fresh. Each build selects a new copy
+				\\of config/dev, falls back to config/release, or uses --config NAME.
+				\\
+				\\Both modes accept host development variables such as ROC_APPEARANCE and
+				\\ROC_TRACE. Use --observe to record to .macos/observatory/.
+				\\Quit the app to return to the terminal.
+				\\
+				\\With --bundle, these flags override macos.json:
+				\\${metadata_help}
 			"package" =>
 				\\Build the app, sign it, and zip it as dist/<name>-<version>.zip, to share.
 				\\

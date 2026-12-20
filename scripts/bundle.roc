@@ -55,7 +55,8 @@ import src/SpecRun
 ## It also builds the unchanged Counter against the served bundle with
 ## `--platform`. Last, it runs the assets case under `roc run macos dev`
 ## with a relative local replacement, where the bare program must find
-## its images in `assets/` of the app's directory.
+## its images in `assets/` of the app's directory. It also checks the
+## native slice and bundle contents from `dev --bundle` and runs its spec.
 ##
 ## The package compiler is the `roc` on PATH.
 main! : List(OsStr) => Try({}, _)
@@ -153,7 +154,7 @@ consumer_test! = |root, out, bundle| {
 	server.close!() ?? {}
 	match result {
 		Ok({}) => {
-			note!("bundle: the installed tool created, built, tested and packaged the starter app, created and tested the counter with init --simple, built unchanged Counter against the served bundle, and built, tested and ran under dev ${Bundle.assets_fixture} with its assets")
+			note!("bundle: the installed tool created, built, tested and packaged the starter app, created and tested the counter with init --simple, built unchanged Counter against the served bundle, and tested ${Bundle.assets_fixture} with its assets under build, dev and dev --bundle")
 			Ok({})
 		}
 		Err(problem) => {
@@ -610,9 +611,57 @@ assets_app! = |root, dir, url| {
 	)?
 	captures = Path.list!(Path.utf8("${app_dir}/.macos/observatory")) ? |_| "dev did not create its observatory directory"
 	match captures.keep_if(|capture| capture.display().ends_with(".db")) {
-		[capture] => check_observed!(capture.display(), "wait\nstandard\ncomplete\n")
-		_ => Err("dev did not leave exactly one capture")
+		[capture] => check_observed!(capture.display(), "wait\nstandard\ncomplete\n")?
+		_ => return Err("dev did not leave exactly one capture")
 	}
+	dev_bundle_app!(dir, app_dir, name, spec)
+}
+
+## Let the app reject a development setting at startup before AppKit opens
+## a window. Then drive the same published executable through the spec.
+dev_bundle_app! : Str, Str, Str, Str => Try({}, Str)
+dev_bundle_app! = |dir, app_dir, name, spec| {
+	note!("RUN roc run macos dev --bundle (in ${name}/)")
+	ran = isolated_roc(dir)
+		.args(["run", "macos", "dev", "--bundle", "--name", "Development Assets", "--version", "2.3.4"])
+		.cwd(Path.utf8(app_dir))
+		.env("ROC_HOST_OBSERVE", "invalid-dev-bundle-test-setting")
+		.timeout(Duration.seconds(120))
+		.run!() ? |error| "dev --bundle could not run: ${Str.inspect(error)}"
+	diagnostic = Str.from_utf8_lossy(ran.stderr_bytes)
+	if ran.status != Exited(1) or !diagnostic.contains("roc-native-macos: Use ROC_HOST_OBSERVE") {
+		return Err("dev --bundle did not launch with development settings: ${diagnostic}")
+	}
+	bundle = "${app_dir}/.macos/dev/Development Assets.app"
+	if !(Path.is_sym_link!(Path.utf8(bundle)) ?? Bool.False) {
+		return Err("dev --bundle did not publish a link to the complete development bundle")
+	}
+	plist = Path.read_utf8!(Path.utf8("${bundle}/Contents/Info.plist")) ? |_| "dev --bundle wrote no Info.plist"
+	if !plist.contains("<key>RocDevelopmentVariables</key><true/>") or !plist.contains("<key>CFBundleIconFile</key><string>AppIcon</string>") or !plist.contains("<key>CFBundleShortVersionString</key><string>2.3.4</string>") {
+		return Err("dev --bundle did not write its development marker, icon or version into Info.plist")
+	}
+	for file in Bundle.assets_expected {
+		if !(Path.is_file!(Path.utf8("${bundle}/Contents/Resources/${file}")) ?? Bool.False) {
+			return Err("dev --bundle did not write ${file} into Contents/Resources")
+		}
+	}
+	program = "${bundle}/Contents/MacOS/${name}"
+	machine = Cmd.new("uname").args(["-m"]).capture!() ? |_| "could not identify the Mac running dev --bundle"
+	slices = Cmd.new("lipo").args(["-archs", OsStr.from_str(program)]).capture!() ? |_| "could not read the development executable's slices"
+	if slices.trim() != machine.trim() {
+		return Err("dev --bundle built ${slices.trim()}, expected only ${machine.trim()}")
+	}
+	run = { program, dir: app_dir, spec, update: Bool.False, bounds: Judged, metrics: Bool.False, failure_shot: NoFailureShot, args: [], env: [] }
+	passes!(run, "the development bundle's program")?
+	reload_spec = "tests/specs/dev-reload.scm"
+	reload =
+		\\(test "dev-reload"
+		\\  (steps
+		\\    (choose "Vector")
+		\\    (reload)
+		\\    (expect-tree (image "The chosen image") (asset-image icon.png :pixels 1024x1024 :width _ :height _ :label "The chosen image"))))
+	Path.write_utf8!(Path.utf8("${app_dir}/${reload_spec}"), reload) ? |_| "could not write the development bundle reload spec"
+	passes!({ ..run, spec: reload_spec }, "an in-process reload in the development bundle")
 }
 
 ## A spec run that must pass, or the reason it did not.

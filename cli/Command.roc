@@ -1,4 +1,5 @@
 import BuildProfile
+import Dev
 import Meta
 import Observe
 import Observing
@@ -17,7 +18,7 @@ Command := [].{
 	init_usage = "${Command.tool_name} init [--simple] [DIR] [--platform PLATFORM]"
 
 	## What the user asked for.
-	Request : [Help, CommandHelp(Str), Init(Initialized), Build(Built), Run({ build : Built, observing : Observing.Observing }), Dev({ override : PlatformOverride.Choice, observing : Observing.Observing }), Test(Tested), Observe(Observe.Invocation), Star(StarOptions), Package(PackageOptions), CiPackage(Built), CiRelease]
+	Request : [Help, CommandHelp(Str), Init(Initialized), Build(Built), Run({ build : Built, observing : Observing.Observing }), Dev(Developed), Test(Tested), Observe(Observe.Invocation), Star(StarOptions), Package(PackageOptions), CiPackage(Built), CiRelease]
 
 	## Which example supplies the new app's files.
 	Template : [Starter, Simple]
@@ -28,6 +29,8 @@ Command := [].{
 	## What `build`, `run` and `ci package` were asked for: the metadata
 	## flags, the build profile and the target (universal or one Mac).
 	Built : { fields : Meta.Fields, how : BuildMode, profile : BuildProfile.Profile, config : Variant.Option, override : PlatformOverride.Choice }
+
+	Developed : { home : Dev.DevHome, fields : Meta.Fields, config : Variant.Option, override : PlatformOverride.Choice, observing : Observing.Observing }
 
 	## How to run the specs and which build to run them against.
 	Tested : { mode : TestMode, failure_shot : Spec.FailureShot, specs : Str, names : List(Str), expects : [RunExpects, SkipExpects], profile : BuildProfile.Profile, config : Variant.Option, override : PlatformOverride.Choice, observing : Observing.Observing }
@@ -62,7 +65,7 @@ Command := [].{
 	StarError : [UnknownFlag(Str), MissingTimeValue, InvalidTimeValue(Str), ConflictingModes({ first : Str, second : Str }), TargetsNotAllowedForGrowth]
 
 	## Errors in the arguments to the installed tool.
-	ParseError : [UnknownCommand(Str), UnexpectedArguments({ command : Str, extra : List(Str) }), UnknownTarget(Str), StarProblem(StarError), TestProblem(TestError), UnknownProfile(Str), MissingProfileValue, DuplicateProfile, MissingConfigValue, DuplicateConfig, InvalidPlatform, DuplicatePlatform, BadObserve(Observing.ParseError), ObserveProblem(Observe.Error), DuplicateObserve, ObserveTestPath, ObserveTestMode(Str), InvalidArgumentEncoding]
+	ParseError : [UnknownCommand(Str), UnexpectedArguments({ command : Str, extra : List(Str) }), UnknownTarget(Str), StarProblem(StarError), TestProblem(TestError), UnknownProfile(Str), MissingProfileValue, DuplicateProfile, MissingConfigValue, DuplicateConfig, InvalidPlatform, DuplicatePlatform, BadObserve(Observing.ParseError), ObserveProblem(Observe.Error), DuplicateObserve, DuplicateBundle, ObserveTestPath, ObserveTestMode(Str), InvalidArgumentEncoding]
 
 	## The command the arguments name.
 	parse : List(Str) -> Try(Request, ParseError)
@@ -79,7 +82,7 @@ Command := [].{
 			["ci", "package", .. as rest] => Command.build_options("ci package", rest, Speed).map_ok(|{ fields, how, profile, config, override, .. }| CiPackage({ fields, how, profile, config, override }))
 			["ci", "release"] => Ok(CiRelease)
 			["ci", "release", .. as extra] if extra.contains("--profile") or extra.contains("--platform") => Err(UnexpectedArguments({ command: "ci release", extra }))
-			["dev", .. as rest] => Command.dev_options(rest, DefaultPlatform, Unrecorded)
+			["dev", .. as rest] => Command.dev_options(rest)
 			["observe", .. as rest] => Observe.parse(rest).map_ok(|chosen| Observe(chosen)).map_err(|problem| ObserveProblem(problem))
 			["test", .. as rest] => Command.parse_test_args(rest).map_ok(|chosen| Test(chosen))
 			["star", .. as extra] if extra.contains("--profile") => Err(UnexpectedArguments({ command: "star", extra }))
@@ -112,16 +115,24 @@ Command := [].{
 			_ => Err(UnexpectedArguments({ command: "init", extra: original }))
 		}
 
-	dev_options : List(Str), PlatformOverride.Choice, Observing.Observing -> Try(Request, ParseError)
-	dev_options = |args, override, observing|
+	dev_options : List(Str) -> Try(Request, ParseError)
+	dev_options = |args|
+		match args.keep_if(|arg| arg == "--bundle").len() {
+			0 => Command.bare_options(args, default_dev)
+			1 => Command.build_options("dev", args, Dev).map_ok(|{ fields, config, override, observing, .. }| Dev({ home: Bundled, fields, config, override, observing }))
+			_ => Err(DuplicateBundle)
+		}
+
+	bare_options : List(Str), Developed -> Try(Request, ParseError)
+	bare_options = |args, found|
 		match args {
-			[] => Ok(Dev({ override, observing }))
+			[] => Ok(Dev(found))
 			["--platform", .. as rest] => {
-				{ override: selected, remaining } = Command.platform_option(rest, override)?
-				Command.dev_options(remaining, selected, observing)
+				{ override, remaining } = Command.platform_option(rest, found.override)?
+				Command.bare_options(remaining, { ..found, override })
 			}
 			[flag, .. as rest] if Command.is_observe(flag) =>
-				Command.dev_options(rest, override, Command.observe_option(flag, observing)?)
+				Command.bare_options(rest, { ..found, observing: Command.observe_option(flag, found.observing)? })
 			extra => Err(UnexpectedArguments({ command: "dev", extra }))
 		}
 
@@ -267,7 +278,8 @@ Command := [].{
 		packaging = command == "package"
 		match args {
 			[] => Ok(found)
-			["--profile", .. as tail] => {
+			["--bundle", .. as rest] if command == "dev" => Command.options(command, rest, found, chosen)
+			["--profile", .. as tail] if command != "dev" => {
 				{ profile, remaining } = Command.profile_option(tail, chosen)?
 				Command.options(command, remaining, { ..found, profile }, Ok(profile))
 			}
@@ -275,14 +287,15 @@ Command := [].{
 				{ override, remaining } = Command.platform_option(rest, found.override)?
 				Command.options(command, remaining, { ..found, override }, chosen)
 			}
+			["--config", "--bundle", ..] if command == "dev" => Err(MissingConfigValue)
 			["--config", .. as rest] => {
 				{ config, remaining } = Command.config_option(rest, found.config)?
 				Command.options(command, remaining, { ..found, config }, chosen)
 			}
 			["--sign", .. as rest] if packaging => Command.options(command, rest, { ..found, sign: Bool.True }, chosen)
 			["--notarize", .. as rest] if packaging => Command.options(command, rest, { ..found, notarize: Bool.True }, chosen)
-			["--target", value, .. as rest] => Command.options(command, rest, { ..found, how: Command.target_of(value)? }, chosen)
-			[flag, .. as rest] if command == "run" and Command.is_observe(flag) =>
+			["--target", value, .. as rest] if command != "dev" => Command.options(command, rest, { ..found, how: Command.target_of(value)? }, chosen)
+			[flag, .. as rest] if ["run", "dev"].contains(command) and Command.is_observe(flag) =>
 				Command.options(command, rest, { ..found, observing: Command.observe_option(flag, found.observing)? }, chosen)
 			[flag, value, .. as rest] if !value.starts_with("--") =>
 				match Meta.flag_field(flag) {
@@ -365,7 +378,7 @@ Command := [].{
 	synopsis : Str -> Str
 	synopsis = |command|
 		match command {
-			"dev" => "Use it as `${Command.tool_name} dev [--platform PLATFORM] [--observe[=SETTINGS]]`; `${Command.tool_name} dev --help` describes it."
+			"dev" => "Use it as `${Command.tool_name} dev [--platform PLATFORM] [--observe[=SETTINGS]]` or add `--bundle [--config NAME] [METADATA FLAGS]`; `${Command.tool_name} dev --help` describes it."
 			"run" => "Use it as `${Command.tool_name} run [--observe[=SETTINGS]] [METADATA FLAGS]`; `${Command.tool_name} run --help` lists the flags."
 			"build" => "Use it as `${Command.tool_name} ${command} [--platform PLATFORM] [--target arm64mac|x64mac] [--profile dev|size|speed] [METADATA FLAGS]`; `${Command.tool_name} ${command} --help` lists the flags."
 			"package" => "Use it as `${Command.tool_name} package [--platform PLATFORM] [--sign] [--notarize] [--target arm64mac|x64mac] [--profile dev|size|speed] [METADATA FLAGS]`; `${Command.tool_name} package --help` lists the flags."
@@ -407,6 +420,7 @@ Command := [].{
 			InvalidPlatform => { code: 2, text: "`--platform` needs a bundle URL or a path to platform/main.roc." }
 			ObserveProblem(error) => { code: 2, text: Command.explain_observe(error) }
 			BadObserve(_) => { code: 2, text: "Use `--observe` or `--observe=1` for defaults, or give a comma-separated list of summary, standard or full, lossless, max=1 through 1048576 and a final to=PATH, with each setting at most once." }
+			DuplicateBundle => { code: 2, text: "Use `--bundle` only once per command." }
 			DuplicateObserve => { code: 2, text: "Use `--observe` only once per command." }
 			ObserveTestPath => { code: 2, text: "`test --observe` chooses a separate destination for each spec, so omit `to=PATH`." }
 			ObserveTestMode(flag) => { code: 2, text: "`test ${flag}` cannot record a spec, so use `--observe` with `--metrics` or by itself." }
@@ -473,6 +487,7 @@ Command := [].{
 			BuildFailed => { code: 1, text: "The build failed: the compiler's report is above." }
 			NotAMac({ command, system, bundle }) =>
 				match command {
+					"dev" => { code: 1, text: "dev --bundle runs only on a Mac, so use `${Command.tool_name} build` to build the app on ${system}." }
 					"run" =>
 						{ code: 1, text: "Built ${bundle}, but this is ${system}, and the app runs only on a Mac: copy ${bundle} to one and open it there." }
 					_ => { code: 1, text: "The specs run the app, which runs only on a Mac, and this is ${system}, so test cannot run them here; `${Command.tool_name} test --check` checks the app and parses its specs on any system, and `${Command.tool_name} build` builds the app." }
@@ -480,6 +495,11 @@ Command := [].{
 			DevNotAMac(system) => { code: 1, text: "dev starts the app, which runs only on a Mac, and this is ${system}, so it cannot start it here. `${Command.tool_name} build` builds the app on any system." }
 			NotThisMac({ bundle, mac, built }) => { code: 1, text: "Built ${bundle} for ${built}, which this Mac, one of the ${mac}, cannot run: build it with --target x64mac, or without --target for a universal app." }
 			NotUniversal(_) => { code: 1, text: "roc build did not write one Mac program for Apple silicon and one for Intel in .macos/, so they cannot be joined into the app's universal program: build again, and report it if it recurs." }
+			DevBundleBusy(path) => { code: 1, text: "Another dev --bundle session holds ${Command.quote(path)}, so wait for it to finish or remove that directory if the tool and its app have stopped." }
+			DevBundleUnmanaged(path) => { code: 1, text: "Move ${Command.quote(path)} aside because dev --bundle can only replace its own outputs." }
+			DevBundleCleanup(path) => { code: 1, text: "Could not make the development staging directory ${Command.quote(path)} writable for cleanup." }
+			DevBundleInterrupted(code) => { code, text: "The development bundle session was interrupted." }
+			DevBundleFailed({ bundle, how, code }) => { code, text: "${bundle} ${how} and its output is above." }
 			DevFailed({ how, code, entry }) => { code, text: "roc ${entry} ${how}: its output is above." }
 			SpecOutput({ spec, problem: reason }) => { code: 1, text: "Could not prepare output for ${Command.quote(spec)} because the tool reports ${reason}." }
 			NoSpecsInDir(dir) => { code: 1, text: "Select a directory with runnable .scm specs because ${Command.quote(dir)} has none." }
@@ -510,9 +530,9 @@ Command := [].{
 			VariantBusy => { code: 1, text: "Another config selection holds config/.selected.lock, so retry after it finishes." }
 			UnmanagedSelection => { code: 1, text: "Move config/selected aside before building because it has no valid tool stamp." }
 			VariantRestoreFailed => { code: 1, text: "Could not restore config/selected from config/.selected.lock/previous after publication failed." }
-			BundleBusy => { code: 1, text: "Another build holds .macos/.bundle.lock, so retry after it publishes its outputs." }
+			PublicationBusy(path) => { code: 1, text: "Another build holds ${Command.quote(path)}, so retry after it publishes its outputs." }
 			PublicationDestination(path) => { code: 1, text: "Publication cannot replace ${Command.quote(path)} because its file type is unexpected." }
-			PublicationRestoreFailed(paths) => { code: 1, text: "Publication could not restore ${Command.names(paths)}, so recover the previous outputs while .macos/.bundle.lock is in place." }
+			PublicationRestoreFailed(paths) => { code: 1, text: "Publication could not restore ${Command.names(paths)}, so recover the previous outputs while the publication lock is in place." }
 			PublicationCleanupFailed(path) => { code: 1, text: "The new outputs are in place, but publication could not clean up ${Command.quote(path)}." }
 			ObserveFailed(error) => { code: 1, text: Command.explain_observe(error) }
 			VariantReplaced(name) => { code: 1, text: "Another selection replaced config ${Command.quote(name)} during compilation, so rerun the command." }
@@ -559,6 +579,9 @@ Command := [].{
 nothing : Command.PackageOptions
 nothing = { fields: Meta.none, sign: Bool.False, notarize: Bool.False, how: Universal, profile: Speed, config: DefaultVariant, override: DefaultPlatform }
 
+default_dev : Command.Developed
+default_dev = { home: Bare, fields: Meta.none, config: DefaultVariant, override: DefaultPlatform, observing: Unrecorded }
+
 ## The usual test runs every spec after the app's expects.
 default_test : Command.Tested
 default_test = { mode: Judge, failure_shot: NoFailureShot, specs: "tests/specs", names: [], expects: RunExpects, profile: Dev, config: DefaultVariant, override: DefaultPlatform, observing: Unrecorded }
@@ -566,7 +589,7 @@ default_test = { mode: Judge, failure_shot: NoFailureShot, specs: "tests/specs",
 ## Each command line names its command, with the defaults filled in.
 expect {
 	actual = [[], ["help"], ["init"], ["init", "my-app"], ["build"], ["run", "--id", "org.me.app", "--name", "My App"], ["dev"], ["test"], ["test", "--update"]].map(Command.parse)
-	expected = [Ok(Help), Ok(Help), Ok(Init({ dir: ".", override: DefaultPlatform, template: Starter })), Ok(Init({ dir: "my-app", override: DefaultPlatform, template: Starter })), Ok(Build({ fields: Meta.none, how: Universal, profile: Speed, config: DefaultVariant, override: DefaultPlatform })), Ok(Run({ build: { fields: { ..Meta.none, id: "org.me.app", name: "My App" }, how: Universal, profile: Dev, config: DefaultVariant, override: DefaultPlatform }, observing: Unrecorded })), Ok(Dev({ override: DefaultPlatform, observing: Unrecorded })), Ok(Test(default_test)), Ok(Test({ ..default_test, mode: Update }))]
+	expected = [Ok(Help), Ok(Help), Ok(Init({ dir: ".", override: DefaultPlatform, template: Starter })), Ok(Init({ dir: "my-app", override: DefaultPlatform, template: Starter })), Ok(Build({ fields: Meta.none, how: Universal, profile: Speed, config: DefaultVariant, override: DefaultPlatform })), Ok(Run({ build: { fields: { ..Meta.none, id: "org.me.app", name: "My App" }, how: Universal, profile: Dev, config: DefaultVariant, override: DefaultPlatform }, observing: Unrecorded })), Ok(Dev(default_dev)), Ok(Test(default_test)), Ok(Test({ ..default_test, mode: Update }))]
 	actual == expected
 }
 
@@ -872,7 +895,7 @@ expect {
 	build = { fields: Meta.none, how: Universal, profile: Speed, config: DefaultVariant, override }
 	Command.parse(["build"].concat(options)) == Ok(Build(build))
 		and Command.parse(["run"].concat(options)) == Ok(Run({ build: { ..build, profile: Dev }, observing: Unrecorded }))
-		and Command.parse(["dev"].concat(options)) == Ok(Dev({ override, observing: Unrecorded }))
+		and Command.parse(["dev"].concat(options)) == Ok(Dev({ ..default_dev, override }))
 		and Command.parse(["test", "--check", "--config", "dev"].concat(options)) == Ok(Test({ ..default_test, mode: Parse, override, config: ConfigName("dev") }))
 		and Command.parse(["package"].concat(options)) == Ok(Package({ ..nothing, override }))
 		and Command.parse(["init"].concat(options).append("new-app")) == Ok(Init({ dir: "new-app", override, template: Starter }))
@@ -894,7 +917,7 @@ expect {
 
 expect {
 	default_recording = Recorded(Observing.default)
-	dev = { override: DefaultPlatform, observing: default_recording }
+	dev = { ..default_dev, observing: default_recording }
 	run = { fields: Meta.none, how: Native("arm64mac"), profile: Dev, config: DefaultVariant, override: DefaultPlatform }
 	Command.parse(["dev", "--observe"]) == Ok(Dev(dev))
 		and Command.parse(["dev", "--observe=full,lossless,max=512"]) == Ok(Dev({ ..dev, observing: Recorded({ detail: Full, pressure: Wait, max_mib: 512 }) }))
@@ -922,3 +945,18 @@ expect Command.parse(["test", "--screenshot-on-failure", "--screenshot-on-failur
 
 expect Command.parse(["test", "--observe=lossless", "--screenshot-on-failure", "reset"])
 	== Ok(Test({ ..default_test, names: ["reset"], failure_shot: SaveFailureShot, observing: Recorded({ ..Observing.default, pressure: Wait }) }))
+
+expect {
+	override = ReplacePlatform("../platform/main.roc")
+	fields = { ..Meta.none, name: "Test App", version: "1.2.3" }
+	observation = Recorded(Observing.default)
+	args = ["dev", "--version", "1.2.3", "--config", "dev-local", "--observe", "--bundle", "--name", "Test App", "--platform", "../platform/main.roc"]
+	Command.parse(args) == Ok(Dev({ home: Bundled, fields, config: ConfigName("dev-local"), override, observing: observation }))
+		and Command.parse(["dev", "--bundle", "--bundle"]) == Err(DuplicateBundle)
+		and Command.parse(["dev", "--bundle", "--profile", "dev"]).is_err()
+		and Command.parse(["dev", "--bundle", "--target", "arm64mac"]).is_err()
+		and Command.parse(["dev", "--bundle", "--sign"]).is_err()
+		and Command.parse(["dev", "--config", "release"]).is_err()
+		and Command.parse(["dev", "--config", "--bundle"]) == Err(MissingConfigValue)
+		and Command.explain_failure(NotAMac({ command: "dev", system: "Linux", bundle: "" })).code == 1
+}

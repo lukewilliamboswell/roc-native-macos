@@ -20,12 +20,25 @@ final class HostWindow: NSWindow {
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    enum ReloadMode {
+        case inPlace, rebuild
+
+        var title: String {
+            switch self {
+            case .inPlace: "Reload"
+            case .rebuild: "Rebuild and Reload"
+            }
+        }
+    }
+
     let spec: SpecSteps?
+    let reloadMode: ReloadMode?
     var host: Host?
     let grants = Grants()
 
-    init(spec: SpecSteps?) {
+    init(spec: SpecSteps?, reloadMode: ReloadMode? = .inPlace) {
         self.spec = spec
+        self.reloadMode = reloadMode
         super.init()
     }
 
@@ -118,12 +131,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return fresh
     }
 
-    @objc func reloadEngine(_ sender: Any?) { reload() }
+    @objc func reloadEngine(_ sender: Any?) {
+        requestReload(flush: { _ = UserDefaults.standard.synchronize() }, terminate: { status in
+            Observe.current?.stop()
+            exit(status)
+        })
+    }
 
-    /// Bare development executables offer Reload.
-    static var reloads: Bool {
-        let bundle = Bundle.main
-        return !Settings.isApplicationBundle(bundlePath: bundle.bundlePath, infoDictionary: bundle.infoDictionary)
+    /// A spec remounts within its process. A bundle asking for a new build
+    /// must finish the engine turn, flush storage and stop before it exits.
+    func requestReload(flush: @escaping () -> Void, terminate: @escaping (Int32) -> Void) {
+        if spec != nil || reloadMode == .inPlace {
+            reload()
+            return
+        }
+        guard reloadMode == .rebuild, let old = host, old.canTurn() else { return }
+        if old.turnDepth > 0 {
+            old.post { [weak self, weak old] in
+                if let self, let old, old.canTurn(), self.host === old {
+                    self.requestReload(flush: flush, terminate: terminate)
+                }
+            }
+            return
+        }
+        flush()
+        old.stop()
+        terminate(82)
+    }
+
+    static func reloadMode(bundlePath: String, infoDictionary: [String: Any]?) -> ReloadMode? {
+        if !Settings.isApplicationBundle(bundlePath: bundlePath, infoDictionary: infoDictionary) {
+            return .inPlace
+        }
+        return Settings.allowsDevelopmentVariables(bundlePath: bundlePath, infoDictionary: infoDictionary) ? .rebuild : nil
     }
 }
 
