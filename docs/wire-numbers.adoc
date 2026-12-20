@@ -69,7 +69,7 @@ Other listed kinds are reserved, and unlisted kinds are free.
 | 60 | `pick_folder`.
 | 102, 103 | Active commands. Local storage set and remove, respectively.
 | 104, 105 | Active commands. Session storage set and remove, respectively.
-| 106 | Active command. Window title.
+| 106 | Retired. Former `Engine.title` command.
 | 107 | Active command. File save.
 | 184 | `Worker.stream`.
 | 200–207 | 200 `trash_file`, 201 `replace_file`, 202 `drag_out`, 203 `quick_look`, 204 `open_asset`, 205–207 file bookmarks.

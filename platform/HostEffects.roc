@@ -7,7 +7,7 @@ import FileInternal
 import WorkerRuntime
 
 ## Pure authoring operations for the macOS host's general services: HTTP,
-## clocks, storage, files and window title.
+## clocks, storage and files.
 HostEffects := [].{
 
 	## Ask for the whole file's native URL. A range has no URL of its own.
@@ -94,10 +94,6 @@ HostEffects := [].{
 	## Read a session storage value, distinguishing empty text from an absent key.
 	session_get : Str -> Engine.Ask(Str, [Missing, Refused])
 	session_get = |key| read_key(17, key)
-
-	## Set the application window title.
-	title : Str -> Engine.Command
-	title = |value| text_command(106, value)
 
 	## Set a key in local or session storage.
 	storage_set : [Local, Session], { key : Str, value : Str } -> Engine.Command

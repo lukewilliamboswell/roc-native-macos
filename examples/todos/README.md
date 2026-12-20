@@ -20,3 +20,6 @@ walks through the store table, the filter, and local storage.
 
 [Show a count or progress on the Dock icon](https://lukewilliamboswell.github.io/roc-native-macos/desktop.html#show-a-count-or-progress-on-the-dock-icon)
 uses the same count for the app's badge.
+
+[Title and size the window](https://lukewilliamboswell.github.io/roc-native-macos/windows.html#title-and-size-the-window)
+explains its title, task-count subtitle and minimum size.

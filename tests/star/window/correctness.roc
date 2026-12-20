@@ -60,6 +60,54 @@ target = Star.suite([
 			Fuzz.example({ name: "long", revision: "1", make: || Str.repeat("🍵", 1024) }),
 		],
 	}),
+	Fuzz.target_with({
+		name: "window-title",
+		generator: Fuzz.map2(Fuzz.u8, Fuzz.str, |choice, text| if (choice == 0) AppTitle else Title(text)),
+		test: |title| {
+			word = Ui.encode_window_title(title)
+			if Ui.decode_window_title(word) != Ok(title) or (title == Title("app") and word == "app") {
+				crash "A window title changed in transit"
+			}
+			Fuzz.keep
+		},
+		show: Str.inspect,
+		examples: [
+			Fuzz.example({ name: "app-title", revision: "1", make: || AppTitle }),
+			Fuzz.example({ name: "literal-app", revision: "1", make: || Title("app") }),
+			Fuzz.example({ name: "empty", revision: "1", make: || Title("") }),
+			Fuzz.example({ name: "separator", revision: "1", make: || Title(":") }),
+			Fuzz.example({ name: "line-break", revision: "1", make: || Title("one\ntwo") }),
+			Fuzz.example({ name: "leading-combining-mark", revision: "1", make: || Title("\u(0301)東京") }),
+		],
+	}),
+	Fuzz.target_with({
+		name: "window-bounds-and-startup",
+		generator: Fuzz.map2(Fuzz.u64, Fuzz.u64, |a, b| (a, b)),
+		test: |(a, b)| if (frame_ok(a, b)) Fuzz.keep else crash "A startup or bounds attribute changed in transit",
+		show: Str.inspect,
+		examples: [
+			Fuzz.example({ name: "zero-points", revision: "1", make: || (2 * 4294967296, 4294967296) }),
+			Fuzz.example({ name: "unsigned-extremes", revision: "1", make: || (2 * 4294967296 + 4294967295, 4294967296 + 4294967295) }),
+			Fuzz.example({ name: "signed-extremes", revision: "1", make: || (2 * 4294967296 + 2147483648, 4294967296 + 2147483647) }),
+		],
+	}),
+	Fuzz.target_with({
+		name: "malformed-window-attributes",
+		generator: Fuzz.str,
+		test: |noise| {
+			word = "bad:${noise}"
+			if Ui.decode_window_title(word) == Err(MalformedWindowTitle(word))
+				and Ui.decode_window_bounds(word) == Err(MalformedWindowBounds(word))
+				and Ui.decode_window_startup_pos(word) == Err(MalformedWindowPos(word))
+				and Ui.decode_window_startup_size(word) == Err(MalformedWindowSize(word)) {
+				Fuzz.keep
+			} else {
+				crash "A malformed window attribute was accepted"
+			}
+		},
+		show: Str.inspect,
+		examples: [],
+	}),
 ])
 
 buttons_ok : List(U8) -> Bool
@@ -134,4 +182,24 @@ dock_badge_ok = |text| {
 		Absent => bytes.is_empty()
 		Word(word) => !bytes.is_empty() and word.to_utf8() == "text:".to_utf8().concat(bytes)
 	}
+}
+
+frame_ok : U64, U64 -> Bool
+frame_ok = |a, b| {
+	width = a.to_u32_wrap()
+	height = b.to_u32_wrap()
+	width_kind = a // 4294967296
+	height_kind = b // 4294967296
+	width_bound = if (width_kind % 2 == 1) Unconstrained else Points(width)
+	height_bound = if (height_kind % 2 == 0) Unconstrained else Points(height)
+	bounds = if (width_kind % 5 == 0) Unbounded else Constrained(UiWords.WindowBoundAxes.{ width: width_bound, height: height_bound })
+	position = match width_kind % 3 {
+		0 => SystemPosition
+		1 => Centered
+		_ => At({ x: width.to_i32_wrap(), y: height.to_i32_wrap() })
+	}
+	size = if (height_kind % 3 == 0) FitContent else Size({ width, height })
+	Ui.decode_window_bounds(Ui.encode_window_bounds(bounds)) == Ok(bounds)
+		and Ui.decode_window_startup_pos(Ui.encode_window_startup_pos(position)) == Ok(position)
+		and Ui.decode_window_startup_size(Ui.encode_window_startup_size(size)) == Ok(size)
 }

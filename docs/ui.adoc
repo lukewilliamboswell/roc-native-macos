@@ -66,6 +66,7 @@ Follow a builder's name to its exact Roc type in the API reference.
 |===
 | Builder | Signature | AppKit view
 
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.window[`window`] | `WindowProps(ctx), Elem(ctx) -> Elem(ctx)` | configures the app’s existing native `NSWindow`
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.vstack[`vstack`], https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.vstack_s[`vstack_s`] | `VStackProps, List(Elem(ctx)) -> Elem(ctx)` | vertical `NSStackView`
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.hstack[`hstack`], https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.hstack_s[`hstack_s`] | `HStackProps, List(Elem(ctx)) -> Elem(ctx)` | horizontal `NSStackView`
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.wrap[`wrap`] | `WrapProps, List(Elem(ctx)) -> Elem(ctx)` | flows native views onto new lines
@@ -716,7 +717,44 @@ does.
 [#the-window]
 == The window
 
-Without a scroll area or a list, the window fits its content exactly; give
+Wrap the page in `Ui.window(props, content)` to set its native title bar,
+opening frame and resize limits. Use it as the sole outermost element.
+A page starting with a plain stack keeps the default window behavior
+described below.
+
+`WindowProps(ctx)` takes these fields.
+
+[cols="1,3",options="header"]
+|===
+| Field | Values
+
+| `title` | A `Signal(ctx, WindowTitle)`. `AppTitle` (the default) reads the bundle’s display name or the process name when run bare. `Title(text)` sets a literal title. The native window exposes this name to accessibility.
+| `subtitle` | A text signal. An empty string (the default) clears the subtitle.
+| `startup` | A `WindowStartup` record that supplies `position` and `size`. Each is applied before the window is shown. Reload keeps the user's placement and size within the current limits.
+| `min_size`, `max_size` | Signals of `WindowBounds`. The default is `Unbounded`. Use `Constrained({ width: Points(480) })` for a width limit alone. Each axis of `WindowBoundAxes` defaults to `Unconstrained`.
+| `resizing` | A `WindowResizing` value. `Resizable` (the default) lets people drag the edges or use macOS Window menu actions. `FixedSize` removes the native ability to resize and zoom.
+|===
+
+`startup.position` is `SystemPosition` by default. Use `Centered` to
+centre the frame, or `At({ x, y })` for a top-left corner measured from
+the primary display’s top-left. Coordinates are points with y increasing
+downwards. Use negative coordinates for displays to the left of or
+above the primary display. The host fits the opening frame into the
+nearest display's visible area.
+
+`startup.size` defaults to `FitContent`. It follows the natural fit
+until a scroll area or list takes the slack. `Size({ width, height })`
+requests an opening content size in points and grows afterwards when
+content needs more room. The declared minimum and available display room
+apply in either mode. The window caps its natural fit at an explicit
+maximum and scrolls any overflow. If a declared minimum exceeds its
+maximum, the minimum wins, within the room on screen. Changes to either
+limit apply during the same turn. Zero dimensions count as one point.
+
+Set a `title` signal on `Ui.window` when migrating from `Engine.title`,
+which has been removed. See xref:windows.adoc#title-and-size-the-window[Title and size the window].
+
+For a plain root, without a scroll area or a list, the window fits its content exactly; give
 the top stack a `width: AtLeast(n)` for a comfortable minimum. Once a scroll
 area or list appears, the window opens tall enough for its
 `opening_height`, and from then on grows only when the content around it

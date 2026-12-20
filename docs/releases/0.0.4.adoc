@@ -48,6 +48,9 @@ focus to the draft after a task is added.
 `Ui.sheet` presents a sheet on a window.
 `Ui.dock_tile` shows a badge and progress on the app’s Dock icon.
 
+`Ui.window` sets a window's title, subtitle, size limits and starting size
+and place. Breaking: `Engine.title` is removed; set `title` on `Ui.window`.
+
 New: `Ui.color_well`.
 
 `Ui.wrap` and `Ui.grid` flow their children onto new lines.

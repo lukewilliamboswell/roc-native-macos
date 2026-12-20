@@ -80,6 +80,7 @@ enum WindowSyncTests {
                 "ui-vstack/ui-popover/ui-text",
                 "ui-vstack/ui-color-well",
                 "ui-vstack/ui-dock-tile",
+                "ui-window/ui-vstack/ui-sheet/ui-text-field",
             ] {
                 let nodes = path.split(separator: "/").map { Node(.element(String($0))) }
                 for (parent, child) in zip(nodes, nodes.dropFirst()) { parent.append(child) }

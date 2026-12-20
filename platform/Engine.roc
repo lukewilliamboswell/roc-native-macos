@@ -1078,9 +1078,6 @@ Engine := [].{
 	## Read a session storage value, distinguishing empty text from an absent key.
 	session_get = HostEffects.session_get
 
-	## Set the application window title.
-	title = HostEffects.title
-
 	## Set a key in local or session storage.
 	storage_set = HostEffects.storage_set
 

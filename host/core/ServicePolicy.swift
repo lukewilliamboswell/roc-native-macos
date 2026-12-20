@@ -23,7 +23,7 @@ enum ServicePolicy {
         2: .free, 3: .free, 4: .free,
         8: .grant(.workers, denied: .stop),
         11: .free, 13: .free, 14: .free, 16: .free, 17: .free, 22: .free,
-        102: .free, 103: .free, 104: .free, 105: .free, 106: .free, 107: .free,
+        102: .free, 103: .free, 104: .free, 105: .free, 107: .free,
         340: .grant(.audio, denied: .stop), 341: .grant(.audio, denied: .stop),
         342: .grant(.audio, denied: .stop), 343: .grant(.audio, denied: .stop),
     ]

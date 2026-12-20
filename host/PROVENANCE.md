@@ -37,6 +37,19 @@ library declares it. The evidence is limited to:
   swift-corelibs-libdispatch), LLVM and clang; and
 - the C and POSIX standards and the manual pages they are documented in.
 
+The window host uses [NSScreen](https://developer.apple.com/documentation/appkit/nsscreen)
+to place an explicit startup frame within the nearest display's visible area.
+Updating `NSWindow.StyleMask` emits Swift protocol descriptor and witness
+references for
+[`OptionSet`](https://github.com/swiftlang/swift/blob/swift-6.2-RELEASE/stdlib/public/core/OptionSet.swift),
+[`SetAlgebra`](https://github.com/swiftlang/swift/blob/swift-6.2-RELEASE/stdlib/public/core/SetAlgebra.swift)
+and `ExpressibleByArrayLiteral` in `libswiftCore`. The catalog records the
+symbols that `nm -m` lists on the compiled `WindowHost` object and their
+demangled names. Decoding a literal title after its wire prefix also
+references the [`Substring.UTF8View`](https://developer.apple.com/documentation/swift/substring/utf8view)
+metadata in `libswiftCore`, which `nm -m` lists on the compiled `WindowFrame`
+object.
+
 The capture host uses Core Foundation's
 [CFRunLoop](https://developer.apple.com/documentation/corefoundation/cfrunloop)
 and [CFRunLoopObserver](https://developer.apple.com/documentation/corefoundation/cfrunloopobserver)

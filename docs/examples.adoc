@@ -46,7 +46,7 @@ The Uses column comes from the platform features referenced in each app’s sour
 | `examples/releases` | Ui.box, Ui.box_s, Ui.button, Ui.combo_box, Ui.dock_tile, Ui.empty, Ui.form, Ui.hstack, Ui.image, Ui.scroll, Ui.secure_field, Ui.spacer, Ui.submit_button, Ui.text, Ui.vstack, Worker.task
 | `examples/starter` | Audio.analysis, Audio.events, Audio.send, Audio.status, Files.build!, Ui.alert, Ui.asset_image, Ui.box, Ui.button, Ui.checkbox, Ui.choices, Ui.color_well, Ui.command, Ui.disclosure, Ui.drop_zone, Ui.dropdown, Ui.empty, Ui.file_button, Ui.group_box, Ui.hstack, Ui.image, Ui.overlay, Ui.plain_key, Ui.scroll, Ui.segmented, Ui.shortcut, Ui.slider, Ui.spacer, Ui.surface, Ui.text, Ui.text_area, Ui.text_field, Ui.text_s, Ui.tooltip, Ui.validate_alert_buttons, Ui.vstack, Worker.task
 | `examples/stopwatch` | Ui.box, Ui.button, Ui.choices, Ui.empty, Ui.hstack, Ui.plain_key, Ui.progress, Ui.shortcut, Ui.spacer, Ui.tabs, Ui.text, Ui.text_field, Ui.vstack
-| `examples/todos` | Ui.box, Ui.button, Ui.checkbox, Ui.command, Ui.dock_tile, Ui.form, Ui.hstack, Ui.image, Ui.popover, Ui.scroll, Ui.segmented, Ui.shortcut, Ui.spacer, Ui.submit_button, Ui.text, Ui.text_area, Ui.text_field, Ui.tooltip, Ui.vstack
+| `examples/todos` | Ui.box, Ui.button, Ui.checkbox, Ui.command, Ui.dock_tile, Ui.form, Ui.hstack, Ui.image, Ui.popover, Ui.scroll, Ui.segmented, Ui.shortcut, Ui.spacer, Ui.submit_button, Ui.text, Ui.text_area, Ui.text_field, Ui.tooltip, Ui.vstack, Ui.window
 |===
 // END example-uses
 
@@ -66,7 +66,15 @@ These source paths belong to the platform’s checkout tests.
 | `Ui.asset_image_s` | `tests/apps/assets` | The asset fixture varies image layout while changing formats.
 | `Ui.busy` | `tests/apps/workers` | A busy indicator beside the heartbeat makes stalls visible during worker jobs.
 | `Ui.decode_packaged_font` | `tests/apps/windows` | The windows fixture recovers the face, path and family of its packaged font.
+| `Ui.decode_window_bounds` | `tests/apps/windows` | The windows fixture reads its axis limits back from the native attribute grammar.
+| `Ui.decode_window_startup_pos` | `tests/apps/windows` | The windows fixture reads its signed startup coordinates back from the native attribute grammar.
+| `Ui.decode_window_startup_size` | `tests/apps/windows` | The windows fixture reads its requested opening size back from the native attribute grammar.
+| `Ui.decode_window_title` | `tests/apps/windows` | The windows fixture checks that a literal title remains distinct from AppTitle.
 | `Ui.encode_packaged_font` | `tests/apps/windows` | The windows fixture checks the native word for its bold italic font.
+| `Ui.encode_window_bounds` | `tests/apps/windows` | The windows fixture checks the encoding of its one-axis size limit.
+| `Ui.encode_window_startup_pos` | `tests/apps/windows` | The windows fixture checks the encoding of its signed startup coordinates.
+| `Ui.encode_window_startup_size` | `tests/apps/windows` | The windows fixture checks the encoding of its requested opening size.
+| `Ui.encode_window_title` | `tests/apps/windows` | The windows fixture checks the encoding of a literal title.
 | `Ui.grid` | `tests/apps/builders` | The gallery checks column counts, card positions and keyboard order as the window narrows.
 | `Ui.hover` | `tests/apps/builders` | The swatches isolate pointer entry and exit from app actions.
 | `Ui.hstack_s` | `tests/apps/builders` | The shortcut counter varies horizontal spacing as its count changes.

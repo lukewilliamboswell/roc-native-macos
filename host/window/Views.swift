@@ -505,7 +505,7 @@ extension Host {
         // These wrappers use their child's view (Hover.swift).
         guard n.view == nil, let name = n.name,
               name != "ui-hover", name != "ui-tooltip", name != "ui-popover",
-              name != "ui-popover-anchor", name != "ui-form-row" else { return }
+              name != "ui-popover-anchor", name != "ui-form-row", name != "ui-window" else { return }
         let view: NSView
         switch name {
         case "ui-hstack", "ui-vstack", "ui-form", "ui-row", "ui-sheet":

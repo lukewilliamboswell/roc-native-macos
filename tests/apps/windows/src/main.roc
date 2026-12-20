@@ -12,6 +12,8 @@ main = Engine.program_store({}, |_boot| store, |_boot| view())
 store = Engine.store(
 	Windows,
 	{
+		tall: Engine.cell(Bool.False),
+		compact: Engine.cell(Bool.False),
 		adding: Engine.cell(Dismissed),
 		reviewing: Engine.cell(Dismissed),
 		saved: Engine.cell("None"),
@@ -25,6 +27,20 @@ cells = store.cells()
 
 view : () -> Elem(Engine.StoreRoot(_))
 view = ||
+	Ui.window(
+		{
+			title: Engine.const(Title("Windows")),
+			subtitle: cells.tall.signal().map(|tall| if (tall) "Tall content shown" else ""),
+			startup: { position: At({ x: 80, y: 36 }), size: Size({ width: 400, height: 360 }) },
+			min_size: Engine.const(Constrained({ width: Points(360) })),
+			max_size: cells.compact.signal().map(|compact| Constrained({ width: Points(330), height: Points(if (compact) 260 else 340) })),
+			resizing: FixedSize,
+		},
+		body(),
+	)
+
+body : () -> Elem(Engine.StoreRoot(_))
+body = ||
 	Ui.vstack(
 		{ align: Fill },
 		[
@@ -64,6 +80,17 @@ view = ||
 					},
 				),
 			}),
+			Ui.button(
+				"Show tall content",
+				{
+					enabled: Engine.const(Bool.True),
+					on_press: Engine.handle_by(
+						cells.tall.signal(),
+						|tall, _| if (tall) [cells.compact.set(Bool.True)] else [cells.tall.set(Bool.True)],
+					),
+				},
+			),
+			Engine.when(cells.tall.signal(), || Ui.vstack({ height: Fixed(520) }, [Ui.text("Tall content", {})]), Ui.empty),
 			contact_sheet(),
 			Ui.sheet(
 				{
@@ -119,6 +146,20 @@ contact_sheet = ||
 		),
 	)
 # end::contact-sheet[]
+
+## AppKit sees a literal title even when it spells the app-name token.
+expect Ui.encode_window_title(Title("app")) == "text:app"
+	and Ui.decode_window_title("text:app") == Ok(Title("app"))
+
+## The opening frame words keep signed coordinates and exact content sizes.
+expect Ui.encode_window_startup_pos(At({ x: -80, y: 36 })) == "-80,36"
+	and Ui.decode_window_startup_pos("-80,36") == Ok(At({ x: -80, y: 36 }))
+	and Ui.encode_window_startup_size(Size({ width: 400, height: 360 })) == "400,360"
+	and Ui.decode_window_startup_size("400,360") == Ok(Size({ width: 400, height: 360 }))
+
+## A constrained width leaves height open.
+expect Ui.encode_window_bounds(Constrained({ width: Points(360) })) == "360,unconstrained"
+	and Ui.decode_window_bounds("360,unconstrained") == Ok(Constrained({ width: Points(360) }))
 
 ## This fixture ships all four faces. The font word keeps the requested
 ## traits separate from the font family and the asset's path.

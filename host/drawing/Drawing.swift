@@ -1492,16 +1492,12 @@ extension Host {
             for s in allSurfaces() { s.display() }
         case "window-size":
             guard f.count == 2, let w = Double(f[0]), let h = Double(f[1]), w > 0, h > 0 else { return .failed("window-size needs a width and a height", nil) }
-            let window = primaryWindow
-            let room = window.windowRoom()
-            window.work.windowResize += 1
-            window.window.setContentSize(NSSize(width: min(w, room.width), height: min(h, room.height)))
-            primaryWindow.window.contentView?.layoutSubtreeIfNeeded()
+            primaryWindow.resizeForSpec(NSSize(width: w, height: h))
         case "screen-size":
             // The window from here on has room for this much content, as on
             // a screen this size, and the page scrolls what does not fit.
-            guard f.count == 2, let w = Double(f[0]), let h = Double(f[1]), w > 0, h > 0 else { return .failed("screen-size needs a width and a height", nil) }
-            SpecScreen.room = NSSize(width: w, height: h)
+            guard let size = SpecScreen.size(f) else { return .failed("screen-size needs a width and a height", nil) }
+            SpecScreen.room = size
             primaryWindow.refit()
             primaryWindow.window.contentView?.layoutSubtreeIfNeeded()
         case "renderer":

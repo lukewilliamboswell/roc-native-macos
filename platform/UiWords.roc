@@ -43,6 +43,131 @@ UiWords :: [].{
 	decimal_word : Str -> Bool
 	decimal_word = |word| !word.is_empty() and word.to_utf8().all(|byte| byte >= '0' and byte <= '9')
 
+	## The app name or literal title bar text.
+	WindowTitle : [AppTitle, Title(Str)]
+
+	## One dimension of a content size limit in points.
+	BoundDim : [Unconstrained, Points(U32)]
+
+	## Specify either or both dimensions of a content size limit.
+	WindowBoundAxes := { width : BoundDim ?? Unconstrained, height : BoundDim ?? Unconstrained }.{
+		is_eq : WindowBoundAxes, WindowBoundAxes -> Bool
+		is_eq = |WindowBoundAxes.(a), WindowBoundAxes.(b)| a == b
+	}
+
+	## A content size limit in points.
+	WindowBounds : [Unbounded, Constrained(WindowBoundAxes)]
+
+	## The opening position relative to the primary display's top-left.
+	WindowPosition : [SystemPosition, Centered, At({ x : I32, y : I32 })]
+
+	## The opening size in points of content.
+	WindowSize : [FitContent, Size({ width : U32, height : U32 })]
+
+	## Distinguish the app name from every literal title, including "app".
+	encode_window_title : WindowTitle -> Str
+	encode_window_title = |title| match title {
+		AppTitle => "app"
+		Title(text) => "text:${text}"
+	}
+
+	## Read a window title without interpreting its literal contents.
+	decode_window_title : Str -> Try(WindowTitle, [MalformedWindowTitle(Str)])
+	decode_window_title = |word| {
+		if word == "app" {
+			return Ok(AppTitle)
+		}
+		if word.starts_with("text:") {
+			return Ok(Title(word.drop_prefix("text:")))
+		}
+		Err(MalformedWindowTitle(word))
+	}
+
+	## Write both limit dimensions, including unconstrained sides.
+	encode_window_bounds : WindowBounds -> Str
+	encode_window_bounds = |bounds| match bounds {
+		Unbounded => "unbounded"
+		Constrained(WindowBoundAxes.({ width, height })) => "${bound_word(width)},${bound_word(height)}"
+	}
+
+	## Read two unsigned dimensions or the unbounded word.
+	decode_window_bounds : Str -> Try(WindowBounds, [MalformedWindowBounds(Str)])
+	decode_window_bounds = |word| {
+		if word == "unbounded" {
+			return Ok(Unbounded)
+		}
+		match word.split_on(",") {
+			[w, h] => {
+				width = bound(w) ? |_| MalformedWindowBounds(word)
+				height = bound(h) ? |_| MalformedWindowBounds(word)
+				Ok(Constrained(WindowBoundAxes.{ width, height }))
+			}
+			_ => Err(MalformedWindowBounds(word))
+		}
+	}
+
+	## Write the opening placement or the signed x and y coordinates.
+	encode_window_startup_pos : WindowPosition -> Str
+	encode_window_startup_pos = |position| match position {
+		SystemPosition => "system"
+		Centered => "centered"
+		At({ x, y }) => "${x.to_str()},${y.to_str()}"
+	}
+
+	## Read signed point coordinates or a named opening placement.
+	decode_window_startup_pos : Str -> Try(WindowPosition, [MalformedWindowPos(Str)])
+	decode_window_startup_pos = |word| match word {
+		"system" => Ok(SystemPosition)
+		"centered" => Ok(Centered)
+		_ => match word.split_on(",") {
+			[x_word, y_word] if digits(x_word.drop_prefix("-")) and digits(y_word.drop_prefix("-")) => {
+				x = I32.from_str(x_word) ? |_| MalformedWindowPos(word)
+				y = I32.from_str(y_word) ? |_| MalformedWindowPos(word)
+				Ok(At({ x, y }))
+			}
+			_ => Err(MalformedWindowPos(word))
+		}
+	}
+
+	## Write the natural fit word or the unsigned width and height.
+	encode_window_startup_size : WindowSize -> Str
+	encode_window_startup_size = |size| match size {
+		FitContent => "fit"
+		Size({ width, height }) => "${width.to_str()},${height.to_str()}"
+	}
+
+	## Read the natural fit word or two sizes in points.
+	decode_window_startup_size : Str -> Try(WindowSize, [MalformedWindowSize(Str)])
+	decode_window_startup_size = |word| match word {
+		"fit" => Ok(FitContent)
+		_ => match word.split_on(",") {
+			[w, h] if digits(w) and digits(h) => {
+				width = U32.from_str(w) ? |_| MalformedWindowSize(word)
+				height = U32.from_str(h) ? |_| MalformedWindowSize(word)
+				Ok(Size({ width, height }))
+			}
+			_ => Err(MalformedWindowSize(word))
+		}
+	}
+
+	## The style mask's resizable flag.
+	WindowResizing : [Resizable, FixedSize]
+
+	## Write whether the user can resize the window.
+	encode_window_resizing : WindowResizing -> Str
+	encode_window_resizing = |resizing| match resizing {
+		Resizable => "resizable"
+		FixedSize => "fixed"
+	}
+
+	## Read the two resizing words.
+	decode_window_resizing : Str -> Try(WindowResizing, [MalformedWindowResizing(Str)])
+	decode_window_resizing = |word| match word {
+		"resizable" => Ok(Resizable)
+		"fixed" => Ok(FixedSize)
+		_ => Err(MalformedWindowResizing(word))
+	}
+
 	## Alert styles choose the native icon and emphasis.
 	AlertStyle : [Informational, Warning, Critical]
 
@@ -346,3 +471,47 @@ expect [Regular, Bold, Italic, BoldItalic].all(
 expect UiWords.decode_packaged_font("medium\nPlex.ttf\nIBM Plex Mono") == Err(UnknownFontFace("medium"))
 	and UiWords.decode_packaged_font("regular\nPlex.ttf") == Err(MalformedFontAttr("regular\nPlex.ttf"))
 	and UiWords.decode_packaged_font("regular\n../Plex.ttf\nIBM Plex Mono") == Err(MalformedFontAttr("regular\n../Plex.ttf\nIBM Plex Mono"))
+
+bound_word : UiWords.BoundDim -> Str
+bound_word = |dim| match dim {
+	Unconstrained => "unconstrained"
+	Points(n) => n.to_str()
+}
+
+bound : Str -> Try(UiWords.BoundDim, [BadBound])
+bound = |word| {
+	if word == "unconstrained" {
+		return Ok(Unconstrained)
+	}
+	if !digits(word) {
+		return Err(BadBound)
+	}
+	U32.from_str(word).map_ok(|n| Points(n)).map_err(|_| BadBound)
+}
+
+## The app title and arbitrary literal text keep distinct spellings.
+expect UiWords.decode_window_title("app") == Ok(AppTitle)
+	and ["", "app", ":", "a\n東京", "\u(0301)東京"].all(|text| UiWords.decode_window_title(UiWords.encode_window_title(Title(text))) == Ok(Title(text)))
+	and ["", "Title", "text", "App"].all(|word| UiWords.decode_window_title(word) == Err(MalformedWindowTitle(word)))
+
+## Limits allow zero and the full unsigned range, with either side open.
+expect UiWords.decode_window_bounds("unbounded") == Ok(Unbounded)
+	and UiWords.decode_window_bounds("0,4294967295") == Ok(Constrained(UiWords.WindowBoundAxes.{ width: Points(0), height: Points(U32.highest) }))
+	and UiWords.encode_window_bounds(Constrained(UiWords.WindowBoundAxes.{ height: Points(1) })) == "unconstrained,1"
+	and ["-1,2", "1", "1,2,3", "1,+2", ",2", "1,4294967296"].all(|word| UiWords.decode_window_bounds(word) == Err(MalformedWindowBounds(word)))
+
+## The coordinate pair is signed and both named positions are recognised.
+expect UiWords.decode_window_startup_pos("system") == Ok(SystemPosition)
+	and UiWords.decode_window_startup_pos("centered") == Ok(Centered)
+	and UiWords.decode_window_startup_pos(UiWords.encode_window_startup_pos(At({ x: I32.lowest, y: I32.highest }))) == Ok(At({ x: I32.lowest, y: I32.highest }))
+	and ["", "1", "1,2,3", "--1,2", "+1,2", "1, 2", "2147483648,0"].all(|word| UiWords.decode_window_startup_pos(word) == Err(MalformedWindowPos(word)))
+
+## Opening sizes accept only two unsigned sizes or the fit word.
+expect UiWords.decode_window_startup_size("fit") == Ok(FitContent)
+	and UiWords.decode_window_startup_size(UiWords.encode_window_startup_size(Size({ width: 0, height: U32.highest }))) == Ok(Size({ width: 0, height: U32.highest }))
+	and ["", "0", "-0,1", "0x1,2", "1,2,3", "1,4294967296"].all(|word| UiWords.decode_window_startup_size(word) == Err(MalformedWindowSize(word)))
+
+## Only the exact native resizing words are accepted.
+expect UiWords.decode_window_resizing(UiWords.encode_window_resizing(Resizable)) == Ok(Resizable)
+	and UiWords.decode_window_resizing(UiWords.encode_window_resizing(FixedSize)) == Ok(FixedSize)
+	and UiWords.decode_window_resizing("fixed-size") == Err(MalformedWindowResizing("fixed-size"))

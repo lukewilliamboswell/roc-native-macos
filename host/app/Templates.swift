@@ -46,7 +46,7 @@ extension Host {
         var hasPresentationNodes = false
         root.walk {
             switch $0.name {
-            case "ui-alert", "ui-alert-button", "ui-sheet", "ui-dock-tile": hasPresentationNodes = true
+            case "ui-alert", "ui-alert-button", "ui-sheet", "ui-dock-tile", "ui-window": hasPresentationNodes = true
             default: break
             }
         }

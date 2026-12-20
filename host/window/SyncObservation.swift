@@ -71,7 +71,7 @@ struct SyncChanges {
              "ui-progress", "ui-row",
              "ui-scroll", "ui-segmented", "ui-sheet", "ui-shortcut", "ui-slider", "ui-spacer", "ui-split",
              "ui-surface", "ui-text", "ui-text-area", "ui-text-field", "ui-tooltip", "ui-vstack",
-             "ui-secure-field", "ui-search-field", "ui-combo-box", "ui-wrap":
+             "ui-secure-field", "ui-search-field", "ui-combo-box", "ui-window", "ui-wrap":
             return true
         default:
             return false

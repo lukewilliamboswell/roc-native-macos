@@ -72,48 +72,61 @@ view = || {
 	todos = cells.todos.signal()
 	count = todos.map(|table| Todos.remaining(task_values(table)))
 	draft = adding()
-	Ui.vstack(
-		theme.page,
-		[
-			Ui.text("To-Do", { style: LargeTitle, weight: Bold }),
-			saving(),
-			# tag::dock-badge[]
-			# Clear the badge when all tasks are complete.
-			Ui.dock_tile({ badge: count.map(|remaining| Todos.remaining_badge(remaining.open)) }),
-			# end::dock-badge[]
-			# Only a successful add advances the next key.
-			Engine.watch_changes(cells.next.signal(), |_| [Engine.command(Focus("draft"))], Engine.ignore({})),
-			# tag::add-form[]
-			Ui.form(
-				{ on_submit: Engine.handle_by(draft, |at, _| added(at)), align: Fill },
-				[
-					Ui.hstack(
-						{ spacing: 8 },
-						[
-							Ui.text_field(cells.draft.signal(), { focus_name: Named("draft"), placeholder: "What needs doing?", on_input: Engine.handle(|typed| [cells.draft.set(typed)]), bezel: Rounded, size: Large, width: Fill }),
-							Ui.submit_button("Add", { icon: Symbol("plus"), size: Large }),
-						],
-					),
-				],
-			),
-			# end::add-form[]
-			Engine.state(All, |showing| task_list(showing)),
-			Ui.hstack(
-				{},
-				[
-					Ui.text(count.map(|{ open, total }| "${open.to_str()} of ${total.to_str()} left"), theme.count),
-					Ui.spacer(),
-					Ui.button(
-						"Clear Completed",
-						{
-							enabled: count.map(|{ open, total }| open < total),
-							on_press: Engine.handle(|_| [cells.todos.update(cleared)]),
-						},
-					),
-				],
-			),
-			Ui.shortcut([Ui.command("n")], { on_key: Engine.handle_by(draft, |at, _| added(at)) }),
-		],
+	Ui.window(
+		# tag::todo-window[]
+		{
+			# Keep the app name in the title. A document app can use Title(name).
+			title: Engine.const(AppTitle),
+			# The number is status for the list, so it belongs in the subtitle.
+			subtitle: count.map(|{ open, .. }| if (open == 1) "1 item left" else "${open.to_str()} items left"),
+			startup: { size: Size({ width: 520, height: 640 }) },
+			# Keep the Add field and the filters visible while resizing.
+			min_size: Engine.const(Constrained({ width: Points(480), height: Points(500) })),
+		},
+		# end::todo-window[]
+		Ui.vstack(
+			theme.page,
+			[
+				Ui.text("To-Do", { style: LargeTitle, weight: Bold }),
+				saving(),
+				# tag::dock-badge[]
+				# Clear the badge when all tasks are complete.
+				Ui.dock_tile({ badge: count.map(|remaining| Todos.remaining_badge(remaining.open)) }),
+				# end::dock-badge[]
+				# Only a successful add advances the next key.
+				Engine.watch_changes(cells.next.signal(), |_| [Engine.command(Focus("draft"))], Engine.ignore({})),
+				# tag::add-form[]
+				Ui.form(
+					{ on_submit: Engine.handle_by(draft, |at, _| added(at)), align: Fill },
+					[
+						Ui.hstack(
+							{ spacing: 8 },
+							[
+								Ui.text_field(cells.draft.signal(), { focus_name: Named("draft"), placeholder: "What needs doing?", on_input: Engine.handle(|typed| [cells.draft.set(typed)]), bezel: Rounded, size: Large, width: Fill }),
+								Ui.submit_button("Add", { icon: Symbol("plus"), size: Large }),
+							],
+						),
+					],
+				),
+				# end::add-form[]
+				Engine.state(All, |showing| task_list(showing)),
+				Ui.hstack(
+					{},
+					[
+						Ui.text(count.map(|{ open, total }| "${open.to_str()} of ${total.to_str()} left"), theme.count),
+						Ui.spacer(),
+						Ui.button(
+							"Clear Completed",
+							{
+								enabled: count.map(|{ open, total }| open < total),
+								on_press: Engine.handle(|_| [cells.todos.update(cleared)]),
+							},
+						),
+					],
+				),
+				Ui.shortcut([Ui.command("n")], { on_key: Engine.handle_by(draft, |at, _| added(at)) }),
+			],
+		),
 	)
 }
 

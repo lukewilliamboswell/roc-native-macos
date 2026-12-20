@@ -35,6 +35,15 @@ final class WindowHost {
     #endif
     var syncChanges = SyncChanges()
     var work = WorkCounters()
+    private var windowAttributes: [String: String]?
+    private(set) var declaration: WindowDeclaration?
+    private var startupApplied = false
+    private var reloadSize: NSSize?
+    private var startupUsesExplicitSize = false
+    private var frameLimits: WindowFrame?
+    private var plainTitle: String?
+    private var plainStyle: NSWindow.StyleMask?
+    var hasWindowDeclaration: Bool { declaration != nil }
     private var workBaseline = WorkCounters()
     private var pendingWork = WorkCounters()
     private var activeWork: WorkSpan?
@@ -116,7 +125,131 @@ final class WindowHost {
         self.content = content
     }
 
+    /// A wrapper is either the only root element or an invalid declaration.
+    /// Marker nodes have no view, even when the engine puts them alongside it.
+    func configure(_ children: [Node]) {
+        let wrapper = children.first { $0.name == "ui-window" }
+        if let wrapper {
+            for child in children where child !== wrapper {
+                if case .comment = child.kind { continue }
+                fatal("Ui.window must be the outermost element")
+            }
+        }
+        guard wrapper?.attrs != windowAttributes else { return }
+        windowAttributes = wrapper?.attrs
+        guard let attrs = windowAttributes else {
+            declaration = nil
+            frameLimits = nil
+            if let plainTitle, let plainStyle {
+                window.title = plainTitle
+                window.subtitle = ""
+                window.styleMask = plainStyle
+                window.contentMaxSize = WindowFrame.unbounded
+            }
+            relayout = true
+            return
+        }
+        if plainTitle == nil {
+            plainTitle = window.title
+            plainStyle = window.styleMask
+        }
+        let next = WindowDeclaration(attrs)
+        let previous = declaration
+        declaration = next
+        if window.title != next.title { window.title = next.title }
+        if window.subtitle != next.subtitle { window.subtitle = next.subtitle }
+        if previous?.resizable != next.resizable {
+            if next.resizable { window.styleMask.insert(.resizable) }
+            else { window.styleMask.remove(.resizable) }
+        }
+        if previous?.minimum != next.minimum || previous?.maximum != next.maximum || previous?.resizable != next.resizable {
+            relayout = true
+        }
+    }
+
+    func resizeForSpec(_ requested: NSSize) {
+        let room = windowRoom()
+        let size = frameLimits?.clamp(requested)
+            ?? NSSize(width: min(requested.width, room.width), height: min(requested.height, room.height))
+        if declaration?.resizable != false { setWindowSize(size) }
+        window.contentView?.layoutSubtreeIfNeeded()
+    }
+
+    func userResizeFrame(_ size: NSSize) -> NSSize {
+        guard let frameLimits else { return size }
+        let frame = NSRect(origin: .zero, size: size)
+        let content = frameLimits.clamp(window.contentRect(forFrameRect: frame).size)
+        return window.frameRect(forContentRect: NSRect(origin: .zero, size: content)).size
+    }
+
+    private func setWindowSize(_ size: NSSize) {
+        if size != content?.frame.size {
+            work.windowResize += 1
+            window.setContentSize(size)
+        }
+    }
+
+    private func openingScreen(for position: WindowDeclaration.Position) -> (NSPoint, NSRect)? {
+        guard case let .at(offset) = position else { return nil }
+        let frames: [NSRect]
+        let visible: [NSRect]
+        if Settings.current.screen == .virtual {
+            frames = [SpecScreen.frame(for: window)]
+            visible = frames
+        } else {
+            let screens = NSScreen.screens
+            frames = screens.map(\.frame)
+            visible = screens.map(\.visibleFrame)
+        }
+        guard let primary = frames.first else { return nil }
+        let requested = NSPoint(x: primary.minX + offset.x, y: primary.maxY - offset.y)
+        guard let index = WindowFrame.nearestScreen(to: requested, frames: frames) else { return nil }
+        return (requested, visible[index])
+    }
+
+    private func measureWindow(_ declaration: WindowDeclaration, fit: NSSize, current: NSSize, flexible: Bool) {
+        let restored = reloadSize
+        reloadSize = nil
+        let opening = !startupApplied && restored == nil
+        startupApplied = true
+        let screen = opening ? openingScreen(for: declaration.position) : nil
+        let room = screen.map { window.contentRect(forFrameRect: $0.1).size } ?? windowRoom()
+        let limits = WindowFrame(fit: fit, minimum: declaration.minimum, maximum: declaration.maximum, room: room)
+        frameLimits = limits
+        if opening { startupUsesExplicitSize = declaration.size != nil }
+        let target = restored.map(limits.clamp)
+            ?? limits.sync(fit: fit, current: current, opening: opening ? declaration.size : nil,
+                           keepCurrent: !opening && (startupUsesExplicitSize || flexible))
+        updateNativeLimits(limits)
+        setWindowSize(target)
+        if opening {
+            switch declaration.position {
+            case .system:
+                if Settings.current.screen != .virtual { _ = window.cascadeTopLeft(from: .zero) }
+            case .centered: window.center()
+            case .at:
+                if let (requested, visible) = screen {
+                    window.setFrameTopLeftPoint(WindowFrame.clampTopLeft(requested, frame: window.frame.size, visible: visible))
+                }
+            }
+        }
+    }
+
+    private func updateNativeLimits(_ limits: WindowFrame) {
+        // Widen first if an axis moves above the former upper limit.
+        // Lower the minimum before tightening its corresponding maximum.
+        let previous = window.contentMaxSize
+        let widened = NSSize(width: max(previous.width, limits.maximum.width),
+                             height: max(previous.height, limits.maximum.height))
+        if previous != widened { window.contentMaxSize = widened }
+        if window.contentMinSize != limits.minimum { window.contentMinSize = limits.minimum }
+        if widened != limits.maximum { window.contentMaxSize = limits.maximum }
+    }
+
     func detach() {
+        // A new page can declare a window after the old page used a plain root.
+        // Keep the old content size through the new page's first measurement.
+        reloadSize = content?.frame.size
         retirePopovers()
         content?.windowHost = nil
         NSLayoutConstraint.deactivate(attachmentConstraints)
@@ -148,10 +281,9 @@ final class WindowHost {
     /// is on a virtual screen instead (`SpecScreen`), so the same steps size
     /// the window the same way on any display.
     func windowRoom() -> NSSize {
-        let unbounded = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         if let sheetOwner { return sheetOwner.windowRoom() }
         if Settings.current.screen == .virtual { return SpecScreen.room }
-        guard let screen = window.screen else { return unbounded }
+        guard let screen = window.screen else { return WindowFrame.unbounded }
         return window.contentRect(forFrameRect: screen.visibleFrame).size
     }
 
@@ -272,14 +404,23 @@ final class WindowHost {
             work.fittingSize += 1
             let fit = document.fittingSize
             let current = content.frame.size
-            let room = windowRoom()
-            let height = sheetOwner == nil && flexibleNow && flexible ? max(fit.height, current.height) : fit.height
-            let width = sheetOwner == nil ? max(fit.width, window.contentLayoutRect.width) : fit.width
-            let size = NSSize(width: min(width, room.width), height: min(height, room.height))
-            window.contentMinSize = NSSize(width: min(fit.width, room.width), height: min(fit.height, room.height))
-            if size != current {
-                work.windowResize += 1
-                window.setContentSize(size)
+            if let declaration {
+                measureWindow(declaration, fit: fit, current: current, flexible: flexibleNow && flexible)
+            } else {
+                let room = windowRoom()
+                let height = sheetOwner == nil && flexibleNow && flexible ? max(fit.height, current.height) : fit.height
+                let width = sheetOwner == nil ? max(fit.width, window.contentLayoutRect.width) : fit.width
+                let minimum = NSSize(width: min(fit.width, room.width), height: min(fit.height, room.height))
+                let size: NSSize
+                let restored = reloadSize
+                reloadSize = nil
+                if startupApplied, let restored {
+                    size = WindowFrame(fit: minimum, minimum: .zero, maximum: WindowFrame.unbounded, room: room).clamp(restored)
+                } else {
+                    size = NSSize(width: min(width, room.width), height: min(height, room.height))
+                }
+                window.contentMinSize = minimum
+                setWindowSize(size)
             }
         }
         // The window now has room for each new scroll area's opening sizes.
@@ -297,8 +438,15 @@ final class WindowHost {
             // The opening preference sizes the window but must not set the
             // minimum width AppKit enforces during a user resize.
             work.fittingSize += 1
-            let width = min(document.fittingSize.width, windowRoom().width)
-            window.contentMinSize = NSSize(width: width, height: window.contentMinSize.height)
+            let width = document.fittingSize.width
+            if let declaration, let frameLimits {
+                let fit = NSSize(width: width, height: frameLimits.minimum.height)
+                let limits = WindowFrame(fit: fit, minimum: declaration.minimum, maximum: declaration.maximum, room: windowRoom())
+                self.frameLimits = limits
+                updateNativeLimits(limits)
+            } else {
+                window.contentMinSize = NSSize(width: min(width, windowRoom().width), height: window.contentMinSize.height)
+            }
         }
         flexible = flexibleNow
     }

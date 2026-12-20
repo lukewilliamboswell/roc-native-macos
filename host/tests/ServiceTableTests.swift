@@ -178,16 +178,16 @@ enum ServiceTableTests {
         Case("ServiceTableTests.builtInKindsAndHolds") {
             let host = makeHost()
             defer { host.retire() }
-            let kinds: [UInt16] = [1, 2, 3, 4, 8, 11, 13, 14, 16, 17, 22, 102, 103, 104, 105, 106, 107, 340, 341, 342, 343]
-            try check(host.serviceTable.handlers.count == 8, "Expected the seven service handlers and the environment handler.")
+            let kinds: [UInt16] = [1, 2, 3, 4, 8, 11, 13, 14, 16, 17, 22, 102, 103, 104, 105, 107, 340, 341, 342, 343]
+            try check(host.serviceTable.handlers.count == 7, "Expected the six service handlers and the environment handler.")
             try check(host.serviceTable.handlers.flatMap { $0.kinds }.sorted() == kinds, "Each kind should have exactly one handler.")
             try check(host.serviceTable.keys.sorted() == kinds, "The dispatch table must contain every kind.")
             let held = kinds.filter { host.serviceTable[$0]?.holds($0) == true }
             try check(held == [1, 3, 4], "Only HTTP, timers and intervals should be held.")
             let serviceKinds = host.serviceTable.handlers.map { $0.kinds[0] }
-            try check(serviceKinds == [3, 11, 2, 16, 106, 8, 340, 1], "The services were not registered in dispatch order.")
+            try check(serviceKinds == [3, 11, 2, 16, 8, 340, 1], "The services were not registered in dispatch order.")
             let teardownKinds = host.serviceTable.teardownHandlers.map { $0.kinds[0] }
-            try check(teardownKinds == [3, 1, 11, 8, 340, 2, 16, 106], "The services were not arranged in teardown order.")
+            try check(teardownKinds == [3, 1, 11, 8, 340, 2, 16], "The services were not arranged in teardown order.")
             try check(SurfaceSources.shared.source("audio.waveform") != nil, "Audio did not register its sources.")
             host.retire()
             try check(SurfaceSources.shared.source("audio.waveform") == nil, "Audio sources outlived teardown.")
@@ -250,21 +250,19 @@ enum ServiceTableTests {
             var pair: [UInt8] = []
             Wire.putStr(&pair, key)
             Wire.putStr(&pair, "Hello")
-            var title: [UInt8] = []
-            Wire.putStr(&title, "Next command")
-            host.apply([0] + command(104, body: pair) + command(106, body: title), layout: false)
-            try check(SessionStorage.values[key] == "Hello", "The session write did not decode key and value in order.")
-            try check(host.primaryWindow.window.title == "Next command", "The next command did not start after the scoped body.")
             var remove: [UInt8] = []
             Wire.putStr(&remove, key)
-            host.apply([0] + command(105, body: remove), layout: false)
-            try check(SessionStorage.values[key] == nil, "The session remove command did not remove the key.")
+            host.apply([0] + command(105, body: remove) + command(104, body: pair), layout: false)
+            try check(SessionStorage.values[key] == "Hello", "The write did not decode key and value after the scoped remove command.")
         },
         Case("ServiceTableTests.truncatedBody", fatalMessage: "command stream truncated") {
-            makeHost().apply([0] + Array(command(106, body: str("title")).dropLast()), layout: false)
+            makeHost().apply([0] + Array(command(105, body: str("session key")).dropLast()), layout: false)
         },
-        Case("ServiceTableTests.trailingBodyBytes", fatalMessage: "service command kind 106 has trailing bytes") {
-            makeHost().apply([0] + command(106, body: str("title") + [0]), layout: false)
+        Case("ServiceTableTests.trailingBodyBytes", fatalMessage: "service command kind 105 has trailing bytes") {
+            makeHost().apply([0] + command(105, body: str("session key") + [0]), layout: false)
+        },
+        Case("ServiceTableTests.retiredTitleCommand", fatalMessage: "service command kind 106 is not supported by this host") {
+            makeHost().apply([0] + command(106, body: str("title")), layout: false)
         },
         Case("ServiceTableTests.unknownHandle", fatalMessage: "a service names unknown handle token 77") {
             makeHost().apply([0] + effect(1, kind: 14, handles: [77], body: []), layout: false)

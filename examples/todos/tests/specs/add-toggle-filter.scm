@@ -22,7 +22,7 @@
     (expect-visible (text "3 of 5 left"))
     (expect-disabled (button "Clear Completed") false)
     (screenshot "readme")
-    (expect-accessibility (window "Roc" :enabled #f
+    (expect-accessibility (window _ :enabled #f
                             (scroll-area :enabled #f
                               (static-text :value "To-Do")
                               (text-field :value "" :focused #t)
@@ -55,7 +55,7 @@
     (expect-checked (checkbox "Buy milk") true)
     (expect-checked (checkbox "Read a chapter") true)
     (expect-absent (checkbox "Walk the dog"))
-    (expect-dump (window :width 480 :height 476
+    (expect-dump (window :width 520 :height 640 :title _ :subtitle "3 items left"
                    (vstack :views 1
                      (vstack :views 5
                        (text "To-Do" :text-style large-title :weight bold)
@@ -66,7 +66,7 @@
                        (vstack :views 2
                          (segmented :items ("All" "Active" "Done") :selected "Done")
                          (box :border line:1:separator :fill text-background
-                           (scroll :views 2 :height 220 :axis vertical :content-width _ :content-height _ :visible _
+                           (scroll :views 2 :height 384 :axis vertical :content-width _ :content-height _ :visible _
                              (hstack :views 3
                                (checkbox "Buy milk" :checked #t)
                                (tooltip "Remove Buy milk"

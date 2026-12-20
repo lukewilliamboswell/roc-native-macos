@@ -115,7 +115,7 @@ extension Host {
         switch n.name {
         case "ui-sheet", "ui-dock-tile": return nil
         case "ui-popover": return n.popoverAnchor.flatMap(shownNode)
-        case "ui-hover", "ui-tooltip", "ui-popover-anchor":
+        case "ui-hover", "ui-tooltip", "ui-popover-anchor", "ui-window":
             return n.children.first { $0.layoutName != nil }.flatMap(shownNode)
         default: return n
         }

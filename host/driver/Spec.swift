@@ -10,6 +10,15 @@ import AppKit
 @MainActor
 enum SpecScreen {
     static var room = NSSize(width: 1440, height: 840)
+
+    static func size(_ fields: [String]) -> NSSize? {
+        guard fields.count == 2, let w = Int64(fields[0]), let h = Int64(fields[1]), w > 0, h > 0 else { return nil }
+        return NSSize(width: CGFloat(w), height: CGFloat(h))
+    }
+
+    static func frame(for window: NSWindow) -> NSRect {
+        NSRect(origin: .zero, size: window.frameRect(forContentRect: NSRect(origin: .zero, size: room)).size)
+    }
 }
 
 @MainActor
@@ -120,6 +129,11 @@ extension Host {
                 steps.captureFailure = true
             case "time":
                 if !reloading { steps.clock.now = Int64(line.fields.first ?? "") ?? 0 }
+            case "screen-size":
+                guard let size = SpecScreen.size(line.fields) else {
+                    fatal("spec input: screen-size needs a positive width and height")
+                }
+                if !reloading { SpecScreen.room = size }
             case "local-storage" where reloading, "session-storage" where reloading:
                 break
             case "env":

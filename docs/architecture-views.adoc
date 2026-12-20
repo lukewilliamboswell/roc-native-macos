@@ -36,6 +36,7 @@ and native wrappers.
 | `ui-split` | `SplitBox` expects exactly two children
 | `ui-text` | `Label` wraps the native text label
 | `ui-button` | Shared by `button, submit_button`
+| `ui-window` | Viewless root wrapper that configures the app’s `NSWindow`
 | `ui-sheet` | Attached `HostWindow` with a content stack outside the owner layout
 | `ui-alert, ui-alert-button` | `NSAlert` sheet and answer buttons outside the view layout
 | `ui-dock-tile` | `NSDockTile` with a badge and a bar outside the window layout
@@ -125,6 +126,24 @@ no row or cell. The host updates native rows synchronously on the main
 actor. When a span must be removed or a column count changes, the host
 rebuilds the native grid inside its existing container, reuses surviving
 controls, and restores focus and text selection.
+
+The `ui-window` attributes have the following grammar. Invalid words
+stop the host with the attribute’s name.
+
+[cols="1,2,2",options="header"]
+|===
+| Attribute | Wire values | AppKit
+
+| `window-title` | `app` or `text:` followed by the title | `title`
+| `subtitle` | text, empty clears the subtitle | `subtitle`
+| `min-size`, `max-size` | `unbounded` or `W,H`, with `unconstrained` for an open axis | `contentMinSize`, `contentMaxSize`
+| `startup-position` | `system`, `centered` or signed decimal `X,Y` from the primary screen’s top-left | system cascade, `center()` or `setFrameTopLeftPoint`
+| `startup-size` | `fit` or unsigned decimal `W,H` | `setContentSize`
+| `resizing` | `resizable` or `fixed` | `.resizable` in the style mask
+|===
+
+Limits are unsigned decimal point counts. The host clamps zero
+dimensions to one point.
 
 [#popovers]
 == Popovers
@@ -318,6 +337,21 @@ the system's, to check both looks.
 
 [#layout]
 == Layout
+
+The app’s root stack keeps 20 points of padding around the view tree.
+A `ui-window` wrapper occupies the sole outermost element slot and the
+stack arranges its child directly. The host validates its attributes
+while applying the batch and measures the content in `sync`. Each
+axis caps the natural fit at the declared maximum, then takes the
+larger of that fit and the declared minimum, capped at the screen room.
+The effective maximum is at least that minimum and at most the room.
+The page scrolls when its natural size exceeds the effective maximum.
+Both native resizing and spec resizing use those limits. The main host
+window and sheets set `isReleasedWhenClosed = false` on construction.
+
+The initial declaration applies the starting size and placement once.
+Reload attaches a new root to the same native window and keeps its
+frame within the new limits.
 
 A `ui-sheet` stays in the page's node tree and has its own `WindowHost`,
 scroll view, document and root stack. The owner skips the sheet during

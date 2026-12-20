@@ -8,14 +8,14 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-143 plans: 27 small, 78 medium, 38 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+142 plans: 27 small, 77 medium, 38 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 | Milestone | Plans | S | M | L |
 |---|---|---|---|---|
 | 1. Ground: toolchain, gate, tests, manual | 0 | 0 | 0 | 0 |
 | 2. Organise the host | 0 | 0 | 0 | 0 |
 | 3. Engine 0.10.0, grants, observatory | 3 | 2 | 1 | 0 |
-| 4. Apps and native UI | 43 | 9 | 22 | 12 |
+| 4. Apps and native UI | 42 | 9 | 21 | 12 |
 | 5. Files, desktop and security | 34 | 8 | 22 | 4 |
 | 6. Workers, network and media | 41 | 6 | 23 | 12 |
 | 7. Visualization and Harbourline | 22 | 2 | 10 | 10 |
@@ -50,7 +50,6 @@ Split the list's row model first, then give each element kind one file, so every
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
-| 96 | [Add Ui.window to set a window's title, size limits and starting placement](windows/01-window-builder.md) | windows | M | 8 |
 | 97 | [Let the app own which list row is selected](collections/04-list-selection.md) | collections | M | 7 |
 | 98 | [Add columns and a header to lists](collections/02-list-columns.md) | collections | L | 4 |
 | 99 | [Report and set a text field's selection, and never write over marked text](controls/12-text-field-selection-and-marked-text.md) | controls | L | 2 |

@@ -92,7 +92,7 @@ Spec := [].{
 	## A single observation or a node in the recorded hierarchy.
 	AccessibilityNode := {
 		role : [Role(Str), Placeholder],
-		name : [Unnamed, Named(Str)],
+		name : [Unnamed, Named(Str), AnyName],
 		value : AccessibilityValue,
 		help : [NoHelp, Help(Str)],
 		enabled : [Enabled, Disabled],
@@ -329,7 +329,7 @@ Spec := [].{
 
 	## The setup gives the worker count, virtual time in Unix milliseconds,
 	## local and session storage pairs, environment pairs, live effects, and offline audio mode.
-	Setup : { pool : U64, time : I64, storage : List((Str, Str)), session : List((Str, Str)), env : List((Str, Str)), media : List((Str, Bool)), live : LiveEffects, audio_manual : Bool }
+	Setup : { pool : U64, time : I64, storage : List((Str, Str)), session : List((Str, Str)), env : List((Str, Str)), media : List((Str, Bool)), live : LiveEffects, audio_manual : Bool, screen : [DefaultScreen, Screen(I64, I64)] }
 
 	## A parsed spec, and whether it is a demo, `(demo …)`, rather than a
 	## test, `(test …)`.
@@ -352,7 +352,7 @@ Spec := [].{
 		kind = if (demo) "demo" else "test"
 		match rest {
 			[Text(name, _), .. as sections] => {
-				var $setup = { pool: 0, time: 0, storage: [], session: [], env: [], media: [], live: None, audio_manual: Bool.False }
+				var $setup = { pool: 0, time: 0, storage: [], session: [], env: [], media: [], live: None, audio_manual: Bool.False, screen: DefaultScreen }
 				var $steps = []
 				var $saw_setup = Bool.False
 				var $saw_steps = Bool.False
@@ -489,6 +489,12 @@ Spec := [].{
 			.concat(record)
 			.concat(if (failure_shot == SaveFailureShot) ["0\tfailure-shot"] else [])
 			.append("0\ttime\t${setup.time.to_str()}")
+			.concat(
+				match setup.screen {
+					DefaultScreen => []
+					Screen(w, h) => ["0\tscreen-size\t${w.to_str()}\t${h.to_str()}"]
+				},
+			)
 			.concat(if (setup.pool > 0) ["0\tpool\t${setup.pool.to_str()}"] else [])
 			.concat(setup.storage.map(|(key, value)| "0\tlocal-storage\t${escape(key)}\t${escape(value)}"))
 			.concat(setup.session.map(|(key, value)| "0\tsession-storage\t${escape(key)}\t${escape(value)}"))
@@ -1339,6 +1345,8 @@ setup_form = |setup, form|
 		List([Sym("worker-pool", p), ..], _) => Err({ pos: p, message: "(worker-pool N) takes a count from 1 to 64" })
 		List([Sym("initial-time", _), Int(ms, _)], _) => Ok({ ..setup, time: ms })
 		List([Sym("initial-time", p), ..], _) => Err({ pos: p, message: "(initial-time MS) takes milliseconds since 1970" })
+		List([Sym("screen-size", _), Int(w, _), Int(h, _)], _) if w >= 1 and h >= 1 => Ok({ ..setup, screen: Screen(w, h) })
+		List([Sym("screen-size", p), ..], _) => Err({ pos: p, message: "(screen-size W H) takes a positive width and height" })
 		List([Sym("initial-media", _), Text(query, pos), Sym(value, value_pos)], _) => {
 			_ = media_query(query, pos)?
 			if setup.media.any(|(name, _)| name == query) {
@@ -1367,7 +1375,7 @@ setup_form = |setup, form|
 		List([Sym("live-effects", p), ..], _) => Err({ pos: p, message: "use (live-effects), (live-effects http) or (live-effects time)" })
 		List([Sym("audio-clock", _), Sym("manual", _)], _) => Ok({ ..setup, audio_manual: Bool.True })
 		List([Sym("audio-clock", p), ..], _) => Err({ pos: p, message: "(audio-clock manual) renders the playback session offline, only when a (render MS) step says so" })
-		List([head, ..], _) => Err({ pos: pos_of(head), message: "unknown setup form ${show(head)}; the setup forms are worker-pool, initial-time, initial-media, local-storage, session-storage, env, live-effects and audio-clock" })
+		List([head, ..], _) => Err({ pos: pos_of(head), message: "unknown setup form ${show(head)}; the setup forms are worker-pool, initial-time, screen-size, initial-media, local-storage, session-storage, env, live-effects and audio-clock" })
 		other => Err({ pos: pos_of(other), message: "a setup form is a list, such as (worker-pool 1)" })
 	}
 
@@ -1956,6 +1964,7 @@ accessibility_node = |sx| {
 	}
 	(name, initial) = match args {
 		[Text(title, _), .. as tail] => (Named(title), tail)
+		[Sym("_", _), .. as tail] if role == Role("window") => (AnyName, tail)
 		_ => (Unnamed, args)
 	}
 	var $rest = initial
@@ -2122,6 +2131,7 @@ accessibility_head = |node| {
 	name = match node.name {
 		Named(text) => " ${quote(text)}"
 		Unnamed => ""
+		AnyName => " _"
 	}
 	value = match node.value {
 		Value(text) => " :value ${quote(text)}"
@@ -2193,7 +2203,7 @@ check_accessible = |check, node| {
 compare_accessibility : Spec.AccessibilityNode, Spec.AccessibilityNode, List(Str) -> Try({}, Str)
 compare_accessibility = |want, got, trail| {
 	path = || Str.join_with(trail, "/")
-	if want.role != got.role or want.name != got.name or want.value != got.value or want.help != got.help
+	if want.role != got.role or (want.name != AnyName and want.name != got.name) or want.value != got.value or want.help != got.help
 		or want.enabled != got.enabled or want.selected != got.selected or want.focused != got.focused
 		or want.rows != got.rows or want.truncated != got.truncated {
 		return Err("at ${path()}: expected (${accessibility_head(want)}${if (want.truncated == MoreRows) " (more)" else ""}), saw (${accessibility_head(got)}${if (got.truncated == MoreRows) " (more)" else ""})")
@@ -4059,3 +4069,26 @@ expect ["#ff9500", "12345", "1234567", "1x3456", "+12345", "０123"].all(
 
 ## A pick acts only on a colour well.
 expect Spec.parse("(test \"colour\" (steps (pick (slider) \"ff9500\")))").is_err()
+
+## The initial screen is set before mount, followed by in-app screen changes.
+expect Spec.parse("(test \"screen\" (setup (screen-size 340 160)) (steps (screen-size 500 420)))").map_ok(Spec.lower)
+	== Ok("roc-spec 1\n0\ttime\t0\n0\tscreen-size\t340\t160\n1\tscreen-size\t500\t420\n")
+
+## Both dimensions must be positive in setup as well as in steps.
+expect Spec.parse("(test \"screen\" (setup (screen-size 0 160)) (steps (screen-size 500 420)))").is_err()
+
+## An app title can differ between a bare executable and a bundle. The
+## accessibility name wildcard still checks the rest of the hierarchy.
+expect {
+	wanted = Spec.parse_accessibility("(window _ (button \"Add\"))")
+	bare = Spec.parse_accessibility("(window \"todos\" (button \"Add\"))")
+	bundled = Spec.parse_accessibility("(window \"To-Do\" (button \"Add\"))")
+	other = Spec.parse_accessibility("(window \"To-Do\" (button \"Remove\"))")
+	match (wanted, bare, bundled, other) {
+		(Ok(w), Ok(a), Ok(b), Ok(c)) =>
+			Spec.judge_accessibility(w, a) == Ok({})
+				and Spec.judge_accessibility(w, b) == Ok({})
+				and Spec.judge_accessibility(w, c).is_err()
+		_ => Bool.False
+	}
+}

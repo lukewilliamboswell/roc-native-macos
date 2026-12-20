@@ -21,7 +21,15 @@ extension WindowHost {
         let whole = document.frame.size
         let wider = whole.width > size.width + 0.5 ? " :content-width \(Int(whole.width))" : ""
         let taller = whole.height > size.height + 0.5 ? " :content-height \(Int(whole.height))" : ""
-        var out = ["(window :width \(Int(size.width)) :height \(Int(size.height))\(wider)\(taller)"]
+        let title = hasWindowDeclaration ? " :title \(Host.quote(window.title))" : ""
+        let subtitle = hasWindowDeclaration && !window.subtitle.isEmpty ? " :subtitle \(Host.quote(window.subtitle))" : ""
+        let position: String
+        if case .at = declaration?.position, Settings.current.screen == .virtual {
+            position = " :position (\(Int(window.frame.minX)) \(Int(SpecScreen.frame(for: window).maxY - window.frame.maxY)))"
+        } else {
+            position = ""
+        }
+        var out = ["(window :width \(Int(size.width)) :height \(Int(size.height))\(wider)\(taller)\(title)\(subtitle)\(position)"]
         tree(root, 1, &out)
         for entry in alerts.ordered { tree(entry.node, 1, &out) }
         if let entry = drivenSheet { entry.content.tree(entry.node, 1, &out) }
@@ -35,7 +43,7 @@ extension WindowHost {
         // The absolute path shown by a view can affect its natural size.
         // Preserve measurements for dumps whose size does not depend on it.
         if let specSteps = host?.specSteps, out.contains(where: { specSteps.normalize($0) != $0 }) {
-            out[0] = "(window :width _ :height _\(wider)\(taller)"
+            out[0] = "(window :width _ :height _\(wider)\(taller)\(title)\(subtitle)\(position)"
         }
         out[out.count - 1] += ")"
         return out
@@ -66,8 +74,9 @@ extension WindowHost {
     func form(_ n: Node) -> (String, [DumpItem]) {
         var name = n.name ?? "text"
         if name.hasPrefix("ui-") { name = String(name.dropFirst(3)) }
-        let children = n.children.filter { $0.layoutName != nil && $0.name != "ui-alert" && $0.name != "ui-sheet" }
-        let named = children.map { DumpItem.node($0) }
+        let children = n.children.flatMap { $0.name == "ui-window" ? $0.children : [$0] }
+            .filter { $0.layoutName != nil && $0.name != "ui-alert" && $0.name != "ui-sheet" }
+        let named = children.map(DumpItem.node)
         if n.name == "ui-sheet" {
             let label = n.attrs["label"] ?? ""
             let name = label.isEmpty ? "sheet" : "sheet \(Host.quote(label))"

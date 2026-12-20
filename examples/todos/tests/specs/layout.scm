@@ -1,8 +1,9 @@
-; An empty window and the same layout with more space for the list.
+; The opening window, and its resize range once the list has a task.
 (test "layout"
   (steps
+    (expect-dump (window :width 520 :height 640 :title _ :subtitle "0 items left" _ (dock-tile)))
     (expect-tab-order (text-field "What needs doing?") (button "Add") (segmented))
-    (expect-accessibility (window "Roc" :enabled #f
+    (expect-accessibility (window _ :enabled #f
                             (scroll-area :enabled #f
                               (static-text :value "To-Do")
                               (text-field :value "" :focused #t)
@@ -18,8 +19,9 @@
                               (button "Clear Completed" :enabled #f))))
     (fill (text-field) "Review the longer task in the larger window")
     (submit (text-field))
+    (expect-focused (text-field "What needs doing?"))
     (window-size 680 620)
-    (expect-dump (window :width 680 :height 620
+    (expect-dump (window :width 680 :height 620 :title _ :subtitle "1 item left"
                    (vstack :views 1
                      (vstack :views 5
                        (text "To-Do" :text-style large-title :weight bold)
@@ -42,4 +44,7 @@
                          (spacer)
                          (button "Clear Completed" :enabled #f))
                        (shortcut)))
-                   (dock-tile :badge "1")))))
+                   (dock-tile :badge "1")))
+    (window-size 100 100)
+    (expect-dump (window :width 480 :height 500 :title _ :subtitle "1 item left" _ (dock-tile :badge "1")))
+    (expect-visible (segmented))))

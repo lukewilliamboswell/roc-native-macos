@@ -32,6 +32,38 @@ target = Star.suite([
 		run: UiWords.dock_badge_word,
 		max_growth: Linear,
 	}),
+	Bench.workload({
+		name: "window-title",
+		cases: [64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536],
+		setup: |size| Str.repeat("a", size),
+		run: |text| Ui.encode_window_title(Title(text)),
+		measure: Bench.input(|text| { bytes: text.count_utf8_bytes() }),
+		max_growth: Linear,
+	}),
+	Bench.workload({
+		name: "window-bounds",
+		cases: dimensions,
+		setup: complementary_axes,
+		run: |{ width, height }| Ui.encode_window_bounds(Constrained({ width: Points(width), height: Points(height) })),
+		measure: Bench.input(|{ width, .. }| { points: width.to_u64() }),
+		max_growth: Constant,
+	}),
+	Bench.workload({
+		name: "window-startup-position",
+		cases: dimensions,
+		setup: complementary_axes,
+		run: |{ width, height }| Ui.encode_window_startup_pos(At({ x: width.to_i32_wrap(), y: -height.to_i32_wrap() })),
+		measure: Bench.input(|{ width, .. }| { points: width.to_u64() }),
+		max_growth: Constant,
+	}),
+	Bench.workload({
+		name: "window-startup-size",
+		cases: dimensions,
+		setup: complementary_axes,
+		run: |axes| Ui.encode_window_startup_size(Size(axes)),
+		measure: Bench.input(|{ width, .. }| { points: width.to_u64() }),
+		max_growth: Constant,
+	}),
 ])
 
 ## Measure the actual mount batch, including the engine's text command.
@@ -48,3 +80,13 @@ encode_message = |message|
 
 ## Every additional byte in the question reaches the command stream.
 expect encode_message(Str.repeat("x", 65536)) == encode_message(Str.repeat("x", 64)) + 65536 - 64
+
+## Vary one dimension over nine decimal magnitudes.
+dimensions : List(U64)
+dimensions = [1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000, 1000000000]
+
+## Move digits from one axis to the other across the full set of sizes.
+## Each pair carries eleven decimal digits, so the measurement varies
+## coordinate magnitude with the same number of bytes written.
+complementary_axes : U64 -> { width : U32, height : U32 }
+complementary_axes = |n| { width: n.to_u32_wrap(), height: (1000000000 // n).to_u32_wrap() }

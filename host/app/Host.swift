@@ -704,6 +704,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
                 commands[op, default: CommandTotals()].bytes += r.at - commandStart
             }
         }
+        if !turnQueue.retired { primaryWindow.configure(root.children) }
         turnQueue.endApply()
         probes.report { $0.batchApplied(commands: commandCount, nodesChanged: max(0, dirty.count - dirtyBefore), at: $1) }
         guard !turnQueue.retired else { return commands }
@@ -774,6 +775,8 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
 
     private func mountPresentationNode(_ node: Node) {
         switch node.name {
+        case "ui-window":
+            guard node.parent === root else { fatal("Ui.window must be the outermost element") }
         case "ui-sheet": mountSheet(node)
         case "ui-alert": window(of: node).alerts.mount(node)
         case "ui-dock-tile": dockTile.mount(node)

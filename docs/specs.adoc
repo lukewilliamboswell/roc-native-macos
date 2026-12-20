@@ -86,6 +86,10 @@ title bar), whatever display the run has; `(screen-size W H)` gives it
 another. Content that needs more room than the window has scrolls, and the
 window's node then says how big the content is:
 `(window :width 600 :height 400 :content-height 912 …)`.
+A `Ui.window` adds `:title "…"` and, when present, `:subtitle "…"`.
+If it opens at `At({ x, y })`, the dump shows the frame’s actual
+`:position (X Y)` in points from the virtual screen's top-left.
+A dump with an app title can use `:title _` when the process name varies.
 
 The comparison is node by node. `_` matches anything, a node or a word, so
 a hand-written tree can say only what matters. A `:width` or `:height`
@@ -139,6 +143,8 @@ AppKit exposes for the window's content. Each node starts with its role
 (`AXButton` becomes `button`, and `AXStaticText` becomes `static-text`), then
 its quoted name if AppKit provides one. The name comes from the title, the
 accessibility label, or the title element's value or title, in that order.
+Use `(window _ …)` to accept the app title in both a bare process and a bundle
+and compare the rest of the accessibility tree.
 A node can hold `:value` (a number or quoted text), `:help` (quoted text),
 `:enabled #f`, `:selected #t` or `:focused #t`, followed by child nodes.
 A role without the `AX` prefix is lowercased as written. A missing role
@@ -581,6 +587,7 @@ changing the compiler and record the bounds with the profile that ships.
 
 | `(worker-pool N)` | at most `N` worker threads, so a spec runs alike on any machine
 | `(initial-media "QUERY" true)` | sets a declared media query to `true` or `false` at boot. Omitted queries start false. Declare each at most once
+| `(screen-size W H)` | sets the virtual screen’s available content size in points before the window mounts
 | `(initial-time MS)` | the virtual clock at mount, in milliseconds since 1970 (0 by default); the boot facts and held timer and interval ticks read it
 | `(local-storage "key" "value")` | a pair in local storage at mount, which starts empty
 | `(session-storage "key" "value")` | a pair in session storage at mount. Use strings for both fields. If a key repeats, the last value wins
@@ -635,7 +642,7 @@ so its reports are the same on every run. The WAV files under
 | `(frame-clock display), (frame-clock manual)` | draws display-paced surfaces at the display's refresh from here on, with the synthetic sources moving with time (for a demo), or back to `frame` steps
 | `(step-source "synthetic.wave"), (step-source "synthetic.level" N)` | moves a synthetic source on by one step (or `N`), an eighth of a cycle
 | `(repaint)` | redraws every surface now, as AppKit may at any time, without a new frame
-| `(window-size W H)` | sets the window's content size, in points, within the room its screen has (the window then fits its content again on the next turn, as it always does)
+| `(window-size W H)` | requests a content size in points. A `Ui.window` uses the same limits as a native resize and a fixed window keeps its size. A plain root keeps the request within the screen room
 | `(screen-size W H)` | puts the window on a screen with room for `W` by `H` points of content, in place of the spec's usual 1440 by 840 (xref:specs.adoc#dumps[Dumps]), and fits it again
 | `(renderer metal), (renderer cg), (renderer auto)` | draws display-paced surfaces with Metal (Core Graphics on a Mac without a device), with Core Graphics (a spec's default), or with Metal where there is a device, from here on
 | `(require-metal)` | ends the spec here, passing, on a Mac without a Metal device (or with `ROC_SURFACE_RENDERER=cg`), so the steps after it, which need shaders to run, are judged only where they can

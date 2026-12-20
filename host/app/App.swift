@@ -80,6 +80,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
             defer: false)
+        window.isReleasedWhenClosed = false
         window.title = spec == nil ? Menus.appName : "Roc"
         // `ROC_APPEARANCE=dark` (or `light`) draws the app in that appearance
         // whatever the system's, to check both looks.
@@ -92,7 +93,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         self.host = host
         if let spec { host.drive(spec) }
         host.start()
-        window.center()
+        if !host.primaryWindow.hasWindowDeclaration { window.center() }
         if let spec {
             // The spec can set the first responder and send scoped key
             // events while the user's key window stays as it was.
@@ -112,6 +113,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// window keeps within the room it now has (`WindowHost.windowRoom`).
     /// After the change, between turns: AppKit may report it from inside
     /// a resize the host itself made.
+    func windowWillResize(_ sender: NSWindow, to frameSize: NSSize) -> NSSize {
+        guard let owner = host?.window(for: sender) else { return frameSize }
+        return owner.userResizeFrame(frameSize)
+    }
+
     func windowDidChangeScreen(_ note: Notification) {
         guard let window = note.object as? NSWindow else { return }
         host?.post { [weak host, weak window] in

@@ -61,6 +61,12 @@ term	api	PackagedFont	Ui/#Ui.TextFont	Ui.TextFont
 term	api	FontFace	Ui/#Ui.FontFace	Ui.FontFace
 term	api	PackagedFontProps	Ui/#Ui.PackagedFontProps	Ui.PackagedFontProps
 term	api	alert	Ui/#Ui.alert	Ui.alert
+term	api	window	Ui/#Ui.window	Ui.window
+term	api	WindowProps	Ui/#Ui.WindowProps	Ui.WindowProps
+term	api	WindowStartup	Ui/#Ui.WindowStartup	Ui.WindowStartup
+term	api	WindowBounds	Ui/#Ui.WindowBounds	Ui.WindowBounds
+term	api	WindowTitle	Ui/#Ui.WindowTitle	Ui.WindowTitle
+term	api	WindowResizing	Ui/#Ui.WindowResizing	Ui.WindowResizing
 term	api	sheet	Ui/#Ui.sheet	Ui.sheet
 term	api	draggable divider	Ui/#Ui.split	Ui.split
 term	api	scroll axis	Ui/#Ui.ScrollAxis	Ui.ScrollAxis

@@ -42,6 +42,7 @@ import time.GregorianDate
 ## | `list`, `table_list`, `row` | `ui-list`, `ui-row` | view-based `NSTableView`; each `ui-row` is a table row |
 ## | `text`, `text_s` | `ui-text` | `NSTextField` label |
 ## | `button`, `submit_button` | `ui-button` | `NSButton` |
+## | `window` | `ui-window` | configures the app’s `NSWindow` |
 ## | `sheet` | `ui-sheet` | AppKit sheet window |
 ## | `alert` | `ui-alert`, `ui-alert-button` | `NSAlert` attached to the window |
 ## | `link` | `ui-link` | borderless `NSButton` with the link accessibility role |
@@ -75,6 +76,79 @@ import time.GregorianDate
 ## Control props supply the host attributes and their defaults.
 ## See `docs/architecture-views.adoc` for the attribute grammar.
 Ui := [].{
+
+	## The app's display name or the title text the app supplies.
+	WindowTitle : UiWords.WindowTitle
+
+	## An open dimension or a limit in points of content.
+	BoundDim : UiWords.BoundDim
+
+	## A size limit's width and height. Either side may remain open.
+	WindowBoundAxes : UiWords.WindowBoundAxes
+
+	## An unbounded or axis-specific size limit.
+	WindowBounds : UiWords.WindowBounds
+
+	## Whether the user can drag the edges to resize the window.
+	WindowResizing : UiWords.WindowResizing
+
+	## The opening position and content size, read once on mount.
+	## `At` takes points from the primary display's top-left, y down.
+	WindowStartup := {
+		position : UiWords.WindowPosition ?? SystemPosition,
+		size : UiWords.WindowSize ?? FitContent,
+	}
+
+	## Reactive title, subtitle and limits, with fixed startup settings.
+	WindowProps(ctx) := {
+		title : Signal(ctx, WindowTitle) ?? Engine.const(AppTitle),
+		subtitle : Signal(ctx, Str) ?? Engine.const(""),
+		startup : WindowStartup ?? {},
+		min_size : Signal(ctx, WindowBounds) ?? Engine.const(Unbounded),
+		max_size : Signal(ctx, WindowBounds) ?? Engine.const(Unbounded),
+		resizing : WindowResizing ?? Resizable,
+	}
+
+	## Encode the app name or a literal title for the native host.
+	encode_window_title = UiWords.encode_window_title
+
+	## Parse an encoded title.
+	decode_window_title = UiWords.decode_window_title
+
+	## Encode the two axes of a size limit.
+	encode_window_bounds = UiWords.encode_window_bounds
+
+	## Parse an encoded size limit.
+	decode_window_bounds = UiWords.decode_window_bounds
+
+	## Encode the opening position.
+	encode_window_startup_pos = UiWords.encode_window_startup_pos
+
+	## Parse an encoded opening position.
+	decode_window_startup_pos = UiWords.decode_window_startup_pos
+
+	## Encode the opening content size.
+	encode_window_startup_size = UiWords.encode_window_startup_size
+
+	## Parse an encoded opening content size.
+	decode_window_startup_size = UiWords.decode_window_startup_size
+
+	## Configure the app's native window. Use it as the outermost element.
+	window : WindowProps(ctx), Elem(ctx) -> Elem(ctx)
+	window = |WindowProps.({ title, subtitle, startup: WindowStartup.({ position, size }), min_size, max_size, resizing }), content|
+		Engine.element(
+			"ui-window",
+			[
+				Engine.attr_s("window-title", title.map(UiWords.encode_window_title)),
+				Engine.attr_s("subtitle", subtitle),
+				Engine.attr_s("min-size", min_size.map(UiWords.encode_window_bounds)),
+				Engine.attr_s("max-size", max_size.map(UiWords.encode_window_bounds)),
+				Engine.attr("startup-position", UiWords.encode_window_startup_pos(position)),
+				Engine.attr("startup-size", UiWords.encode_window_startup_size(size)),
+				Engine.attr("resizing", UiWords.encode_window_resizing(resizing)),
+			],
+			[content],
+		)
 
 	## A name for the engine's `Focus`, `Blur` and `SelectText` commands.
 	## Nonempty names must be unique among mounted elements. Use a signal
@@ -591,13 +665,13 @@ Ui := [].{
 	table_list = |props, table, view, template|
 		Engine.state(
 			ListWords.first_window,
-			|window|
+			|row_window|
 				Engine.element(
 					"ui-list",
 					[
 						Engine.attr("opening-height", props.opening_height.to_str()),
-						Engine.attr_s("window-start", window.signal().map(|w| w.start.to_str())),
-						Engine.on("window", window.set_value(|_, asked| ListWords.window_of(asked) ?? crash "Ui.table_list: the host asked for the window \"${asked}\", not \"start count\"")),
+						Engine.attr_s("window-start", row_window.signal().map(|w| w.start.to_str())),
+						Engine.on("window", row_window.set_value(|_, asked| ListWords.window_of(asked) ?? crash "Ui.table_list: the host asked for the window \"${asked}\", not \"start count\"")),
 					].concat(
 						focus_attrs(
 							match props.focus_name {
@@ -606,7 +680,7 @@ Ui := [].{
 							},
 						),
 					).concat(frame_attrs(Engine.const({ width: props.width, height: props.height, squeeze: Standard }))),
-					[Engine.table_view_counted(table, { query: view.query, plan: view.plan, window: window.signal() }, "view-rows", template)],
+					[Engine.table_view_counted(table, { query: view.query, plan: view.plan, window: row_window.signal() }, "view-rows", template)],
 				),
 		)
 
@@ -2466,3 +2540,17 @@ expect {
 		and Str.from_utf8_lossy(direct).contains("regular\none.otf\nOne")
 		and static_text_attrs(Ui.TextProps.{}).len() + 1 == static_text_attrs(props).len()
 }
+
+## Public codecs preserve literal titles and reject bare text.
+expect Ui.decode_window_title(Ui.encode_window_title(Title("app"))) == Ok(Title("app"))
+	and Ui.decode_window_title("bare") == Err(MalformedWindowTitle("bare"))
+
+## Public bounds allow an omitted axis and reject extra coordinates.
+expect Ui.decode_window_bounds(Ui.encode_window_bounds(Constrained({ width: Points(480) }))) == Ok(Constrained({ width: Points(480) }))
+	and Ui.decode_window_bounds("1,2,3") == Err(MalformedWindowBounds("1,2,3"))
+
+## Public startup codecs preserve position and size and reject malformed pairs.
+expect Ui.decode_window_startup_pos(Ui.encode_window_startup_pos(At({ x: -80, y: 12 }))) == Ok(At({ x: -80, y: 12 }))
+	and Ui.decode_window_startup_pos("1.5,2") == Err(MalformedWindowPos("1.5,2"))
+	and Ui.decode_window_startup_size(Ui.encode_window_startup_size(Size({ width: 520, height: 640 }))) == Ok(Size({ width: 520, height: 640 }))
+	and Ui.decode_window_startup_size("1,-2") == Err(MalformedWindowSize("1,-2"))
