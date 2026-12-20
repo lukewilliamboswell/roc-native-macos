@@ -475,8 +475,14 @@ a message such as `stub-http needs Grants.http in the app's grants`.
 Worker jobs, file operations and audio loads run for real. `(await-work)`
 waits for these requests and their callbacks, including work the callbacks
 start. Held effects stay available for later steps. Use `(worker-pool 1)`
-to finish worker jobs in the order they started. Storage reads answer
-automatically.
+to finish worker jobs in the order they started. To exercise cancellation
+or supersede a job before the app receives its answer, put
+`(hold-worker-replies)` before starting the job. Workers still execute the
+jobs. Each held answer keeps its worker slot occupied until the worker
+is stopped or the next `(await-work)` accepts the remaining answers in
+the order they reached the host. Cancellation and timeouts still apply.
+Reload discards the old worker pool and its held answers. Storage reads
+answer automatically.
 
 [cols="1,3",options="header"]
 |===
@@ -489,7 +495,8 @@ automatically.
 | `(tick-interval MS)` | ticks every live interval of that period, at the clock's time; fails when there is none
 | `(fire-timer MS)` | fires the first pending timer of that delay early, at the clock's time
 | `(advance-time MS)` | adds non-negative milliseconds to the virtual clock, then fires due one-shot timers and answers `Timeout` to due HTTP requests in issue order
-| `(await-work)` | waits up to 30 seconds for worker jobs, file operations, audio loads and their callbacks
+| `(hold-worker-replies)` | delays acceptance of real worker answers until the next `await-work` and requires `Grants.workers`
+| `(await-work)` | releases held worker answers and waits up to 30 seconds for worker jobs, file operations, audio loads and their callbacks
 |===
 
 A delay runs from the time the app issued the effect. Answers use the

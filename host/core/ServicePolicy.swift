@@ -31,7 +31,7 @@ enum ServicePolicy {
 
     static let specFeatures: [String: Feature] = [
         "stub-http": .http, "fail-http": .http, "http-progress": .http,
-        "pool": .workers, "workers": .workers,
+        "pool": .workers, "workers": .workers, "hold-worker-replies": .workers,
         "audio-clock": .audio, "render": .audio, "require-av-timing": .audio, "mark-av-timing": .audio,
         "av-timing": .audio, "stall-analysis": .audio, "audio-status": .audio, "tone": .audio,
         "snapshot": .audio, "history": .audio, "eq": .audio, "sources": .audio,

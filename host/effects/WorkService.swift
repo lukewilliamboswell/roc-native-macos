@@ -109,6 +109,17 @@ final class WorkService: ServiceHandler {
         case "pool" where line.k == 0:
             guard let n = Int(line.fields.first ?? ""), n >= 1 else { fatal("spec input: pool needs a count") }
             work.limit = n
+        case "hold-worker-replies" where line.k > 0:
+            guard line.fields.isEmpty else { return .failed("hold-worker-replies takes no arguments", nil) }
+            if work.heldReplies == nil { work.heldReplies = [] }
+        case "await-work" where work.heldReplies != nil:
+            // Keep the hold active while draining so no new reply can overtake these.
+            while let (worker, reply) = work.heldReplies?.first {
+                work.heldReplies?.removeFirst()
+                workerReplied(worker, reply, releasingHeld: true)
+            }
+            work.heldReplies = nil
+            return .awaitWork
         case "workers" where line.k > 0:
             let running = work.slots.filter { $0.job != nil }.count
             host.emit("@\(line.k) obs")

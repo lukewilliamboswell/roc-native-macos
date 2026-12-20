@@ -4,6 +4,7 @@ import Synchronization
 @MainActor
 enum WorkerRecordingTests {
     static let cases = [
+        Case("WorkerRecordingTests.heldReplies", driveHeldReplies),
         Case("WorkerRecordingTests.serviceCapture") {
             let result = try ChildRun.run(["--case", "WorkerRecordingTests.driveService"], timeout: 25)
             try check(!result.timedOut && result.reason == .exit && result.status == 0,
@@ -14,6 +15,66 @@ enum WorkerRecordingTests {
     static let childCases = [
         Case("WorkerRecordingTests.driveService", driveService),
     ]
+
+    private static func driveHeldReplies() throws {
+        let spec = SpecSteps("roc-spec 1\n0\tpool\t2\n1\thold-worker-replies\n2\tawait-work\n")
+        let hold = spec.lines[1], wait = spec.lines[2]
+        installWorkerHooks()
+        defer { workerRuntimeHooks = nil }
+        try ServiceTableTests.recording(spec: spec, configure: { $0.workCall = workerRecordingStub }) { host in
+            let service = try require(host.serviceTable[8] as? WorkService, "Missing work service.")
+            @MainActor func startHold() throws {
+                if case .next = host.perform(hold) { return }
+                try check(false, "The hold step failed.")
+            }
+            @MainActor func releaseHold() throws {
+                if case .awaitWork = host.perform(wait) { return }
+                try check(false, "The await-work step failed.")
+            }
+            @MainActor func waitForHeld(_ count: Int) throws {
+                try ServiceTableTests.wait { service.work.heldReplies?.count == count }
+            }
+
+            try startHold()
+            host.apply([0] + effect(1), layout: false)
+            try waitForHeld(1)
+            host.apply([0] + effect(3), layout: false)
+            try waitForHeld(2)
+            try startHold()
+            try check(ServiceTableTests.received.isEmpty && host.pending.requests == 2,
+                      "A held answer completed its request.")
+            try releaseHold()
+            try check(ServiceTableTests.received.map(\.id) == [1, 3] && host.pending.requests == 0,
+                      "Await-work did not deliver the held answers in order.")
+
+            try startHold()
+            host.apply([0] + effect(4), layout: false)
+            try waitForHeld(1)
+            host.apply([0] + ServiceTableTests.cancel(4), layout: false)
+            try check(service.work.stopped == 1 && service.work.heldReplies?.isEmpty == true
+                      && host.pending.requests == 0, "Cancelling a held answer retained its worker or work claim.")
+            host.apply([0] + effect(4), layout: false)
+            try waitForHeld(1)
+            try releaseHold()
+            try check(ServiceTableTests.received.map(\.id) == [1, 3, 4] && host.pending.requests == 0,
+                      "Superseding a held answer delivered a stale frame or lost the replacement.")
+
+            try startHold()
+            host.apply([0] + effect(5, timeout: 60_000), layout: false)
+            try waitForHeld(1)
+            try require(service.work.jobs[5]?.timer, "The held job had no timeout timer.").fire()
+            let timeout = Wire.serviceAnswer(tag: 7, [], handleCount: 0, last: true)
+            try check(ServiceTableTests.received.last == .init(id: 5, bytes: timeout)
+                      && service.work.heldReplies?.isEmpty == true, "The hold interfered with a worker timeout.")
+
+            host.apply([0] + effect(1), layout: false)
+            try waitForHeld(1)
+            host.stop()
+            try check(service.work.heldReplies == nil && host.pending.requests == 0
+                      && ServiceTableTests.received.map(\.id) == [1, 3, 4, 5],
+                      "Teardown retained or delivered a held answer.")
+        }
+    }
 
     // Own the process-wide recorder in a child so the other suites can use
     // the host without a recorder.

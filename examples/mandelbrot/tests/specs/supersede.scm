@@ -4,6 +4,7 @@
   (setup (worker-pool 1))
   (steps
     (await-work)
+    (hold-worker-replies)
     (choose (dropdown) "Seahorse Valley")
     (choose (dropdown) "Elephant Valley")
     (expect-announcements 1)

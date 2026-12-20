@@ -970,6 +970,8 @@ final class WorkPool {
     // A stopped worker can still be running. Keep its timing until its
     // thread retires or the host tears down, independently of the wire id.
     fileprivate var stoppedJobs: [Int: (worker: WorkerThread, timing: WorkerJobTiming, outcome: ObserveOutcome)] = [:]
+    /// Non-nil during a spec hold. Each live slot can have one queued answer.
+    var heldReplies: [(worker: WorkerThread, reply: WorkerReply)]?
     var clock = 0
     var closed = false
     var pumpQueued = false
@@ -1084,7 +1086,7 @@ extension WorkService {
     /// still in the pool, for the job it was given, counts; a job's answer
     /// enters Roc only while its id is still tracked by the same job. A
     /// stopped worker's retirement can still close its timing record.
-    func workerReplied(_ worker: WorkerThread, _ reply: WorkerReply) {
+    func workerReplied(_ worker: WorkerThread, _ reply: WorkerReply, releasingHeld: Bool = false) {
         if case .retired = reply {
             if let stopped = work.stoppedJobs.removeValue(forKey: worker.seq) {
                 stopped.timing.record(thread: worker.observedThread, outcome: stopped.outcome)
@@ -1102,6 +1104,10 @@ extension WorkService {
             pumpWork()
         case .answered(let id, let outcome):
             guard let job = slot.job, job.id == id else { return }
+            if !releasingHeld, work.heldReplies != nil {
+                work.heldReplies?.append((worker, reply))
+                return
+            }
             defer { job.finishingClaim?.finish() }
             slot.job = nil
             Observe.current?.writer.gauges.workers(-1)
@@ -1214,6 +1220,7 @@ extension WorkService {
     /// ends; a new worker takes its place when a job needs one.
     private func stopWorker(_ slot: WorkerSlot, _ why: String, outcome: ObserveOutcome) {
         work.slots.removeAll { $0 === slot }
+        work.heldReplies?.removeAll { $0.worker === slot.worker }
         if let job = slot.job {
             if let timing = job.timing {
                 work.stoppedJobs[slot.worker.seq] = (slot.worker, timing, outcome)
@@ -1251,6 +1258,7 @@ extension WorkService {
     /// builders wrote are removed.
     func teardown() {
         work.closed = true
+        work.heldReplies = nil
         let cutoff = Observe.current?.now()
         for stopped in work.stoppedJobs.values {
             stopped.timing.record(thread: stopped.worker.observedThread, outcome: stopped.outcome, cutoff: cutoff)

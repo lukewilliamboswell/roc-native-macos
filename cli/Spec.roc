@@ -320,6 +320,7 @@ Spec := [].{
 		TickInterval(I64),
 		FireTimer(I64),
 		AdvanceTime(I64),
+		HoldWorkerReplies,
 		AwaitWork,
 		SetMedia(Str, Bool),
 		ExpectMediaSubscriptions(Str, I64),
@@ -959,7 +960,7 @@ Spec := [].{
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "dismiss", "fill", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "activate", "deselect", "move-column", "hover", "choose", "focus", "press", "menu", "files", "drop", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-text-range", "expect-checked", "expect-selected", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "dismiss", "fill", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "activate", "deselect", "move-column", "hover", "choose", "focus", "press", "menu", "files", "drop", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-text-range", "expect-checked", "expect-selected", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-worker-replies", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -1140,13 +1141,13 @@ bounded_source = |source, limit| {
 	Str.from_utf8_lossy(bytes.take_first($end)).concat(suffix)
 }
 
-## An action starts a new work measurement. Observations and await-work
+## An action starts a new work measurement. Observations and control steps
 ## retain the last action's source location.
 acts : Spec.Op -> Bool
 acts = |op|
 	match op {
 		Press(_) | Focus(_) => Bool.True
-		AwaitWork | MarkMetrics | MarkAvTiming | Phase(_) | Stats | Window | RequireMetal | RequireAvTiming => Bool.False
+		HoldWorkerReplies | AwaitWork | MarkMetrics | MarkAvTiming | Phase(_) | Stats | Window | RequireMetal | RequireAvTiming => Bool.False
 		_ => !observes(op)
 	}
 
@@ -1621,6 +1622,8 @@ step_form = |form, number, source_bytes| {
 		("fire-timer", _) => return usage("(fire-timer MS), a timer's delay")
 		("advance-time", [Int(ms, _)]) if ms >= 0 => AdvanceTime(ms)
 		("advance-time", _) => return usage("(advance-time MS), MS is a non-negative 64-bit integer")
+		("hold-worker-replies", []) => HoldWorkerReplies
+		("hold-worker-replies", _) => return usage("(hold-worker-replies)")
 		("await-work", []) => AwaitWork
 		("await-work", _) => return usage("(await-work)")
 		("set-media", [Text(query, qp), Sym(value, bp)]) => SetMedia(media_query(query, qp)?, boolean(value, bp)?)
@@ -2500,6 +2503,7 @@ lowered = |op|
 		TickInterval(ms) => ["tick-interval", ms.to_str()]
 		FireTimer(ms) => ["fire-timer", ms.to_str()]
 		AdvanceTime(ms) => ["advance-time", ms.to_str()]
+		HoldWorkerReplies => ["hold-worker-replies"]
 		AwaitWork => ["await-work"]
 		SetMedia(query, matches) => ["set-media", query, if (matches) "true" else "false"]
 		ExpectMediaSubscriptions(query, _) => ["media-subscriptions", query]
@@ -3936,15 +3940,15 @@ expect {
 }
 
 expect {
-	source = "(test \"work\" (steps (expect-work (view-create >= 1))\n  (click\n\t(button \"+\"))\n (await-work) (expect-work (view-create = 0))))"
+	source = "(test \"work\" (steps (expect-work (view-create >= 1))\n  (click\n\t(button \"+\"))\n (hold-worker-replies) (await-work) (expect-work (view-create = 0))))"
 	Spec.parse(source).map_ok(
 		|parsed| (
 			Spec.lower(parsed),
 			Spec.lower_observed(parsed, { out: "", failure_shot: NoFailureShot, metrics: Bool.False, file: "a\tb\\c.scm" }),
 		),
 	) == Ok((
-		"roc-spec 1\n0\ttime\t0\n1\tmetrics\n2\tclick\t1\tbutton\t+\n3\tawait-work\n4\tmetrics\n",
-		"roc-spec 1\n0\ttime\t0\n0\tspec-source\ta\\tb\\\\c.scm\twork\n1\tmetrics\t0\t0\tmount\t(expect-work (view-create >= 1))\n2\tclick\t1\tbutton\t+\n3\tawait-work\n4\tmetrics\t2\t3\t(click\\n\\t(button \"+\"))\t(expect-work (view-create = 0))\n",
+		"roc-spec 1\n0\ttime\t0\n1\tmetrics\n2\tclick\t1\tbutton\t+\n3\thold-worker-replies\n4\tawait-work\n5\tmetrics\n",
+		"roc-spec 1\n0\ttime\t0\n0\tspec-source\ta\\tb\\\\c.scm\twork\n1\tmetrics\t0\t0\tmount\t(expect-work (view-create >= 1))\n2\tclick\t1\tbutton\t+\n3\thold-worker-replies\n4\tawait-work\n5\tmetrics\t2\t3\t(click\\n\\t(button \"+\"))\t(expect-work (view-create = 0))\n",
 	))
 }
 
