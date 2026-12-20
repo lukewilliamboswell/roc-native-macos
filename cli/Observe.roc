@@ -1,14 +1,14 @@
 ## Read a finished observatory capture using the embedded query pack.
 Observe := [].{
-	Query : [Health, Summary, SlowTicks, Turns, Syncs, Effects, Workers, Frames, Resources, Allocations, Transitions]
+	Query : [Health, Summary, SlowTicks, Turns, Syncs, Effects, Workers, Frames, Resources, Allocations, SpecSteps, Transitions]
 	Reading : [Overview, One(Query), Compare({ other : Str }), Around({ seq : U64 }), ListQueries]
 	Request : { capture : Str, reading : Reading }
 	Invocation : [ListOnly, Inspect(Request)]
 
-	Error : [MissingCapture, CaptureNotFound(Str), CaptureIsDirectory(Str), CompareTargetNotFound(Str), UnknownQuery(Str), InvalidSeq(Str), FramesUnavailable, UnexpectedArguments(List(Str)), SqliteMissing, QueryFailed({ query : Str, exit_code : I32, stderr : Str }), QueryFilesFailed(Str)]
+	Error : [MissingCapture, CaptureNotFound(Str), CaptureIsDirectory(Str), CompareTargetNotFound(Str), UnknownQuery(Str), InvalidSeq(Str), FramesUnavailable, SpecStepsUnavailable, UnexpectedArguments(List(Str)), SqliteMissing, QueryFailed({ query : Str, exit_code : I32, stderr : Str }), QueryFilesFailed(Str)]
 
 	queries : List(Query)
-	queries = [Health, Summary, SlowTicks, Turns, Syncs, Effects, Workers, Frames, Resources, Allocations, Transitions]
+	queries = [Health, Summary, SlowTicks, Turns, Syncs, Effects, Workers, Frames, Resources, Allocations, SpecSteps, Transitions]
 
 	query_name : Query -> Str
 	query_name = |query|
@@ -23,6 +23,7 @@ Observe := [].{
 			Frames => "frames"
 			Resources => "resources"
 			Allocations => "allocations"
+			SpecSteps => "spec_steps"
 			Transitions => "transitions"
 		}
 

@@ -142,6 +142,28 @@ counts the findings held back since the previous line. Check
 xref:observatory.adoc#check-a-capture[capture completeness] before
 concluding that no pass exceeded its budget.
 
+[#read-the-work-report]
+== Read the work report
+// spec: examples/contacts/tests/specs/search-select.scm
+
+From `examples/contacts`, record `search-select` and read its measured
+steps.
+
+[source,shell]
+----
+roc run macos test --observe search-select
+roc run macos observe .macos/specs/search-select/observatory.db spec_steps
+----
+
+Find the selection by its source text or line number. Read `work` for
+the native counters that moved, then compare `engine_ns`, `apply_ns` and
+`layout_ns` to see which phase took the most time. `elapsed_ns` also
+includes time spent waiting for work. `peak_rss_bytes` is the process's
+peak resident memory as of that measurement. The spec result printed by
+`test` gives the verdict. See the
+xref:captures.adoc#capture-spec-work[spec step tables] for the data
+behind the report.
+
 [#check-a-capture]
 == Check that a capture is complete
 // stage: examples

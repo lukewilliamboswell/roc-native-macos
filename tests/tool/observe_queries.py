@@ -2,6 +2,7 @@
 from contextlib import closing
 from pathlib import Path
 import sqlite3
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
@@ -383,6 +384,35 @@ def check_comparison(capture, directory):
     check_sync_omissions(before, after)
 
 
+
+def check_old_spec_steps(db, directory):
+    version = db.execute("SELECT value FROM metadata WHERE key='schema_version'").fetchone()[0]
+    legacy = directory / "legacy-spec-steps.db"
+    with closing(sqlite3.connect(legacy)) as copy:
+        copy.executescript("""
+            CREATE TABLE metadata(key TEXT, value TEXT);
+            CREATE TABLE spec_steps(
+                id INTEGER PRIMARY KEY, spec_file TEXT, test_name TEXT, step_text TEXT,
+                line INTEGER, col INTEGER, start_ns INTEGER, end_ns INTEGER,
+                peak_rss_bytes INTEGER, expectation TEXT, passed INTEGER
+            );
+            CREATE TABLE spec_step_work(step_id INTEGER, op TEXT, count INTEGER);
+            CREATE TABLE spec_step_spans(step_id INTEGER, span TEXT, total_ns INTEGER, calls INTEGER);
+        """)
+        copy.execute("INSERT INTO metadata VALUES ('schema_version', ?)", [version])
+        copy.commit()
+    result = subprocess.run(
+        ["roc", str(Path("cli/main.roc").resolve()), "--", "observe", str(legacy.resolve()), "spec_steps"],
+        cwd=directory,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode != 0, result
+    assert "This capture lacks the columns for measured spec work, so record the spec again with a current host to inspect it." in result.stderr, result
+    assert not result.stdout, result
+
+
 if __name__ == "__main__":
     capture = Path(sys.argv[1]).resolve().as_uri() + "?mode=ro"
     with closing(sqlite3.connect(capture, uri=True)) as db, TemporaryDirectory(dir="build") as tmp:
@@ -392,4 +422,5 @@ if __name__ == "__main__":
         check_frames(db)
         check_allocations(db)
         check_comparison(db, Path(tmp))
+        check_old_spec_steps(db, Path(tmp))
     print("Observatory phase timings, measurement evidence and comparison values passed.")

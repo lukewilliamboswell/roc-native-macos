@@ -129,6 +129,37 @@ the spec in either mode.
 See xref:observatory.adoc#check-a-capture[Check that a capture is complete]
 for queries to inspect the file.
 
+[#assert-native-work]
+== Assert native work
+// spec: examples/contacts/tests/specs/search-select.scm
+
+From `examples/contacts`, record the search and selection and open the
+xref:observatory.adoc#read-the-work-report[work report].
+
+[source,shell]
+----
+roc run macos test --observe search-select
+roc run macos observe .macos/specs/search-select/observatory.db spec_steps
+----
+
+Find the `select` action and look for `view-create` in its work. The
+selection creates ten views for the detail pane. The budget also allows
+five views for each of the 11 visible rows. It stays fixed as the address
+book grows.
+
+[source,scheme]
+----
+(select (list-row "Ada A. Liskov"))
+(expect-work (view-create <= 65))
+----
+
+For another list, put `(expect-work (view-create >= 0))` after the action
+and read its count from a capture. Use the visible range and the number
+of views per row to choose the bound. In a capture, a counter omitted from an action's
+work report has count zero. To print the counts while tuning a bound,
+run the spec with `--metrics`. Run it again without `--metrics` to enforce
+the bound.
+
 [#record-a-demo]
 == Record a demo
 // spec: examples/starter/tests/specs/demo.scm

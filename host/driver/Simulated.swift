@@ -23,6 +23,40 @@ extension Host {
         enqueueAnswer(delivery, payload: reply.payload)
     }
 
+    private func measureSpecWork(_ line: SpecSteps.Line) -> Performed? {
+        guard let steps = specSteps else { return nil }
+        let work = steps.measuredWork ?? WorkCounters.delta(from: steps.workBaseline, to: primaryWindow.work)
+        steps.measuredWork = work
+        let compact = line.verb == "work"
+        if !compact, line.fields.isEmpty { return nil }
+
+        let omitted = SpecSteps.omittedWorkSource
+        let position = line.fields.dropLast(compact ? 0 : 1)
+        if !position.isEmpty {
+            guard position.count == (compact ? 2 : 3), let row = Int64(position[0]), row >= 0,
+                  let column = Int64(position[1]), column >= 0 else {
+                return .failed("metrics expects the position and source of the measured action", nil)
+            }
+            let text = compact ? (row == 0 ? "mount" : omitted) : position[2]
+            steps.measuredSource = (row, column, text)
+        }
+        let source = steps.workSource ?? (file: omitted, test: omitted)
+        let action: (line: Int64, column: Int64, text: String)
+        if let measured = steps.measuredSource {
+            action = measured
+        } else if compact {
+            action = (0, 0, steps.hasWorkAction ? omitted : "mount")
+        } else {
+            return .failed("metrics requires the source position for the first measurement of a step", nil)
+        }
+        if let start = steps.capturedWorkStart {
+            let expectation = compact ? omitted : (line.fields.last ?? omitted)
+            Observe.current?.recordSpecStep(from: start, file: source.file, test: source.test, line: action.line,
+                                             column: action.column, text: action.text, expectation: expectation, work: work)
+        }
+        return nil
+    }
+
     /// The effect steps, or nil for a verb that is not one.
     func performEffect(_ line: SpecSteps.Line) -> Performed? {
         guard let held else { return nil }
@@ -40,7 +74,8 @@ extension Host {
             if let problem = held.runEffect(index: k, spelling: f.first, deliver: deliverHeld) { return .failed(problem, nil) }
         case "await-work":
             return .awaitWork
-        case "metrics":
+        case "metrics", "work":
+            if let failed = measureSpecWork(line) { return failed }
             // The work record's bytes, which the tool decodes (Spec.roc).
             let digits = Array("0123456789abcdef".utf8)
             var hex: [UInt8] = []
@@ -55,6 +90,12 @@ extension Host {
             emit("|heap reallocations \(pageHeap.reallocs)")
             emit("|heap deallocations \(pageHeap.frees)")
             emit("|heap allocated_bytes \(pageHeap.allocatedBytes)")
+            if let work = specSteps?.measuredWork {
+                emit("|native-work")
+                for op in WorkOp.allCases where work[op] > 0 {
+                    emit("|step \(op.name) \(work[op])")
+                }
+            }
         case "effects":
             emit("@\(line.k) obs")
             for effect in held.issued {

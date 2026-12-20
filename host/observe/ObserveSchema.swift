@@ -427,21 +427,16 @@ enum ObserveSchema {
 
         CREATE TABLE spec_steps (
             id INTEGER PRIMARY KEY,
-            spec TEXT NOT NULL,
-            test TEXT NOT NULL,
-            step TEXT NOT NULL,
-            args TEXT NOT NULL,
+            spec_file TEXT NOT NULL,
+            test_name TEXT NOT NULL,
+            step_text TEXT NOT NULL,
             line INTEGER NOT NULL,
-            column INTEGER NOT NULL,
+            col INTEGER NOT NULL,
             start_ns INTEGER NOT NULL,
             end_ns INTEGER NOT NULL,
-            gdi_before INTEGER NOT NULL,
-            gdi_after INTEGER NOT NULL,
-            user_before INTEGER NOT NULL,
-            user_after INTEGER NOT NULL,
-            peak_working_set INTEGER NOT NULL,
+            peak_rss_bytes INTEGER NOT NULL,
             expectation TEXT NOT NULL,
-            passed INTEGER NOT NULL
+            passed INTEGER
         );
 
         CREATE TABLE spec_step_work (
@@ -453,10 +448,9 @@ enum ObserveSchema {
 
         CREATE TABLE spec_step_spans (
             step_id INTEGER NOT NULL REFERENCES spec_steps (id),
-            span TEXT NOT NULL,
-            total_ns INTEGER NOT NULL,
-            calls INTEGER NOT NULL,
-            PRIMARY KEY (step_id, span)
+            phase TEXT NOT NULL CHECK (phase IN ('engine', 'apply', 'layout')),
+            duration_ns INTEGER NOT NULL,
+            PRIMARY KEY (step_id, phase)
         ) WITHOUT ROWID;
         """
 }

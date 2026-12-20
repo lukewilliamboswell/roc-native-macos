@@ -79,6 +79,7 @@ extension ObserveFamily {
         case .spans: "spans"
         case .surfaceFrames: "surface_frames"
         case .audioClicks: "audio_clicks"
+        case .specSteps: "spec_steps"
         }
     }
 }

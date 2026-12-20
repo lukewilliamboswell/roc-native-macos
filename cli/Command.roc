@@ -581,6 +581,7 @@ Command := [].{
 			InvalidSeq(raw) => "Give `--seq` a positive whole number up to 18446744073709551615, since ${Command.quote(raw)} is invalid."
 			UnexpectedArguments(args) => "Unexpected arguments ${Command.names(args)}, so see `${Command.tool_name} observe --help` for the accepted forms."
 			FramesUnavailable => "This capture lacks surface frame identities, so record a new session at standard or full detail to inspect frame pacing."
+			SpecStepsUnavailable => "This capture lacks the columns for measured spec work, so record the spec again with a current host to inspect it."
 			SqliteMissing => "Install the `sqlite3` program on PATH, or read the SQL files in `${Observe.queries_dir}/` with another SQLite client."
 			QueryFailed({ query, exit_code, stderr }) => "SQLite query ${Command.quote(query)} failed (code ${exit_code.to_str()}, ${Command.quote(stderr)})."
 			QueryFilesFailed(detail) => "Could not write the SQL pack to `${Observe.queries_dir}/` (${Command.quote(detail)})."

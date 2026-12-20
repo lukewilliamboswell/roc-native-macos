@@ -9,7 +9,34 @@ import Foundation
 /// run. `@done` marks the end of a run. The tool compares; the host never
 /// judges an expectation.
 final class SpecSteps {
-    struct Line { let k: Int; let verb: String; let fields: [String] }
+    struct Line {
+        let k: Int
+        let verb: String
+        let fields: [String]
+
+        /// These steps inspect or wait for the work of the previous action.
+        var startsWork: Bool {
+            switch verb {
+            case "dump", "tree", "find", "workers", "effects", "metrics", "work", "screenshot",
+                 "probe", "surfaces", "audio-status", "tone", "eq", "snapshot", "history", "sources",
+                 "av-timing", "await-work", "mark-av-timing", "phase", "stats", "window",
+                 "require-metal", "require-av-timing":
+                return false
+            default:
+                return true
+            }
+        }
+    }
+
+    static let omittedWorkSource = "[source omitted to fit spec input limit]"
+
+    var hasWorkAction = false
+    var workBaseline = WorkCounters()
+    var measuredWork: WorkCounters?
+    var workSource: (file: String, test: String)?
+    var measuredSource: (line: Int64, column: Int64, text: String)?
+    var capturedWorkStart: SpecStepStart?
+
     private let appPaths: [String]
     var lines: [Line] = []
     var environment: [[UInt8]: String] = [:]

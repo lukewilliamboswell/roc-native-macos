@@ -83,6 +83,9 @@ extension Host {
         specSteps = steps
         held = HeldEffects(clock: steps.clock)
         setUp(steps, reloading: reloading)
+        if !reloading, steps.workSource != nil || steps.lines.contains(where: { $0.verb == "work" }) {
+            steps.capturedWorkStart = Observe.current?.beginSpecStep()
+        }
     }
 
     /// Setup lines (`k` 0), before mount's first step.
@@ -105,6 +108,12 @@ extension Host {
                 if !reloading {
                     guard primaryWindow.specRecording == nil else { fatal("spec input: duplicate record setup") }
                     primaryWindow.specRecording = SpecRecording(directory: directory, format: format, width: width)
+                }
+            case "spec-source":
+                guard line.fields.count == 2 else { fatal("spec input: spec-source expects a file and test name") }
+                if !reloading {
+                    guard steps.workSource == nil else { fatal("spec input: duplicate spec-source setup") }
+                    steps.workSource = (line.fields[0], line.fields[1])
                 }
             case "failure-shot":
                 guard line.fields.isEmpty else { fatal("spec input: failure-shot takes no arguments") }
@@ -157,6 +166,15 @@ extension Host {
                 host.startRecording()
                 let line = steps.lines[steps.next]
                 steps.next += 1
+                if line.startsWork {
+                    steps.hasWorkAction = true
+                    steps.workBaseline = window.work
+                    steps.measuredWork = nil
+                    steps.measuredSource = nil
+                    if steps.capturedWorkStart != nil {
+                        steps.capturedWorkStart = Observe.current?.beginSpecStep()
+                    }
+                }
                 switch host.perform(line) {
                 case .next: break
                 case .wait(let ms):
@@ -169,6 +187,7 @@ extension Host {
                     host.emit("@\(line.k) skip \(why)")
                     await host.finishSpec()
                 case .awaitWork:
+                    steps.measuredWork = nil
                     let settled = await host.awaitWorkOrTimeout()
                     guard !Task.isCancelled else { return }
                     if !settled, window.host === host, host.canTurn() {

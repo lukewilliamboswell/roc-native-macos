@@ -34,6 +34,8 @@ spec depends on real elapsed time, specify its duration with `(wait MS)`.
 
 Use `(screenshot "name")` in a spec to save a PNG of the window content.
 Pass `test --screenshot-on-failure` to keep a PNG when a spec fails.
+A spec can bound the host's native work with `expect-work`, and
+`test --observe` records each measured step.
 
 In a spec, `(advance-time)` now fires timers that fall due. Drop any
 `(fire-timer)` for a timer that already fired. `(live-effects http)` and

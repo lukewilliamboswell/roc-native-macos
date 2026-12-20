@@ -144,3 +144,11 @@ enum WorkBudget {
         }
     }
 }
+
+/// Cumulative main-thread phase timings sampled at the start of a spec action.
+struct SpecStepStart {
+    let time: Int64
+    let engine: Int64
+    let apply: Int64
+    let layout: Int64
+}

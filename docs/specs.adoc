@@ -251,6 +251,38 @@ The metrics are roc-signals': `rows_created`, `rows_removed`, `rows_reused`,
 `derived_calls_into_roc` counts signal reads made to propagate changes.
 The roc-signals testing guide describes the other counters.
 
+[#native-work]
+=== Native work
+
+`(expect-work (COUNTER BOUND N) …)` bounds the native work of the
+previous action. It takes one or more clauses. Use `<=` for at most, `=`
+for exactly, or `>=` for at least, with an unsigned 64-bit count.
+
+[source,scheme]
+----
+(click (button "+"))
+(expect-work (view-create = 0) (attr-apply <= 2) (window-resize = 0))
+----
+
+The xref:captures.adoc#capture-sync-work[native counter table] defines
+`roc-turn`, `command-bytes`, `view-create`, `view-remove`, `attr-apply`,
+`refresh`, `arrange`, `layout-pass`, `fitting-size`, `window-resize`,
+`list-reload`, `list-row-reload`, `row-materialize` and `display-forced`.
+
+Asserting before the first action measures the mount. Successive assertions
+measure the same action. Put `(await-work)` between the action and the
+assertion to include the work done when its pending jobs or file operations
+complete. Each action starts a fresh native count. The engine metrics
+above still use `(mark-metrics)`.
+
+A failure names the action, the bound, the observed count and every
+counter that moved.
+
+[source,text]
+----
+expected view-create = 0 for (click (button "+")), saw 12 (moved: view-create 12, attr-apply 40, layout-pass 1)
+----
+
 [#allocations]
 == Allocations
 
@@ -446,9 +478,24 @@ or `png` and a width from 16 to 3840 pixels. Once the encoder finishes,
 the app reports `@record<TAB>FRAMES<TAB>DURATION` before `@done`. The
 fields count the frames written and their total duration in milliseconds.
 
+In a run writing an observatory capture, `0<TAB>spec-source<TAB>FILE<TAB>TEST`
+names the spec and test. The first measured `metrics` step for an action
+has four fields for the action's line, column, source text and the
+expectation text. Subsequent measurements of the same action supply only
+the expectation text. Fields escape backslashes, tabs and newlines.
+If the excerpts would push the lowered input past 1 MiB, the tool uses
+the shorter `work` verb. Its first measurement may carry line and column
+fields. The host supplies the omission marker for missing text. As the
+input approaches the limit, the tool can omit positions, then omit
+`spec-source`. A `work` line without fields is shorter than the equivalent
+`metrics` line in an unrecorded run.
+
 The app prints one tagged observation per expectation on standard output.
 For example, `@3 obs` starts an observation and `|count 1` and `|text 2`
-are two of its lines. A dump prints one node per line. A saved screenshot
+are two of its lines. A `metrics` observation marks native work as
+available with `|native-work`, followed by a `|step NAME COUNT` line for
+each native counter that moved. A dump prints
+one node per line. A saved screenshot
 reports `|screenshot WIDTH HEIGHT` in backing pixels. The app's absolute
 directory is written as `<app>`. A window dump containing that directory
 uses `_` for width and height since the length of the path can affect its

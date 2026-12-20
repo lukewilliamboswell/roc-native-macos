@@ -115,8 +115,7 @@ SpecRun := [].{
 	## Run the same parsed source that the caller validated before preparing outputs.
 	run_parsed! : Run, Path.Path, Str, Spec.Parsed, Str => Try(Result, _)
 	run_parsed! = |{ program, dir, spec, update, bounds, metrics, failure_shot, args, env }, path, source, parsed, out| {
-		# A run with no screenshots needs no new setup verb. The release
-		# checker also drives already-published hosts with these steps.
+		# Only runs that may take screenshots need an image directory.
 		capture = failure_shot == SaveFailureShot or parsed.steps.any(
 			|step| match step.op {
 				Screenshot(_) => Bool.True
@@ -142,11 +141,21 @@ SpecRun := [].{
 			}
 		}
 		setup_out = if (capture) out else ""
+		# An explicit observatory sink is passed through the launch environment.
+		observe = env.any(|(key, setting)| key == "ROC_HOST_OBSERVE" and spec_capture(setting))
+		input = if observe {
+			Spec.lower_observed(parsed, { out: setup_out, failure_shot, metrics, file: spec })
+		} else {
+			Spec.lower_with(parsed, { out: setup_out, failure_shot, metrics, recording: NoRecording })
+		}
+		if observe and input.count_utf8_bytes() > Spec.input_limit {
+			return Ok({ outcome: Failed(["${spec}: the observed spec steps exceed the 1 MiB input limit"]), reported: [], shots: [], stderr: "" })
+		}
 		command = Cmd.new(OsStr.from_str(program))
 			.args(SpecRun.arguments(args).map(OsStr.from_str))
 			.cwd(Path.utf8(dir))
 			.envs(env.map(|(k, v)| (OsStr.from_str(k), OsStr.from_str(v))))
-			.stdin(Bytes((Spec.lower_with(parsed, { out: setup_out, failure_shot, metrics, recording: NoRecording })).to_utf8()))
+			.stdin(Bytes(input.to_utf8()))
 			.timeout(Duration.seconds(120))
 		output = match command.run!() {
 			Ok(done) => done
@@ -288,6 +297,24 @@ compare_bytes = |a, b|
 		(_, []) => After
 		([x, .. as xs], [y, .. as ys]) => if (x < y) Before else if (x > y) After else compare_bytes(xs, ys)
 	}
+
+# The destination consumes the rest of the setting, including commas.
+spec_capture : Str -> Bool
+spec_capture = |setting| {
+	if setting.is_empty() or setting == "0" {
+		return Bool.False
+	}
+	if setting.starts_with("to=") {
+		return setting != "to=none"
+	}
+	match setting.split_first(",to=") {
+		Ok({ after, .. }) => after != "none"
+		Err(_) => Bool.True
+	}
+}
+
+expect ["1", "summary", "summary,to=some,to=none", "signposts,to=./none"].all(spec_capture)
+expect ["", "0", "signposts,to=none", "to=none"].all(|setting| !spec_capture(setting))
 
 expect SpecRun.names(["b.scm", "a.scm", "notes.txt"]) == ["a.scm", "b.scm"]
 

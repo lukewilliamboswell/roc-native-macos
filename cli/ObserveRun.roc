@@ -41,6 +41,7 @@ query_list =
 	\\frames         How regularly did surfaces draw and reach the screen?
 	\\resources      How did memory use and queue depths change?
 	\\allocations    Where did allocations occur, and did the live heap grow?
+	\\spec_steps     What native work did each measured spec step do?
 	\\transitions    Which model actions ran, and how often?
 	\\compare OTHER  How did timings and work change between captures?
 	\\--seq SEQ      What were the ten transitions before this sequence?
@@ -99,19 +100,33 @@ verify_capture! = |capture, reading| {
 	(sql, expected, setup) = match reading {
 		Compare(_) => ("${primary} UNION ALL SELECT COALESCE((SELECT value FROM other.metadata WHERE key='schema_version'), 'missing');", "3\n3", Observe.setup_args(reading))
 		One(Frames) => ("${primary} UNION ALL SELECT EXISTS(SELECT 1 FROM pragma_table_info('surface_frames') WHERE name='surface_id');", "3\n1", [])
+		One(SpecSteps) => ("${primary} UNION ALL ${spec_steps_shape};", "3\n1", [])
 		_ => ("${primary};", "3", [])
 	}
 	args = ["-batch", "-bail", "-readonly", "-noheader", "-list"].concat(setup).concat([Observe.file_arg(capture), sql])
 	output = run_sqlite!(Cmd.new("sqlite3").args(args.map(OsStr.from_str)), "schema_version")?
 	versions = Str.from_utf8_lossy(output.stdout_bytes).replace_each("\r\n", "\n").trim()
-	if reading == One(Frames) and versions == "3\n0" {
-		return Err(FramesUnavailable)
+	if versions == "3\n0" {
+		match reading {
+			One(Frames) => return Err(FramesUnavailable)
+			One(SpecSteps) => return Err(SpecStepsUnavailable)
+			_ => {}
+		}
 	}
 	if versions != expected {
 		return Err(QueryFailed({ query: "schema_version", exit_code: 1, stderr: "Expected capture schema 3, found ${Str.join_with(versions.split_on("\n"), ", ")}" }))
 	}
 	Ok({})
 }
+
+# Older captures can share a version while using reserved spec tables.
+# Require the columns used by the report, including the new phase shape.
+spec_steps_shape =
+	\\SELECT
+	\\  (SELECT COUNT(*) FROM pragma_table_info('spec_steps') WHERE name IN
+	\\    ('id','spec_file','test_name','step_text','line','col','start_ns','end_ns','peak_rss_bytes','expectation','passed')) = 11
+	\\  AND (SELECT COUNT(*) FROM pragma_table_info('spec_step_work') WHERE name IN ('step_id','op','count')) = 3
+	\\  AND (SELECT COUNT(*) FROM pragma_table_info('spec_step_spans') WHERE name IN ('step_id','phase','duration_ns')) = 3
 
 run_sqlite! : Cmd.Command, Str => Try(Cmd.Output, Observe.Error)
 run_sqlite! = |command, query|

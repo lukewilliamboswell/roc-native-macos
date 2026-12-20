@@ -12,6 +12,7 @@ import cli.Stdout
 import src/Build
 import src/HostTestLock
 import src/HostSources
+import src/Spec
 import src/ZigBuild
 
 ## Compile headless test executables with the host's internal declarations
@@ -128,7 +129,7 @@ test_build! = |target, host_sources, test_sources, generated, mode, sanitizer| {
 		[] => {}
 	}
 	Path.create_all!(Path.utf8(dir)) ? |_| "Could not create ${dir}."
-	Path.write_utf8!(Path.utf8(registry), generated) ? |_| "Could not write ${registry}."
+	Path.write_utf8!(Path.utf8(registry), generated.concat(work_counter_names_swift)) ? |_| "Could not write ${registry}."
 	# Run the C interface stress and panic tests once, in the plain pass.
 	ZigBuild.compile!(target, dir, sanitizer, sanitizer == Plain and mode == RunAll)?
 	clang_args = ["clang", "-target", target.swift, "-g", "-c", "host/tests/engine_stub.c", "-o", "${dir}/engine_stub.o"].concat(clang_flags)
@@ -148,7 +149,7 @@ core_test! = |target, mode, sanitizer| {
 	suites = ["DeclarationsTests", "HandleTableModelTests", "HttpRequestTests", "KeymapTests", "PendingModelTests", "ReaderTests", "SettingsTests", "SpecStepsTests", "TurnQueueModelTests", "WireTests", "WorkTests"]
 	generated = Build.cases_swift(suites) ? |DuplicateSuiteName(name)| "Duplicate core test suite ${name}."
 	Path.create_all!(Path.utf8(dir)) ? |_| "Could not create ${dir}."
-	Path.write_utf8!(Path.utf8(registry), generated) ? |_| "Could not write ${registry}."
+	Path.write_utf8!(Path.utf8(registry), generated.concat(work_counter_names_swift)) ? |_| "Could not write ${registry}."
 	sources = HostSources.collect!("host/core", [])?
 	test_sources = ["host/tests/Runner.swift", "host/tests/ItfTrace.swift", registry].concat(suites.map(|suite| "host/tests/${suite}.swift"))
 	args = ["-target", target.swift, "-O", "-whole-module-optimization", "-D", "HOST_TEST", "-D", "CORE_TEST", "-o", output, "-Xlinker", "-dead_strip"]
@@ -158,6 +159,9 @@ core_test! = |target, mode, sanitizer| {
 	step!(Cmd.new("swiftc").args(args.map(OsStr.from_str)), "Compiling the standalone Swift core tests in ${dir}")?
 	run_tests!(output, runtime, mode)
 }
+
+# Check the tool's names against the actual enum in the Swift test runner.
+work_counter_names_swift = "\nlet specWorkCounterNames = [${Str.join_with(Spec.work_counter_names.map(Str.inspect), ", ")}]\n"
 
 run_tests! : Str, List((Str, Str)), Build.Mode => Try({}, Str)
 run_tests! = |output, runtime, mode| {

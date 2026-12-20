@@ -10,6 +10,7 @@
     (hover (hover-target 1))
     (hover (hover-target 2))
     (hover (hover-target 3))
+    (expect-work (layout-pass = 0))
     (expect-pending-effects 3)
     (expect-metric-delta create_element 0)
     (expect-metric-delta-at-most derived_calls_into_roc 48)

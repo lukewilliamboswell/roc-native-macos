@@ -2,11 +2,7 @@
 enum WorkTests {
     static let cases = [
         Case("WorkTests.generatedDeltas") {
-            let names = [
-                "roc-turn", "command-bytes", "view-create", "view-remove", "attr-apply",
-                "refresh", "arrange", "layout-pass", "fitting-size", "window-resize",
-                "list-reload", "list-row-reload", "row-materialize", "display-forced",
-            ]
+            let names = specWorkCounterNames
             let ops = WorkOp.allCases
             try check(ops.map(\.name) == names, "The native counter names or order changed.")
             try check(MemoryLayout<WorkCounters>.size == names.count * MemoryLayout<Int64>.size,

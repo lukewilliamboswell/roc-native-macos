@@ -17,10 +17,8 @@ final class ObserveDatabase: ObserveSink {
     private var outputLimit: Int64 { options.maxMiB << 20 }
 
     private static let unavailable = ["messages", "preempt_ticker", "worker_slices", "worker_budget", "native_calls"]
-    private static let reserved = [
-        "input", "spec_steps",
-        "spec_step_work", "spec_step_spans",
-    ]
+    private static let reserved = ["input"]
+    private static let specStepDetails = ["spec_step_work", "spec_step_spans"]
 
     init(output: ObserveOutput, options: Settings.Observation, ui: Int64, origin: UInt64, poison: Bool = false) throws {
         self.options = options
@@ -60,6 +58,9 @@ final class ObserveDatabase: ObserveSink {
                 try status("findings", "not_recorded", "Enable sentry to judge layout passes.", detail: "summary")
             }
             try status("thread_samples", "partial", "Recording is in progress.", detail: "summary")
+            for table in Self.specStepDetails {
+                try status(table, "partial", "Recording is in progress.", detail: "summary")
+            }
             for family in ObserveFamily.allCases {
                 if required(family) == "full", options.detail != .full {
                     try status(family.name, "not_recorded", "\(family.name) requires full detail.", detail: "full")
@@ -304,6 +305,28 @@ final class ObserveDatabase: ObserveSink {
                                [numbers[2], finding.value, finding.allowance], [finding.kind, finding.name])
                 }
             }
+        case .specSteps:
+            let id = try record.integer()
+            let line = try record.integer()
+            let column = try record.integer()
+            let end = try record.integer()
+            let peak = try record.integer()
+            let engine = try record.integer()
+            let apply = try record.integer()
+            let layout = try record.integer()
+            try insert("""
+                INSERT INTO spec_steps(id,line,col,start_ns,end_ns,peak_rss_bytes,spec_file,test_name,step_text,expectation)
+                VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)
+                """, [id, line, column, at, end, peak],
+                [try record.text(), try record.text(), try record.text(), try record.text()])
+            for (phase, duration) in [("engine", engine), ("apply", apply), ("layout", layout)] {
+                try insert("INSERT INTO spec_step_spans(step_id,duration_ns,phase) VALUES(?1,?2,?3)", [id, duration], [phase])
+            }
+            while !record.done {
+                guard let op = WorkOp(rawValue: Int(try record.integer())) else { throw ObserveRecord.Malformed() }
+                try insert("INSERT INTO spec_step_work(step_id,count,op) VALUES(?1,?2,?3)",
+                           [id, try record.integer()], [op.name])
+            }
         case .commands:
             let turn = try record.integer()
             let opcode = try record.integer()
@@ -488,6 +511,12 @@ final class ObserveDatabase: ObserveSink {
                     try status(family.name, "not_recorded", "Audio timing was not active on a real output.")
                     continue
                 }
+                if family == .specSteps, measured[index] == 0, dropped == 0 {
+                    for table in [family.name] + Self.specStepDetails {
+                        try status(table, "not_recorded", "No measured spec steps were recorded.")
+                    }
+                    continue
+                }
                 let complete = dropped == 0 && state == .complete
                 let reason = complete ? (deferringCompletion ? "Awaiting the exit summary." : "")
                     : dropped > 0 ? "Records were dropped." : state.rawValue
@@ -507,6 +536,12 @@ final class ObserveDatabase: ObserveSink {
                     if options.sentry {
                         try status("findings", complete && !deferringCompletion ? "complete" : "partial", reason,
                                    detail: "summary", dropped: dropped, rows: try scalar("SELECT COUNT(*) FROM findings"))
+                    }
+                }
+                if family == .specSteps {
+                    for table in Self.specStepDetails {
+                        try status(table, complete && !deferringCompletion ? "complete" : "partial", reason,
+                                   detail: "summary", dropped: dropped, rows: try scalar("SELECT COUNT(*) FROM \(table)"))
                     }
                 }
                 // A paint duration lives in the closing tick. A missing tick

@@ -4,10 +4,14 @@
 ; https://lukewilliamboswell.github.io/roc-native-macos/specs.html#work-metrics
 (test "work"
   (steps
+    (expect-work (view-create >= 1))
     (mark-metrics)
     (click (button "+"))
     (expect-metric-delta turns 1)
     (expect-metric-delta set_text 1)
+    (await-work)
+    (expect-work (roc-turn = 1) (view-create = 0))
+    (expect-work (view-remove = 0))
     (expect-metric-delta create_element 0)
     (expect-metric-delta scopes_created 0)
     (expect-metric-delta-at-most derived_calls_into_roc 2)

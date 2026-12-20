@@ -29,8 +29,42 @@ Spec := [].{
 	## What is wrong, and where.
 	Problem : { pos : Pos, message : Str }
 
+	## The native work counters measured on the spec's window.
+	WorkCounter : [RocTurn, CommandBytes, ViewCreate, ViewRemove, AttrApply, Refresh, Arrange, LayoutPass, FittingSize, WindowResize, ListReload, ListRowReload, RowMaterialize, DisplayForced]
+	WorkBound : [AtMost, Exact, AtLeast]
+	WorkRule : { counter : WorkCounter, bound : WorkBound, limit : U64 }
+
+	work_counter_names : List(Str)
+	work_counter_names = work_counters_by_name.map(|(name, _)| name)
+
+	work_counter_from_str : Str -> Try(WorkCounter, [UnknownWorkCounter(Str)])
+	work_counter_from_str = |name|
+		work_counters_by_name.find_first(|(known, _)| known == name)
+			.map_ok(|(_, counter)| counter)
+			.map_err(|_| UnknownWorkCounter("unknown work counter ${name}; the counters are ${Str.join_with(Spec.work_counter_names, ", ")}"))
+
+	render_work : List(WorkRule) -> Str
+	render_work = |rules| "(expect-work ${Str.join_with(rules.map(|rule| "(${describe_work_rule(rule)})"), " ")})"
+
+	judge_work : { rules : List(WorkRule), observed : List({ counter : WorkCounter, count : U64 }), step : Str, pos : Pos } -> List(Problem)
+	judge_work = |{ rules, observed, step, pos }| {
+		moved = Str.join_with(observed.keep_if(|entry| entry.count > 0).map(|{ counter, count }| "${work_counter_name(counter)} ${count.to_str()}"), ", ")
+		detail = if (moved.is_empty()) "none" else moved
+		rules.keep_oks(
+			|rule| {
+				count = observed.find_first(|entry| entry.counter == rule.counter).map_ok(|entry| entry.count) ?? 0
+				holds = match rule.bound {
+					AtMost => count <= rule.limit
+					Exact => count == rule.limit
+					AtLeast => count >= rule.limit
+				}
+				if (holds) Err(Passed) else Ok({ pos, message: "expected ${describe_work_rule(rule)} for ${step}, saw ${count.to_str()} (moved: ${detail})" })
+			},
+		)
+	}
+
 	## One s-expression and where it starts.
-	Sx := [Sym(Str, Pos), Text(Str, Pos), Int(I64, Pos), List(List(Sx), Pos)]
+	Sx := [Sym(Str, Pos), Text(Str, Pos), Int(I64, Pos), List(List(Sx), { pos : Pos, start : U64, end : U64 })]
 
 	## A locator: what to find, outermost first. `(within A B)` is A's
 	## parts then B's: B is looked for inside the one thing A finds.
@@ -122,6 +156,7 @@ Spec := [].{
 		ExpectRequest(I64, List({ field : Str, value : Str })),
 		ExpectEffectState(I64, Str),
 		MarkMetrics,
+		ExpectWork(List(WorkRule)),
 		ExpectMetricDelta(Str, I64),
 		ExpectMetricDeltaAtMost(Str, I64, Pos),
 		ExpectAllocationsAtMost(I64, Pos),
@@ -157,7 +192,7 @@ Spec := [].{
 	Field : { field : Str, value : Str }
 
 	## One step, its one-based number in the source, and where it is written.
-	Step : { number : U64, pos : Pos, op : Op }
+	Step : { number : U64, pos : Pos, op : Op, text : Str }
 
 	## Which effect kinds the spec runs on the real system.
 	LiveEffects : [None, All, HttpOnly, TimeOnly]
@@ -174,8 +209,9 @@ Spec := [].{
 	parse : Str -> Try(Parsed, Problem)
 	parse = |text| {
 		root = read_one(text, 0)?
+		bytes = text.to_utf8()
 		(items, pos) = match root {
-			List(xs, p) => (xs, p)
+			List(xs, { pos: root_pos, .. }) => (xs, root_pos)
 			other => return Err({ pos: pos_of(other), message: "a spec is one (test \"name\" (steps …)) form" })
 		}
 		(demo, rest) = match items {
@@ -211,7 +247,7 @@ Spec := [].{
 							$saw_steps = Bool.True
 							var $shots = Set.empty()
 							for form in forms {
-								step = step_form(form, $steps.len() + 1)?
+								step = step_form(form, $steps.len() + 1, bytes)?
 								match step.op {
 									Screenshot(_) if demo => return Err({ pos: step.pos, message: "a screenshot step belongs in a test spec" })
 									Screenshot(shot) => {
@@ -258,7 +294,7 @@ Spec := [].{
 				RequireAvTiming => return Err(Unportable("the spec requires ROC_AV_TIMING=1"))
 				Phase(_) | Stats => return Err(Unportable("the spec requires ROC_BENCH=1"))
 				Sweep(_) | Window | BenchSurfaces(_) => return Err(Unportable("the spec prints machine-dependent diagnostics"))
-				MarkMetrics | ExpectMetricDelta(_, _) | ExpectMetricDeltaAtMost(_, _, _) | ExpectAllocationsAtMost(_, _) | ExpectAllocatedBytesAtMost(_, _) | ExpectNoNewLiveAllocations => {}
+				MarkMetrics | ExpectWork(_) | ExpectMetricDelta(_, _) | ExpectMetricDeltaAtMost(_, _, _) | ExpectAllocationsAtMost(_, _) | ExpectAllocatedBytesAtMost(_, _) | ExpectNoNewLiveAllocations => {}
 				MarkAvTiming | ExpectAvOffset(_) | ExpectFramePacing(_) | Screenshot(_) => {}
 				ExpectProbe(_, _, _, fields) if fields.any(|field| field.field == "tolerance" and (I64.from_str(field.value) ?? 0) > 0) => {}
 				_ => {
@@ -282,8 +318,32 @@ Spec := [].{
 		Spec.lower_with(parsed, { out, failure_shot: NoFailureShot, metrics: Bool.False, recording: Recording({ format, width }) })
 
 	## Write runner setup and append a final metrics step when measuring.
-	lower_with : Parsed, { out : Str, failure_shot : FailureShot, metrics : Bool, recording : [NoRecording, Recording({ format : Str, width : U32 })] } -> Str
-	lower_with = |{ setup, steps, .. }, { out, failure_shot, metrics, recording }| {
+	lower_with : Parsed, LowerOptions -> Str
+	lower_with = |parsed, options| Spec.lower_options(parsed, options, NoCapture)
+
+	## The host accepts this many UTF-8 bytes on spec standard input.
+	input_limit : U64
+	input_limit = 1_048_576
+
+	## Keep as much source information as the host's input limit allows.
+	lower_observed : Parsed, { out : Str, failure_shot : FailureShot, metrics : Bool, file : Str } -> Str
+	lower_observed = |parsed, { out, failure_shot, metrics, file }| {
+		options = { out, failure_shot, metrics, recording: NoRecording }
+		for detail in [FullSource, Positions, Identity] {
+			input = Spec.lower_options(parsed, options, Capture({ file, detail }))
+			if input.count_utf8_bytes() <= Spec.input_limit {
+				return input
+			}
+		}
+		# The bare work verb is shorter than the ordinary metrics verb.
+		Spec.lower_options(parsed, options, Capture({ file, detail: Measurements }))
+	}
+
+	LowerOptions : { out : Str, failure_shot : FailureShot, metrics : Bool, recording : [NoRecording, Recording({ format : Str, width : U32 })] }
+	WorkDetail : [FullSource, Positions, Identity, Measurements]
+
+	lower_options : Parsed, LowerOptions, [NoCapture, Capture({ file : Str, detail : WorkDetail })] -> Str
+	lower_options = |{ name, setup, steps, .. }, { out, failure_shot, metrics, recording }, capture| {
 		live = match setup.live {
 			None => []
 			All => ["0\tlive"]
@@ -305,9 +365,37 @@ Spec := [].{
 			.concat(setup.env.map(|(key, value)| "0\tenv\t${escape(key)}\t${escape(value)}"))
 			.concat(live)
 			.concat(if (setup.audio_manual) ["0\taudio-clock\tmanual"] else [])
-		var $lines = head
+		source = match capture {
+			Capture({ file, detail }) if detail != Measurements and steps.any(|step| is_work_expectation(step.op)) =>
+				["0\tspec-source\t${escape(bounded_source(file, 16_384))}\t${escape(bounded_source(name, 128))}"]
+			_ => []
+		}
+		var $lines = head.concat(source)
+		var $acting = mount_source
+		var $sent_source = Bool.False
 		for step in steps {
-			$lines = $lines.append(Str.join_with([step.number.to_str()].concat(lowered(step.op).map(escape)), "\t"))
+			fields = match (capture, step.op) {
+				(Capture({ detail: FullSource, .. }), ExpectWork(_)) => {
+					expectation_text = bounded_source(step.text, 16_384)
+					if $sent_source {
+						["metrics", expectation_text]
+					} else {
+						$sent_source = Bool.True
+						["metrics", $acting.pos.line.to_str(), $acting.pos.column.to_str(), bounded_source($acting.text, 16_384), expectation_text]
+					}
+				}
+				(Capture({ detail: Positions, .. }), ExpectWork(_)) if !$sent_source => {
+					$sent_source = Bool.True
+					["work", $acting.pos.line.to_str(), $acting.pos.column.to_str()]
+				}
+				(Capture(_), ExpectWork(_)) => ["work"]
+				_ => lowered(step.op)
+			}
+			$lines = $lines.append(Str.join_with([step.number.to_str()].concat(fields.map(escape)), "\t"))
+			if acts(step.op) {
+				$acting = { text: step.text, pos: step.pos }
+				$sent_source = Bool.False
+			}
 		}
 		if metrics {
 			$lines = $lines.append("${next_step_number(steps).to_str()}\tmetrics")
@@ -473,6 +561,7 @@ Spec := [].{
 		}
 		var $result = { problems: [], reported: [] }
 		var $mark = Err(NoMark)
+		var $acting = mount_source
 		for step in steps {
 			match run.failed {
 				Ok(f) if f.step == step.number => return { ..$result, problems: $result.problems.append({ pos: step.pos, message: failure_message(f.message, f.lines) }) }
@@ -484,6 +573,9 @@ Spec := [].{
 				_ => {}
 			}
 			seen = $by_step.get(step.number) ?? Err(Missing)
+			if acts(step.op) {
+				$acting = { text: step.text, pos: step.pos }
+			}
 			if step.op == MarkMetrics {
 				$mark = seen.map_ok(counters_of).map_err(|_| NoMark)
 			}
@@ -500,11 +592,23 @@ Spec := [].{
 					$result = { ..$result, reported: $result.reported.append({ pos: step.pos, message: "${measured} (bound ${most.to_str()} not judged)" }) }
 				}
 				Err(NotABound) =>
-					match expectation(step.op, seen, $mark) {
-						Ok({}) => {}
-						Err(message) => {
-							$result = { ..$result, problems: $result.problems.append({ pos: step.pos, message }) }
+					match (step.op, seen) {
+						(ExpectWork(rules), Ok(lines)) => {
+							acting = $acting.text.replace_each("\n", "\\n").replace_each("\r", "\\r").replace_each("\t", "\\t")
+							problems = if lines.contains("native-work") {
+								Spec.judge_work({ rules, observed: step_work(lines), step: acting, pos: step.pos })
+							} else {
+								[{ pos: step.pos, message: "the host did not report native work for this step" }]
+							}
+							$result = { ..$result, problems: $result.problems.concat(problems) }
 						}
+						_ =>
+							match expectation(step.op, seen, $mark) {
+								Ok({}) => {}
+								Err(message) => {
+									$result = { ..$result, problems: $result.problems.append({ pos: step.pos, message }) }
+								}
+							}
 					}
 			}
 		}
@@ -575,10 +679,9 @@ Spec := [].{
 	lower_measured : Parsed -> Str
 	lower_measured = |parsed| Spec.lower_with(parsed, { out: "", failure_shot: NoFailureShot, metrics: Bool.True, recording: NoRecording })
 
-	## What a run measured (`roc run macos test --metrics`): for each step that
-	## expects a metric, every heap metric and each work metric that is not
-	## zero, as changed since its mark; and, after the last step, the same
-	## since the window mounted. Run it on `lower_measured`'s steps.
+	## Measurements for `roc run macos test --metrics`: native counters per
+	## work expectation, engine and heap changes since the mark for each metric
+	## expectation, and engine and heap totals since mount at the end.
 	measure : Parsed, Run -> List({ pos : Pos, text : Str })
 	measure = |{ steps, .. }, run| {
 		var $out = []
@@ -599,6 +702,17 @@ Spec := [].{
 			match seen {
 				Ok(lines) if step.op == MarkMetrics => {
 					$mark = Ok(counters_of(lines))
+				}
+				Ok(lines) if is_work_expectation(step.op) => {
+					moved = step_work(lines).map(|{ counter, count }| "${work_counter_name(counter)} ${count.to_str()}")
+					text = if !lines.contains("native-work") {
+						"native work unavailable"
+					} else if moved.is_empty() {
+						"native work: none"
+					} else {
+						"native work: ${Str.join_with(moved, ", ")}"
+					}
+					$out = $out.append({ pos: step.pos, text })
 				}
 				Ok(lines) if observes(step.op) and (bound_of(step.op).is_ok() or is_metric(step.op)) => {
 					$out = $out.append({ pos: step.pos, text: shown(lines, $mark) })
@@ -632,7 +746,7 @@ Spec := [].{
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "fill", "submit", "toggle", "select", "hover", "choose", "press", "files", "drop", "move", "leave", "sweep", "scroll", "phase", "stats", "window", "screenshot", "wait", "reload", "expect-dump", "expect-tree", "expect-visible", "expect-absent", "expect-text", "expect-checked", "expect-disabled", "expect-workers", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "slide", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "fill", "submit", "toggle", "select", "hover", "choose", "press", "files", "drop", "move", "leave", "sweep", "scroll", "phase", "stats", "window", "screenshot", "wait", "reload", "expect-dump", "expect-tree", "expect-visible", "expect-absent", "expect-text", "expect-checked", "expect-disabled", "expect-workers", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "slide", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -789,6 +903,107 @@ read_form = |bytes, enclosing_lists| {
 	Ok({ expr: sx, start: r0.at, end: r1.at })
 }
 
+mount_source = { pos: { line: 0.U64, column: 0.U64 }, text: "mount" }
+
+bounded_source : Str, U64 -> Str
+bounded_source = |source, limit| {
+	# SQLite text fields escape NUL before applying their byte limit.
+	text = source.replace_each("\u(0)", "\\0")
+	bytes = text.to_utf8()
+	if bytes.len() <= limit {
+		return text
+	}
+	suffix = "... [truncated]"
+	var $end = limit - suffix.count_utf8_bytes()
+	while ((bytes.get($end) ?? 0) >= 0x80 and (bytes.get($end) ?? 0) < 0xC0) {
+		$end = $end - 1
+	}
+	Str.from_utf8_lossy(bytes.take_first($end)).concat(suffix)
+}
+
+## An action starts a new work measurement. Observations and await-work
+## retain the last action's source location.
+acts : Spec.Op -> Bool
+acts = |op|
+	match op {
+		Press(_) => Bool.True
+		AwaitWork | MarkMetrics | MarkAvTiming | Phase(_) | Stats | Window | RequireMetal | RequireAvTiming => Bool.False
+		_ => !observes(op)
+	}
+
+is_work_expectation : Spec.Op -> Bool
+is_work_expectation = |op|
+	match op {
+		ExpectWork(_) => Bool.True
+		_ => Bool.False
+	}
+
+work_counters_by_name : List((Str, Spec.WorkCounter))
+work_counters_by_name = [
+	("roc-turn", RocTurn),
+	("command-bytes", CommandBytes),
+	("view-create", ViewCreate),
+	("view-remove", ViewRemove),
+	("attr-apply", AttrApply),
+	("refresh", Refresh),
+	("arrange", Arrange),
+	("layout-pass", LayoutPass),
+	("fitting-size", FittingSize),
+	("window-resize", WindowResize),
+	("list-reload", ListReload),
+	("list-row-reload", ListRowReload),
+	("row-materialize", RowMaterialize),
+	("display-forced", DisplayForced),
+]
+
+work_counter_name : Spec.WorkCounter -> Str
+work_counter_name = |counter| work_counters_by_name.find_first(|(_, known)| known == counter).map_ok(|(name, _)| name) ?? ""
+
+describe_work_rule : Spec.WorkRule -> Str
+describe_work_rule = |{ counter, bound, limit }| {
+	operator = match bound {
+		AtMost => "<="
+		Exact => "="
+		AtLeast => ">="
+	}
+	"${work_counter_name(counter)} ${operator} ${limit.to_str()}"
+}
+
+work_rule : Spec.Sx, Spec.Pos -> Try(Spec.WorkRule, Spec.Problem)
+work_rule = |clause, pos| {
+	(counter_text, bound_text, raw) = match clause {
+		List([name, operator, number], _) => (name, operator, number)
+		_ => return Err({ pos, message: "a work clause is written (COUNTER BOUND N)" })
+	}
+	counter = Spec.work_counter_from_str(show(counter_text)) ? |UnknownWorkCounter(message)| { pos: pos_of(counter_text), message }
+	bound = match show(bound_text) {
+		"<=" => AtMost
+		"=" => Exact
+		">=" => AtLeast
+		other => return Err({ pos: pos_of(bound_text), message: "unknown work bound ${other}; use <=, = or >=" })
+	}
+	bad_limit = { pos, message: "a work limit is a non-negative 64-bit integer" }
+	limit = match raw {
+		Int(n, _) if n >= 0 => n.to_u64_wrap()
+		Sym(text, _) if decimal(text) => U64.from_str(text) ? |_| bad_limit
+		_ => return Err(bad_limit)
+	}
+	Ok({ counter, bound, limit })
+}
+
+step_work : List(Str) -> List({ counter : Spec.WorkCounter, count : U64 })
+step_work = |lines|
+	lines.keep_oks(
+		|line| match line.split_on(" ") {
+			["step", name, raw] => {
+				counter = Spec.work_counter_from_str(name) ? |_| Other
+				count = U64.from_str(raw) ? |_| Other
+				Ok({ counter, count })
+			}
+			_ => Err(Other)
+		},
+	)
+
 here : R -> Spec.Pos
 here = |r| { line: r.line, column: r.column }
 
@@ -863,7 +1078,8 @@ read_list = |r0, depth| {
 		$items = $items.append(item)
 		$r = skip_trivia(next)
 	}
-	Ok((List($items, start), advance($r)))
+	next = advance($r)
+	Ok((List($items, { pos: start, start: r0.at, end: next.at }), next))
 }
 
 read_text : R -> Try((Spec.Sx, R), Spec.Problem)
@@ -922,7 +1138,7 @@ pos_of = |sx|
 		Sym(_, p) => p
 		Text(_, p) => p
 		Int(_, p) => p
-		List(_, p) => p
+		List(_, { pos, .. }) => pos
 	}
 
 show : Spec.Sx -> Str
@@ -974,10 +1190,10 @@ setup_form = |setup, form|
 		other => Err({ pos: pos_of(other), message: "a setup form is a list, such as (worker-pool 1)" })
 	}
 
-step_form : Spec.Sx, U64 -> Try(Spec.Step, Spec.Problem)
-step_form = |form, number| {
-	(parts, pos) = match form {
-		List(xs, p) => (xs, p)
+step_form : Spec.Sx, U64, List(U8) -> Try(Spec.Step, Spec.Problem)
+step_form = |form, number, source_bytes| {
+	(parts, { pos, start, end }) = match form {
+		List(xs, range) => (xs, range)
 		other => return Err({ pos: pos_of(other), message: "a step is a list, such as (click (button \"+\"))" })
 	}
 	(head, args) = match parts {
@@ -1076,6 +1292,14 @@ step_form = |form, number| {
 		("expect-cancelled", _) => return usage("(expect-cancelled N)")
 		("expect-denied", [Int(n, _)]) if n >= 1 => ExpectEffectState(n, "denied")
 		("expect-denied", _) => return usage("(expect-denied N)")
+		("expect-work", [_, ..]) => {
+			var $rules = List.with_capacity(args.len())
+			for clause in args {
+				$rules = $rules.append(work_rule(clause, pos)?)
+			}
+			ExpectWork($rules)
+		}
+		("expect-work", _) => return usage("(expect-work (COUNTER BOUND N) …), with at least one bound")
 		("mark-metrics", []) => MarkMetrics
 		("mark-metrics", _) => return usage("(mark-metrics)")
 		("expect-metric-delta", [Sym(name, np), Int(n, _)]) if n >= 0 => ExpectMetricDelta(metric_name(name, np)?, n)
@@ -1147,7 +1371,7 @@ step_form = |form, number| {
 		("expect-frame-pacing", _) => return usage("(expect-frame-pacing :dropped-at-most 3 :p99-at-most 25)")
 		_ => return Err({ pos, message: "unknown step ${head}; the steps are ${Str.join_with(Spec.step_names, ", ")}" })
 	}
-	Ok({ number, pos, op })
+	Ok({ number, pos, op, text: Str.from_utf8_lossy(source_bytes.sublist({ start, len: end - start })) })
 }
 
 boolean : Str, Spec.Pos -> Try(Bool, Spec.Problem)
@@ -1451,7 +1675,7 @@ lowered = |op|
 		ExpectInterval(_, _) => ["effects"]
 		ExpectRequest(_, _) => ["effects"]
 		ExpectEffectState(_, _) => ["effects"]
-		MarkMetrics => ["metrics"]
+		MarkMetrics | ExpectWork(_) => ["metrics"]
 		ExpectMetricDelta(_, _) => ["metrics"]
 		ExpectMetricDeltaAtMost(_, _, _) => ["metrics"]
 		ExpectAllocationsAtMost(_, _) => ["metrics"]
@@ -1566,7 +1790,7 @@ observes = |op|
 	match op {
 		Screenshot(_) | ExpectDump(_) | ExpectTree(_, _) | ExpectVisible(_) | ExpectAbsent(_) | ExpectText(_, _) | ExpectChecked(_, _) | ExpectDisabled(_, _) | ExpectWorkers(_) => Bool.True
 		ExpectPendingEffects(_) | ExpectInterval(_, _) | ExpectRequest(_, _) | ExpectEffectState(_, _) => Bool.True
-		ExpectMetricDelta(_, _) | ExpectMetricDeltaAtMost(_, _, _) | ExpectAllocationsAtMost(_, _) | ExpectAllocatedBytesAtMost(_, _) | ExpectNoNewLiveAllocations => Bool.True
+		ExpectWork(_) | ExpectMetricDelta(_, _) | ExpectMetricDeltaAtMost(_, _, _) | ExpectAllocationsAtMost(_, _) | ExpectAllocatedBytesAtMost(_, _) | ExpectNoNewLiveAllocations => Bool.True
 		Press({ heard: Heard(_), .. }) => Bool.True
 		ExpectProbe(_, _, _, _) | ExpectSurfaces(_) | ExpectAudioStatus(_) | ExpectTone(_, _) | ExpectEq(_) | ExpectSnapshot(_) | ExpectHistory(_) | ExpectSources(_) => Bool.True
 		ExpectAvOffset(_) | ExpectFramePacing(_) => Bool.True
@@ -2105,7 +2329,7 @@ tree_of : Spec.Sx, Str -> Try(Spec.Tree, Spec.Problem)
 tree_of = |sx, kind|
 	match sx {
 		Sym("_", pos) => Ok({ text: "_", pos })
-		List([Sym(h, _), ..], pos) if kind.is_empty() or h == kind => Ok({ text: render(sx), pos })
+		List([Sym(h, _), ..], { pos, .. }) if kind.is_empty() or h == kind => Ok({ text: render(sx), pos })
 		other => Err({ pos: pos_of(other), message: if (kind.is_empty()) "expected a view tree, such as (button \"+\"), or _" else "expected the window's tree, (${kind} :width W :height H …), or _" })
 	}
 
@@ -2186,7 +2410,7 @@ expect {
 	match parsed {
 		Ok({ name, steps: [first, second, third], .. }) =>
 			name == "increment"
-				and first == { number: 1, pos: { line: 3, column: 5 }, op: Click([{ kind: "button", target: Named("+") }]) }
+				and first == { number: 1, pos: { line: 3, column: 5 }, op: Click([{ kind: "button", target: Named("+") }]), text: "(click (button \"+\"))" }
 				and second.op == ExpectText([{ kind: "text", target: Named("1") }], "1")
 				and (
 					match third.op {
@@ -2652,4 +2876,150 @@ expect {
 	Spec.parse("(demo \"x\" (setup (live-effects http)) (steps (wait 100)))")
 		.map_ok(|parsed| Spec.lower_recording(parsed, "/tmp/output\tname", "png", 800))
 		== Ok("roc-spec 1\n0\tout\t/tmp/output\\tname\n0\trecord\tpng\t800\n0\ttime\t0\n0\tlive\thttp\n1\twait\t100\n")
+}
+
+expect Spec.parse("(test \"x\" (steps (expect-work (view-create <= 2) (roc-turn = 0) (command-bytes >= 18446744073709551615))))")
+	.map_ok(|parsed| parsed.steps.first().map_ok(|step| step.op))
+	== Ok(
+		Ok(
+			ExpectWork([
+				{ counter: ViewCreate, bound: AtMost, limit: 2 },
+				{ counter: RocTurn, bound: Exact, limit: 0 },
+				{ counter: CommandBytes, bound: AtLeast, limit: 18_446_744_073_709_551_615 },
+			]),
+		),
+	)
+
+expect {
+	rule = |text| Spec.parse("(test \"x\" (steps\n  (expect-work ${text})))").map_err(|problem| problem.pos)
+	["", "(view-create = -1)", "(view-create = 1.2)", "(view-create = 18446744073709551616)"].all(|form| rule(form) == Err({ line: 2, column: 3 }))
+		and rule("(unknown = 0)") == Err({ line: 2, column: 17 })
+		and rule("(view-create < 0)") == Err({ line: 2, column: 29 })
+}
+
+expect {
+	source = "(test \"work\" (steps (expect-work (view-create >= 1))\n  (click\n\t(button \"+\"))\n (await-work) (expect-work (view-create = 0))))"
+	Spec.parse(source).map_ok(
+		|parsed| (
+			Spec.lower(parsed),
+			Spec.lower_observed(parsed, { out: "", failure_shot: NoFailureShot, metrics: Bool.False, file: "a\tb\\c.scm" }),
+		),
+	) == Ok((
+		"roc-spec 1\n0\ttime\t0\n1\tmetrics\n2\tclick\t1\tbutton\t+\n3\tawait-work\n4\tmetrics\n",
+		"roc-spec 1\n0\ttime\t0\n0\tspec-source\ta\\tb\\\\c.scm\twork\n1\tmetrics\t0\t0\tmount\t(expect-work (view-create >= 1))\n2\tclick\t1\tbutton\t+\n3\tawait-work\n4\tmetrics\t2\t3\t(click\\n\\t(button \"+\"))\t(expect-work (view-create = 0))\n",
+	))
+}
+
+expect {
+	source = "(test \"work\" (steps (click (button \"+\")) (await-work) (expect-work (view-create = 0) (attr-apply <= 40)) (expect-work (view-remove = 0))))"
+	run = Spec.read_run("@3 obs\n|native-work\n|step view-create 12\n|step attr-apply 40\n|step layout-pass 1\n@4 obs\n|native-work\n|step view-create 12\n|step attr-apply 40\n|step layout-pass 1\n@done\n")
+	Spec.parse(source).map_ok(|parsed| Spec.judge(parsed, run, Judged).problems.map(|problem| problem.message))
+		== Ok(["expected view-create = 0 for (click (button \"+\")), saw 12 (moved: view-create 12, attr-apply 40, layout-pass 1)"])
+}
+
+expect {
+	match Spec.parse("(test \"x\" (steps (expect-work (unknown <= 1))))") {
+		Err({ message, .. }) => message.starts_with("unknown work counter unknown") and Spec.work_counter_names.all(|name| message.contains(name))
+		Ok(_) => Bool.False
+	}
+}
+
+expect {
+	comment = Str.repeat("a", 16 * 1024)
+	assertion = "(expect-work (view-create = 0))\n"
+	source = "(test \"repeat\" (steps (click ; ${comment}\n(button \"+\"))\n${Str.repeat(assertion, 65)}))"
+	match Spec.parse(source) {
+		Err(_) => Bool.False
+		Ok(parsed) => {
+			input = Spec.lower_observed(parsed, { file: "repeat.scm", out: "", metrics: Bool.False, failure_shot: NoFailureShot })
+			lines = input.split_on("\n")
+			input.count_utf8_bytes() < 20 * 1024
+				and Spec.lower(parsed).count_utf8_bytes() < 2048
+				and lines.keep_if(|line| line.contains("\tmetrics\t")).len() == 65
+				and lines.keep_if(|line| line.contains("... [truncated]")).len() == 1
+				and lines.contains("66\tmetrics\t(expect-work (view-create = 0))")
+		}
+	}
+}
+
+expect {
+	source = "(test \"work\" (steps (expect-work (view-create = 0))))"
+	legacy = Spec.read_run("@1 obs\n|heap allocations 0\n@done\n")
+	present = Spec.read_run("@1 obs\n|native-work\n@done\n")
+	match Spec.parse(source) {
+		Err(_) => Bool.False
+		Ok(parsed) =>
+			Spec.judge(parsed, legacy, Judged).problems.map(|problem| problem.message) == ["the host did not report native work for this step"]
+				and Spec.judge(parsed, present, Judged).problems.is_empty()
+	}
+}
+
+expect {
+	# The first three bytes of a four-byte scalar would fit before the suffix.
+	text = bounded_source(Str.repeat("😀", 10), 22)
+	text == "😀... [truncated]"
+}
+
+expect {
+	comment = Str.repeat("a", 16 * 1024)
+	pair = "(click ; ${comment}\n(button \"+\"))\n(expect-work (view-create = 0))\n"
+	source = "(test \"input boundary\" (steps ${Str.repeat(pair, 65)}))"
+	match Spec.parse(source) {
+		Err(_) => Bool.False
+		Ok(parsed) => {
+			input = Spec.lower_observed(parsed, { file: "repeat.scm", out: "", metrics: Bool.False, failure_shot: NoFailureShot })
+			input.count_utf8_bytes() <= Spec.input_limit
+				and input.split_on("\n").contains("130\twork\t193\t1")
+		}
+	}
+}
+
+expect {
+	# Two spaces per assertion put the full source over the limit while
+	# leaving the plain steps identical to the short version.
+	cases = [("(expect-work (view-create >= 0))", Bool.False), ("(expect-work (view-create  >= 0) )", Bool.True)]
+	cases.all(
+		|(assertion, compact)| {
+			spec = "(test \"many\" (steps ${Str.repeat(assertion.concat("\n"), 22_000)}))"
+			match Spec.parse(spec) {
+				Err(_) => Bool.False
+				Ok(parsed) => {
+					plain = Spec.lower(parsed)
+					observed = Spec.lower_observed(parsed, { file: "many.scm", out: "", metrics: Bool.False, failure_shot: NoFailureShot })
+					plain.count_utf8_bytes() == 296_914
+						and observed.count_utf8_bytes() <= Spec.input_limit
+						and (
+							if compact {
+								observed.count_utf8_bytes() < plain.count_utf8_bytes()
+									and observed.contains("1\twork\t0\t0\n")
+									and observed.ends_with("22000\twork\n")
+							} else {
+								observed.contains("1\tmetrics\t0\t0\tmount\t(expect-work (view-create >= 0))\n")
+									and observed.ends_with("22000\tmetrics\t(expect-work (view-create >= 0))\n")
+							}
+						)
+				}
+			}
+		},
+	)
+}
+
+expect {
+	# Leave zero bytes for setup fields in the recording protocol.
+	spec = |value| "(test \"near limit\" (steps (fill (text-field) \"${value}\" ) (expect-work (view-create >= 0))))"
+	match Spec.parse(spec("")) {
+		Err(_) => Bool.False
+		Ok(empty) => {
+			padding = Spec.input_limit - Spec.lower(empty).count_utf8_bytes()
+			match Spec.parse(spec(Str.repeat("x", padding))) {
+				Err(_) => Bool.False
+				Ok(parsed) => {
+					plain = Spec.lower(parsed)
+					observed = Spec.lower_observed(parsed, { file: "limit.scm", out: "", metrics: Bool.False, failure_shot: NoFailureShot })
+					plain.count_utf8_bytes() == Spec.input_limit
+						and observed == plain.replace_each("2\tmetrics\n", "2\twork\n")
+				}
+			}
+		}
+	}
 }

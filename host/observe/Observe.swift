@@ -48,6 +48,42 @@ final class Observe: Sendable {
         writer.record(.audioClicks, row.bytes, mayWait: mayWait)
     }
 
+    @MainActor private var tracksSpecPhases = false
+    @MainActor private var specEngineNs: Int64 = 0
+    @MainActor private var specApplyNs: Int64 = 0
+    @MainActor private var specLayoutNs: Int64 = 0
+
+    @MainActor func beginSpecStep() -> SpecStepStart {
+        let start = SpecStepStart(time: now(), engine: specEngineNs, apply: specApplyNs, layout: specLayoutNs)
+        tracksSpecPhases = true
+        return start
+    }
+
+    @MainActor func recordSpecPhases(engine: Int64, apply: Int64, layout: Int64) {
+        guard tracksSpecPhases else { return }
+        specEngineNs += engine
+        specApplyNs += apply
+        specLayoutNs += layout
+    }
+
+    @MainActor func recordSpecStep(from start: SpecStepStart, file: String, test: String, line: Int64,
+                                  column: Int64, text: String, expectation: String, work: WorkCounters) {
+        let end = now()
+        var usage = rusage()
+        getrusage(RUSAGE_SELF, &usage)
+        // Peak resident set size is in bytes on macOS.
+        var row = ObserveRecord([
+            ui, start.time, nextID(), line, column, end, Int64(usage.ru_maxrss),
+            specEngineNs - start.engine, specApplyNs - start.apply, specLayoutNs - start.layout,
+        ], [ObserveRecord.message(file), ObserveRecord.label(test), ObserveRecord.message(text),
+            ObserveRecord.message(expectation)])
+        for op in WorkOp.allCases where work[op] > 0 {
+            Wire.putI64(&row.bytes, Int64(op.rawValue))
+            Wire.putI64(&row.bytes, work[op])
+        }
+        writer.record(.specSteps, row.bytes)
+    }
+
     @MainActor private var pageCheckpoint = AllocTally()
     @MainActor private var reportedPageLive = 0
     // The first entry holds calls outside turns. Only the innermost turn
@@ -298,6 +334,7 @@ final class ObserveTick {
     }
 
     func finish() {
+        session.recordSpecPhases(engine: engineNs, apply: applyNs, layout: layoutNs)
         let heap = session.writer.heapUsage()
         let row = ObserveRecord([
             session.ui, start, id, window, session.now(), engineNs, applyNs, syncNs,

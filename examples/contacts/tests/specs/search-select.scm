@@ -4,6 +4,9 @@
   (steps
     (fill (text-field) "ada")
     (select (list-row "Ada A. Liskov"))
+    ; The detail pane creates 10 views. Allow five views for each of the 11
+    ; visible rows as well. Use your own list's visible range and row shape.
+    (expect-work (view-create <= 65))
     (expect-tree (list-row "Ada A. Liskov") (row :views 2 (image _) (vstack :views 2 (text "Ada A. Liskov" _ _) _)))
     (screenshot "readme")
     (expect-dump (window :width 740 :height 486

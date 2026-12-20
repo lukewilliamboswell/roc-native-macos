@@ -702,7 +702,7 @@ capture_counter_allocations! : () => Try(List(Str), _)
 capture_counter_allocations! = || {
 	capture = allocation_capture!("examples/counter", "counter", "work", Bool.True, [("ROC_POISON", "1")])?
 	metrics = match capture.outcome {
-		Measured([first, ..]) => first.split_on(": allocations ").last() ?? ""
+		Measured(lines) => (lines.find_first(|line| line.contains(": allocations ")) ?? "").split_on(": allocations ").last() ?? ""
 		_ => return Ok(["Counter work did not print metrics for ${capture.path}."])
 	}
 	expected = metrics.split_on(", ").first() ?? ""
@@ -714,7 +714,27 @@ capture_counter_allocations! = || {
 	if read != "${expected}|${expected}|1|1\n1\n" {
 		return Ok(["Counter work measured ${expected} allocations in the spec but read ${Str.inspect(read)} from ${capture.path}."])
 	}
-	allocation_pass!(capture.path, "Counter work metrics agree with the capture")?
+	sql_work = Str.join_with(
+		[
+			"SELECT COUNT(*), COUNT(CASE WHEN step_text='mount' AND line=0 AND col=0 THEN 1 END),",
+			"COUNT(CASE WHEN line>0 AND col>0 AND step_text LIKE '(click %' THEN 1 END),",
+			"COUNT(CASE WHEN passed IS NULL AND peak_rss_bytes>0 AND end_ns>=start_ns THEN 1 END)",
+			"FROM spec_steps WHERE spec_file='tests/specs/work.scm' AND test_name='work';",
+			"SELECT COUNT(*), COUNT(CASE WHEN phase='engine' AND duration_ns>0 THEN 1 END)",
+			"FROM spec_step_spans;",
+			"SELECT COUNT(*) FROM spec_step_work w JOIN spec_steps s ON s.id=w.step_id",
+			"WHERE s.line>0 AND w.op='roc-turn' AND w.count=1;",
+			"PRAGMA foreign_key_check;",
+		],
+		"\n",
+	)
+	work = allocation_query!(capture.path, sql_work)?
+	if work != "3|1|2|3\n9|3\n2\n" {
+		return Ok(["Counter did not capture mount and both click expectations in ${capture.path}: ${Str.inspect(work)}"])
+	}
+	query = Path.read_utf8!(Path.utf8("observatory/queries/spec_steps.sql"))?
+	_ = allocation_query!(capture.path, ".dbconfig dqs_dml off\n.dbconfig dqs_ddl off\n${query}")?
+	allocation_pass!(capture.path, "Counter heap metrics and native step work agree with the capture")?
 	Ok([])
 }
 
@@ -773,6 +793,10 @@ capture_grid_work! = || {
 	read = allocation_query!(capture.path, sql)?
 	if read != "3|3|0\ncomplete\n" {
 		return Ok(["Grid-60 did not record three hover syncs applying attributes without layout in ${capture.path}: ${Str.inspect(read)}"])
+	}
+	work = allocation_query!(capture.path, "SELECT COUNT(*) FROM spec_steps s JOIN spec_step_work w ON w.step_id=s.id WHERE s.test_name='grid-60' AND s.expectation='(expect-work (layout-pass = 0))' AND w.op='attr-apply' AND w.count>0 AND NOT EXISTS (SELECT 1 FROM spec_step_work l WHERE l.step_id=s.id AND l.op='layout-pass');")?
+	if work != "1\n" {
+		return Ok(["Grid-60 did not capture the hover's measured step in ${capture.path}: ${Str.inspect(work)}"])
 	}
 	work_queries!(capture.path)?
 	allocation_pass!(capture.path, "Grid-60 recorded native attribute work without hover layout")?
