@@ -1,5 +1,5 @@
-; Play and pause the bundled song, show its lyrics, and start the Sync
-; Test track from the keyboard. The test drives document shortcuts.
+; Play from the keyboard with document shortcuts and focused native controls.
+; Check the Tab loop after the Queue and EQ panels mount.
 (test "keyboard"
   (setup (audio-clock manual))
   (steps
@@ -27,4 +27,51 @@
     (expect-audio-status :state "Playing" :position 100 :track 2)
     (press " " :heard true)
     (render 100)
-    (expect-audio-status :state "Paused" :position 100 :track 2)))
+    (expect-audio-status :state "Paused" :position 100 :track 2)
+    ; Space activates the transport button without running the shortcut.
+    (focus (button "Play"))
+    (expect-focused (button "Play"))
+    (press " " :heard false)
+    (render 100)
+    (expect-audio-status :state "Playing" :position 200 :track 2)
+    (press "cmd+l" :heard true)
+    (focus (segmented))
+    (press "ArrowRight" :heard false)
+    (press " " :heard false)
+    (expect-focused (segmented))
+    (expect-tab-order
+      (file-button "Add lyrics…") (checkbox "Lyrics")
+      (button "Scope") (button "Spectrum Bars") (button "Echo Rings")
+      (button "Liquid Drift") (button "Blur Corridor") (button "Superscope Bloom")
+      (button "Flux Streaks") (button "Phase Scope") (button "Peak Meter")
+      (button "Plasma Weave") (button "Hyperspace") (button "Mirror Shard")
+      (button "Spectrum Fire") (button "Ripple Pool") (button "Orb Garden")
+      (button "Sync Test") (button "New") (button "Duplicate") (button "Edit")
+      (slider 1) (button "Previous") (button "Pause") (button "Stop")
+      (button "Next") (slider 2) (segmented) (button "Clear Queue")
+      (button "Play Polymorphic Defunctionalization Through Lambda Set Specialization")
+      (button "Remove Polymorphic Defunctionalization Through Lambda Set Specialization")
+      (button "Play Sync Test") (button "Remove Sync Test"))
+    (press "ArrowRight" :heard false)
+    (press " " :heard false)
+    (expect-tab-order
+      (file-button "Add lyrics…") (checkbox "Lyrics")
+      (button "Scope") (button "Spectrum Bars") (button "Echo Rings")
+      (button "Liquid Drift") (button "Blur Corridor") (button "Superscope Bloom")
+      (button "Flux Streaks") (button "Phase Scope") (button "Peak Meter")
+      (button "Plasma Weave") (button "Hyperspace") (button "Mirror Shard")
+      (button "Spectrum Fire") (button "Ripple Pool") (button "Orb Garden")
+      (button "Sync Test" 1) (button "New") (button "Duplicate") (button "Edit")
+      (slider 1) (button "Previous") (button "Pause") (button "Stop")
+      (button "Next") (slider 2) (segmented) (checkbox "Bypass")
+      (slider 3) (disclosure "Bands")
+      (slider 4) (slider 5) (slider 6) (slider 7) (slider 8)
+      (slider 9) (slider 10) (slider 11) (slider 12) (slider 13)
+      (button "Sync Test" 2) (slider 14))
+    ; The arrow adjusts a native EQ slider without seeking the track.
+    (focus (slider 7))
+    (press "ArrowRight" :heard false)
+    (expect-focused (slider 7))
+    (render 100)
+    (expect-audio-status :state "Playing" :position 300 :track 2)
+    (expect-eq :bands "0 0 0 1 0 0 0 0 0 0")))

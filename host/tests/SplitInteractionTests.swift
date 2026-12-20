@@ -7,6 +7,11 @@ enum SplitInteractionTests {
     static let cases = [
         Case("SplitInteractionTests.replacingSiblingPreservesFieldEditor") { try replacingSiblingPreservesFieldEditor() },
         Case("SplitInteractionTests.keyboardKeepsNativeNavigation") { try keyboardKeepsNativeNavigation() },
+        Case("SplitInteractionTests.dragCollapseRecoversFocus") { try dragCollapseRecoversFocus() },
+        Case("SplitInteractionTests.directFocusDuringDrag") { try newerFocusSurvivesDrag(.direct) },
+        Case("SplitInteractionTests.referenceFocusDuringDrag") { try newerFocusSurvivesDrag(.reference) },
+        Case("SplitInteractionTests.blurDuringDrag") { try newerFocusSurvivesDrag(.blur) },
+        Case("SplitInteractionTests.nativeMouseCollapseRecoversFocus") { try nativeMouseCollapseRecoversFocus() },
         Case("SplitInteractionTests.keyboardCollapseFollowsEngine") { try keyboardCollapseFollowsEngine() },
         Case("SplitInteractionTests.nativeAccessibilityUsesLiveDivider") { try nativeAccessibilityUsesLiveDivider() },
     ]
@@ -180,6 +185,120 @@ enum SplitInteractionTests {
                 try check(window.firstResponder is NSTextView && window.firstResponder !== split,
                           "Tab navigation must leave the divider and reach an editable pane.")
             }
+        }
+    }
+
+    private static func dragCollapseRecoversFocus() throws {
+        try withSplit { host, split, reply in
+            let owner = host.primaryWindow
+            host.apply([0] + element("ui-button", id: 4) + attr("title", "After split", at: 4))
+            let first = host.node(2)
+            let second = host.node(3)
+            let next = host.node(4)
+            try check(owner.focus(second), "Expected focus on the secondary text field.")
+            let pastSecond = split.extent + 30
+
+            split.beginDividerDrag()
+            split.moveDivider(to: pastSecond)
+            try check(split.actual == .second && events.isEmpty, "AppKit must preview collapse inside tracking.")
+            split.endDividerDrag()
+            try check(events.map(\.payload) == [Array("second".utf8)] && split.actual == .expanded &&
+                      owner.focusResponder === second.view,
+                      "Declining a drag must reopen the pane and restore the focused field.")
+
+            reply(.second)
+            split.dragDivider(to: pastSecond)
+            try check(events.map(\.payload).last == Array("second".utf8) && split.actual == .second &&
+                      owner.focusResponder === next.view,
+                      "Collapsing the focused second pane must focus the next control, beyond the split.")
+
+            host.apply([0] + attr("collapsed", "expanded"))
+            try check(owner.focus(first), "Expected focus on the primary text field.")
+            reply(.first)
+            split.dragDivider(to: -30)
+            try check(events.map(\.payload).last == Array("first".utf8) && split.actual == .first &&
+                      owner.focusResponder === second.view,
+                      "Collapsing the focused first pane must focus the next pane's field.")
+        }
+    }
+
+    private enum FocusChange {
+        case direct, reference, blur
+    }
+
+    private static func newerFocusSurvivesDrag(_ change: FocusChange) throws {
+        try withSplit { host, split, reply in
+            let owner = host.primaryWindow
+            host.apply([0] + element("ui-button", id: 4) + attr("title", "After split", at: 4))
+            let first = host.node(2)
+            let next = host.node(4)
+            host.refs[90] = first
+            host.refs[91] = next
+            try check(owner.focus(first), "Expected focus on the primary text field.")
+            split.beginDividerDrag()
+
+            if change == .direct {
+                try check(owner.focus(next), "The outside button must take focus during the drag.")
+            } else {
+                var command: [UInt8] = [0, 18, change == .blur ? 2 : 1]
+                Wire.putU32(&command, change == .blur ? 90 : 91)
+                host.apply(command)
+            }
+            let expected = change == .blur ? nil : next.view
+            try check(owner.focusResponder === expected, "The new focus request must take effect before the drag ends.")
+
+            let collapse: SplitCollapse = change == .direct ? .expanded : .first
+            reply(collapse)
+            split.moveDivider(to: collapse == .expanded ? 200 : -30)
+            split.endDividerDrag()
+            try check(split.actual == collapse, "The divider must settle in the requested state.")
+            try check(owner.focusResponder === expected,
+                      "Ending the drag must preserve the more recent focus request.")
+        }
+    }
+
+    private static func nativeMouseCollapseRecoversFocus() throws {
+        try withSplit { host, split, reply in
+            let owner = host.primaryWindow
+            let window = owner.window
+            window.makeKeyAndOrderFront(nil)
+            defer { window.orderOut(nil) }
+            @MainActor func drag(_ deliver: @MainActor (NSEvent) -> Void) throws {
+                let divider = split.focusRingMaskBounds
+                let start = split.convert(NSPoint(x: divider.midX, y: divider.midY), to: nil)
+                let end = split.convert(NSPoint(x: -30, y: divider.midY), to: nil)
+                let time = ProcessInfo.processInfo.systemUptime
+                let windowNumber = window.windowNumber
+
+                func mouse(_ type: NSEvent.EventType, at point: NSPoint, number: Int) throws -> NSEvent {
+                    try require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                                                   timestamp: time, windowNumber: windowNumber, context: nil,
+                                                   eventNumber: number, clickCount: 1, pressure: 1),
+                                "Could not create a divider mouse event.")
+                }
+
+                let down = try mouse(.leftMouseDown, at: start, number: 51)
+                let drag = try mouse(.leftMouseDragged, at: end, number: 52)
+                let up = try mouse(.leftMouseUp, at: end, number: 53)
+                NSApp.postEvent(up, atStart: true)
+                NSApp.postEvent(drag, atStart: true)
+                deliver(down)
+            }
+
+            try check(owner.focus(host.node(2)), "Expected focus on the primary text field.")
+            reply(.first)
+            // Enter the native tracker with the field still focused.
+            try drag(split.mouseDown(with:))
+            try check(events.map(\.payload) == [Array("first".utf8)] && split.actual == .first &&
+                      owner.focusResponder === host.node(3).view,
+                      "The native tracker must move focus from the collapsed first pane into the second.")
+
+            host.apply([0] + attr("collapsed", "expanded"))
+            try check(owner.focus(host.node(1)), "Expected focus on the divider.")
+            try drag(window.sendEvent(_:))
+            try check(events.map(\.payload) == [Array("first".utf8), Array("first".utf8)] &&
+                      split.actual == .first && owner.focusResponder === split,
+                      "A mouse drag must leave the focused divider in the key-view loop.")
         }
     }
 

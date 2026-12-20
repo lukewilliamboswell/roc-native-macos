@@ -239,6 +239,7 @@ Spec := [].{
 		Hover(Loc),
 		Choose(Loc, Str),
 		Press({ key : Str, heard : [Any, Heard(Bool)] }),
+		Focus(Loc),
 		Files(Loc, List(Str)),
 		Drop(Loc, List(Str)),
 		Move(I64, I64),
@@ -263,6 +264,8 @@ Spec := [].{
 		ExpectChecked(Loc, Bool),
 		ExpectSplit(Loc, [Primary(I64), Collapsed(Str)]),
 		ExpectDisabled(Loc, Bool),
+		ExpectFocused(Loc),
+		ExpectTabOrder(List(Loc)),
 		ExpectWorkers(List({ field : Str, count : I64 })),
 		StubHttp({ url : Str, status : I64, body : Str, headers : List((Str, Str)) }),
 		FailHttp({ kind : Str, detail : Str }),
@@ -893,7 +896,7 @@ Spec := [].{
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "fill", "submit", "toggle", "select", "hover", "choose", "press", "files", "drop", "move", "leave", "sweep", "scroll", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-checked", "expect-split", "expect-disabled", "expect-workers", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "slide", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "fill", "submit", "toggle", "select", "hover", "choose", "focus", "press", "files", "drop", "move", "leave", "sweep", "scroll", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-checked", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "slide", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -1079,7 +1082,7 @@ bounded_source = |source, limit| {
 acts : Spec.Op -> Bool
 acts = |op|
 	match op {
-		Press(_) => Bool.True
+		Press(_) | Focus(_) => Bool.True
 		AwaitWork | MarkMetrics | MarkAvTiming | Phase(_) | Stats | Window | RequireMetal | RequireAvTiming => Bool.False
 		_ => !observes(op)
 	}
@@ -1381,6 +1384,7 @@ step_form = |form, number, source_bytes| {
 		("choose", [Text(s, _)]) => Choose([], s)
 		("choose", [l, Text(s, _)]) => Choose(loc(l)?, s)
 		("choose", _) => return usage("(choose \"choice\") or (choose LOCATOR \"choice\")")
+		("focus", _) => parse_focus_step(args, pos)?
 		("press", [Text(key, _)]) => Press({ key, heard: Any })
 		("press", [Text(key, _), Sym(":heard", _), Sym(b, bp)]) => Press({ key, heard: Heard(boolean(b, bp)?) })
 		("press", _) => return usage("(press \"cmd+n\"), optionally with :heard true or false")
@@ -1436,6 +1440,9 @@ step_form = |form, number, source_bytes| {
 		("expect-split", _) => return usage("(expect-split LOCATOR :primary POINTS) with nonnegative whole points or (expect-split LOCATOR :collapsed expanded|first|second)")
 		("expect-disabled", [l, Sym(b, bp)]) => ExpectDisabled(loc(l)?, boolean(b, bp)?)
 		("expect-disabled", _) => return usage("(expect-disabled LOCATOR true)")
+		("expect-focused", [l]) => ExpectFocused(loc(l)?)
+		("expect-focused", _) => return usage("(expect-focused LOCATOR)")
+		("expect-tab-order", _) => parse_tab_order(args, pos)?
 		("expect-workers", [_, ..]) => ExpectWorkers(worker_counts(args)?)
 		("expect-workers", _) => return usage("(expect-workers :answered 8 …)")
 		("stub-http", [Text(_, _), .. as rest]) => StubHttp(stub(rest, { url: "", status: 200, body: "", headers: [] })?)
@@ -1546,6 +1553,25 @@ step_form = |form, number, source_bytes| {
 		_ => return Err({ pos, message: "unknown step ${head}; the steps are ${Str.join_with(Spec.step_names, ", ")}" })
 	}
 	Ok({ number, pos, op, text: Str.from_utf8_lossy(source_bytes.sublist({ start, len: end - start })) })
+}
+
+parse_focus_step : List(Spec.Sx), Spec.Pos -> Try(Spec.Op, Spec.Problem)
+parse_focus_step = |args, pos|
+	match args {
+		[target] => Ok(Focus(loc(target)?))
+		_ => Err({ pos, message: "focus is written (focus LOCATOR)" })
+	}
+
+parse_tab_order : List(Spec.Sx), Spec.Pos -> Try(Spec.Op, Spec.Problem)
+parse_tab_order = |args, pos| {
+	if args.is_empty() {
+		return Err({ pos, message: "expect-tab-order takes at least one locator" })
+	}
+	var $targets = List.with_capacity(args.len())
+	for target in args {
+		$targets = $targets.append(loc(target)?)
+	}
+	Ok(ExpectTabOrder($targets))
 }
 
 boolean : Str, Spec.Pos -> Try(Bool, Spec.Problem)
@@ -2124,6 +2150,7 @@ lowered = |op|
 		Hover(l) => ["hover"].concat(loc_fields(l))
 		Choose([], s) => ["choose", s]
 		Choose(l, s) => ["choose-at"].concat(loc_fields(l)).append(s)
+		Focus(l) => ["focus"].concat(loc_fields(l))
 		Press({ key, heard }) => ["press", key, if (heard == Any) "" else "observe"]
 		Files([], paths) => ["files"].concat(paths)
 		Files(l, paths) => ["files-at"].concat(loc_fields(l)).concat(paths)
@@ -2151,6 +2178,8 @@ lowered = |op|
 		ExpectText(l, _) => ["find"].concat(loc_fields(l))
 		ExpectChecked(l, _) | ExpectSplit(l, _) => ["find"].concat(loc_fields(l))
 		ExpectDisabled(l, _) => ["find"].concat(loc_fields(l))
+		ExpectFocused(l) => ["focused"].concat(loc_fields(l))
+		ExpectTabOrder(ls) => ["tab-order"].concat(ls.join_map(loc_fields))
 		ExpectWorkers(_) => ["workers"]
 		StubHttp({ url, status, body, headers }) => ["stub-http", url, status.to_str(), body, headers.len().to_str()].concat(headers.join_map(|(n, v)| [n, v]))
 		FailHttp({ kind, detail }) => ["fail-http", kind, detail]
@@ -2279,7 +2308,7 @@ found = |lines|
 observes : Spec.Op -> Bool
 observes = |op|
 	match op {
-		Screenshot(_) | ExpectDump(_) | ExpectMenuBar(_) | ExpectTree(_, _) | ExpectAccessible(_, _) | ExpectAccessibility(_) | ExpectVisible(_) | ExpectAbsent(_) | ExpectText(_, _) | ExpectChecked(_, _) | ExpectSplit(_, _) | ExpectDisabled(_, _) | ExpectWorkers(_) => Bool.True
+		Screenshot(_) | ExpectDump(_) | ExpectMenuBar(_) | ExpectTree(_, _) | ExpectAccessible(_, _) | ExpectAccessibility(_) | ExpectVisible(_) | ExpectAbsent(_) | ExpectText(_, _) | ExpectChecked(_, _) | ExpectSplit(_, _) | ExpectDisabled(_, _) | ExpectFocused(_) | ExpectTabOrder(_) | ExpectWorkers(_) => Bool.True
 		ExpectPendingEffects(_) | ExpectInterval(_, _) | ExpectRequest(_, _) | ExpectEffectState(_, _) => Bool.True
 		ExpectWork(_) | ExpectMetricDelta(_, _) | ExpectMetricDeltaAtMost(_, _, _) | ExpectAllocationsAtMost(_, _) | ExpectAllocatedBytesAtMost(_, _) | ExpectNoNewLiveAllocations => Bool.True
 		Press({ heard: Heard(_), .. }) => Bool.True
@@ -2287,6 +2316,34 @@ observes = |op|
 		ExpectAvOffset(_) | ExpectFramePacing(_) => Bool.True
 		_ => Bool.False
 	}
+
+tab_order_matches : List(Spec.Loc), List(Str) -> Try({}, Str)
+tab_order_matches = |want, lines| {
+	var $index = 0.U64
+	for line in lines {
+		if line != "tab ${($index + 1).to_str()}" or $index >= want.len() {
+			expected = match want.get($index) {
+				Ok(locator) => Spec.show_loc(locator)
+				Err(_) => "end of the loop"
+			}
+			actual = match line.split_on(" ") {
+				["tab", text] =>
+					match U64.from_str(text) {
+						Ok(number) if number > 0 => want.get(number - 1).map_ok(Spec.show_loc) ?? "an unexpected control"
+						_ => "an unexpected control"
+					}
+				["tab", "other", .. as words] => Str.join_with(words, " ")
+				_ => "an unexpected control"
+			}
+			return Err("expected ${expected} at Tab stop ${($index + 1).to_str()}, saw ${actual}")
+		}
+		$index = $index + 1
+	}
+	if $index < want.len() {
+		return Err("expected ${want.len().to_str()} Tab stops, saw ${$index.to_str()}")
+	}
+	Ok({})
+}
 
 expectation : Spec.Op, Try(List(Str), [Missing]), Try(Counters, [NoMark]) -> Try({}, Str)
 expectation = |op, seen, mark| {
@@ -2372,6 +2429,13 @@ expectation = |op, seen, mark| {
 				Err("expected ${Spec.show_loc(l)} to be ${if (want) "disabled" else "enabled"}, saw it ${if (want) "enabled" else "disabled"}")
 			}
 		}
+		ExpectFocused(l) =>
+			if lines == ["focused true"] {
+				Ok({})
+			} else {
+				Err("expected focus on ${Spec.show_loc(l)}")
+			}
+		ExpectTabOrder(want) => tab_order_matches(want, lines)
 		ExpectWorkers(counts) => {
 			seen_counts = lines.keep_oks(
 				|line|
@@ -3758,3 +3822,34 @@ expect [
 	"(expect-split (split 1) :primary -1)",
 	"(expect-split (split 1) :primary 10 :collapsed expanded)",
 ].all(|step| Spec.parse("(test \"bad\" (steps ${step}))").is_err())
+
+## Focus forms lower their locators, including compound locators, in order.
+expect {
+	source = "(test \"focus\" (steps (focus (text-area)) (expect-focused (list 1)) (expect-tab-order (text-area) (within (list-row 2) (button \"Open\")))))"
+	Spec.parse(source).map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n1\tfocus\t1\ttext-area\t\n2\tfocused\t1\tlist#\t1\n3\ttab-order\t1\ttext-area\t\t2\tlist-row#\t2\tbutton\tOpen\n")
+}
+
+## Empty Tab orders fail at the start of the form, and bad locators at their own position.
+expect {
+	empty = Spec.parse("(test \"focus\" (steps\n  (expect-tab-order)))")
+	bad = Spec.parse("(test \"focus\" (steps\n  (expect-tab-order (slider 0))))")
+	match (empty, bad) {
+		(Err({ pos: empty_pos, .. }), Err({ pos: bad_pos, .. })) => empty_pos == { line: 2, column: 3 } and bad_pos.line == 2 and bad_pos.column > empty_pos.column
+		_ => Bool.False
+	}
+}
+
+## Tab judgments reject missing, extra and reordered controls.
+expect {
+	source = "(test \"focus\" (steps (expect-tab-order (button \"First\") (button \"Second\"))))"
+	run = |rows| Spec.read_run("@1 obs\n${rows}@done\n")
+	Spec.parse(source).map_ok(
+		|parsed| {
+			good = Spec.judge(parsed, run("|tab 1\n|tab 2\n"), Judged)
+			missing = Spec.judge(parsed, run("|tab 1\n"), Judged)
+			extra = Spec.judge(parsed, run("|tab 1\n|tab 2\n|tab other button\n"), Judged)
+			swapped = Spec.judge(parsed, run("|tab 2\n|tab 1\n"), Judged)
+			good.problems.is_empty() and missing.problems.len() == 1 and extra.problems.len() == 1 and swapped.problems.len() == 1
+		},
+	) == Ok(Bool.True)
+}

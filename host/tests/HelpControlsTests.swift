@@ -4,7 +4,8 @@ import AppKit
 enum HelpControlsTests {
     private static var events: [QueuedEvent] = []
 
-    private static func withRecordingHost(_ body: (Host) throws -> Void) throws {
+    private static func withRecordingHost(services: ServiceRegistry = ServiceRegistry(),
+                                          _ body: (Host) throws -> Void) throws {
         var stub = HostSplitTests.mountStub()
         stub.eventCall = { node, handler, payload in
             MainActor.assumeIsolated {
@@ -17,7 +18,7 @@ enum HelpControlsTests {
             events.removeAll()
         }
         roc_test_engine_set_results(stub)
-        let host = HostSplitTests.makeHost()
+        let host = HostSplitTests.makeHost(services: services)
         defer { host.stop() }
         host.start()
         try body(host)
@@ -87,7 +88,114 @@ enum HelpControlsTests {
                   "Expected the same tooltip and accessibility help: \(text ?? "nil").")
     }
 
+    private static func referenceTemplate(_ name: String, _ id: UInt32) -> [UInt8] {
+        var body: [UInt8] = [1, 0]
+        Wire.putStr(&body, "")
+        Wire.putStr(&body, name)
+        body += [0, 0, 0, 1, 5, 0]  // Element with a focus reference hole on its root.
+        var command: [UInt8] = [7]
+        Wire.putU32(&command, id)
+        Wire.putU32(&command, UInt32(body.count))
+        return command + body
+    }
+
+    private static func instantiate(_ id: UInt32, template: UInt32, reference: UInt32) -> [UInt8] {
+        var command: [UInt8] = [1]
+        for value in [id, 0, 0, template, reference] { Wire.putU32(&command, value) }
+        return command
+    }
+
+    private static func ref(_ op: UInt8, _ id: UInt32) -> [UInt8] {
+        var command: [UInt8] = [18, op]
+        Wire.putU32(&command, id)
+        return command
+    }
+
+    private static func pressFailure(_ host: Host, _ chord: String) throws -> String {
+        let step = SpecSteps.Line(k: 1, verb: "press", fields: [chord, "observe"])
+        guard case .failed(let reason, _) = host.perform(step) else {
+            try check(false, "The driven press should have reported a failure.")
+            return ""
+        }
+        return reason
+    }
+
     static let cases = [
+        Case("HelpControlsTests.refCommandsWaitForMountedViews") {
+            try withRecordingHost { host in
+                host.timed { batch(element("ui-button", 1)) }
+                let owner = host.primaryWindow
+                try check(owner.focus(host.node(1)), "Could not focus the starting button.")
+                host.timed(layout: false) {
+                    batch(referenceTemplate("ui-text-area", 60), instantiate(2, template: 60, reference: 90), ref(1, 90),
+                          referenceTemplate("ui-button", 61), instantiate(3, template: 61, reference: 91))
+                }
+                try check(owner.focusResponder === host.node(1).view && host.node(2).view?.window == nil,
+                          "A REF changed focus before the native views were attached.")
+                host.sync()
+                let editor = try require((host.node(2).view as? NSScrollView)?.documentView, "Missing native editor.")
+                try check(editor.window === owner.window && owner.focusResponder === editor,
+                          "A REF could not focus an inner text view mounted in the same turn.")
+
+                host.timed { batch(ref(2, 90), ref(5, 91)) }
+                try check(owner.focusResponder === host.node(3).view, "Blur ran after a later focus request.")
+                host.timed { batch(ref(1, 90), ref(2, 90)) }
+                try check(owner.window.firstResponder === owner.window, "A later blur did not focus the window.")
+                try check(owner.focus(host.node(1)), "Could not restore the starting button.")
+                host.timed { batch(ref(1, 90), remove(2)) }
+                try check(owner.focusResponder === host.node(1).view, "A removed view regained focus.")
+            }
+        },
+        Case("HelpControlsTests.specPressUsesTheSamePhysicalCodeWithOrWithoutFocus") {
+            try withRecordingHost { host in
+                host.drive(SpecSteps("roc-spec 1\n"))
+                host.timed {
+                    batch(element("ui-text-area", 1),
+                          element("ui-shortcut", 2), attr("keymap-down", "pa----P1:/", at: 2),
+                          listener("keydown", kind: 4, handler: 3, at: 2, policies: 16))
+                }
+                let owner = host.primaryWindow
+                let step = SpecSteps.Line(k: 1, verb: "press", fields: ["cmd+/"])
+                _ = host.perform(step)
+                try check(owner.focus(host.node(1)), "Could not focus the editor.")
+                _ = host.perform(step)
+                var payload: [UInt8] = [8]
+                Wire.putStr(&payload, "/")
+                Wire.putStr(&payload, "Slash")
+                payload.append(16)
+                Wire.putStr(&payload, "/")
+                try check(events == Array(repeating: QueuedEvent(node: 2, handler: 3, payload: payload), count: 2),
+                          "Command-Slash changed its key or code according to which view held focus.")
+            }
+        },
+        Case("HelpControlsTests.specPressKeepsModalControlsClosed") {
+            try withRecordingHost(services: .core) { host in
+                host.drive(SpecSteps("roc-spec 1\n"))
+                host.timed {
+                    batch(element("ui-file-button", 1), text("Open", 2, in: 1),
+                          element("ui-dropdown", 3), attr("choices", "One\nTwo", at: 3))
+                }
+                let service = try require(host.fileService, "Missing file service.")
+                var triedToOpenPanel = false
+                service.permitOpenPanel = { triedToOpenPanel = true; return false }
+
+                let owner = host.primaryWindow
+                try check(owner.focus(host.node(1)), "Could not focus the file button.")
+                let fileFailure = try pressFailure(host, " ")
+                try check(fileFailure.contains("(files …)") && !triedToOpenPanel && owner.window.attachedSheet == nil,
+                          "Pressing Space tried to open the file picker or lost its guidance.")
+
+                let popup = try require(host.node(3).view as? NSPopUpButton, "Missing dropdown.")
+                try check(owner.focus(host.node(3)), "Could not focus the dropdown.")
+                let choiceFailure = try pressFailure(host, " ")
+                try check(choiceFailure.contains("(choose …)") && !triedToOpenPanel,
+                          "Pressing Space reached modal menu tracking or lost its guidance.")
+                let choose = host.perform(SpecSteps.Line(k: 2, verb: "choose", fields: ["Two"]))
+                if case .failed(let reason, _) = choose { try check(false, reason) }
+                try check(owner.window.attachedSheet == nil, "A driven choose step showed a sheet.")
+            }
+        },
+
         Case("HelpControlsTests.focusedControlKeepsItsKeys") {
             try withRecordingHost { host in
                 host.timed {

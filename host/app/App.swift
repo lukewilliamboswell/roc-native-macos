@@ -65,8 +65,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         host.start()
         window.center()
         if let spec {
-            // As a script does, a spec sets control values directly and
-            // never takes keyboard focus.
+            // The spec can set the first responder and send scoped key
+            // events while the user's key window stays as it was.
             window.orderFrontRegardless()
             host.run(spec: spec)
         } else {

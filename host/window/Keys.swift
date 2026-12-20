@@ -16,6 +16,11 @@ extension Host {
         if m.contains(.shift) { flags |= 4 }
         if m.contains(.command) { flags |= 8 }
         if event.type == .keyDown, event.isARepeat { flags |= 16 }
+        return routeKey(down: event.type == .keyDown, name: name, code: Keymap.keyCode(event.keyCode), flags: flags, in: owner)
+    }
+
+    func routeKey(down: Bool, name: String, code: String, flags modifiers: UInt8, in owner: WindowHost) -> Bool {
+        var flags = modifiers
         let responder = owner.window.firstResponder
         var inText = false
         var view = responder as? NSView
@@ -28,8 +33,8 @@ extension Host {
         while let v = view, byView[ObjectIdentifier(v)] == nil { view = v.superview }
         let target = view.flatMap { byView[ObjectIdentifier($0)] }
         let nativeControlUsesKey = flags & 15 == 0 && Host.controlUsesPlainKey(name, responder: responder)
-        return deliverKey(down: event.type == .keyDown, key: name, code: Keymap.keyCode(event.keyCode),
-                          flags: flags, target: target, inText: inText, nativeControlUsesKey: nativeControlUsesKey, in: owner)
+        return deliverKey(down: down, key: name, code: code, flags: flags, target: target,
+                          inText: inText, nativeControlUsesKey: nativeControlUsesKey, in: owner)
     }
 
     /// Dispatch a key: the nearest element at or above `target` whose key

@@ -525,6 +525,15 @@ extension Host {
              (let split as SplitBox, "opening-primary"), (let split as SplitBox, "min-primary"),
              (let split as SplitBox, "min-secondary"), (let split as SplitBox, "remember"),
              (let split as SplitBox, "collapsed"):
+            if name == "collapsed", let state = SplitCollapse(rawValue: value ?? "expanded"), split.wants != state {
+                let owner = window(of: n)
+                // Preserve the old responder order before hiding the pane.
+                switch state {
+                case .first: owner.focusWillChange(in: split.arrangedSubviews[0])
+                case .second: owner.focusWillChange(in: split.arrangedSubviews[1])
+                case .expanded: owner.loopDirty = true
+                }
+            }
             split.setAttribute(name, value, inSpec: specSteps != nil)
         // Surfaces
         case (let surface as Surface, "fill"):
@@ -655,10 +664,16 @@ extension Host {
             control.controlSize = size
             if !(control is NSSlider) { control.font = .systemFont(ofSize: NSFont.systemFontSize(for: size)) }
         case (let control as NSControl, "enabled"):
+            let enabled: Bool
             switch value ?? "true" {
-            case "true": control.isEnabled = true
-            case "false": control.isEnabled = false
+            case "true": enabled = true
+            case "false": enabled = false
             case let other: fatal("enabled \(other) is not true or false")
+            }
+            if control.isEnabled != enabled {
+                if enabled { window(of: n).loopDirty = true }
+                else { window(of: n).focusWillChange(in: control) }
+                control.isEnabled = enabled
             }
         // A slider clamps its value to its range, and attributes arrive in
         // any order: a new range applies the engine's value again, as a new
@@ -1035,7 +1050,11 @@ extension Host {
     /// Note that `n`'s children or text changed, once per layout pass
     /// however many of them did (a list's million rows).
     func markChildren(_ n: Node, structure: Bool = false) {
-        if structure, trackingWork { window(of: n).syncChanges.changeChildren(of: n) }
+        if structure {
+            let owner = window(of: n)
+            owner.loopDirty = true
+            if trackingWork { owner.syncChanges.changeChildren(of: n) }
+        }
         if n.marked { return }
         n.marked = true
         dirty.append(n)

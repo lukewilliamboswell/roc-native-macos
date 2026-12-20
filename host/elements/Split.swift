@@ -17,6 +17,7 @@ final class SplitBox: NSSplitView, NSSplitViewDelegate {
     private var minimums: [NSLayoutConstraint] = []
     private var quiet = false
     private var tracking = false
+    private var dragFocus: KeyFocus.Recovery?
     private var lastExtent: CGFloat?
     private var lastExpanded: CGFloat?
     private var remember: String?
@@ -43,6 +44,8 @@ final class SplitBox: NSSplitView, NSSplitViewDelegate {
     }
 
     required init?(coder: NSCoder) { fatal("SplitBox is not archived") }
+
+    private var focusWindow: WindowHost? { (window?.contentView as? ContentView)?.windowHost }
 
     var axisWord: String { isVertical ? "side-by-side" : "stacked" }
     var extent: CGFloat { isVertical ? bounds.width : bounds.height }
@@ -344,13 +347,31 @@ final class SplitBox: NSSplitView, NSSplitViewDelegate {
         endDividerDrag()
     }
 
-    func beginDividerDrag() { tracking = true }
+    func beginDividerDrag() {
+        tracking = true
+        if handlesCollapse?() == true {
+            dragFocus = focusWindow?.captureFocus(in: self)
+        }
+    }
 
     func moveDivider(to points: CGFloat) { super.setPosition(points, ofDividerAt: 0) }
 
     func endDividerDrag() {
         tracking = false
-        requestCollapse(actual)
+        let proposed = actual
+        let owner = focusWindow
+        let recovery = dragFocus
+        dragFocus = nil
+        // AppKit has already hidden the proposed pane. Apply Roc's previous
+        // choice before dispatch so focus recovers against the turn's result,
+        // including an empty reply that leaves the pane open.
+        if proposed != .expanded, proposed != wants {
+            silently { show(wants) }
+        }
+        if let recovery { owner?.resumeFocus(recovery) }
+        requestCollapse(proposed)
+        // A drag can briefly hide a pane and return without sending an event.
+        if recovery != nil { owner?.syncFocus() }
     }
 
     private func requestCollapse(_ state: SplitCollapse) {

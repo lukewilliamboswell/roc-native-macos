@@ -580,8 +580,8 @@ final class Host: NSObject, NSTextFieldDelegate {
                 case 7: for _ in 0..<2 { if r.u8() == 3 { _ = r.u32() } }; _ = r.u8()
                 default: break
                 }
-                if [1, 3, 5].contains(op), let target, let view = target.view {
-                    window(of: target).window.makeFirstResponder(view)
+                if [1, 2, 3, 5].contains(op), let target {
+                    window(of: target).requestFocus(target, blur: op == 2)
                 }
             case 21: // PROP node prop value
                 let n = node(r.u32()), prop = r.u8(), value = r.str()
@@ -744,6 +744,7 @@ final class Host: NSObject, NSTextFieldDelegate {
             d.parent = nil
             if let id = d.id, nodes[id] === d { nodes.removeValue(forKey: id) }
             if let v = d.view {
+                if v.window === window.window { window.focusWillChange(in: v) }
                 window.work.viewRemove += 1
                 byView.removeValue(forKey: ObjectIdentifier(v))
                 if let inner = (v as? NSScrollView)?.documentView { byView.removeValue(forKey: ObjectIdentifier(inner)) }

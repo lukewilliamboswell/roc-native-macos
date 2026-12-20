@@ -9,6 +9,7 @@ running Music app made by `init`, with a change you can try and test.
 [#create-and-run-starter]
 == Create and run the starter
 // spec: examples/starter/tests/specs/transport.scm
+// spec: examples/starter/tests/specs/keyboard.scm
 
 Install https://github.com/roc-lang/roc/releases/tag/0.1.0[Roc 0.1.0] as
 `roc` on your PATH on macOS, Linux or Windows. The
@@ -38,7 +39,8 @@ keys. Command-L shows timed lyrics. Command-T adds and plays the picture
 sync test track. Choose another preset or drop songs into
 the window with their `.lrc` or `.txt` lyrics. You can change the EQ and edit
 presets, which the app saves and can export as JSON. In EQ, use the Bands triangle to
-fold the band sliders away or show them again.
+fold the band sliders away or show them again. The starter's `keyboard`
+spec exercises the playback controls and checks Tab order in Queue and EQ.
 
 image::images/starter-guide.png[Music playing the bundled song with timed lyrics visible]
 
@@ -267,6 +269,7 @@ for how to change a spec alongside an app.
 [#try-an-example]
 == Try an example
 // spec: examples/todos/tests/specs/add-toggle-filter.scm
+// spec: examples/todos/tests/specs/keyboard.scm
 
 Each release attaches `roc-native-macos-examples-<version>.zip`: every
 example, each with its header naming that release, and the specs it was

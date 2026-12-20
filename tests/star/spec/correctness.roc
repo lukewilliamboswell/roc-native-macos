@@ -7,7 +7,7 @@ import star.Fuzz
 import star.Star
 import tool.Spec
 
-target = Star.suite([parse_text, locator_forms, effect_setup, read_output, lower_fields, update_from_run, report_bounds, portable_projection, screenshot_names, accessibility_forms, menu_bar_expectation])
+target = Star.suite([parse_text, locator_forms, effect_setup, read_output, lower_fields, update_from_run, report_bounds, portable_projection, screenshot_names, accessibility_forms, menu_bar_expectation, focus_forms])
 
 ## Any text produces a non-empty spec or a diagnostic at a source position.
 parse_text = Fuzz.target_with({
@@ -601,3 +601,40 @@ parse_menu_spec = |tree|
 
 menu_run : Str -> Spec.Run
 menu_run = |tree| Spec.read_run("@1 obs\n|${tree}\n@done\n")
+
+## Focus, focused expectations and ordered lists all preserve generated locators.
+focus_forms = Fuzz.target_with({
+	name: "focus-forms",
+	generator: Fuzz.list(Fuzz.list(Fuzz.u8, 24), 31),
+	test: |names| {
+		locators = [parse_focus_locator("(text-area)")].concat(
+			names.map(
+				|bytes| parse_focus_locator("(within (list-row 2) (button ${quote(byte_characters(bytes).replace_each("\r", "\n"))}))"),
+			),
+		)
+		forms = locators.map(Spec.show_loc)
+		selected = forms.first() ?? "(text-area)"
+		source = "(test \"focus\" (steps (focus ${selected}) (expect-focused ${selected}) (expect-tab-order ${Str.join_with(forms, " ")})))"
+		match Spec.parse(source) {
+			Ok({ steps: [{ op: Focus(first), .. }, { op: ExpectFocused(second), .. }, { op: ExpectTabOrder(order), .. }], .. })
+			if first == second and order == locators => {}
+			_ => crash "The focus forms did not survive printing and parsing."
+		}
+		match Spec.parse("(test \"focus\" (steps\n    (expect-tab-order)))") {
+			Err({ pos, .. }) if pos == { line: 2, column: 5 } => Fuzz.keep
+			_ => crash "An empty Tab order lost its source position."
+		}
+	},
+	show: Str.inspect,
+	examples: [
+		Fuzz.example({ name: "escaped-and-scoped", revision: "1", make: || [[0, 9, 10, 13, 22, 32, 34, 92, 129]] }),
+		Fuzz.example({ name: "only-one-locator", revision: "1", make: || [] }),
+	],
+})
+
+parse_focus_locator : Str -> Spec.Loc
+parse_focus_locator = |source|
+	match parse_locator(source) {
+		Ok(locator) => locator
+		Err(problem) => crash problem.message
+	}

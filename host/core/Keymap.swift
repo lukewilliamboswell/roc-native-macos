@@ -140,13 +140,82 @@ struct Keymap {
             (34, "I"), (35, "P"), (37, "L"), (38, "J"), (40, "K"), (45, "N"), (46, "M"),
         ]
         for (code, letter) in letters { table[code] = "Key" + letter }
-        let digits: [(UInt16, String)] = [(18, "1"), (19, "2"), (20, "3"), (21, "4"), (23, "5"), (22, "6"), (26, "7"), (28, "8"), (25, "9"), (29, "0")]
-        for (code, digit) in digits { table[code] = "Digit" + digit }
-        let others: [(UInt16, String)] = [
-            (24, "Equal"), (27, "Minus"), (30, "BracketRight"), (33, "BracketLeft"), (39, "Quote"), (41, "Semicolon"),
-            (42, "Backslash"), (43, "Comma"), (44, "Slash"), (47, "Period"), (50, "Backquote"), (49, "Space"),
-        ]
-        for (code, name) in others { table[code] = name }
+        for key in symbolKeys { table[key.code] = key.position }
         return table
     }()
+
+    private static let symbolKeys: [(code: UInt16, position: String, plain: String, shifted: String)] = [
+        (18, "Digit1", "1", "!"), (19, "Digit2", "2", "@"), (20, "Digit3", "3", "#"),
+        (21, "Digit4", "4", "$"), (23, "Digit5", "5", "%"), (22, "Digit6", "6", "^"),
+        (26, "Digit7", "7", "&"), (28, "Digit8", "8", "*"), (25, "Digit9", "9", "("),
+        (29, "Digit0", "0", ")"), (24, "Equal", "=", "+"), (27, "Minus", "-", "_"),
+        (30, "BracketRight", "]", "}"), (33, "BracketLeft", "[", "{"), (39, "Quote", "'", "\""),
+        (41, "Semicolon", ";", ":"), (42, "Backslash", "\\", "|"), (43, "Comma", ",", "<"),
+        (44, "Slash", "/", "?"), (47, "Period", ".", ">"), (50, "Backquote", "`", "~"),
+        (49, "Space", " ", " "),
+    ]
+
+    struct SpecKey {
+        let name: String
+        let code: String
+        let keyCode: UInt16?
+        let characters: String
+        let ignoringModifiers: String
+    }
+
+    /// Specs use ANSI key positions and a fixed Shift mapping. Literal
+    /// Unicode input does not depend on the active hardware input source.
+    static func specKey(_ name: String, flags: UInt8) -> SpecKey {
+        let shifted = flags & 4 != 0
+        let keyCode: UInt16?
+        let logical: String
+        let characters: String
+        if let letter = asciiLetter(name) {
+            let upper = String(UnicodeScalar(letter - 32))
+            keyCode = codes.first { $0.value == "Key" + upper }?.key
+            logical = shifted ? upper : name
+            characters = logical
+        } else if let symbol = symbolKeys.first(where: { $0.plain == name || $0.shifted == name }) {
+            keyCode = symbol.code
+            logical = shifted ? symbol.shifted : name
+            characters = logical
+        } else {
+            keyCode = name == "Enter" ? 36 : namedKeys.first { $0.value == name }?.key
+            logical = name
+            characters = namedCharacters(name)
+        }
+
+        let typed: String
+        if flags & 1 != 0, let letter = asciiLetter(characters) {
+            typed = String(UnicodeScalar(letter & 31))
+        } else {
+            typed = characters
+        }
+        return SpecKey(name: logical, code: keyCode.map(Self.keyCode) ?? name, keyCode: keyCode,
+                       characters: typed, ignoringModifiers: characters)
+    }
+
+    private static func namedCharacters(_ name: String) -> String {
+        switch name {
+        case "Enter": return "\r"
+        case "Tab": return "\t"
+        case "Backspace": return "\u{7F}"
+        case "Escape": return "\u{1B}"
+        case "ArrowUp": return "\u{F700}"
+        case "ArrowDown": return "\u{F701}"
+        case "ArrowLeft": return "\u{F702}"
+        case "ArrowRight": return "\u{F703}"
+        case "Delete": return "\u{F728}"
+        case "Home": return "\u{F729}"
+        case "End": return "\u{F72B}"
+        case "PageUp": return "\u{F72C}"
+        case "PageDown": return "\u{F72D}"
+        default:
+            if name.hasPrefix("F"), let number = UInt32(name.dropFirst()), number >= 1, number <= 12,
+               let scalar = UnicodeScalar(0xF703 + number) {
+                return String(scalar)
+            }
+            return name.count == 1 ? name : ""
+        }
+    }
 }

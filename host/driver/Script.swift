@@ -47,26 +47,52 @@ extension Host {
         }
     }
 
-    /// Press and release `chord` (`cmd+shift+n`: modifiers cmd, ctrl, alt
-    /// (opt), shift, then the key), as typed in the window: whether the app
-    /// heard it, or nil for an unknown modifier.
-    func press(_ chord: String) -> Bool? {
+    enum SpecPress {
+        case delivered(Bool)
+        case failed(String)
+    }
+
+    /// Deliver the same logical chord with or without a first responder.
+    func press(_ chord: String) -> SpecPress {
         var parts = chord.split(separator: "+").map(String.init)
-        let name = parts.popLast() ?? ""
+        let name = chord.hasSuffix("+") ? "+" : parts.popLast() ?? ""
         var flags: UInt8 = 0
-        for p in parts {
-            switch p {
-            case "ctrl": flags |= 1
-            case "alt", "opt": flags |= 2
-            case "shift": flags |= 4
-            case "cmd": flags |= 8
-            default: return nil
+        var modifiers: NSEvent.ModifierFlags = []
+        for part in parts {
+            switch part {
+            case "ctrl": flags |= 1; modifiers.insert(.control)
+            case "alt", "opt": flags |= 2; modifiers.insert(.option)
+            case "shift": flags |= 4; modifiers.insert(.shift)
+            case "cmd": flags |= 8; modifiers.insert(.command)
+            default:
+                return .failed("\(chord) has an unknown modifier; they are cmd, ctrl, alt (opt) and shift")
             }
         }
-        let code = Keymap.asciiLetter(name).map { "Key" + String(UnicodeScalar($0 - 0x20)) } ?? Keymap.asciiDigit(name).map { "Digit" + String(UnicodeScalar($0)) } ?? name
-        let prevented = deliverKey(down: true, key: name, code: code, flags: flags, target: nil, inText: false, in: primaryWindow)
-        _ = deliverKey(down: false, key: name, code: code, flags: flags, target: nil, inText: false, in: primaryWindow)
-        return prevented
+
+        let key = Keymap.specKey(name, flags: flags)
+        let owner = primaryWindow
+        var prevented = false
+        for down in [true, false] {
+            let handled = routeKey(down: down, name: key.name, code: key.code, flags: flags, in: owner)
+            if down { prevented = handled }
+
+            // Native Tab follows the user's Keyboard navigation setting.
+            // Command equivalents can invoke app menus or the system pasteboard.
+            guard !handled, name != "Tab", !modifiers.contains(.command),
+                  let responder = owner.focusResponder, !key.characters.isEmpty else { continue }
+            if responder is NSPopUpButton {
+                if down { return .failed("use (choose …) to select an item from a dropdown in a spec") }
+                continue
+            }
+            if let event = NSEvent.keyEvent(with: down ? .keyDown : .keyUp, location: .zero, modifierFlags: modifiers,
+                                            timestamp: 0, windowNumber: owner.window.windowNumber, context: nil,
+                                            characters: key.characters, charactersIgnoringModifiers: key.ignoringModifiers,
+                                            isARepeat: false, keyCode: key.keyCode ?? UInt16.max) {
+                owner.window.sendEvent(event)
+                if let reason = specSteps?.nativeInteractionFailure { return .failed(reason) }
+            }
+        }
+        return .delivered(prevented)
     }
 
     func say(_ line: String) { fputs(line + "\n", __stderrp) }

@@ -3,6 +3,17 @@
 
 import AppKit
 
+/// AppKit can recycle a row during a live scroll before its notification.
+@MainActor
+private final class FocusListCell: NSTableCellView {
+    weak var list: ListBox?
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow == nil, window != nil { list?.rememberFocus(whenRemoving: self) }
+        super.viewWillMove(toWindow: newWindow)
+    }
+}
+
 /// An AppKit presenter for the rows held by the engine's list element.
 @MainActor
 final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NSTableViewDelegate {
@@ -16,6 +27,45 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     })
     private var cells: [ObjectIdentifier: (row: Node, cell: NSTableCellView)] = [:]
     private var quiet = false
+    private var focusSyncQueued = false
+    private var focusViewport = 0..<0
+
+    private var ownerWindow: WindowHost? { host?.window(for: window) }
+
+    private func refreshFocusLoop() {
+        guard let host, let ownerWindow else { return }
+        ownerWindow.loopDirty = true
+        guard !focusSyncQueued else { return }
+        focusSyncQueued = true
+        host.post { [weak self, weak ownerWindow] in
+            self?.focusSyncQueued = false
+            ownerWindow?.syncFocus()
+        }
+    }
+
+    fileprivate func rememberFocus(whenRemoving cell: NSView) {
+        guard let ownerWindow, let view = ownerWindow.focusResponder, view.isDescendant(of: cell) else { return }
+        ownerWindow.focusWillChange(in: cell)
+        refreshFocusLoop()
+    }
+
+    private func rememberFocusedRow() {
+        guard let ownerWindow, let view = ownerWindow.focusResponder, view !== table,
+              view.isDescendant(of: table) else { return }
+        let index = table.row(for: view)
+        if index >= 0, let row = table.rowView(atRow: index, makeIfNecessary: false) {
+            ownerWindow.focusWillChange(in: row)
+            refreshFocusLoop()
+        }
+    }
+
+    func reveal(_ row: Node) {
+        guard let index = rowModel.index(of: row), index >= 0, index < rowCount,
+              !visibleRowRange().contains(index) else { return }
+        table.scrollRowToVisible(index)
+        table.layoutSubtreeIfNeeded()
+    }
+
     private var wheelInput: ObserveRunLoop.DeferredInput?
     private var dispatchingWheel = false
     private var liveWheelScroll = false
@@ -61,6 +111,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     }
 
     override func scrollWheel(with event: NSEvent) {
+        rememberFocusedRow()
         guard rowModel.windowed, Observe.current?.recordsInput == true else {
             super.scrollWheel(with: event)
             return
@@ -80,6 +131,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
 
     @objc private func willStartLiveScroll(_ note: Notification) {
         // The scrollbar can start live scrolling without a wheel event.
+        rememberFocusedRow()
         liveWheelScroll = dispatchingWheel
         if !liveWheelScroll { wheelInput = nil }
     }
@@ -87,6 +139,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     @objc private func didLiveScroll(_ note: Notification) {
         // AppKit may apply the wheel delta after scrollWheel returns.
         // This notification comes from user scrolling, including animation.
+        rememberFocusedRow()
         if let wheelInput {
             reportInput = (contentView.bounds.origin, wheelInput)
             rowModel.queueReport()
@@ -102,6 +155,15 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
 
     override func reflectScrolledClipView(_ clip: NSClipView) {
         super.reflectScrolledClipView(clip)
+        let visible = visibleRowRange()
+        if visible != focusViewport {
+            focusViewport = visible
+            refreshFocusLoop()
+        }
+        if let ownerWindow, let view = ownerWindow.focusResponder, view !== table,
+           view.isDescendant(of: table), !ownerWindow.canFocus(view) {
+            rememberFocusedRow()
+        }
         rowModel.queueReport()
     }
 
@@ -114,6 +176,14 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         let visible = table.rows(in: table.visibleRect)
         guard visible.length > 0, visible.location >= 0, visible.location < rowCount else { return 0..<0 }
         return visible.location..<min(visible.location + visible.length, rowCount)
+    }
+
+    func visibleCells() -> [NSView] {
+        var views: [NSView] = []
+        for index in visibleRowRange() {
+            if let cell = table.view(atColumn: 0, row: index, makeIfNecessary: false) { views.append(cell) }
+        }
+        return views
     }
 
     func preparedRowRange() -> Range<Int> {
@@ -143,11 +213,15 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         }
         switch change {
         case .reloadAll:
+            rememberFocusedRow()
+            refreshFocusLoop()
             wheelInput = nil
             reportInput = nil
             workWindow?.work.listReload += 1
             table.reloadData()
         case .patch(let patches):
+            rememberFocusedRow()
+            refreshFocusLoop()
             table.beginUpdates()
             for patch in patches {
                 switch patch {
@@ -158,6 +232,8 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
             }
             table.endUpdates()
         case .refreshRows(let indices):
+            rememberFocusedRow()
+            refreshFocusLoop()
             for index in indices {
                 workWindow?.work.listRowReload += 1
                 table.reloadData(forRowIndexes: IndexSet(integer: index), columnIndexes: IndexSet(integer: 0))
@@ -182,10 +258,12 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         guard let n = rowModel.node(at: row) else { return placeholder() }
+        refreshFocusLoop()
         let key = ObjectIdentifier(n)
         if let held = cells[key] { return held.cell }
         if host?.shownView(n) == nil { host?.realize(n) }
-        let cell = NSTableCellView()
+        let cell = FocusListCell()
+        cell.list = self
         cells[key] = (n, cell)
         setContent(in: cell, row: n)
         return cell
@@ -201,7 +279,10 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     private func setContent(in cell: NSTableCellView, row: Node) {
         let content = host?.shownView(row)
         guard cell.subviews.first !== content else { return }
-        for old in cell.subviews { old.removeFromSuperview() }
+        for old in cell.subviews {
+            ownerWindow?.focusWillChange(in: old)
+            old.removeFromSuperview()
+        }
         if let view = content {
             view.translatesAutoresizingMaskIntoConstraints = false
             cell.addSubview(view)
@@ -256,6 +337,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     /// Scroll so that row `k` is at the top of the visible rows.
     func scroll(toRow k: Int) {
         guard k >= 0, k < rowCount else { return }
+        rememberFocusedRow()
         wheelInput = nil
         reportInput = nil
         let y = table.rect(ofRow: k).origin.y
@@ -266,6 +348,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     /// Select table row `at` as the user would.
     func select(row at: Int) {
         guard at >= 0, at < rowCount else { return }
+        rememberFocusedRow()
         wheelInput = nil
         reportInput = nil
         table.scrollRowToVisible(at)

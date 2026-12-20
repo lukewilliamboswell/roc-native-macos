@@ -47,8 +47,18 @@ include::../examples/file-inspector/src/main.roc[lines=60]
 include::../examples/file-inspector/src/main.roc[lines=64..74]
 ----
 
-Try completing your app's main task with the keyboard and check that the
-focus indicator is visible and the order follows the layout.
+Tab order follows the layout and the platform determines that order.
+When a focused control is removed, hidden or disabled, focus advances
+to the next available control. Try completing your app's main task
+with the keyboard and check that the focus indicator is visible.
+
+// spec: examples/todos/tests/specs/keyboard.scm
+In To-Do, with Keyboard navigation enabled in macOS, use Tab to reach
+the new-item field. Type a task and press Return to add it. Tab to the
+task's checkbox and press Space to complete it. Tab to its Remove
+button and press Space again. Focus moves to the next task's checkbox
+or wraps to the new-item field after the last task. The `keyboard`
+spec drives those same controls.
 
 [#follow-system-settings]
 == Follow the user's settings

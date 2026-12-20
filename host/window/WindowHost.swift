@@ -19,6 +19,9 @@ final class WindowHost {
     /// Whether an attribute that can move or resize a view changed since
     /// the last layout pass (`sync`).
     var relayout = false
+    var loopDirty = true
+    let keyFocus = KeyFocus()
+    var focusRequests: [(Node, Bool)] = []
     var syncChanges = SyncChanges()
     var work = WorkCounters()
     private var workBaseline = WorkCounters()
@@ -45,6 +48,7 @@ final class WindowHost {
     init(_ window: NSWindow, probes: Probes = .empty) {
         self.window = window
         self.probes = probes
+        window.autorecalculatesKeyViewLoop = true
     }
 
     /// A reload uses the same window, with the new host's root and views.
@@ -103,6 +107,10 @@ final class WindowHost {
         content?.windowHost = nil
         NSLayoutConstraint.deactivate(attachmentConstraints)
         attachmentConstraints.removeAll()
+        setFocus(nil)
+        keyFocus.reset()
+        focusRequests.removeAll()
+        loopDirty = true
         root?.view?.removeFromSuperview()
         work.viewRemove += work.liveViews
         content = nil
@@ -212,6 +220,7 @@ final class WindowHost {
         let full = relayout && root != nil && content != nil
         let layoutStart = full ? pass?.tick?.session.now() : nil
         if relayout { measure() }
+        syncFocus()
         if let pass {
             let (tick, changes, span, started, arrange) = pass
             let end = tick?.session.now() ?? Int64(HostClock.now())

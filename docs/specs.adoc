@@ -162,7 +162,8 @@ a recording or a frame pacing measurement.
 | `(slide LOC VALUE)` | moves the slider LOC finds to that value, as a drag ending there would
 | `(drag-divider LOC POINTS)` | drags the divider to an absolute position in whole points from the primary edge. A drag beyond an edge can request collapse when the split handles it. Otherwise the pane sizes clamp to the available space.
 | `(scroll LOC ROW)`, `(scroll ROW)` | scrolls the list LOC finds to that row, numbered from 0. The short form picks the first list.
-| `(press "cmd+shift+n")` | presses a key, delivered as if nothing had focus; the modifiers are `cmd`, `shift`, `ctrl` and `alt` (or `opt`). With `:heard true` (or `false`) it also expects the app to have handled the key, or not
+| `(focus LOC)` | makes the control the window's first responder and brings it into view
+| `(press "cmd+shift+n")` | delivers a key to the focused control and the applicable key handlers. Modifiers are `cmd`, `shift`, `ctrl` and `alt` (or `opt`). Use `:heard true` or `:heard false` to check whether a key handler prevented native delivery
 | `(files LOC "path" …)`, `(files "path" …)` | gives files to the enabled file button LOC finds without opening a panel. The short form uses the sole file button, or the sole drop zone if there are no file buttons. Paths are relative to the app's directory.
 | `(drop LOC "path" …)`, `(drop "path" …)` | drops files on the drop zone LOC finds. The short form needs exactly one drop zone.
 | `(hover LOC)` | moves the pointer to the middle of the nearest `Ui.hover` at or around what LOC finds
@@ -199,6 +200,8 @@ run. A spec ends after its last step, through the same teardown as quitting.
 | `(expect-split LOC :collapsed first)` | the first pane is hidden. Use `second` for the second pane or `expanded` for both panes visible.
 | `(expect-checked LOC true)` | the checkbox is checked or the disclosure is expanded (`false` means unchecked or collapsed)
 | `(expect-disabled LOC true)` | the control is disabled (`false`: enabled)
+| `(expect-focused LOC)` | the control owns keyboard focus, including a text field's field editor
+| `(expect-tab-order LOC …)` | the window's complete key-view loop contains the given controls, in order. Supply at least one locator
 | `(expect-workers …)` | the worker pool's counts it names, such as `:answered 8`, are these
 | `(expect-dump (window …))` | the window and its view tree are this tree (xref:specs.adoc#dumps[Dumps])
 | `(expect-menu-bar (menu-bar …))` | the bar has these menus, items and shortcuts in order (xref:specs.adoc#menu-bar-dumps[Menu bars])
@@ -218,6 +221,17 @@ values as numbers or quoted text, and the enabled and selected states as
 single accessible descendant represents it. A text-area locator reads
 the document text view, and a list locator reads the table inside its
 scroll area.
+
+The spec sets focus in its own window while the user's key window stays
+as it was. `expect-tab-order` uses the order available with macOS
+Keyboard navigation on, independent of the machine's setting. Use the
+expectation to check Tab order and `focus` to move to a named control.
+`press` uses ANSI key positions and a fixed Shift mapping for printable
+keys. For example, `(press "shift+x")` types `X`, and `(press "cmd+/")`
+delivers the `Slash` key position to a key handler. Command chords go
+to the app's key handlers without invoking menu equivalents.
+Use `(files …)` for a file button and `(choose …)` for a dropdown.
+Those steps supply the selection without starting a live dialog or menu.
 
 [#effects-in-a-spec]
 == Effects

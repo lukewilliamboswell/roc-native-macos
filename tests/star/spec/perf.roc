@@ -16,7 +16,18 @@ accessibility_sizes = [64, 128, 256, 512, 1024, 2048, 4096]
 menu_sizes : List(U64)
 menu_sizes = [64, 128, 256, 512, 1024, 2048]
 
+focus_sizes : List(U64)
+focus_sizes = [16, 32, 64, 128, 256, 512, 1024]
+
 target = Star.suite([
+	Bench.workload({
+		name: "tab-order-judge",
+		cases: focus_sizes,
+		setup: focus_input,
+		run: judge,
+		measure: Bench.input(|{ run, .. }| { controls: (run.observed.first() ?? { step: 0, lines: [] }).lines.len() }),
+		max_growth: Linear,
+	}),
 	Bench.workload({
 		name: "menu-bar-judge",
 		cases: menu_sizes,
@@ -183,5 +194,35 @@ expect menu_sizes.all(
 	|size| {
 		input = menu_input(size)
 		menu_items(input.parsed) == size and judge(input).is_empty()
+	},
+)
+
+focus_input : U64 -> { parsed : Spec.Parsed, run : Spec.Run }
+focus_input = |controls| {
+	var $locators = List.with_capacity(controls)
+	var $lines = List.with_capacity(controls + 2).append("@1 obs\n")
+	var $i = 1.U64
+	while $i <= controls {
+		index = $i.to_str()
+		$locators = $locators.append("(button \"Control ${index}\")")
+		$lines = $lines.append("|tab ${index}\n")
+		$i = $i + 1
+	}
+	source = "(test \"Tab order growth\" (steps (expect-tab-order ${Str.join_with($locators, " ")})))"
+	parsed = match Spec.parse(source) {
+		Ok(spec) => spec
+		Err(problem) => crash problem.message
+	}
+	{ parsed, run: Spec.read_run(Str.join_with($lines.append("@done\n"), "")) }
+}
+
+## The tab order workload judges exactly the requested number of controls.
+expect focus_sizes.all(
+	|size| {
+		input = focus_input(size)
+		match input.parsed.steps {
+			[{ op: ExpectTabOrder(locators), .. }] => locators.len() == size and judge(input).is_empty()
+			_ => Bool.False
+		}
 	},
 )

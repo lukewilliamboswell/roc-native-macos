@@ -28,6 +28,11 @@ store = Engine.store(
 		pointed: Engine.cell(""),
 		second_fruit: Engine.cell("Apple"),
 		details_open: Engine.cell(Bool.False),
+		focus_enabled: Engine.cell(Bool.True),
+		focus_visible: Engine.cell(Bool.True),
+		focus_more: Engine.cell(Bool.False),
+		focus_reverse: Engine.cell(Bool.False),
+		focus_row_order: Engine.cell(Bool.False),
 		file_target: Engine.cell("No files yet"),
 		sample_rows: Engine.table(Table.from_list([{ key: 1.U64, row: "First sample" }, { key: 2.U64, row: "Second sample" }]) ?? Table.empty({})),
 	}.Engine.Cells,
@@ -67,7 +72,7 @@ view = ||
 					),
 				],
 			),
-			Ui.tabs(cells.tab.signal(), { choices: ["Controls", "Text", "Styles", "Shortcuts", "Locators", "Panes"], on_change: Engine.handle(|name| [cells.tab.set(name)]), page }),
+			Ui.tabs(cells.tab.signal(), { choices: ["Controls", "Text", "Styles", "Shortcuts", "Locators", "Panes", "Focus"], on_change: Engine.handle(|name| [cells.tab.set(name)]), page }),
 			Ui.shortcut([Ui.command("n")], { on_key: Engine.handle(|_key| [cells.presses.update(|n| n + 1)]) }),
 			Ui.shortcut([Ui.command("k")], { on_key: Engine.handle(|_key| [cells.presses.set(0)]) }),
 		],
@@ -81,6 +86,7 @@ page = |name|
 		"Styles" => styles()
 		"Locators" => locators()
 		"Panes" => panes()
+		"Focus" => focus_gallery()
 		_ => shortcuts()
 	}
 
@@ -445,8 +451,8 @@ panes = ||
 					on_collapse: Handled(Engine.handle(|state| [cells.pane.set(state)])),
 				},
 				{
-					primary: Ui.box({ width: Fill, height: Fill }, Ui.text("Preview", {})),
-					secondary: Ui.box({ width: Fill, height: Fill }, Ui.text("Notes", {})),
+					primary: Ui.box({ width: Fill, height: Fill }, Ui.button("Preview", { on_press: Engine.handle(|_| [cells.pane.set(SecondCollapsed)]) })),
+					secondary: Ui.box({ width: Fill, height: Fill }, Ui.text_field(cells.notes.signal(), { placeholder: "Notes", on_input: Engine.handle(|value| [cells.notes.set(value)]) })),
 				},
 			),
 			# end::controlled-split[]
@@ -464,3 +470,63 @@ panes = ||
 			),
 		],
 	)
+
+## Native responders and their recovery across layout and list changes.
+focus_gallery : () -> Elem(Engine.StoreRoot(_))
+focus_gallery = || Engine.when(cells.focus_row_order.signal(), || framed_focus_row(), || focus_behaviour())
+
+focus_behaviour : () -> Elem(Engine.StoreRoot(_))
+focus_behaviour = || {
+	items = List.repeat({}, 24).map_with_index(|_, i| "Focus row ${(i + 1).to_str()}")
+	Ui.vstack(
+		{ align: Fill },
+		[
+			Ui.button("Show more rows", { on_press: Engine.handle(|_| [cells.focus_more.set(Bool.True)]) }),
+			Ui.button("Disable next", { on_press: Engine.handle(|_| [cells.focus_enabled.set(Bool.False)]) }),
+			Ui.button("Can disable", { enabled: cells.focus_enabled.signal(), on_press: Engine.handle(|_| []) }),
+			Ui.button("Hide next", { on_press: Engine.handle(|_| [cells.focus_visible.set(Bool.False)]) }),
+			Engine.when(cells.focus_visible.signal(), || Ui.button("Can hide", { on_press: Engine.handle(|_| []) }), || Ui.empty()),
+			Ui.scroll(
+				{ height: Fixed(128) },
+				Ui.vstack(
+					{ align: Fill },
+					[
+						Ui.box({ height: Fixed(154) }, Ui.empty()),
+						Ui.text_area(cells.notes.signal(), { on_input: Engine.handle(|typed| [cells.notes.set(typed)]), height: Fixed(80) }),
+					],
+				),
+			),
+			Ui.list(
+				{ height: Fixed(100) },
+				Engine.each(
+					cells.focus_more.signal().map(|more| Engine.Rows.by_position(if (more) items else items.take_first(2))),
+					|row| Ui.row({ on_select: Engine.handle(|_| []) }, [Ui.button(row.item(), { on_press: Engine.handle(|_| []) })]),
+				),
+			),
+			Ui.button("After list", { on_press: Engine.handle(|_| []) }),
+			Ui.button("Check row order", { on_press: Engine.handle(|_| [cells.focus_row_order.set(Bool.True)]) }),
+		],
+	)
+}
+
+## Keep the row's two native controls while swapping their layout positions.
+framed_focus_row : () -> Elem(Engine.StoreRoot(_))
+framed_focus_row = || {
+	actions = cells.focus_reverse.signal().map(|reverse| Engine.Rows.distinct(if (reverse) ["Second", "First"] else ["First", "Second"], |action| action))
+	Ui.vstack(
+		{ align: Fill },
+		[
+			Ui.button("Swap row controls", { on_press: Engine.handle(|_| [cells.focus_reverse.set(Bool.True)]) }),
+			Ui.list(
+				{ height: Fixed(80) },
+				Ui.row(
+					{ on_select: Engine.handle(|_| []) },
+					[
+						Engine.each(actions, |action|
+							Ui.button(action.item(), { width: Fixed(135), height: Fixed(28), on_press: Engine.handle(|_| []) })),
+					],
+				),
+			),
+		],
+	)
+}

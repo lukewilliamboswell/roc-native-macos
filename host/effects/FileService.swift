@@ -41,6 +41,9 @@ final class FileService: ServiceHandler {
     private var saveObservations: [Int64: EffectObservation] = [:]
     private var savePanel: NSSavePanel?
     private var openPanel: NSOpenPanel?
+    #if HOST_TEST
+    var permitOpenPanel: (() -> Bool)?
+    #endif
     private var closed = false
     #if HOST_TEST
     var didSubmitRead: ((ServiceRequest) -> Void)?
@@ -130,16 +133,25 @@ final class FileService: ServiceHandler {
 
     func cancel(_ id: UInt32) -> Bool { activeReads.remove(id) != nil }
 
-    func pickFiles(in window: ServiceWindow, deliver: @escaping @MainActor ([String]) -> Void) {
+    func pickFiles(in window: ServiceWindow, opener: NSView, deliver: @escaping @MainActor ([String]) -> Void) {
         guard !closed, openPanel == nil, savePanel == nil, let owner = window.owner else { return }
+        if let steps = owner.host?.specSteps {
+            steps.nativeInteractionFailure = "use (files …) to give a file button its files in a spec"
+            return
+        }
+        #if HOST_TEST
+        if let permitOpenPanel, !permitOpenPanel() { return }
+        #endif
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = true
         openPanel = panel
-        panel.beginSheetModal(for: owner.window) { [weak self, weak panel] response in
+        owner.beginFocusSheet(opener: opener)
+        panel.beginSheetModal(for: owner.window) { [weak self, weak panel, weak owner] response in
             guard let self, let panel, self.openPanel === panel else { return }
             self.openPanel = nil
+            owner?.endFocusSheet()
             if response == .OK { deliver(panel.urls.compactMap { ($0 as NSURL).path }) }
             self.nextSave()
         }
@@ -165,16 +177,18 @@ final class FileService: ServiceHandler {
                 takeSaveObservation(save.observation)?.step(.cancelEffect, outcome: .cancelled)
                 context.say("save \(save.name): skipped (spec run without ROC_SAVE_DIR)")
             case .panel:
-                guard let owner = window.owner else {
+                guard let owner = window.owner, owner.host?.specSteps == nil else {
                     takeSaveObservation(save.observation)?.step(.cancelEffect, outcome: .cancelled)
                     continue
                 }
                 let panel = NSSavePanel()
                 panel.nameFieldStringValue = save.name
                 savePanel = panel
-                panel.beginSheetModal(for: owner.window) { [weak self, weak panel] response in
+                owner.beginFocusSheet()
+                panel.beginSheetModal(for: owner.window) { [weak self, weak panel, weak owner] response in
                     guard let self, let panel, self.savePanel === panel else { return }
                     self.savePanel = nil
+                    owner?.endFocusSheet()
                     if response != .OK {
                         self.takeSaveObservation(save.observation)?.step(.cancelEffect, outcome: .cancelled)
                     } else if let path = (panel.url as NSURL?)?.path {

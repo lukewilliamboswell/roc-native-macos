@@ -131,7 +131,7 @@ extension Host {
     /// the chosen ones as a `change` event.
     @objc func pickFiles(_ sender: NSButton) {
         guard !turnQueue.retired, let n = byView[ObjectIdentifier(sender)] else { return }
-        fileService?.pickFiles(in: ServiceWindow(window(of: n))) { [weak self, weak n] paths in
+        fileService?.pickFiles(in: ServiceWindow(window(of: n)), opener: sender) { [weak self, weak n] paths in
             guard let self, let n else { return }
             self.deliverFiles(paths, type: "change", at: n)
         }

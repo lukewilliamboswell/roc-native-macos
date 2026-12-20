@@ -143,6 +143,10 @@ when you expose a module or rename an entry.
 | A staged HTTP reply answers one matching request at most. A failure with an empty URL matches any pending HTTP request. Cancelled effects cannot deliver and a completed request has no further replies.
 | Replay only
 
+| `key_focus` for `KeyFocus` in `host/core/KeyFocus.swift`
+| The loop follows the mounted tree after layout. Focus survives value updates, advances on removal and returns to the opener or a successor when a sheet closes. A request can focus a control mounted in the same turn.
+| Replay only, with a seeded walk over 60 views
+
 | `row_window` for `RowModel` in `host/elements/Rows.swift`
 | Rows keep unique positions. Requests stay within the table. Identical consecutive requests are suppressed while the count holds. Large batches reload, and a windowed table updates only its prepared rows when the count holds. Deferred selections clear on shrink or arrive with the matching row.
 | Replay only, with a seeded walk over 200,000 rows
@@ -338,9 +342,11 @@ A pull request for a new or changed builder explains how it meets each rule.
   and responds to the keys used by the corresponding AppKit control. Use
   AppKit's ring or implement `drawFocusRingMask()` for a custom view.
   Supply a keyboard route for the action behind hover or drag and drop,
-  or name the builder that provides it in the reference.
-. Keep the first responder in place during engine updates. Focus moves
-  when the user moves it or the app sends `Focus`.
+  or name the builder that provides it in the reference. Verify its place
+  in the loop with `expect-tab-order`.
+. Keep the first responder in place during engine value updates. Use
+  `expect-focused` to check focus after an update or after the focused
+  control is removed, hidden or disabled.
 . Use semantic `Ui.Color` values to follow appearance, increased contrast
   and the accent colour. Pair colour with another cue whenever it carries
   information. Host animations stop when Reduce Motion is on.

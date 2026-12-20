@@ -293,6 +293,15 @@ extension Host {
 
     /// One step; its observation, if it makes one, is printed here.
     func perform(_ line: SpecSteps.Line) -> Performed {
+        let result = performStep(line)
+        if let steps = specSteps, let reason = steps.nativeInteractionFailure {
+            steps.nativeInteractionFailure = nil
+            return .failed(reason, nil)
+        }
+        return result
+    }
+
+    private func performStep(_ line: SpecSteps.Line) -> Performed {
         let f = line.fields
         func one(_ what: String) -> (Node?, Performed) {
             locateOne(Host.locator(f).0, as: what)
@@ -356,11 +365,32 @@ extension Host {
             window(of: target).pointer(at: view.convert(NSPoint(x: b.origin.x + b.size.width / 2, y: b.origin.y + b.size.height / 2), to: nil))
         case "choose", "choose-at":
             return choose(f, located: line.verb == "choose-at")
-        case "press":
-            guard let heard = press(f.first ?? "") else { return .failed("\(f.first ?? "") has an unknown modifier; they are cmd, ctrl, alt (opt) and shift", nil) }
-            if f.count > 1, f[1] == "observe" {
+        case "focus", "focused":
+            let (n, miss) = one("focusable control")
+            guard let n else { return miss }
+            let owner = window(of: n)
+            if line.verb == "focus" {
+                guard owner.focus(n) else { return .failed("\(Host.describe(Host.locator(f).0)) could not take keyboard focus", nil) }
+            } else {
                 emit("@\(line.k) obs")
-                emit("|heard \(heard)")
+                let focused: Bool
+                if let responder = owner.focusResponder, let view = owner.focusView(n) {
+                    focused = responder === view
+                } else {
+                    focused = false
+                }
+                emit("|focused \(focused)")
+            }
+        case "tab-order":
+            return specTabOrder(f, number: line.k)
+        case "press":
+            switch press(f.first ?? "") {
+            case .failed(let reason): return .failed(reason, nil)
+            case .delivered(let heard):
+                if f.count > 1, f[1] == "observe" {
+                    emit("@\(line.k) obs")
+                    emit("|heard \(heard)")
+                }
             }
         case "files", "drop", "files-at", "drop-at":
             return specFiles(f, picking: line.verb.hasPrefix("files"), located: line.verb.hasSuffix("-at"))
@@ -479,6 +509,43 @@ extension Host {
             if let done = serviceSpecStep(line) { return done }
             if let done = performEffect(line) { return done }
             fatal("spec input: unknown step \(line.verb); this host and the macos.roc tool are from different releases")
+        }
+        return .next
+    }
+
+    private func specTabOrder(_ fields: [String], number: Int) -> Performed {
+        var offset = 0
+        var expected: [ObjectIdentifier: Int] = [:]
+        var index = 0
+        var owner: WindowHost?
+        while offset < fields.count {
+            let parts = Host.takeLocator(fields, at: &offset)
+            guard !parts.isEmpty else { return .failed("missing locator in expect-tab-order", nil) }
+            let (node, miss) = locateOne(parts, as: "control in Tab order")
+            guard let node else { return miss }
+            let targetWindow = window(of: node)
+            if let owner, owner !== targetWindow {
+                return .failed("Tab order belongs to one window", nil)
+            }
+            owner = targetWindow
+            guard let view = targetWindow.focusView(node) else {
+                return .failed("\(Host.describe(parts)) has no mounted view", nil)
+            }
+            index += 1
+            if expected.updateValue(index, forKey: ObjectIdentifier(view)) != nil {
+                return .failed("\(Host.describe(parts)) names a control more than once in expect-tab-order", nil)
+            }
+        }
+        guard let owner else { return .failed("missing controls in expect-tab-order", nil) }
+        emit("@\(number) obs")
+        for view in owner.keyViewLoop() {
+            if let index = expected[ObjectIdentifier(view)] {
+                emit("|tab \(index)")
+            } else if let node = owner.focusNode(view) {
+                emit("|tab other \(SpecSteps.escape(node.name ?? "control")) \(SpecSteps.escape(shown(node)))")
+            } else {
+                emit("|tab other control")
+            }
         }
         return .next
     }
@@ -606,12 +673,24 @@ extension Host {
     /// A locator's parts from a step's fields (`n kind text …`), and the
     /// fields after it.
     static func locator(_ f: [String]) -> ([LocPart], [String]) {
-        guard let n = Int(f.first ?? ""), n >= 0, n <= (f.count - 1) / 2 else { return ([], f) }
-        var parts: [LocPart] = []
-        for i in 0..<n { parts.append(LocPart(kind: f[1 + 2 * i], text: f[2 + 2 * i])) }
+        var offset = 0
+        let parts = takeLocator(f, at: &offset)
         var rest: [String] = []
-        for i in (1 + 2 * n)..<f.count { rest.append(f[i]) }
+        for index in offset..<f.count { rest.append(f[index]) }
         return (parts, rest)
+    }
+
+    static func takeLocator(_ fields: [String], at offset: inout Int) -> [LocPart] {
+        guard offset < fields.count, let count = Int(fields[offset]),
+              count >= 0, count <= (fields.count - offset - 1) / 2 else { return [] }
+        offset += 1
+        var parts: [LocPart] = []
+        parts.reserveCapacity(count)
+        for _ in 0..<count {
+            parts.append(LocPart(kind: fields[offset], text: fields[offset + 1]))
+            offset += 2
+        }
+        return parts
     }
 
     static func allButLast(_ parts: [LocPart]) -> [LocPart] {

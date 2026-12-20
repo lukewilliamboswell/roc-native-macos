@@ -1,6 +1,21 @@
 @MainActor
 enum KeymapTests {
     static let cases: [Case] = [
+        Case("KeymapTests.specCharactersAndPhysicalPositions") {
+            let capital = Keymap.specKey("x", flags: 4)
+            try check(capital.name == "X" && capital.characters == "X" && capital.ignoringModifiers == "X" &&
+                      capital.code == "KeyX" && capital.keyCode == 7, "Shift-X did not type a capital X at KeyX.")
+            let slash = Keymap.specKey("/", flags: 8)
+            try check(slash.name == "/" && slash.characters == "/" && slash.code == "Slash" && slash.keyCode == 44,
+                      "Command-Slash lost its ANSI key position.")
+            let question = Keymap.specKey("/", flags: 4)
+            try check(question.name == "?" && question.ignoringModifiers == "?" && question.code == "Slash",
+                      "Shift-Slash did not translate to a question mark.")
+            let control = Keymap.specKey("a", flags: 1)
+            try check(control.characters == "\u{1}" && control.ignoringModifiers == "a" && control.name == "a",
+                      "Control-A confused characters with the logical key.")
+        },
+
         Case("KeymapTests.namedAndPhysicalCodes") {
             try check(Keymap.namedKeys[76] == "Enter", "The keypad Enter key did not decode.")
             try check(Keymap.keyCode(126) == "ArrowUp", "The named arrow key code did not decode.")

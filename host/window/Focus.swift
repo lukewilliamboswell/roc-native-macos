@@ -1,0 +1,220 @@
+import AppKit
+
+extension WindowHost: FocusWindow {
+    var currentFocus: NSObject? { focusResponder }
+    func focusOrder() -> [NSObject] {
+        var order: [NSObject] = []
+        for view in readKeyViews(visibleRowsOnly: false) { order.append(view) }
+        return order
+    }
+    func canRestoreFocus(_ view: NSObject) -> Bool {
+        guard let view = view as? NSView else { return false }
+        return canFocus(view)
+    }
+    func restoreFocus(_ view: NSObject?) -> Bool { setFocus(view as? NSView) }
+
+    var focusResponder: NSView? {
+        guard let view = window.firstResponder as? NSView else { return nil }
+        if let text = view as? NSTextView, text.isFieldEditor { return text.delegate as? NSView }
+        return view
+    }
+
+    /// The control associated with a Roc node can be inside a native scroll view.
+    func focusView(_ node: Node) -> NSView? {
+        if let list = node.view as? ListBox { return list.table }
+        if node.name == "ui-text-area" { return (node.view as? NSScrollView)?.documentView }
+        return node.view
+    }
+
+    private func isFocusControl(_ view: NSView) -> Bool {
+        switch view {
+        case let text as NSTextField: return text.isEditable && text.isEnabled
+        case let text as NSTextView: return text.isEditable && !text.isFieldEditor
+        case is NSTableView, is SplitBox: return true
+        case let control as NSControl: return control.isEnabled && Host.controls.contains(focusNode(view)?.name ?? "")
+        default: return false
+        }
+    }
+
+    func focusNode(_ view: NSView) -> Node? {
+        var cursor: NSView? = view
+        while let item = cursor {
+            if let node = host?.byView[ObjectIdentifier(item)] { return node }
+            cursor = item.superview
+        }
+        return nil
+    }
+
+    private func listRowIsVisible(_ view: NSView) -> Bool {
+        var parent = view.superview
+        while let item = parent {
+            if let table = item as? NSTableView {
+                let index = table.row(for: view)
+                let visible = table.rows(in: table.visibleRect)
+                if index >= 0, index < visible.location || index - visible.location >= visible.length { return false }
+            }
+            parent = item.superview
+        }
+        return true
+    }
+
+    private func mountedFocusControl(_ view: NSView) -> Bool {
+        view.window === window && !view.isHiddenOrHasHiddenAncestor && isFocusControl(view)
+    }
+
+    func canFocus(_ view: NSView) -> Bool {
+        mountedFocusControl(view) && listRowIsVisible(view)
+    }
+
+    /// Read the raw links. nextValidKeyView also consults the system's
+    /// Keyboard navigation setting, which varies between test machines.
+    func keyViewLoop() -> [NSView] { readKeyViews(visibleRowsOnly: true) }
+
+    private func readKeyViews(visibleRowsOnly: Bool) -> [NSView] {
+        let (views, _) = keyLinks()
+        var result: [NSView] = []
+        for view in views where mountedFocusControl(view) && (!visibleRowsOnly || listRowIsVisible(view)) {
+            result.append(view)
+        }
+        return result
+    }
+
+    private func focusChildren(of view: NSView) -> [NSView] {
+        if let stack = view as? Stack { return stack.placed ?? stack.arrangedSubviews }
+        if let split = view as? SplitBox { return split.arrangedSubviews }
+        return view.subviews
+    }
+
+    private func keyLinks() -> ([NSView], repeated: NSView?) {
+        func firstControl(_ view: NSView) -> NSView? {
+            if canFocus(view) { return view }
+            for child in focusChildren(of: view) {
+                if let first = firstControl(child) { return first }
+            }
+            return nil
+        }
+        let content = window.contentView
+        let initial = window.initialFirstResponder
+        let anchor = initial?.window === window ? initial : content?.nextKeyView
+        var cursor = anchor ?? content.flatMap(firstControl)
+        var visited: Set<ObjectIdentifier> = []
+        var result: [NSView] = []
+        while let view = cursor, visited.insert(ObjectIdentifier(view)).inserted {
+            result.append(view)
+            cursor = view.nextKeyView
+        }
+        return (result, cursor)
+    }
+
+    /// AppKit makes a table a single key stop even when its cells contain
+    /// controls. Splice the visible cells into the native links after the
+    /// table, keeping the next native view and the rest of the loop.
+    private func linkListRows() {
+        let (native, repeated) = keyLinks()
+        var rowsByTable: [ObjectIdentifier: [NSView]] = [:]
+        var rowControls: Set<ObjectIdentifier> = []
+        func collect(_ view: NSView, into stops: inout [NSView]) {
+            if mountedFocusControl(view), rowControls.insert(ObjectIdentifier(view)).inserted {
+                stops.append(view)
+            }
+            for child in focusChildren(of: view) { collect(child, into: &stops) }
+        }
+        for view in native {
+            guard let table = view as? NSTableView, let list = table.enclosingScrollView as? ListBox else { continue }
+            var controls: [NSView] = []
+            for cell in list.visibleCells() { collect(cell, into: &controls) }
+            if !controls.isEmpty { rowsByTable[ObjectIdentifier(table)] = controls }
+        }
+        guard !rowControls.isEmpty else { return }
+
+        var linked: [NSView] = []
+        for view in native where !rowControls.contains(ObjectIdentifier(view)) {
+            linked.append(view)
+            if let controls = rowsByTable[ObjectIdentifier(view)] {
+                linked.append(contentsOf: controls)
+            }
+        }
+        for index in linked.indices {
+            let view = linked[index]
+            let next = index + 1 < linked.count ? linked[index + 1] : repeated
+            if view.nextKeyView !== next { view.nextKeyView = next }
+        }
+    }
+
+    @discardableResult func setFocus(_ view: NSView?) -> Bool {
+        guard window.attachedSheet == nil else { return false }
+        if let view {
+            guard mountedFocusControl(view), window.makeFirstResponder(view), focusResponder === view else { return false }
+            // Each enclosing scroller needs the focused rectangle, from the
+            // text or row's scroller out to the page's own scroll view.
+            var cursor = view
+            while let scroll = cursor.enclosingScrollView, scroll !== cursor {
+                if let document = scroll.documentView, document !== view {
+                    document.scrollToVisible(view.convert(view.bounds, to: document))
+                }
+                cursor = scroll
+            }
+            return true
+        }
+        return window.makeFirstResponder(nil)
+    }
+
+    @discardableResult func focus(_ node: Node) -> Bool {
+        var ancestor = node
+        while let parent = ancestor.parent {
+            if let list = parent.view as? ListBox {
+                list.reveal(ancestor)
+                break
+            }
+            ancestor = parent
+        }
+        guard let view = focusView(node), setFocus(view) else { return false }
+        keyFocus.cancelRecovery()
+        return true
+    }
+
+    /// Layout must attach the requested view before a REF can take effect.
+    func requestFocus(_ node: Node, blur: Bool) {
+        focusRequests.append((node, blur))
+    }
+
+    func focusWillChange(in subtree: NSView) {
+        loopDirty = true
+        keyFocus.forget(in: self) { containsFocusView($0, in: subtree) }
+    }
+
+    func captureFocus(in subtree: NSView) -> KeyFocus.Recovery? {
+        keyFocus.capture(in: self) { containsFocusView($0, in: subtree) }
+    }
+
+    func resumeFocus(_ recovery: KeyFocus.Recovery) {
+        loopDirty = true
+        keyFocus.resume(recovery)
+    }
+
+    private func containsFocusView(_ item: NSObject, in subtree: NSView) -> Bool {
+        guard let view = item as? NSView else { return false }
+        return view === subtree || view.isDescendant(of: subtree)
+    }
+
+    func syncFocus() {
+        if loopDirty {
+            loopDirty = false
+            window.recalculateKeyViewLoop()
+            linkListRows()
+        }
+        let requests = focusRequests
+        focusRequests.removeAll()
+        keyFocus.sync(in: self)
+        for (node, blur) in requests {
+            if blur {
+                if setFocus(nil) { keyFocus.cancelRecovery() }
+            } else {
+                focus(node)
+            }
+        }
+    }
+
+    func beginFocusSheet(opener: NSView? = nil) { keyFocus.beginSheet(in: self, opener: opener) }
+    func endFocusSheet() { keyFocus.endSheet(in: self) }
+}

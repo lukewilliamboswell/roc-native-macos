@@ -23,7 +23,10 @@ The default template is Music. It includes a README for the new app, a
 `keyboard` spec and a `demo` spec.
 
 Plain Space and arrow shortcuts leave those keys to focused controls that
-use them.
+use them. Tab order follows the layout after the tree changes, and focus
+moves to the next control when the focused one is removed. Specs gain
+`focus`, `expect-focused` and `expect-tab-order`, and `press` goes to the
+focused control.
 
 Use the [platform bundle]({platform-url}) directly if you build with Roc
 alone. The [examples]({examples-url})
