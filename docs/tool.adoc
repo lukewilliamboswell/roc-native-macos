@@ -13,19 +13,19 @@ and `macos.json`:
 
 [cols="1,2",options="header"]
 |===
-| Command | What it does
+| After `roc run macos` | What it does
 
-| `roc run macos init [--simple] [DIR]` | create Music, or xref:first-app.adoc#build-the-counter[Counter] with `--simple`. The directory defaults to the current one. The tool checks all destinations before writing and never overwrites a file.
-| `roc run macos build` | build `<name>.app`, universal, on any system; `--target arm64mac` or `--target x64mac` builds it for that Mac alone
-| `roc run macos run [--observe[=SETTINGS]]` | build the app and start it, on a Mac; it takes `--target` as `build` does
-| `roc run macos dev [--observe[=SETTINGS]]` | start the bare app with Roc's file watcher and budget checks on a Mac (xref:develop.adoc#hot-reloading[Hot reloading])
-| `roc run macos dev --bundle [--config NAME] [METADATA FLAGS]` | build and start a native development app at `.macos/dev/<name>.app` on a Mac. Command-R rebuilds and relaunches it. Accepts the metadata flags from `run` and `--observe` (xref:develop.adoc#develop-inside-the-bundle[Develop inside the bundle]).
-| `roc run macos test [--observe[=SETTINGS]] [NAME...]` | run the app's `expect` tests, then build the app for this Mac and run its specs. Use `--skip-expects` to run the specs alone or `--specs DIR` to pick a directory in place of `tests/specs/`. Use `--check` on any system to type-check the source, run the expects, check `macos.json` and the icon, and parse specs. See xref:test.adoc#run-app-tests[Run an app's tests].
-| `roc run macos record SPEC [--format FORMAT] [--width N]` | build the app for this Mac and record a `(demo …)` spec with real waits. Use `--format gif` for a looping GIF (the default) or `--format png` for individual frames and `frames.txt`. The content width defaults to 800 pixels and accepts 16 through 3840. See xref:test.adoc#record-a-demo[Record a demo].
-| `roc run macos observe CAPTURE [QUERY]` | read a finished SQLite capture on any system using `sqlite3` from `PATH`; also accepts `compare OTHER`, `--seq SEQ`, and `observe --list` (xref:captures.adoc#query-pack[The query pack])
-| `roc run macos star` | run the app's roc-star suites on Apple silicon Macs, Linux x64 or Windows x64. On Intel Macs, run `roc check` and `roc test` on both suite files. See xref:test.adoc#fuzz-the-logic[Check the logic with roc-star].
-| `roc run macos package` | build the app, sign it and zip it as `dist/<name>-<version>.zip`, on any system; `--sign` and `--notarize` sign it with a Developer ID, and `--target` packages one Mac's build as `dist/<name>-<version>-<target>.zip` (see xref:ship.adoc#ship-your-app[Ship your app])
-| `roc run macos ci package`, `ci release` | what the release workflow runs: package the app as the secrets allow, and attach the zip to the pushed tag's GitHub release (see xref:ship.adoc#automate[Let GitHub release it])
+| `init [--simple] [DIR]` | create Music, or xref:first-app.adoc#build-the-counter[Counter] with `--simple`. The directory defaults to the current one. The tool checks all destinations before writing and never overwrites a file.
+| `build` | Build a universal `<name>.app` on any system. Use `--target arm64mac` or `--target x64mac` for a single architecture.
+| `run [--observe[=SETTINGS]]` | Build the app and start it on a Mac. Accepts the same `--target` values as `build`.
+| `dev [--observe[=SETTINGS]]` | start the bare app with Roc's file watcher and budget checks on a Mac (xref:develop.adoc#hot-reloading[Hot reloading])
+| `dev --bundle [--config NAME] [METADATA FLAGS]` | build and start a native development app at `.macos/dev/<name>.app` on a Mac. Command-R rebuilds and relaunches it. Accepts the metadata flags from `run` and `--observe` (xref:develop.adoc#develop-inside-the-bundle[Develop inside the bundle]).
+| `test [--observe[=SETTINGS]] [NAME...]` | run the app's `expect` tests, then build the app for this Mac and run its specs. Use `--skip-expects` to run the specs alone or `--specs DIR` to pick a directory in place of `tests/specs/`. Use `--check` on any system to type-check the source, run the expects, check `macos.json` and the icon, and parse specs. See xref:test.adoc#run-app-tests[Run an app's tests].
+| `record SPEC [--format FORMAT] [--width N]` | build the app for this Mac and record a `(demo …)` spec with real waits. Use `--format gif` for a looping GIF (the default) or `--format png` for individual frames and `frames.txt`. The content width defaults to 800 pixels and accepts 16 through 3840. See xref:test.adoc#record-a-demo[Record a demo].
+| `observe CAPTURE [QUERY]` | Read a finished SQLite capture on any system using `sqlite3` from `PATH`. Also accepts `compare OTHER, --seq SEQ` and `observe --list` (xref:captures.adoc#query-pack[The query pack])
+| `star` | run the app's roc-star suites on Apple silicon Macs, Linux x64 or Windows x64. On Intel Macs, run `roc check` and `roc test` on both suite files. See xref:test.adoc#fuzz-the-logic[Check the logic with roc-star].
+| `package` | Build, sign and zip the app as `dist/<name>-<version>.zip` on any system. `--sign` and `--notarize` sign it with a Developer ID, and `--target` packages one Mac's build as `dist/<name>-<version>-<target>.zip` (see xref:ship.adoc#ship-your-app[Ship your app])
+| `ci package, ci release` | what the release workflow runs: package the app as the secrets allow, and attach the zip to the pushed tag's GitHub release (see xref:ship.adoc#automate[Let GitHub release it])
 |===
 
 `<name>` is the app's directory. `roc run macos COMMAND --help` describes a

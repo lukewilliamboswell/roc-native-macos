@@ -76,7 +76,7 @@ error, not a silent skip.
 [cols="1,3",options="header"]
 |===
 | Directory | Responsibility
-| `host/` | Generated Swift and C glue, the linker catalog and its provenance.
+| `host/` | Generated Swift and C glue, the linker catalog and its provenance. `bridging.h` imports the Roc ABI and Zig C interface for Swift and wraps the fixed arguments for exclusive `openat` capture creation.
 | `host/abi/` | Roc entry points, the engine bridge and runtime symbols.
 | `host/app/` | App startup, the page engine and its command stream, nodes and templates.
 | `host/core/` | The wire reader and writer, keymaps and key tables, boot declarations, HTTP requests and failures, spec step parsing, `HeldEffects` (the `held_effects` model), `TurnQueue`, handle tables, worker preparation keys, startup settings, the monotonic host clock, probes and native counters in `Work.swift`.

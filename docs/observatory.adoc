@@ -117,13 +117,8 @@ counter.
 // spec: examples/contacts/tests/specs/search-select.scm
 
 Run `roc run macos dev` from `examples/contacts` and type `Lisbon` in
-*Search contacts*. Contacts uses the search text to select
-the rows the table needs.
-
-[source,roc]
-----
-include::../examples/contacts/src/main.roc[tag=contact-directory]
-----
+*Search contacts*. The xref:lists.adoc#filter-a-list[search-field walkthrough]
+shows how Contacts uses the query to select the rows the table needs.
 
 A healthy update stays quiet. If one change costs too much, the sentry
 names the pass, the number of nodes written, the most excessive counter
