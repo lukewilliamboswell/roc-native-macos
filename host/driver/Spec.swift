@@ -1228,6 +1228,8 @@ extension Host {
         var candidates: [String] = []
         func note(_ s: String) { if !s.isEmpty, candidates.count < 200, !candidates.contains(s) { candidates.append(s) } }
         switch kind {
+        case "status-bar":
+            if let bar = primaryWindow.statusBar, scope.contains({ $0 === bar }) { nodes.append(bar) }
         case "sheet", "sheet-only":
             let presented = windows.compactMap { $0.drivenSheet }
             for entry in presented where scope.contains({ $0 === entry.node }) {

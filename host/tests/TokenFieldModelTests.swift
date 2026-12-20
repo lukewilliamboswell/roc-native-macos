@@ -4,7 +4,7 @@ import AppKit
 enum TokenFieldModelTests {
     static let model = "token_field"
 
-    private enum Presentation { case inline, popover, sheet }
+    private enum Presentation { case inline, popover, sheet, statusBar }
 
     @MainActor
     private final class Fixture {
@@ -41,6 +41,11 @@ enum TokenFieldModelTests {
             case .sheet:
                 batch += AlertTests.elem("ui-sheet", 20, in: 0)
                 batch += Self.listener(20, "cancel", 4)
+            case .statusBar:
+                batch += AlertTests.elem("ui-window", 30, in: 0)
+                batch += AlertTests.elem("ui-text", 31, in: 30)
+                batch += AlertTests.text("Page", 32, in: 31)
+                batch += AlertTests.elem("ui-status-bar", 20, in: 30)
             }
             batch += AlertTests.elem("ui-form", 10, in: presentation == .inline ? 0 : 20)
             batch += AlertTests.elem("ui-token-field", 1, in: 10)
@@ -437,6 +442,63 @@ enum TokenFieldModelTests {
             HostSplitTests.waitUntil { owner.window.attachedSheet === replacement.content.window }
             try check(owner.window.attachedSheet === replacement.content.window && f.cancellations == 1,
                       "Native cancellation should dismiss once and reveal the re-presented sheet.")
+        },
+        Case("TokenFieldModelTests.removedFromNativeStatusBar") {
+            for replace in [false, true] {
+                let f = try Fixture(presentation: .statusBar)
+                defer { f.stop() }
+                let owner = f.host.primaryWindow
+                let content = try require(owner.window.contentView, "Expected the window's content.")
+                let bar = try require(owner.statusBar?.view, "Expected a mounted status bar.")
+                let editor = try f.focus()
+                f.reply = { _ in
+                    let remove = AlertTests.remove(20)
+                    guard replace else { return remove }
+                    return remove + AlertTests.elem("ui-status-bar", 20, in: 30)
+                        + AlertTests.elem("ui-text", 40, in: 20) + AlertTests.text("New status", 41, in: 40)
+                }
+                try f.type("c,")
+                try check(owner.statusBar == nil && f.host.byView[ObjectIdentifier(f.field)] == nil,
+                          "The bar and field must retire logically during the change handler.")
+                try check(bar.superview === content && f.field.window === owner.window && f.field.editor === editor,
+                          "AppKit must keep the bar and its editor attached through the callback.")
+                try finishPosted(f)
+                content.layoutSubtreeIfNeeded()
+                try check(bar.superview == nil && f.field.window == nil && f.field.editor == nil,
+                          "Posted teardown must detach the retired bar and editor.")
+                if replace {
+                    let next = try require(owner.statusBar?.view, "Expected the replacement bar.")
+                    try check(next !== bar && next.superview === content && owner.page.frame.minY == next.frame.maxY,
+                              "Connect the page to the replacement after the callback.")
+                } else {
+                    try check(owner.page.frame == content.bounds,
+                              "Restore the page's full height after the callback.")
+                }
+                try check(f.requests == [["a", "b", "c"]], "Retiring the bar must send exactly one change.")
+            }
+        },
+        Case("TokenFieldModelTests.removedWindowWithNativeStatusBar") {
+            let f = try Fixture(presentation: .statusBar)
+            defer { f.stop() }
+            let owner = f.host.primaryWindow
+            let bar = try require(owner.statusBar?.view, "Expected a mounted status bar.")
+            let editor = try f.focus()
+            var exits = 0
+            f.host.terminateApplication = { exits += 1 }
+            f.reply = { _ in AlertTests.remove(30) }
+
+            try f.type("c,")
+            try check(!owner.hasWindowDeclaration && owner.statusBar == nil
+                      && f.host.byView[ObjectIdentifier(f.field)] == nil,
+                      "Removing the window must retire its declaration, bar and field logically.")
+            try check(bar.window === owner.window && f.field.window === owner.window
+                      && f.field.editor === editor && exits == 0,
+                      "Keep the editor attached and defer closure through the callback.")
+            try finishPosted(f)
+            HostSplitTests.waitUntil { exits != 0 }
+            try check(bar.superview == nil && f.field.window == nil && f.field.editor == nil && exits == 1,
+                      "Posted teardown must detach the retired editor and close the window once.")
+            try check(f.requests == [["a", "b", "c"]], "Closing the window must send exactly one change.")
         },
         Case("TokenFieldModelTests.returnAndCompletion") {
             try withField { f in

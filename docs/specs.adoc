@@ -114,6 +114,9 @@ A `Ui.window` adds `:title "…"` and, when present, `:subtitle "…"`.
 If it opens at `At({ x, y })`, the dump shows the frame’s actual
 `:position (X Y)` in points from the virtual screen's top-left.
 A dump with an app title can use `:title _` when the process name varies.
+A mounted status bar appears as `(status-bar …)` after the page subtree.
+The window's `:height` includes the bar. When the page overflows,
+`:content-height` reports the page document's height.
 
 The comparison is node by node. `_` matches anything, a node or a word, so
 a hand-written tree can say only what matters. A `:width` or `:height`
@@ -214,6 +217,7 @@ or use position where `K` is supported.
 | `(popover "Details"), (popover), (popover K)` | a presented popover by accessible label, the single presented popover, or the K-th presented popover
 | `(alert "Clear the queue?")` | a mounted alert with that message
 | `(sheet), (sheet "New Contact")` | the presented sheet, or a presented sheet with exactly that label
+| `(status-bar)` | the window's mounted status bar. Use `(within (status-bar) (text "12 of 204"))` to find a child.
 | `(link), (link K), (link "Licence")` | the only or K-th link, or a link with that title
 | `(checkbox "Done")` | the checkbox with that title
 | `(disclosure), (disclosure K), (disclosure "Bands")` | the only or K-th disclosure triangle, or a triangle with that label

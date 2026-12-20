@@ -1093,7 +1093,7 @@ Spec := [].{
 
 	## The locator kinds.
 	locator_names : List(Str)
-	locator_names = ["button", "link", "checkbox", "disclosure", "group-box", "text", "text-field", "secure-field", "search-field", "combo-box", "token-field", "text-area", "list-row", "hover-target", "split", "dropdown", "segmented", "switch", "radio-group", "slider", "stepper", "level", "progress", "spinner", "image", "file-button", "drop-zone", "list", "scroll", "surface", "alert", "sheet", "popover", "color-well", "date-picker", "time-picker", "within"]
+	locator_names = ["button", "link", "checkbox", "disclosure", "group-box", "text", "text-field", "secure-field", "search-field", "combo-box", "token-field", "text-area", "list-row", "hover-target", "split", "dropdown", "segmented", "switch", "radio-group", "slider", "stepper", "level", "progress", "spinner", "image", "file-button", "drop-zone", "list", "scroll", "surface", "alert", "sheet", "status-bar", "popover", "color-well", "date-picker", "time-picker", "within"]
 }
 
 # ------------------------------------------------------------------ reader
@@ -2053,7 +2053,7 @@ locator_target = |kind, args, pos| {
 	text_nth = ["button", "checkbox", "text"].contains(kind)
 	shape = || locator_shape(kind, control, named_control, labelled, text_nth)
 	match args {
-		[] if control or field or kind == "sheet" => Ok(Only)
+		[] if control or field or kind == "sheet" or kind == "status-bar" => Ok(Only)
 		[Text(text, p)] if named_control =>
 			if (text.is_empty()) Err({ pos: p, message: "${kind} takes non-empty text; omit the text and write (${kind}), or use ${shape()}" }) else Ok(Named(text))
 		[Text(text, _)] if text_nth or kind == "list-row" or kind == "surface" or kind == "alert" or kind == "sheet" =>
@@ -2093,6 +2093,7 @@ locator_shape = |kind, control, named_control, labelled, text_nth|
 			"hover-target" | "split" => "(${kind} K)"
 			"alert" => "(alert \"message\")"
 			"sheet" => "(sheet) or (sheet \"label\")"
+			"status-bar" => "(status-bar)"
 			_ => "(surface \"label\")"
 		}
 	}

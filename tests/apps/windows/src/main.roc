@@ -13,6 +13,8 @@ store = Engine.store(
 	Windows,
 	{
 		tall: Engine.cell(Bool.False),
+		show_status_bar: Engine.cell(Bool.False),
+		status: Engine.cell("Ready"),
 		compact: Engine.cell(Bool.False),
 		adding: Engine.cell(Dismissed),
 		reviewing: Engine.cell(Dismissed),
@@ -26,7 +28,10 @@ store = Engine.store(
 cells = store.cells()
 
 view : () -> Elem(Engine.StoreRoot(_))
-view = ||
+view = || Engine.when(cells.show_status_bar.signal(), status_window, default_window)
+
+default_window : () -> Elem(Engine.StoreRoot(_))
+default_window = ||
 	Ui.window(
 		{
 			title: Engine.const(Title("Windows")),
@@ -58,6 +63,7 @@ body = ||
 				},
 			),
 			Ui.text("Contact: ${cells.saved.signal()}", {}),
+			toggle_status_bar(),
 			Ui.text(cells.last_action.signal(), {}),
 			Ui.shortcut([Ui.command_key("k")], { on_key: Engine.handle(|_| [cells.last_action.set("Owner shortcut")]) }),
 			Engine.on_post(cells.focus_requests.signal(), |request| [Engine.command(request)], Engine.ignore({})),
@@ -106,6 +112,55 @@ body = ||
 					],
 				),
 			),
+		],
+	)
+
+toggle_status_bar : () -> Elem(Engine.StoreRoot(_))
+toggle_status_bar = ||
+	Ui.shortcut(
+		[Ui.command_key("8")],
+		{
+			on_key: Engine.handle(|_| [cells.show_status_bar.update(Bool.not)]),
+		},
+	)
+
+status_window : () -> Elem(Engine.StoreRoot(_))
+status_window = || {
+	# tag::window-status-bar[]
+	Ui.window(
+		{
+			title: Engine.const(Title("Status")),
+			status_bar: StatusBar(
+				Ui.hstack(
+					{ spacing: 12, width: AtLeast(424) },
+					[
+						Ui.text("12 of 204", { style: Footnote, color: SecondaryLabel }),
+						Ui.spacer(),
+						Ui.text(cells.status.signal(), { style: Footnote, color: SecondaryLabel }),
+						Ui.button(
+							"Sync",
+							{
+								enabled: Engine.const(Bool.True),
+								on_press: Engine.handle(|_| [cells.status.set("Synced")]),
+							},
+						),
+					],
+				),
+			),
+		},
+		long_page(),
+	)
+	# end::window-status-bar[]
+}
+
+long_page : () -> Elem(Engine.StoreRoot(_))
+long_page = ||
+	Ui.vstack(
+		{},
+		[
+			toggle_status_bar(),
+			Ui.text("Page", { height: Fixed(480) }),
+			Ui.button("Last item", { enabled: Engine.const(Bool.True), on_press: Engine.handle(|_| []) }),
 		],
 	)
 

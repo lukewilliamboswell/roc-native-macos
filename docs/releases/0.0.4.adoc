@@ -86,6 +86,7 @@ focus to the draft after a task is added.
 
 `Ui.window` sets a window's title, subtitle, size limits and starting size
 and place. Breaking: `Engine.title` is removed; set `title` on `Ui.window`.
+`Ui.window`'s `status_bar` keeps a bar at the window's bottom edge.
 
 New: `Ui.date_picker` and `Ui.time_picker` use roc-time's
 `GregorianDate` and `ClockTime`.

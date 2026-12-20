@@ -959,6 +959,7 @@ described below.
 | `resizing` | A `WindowResizing` value. `Resizable` (the default) lets people drag the edges or use macOS Window menu actions. `FixedSize` removes the native ability to resize and zoom.
 | `close` | A `WindowClose(ctx)` value. `UseDefaultClose` (the default) closes the window and ends the app. `Handle(handler)` calls a `HandlerOf(ctx, {})` and leaves the window open.
 | `edited` | A `Signal(ctx, Bool)` for the window's edited dot. The default is `Bool.False`.
+| `status_bar` | A `WindowStatusBar(ctx)` value. `NoStatusBar` (the default) leaves the bottom edge clear. `StatusBar(element)` pins one element, often a stack, to the bottom edge.
 |===
 
 `startup.position` is `SystemPosition` by default. Use `Centered` to
@@ -976,6 +977,14 @@ apply in either mode. The window caps its natural fit at an explicit
 maximum and scrolls any overflow. If a declared minimum exceeds its
 maximum, the minimum wins, within the room on screen. Changes to either
 limit apply during the same turn. Zero dimensions count as one point.
+
+The status bar stays in view as the page scrolls. AppKit draws a one-point
+separator above it and insets the contents eight points horizontally and
+four points vertically. The bar and page share the window's available
+width. Each contributes its natural size to the window's sizing limits.
+Controls in the bar keep their usual accessibility roles and keyboard
+behavior. `Ui.sheet` has no status bar. See
+xref:windows.adoc#keep-a-status-line-in-view[Keep a status line in view].
 
 The close button and Command-W request closure. With `Handle(handler)`
 the app accepts by removing `Ui.window` from the tree. Removing the last
@@ -1008,11 +1017,10 @@ slack, within its `height`.
 The window never grows past its screen: it keeps within the screen's
 visible frame (less the menu bar and the Dock), and fits it again when it
 moves to another screen or the screens change. Content that needs more
-than that is not cut off: the whole window scrolls, as a page does, and the
-window can be made no smaller than its content needs or its screen has
-room for. A layout that suits small screens gives what is tall a scroll
-area of its own, so that part scrolls, not the window, as the starter's
-panels do.
+than that scrolls within the page, above the status bar when present.
+The window can be made no smaller than its content needs or its screen
+has room for. Give tall content a scroll area of its own to scroll
+just that part of the layout, as the starter's panels do.
 
 [#progress-indicators]
 == Progress indicators

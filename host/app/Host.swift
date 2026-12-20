@@ -912,6 +912,10 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
         case "ui-window":
             guard node.parent === root else { fatal("Ui.window must be the outermost element") }
             declaredWindowGeneration += 1
+        case "ui-status-bar":
+            guard node.parent?.name == "ui-window", node.parent?.parent === root else {
+                fatal("Ui.window status_bar must be a direct child of the outermost Ui.window")
+            }
         case "ui-sheet": mountSheet(node)
         case "ui-alert": window(of: node).alerts.mount(node)
         case "ui-dock-tile": dockTile.mount(node)
@@ -1026,6 +1030,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
             if d.name == "ui-dock-tile" { dockTile.unmount(d) }
             if let name = d.name, Menus.elementNames.contains(name) { menuMirror.forget(d) }
             if d.name == "ui-popover" { window.forgetPopover(d) }
+            if d === window.statusBar { window.setStatusBar(nil) }
             if let id = d.announcementID {
                 announcer.forget(id)
                 announcementNodes.removeValue(forKey: id)

@@ -74,6 +74,8 @@ term	api	PackagedFontProps	Ui/#Ui.PackagedFontProps	Ui.PackagedFontProps
 term	api	alert	Ui/#Ui.alert	Ui.alert
 term	api	window	Ui/#Ui.window	Ui.window
 term	api	WindowProps	Ui/#Ui.WindowProps	Ui.WindowProps
+term	api	WindowStatusBar	Ui/#Ui.WindowStatusBar	Ui.WindowStatusBar
+term	api	status_bar	Ui/#Ui.WindowStatusBar	Ui.WindowStatusBar
 term	api	WindowClose	Ui/#Ui.WindowClose	Ui.WindowClose
 term	api	cancel quit	App/#App.cancel_quit	App.cancel_quit
 term	api	quit	App/#App.quit	App.quit

@@ -99,10 +99,11 @@ final class Node {
 
     var name: String? { if case .element(let n) = kind { return n } else { return nil } }
 
-    /// The name used to select layout children. The application-level Dock
-    /// declaration stays in the engine tree for attributes and unmounting.
+    /// The name used to select children in ordinary page layout. Window
+    /// chrome and declarations stay in the engine tree for updates.
     var layoutName: String? {
-        guard let name, name != "ui-dock-tile", name != "ui-announce", !Menus.elementNames.contains(name) else { return nil }
+        guard let name, name != "ui-status-bar", name != "ui-dock-tile", name != "ui-announce",
+              !Menus.elementNames.contains(name) else { return nil }
         return name
     }
 

@@ -116,6 +116,9 @@ Ui := [].{
 	## How the app responds to the close button and Command-W.
 	WindowClose(ctx) : [UseDefaultClose, Handle(HandlerOf(ctx, {}))]
 
+	## Optional bar pinned at the bottom of a window.
+	WindowStatusBar(ctx) : [NoStatusBar, StatusBar(Elem(ctx))]
+
 	## Reactive title, subtitle, limits and edited state, with fixed startup settings.
 	WindowProps(ctx) := {
 		title : Signal(ctx, WindowTitle) ?? Engine.const(AppTitle),
@@ -126,6 +129,7 @@ Ui := [].{
 		resizing : WindowResizing ?? Resizable,
 		close : WindowClose(ctx) ?? UseDefaultClose,
 		edited : Signal(ctx, Bool) ?? Engine.const(Bool.False),
+		status_bar : WindowStatusBar(ctx) ?? NoStatusBar,
 	}
 
 	## Encode the app name or a literal title for the native host.
@@ -154,7 +158,7 @@ Ui := [].{
 
 	## Configure the app's native window. Use it as the outermost element.
 	window : WindowProps(ctx), Elem(ctx) -> Elem(ctx)
-	window = |WindowProps.({ title, subtitle, startup: WindowStartup.({ position, size }), min_size, max_size, resizing, close, edited }), content|
+	window = |WindowProps.({ title, subtitle, startup: WindowStartup.({ position, size }), min_size, max_size, resizing, close, edited, status_bar }), content|
 		Engine.element(
 			"ui-window",
 			[
@@ -167,7 +171,10 @@ Ui := [].{
 				Engine.attr("resizing", UiWords.encode_window_resizing(resizing)),
 				Engine.attr_s("edited", edited.map(|value| if (value) "true" else "false")),
 			].concat(window_close_attrs(close)),
-			[content],
+			match status_bar {
+				NoStatusBar => [content]
+				StatusBar(bar) => [content, Engine.element("ui-status-bar", [], [bar])]
+			},
 		)
 
 	## A name for the engine's `Focus`, `Blur` and `SelectText` commands.
@@ -3461,6 +3468,22 @@ expect {
 	direct == mapped
 		and Str.from_utf8_lossy(direct).contains("regular\none.otf\nOne")
 		and static_text_attrs({ ..props, font: SystemFont }).len() + 1 == static_text_attrs(props).len()
+}
+
+## The default omits the status bar wrapper from the mount batch.
+expect {
+	(_, batch, _) = (ProgramCore.driver(Engine.program(|| Ui.window({}, Ui.text("Page", {})))).init)([])
+	!Str.from_utf8_lossy(batch).contains("ui-status-bar")
+}
+
+## A status bar mounts after the page and owns its own element.
+expect {
+	(_, batch, _) = (ProgramCore.driver(Engine.program(|| Ui.window({ status_bar: StatusBar(Ui.text("Status", {})) }, Ui.text("Page", {})))).init)([])
+	parts = Str.from_utf8_lossy(batch).split_on("ui-status-bar")
+	match parts {
+		[before, after] => before.contains("Page") and after.contains("Status")
+		_ => Bool.False
+	}
 }
 
 ## Public codecs preserve literal titles and reject bare text.

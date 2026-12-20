@@ -29,6 +29,24 @@ For a document window, map the document name signal to `Title(name)`.
 Set `max_size` to limit how large the content can get, or set
 `resizing: FixedSize` to disable resizing from the edges.
 
+[#keep-a-status-line-in-view]
+== Keep a status line in view
+
+// spec: tests/apps/windows/tests/specs/status-bar.scm
+
+Pass `StatusBar(element)` in `Ui.window`'s `status_bar` prop. The Windows
+fixture puts an item count, a sync state and a button in an `hstack`.
+The spacer pushes the sync controls to the far edge.
+
+[source,roc]
+----
+include::../tests/apps/windows/src/main.roc[tag=window-status-bar]
+----
+
+When the page needs to scroll, its items move while the bar stays at the
+bottom. Bind the bar's text to a signal to update it in place.
+Use `NoStatusBar` to omit the bar.
+
 [#lay-out-a-window-in-panes]
 == Lay out a window in panes
 

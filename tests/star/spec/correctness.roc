@@ -98,6 +98,7 @@ locator_forms = Fuzz.target_with({
 				"list-row" => (["(list-row ${text})", "(list-row ${k})"], ["0", "-1", "1.5"])
 				"hover-target" | "split" => (["(${kind} ${k})"], ["", "0", "-1", "1.5", name])
 				"sheet" => (["(sheet)", "(sheet ${text})"], ["0", k, "${text} 1"])
+				"status-bar" => (["(status-bar)"], ["0", k, text])
 				"surface" | "alert" => (["(${kind} ${text})"], ["", "0", "${text} 1"])
 				"disclosure" | "group-box" | "link" | "image" | "file-button" | "secure-field" | "search-field" | "combo-box" | "token-field" | "popover" | "color-well" | "dropdown" | "segmented" | "switch" | "radio-group" | "slider" | "stepper" | "level" | "date-picker" | "time-picker" | "progress" | "spinner" | "list" => (["(${kind})", "(${kind} ${k})", "(${kind} ${name})"], ["0", "-1", "1.5", "\"\""])
 				_ => (["(${kind})", "(${kind} ${k})"], ["0", "-1", "1.5", name])

@@ -10,6 +10,8 @@ final class WindowHost {
     private(set) weak var root: Node?
     private var content: ContentView?
     private var attachmentConstraints: [NSLayoutConstraint] = []
+    private var bottomConstraints: [NSLayoutConstraint] = []
+    private(set) weak var statusBar: Node?
     /// A spec's recorder stays with the window when the page reloads.
     var specRecording: SpecRecording?
     var hovered: [Node] = []
@@ -111,7 +113,6 @@ final class WindowHost {
             page.topAnchor.constraint(equalTo: content.topAnchor),
             page.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             page.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            page.bottomAnchor.constraint(equalTo: content.bottomAnchor),
             document.topAnchor.constraint(equalTo: clip.topAnchor),
             document.leadingAnchor.constraint(equalTo: clip.leadingAnchor),
             document.widthAnchor.constraint(greaterThanOrEqualTo: clip.widthAnchor),
@@ -125,7 +126,8 @@ final class WindowHost {
         if sheetOwner == nil {
             attachmentConstraints.append(document.widthAnchor.constraint(greaterThanOrEqualToConstant: 320))
         }
-        NSLayoutConstraint.activate(attachmentConstraints)
+        bottomConstraints = [page.bottomAnchor.constraint(equalTo: content.bottomAnchor)]
+        NSLayoutConstraint.activate(attachmentConstraints + bottomConstraints)
         window.contentView = content
         self.content = content
     }
@@ -135,6 +137,9 @@ final class WindowHost {
     func configure(_ children: [Node]) {
         let wrapper = children.first { $0.name == "ui-window" }
         if let wrapper {
+            guard wrapper.children.filter({ $0.name == "ui-status-bar" }).count <= 1 else {
+                fatal("Ui.window status_bar allows only one bar per window")
+            }
             for child in children where child !== wrapper {
                 switch child.kind {
                 case .comment: continue
@@ -173,6 +178,27 @@ final class WindowHost {
         if previous?.minimum != next.minimum || previous?.maximum != next.maximum || previous?.resizable != next.resizable {
             relayout = true
         }
+    }
+
+    /// Update the bar's layout. Host.forget removes the old native view
+    /// and keeps its token field editor attached through an AppKit callback.
+    func setStatusBar(_ node: Node?) {
+        guard statusBar !== node, let content else { return }
+        NSLayoutConstraint.deactivate(bottomConstraints)
+        statusBar = node
+        if let bar = node?.view {
+            content.addSubview(bar)
+            bottomConstraints = [
+                page.bottomAnchor.constraint(equalTo: bar.topAnchor),
+                bar.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+                bar.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+                bar.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            ]
+        } else {
+            bottomConstraints = [page.bottomAnchor.constraint(equalTo: content.bottomAnchor)]
+        }
+        NSLayoutConstraint.activate(bottomConstraints)
+        relayout = true
     }
 
     func resizeForSpec(_ requested: NSSize) {
@@ -260,8 +286,11 @@ final class WindowHost {
         reloadSize = content?.frame.size
         retirePopovers()
         content?.windowHost = nil
-        NSLayoutConstraint.deactivate(attachmentConstraints)
+        NSLayoutConstraint.deactivate(attachmentConstraints + bottomConstraints)
         attachmentConstraints.removeAll()
+        bottomConstraints.removeAll()
+        statusBar?.view?.removeFromSuperview()
+        statusBar = nil
         responderShortcut = nil
         (window as? HostWindow)?.windowHost = nil
         setFocus(nil)
@@ -408,17 +437,16 @@ final class WindowHost {
         relayout = false
         var unsettled: [Box] = []
         let flexibleNow = layoutPass(root, host, &unsettled)
+        if let statusBar { _ = layoutPass(statusBar, host, &unsettled) }
         if let content {
             work.layoutPass += 1
             // Twice: the first pass gives flows and wrapping labels their
             // widths, and with them their heights (`Flow`, `Label`).
             content.layoutSubtreeIfNeeded()
             content.layoutSubtreeIfNeeded()
-            // What the content needs, measured on the page's document
-            // alone; the window gives it that, within the room its screen
-            // has, and the page scrolls what does not fit.
-            work.fittingSize += 1
-            let fit = document.fittingSize
+            // The bar shares the document's width and takes its own height.
+            // The page scrolls its document where it cannot fit.
+            let fit = fittingContentSize()
             let current = content.frame.size
             if let declaration {
                 measureWindow(declaration, fit: fit, current: current, flexible: flexibleNow && flexible)
@@ -453,8 +481,7 @@ final class WindowHost {
         if settledOpeningWidth {
             // The opening preference sizes the window but must not set the
             // minimum width AppKit enforces during a user resize.
-            work.fittingSize += 1
-            let width = document.fittingSize.width
+            let width = fittingContentSize().width
             if let declaration, let frameLimits {
                 let fit = NSSize(width: width, height: frameLimits.minimum.height)
                 let limits = WindowFrame(fit: fit, minimum: declaration.minimum, maximum: declaration.maximum, room: windowRoom())
@@ -465,6 +492,15 @@ final class WindowHost {
             }
         }
         flexible = flexibleNow
+    }
+
+    private func fittingContentSize() -> NSSize {
+        work.fittingSize += 1
+        let fit = document.fittingSize
+        guard let bar = statusBar?.view else { return fit }
+        work.fittingSize += 1
+        let barFit = bar.fittingSize
+        return NSSize(width: max(fit.width, barFit.width), height: fit.height + barFit.height)
     }
 
     func popover(_ node: Node) -> PopoverHost? { popovers.first { $0.node === node } }

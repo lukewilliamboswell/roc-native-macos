@@ -135,7 +135,9 @@ enum WindowFrameModelTests {
         return run
     }
 
-    static let cases: [Case] = [
+    static let cases = frameCases + statusBarCases
+
+    private static let frameCases: [Case] = [
         Case("WindowFrameModelTests.contentOutgrowsMaximumTest") {
             var run = opened(40)
             run.maxSize = 50
@@ -263,6 +265,136 @@ enum WindowFrameModelTests {
         },
     ]
 
+    private static let statusBarCases: [Case] = [
+        Case("WindowFrameModelTests.nativeStatusBarMeasuresAndStaysPinned") {
+            let host = HostSplitTests.makeHost()
+            defer { host.retire() }
+            let owner = host.primaryWindow
+            let window = owner.window
+            var batch = [0] + element("ui-window", 1, 0)
+            batch += element("ui-vstack", 2, 1) + attr("height", "fixed:420", 2)
+            batch += element("ui-text", 3, 2) + text("Page", 3)
+            batch += element("ui-status-bar", 4, 1) + element("ui-hover", 5, 4)
+            batch += element("ui-text", 6, 5) + text("Ready", 6)
+            batch += attr("width", "at-least:410", 6) + attr("height", "fixed:24", 6)
+            host.apply(batch)
+            let content = try require(window.contentView, "Missing window content.")
+            let bar = try require(host.node(4).view, "Missing status bar view.")
+            let label = try require(host.node(6).view, "Missing status label view.")
+            content.layoutSubtreeIfNeeded()
+            try check(bar.superview === content && owner.page.superview === content,
+                      "The page and bar must be siblings.")
+            let separator = try require(bar.subviews.flatMap(\.subviews).compactMap { $0 as? NSBox }.first,
+                                        "Missing separator.")
+            let band = try require(separator.superview, "Missing separator's layout band.")
+            try check(separator.boxType == .separator && band.frame.height == 1
+                      && band.clipsToBounds && separator.frame.midY == band.bounds.midY,
+                      "Center the native separator in a one-point band. Saw \(band.frame), \(separator.frame).")
+            let labelFrame = bar.convert(label.alignmentRect(forFrame: label.frame), from: label.superview)
+            try check(labelFrame.minX == 8 && bar.bounds.maxX - labelFrame.maxX == 8
+                      && labelFrame.minY == 4 && band.frame.minY - labelFrame.maxY == 4,
+                      "Inset the label inside the native bar.")
+            try check(window.contentMinSize.width == 426,
+                      "Include the bar's natural minimum width. Saw \(window.contentMinSize).")
+            try check(window.contentMinSize.height == owner.document.fittingSize.height + 33,
+                      "Add the bar's height to the document's fit. Saw \(window.contentMinSize).")
+
+            host.apply([0] + attr("max-size", "unconstrained,300", 1))
+            owner.resizeForSpec(NSSize(width: 370, height: 200))
+            try check(content.frame.width == 426 && content.frame.height == 300,
+                      "A resize must clamp to limits that include the bar. Saw \(content.frame).")
+            try check(bar.frame.minY == content.bounds.minY && owner.page.frame.minY == bar.frame.maxY
+                      && owner.page.frame.maxY == content.bounds.maxY && bar.frame.width == content.bounds.width,
+                      "The bar must occupy the bottom edge and the page must fill the space above it.")
+            let pinned = bar.frame
+            let clip = owner.page.contentView
+            clip.scroll(to: clip.constrainBoundsRect(NSRect(origin: NSPoint(x: 0, y: 100), size: clip.bounds.size)).origin)
+            owner.page.reflectScrolledClipView(clip)
+            let scrolled = clip.bounds.origin
+            try check(scrolled.y > 0, "The shorter page must actually scroll. Saw \(clip.bounds).")
+
+            let hover = host.node(5)
+            hover.listeners["hover"] = (1, 0, 0)
+            let pointer = label.convert(NSPoint(x: label.bounds.midX, y: label.bounds.midY), to: nil)
+            let parent = try require(content.superview, "Missing native frame view.")
+            let hit = content.hitTest(parent.convert(pointer, from: nil))
+            let chain = owner.chain(under: hit, pointer: pointer)
+            try check(chain.count == 1 && chain.first === hover,
+                      "Hit testing must reach elements in the bar after the page scrolls.")
+            let fittingBefore = owner.work.fittingSize
+            host.apply([0] + text("Synced", 6))
+            content.layoutSubtreeIfNeeded()
+            try check(owner.work.fittingSize - fittingBefore == 2,
+                      "Report both the document and the bar fitting work on a text update.")
+            try check(bar.frame == pinned && clip.bounds.origin == scrolled,
+                      "Updating the label must leave the bar and the scroll position in place.")
+            let located = host.locate("status-bar", "", in: host.node(1))
+            try check(located.nodes.first === host.node(4) && located.nodes.count == 1,
+                      "The locator should find the status bar in the window's scope.")
+            try check(host.locate("status-bar", "", in: host.node(2)).nodes.isEmpty,
+                      "The page's scope excludes the status bar.")
+            host.apply([0] + attr("max-size", "360,300", 1))
+            content.layoutSubtreeIfNeeded()
+            try check(content.frame.width == 360 && bar.frame.width == 360 && band.frame.width == 360,
+                      "The bar and separator must remain within the window even if a child needs more width.")
+        },
+        Case("WindowFrameModelTests.replacesAndRemovesNativeStatusBar") {
+            let host = HostSplitTests.makeHost()
+            defer { host.retire() }
+            let owner = host.primaryWindow
+            var batch = [0] + element("ui-window", 1, 0) + element("ui-text", 2, 1) + text("Page", 2)
+            batch += element("ui-status-bar", 3, 1) + element("ui-text", 4, 3) + text("Old", 4)
+            host.apply(batch)
+            let content = try require(owner.window.contentView, "Missing window content.")
+            let original = try require(host.node(3).view, "Missing original bar.")
+            host.apply([0] + element("ui-status-bar", 5, 1) + element("ui-text", 6, 5) + text("New", 6)
+                        + AlertTests.remove(3))
+            content.layoutSubtreeIfNeeded()
+            let current = try require(host.node(5).view, "Missing replacement bar.")
+            try check(original.superview == nil && current.superview === content && owner.statusBar === host.node(5),
+                      "Replacement must retire the old bar and attach the new instance.")
+            try check(owner.page.frame.minY == current.frame.maxY,
+                      "The page must connect to the replacement bar.")
+            host.apply([0] + AlertTests.remove(6) + element("ui-text", 7, 5) + text("Refreshed", 7))
+            try check(owner.dumpWindow().contains { $0.contains("(text \"Refreshed\")") },
+                      "A mounted bar must replace its content. \(owner.dumpWindow())")
+            host.apply([0] + AlertTests.remove(5))
+            content.layoutSubtreeIfNeeded()
+            try check(current.superview == nil && owner.statusBar == nil && owner.page.frame == content.bounds,
+                      "Removing the bar must restore the page's full height and detach the native view.")
+        },
+        Case("WindowFrameModelTests.rejectsRootStatusBar", fatalMessage: "Ui.window status_bar must be a direct child") {
+            HostSplitTests.makeHost().apply([0] + element("ui-status-bar", 1, 0))
+        },
+        Case("WindowFrameModelTests.rejectsSheetStatusBar", fatalMessage: "Ui.window status_bar must be a direct child") {
+            HostSplitTests.makeHost().apply([0] + element("ui-window", 1, 0)
+                                            + element("ui-sheet", 2, 1) + element("ui-status-bar", 3, 2))
+        },
+        Case("WindowFrameModelTests.rejectsTemplatedStatusBar", fatalMessage: "Ui.window status_bar must be a direct child") {
+            var encoding: [UInt8] = [1, 0]
+            Wire.putStr(&encoding, "")
+            Wire.putStr(&encoding, "ui-status-bar")
+            encoding += [0, 0, 0, 0]
+            var batch = [0] + element("ui-vstack", 1, 0) + [7]
+            Wire.putU32(&batch, 1)
+            Wire.putU32(&batch, UInt32(encoding.count))
+            batch += encoding + [1]
+            for value: UInt32 in [2, 1, 0, 1] { Wire.putU32(&batch, value) }
+            HostSplitTests.makeHost().apply(batch)
+        },
+        Case("WindowFrameModelTests.rejectsDuplicateStatusBars", fatalMessage: "Ui.window status_bar allows only one bar") {
+            HostSplitTests.makeHost().apply([0] + element("ui-window", 1, 0)
+                                            + element("ui-status-bar", 2, 1) + element("ui-status-bar", 3, 1))
+        },
+        Case("WindowFrameModelTests.rejectsEmptyStatusBar", fatalMessage: "Ui.window status_bar requires exactly one view-bearing child, got 0") {
+            HostSplitTests.makeHost().apply([0] + element("ui-window", 1, 0) + element("ui-status-bar", 2, 1))
+        },
+        Case("WindowFrameModelTests.rejectsTwoStatusBarChildren", fatalMessage: "Ui.window status_bar requires exactly one view-bearing child, got 2") {
+            HostSplitTests.makeHost().apply([0] + element("ui-window", 1, 0) + element("ui-status-bar", 2, 1)
+                                            + element("ui-text", 3, 2) + element("ui-text", 4, 2))
+        },
+    ]
+
     private static func element(_ name: String, _ id: UInt32, _ parent: UInt32) -> [UInt8] {
         var bytes: [UInt8] = [8]
         for value in [id, parent, 0] { Wire.putU32(&bytes, value) }
@@ -270,6 +402,13 @@ enum WindowFrameModelTests {
         Wire.putStr(&bytes, "")
         Wire.putStr(&bytes, name)
         bytes.append(0)
+        return bytes
+    }
+
+    private static func text(_ value: String, _ id: UInt32) -> [UInt8] {
+        var bytes: [UInt8] = [12]
+        Wire.putU32(&bytes, id)
+        Wire.putStr(&bytes, value)
         return bytes
     }
 

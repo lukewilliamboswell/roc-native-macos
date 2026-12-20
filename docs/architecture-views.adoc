@@ -45,6 +45,7 @@ and native wrappers.
 | `ui-announce` | hidden view outside layout and the accessibility tree
 | `ui-button` | Shared by `button, submit_button`
 | `ui-window` | Viewless root wrapper that configures the app’s `NSWindow`
+| `ui-status-bar` | Bottom-edge `NSView` that holds a native separator and an inset `NSStackView` for one element
 | `ui-sheet` | Attached `HostWindow` with a content stack outside the owner layout
 | `ui-alert, ui-alert-button` | `NSAlert` sheet and answer buttons outside the view layout
 | `ui-dock-tile` | `NSDockTile` with a badge and a bar outside the window layout
@@ -549,7 +550,7 @@ the system's, to check both looks.
 
 The app’s root stack keeps 20 points of padding around the view tree.
 A `ui-window` wrapper occupies the sole outermost element slot and the
-stack arranges its child directly. The host validates its attributes
+stack arranges its page child directly. The host validates its attributes
 while applying the batch and measures the content in `sync`. Each
 axis caps the natural fit at the declared maximum, then takes the
 larger of that fit and the declared minimum, capped at the screen room.
@@ -557,6 +558,15 @@ The effective maximum is at least that minimum and at most the room.
 The page scrolls when its natural size exceeds the effective maximum.
 Both native resizing and spec resizing use those limits. The main host
 window and sheets set `isReleasedWhenClosed = false` on construction.
+
+The optional status bar attaches to the bottom, leading and trailing
+edges of the window's content view as a sibling of the page scroll view.
+The page's bottom anchor connects to the top of the bar while it is
+mounted and to the content view's bottom edge when it is removed.
+The natural window height adds the page document's and bar's fitting
+heights. The natural width takes the larger fitting width. The screen
+room calculation is the same, so the bar reduces the height available
+to the page before it scrolls.
 
 The initial declaration applies the starting size and placement once.
 Reload attaches a new root to the same native window and keeps its
