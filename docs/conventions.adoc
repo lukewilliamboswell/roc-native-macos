@@ -23,7 +23,7 @@ the Xcode tools. The stages run in the order shown.
 | `fmt` | `roc fmt --check` over the platform, glue, examples, fixture apps, matrix fixtures, roc-star suites and tool, and `roc-stable fmt --check` over the scripts
 | `scripts` | the scripts' `expect` tests and synthetic capture checks using the host's schema
 | `specs` | every spec under `examples/, bench/, tests/apps/` and `tests/matrix/` parses
-| `manual` | the chapter map, headers, index includes, task evidence and manual references (`manual --update` writes the index includes)
+| `manual` | the chapter map, headers, index includes, task evidence, manual references and print styles (`manual --update` writes the index includes)
 | `tool` | `cli/Bundle.roc` and `cli/Queries.roc` match the Music and Counter templates and `observatory/queries/` (`tool --update` writes both), `scripts/src/{BuildProfile,Icon,Meta,Spec,SpecRun}.roc` copy the tool's, `roc test cli/main.roc`, and the launcher regression exercises variant selection and a conflicting universal build
 | `glue` | the committed glue is what `glue/SwiftGlue.roc` generates with the `roc` on PATH (`build -- glue --check`)
 | `build` | `scripts/build.roc` with the `roc` on PATH
@@ -104,7 +104,16 @@ when checking an example or scaffold.
 `.github/workflows/docs.yml` builds the manual and then the API reference on
 every pull request and deploys `.docs-out/site` to GitHub Pages from `main`.
 The manual renderer takes a subset of AsciiDoc and refuses what it cannot
-render, such as a table too wide for the PDF page. Update the chapter rows in
+render, such as a table too wide for the PDF page.
+
+Keep marking up code in every chapter. For print, `scripts/docs.py` uses
+Python 3 to stage a temporary copy of the manual. In running text the PDF
+prints names such as `Ui.text`, `on_press` and `NSButton` in the body
+font. This saves space in the renderer's limit of 16,384 text runs across
+the book. Listings, commands and tables keep their formatting. The site
+and Markdown use the original markup.
+
+Update the chapter rows in
 `docs/search-config.tsv` when the manual changes, and revisit the search terms
 when you expose a module or rename an entry.
 

@@ -88,7 +88,7 @@ config = [
 		"docs",
 		[
 			Programs([Fetch("roc-docs", Recipes.file("https://github.com/lukewilliamboswell/roc-automation/releases/download/tools-0.14.0/roc-docs-{system}"))]),
-			Expect(["sh", "realpath"]),
+			Expect(["sh", "realpath", "python3"]),
 		],
 	),
 	# The workflows' GitHub-facing steps (scripts/workflow.roc), which ask
@@ -157,7 +157,7 @@ config = [
 	# `-- files VERSION DIR` and `-- summary VERSION DIR NOTES`.
 	Task("workflow", [Use("github"), Run(["scripts/workflow.roc", "--"])]),
 	# The manual, into .docs-out/: `site/` and roc-native-macos.pdf.
-	Task("docs", [Use("docs"), Run(["roc-docs", "build", "--workspace", ".", "--pdf-filename", "roc-native-macos.pdf", "--pdf-image-dpi", "72", "--site-url", "https://lukewilliamboswell.github.io/roc-native-macos/", "--repository-url", "https://github.com/lukewilliamboswell/roc-native-macos"])]),
+	Task("docs", [Use("docs"), Run(["python3", "-I", "scripts/docs.py", "--workspace", ".", "--pdf-filename", "roc-native-macos.pdf", "--pdf-image-dpi", "72", "--site-url", "https://lukewilliamboswell.github.io/roc-native-macos/", "--repository-url", "https://github.com/lukewilliamboswell/roc-native-macos"])]),
 	Task("docs-api", [Use("dev"), Run(["roc", "docs", "--output=.docs-out/site/api", "--search-config=docs/search-config.tsv", "platform/main.roc"])]),
 	# The renderer's resolved path, for actions/blueprint-tool.
 	Task("docs-path", [Use("docs"), Run(["sh", "-c", "realpath \"$(command -v roc-docs)\""])]),
