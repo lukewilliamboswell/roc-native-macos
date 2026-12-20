@@ -39,6 +39,16 @@ target = Star.suite([
 		max_growth: Linear,
 	}),
 	Bench.workload({
+		name: "selection after delete",
+		cases: [250, 500, 1000, 2000, 4000, 8000, 16000],
+		setup: |size| {
+			book = Book.from_contacts(sample(size)).remove(size - 1)
+			{ held: book.table(), deleted: Picked(size - 1), surviving: Picked(size // 2) }
+		},
+		run: |{ held, deleted, surviving }| (Book.selection_after(held, deleted), Book.selection_after(held, surviving)),
+		max_growth: Logarithmic,
+	}),
+	Bench.workload({
 		name: "book sort",
 		cases: [250, 500, 1000, 2000, 4000, 8000, 16000],
 		setup: |count| Book.from_contacts(sample(count)),

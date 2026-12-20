@@ -17,6 +17,17 @@ target = Star.suite([
 		examples: [Fuzz.example({ name: "first-window", revision: "1", make: || ListWords.first_window })],
 	}),
 	Fuzz.target_with({
+		name: "selected-words",
+		generator: Fuzz.str,
+		test: |word| if (valid_selected(word)) Fuzz.keep else crash "A row selection word changed meaning",
+		show: Str.inspect,
+		examples: [
+			Fuzz.example({ name: "selected", revision: "1", make: || "true" }),
+			Fuzz.example({ name: "unselected", revision: "1", make: || "false" }),
+			Fuzz.example({ name: "wrong-case", revision: "1", make: || "True" }),
+		],
+	}),
+	Fuzz.target_with({
 		name: "scroll-words",
 		generator: Fuzz.str,
 		test: |word| if (valid_scroll(word)) Fuzz.keep else crash "A scroll axis changed meaning",
@@ -150,3 +161,10 @@ valid_scroll = |word| {
 }
 
 expect ["vertical", "horizontal", "both", "", "BOTH", "both "].all(valid_scroll)
+
+valid_selected : Str -> Bool
+valid_selected = |word| match word {
+	"true" => ListWords.selected_word(Selected) == word and ListWords.parse_selected_word(word) == Ok(Selected)
+	"false" => ListWords.selected_word(Unselected) == word and ListWords.parse_selected_word(word) == Ok(Unselected)
+	_ => ListWords.parse_selected_word(word) == Err(BadSelectionWord(word))
+}

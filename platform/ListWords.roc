@@ -3,6 +3,21 @@ import Engine
 ## Wire values for list, grid, wrap, scroll and split builders and their event handlers.
 ListWords :: [].{
 
+	## Encode selection for the native table.
+	selected_word : [Selected, Unselected] -> Str
+	selected_word = |selected| match selected {
+		Selected => "true"
+		Unselected => "false"
+	}
+
+	## Read only the two selection values used by the native table.
+	parse_selected_word : Str -> Try([Selected, Unselected], [BadSelectionWord(Str)])
+	parse_selected_word = |word| match word {
+		"true" => Ok(Selected)
+		"false" => Ok(Unselected)
+		_ => Err(BadSelectionWord(word))
+	}
+
 	## Initial window for a table list before its viewport is measured.
 	first_window : Engine.Window
 	first_window = { start: 0, count: 100 }

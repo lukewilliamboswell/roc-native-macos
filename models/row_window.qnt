@@ -3,8 +3,7 @@ module row_window_rules {
   type RowState = {
     total: int, nextTotal: int, nextStart: int, windowed: bool,
     held: Window, asked: Window, visible: Window, rows: List[int], children: List[int],
-    open: bool, changes: int, cleared: bool, pending: int, selected: int,
-    selectedID: int, change: str, finished: bool, delivered: int, request: Window, previousAsked: Window, nextID: int
+    open: bool, changes: int, cleared: bool, pending: int, change: str, finished: bool, delivered: int, request: Window, previousAsked: Window, nextID: int
   }
   var state: RowState
   pure val empty = { start: 0, count: 0 }
@@ -17,7 +16,7 @@ module row_window_rules {
   action init = state' = {
     total: 0, nextTotal: 0, nextStart: 0, windowed: false,
     held: empty, asked: empty, visible: empty, rows: List(), children: List(),
-    open: false, changes: 0, cleared: false, pending: -1, selected: -1, selectedID: -1,
+    open: false, changes: 0, cleared: false, pending: -1,
     change: "none", finished: false, delivered: -1, request: empty, previousAsked: empty, nextID: 1,
   }
   action update(s) = state' = { ...s, change: "none", finished: false, delivered: -1, request: empty, previousAsked: state.asked }
@@ -54,15 +53,7 @@ module row_window_rules {
     val count = state.children.length()
     val stale = state.windowed and start + count > total
     val held = clamp({ start: start, count: count }, total)
-    val replacement = rowAt(state.children, held, state.selected)
-    val changed = state.selectedID != -1 and state.selectedID != replacement
-    val moved = if (changed) state.children.indices().fold(-1, (found, i) =>
-      if (i < held.count and state.children[i] == state.selectedID) held.start + i else found) else -1
-    val selected = if (moved != -1) moved
-      else if (state.selected >= total or (changed and replacement != -1)) -1 else state.selected
-    val loadedID = rowAt(state.children, held, selected)
-    val selectedID = if (selected == -1) -1 else if (loadedID != -1) loadedID else state.selectedID
-    val pending = if (count == 0 or stale or total < state.total or state.pending != selected) -1 else state.pending
+    val pending = if (stale or total < state.total) -1 else state.pending
     val arrives = pending >= held.start and pending < held.start + held.count
     val change = if (state.windowed)
       (if (total != state.total or stale) "reload" else "refresh")
@@ -70,7 +61,7 @@ module row_window_rules {
       else if (state.changes > 0) "patch" else "none"
     state' = { ...state, open: false, total: total, held: held, rows: state.children,
       asked: if (total != state.total) empty else state.asked,
-      visible: clamp(state.visible, total), selected: selected, selectedID: selectedID,
+      visible: clamp(state.visible, total),
       pending: if (arrives) -1 else pending,
       delivered: if (arrives) state.children[pending - held.start] else -1,
       request: empty, previousAsked: state.asked, change: change, finished: true },
@@ -79,15 +70,15 @@ module row_window_rules {
   action scroll(first) = all { not(state.open), update({ ...state, visible: clamp({ ...state.visible, start: first }, state.total) }) }
   action resize(count) = all { not(state.open), update({ ...state, visible: clamp({ ...state.visible, count: count }, state.total) }) }
   action selectPlaceholder(index) = all {
-    not(state.open), state.windowed, state.rows.length() > 0, index >= 0, index < state.total,
+    not(state.open), state.windowed, index >= 0, index < state.total,
     index < state.held.start or index >= state.held.start + state.held.count,
-    update({ ...state, selected: index, selectedID: -1, pending: index }),
+    update({ ...state, pending: index }),
   }
   action selectLoaded(index) = {
     val id = rowAt(state.rows, state.held, index)
     all {
       not(state.open), state.windowed, id != -1,
-      update({ ...state, selected: index, selectedID: id, pending: -1 }),
+      update({ ...state, pending: -1 }),
     }
   }
   action report = all {
@@ -142,13 +133,8 @@ module row_window_rules {
      else if (state.changes > 0) state.change == "patch" else state.change == "none")
   val invPendingInTable = state.pending == -1 or
     (state.pending >= 0 and state.pending < state.total and state.delivered == -1)
-  val invSelectionMatchesLoadedRow = {
-    val loaded = rowAt(state.rows, state.held, state.selected)
-    loaded == -1 or loaded == state.selectedID
-  }
   val allInvariants = and {
     invWindowInBounds, invVisibleInTable, invOneRowOneNode, invOneRequestPerPass, invReloadOrPatch, invPendingInTable,
-    invSelectionMatchesLoadedRow,
   }
 
   action mount = begin.then(engineWindow(0)).then(engineCount(200)).then(inserted(0, 65)).then(finish)
@@ -169,17 +155,4 @@ module row_window_rules {
     .expect(state.request == empty and allInvariants)
   run bulkReloadTest = init.then(begin).then(inserted(0, 65)).then(finish)
     .expect(state.rows.length() == 65 and state.change == "reload" and allInvariants)
-  run selectedRowThroughPlaceholderTest = init.then(mount).then(selectLoaded(0))
-    .then(begin).then(engineWindow(200)).then(finish)
-    .expect(state.selected == 0 and state.selectedID == 1)
-    .then(begin).then(engineWindow(0)).then(finish)
-    .expect(state.selected == 0 and state.selectedID == 1)
-    .then(begin).then(engineWindow(200)).then(finish)
-    .then(begin).then(removed(0)).then(inserted(0, 1)).then(engineWindow(0)).then(finish)
-    .expect(state.selected == -1 and state.selectedID == -1 and state.delivered == -1 and allInvariants)
-  run selectionFollowsMovedRowTest = init.then(mount).then(selectPlaceholder(65))
-    .then(begin).then(engineWindow(65)).then(finish)
-    .expect(state.delivered == 1 and state.selected == 65)
-    .then(begin).then(moved(0, 1)).then(finish)
-    .expect(state.selected == 66 and state.selectedID == 1 and state.delivered == -1 and allInvariants)
 }

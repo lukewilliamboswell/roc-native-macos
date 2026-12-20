@@ -622,6 +622,7 @@ Ui := [].{
 	## A list's opening height, and the bounds the window may then size it
 	## within, in points.
 	ListProps(ctx) := {
+		on_deselect : [Ignored, Handled(Handler(ctx))] ?? Ignored,
 		focus_name : FocusName(ctx) ?? Unnamed,
 		opening_height : U32 ?? 320,
 		height : Length ?? AtLeast(120),
@@ -639,7 +640,7 @@ Ui := [].{
 	list = |props, rows|
 		Engine.element(
 			"ui-list",
-			[Engine.attr("opening-height", props.opening_height.to_str())].concat(focus_attrs(props.focus_name)).concat(frame_attrs(Engine.const({ width: props.width, height: props.height, squeeze: Standard }))),
+			[Engine.attr("opening-height", props.opening_height.to_str())].concat(list_deselect_attrs(props.on_deselect)).concat(focus_attrs(props.focus_name)).concat(frame_attrs(Engine.const({ width: props.width, height: props.height, squeeze: Standard }))),
 			[rows],
 		)
 
@@ -673,6 +674,13 @@ Ui := [].{
 						Engine.attr_s("window-start", row_window.signal().map(|w| w.start.to_str())),
 						Engine.on("window", row_window.set_value(|_, asked| ListWords.window_of(asked) ?? crash "Ui.table_list: the host asked for the window \"${asked}\", not \"start count\"")),
 					].concat(
+						list_deselect_attrs(
+							match props.on_deselect {
+								Ignored => Ignored
+								Handled(handler) => Handled(handler.lift())
+							},
+						),
+					).concat(
 						focus_attrs(
 							match props.focus_name {
 								Unnamed => Unnamed
@@ -684,9 +692,14 @@ Ui := [].{
 				),
 		)
 
-	## One row of a `list`; `on_select` runs when the user selects it.
+	## Whether the app has selected this row.
+	RowSelection : [Selected, Unselected]
+
+	## One row of a `list`, with app-owned selection.
 	RowProps(ctx) := {
+		selected : Signal(ctx, RowSelection),
 		on_select : Handler(ctx),
+		on_activate : [Ignored, Handled(Handler(ctx))] ?? Ignored,
 		spacing : U32 ?? 8,
 		padding : Insets ?? Zero,
 		align : VerticalAlign ?? Center,
@@ -699,7 +712,14 @@ Ui := [].{
 		Engine.element(
 			"ui-row",
 			horizontal_attrs(Engine.const({ spacing: props.spacing, padding: props.padding, align: props.align, distribution: Gravity, width: Fill, height: Auto, squeeze: Standard }))
-				.append(Engine.on("select", props.on_select)),
+				.append(Engine.attr_s("selected", props.selected.map(ListWords.selected_word)))
+				.append(Engine.on("select", props.on_select))
+				.concat(
+					match props.on_activate {
+						Ignored => []
+						Handled(handler) => [Engine.on("activate", handler)]
+					},
+				),
 			kids,
 		)
 
@@ -2588,3 +2608,10 @@ expect Ui.decode_window_startup_pos(Ui.encode_window_startup_pos(At({ x: -80, y:
 	and Ui.decode_window_startup_pos("1.5,2") == Err(MalformedWindowPos("1.5,2"))
 	and Ui.decode_window_startup_size(Ui.encode_window_startup_size(Size({ width: 520, height: 640 }))) == Ok(Size({ width: 520, height: 640 }))
 	and Ui.decode_window_startup_size("1,-2") == Err(MalformedWindowSize("1,-2"))
+
+## Listen only when the app handles deselection.
+list_deselect_attrs : [Ignored, Handled(Handler(ctx))] -> List(Engine.Attr(ctx))
+list_deselect_attrs = |deselect| match deselect {
+	Ignored => []
+	Handled(handler) => [Engine.on("deselect", handler)]
+}

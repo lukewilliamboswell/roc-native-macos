@@ -102,12 +102,17 @@ extension WindowHost {
             return ("\(name) \(Host.quote(n.attrs["text"] ?? ""))", named)
         }
         if n.name == "ui-form-row" { return (name, named) }
+        var rowSelection = ""
+        if n.name == "ui-row" {
+            let selected = n.lazy == nil ? n.attrs["selected"] : (n.parent?.view as? ListBox)?.selectionWord(for: n)
+            if selected == "true" { rowSelection = " :selected #t" }
+        }
         switch n.view {
         case let grid as GridBox:
             let columns = grid.columns.joined(separator: " ")
             return ("\(name) :columns (\(columns)) :rows \(grid.numberOfRows) :height \(Int(grid.frame.height))", named)
         case let s as NSStackView where n.name != nil:
-            return ("\(name) :views \((s as? Stack)?.shownCount ?? s.arrangedSubviews.count)", named)
+            return ("\(name) :views \((s as? Stack)?.shownCount ?? s.arrangedSubviews.count)\(rowSelection)", named)
         case let flow as Flow:
             let geometry = n.name == "ui-wrap" ? ":lines \(flow.placement.lines.count)" : ":columns \(flow.placement.columns)"
             let items: [DumpItem] = children.map { child in
@@ -188,7 +193,7 @@ extension WindowHost {
         case is Surface:
             return ("\(name)\(looks(n, ["fill": "control-background", "border": "none"]))", named)
         default:
-            return (name, [])
+            return (name + rowSelection, [])
         }
     }
 

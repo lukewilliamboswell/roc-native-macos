@@ -161,3 +161,4 @@ term	api	tooltip	Ui/#Ui.tooltip	Ui.tooltip
 term	api	clickable link	Ui/#Ui.link	Ui.link
 term	api	colour picker	Ui/#Ui.color_well	Ui.color_well
 term	api	colour well style	Ui/#Ui.ColorWellStyle	Ui.ColorWellStyle
+term	api	row selection	Ui/#Ui.RowSelection	Ui.RowSelection

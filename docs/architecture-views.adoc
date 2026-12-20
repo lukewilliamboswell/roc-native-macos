@@ -16,6 +16,8 @@ The host uses the native views straight from the builder table for these
 wire names:
 
 * Stacks, scrolling and list views use `ui-vstack, ui-hstack, ui-scroll, ui-list, ui-row`.
+  A row's `selected` attribute takes `true` or `false`. The list receives
+  `deselect`, and rows receive `select` and `activate`.
   Both `list, table_list` use the same list element.
 * Text entry uses `ui-text-field, ui-text-area, ui-secure-field, ui-search-field, ui-combo-box`.
 * Standard controls use `ui-checkbox, ui-slider, ui-color-well, ui-dropdown, ui-image, ui-file-button`.
@@ -446,8 +448,33 @@ of the held window's edge, the model asks for a window around the visible
 rows. The overscan on each side is one screenful or 20 rows, whichever is
 larger. While the row count holds, the model suppresses an identical
 request. A placeholder selection sends the row's `select` after the
-window brings it in and only while that selection and its presented node
-remain current.
+window brings it in, while the intent and the presented node remain
+current. A shrinking table discards the pending intent.
+
+The row model reads the held rows' `selected` attributes, including
+deferred template values, when it finishes a batch. The presenter applies
+the resulting highlight quietly, so native updates and reloads emit no
+selection events. A user selection or deselection restores that same
+highlight before it dispatches the request. The synchronous engine turn
+can then change the attribute. A removed row or a row that leaves the
+held window loses its highlight, including when another row now occupies
+its index. Two held selected rows produce a fatal diagnostic.
+
+[mermaid]
+----
+sequenceDiagram
+    participant Table as NSTableView
+    participant List as ListBox
+    participant Host as Host
+    participant Engine as Engine
+    Table->>List: User clicks another row
+    List->>Table: Restore app highlight quietly
+    List->>Host: Dispatch select for the clicked row
+    Host->>Engine: Deliver the row handler
+    Engine->>Host: Apply selected attributes
+    Host->>List: Finish row batch
+    List->>Table: Apply app highlight quietly
+----
 
 [mermaid]
 ----

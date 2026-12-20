@@ -176,6 +176,10 @@ when you expose a module or rename an entry.
 | Rows keep unique positions. Requests stay within the table. Identical consecutive requests are suppressed while the count holds. Large batches reload, and a windowed table updates only its prepared rows when the count holds. Deferred selections clear on shrink or arrive with the matching row.
 | Replay only, with a seeded walk over 200,000 rows
 
+| `list_selection` for `RowModel` and `ListBox` in `host/elements/`
+| After a batch the native highlight follows the held rows' selection. Programmatic changes emit no event, selections dispatch only to held rows, and pending placeholder requests clear on arrival or shrink. Two held selected rows stop the host.
+| Replayed against AppKit with a seeded walk, four selection witnesses and a fatal diagnostic test
+
 | `split_panes` for `SplitBox` in `host/elements/Split.swift`
 | The engine's collapse state wins after a drag. An ignored drag clamps at the minimums, and programmatic collapse or restore emits no event. The divider stays within the available extent, and the initial position yields to an autosaved position.
 | Replayed against AppKit

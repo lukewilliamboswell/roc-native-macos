@@ -16,6 +16,34 @@ Book := { table : Table(U64, Contact), next : U64 }.{
 	empty : () -> Book
 	empty = || Book.{ table: Table.empty({}), next: 0 }
 
+	## Keep selection by stable key through edits. A deleted key clears it.
+	Selection : [Nobody, Picked(U64)]
+
+	selection_after : Table(U64, Contact), Selection -> Selection
+	selection_after = |book, selected| match selected {
+		Picked(id) if book.contains(id) => selected
+		_ => Nobody
+	}
+
+	## Choose the first contact in the same order as the directory.
+	first_selection : Book -> Selection
+	first_selection = |book| {
+		first = book.table.fold(
+			Err({}),
+			|best, key, contact| {
+				order = Book.sort_key(key, contact)
+				match best {
+					Ok(prev) if order.order_relative_to(prev.order) != Before => best
+					_ => Ok({ key, order })
+				}
+			},
+		)
+		match first {
+			Ok(entry) => Picked(entry.key)
+			Err(_) => Nobody
+		}
+	}
+
 	## Assign an initial key per contact in the order they were received.
 	from_contacts : List(Contact) -> Book
 	from_contacts = |contacts| Book.{ table: Table.from_list(contacts.map_with_index(|row, key| { key, row })) ?? crash "Contact IDs repeat.", next: contacts.len() }
@@ -184,4 +212,14 @@ expect {
 expect {
 	cards = VCard.parse("BEGIN:VCARD\nVERSION:3.0\nFN:Rene van der Harten\nN:van der Harten;Rene\nEND:VCARD\nBEGIN:VCARD\nVERSION:3.0\nFN:Lin Park\nEND:VCARD\n".to_utf8())?
 	Book.from_contacts(cards).sorted().map(|row| row.contact.name) == ["Lin Park", "Rene van der Harten"]
+}
+
+## The opening selection agrees with the table order, including missing IDs.
+expect {
+	contacts = ["Paul Allen", "Amy Zimmer", "Anne Allen"].keep_oks(|name| Contact.validate({ ..Contact.blank, name }))
+	book = Book.from_contacts(contacts).remove(2)
+	book.first_selection() == Picked(0)
+		and Book.empty().first_selection() == Nobody
+		and Book.selection_after(book.table(), Picked(0)) == Picked(0)
+		and Book.selection_after(book.table(), Picked(2)) == Nobody
 }

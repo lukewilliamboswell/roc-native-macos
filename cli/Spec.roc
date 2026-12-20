@@ -238,6 +238,8 @@ Spec := [].{
 		Submit(Loc),
 		Toggle(Loc),
 		Select(Loc),
+		Activate(Loc),
+		Deselect,
 		Hover(Loc),
 		Choose(Loc, Str),
 		Press({ key : Str, heard : [Any, Heard(Bool)] }),
@@ -265,6 +267,7 @@ Spec := [].{
 		ExpectAbsent(Loc),
 		ExpectText(Loc, Str),
 		ExpectChecked(Loc, Bool),
+		ExpectSelected(Loc, Bool),
 		ExpectSplit(Loc, [Primary(I64), Collapsed(Str)]),
 		ExpectDisabled(Loc, Bool),
 		ExpectFocused(Loc),
@@ -909,7 +912,7 @@ Spec := [].{
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "dismiss", "fill", "clear", "submit", "toggle", "select", "hover", "choose", "focus", "press", "files", "drop", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-checked", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "dismiss", "fill", "clear", "submit", "toggle", "select", "activate", "deselect", "hover", "choose", "focus", "press", "files", "drop", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-checked", "expect-selected", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -1427,6 +1430,10 @@ step_form = |form, number, source_bytes| {
 		("toggle", _) => return usage("(toggle LOCATOR)")
 		("select", [l]) => Select(loc(l)?)
 		("select", _) => return usage("(select LOCATOR)")
+		("activate", [l]) => Activate(loc(l)?)
+		("activate", _) => return usage("(activate LOCATOR)")
+		("deselect", []) => Deselect
+		("deselect", _) => return usage("(deselect)")
 		("hover", [l]) => Hover(loc(l)?)
 		("hover", _) => return usage("(hover LOCATOR)")
 		("choose", [Text(s, _)]) => Choose([], s)
@@ -1491,6 +1498,8 @@ step_form = |form, number, source_bytes| {
 		("expect-text", _) => return usage("(expect-text LOCATOR \"text\")")
 		("expect-checked", [l, Sym(b, bp)]) => ExpectChecked(loc(l)?, boolean(b, bp)?)
 		("expect-checked", _) => return usage("(expect-checked LOCATOR true)")
+		("expect-selected", [l, Sym(b, bp)]) => ExpectSelected(loc(l)?, boolean(b, bp)?)
+		("expect-selected", _) => return usage("(expect-selected LOCATOR true|false)")
 		("expect-split", [l, Sym(":primary", _), Int(points, _)]) if points >= 0 => ExpectSplit(loc(l)?, Primary(points))
 		("expect-split", [l, Sym(":collapsed", _), Sym(state, _)]) if ["expanded", "first", "second"].contains(state) => ExpectSplit(loc(l)?, Collapsed(state))
 		("expect-split", _) => return usage("(expect-split LOCATOR :primary POINTS) with nonnegative whole points or (expect-split LOCATOR :collapsed expanded|first|second)")
@@ -2231,6 +2240,8 @@ lowered = |op|
 		Submit(l) => ["submit"].concat(loc_fields(l))
 		Toggle(l) => ["toggle"].concat(loc_fields(l))
 		Select(l) => ["select"].concat(loc_fields(l))
+		Activate(l) => ["activate"].concat(loc_fields(l))
+		Deselect => ["deselect"]
 		Hover(l) => ["hover"].concat(loc_fields(l))
 		Choose([], s) => ["choose", s]
 		Choose(l, s) => ["choose-at"].concat(loc_fields(l)).append(s)
@@ -2261,7 +2272,7 @@ lowered = |op|
 		ExpectVisible(l) => ["find"].concat(loc_fields(l))
 		ExpectAbsent(l) => ["find"].concat(loc_fields(l))
 		ExpectText(l, _) => ["find"].concat(loc_fields(l))
-		ExpectChecked(l, _) | ExpectSplit(l, _) => ["find"].concat(loc_fields(l))
+		ExpectChecked(l, _) | ExpectSelected(l, _) | ExpectSplit(l, _) => ["find"].concat(loc_fields(l))
 		ExpectDisabled(l, _) => ["find"].concat(loc_fields(l))
 		ExpectFocused(l) => ["focused"].concat(loc_fields(l))
 		ExpectTabOrder(ls) => ["tab-order"].concat(ls.join_map(loc_fields))
@@ -2372,12 +2383,12 @@ observation = |run, k| run.observed.find_first(|o| o.step == k).map_ok(|o| o.lin
 ## A found thing's properties, from `key value` lines: `count`, `text`,
 ## `checked`, `disabled`, and a `candidate` line per thing of the kind
 ## looked for when the count was not one.
-Found : { count : U64, text : Str, checked : Str, disabled : Str, primary : Str, collapsed : Str, candidates : List(Str) }
+Found : { count : U64, text : Str, checked : Str, selected : Str, disabled : Str, primary : Str, collapsed : Str, candidates : List(Str) }
 
 found : List(Str) -> Found
 found = |lines|
 	lines.fold(
-		{ count: 0, text: "", checked: "", disabled: "", primary: "", collapsed: "", candidates: [] },
+		{ count: 0, text: "", checked: "", selected: "", disabled: "", primary: "", collapsed: "", candidates: [] },
 		|acc, line| {
 			(key, value) = match line.split_first(" ") {
 				Ok({ before, after }) => (before, unescape(after))
@@ -2387,6 +2398,7 @@ found = |lines|
 				"count" => { ..acc, count: U64.from_str(value) ?? 0 }
 				"text" => { ..acc, text: value }
 				"checked" => { ..acc, checked: value }
+				"selected" => { ..acc, selected: value }
 				"disabled" => { ..acc, disabled: value }
 				"primary" => { ..acc, primary: value }
 				"collapsed" => { ..acc, collapsed: value }
@@ -2400,7 +2412,7 @@ found = |lines|
 observes : Spec.Op -> Bool
 observes = |op|
 	match op {
-		Screenshot(_) | ExpectDump(_) | ExpectMenuBar(_) | ExpectTree(_, _) | ExpectAccessible(_, _) | ExpectAccessibility(_) | ExpectVisible(_) | ExpectAbsent(_) | ExpectText(_, _) | ExpectChecked(_, _) | ExpectSplit(_, _) | ExpectDisabled(_, _) | ExpectFocused(_) | ExpectTabOrder(_) | ExpectWorkers(_) => Bool.True
+		Screenshot(_) | ExpectDump(_) | ExpectMenuBar(_) | ExpectTree(_, _) | ExpectAccessible(_, _) | ExpectAccessibility(_) | ExpectVisible(_) | ExpectAbsent(_) | ExpectText(_, _) | ExpectChecked(_, _) | ExpectSelected(_, _) | ExpectSplit(_, _) | ExpectDisabled(_, _) | ExpectFocused(_) | ExpectTabOrder(_) | ExpectWorkers(_) => Bool.True
 		ExpectMediaSubscriptions(_, _) | ExpectPendingEffects(_) | ExpectInterval(_, _) | ExpectRequest(_, _) | ExpectEffectState(_, _) => Bool.True
 		ExpectWork(_) | ExpectMetricDelta(_, _) | ExpectMetricDeltaAtMost(_, _, _) | ExpectAllocationsAtMost(_, _) | ExpectAllocatedBytesAtMost(_, _) | ExpectNoNewLiveAllocations => Bool.True
 		Press({ heard: Heard(_), .. }) => Bool.True
@@ -2497,6 +2509,17 @@ expectation = |op, seen, mark| {
 				Ok({})
 			} else {
 				Err("expected ${Spec.show_loc(l)} to be ${if (want) "checked" else "unchecked"}, saw it ${if (want) "unchecked" else "checked"}")
+			}
+		}
+		ExpectSelected(l, want) => {
+			f = one(l, found(lines))?
+			wanted = if (want) "true" else "false"
+			if f.selected.is_empty() {
+				Err("expected ${Spec.show_loc(l)} to be a list row")
+			} else if f.selected == wanted {
+				Ok({})
+			} else {
+				Err("expected ${Spec.show_loc(l)} to be selected ${wanted}, saw ${f.selected}")
 			}
 		}
 		ExpectSplit(l, check) => {
@@ -3999,7 +4022,7 @@ expect {
 ## and decode escapes once, even when a value ends in a literal backslash.
 expect {
 	got = found(["count 2", "text  leading  and trailing ", "checked true", "disabled false", "primary true", "collapsed false", "candidate First\\nline", "candidate Second\\tline\\\\"])
-	got == { count: 2, text: " leading  and trailing ", checked: "true", disabled: "false", primary: "true", collapsed: "false", candidates: ["First\nline", "Second\tline\\"] }
+	got == { count: 2, text: " leading  and trailing ", checked: "true", selected: "", disabled: "false", primary: "true", collapsed: "false", candidates: ["First\nline", "Second\tline\\"] }
 		and found(["text stale", "text", "candidate"]).text.is_empty()
 		and unescape("no escapes · no change") == "no escapes · no change"
 }
@@ -4090,5 +4113,18 @@ expect {
 				and Spec.judge_accessibility(w, b) == Ok({})
 				and Spec.judge_accessibility(w, c).is_err()
 		_ => Bool.False
+	}
+}
+
+## Selection observations compare the native row state and use a scoped locator.
+expect {
+	source = "(test \"selection\" (steps (activate (list-row 2)) (deselect) (expect-selected (list-row 2) false)))"
+	run = |word| Spec.read_run("@3 obs\n|count 1\n|selected ${word}\n@done\n")
+	match Spec.parse(source) {
+		Ok(spec) =>
+			Spec.lower(spec) == "roc-spec 1\n0\ttime\t0\n1\tactivate\t1\tlist-row#\t2\n2\tdeselect\n3\tfind\t1\tlist-row#\t2\n"
+				and Spec.judge(spec, run("false"), Judged).problems.is_empty()
+				and Spec.judge(spec, run("true"), Judged).problems.map(|problem| problem.message) == ["expected (list-row 2) to be selected false, saw true"]
+		Err(_) => Bool.False
 	}
 }

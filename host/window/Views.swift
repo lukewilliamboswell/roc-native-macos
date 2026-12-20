@@ -690,11 +690,32 @@ extension Host {
     func setAttr(_ n: Node, _ name: String, _ value: String?, record: Bool = true) {
         if record { recordNodeWrite(n) }
         if let value { n.attrs[name] = value } else { n.attrs.removeValue(forKey: name) }
+        if n.name == "ui-row", name == "selected" {
+            _ = RowModel.wantsSelection(value)
+            markListSelection(above: n)
+            return
+        }
         if n.name != "ui-dock-tile", !Host.paintOnly(name) && !(n.name == "ui-color-well" && name == "value") {
             window(of: n).relayout = true
             remeasureFlows(above: n)
         }
         applyAttr(n, name, value)
+    }
+
+    /// Mark a list when a held row or a viewless wrapper's row changes.
+    func markListSelection(above row: Node) {
+        var cursor = row.parent
+        while let parent = cursor {
+            if parent.view is RowContainer {
+                markChildren(parent)
+                return
+            }
+            switch parent.name {
+            case "ui-hover", "ui-tooltip", "ui-popover", "ui-popover-anchor":
+                cursor = parent.parent
+            default: return
+            }
+        }
     }
 
     /// Attributes that change how a view draws but never its size or place:
@@ -1512,7 +1533,10 @@ extension Host {
         if owner.name == "ui-tooltip" { refreshTooltip(owner) }
         if owner.name == "ui-popover", owner.parent != nil { window(of: owner).mountPopover(owner) }
         if owner.name == "ui-tooltip" || owner.name == "ui-hover" || owner.name == "ui-popover" {
-            (owner.parent?.view as? RowContainer)?.refreshCell(owner)
+            if let list = owner.parent?.view as? RowContainer {
+                list.refreshCell(owner)
+                markListSelection(above: owner)
+            }
             return
         }
         switch owner.view {

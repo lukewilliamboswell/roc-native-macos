@@ -16,6 +16,8 @@ main = Engine.program_store(
 	|boot| match Engine.boot_storage(boot, "gallery-page") {
 		Ok("flow") => flow_gallery()
 		Ok("color-wells") => color_wells()
+		Ok("list-selection") => list_selection(Bool.False)
+		Ok("list-selection-conflict") => list_selection(Bool.True)
 		_ => view(boot)
 	},
 )
@@ -386,7 +388,7 @@ shortcuts = || {
 						Engine.const(Engine.Rows.distinct(["Count a press", "Reset the count"], |label| label)),
 						|row|
 							Ui.row(
-								{ on_select: Engine.handle_by(row.item(), |label, _| if (label == "Count a press") [cells.presses.update(|n| n + 1)] else [cells.presses.set(0)]) },
+								{ selected: Engine.const(Unselected), on_select: Engine.handle_by(row.item(), |label, _| if (label == "Count a press") [cells.presses.update(|n| n + 1)] else [cells.presses.set(0)]) },
 								[Ui.text(row.item(), {})],
 							),
 					),
@@ -498,7 +500,7 @@ accessibility_sample = || {
 						{ opening_height: 64, height: Fixed(64) },
 						cells.sample_rows,
 						{ query: Engine.const({}), plan: |_| { keep: |_, _| Bool.True, sort: |key, _| key } },
-						|_key, label| Ui.row({ on_select: Engine.handle(|_| []) }, [Ui.text(label.signal(), {})]),
+						|_key, label| Ui.row({ selected: Engine.const(Unselected), on_select: Engine.handle(|_| []) }, [Ui.text(label.signal(), {})]),
 					),
 					Ui.empty(),
 				],
@@ -628,7 +630,7 @@ locator_list = |title| {
 		{ opening_height: 72, height: Fixed(72), width: Fixed(240) },
 		Engine.each(
 			Engine.const(Engine.Rows.by_position(items)),
-			|row| Ui.row({ on_select: Engine.handle(|_| []) }, [Ui.text(row.item(), {})]),
+			|row| Ui.row({ selected: Engine.const(Unselected), on_select: Engine.handle(|_| []) }, [Ui.text(row.item(), {})]),
 		),
 	)
 }
@@ -718,7 +720,7 @@ focus_behaviour = || {
 				{ height: Fixed(100), focus_name: Named("focus-list") },
 				Engine.each(
 					cells.focus_more.signal().map(|more| Engine.Rows.by_position(if (more) items else items.take_first(2))),
-					|row| Ui.row({ on_select: Engine.handle(|_| []) }, [Ui.button(row.item(), { focus_name: Named(row.item()), on_press: Engine.handle(|_| []) })]),
+					|row| Ui.row({ selected: Engine.const(Unselected), on_select: Engine.handle(|_| []) }, [Ui.button(row.item(), { focus_name: Named(row.item()), on_press: Engine.handle(|_| []) })]),
 				),
 			),
 			Ui.button("After list", { focus_name: Named("after-list"), on_press: Engine.handle(|_| []) }),
@@ -751,7 +753,7 @@ framed_focus_row = || {
 			Ui.list(
 				{ height: Fixed(80) },
 				Ui.row(
-					{ on_select: Engine.handle(|_| []) },
+					{ selected: Engine.const(Unselected), on_select: Engine.handle(|_| []) },
 					[
 						Engine.each(actions, |action|
 							Ui.button(action.item(), { width: Fixed(135), height: Fixed(28), on_press: Engine.handle(|_| []) })),
@@ -914,3 +916,30 @@ scroll_gallery = || {
 		],
 	)
 }
+
+## One controlled row and a second row whose selection request is refused.
+list_selection : Bool -> Elem(Engine.StoreRoot(_))
+list_selection = |conflict|
+	Engine.state(
+		{ chosen: Bool.True, status: "Ready" },
+		|state| Ui.vstack(
+			{},
+			[
+				Ui.list(
+					{ focus_name: Named("selection-rows"), on_deselect: Handled(state.update(|prior| { ..prior, chosen: Bool.False, status: "Deselected" })) },
+					Engine.each(
+						Engine.const(Engine.Rows.distinct(["Controlled row", "Refusing row"], |name| name)),
+						|row| Ui.row(
+							{
+								selected: state.lift_row().signal().map2(row.item(), |value, name| if (name == "Controlled row") (if (value.chosen) Selected else Unselected) else if (conflict) Selected else Unselected),
+								on_select: state.lift_row().update_by(row.item(), |prior, name| if (name == "Controlled row") { ..prior, chosen: Bool.True } else { ..prior, status: "Selection refused" }),
+								on_activate: Handled(state.lift_row().update_by(row.item(), |prior, name| { ..prior, status: "Activated ${name}" })),
+							},
+							[Ui.text(row.item(), {})],
+						),
+					),
+				),
+				Ui.text(state.signal().map(|value| value.status), {}),
+			],
+		),
+	)

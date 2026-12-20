@@ -404,7 +404,7 @@ extension Host {
             if !b.isEnabled { return .failed("\(Host.describe(Host.locator(f).0)) is disabled", nil) }
             b.state = b.state == .on ? .off : .on
             toggled(b)
-        case "select":
+        case "select", "activate":
             let (parts, _) = Host.locator(f)
             if let last = parts.last, last.kind == "list-row#" {
                 let scope = locate(Host.allButLast(parts))
@@ -414,13 +414,23 @@ extension Host {
                 let boxes = lists(in: target)
                 guard boxes.count == 1, let box = boxes.first else { return .failed("found \(boxes.count) lists; (list-row K) needs exactly one", nil) }
                 guard let k = Int(last.text), k >= 1, k <= box.rowCount else { return .failed("the list has \(box.rowCount) rows, so no row \(last.text)", nil) }
-                box.select(row: k - 1)
+                if line.verb == "select" { box.select(row: k - 1) }
+                else { box.activate(row: k - 1) }
             } else {
                 let (n, miss) = one("list row", observationOnly: false)
                 guard let n else { return miss }
                 guard let box = rowContainer(containing: n) else { return .failed("\(Host.describe(parts)) is not a list row", nil) }
-                box.select(n)
+                if line.verb == "select" { box.select(n) }
+                else { box.activate(n) }
             }
+        case "deselect":
+            let scope = primaryWindow.drivenSheet?.node ?? root
+            if let blocked = blockedInteraction(at: scope) { return blocked }
+            let boxes = lists(in: scope)
+            guard boxes.count == 1, let box = boxes.first else {
+                return .failed("found \(boxes.count) lists; (deselect) needs exactly one", nil)
+            }
+            box.deselectAll()
         case "hover":
             let (n, miss) = one("hover target", observationOnly: false)
             guard let n else { return miss }
@@ -600,6 +610,7 @@ extension Host {
                     emit("|clipped true")
                 }
                 if Host.toggles.contains(n.name ?? ""), let b = n.view as? NSButton { emit("|checked \(b.state == .on)") }
+                if let list = rowContainer(containing: n) { emit("|selected \(list.isSelected(n))") }
                 if Host.controls.contains(n.name ?? ""), let c = n.view as? NSControl { emit("|disabled \(!c.isEnabled)") }
                 if let split = n.view as? SplitBox {
                     emit("|primary \(split.primaryPoints)")

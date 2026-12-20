@@ -69,6 +69,16 @@ view : Bool -> Elem(Engine.StoreRoot(_))
 view = |every| {
 	shown = cells.rows.signal().map2(cells.selected.signal(), picked)
 	ticking = cells.ticking.signal()
+	selected = Engine.keyed_maybe(
+		cells.selected.signal().map(
+			|choice| match choice {
+				Nobody => Unselected
+				Picked(id) => Selected(id)
+			},
+		),
+		Selected,
+		Unselected,
+	)
 	# Every tick applies the same update to the current table.
 	tick = [cells.rows.update(bump)]
 	Ui.vstack(
@@ -91,11 +101,11 @@ view = |every| {
 					Engine.table_view(
 						cells.rows,
 						{ query: cells.search.signal(), plan, window: Engine.const(Engine.every_row) },
-						|key, item| row(key, item),
+						|key, item| row(selected.select(), key, item),
 					),
 				)
 			} else {
-				Ui.table_list({ opening_height: 420 }, cells.rows, { query: cells.search.signal(), plan }, |key, item| row(key, item))
+				Ui.table_list({ opening_height: 420 }, cells.rows, { query: cells.search.signal(), plan }, |key, item| row(selected.lift().select(), key, item))
 			},
 			Ui.text(shown.map(describe), { style: Caption1, color: SecondaryLabel, design: MonospacedDigits }),
 			# While ticking, an interval changes the first rows' values.
@@ -109,11 +119,11 @@ view = |every| {
 }
 
 ## One row: its name, and its value at the trailing edge.
-row : Signal(r, U64), State(r, Item) -> Elem(r)
+row : Signal(r, Ui.RowSelection), Signal(r, U64), State(r, Item) -> Elem(r)
 	where [r.store : () -> Engine.Reach(r, _)]
-row = |key, item|
+row = |selected, key, item|
 	Ui.row(
-		{ on_select: Engine.handle_by(key, |id, _| [cells.selected.set(Picked(id))]), spacing: 8, padding: Axes({ horizontal: 4, vertical: 2 }) },
+		{ selected, on_select: Engine.handle_by(key, |id, _| [cells.selected.set(Picked(id))]), spacing: 8, padding: Axes({ horizontal: 4, vertical: 2 }) },
 		[
 			Ui.text(item.signal().map(|i| i.name), {}),
 			Ui.spacer(),

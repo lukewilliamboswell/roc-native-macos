@@ -20,12 +20,11 @@ enum RowBatchChange {
 
 @MainActor
 protocol RowPresenter: AnyObject {
-    var selectedRow: Int { get }
     func visibleRowRange() -> Range<Int>
     func preparedRowRange() -> Range<Int>
     func isDisplayedRowStale(at index: Int, expected: Node?) -> Bool
-    /// A nil index leaves selection to the native update. An index of -1 clears it.
     func applyRowChange(_ change: RowBatchChange, selecting index: Int?)
+    func selectionWord(for row: Node) -> String?
     func selectionTarget(for row: Node) -> Node?
     func reportWindow(_ window: RowWindow?, for owner: Node)
 }
@@ -38,6 +37,10 @@ protocol RowContainer: AnyObject {
     func visibleRowRange() -> Range<Int>
     func select(row: Int)
     func select(_ row: Node)
+    func activate(row: Int)
+    func activate(_ row: Node)
+    func deselectAll()
+    func isSelected(_ row: Node) -> Bool
     func refreshCell(_ row: Node)
     func scroll(toRow row: Int)
 }
@@ -63,11 +66,7 @@ final class RowModel {
     private var reportQueued = false
     private var pendingSelection: (row: Int, deliver: @MainActor @Sendable (Node) -> Void)?
     private var selectionRevision = 0
-    // An index can stay selected while its row is outside the held window.
-    // Remember that it had a node even after the node is released. The engine
-    // can recycle its numeric ID and a recreated row has a new host identity.
-    private var selectedIndex: Int?
-    private weak var selectedNode: Node?
+    private(set) var selectedIndex: Int?
 
     var pendingRow: Int? { pendingSelection?.row }
 
@@ -178,11 +177,6 @@ final class RowModel {
         self.owner = owner
         guard let presenter else { return }
         let previousTotal = total
-        let selected = presenter.selectedRow
-        if windowed, let row = node(at: selected) {
-            selectedIndex = selected
-            selectedNode = row
-        }
         if windowed || bulk { rows = owner.children.filter { $0.layoutName != nil } }
         start = nextStart
         total = windowed ? nextTotal : rows.count
@@ -208,40 +202,42 @@ final class RowModel {
         }
         patches.removeAll(keepingCapacity: true)
         bulk = false
-        // AppKit can retain selection by index across a reload. Follow a
-        // surviving node to its new index, or clear selection when another
-        // node takes its place. A placeholder can still be the original row.
-        let replacement = node(at: selected)
-        var selection: Int? = nil
-        if selectedIndex == selected, replacement !== selectedNode {
-            selection = selectedNode.flatMap { index(of: $0) }
-            if selection == nil, replacement != nil { selection = -1 }
+        selectedIndex = nil
+        for (offset, row) in rows.enumerated() {
+            let index = start + offset
+            if Self.wantsSelection(presenter.selectionWord(for: row)), index < total {
+                guard selectedIndex == nil else {
+                    let name = owner.attrs["focus-name"] ?? owner.id.map(String.init) ?? "?"
+                    fatal("ui-list \(name): more than one row is selected")
+                }
+                selectedIndex = index
+            }
         }
-        presenter.applyRowChange(change, selecting: selection)
-
-        let actual = presenter.selectedRow
-        if selection == -1 || actual != (selection ?? selected) {
-            selectionChanged()
-        } else {
-            resolveSelection(at: actual, windowInvalidated: rows.isEmpty || stale || total < previousTotal, owner: owner)
-        }
+        presenter.applyRowChange(change, selecting: selectedIndex)
+        if stale || total < previousTotal { selectionChanged() }
+        else { resolveSelection(owner: owner) }
         queueReport()
     }
 
-    private func resolveSelection(at selected: Int, windowInvalidated: Bool, owner: Node) {
-        guard let pending = pendingSelection else { return }
-        if windowInvalidated || pending.row != selected {
-            invalidateSelectionDelivery()
-        } else if let row = node(at: pending.row) {
+    static func wantsSelection(_ word: String?) -> Bool {
+        switch word {
+        case "true": return true
+        case "false", nil: return false
+        case let other?: fatal("ui-row: selected must be true or false, got \(other)")
+        }
+    }
+
+    private func resolveSelection(owner: Node) {
+        if let pending = pendingSelection, let row = node(at: pending.row) {
             pendingSelection = nil
             if let target = presenter?.selectionTarget(for: row) {
-                // Follow a moved row while the selection and its presented
-                // node survive. A replacement child owns a different handler.
+                // Follow the arrived row through another batch only while
+                // its node and presented handler survive and the intent is current.
                 let revision = selectionRevision
                 post { [weak self, weak row, weak owner, weak target] in
                     guard let self, let row, let owner, let target, self.selectionRevision == revision,
                           row.parent === owner, self.isActive(owner),
-                          let presenter = self.presenter, self.index(of: row) == presenter.selectedRow,
+                          let presenter = self.presenter, self.index(of: row) != nil,
                           presenter.selectionTarget(for: row) === target else { return }
                     pending.deliver(target)
                 }
@@ -250,18 +246,12 @@ final class RowModel {
     }
 
     func selectionChanged() {
-        selectedIndex = nil
-        selectedNode = nil
-        invalidateSelectionDelivery()
-    }
-
-    private func invalidateSelectionDelivery() {
         pendingSelection = nil
         selectionRevision += 1
     }
 
     func selectPlaceholder(_ row: Int, deliver: @escaping @MainActor @Sendable (Node) -> Void) {
-        guard windowed, !rows.isEmpty, row >= 0, row < total, node(at: row) == nil else { return }
+        guard windowed, row >= 0, row < total, node(at: row) == nil else { return }
         pendingSelection = (row, deliver)
         queueReport()
     }

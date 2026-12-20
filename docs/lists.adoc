@@ -62,6 +62,22 @@ on name, company and city. `Book.sort_key` orders matches by family name,
 given names and then key. A tap on a row stores its key. The detail pane
 uses that key to look up the current contact.
 
+[#own-the-selection]
+=== Own the selection
+
+Keep the selected key in a cell. Convert it to the engine's keyed
+selection, then use `select()` for each row's required `selected` signal.
+Inside a `table_list` template, lift the selection into the list's
+window context. Only the previously selected and newly selected rows
+re-evaluate when the key changes.
+
+In Contacts, `on_select` writes the row's key, `on_deselect` clears it
+and `on_activate` opens the editor for that row. The book picks its first
+contact when it opens. A search can hide the selected card and leave the
+key available for when the query matches again. When deleting, pass the
+updated table and prior selection to `Book.selection_after`. It retains
+a surviving key and clears a deleted one with one table lookup.
+
 === Save a draft once
 
 Choose *Edit*, change the city and click *Cancel*. The old city remains

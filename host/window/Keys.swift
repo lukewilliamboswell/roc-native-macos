@@ -82,6 +82,8 @@ extension Host {
         if let split = responder as? SplitBox { return split.usesPlainKey(key) }
         if let scroll = responder as? ScrollBox { return scroll.usesPlainKey(key) }
         switch key {
+        case "Enter":
+            return (responder as? ListTable)?.handlesEnter == true
         case " ":
             return responder is NSButton || responder is NSColorWell || responder is NSSegmentedControl || responder is NSTextView
         case "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown":

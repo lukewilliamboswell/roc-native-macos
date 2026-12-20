@@ -17,7 +17,8 @@ each node is its kind (`vstack, button, text, list` and so on), then
 what it shows (a title, a text, a field's value), then keywords for what
 differs from the usual (`:color secondary-label`, `:enabled #f`,
 `:checked #t`, `:views 3`), then the nodes it holds. A list shows its
-visible rows and `(more)` when there are others. `(expect-tree LOCATOR
+visible rows and `(more)` when there are others. A row whose app-owned
+selection is set shows `:selected #t`. `(expect-tree LOCATOR
 TREE)` expects the one node a locator finds, such as
 `(expect-tree (list-row "Ada A. Liskov") (row :views 2 (image _) _))`.
 
@@ -276,7 +277,9 @@ Check the question with the alert locator and each answer by its title.
 | `(toggle LOC)` | toggles the checkbox or disclosure triangle. A disabled control fails the step
 | `(choose LOC "title")` | chooses an item in a dropdown or segmented control, or a suggestion in a combo box. For example, `(choose (combo-box "City") "Paris")`
 | `(choose "title")` | chooses by title when exactly one dropdown or segmented control offers it. A combo box always needs its locator.
-| `(select LOC)` | selects a list row, as a click does: `(list-row "text")` or `(list-row K)`
+| `(select LOC)` | requests selection of a list row, as a click does. Use `(list-row "text")` or `(list-row K)`
+| `(activate LOC)` | activates a held list row, as a double-click does
+| `(deselect)` | requests that the active window's one list clear its selection
 | `(slide LOC VALUE)` | moves the slider LOC finds to that value, as a drag ending there would
 | `(pick LOC "ff9500")` | sends a colour change to the enabled colour well LOC finds without opening the colour panel. Use exactly six ASCII hex digits in either case.
 | `(drag-divider LOC POINTS)` | drags the divider to an absolute position in whole points from the primary edge. A drag beyond an edge can request collapse when the split handles it. Otherwise the pane sizes clamp to the available space.
@@ -321,6 +324,7 @@ run. A spec ends after its last step, through the same teardown as quitting.
 | `(expect-split LOC :collapsed first)` | the first pane is hidden. Use `second` for the second pane or `expanded` for both panes visible.
 | `(expect-checked LOC true)` | the checkbox is checked or the disclosure is expanded (`false` means unchecked or collapsed)
 | `(expect-disabled LOC true)` | the control is disabled (`false`: enabled)
+| `(expect-selected LOC true)` | AppKit has selected the row (`false` checks that the row is unselected)
 | `(expect-focused LOC)` | the control owns keyboard focus, including a text field's field editor
 | `(expect-tab-order LOC …)` | the window's complete key-view loop contains the given controls, in order. Supply at least one locator
 | `(expect-media-subscriptions "QUERY" N)` | exactly `N` subscriptions to that declared query are active

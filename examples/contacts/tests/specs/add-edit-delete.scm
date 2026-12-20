@@ -22,4 +22,4 @@
     (expect-visible (text "Marseille"))
     (click (button "Delete"))
     (expect-visible (text "200 of 200"))
-    (expect-visible (text "Select a contact"))))
+    (expect-visible (text "No contact selected"))))

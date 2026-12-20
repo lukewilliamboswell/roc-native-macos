@@ -54,6 +54,7 @@ enum MainActorOrderTests {
         box.rowModel.windowStart(0, owner: owner)
         let selected = Node(.element("ui-row"))
         selected.id = 7
+        selected.attrs["selected"] = "false"
         selected.listeners["select"] = (11, 5, 0)
         let wrapper = Node(.element("ui-hover"))
         wrapper.append(selected)
@@ -62,11 +63,12 @@ enum MainActorOrderTests {
         try check(events.isEmpty, "A deferred selection ran inside the list update.")
         let other = Node(.element("ui-row"))
         other.id = 8
+        other.attrs["selected"] = "false"
         other.listeners["select"] = (12, 5, 0)
         owner.insert(other, before: wrapper)
         if remove { wrapper.detach() }
         box.rowModel.finish(owner)
-        try check(box.selectedRow == (remove ? -1 : 1), "Native selection did not track the original row.")
+        try check(box.selectedRow == -1, "A pending selection must wait for the app to set the highlight.")
         defer {
             other.detach()
             wrapper.detach()
@@ -79,6 +81,11 @@ enum MainActorOrderTests {
             try check(events.isEmpty, "A detached row or its replacement received the selection.")
         } else {
             try check(events == [[7, 0, 0, 0, 11, 0, 0, 0]], "The selection did not follow the moved row.")
+            try check(box.selectedRow == -1, "Dispatch alone must not move the app's highlight.")
+            selected.attrs["selected"] = "true"
+            box.rowModel.finish(owner)
+            try check(box.selectedRow == 1, "The app's selection did not highlight the moved row.")
+            try check(events.count == 1, "Applying the app's selection sent a second event.")
         }
     }
 

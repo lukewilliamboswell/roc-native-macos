@@ -376,3 +376,9 @@ expect {
 		Err(_) => Bool.False
 	}
 }
+
+## List interactions use the ordinary spec execution protocol.
+expect {
+	source = "(test \"list\" (steps (activate (list-row 1)) (deselect) (expect-selected (list-row 1) false)))"
+	Spec.parse(source).map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n1\tactivate\t1\tlist-row#\t1\n2\tdeselect\n3\tfind\t1\tlist-row#\t1\n")
+}

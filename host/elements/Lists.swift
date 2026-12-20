@@ -14,10 +14,37 @@ private final class FocusListCell: NSTableCellView {
     }
 }
 
+@MainActor
+final class ListTable: NSTableView {
+    fileprivate weak var list: ListBox?
+
+    var handlesEnter: Bool { list?.activationTarget(row: selectedRow) != nil }
+
+    override func mouseDown(with event: NSEvent) {
+        let index = row(at: convert(event.locationInWindow, from: nil))
+        if let list {
+            if index < 0 || (index == selectedRow && event.modifierFlags.contains(.command)) {
+                list.deselectAll()
+                return
+            }
+            // Reselecting the highlight does not notify the delegate.
+            if index == selectedRow { list.rowModel.selectionChanged() }
+        }
+        super.mouseDown(with: event)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if (event.keyCode == 36 || event.keyCode == 76),
+           let list, list.activateSelection() { return }
+        super.keyDown(with: event)
+    }
+}
+
 /// An AppKit presenter for the rows held by the engine's list element.
 @MainActor
 final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NSTableViewDelegate {
-    let table = NSTableView()
+    private let listTable = ListTable()
+    var table: NSTableView { listTable }
     private weak var host: Host?
     lazy var rowModel = RowModel(presenter: self, post: { [weak host] job in
         host?.post(job)
@@ -85,6 +112,10 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         table.style = .inset
         table.dataSource = self
         table.delegate = self
+        table.allowsEmptySelection = true
+        table.target = self
+        table.doubleAction = #selector(doubleClick)
+        listTable.list = self
         documentView = table
         hasVerticalScroller = true
         autohidesScrollers = true
@@ -231,20 +262,23 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
                 }
             }
             table.endUpdates()
-        case .refreshRows(let indices):
+        case .refreshRows(let indices) where !indices.isEmpty:
             rememberFocusedRow()
             refreshFocusLoop()
             for index in indices {
                 workWindow?.work.listRowReload += 1
                 table.reloadData(forRowIndexes: IndexSet(integer: index), columnIndexes: IndexSet(integer: 0))
             }
-        case .none:
+        case .refreshRows, .none:
             break
         }
-        if let index {
-            if index < 0 { table.deselectAll(nil) }
-            else { table.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false) }
-        }
+        showSelection(index)
+    }
+
+    private func showSelection(_ index: Int?) {
+        guard selectedRow != (index ?? -1) else { return }
+        if let index { table.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false) }
+        else { table.deselectAll(nil) }
     }
 
     func reportWindow(_ window: RowWindow?, for owner: Node) {
@@ -312,19 +346,67 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         return host?.shownNode(row)
     }
 
+    func selectionWord(for row: Node) -> String? {
+        guard let host else { return nil }
+        guard let lazy = row.lazy else {
+            guard let shown = host.shownNode(row), shown.name == "ui-row" else { return nil }
+            return shown.attrs["selected"]
+        }
+        guard let shown = host.shownNode(lazy.template.root), shown.name == "ui-row" else { return nil }
+        for (index, hole) in lazy.template.holes.enumerated() where hole.attr == "selected" {
+            var target = lazy.template.root
+            for offset in hole.path { target = target.children[offset] }
+            if target === shown { return lazy.values[index] }
+        }
+        return shown.attrs["selected"]
+    }
+
     func tableViewSelectionDidChange(_ note: Notification) {
         guard !quiet, let host, !host.turnQueue.applying else { return }
-        rowModel.selectionChanged()
         let at = selectedRow
-        guard at >= 0 else { return }
-        if let row = rowModel.node(at: at) {
+        rowModel.selectionChanged()
+
+        // The turn is synchronous. Restore the current selection first;
+        // a batch returned by the handler can then display its answer.
+        quiet = true
+        showSelection(rowModel.selectedIndex)
+        quiet = false
+
+        if at < 0 {
+            if let owner = host.byView[ObjectIdentifier(self)] { host.dispatch("deselect", at: owner) }
+        } else if let row = rowModel.node(at: at) {
             if let target = selectionTarget(for: row) { host.dispatch("select", at: target) }
-        } else if rowModel.windowed {
+        } else {
             let cause = host.deferListInput(in: table)
             rowModel.selectPlaceholder(at) { [weak host] target in
                 host?.dispatch("select", at: target, input: .deferred(cause))
             }
         }
+    }
+
+    @objc private func doubleClick() { activate(row: table.clickedRow) }
+
+    @discardableResult
+    fileprivate func activateSelection() -> Bool { dispatchActivation(row: selectedRow) }
+
+    fileprivate func activationTarget(row index: Int) -> Node? {
+        guard let host, !host.turnQueue.applying, let row = rowModel.node(at: index),
+              let target = selectionTarget(for: row), target.listeners["activate"] != nil else { return nil }
+        return target
+    }
+
+    @discardableResult
+    private func dispatchActivation(row index: Int) -> Bool {
+        guard let host, let target = activationTarget(row: index) else { return false }
+        host.dispatch("activate", at: target)
+        return true
+    }
+
+    func activate(row: Int) { dispatchActivation(row: row) }
+
+    func deselectAll() {
+        if selectedRow < 0 { rowModel.selectionChanged() }
+        else { table.deselectAll(nil) }
     }
 
     static let placeholderID = NSUserInterfaceItemIdentifier("placeholder")
@@ -352,6 +434,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     /// Select table row `at` as the user would.
     func select(row at: Int) {
         guard at >= 0, at < rowCount else { return }
+        if at == selectedRow { rowModel.selectionChanged() }
         rememberFocusedRow()
         wheelInput = nil
         reportInput = nil
@@ -359,17 +442,28 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         table.selectRowIndexes(IndexSet(integer: at), byExtendingSelection: false)
     }
 
-    /// Select the row `n` as the user would.
     func select(_ node: Node) {
+        if let index = rowIndex(of: node) { select(row: index) }
+    }
+
+    func activate(_ node: Node) {
+        if let index = rowIndex(of: node) { activate(row: index) }
+    }
+
+    func isSelected(_ node: Node) -> Bool {
+        rowIndex(of: node) == selectedRow
+    }
+
+    private func rowIndex(of node: Node) -> Int? {
         var row = node
         while let parent = row.parent {
             if parent.view === self {
-                guard row === node || host?.shownNode(row) === node, let index = rowModel.index(of: row) else { return }
-                select(row: index)
-                return
+                guard row === node || host?.shownNode(row) === node else { return nil }
+                return rowModel.index(of: row)
             }
             row = parent
         }
+        return nil
     }
 }
 

@@ -2627,6 +2627,10 @@
           "evidence": "`Foundation.IndexSet.init(integer: Swift.Int) -> Foundation.IndexSet`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$s10Foundation8IndexSetV7isEmptySbvg",
+          "evidence": "Getter for Foundation.IndexSet.isEmpty (https://github.com/swiftlang/swift-corelibs-foundation/blob/main/Sources/Foundation/IndexSet.swift). The ListBox refresh guard references it in compiled Lists.o. The linked host test runner imports it through Foundation, as it does the neighboring Swift IndexSet symbols."
+        },
+        {
           "name": "_$s10Foundation8IndexSetVACycfC",
           "evidence": "`Foundation.IndexSet.init() -> Foundation.IndexSet`, the Swift Foundation overlay for IndexSet (https://developer.apple.com/documentation/foundation/indexset), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
@@ -3517,6 +3521,10 @@
         {
           "name": "_OBJC_METACLASS_$_NSTableCellView",
           "evidence": "Objective-C metaclass for AppKit NSTableCellView (https://developer.apple.com/documentation/appkit/nstablecellview; LLVM clang/lib/CodeGen/CGObjCMac.cpp), referenced by FocusListCell in host/elements/Lists.swift. `nm -m` on a linked subclass identifies AppKit."
+        },
+        {
+          "name": "_OBJC_METACLASS_$_NSTableView",
+          "evidence": "Objective-C metaclass for AppKit NSTableView (https://developer.apple.com/documentation/appkit/nstableview), referenced by the ListTable subclass in host/elements/Lists.swift and listed as undefined by nm -u on the compiled Lists.o."
         },
         {
           "name": "_OBJC_METACLASS_$_NSTextField",

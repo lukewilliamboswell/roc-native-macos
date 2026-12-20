@@ -234,9 +234,10 @@ the table gives a different default. Sizes are in points.
 | `SplitPanes(ctx)` | `primary : Elem(ctx)` and `secondary : Elem(ctx)` (both required)
 | `SplitProps(ctx)` | `axis : SplitAxis ?? SideBySide, opening_primary : U32 ?? 260, min_primary : U32 ?? 140, min_secondary : U32 ?? 180, divider : SplitDivider ?? Thin, remember : [Forget, Remember(Str)] ?? Forget, collapsed : Signal(ctx, SplitCollapse) ?? Engine.const(Expanded), on_collapse : [Ignored, Handled(HandlerOf(ctx, SplitCollapse))] ?? Ignored, width : Length ?? Fill, height : Length ?? Fill, focus_name : FocusName(ctx) ?? Unnamed`
 | `ScrollProps` | `axis : ScrollAxis ?? Vertical, opening_width : U32 ?? 320, opening_height : U32 ?? 240, height : Length ?? AtLeast(80), width : Length ?? Fill, spacing : U32 ?? 8, padding : Insets ?? Zero`
-| `ListProps(ctx)` | `opening_height : U32 ?? 320, height : Length ?? AtLeast(120), width : Length ?? FillAtLeast(240), focus_name : FocusName(ctx) ?? Unnamed`
+| `ListProps(ctx)` | `opening_height : U32 ?? 320, height : Length ?? AtLeast(120), width : Length ?? FillAtLeast(240), focus_name : FocusName(ctx) ?? Unnamed, on_deselect : [Ignored, Handled(Handler(ctx))] ?? Ignored`
 | `FocusName(ctx)` | `[Unnamed, Named(Signal(ctx, Str))]`
-| `RowProps(ctx)` | `on_select : Handler(ctx)` (required), `spacing : U32 ?? 8, padding : Insets ?? Zero, align : VerticalAlign ?? Center`
+| `RowSelection` | `[Selected, Unselected]`
+| `RowProps(ctx)` | `selected : Signal(ctx, RowSelection)` and `on_select : Handler(ctx)` (both required), `on_activate : [Ignored, Handled(Handler(ctx))] ?? Ignored`, `spacing : U32 ?? 8, padding : Insets ?? Zero, align : VerticalAlign ?? Center`
 | `TextProps` | `style : TextStyle ?? Body, size : FontSize ?? Standard, weight : Weight ?? Standard, design : Design ?? Proportional, font : TextFont ?? SystemFont, color : Color ?? Label, overflow : TextOverflow ?? TruncateTail, align : TextAlign ?? Natural`, frame
 | `ButtonProps(ctx)` | `on_press : HandlerOf(ctx, Engine.Click)` (required), `enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), bezel : Bezel ?? Push, role : ButtonRole ?? Normal, icon : Icon ?? NoIcon, title_display : TitleDisplay ?? Visible, size : ControlSize ?? Regular`, frame, `focus_name : FocusName(ctx) ?? Unnamed`
 | `LinkProps(ctx)` | `on_press : HandlerOf(ctx, Engine.Click)` (required), `enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), size : ControlSize ?? Regular, width : Length ?? Auto, squeeze : Squeeze ?? Standard, focus_name : FocusName(ctx) ?? Unnamed`
@@ -679,7 +680,9 @@ the props' defaults, so it fails to type-check where the props are expected.
 | `color_well` (`on_change`) | `change` | the chosen alpha-free sRGB value as a `U32`
 | `checkbox` (`on_change`), `disclosure` (`on_toggle`) | `change` | its new Boolean state
 | `dropdown, segmented, tabs` (`on_change`) | `change` | the chosen key (`Str`)
-| `row` (`on_select`) | `select` | the user selects the row
+| `row` (`on_select`) | `select` | the user requests selection of the row, with empty text
+| `row` (`on_activate`) | `activate` | the user double-clicks the row or presses Return while the list has focus and the row is selected, with empty text
+| `list, table_list` (`on_deselect`) | `deselect` | the user clears the native selection, with empty text
 | `form` (`on_submit`) | `submit` | Return in one of its text fields, or a click on its `submit_button`
 | `shortcut` (`on_key`) | `keydown` | the `Engine.Key`; compare its `heard` with a chord to tell several apart
 | `file_button` (`on_files`) | `change` | the chosen files, as `Engine.Received`
@@ -987,10 +990,22 @@ Ui.table_list(
 )
 ----
 
-Selecting a row, moving the selection with the arrow keys (into rows not
-drawn yet: the selection reaches the engine once they are) and a `select:`
-script step work as in any list; `select:<text>` finds a row among those
-drawn.
+A row's required `selected` signal controls the native highlight. Write
+the selection in `on_select` to accept a user's request. Use
+`on_deselect: Handled(handler)` to clear it when the user Command-clicks
+the selected row or clicks below the rows. With `Ignored`, the row stays
+selected. Two held rows reporting `Selected` stop the app and identify
+the list. A selected key outside the held window has no native highlight
+until the window holds it again. Filters and deletions keep the highlight
+on the app's selected key whenever that row is held.
+
+VoiceOver reads the native table and its rows, including their selected
+state. Tab can focus the list. Up and Down request selection relative
+to the selected row while it is held; the list delivers a request for
+a placeholder when its row arrives. Return activates a held selected row
+when the list itself has focus. Set `on_activate: Handled(handler)` on
+rows that offer the same action by double-click. See
+xref:lists.adoc#own-the-selection[Own the selection].
 
 `Ui.list({}, rows)` puts any rows, an `Engine.table_view` (with a `window`
 of the app's own, or `Engine.every_row`) or an `each` of `Ui.row`s, in an
