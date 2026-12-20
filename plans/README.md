@@ -8,14 +8,14 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-165 plans: 29 small, 97 medium, 39 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+164 plans: 29 small, 96 medium, 39 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 | Milestone | Plans | S | M | L |
 |---|---|---|---|---|
 | 1. Ground: toolchain, gate, tests, manual | 0 | 0 | 0 | 0 |
 | 2. Organise the host | 0 | 0 | 0 | 0 |
 | 3. Engine 0.10.0, grants, observatory | 3 | 2 | 1 | 0 |
-| 4. Apps and native UI | 65 | 11 | 41 | 13 |
+| 4. Apps and native UI | 64 | 11 | 40 | 13 |
 | 5. Files, desktop and security | 34 | 8 | 22 | 4 |
 | 6. Workers, network and media | 41 | 6 | 23 | 12 |
 | 7. Visualization and Harbourline | 22 | 2 | 10 | 10 |
@@ -50,7 +50,6 @@ Split the list's row model first, then give each element kind one file, so every
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
-| 72 | [Give the starter a README and a place in the examples grid](examples/07-starter-music.md) | examples | M |  |
 | 76 | [Add Ui.split for two panes with a divider the user drags](collections/11-split.md) | collections | M | 3 |
 | 77 | [Replace workers with Mandelbrot, a fractal explorer](examples/10-mandelbrot.md) | examples | M | 3 |
 | 78 | [Keep Tab order in step with the tree and keep focus when a control goes](accessibility/06-key-view-loop.md) | accessibility | M | 2 |

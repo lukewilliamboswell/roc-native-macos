@@ -1,15 +1,29 @@
 # Music
 
 Music plays local songs, draws a visualizer and follows timed lyrics.
-Drop songs onto the visualizer. Command-L toggles lyrics. Left and
-Right skip five seconds.
+Drop songs onto the visualizer. Space plays or pauses and Left or Right
+skips five seconds when the focused control has no use for the key.
+Command-L toggles lyrics and Command-T starts the picture sync test.
 
 ![Music running](https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/starter.png)
 
-Run `roc run macos run` on a Mac to start Music and `roc run macos test`
-to check its behaviour. Run
-`roc run macos star --check` to check the pure logic with declared examples
-and `roc run macos star --growth` to check how its cost grows.
+Run these commands from your new app directory.
 
-Follow [Check the logic with roc-star](https://lukewilliamboswell.github.io/roc-native-macos/test.html#fuzz-the-logic)
+```sh
+roc run macos run
+roc run macos test
+roc run macos star --check
+roc run macos star --growth
+```
+
+Start in `src/main.roc` for the module map. Change the window in
+`src/Player.roc`, shared decisions in `src/Store.roc`, or pure rules in
+`logic/`. Follow [Get started](https://lukewilliamboswell.github.io/roc-native-macos/get-started.html#work-on-the-starter)
+to make and test your first change. The [tutorial source](https://github.com/lukewilliamboswell/roc-native-macos/blob/main/docs/get-started.adoc)
+includes the links to the checked examples. See
+[Test an app](https://lukewilliamboswell.github.io/roc-native-macos/test.html)
 to replay a failing lyrics input and read the parser's growth report.
+
+The bundled song is *Polymorphic Defunctionalization Through Lambda Set
+Specialization* by Luke Boswell. Keep its [credits](assets/CREDITS.md)
+with it.

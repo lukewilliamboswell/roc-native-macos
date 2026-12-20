@@ -16,10 +16,10 @@ extension Host {
         if m.contains(.shift) { flags |= 4 }
         if m.contains(.command) { flags |= 8 }
         if event.type == .keyDown, event.isARepeat { flags |= 16 }
-        let window = owner.window
+        let responder = owner.window.firstResponder
         var inText = false
-        var view = window.firstResponder as? NSView
-        if let text = window.firstResponder as? NSTextView {
+        var view = responder as? NSView
+        if let text = responder as? NSTextView {
             inText = true
             if text.hasMarkedText() { flags |= 32 }
             // A text field's editor stands in for the field.
@@ -27,13 +27,17 @@ extension Host {
         }
         while let v = view, byView[ObjectIdentifier(v)] == nil { view = v.superview }
         let target = view.flatMap { byView[ObjectIdentifier($0)] }
-        return deliverKey(down: event.type == .keyDown, key: name, code: Keymap.keyCode(event.keyCode), flags: flags, target: target, inText: inText, in: owner)
+        let nativeControlUsesKey = flags & 15 == 0 && Host.controlUsesPlainKey(name, responder: responder)
+        return deliverKey(down: event.type == .keyDown, key: name, code: Keymap.keyCode(event.keyCode),
+                          flags: flags, target: target, inText: inText, nativeControlUsesKey: nativeControlUsesKey, in: owner)
     }
 
     /// Dispatch a key: the nearest element at or above `target` whose key
     /// handler's keymap hears it, otherwise the most recently mounted
-    /// document handler that hears it. Returns whether it is prevented.
-    func deliverKey(down: Bool, key: String, code: String, flags: UInt8, target: Node?, inText: Bool, in owner: WindowHost) -> Bool {
+    /// document handler that hears it. Native controls keep the plain keys
+    /// they use ahead of `Ui.shortcut`. Returns whether the key is prevented.
+    func deliverKey(down: Bool, key: String, code: String, flags: UInt8, target: Node?, inText: Bool,
+                    nativeControlUsesKey: Bool = false, in owner: WindowHost) -> Bool {
         let type = down ? "keydown" : "keyup"
         let mapName = down ? "keymap-down" : "keymap-up"
         func hears(_ n: Node, document: Bool) -> Bool? {
@@ -57,9 +61,23 @@ extension Host {
             cursor = n.parent
         }
         for n in documentKeys.reversed() where window(of: n) === owner {
+            if nativeControlUsesKey, n.name == "ui-shortcut" { continue }
             if let prevent = hears(n, document: true) { return prevent }
         }
         return false
+    }
+
+    /// Keep the activation and navigation keys used by native responders.
+    private static func controlUsesPlainKey(_ key: String, responder: NSResponder?) -> Bool {
+        switch key {
+        case " ":
+            return responder is NSButton || responder is NSSegmentedControl || responder is NSTextView
+        case "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown":
+            return responder is NSSlider || responder is NSPopUpButton || responder is NSSegmentedControl
+                || responder is NSTableView || responder is NSTextView
+        default:
+            return false
+        }
     }
 
     /// The DOM `key` of an AppKit event: a named key, or the characters the

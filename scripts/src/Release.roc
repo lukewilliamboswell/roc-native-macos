@@ -216,15 +216,17 @@ Release := [].{
 
 	## The archive copy gets default metadata while the checkout lacks its own.
 	example_metadata : Str, Str -> Str
-	example_metadata = |name, version|
+	example_metadata = |name, version| {
+		display_name = if (name == "starter") "Music" else name
 		\\{
-		\\  "name": "${name}",
+		\\  "name": "${display_name}",
 		\\  "id": "dev.roc.native.${name}",
 		\\  "version": "${version}",
 		\\  "category": "public.app-category.utilities",
 		\\  "copyright": "© Roc native macOS contributors"
 		\\}
 		\\
+	}
 
 	## The examples among tracked paths: each example's name and its app's
 	## entry, `src/main.roc` (with a logic package beside `src/` in the
@@ -690,6 +692,15 @@ expect Release.number_part("0.2.0-rc1") == "0.2.0" and Release.number_part("0.2.
 
 ## The archive index uses a README's first sentence and keeps the Markdown table intact.
 expect Release.example_row("counter", "Count by hand. Reset as needed.") == "| [counter](examples/counter/README.md) | Count by hand. | [The examples](https://lukewilliamboswell.github.io/roc-native-macos/examples.html#browse-examples) |"
+
+## The Music scaffold uses its app name in the archive and its directory for the bundle ID.
+expect {
+	music = Release.example_metadata("starter", "0.0.1")
+	counter = Release.example_metadata("counter", "0.0.1")
+	music.contains("\"name\": \"Music\"")
+		and music.contains("\"id\": \"dev.roc.native.starter\"")
+		and counter.contains("\"name\": \"counter\"")
+}
 
 suite_path = "examples/counter/src/main.roc"
 

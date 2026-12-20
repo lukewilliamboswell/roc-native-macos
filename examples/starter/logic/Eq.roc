@@ -6,7 +6,8 @@ import JsonValue
 ## A slider gives whole numbers, so each gain is kept in tenths of a
 ## decibel: a band's slider runs from -120 to 120 (-12 dB to +12 dB) and the
 ## preamp's from -120 to 0, a cut that leaves headroom for boosts. The host
-## applies them to the audio graph in decibels (`Eq.decibels`).
+## applies them to the audio graph in decibels (`Eq.decibels`). See
+## `src/Media.roc` for the commands and `src/Panels.roc` for the sliders.
 Eq := [].{
 
 	## The gains in tenths of a dB, a band's in the order of `Eq.centres`.

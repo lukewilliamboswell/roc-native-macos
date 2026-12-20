@@ -13,7 +13,8 @@
 ## so the listener still has the words.
 ##
 ## Plain text keeps its verses: blank lines separate them, and each keeps
-## its line breaks.
+## its line breaks. See `src/Words.roc` for how the player reads and
+## displays lyrics, and `tests/star/correctness.roc` for parsing properties.
 Lyrics := [].{
 
 	## What a track has: no words, plain verses, or timed cues.

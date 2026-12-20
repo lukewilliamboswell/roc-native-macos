@@ -19,7 +19,11 @@ roc run macos init my-app
 ----
 
 `roc run macos init --simple my-counter` creates Counter with its specs.
-The default template is Music.
+The default template is Music. It includes a README for the new app, a
+`keyboard` spec and a `demo` spec.
+
+Plain Space and arrow shortcuts leave those keys to focused controls that
+use them.
 
 Use the [platform bundle]({platform-url}) directly if you build with Roc
 alone. The [examples]({examples-url})

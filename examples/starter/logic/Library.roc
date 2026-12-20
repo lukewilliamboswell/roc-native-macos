@@ -6,7 +6,9 @@ import "../tests/fixtures/ember-tunnel.json" as ember_file : Str
 ## The preset library combines `builtins` and the listener's presets
 ## stored locally. Use `builtin.` IDs for presets shipped with the app.
 ## Save As rejects a built-in name and derives a `user.` ID from the name,
-## replacing an existing user preset with that ID.
+## replacing an existing user preset with that ID. Change `builtins` and
+## `default` here to change what ships. See `Gallery.roc` for the presets
+## that carry shaders.
 Library := [].{
 
 	## A green oscilloscope: the waveform drawn across the view.

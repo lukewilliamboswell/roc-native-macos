@@ -6,10 +6,13 @@ import Store
 
 ## Build the preset's JSON file in a worker and return its `File` handle.
 ## The page sends the name and text, then offers the finished file to the
-## save panel. Follow this path when adding a task: register it in
-## `main.roc`, ask for a job from an effect site, and turn the answer into
-## writes in `Store`. For small imports, see the bounded read in
-## `Editor.importing`.
+## save panel. Follow this path when adding a task:
+##
+## 1. Declare the task here and register it in `main.roc`.
+## 2. Ask for a job from an effect site, as `Export.site` does.
+## 3. Turn the answer into writes in `Store`, then offer the file for saving.
+##
+## For small imports, see the bounded read in `Editor.importing`.
 ## https://lukewilliamboswell.github.io/roc-native-macos/services.html#workers
 Export := [].{
 
@@ -18,8 +21,10 @@ Export := [].{
 
 	## The task. Its name is namespaced and unversioned; two tasks with one
 	## name are an error.
+	# tag::export-task[]
 	task : Worker.Task(Job, File, [TooLarge])
 	task = Worker.task({ name: "app.example/export-preset", run!: Export.build! })
+	# end::export-task[]
 
 	## The job: a JSON file named for the preset, holding its text.
 	build! : Job => Try(File, [TooLarge])

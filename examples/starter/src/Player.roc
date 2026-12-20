@@ -259,14 +259,32 @@ Player := [].{
 	permille : Media.Player -> I64
 	permille = |p| if (p.duration_ms == 0) 0 else (p.position_ms * 1000 // p.duration_ms).to_i64_wrap()
 
-	## Command-L shows or hides the lyrics; the arrow keys seek five seconds.
+	## Command-L toggles lyrics and Command-T starts the picture sync test.
+	## Space plays or pauses. Left and Right skip five seconds.
 	shortcuts : () -> List(Elem(Engine.StoreRoot(_)))
-	shortcuts = ||
+	shortcuts = || {
+		sync = { now: Store.queue_and_player(), mine: Store.cells.mine.signal() }.Signal.map(|x| x)
 		[
-			Ui.shortcut([Ui.command("l")], { on_key: Engine.handle_by(Store.cells.lyrics_on.signal(), |on, _| Store.toggled_lyrics(on)) }),
-			Ui.shortcut([Ui.plain_key("ArrowRight")], { on_key: Engine.handle_by(Store.cells.player.signal(), |p, _| Store.nudged(p, 5_000)) }),
-			Ui.shortcut([Ui.plain_key("ArrowLeft")], { on_key: Engine.handle_by(Store.cells.player.signal(), |p, _| Store.nudged(p, -5_000)) }),
+			Ui.shortcut([Ui.command("l")], { on_key: Engine.handle_by(Store.cells.lyrics_on.signal(), Player.first_press(Store.toggled_lyrics)) }),
+			Ui.shortcut([Ui.command("t")], { on_key: Engine.handle_by(sync, Player.first_press(|x| Store.sync_test(x.now, x.mine))) }),
+			Ui.shortcut([Ui.plain_key(" "), Ui.plain_key("ArrowLeft"), Ui.plain_key("ArrowRight")], { on_key: Engine.handle_by(Store.queue_and_player(), Player.playback_key) }),
 		]
+	}
+
+	## Toggles and Sync Test run on the first key-down of a press.
+	first_press : (a -> List(Engine.Write(st))) -> (a, Engine.Key -> List(Engine.Write(st)))
+	first_press = |action| |value, key| if (key.repeat) [] else action(value)
+
+	## Holding either arrow keeps seeking.
+	playback_key : Store.Now, Engine.Key -> List(Engine.Write(_))
+	playback_key = |now, key|
+		if key.heard == Ui.plain_key(" ") {
+			Player.first_press(|x| Store.play_pause(x.queue, x.player))(now, key)
+		} else if key.heard == Ui.plain_key("ArrowLeft") {
+			Store.nudged(now.player, -5_000)
+		} else {
+			Store.nudged(now.player, 5_000)
+		}
 
 	## The sites that save the listener's presets and choices whenever they
 	## change, read back at the next launch (`Store.start`).
@@ -292,3 +310,21 @@ expect Player.clock(0) == "0:00" and Player.clock(72_400) == "1:12" and Player.t
 
 ## The progress slider uses thousandths of the track duration.
 expect Player.permille({ ..Media.stopped, position_ms: 5_000, duration_ms: 20_000 }) == 250
+
+## Held toggles and Sync Test do nothing. Held arrows still seek.
+expect {
+	player = { ..Media.stopped, status: Playing, generation: 1, position_ms: 6_000, duration_ms: 22_000 }
+	now = { queue: Store.first_queue, player }
+	space : Engine.Key
+	space = { key: " ", code: "Space", ctrl: Bool.False, alt: Bool.False, shift: Bool.False, meta: Bool.False, repeat: Bool.False, composing: Bool.False, heard: Ui.plain_key(" ") }
+	lyrics = { ..space, key: "l", code: "KeyL", meta: Bool.True, repeat: Bool.True, heard: Ui.command("l") }
+	sync = { ..lyrics, key: "t", code: "KeyT", heard: Ui.command("t") }
+	left = { ..space, key: "ArrowLeft", code: "ArrowLeft", repeat: Bool.True, heard: Ui.plain_key("ArrowLeft") }
+	right = { ..left, key: "ArrowRight", code: "ArrowRight", heard: Ui.plain_key("ArrowRight") }
+	Store.store.after(Player.playback_key(now, space)).read(Store.cells.player).status == Paused
+		and Player.playback_key(now, { ..space, repeat: Bool.True }).is_empty()
+		and Player.first_press(Store.toggled_lyrics)(Bool.False, lyrics).is_empty()
+		and Player.first_press(|state| Store.sync_test(state, []))(now, sync).is_empty()
+		and Store.store.after(Player.playback_key(now, left)).read(Store.cells.player).position_ms == 1_000
+		and Store.store.after(Player.playback_key(now, right)).read(Store.cells.player).position_ms == 11_000
+}

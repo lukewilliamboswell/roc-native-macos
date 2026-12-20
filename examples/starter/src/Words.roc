@@ -9,6 +9,7 @@ import Visual
 ## entry. `Store.overlay` picks the cue from the playback position and
 ## `Media.boundary` schedules the next cue independently of the frame
 ## clock. Read all lets the listener scroll the verses or timed lines.
+## Change the overlay here, or see `logic/Lyrics.roc` to change the parser.
 Words := [].{
 
 	## The overlay, for `Visual.view` to place over the picture.

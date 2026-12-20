@@ -9,7 +9,8 @@ import JsonValue
 ##
 ## They are kept in local storage as one JSON object. Reading them back is
 ## forgiving: a field that is missing or wrong (an older app wrote it, or
-## nothing did) takes its default, so a launch never fails over them.
+## nothing did) takes its default, so a launch never fails over them. Add
+## a saved setting here and wire it up in `Store.start` and `Player.saving`.
 Prefs := [].{
 
 	Choices : { lyrics : Bool, lyric_size : LyricSize, preset : Str, volume : I64, eq : Eq.Settings, offsets : List(Offset) }

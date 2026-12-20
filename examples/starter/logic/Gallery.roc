@@ -6,7 +6,8 @@ import Preset
 ##
 ## Params that follow audio map a measurement from 0 to 1 onto a range
 ## shared with the editor slider. Scale motion by the time since the last
-## frame to keep it consistent across refresh rates.
+## frame to keep it consistent across refresh rates. To ship a built-in,
+## add it to `Library.builtins`.
 ## https://lukewilliamboswell.github.io/roc-native-macos/ui.html#shaders
 Gallery := [].{
 

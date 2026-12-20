@@ -131,6 +131,7 @@ Init :: [].{
 		lines = ["Created an app on roc-native-macos ${Bundle.version}, ${made}:", ""]
 			.concat(listing)
 			.concat([
+				"  README.md    what the app does and where to start changing it",
 				"  macos.json   its name, bundle identifier and version",
 				"  .gitignore   keeps build output out of version control",
 				"  .github/     a workflow that tests and packages it when you push a tag such as v1.0.0",
@@ -184,8 +185,21 @@ expect {
 expect {
 	here = Init.plan("my-app", Bundle.platform_url, "", Starter).map(|step| step.path)
 	!here.contains("macos.roc")
-		and ["src/main.roc", "logic/main.roc", "tests/star/correctness.roc", "tests/star/perf.roc", "assets/icon.png", ".gitignore", "macos.json", ".github/workflows/release.yml"].all(|path| here.contains(path))
-		and here.any(|path| path.starts_with("tests/specs/") and path.ends_with(".scm"))
+		and [
+			"README.md",
+			"src/main.roc",
+			"logic/main.roc",
+			"tests/specs/demo.scm",
+			"tests/specs/keyboard.scm",
+			"tests/star/correctness.roc",
+			"tests/star/perf.roc",
+			"assets/icon.png",
+			".gitignore",
+			"macos.json",
+			".github/workflows/release.yml",
+		].all(|path| here.contains(path))
+		and Init.summary("my-app", Starter).contains("README.md")
+		and Init.summary("my-app", Starter).contains("tests/star/")
 }
 
 ## The app's root module names the release's platform; the suites keep

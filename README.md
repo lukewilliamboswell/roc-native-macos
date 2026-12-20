@@ -112,18 +112,18 @@ contributors.
 
 <table>
 <tr>
+<td width="33%" valign="top"><a href="examples/starter/README.md"><img src="docs/images/starter.gif" width="100%" alt="Music playing a song and switching visualizers"></a><br><a href="examples/starter/README.md">Music: what <code>init</code> writes</a>. Play local songs and follow the timed lyrics.</td>
 <td width="33%" valign="top"><a href="examples/counter/README.md"><img src="docs/images/counter.gif" width="100%" alt="Counter running"></a><br><a href="examples/counter/README.md">Counter</a>. Keep a tally of people, laps or stitches.</td>
 <td width="33%" valign="top"><a href="examples/todos/README.md"><img src="docs/images/todos.gif" width="100%" alt="To-Do running"></a><br><a href="examples/todos/README.md">To-Do</a>. Keep a short list and filter it by completion.</td>
-<td width="33%" valign="top"><a href="examples/stopwatch/README.md"><img src="docs/images/stopwatch.gif" width="100%" alt="Stopwatch running"></a><br><a href="examples/stopwatch/README.md">Stopwatch</a>. Time an activity and compare its laps.</td>
 </tr>
 <tr>
+<td width="33%" valign="top"><a href="examples/stopwatch/README.md"><img src="docs/images/stopwatch.gif" width="100%" alt="Stopwatch running"></a><br><a href="examples/stopwatch/README.md">Stopwatch</a>. Time an activity and compare its laps.</td>
 <td width="33%" valign="top"><a href="examples/contacts/README.md"><img src="docs/images/contacts.gif" width="100%" alt="Contacts running"></a><br><a href="examples/contacts/README.md">Contacts</a>. Search 10,000 contacts and export the full directory as CSV.</td>
 <td width="33%" valign="top"><a href="examples/http-fetch/README.md"><img src="docs/images/http-fetch.gif" width="100%" alt="HTTP Fetch running"></a><br><a href="examples/http-fetch/README.md">HTTP Fetch</a>. Fetch a URL to read the response, with an option to cancel.</td>
-<td width="33%" valign="top"><a href="examples/file-inspector/README.md"><img src="docs/images/file-inspector.gif" width="100%" alt="File Inspector running"></a><br><a href="examples/file-inspector/README.md">File Inspector</a>. Inspect a file’s size, checksum and text preview, or save a copy.</td>
 </tr>
 <tr>
+<td width="33%" valign="top"><a href="examples/file-inspector/README.md"><img src="docs/images/file-inspector.gif" width="100%" alt="File Inspector running"></a><br><a href="examples/file-inspector/README.md">File Inspector</a>. Inspect a file’s size, checksum and text preview, or save a copy.</td>
 <td width="33%" valign="top"><a href="examples/workers/README.md"><img src="docs/images/workers.gif" width="100%" alt="Workers running"></a><br><a href="examples/workers/README.md">Workers</a>. Explore the Mandelbrot set by rendering and zooming into it.</td>
-<td width="33%" valign="top"><a href="examples/starter/README.md"><img src="docs/images/starter.gif" width="100%" alt="Music playing a song and switching visualizers"></a><br><a href="examples/starter/README.md">Music</a>. Play local songs and follow the timed lyrics.</td>
 </tr>
 </table>
 

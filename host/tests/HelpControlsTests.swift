@@ -23,13 +23,13 @@ enum HelpControlsTests {
         try body(host)
     }
 
-    private static func listener(_ name: String, kind: UInt8, handler: UInt32, at id: UInt32) -> [UInt8] {
+    private static func listener(_ name: String, kind: UInt8, handler: UInt32, at id: UInt32, policies: UInt32 = 0) -> [UInt8] {
         var bytes: [UInt8] = [11]
         Wire.putU32(&bytes, id)
         Wire.putU32(&bytes, handler)
         Wire.putStr(&bytes, name)
         bytes.append(kind)
-        Wire.putU32(&bytes, 0)
+        Wire.putU32(&bytes, policies)
         return bytes
     }
 
@@ -88,6 +88,70 @@ enum HelpControlsTests {
     }
 
     static let cases = [
+        Case("HelpControlsTests.focusedControlKeepsItsKeys") {
+            try withRecordingHost { host in
+                host.timed {
+                    batch(element("ui-link", 1), text("Licence", 2, in: 1),
+                          listener("click", kind: 10, handler: 21, at: 1),
+                          element("ui-shortcut", 3), attr("keymap-down", "pa----P1:l", at: 3),
+                          listener("keydown", kind: 4, handler: 31, at: 3, policies: 16),
+                          element("ui-shortcut", 4), attr("keymap-down", "pa-----1: pa-----10:ArrowRight", at: 4),
+                          listener("keydown", kind: 4, handler: 41, at: 4, policies: 16))
+                }
+                let owner = host.primaryWindow
+                let window = owner.window
+                let link = try require(host.node(1).view, "Expected a native link button.")
+                try check(window.makeFirstResponder(link) && window.firstResponder === link, "The native button must take focus.")
+
+                @MainActor
+                func key(_ type: NSEvent.EventType, _ characters: String, _ code: UInt16,
+                         modifiers: NSEvent.ModifierFlags = []) throws -> NSEvent {
+                    try require(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: modifiers,
+                                                 timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                                 characters: characters, charactersIgnoringModifiers: characters,
+                                                 isARepeat: false, keyCode: code), "Could not create a keyboard event.")
+                }
+
+                let spaceDown = try key(.keyDown, " ", 49)
+                let spaceUp = try key(.keyUp, " ", 49)
+                // Route through the monitor decision, then through the real window as AppKit would.
+                for event in [spaceDown, spaceUp] where !host.key(event, in: owner) {
+                    window.sendEvent(event)
+                }
+                try check(events.map(\.handler) == [21], "Space must activate the focused native button.")
+                events.removeAll()
+
+                let command = try key(.keyDown, "l", 37, modifiers: .command)
+                try check(host.key(command, in: owner) && events.map(\.handler) == [31],
+                          "An ordinary Command shortcut must still run with a button focused.")
+                events.removeAll()
+
+                let right = try key(.keyDown, "\u{F703}", 124)
+                try check(host.key(right, in: owner) && events.map(\.handler) == [41],
+                          "The focused button must leave the right arrow available to a shortcut.")
+                events.removeAll()
+
+                host.timed {
+                    batch(element("ui-hstack", 5), attr("keymap-down", "pa-----1: ", at: 5),
+                          listener("keydown", kind: 4, handler: 51, at: 5, policies: 16))
+                }
+                try check(host.key(spaceDown, in: owner) && events.map(\.handler) == [51],
+                          "A document keymap outside Ui.shortcut must retain its existing priority.")
+                events.removeAll()
+
+                host.timed {
+                    batch(remove(5), attr("keymap-down", "pa-----1: ", at: 1),
+                          listener("keydown", kind: 4, handler: 22, at: 1))
+                }
+                try check(host.key(spaceDown, in: owner) && events.map(\.handler) == [22],
+                          "An element keymap must keep its priority over document shortcuts.")
+                events.removeAll()
+
+                try check(window.makeFirstResponder(nil), "Could not clear keyboard focus.")
+                try check(host.key(spaceDown, in: owner) && events.map(\.handler) == [41],
+                          "Space should reach the playback shortcut with no control focused.")
+            }
+        },
         Case("HelpControlsTests.tooltipFollowsItsShownChild") {
             let host = HostSplitTests.makeHost()
             defer { host.stop() }

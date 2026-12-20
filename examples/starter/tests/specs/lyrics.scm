@@ -39,7 +39,7 @@
                    (vstack :views 1
                      (vstack :views 8
                        (hstack :views 7
-                         (asset-image icon.png :pixels 512x512 :width 30 :height 30)
+                         (asset-image icon.png :pixels 1024x1024 :width 30 :height 30)
                          (text "Music" :text-style title2 :weight bold)
                          (text "clicks" :color secondary-label :text-style title3)
                          (spacer)

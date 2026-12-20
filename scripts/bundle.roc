@@ -194,6 +194,11 @@ first_steps! = |root, dir, base_url, bundle| {
 		.args(["run", "macos"].concat(first.args).map(OsStr.from_str))
 		.cwd(Path.utf8("${dir}/${first.cwd}"))
 	step!(init, "roc run macos init my-app") ? |_| "the installed tool could not initialize the starter"
+	starter_readme = Path.read_utf8!(Path.utf8("${root}/examples/starter/README.md")) ? |_| "the checkout has no readable Music README"
+	app_readme = Path.read_utf8!(Path.utf8("${dir}/my-app/README.md")) ? |_| "init wrote no readable Music README"
+	if app_readme != starter_readme {
+		return Err("init wrote a Music README that differs from the scaffold")
+	}
 	workflow = Path.read_utf8!(Path.utf8("${dir}/my-app/.github/workflows/release.yml")) ? |_| "init wrote no release workflow"
 	if workflow.split_on("\n").keep_if(|line| line.trim() == "run: roc install macos '${tool_url}'").len() != 3 {
 		return Err("the generated release workflow did not install the exact tool bundle in each of its three jobs")

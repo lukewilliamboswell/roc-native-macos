@@ -447,15 +447,18 @@ Store := [Music].{
 	}
 
 	## The Sync Test: its click track joins the queue and plays, under the
-	## Sync Test preset.
+	## Sync Test preset. If the queue is full, keep the song and preset.
 	sync_test : Now, List(Preset.Doc) -> List(Engine.Write(_))
 	sync_test = |{ queue, player }, mine| {
-		{ queue: grown, refused: _ } = Queue.added(queue, [Store.sync_track])
+		{ queue: grown, refused } = Queue.added(queue, [Store.sync_track])
+		if refused > 0 {
+			return [Store.cells.notice.set("Remove a song from the full queue to start the Sync Test.")]
+		}
 		after = match Queue.entries(grown).last() {
 			Ok(entry) => Queue.select(grown, entry.id)
 			Err(_) => grown
 		}
-		[Store.cells.queue.set(after)]
+		[Store.cells.queue.set(after), Store.cells.notice.set("Playing the Sync Test click track.")]
 			.concat(Store.chose(mine, Library.sync_test.id))
 			.concat(Store.moved(queue, after, { ..player, status: Playing }))
 	}
@@ -480,8 +483,10 @@ Store := [Music].{
 
 	## Lyrics on or off. The choice belongs to the player: it lasts across
 	## songs, presets and launches.
+	# tag::lyrics-toggle[]
 	toggled_lyrics : Bool -> List(Engine.Write(_))
 	toggled_lyrics = |on| [Store.cells.lyrics_on.set(!on), Store.cells.reading_all.set(Bool.False)]
+	# end::lyrics-toggle[]
 
 	## What the overlay shows for the current song at the player's position:
 	## nothing, the current and next lines, every line of timed words (Read
@@ -677,6 +682,22 @@ expect {
 	# Files are host handles, so the window's recorded cases cover dropping
 	# real ones; here the pairing and its notice are checked.
 	Store.added_text(2, 1, 0, 0) == "Added 2 songs, 1 with lyrics." and Store.added_text(1, 0, 3, 1) == "Added 1 song; 3 songs did not fit (the queue holds 60); 1 file left out."
+}
+
+## A full queue keeps playing the current song with its original preset.
+expect {
+	queue = Queue.added(Queue.empty(), List.repeat(Store.default, Queue.most)).queue
+	player = { ..Media.stopped, status: Playing, generation: Queue.generation(queue), position_ms: 3_000 }
+	before = Store.store.after([Store.cells.queue.set(queue), Store.cells.player.set(player)]).after(Store.chose([], Library.scope.id))
+	after = before.after(Store.sync_test({ queue, player }, []))
+	kept = after.read(Store.cells.queue)
+	Queue.len(kept) == Queue.most
+		and Queue.current_id(kept) == Queue.current_id(queue)
+		and Queue.generation(kept) == Queue.generation(queue)
+		and after.read(Store.cells.player) == player
+		and after.read(Store.cells.chosen) == Library.scope.id
+		and after.read(Store.cells.media).last() == before.read(Store.cells.media).last()
+		and after.read(Store.cells.notice) == "Remove a song from the full queue to start the Sync Test."
 }
 
 ## Lyrics start off; the toggle turns them on and back to following.

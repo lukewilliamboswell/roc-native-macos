@@ -6,7 +6,9 @@
 ## extension, ignoring case) and the pair is unique: exactly one song and
 ## one lyric file of that basename among the files given together. Anything
 ## else stays unpaired, for the listener to attach with Add lyrics…, which
-## also settles an ambiguous name.
+## also settles an ambiguous name. Update this module to recognize a new
+## extension, then see `Store.received` in `src/Store.roc` for how results
+## go into the queue.
 Pairing := [].{
 
 	## Extensions the starter treats as songs. The macOS decoder still

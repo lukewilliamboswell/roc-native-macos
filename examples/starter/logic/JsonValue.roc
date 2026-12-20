@@ -2,7 +2,8 @@
 ## Exported presets are indented and keep their field order for editing.
 ## Numbers with a decimal point use `Dec`. Integer notation uses `I64`.
 ## The parser rejects exponents, duplicate keys and nesting beyond
-## `JsonValue.deepest`. File reads enforce their own size limits.
+## `JsonValue.deepest`. File reads enforce their own size limits. See
+## `Preset.roc` and `Prefs.roc` for the formats built on these values.
 JsonValue := [Null, Bool(Bool), Int(I64), Dec(Dec), Text(Str), Array(List(JsonValue)), Object(List((Str, JsonValue)))].{
 
 	## Two values are equal when they are the same kind with equal parts,

@@ -669,13 +669,20 @@ change to the table. See xref:architecture-views.adoc#lists[Lists] for the costs
 `Ui.scroll` suits short lists and mixed content: it is a stack, and every
 element in it gets its views.
 
+[#keyboard-shortcuts]
 == Keys
 
 `Ui.shortcut([Ui.command("n")], { on_key: Engine.handle(|_key| ...) })` hears Command-N
 when no control's own key handler did, and prevents its default. Key names
 follow the DOM (`Enter`, `Escape`, `ArrowUp`, …). A control's own key
 handler, through `Engine` keymaps, hears keys while it or a view inside it
-has focus. xref:architecture-views.adoc#keys[Keys] gives the matching rules.
+has focus.
+
+For `Ui.shortcut`, plain Space goes to a focused button, segmented control or text editor.
+Plain arrow keys go to a focused slider, popup button, segmented control,
+table or text editor. Element keymaps are checked first.
+
+xref:architecture-views.adoc#keys[Keys] gives the matching rules.
 
 == Menus
 

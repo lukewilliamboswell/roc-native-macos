@@ -11,7 +11,10 @@ import Export
 import Player
 import Store
 
+## Music needs playback and the worker that exports a preset.
 grants = Grants.use([Grants.audio, Grants.workers])
+
+expect Grants.check(grants) == Ok({})
 
 ## Music is a starter app with playback, lyrics and reactive visuals.
 ## Press Play to hear the bundled song, or drop in a song and its lyric
@@ -20,18 +23,24 @@ grants = Grants.use([Grants.audio, Grants.workers])
 ## Start here when adapting the starter:
 ##
 ## - Compose the window in `Player.roc` and put shared state and decisions
-##   in `Store.roc`. Give reusable controls their inputs in `Widgets.roc`.
-## - Keep rules such as parsing and validation in `logic/`, where the app
-##   and the roc-star suites can share them.
-## - Send playback commands through `Media.roc` and draw through
-##   `Visual.roc`. See `Export.roc` for a worker that builds a file.
+##   in `Store.roc`. Use `Panels.roc` for the queue and EQ, `Editor.roc`
+##   for preset controls and `Widgets.roc` for reusable controls.
+## - Send playback commands through `Media.roc`, draw through `Visual.roc`
+##   and read and display lyric files in `Words.roc`. See `Export.roc`
+##   for a worker that builds a file, and `Build.roc` for build settings.
+## - Keep pure logic in `logic/`, whose modules `main.roc` exposes.
+##   `Queue.roc` orders tracks, `Pairing.roc` matches files, and
+##   `Lyrics.roc` parses and selects lyric lines. `Eq.roc` models the
+##   equalizer and `Prefs.roc` saves listener choices. `Preset.roc`
+##   defines documents written by `JsonValue.roc` and drawn by `Scene.roc`.
+##   `Library.roc` collects the built-ins, with shaded presets in `Gallery.roc`.
 ## - Update the affected behaviours in `tests/specs/`. Add fixtures in
 ##   `tests/fixtures/` and put new properties in `tests/star/correctness.roc`.
 ## - Set build-time defaults in `config/release/`. The app icon lives in `assets/`.
 ##
 ## From the app created by `init`, use `roc run macos dev` to iterate,
 ## `roc run macos test` to run expects and specs, and `roc run macos run`
-## to try the assembled app.
+## to try the assembled app. Run `roc run macos star` for the logic suites.
 ## https://lukewilliamboswell.github.io/roc-native-macos/get-started.html#work-on-the-starter
 main : Engine.Program(_)
 main =

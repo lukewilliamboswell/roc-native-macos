@@ -32,11 +32,15 @@ cd my-app
 roc run macos run
 ----
 
-Press Play to hear the bundled song. Command-L shows its timed lyrics
-over the visualizer. Choose another preset or drop songs into the window
-with their `.lrc` or `.txt` lyrics. You can change the EQ and edit presets,
-which the app saves and can export as JSON. In EQ, use the Bands triangle to
+To hear the bundled song, click Play or press Space. The left and right
+arrows seek five seconds. Focused controls keep their usual Space and arrow
+keys. Command-L shows timed lyrics. Command-T adds and plays the picture
+sync test track. Choose another preset or drop songs into
+the window with their `.lrc` or `.txt` lyrics. You can change the EQ and edit
+presets, which the app saves and can export as JSON. In EQ, use the Bands triangle to
 fold the band sliders away or show them again.
+
+image::images/starter.png[Music playing the bundled song with timed lyrics visible]
 
 `init` creates Music from the repository's `starter` example. `run` builds
 `my-app.app` and starts it, with its output in the terminal. To work on
@@ -63,6 +67,7 @@ the song. To start with an empty queue, follow the instructions by
 
 ----
 my-app/
+  README.md          what Music does and where to start changing it
   src/main.roc       the program: its store, window and workers
   src/Build.roc      typed values imported from the selected build variant
   src/Store.roc      shared state, and the decisions that change it
@@ -80,13 +85,15 @@ my-app/
   assets/            its icon, the default song and its lyrics, and their credits
   tests/specs/       tests of the controls and a demo for the recorder
   tests/fixtures/    the songs, lyrics and preset files the specs use
-  tests/star/correctness.roc  property checks for the logic package
-  tests/star/perf.roc         growth checks for the logic package
+  tests/star/        correctness.roc for properties and perf.roc for growth
   macos.json         the app's name, bundle identifier and version
 ----
 
-The `(demo "Music" …)` in `tests/specs/demo.scm` plays the first song.
-See xref:test.adoc#record-a-demo[Record a demo] to save it as a GIF.
+Use `roc run macos star --check` to check the pure logic and
+`roc run macos star --growth` to measure how its cost scales.
+The `(demo "Music" …)` in `tests/specs/demo.scm` plays the first song,
+shows the lyrics and changes presets. See
+xref:test.adoc#record-a-demo[Record a demo] to save it as a GIF.
 
 Every module opens with a `##` comment saying what belongs in it and how to
 extend it (a panel, a widget, a worker, a layer kind, a roc-star property): read
@@ -138,12 +145,24 @@ xref:ship.adoc#without-the-tool[Without the tool]).
 
 [#work-on-the-starter]
 == Work on the starter
-// spec: examples/starter/tests/specs/fallback.scm
+// spec: examples/starter/tests/specs/lyrics.scm
 
-How state flows:: A view runs once, when the window opens. An event runs a
-handler, which returns writes; the engine applies them and wakes only the
-views that read what changed.
-+
+[#follow-the-lyrics-toggle]
+=== Follow the lyrics toggle through the store
+// spec: examples/starter/tests/specs/lyrics.scm
+
+Open `src/Store.roc` and find `Store.toggled_lyrics`. It reverses the
+lyrics setting and clears Read all so the current line follows playback.
+
+[source,roc]
+----
+include::../examples/starter/src/Store.roc[tag=lyrics-toggle]
+----
+
+A view runs once when the window opens. An event runs a handler that returns
+writes. The engine applies the writes and wakes the views that read the
+changed cells.
+
 * State more than one part of the window shares lives in the store
   (`src/Store.roc`): the queue, the player, the EQ, the preset library, the
   editor's draft and the lyrics choice. It changes only through decisions,
@@ -160,7 +179,7 @@ views that read what changed.
   writes (`Engine.react`). Decisions post player commands to the `media`
   outbox with `Store.send`, at most once a turn; `Media.session` sends them.
 * Rules that need no window go in `logic/`. Use `expect` and
-  xref:test.adoc#fuzz-the-logic[roc-star] to check them. The modules in
+  `roc run macos star --check` to check them. The modules in
   `src/` import that package.
 
 The rules the player keeps:: Each lives in one place. The lyrics choice
@@ -177,7 +196,12 @@ flashes on each click, to set it by (a flash before its click wants a
 positive offset). The queue holds at most 60 songs, leaving 4 of the
 platform's 64 file handles for lyric and preset files being read.
 
-Presets and shaders:: A preset (`logic/Preset.roc`) is a versioned JSON
+[#edit-a-preset]
+=== Edit a visualizer preset
+// spec: examples/starter/tests/specs/presets.scm
+
+Choose a built-in preset and click Edit. Open `logic/Preset.roc` to see how
+the editor's changes are stored. A preset is a versioned JSON
 document: a background, ordered layers each with mappings from a sound
 feature to a property, feedback, and optionally its own Metal shaders. A
 layer kind or a mapping target is added in `Preset.roc` and drawn in
@@ -195,8 +219,26 @@ built-in preset is a value in `logic/Library.roc` (or `logic/Gallery.roc`,
 which holds twelve shaded ones to read) added to `Library.builtins`;
 `Library.default` is the one a first launch shows.
 
-The default song:: _Polymorphic Defunctionalization Through Lambda Set
-Specialization_ by Luke Boswell, a song about the PLDI 2023 paper
+[#export-a-preset]
+=== Follow a preset export into a worker
+// spec: examples/starter/tests/specs/ember.scm
+
+Click Export in the preset editor. `src/Export.roc` describes how to
+register a task, ask for a job and handle the result. The task builds the
+file from the preset's name and JSON. The page receives the finished file
+and offers it for saving.
+
+[source,roc]
+----
+include::../examples/starter/src/Export.roc[tag=export-task]
+----
+
+[#change-the-default-song]
+=== Change what Music plays on first launch
+// spec: examples/starter/tests/specs/default.scm
+
+The default song, _Polymorphic Defunctionalization Through Lambda Set
+Specialization_, by Luke Boswell, a song about the PLDI 2023 paper
 https://doi.org/10.1145/3591260[Better Defunctionalization through Lambda
 Set Specialization], is licensed under CC BY 4.0, not under the app's own
 licence: keep `assets/CREDITS.md` with it. Its lyrics and liner notes are at
@@ -207,6 +249,7 @@ credit, and `Store.default`, and start the queue empty.
 
 [#change-and-test-starter]
 === Change and test the starter
+// spec: examples/starter/tests/specs/fallback.scm
 
 On a Mac, run `ROC_SURFACE_RENDERER=cg roc run macos dev` to start the app
 with Core Graphics. Choose Plasma Weave and check that "Simple visuals"
