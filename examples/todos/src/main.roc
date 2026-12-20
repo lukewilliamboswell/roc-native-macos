@@ -77,6 +77,8 @@ view = || {
 		[
 			Ui.text("To-Do", { style: LargeTitle, weight: Bold }),
 			saving(),
+			# Only a successful add advances the next key.
+			Engine.watch_changes(cells.next.signal(), |_| [Engine.command(Focus("draft"))], Engine.ignore({})),
 			# tag::add-form[]
 			Ui.form(
 				{ on_submit: Engine.handle_by(draft, |at, _| added(at)), align: Fill },
@@ -84,7 +86,7 @@ view = || {
 					Ui.hstack(
 						{ spacing: 8 },
 						[
-							Ui.text_field(cells.draft.signal(), { placeholder: "What needs doing?", on_input: Engine.handle(|typed| [cells.draft.set(typed)]), bezel: Rounded, size: Large, width: Fill }),
+							Ui.text_field(cells.draft.signal(), { focus_name: Named("draft"), placeholder: "What needs doing?", on_input: Engine.handle(|typed| [cells.draft.set(typed)]), bezel: Rounded, size: Large, width: Fill }),
 							Ui.submit_button("Add", { icon: Symbol("plus"), size: Large }),
 						],
 					),

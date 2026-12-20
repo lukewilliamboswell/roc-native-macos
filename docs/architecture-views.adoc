@@ -356,16 +356,31 @@ first still available control, wrapping to the start if necessary. If
 none remain, the window itself receives focus. When a file panel ends,
 the same policy first tries the opener, then the remembered order.
 
-The host applies REF operations after views are laid out. Ops 1, 3 and 5
-set focus, and op 2 clears it. A text area focuses its `NSTextView`. A
-list focuses its `NSTableView`. A focused view inside a scroll area is
-scrolled into sight.
+The engine resolves a focus name to a node at the end of the turn. The host
+routes each `REF` request through `Host.window(of:)` and executes those
+requests in order after that window's `sync()` has laid out the views and
+recovered focus. Ops 1 and 5 set focus. A text area resolves to its
+`NSTextView` and a list to its `NSTableView`. Unmounted, hidden (including
+collapsed panes), disabled and sheet-covered controls are skipped. A
+focused view inside a scroll area is scrolled into sight. Before
+revealing a row, the host checks the split state even when the row has
+no native views yet. A request captures the node identified by the engine
+at the time of the command. Renaming another control before layout does
+not redirect it. Template reference IDs are indexed by target so removing
+a row releases its aliases in the same pass as its other nodes.
+
+Op 2 resigns focus only when the requested view or its field editor owns
+the responder. Op 3 focuses the view, then selects all text for a text
+field or text area. Other controls receive focus. Scroll ops 6 and 7 are
+reserved.
 
 [mermaid]
 ----
 stateDiagram-v2
-    Window --> View: focus or Tab
-    View --> Window: blur
+    Window --> View: Tab
+    Window --> View: refFocus then sync
+    View --> View: refFocus then sync
+    View --> Window: refBlur then sync if target owns focus
     View --> View: forget then sync, successor remains
     View --> Window: forget then sync, no successor
     View --> Sheet: beginSheet

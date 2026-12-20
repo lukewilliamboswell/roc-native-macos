@@ -13,10 +13,11 @@
     (expect-dump (window :width 830 :height 559
                    (vstack :views 1
                      (vstack :views 4
-                       (hstack :views 3
+                       (hstack :views 4
                          (text "Contacts" :text-style title2 :weight semibold)
                          (search-field "Lisbon")
-                         (button "New Contact"))
+                         (button "New Contact")
+                         (shortcut))
                        (hstack :views 2
                          (vstack :views 2
                            (text "12 of 200" :color secondary-label :design monospaced-digits :text-style caption1)

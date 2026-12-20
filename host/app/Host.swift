@@ -39,7 +39,21 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
     let windows: [WindowHost]
     let root = Node(.element("ui-vstack"))
     var nodes: [UInt32: Node] = [:]
-    var refs: [UInt32: Node] = [:]
+    private(set) var refs: [UInt32: Node] = [:]
+    /// Only named template targets need reverse entries. Dropping a row
+    /// visits its aliases once, independent of how many other rows remain.
+    private var referenceIDs: [ObjectIdentifier: [UInt32]] = [:]
+
+    func bindReference(_ id: UInt32, to node: Node) {
+        if let old = refs.updateValue(node, forKey: id) {
+            if old === node { return }
+            let key = ObjectIdentifier(old)
+            referenceIDs[key]?.removeAll { $0 == id }
+            if referenceIDs[key]?.isEmpty == true { referenceIDs.removeValue(forKey: key) }
+        }
+        referenceIDs[ObjectIdentifier(node), default: []].append(id)
+    }
+
     var templates: [UInt32: Template] = [:]
     let grants: GrantTable
     let requests: Requests
@@ -471,7 +485,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
                         case 2: setAttr(target, hole.attr!, r.presence(), record: false)
                         case 3: break
                         case 4: let pid = r.u32(); target.id = pid; nodes[pid] = target
-                        case 5: refs[r.u32()] = target
+                        case 5: bindReference(r.u32(), to: target)
                         case 6: setAttr(target, hole.attr!, r.str(), record: false)
                         default: fatal("unknown hole kind \(hole.kind)")
                         }
@@ -574,14 +588,14 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
                 trace("CANCEL id \(id)")
                 cancelEffect(id: id)
             case 18: // REF op node ...
-                let op = r.u8(), target = refs[r.u32()]
+                let op = r.u8(), id = r.u32()
                 switch op {
                 case 6: _ = r.raw(3)
                 case 7: for _ in 0..<2 { if r.u8() == 3 { _ = r.u32() } }; _ = r.u8()
                 default: break
                 }
-                if [1, 2, 3, 5].contains(op), let target {
-                    window(of: target).requestFocus(target, blur: op == 2)
+                if let operation = KeyFocus.Operation(wire: op), let target = refs[id] ?? nodes[id] {
+                    window(of: target).requestFocus(target, operation)
                 }
             case 21: // PROP node prop value
                 let n = node(r.u32()), prop = r.u8(), value = r.str()
@@ -741,6 +755,9 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
         if owner == nil { observed?.syncChanges.addPath(to: n) }
         n.walk { d in
             observed?.syncChanges.remove(d)
+            if !referenceIDs.isEmpty, let ids = referenceIDs.removeValue(forKey: ObjectIdentifier(d)) {
+                for id in ids { refs.removeValue(forKey: id) }
+            }
             d.parent = nil
             if let id = d.id, nodes[id] === d { nodes.removeValue(forKey: id) }
             if let v = d.view {
@@ -756,14 +773,5 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
             if d.name == "ui-tooltip" { forgetTooltip(d) }
             window.forgetHover(d)
         }
-        // Swift 6.3 emits typed-throws runtime calls for `refs.filter`.
-        // Pinned Swift 6.2.4 emits no extra imports. Recheck at the next pin.
-        var gone: [UInt32] = []
-        for (key, value) in refs {
-            var inside = false
-            n.walk { if $0 === value { inside = true } }
-            if inside { gone.append(key) }
-        }
-        for key in gone { refs.removeValue(forKey: key) }
     }
 }

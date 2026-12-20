@@ -60,6 +60,18 @@ button and press Space again. Focus moves to the next task's checkbox
 or wraps to the new-item field after the last task. The `keyboard`
 spec drives those same controls.
 
+[#move-focus-for-the-user]
+=== Move focus for the user
+
+Move focus after an action the user took, to the control they are likely to
+use next. After adding a task in To-Do, the caret returns to the draft field
+so the next task can be typed immediately. In Contacts, Command-F goes to
+the search field and selects the current query. A timer or background
+response should leave the user's focus where it is.
+
+Use `focus_name` to name the target and `Focus` or `SelectText` to move focus
+from an effect site. See xref:ui.adoc#focus[Move focus].
+
 [#follow-system-settings]
 == Follow the user's settings
 

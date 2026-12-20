@@ -3,7 +3,7 @@
 Keep an address book, starting with 200 fictional contacts. Search by name,
 company or city. Add and edit cards, drop a vCard to import it, or export
 the whole book as vCard or CSV. Press Command-N for a new contact and Return
-to save the form.
+to save the form. Command-F selects the current search text.
 
 ![Contacts with Alma Ruiz's card open](https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/contacts.png)
 

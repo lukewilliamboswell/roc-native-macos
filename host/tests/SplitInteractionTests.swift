@@ -5,6 +5,7 @@ enum SplitInteractionTests {
     private static var events: [QueuedEvent] = []
 
     static let cases = [
+        Case("SplitInteractionTests.hiddenRowReferenceLeavesViewportAlone") { try hiddenRowReferenceLeavesViewportAlone() },
         Case("SplitInteractionTests.replacingSiblingPreservesFieldEditor") { try replacingSiblingPreservesFieldEditor() },
         Case("SplitInteractionTests.keyboardKeepsNativeNavigation") { try keyboardKeepsNativeNavigation() },
         Case("SplitInteractionTests.dragCollapseRecoversFocus") { try dragCollapseRecoversFocus() },
@@ -45,6 +46,45 @@ enum SplitInteractionTests {
         bytes.append(kind)
         Wire.putU32(&bytes, policies)
         return bytes
+    }
+
+    private static func hiddenRowReferenceLeavesViewportAlone() throws {
+        let host = HostSplitTests.makeHost()
+        defer { host.stop() }
+        let owner = host.primaryWindow
+        var batch: [UInt8] = [0] + element("ui-list", id: 1) + attr("height", "fixed:120")
+        for number in 0..<32 {
+            let row = UInt32(number) * 2 + 10
+            batch += element("ui-row", id: row, parent: 1)
+            batch += element("ui-text-field", id: row + 1, parent: row)
+        }
+        batch += element("ui-row", id: 100, parent: 1)
+        batch += element("ui-split", id: 101, parent: 100)
+        batch += attr("height", "fixed:48", at: 101)
+        batch += attr("width", "fixed:270", at: 101)
+        batch += attr("collapsed", "second", at: 101)
+        batch += element("ui-text-field", id: 102, parent: 101)
+        batch += element("ui-button", id: 103, parent: 101)
+        host.timed(.mount) { batch }
+        owner.window.contentView?.layoutSubtreeIfNeeded()
+        let list = try require(host.node(1).view as? ListBox, "Expected a list of editable rows.")
+        @MainActor func request(_ id: UInt32) {
+            var commands: [UInt8] = [0, 18, 1]
+            Wire.putU32(&commands, id)
+            host.apply(commands)
+        }
+        request(102)
+        try check(list.visibleRowRange().contains(32), "Focus on an eligible split child must reveal its row.")
+        let hidden = try require(host.node(103).view, "Expected a button inside the collapsed pane.")
+        try check(hidden.isHiddenOrHasHiddenAncestor, "Expected the second pane to be collapsed.")
+        request(11)
+        let initial = list.visibleRowRange()
+        let field = try require(host.node(11).view as? NSTextField, "Expected a field in the first row.")
+        try check(initial.contains(0) && !initial.contains(32) && owner.focusResponder === field,
+                  "The first row must own focus while the split is offscreen.")
+        request(103)
+        try check(list.visibleRowRange() == initial && owner.focusResponder === field,
+                  "Focusing a collapsed row control scrolled the list or changed the responder.")
     }
 
     private static func withSplit(axis: String = "side-by-side", handled: Bool = true,
@@ -232,8 +272,8 @@ enum SplitInteractionTests {
             host.apply([0] + element("ui-button", id: 4) + attr("title", "After split", at: 4))
             let first = host.node(2)
             let next = host.node(4)
-            host.refs[90] = first
-            host.refs[91] = next
+            host.bindReference(90, to: first)
+            host.bindReference(91, to: next)
             try check(owner.focus(first), "Expected focus on the primary text field.")
             split.beginDividerDrag()
 

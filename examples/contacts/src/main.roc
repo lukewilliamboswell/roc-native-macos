@@ -91,24 +91,7 @@ view = || {
 	Ui.vstack(
 		{ spacing: 12, align: Fill, padding: All(12), width: AtLeast(790) },
 		[
-			Ui.hstack(
-				{ spacing: 12, align: Center },
-				[
-					Ui.text("Contacts", { style: Title2, weight: Semibold }),
-					# tag::contact-search[]
-					Ui.search_field(
-						cells.search.signal(),
-						{
-							label: "Search contacts",
-							placeholder: "Name, company or city",
-							on_input: Engine.handle(|typed| [cells.search.set(typed)]),
-							width: Fill,
-						},
-					),
-					# end::contact-search[]
-					Ui.button("New Contact", { on_press: Engine.handle_by(cells.editor.signal(), |mode, _| new_contact(mode)), icon: Symbol("plus"), enabled: cells.editor.signal().map(|mode| mode == Closed) }),
-				],
-			),
+			Engine.state(0.U64, search_bar),
 			Ui.hstack(
 				{ spacing: 14, align: Fill, width: Fill, height: Fill },
 				[
@@ -134,6 +117,32 @@ view = || {
 		].concat(effect_sites(contacts)),
 	)
 }
+
+## A search shortcut can run again even if the query has not changed.
+## Keep the request counter local to the bar.
+search_bar : Engine.State(ctx, U64) -> Elem(ctx)
+	where [ctx.store : () -> Engine.Reach(ctx, _), ctx.outside_rows : () -> Engine.OutsideRows(ctx)]
+search_bar = |find| Ui.hstack(
+	{ spacing: 12, align: Center },
+	[
+		Ui.text("Contacts", { style: Title2, weight: Semibold }),
+		# tag::contact-search[]
+		Ui.search_field(
+			cells.search.signal(),
+			{
+				label: "Search contacts",
+				focus_name: Named("search"),
+				placeholder: "Name, company or city",
+				on_input: Engine.handle(|typed| [cells.search.set(typed)]),
+				width: Fill,
+			},
+		),
+		# end::contact-search[]
+		Ui.button("New Contact", { on_press: Engine.handle_by(cells.editor.signal(), |mode, _| new_contact(mode)), icon: Symbol("plus"), enabled: cells.editor.signal().map(|mode| mode == Closed) }),
+		Ui.shortcut([Ui.command("f")], { on_key: find.update(|n| n + 1) }),
+		Engine.watch_changes(find.signal(), |_| [Engine.command(SelectText("search"))], Engine.ignore({})),
+	],
+)
 
 ## AppKit gives the table its visible row range. The query narrows the
 ## table's keyed index and a search edit leaves the committed book intact.

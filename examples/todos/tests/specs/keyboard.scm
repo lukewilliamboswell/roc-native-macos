@@ -6,7 +6,10 @@
     (press "Enter")
     (expect-text (text-field) "")
     (press "c") (press "a") (press "l") (press "l")
+    (press "Tab")
+    (expect-focused (button "Add"))
     (press "cmd+n" :heard true)
+    (expect-focused (text-field "What needs doing?"))
     (expect-text (text-field) "")
     (expect-tab-order
       (text-field "What needs doing?") (button "Add") (segmented)

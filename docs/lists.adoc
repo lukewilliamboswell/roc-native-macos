@@ -38,7 +38,7 @@ use the field's label to drive the same interaction.
 == Show a long list beside a detail
 // spec: examples/contacts/tests/specs/search-select.scm
 
-Open Contacts, search for `Lisbon` and select *Alma Ruiz*. The list stays
+Open Contacts, press Command-F to select the search text, type `Lisbon` and select *Alma Ruiz*. The list stays
 on the left while the card on the right shows Alma's email and notes.
 
 image::images/contacts-guide.png[Contacts showing Alma Ruiz beside the results for Lisbon]

@@ -144,7 +144,7 @@ when you expose a module or rename an entry.
 | Replay only
 
 | `key_focus` for `KeyFocus` in `host/core/KeyFocus.swift`
-| The loop follows the mounted tree after layout. Focus survives value updates, advances on removal and returns to the opener or a successor when a sheet closes. A request can focus a control mounted in the same turn.
+| The loop follows the mounted tree after layout. Focus survives value updates, advances on removal and returns to the opener or a successor when a sheet closes. References resolve to the mounted control when issued and run in order after layout. A control mounted in the same turn can receive focus, and a queued request skips a removed or disabled target.
 | Replay only, with a seeded walk over 60 views
 
 | `row_window` for `RowModel` in `host/elements/Rows.swift`

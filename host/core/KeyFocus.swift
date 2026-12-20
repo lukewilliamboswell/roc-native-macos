@@ -7,6 +7,7 @@ protocol FocusWindow: AnyObject {
     var currentFocus: NSObject? { get }
     func focusOrder() -> [NSObject]
     func canRestoreFocus(_ view: NSObject) -> Bool
+    func selectFocusedText()
     @discardableResult func restoreFocus(_ view: NSObject?) -> Bool
 }
 
@@ -22,6 +23,25 @@ final class KeyFocus {
         fileprivate let focusRevision: UInt64
     }
 
+    enum Operation {
+        case focus, blur, selectText
+
+        init?(wire: UInt8) {
+            switch wire {
+            case 1, 5: self = .focus
+            case 2: self = .blur
+            case 3: self = .selectText
+            default: return nil
+            }
+        }
+    }
+
+    private struct Request {
+        let operation: Operation
+        let target: () -> NSObject?
+    }
+
+    private var pending: [Request] = []
     private var removal: Recovery?
     private var sheet: Recovery?
     private var focusRevision: UInt64 = 0
@@ -48,10 +68,29 @@ final class KeyFocus {
         removal = recovery
     }
 
+    func request(_ operation: Operation, target: @escaping () -> NSObject?) {
+        pending.append(Request(operation: operation, target: target))
+    }
+
     func sync(in window: any FocusWindow) {
-        guard sheet == nil, let removal else { return }
-        self.removal = nil
-        restore(removal, in: window)
+        let requests = pending
+        pending.removeAll()
+        guard sheet == nil else { return }
+        if let removal {
+            self.removal = nil
+            restore(removal, in: window)
+        }
+        for request in requests {
+            guard let target = request.target() else { continue }
+            switch request.operation {
+            case .focus, .selectText:
+                guard window.restoreFocus(target) else { continue }
+                cancelRecovery()
+                if request.operation == .selectText { window.selectFocusedText() }
+            case .blur:
+                if window.currentFocus === target, window.restoreFocus(nil) { cancelRecovery() }
+            }
+        }
     }
 
     func beginSheet(in window: any FocusWindow, opener: NSObject? = nil) {
@@ -81,6 +120,7 @@ final class KeyFocus {
     }
 
     func reset() {
+        pending.removeAll()
         cancelRecovery()
         sheet = nil
     }

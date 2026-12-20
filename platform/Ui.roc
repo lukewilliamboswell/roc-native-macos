@@ -65,9 +65,14 @@ import time.GregorianDate
 ## | `spacer` | `ui-spacer` | flexible empty `NSView` |
 ## | `empty` | empty text node | none |
 ##
-## Every prop crosses as one attribute, always sent, so its default lives
-## only here; `docs/architecture-views.adoc` lists the attribute grammar.
+## Control props supply the host attributes and their defaults.
+## See `docs/architecture-views.adoc` for the attribute grammar.
 Ui := [].{
+
+	## A name for the engine's `Focus`, `Blur` and `SelectText` commands.
+	## Nonempty names must be unique among mounted elements. Use a signal
+	## derived from the row key to give each row's control its own name.
+	FocusName(ctx) : [Unnamed, Named(Signal(ctx, Str))]
 
 	# --- Shared looks ---
 
@@ -335,6 +340,7 @@ Ui := [].{
 	## position. The app owns `collapsed` and can accept a user's request
 	## to hide or restore a pane by changing that signal.
 	SplitProps(ctx) := {
+		focus_name : FocusName(ctx) ?? Unnamed,
 		axis : SplitAxis ?? SideBySide,
 		opening_primary : U32 ?? 260,
 		min_primary : U32 ?? 140,
@@ -377,7 +383,7 @@ Ui := [].{
 			]
 				.concat(saved)
 				.concat(events)
-				.concat(frame_attrs(Engine.const({ width: props.width, height: props.height, squeeze: Standard }))),
+				.concat(focus_attrs(props.focus_name)).concat(frame_attrs(Engine.const({ width: props.width, height: props.height, squeeze: Standard }))),
 			[panes.primary, panes.secondary],
 		)
 	}
@@ -411,7 +417,8 @@ Ui := [].{
 
 	## A list's opening height, and the bounds the window may then size it
 	## within, in points.
-	ListProps := {
+	ListProps(ctx) := {
+		focus_name : FocusName(ctx) ?? Unnamed,
 		opening_height : U32 ?? 320,
 		height : Length ?? AtLeast(120),
 		width : Length ?? FillAtLeast(240),
@@ -424,11 +431,11 @@ Ui := [].{
 	## is first scrolled into sight; but the engine draws every row in the
 	## view's window. For the rows of a table, `table_list` draws only
 	## those near the visible ones.
-	list : ListProps, Elem(ctx) -> Elem(ctx)
+	list : ListProps(ctx), Elem(ctx) -> Elem(ctx)
 	list = |props, rows|
 		Engine.element(
 			"ui-list",
-			[Engine.attr("opening-height", props.opening_height.to_str())].concat(frame_attrs(Engine.const({ width: props.width, height: props.height, squeeze: Standard }))),
+			[Engine.attr("opening-height", props.opening_height.to_str())].concat(focus_attrs(props.focus_name)).concat(frame_attrs(Engine.const({ width: props.width, height: props.height, squeeze: Standard }))),
 			[rows],
 		)
 
@@ -449,7 +456,7 @@ Ui := [].{
 	## ```roc
 	## Ui.table_list({}, cells.contacts, { query: cells.search.signal(), plan }, |key, contact| row(key, contact))
 	## ```
-	table_list : ListProps, Engine.Cell(st, Engine.Table(k, v)), ListView(Engine.In(ctx, Engine.Window), q, k, v, s), (Signal(Engine.ViewRow(Engine.In(ctx, Engine.Window), k), k), Engine.State(Engine.ViewRow(Engine.In(ctx, Engine.Window), k), v) -> Elem(Engine.ViewRow(Engine.In(ctx, Engine.Window), k))) -> Elem(ctx)
+	table_list : ListProps(ctx), Engine.Cell(st, Engine.Table(k, v)), ListView(Engine.In(ctx, Engine.Window), q, k, v, s), (Signal(Engine.ViewRow(Engine.In(ctx, Engine.Window), k), k), Engine.State(Engine.ViewRow(Engine.In(ctx, Engine.Window), k), v) -> Elem(Engine.ViewRow(Engine.In(ctx, Engine.Window), k))) -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, st), k.is_eq : k, k -> Bool, k.to_hash : k, Hasher -> Hasher, q.is_eq : q, q -> Bool, s.order_relative_to : s, s -> [Before, Same, After]]
 	table_list = |props, table, view, template|
 		Engine.state(
@@ -461,7 +468,14 @@ Ui := [].{
 						Engine.attr("opening-height", props.opening_height.to_str()),
 						Engine.attr_s("window-start", window.signal().map(|w| w.start.to_str())),
 						Engine.on("window", window.set_value(|_, asked| ListWords.window_of(asked) ?? crash "Ui.table_list: the host asked for the window \"${asked}\", not \"start count\"")),
-					].concat(frame_attrs(Engine.const({ width: props.width, height: props.height, squeeze: Standard }))),
+					].concat(
+						focus_attrs(
+							match props.focus_name {
+								Unnamed => Unnamed
+								Named(name) => Named(name.lift())
+							},
+						),
+					).concat(frame_attrs(Engine.const({ width: props.width, height: props.height, squeeze: Standard }))),
 					[Engine.table_view_counted(table, { query: view.query, plan: view.plan, window: window.signal() }, "view-rows", template)],
 				),
 		)
@@ -529,6 +543,7 @@ Ui := [].{
 
 	## A button: `on_press` runs when it is clicked.
 	ButtonProps(ctx) := {
+		focus_name : FocusName(ctx) ?? Unnamed,
 		on_press : HandlerOf(ctx, Engine.Click),
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
 		bezel : Bezel ?? Push,
@@ -552,12 +567,13 @@ Ui := [].{
 				Engine.on_click(props.on_press),
 			]
 				.concat(button_attrs({ enabled: props.enabled, bezel: props.bezel, icon: props.icon, title_display: props.title_display, size: props.size }))
-				.concat(frame_attrs(Engine.const({ width: props.width, height: props.height, squeeze: props.squeeze }))),
+				.concat(focus_attrs(props.focus_name)).concat(frame_attrs(Engine.const({ width: props.width, height: props.height, squeeze: props.squeeze }))),
 			[Engine.text_s(title)],
 		)
 
 	## The link runs `on_press` on activation and is enabled by default.
 	LinkProps(ctx) := {
+		focus_name : FocusName(ctx) ?? Unnamed,
 		on_press : HandlerOf(ctx, Engine.Click),
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
 		size : ControlSize ?? Regular,
@@ -575,13 +591,14 @@ Ui := [].{
 				Engine.on_click(props.on_press),
 				Engine.attr_s("enabled", props.enabled.map(bool_word)),
 				Engine.attr("size", control_size_word(props.size)),
-			].concat(frame_attrs(Engine.const({ width: props.width, height: Auto, squeeze: props.squeeze }))),
+			].concat(focus_attrs(props.focus_name)).concat(frame_attrs(Engine.const({ width: props.width, height: Auto, squeeze: props.squeeze }))),
 			[Engine.text_s(title)],
 		)
 
 	## The submit button is enabled by default. It uses the enclosing form's
 	## `on_submit` handler.
 	SubmitProps(ctx) := {
+		focus_name : FocusName(ctx) ?? Unnamed,
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
 		bezel : Bezel ?? Push,
 		icon : Icon ?? NoIcon,
@@ -600,12 +617,13 @@ Ui := [].{
 			"ui-button",
 			[Engine.attr("role", "default"), Engine.attr("submit", "")]
 				.concat(button_attrs({ enabled: props.enabled, bezel: props.bezel, icon: props.icon, title_display: props.title_display, size: props.size }))
-				.concat(frame_attrs(Engine.const({ width: props.width, height: props.height, squeeze: props.squeeze }))),
+				.concat(focus_attrs(props.focus_name)).concat(frame_attrs(Engine.const({ width: props.width, height: props.height, squeeze: props.squeeze }))),
 			[Engine.text_s(title)],
 		)
 
 	## A single-line text field; `on_input` receives the text on every edit.
 	TextFieldProps(ctx) := {
+		focus_name : FocusName(ctx) ?? Unnamed,
 		on_input : Handler(ctx),
 		placeholder : Str ?? "",
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
@@ -635,12 +653,13 @@ Ui := [].{
 				),
 				Engine.attr("size", control_size_word(props.size)),
 				Engine.on("input", props.on_input),
-			].concat(frame_attrs(Engine.const({ width: props.width, height: props.height, squeeze: props.squeeze }))),
+			].concat(focus_attrs(props.focus_name)).concat(frame_attrs(Engine.const({ width: props.width, height: props.height, squeeze: props.squeeze }))),
 			[],
 		)
 
 	## Name the field for VoiceOver. The input handler receives the actual text.
 	SecureFieldProps(ctx) := {
+		focus_name : FocusName(ctx) ?? Unnamed,
 		label : Signal(ctx, Str),
 		on_input : Handler(ctx),
 		placeholder : Str ?? "",
@@ -656,12 +675,13 @@ Ui := [].{
 		labelled_field(
 			"ui-secure-field",
 			value,
-			{ label: props.label, on_input: props.on_input, placeholder: props.placeholder, enabled: props.enabled, size: props.size, width: props.width, squeeze: props.squeeze },
+			{ label: props.label, on_input: props.on_input, placeholder: props.placeholder, enabled: props.enabled, size: props.size, width: props.width, squeeze: props.squeeze, focus_name: props.focus_name },
 			[],
 		)
 
 	## A labelled search field. Each edit sends the entire query.
 	SearchFieldProps(ctx) := {
+		focus_name : FocusName(ctx) ?? Unnamed,
 		label : Signal(ctx, Str),
 		on_input : Handler(ctx),
 		placeholder : Str ?? "",
@@ -677,12 +697,13 @@ Ui := [].{
 		labelled_field(
 			"ui-search-field",
 			value,
-			{ label: props.label, on_input: props.on_input, placeholder: props.placeholder, enabled: props.enabled, size: props.size, width: props.width, squeeze: props.squeeze },
+			{ label: props.label, on_input: props.on_input, placeholder: props.placeholder, enabled: props.enabled, size: props.size, width: props.width, squeeze: props.squeeze, focus_name: props.focus_name },
 			[],
 		)
 
 	## The suggestions can change while the user edits the field.
 	ComboBoxProps(ctx) := {
+		focus_name : FocusName(ctx) ?? Unnamed,
 		label : Signal(ctx, Str),
 		suggestions : Signal(ctx, List(Str)),
 		on_input : Handler(ctx),
@@ -699,12 +720,13 @@ Ui := [].{
 		labelled_field(
 			"ui-combo-box",
 			value,
-			{ label: props.label, on_input: props.on_input, placeholder: props.placeholder, enabled: props.enabled, size: props.size, width: props.width, squeeze: props.squeeze },
+			{ label: props.label, on_input: props.on_input, placeholder: props.placeholder, enabled: props.enabled, size: props.size, width: props.width, squeeze: props.squeeze, focus_name: props.focus_name },
 			[Engine.attr_s("suggestions", props.suggestions.map(UiWords.lines))],
 		)
 
 	## A multi-line text area; `on_input` receives the whole text on every edit.
 	TextAreaProps(ctx) := {
+		focus_name : FocusName(ctx) ?? Unnamed,
 		on_input : Handler(ctx),
 		design : Design ?? Proportional,
 		width : Length ?? FillAtLeast(220),
@@ -717,12 +739,13 @@ Ui := [].{
 	text_area = |value, props|
 		Engine.element(
 			"ui-text-area",
-			[Engine.attr_s("value", value), Engine.attr("design", design_word(props.design)), Engine.on("input", props.on_input)].concat(frame_attrs(Engine.const({ width: props.width, height: props.height, squeeze: Standard }))),
+			[Engine.attr_s("value", value), Engine.attr("design", design_word(props.design)), Engine.on("input", props.on_input)].concat(focus_attrs(props.focus_name)).concat(frame_attrs(Engine.const({ width: props.width, height: props.height, squeeze: Standard }))),
 			[],
 		)
 
 	## A checkbox; `on_change` receives its new state.
 	CheckboxProps(ctx) := {
+		focus_name : FocusName(ctx) ?? Unnamed,
 		checked : Signal(ctx, Bool),
 		on_change : HandlerOf(ctx, Bool),
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
@@ -745,12 +768,13 @@ Ui := [].{
 				Engine.attr("title-display", title_display_word(props.title_display)),
 				Engine.attr("size", control_size_word(props.size)),
 				Engine.on_checked(props.on_change),
-			].concat(frame_attrs(Engine.const({ width: props.width, height: Auto, squeeze: props.squeeze }))),
+			].concat(focus_attrs(props.focus_name)).concat(frame_attrs(Engine.const({ width: props.width, height: Auto, squeeze: props.squeeze }))),
 			[],
 		)
 
 	## A disclosure triangle and its title; `on_toggle` receives the new state.
 	DisclosureProps(ctx) := {
+		focus_name : FocusName(ctx) ?? Unnamed,
 		title : Signal(ctx, Str),
 		expanded : Signal(ctx, Bool),
 		on_toggle : HandlerOf(ctx, Bool),
@@ -774,7 +798,7 @@ Ui := [].{
 				Engine.attr_s("enabled", props.enabled.map(bool_word)),
 				Engine.attr("size", control_size_word(props.size)),
 				Engine.on_checked(props.on_toggle),
-			],
+			].concat(focus_attrs(props.focus_name)),
 			[],
 		)
 		vstack(
@@ -788,6 +812,7 @@ Ui := [].{
 
 	## The input handler receives the new whole value while the user drags.
 	SliderProps(ctx) := {
+		focus_name : FocusName(ctx) ?? Unnamed,
 		range : { min : I64, max : I64 },
 		on_input : HandlerOf(ctx, I64),
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
@@ -811,7 +836,7 @@ Ui := [].{
 				Engine.attr("size", control_size_word(props.size)),
 				Engine.on("input", props.on_input.from_payload_by(Engine.const({}), |_, word|
 					UiWords.parse_whole_number(word) ?? crash "Ui.slider: host sent invalid whole number ${Str.inspect(word)}")),
-			].concat(frame_attrs(Engine.const({ width: props.width, height: Auto, squeeze: props.squeeze }))),
+			].concat(focus_attrs(props.focus_name)).concat(frame_attrs(Engine.const({ width: props.width, height: Auto, squeeze: props.squeeze }))),
 			[],
 		)
 	}
@@ -827,6 +852,7 @@ Ui := [].{
 	## The handler receives the chosen key. A key outside `choices` leaves
 	## a dropdown or segmented control with no selected item.
 	ChoiceProps(ctx) := {
+		focus_name : FocusName(ctx) ?? Unnamed,
 		choices : List(Choice),
 		on_change : Handler(ctx),
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
@@ -846,6 +872,7 @@ Ui := [].{
 	## A segmented control above `page(key)`. Each possible selected key
 	## must appear in `choices` because `Engine.switch` uses them as cases.
 	TabsProps(ctx) := {
+		focus_name : FocusName(ctx) ?? Unnamed,
 		choices : List(Choice),
 		on_change : Handler(ctx),
 		page : Str -> Elem(ctx),
@@ -860,7 +887,7 @@ Ui := [].{
 		vstack(
 			{ spacing: props.spacing, align: Fill },
 			[
-				hstack({ width: Fill }, [spacer(), segmented(selected, { choices: props.choices, on_change: props.on_change, size: props.size, enabled: Engine.const(Bool.True) }), spacer()]),
+				hstack({ width: Fill }, [spacer(), segmented(selected, { choices: props.choices, on_change: props.on_change, size: props.size, enabled: Engine.const(Bool.True), focus_name: props.focus_name }), spacer()]),
 				Engine.switch(selected, props.choices.map(|item| item.key), props.page),
 			],
 		)
@@ -999,6 +1026,7 @@ Ui := [].{
 
 	## A button that opens an open panel (several files may be chosen).
 	FileButtonProps(ctx) := {
+		focus_name : FocusName(ctx) ?? Unnamed,
 		on_files : Engine.FilesHandler(ctx),
 		bezel : Bezel ?? Push,
 		icon : Icon ?? NoIcon,
@@ -1017,7 +1045,7 @@ Ui := [].{
 			"ui-file-button",
 			[Engine.attr("role", "normal"), Engine.on_files(Change, props.on_files)]
 				.concat(button_attrs({ enabled: Engine.const(Bool.True), bezel: props.bezel, icon: props.icon, title_display: props.title_display, size: props.size }))
-				.concat(frame_attrs(Engine.const({ width: props.width, height: Auto, squeeze: props.squeeze }))),
+				.concat(focus_attrs(props.focus_name)).concat(frame_attrs(Engine.const({ width: props.width, height: Auto, squeeze: props.squeeze }))),
 			[Engine.text_s(title)],
 		)
 
@@ -1357,6 +1385,58 @@ expect {
 	table.fold(Bool.False, |_, _, value| value == day)
 }
 
+focus_attrs : Ui.FocusName(ctx) -> List(Engine.Attr(ctx))
+focus_attrs = |focus_name| match focus_name {
+	Unnamed => []
+	Named(name) => [Engine.ref_s(name)]
+}
+
+## Unnamed controls carry no reference attribute.
+expect (focus_attrs(Unnamed)).is_empty()
+
+## A named control carries one reference attribute, including a signal name.
+expect (focus_attrs(Named(Engine.const("draft")))).len() == 1
+
+## Each named builder registers its own native element for focus. The engine
+## emits one REF per name at the end of mount, in command order.
+expect {
+	names = ["button", "link", "submit", "field", "secure", "search", "combo", "area", "check", "disclosure", "slider", "dropdown", "segments", "tabs", "files", "list", "split"]
+	program = ProgramCore.program(
+		|| Engine.state(
+			{},
+			|state| {
+				changes = Engine.watch(Engine.const({}), |_| names.map(|name| Engine.command(Focus(name))), Engine.ignore({}))
+				Ui.vstack(
+					{},
+					[
+						Ui.button("Button", { on_press: state.update(|_| {}), focus_name: Named("button") }),
+						Ui.link("Link", { on_press: state.update(|_| {}), focus_name: Named("link") }),
+						Ui.submit_button("Submit", { focus_name: Named("submit") }),
+						Ui.text_field("", { on_input: state.update(|_| {}), focus_name: Named("field") }),
+						Ui.secure_field("", { label: "Password", on_input: state.update(|_| {}), focus_name: Named("secure") }),
+						Ui.search_field("", { label: "Search", on_input: state.update(|_| {}), focus_name: Named("search") }),
+						Ui.combo_box("", { label: "City", suggestions: Engine.const([]), on_input: state.update(|_| {}), focus_name: Named("combo") }),
+						Ui.text_area("", { on_input: state.update(|_| {}), focus_name: Named("area") }),
+						Ui.checkbox("Check", { checked: Engine.const(Bool.False), on_change: state.update(|_| {}), focus_name: Named("check") }),
+						Ui.disclosure({ title: "Disclosure", expanded: Engine.const(Bool.False), on_toggle: state.update(|_| {}), focus_name: Named("disclosure") }, || Ui.empty()),
+						Ui.slider(Engine.const(0), { range: { min: 0, max: 1 }, on_input: state.update(|_| {}), focus_name: Named("slider") }),
+						Ui.dropdown("One", { choices: Ui.choices(["One"]), on_change: state.update(|_| {}), focus_name: Named("dropdown") }),
+						Ui.segmented("One", { choices: Ui.choices(["One"]), on_change: state.update(|_| {}), focus_name: Named("segments") }),
+						Ui.tabs("One", { choices: Ui.choices(["One"]), on_change: state.update(|_| {}), focus_name: Named("tabs"), page: |_| Ui.empty() }),
+						Ui.file_button("Open", { on_files: state.update(|_| {}), focus_name: Named("files") }),
+						Ui.list({ focus_name: Named("list") }, Ui.empty()),
+						Ui.split({ focus_name: Named("split") }, { primary: Ui.empty(), secondary: Ui.empty() }),
+						changes,
+					],
+				)
+			},
+		),
+	)
+	(_, commands, _) = (ProgramCore.driver(program).init)([])
+	refs = commands.take_last(names.len() * 6)
+	names.map_with_index(|_, index| refs.sublist({ start: index * 6, len: 2 })) == names.map(|_| [18, 1])
+}
+
 horizontal_attrs : Signal(ctx, Ui.HStackProps) -> List(Engine.Attr(ctx))
 horizontal_attrs = |props|
 	[
@@ -1376,7 +1456,7 @@ button_attrs = |props|
 		Engine.attr("size", control_size_word(props.size)),
 	]
 
-FieldLook(ctx) : { label : Signal(ctx, Str), on_input : Handler(ctx), placeholder : Str, enabled : Signal(ctx, Bool), size : Ui.ControlSize, width : Ui.Length, squeeze : Ui.Squeeze }
+FieldLook(ctx) : { focus_name : Ui.FocusName(ctx), label : Signal(ctx, Str), on_input : Handler(ctx), placeholder : Str, enabled : Signal(ctx, Bool), size : Ui.ControlSize, width : Ui.Length, squeeze : Ui.Squeeze }
 
 labelled_field : Engine.Tag, Signal(ctx, Str), FieldLook(ctx), List(Engine.Attr(ctx)) -> Elem(ctx)
 labelled_field = |name, value, props, extra|
@@ -1389,7 +1469,7 @@ labelled_field = |name, value, props, extra|
 			Engine.attr_s("enabled", props.enabled.map(bool_word)),
 			Engine.attr("size", control_size_word(props.size)),
 			Engine.on("input", props.on_input),
-		].concat(extra).concat(frame_attrs(Engine.const({ width: props.width, height: Auto, squeeze: props.squeeze }))),
+		].concat(extra).concat(focus_attrs(props.focus_name)).concat(frame_attrs(Engine.const({ width: props.width, height: Auto, squeeze: props.squeeze }))),
 		[],
 	)
 
@@ -1403,7 +1483,7 @@ choice_attrs = |builder, selected, props| {
 		Engine.attr("size", control_size_word(props.size)),
 		Engine.on("change", props.on_change.from_payload_by(Engine.const({}), |_, word|
 			UiWords.choice_key(items, word) ?? crash "${builder}: host sent invalid choice index ${Str.inspect(word)}")),
-	]).concat(frame_attrs(Engine.const({ width: props.width, height: Auto, squeeze: props.squeeze })))
+	]).concat(focus_attrs(props.focus_name)).concat(frame_attrs(Engine.const({ width: props.width, height: Auto, squeeze: props.squeeze })))
 }
 
 bool_word : Bool -> Str

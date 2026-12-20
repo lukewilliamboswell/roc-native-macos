@@ -39,6 +39,8 @@ store = Engine.store(
 		focus_more: Engine.cell(Bool.False),
 		focus_reverse: Engine.cell(Bool.False),
 		focus_row_order: Engine.cell(Bool.False),
+		focus_draft: Engine.cell(Bool.False),
+		focus_requests: Engine.cell(Engine.outbox({})),
 		file_target: Engine.cell("No files yet"),
 		sample_rows: Engine.table(Table.from_list([{ key: 1.U64, row: "First sample" }, { key: 2.U64, row: "Second sample" }]) ?? Table.empty({})),
 	}.Engine.Cells,
@@ -86,6 +88,7 @@ view = ||
 					page,
 				},
 			),
+			Engine.on_post(cells.focus_requests.signal(), |request| [Engine.command(request)], Engine.ignore({})),
 			Ui.shortcut([Ui.command("n")], { on_key: Engine.handle(|_key| [cells.presses.update(|n| n + 1)]) }),
 			Ui.shortcut([Ui.command("k")], { on_key: Engine.handle(|_key| [cells.presses.set(0)]) }),
 		],
@@ -500,11 +503,12 @@ panes = ||
 					on_collapse: Handled(Engine.handle(|state| [cells.pane.set(state)])),
 				},
 				{
-					primary: Ui.box({ width: Fill, height: Fill }, Ui.button("Preview", { on_press: Engine.handle(|_| [cells.pane.set(SecondCollapsed)]) })),
+					primary: Ui.box({ width: Fill, height: Fill }, Ui.button("Preview", { focus_name: Named("preview"), on_press: Engine.handle(|_| [cells.pane.set(SecondCollapsed)]) })),
 					secondary: Ui.box({ width: Fill, height: Fill }, Ui.text_field(cells.notes.signal(), { placeholder: "Notes", on_input: Engine.handle(|value| [cells.notes.set(value)]) })),
 				},
 			),
 			# end::controlled-split[]
+			Ui.shortcut([Ui.command("p")], { on_key: Engine.handle(|_| [cells.focus_requests.update(|box| box.post(Focus("preview")))]) }),
 			Ui.hstack(
 				{ spacing: 10 },
 				[
@@ -532,28 +536,41 @@ focus_behaviour = || {
 		[
 			Ui.button("Show more rows", { on_press: Engine.handle(|_| [cells.focus_more.set(Bool.True)]) }),
 			Ui.button("Disable next", { on_press: Engine.handle(|_| [cells.focus_enabled.set(Bool.False)]) }),
-			Ui.button("Can disable", { enabled: cells.focus_enabled.signal(), on_press: Engine.handle(|_| []) }),
+			Ui.button("Can disable", { focus_name: Named("can-disable"), enabled: cells.focus_enabled.signal(), on_press: Engine.handle(|_| []) }),
 			Ui.button("Hide next", { on_press: Engine.handle(|_| [cells.focus_visible.set(Bool.False)]) }),
-			Engine.when(cells.focus_visible.signal(), || Ui.button("Can hide", { on_press: Engine.handle(|_| []) }), || Ui.empty()),
+			Engine.when(cells.focus_visible.signal(), || Ui.button("Can hide", { focus_name: Named("can-hide"), on_press: Engine.handle(|_| []) }), || Ui.empty()),
 			Ui.scroll(
 				{ height: Fixed(128) },
 				Ui.vstack(
 					{ align: Fill },
 					[
 						Ui.box({ height: Fixed(154) }, Ui.empty()),
-						Ui.text_area(cells.notes.signal(), { on_input: Engine.handle(|typed| [cells.notes.set(typed)]), height: Fixed(80) }),
+						Ui.text_area(cells.notes.signal(), { on_input: Engine.handle(|typed| [cells.notes.set(typed)]), height: Fixed(80), focus_name: Named("notes") }),
 					],
 				),
 			),
 			Ui.list(
-				{ height: Fixed(100) },
+				{ height: Fixed(100), focus_name: Named("focus-list") },
 				Engine.each(
 					cells.focus_more.signal().map(|more| Engine.Rows.by_position(if (more) items else items.take_first(2))),
-					|row| Ui.row({ on_select: Engine.handle(|_| []) }, [Ui.button(row.item(), { on_press: Engine.handle(|_| []) })]),
+					|row| Ui.row({ on_select: Engine.handle(|_| []) }, [Ui.button(row.item(), { focus_name: Named(row.item()), on_press: Engine.handle(|_| []) })]),
 				),
 			),
-			Ui.button("After list", { on_press: Engine.handle(|_| []) }),
+			Ui.button("After list", { focus_name: Named("after-list"), on_press: Engine.handle(|_| []) }),
 			Ui.button("Check row order", { on_press: Engine.handle(|_| [cells.focus_row_order.set(Bool.True)]) }),
+			Engine.when(
+				cells.focus_draft.signal(),
+				|| Ui.text_field("", { placeholder: "Mounted this turn", on_input: Engine.handle(|_| []), focus_name: Named("new-draft") }),
+				|| Ui.empty(),
+			),
+			Ui.shortcut([Ui.command("m")], { on_key: Engine.handle(|_| [cells.focus_draft.set(Bool.True), cells.focus_requests.update(|box| box.post(Focus("new-draft")))]) }),
+			Ui.shortcut([Ui.command("e")], { on_key: Engine.handle(|_| [cells.focus_requests.update(|box| box.post(Focus("notes")))]) }),
+			Ui.shortcut([Ui.command("d")], { on_key: Engine.handle(|_| [cells.focus_requests.update(|box| box.post(Focus("can-disable")))]) }),
+			Ui.shortcut([Ui.command("h")], { on_key: Engine.handle(|_| [cells.focus_visible.set(Bool.False), cells.focus_requests.update(|box| box.post(Focus("can-hide")))]) }),
+			Ui.shortcut([Ui.command("l")], { on_key: Engine.handle(|_| [cells.focus_requests.update(|box| box.post(SelectText("after-list")))]) }),
+			Ui.shortcut([Ui.command("b")], { on_key: Engine.handle(|_| [cells.focus_requests.update(|box| box.post(Blur("notes")))]) }),
+			Ui.shortcut([Ui.command("1")], { on_key: Engine.handle(|_| [cells.focus_requests.update(|box| box.post(Focus("Focus row 1")))]) }),
+			Ui.shortcut([Ui.command("2")], { on_key: Engine.handle(|_| [cells.focus_requests.update(|box| box.post(Focus("focus-list")))]) }),
 		],
 	)
 }

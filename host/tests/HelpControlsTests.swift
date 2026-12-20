@@ -146,6 +146,28 @@ enum HelpControlsTests {
                 try check(owner.focusResponder === host.node(1).view, "A removed view regained focus.")
             }
         },
+        Case("HelpControlsTests.refAliasReusedBeforeSync") {
+            try withRecordingHost { host in
+                let owner = host.primaryWindow
+                host.timed {
+                    batch(element("ui-button", 1), referenceTemplate("ui-button", 60),
+                          instantiate(2, template: 60, reference: 90), instantiate(3, template: 60, reference: 91))
+                }
+                try check(owner.focus(host.node(1)), "Expected the first button to receive focus.")
+                host.timed(layout: false) { batch(ref(1, 90)) }
+                host.timed(layout: false) { batch(remove(2)) }
+                try check(host.refs[90] == nil && host.refs[91] === host.node(3),
+                          "Removing one control lost another alias or retained its own.")
+                host.timed { batch(instantiate(4, template: 60, reference: 90)) }
+                try check(owner.focusResponder === host.node(1).view,
+                          "A queued request followed a reused reference to a new control.")
+                host.timed { batch(ref(1, 90)) }
+                try check(owner.focusResponder === host.node(4).view,
+                          "A new request could not reach the replacement control.")
+                host.timed { batch(remove(3), remove(4)) }
+                try check(host.refs.isEmpty, "Removing the last named views left a stale reference.")
+            }
+        },
         Case("HelpControlsTests.specTabUsesTheWholeKeyViewLoop") {
             try withRecordingHost { host in
                 host.drive(SpecSteps("roc-spec 1\n"))

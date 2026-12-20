@@ -73,8 +73,8 @@ Follow a builder's name to its exact Roc type in the API reference.
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.group_box[`group_box`] | `GroupBoxProps(ctx), Elem(ctx) -> Elem(ctx)` | native `NSBox` with one child
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.split[`split`] | `SplitProps(ctx), SplitPanes(ctx) -> Elem(ctx)` | `NSSplitView` with a draggable divider
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.scroll[`scroll`] | `ScrollProps, Elem(ctx) -> Elem(ctx)` | `NSScrollView` around a vertical `NSStackView`
-| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.list[`list`] | `ListProps, Elem(ctx) -> Elem(ctx)` | view-based `NSTableView`
-| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.table_list[`table_list`] | `ListProps, Engine.Cell(st, Table(k, v)), ListView(Engine.In(ctx, Engine.Window), q, k, v, s), (key, row -> Elem(...)) -> Elem(ctx)` | a `list` of a table's rows that draws only those near the visible ones
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.list[`list`] | `ListProps(ctx), Elem(ctx) -> Elem(ctx)` | view-based `NSTableView`
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.table_list[`table_list`] | `ListProps(ctx), Engine.Cell(st, Table(k, v)), ListView(Engine.In(ctx, Engine.Window), q, k, v, s), (key, row -> Elem(...)) -> Elem(ctx)` | a `list` of a table's rows that draws only those near the visible ones
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.row[`row`] | `RowProps(ctx), List(Elem(ctx)) -> Elem(ctx)` | one table row of a `list`, its children leading to trailing
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.text[`text`], https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.text_s[`text_s`] | `Signal(ctx, Str), TextProps -> Elem(ctx)` | `NSTextField` label
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.button[`button`] | `Signal(ctx, Str), ButtonProps(ctx) -> Elem(ctx)` | `NSButton`
@@ -203,30 +203,31 @@ the table gives a different default. Sizes are in points.
 | `BoxProps` | `fill : Color ?? ControlBackground`, `border : Border ?? NoBorder`, `radius : U32 ?? 8`, `padding : Insets ?? All(12)`, frame
 | `GroupBoxProps(ctx)` | `title : Signal(ctx, Str)` (required), `padding : Insets ?? All(12)`, frame
 | `SplitPanes(ctx)` | `primary : Elem(ctx)` and `secondary : Elem(ctx)` (both required)
-| `SplitProps(ctx)` | `axis : SplitAxis ?? SideBySide`, `opening_primary : U32 ?? 260`, `min_primary : U32 ?? 140`, `min_secondary : U32 ?? 180`, `divider : SplitDivider ?? Thin`, `remember : [Forget, Remember(Str)] ?? Forget`, `collapsed : Signal(ctx, SplitCollapse) ?? Engine.const(Expanded)`, `on_collapse : [Ignored, Handled(HandlerOf(ctx, SplitCollapse))] ?? Ignored`, `width : Length ?? Fill`, `height : Length ?? Fill`
+| `SplitProps(ctx)` | `axis : SplitAxis ?? SideBySide`, `opening_primary : U32 ?? 260`, `min_primary : U32 ?? 140`, `min_secondary : U32 ?? 180`, `divider : SplitDivider ?? Thin`, `remember : [Forget, Remember(Str)] ?? Forget`, `collapsed : Signal(ctx, SplitCollapse) ?? Engine.const(Expanded)`, `on_collapse : [Ignored, Handled(HandlerOf(ctx, SplitCollapse))] ?? Ignored`, `width : Length ?? Fill`, `height : Length ?? Fill`, `focus_name : FocusName(ctx) ?? Unnamed`
 | `ScrollProps` | `opening_height : U32 ?? 240`, `height : Length ?? AtLeast(80)`, `width : Length ?? Fill`, `spacing : U32 ?? 8`, `padding : Insets ?? Zero`
-| `ListProps` | `opening_height : U32 ?? 320`, `height : Length ?? AtLeast(120)`, `width : Length ?? FillAtLeast(240)`
+| `ListProps(ctx)` | `opening_height : U32 ?? 320`, `height : Length ?? AtLeast(120)`, `width : Length ?? FillAtLeast(240)`, `focus_name : FocusName(ctx) ?? Unnamed`
+| `FocusName(ctx)` | `[Unnamed, Named(Signal(ctx, Str))]`
 | `RowProps(ctx)` | `on_select : Handler(ctx)` (required), `spacing : U32 ?? 8`, `padding : Insets ?? Zero`, `align : VerticalAlign ?? Center`
 | `TextProps` | `style : TextStyle ?? Body`, `size : FontSize ?? Standard`, `weight : Weight ?? Standard`, `design : Design ?? Proportional`, `color : Color ?? Label`, `overflow : TextOverflow ?? TruncateTail`, `align : TextAlign ?? Natural`, frame
-| `ButtonProps(ctx)` | `on_press : HandlerOf(ctx, Engine.Click)` (required), `enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True)`, `bezel : Bezel ?? Push`, `role : ButtonRole ?? Normal`, `icon : Icon ?? NoIcon`, `title_display : TitleDisplay ?? Visible`, `size : ControlSize ?? Regular`, frame
-| `LinkProps(ctx)` | `on_press : HandlerOf(ctx, Engine.Click)` (required), `enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True)`, `size : ControlSize ?? Regular`, `width : Length ?? Auto`, `squeeze : Squeeze ?? Standard`
+| `ButtonProps(ctx)` | `on_press : HandlerOf(ctx, Engine.Click)` (required), `enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True)`, `bezel : Bezel ?? Push`, `role : ButtonRole ?? Normal`, `icon : Icon ?? NoIcon`, `title_display : TitleDisplay ?? Visible`, `size : ControlSize ?? Regular`, frame, `focus_name : FocusName(ctx) ?? Unnamed`
+| `LinkProps(ctx)` | `on_press : HandlerOf(ctx, Engine.Click)` (required), `enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True)`, `size : ControlSize ?? Regular`, `width : Length ?? Auto`, `squeeze : Squeeze ?? Standard`, `focus_name : FocusName(ctx) ?? Unnamed`
 | `SubmitProps(ctx)` | as `ButtonProps` without `on_press` and `role` (it is always the default button)
-| `TextFieldProps(ctx)` | `on_input : Handler(ctx)` (required), `placeholder : Str ?? ""`, `enabled`, `bezel : [Square, Rounded] ?? Square`, `size : ControlSize ?? Regular`, `width : Length ?? AtLeast(220)`, `height`, `squeeze`
-| `SecureFieldProps(ctx)`, `SearchFieldProps(ctx)` | `label : Signal(ctx, Str)` and `on_input : Handler(ctx)` (required), `placeholder : Str ?? ""`, `enabled`, `size : ControlSize ?? Regular`, `width : Length ?? AtLeast(220)`, `squeeze : Squeeze ?? Standard`
+| `TextFieldProps(ctx)` | `on_input : Handler(ctx)` (required), `placeholder : Str ?? ""`, `enabled`, `bezel : [Square, Rounded] ?? Square`, `size : ControlSize ?? Regular`, `width : Length ?? AtLeast(220)`, `height`, `squeeze`, `focus_name : FocusName(ctx) ?? Unnamed`
+| `SecureFieldProps(ctx)`, `SearchFieldProps(ctx)` | `label : Signal(ctx, Str)` and `on_input : Handler(ctx)` (required), `placeholder : Str ?? ""`, `enabled`, `size : ControlSize ?? Regular`, `width : Length ?? AtLeast(220)`, `squeeze : Squeeze ?? Standard`, `focus_name : FocusName(ctx) ?? Unnamed`
 | `ComboBoxProps(ctx)` | The same props and a required `suggestions : Signal(ctx, List(Str))`
-| `TextAreaProps(ctx)` | `on_input : Handler(ctx)` (required), `design : Design ?? Proportional`, `width : Length ?? FillAtLeast(220)`, `height : Length ?? AtLeast(96)`
-| `CheckboxProps(ctx)` | `checked : Signal(ctx, Bool)` and `on_change : HandlerOf(ctx, Bool)` (required), `enabled`, `title_display : TitleDisplay ?? Visible`, `size`, `width`, `squeeze`
-| `DisclosureProps(ctx)` | `title : Signal(ctx, Str)`, `expanded : Signal(ctx, Bool)` and `on_toggle : HandlerOf(ctx, Bool)` (required), `enabled`, `spacing : U32 ?? 8`, `size`, `width`
-| `SliderProps(ctx)` | `range : { min : I64, max : I64 }` and `on_input : HandlerOf(ctx, I64)` (required), `enabled`, `size`, `width : Length ?? AtLeast(220)`, `squeeze`
+| `TextAreaProps(ctx)` | `on_input : Handler(ctx)` (required), `design : Design ?? Proportional`, `width : Length ?? FillAtLeast(220)`, `height : Length ?? AtLeast(96)`, `focus_name : FocusName(ctx) ?? Unnamed`
+| `CheckboxProps(ctx)` | `checked : Signal(ctx, Bool)` and `on_change : HandlerOf(ctx, Bool)` (required), `enabled`, `title_display : TitleDisplay ?? Visible`, `size`, `width`, `squeeze`, `focus_name : FocusName(ctx) ?? Unnamed`
+| `DisclosureProps(ctx)` | `title : Signal(ctx, Str)`, `expanded : Signal(ctx, Bool)` and `on_toggle : HandlerOf(ctx, Bool)` (required), `enabled`, `spacing : U32 ?? 8`, `size`, `width`, `focus_name : FocusName(ctx) ?? Unnamed`
+| `SliderProps(ctx)` | `range : { min : I64, max : I64 }` and `on_input : HandlerOf(ctx, I64)` (required), `enabled`, `size`, `width : Length ?? AtLeast(220)`, `squeeze`, `focus_name : FocusName(ctx) ?? Unnamed`
 | `Choice` | `{ key : Str, label : Str }`
-| `ChoiceProps(ctx)` | `choices : List(Choice)` and `on_change : Handler(ctx)` (required), `enabled`, `size`, `width`, `squeeze`
-| `TabsProps(ctx)` | `choices : List(Choice)`, `on_change : Handler(ctx)` and `page : Str -> Elem(ctx)` (required), `spacing : U32 ?? 16`, `size`
+| `ChoiceProps(ctx)` | `choices : List(Choice)` and `on_change : Handler(ctx)` (required), `enabled`, `size`, `width`, `squeeze`, `focus_name : FocusName(ctx) ?? Unnamed`
+| `TabsProps(ctx)` | `choices : List(Choice)`, `on_change : Handler(ctx)` and `page : Str -> Elem(ctx)` (required), `spacing : U32 ?? 16`, `size`, `focus_name : FocusName(ctx) ?? Unnamed`
 | `ImageProps` | `color : Color ?? Label`, `style : TextStyle ?? Body` (the symbol is sized as that text), `scale : SymbolScale ?? Medium`, frame
 | `AssetImageProps` | `label : Str ?? ""` (names it to VoiceOver; empty is decorative), `scaling : ImageScaling ?? Fit`, frame (its natural size is the image's; bind one side and the other keeps the aspect ratio)
 | `ProgressProps` | `max : I64 ?? 100`, `size`, `width : Length ?? FillAtLeast(160)`
 | `BusyProps` | `size`, `width : Length ?? FillAtLeast(160)`
 | `ShortcutProps(ctx)` | `on_key : HandlerOf(ctx, Engine.Key)` (required)
-| `FileButtonProps(ctx)` | `on_files : Engine.FilesHandler(ctx)` (required), `bezel`, `icon`, `title_display`, `size`, `width`, `squeeze`
+| `FileButtonProps(ctx)` | `on_files : Engine.FilesHandler(ctx)` (required), `bezel`, `icon`, `title_display`, `size`, `width`, `squeeze`, `focus_name : FocusName(ctx) ?? Unnamed`
 | `DropZoneProps(ctx)` | `on_drop : Engine.FilesHandler(ctx)` (required), `padding : Insets ?? All(16)`, `radius : U32 ?? 10`, `width : Length ?? Fill`, `height`
 | `HoverProps(ctx)` | `on_hover : HandlerOf(ctx, Bool)` (required); `hover` has no frame of its own, its child's is used
 | `SurfaceProps(ctx)` | `label : Str` (required; names it to VoiceOver), `space : Signal(ctx, Space) ?? Engine.const(Points)`, `background : Signal(ctx, Color) ?? Engine.const(Clear)`, `pacing : Signal(ctx, Pacing) ?? Engine.const(OnDemand)`, `trail : Signal(ctx, Trail) ?? Engine.const(NoTrail)`, `reset : Signal(ctx, U64) ?? Engine.const(0)` (a new value clears the trail), `shader : Signal(ctx, Shader) ?? Engine.const(NoShader)` and `on_shader : [Ignored, Handled(HandlerOf(ctx, ShaderStatus))] ?? Ignored` (xref:ui.adoc#shaders[Shaders]), `width : Length ?? Fill`, `height : Length ?? Fixed(160)`, `squeeze`
@@ -779,6 +780,25 @@ Plain arrow keys go to a focused slider, popup button, segmented control,
 table or text editor. Element keymaps are checked first.
 
 xref:architecture-views.adoc#keys[Keys] gives the matching rules.
+
+[#focus]
+== Move focus
+
+Name a focusable control with `focus_name: Named("draft")`. Use
+`Named(key.map(|id| "row-${id}"))` for a control in a keyed row. Nonempty
+names are unique among mounted controls. An empty signal value leaves the
+control unnamed. On `Ui.tabs`, the name belongs to the segmented tab bar.
+On `Ui.split`, it belongs to the keyboard-operable divider.
+
+Send `Engine.command(Focus("draft"))` from an effect site such as
+`Engine.on_post`. The host lays out the turn's changes and then transfers
+focus, scrolling the control into view where needed. `Blur("draft")`
+resigns focus if the control currently owns it. `SelectText("draft")`
+focuses the control and selects its entire text when it is a text field
+or text area. Commands skip missing, disabled, hidden and sheet-covered
+targets.
+
+See xref:accessibility.adoc#move-focus-for-the-user[Move focus for the user].
 
 == Menus
 

@@ -64,6 +64,57 @@ enum NativeFieldsTests {
                           "The two spec clears should send only one edit.")
             }
         },
+        Case("NativeFieldsTests.nativeFocusReferences") {
+            try withFields(searchInScroll: true) { host in
+                let owner = host.primaryWindow
+                let window = owner.window
+                let searchNode = host.node(search)
+                let searchField = try require(searchNode.view as? NSSearchField, "Expected a native search field.")
+                @MainActor func ref(_ operation: UInt8, _ reference: UInt32) {
+                    var batch: [UInt8] = [0, 18, operation]
+                    Wire.putU32(&batch, reference)
+                    host.apply(batch)
+                }
+
+                let scroll = try require(searchField.enclosingScrollView as? ScrollBox, "Expected the search field inside its own scroll view.")
+                let document = try require(scroll.documentView, "Expected a scrollable document.")
+                @MainActor func fieldIsVisible() -> Bool {
+                    scroll.documentVisibleRect.contains(searchField.convert(searchField.bounds, to: document))
+                }
+                try check(!fieldIsVisible(), "The search field should start below the viewport.")
+                host.setAttr(searchNode, "value", "Paris café")
+                ref(1, search)
+                try check(owner.focusResponder === searchField && fieldIsVisible(),
+                          "Focus must reveal the field within the nested scroll view.")
+                let editor = try require(searchField.currentEditor() as? NSTextView, "Expected the search field's native editor.")
+                editor.setSelectedRange(NSRange(location: 1, length: 2))
+                ref(3, search)
+                try check(owner.focusResponder === searchField && editor.selectedRange() == NSRange(location: 0, length: 10),
+                          "SelectText must select the entire native field editor, even when it already has focus.")
+
+                ref(2, combo)
+                try check(owner.focusResponder === searchField, "Blur must leave another control's field editor focused.")
+                ref(2, search)
+                try check(owner.focusResponder == nil, "Blur must resign the target's field editor.")
+                ref(5, search)
+                try check(owner.focusResponder === searchField, "REF op 5 must focus the target.")
+
+                let sheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 120, height: 80),
+                                     styleMask: [.titled], backing: .buffered, defer: true)
+                window.orderFront(nil)
+                window.beginSheet(sheet, completionHandler: nil)
+                defer {
+                    window.endSheet(sheet)
+                    window.orderOut(nil)
+                }
+                let before = owner.focusResponder
+                try check(window.attachedSheet === sheet && !window.isKeyWindow,
+                          "Expected an attached sheet on the non-key owner window.")
+                ref(1, combo)
+                ref(2, search)
+                try check(owner.focusResponder === before, "REF must preserve the owner window's responder while a sheet is attached.")
+            }
+        },
         Case("NativeFieldsTests.nativeComboSelectionAndFreeText") {
             try withFields { host in
                 let node = host.node(combo)
@@ -264,7 +315,7 @@ enum NativeFieldsTests {
         QueuedEvent(node: node, handler: node + 10, payload: Array(text.utf8))
     }
 
-    private static func withFields(secureValue: String? = nil, clearComboOnSubmit: Bool = false, _ body: (Host) throws -> Void) throws {
+    private static func withFields(secureValue: String? = nil, clearComboOnSubmit: Bool = false, searchInScroll: Bool = false, _ body: (Host) throws -> Void) throws {
         var batch: [UInt8] = [0]
         func element(_ id: UInt32, _ parent: UInt32, _ name: String) {
             batch.append(8)
@@ -293,8 +344,15 @@ enum NativeFieldsTests {
         }
         element(form, 0, "ui-form")
         listen(form, "submit")
+        let innerScroll: UInt32 = 6
+        if searchInScroll {
+            element(innerScroll, form, "ui-scroll")
+            attr(innerScroll, "height", "fixed:80")
+            element(7, innerScroll, "ui-box")
+            attr(7, "height", "fixed:200")
+        }
         for (id, kind, label) in [(secure, "secure-field", "Password"), (search, "search-field", "Find cities"), (combo, "combo-box", "City")] {
-            element(id, form, "ui-\(kind)")
+            element(id, searchInScroll && id == search ? innerScroll : form, "ui-\(kind)")
             attr(id, "label", label)
             attr(id, "width", "at-least:220")
             listen(id, "input")

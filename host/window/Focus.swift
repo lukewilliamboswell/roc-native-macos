@@ -13,6 +13,14 @@ extension WindowHost: FocusWindow {
     }
     func restoreFocus(_ view: NSObject?) -> Bool { setFocus(view as? NSView) }
 
+    func selectFocusedText() {
+        switch focusResponder {
+        case let field as NSTextField: field.selectText(nil)
+        case let editor as NSTextView: editor.selectAll(nil)
+        default: break
+        }
+    }
+
     var focusResponder: NSView? {
         guard let view = window.firstResponder as? NSView else { return nil }
         if let text = view as? NSTextView, text.isFieldEditor { return text.delegate as? NSView }
@@ -160,22 +168,41 @@ extension WindowHost: FocusWindow {
     }
 
     @discardableResult func focus(_ node: Node) -> Bool {
+        guard let view = revealedFocusView(node), setFocus(view) else { return false }
+        keyFocus.cancelRecovery()
+        return true
+    }
+
+    private func revealedFocusView(_ node: Node) -> NSView? {
+        guard window.attachedSheet == nil, node.attrs["enabled"] != "false" else { return nil }
         var ancestor = node
         while let parent = ancestor.parent {
+            // An offscreen template row may not have views yet. Inspect
+            // the split's logical children before scrolling it into view.
+            if parent.name == "ui-split" {
+                let state = parent.attrs["collapsed"]
+                if state == "first" || state == "second" {
+                    let first = parent.children.first { $0.name != nil }
+                    if (first === ancestor) == (state == "first") { return nil }
+                }
+            }
             if let list = parent.view as? ListBox {
+                guard list.window === window, !list.isHiddenOrHasHiddenAncestor else { return nil }
                 list.reveal(ancestor)
                 break
             }
             ancestor = parent
         }
-        guard let view = focusView(node), setFocus(view) else { return false }
-        keyFocus.cancelRecovery()
-        return true
+        return focusView(node)
     }
 
-    /// Layout must attach the requested view before a REF can take effect.
-    func requestFocus(_ node: Node, blur: Bool) {
-        focusRequests.append((node, blur))
+    /// Resolve the native target only after layout has attached the view.
+    func requestFocus(_ node: Node, _ operation: KeyFocus.Operation) {
+        keyFocus.request(operation) { [weak self, weak node] in
+            guard let self, let node else { return nil }
+            if operation == .blur { return focusView(node) }
+            return revealedFocusView(node)
+        }
     }
 
     func focusWillChange(in subtree: NSView) {
@@ -203,16 +230,7 @@ extension WindowHost: FocusWindow {
             window.recalculateKeyViewLoop()
             linkListRows()
         }
-        let requests = focusRequests
-        focusRequests.removeAll()
         keyFocus.sync(in: self)
-        for (node, blur) in requests {
-            if blur {
-                if setFocus(nil) { keyFocus.cancelRecovery() }
-            } else {
-                focus(node)
-            }
-        }
     }
 
     func beginFocusSheet(opener: NSView? = nil) { keyFocus.beginSheet(in: self, opener: opener) }

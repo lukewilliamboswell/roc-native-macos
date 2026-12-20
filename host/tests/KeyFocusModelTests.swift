@@ -10,38 +10,61 @@ enum KeyFocusModelTests {
         Case("KeyFocusModelTests.openerRemovedUnderSheetTest") { try openerRemovedUnderSheet() },
         Case("KeyFocusModelTests.focusMountedSameTurnTest") { try focusMountedSameTurn() },
         Case("KeyFocusModelTests.forgetWholeTreeTest") { try forgetWholeTree() },
+        Case("KeyFocusModelTests.focusAfterAddTest") { try focusAfterAdd() },
+        Case("KeyFocusModelTests.focusThenForgetTest") { try focusThenForget() },
+        Case("KeyFocusModelTests.twoRefsOneTurnTest") { try twoRefsOneTurn() },
+        Case("KeyFocusModelTests.focusKeepsIssuedTargetTest") { try focusKeepsIssuedTarget() },
+        Case("KeyFocusModelTests.focusSkipsReplacedTargetTest") { try focusSkipsReplacedTarget() },
+        Case("KeyFocusModelTests.focusReissuedAfterRenameTest") { try focusReissuedAfterRename() },
+        Case("KeyFocusModelTests.missingNameStaysUnresolvedTest") { try missingNameStaysUnresolved() },
         Case("KeyFocusModelTests.seededWalk") { try seededWalk() },
     ]
 
     private final class View: NSObject {
         let id: Int
-        var parent = 0
+        let slot: Int
+        let parent: Int
         var enabled = true
-        init(_ id: Int) { self.id = id }
+
+        init(id: Int, slot: Int, parent: Int) {
+            self.id = id
+            self.slot = slot
+            self.parent = parent
+        }
     }
 
     private final class Window: FocusWindow {
-        let views: [View]
+        // Preserve identities for the replay's fallback observations, even after removal.
+        private var views: [View] = []
         let focus = KeyFocus()
         var mounted: [View] = []
         var loop: [View] = []
         var focusResponder: View?
-        var refs: [View?] = []
+        var names: [Int: View] = [:]
+        var selected = false
         var sheet = false
 
         var responder: Int { focusResponder?.id ?? 0 }
         var fallback: Int { (focus.fallback as? View)?.id ?? 0 }
 
-        init(_ count: Int = 4) {
-            views = (1...count).map(View.init)
-        }
-
-        func view(_ id: Int) -> View { views[id - 1] }
+        private func view(in slot: Int) -> View { mounted.first { $0.slot == slot }! }
 
         var currentFocus: NSObject? { focusResponder }
         func focusOrder() -> [NSObject] { loop.filter { canFocus($0) } }
         func canRestoreFocus(_ view: NSObject) -> Bool { canFocus(view as! View) }
         func restoreFocus(_ view: NSObject?) -> Bool { setFocus(view as? View) }
+        func selectFocusedText() { selected = true }
+
+        func nameView(_ slot: Int, _ name: Int) {
+            let target = view(in: slot)
+            names = names.filter { $0.value !== target }
+            if name != 0 { names[name] = target }
+        }
+
+        func ref(_ operation: KeyFocus.Operation, _ name: Int) {
+            guard let target = names[name] else { return }
+            focus.request(operation) { [weak target] in target }
+        }
 
         func canFocus(_ view: View) -> Bool {
             view.enabled && mounted.contains { $0 === view }
@@ -50,37 +73,39 @@ enum KeyFocusModelTests {
         @discardableResult func setFocus(_ view: View?) -> Bool {
             guard !sheet else { return false }
             if let view, !canFocus(view) { return false }
+            if focusResponder !== view { selected = false }
             focusResponder = view
             return true
         }
 
-        func mount(_ id: Int, parent: Int) {
-            let view = view(id)
-            view.parent = parent
-            view.enabled = true
-            mounted.append(view)
+        func mount(_ slot: Int, parent: Int) {
+            let target = View(id: views.count + 1, slot: slot, parent: parent)
+            views.append(target)
+            mounted.append(target)
         }
 
         func forget(_ parent: Int) {
             focus.forget(in: self) { parent == 0 || ($0 as! View).parent == parent }
             mounted.removeAll { parent == 0 || $0.parent == parent }
+            names = names.filter { parent != 0 && $0.value.parent != parent }
         }
 
-        func removeRow(_ id: Int) {
-            focus.forget(in: self) { ($0 as! View).id == id }
-            mounted.removeAll { $0.id == id }
+        func removeRow(_ slot: Int) {
+            guard let target = mounted.first(where: { $0.slot == slot }) else { return }
+            focus.forget(in: self) { $0 === target }
+            mounted.removeAll { $0 === target }
+            names = names.filter { $0.value !== target }
         }
 
-        func setEnabled(_ id: Int, _ enabled: Bool) {
-            if !enabled { focus.forget(in: self) { ($0 as! View).id == id } }
-            view(id).enabled = enabled
+        func setEnabled(_ slot: Int, _ enabled: Bool) {
+            let target = view(in: slot)
+            if !enabled { focus.forget(in: self) { $0 === target } }
+            target.enabled = enabled
         }
 
         func sync() {
             loop = mounted.filter { $0.enabled }
             focus.sync(in: self)
-            for ref in refs { setFocus(ref) }
-            refs.removeAll()
         }
 
         func beginSheet() {
@@ -100,7 +125,11 @@ enum KeyFocusModelTests {
         }
 
         var observed: ItfValue {
-            .record(["loop": .list(loop.map { .int($0.id) }), "responder": .int(responder), "fallback": .int(fallback)])
+            .record([
+                "loop": .list(loop.map { .int($0.id) }), "responder": .int(responder), "fallback": .int(fallback),
+                "names": .map(Dictionary(uniqueKeysWithValues: names.map { (.int($0.key), .int($0.value.id)) })),
+                "selected": .bool(selected),
+            ])
         }
 
         func perform(_ step: ItfTrace.State) throws {
@@ -120,8 +149,10 @@ enum KeyFocusModelTests {
             case "applyAttr": _ = try int("view")
             case "tab": tab()
             case "backTab": tab(back: true)
-            case "refFocus": refs.append(view(try int("view")))
-            case "refBlur": refs.append(nil)
+            case "nameView", "renameView": nameView(try int("view"), try int("name"))
+            case "refFocus": ref(.focus, try int("name"))
+            case "refBlur": ref(.blur, try int("name"))
+            case "refSelect": ref(.selectText, try int("name"))
             case "beginSheet": beginSheet()
             case "endSheet": endSheet()
             default: throw ItfProblem("Unknown key focus action \(step.action)")
@@ -133,7 +164,7 @@ enum KeyFocusModelTests {
     static func replay(_ file: URL, report: (ReplayEvent) throws -> Void) throws -> Int {
         let trace = try ItfTrace(data: Data(contentsOf: file))
         let run = Window()
-        let fields = Set(["loop", "responder", "fallback"])
+        let fields = Set(["loop", "responder", "fallback", "names", "selected"])
         for index in trace.states.indices {
             var expected = String(describing: trace.states[index])
             do {
@@ -158,7 +189,8 @@ enum KeyFocusModelTests {
     private static func removeFocusedRow() throws {
         let run = Window()
         for id in 1...3 { run.mount(id, parent: 1) }
-        run.refs.append(run.view(1))
+        run.nameView(1, 1)
+        run.ref(.focus, 1)
         run.sync()
         run.removeRow(1)
         run.sync()
@@ -169,7 +201,8 @@ enum KeyFocusModelTests {
         let run = Window()
         run.mount(1, parent: 1)
         run.mount(2, parent: 2)
-        run.refs.append(run.view(1))
+        run.nameView(1, 1)
+        run.ref(.focus, 1)
         run.sync()
         run.removeRow(1)
         run.sync()
@@ -190,7 +223,8 @@ enum KeyFocusModelTests {
     private static func openerRemovedUnderSheet() throws {
         let run = Window()
         for id in 1...3 { run.mount(id, parent: 1) }
-        run.refs.append(run.view(1))
+        run.nameView(1, 1)
+        run.ref(.focus, 1)
         run.sync()
         run.beginSheet()
         run.removeRow(1)
@@ -209,7 +243,8 @@ enum KeyFocusModelTests {
     private static func focusMountedSameTurn() throws {
         let run = Window()
         run.mount(1, parent: 1)
-        run.refs.append(run.view(1))
+        run.nameView(1, 1)
+        run.ref(.focus, 1)
         run.sync()
         try check(run.responder == 1, "The focus request arrived before the control was mounted.")
     }
@@ -217,15 +252,122 @@ enum KeyFocusModelTests {
     private static func forgetWholeTree() throws {
         let run = Window()
         for id in 1...4 { run.mount(id, parent: 1) }
-        run.refs.append(run.view(3))
+        run.nameView(3, 3)
+        run.ref(.focus, 3)
         run.sync()
         run.forget(0)
         run.sync()
         try check(run.responder == 0 && run.loop.isEmpty, "Reload kept the responder from the old page.")
     }
 
+    private static func focusAfterAdd() throws {
+        let run = Window()
+        run.mount(1, parent: 1)
+        run.nameView(1, 1)
+        run.sync()
+        run.mount(2, parent: 2)
+        run.ref(.focus, 1)
+        try check(run.responder == 0, "The request ran before layout.")
+        run.sync()
+        try check(run.responder == 1 && run.loop.map(\.id) == [1, 2], "The draft did not regain focus after the add.")
+    }
+
+    private static func focusThenForget() throws {
+        let run = Window()
+        run.mount(1, parent: 1)
+        run.mount(2, parent: 2)
+        run.nameView(1, 1)
+        run.ref(.focus, 1)
+        run.sync()
+        run.ref(.focus, 1)
+        run.removeRow(1)
+        run.sync()
+        try check(run.responder == 2 && run.names[1] == nil, "A removed view's name or focus survived layout.")
+        run.nameView(2, 1)
+        run.ref(.selectText, 1)
+        run.sync()
+        try check(run.responder == 2 && run.selected, "The next control could not claim the released name.")
+    }
+
+    private static func twoRefsOneTurn() throws {
+        let run = Window()
+        run.mount(1, parent: 1)
+        run.mount(2, parent: 2)
+        run.nameView(1, 1)
+        run.nameView(2, 2)
+        run.ref(.focus, 1)
+        run.ref(.selectText, 2)
+        run.sync()
+        try check(run.responder == 2 && run.selected, "The second request did not focus and select the text.")
+        run.ref(.blur, 1)
+        run.ref(.focus, 5)
+        run.ref(.focus, 1)
+        run.setEnabled(1, false)
+        run.sync()
+        try check(run.responder == 2 && run.selected, "A stale request changed the responder or selection.")
+    }
+
+    private static func focusKeepsIssuedTarget() throws {
+        let run = Window()
+        run.mount(1, parent: 1)
+        run.mount(2, parent: 2)
+        run.nameView(1, 1)
+        run.ref(.focus, 1)
+        run.nameView(1, 2)
+        run.nameView(2, 1)
+        run.sync()
+        try check(run.responder == 1 && run.names[1]?.id == 2, "A queued focus request followed a renamed reference.")
+    }
+
+    private static func focusSkipsReplacedTarget() throws {
+        let run = Window()
+        run.mount(1, parent: 1)
+        run.mount(2, parent: 2)
+        run.nameView(1, 1)
+        run.nameView(2, 2)
+        run.ref(.selectText, 2)
+        run.sync()
+        run.ref(.focus, 1)
+        run.removeRow(1)
+        try check(run.names[1] == nil, "Removing a view did not release its name in the same batch.")
+        run.mount(1, parent: 1)
+        run.nameView(1, 1)
+        run.sync()
+        try check(run.responder == 2 && run.selected, "A queued focus request reached the replacement view.")
+        run.ref(.focus, 1)
+        run.sync()
+        try check(run.responder == 3 && !run.selected, "A new focus request missed the replacement view.")
+    }
+
+    private static func focusReissuedAfterRename() throws {
+        let run = Window()
+        run.mount(1, parent: 1)
+        run.mount(2, parent: 2)
+        run.nameView(1, 1)
+        run.ref(.focus, 1)
+        run.nameView(1, 2)
+        run.nameView(2, 1)
+        run.ref(.selectText, 1)
+        run.nameView(2, 0)
+        run.sync()
+        try check(run.responder == 2 && run.selected, "Reissuing a reference did not select text on its new target.")
+    }
+
+    private static func missingNameStaysUnresolved() throws {
+        let run = Window()
+        run.mount(1, parent: 1)
+        run.mount(2, parent: 2)
+        run.nameView(1, 1)
+        run.ref(.selectText, 1)
+        run.sync()
+        run.ref(.focus, 2)
+        run.nameView(2, 2)
+        run.sync()
+        try check(run.responder == 1 && run.selected, "An unresolved request picked up a name registered later.")
+    }
+
     private static func seededWalk() throws {
-        let run = Window(60)
+        let run = Window()
         for id in 1...60 { run.mount(id, parent: id % 2 + 1) }
         run.sync()
         var seed: UInt64 = 23
@@ -233,7 +375,8 @@ enum KeyFocusModelTests {
             seed = seed &* 6364136223846793005 &+ 1
             let id = Int((seed >> 32) % 60) + 1
             run.setEnabled(id, true)
-            run.refs.append(run.view(id))
+            run.nameView(id, id)
+            run.ref(.focus, id)
             run.sync()
             let old = run.loop.map(\.id)
             let index = try require(old.firstIndex(of: id), "The requested view was absent from the loop.")

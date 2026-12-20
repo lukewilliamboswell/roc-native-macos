@@ -21,7 +21,6 @@ final class WindowHost {
     var relayout = false
     var loopDirty = true
     let keyFocus = KeyFocus()
-    var focusRequests: [(Node, Bool)] = []
     var syncChanges = SyncChanges()
     var work = WorkCounters()
     private var workBaseline = WorkCounters()
@@ -109,7 +108,6 @@ final class WindowHost {
         attachmentConstraints.removeAll()
         setFocus(nil)
         keyFocus.reset()
-        focusRequests.removeAll()
         loopDirty = true
         root?.view?.removeFromSuperview()
         work.viewRemove += work.liveViews

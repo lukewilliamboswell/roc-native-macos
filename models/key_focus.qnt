@@ -3,20 +3,37 @@ module key_focus_rules {
   pure val views = Set(1, 2, 3, 4)
   pure val parents = Set(1, 2)
   pure val window = 0
+  pure val names = Set(1, 2, 3, 4)
 
-  type View = { id: int, parent: int, enabled: bool }
+  type View = { id: int, slot: int, parent: int, enabled: bool }
   type Recovery = { active: bool, opener: int, following: List[int] }
+  type Ref = { op: str, target: int }
+  type RefStep = { ref: Ref, before: int, after: int }
+  type RefResult = { responder: int, selected: bool, steps: List[RefStep] }
   type State = {
     mounted: List[View], loop: List[int], responder: int, fallback: int,
-    recovery: Recovery, sheet: Recovery, pendingRefs: List[int],
-    dirty: bool, last: str, previous: int, wanted: int, lastRef: int, recovering: bool
+    recovery: Recovery, sheet: Recovery, pendingRefs: List[Ref],
+    names: int -> int, selected: bool, issued: List[Ref], refSteps: List[RefStep],
+    nextId: int, dirty: bool, last: str, previous: int, wanted: int, restoredFrom: Recovery
   }
 
   pure val empty = { active: false, opener: window, following: List() }
   pure val initial: State = {
     mounted: List(), loop: List(), responder: window, fallback: window,
     recovery: empty, sheet: empty, pendingRefs: List(),
-    dirty: false, last: "", previous: window, wanted: window, lastRef: -1, recovering: false,
+    names: Map(), selected: false, issued: List(), refSteps: List(),
+    nextId: 1, dirty: false, last: "", previous: window, wanted: window, restoredFrom: empty,
+  }
+
+  pure def viewId(s: State, slot: int): int =
+    s.mounted.foldl(window, (id, view) => if (view.slot == slot) view.id else id)
+
+  pure def registered(s: State, view: int): Set[int] = s.names.keys().filter(n => s.names.get(n) == view)
+
+  pure def named(s: State, view: int, name: int): State = {
+    val other = s.names.keys().exclude(registered(s, view))
+    val kept = other.fold(Map(), (entries, n) => entries.put(n, s.names.get(n)))
+    { ...s, last: "name", names: if (name == 0) kept else kept.put(name, view) }
   }
 
   pure def first(views: List[int]): int = if (views.length() == 0) window else views[0]
@@ -41,23 +58,33 @@ module key_focus_rules {
   pure def change(s: State, removed: Set[int], tree: List[View]): State = {
     val saved = if (not(s.sheet.active) and not(s.recovery.active) and removed.contains(s.responder))
       recover(s, removed) else s.recovery
-    { ...s, mounted: tree, recovery: saved, dirty: true, last: "change",
+    val surviving = tree.foldl(Set(), (ids, view) => ids.union(Set(view.id)))
+    val names = s.names.keys().fold(Map(), (entries, name) =>
+      if (surviving.contains(s.names.get(name))) entries.put(name, s.names.get(name)) else entries)
+    { ...s, mounted: tree, names: names, recovery: saved, dirty: true, last: "change",
       fallback: first(if (s.sheet.active) s.sheet.following else saved.following) }
+  }
+
+  pure def nextRef(s: State, ids: List[int], out: RefResult, ref: Ref): RefResult = {
+    val view = ref.target
+    val available = not(s.sheet.active) and live(ids, view)
+    val applies = available and (ref.op != "blur" or view == out.responder)
+    val after = if (not(applies)) out.responder else if (ref.op == "blur") window else view
+    { responder: after,
+      selected: (applies and ref.op == "select") or (after == out.responder and out.selected),
+      steps: out.steps.append({ ref: ref, before: out.responder, after: after }) }
   }
 
   pure def layout(s: State): State = {
     val ids = eligible(s.mounted)
-    val restored = restore(s.recovery, ids, s.responder)
-    val result = s.pendingRefs.foldl(restored, (current, ref) =>
-      if (ref == window or live(ids, ref)) ref else current)
-    val lastRef = s.pendingRefs.foldl(-1, (prior, ref) =>
-      if (ref == window or live(ids, ref)) ref else prior)
-    val actual = if (s.sheet.active) s.responder else result
-    { ...s, loop: ids, responder: actual, dirty: false, last: "sync",
+    val restored = if (s.sheet.active) s.responder else restore(s.recovery, ids, s.responder)
+    val start: RefResult = { responder: restored, selected: s.selected and restored == s.responder,
+      steps: List() }
+    val result = s.pendingRefs.foldl(start, (out, ref) => nextRef(s, ids, out, ref))
+    { ...s, loop: ids, responder: result.responder, selected: result.selected, dirty: false, last: "sync",
       fallback: first(s.sheet.following), recovery: empty, pendingRefs: List(),
-      wanted: if (live(ids, s.recovery.opener)) s.recovery.opener
-        else first(keep(s.recovery.following, id => live(ids, id))),
-      lastRef: lastRef, recovering: s.recovery.active }
+      issued: s.pendingRefs, refSteps: result.steps, wanted: restored,
+      restoredFrom: s.recovery }
   }
 }
 
@@ -68,49 +95,75 @@ module key_focus {
 
   action init = state' = initial
   action mount(view, parent) = all {
-    not(state.mounted.indices().exists(i => state.mounted[i].id == view)),
-    state' = { ...state, mounted: state.mounted.append({ id: view, parent: parent, enabled: true }),
-      dirty: true, last: "mount", previous: state.responder },
+    viewId(state, view) == window,
+    // A reused slot represents a different mounted node.
+    state' = { ...state, mounted: state.mounted.append({ id: state.nextId, slot: view, parent: parent, enabled: true }),
+      nextId: state.nextId + 1, dirty: true, last: "mount", previous: state.responder },
   }
   action forget(subtree) =
     state' = change(state,
       state.mounted.foldl(Set(), (ids, v) => if (subtree == 0 or v.parent == subtree) ids.union(Set(v.id)) else ids),
       keep(state.mounted, v => subtree != 0 and v.parent != subtree))
-  action removeRow(row) =
-    state' = change(state, Set(row), keep(state.mounted, v => v.id != row))
-  action setEnabled(view, on) = all {
-    state.mounted.indices().exists(i => state.mounted[i].id == view),
-    state' = change(state, if (on) Set() else Set(view),
-      state.mounted.foldl(List(), (out, v) => out.append(if (v.id == view) { ...v, enabled: on } else v))),
+  action removeRow(row) = {
+    val id = viewId(state, row)
+    state' = change(state, if (id == window) Set() else Set(id), keep(state.mounted, v => v.slot != row))
+  }
+  action setEnabled(view, on) = {
+    val id = viewId(state, view)
+    all {
+      id != window,
+      state' = change(state, if (on) Set() else Set(id),
+        state.mounted.foldl(List(), (out, v) => out.append(if (v.id == id) { ...v, enabled: on } else v))),
+    }
   }
   action applyAttr(view) = all {
-    state.mounted.indices().exists(i => state.mounted[i].id == view),
+    viewId(state, view) != window,
     state' = { ...state, last: "attribute", previous: state.responder },
   }
   action sync = state' = layout(state)
+  pure def tabTarget(loop, current) =
+    if (live(loop, current) and loop.length() == 1) current
+    else if (live(loop, current)) first(round(loop, current))
+    else first(loop)
+
   action tab = all {
     not(state.sheet.active), not(state.dirty),
-    state' = { ...state, last: "tab", responder:
-      if (live(state.loop, state.responder) and state.loop.length() == 1) state.responder
-      else if (live(state.loop, state.responder)) first(round(state.loop, state.responder))
-      else first(state.loop) },
+    val after = tabTarget(state.loop, state.responder)
+    state' = { ...state, last: "tab", responder: after, selected: state.selected and after == state.responder },
   }
   action backTab = all {
     not(state.sheet.active), not(state.dirty),
     val backward = state.loop.foldl(List(), (out, id) => List(id).concat(out))
-    state' = { ...state, last: "backTab", responder:
-      if (live(backward, state.responder) and backward.length() == 1) state.responder
-      else if (live(backward, state.responder)) first(round(backward, state.responder))
-      else first(backward) },
+    val after = tabTarget(backward, state.responder)
+    state' = { ...state, last: "backTab", responder: after, selected: state.selected and after == state.responder },
   }
-  action refFocus(view) = all {
+  action nameView(view, name) = {
+    val id = viewId(state, view)
+    all {
+      id != window,
+      registered(state, id).size() == 0,
+      not(state.names.keys().contains(name)),
+      state' = named(state, id, name),
+    }
+  }
+  action renameView(view, name) = {
+    val id = viewId(state, view)
+    all {
+      registered(state, id).size() > 0,
+      not(state.names.keys().contains(name)),
+      state' = named(state, id, name),
+    }
+  }
+  action request(op, name) = all {
     state.pendingRefs.length() < 4,
-    state' = { ...state, last: "request", pendingRefs: state.pendingRefs.append(view) },
+    // The engine sends the node identity when it issues the request.
+    val target = if (state.names.keys().contains(name)) state.names.get(name) else window
+    state' = { ...state, last: "request", previous: state.responder,
+      pendingRefs: state.pendingRefs.append({ op: op, target: target }) },
   }
-  action refBlur = all {
-    state.pendingRefs.length() < 4,
-    state' = { ...state, last: "request", pendingRefs: state.pendingRefs.append(window) },
-  }
+  action refFocus(name) = request("focus", name)
+  action refBlur(name) = request("blur", name)
+  action refSelect(name) = request("select", name)
   action beginSheet = all {
     not(state.sheet.active),
     val snapshot = if (state.recovery.active) state.recovery
@@ -121,8 +174,9 @@ module key_focus {
   action endSheet = all {
     state.sheet.active,
     val ids = eligible(state.mounted)
+    val after = restore(state.sheet, ids, state.responder)
     state' = { ...state, last: "end", sheet: empty, fallback: window,
-      responder: restore(state.sheet, ids, state.responder),
+      responder: after, selected: state.selected and after == state.responder,
       wanted: if (live(ids, state.sheet.opener)) state.sheet.opener
         else first(keep(state.sheet.following, id => live(ids, id))) },
   }
@@ -142,8 +196,17 @@ module key_focus {
     tab,
     backTab,
     nondet view = views.oneOf()
-    refFocus(view),
-    refBlur,
+    nondet name = names.oneOf()
+    nameView(view, name),
+    nondet view = views.oneOf()
+    nondet name = names.union(Set(0)).oneOf()
+    renameView(view, name),
+    nondet name = names.union(Set(5)).oneOf()
+    refFocus(name),
+    nondet name = names.oneOf()
+    refBlur(name),
+    nondet name = names.oneOf()
+    refSelect(name),
     beginSheet,
     endSheet,
     nondet row = views.oneOf()
@@ -154,31 +217,92 @@ module key_focus {
     state.responder == window or live(eligible(state.mounted), state.responder)
   val invLoopMatchesTree = not(state.dirty) implies state.loop == eligible(state.mounted)
   val invNoFocusTheft = (state.last == "mount" or state.last == "attribute") implies state.responder == state.previous
-  val invFallbackIsNext = (state.last == "sync" and state.recovering and state.lastRef == -1) implies
-    state.responder == state.wanted
+  val invFallbackIsNext = (state.last == "sync" and state.restoredFrom.active) implies {
+    val saved = state.restoredFrom
+    val available = saved.following.indices().filter(i => live(state.loop, saved.following[i]))
+    if (live(state.loop, saved.opener)) state.wanted == saved.opener
+    else if (available.size() == 0) state.wanted == window
+    else available.exists(i => state.wanted == saved.following[i] and available.forall(j => i <= j))
+  }
   val invSheetReturns = (state.last == "end") implies state.responder == state.wanted
-  val invRefAfterLayout = (state.last == "sync" and not(state.sheet.active) and state.lastRef >= 0) implies
-    state.responder == state.lastRef and state.pendingRefs.length() == 0
+  val invRefsAfterSync =
+    (state.last == "request" implies state.responder == state.previous) and
+    ((state.last == "sync") implies and {
+      state.pendingRefs.length() == 0,
+      state.issued.indices() == state.refSteps.indices(),
+      state.issued.indices().forall(i => state.refSteps[i].ref == state.issued[i]),
+      state.refSteps.indices().forall(i =>
+        state.refSteps[i].before == (if (i == 0) state.wanted else state.refSteps[i - 1].after)),
+      state.responder == (if (state.refSteps.length() == 0) state.wanted
+        else state.refSteps[state.refSteps.length() - 1].after),
+    })
+  val invStaleRefIsNoop = state.last == "sync" implies
+    state.refSteps.indices().forall(i => {
+      val step = state.refSteps[i]
+      val view = step.ref.target
+      val stale = state.sheet.active or not(live(state.loop, view)) or
+        (step.ref.op == "blur" and step.before != view)
+      step.after == (if (stale) step.before else if (step.ref.op == "blur") window else view)
+    })
+  val invNamesReleased = state.names.keys().forall(name =>
+    state.mounted.indices().exists(i => state.mounted[i].id == state.names.get(name)))
   val allInvariants = and {
-    invResponderMounted, invLoopMatchesTree, invNoFocusTheft, invFallbackIsNext, invSheetReturns, invRefAfterLayout,
+    invResponderMounted, invLoopMatchesTree, invNoFocusTheft, invFallbackIsNext, invSheetReturns,
+    invRefsAfterSync, invStaleRefIsNoop, invNamesReleased,
   }
 
   run removeFocusedRowTest = init.then(mount(1, 1)).then(mount(2, 1)).then(mount(3, 2))
-    .then(refFocus(1)).then(sync).then(removeRow(1)).then(sync).expect(state.responder == 2)
+    .then(nameView(1, 1)).then(refFocus(1)).then(sync).then(removeRow(1)).then(sync).expect(state.responder == 2)
 
   run removeLastRowTest = init.then(mount(1, 1)).then(mount(2, 2))
-    .then(refFocus(1)).then(sync).then(removeRow(1)).then(sync).expect(state.responder == 2)
+    .then(nameView(1, 1)).then(refFocus(1)).then(sync).then(removeRow(1)).then(sync).expect(state.responder == 2)
 
   run switchTabsTest = init.then(mount(1, 1)).then(sync).then(forget(1)).then(mount(2, 2))
     .then(sync).expect(state.loop == List(2))
 
   run openerRemovedUnderSheetTest = init.then(mount(1, 1)).then(mount(2, 2)).then(mount(3, 2))
-    .then(refFocus(1)).then(sync).then(beginSheet).then(removeRow(1)).then(removeRow(2))
+    .then(nameView(1, 1)).then(refFocus(1)).then(sync).then(beginSheet).then(removeRow(1)).then(removeRow(2))
     .then(sync).expect(state.responder == 1).then(endSheet).expect(state.responder == 3)
 
-  run focusMountedSameTurnTest = init.then(mount(1, 1)).then(refFocus(1)).then(sync)
+  run focusMountedSameTurnTest = init.then(mount(1, 1)).then(nameView(1, 1)).then(refFocus(1)).then(sync)
     .expect(state.responder == 1)
 
-  run forgetWholeTreeTest = init.then(mount(1, 1)).then(mount(2, 2)).then(refFocus(1))
+  run forgetWholeTreeTest = init.then(mount(1, 1)).then(mount(2, 2)).then(nameView(1, 1)).then(refFocus(1))
     .then(sync).then(forget(0)).then(sync).expect(state.responder == window and state.loop == List())
+
+  run focusAfterAddTest = init.then(mount(1, 1)).then(nameView(1, 1)).then(sync)
+    .then(mount(2, 2)).then(refFocus(1)).expect(state.responder == window)
+    .then(sync).expect(state.responder == 1 and state.loop == List(1, 2))
+
+  run focusThenForgetTest = init.then(mount(1, 1)).then(mount(2, 2))
+    .then(nameView(1, 1)).then(refFocus(1)).then(sync)
+    .then(refFocus(1)).then(removeRow(1)).then(sync)
+    .expect(state.responder == 2 and not(state.names.keys().contains(1)))
+
+  run twoRefsOneTurnTest = init.then(mount(1, 1)).then(mount(2, 2))
+    .then(nameView(1, 1)).then(nameView(2, 2)).then(refFocus(1)).then(refSelect(2))
+    .then(sync).expect(state.responder == 2 and state.selected)
+    .then(refFocus(1)).then(setEnabled(1, false)).then(sync)
+    .expect(state.responder == 2 and state.selected)
+
+  run focusKeepsIssuedTargetTest = init.then(mount(1, 1)).then(mount(2, 2))
+    .then(nameView(1, 1)).then(refFocus(1)).then(renameView(1, 2)).then(nameView(2, 1))
+    .then(sync).expect(all { state.responder == 1, state.names.get(1) == 2 })
+
+  run focusSkipsReplacedTargetTest = init.then(mount(1, 1)).then(mount(2, 2))
+    .then(nameView(1, 1)).then(nameView(2, 2)).then(refSelect(2)).then(sync)
+    .then(refFocus(1)).then(removeRow(1)).expect(not(state.names.keys().contains(1)))
+    .then(mount(1, 1)).then(nameView(1, 1)).then(sync)
+    .expect(all { state.responder == 2, state.selected, state.names.get(1) == 3 })
+    .then(refFocus(1)).then(sync).expect(state.responder == 3 and not(state.selected))
+
+  run focusReissuedAfterRenameTest = init.then(mount(1, 1)).then(mount(2, 2))
+    .then(nameView(1, 1)).then(refFocus(1)).then(renameView(1, 2))
+    .then(nameView(2, 1)).then(refSelect(1)).then(renameView(2, 0))
+    .then(sync).expect(state.responder == 2 and state.selected)
+
+  run missingNameStaysUnresolvedTest = init.then(mount(1, 1)).then(mount(2, 2))
+    .then(nameView(1, 1)).then(refSelect(1)).then(sync)
+    .then(refFocus(2)).then(nameView(2, 2)).then(sync)
+    .expect(state.responder == 1 and state.selected)
 }

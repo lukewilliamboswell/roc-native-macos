@@ -2,7 +2,11 @@
 (test "add-toggle-filter"
   (steps
     (fill (text-field) "Buy milk")
-    (submit (text-field))
+    (press "Tab")
+    (expect-focused (button "Add"))
+    (click (button "Add"))
+    (expect-focused (text-field "What needs doing?"))
+    (expect-text (text-field) "")
     (fill (text-field) "Walk the dog")
     (submit (text-field))
     (fill (text-field) "Read a chapter")
