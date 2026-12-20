@@ -75,6 +75,40 @@ fell before dispatch, during the job or before its answer turn. The
 xref:captures.adoc#exit-summary[exit summary reference] gives the source
 of each number.
 
+[#see-native-work]
+== See what the host did for a change
+// spec: examples/contacts/tests/specs/search-select.scm
+
+Start a new Contacts capture as in
+xref:observatory.adoc#record-a-session[Record a session]. Type `ada` in
+*Search names and cities*, then quit to keep the search easy to find.
+Read the native counters using the reported capture path.
+
+[source,shell]
+----
+roc run macos observe CAPTURE syncs
+----
+
+In the slowest syncs, find the non-mount pass with a changed path ending
+in `ui-text-field`. The counter report shows
+how many `view-create` operations ran in the session, how many passes
+made views, and the largest such count in a pass. Substitute an id from
+the slowest syncs for `SEARCH_SYNC` to read the work in that pass.
+
+[source,shell]
+----
+sqlite3 -readonly -header -column CAPTURE \
+  "SELECT op, count FROM sync_work WHERE sync_id = SEARCH_SYNC ORDER BY op"
+----
+
+Contacts filters 10,000 cards. The driven `search-select` spec fills the
+field with `ada` in one step and shows 371 matches. In that search sync,
+`row-materialize` counted 10 rows and `view-create` counted their 50
+views. Those are the rows the table asked to draw around its visible
+area. The
+xref:captures.adoc#capture-sync-work[native work reference] describes each
+counter.
+
 [#check-a-capture]
 == Check that a capture is complete
 // stage: examples

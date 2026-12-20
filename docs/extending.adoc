@@ -131,6 +131,21 @@ The capture uses AppKit's content-view cache. During that pass a layered
 drawing surface paints its latest frame through the view's drawing method,
 so AppKit applies its normal clip and stacking order.
 
+[#count-native-work]
+== Count a new kind of native work
+// stage: host-tests
+
+Add a case and its stable name to `WorkOp` in `host/core/Work.swift`.
+Extend the inline storage in `WorkCounters` and the names in
+`host/tests/WorkTests.swift`. Add the operation to the
+xref:captures.adoc#capture-sync-work[native work reference].
+
+At the call site, increment the owning window's counter on the main
+thread just before the operation can call back into the host. Count in
+every build and run mode. For conditional operations, place the
+increment inside the branch that does the work. Drive a spec that
+exercises the call, capture it and check its count in `sync_work`.
+
 [#refresh-example-screenshots]
 == Refresh the example screenshots
 // stage: examples

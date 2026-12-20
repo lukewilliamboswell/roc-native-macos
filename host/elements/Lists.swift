@@ -213,6 +213,7 @@ final class ListBox: Box, NSTableViewDataSource, NSTableViewDelegate {
             if shownTotal != total {
                 // The view kept more or fewer rows: the table's rows are new.
                 shownTotal = total
+                host?.window(of: owner).work.listReload += 1
                 table.reloadData()
             } else {
                 // The window moved or its rows changed: redraw the rows the
@@ -226,6 +227,7 @@ final class ListBox: Box, NSTableViewDataSource, NSTableViewDelegate {
                     let stale: Bool
                     if let n = node(at: i) { stale = shown !== cells[ObjectIdentifier(n)]?.cell } else { stale = shown.identifier != ListBox.placeholderID }
                     if stale {
+                        host?.window(of: owner).work.listRowReload += 1
                         table.reloadData(forRowIndexes: IndexSet(integer: i), columnIndexes: IndexSet(integer: 0))
                     }
                 }
@@ -254,6 +256,7 @@ final class ListBox: Box, NSTableViewDataSource, NSTableViewDelegate {
             rows = owner.children.filter { $0.name != nil }
             // Only the rows that were shown have cells: keep those still here.
             keepCells(of: owner)
+            host?.window(of: owner).work.listReload += 1
             table.reloadData()
         }
         bulk = false
@@ -283,6 +286,7 @@ final class ListBox: Box, NSTableViewDataSource, NSTableViewDelegate {
         if windowed, estimate == 0 {
             // Placeholders and rows not yet measured take the first drawn
             // row's height, so the scroller is sized for rows like it.
+            host?.window(of: n).work.fittingSize += 1
             let fitting = Double(cell.fittingSize.height)
             estimate = fitting > 16 ? fitting : 16
             table.rowHeight = CGFloat(estimate)

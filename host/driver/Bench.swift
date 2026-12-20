@@ -47,7 +47,7 @@ final class Bench: NSObject {
     private var hud: NSTextField?
     private var hudTimer: Timer?
     private var structureChanged = true
-    private var views = 0, targets = 0
+    private var targets = 0
 
     /// The samples by operation, under `KIND` or, once a script has named
     /// a phase (`phase:NAME`), `KIND/NAME`, in the order first seen.
@@ -88,6 +88,7 @@ final class Bench: NSObject {
         if current.layout > 0.0005 { structureChanged = true }
         if host.primaryWindow.window.isVisible {
             let drawing = host.primaryWindow.window.viewsNeedDisplay
+            host.primaryWindow.work.displayForced += 1
             host.primaryWindow.window.displayIfNeeded()
             current.display = Bench.now() - t
             if drawing { draws.append(Bench.now()) }
@@ -167,15 +168,13 @@ final class Bench: NSObject {
         if structureChanged {
             // Recounted only after a batch that laid the window out.
             structureChanged = false
-            views = 0
-            func count(_ v: NSView) { views += 1; for s in v.subviews { count(s) } }
-            if let content = host.primaryWindow.window.contentView { count(content) }
             targets = 0
             host.root.walk { if $0.listeners["hover"] != nil { self.targets += 1 } }
         }
         var side = 0
         while (side + 1) * (side + 1) <= targets { side += 1 }
         let grid = side * side == targets && side > 0 ? " (\(side)×\(side))" : ""
+        let views = host.primaryWindow.work.liveViews
         var lines = ["\(targets) hover targets\(grid) · \(views) views · first display \(firstShown.map { ms($0) } ?? "–") ms"]
         if recent.isEmpty {
             lines.append("idle: nothing changed, nothing drawn")
@@ -233,9 +232,7 @@ final class Bench: NSObject {
     // MARK: Report
 
     func report(_ host: Host) {
-        var views = 0
-        func count(_ v: NSView) { views += 1; for s in v.subviews { count(s) } }
-        if let content = host.primaryWindow.window.contentView { count(content) }
+        let views = host.primaryWindow.work.liveViews
         var usage = rusage()
         getrusage(RUSAGE_SELF, &usage)
         let rss = Double(usage.ru_maxrss) / 1_048_576  // bytes on macOS

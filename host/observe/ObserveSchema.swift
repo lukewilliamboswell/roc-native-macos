@@ -189,7 +189,7 @@ enum ObserveSchema {
         CREATE INDEX syncs_by_tick ON syncs (tick_id);
 
         CREATE TABLE sync_work (
-            sync_id INTEGER NOT NULL,
+            sync_id INTEGER NOT NULL REFERENCES syncs (id),
             op TEXT NOT NULL,
             count INTEGER NOT NULL,
             PRIMARY KEY (sync_id, op)

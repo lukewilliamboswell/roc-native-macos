@@ -18,7 +18,7 @@ final class ObserveDatabase: ObserveSink {
 
     private static let unavailable = ["messages", "preempt_ticker", "worker_slices", "worker_budget", "native_calls"]
     private static let reserved = [
-        "sync_work", "findings", "input", "spec_steps",
+        "findings", "input", "spec_steps",
         "spec_step_work", "spec_step_spans",
     ]
 
@@ -53,6 +53,7 @@ final class ObserveDatabase: ObserveSink {
                 try status(family, "not_recorded", "This host does not record this family.")
             }
             try status("paint", "partial", "Recording is in progress.", detail: "summary")
+            try status("sync_work", "partial", "Recording is in progress.", detail: "summary")
             try status("thread_samples", "partial", "Recording is in progress.", detail: "summary")
             for family in ObserveFamily.allCases {
                 if required(family) == "full", options.detail != .full {
@@ -281,6 +282,12 @@ final class ObserveDatabase: ObserveSink {
                     changed,structure,removed,full_sync,is_mount,arrange_ns,layout_ns,paint_ns,changed_paths)
                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,0,?16)
                 """, numbers, [try record.text()])
+            while !record.done {
+                guard let op = WorkOp(rawValue: Int(try record.integer())) else { throw ObserveRecord.Malformed() }
+                let count = try record.integer()
+                guard count > 0 else { throw ObserveRecord.Malformed() }
+                try insert("INSERT INTO sync_work(sync_id,op,count) VALUES(?1,?3,?2)", [numbers[2], count], [op.name])
+            }
         case .commands:
             let turn = try record.integer()
             let opcode = try record.integer()
@@ -476,6 +483,12 @@ final class ObserveDatabase: ObserveSink {
                 }
                 try status(family.name, complete && !deferringCompletion ? "complete" : "partial", reason, detail: required(family),
                            dropped: dropped, rows: rows)
+                if family == .syncs {
+                    // A gap counts omitted syncs. A dropped frame cannot tell
+                    // the sink how many work rows it would have inserted.
+                    try status("sync_work", complete && !deferringCompletion ? "complete" : "partial", reason,
+                               detail: "summary", dropped: dropped, rows: try scalar("SELECT COUNT(*) FROM sync_work"))
+                }
                 // A paint duration lives in the closing tick. A missing tick
                 // can be a missing paint even if its frame arrived intact.
                 if family == .ticks {

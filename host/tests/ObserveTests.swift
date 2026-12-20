@@ -82,7 +82,7 @@ enum ObserveTests {
                 effect.record(.completed, outcome: .lostCrash)
                 tick.recordSync(window: 22, start: 20, end: 60, turns: 1, bytes: 17,
                                 changed: 2, structure: 1, removed: 1, full: true, mount: true,
-                                arrange: 5, layout: 16, paths: "ui-vstack/ui-button")
+                                arrange: 5, layout: 16, paths: "ui-vstack/ui-button", work: WorkCounters())
                 let event = QueuedEvent(node: 7, handler: 42, payload: [0x41, 0x42])
                 tick.finishTurn(turn, engineDone: recording.now(), event: event, handles: false, bytes: 17, layout: false,
                                 totals: [32: CommandTotals(count: 1, bytes: 17)])
@@ -112,7 +112,7 @@ enum ObserveTests {
                     ("SELECT name FROM threads WHERE exited_ns=3", "worker-8"),
                     ("SELECT COUNT(*) FROM threads WHERE name='ui'", "1"),
                     ("SELECT COUNT(*) FROM measurement_status WHERE status='unavailable'", "5"),
-                    ("SELECT COUNT(*) FROM measurement_status WHERE status='complete'", "17"),
+                    ("SELECT COUNT(*) FROM measurement_status WHERE status='complete'", "18"),
                     ("SELECT status FROM measurement_status WHERE family='audio_clicks'", "not_recorded"),
                     ("SELECT value FROM metadata WHERE key='platform_tables'", "surface_frames,audio_clicks"),
                     ("SELECT turns FROM ticks WHERE command_bytes=40", "2"),
@@ -121,6 +121,7 @@ enum ObserveTests {
                     ("SELECT bytes FROM commands WHERE opcode=32 AND count=1", "17"),
                     ("SELECT COUNT(*) FROM pragma_foreign_key_list('commands') WHERE [table]='turns' AND [from]='turn_id'", "1"),
                     ("SELECT COUNT(*) FROM pragma_foreign_key_list('syncs') WHERE [table]='ticks' AND [from]='tick_id'", "1"),
+                    ("SELECT COUNT(*) FROM pragma_foreign_key_list('sync_work') WHERE [table]='syncs' AND [from]='sync_id'", "1"),
                     ("SELECT COUNT(*) FROM effects WHERE kind=8 AND effect_id=42", "5"),
                     ("SELECT turn_id FROM effects WHERE event='delivered' AND outcome IS NULL", String(next.id)),
                     ("SELECT outcome FROM effects WHERE event='completed'", "lost-crash"),
@@ -141,6 +142,36 @@ enum ObserveTests {
                 let truncated = try require(try query(db, "SELECT message FROM logs WHERE kind='notice'"), "Log was lost.")
                 try check(truncated.utf8.count <= 16 * 1024 && truncated.hasSuffix("... [truncated]") &&
                           !truncated.contains("\u{fffd}"), "Truncation split a UTF-8 scalar or exceeded the limit.")
+            }
+        },
+        Case("ObserveTests.syncWorkSurvivesWithItsSync") {
+            try inDirectory { directory in
+                let session = try record(.init(detail: .summary, lossless: true,
+                                               destination: directory + "/work.db"))
+                defer { session.writer.stop() }
+                let tick = ObserveTick(session, window: 22)
+                var work = WorkCounters()
+                work[.layoutPass] = 1
+                let retained = tick.recordSync(window: 22, start: 15, end: 20, turns: 0, bytes: 0,
+                                               changed: 0, structure: 0, removed: 0, full: true, mount: false,
+                                               arrange: 0, layout: 5, paths: "", work: work)
+                // The writer drops a frame over its per-record limit even in lossless mode.
+                tick.recordSync(window: 22, start: 20, end: 25, turns: 0, bytes: 0,
+                                changed: 0, structure: 0, removed: 0, full: true, mount: false,
+                                arrange: 0, layout: 5, paths: String(repeating: "x", count: 65536), work: work)
+                tick.finish()
+                try check(session.writer.stop() == .complete, "Recording failed after dropping a sync.")
+                let db = try SqliteLibrary(path: session.output.path, flags: SqliteLibrary.reader)
+                for (sql, expected) in [
+                    ("SELECT COUNT(*) FROM syncs", "1"),
+                    ("SELECT sync_id FROM sync_work WHERE op='layout-pass' AND count=1", String(retained)),
+                    ("SELECT COUNT(*) FROM sync_work", "1"),
+                    ("SELECT COUNT(*) FROM measurement_status WHERE family IN ('syncs', 'sync_work') AND status='partial' AND rows_recorded=1 AND dropped=1", "2"),
+                    ("SELECT COUNT(*) FROM gaps WHERE family='syncs' AND dropped=1", "1"),
+                ] {
+                    try check(try query(db, sql) == expected, "Unexpected result from \(sql).")
+                }
+                try check(try query(db, "PRAGMA foreign_key_check") == nil, "Sync work survived a dropped parent.")
             }
         },
         Case("ObserveTests.handleTableDetail") {

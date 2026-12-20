@@ -58,6 +58,12 @@ enum WindowSyncTests {
             try check(host.dirty.isEmpty && host.primaryWindow.relayout, "Expected deferred window measurement alone.")
             host.timed { [] }
             try check(!host.primaryWindow.relayout, "An unobserved empty batch skipped deferred measurement.")
+            let work = host.primaryWindow.work
+            try check(work[.rocTurn] == 3 && work[.viewCreate] == 2 && work[.layoutPass] == 2
+                      && work[.fittingSize] == 2 && work.liveViews == 2, "Unobserved work was not counted.")
+            host.stop()
+            try check(host.primaryWindow.work[.viewRemove] == 2 && host.primaryWindow.work.liveViews == 0,
+                      "Teardown did not remove the mounted views from the running count.")
         },
         Case("WindowSyncTests.recordsDelayedMountAndNestedPaint") {
             let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -99,6 +105,13 @@ enum WindowSyncTests {
                     ("SELECT COUNT(*) FROM syncs WHERE is_mount=1 AND full_sync=1 AND turns=2 AND command_bytes=\(1 + elements.count + payload.count) AND changed=10 AND structure=2 AND removed=0 AND arrange_ns>0 AND layout_ns>0", "1"),
                     ("SELECT COUNT(*) FROM syncs WHERE is_mount=0 AND full_sync=0 AND turns=1 AND command_bytes=\(1 + paint.count) AND changed=1 AND structure=0 AND removed=0 AND arrange_ns=0 AND layout_ns=0 AND changed_paths='ui-vstack/ui-text'", "1"),
                     ("SELECT COUNT(*) FROM syncs WHERE is_mount=0 AND full_sync=1 AND turns=1 AND command_bytes=\(1 + clear.count) AND changed=0 AND structure=1 AND removed=10", "1"),
+                    ("SELECT count FROM sync_work JOIN syncs ON sync_id=id WHERE is_mount=1 AND op='view-create'", "10"),
+                    ("SELECT count FROM sync_work JOIN syncs ON sync_id=id WHERE is_mount=1 AND op='roc-turn'", "2"),
+                    ("SELECT count FROM sync_work JOIN syncs ON sync_id=id WHERE is_mount=1 AND op='window-resize'", "1"),
+                    ("SELECT count FROM sync_work JOIN syncs ON sync_id=id WHERE is_mount=1 AND op='command-bytes'", "\(1 + elements.count + payload.count)"),
+                    ("SELECT group_concat(entry) FROM (SELECT op || '=' || count AS entry FROM sync_work JOIN syncs ON sync_id=id WHERE full_sync=0 ORDER BY op)", "attr-apply=2,command-bytes=\(1 + paint.count),roc-turn=1"),
+                    ("SELECT count FROM sync_work JOIN syncs ON sync_id=id WHERE is_mount=0 AND full_sync=1 AND op='view-remove'", "9"),
+                    ("SELECT rows_recorded=(SELECT COUNT(*) FROM sync_work) FROM measurement_status WHERE family='sync_work' AND status='complete' AND required_detail='summary'", "1"),
                     ("SELECT COUNT(*) FROM commands", detail == .full ? "4" : "0"),
                     ("SELECT COUNT(*) FROM commands JOIN turns ON turns.id=commands.turn_id WHERE opcode=8 AND count=9 AND bytes=\(elements.count) AND turns.kind='mount' AND coalesced=1", detail == .full ? "1" : "0"),
                     ("SELECT COUNT(*) FROM commands JOIN turns ON turns.id=commands.turn_id WHERE opcode=9 AND count=2 AND bytes=\(paint.count) AND turns.command_bytes=\(1 + paint.count)", detail == .full ? "1" : "0"),

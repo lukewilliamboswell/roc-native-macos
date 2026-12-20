@@ -1131,6 +1131,10 @@
           "evidence": "`Swift.String.subscript.getter : (Swift.String.Index) -> Swift.Character`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$sSSySSSshcfC",
+          "evidence": "`Swift.String.init(__shared Swift.Substring) -> Swift.String` from the Swift standard library (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/Substring.swift, docs/ABI/Mangling.rst). Swift emits the call in host/window/Views.swift."
+        },
+        {
           "name": "_$sSSySSxcs25LosslessStringConvertibleRzSTRzSJ7ElementSTRtzlufC",
           "evidence": "`Swift.String.init<A where A: Swift.LosslessStringConvertible, A: Swift.Sequence, A.Swift.Sequence.Element == Swift.Character>(A) -> Swift.String`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
@@ -1505,6 +1509,10 @@
         {
           "name": "_$ss23_ContiguousArrayStorageCMn",
           "evidence": "`nominal type descriptor for Swift._ContiguousArrayStorage`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$ss26DefaultStringInterpolationV13appendLiteralyySSF",
+          "evidence": "`Swift.DefaultStringInterpolation.appendLiteral(Swift.String) -> ()` from the Swift standard library (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/StringInterpolation.swift, docs/ABI/Mangling.rst). Swift emits the call in host/window/Views.swift."
         },
         {
           "name": "_$ss26DefaultStringInterpolationVN",

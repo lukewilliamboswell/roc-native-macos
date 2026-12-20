@@ -156,11 +156,13 @@ wanted (stat, family) AS (
     SELECT stat, family FROM stat_rows
     UNION ALL SELECT stat, also FROM stat_rows WHERE also IS NOT NULL
 ),
-side_evidence (stat, side, family, status, omitted, reason) AS (
-    SELECT w.stat, 'a', w.family, m.status, m.omitted_events, m.reason
+side_evidence (stat, side, family, status, omitted, reason, platform) AS (
+    SELECT w.stat, 'a', w.family, m.status, m.omitted_events, m.reason,
+           (SELECT value FROM main.metadata WHERE key = 'platform')
     FROM wanted AS w LEFT JOIN main.measurement_status AS m ON m.family = w.family
     UNION ALL
-    SELECT w.stat, 'b', w.family, m.status, m.omitted_events, m.reason
+    SELECT w.stat, 'b', w.family, m.status, m.omitted_events, m.reason,
+           (SELECT value FROM other.metadata WHERE key = 'platform')
     FROM wanted AS w LEFT JOIN other.measurement_status AS m ON m.family = w.family
 ),
 evidence AS (
@@ -170,7 +172,11 @@ evidence AS (
         MAX(side = 'b' AND COALESCE(status, '') NOT IN ('complete', 'partial')) AS b_missing,
         CASE
             WHEN SUM(status IS NULL OR status NOT IN ('complete', 'partial')) > 0 THEN 'not known'
-            WHEN SUM(status = 'partial') > 0 THEN 'partial: ' || SUM(omitted) || ' omitted'
+            -- macOS reports a single dropped frame in both families.
+            WHEN SUM(status = 'partial') > 0 THEN 'partial: ' || SUM(
+                CASE WHEN stat = 'sync_work_per_sync' AND family = 'sync_work' AND platform = 'macos'
+                     THEN 0 ELSE omitted END
+            ) || ' omitted'
             ELSE 'complete'
         END AS evidence_status,
         group_concat(side || ' ' || family || '=' || COALESCE(status || CASE WHEN reason <> '' THEN ' (' || reason || ')' ELSE '' END, 'no status row'), '; ')

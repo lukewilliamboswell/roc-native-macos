@@ -69,13 +69,17 @@ FROM evidence AS e, overview AS o;
 
 -- 2. Top counters: total, in how many syncs, and per changed node over
 --    the syncs that did any of it.
+--    A dropped macOS sync frame is reported by both measurement families.
 WITH
 wanted (family) AS (SELECT 'syncs' UNION ALL SELECT 'sync_work'),
 evidence AS (
     SELECT
         CASE
             WHEN SUM(m.status IS NULL OR m.status NOT IN ('complete', 'partial')) > 0 THEN 'not known'
-            WHEN SUM(m.status = 'partial') > 0 THEN 'partial: ' || SUM(m.omitted_events) || ' omitted'
+            WHEN SUM(m.status = 'partial') > 0 THEN 'partial: ' || SUM(
+                CASE WHEN w.family = 'sync_work' AND (SELECT value FROM metadata WHERE key = 'platform') = 'macos'
+                     THEN 0 ELSE m.omitted_events END
+            ) || ' omitted'
             ELSE 'complete'
         END AS evidence_status,
         group_concat(w.family || '=' || COALESCE(m.status || CASE WHEN m.reason <> '' THEN ' (' || m.reason || ')' ELSE '' END, 'no status row'), '; ')

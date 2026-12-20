@@ -65,7 +65,8 @@ import src/Repo
 ##   updates the tables, rewrites dumps and lowers allocation bounds.
 ##   `REFRESH_EXAMPLE_SCREENSHOTS=1` also publishes each spec's readme.png
 ##   into docs/images/, after checking its PNG header and backing size. Then the
-##   counter's increment spec twice against one SQLite capture path, and the
+##   counter's increment spec twice against one SQLite capture path, checking
+##   native work on the accepted run, and the
 ##   counter's first spec once more through Roc's run mode, `roc
 ##   src/main.roc`, which links the host with the compiler's own run shim
 ##   against the stubs, and must pass the same.
@@ -75,7 +76,7 @@ import src/Repo
 ##   built and run at a token size, so it never goes stale, then its specs
 ##   (`bench/<name>/tests/specs/*.scm`): the work a turn does, counted, at two
 ##   sizes. The rows selection counts must also match across both sizes in
-##   a capture. Its timings are only reported.
+##   a capture. The grid hovers must skip layout. Timings are only reported.
 ## - `matrix`: every build an author can ask `roc build` for. Each of
 ##   `Repo.matrix_apps` (the fixture `tests/matrix/arith` and the example
 ##   `workers`) built with every `--opt` (`speed`, `size`, `dev`,
@@ -468,6 +469,7 @@ bench! = |update| {
 	}
 	if !update {
 		$problems = $problems.concat(capture_rows_allocations!()?)
+		$problems = $problems.concat(capture_grid_work!()?)
 	}
 	Ok($problems)
 }
@@ -749,6 +751,32 @@ work_queries! = |path| {
 	Ok({})
 }
 
+capture_grid_work! : () => Try(List(Str), _)
+capture_grid_work! = || {
+	capture = allocation_capture!("bench/grid", "grid", "grid-60", Bool.False, [])?
+	if capture.outcome != Passed {
+		return Ok(["Grid-60 failed while recording ${capture.path}: ${Str.inspect(capture.outcome)}"])
+	}
+	sql = Str.join_with(
+		[
+			"WITH hovers AS (SELECT s.id FROM syncs s WHERE s.is_mount=0 AND EXISTS (SELECT 1 FROM turns t WHERE t.tick_id=s.tick_id AND t.kind='event'))",
+			"SELECT COUNT(*), COUNT(a.sync_id), COUNT(l.sync_id) FROM hovers h",
+			"LEFT JOIN sync_work a ON a.sync_id=h.id AND a.op='attr-apply'",
+			"LEFT JOIN sync_work l ON l.sync_id=h.id AND l.op='layout-pass';",
+			"SELECT status FROM measurement_status WHERE family='sync_work';",
+			"PRAGMA foreign_key_check;",
+		],
+		"\n",
+	)
+	read = allocation_query!(capture.path, sql)?
+	if read != "3|3|0\ncomplete\n" {
+		return Ok(["Grid-60 did not record three hover syncs applying attributes without layout in ${capture.path}: ${Str.inspect(read)}"])
+	}
+	work_queries!(capture.path)?
+	allocation_pass!(capture.path, "Grid-60 recorded native attribute work without hover layout")?
+	Ok([])
+}
+
 capture_worker_allocations! : () => Try(List(Str), _)
 capture_worker_allocations! = || {
 	capture = allocation_capture!("examples/workers", "workers", "crash", Bool.False, [])?
@@ -896,6 +924,10 @@ capture_counter! = || {
 			"SELECT COUNT(*) FROM syncs WHERE is_mount=0;",
 			"SELECT COUNT(*) FROM gaps;",
 			"SELECT COUNT(*) FROM turns;",
+			"SELECT status FROM measurement_status WHERE family='sync_work';",
+			"SELECT COUNT(*) FROM sync_work w JOIN syncs s ON s.id=w.sync_id WHERE s.is_mount=1 AND w.op IN ('view-create','layout-pass');",
+			"SELECT COUNT(*) FROM sync_work w JOIN syncs s ON s.id=w.sync_id WHERE s.is_mount=0 AND w.op='roc-turn' AND w.count=1;",
+			"SELECT COUNT(*) FROM sync_work w JOIN syncs s ON s.id=w.sync_id WHERE s.is_mount=0 AND w.op IN ('view-create','window-resize');",
 		],
 		"\n",
 	)
@@ -906,7 +938,7 @@ capture_counter! = || {
 	if turn_counts.len() != 1 or !U64.from_str(count).is_ok() or !report.contains("\n  status        complete\n") or !report.contains("\n  sync ") or !report.contains("\n  slowest sync  ") or !report.ends_with("  Run `roc run macos observe CAPTURE` to read it.\n") {
 		$problems = $problems.append("the counter's exit summary was incomplete: ${report}")
 	}
-	if read.status != Exited(0) or Str.from_utf8_lossy(read.stdout_bytes) != "ok\ncomplete\nwait\n1\n4\n1\n4\n0\n${count}\n" {
+	if read.status != Exited(0) or Str.from_utf8_lossy(read.stdout_bytes) != "ok\ncomplete\nwait\n1\n4\n1\n4\n0\n${count}\ncomplete\n2\n4\n0\n" {
 		$problems = $problems.append("unexpected counter capture ${path}: ${Str.from_utf8_lossy(read.stdout_bytes)}${Str.from_utf8_lossy(read.stderr_bytes)}")
 	}
 	$problems = $problems.concat(check_capture_queries!(path)?)

@@ -80,14 +80,19 @@ extension ObserveTick {
     @discardableResult
     func recordSync(window: Int64, start: Int64, end: Int64, turns: Int, bytes: Int,
                     changed: Int, structure: Int, removed: Int, full: Bool, mount: Bool,
-                    arrange: Int64, layout: Int64, paths: String) -> Int64 {
+                    arrange: Int64, layout: Int64, paths: String, work: WorkCounters) -> Int64 {
         let sync = session.nextID()
         arrangeNs += arrange
-        let row = ObserveRecord([
+        var row = ObserveRecord([
             session.ui, start, sync, id, window, end, Int64(turns), Int64(bytes), Int64(changed),
             Int64(structure), Int64(removed), full ? 1 : 0, mount ? 1 : 0, arrange, layout,
             self.start, self.window,
         ], [paths])
+        // The sync and its work must survive or be dropped together.
+        for op in WorkOp.allCases where work[op] > 0 {
+            Wire.putI64(&row.bytes, Int64(op.rawValue))
+            Wire.putI64(&row.bytes, work[op])
+        }
         session.writer.record(.syncs, row.bytes)
         return sync
     }

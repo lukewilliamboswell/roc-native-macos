@@ -131,5 +131,6 @@ A capture records Roc allocations per turn and per worker job.
 At `full` detail a capture samples individual allocations.
 A capture samples memory, queue depths and each thread's CPU time.
 A capture records layout passes, each effect's life and each worker job.
+A capture records the host's native work for each layout pass.
 A capture records every display-paced surface frame, with Metal's presented
 and GPU times. Use `roc run macos observe CAPTURE frames` to check pacing.

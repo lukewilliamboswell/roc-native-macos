@@ -301,6 +301,33 @@ def controlled_capture(capture, path, duration, allocation_status):
         db.commit()
 
 
+def check_sync_omissions(before, after):
+    cases = (
+        (before, "macos", {"syncs": 1, "sync_work": 1, "ticks": 7, "turns": 11}, 1),
+        (after, "windows", {"syncs": 3, "sync_work": 5}, 8),
+    )
+    for path, platform, losses, expected in cases:
+        with closing(sqlite3.connect(path)) as db:
+            db.row_factory = sqlite3.Row
+            db.execute("UPDATE metadata SET value=? WHERE key='platform'", (platform,))
+            db.executemany(
+                "UPDATE measurement_status SET status='partial', omitted_events=?, dropped=? WHERE family=?",
+                [(count, count, family) for family, count in losses.items()],
+            )
+            _, counters, _, _ = reports(db, "syncs")
+            assert counters and all(row["evidence_status"] == f"partial: {expected} omitted" for row in counters), counters
+            db.commit()
+
+    with closing(sqlite3.connect(before)) as db:
+        db.row_factory = sqlite3.Row
+        db.execute("ATTACH DATABASE ? AS other", (str(after),))
+        _, totals, _ = reports(db, "compare")
+        total = {row["stat"]: row for row in totals}
+        for name, omitted in (("syncs", 4), ("sync_work", 6), ("sync_work_per_sync", 9), ("turns_per_s", 18)):
+            row = total[name]
+            assert row["evidence_status"] == f"partial: {omitted} omitted", row
+
+
 def check_comparison(capture, directory):
     before, after = directory / "before.db", directory / "after.db"
     controlled_capture(capture, before, 6000, "not_recorded")
@@ -333,6 +360,7 @@ def check_comparison(capture, directory):
     assert allocation["evidence_status"] == "not known" and "alloc_totals=not_recorded" in allocation["evidence_reason"], allocation
     assert (allocation["a"], allocation["b"], allocation["change_pct"]) == (None, 512, None), allocation
     assert total["sync_work"]["evidence_status"] == "not known", total["sync_work"]
+    check_sync_omissions(before, after)
 
 
 if __name__ == "__main__":

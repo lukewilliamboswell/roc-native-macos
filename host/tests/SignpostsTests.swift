@@ -67,7 +67,16 @@ enum SignpostsTests {
                 Signposts.installForTest(Signposts(listener: log.record))
                 try ServiceTableTests.recording { host in
                     host.send(123, 42, [])
+                    host.primaryWindow.syncChanges.write(host.root)
+                    host.primaryWindow.syncChanges.write(host.root)
+                    let start = log.marks.count
                     host.sync()
+                    host.sync()
+                    let expected = [1, 0].flatMap { count in
+                        [Mark(event: .sync(changed: count), begin: true), Mark(event: .sync(changed: count), begin: false)]
+                    }
+                    try check(log.marks.dropFirst(start).elementsEqual(expected), "A fileless trace miscounted a repeated write.")
+                    try check(host.primaryWindow.suspendSyncWork() == nil, "A fileless sync left a capture work span open.")
                     DrawingSurface().tick(at: 0.5)
                 }
                 let opened = log.marks.filter(\.begin).map(\.event)

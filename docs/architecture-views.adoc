@@ -195,8 +195,12 @@ properties (`updateLayer`), so it has no backing store.
 
 A batch that only repaints (`fill`, `border`, `radius`, `color`, a
 surface's `scene`, `space`, `background`, `pacing`, `trail`, `reset` and
-`label`, and no structure or text) skips layout and is only drawn. Hit testing a framed
-stack searches its children by position.
+`label`, and no structure or text) skips layout and is only drawn. The
+xref:captures.adoc#capture-sync-work[native work] shows `attr-apply`
+for paint-only updates. A window measurement adds `layout-pass` and
+`fitting-size`, plus `window-resize` if the content size changes.
+`refresh` and `arrange` count dirty owners and stack arrangements.
+Hit testing a framed stack searches its children by position.
 
 [#lists]
 == Lists

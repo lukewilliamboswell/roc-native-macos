@@ -19,6 +19,22 @@ final class WindowHost {
     /// the last layout pass (`sync`).
     var relayout = false
     var syncChanges = SyncChanges()
+    var work = WorkCounters()
+    private var workBaseline = WorkCounters()
+    private var pendingWork = WorkCounters()
+    private var activeWork: WorkSpan?
+
+    /// A pass takes the work since the last sync and collects its own refresh
+    /// and layout. AppKit may start another pass synchronously inside it.
+    final class WorkSpan {
+        fileprivate var counts: WorkCounters
+        fileprivate let outer: WorkSpan?
+
+        fileprivate init(_ counts: WorkCounters, outer: WorkSpan?) {
+            self.counts = counts
+            self.outer = outer
+        }
+    }
     /// The window's page: a scroll view over the document that holds the
     /// root stack, which scrolls only when the window is smaller than its
     /// content needs (a screen too small for it).
@@ -86,6 +102,7 @@ final class WindowHost {
         NSLayoutConstraint.deactivate(attachmentConstraints)
         attachmentConstraints.removeAll()
         root?.view?.removeFromSuperview()
+        work.viewRemove += work.liveViews
         content = nil
         hovered.removeAll()
         flexible = false
@@ -116,7 +133,11 @@ final class WindowHost {
     /// another screen, or a screen's arrangement or resolution changes.
     func refit() {
         relayout = true
-        host?.sync()
+        guard let host else { return }
+        let standalone = host.observation == nil && Observe.current != nil
+        if standalone { _ = host.observeTick(self) }
+        defer { if standalone { host.endTick(nil) } }
+        host.sync()
     }
 
     func takeSyncChanges() -> SyncChanges {
@@ -125,17 +146,51 @@ final class WindowHost {
         return changes
     }
 
-    func sync(_ tick: ObserveTick, changes: SyncChanges, started: Int64, arrange: Int64) {
+    private func collectWork() {
+        let delta = WorkCounters.delta(from: workBaseline, to: work)
+        workBaseline = work
+        if let activeWork {
+            activeWork.counts.add(delta)
+        } else {
+            pendingWork.add(delta)
+        }
+    }
+
+    func beginSyncWork() -> WorkSpan {
+        collectWork()
+        let span = WorkSpan(pendingWork, outer: activeWork)
+        pendingWork = WorkCounters()
+        activeWork = span
+        return span
+    }
+
+    /// An engine call inside a sync opens its own span before applying any
+    /// commands. A turn that defers layout leaves its work for the next sync.
+    func suspendSyncWork() -> WorkSpan? {
+        guard let activeWork else { return nil }
+        collectWork()
+        self.activeWork = nil
+        return activeWork
+    }
+
+    func resumeSyncWork(_ span: WorkSpan) {
+        collectWork()
+        activeWork = span
+    }
+
+    func sync(_ tick: ObserveTick, changes: SyncChanges, work span: WorkSpan, started: Int64, arrange: Int64) {
         let full = relayout && root != nil && content != nil
         let layoutStart = full ? tick.session.now() : nil
         if relayout { measure() }
         let end = tick.session.now()
         let layout = layoutStart.map { end - $0 } ?? 0
         tick.layoutNs += layout
+        collectWork()
+        activeWork = span.outer
         tick.recordSync(window: observationID, start: started, end: end, turns: changes.turns,
                         bytes: changes.bytes, changed: changes.changed, structure: changes.structure,
                         removed: changes.removed, full: full, mount: changes.mount, arrange: arrange,
-                        layout: layout, paths: changes.paths.joined(separator: "\n"))
+                        layout: layout, paths: changes.paths.joined(separator: "\n"), work: span.counts)
     }
 
     func measure() {
@@ -144,6 +199,7 @@ final class WindowHost {
         var unsettled: [Box] = []
         let flexibleNow = layoutPass(root, host, &unsettled)
         if let content {
+            work.layoutPass += 1
             // Twice: the first pass gives wrapping labels their widths, and
             // with them their heights (`Label`).
             content.layoutSubtreeIfNeeded()
@@ -151,13 +207,17 @@ final class WindowHost {
             // What the content needs, measured on the page's document
             // alone; the window gives it that, within the room its screen
             // has, and the page scrolls what does not fit.
+            work.fittingSize += 1
             let fit = document.fittingSize
             let current = content.frame.size
             let room = windowRoom()
             let height = flexibleNow && flexible ? max(fit.height, current.height) : fit.height
             let size = NSSize(width: min(max(fit.width, window.contentLayoutRect.width), room.width), height: min(height, room.height))
             window.contentMinSize = NSSize(width: min(fit.width, room.width), height: min(fit.height, room.height))
-            if size != current { window.setContentSize(size) }
+            if size != current {
+                work.windowResize += 1
+                window.setContentSize(size)
+            }
         }
         // The window now has room for each new scroll area's opening
         // height; from here on the window decides it.

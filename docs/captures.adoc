@@ -261,6 +261,41 @@ detail, `commands` gives the `count` and `bytes` for each `opcode` in
 a turn. Join `turn_id` to `turns.id`. Opcode bytes include operands and
 exclude the batch header.
 
+[#capture-sync-work]
+=== Native work
+
+`sync_work` records the native work of each window update at every detail
+level. Join `sync_id` to `syncs.id`. Each row names an `op` and gives its
+positive `count`. In a complete capture, an absent operation for a
+recorded sync counts as zero. The first sync includes setup work. Later
+syncs include work since the prior pass, including applied commands from
+turns that deferred layout. A sync entered during another pass records
+its own work. A dropped sync takes all its work rows with it.
+
+[cols="1,3",options="header"]
+|===
+| Operation | What the host counts
+| `roc-turn` | Calls into the page engine from a timed turn
+| `command-bytes` | Bytes in applied command batches, including their headers
+| `view-create` | Views the host makes for the page's nodes, including its root
+| `view-remove` | Node views removed with their subtree or page
+| `attr-apply` | Attributes applied to live views
+| `refresh` | View owners the host refreshes
+| `arrange` | Stacks the host arranges
+| `layout-pass` | Window syncs that run AppKit layout
+| `fitting-size` | Explicit measurements of the window document or a list cell
+| `window-resize` | Calls to set the window content size
+| `list-reload` | Whole-table reload calls
+| `list-row-reload` | Table reload calls for individual rows
+| `row-materialize` | Deferred list rows built from their templates
+| `display-forced` | Display requests forced by the benchmark driver after turns
+|===
+
+The counters describe host operations. AppKit's internal views and
+automatic layout and display are outside these counts. For `sync_work`,
+`measurement_status.rows_recorded` counts counter rows and
+`measurement_status.dropped` counts lost syncs.
+
 [#capture-effects]
 == Effects
 
@@ -498,7 +533,7 @@ and null.
 [#capture-reserved]
 == Other families
 
-The schema reserves `sync_work`, `findings`, `input`, `spec_steps`,
+The schema reserves `findings`, `input`, `spec_steps`,
 `spec_step_work` and `spec_step_spans`. Their status is `not_recorded`.
 The shared tables `messages`, `preempt_ticker`, `worker_slices`,
 `worker_budget` and `native_calls` are `unavailable` on macOS.

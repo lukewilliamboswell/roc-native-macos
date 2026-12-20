@@ -305,6 +305,7 @@ extension Host {
             hugHeight: view.contentHuggingPriority(for: .vertical),
             resist: view.contentCompressionResistancePriority(for: .horizontal))
         n.view = view
+        window(of: n).work.viewCreate += 1
         byView[ObjectIdentifier(view)] = n
     }
 
@@ -332,6 +333,7 @@ extension Host {
     /// attributes use the closed grammar in docs/architecture-views.adoc; a word
     /// outside it is a fatal error.
     func applyAttr(_ n: Node, _ name: String, _ value: String?) {
+        if n.view != nil { window(of: n).work.attrApply += 1 }
         // Drawing surfaces and overlays (Drawing.swift).
         if applyDrawingAttr(n, name, value) { return }
         switch (n.view, name) {
@@ -879,14 +881,20 @@ extension Host {
         let tick = observation
         let started = tick?.session.now()
         defer { if let tick, let started { tick.syncNs += tick.session.now() - started } }
-        var passes: [ObjectIdentifier: SyncChanges] = [:]
+        var passes: [ObjectIdentifier: (SyncChanges, WindowHost.WorkSpan)] = [:]
         var arrangeNs: [ObjectIdentifier: Int64] = [:]
-        if tick != nil || Signposts.active {
+        if tick != nil {
             // Refresh and measure can reenter the host. This pass owns
             // the batches already applied; a nested sync starts afresh.
-            for window in windows { passes[ObjectIdentifier(window)] = window.takeSyncChanges() }
+            for window in windows {
+                passes[ObjectIdentifier(window)] = (window.takeSyncChanges(), window.beginSyncWork())
+            }
         }
-        let interval = Signposts.begin(.sync(changed: passes.values.reduce(0) { $0 + $1.changed }))
+        // A fileless trace needs only the change count. Opening a WorkSpan
+        // here would leave it on the window because only a capture closes it.
+        let interval = Signposts.begin(.sync(changed: tick == nil
+            ? windows.reduce(0) { $0 + $1.takeSyncChanges().changed }
+            : passes.values.reduce(0) { $0 + $1.0.changed }))
         defer { interval?.end() }
         let singleArrangeStart = windows.count == 1 && !dirty.isEmpty ? tick?.session.now() : nil
         let measureOwnerRefresh = tick != nil && windows.count > 1
@@ -926,8 +934,8 @@ extension Host {
             }
             for window in windows {
                 let key = ObjectIdentifier(window)
-                if let changes = passes[key] {
-                    window.sync(tick, changes: changes, started: started, arrange: arrangeNs[key] ?? 0)
+                if let (changes, work) = passes[key] {
+                    window.sync(tick, changes: changes, work: work, started: started, arrange: arrangeNs[key] ?? 0)
                 }
             }
         } else {
@@ -936,6 +944,7 @@ extension Host {
     }
 
     func refresh(_ owner: Node) {
+        window(of: owner).work.refresh += 1
         switch owner.view {
         case let stack as NSStackView:
             arrange(stack, owner)
@@ -966,6 +975,8 @@ extension Host {
     /// child when the stack's `align` is `fill`, else each whose `width` (in
     /// a vertical stack) or `height` (in a horizontal one) is a fill.
     func arrange(_ stack: NSStackView, _ owner: Node, fillAll: Bool = false) {
+        let window = window(of: owner)
+        window.work.arrange += 1
         // Fixed-size children are placed by frame (Frames.swift).
         if let stack = stack as? Stack {
             if let plan = framePlan(stack, owner) { placeByFrame(stack, owner, plan); return }
@@ -983,7 +994,10 @@ extension Host {
             case .comment: return nil
             case .text:
                 if child.text.isEmpty { return nil }
-                if child.view == nil { child.view = NSTextField(labelWithString: "") }
+                if child.view == nil {
+                    child.view = NSTextField(labelWithString: "")
+                    window.work.viewCreate += 1
+                }
                 (child.view as? NSTextField)?.stringValue = child.text
                 return child.view
             }

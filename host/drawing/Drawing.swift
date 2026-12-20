@@ -1495,6 +1495,7 @@ extension Host {
             guard f.count == 2, let w = Double(f[0]), let h = Double(f[1]), w > 0, h > 0 else { return .failed("window-size needs a width and a height", nil) }
             let window = primaryWindow
             let room = window.windowRoom()
+            window.work.windowResize += 1
             window.window.setContentSize(NSSize(width: min(w, room.width), height: min(h, room.height)))
             primaryWindow.window.contentView?.layoutSubtreeIfNeeded()
         case "screen-size":

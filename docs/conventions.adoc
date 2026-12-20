@@ -153,7 +153,7 @@ the responsibilities of each directory.
 * `host/zig/` holds the worker runtime, `include/zl.h`, the build recipe and the zio pin.
 * `host/abi/` holds the Roc ABI and runtime.
 * `host/app/` holds app startup, the page engine and command handling.
-* `host/core/` holds AppKit-free wire formats, parsing, configuration and bookkeeping.
+* `host/core/` holds AppKit-free wire formats, parsing, configuration and bookkeeping, including the native counters in `host/core/Work.swift`.
 * `host/window/` holds AppKit views, frame layout and input handling.
 * `host/elements/` holds element implementations.
 * `host/effects/` holds effect dispatch and services.

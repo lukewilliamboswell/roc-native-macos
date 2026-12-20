@@ -70,6 +70,7 @@ final class Host: NSObject, NSTextFieldDelegate {
         root.id = 0
         nodes[0] = root
         let stack = NSStackView()
+        windowHost.work.viewCreate += 1
         stack.orientation = .vertical
         root.view = stack
         windowHost.attach(self, root: root, stack: stack)
@@ -265,6 +266,7 @@ final class Host: NSObject, NSTextFieldDelegate {
             let turn = tick?.beginTurn()
             if let delivery = event?.service { finishDelivery(delivery) }
             let start = Bench.now()
+            primaryWindow.work.rocTurn += 1
             let batch = Signposts.measure(.turn(id: turn?.id ?? 0,
                                                 kind: ObserveTick.turnKind(event, handles: handles).rawValue,
                                                 node: event?.node ?? 0, handler: event?.handler ?? 0)) {
@@ -288,7 +290,11 @@ final class Host: NSObject, NSTextFieldDelegate {
     /// returned. Teardown waits for those nested turns and layouts to finish.
     private func withinTurn(_ perform: () -> Void) {
         turnDepth += 1
+        let suspended = observation == nil ? [] : windows.compactMap { window in
+            window.suspendSyncWork().map { (window, $0) }
+        }
         defer {
+            for (window, span) in suspended { window.resumeSyncWork(span) }
             turnDepth -= 1
             if turnDepth == 0, stopPending { finishStop() }
         }
@@ -316,6 +322,7 @@ final class Host: NSObject, NSTextFieldDelegate {
 
     private func applyBatch(_ batch: [UInt8], layout: Bool, mount: Bool = false) -> [UInt8: CommandTotals] {
         guard !turnQueue.retired else { return [:] }
+        primaryWindow.work.commandBytes += Int64(batch.count)
         // File handles Roc released during the call are dropped once the
         // batch, whose commands may still name them, has been applied.
         defer { releaseHandles() }
@@ -608,6 +615,7 @@ final class Host: NSObject, NSTextFieldDelegate {
     /// values, as `INST` builds any other row's.
     func materialize(_ row: Node) {
         guard let lazy = row.lazy else { return }
+        window(of: row).work.rowMaterialize += 1
         row.lazy = nil
         let template = lazy.template
         for child in template.root.children { row.append(child.clone()) }
@@ -637,6 +645,7 @@ final class Host: NSObject, NSTextFieldDelegate {
             d.parent = nil
             if let id = d.id, nodes[id] === d { nodes.removeValue(forKey: id) }
             if let v = d.view {
+                window.work.viewRemove += 1
                 byView.removeValue(forKey: ObjectIdentifier(v))
                 if let inner = (v as? NSScrollView)?.documentView { byView.removeValue(forKey: ObjectIdentifier(inner)) }
                 constraints.removeValue(forKey: ObjectIdentifier(v))
