@@ -13,33 +13,55 @@ import AppKit
 /// screen (`WindowHost.windowRoom`).
 @MainActor
 final class HostWindow: NSWindow {
+    weak var windowHost: WindowHost?
     var sheetCancel: (() -> Void)?
+    private var dispatchingKey: (event: NSEvent, composing: Bool)?
+
+    private var hasMarkedText: Bool { (firstResponder as? NSTextView)?.hasMarkedText() == true }
+    private var composingKey: Bool { dispatchingKey?.composing == true || hasMarkedText }
+
+    override func sendEvent(_ event: NSEvent) {
+        let previous = dispatchingKey
+        dispatchingKey = event.type == .keyDown ? (event, hasMarkedText) : nil
+        defer {
+            if windowHost?.responderShortcut?.event === event { windowHost?.responderShortcut = nil }
+            dispatchingKey = previous
+        }
+        if event.type == .keyDown, event.keyCode == 53, Menus.keyFlags(event.modifierFlags) == 0,
+           performKeyEquivalent(with: event) { return }
+        super.sendEvent(event)
+    }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if composingKey { return false }
+        // A populated search field gets Escape to clear its query before
+        // a Cancel button can claim the key as an equivalent.
+        if event.keyCode == 53, Menus.keyFlags(event.modifierFlags) == 0,
+           let editor = firstResponder as? NSTextView, editor.isFieldEditor,
+           editor.delegate is NSSearchField, !editor.string.isEmpty { return false }
         if super.performKeyEquivalent(with: event) { return true }
-        guard sheetCancel != nil else { return false }
+        guard let sheetCancel else { return false }
         let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
-        let escape = event.keyCode == 53 && modifiers.isEmpty && !hasMarkedText
-        let commandPeriod = event.charactersIgnoringModifiers == "." && modifiers == .command
-        guard escape || commandPeriod else { return false }
-        cancelOperation(self)
+        guard event.charactersIgnoringModifiers == ".", modifiers == .command else { return false }
+        sheetCancel()
         return true
     }
 
     override func keyDown(with event: NSEvent) {
-        if sheetCancel != nil, event.keyCode == 53, !hasMarkedText {
-            interpretKeyEvents([event])
-        } else {
-            super.keyDown(with: event)
+        if windowHost?.hearAfterResponder(event) == true { return }
+        if let sheetCancel, event.keyCode == 53,
+           event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
+           !composingKey {
+            sheetCancel()
+            return
         }
+        super.keyDown(with: event)
     }
 
     override func cancelOperation(_ sender: Any?) {
+        if composingKey { return }
+        if windowHost?.hearAfterResponder(dispatchingKey?.event ?? NSApp?.currentEvent) == true { return }
         if let sheetCancel { sheetCancel() } else { super.cancelOperation(sender) }
-    }
-
-    private var hasMarkedText: Bool {
-        (firstResponder as? NSTextView)?.hasMarkedText() == true
     }
 
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {

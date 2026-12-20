@@ -28,8 +28,14 @@
     (press " " :heard true)
     (render 100)
     (expect-audio-status :state "Paused" :position 100 :track 2)
-    ; Space activates the transport button without running the shortcut.
+    ; A focused volume slider keeps its arrow keys.
+    (focus (slider "Volume"))
+    (press "ArrowLeft" :heard false)
+    (expect-eq :volume 95)
+    (press "ArrowRight" :heard false)
+    (expect-eq :volume 100)
     (focus (button "Play"))
+    ; Space activates the transport button without running the shortcut.
     (expect-focused (button "Play"))
     (press " " :heard false)
     (render 100)
@@ -74,4 +80,9 @@
     (expect-focused (slider 7))
     (render 100)
     (expect-audio-status :state "Playing" :position 300 :track 2)
-    (expect-eq :bands "0 0 0 1 0 0 0 0 0 0")))
+    (expect-eq :bands "0 0 0 1 0 0 0 0 0 0")
+    ; Play leaves the Right Arrow available to seek.
+    (focus (button "Pause"))
+    (press " " :heard false)
+    (focus (button "Play"))
+    (press "ArrowRight" :heard true)))

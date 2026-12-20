@@ -133,7 +133,7 @@ final class PopoverHost {
         let targetWindow = anchor?.window
         let canShow = !driven && targetWindow != nil && anchor?.bounds.isEmpty == false
         if shownAnchor !== anchor || shownWindow !== targetWindow || !canShow { close() }
-        let holder = holder ?? ContentView(tracksPointer: false)
+        let holder = holder ?? PopoverContentView(tracksPointer: false)
         let changed = child !== content
         if changed {
             unhold()
@@ -197,5 +197,20 @@ final class PopoverHost {
         child?.removeFromSuperview()
         child = nil
         holder = nil
+    }
+}
+
+@MainActor
+private final class PopoverContentView: ContentView {
+    // AppKit owns the native popover window. Its content view is our end
+    // of the responder chain for keys that the popover's controls decline.
+    override func keyDown(with event: NSEvent) {
+        if windowHost?.hearAfterResponder(event) == true { return }
+        super.keyDown(with: event)
+    }
+
+    override func cancelOperation(_ sender: Any?) {
+        if windowHost?.hearAfterResponder(NSApp?.currentEvent) == true { return }
+        super.cancelOperation(sender)
     }
 }

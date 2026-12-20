@@ -4,6 +4,25 @@
 
 import AppKit
 
+/// The monitor's snapshot for an event AppKit may leave unhandled.
+@MainActor
+final class ResponderShortcut {
+    let event: NSEvent
+    let name: String
+    let code: String
+    let flags: UInt8
+    let inText: Bool
+    var prevented = false
+
+    init(_ event: NSEvent, name: String, code: String, flags: UInt8, inText: Bool) {
+        self.event = event
+        self.name = name
+        self.code = code
+        self.flags = flags
+        self.inText = inText
+    }
+}
+
 extension Host {
     enum KeyDelivery: Equatable {
         case prevented, menu, appKit
@@ -25,15 +44,12 @@ extension Host {
         // AppKit's normal dispatch can offer the same event to the menu bar
         // again. Keep the rest of its responder processing intact.
         if down { (NSApp?.mainMenu as? HostMenuBar)?.skipAppKitEquivalent(for: event) }
-        if down, name == "Escape", flags == 0, let popover {
-            _ = popover.requestDismissal()
-            return nil
-        }
         return event
     }
 
     func routeKey(_ event: NSEvent, name: String, code: String, flags modifiers: UInt8, in owner: WindowHost,
                   from window: NSWindow, modal: Bool, menu: NSMenu?, driven: Bool) -> KeyDelivery {
+        owner.responderShortcut = nil
         var flags = modifiers
         let responder = window.firstResponder
         var inText = false
@@ -46,14 +62,18 @@ extension Host {
         }
         while let v = view, byView[ObjectIdentifier(v)] == nil { view = v.superview }
         let target = view.flatMap { byView[ObjectIdentifier($0)] }
-        let nativeControlUsesKey = flags & 15 == 0 && Host.controlUsesPlainKey(name, responder: responder)
-        return dispatchKey(event, name: name, code: code, flags: flags, target: target, inText: inText,
-                           nativeControlUsesKey: nativeControlUsesKey, in: owner, modal: modal, menu: menu, driven: driven)
+        let result = dispatchKey(event, name: name, code: code, flags: flags, target: target, inText: inText,
+                                 in: owner, modal: modal, menu: menu, driven: driven) {
+            if event.type == .keyDown, flags & 32 == 0 {
+                owner.responderShortcut = ResponderShortcut(event, name: name, code: code, flags: flags, inText: inText)
+            }
+        }
+        return result
     }
 
     func dispatchKey(_ event: NSEvent, name: String, code: String, flags: UInt8, target: Node?, inText: Bool,
-                     nativeControlUsesKey: Bool = false, in owner: WindowHost, modal: Bool,
-                     menu: NSMenu?, driven: Bool) -> KeyDelivery {
+                     in owner: WindowHost, modal: Bool, menu: NSMenu?, driven: Bool,
+                     unhandled: () -> Void = {}) -> KeyDelivery {
         let down = event.type == .keyDown
         if let prevent = hearInElements(down: down, key: name, code: code, flags: flags, target: target,
                                         inText: inText, in: owner) {
@@ -62,10 +82,11 @@ extension Host {
         if hearInMenu(event, name: name, flags: flags, inText: inText, modal: modal, menu: menu, driven: driven) {
             return .menu
         }
-        if hearInDocument(down: down, key: name, code: code, flags: flags, inText: inText,
-                          nativeControlUsesKey: nativeControlUsesKey, in: owner) == true {
-            return .prevented
+        if let prevent = hearInDocument(down: down, key: name, code: code, flags: flags, inText: inText,
+                                        scope: .immediate, in: owner) {
+            return prevent ? .prevented : .appKit
         }
+        unhandled()
         return .appKit
     }
 
@@ -82,7 +103,7 @@ extension Host {
 
     func hearInMenu(_ event: NSEvent, name: String, flags: UInt8, inText: Bool, modal: Bool,
                     menu: NSMenu?, driven: Bool) -> Bool {
-        guard event.type == .keyDown, !(inText && flags & 9 == 0), let menu else { return false }
+        guard event.type == .keyDown, flags & 32 == 0, !(inText && flags & 9 == 0), let menu else { return false }
         if modal && (name == "Enter" || name == "Escape" || (name == "." && flags & 15 == 8)) {
             return false
         }
@@ -90,22 +111,23 @@ extension Host {
     }
 
     func hearInDocument(down: Bool, key: String, code: String, flags: UInt8, inText: Bool,
-                        nativeControlUsesKey: Bool, in owner: WindowHost) -> Bool? {
+                        scope: DocumentShortcutScope, in owner: WindowHost) -> Bool? {
         for n in documentKeys.reversed() where window(of: n) === owner {
-            if nativeControlUsesKey, n.name == "ui-shortcut" { continue }
-            if let prevent = hearKey(down: down, key: key, code: code, flags: flags,
-                                     inText: inText, on: n, document: true, owner: owner) { return prevent }
+            let shortcut = n.name == "ui-shortcut"
+            if scope == .afterResponder && !shortcut { continue }
+            if let prevent = hearKey(down: down, key: key, code: code, flags: flags, inText: inText,
+                                     on: n, document: true, owner: owner, scope: shortcut ? scope : nil) { return prevent }
         }
         return nil
     }
 
     private func hearKey(down: Bool, key: String, code: String, flags: UInt8, inText: Bool,
-                         on node: Node, document: Bool, owner: WindowHost) -> Bool? {
+                         on node: Node, document: Bool, owner: WindowHost, scope: DocumentShortcutScope? = nil) -> Bool? {
         let type = down ? "keydown" : "keyup"
         let mapName = down ? "keymap-down" : "keymap-up"
         guard let listener = node.listeners[type], listener.kind == 4, (listener.policies & 16 != 0) == document,
               let map = node.attrs[mapName],
-              let heard = Keymap(map).match(key: key, code: code, flags: flags, inText: inText)
+              let heard = Keymap(map).match(key: key, code: code, flags: flags, inText: inText, shortcutScope: scope)
         else { return nil }
         var payload: [UInt8] = [flags]
         Wire.putStr(&payload, key)
@@ -125,30 +147,32 @@ extension Host {
         say("The document shortcut \(Host.quote(chord)) is shadowed by the menu item \(Host.quote(item.title)).")
     }
 
-    /// Keep the activation and navigation keys used by native responders.
-    private static func controlUsesPlainKey(_ key: String, responder: NSResponder?) -> Bool {
-        if let picker = responder as? CivilPicker { return picker.usesPlainKey(key) }
-        if let split = responder as? SplitBox { return split.usesPlainKey(key) }
-        if let scroll = responder as? ScrollBox { return scroll.usesPlainKey(key) }
-        switch key {
-        case "Enter":
-            return (responder as? ListTable)?.handlesEnter == true
-        case " ":
-            return responder is NSButton || responder is NSColorWell || responder is NSSegmentedControl || responder is NSTextView
-        case "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown":
-            return responder is NSSlider || responder is NSPopUpButton || responder is NSSegmentedControl
-                || responder is InputStepper || (responder as? InputLevelIndicator)?.isEditable == true
-                || responder is NSTableView || responder is NSTextView
-        default:
-            return false
-        }
-    }
-
     /// The DOM `key` of an AppKit event: a named key, or the characters the
     /// key types ignoring every modifier but Shift.
     static func keyName(_ event: NSEvent) -> String? {
         if let named = Keymap.namedKeys[event.keyCode] { return named }
         guard let chars = event.charactersIgnoringModifiers, !chars.isEmpty else { return nil }
         return chars
+    }
+}
+
+extension WindowHost {
+    /// Reached synchronously at the end of the responder chain. Consume the
+    /// handoff before entering Roc so cancellation cannot deliver it again.
+    func hearAfterResponder(_ event: NSEvent?) -> Bool {
+        guard let event, let key = responderShortcut, key.event === event,
+              let host, let origin = event.window, host.window(for: origin) === self,
+              origin.attachedSheet == nil, window.attachedSheet == nil else { return false }
+        responderShortcut = nil
+        if host.hearInDocument(down: true, key: key.name, code: key.code, flags: key.flags, inText: key.inText,
+                               scope: .afterResponder, in: self) == true {
+            key.prevented = true
+            return true
+        }
+        if key.name == "Escape", key.flags & 15 == 0, let popover = popovers.first(where: { $0.nativeWindow === origin }) {
+            _ = popover.requestDismissal()
+            return true
+        }
+        return false
     }
 }

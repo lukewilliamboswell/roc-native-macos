@@ -20,7 +20,7 @@ A dash in the Keys column means the app lists no dedicated shortcuts.
 | `examples/counter` | Keep a tally of people, laps or stitches. | Up or `=` adds one. Down or `-` subtracts one. Cmd-0 resets. | xref:first-app.adoc#write-an-app[Write an app with local state, grants and shortcuts], xref:controls.adoc#say-what-an-icon-button-does[Say what an icon button does]
 | `examples/mandelbrot` | Explore a fractal drawn in parallel bands. | Arrows pan. `+` and `-` zoom. Command-0 returns home. | xref:background.adoc#slow-work-off-main-thread[Split a drawing across worker jobs]
 | `examples/releases` | Browse GitHub releases and follow the download on the Dock icon. | Return loads the repository. | xref:connections.adoc#fetch-web-api[Fetch from a web API], xref:desktop.adoc#show-a-count-or-progress-on-the-dock-icon[Show a count or progress on the Dock icon]
-| `examples/starter` | Play local songs with reactive visuals, a signal level meter and timed lyrics. | Space plays or pauses. Left and Right skip five seconds. Focused controls keep the playback keys they use. Command-L toggles lyrics and Command-T starts the picture sync test. | xref:get-started.adoc#create-and-run-starter[Create and run Music], xref:get-started.adoc#work-on-the-starter[State and effects], xref:controls.adoc#show-a-measured-level[Show a measured level], xref:get-started.adoc#edit-a-preset[Edit a visualizer preset], xref:get-started.adoc#export-a-preset[Follow a worker job], xref:observatory.adoc#profile-with-instruments[Profile with Instruments]
+| `examples/starter` | Play local songs with reactive visuals, a signal level meter and timed lyrics. | Space plays or pauses. Left and Right skip five seconds when the focused control leaves the arrows available. Command-L toggles lyrics and Command-T starts the picture sync test. | xref:get-started.adoc#create-and-run-starter[Create and run Music], xref:get-started.adoc#work-on-the-starter[State and effects], xref:controls.adoc#show-a-measured-level[Show a measured level], xref:get-started.adoc#edit-a-preset[Edit a visualizer preset], xref:get-started.adoc#export-a-preset[Follow a worker job], xref:observatory.adoc#profile-with-instruments[Profile with Instruments]
 | `examples/stopwatch` | Compare lap times or run a countdown from a preset or a duration you can type or step by the minute. | Space activates a focused control or operates the selected clock when no control uses it. L records a lap, Esc resets a stopped clock, and Return activates the default button. | xref:background.adoc#run-on-a-timer[Run intervals only while needed and model countdown states]
 | `examples/todos` | Save and filter a task list, edit task notes and schedules and see the open count on the Dock icon. | Return or Command-N adds the typed task. | xref:lists.adoc#keep-a-list[Keep a list and save it between launches], xref:windows.adoc#show-details-in-a-popover[Show details in a popover], xref:controls.adoc#ask-for-a-date-or-a-time[Ask for a date or a time], xref:desktop.adoc#show-a-count-or-progress-on-the-dock-icon[Show a count or progress on the Dock icon]
 |===
@@ -68,6 +68,7 @@ These source paths belong to the platform’s checkout tests.
 | `Ui.busy` | `tests/apps/workers` | A busy indicator beside the heartbeat makes stalls visible during worker jobs.
 | `Ui.caret_at` | `tests/apps/builders` | The phone field counts digits before the caret while grouping them.
 | `Ui.caret_field` | `tests/apps/builders` | The phone field updates its displayed text and selection together.
+| `Ui.control` | `tests/apps/builders` | The keyboard fixture checks that a field keeps its Control bindings while a focused button leaves them available.
 | `Ui.decode_packaged_font` | `tests/apps/windows` | The windows fixture recovers the face, path and family of its packaged font.
 | `Ui.decode_window_bounds` | `tests/apps/windows` | The windows fixture reads its axis limits back from the native attribute grammar.
 | `Ui.decode_window_startup_pos` | `tests/apps/windows` | The windows fixture reads its signed startup coordinates back from the native attribute grammar.
@@ -88,6 +89,8 @@ These source paths belong to the platform’s checkout tests.
 | `Ui.sheet` | `tests/apps/windows` | The windows fixture checks form submission, cancellation and input routing with multiple sheets queued on one owner.
 | `Ui.split` | `tests/apps/builders` | The panes fixture checks dragging, controlled collapse and narrow splits.
 | `Ui.vstack_s` | `tests/apps/builders` | The shortcut counter varies vertical spacing as its count changes.
+| `Ui.with_alt` | `tests/apps/builders` | The keyboard fixture sends an Option shortcut with a button focused.
+| `Ui.with_shift` | `tests/apps/builders` | The keyboard fixture checks that a popup button can claim a shifted letter.
 | `Worker.gather` | `tests/apps/worker-resources` | The resource fixture checks the order of results from multiple jobs.
 | `Worker.preparation` | `tests/apps/workers` | The file job prepares the original lines once for repeated searches.
 | `Worker.resource` | `tests/apps/worker-resources` | The resource fixture checks that changes to input start a new job.

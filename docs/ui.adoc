@@ -1230,9 +1230,19 @@ Use `Ui.shortcut([Ui.command("n")], { on_key: Engine.handle(|_key| ...) })`
 for a key outside the menu bar. A shortcut that hears the key prevents its
 default action. Key names follow the DOM (`Enter, Escape, ArrowUp`, …).
 
-Plain Space goes to a focused button, segmented control or text editor.
-Plain arrow keys go to a focused slider, stepper, editable level indicator,
-popup button, segmented control, table or text editor ahead of a document shortcut.
+Use `Ui.command("l")` for a chord that should work even while someone is
+typing. `Ui.control("a")` runs immediately outside text entry and yields
+to a focused editor, preserving standard macOS text bindings such as
+Control-A, Control-E and Control-K, as well as Control-Space input-source
+switching.
+
+A chord from `Ui.plain_key("ArrowRight")` runs only if AppKit's focused
+control leaves the key available. Arrow keys can move a slider, list selection
+or caret, and Space can activate a button or type into an editor.
+`Ui.with_shift(chord)` adds Shift and `Ui.with_alt(chord)` adds Option.
+Chords with neither Command nor Control wait for the responder chain,
+including chords that use Shift or Option. A marked-text composition
+keeps the keyboard until the input method finishes.
 
 xref:architecture-views.adoc#keys[Keys] gives the matching rules.
 

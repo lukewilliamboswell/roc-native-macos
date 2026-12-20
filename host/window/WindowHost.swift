@@ -21,6 +21,7 @@ final class WindowHost {
     var relayout = false
     var loopDirty = true
     let keyFocus = KeyFocus()
+    var responderShortcut: ResponderShortcut?
     var focusSheetCount = 0
     let alerts = AlertPresentations()
     let sheets = SheetPresentations()
@@ -75,6 +76,7 @@ final class WindowHost {
     func attach(_ host: Host, root: Node, stack: NSStackView) {
         precondition(self.host == nil)
         self.host = host
+        (window as? HostWindow)?.windowHost = self
         self.root = root
         stack.translatesAutoresizingMaskIntoConstraints = false
         let content = ContentView()
@@ -254,6 +256,8 @@ final class WindowHost {
         content?.windowHost = nil
         NSLayoutConstraint.deactivate(attachmentConstraints)
         attachmentConstraints.removeAll()
+        responderShortcut = nil
+        (window as? HostWindow)?.windowHost = nil
         setFocus(nil)
         keyFocus.reset()
         focusSheetCount = 0

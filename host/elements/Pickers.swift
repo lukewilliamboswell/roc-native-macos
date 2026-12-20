@@ -138,13 +138,6 @@ final class CivilPicker: NSDatePicker {
         }
     }
 
-    func usesPlainKey(_ key: String) -> Bool {
-        if isClock { return clockIncrement(key) != nil }
-        if ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].contains(key) { return true }
-        return datePickerStyle != .clockAndCalendar
-            && key.utf8.count == 1 && key.utf8.contains(where: { (48...57).contains($0) })
-    }
-
     static func make(showsDate: Bool) -> CivilPicker {
         let picker = CivilPicker(frame: .zero)
         picker.showsDate = showsDate

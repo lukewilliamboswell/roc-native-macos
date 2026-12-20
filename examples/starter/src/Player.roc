@@ -318,7 +318,8 @@ Player := [].{
 	permille = |p| if (p.duration_ms == 0) 0 else (p.position_ms * 1000 // p.duration_ms).to_i64_wrap()
 
 	## Command-L toggles lyrics and Command-T starts the picture sync test.
-	## Space plays or pauses. Left and Right skip five seconds.
+	## Space plays or pauses when the focused control leaves it available.
+	## Left and Right skip five seconds or move a focused slider or caret.
 	## These keys have no menu item, so the player uses shortcuts.
 	## Put a menu command's key equivalent on the menu item itself.
 	shortcuts : () -> List(Elem(Engine.StoreRoot(_)))

@@ -101,8 +101,6 @@ private final class FocusListCell: NSTableCellView {
 final class ListTable: NSTableView {
     fileprivate weak var list: ListBox?
 
-    var handlesEnter: Bool { list?.activationTarget(row: selectedRow) != nil }
-
     override func mouseDown(with event: NSEvent) {
         let index = row(at: convert(event.locationInWindow, from: nil))
         if let list {

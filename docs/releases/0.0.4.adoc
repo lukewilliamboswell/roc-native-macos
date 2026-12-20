@@ -82,8 +82,9 @@ selection. Lists gain `on_deselect` and rows gain `on_activate`.
 Lists take columns with a header. `ListProps` gains `columns`,
 `column_order`, `remember`, `style`, and `stripes`.
 
-Plain Space and arrow shortcuts leave those keys to focused controls that
-use them. Tab order follows the layout after the tree changes, and focus
+A `Ui.shortcut` without Command or Control yields to a focused control
+that uses its key. Control-only shortcuts yield to focused text editors
+so macOS text bindings keep working. Tab order follows the layout after the tree changes, and focus
 moves to the next control when the focused one is removed. Specs gain
 `focus`, `expect-focused` and `expect-tab-order`, and `press` goes to the
 focused control. In a spec, `Tab` and `shift+Tab` follow the same loop as

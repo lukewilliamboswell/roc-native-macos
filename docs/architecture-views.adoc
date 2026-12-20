@@ -688,12 +688,25 @@ The monitor and `Host.press` use the same key dispatch on the main actor.
   Text editors keep keys without Command or Control, and sheets and popovers
   keep their reserved keys. A matching menu action consumes the event once.
   A spec's `press` offers keys to app commands and skips standard system items.
-. `hearInDocument` searches the `WindowHost`'s document handlers in reverse
-  mount order. Native responders keep the plain keys they use ahead of
-  `Ui.shortcut` (xref:ui.adoc#keyboard-shortcuts[Keys]).
-. AppKit receives remaining keys for text entry, window confirmation or
-  cancellation, and focus navigation. The menu bar skips a second look
-  at a key-down delivered by the monitor.
+. `hearInDocument` searches the window's document handlers in reverse
+  mount order. The monitor uses `DocumentShortcutScope.immediate` for
+  Command chords and for Control chords outside text entry. Direct engine
+  document keymaps run in the monitor.
+. AppKit delivers the event to the responder chain for text entry, control
+  navigation, confirmation or cancellation. The menu bar skips a second
+  look at a key-down already offered by the monitor. A native button
+  keeps the Space gesture through key-up.
+. The window's `keyDown(with:)` hears a key that reaches the end of the
+  responder chain. `cancelOperation(_:)` also handles Escape forwarded by
+  an editor. They use `DocumentShortcutScope.afterResponder` for chords
+  without Command or Control and for Control chords in a text editor.
+  A native popover uses its content view for the same fallback.
+
+Any `NSTextView` first responder counts as text entry, including the
+field editor of a secure, search or combo field. Element keymaps use
+the field editor's owning control. When the editor has marked text, the
+host sets the composing bit and passes the key on to the input method.
+Only a keymap with `every` can observe composing keys.
 
 [mermaid]
 ----
@@ -705,9 +718,14 @@ flowchart TD
   C -- keep default --> H
   C -- no --> D{"Eligible menu item handled it?"}
   D -- yes --> I
-  D -- no --> E{"Document keymap prevented it?"}
-  E -- yes --> I
-  E -- no --> H
+  D -- no --> E{"Immediate document keymap heard it?"}
+  E -- prevent --> I
+  E -- keep default --> H
+  E -- no --> R{"AppKit responder used it?"}
+  R -- yes --> I
+  R -- no --> F{"After-responder shortcut prevented it?"}
+  F -- yes --> I
+  F -- no --> G["AppKit default"]
 ----
 
 On mounting a document key handler, the host warns once on standard error

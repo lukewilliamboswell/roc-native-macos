@@ -383,7 +383,7 @@ enum PopoverModelTests {
         defer { stub.keys.releaseBytes() }
         let delegate = AppDelegate(spec: nil)
         delegate.grants.seal()
-        let host = HostSplitTests.makeHost(services: delegate.grants.services)
+        let host = HostSplitTests.makeHost(services: delegate.grants.services, nativeKeys: true)
         delegate.host = host
         defer { delegate.host?.stop() }
         host.start()
@@ -544,13 +544,46 @@ enum PopoverModelTests {
                       "A popover confirmation or cancellation key reached the menu.")
         }
 
-        // Prevent a native delegate callback from passing the test if the monitor missed Escape.
+        try check(window.makeFirstResponder(nil) && window.firstResponder === window,
+                  "The popover should have no focused child.")
+        host.apply([0] + attr("keymap-down", "pa----P1:npa-----10:ArrowRight", 16))
+        let arrow = try require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                                                 timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                                 characters: "\u{f703}", charactersIgnoringModifiers: "\u{f703}",
+                                                 isARepeat: false, keyCode: 124), "Could not make the popover Right Arrow.")
+        try check(host.key(arrow) === arrow, "The monitor should yield the plain key to the popover.")
+        window.sendEvent(arrow)
+        try check(nativeShortcuts == 3, "The AppKit popover without a focused child should forward Right Arrow once.")
+        try check(window.makeFirstResponder(second), "Could not restore the popover field editor.")
+
+        // Make the real popover window run the responder chain even though
+        // the test app only exposes a test key window to its monitor.
+        func pressEscape() throws {
+            let event = try require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                                                     timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                                     characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
+                                                     isARepeat: false, keyCode: 53), "Could not make the popover Escape.")
+            app.postEvent(event, atStart: true)
+            let queued = try require(app.nextEvent(matching: .keyDown, until: .distantPast,
+                                                   inMode: .default, dequeue: true), "Could not retrieve the popover Escape.")
+            try check(queued.window === window && queued.keyCode == 53 && app.currentEvent === queued,
+                      "The popover responder must run with the scoped Escape as the current event.")
+            if host.key(queued) != nil { window.sendEvent(queued) }
+        }
+
+        // The test observes the host's controlled dismissal handoff.
         let delegate = popover.delegate
         popover.delegate = nil
         defer { popover.delegate = delegate }
-        try send("\u{1b}", 53, in: window)
+        host.apply([0] + attr("keymap-down", "pa----P1:npa-----6:Escape", 16))
+        try pressEscape()
+        try check(nativeShortcuts == 4 && nativeDismissals == 0 && popover.isShown,
+                  "Only the document shortcut should hear the Escape that the field editor forwarded.")
+        host.apply([0] + attr("keymap-down", "pa----P1:n", 16))
+        try pressEscape()
         try check(nativeDismissals == 1 && popover.isShown && actions.count == 0,
-                  "Escape did not request controlled dismissal ahead of the menu.")
+                  "Escape should request controlled dismissal after the field editor leaves it available.")
+
     }
 
     private static func listen(_ name: String, at id: UInt32, handler: UInt32,

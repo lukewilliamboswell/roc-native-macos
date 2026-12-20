@@ -51,8 +51,12 @@ module key_dispatch_rules {
     0.range(NODE_COUNT).foldl(List(), (out, id) =>
       if (elementHears(s, id)) out.append(s.elements.get(id)) else out)
 
+  // Command shortcuts run in the monitor. The responder chain offers
+  // only unhandled key-downs to plain shortcuts. A text view types Space.
   pure def hearInDocument(s: State): List[Binding] =
-    s.document.foldl(List(), (out, b) => if (b.chord == s.chord) out.append(b) else out)
+    if (s.chord.in(command) or (s.down and not(s.inText and s.chord == 2)))
+      s.document.foldl(List(), (out, b) => if (b.chord == s.chord) out.append(b) else out)
+    else List()
 
   pure def runKeymap(s: State, phase: str, binding: Binding): State = {
     ...s, received: List({ phase: phase, id: binding.node }),
@@ -158,8 +162,11 @@ module key_dispatch_rules {
     .then(key(0, true)).expect(documentRan and state.prevented and allInvariants)
   run focusedKeymapBeatsMenuItemTest = init.then(setKeymap(1, 0, true)).then(setKeymap(0, 0, true))
     .then(key(0, true)).expect(state.received == List({ phase: "element", id: 0 }) and allInvariants)
-  run spaceInTextFieldIsTypedTest = init.then(focus(0, true, 0)).then(key(2, true))
-    .expect(state.appKit and not(menuRan) and allInvariants)
+  run unclaimedEscapeReachesShortcutTest = init.then(focus(0, false, 1)).then(listen(1, escape, true))
+    .then(press(escape)).expect(documentRan and state.prevented and allInvariants)
+    .then(key(escape, false)).expect(state.appKit and not(documentRan) and allInvariants)
+  run spaceInTextFieldIsTypedTest = init.then(focus(0, true, 0)).then(listen(1, 2, true)).then(key(2, true))
+    .expect(state.appKit and not(menuRan) and not(documentRan) and allInvariants)
   run keptDefaultReachesAppKitTest = init.then(setKeymap(0, 0, false)).then(listen(0, 0, true)).then(key(0, true))
     .expect(state.appKit and state.received == List({ phase: "element", id: 0 }) and allInvariants)
   run pressSkipsQuitTest = init.then(listen(0, quit, true)).then(press(quit))
@@ -167,7 +174,7 @@ module key_dispatch_rules {
   run systemPanelPassesThroughUntouchedTest = init.then(focus(0, false, 2)).then(listen(0, quit, true))
     .then(key(quit, true)).expect(state.appKit and state.received.length() == 0 and allInvariants)
   run sheetCancelBypassesMenuBarTest = init.then(focus(0, false, 1)).then(key(escape, true))
-    .expect(state.appKit and not(menuRan) and allInvariants)
+    .expect(state.appKit and not(menuRan) and not(documentRan) and allInvariants)
 }
 
 module key_dispatch {

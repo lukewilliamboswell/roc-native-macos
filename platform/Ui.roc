@@ -1716,11 +1716,14 @@ Ui := [].{
 	## The shortcut's handler receives the key and its modifiers as `Engine.Key`.
 	ShortcutProps(ctx) := { on_key : HandlerOf(ctx, Engine.Key) }
 
-	## A window-wide keyboard shortcut: `on_key` runs when a key matching
-	## one of `chords` is pressed and no control's own key handler heard it.
-	## The key's default is prevented. Compare the payload's `heard` with a
-	## chord to tell several apart:
-	## `Ui.shortcut([Ui.command("n")], { on_key: Engine.handle(|_key| ...) })`.
+	## A window-wide shortcut after the focused element's keymaps and menu bar.
+	## Command chords run wherever focus is. Control chords without Command
+	## run immediately outside text entry and yield to focused editors, so
+	## macOS text bindings and Control-Space keep working. Chords without
+	## either modifier yield to any focused control that uses the key.
+	## Explicit chords wait while an input method is composing.
+	## A shortcut that hears the key prevents its default action. Compare
+	## the payload's `heard` with a chord to tell several apart.
 	shortcut : List(Engine.Chord), ShortcutProps(ctx) -> Elem(ctx)
 		where [ctx.outside_rows : () -> Engine.OutsideRows(ctx)]
 	shortcut = |chords, props|
@@ -1734,6 +1737,18 @@ Ui := [].{
 	## The chord of `key` with no modifiers, such as `"Escape"`.
 	plain_key : Str -> Engine.Chord
 	plain_key = |key| Engine.Chord.plain(key)
+
+	## The chord of Control and `key`.
+	control : Str -> Engine.Chord
+	control = |key| Engine.Chord.plain(key).with_ctrl()
+
+	## Add Shift to a chord.
+	with_shift : Engine.Chord -> Engine.Chord
+	with_shift = |chord| chord.with_shift()
+
+	## Add Option (Alt) to a chord.
+	with_alt : Engine.Chord -> Engine.Chord
+	with_alt = |chord| chord.with_alt()
 
 	## A button that opens an open panel (several files may be chosen).
 	FileButtonProps(ctx) := {
@@ -3077,3 +3092,29 @@ list_deselect_attrs = |deselect| match deselect {
 ## The caret is a zero-width scalar selection, including at the start.
 expect Ui.caret_at(0) == Ui.TextRange.{ start: 0, end: 0 }
 	and Ui.caret_at(5) == Ui.TextRange.{ start: 5, end: 5 }
+
+## The shortcut uses the same engine chords as a menu item or key handler.
+expect Ui.command("l") == Engine.Chord.plain("l").primary()
+
+## Control stays distinct from the primary modifier.
+expect Ui.control("a") == Engine.Chord.plain("a").with_ctrl()
+
+## Plain keys carry no modifiers.
+expect Ui.plain_key("Escape") == Engine.Chord.plain("Escape")
+
+## Shift and Option keep the chord's key and existing modifiers.
+expect Ui.with_alt(Ui.with_shift(Ui.control("x"))) == Engine.Chord.plain("x").with_ctrl().with_shift().with_alt()
+
+## A shortcut mounts one hidden element and one keymap, in chord order.
+expect {
+	chords = [Ui.command("l"), Ui.control("a"), Ui.plain_key("Escape"), Ui.with_shift(Ui.plain_key("x")), Ui.with_alt(Ui.plain_key("x"))]
+	program = ProgramCore.program(|| Ui.shortcut(chords, { on_key: Engine.handle(|_| []) }))
+	(_, commands, _) = (ProgramCore.driver(program).init)([])
+	word = "pa----P1:lpaC----1:apa-----6:Escapepa--S--1:xpa-A---1:x"
+	# Batch, element 1, no template/path, empty namespace and hints.
+	element = ServiceWire.put_str([0, 8, 1, 0, 0, 0].concat(List.repeat(0, 13)), "ui-shortcut").append(0)
+	# Property 4 on element 1, followed by one document keydown listener.
+	prop = ServiceWire.put_str([21, 1, 0, 0, 0, 4], word)
+	listener = ServiceWire.put_str([11, 1, 0, 0, 0, 0, 0, 0, 0], "keydown").concat([4, 16, 0, 0, 0])
+	commands == element.concat(prop).concat(listener)
+}

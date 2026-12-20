@@ -109,26 +109,27 @@ enum WindowOwnershipModelTests {
             let action = ButtonAction { buttonCancels += 1 }
             button.target = action
             button.action = #selector(ButtonAction.pressed)
-            let escape = try key("\u{1b}", code: 53, in: window)
+            @MainActor func escape() throws -> NSEvent { try key("\u{1b}", code: 53, in: window) }
             let period = try key(".", code: 47, modifiers: .command, in: window)
-            try check(window.performKeyEquivalent(with: escape) && buttonCancels == 1 && cancels == 0,
+            try check(try window.performKeyEquivalent(with: escape()) && buttonCancels == 1 && cancels == 0,
                       "The window intercepted Escape before the Cancel button.")
             button.isEnabled = false
             try check(window.performKeyEquivalent(with: period) && cancels == 1, "Command-period did not invoke cancelOperation.")
             let first = try require(host.node(30).view, "Missing the other button.")
             _ = window.makeFirstResponder(first)
-            try check(window.performKeyEquivalent(with: escape) && cancels == 2, "Unhandled Escape did not invoke cancelOperation.")
+            window.sendEvent(try escape())
+            try check(cancels == 2 && buttonCancels == 1, "Unhandled Escape did not cancel the sheet.")
             _ = window.makeFirstResponder(nil)
-            window.keyDown(with: escape)
-            try check(cancels == 3, "Escape at the window did not resolve through interpretKeyEvents.")
+            window.sendEvent(try escape())
+            try check(cancels == 3, "Escape with no focused control did not cancel the sheet.")
             host.apply([0] + AlertTests.elem("ui-text-field", 50, in: 20))
             let field = try require(host.node(50).view as? NSTextField, "Missing the text field.")
             field.selectText(nil)
             let editor = try require(window.firstResponder as? NSTextView, "The field did not install its editor.")
             editor.setMarkedText("composing", selectedRange: NSRange(location: 0, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
             try check(editor.hasMarkedText(), "The field editor has no marked composition.")
-            _ = window.performKeyEquivalent(with: escape)
-            try check(cancels == 3, "Escape cancelled the sheet during IME composition.")
+            window.sendEvent(try escape())
+            try check(cancels == 3 && window.firstResponder === editor, "Escape reached the sheet during IME composition.")
         },
         Case("WindowOwnershipModelTests.nativeSheetsQueueAndEndOnRetire") {
             try AlertTests.withHost { host in

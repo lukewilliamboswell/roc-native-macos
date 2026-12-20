@@ -3,6 +3,7 @@
   (steps
     (expect-visible (text "0"))
     (expect-disabled (button "−") true)
+    (focus (button "+"))
     (press "ArrowUp" :heard true)
     (expect-visible (text "1"))
     (expect-disabled (button "−") false)

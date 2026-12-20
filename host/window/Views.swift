@@ -38,6 +38,11 @@ func sendTrackedAction(_ press: NSEvent?, continuous: Bool, send: () -> Bool) ->
 class InputButton: NSButton {
     private var press: NSEvent?
 
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 49 { retainNativeKey(event) }
+        super.keyDown(with: event)
+    }
+
     override func mouseDown(with event: NSEvent) {
         let previous = press
         press = event
@@ -51,8 +56,38 @@ class InputButton: NSButton {
 }
 
 @MainActor
+final class InputSegments: NSSegmentedControl {
+    override func keyDown(with event: NSEvent) {
+        switch event.keyCode {
+        case 123, 124:
+            retainNativeKey(event)
+        case 49 where Menus.keyFlags(event.modifierFlags) == 0:
+            retainNativeKey(event)
+        default:
+            break
+        }
+        super.keyDown(with: event)
+    }
+}
+
+private extension NSControl {
+    /// Some cells forward key-down while processing their keyboard gesture
+    /// through AppKit's window handling or the matching key-up.
+    func retainNativeKey(_ event: NSEvent) {
+        guard isEnabled, event.modifierFlags.intersection([.command, .control]).isEmpty,
+              let owner = (target as? Host)?.window(for: window), owner.responderShortcut?.event === event else { return }
+        owner.responderShortcut = nil
+    }
+}
+
+@MainActor
 final class InputSlider: NSSlider {
     private var press: NSEvent?
+
+    override func keyDown(with event: NSEvent) {
+        if [123, 124, 125, 126].contains(event.keyCode) { retainNativeKey(event) }
+        super.keyDown(with: event)
+    }
 
     override func mouseDown(with event: NSEvent) {
         trackingPress(event) { super.mouseDown(with: event) }
@@ -79,12 +114,18 @@ final class InputColorWell: NSColorWell {
         if !driven { super.activate(exclusive) }
     }
 
+    // Space belongs to the well. Other keys still traverse AppKit's
+    // responder chain during a spec.
     override func keyDown(with event: NSEvent) {
-        if !driven { super.keyDown(with: event) }
+        if event.keyCode == 49 {
+            if driven { return }
+            retainNativeKey(event)
+        }
+        super.keyDown(with: event)
     }
 
     override func keyUp(with event: NSEvent) {
-        if !driven { super.keyUp(with: event) }
+        if !driven || event.keyCode != 49 { super.keyUp(with: event) }
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -214,11 +255,6 @@ final class ScrollBox: Box {
             cursor = view.superview
         }
         return nil
-    }
-
-    func usesPlainKey(_ key: String) -> Bool {
-        guard let axis = keyboardAxis(key) else { return false }
-        return scrollArea(along: axis, startingAt: self) != nil
     }
 
     override func keyDown(with event: NSEvent) {
@@ -652,7 +688,7 @@ extension Host {
             popup.action = #selector(chose(_:))
             view = popup
         case "ui-segmented":
-            let control = NSSegmentedControl()
+            let control = InputSegments()
             control.trackingMode = .selectOne
             control.target = self
             control.action = #selector(segmentChanged(_:))

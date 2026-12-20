@@ -409,7 +409,10 @@ or last stop. A key handler that consumes the press prevents the move.
 keys. For example, `(press "shift+x")` types `X`, and `(press "cmd+/")`
 delivers the `Slash` key position. The focused control's keymap gets
 first chance. An eligible app-declared menu item gets the next chance
-before document shortcuts. Driven presses skip standard menu items,
+before document shortcuts. AppKit's responder chain gets plain keys before
+a window shortcut, and text editors get Control keys before a window
+shortcut. Use `Space` or a literal space for the space bar.
+Driven presses skip standard menu items,
 including Quit and the system Paste command.
 Use `(files …)` for a file button and `(choose …)` for a dropdown or a
 combo box suggestion. Those steps supply the selection without starting

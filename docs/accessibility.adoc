@@ -47,7 +47,11 @@ Set `role: Default` on the button that should respond to Return, and
 `role: Cancel` on a button that should respond to Escape. Use `Ui.shortcut`
 for actions people repeat. Keep those actions reachable through visible
 controls as well. See xref:ui.adoc#ui-looks[Looks] for button roles and
-xref:ui.adoc#builders[Builders] for shortcuts.
+xref:ui.adoc#keyboard-shortcuts[Keys] for shortcuts.
+
+Choose Command for a shortcut that works while people type. Choose Control
+for one that can yield to text editing. Use a plain key for an action
+that can yield to any focused control that uses that key.
 
 Give any action triggered by `Ui.hover` or `Ui.drop_zone` a keyboard route.
 In Checksum, press Command-O and then Space to open Choose Files.

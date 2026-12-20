@@ -3623,6 +3623,10 @@
           "evidence": "the metaclass of the AppKit NSSearchField class, referenced by the SearchField subclass that reports one edit per clear (https://developer.apple.com/documentation/appkit/nssearchfield)"
         },
         {
+          "name": "_OBJC_METACLASS_$_NSSegmentedControl",
+          "evidence": "The AppKit NSSegmentedControl metaclass is referenced by InputSegments in host/window/Views.swift (nm -u on the compiled arm64 Views.o). See the public class declaration (https://developer.apple.com/documentation/appkit/nssegmentedcontrol)."
+        },
+        {
           "name": "_OBJC_METACLASS_$_NSSlider",
           "evidence": "the metaclass of the AppKit NSSlider class, referenced by InputSlider when tracking a native drag (https://developer.apple.com/documentation/appkit/nsslider)"
         },

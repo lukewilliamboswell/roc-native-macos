@@ -207,7 +207,7 @@ enum ListSelectionModelTests {
     private static func witness(
         _ actions: [(String, Int, Int)], deferredWindow: Bool = true, _ verify: (Run) throws -> Void
     ) throws {
-        try AlertTests.withHost(deferredWindow: deferredWindow) { host in
+        try AlertTests.withHost(deferredWindow: deferredWindow, nativeKeys: true) { host in
             let run = try Run(host)
             try run.perform("engineWindow", 0)
             try run.perform("engineInsertRow", 0)

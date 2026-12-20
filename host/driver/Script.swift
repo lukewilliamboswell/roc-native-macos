@@ -86,14 +86,17 @@ extension Host {
             let delivery = routeKey(event, name: key.name, code: key.code, flags: flags, in: owner,
                                     from: owner.window, modal: sheet != nil, menu: NSApp?.mainMenu, driven: true)
             let handled = delivery != .appKit
+            let fallback = owner.responderShortcut
+            defer { owner.responderShortcut = nil }
             if down { prevented = delivery == .prevented }
 
-            // Use the same loop as expect-tab-order. Sending a native Tab
-            // would consult this Mac's Keyboard navigation preference.
-            if key.name == "Tab" {
-                if down, !handled, flags == 0 || modifiers == .shift {
-                    let loop = owner.keyViewLoop()
-                    guard !loop.isEmpty else { continue }
+            guard !handled, !key.characters.isEmpty else { continue }
+            // The raw loop keeps spec focus independent of the system's
+            // Keyboard navigation preference when Tab can move focus.
+            if down, key.name == "Tab", modifiers.isEmpty || modifiers == .shift,
+               (owner.window.firstResponder as? NSTextView)?.hasMarkedText() != true {
+                let loop = owner.keyViewLoop()
+                if !loop.isEmpty {
                     let backward = modifiers == .shift
                     let index: Int
                     if let current = loop.firstIndex(where: { $0 === owner.focusResponder }) {
@@ -101,48 +104,31 @@ extension Host {
                     } else {
                         index = backward ? loop.count - 1 : 0
                     }
-                    guard owner.setFocus(loop[index]) else { return .failed("could not move focus with Tab") }
+                    if owner.setFocus(loop[index]) { continue }
+                }
+            }
+
+            // Command equivalents can invoke system commands. The menu
+            // pass already offered the chord to the app's own items.
+            if modifiers.contains(.command) {
+                if down, sheet != nil, key.name == ".", modifiers == .command {
+                    _ = owner.window.performKeyEquivalent(with: event)
                 }
                 continue
             }
-
-            if down, !handled, let sheet {
-                if key.name == "Escape", flags == 0 {
-                    var cancelButton: NSButton?
-                    sheet.node.walk { node in
-                        guard cancelButton == nil, let button = node.view as? NSButton,
-                              button.window === owner.window, button.isEnabled, !button.isHiddenOrHasHiddenAncestor,
-                              button.keyEquivalent == "\u{1b}" else { return }
-                        cancelButton = button
-                    }
-                    if let cancelButton {
-                        pressed(cancelButton)
-                        continue
-                    }
-                    if (owner.window.firstResponder as? NSTextView)?.hasMarkedText() != true {
-                        cancelSheet(sheet.id, on: primaryWindow)
-                        continue
-                    }
-                } else if key.name == ".", flags == 8 {
-                    cancelSheet(sheet.id, on: primaryWindow)
-                    continue
-                }
-            }
-
-            // Command equivalents can invoke app menus or the system pasteboard.
-            guard !handled, !modifiers.contains(.command),
-                  let responder = owner.focusResponder, !key.characters.isEmpty else { continue }
+            let responder = owner.focusResponder
             // An editable combo accepts typed input, but an arrow can enter
             // AppKit's tracking loop and wait for a physical selection.
             if responder is NSComboBox, key.name == "ArrowDown" || key.name == "ArrowUp" {
                 if down { return .failed("use (choose …) to select a combo box suggestion in a spec") }
                 continue
             }
-            if responder is NSPopUpButton {
+            if responder is NSPopUpButton, [" ", "Enter", "ArrowDown", "ArrowUp"].contains(key.name) {
                 if down { return .failed("use (choose …) to select an item from a dropdown in a spec") }
                 continue
             }
             owner.window.sendEvent(event)
+            if down, fallback?.prevented == true { prevented = true }
             if let reason = specSteps?.nativeInteractionFailure { return .failed(reason) }
         }
         return .delivered(prevented)

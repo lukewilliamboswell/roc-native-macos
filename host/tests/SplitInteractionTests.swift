@@ -98,7 +98,7 @@ enum SplitInteractionTests {
         }
         roc_test_engine_set_results(stub)
         var replies: [RocList] = []
-        let host = HostSplitTests.makeHost(deferredWindow: deferredWindow)
+        let host = HostSplitTests.makeHost(deferredWindow: deferredWindow, nativeKeys: true)
         defer {
             host.stop()
             roc_test_engine_reset()
@@ -134,8 +134,9 @@ enum SplitInteractionTests {
                                                 characters: characters, charactersIgnoringModifiers: characters,
                                                 isARepeat: false, keyCode: code), "Could not create a keyboard event.")
         if host.key(event) == nil { return true }
+        let fallback = owner.responderShortcut
         owner.window.sendEvent(event)
-        return false
+        return fallback?.prevented == true
     }
 
     private static func replacingSiblingPreservesFieldEditor() throws {

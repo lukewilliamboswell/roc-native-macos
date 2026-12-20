@@ -4,7 +4,7 @@ import AppKit
 enum HelpControlsTests {
     private static var events: [QueuedEvent] = []
 
-    private static func withRecordingHost(services: ServiceRegistry = ServiceRegistry(), deferredWindow: Bool = true,
+    private static func withRecordingHost(services: ServiceRegistry = ServiceRegistry(), deferredWindow: Bool = true, nativeKeys: Bool = false,
                                           _ body: (Host) throws -> Void) throws {
         var stub = HostSplitTests.mountStub()
         stub.eventCall = { node, handler, payload in
@@ -18,7 +18,7 @@ enum HelpControlsTests {
             events.removeAll()
         }
         roc_test_engine_set_results(stub)
-        let host = HostSplitTests.makeHost(services: services, deferredWindow: deferredWindow)
+        let host = HostSplitTests.makeHost(services: services, deferredWindow: deferredWindow, nativeKeys: nativeKeys)
         defer { host.stop() }
         host.start()
         try body(host)
@@ -243,7 +243,7 @@ enum HelpControlsTests {
         },
 
         Case("HelpControlsTests.focusedControlKeepsItsKeys") {
-            try withRecordingHost(deferredWindow: false) { host in
+            try withRecordingHost(deferredWindow: false, nativeKeys: true) { host in
                 host.timed {
                     batch(element("ui-link", 1), text("Licence", 2, in: 1),
                           listener("click", kind: 10, handler: 21, at: 1),
@@ -281,7 +281,8 @@ enum HelpControlsTests {
                 events.removeAll()
 
                 let right = try key(.keyDown, "\u{F703}", 124)
-                try check(host.key(right) == nil && events.map(\.handler) == [41],
+                if host.key(right) != nil { window.sendEvent(right) }
+                try check(events.map(\.handler) == [41],
                           "The focused button must leave the right arrow available to a shortcut.")
                 events.removeAll()
 
@@ -302,7 +303,8 @@ enum HelpControlsTests {
                 events.removeAll()
 
                 try check(window.makeFirstResponder(nil), "Could not clear keyboard focus.")
-                try check(host.key(spaceDown) == nil && events.map(\.handler) == [41],
+                if host.key(spaceDown) != nil { window.sendEvent(spaceDown) }
+                try check(events.map(\.handler) == [41],
                           "Space should reach the playback shortcut with no control focused.")
             }
         },

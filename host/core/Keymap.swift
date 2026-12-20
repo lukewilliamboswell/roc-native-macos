@@ -1,3 +1,9 @@
+/// The phase in which a window shortcut may hear its chord.
+enum DocumentShortcutScope {
+    case immediate
+    case afterResponder
+}
+
 /// A decoded keymap: `(p|k)(a|o)(C|-)(A|-)(S|-)(M|-)(P|-)<len>:<key>` entries,
 /// then an optional `a*` or `o*` (every).
 struct Keymap {
@@ -6,6 +12,10 @@ struct Keymap {
         let outside: Bool
         let mods: UInt8  // Ctrl 1, Alt 2, Shift 4, Meta 8, Primary 16
         let key: String
+
+        func shortcutScope(inText: Bool) -> DocumentShortcutScope {
+            commandModifiers & 8 != 0 || (!inText && mods & 1 != 0) ? .immediate : .afterResponder
+        }
 
         var commandModifiers: UInt8 {
             (mods | ((mods & 16) >> 1)) & 15
@@ -57,10 +67,13 @@ struct Keymap {
 
     /// The chord this map hears for an event, and whether it prevents the
     /// event's default; nil when it hears nothing.
-    func match(key: String, code: String, flags: UInt8, inText: Bool) -> (mods: UInt8, key: String, prevent: Bool)? {
+    func match(key: String, code: String, flags: UInt8, inText: Bool,
+               shortcutScope: DocumentShortcutScope? = nil) -> (mods: UInt8, key: String, prevent: Bool)? {
         let composing = flags & 32 != 0
         if !composing {
-            let candidates = entries.filter { !$0.outside || !inText }
+            let candidates = entries.filter { entry in
+                (!entry.outside || !inText) && (shortcutScope == nil || entry.shortcutScope(inText: inText) == shortcutScope)
+            }
             for e in candidates where Keymap.modsMatch(e, flags) && Keymap.keyMatches(e.key, key) {
                 return (e.mods, e.key, e.prevent)
             }
@@ -68,7 +81,7 @@ struct Keymap {
                 return (e.mods, e.key, e.prevent)
             }
         }
-        if let outside = every, !(outside && inText) { return (flags & 15, key, false) }
+        if shortcutScope != .afterResponder, let outside = every, !(outside && inText) { return (flags & 15, key, false) }
         return nil
     }
 
@@ -168,7 +181,8 @@ struct Keymap {
 
     /// Specs use ANSI key positions and a fixed Shift mapping. Literal
     /// Unicode input does not depend on the active hardware input source.
-    static func specKey(_ name: String, flags: UInt8) -> SpecKey {
+    static func specKey(_ word: String, flags: UInt8) -> SpecKey {
+        let name = word == "Space" || word == "space" ? " " : word
         let shifted = flags & 4 != 0
         let keyCode: UInt16?
         let logical: String
@@ -189,7 +203,9 @@ struct Keymap {
         }
 
         let typed: String
-        if flags & 1 != 0, let letter = asciiLetter(characters) {
+        if flags & 1 != 0, characters == " " {
+            typed = "\0"
+        } else if flags & 1 != 0, let letter = asciiLetter(characters) {
             typed = String(UnicodeScalar(letter & 31))
         } else {
             typed = characters

@@ -154,10 +154,20 @@ enum KeyDispatchModelTests {
             if surface >= 2 {
                 delivery = host.key(event, menu: menu) === event ? .appKit : .prevented
             } else {
-                delivery = host.dispatchKey(event, name: key.name, code: Keymap.keyCode(event.keyCode),
-                                            flags: Menus.keyFlags(key.modifier), target: elements[focused],
-                                            inText: inText, in: host.primaryWindow, modal: surface == 1,
-                                            menu: menu, driven: driven)
+                let owner = host.primaryWindow
+                let code = Keymap.keyCode(event.keyCode)
+                let flags = Menus.keyFlags(key.modifier)
+                owner.responderShortcut = nil
+                delivery = host.dispatchKey(event, name: key.name, code: code, flags: flags, target: elements[focused],
+                                            inText: inText, in: owner, modal: surface == 1,
+                                            menu: menu, driven: driven) {
+                    // These synthetic targets leave key-downs unhandled
+                    // except for a text view typing Space.
+                    guard down, !(inText && key.name == " ") else { return }
+                    owner.responderShortcut = ResponderShortcut(event, name: key.name, code: code,
+                                                                flags: flags, inText: inText)
+                }
+                if owner.hearAfterResponder(event) { delivery = .prevented }
             }
             host.turnQueue.endApply()
             while let receipt = host.turnQueue.drain() { engineReceipts.append(receipt) }
@@ -276,6 +286,23 @@ enum KeyDispatchModelTests {
                 try check(run.delivery == .prevented && run.actions.received.isEmpty && run.engineReceipts.map(\.node) == [1],
                           "The nearest Primary keymap was not the only receiver.")
                 try check(run.engineReceipts.first?.payload.first == 8, "The event did not carry Command.")
+            }
+        },
+        Case("KeyDispatchModelTests.unclaimedEscapeReachesShortcutTest") {
+            try withReplay { run in
+                run.focus(0, inText: false, surface: 1)
+                run.listen(Binding(node: 1, chord: 3, prevent: true))
+                try run.performKey(3, driven: true)
+                try check(run.delivery == .prevented && run.engineReceipts.map(\.handler) == [1],
+                          "An unclaimed Escape missed its document shortcut.")
+                run.clearOutput()
+                try run.performKey(3, down: false)
+                try check(run.delivery == .appKit && run.receipts.isEmpty, "Escape key-up repeated the shortcut.")
+                run.focus(0, inText: true, surface: 0)
+                run.listen(Binding(node: 2, chord: 2, prevent: true))
+                run.clearOutput()
+                try run.performKey(2)
+                try check(run.delivery == .appKit && run.receipts.isEmpty, "A document shortcut took typed Space.")
             }
         },
         Case("KeyDispatchModelTests.spaceInTextFieldIsTypedTest") {

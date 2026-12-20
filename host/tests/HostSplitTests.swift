@@ -63,10 +63,12 @@ enum HostSplitTests {
 
     /// A synthesized native key needs a window number, which a deferred window lacks.
     static func makeHost(window: NSWindow? = nil, services: ServiceRegistry = ServiceRegistry(),
-                         deferredWindow: Bool = true) -> Host {
+                         deferredWindow: Bool = true, nativeKeys: Bool = false) -> Host {
         _ = NSApplication.shared
-        let window = window ?? NSWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 200),
-                                       styleMask: [.titled], backing: .buffered, defer: deferredWindow)
+        let frame = NSRect(x: 0, y: 0, width: 360, height: 200)
+        let window = window ?? (nativeKeys
+            ? HostWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: deferredWindow)
+            : NSWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: deferredWindow))
         window.isReleasedWhenClosed = false
         return Host(window: window, services: services)
     }

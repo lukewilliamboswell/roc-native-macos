@@ -19,6 +19,7 @@ main = Engine.program_store(
 	|boot| match Engine.boot_storage(boot, "gallery-page") ?? (Engine.boot_env(boot, "MACOS_GALLERY_PAGE") ?? "") {
 		"system-facts" => facts_gallery(boot)
 		"editing" => editing_gallery()
+		"key-order" => key_order_gallery()
 		"required-labels" => required_labels()
 		"flow" => flow_gallery()
 		"announcements" => announcements()
@@ -1115,7 +1116,7 @@ scroll_gallery = || {
 }
 
 ## One controlled row and a second row whose selection request is refused.
-list_selection : Bool -> Elem(Engine.StoreRoot(_))
+list_selection : Bool -> Elem(ctx)
 list_selection = |conflict|
 	Engine.state(
 		{ chosen: Bool.True, status: "Ready" },
@@ -1283,3 +1284,43 @@ expect regroup(Ui.TextState.{ text: "12🍵934 5", selection: Ui.caret_at(4) })
 ## Reformatting after a paste keeps the caret beside the last digit typed.
 expect regroup(Ui.TextState.{ text: "12345", selection: Ui.caret_at(5) })
 	== Ui.TextState.{ text: "1234 5", selection: Ui.caret_at(6) }
+
+## Give the same chords to a shortcut, text editors and native controls.
+key_order_gallery : () -> Elem(Engine.StoreRoot(_))
+key_order_gallery = ||
+	Engine.state(
+		{ draft: "abcd", secret: "", count: 0.U64, mode: "First", fruit: "Apple", cancel: Bool.False },
+		|state| Ui.vstack(
+			{},
+			[
+				Ui.text_field(state.signal().map(|s| s.draft), { label: "Draft", on_input: state.set_value(|s, draft| { ..s, draft }) }),
+				Ui.secure_field(state.signal().map(|s| s.secret), { label: "Secret", on_input: state.set_value(|s, secret| { ..s, secret }) }),
+				Ui.segmented(state.signal().map(|s| s.mode), { label: "Mode", choices: Ui.choices(["First", "Second"]), on_change: state.set_value(|s, mode| { ..s, mode }) }),
+				Ui.dropdown(state.signal().map(|s| s.fruit), { label: "Fruit", choices: Ui.choices(["Apple", "Banana"]), on_change: state.set_value(|s, fruit| { ..s, fruit }) }),
+				list_selection(Bool.False),
+				Ui.button("Show Cancel", { on_press: state.update(|s| { ..s, cancel: Bool.True }) }),
+				Engine.when(
+					state.signal().map(|s| s.cancel),
+					|| Ui.button("Cancel", { role: Cancel, on_press: state.update(|s| { ..s, cancel: Bool.False }) }),
+					|| Ui.empty(),
+				),
+				Ui.text(state.signal().map(|s| "Shortcuts: ${s.count.to_str()}"), {}),
+				Ui.shortcut(
+					[
+						Ui.plain_key("ArrowRight"),
+						Ui.plain_key("ArrowDown"),
+						Ui.plain_key(" "),
+						Ui.plain_key("Escape"),
+						Ui.control("a"),
+						Ui.control("e"),
+						Ui.control("k"),
+						Ui.control(" "),
+						Ui.command("l"),
+						Ui.with_shift(Ui.plain_key("b")),
+						Ui.with_alt(Ui.plain_key("b")),
+					],
+					{ on_key: state.update(|s| { ..s, count: s.count + 1 }) },
+				),
+			],
+		),
+	)

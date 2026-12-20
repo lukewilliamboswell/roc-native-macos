@@ -90,7 +90,8 @@ extension Host {
         content.attach(self, root: node, stack: stack)
         content.sheetID = entry.id
         native.sheetCancel = { [weak self, weak owner, weak native, id = entry.id] in
-            guard let self, let owner, let native, owner.window.attachedSheet === native else { return }
+            guard let self, let owner, let native,
+                  owner.window.attachedSheet === native || owner.drivenSheet?.content.window === native else { return }
             cancelSheet(id, on: owner)
         }
     }
