@@ -76,9 +76,26 @@ extension Host {
             let handled = routeKey(down: down, name: key.name, code: key.code, flags: flags, in: owner)
             if down { prevented = handled }
 
-            // Native Tab follows the user's Keyboard navigation setting.
+            // Use the same loop as expect-tab-order. Sending a native Tab
+            // would consult this Mac's Keyboard navigation preference.
+            if key.name == "Tab" {
+                if down, !handled, flags == 0 || modifiers == .shift {
+                    let loop = owner.keyViewLoop()
+                    guard !loop.isEmpty else { continue }
+                    let backward = modifiers == .shift
+                    let index: Int
+                    if let current = loop.firstIndex(where: { $0 === owner.focusResponder }) {
+                        index = (current + (backward ? loop.count - 1 : 1)) % loop.count
+                    } else {
+                        index = backward ? loop.count - 1 : 0
+                    }
+                    guard owner.setFocus(loop[index]) else { return .failed("could not move focus with Tab") }
+                }
+                continue
+            }
+
             // Command equivalents can invoke app menus or the system pasteboard.
-            guard !handled, name != "Tab", !modifiers.contains(.command),
+            guard !handled, !modifiers.contains(.command),
                   let responder = owner.focusResponder, !key.characters.isEmpty else { continue }
             // An editable combo accepts typed input, but an arrow can enter
             // AppKit's tracking loop and wait for a physical selection.

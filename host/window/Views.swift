@@ -714,7 +714,7 @@ extension Host {
                 button.image = nil
             } else if icon.hasPrefix("symbol:") {
                 let symbol = String(icon.dropFirst("symbol:".count))
-                button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: symbol)
+                button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
             } else {
                 fatal("icon \(icon) is not none or symbol:NAME")
             }
@@ -1030,6 +1030,7 @@ extension Host {
     private func setHelpTitle(_ button: NSButton, _ n: Node) {
         button.title = ""
         button.setAccessibilityLabel(n.textContent)
+        button.cell?.setAccessibilityLabel(n.textContent)
     }
 
     /// A hidden title still names the control to VoiceOver; only its symbol
@@ -1038,8 +1039,16 @@ extension Host {
         guard button.bezelStyle != .helpButton, button.bezelStyle != .disclosure else { return }
         let checkbox = byView[ObjectIdentifier(button)]?.name == "ui-checkbox"
         switch word {
-        case "visible": button.imagePosition = checkbox || button.image != nil ? .imageLeading : .noImage
-        case "hidden": button.imagePosition = .imageOnly
+        case "visible":
+            button.imagePosition = checkbox || button.image != nil ? .imageLeading : .noImage
+            button.setAccessibilityLabel(nil)
+            button.cell?.setAccessibilityLabel(nil)
+        case "hidden":
+            // AppKit can expose the cell instead of its button. A system
+            // symbol supplies its own name even with a nil description.
+            button.imagePosition = .imageOnly
+            button.setAccessibilityLabel(button.title)
+            button.cell?.setAccessibilityLabel(button.title)
         default: fatal("title display \(word) is not visible or hidden")
         }
     }

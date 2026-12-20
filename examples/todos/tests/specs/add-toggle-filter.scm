@@ -1,24 +1,55 @@
-; Two todos added, one done, and the filter showing each half.
+; Add five tasks, check off two, then look at each filter.
 (test "add-toggle-filter"
   (steps
     (fill (text-field) "Buy milk")
     (submit (text-field))
     (fill (text-field) "Walk the dog")
     (submit (text-field))
-    ; Check the Add button’s AppKit role and name. Use your control’s locator
-    ; and the accessibility properties you want to check in its own spec.
+    (fill (text-field) "Read a chapter")
+    (submit (text-field))
+    (fill (text-field) "Water the plants")
+    (submit (text-field))
+    (fill (text-field) "Book a haircut")
+    (submit (text-field))
     (expect-accessible (button "Add") :role button :label "Add")
-    (screenshot "readme")
+    (expect-disabled (button "Clear Completed") true)
     (toggle (checkbox "Buy milk"))
+    (toggle (checkbox "Read a chapter"))
+    (expect-visible (text "3 of 5 left"))
+    (expect-disabled (button "Clear Completed") false)
+    (screenshot "readme")
+    (expect-accessibility (window "Roc" :enabled #f
+                            (scroll-area :enabled #f
+                              (static-text :value "To-Do")
+                              (text-field :value "" :focused #t)
+                              (button "Add")
+                              (radio-group
+                                (radio-button "All" :value 1)
+                                (radio-button "Active" :value 0)
+                                (radio-button "Done" :value 0))
+                              (scroll-area :enabled #f
+                                (check-box "Buy milk" :value 1)
+                                (button "Remove Buy milk" :help "Remove Buy milk")
+                                (check-box "Walk the dog" :value 0)
+                                (button "Remove Walk the dog" :help "Remove Walk the dog")
+                                (check-box "Read a chapter" :value 1)
+                                (button "Remove Read a chapter" :help "Remove Read a chapter")
+                                (check-box "Water the plants" :value 0)
+                                (button "Remove Water the plants" :help "Remove Water the plants")
+                                (check-box "Book a haircut" :value 0)
+                                (button "Remove Book a haircut" :help "Remove Book a haircut"))
+                              (static-text :value "3 of 5 left")
+                              (button "Clear Completed"))))
     (choose "Done")
-    (expect-accessible (button "Remove") :help "Remove this item")
-    (expect-dump (window :width 480 :height 416
+    (expect-accessible (button "Remove Buy milk") :label "Remove Buy milk" :help "Remove Buy milk")
+    (expect-accessible (checkbox "Buy milk") :role check-box :label "Buy milk" :value 1)
+    (expect-checked (checkbox "Buy milk") true)
+    (expect-checked (checkbox "Read a chapter") true)
+    (expect-absent (checkbox "Walk the dog"))
+    (expect-dump (window :width 480 :height 476
                    (vstack :views 1
-                     (vstack :views 4
-                       (hstack :views 3
-                         (text "To-do" :text-style large-title :weight bold)
-                         (spacer)
-                         (text "1 item left" :color secondary-label :design monospaced-digits :text-style subheadline))
+                     (vstack :views 5
+                       (text "To-Do" :text-style large-title :weight bold)
                        (form :views 1
                          (hstack :views 2
                            (text-field "")
@@ -26,36 +57,23 @@
                        (vstack :views 2
                          (segmented :items ("All" "Active" "Done") :selected "Done")
                          (box :border line:1:separator :fill text-background
-                           (scroll :views 1 :height 220
-                             (hstack :views 4
+                           (scroll :views 2 :height 220
+                             (hstack :views 2
                                (checkbox "Buy milk" :checked #t)
-                               (text "Buy milk" :color secondary-label)
-                               (spacer)
-                               (tooltip "Remove this item"
-                                 (button "Remove"))))))
+                               (tooltip "Remove Buy milk"
+                                 (button "Remove Buy milk")))
+                             (hstack :views 2
+                               (checkbox "Read a chapter" :checked #t)
+                               (tooltip "Remove Read a chapter"
+                                 (button "Remove Read a chapter"))))))
+                       (hstack :views 3
+                         (text "3 of 5 left" :color secondary-label :design monospaced-digits :text-style subheadline)
+                         (spacer)
+                         (button "Clear Completed"))
                        (shortcut)))))
     (choose (segmented) "Active")
     (expect-visible (checkbox "Walk the dog"))
+    (expect-visible (checkbox "Water the plants"))
+    (expect-visible (checkbox "Book a haircut"))
     (expect-absent (checkbox "Buy milk"))
-    (expect-dump (window :width 480 :height 416
-                   (vstack :views 1
-                     (vstack :views 4
-                       (hstack :views 3
-                         (text "To-do" :text-style large-title :weight bold)
-                         (spacer)
-                         (text "1 item left" :color secondary-label :design monospaced-digits :text-style subheadline))
-                       (form :views 1
-                         (hstack :views 2
-                           (text-field "")
-                           (button "Add")))
-                       (vstack :views 2
-                         (segmented :items ("All" "Active" "Done") :selected "Active")
-                         (box :border line:1:separator :fill text-background
-                           (scroll :views 1 :height 220
-                             (hstack :views 4
-                               (checkbox "Walk the dog" :checked #f)
-                               (text "Walk the dog")
-                               (spacer)
-                               (tooltip "Remove this item"
-                                 (button "Remove"))))))
-                       (shortcut)))))))
+    (expect-absent (checkbox "Read a chapter"))))

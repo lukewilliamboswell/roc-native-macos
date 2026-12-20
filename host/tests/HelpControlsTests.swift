@@ -146,6 +146,30 @@ enum HelpControlsTests {
                 try check(owner.focusResponder === host.node(1).view, "A removed view regained focus.")
             }
         },
+        Case("HelpControlsTests.specTabUsesTheWholeKeyViewLoop") {
+            try withRecordingHost { host in
+                host.drive(SpecSteps("roc-spec 1\n"))
+                host.timed {
+                    batch(element("ui-button", 1), element("ui-button", 2), attr("enabled", "false", at: 2),
+                          element("ui-text-field", 3))
+                }
+                let owner = host.primaryWindow
+                let loop = owner.keyViewLoop()
+                try check(loop.count == 2, "Only enabled controls belong to the Tab order.")
+                try check(owner.setFocus(nil), "Could not clear focus before Tab.")
+                @MainActor func press(_ chord: String, _ index: Int) throws {
+                    _ = host.perform(SpecSteps.Line(k: 1, verb: "press", fields: [chord]))
+                    try check(owner.focusResponder === loop[index], "The key press did not reach the expected control.")
+                }
+                try press("Tab", 0)
+                try press("Tab", 1)
+                try press("Tab", 0)
+                try press("shift+Tab", 1)
+                try press("shift+Tab", 0)
+                try check(owner.setFocus(nil), "Could not clear focus before Shift-Tab.")
+                try press("shift+Tab", 1)
+            }
+        },
         Case("HelpControlsTests.specPressUsesTheSamePhysicalCodeWithOrWithoutFocus") {
             try withRecordingHost { host in
                 host.drive(SpecSteps("roc-spec 1\n"))
@@ -304,6 +328,24 @@ enum HelpControlsTests {
             try hasHelp(label, "Useful details")
             host.timed { [0] + attr("text", nil, at: 1) }
             try hasHelp(label, nil)
+        },
+        Case("HelpControlsTests.hiddenTitleNamesTheIconButton") {
+            let host = HostSplitTests.makeHost()
+            defer { host.stop() }
+            host.timed(.mount) {
+                [0] + element("ui-button", 1) + attr("title-display", "hidden", at: 1)
+                    + text("Remove tea", 2, in: 1) + attr("icon", "symbol:trash", at: 1)
+            }
+            let button = try require(host.node(1).view as? NSButton, "Expected an icon button.")
+            try check(button.image != nil && button.imagePosition == .imageOnly, "The button draws only its symbol.")
+            let exposed = try require(NSAccessibility.unignoredDescendant(of: button) as? NSAccessibilityProtocol,
+                                      "The icon button must expose a native accessibility element.")
+            try check(AccessibilityProbe.name(exposed) == "Remove tea", "The task title must name the icon button.")
+            host.timed { [0] + setText("Remove milk", at: 2) }
+            try check(AccessibilityProbe.name(exposed) == "Remove milk", "The hidden name must track the task.")
+            host.timed { [0] + attr("title-display", "visible", at: 1) + setText("Keep milk", at: 2) }
+            try check(button.title == "Keep milk" && AccessibilityProbe.name(exposed) == "Keep milk",
+                      "Showing a title must clear the previous accessibility label.")
         },
         Case("HelpControlsTests.helpUsesTheEngineTitleAsItsLabel") {
             let host = HostSplitTests.makeHost()

@@ -1,0 +1,42 @@
+; An empty window and the same layout with more space for the list.
+(test "layout"
+  (steps
+    (expect-tab-order (text-field "What needs doing?") (button "Add") (segmented))
+    (expect-accessibility (window "Roc" :enabled #f
+                            (scroll-area :enabled #f
+                              (static-text :value "To-Do")
+                              (text-field :value "" :focused #t)
+                              (button "Add")
+                              (radio-group
+                                (radio-button "All" :value 1)
+                                (radio-button "Active" :value 0)
+                                (radio-button "Done" :value 0))
+                              (image "checkmark.circle")
+                              (static-text :value "Nothing to do")
+                              (static-text :value "Add a task above to start your list.")
+                              (static-text :value "0 of 0 left")
+                              (button "Clear Completed" :enabled #f))))
+    (fill (text-field) "Review the longer task in the larger window")
+    (submit (text-field))
+    (window-size 680 620)
+    (expect-dump (window :width 680 :height 620
+                   (vstack :views 1
+                     (vstack :views 5
+                       (text "To-Do" :text-style large-title :weight bold)
+                       (form :views 1
+                         (hstack :views 2
+                           (text-field "")
+                           (button "Add")))
+                       (vstack :views 2
+                         (segmented :items ("All" "Active" "Done") :selected "All")
+                         (box :border line:1:separator :fill text-background
+                           (scroll :views 1 :height 364
+                             (hstack :views 2
+                               (checkbox "Review the longer task in the larger window" :checked #f)
+                               (tooltip "Remove Review the longer task in the larger window"
+                                 (button "Remove Review the longer task in the larger window"))))))
+                       (hstack :views 3
+                         (text "1 of 1 left" :color secondary-label :design monospaced-digits :text-style subheadline)
+                         (spacer)
+                         (button "Clear Completed" :enabled #f))
+                       (shortcut)))))))

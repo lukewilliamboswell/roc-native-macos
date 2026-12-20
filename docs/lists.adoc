@@ -33,3 +33,101 @@ field's label to drive the same interaction.
 (clear (search-field "Search contacts"))
 (expect-visible (text "10000 of 10000"))
 ----
+
+[#keep-a-list]
+== Keep a list and save it between launches
+
+// spec: examples/todos/tests/specs/add-toggle-filter.scm
+
+To-Do saves tasks in the order you add them. Try adding two tasks,
+checking one off and choosing “Active”. Choose “All” again to see the
+completed task, or use “Clear Completed” to remove it.
+
+image::images/todos-guide.png[To-Do showing five tasks, two completed]
+
+link:https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/todos.png[Open the full-size view].
+
+=== Give each task a key
+
+Start in `examples/todos/logic/Todos.roc`. The `logic/` package defines
+the data and the rules for changing it. You can test the rules with
+`roc test logic/Todos.roc` from the example directory, without opening a
+window.
+
+[source,roc]
+----
+include::../examples/todos/logic/Todos.roc[tag=todo-type]
+----
+
+In `src/main.roc`, put the tasks in a store table. Give each row a unique
+table key so that two tasks can have the same title and checking one leaves
+the other alone. Keep the draft and the next unused key in separate cells.
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=store-table]
+----
+
+=== Submit the draft
+
+Use `Ui.form` to make Return and the Add button submit the same draft.
+Command-N also calls `added`. A blank title leaves the draft alone.
+For a valid title, insert the row, advance the key and clear the field in
+one turn.
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=add-form]
+----
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=add-task]
+----
+
+=== Filter without losing rows
+
+Keep the xref:controls.adoc#offer-a-choice-and-store-its-key[chosen filter]
+in view state. Feed its signal to `Engine.table_view` as the query.
+The plan decides which tasks to show and orders them by table key.
+Changing the filter leaves the stored rows alone.
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=filter-plan]
+----
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=table-view]
+----
+
+=== Save the whole list
+
+Watch the table so a change to a hidden task is saved too. Sort by table
+key before encoding, since a table can yield rows in any order. The codec
+escapes backslashes and line breaks so that a title always occupies one
+line. Each row starts with its decimal task ID, a colon, and `+` for done
+or `-` for open. Everything after the sign belongs to the escaped title,
+including any colons. Store the result under `"todos"` in local storage.
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=save-todos]
+----
+
+At launch, read the same key from `Engine.Boot`. The `todos/1` header marks
+the format with escaped titles. Earlier versions saved titles as plain
+text. If the header is missing or unrecognized, the app starts with an
+empty list. The decoder preserves IDs. The table uses the positions of
+decoded tasks as fresh keys so that even repeated IDs yield distinct rows.
+When adding a task, choose an unused persistent ID separately. Deleting a
+task and reopening the list can leave gaps in the saved IDs.
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=load-todos]
+----
+
+Run `roc run macos test saved` to exercise restoration with simulated
+storage. The spec leaves your own tasks untouched.

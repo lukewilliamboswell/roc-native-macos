@@ -1,22 +1,29 @@
-app [grants, main] { pf: platform "../../../platform/main.roc" }
+## To-Do keeps a short checklist in local storage. This module connects
+## the store, views and effects. Task decisions and the format live in
+## `logic/Todos.roc`. See the manual's "Keep a list and save it between launches".
+app [grants, main] {
+	logic: "../logic/main.roc",
+	pf: platform "../../../platform/main.roc",
+}
 
+import logic.Todos
 import pf.Engine exposing [Elem, Signal, State, Table]
 import pf.Grants
 import pf.Ui
 
+## Saving to local storage needs no service grants.
 grants = Grants.none
 
-## A to-do list based on the roc-signals tutorial. The store's table feeds
-## a filtered view, with a checkbox and remove button in each row.
-## Return or Command-N adds the draft. Local storage keeps the list across
-## launches.
+## The boot facts supply the saved value under this key.
 main : Engine.Program(_)
 main = Engine.program_store({ storage_keys: ["todos"] }, start, |_boot| view())
 
-Todo : { title : Str, done : Bool }
-
+# tag::store-table[]
+## A store table is a cell with keyed rows. A row write tells the engine
+## which task changed, so the view can keep every other row as it was.
+## The draft and the next fresh key are ordinary cells in the same store.
 store = Engine.store(
-	Todos,
+	ToDoStore,
 	{
 		todos: Engine.table(Table.empty({})),
 		next: Engine.cell(0.U64),
@@ -24,84 +31,58 @@ store = Engine.store(
 	}.Engine.Cells,
 )
 
+# end::store-table[]
+
+## The cells give handlers and views access to the shared data.
 cells = store.cells()
 
-## The store a launch starts with: the saved to-dos under the keys 0, 1, 2
-## and so on, and the key after the last as the next.
+# tag::load-todos[]
+## Bring back the saved tasks in order. Use their positions as table
+## keys. Even if saved ids repeat, the position of each row is unique.
 start : Engine.Boot -> Engine.Store(_, _)
 start = |boot| {
-	saved = decode(Engine.boot_storage(boot, "todos") ?? "")
-	match Table.from_list(saved.map_with_index(|todo, index| { key: index, row: todo })) {
+	saved = Todos.decode(Engine.boot_storage(boot, "todos") ?? "")
+	match Table.from_list(saved.map_with_index(|todo, key| { key, row: todo })) {
 		Ok(todos) =>
 			store
 				.with_initial(cells.todos, todos)
 				.with_initial(cells.next, saved.len())
-		Err(DuplicateKey(place)) => crash "start: the saved place ${place.to_str()} repeats"
+		Err(DuplicateKey(key)) => crash "To-Do: the table key ${key.to_str()} repeats"
 	}
 }
 
-## The saved list: one to-do per line in key order, `+` for done and `-`
-## for open.
-encode : Table(U64, Todo) -> Str
-encode = |table| {
-	rows = table.fold([], |found, key, todo| found.append({ key, todo })).sort_by(|held| held.key)
-	Str.join_with(rows.map(|{ todo, .. }| "${if (todo.done) "+" else "-"}${todo.title}"), "\n")
-}
+# end::load-todos[]
 
-## The to-dos a saved text holds, in its order. A line that starts with
-## neither sign is skipped.
-decode : Str -> List(Todo)
-decode = |text|
-	text.split_on("\n").keep_oks(
-		|line|
-			if line.starts_with("+") {
-				Ok({ title: line.drop_prefix("+"), done: Bool.True })
-			} else if line.starts_with("-") {
-				Ok({ title: line.drop_prefix("-"), done: Bool.False })
-			} else {
-				Err(Blank)
-			},
-	)
+## Page spacing and native appearance colors shared by the view.
+Theme : { page : Ui.VStackProps, count : Ui.TextProps, panel : Ui.BoxProps }
 
-## The looks the list shares, in one place.
-Theme : {
-	page : Ui.VStackProps,
-	quiet : Ui.TextProps,
-	panel : Ui.BoxProps,
-}
-
+## Semantic colors follow the user's appearance. The root's minimum width
+## leaves space for the draft, filter labels and footer at its smallest.
 theme : Theme
 theme = {
-	page: { spacing: 16, align: Fill, width: AtLeast(440), padding: All(8) },
-	quiet: { style: Subheadline, color: SecondaryLabel, design: MonospacedDigits },
-	panel: { fill: TextBackground, padding: Axes({ horizontal: 6, vertical: 8 }), border: Line({ color: Separator, width: 1 }), radius: 12, height: Fill },
+	page: { spacing: 16, align: Fill, width: AtLeast(440), padding: All(20) },
+	count: { style: Subheadline, color: SecondaryLabel, design: MonospacedDigits },
+	panel: { fill: TextBackground, padding: All(8), border: Line({ color: Separator, width: 1 }), radius: 12, height: Fill },
 }
 
-## Which to-dos the list shows.
-Filter : [All, Open, Done]
-
+## The form edits the draft. The footer counts and clears tasks across
+## the whole list, including any the current filter hides.
 view : () -> Elem(Engine.StoreRoot(_))
 view = || {
 	todos = cells.todos.signal()
+	count = todos.map(|table| Todos.remaining(task_values(table)))
+	draft = adding()
 	Ui.vstack(
 		theme.page,
 		[
-			Ui.hstack(
-				{ align: FirstBaseline },
-				[
-					Ui.text("To-do", { style: LargeTitle, weight: Bold }),
-					Ui.spacer(),
-					Ui.text(todos.map(remaining), theme.quiet),
-				],
-			),
-
-			## Every change to the table after mount is saved.
-			Engine.watch_changes(todos.map(encode), |text| [Engine.command(Engine.storage_set(Local, { key: "todos", value: text }))], Engine.ignore({})),
+			Ui.text("To-Do", { style: LargeTitle, weight: Bold }),
+			saving(),
+			# tag::add-form[]
 			Ui.form(
-				{ on_submit: Engine.handle_by(adding(), |at, _| added(at)), align: Fill },
+				{ on_submit: Engine.handle_by(draft, |at, _| added(at)), align: Fill },
 				[
 					Ui.hstack(
-						{},
+						{ spacing: 8 },
 						[
 							Ui.text_field(cells.draft.signal(), { placeholder: "What needs doing?", on_input: Engine.handle(|typed| [cells.draft.set(typed)]), bezel: Rounded, size: Large, width: Fill }),
 							Ui.submit_button("Add", { icon: Symbol("plus"), size: Large }),
@@ -109,158 +90,258 @@ view = || {
 					),
 				],
 			),
-			Engine.state(
-				All,
-				|showing| Ui.vstack(
-					{ spacing: 10, align: Fill, height: Fill },
-					[
-						# tag::filter-control[]
-						Ui.segmented(
-							showing.signal().map(filter_key),
-							{
-								choices: [{ key: "all", label: "All" }, { key: "active", label: "Active" }, { key: "done", label: "Done" }],
-								on_change: showing.set_value(|held, key| filter_from_key(key) ?? held),
-								width: Fill,
-							},
-						),
-						# end::filter-control[]
-						Engine.when(
-							cells.todos.signal().map(|table| table.len() == 0),
-							|| empty(),
-							|| Ui.box(
-								theme.panel,
-								Ui.scroll(
-									{ opening_height: 220, spacing: 2 },
-									Engine.table_view(
-										cells.todos,
-										{ query: showing.signal(), plan, window: Engine.const(Engine.every_row) },
-										|key, todo| row(key, todo),
-									),
-								),
-							),
-						),
-					],
-				),
+			# end::add-form[]
+			Engine.state(All, |showing| task_list(showing)),
+			Ui.hstack(
+				{},
+				[
+					Ui.text(count.map(|{ open, total }| "${open.to_str()} of ${total.to_str()} left"), theme.count),
+					Ui.spacer(),
+					Ui.button(
+						"Clear Completed",
+						{
+							enabled: count.map(|{ open, total }| open < total),
+							on_press: Engine.handle(|_| [cells.todos.update(cleared)]),
+						},
+					),
+				],
 			),
-			# Command-N adds the draft too, from anywhere in the window.
-			Ui.shortcut([Ui.command("n")], { on_key: Engine.handle_by(adding(), |at, _| added(at)) }),
+			Ui.shortcut([Ui.command("n")], { on_key: Engine.handle_by(draft, |at, _| added(at)) }),
 		],
 	)
 }
 
-## What the list shows before there is anything in it.
-empty : () -> Elem(ctx)
-empty = ||
-	Ui.box(
-		{ ..theme.panel, padding: All(28) },
-		Ui.vstack(
-			{ spacing: 6, align: Center, width: Fill },
-			[
-				Ui.image("checkmark.circle", { style: LargeTitle, color: TertiaryLabel }),
-				Ui.text("Nothing to do", { style: Headline, color: SecondaryLabel }),
-				Ui.text("Add a to-do above, or press Command-N.", { style: Caption1, color: TertiaryLabel }),
-			],
-		),
+# tag::save-todos[]
+## Save after a change to the tasks. Sorting by key gives the codec the
+## same order the list draws. Mount and filter selection never save.
+saving : () -> Elem(Engine.StoreRoot(_))
+saving = || {
+	saved = cells.todos.signal().map(
+		|table| {
+			rows = table.fold([], |found, key, task| found.append({ key, task }))
+			Todos.encode(rows.sort_by(|row| row.key).map(|row| row.task))
+		},
+	)
+	Engine.watch_changes(
+		saved,
+		|text| [Engine.command(Engine.storage_set(Local, { key: "todos", value: text }))],
+		Engine.ignore({}),
+	)
+}
+
+# end::save-todos[]
+
+## Keep the chosen filter in view state. Its query derives a view of the
+## table without copying rows to a second store or saving the selection.
+task_list : State(ctx, Todos.Filter) -> Elem(ctx)
+	where [ctx.store : () -> Engine.Reach(ctx, _)]
+task_list = |showing| {
+	query = showing.signal()
+	has_rows = { filter: query, todos: cells.todos.signal() }.Signal.map(
+		|{ filter, todos }| todos.fold(Bool.False, |found, _, todo| found or Todos.matches(todo, filter)),
+	)
+	Ui.vstack(
+		{ spacing: 10, align: Fill, height: Fill },
+		[
+			# tag::filter-control[]
+			Ui.segmented(
+				query.map(Todos.filter_name),
+				{
+					choices: [{ key: "all", label: "All" }, { key: "active", label: "Active" }, { key: "done", label: "Done" }],
+					on_change: showing.set_value(|held, key| Todos.filter_from_name(key) ?? held),
+					width: Fill,
+				},
+			),
+			# end::filter-control[]
+			Ui.box(
+				theme.panel,
+				Engine.when(
+					has_rows,
+					|| Ui.scroll(
+						{ opening_height: 220, spacing: 2 },
+						# tag::table-view[]
+						Engine.table_view(
+							cells.todos,
+							{ query, plan, window: Engine.const(Engine.every_row) },
+							|key, todo| row(key, todo),
+						),
+						# end::table-view[]
+					),
+					|| empty(query),
+				),
+			),
+		],
+	)
+}
+
+## Give each empty filter its own message. Keep the same list height as
+## the populated scroll area so adding a task doesn't shift the footer.
+empty : Signal(ctx, Todos.Filter) -> Elem(ctx)
+empty = |filter|
+	Ui.vstack(
+		{ spacing: 8, align: Center, width: Fill, height: AtLeast(220), padding: All(24) },
+		[
+			Ui.spacer(),
+			Ui.image("checkmark.circle", { style: LargeTitle, color: SecondaryLabel }),
+			Ui.text(
+				filter.map(
+					|chosen| match chosen {
+						All => "Nothing to do"
+						Open => "Nothing left to do"
+						Done => "Nothing done yet"
+					},
+				),
+				{ style: Headline },
+			),
+			Ui.text(
+				filter.map(
+					|chosen| match chosen {
+						All => "Add a task above to start your list."
+						Open => "Add a task or switch to All to see completed tasks."
+						Done => "Check off a task and it will appear here."
+					},
+				),
+				{ style: Subheadline, color: SecondaryLabel },
+			),
+			Ui.spacer(),
+		],
 	)
 
-## One row: the checkbox writes this to-do and no other; removing it is a
-## decision over the whole table. A done to-do's title is greyed.
-row : Signal(r, U64), State(r, Todo) -> Elem(r)
+## The table view builds a row for each visible key and keeps that row
+## while the key remains visible. Its State can only write that task.
+row : Signal(r, U64), State(r, Todos.Todo) -> Elem(r)
 	where [r.store : () -> Engine.Reach(r, _)]
 row = |key, todo| {
 	held = todo.signal()
+	title = held.map(|task| task.title)
+	remove_title = title.map(|name| "Remove ${name}")
+	done = held.map(|task| Todos.matches(task, Done))
 	Ui.hstack(
-		{ padding: Axes({ horizontal: 8, vertical: 6 }) },
+		{ spacing: 8, padding: Axes({ horizontal: 8, vertical: 7 }) },
 		[
-			Ui.checkbox(held.map(|t| t.title), { checked: held.map(|t| t.done), on_change: todo.set_value(|was, checked| { ..was, done: checked }), title_display: Hidden }),
-			Ui.text_s(held.map(|t| t.title), held.map(|t| if (t.done) { color: SecondaryLabel } else {})),
-			Ui.spacer(),
+			Ui.checkbox(
+				title,
+				{
+					checked: done,
+					on_change: todo.set_value(|was, checked| if (checked == Todos.matches(was, Done)) was else Todos.toggled(was)),
+					width: Fill,
+					squeeze: Yield,
+				},
+			),
 			Ui.tooltip(
-				"Remove this item",
+				remove_title,
 				Ui.button(
-					"Remove",
-					{ on_press: Engine.handle_by(key, |id, _| [cells.todos.update(|table| table.remove(id))]), icon: Symbol("trash"), title_display: Hidden, bezel: Borderless },
+					remove_title,
+					{
+						on_press: Engine.handle_by(key, |row_key, _| [cells.todos.update(|table| table.remove(row_key))]),
+						icon: Symbol("trash"),
+						title_display: Hidden,
+						bezel: Borderless,
+						size: Small,
+					},
 				),
 			),
 		],
 	)
 }
 
-# tag::filter-keys[]
-## These keys stay stable when a segment's label changes.
-filter_key : Filter -> Str
-filter_key = |filter|
-	match filter {
-		All => "all"
-		Open => "active"
-		Done => "done"
+## Table keys are reassigned at launch. The saved ids can have gaps, so
+## append above the largest saved id. If it is already at the limit, find
+## the first gap instead. Repeated ids do not advance the search.
+fresh_id : Table(U64, Todos.Todo) -> U64
+fresh_id = |table| {
+	largest = table.fold(0.U64, |n, _, todo| n.max(todo.id))
+	if table.len() == 0 {
+		return 0
+	}
+	if largest < U64.highest {
+		return largest + 1
 	}
 
-## The handler decodes the key once. The query uses the resulting tag.
-filter_from_key : Str -> Try(Filter, [NotAFilter])
-filter_from_key = |key|
-	match key {
-		"all" => Ok(All)
-		"active" => Ok(Open)
-		"done" => Ok(Done)
-		_ => Err(NotAFilter)
+	var $next = 0.U64
+	for task in task_values(table).sort_by(|todo| todo.id) {
+		if task.id == $next {
+			$next = $next + 1
+		}
 	}
-# end::filter-keys[]
-
-## Renaming the Open filter in the control does not change its meaning.
-expect [All, Open, Done].all(|filter| filter_from_key(filter_key(filter)) == Ok(filter)) and filter_from_key("Active") == Err(NotAFilter)
-
-Adding : { title : Str, next : U64 }
-
-adding : () -> Signal(ctx, Adding)
-	where [ctx.store : () -> Engine.Reach(ctx, _)]
-adding = ||
-	{ draft: cells.draft.signal(), next: cells.next.signal() }.Signal.map(|{ draft, next }| { title: draft.trim(), next })
-
-## A blank title writes nothing; any other adds the row, moves the key on
-## and clears the draft, together.
-added : Adding -> List(Engine.Write(_))
-added = |{ title, next }|
-	if title.is_empty() {
-		[]
-	} else {
-		[
-			cells.todos.update(|table| table.insert(next, { title, done: Bool.False })),
-			cells.next.set(next + 1),
-			cells.draft.set(""),
-		]
-	}
-
-plan : [All, Open, Done] -> Engine.QueryPlan(U64, Todo, U64)
-plan = |showing|
-	{
-		keep: |_, todo| match showing {
-			All => Bool.True
-			Open => !todo.done
-			Done => todo.done
-		},
-		sort: |key, _| key,
-	}
-
-remaining : Table(U64, Todo) -> Str
-remaining = |table|
-	match table.fold(0.U64, |count, _, todo| if (todo.done) count else count + 1) {
-		1 => "1 item left"
-		count => "${count.to_str()} items left"
-	}
-
-## Adding a title inserts an open to-do and advances the next key.
-expect {
-	after = store.after(added({ title: "Buy milk", next: 0 }))
-	after.read(cells.todos).get(0) == Ok({ title: "Buy milk", done: Bool.False }) and after.read(cells.next) == 1
+	$next
 }
 
-## An empty title makes no changes.
-expect added({ title: "", next: 3 }).is_empty()
+## Read the draft, table key and persistent id only at submission time.
+adding : () -> Signal(ctx, { title : Str, key : U64, id : U64 })
+	where [ctx.store : () -> Engine.Reach(ctx, _)]
+adding = || { title: cells.draft.signal(), key: cells.next.signal(), id: cells.todos.signal().map(fresh_id) }.Signal.map(|draft| draft)
 
-## The saved text reads back as the same to-dos, in the order they were added.
+# tag::add-task[]
+## A blank title leaves the draft and store alone. A valid one inserts
+## its row, advances the key and empties the draft in the same turn.
+added : { title : Str, key : U64, id : U64 } -> List(Engine.Write(_))
+added = |{ title, key, id }|
+	match Todos.new_task({ title, id }) {
+		Ok(todo) => [
+			cells.todos.update(|table| table.insert(key, todo)),
+			cells.next.set(key + 1),
+			cells.draft.set(""),
+		]
+		Err(BlankTitle) => []
+	}
+
+# end::add-task[]
+
+# tag::filter-plan[]
+## The chosen filter selects rows by their state. Sorting by key keeps
+## the order in which the tasks were added.
+plan : Todos.Filter -> Engine.QueryPlan(U64, Todos.Todo, U64)
+plan = |filter| { keep: |_, todo| Todos.matches(todo, filter), sort: |key, _| key }
+
+# end::filter-plan[]
+
+## Read the tasks in any order for decisions over the whole table.
+task_values : Table(U64, Todos.Todo) -> List(Todos.Todo)
+task_values = |table| table.fold([], |tasks, _, task| tasks.append(task))
+
+## Remove only the completed keys. Leaving the open rows in the table
+## keeps their view identity and leaves the next key alone.
+cleared : Table(U64, Todos.Todo) -> Table(U64, Todos.Todo)
+cleared = |table|
+	table.fold(table, |kept, key, task| if (Todos.matches(task, Done)) kept.remove(key) else kept)
+
+## To-Do declares no grants.
+expect Grants.check(grants) == Ok({})
+
+## Submitting writes a task under the current key and advances that key.
 expect {
-	todos = [{ title: "Water the plants", done: Bool.False }, { title: "Buy milk", done: Bool.True }]
-	table = Table.from_list(todos.map_with_index(|todo, index| { key: index, row: todo }))?
-	encode(table) == "-Water the plants\n+Buy milk" and decode(encode(table)) == todos
+	after = store.after(added({ title: "Buy milk", key: 0, id: 0 }))
+	after.read(cells.todos).get(0) == Ok({ id: 0, title: "Buy milk", state: Open }) and after.read(cells.next) == 1
+}
+
+## Removing the middle task and restoring the other two leaves saved id
+## 2 on row 1. Adding the next task must not give it that id again.
+expect {
+	saved = Todos.decode("todos/1\n0:-A\n2:-C")
+	rows = Table.from_list(saved.map_with_index(|todo, key| { key, row: todo })) ?? Table.empty({})
+	after = store.with_initial(cells.todos, rows).after(added({ title: "D", key: 2, id: fresh_id(rows) }))
+	list = task_values(after.read(cells.todos)).sort_by(|todo| todo.id)
+	list.map(|todo| todo.id) == [0, 2, 3] and Todos.remove(list, 2).map(|todo| todo.title) == ["A", "D"]
+}
+
+## A saved maximum id leaves lower gaps available, including after duplicates.
+expect {
+	saved = Todos.decode("todos/1\n0:-A\n0:+B\n2:-C\n18446744073709551615:-D")
+	rows = Table.from_list(saved.map_with_index(|todo, key| { key, row: todo })) ?? Table.empty({})
+	fresh_id(rows) == 1
+}
+
+## A whitespace-only draft never writes the store.
+expect added({ title: " \t", key: 3, id: 5 }).is_empty()
+
+## Clearing leaves the open row's existing key intact, even when it
+## shares a saved id with a completed task.
+expect {
+	table = Table.from_list([
+		{ key: 2, row: { id: 42, title: "Buy milk", state: Done } },
+		{ key: 5, row: { id: 42, title: "Get tea", state: Open } },
+	])?
+	kept = cleared(table)
+	kept.len() == 1 and kept.get(5) == Ok({ id: 42, title: "Get tea", state: Open })
 }

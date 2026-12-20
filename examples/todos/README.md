@@ -1,14 +1,19 @@
 # To-Do
 
-Keep a short list and filter it by completion.
+Keep a short checklist beside your work. Add a task with Return or
+Command-N, check it off, and clear completed tasks when you're ready.
+Your list is saved between launches.
 
-![To-Do running](https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/todos.png)
+![To-Do showing five tasks, two completed](https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/todos.png)
 
-After installing the tool, run this from the extracted examples archive.
+Follow [Get started](https://lukewilliamboswell.github.io/roc-native-macos/get-started.html#get-started)
+to install Roc and the tool. Run these commands from `examples/todos`
+in the extracted examples archive.
 
 ```sh
-cd examples/todos
 roc run macos run
+roc run macos test
 ```
 
-[Try an example](https://lukewilliamboswell.github.io/roc-native-macos/get-started.html#try-an-example)
+[Keep a list and save it between launches](https://lukewilliamboswell.github.io/roc-native-macos/lists.html#keep-a-list)
+walks through the store table, the filter, and local storage.

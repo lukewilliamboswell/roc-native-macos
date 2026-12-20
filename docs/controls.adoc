@@ -25,7 +25,7 @@ the words on the control.
 
 [source,roc]
 ----
-include::../examples/todos/src/main.roc[tag=filter-keys]
+include::../examples/todos/logic/Todos.roc[tag=filter-keys]
 ----
 
 Run `roc run macos test add-toggle-filter` in `examples/todos`.

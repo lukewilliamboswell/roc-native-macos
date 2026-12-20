@@ -9,7 +9,7 @@ to update the parts of the view that read changed state.
 > This platform is experimental. If you try it, let us know what worked and
 > what got in your way. [Feedback and contributions are welcome](CONTRIBUTING.md).
 
-<img src="docs/images/todos.png" width="440" alt="The todos example: a large title with the count left, a text field and Add button, a segmented filter, and a list of to-dos with checkboxes and trash buttons">
+<img src="docs/images/todos.png" width="440" alt="To-Do showing five tasks, two checked off, with an Active filter and a Clear Completed button">
 
 ## Getting started
 

@@ -238,6 +238,9 @@ The spec sets focus in its own window while the user's key window stays
 as it was. `expect-tab-order` uses the order available with macOS
 Keyboard navigation on, independent of the machine's setting. Use the
 expectation to check Tab order and `focus` to move to a named control.
+`(press "Tab")` and `(press "shift+Tab")` move through that same loop
+and wrap at either end. With no current control they start at the first
+or last stop. A key handler that consumes the press prevents the move.
 `press` uses ANSI key positions and a fixed Shift mapping for printable
 keys. For example, `(press "shift+x")` types `X`, and `(press "cmd+/")`
 delivers the `Slash` key position to a key handler. Command chords go
