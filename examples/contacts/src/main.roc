@@ -92,7 +92,7 @@ view = || {
 		},
 	)
 	Ui.vstack(
-		{ spacing: 12, align: Fill, padding: All(12), width: AtLeast(790) },
+		{ spacing: 12, align: Fill, padding: All(12), width: AtLeast(1020) },
 		[
 			Engine.state(0.U64, search_bar),
 			Ui.hstack(
@@ -163,7 +163,7 @@ directory = |matches, query| {
 		Unselected,
 	)
 	Ui.vstack(
-		{ spacing: 6, align: Fill, width: Fixed(285), height: Fill },
+		{ spacing: 6, align: Fill, width: Fixed(570), height: Fill },
 		[
 			Ui.text(matches.map2(cells.contacts.signal(), |count, rows| "${count.to_str()} of ${rows.len().to_str()}"), { style: Caption1, color: SecondaryLabel, design: MonospacedDigits }),
 			Engine.when(
@@ -172,7 +172,22 @@ directory = |matches, query| {
 				|| Ui.empty(),
 			),
 			Ui.table_list(
-				{ width: Fill, opening_height: 405, on_deselect: Handled(Engine.handle(|_| [cells.selected.set(Nobody)])) },
+				{
+					width: Fill,
+					opening_height: 405,
+					# tag::contact-columns[]
+					columns: Columns([
+						{ key: "name", heading: "Name", width: 155 },
+						{ key: "company", heading: "Company", width: 125 },
+						{ key: "city", heading: "City", width: 95 },
+						{ key: "email", heading: "Email", width: 175 },
+					]),
+					column_order: Reorderable,
+					# Save the user's column widths and order across launches.
+					remember: Remember("contacts"),
+					# end::contact-columns[]
+					on_deselect: Handled(Engine.handle(|_| [cells.selected.set(Nobody)])),
+				},
 				cells.contacts,
 				{ query: cells.search.signal(), plan },
 				|key, contact| row(selected.lift().select(), key, contact),
@@ -215,13 +230,13 @@ row = |selected, key, contact|
 					|{ id, value, mode }, _| if (mode == Closed) edit_contact(Shown(value), Picked(id)) else [],
 				),
 			),
-			spacing: 8,
-			align: Center,
-			padding: Axes({ horizontal: 8, vertical: 9 }),
 		},
+		# Match the declared order even after the user reorders the header.
 		[
 			Ui.text(contact.signal().map(|c| c.name), { style: Headline }),
-			Ui.text(contact.signal().map(|c| if (c.company.is_empty()) c.city else c.company), { style: Caption1, color: SecondaryLabel, squeeze: Yield }),
+			Ui.text(contact.signal().map(|c| c.company), { style: Caption1, color: SecondaryLabel, squeeze: Yield }),
+			Ui.text(contact.signal().map(|c| c.city), { style: Caption1, color: SecondaryLabel, squeeze: Yield }),
+			Ui.text(contact.signal().map(|c| c.email), { style: Caption1, color: SecondaryLabel, squeeze: Yield }),
 		],
 	)
 

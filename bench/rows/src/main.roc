@@ -22,7 +22,7 @@ main = Engine.program_store(
 	|boot| store.with_initial(cells.rows, built(Engine.boot_storage(boot, "rows-build"), count_of(Engine.boot_storage(boot, "rows-n") ?? "10000"))),
 	|boot| match Engine.boot_storage(boot, "rows-list") {
 		Ok("budget") => budget_rows()
-		mode => view(mode == Ok("every"))
+		mode => view(mode == Ok("every"), mode == Ok("columns"))
 	},
 )
 
@@ -65,8 +65,8 @@ cells = store.cells()
 count_of : Str -> U64
 count_of = |text| U64.from_str(text) ?? 10000
 
-view : Bool -> Elem(Engine.StoreRoot(_))
-view = |every| {
+view : Bool, Bool -> Elem(Engine.StoreRoot(_))
+view = |every, with_columns| {
 	shown = cells.rows.signal().map2(cells.selected.signal(), picked)
 	ticking = cells.ticking.signal()
 	selected = Engine.keyed_maybe(
@@ -105,7 +105,16 @@ view = |every| {
 					),
 				)
 			} else {
-				Ui.table_list({ opening_height: 420 }, cells.rows, { query: cells.search.signal(), plan }, |key, item| row(selected.lift().select(), key, item))
+				columns = if with_columns {
+					Columns([
+						{ key: "name", heading: "Name", width: 225, align: Leading },
+						{ key: "key", heading: "Key", width: 130, align: Trailing },
+						{ key: "value", heading: "Value", width: 130, align: Trailing },
+					])
+				} else {
+					OneColumn
+				}
+				Ui.table_list({ opening_height: 420, columns }, cells.rows, { query: cells.search.signal(), plan }, |key, item| row_cells(selected.lift().select(), key, item, with_columns))
 			},
 			Ui.text(shown.map(describe), { style: Caption1, color: SecondaryLabel, design: MonospacedDigits }),
 			# While ticking, an interval changes the first rows' values.
@@ -121,15 +130,21 @@ view = |every| {
 ## One row: its name, and its value at the trailing edge.
 row : Signal(r, Ui.RowSelection), Signal(r, U64), State(r, Item) -> Elem(r)
 	where [r.store : () -> Engine.Reach(r, _)]
-row = |selected, key, item|
+row = |selected, key, item| row_cells(selected, key, item, Bool.False)
+
+row_cells : Signal(r, Ui.RowSelection), Signal(r, U64), State(r, Item), Bool -> Elem(r)
+	where [r.store : () -> Engine.Reach(r, _)]
+row_cells = |selected, key, item, with_columns| {
+	middle = if (with_columns) Ui.text(key.map(|id| id.to_str()), { design: MonospacedDigits }) else Ui.spacer()
 	Ui.row(
 		{ selected, on_select: Engine.handle_by(key, |id, _| [cells.selected.set(Picked(id))]), spacing: 8, padding: Axes({ horizontal: 4, vertical: 2 }) },
 		[
 			Ui.text(item.signal().map(|i| i.name), {}),
-			Ui.spacer(),
+			middle,
 			Ui.text(item.signal().map(|i| i.value.to_str()), { color: SecondaryLabel, design: MonospacedDigits }),
 		],
 	)
+}
 
 ## The selected row, while it is in the table.
 Shown : [Nobody, Shown(Item)]

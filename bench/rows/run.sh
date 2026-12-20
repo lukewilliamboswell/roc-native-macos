@@ -11,7 +11,8 @@
 # failure. What a turn costs is checked by counting its work, in the specs
 # beside this file (tests/specs/rows-2000.scm and tests/specs/rows-200000.scm, the same
 # bounds at both sizes), which `blueprint run check -- bench` runs.
-#   LIST=every bench/rows/run.sh      # a Ui.list drawing every row instead of the windowed Ui.table_list
+#   LIST=every bench/rows/run.sh      # a Ui.list drawing every row
+#   LIST=columns bench/rows/run.sh    # the windowed Ui.table_list with three columns
 #
 # Each N is a fresh process with ROC_BENCH=1 and a session of spec steps, one
 # phase each (`phase:NAME`, reported as `event/NAME` and so on): select
@@ -31,7 +32,9 @@ root="$(cd "$here/../.." && pwd)"
 # lowered to the steps the host performs (scripts/lower_spec.roc).
 session() {
 	local list=window
-	[[ $2 == every ]] && list=every
+	case "$2" in
+		every|columns) list="$2" ;;
+	esac
 	roc-stable "$root/scripts/lower_spec.roc" -- "(test \"session\" (setup (live-effects) (local-storage \"rows-n\" \"$1\") (local-storage \"rows-list\" \"$list\") (local-storage \"rows-build\" \"$3\")) (steps $4))"
 }
 timeout="${TIMEOUT:-300}"
@@ -119,6 +122,14 @@ for n in "${sizes[@]}"; do
 			echo "bench/rows --smoke: failed (exit $status, or the list does not hold $n rows after the filter is cleared)" >&2
 			rm -f "$log"
 			exit 1
+		fi
+		if [[ ${LIST:-} == columns ]]; then
+			realized=$(sed -n 's/^bench: list rows [0-9]* drawn [0-9]* with-views \([0-9]*\)$/\1/p' "$log" | tail -1)
+			if [[ ! $realized =~ ^[0-9]+$ ]] || ((realized < 1 || realized > 150)); then
+				echo "bench/rows --smoke: expected 1 to 150 columned rows with views, saw ${realized:-no count}" >&2
+				rm -f "$log"
+				exit 1
+			fi
 		fi
 	fi
 	rm -f "$log"

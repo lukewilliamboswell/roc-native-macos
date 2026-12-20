@@ -377,3 +377,26 @@ The fixture passes `roc check` but the default build can exit 139 in
 button handlers. The stop-spec harness builds using `--opt=speed --specialize=no`.
 On a newer compiler, retry the default command and verify all four
 font stop specs before removing the flags.
+
+## Raw specialized builds of Contacts can fail during lambda-set solving
+
+With Roc 0.1.0 on Apple silicon and the platform built, the following
+command uses Roc's default optimized build with specialization. It
+exited 139 in `post-check lambda_solve` before linking.
+
+```sh
+roc build --no-cache --jobs=2 examples/contacts/src/main.roc --output=build/contacts
+```
+
+The app tool's Dev profile uses `--opt=dev`, and its Speed profile uses
+`--opt=speed --specialize=no`. Both profiles build Contacts. Run the
+app's specs in both profiles from the checkout root.
+
+```sh
+cd examples/contacts
+roc ../../cli/main.roc test
+roc ../../cli/main.roc test --profile speed
+```
+
+Retry the raw build when updating the compiler, then run the Contacts
+specs on the resulting binary.

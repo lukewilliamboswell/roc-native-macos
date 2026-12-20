@@ -106,6 +106,9 @@ extension WindowHost {
         if n.name == "ui-row" {
             let selected = n.lazy == nil ? n.attrs["selected"] : (n.parent?.view as? ListBox)?.selectionWord(for: n)
             if selected == "true" { rowSelection = " :selected #t" }
+            if let (list, _) = host?.columnList(of: n) {
+                return (name + rowSelection, list.displayedChildren(of: n).map(DumpItem.node))
+            }
         }
         switch n.view {
         case let grid as GridBox:
@@ -131,11 +134,20 @@ extension WindowHost {
         case let box as RowContainer:
             let selected = box.selectedRow
             let shown = box.visibleRowRange()
-            let realized = box.rowModel.rows.filter { (host?.shownView($0) ?? $0.view) != nil }.count
+            let columnList = (box as? ListBox).flatMap { $0.hasColumns ? $0 : nil }
+            let realized = box.rowModel.rows.filter { row in
+                if let columnList { return columnList.isRealized(row) }
+                return (host?.shownView(row) ?? row.view) != nil
+            }.count
             var head = "\(name) :rows \(box.rowCount) :with-views \(realized)"
             if selected >= 0 { head += " :selected \(selected)" }
             head += " :height \(Int(n.view?.frame.height ?? 0))"
             if !shown.isEmpty { head += " :visible-from \(shown.lowerBound) :visible-to \(shown.upperBound - 1)" }
+            if let columnList {
+                let keys = columnList.displayedColumnKeys.map(Host.atom).joined(separator: " ")
+                let headings = columnList.table.tableColumns.map { Host.quote($0.headerCell.title) }.joined(separator: " ")
+                head += " :columns (\(keys)) :headings (\(headings))"
+            }
             var items: [DumpItem] = []
             for i in shown.lowerBound..<min(shown.lowerBound + 3, box.rowCount) {
                 if let c = box.rowModel.node(at: i) { items.append(.node(c)) } else { items.append(.form("(placeholder)")) }

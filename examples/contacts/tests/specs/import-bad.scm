@@ -21,4 +21,4 @@
     (expect-visible (text "Could not import the incomplete or invalid vCard 3.0 file."))
     (expect-workers :answered 5 :lost 0)
     (expect-visible (text "1 of 200"))
-    (expect-visible (text "alma.ruiz@example.com"))))
+    (expect-visible (text "alma.ruiz@example.com" 2))))

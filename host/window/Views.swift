@@ -508,6 +508,8 @@ extension Host {
               name != "ui-popover-anchor", name != "ui-form-row", name != "ui-window" else { return }
         let view: NSView
         switch name {
+        case "ui-row" where columnList(of: n) != nil:
+            return
         case "ui-hstack", "ui-vstack", "ui-form", "ui-row", "ui-sheet":
             let stack = Stack()  // Frames.swift
             let horizontal = name == "ui-hstack" || name == "ui-row"
@@ -795,6 +797,9 @@ extension Host {
             }
         case (let box as ScrollBox, "opening-width"):
             setScrollOpeningWidth(box, n)
+        case (is ListBox, "columns"), (is ListBox, "column-order"), (is ListBox, "remember"),
+             (is ListBox, "style"), (is ListBox, "stripes"):
+            markChildren(n)
         case (let box as RowContainer, "window-start"):
             // A windowed list (`Ui.table_list`) and where its window starts.
             let text = value ?? ""
@@ -1492,6 +1497,7 @@ extension Host {
                 // list rows also need a refresh after their children change.
                 var cursor: Node? = start
                 while let c = cursor, c.view == nil || c.name == nil {
+                    if columnList(of: c) != nil { break }
                     if c.name == "ui-tooltip" || c.name == "ui-popover" || (c.name == "ui-hover" && c.parent?.view is RowContainer) { markOwner(c) }
                     cursor = c.parent
                 }
@@ -1530,6 +1536,10 @@ extension Host {
 
     func refresh(_ owner: Node) {
         window(of: owner).work.refresh += 1
+        if let (list, row) = columnList(of: owner) {
+            list.refreshCell(row)
+            return
+        }
         if owner.name == "ui-tooltip" { refreshTooltip(owner) }
         if owner.name == "ui-popover", owner.parent != nil { window(of: owner).mountPopover(owner) }
         if owner.name == "ui-tooltip" || owner.name == "ui-hover" || owner.name == "ui-popover" {
@@ -1546,6 +1556,9 @@ extension Host {
             arrange(flow, owner)
         case let box as ScrollBox:
             arrange(box.stack, owner, fillAll: box.axis == .vertical, fillAcross: box.axis != .both)
+        case let box as ListBox:
+            box.configure(owner)
+            box.rowModel.finish(owner)
         case let box as RowContainer:
             box.rowModel.finish(owner)
         case let surface as Surface:

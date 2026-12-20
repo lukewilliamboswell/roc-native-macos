@@ -484,7 +484,7 @@ final class WindowHost {
         for popover in retiring { popover.retire() }
     }
 
-    private func syncPopovers(measure: Bool) {
+    func syncPopovers(measure: Bool) {
         guard !popovers.isEmpty, let host, !host.turnQueue.retired else { return }
         // Reconcile outer popovers before nested anchors get their windows.
         func depth(_ node: Node) -> Int {
@@ -497,7 +497,8 @@ final class WindowHost {
             let node = popover.node
             guard node.popoverPresented else { forgetPopover(node); continue }
             let content = node.popoverContent
-            popover.sync(anchor: node.popoverAnchor.flatMap(host.shownView), content: content.flatMap(host.shownView),
+            popover.sync(anchor: node.popoverAnchor.flatMap { host.presentationView($0, visibleRow: true) },
+                         content: content.flatMap(host.shownView),
                          owner: self, driven: host.specSteps != nil, measure: measure) {
                 guard let content else { return }
                 var unsettled: [Box] = []

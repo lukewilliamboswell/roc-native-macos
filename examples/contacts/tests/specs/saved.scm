@@ -11,7 +11,7 @@
     (await-work)
     (reload)
     (select (list-row "Liv Example"))
-    (expect-visible (text "liv@example.com"))
+    (expect-visible (text "liv@example.com" 2))
     (click (button "Delete"))
     (await-work)
     (reload)

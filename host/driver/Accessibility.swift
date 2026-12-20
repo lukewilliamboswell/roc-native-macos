@@ -112,6 +112,12 @@ struct AccessibilityProbe {
             let count = visible.location < rows ? min(visible.length, rows - visible.location) : 0
             head += " :rows \(rows)"
             lines.append("\(indent)(\(head)")
+            if let header = table.headerView {
+                // Query the native cells in displayed order. Asking the
+                // table for its children can also create offscreen rows.
+                try append(header, children: table.tableColumns.map { $0.headerCell },
+                           depth: depth + 1, to: &lines)
+            }
             if count > 0 {
                 for index in visible.location..<(visible.location + count) {
                     if let row = table.rowView(atRow: index, makeIfNecessary: false) {

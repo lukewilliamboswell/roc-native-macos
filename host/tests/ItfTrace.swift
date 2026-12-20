@@ -215,6 +215,7 @@ enum ReplayModels {
         RunLoopPassesModelTests.model: .replay(RunLoopPassesModelTests.replay),
         RowWindowModelTests.model: .replay(RowWindowModelTests.replay),
         ListSelectionModelTests.model: .replay(ListSelectionModelTests.replay),
+        ListColumnsModelTests.model: .replay(ListColumnsModelTests.replay),
         WindowOwnershipModelTests.model: .replay(WindowOwnershipModelTests.replay),
         WindowFrameModelTests.model: .replay(WindowFrameModelTests.replay),
         SplitPanesModelTests.model: .replay(SplitPanesModelTests.replay),

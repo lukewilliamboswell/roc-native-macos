@@ -619,9 +619,30 @@ Ui := [].{
 			[content],
 		)
 
-	## A list's opening height, and the bounds the window may then size it
-	## within, in points.
+	## One named column under a header. Widths are in points.
+	Column := {
+		key : Str,
+		heading : Str,
+		width : U32 ?? 120,
+		min_width : U32 ?? 40,
+		max_width : [Unbounded, AtMost(U32)] ?? Unbounded,
+		align : [Leading, Center, Trailing] ?? Leading,
+		resize : [Resizable, Locked] ?? Resizable,
+	}
+
+	## A headerless list, or a table whose row children follow this declaration.
+	Columns : [OneColumn, Columns(List(Column))]
+
+	## The table's native style. Automatic follows the list's placement.
+	ListStyle : [Automatic, Inset, FullWidth, Plain, SourceList]
+
+	## A list's columns, appearance, selection and size.
 	ListProps(ctx) := {
+		columns : Columns ?? OneColumn,
+		column_order : [Fixed, Reorderable] ?? Fixed,
+		remember : [Forget, Remember(Str)] ?? Forget,
+		style : ListStyle ?? Inset,
+		stripes : [Plain, Striped] ?? Plain,
 		on_deselect : [Ignored, Handled(Handler(ctx))] ?? Ignored,
 		focus_name : FocusName(ctx) ?? Unnamed,
 		opening_height : U32 ?? 320,
@@ -635,12 +656,13 @@ Ui := [].{
 	## incremental change to the table, and a row's views are made when it
 	## is first scrolled into sight; but the engine draws every row in the
 	## view's window. For the rows of a table, `table_list` draws only
-	## those near the visible ones.
+	## those near the visible ones. With named columns, supply one child per
+	## column in declaration order.
 	list : ListProps(ctx), Elem(ctx) -> Elem(ctx)
 	list = |props, rows|
 		Engine.element(
 			"ui-list",
-			[Engine.attr("opening-height", props.opening_height.to_str())].concat(list_deselect_attrs(props.on_deselect)).concat(focus_attrs(props.focus_name)).concat(frame_attrs(Engine.const({ width: props.width, height: props.height, squeeze: Standard }))),
+			[Engine.attr("opening-height", props.opening_height.to_str())].concat(list_appearance_attrs(props.columns, props.column_order, props.remember, props.style, props.stripes)).concat(list_deselect_attrs(props.on_deselect)).concat(focus_attrs(props.focus_name)).concat(frame_attrs(Engine.const({ width: props.width, height: props.height, squeeze: Standard }))),
 			[rows],
 		)
 
@@ -673,7 +695,7 @@ Ui := [].{
 						Engine.attr("opening-height", props.opening_height.to_str()),
 						Engine.attr_s("window-start", row_window.signal().map(|w| w.start.to_str())),
 						Engine.on("window", row_window.set_value(|_, asked| ListWords.window_of(asked) ?? crash "Ui.table_list: the host asked for the window \"${asked}\", not \"start count\"")),
-					].concat(
+					].concat(list_appearance_attrs(props.columns, props.column_order, props.remember, props.style, props.stripes)).concat(
 						list_deselect_attrs(
 							match props.on_deselect {
 								Ignored => Ignored
@@ -705,8 +727,8 @@ Ui := [].{
 		align : VerticalAlign ?? Center,
 	}
 
-	## Lays out the cells of one list row leading to trailing. `on_select` runs
-	## when the user selects the row.
+	## Lays out the children side by side in a headerless list, or places one
+	## child in each named column. `on_select` runs when the user selects the row.
 	row : RowProps(ctx), List(Elem(ctx)) -> Elem(ctx)
 	row = |props, kids|
 		Engine.element(
@@ -2608,6 +2630,40 @@ expect Ui.decode_window_startup_pos(Ui.encode_window_startup_pos(At({ x: -80, y:
 	and Ui.decode_window_startup_pos("1.5,2") == Err(MalformedWindowPos("1.5,2"))
 	and Ui.decode_window_startup_size(Ui.encode_window_startup_size(Size({ width: 520, height: 640 }))) == Ok(Size({ width: 520, height: 640 }))
 	and Ui.decode_window_startup_size("1,-2") == Err(MalformedWindowSize("1,-2"))
+
+## Encode static list display options in either list builder context.
+list_appearance_attrs : Ui.Columns, [Fixed, Reorderable], [Forget, Remember(Str)], Ui.ListStyle, [Plain, Striped] -> List(Engine.Attr(ctx))
+list_appearance_attrs = |columns, order, remember, style, stripes| {
+	wire_columns = match columns {
+		OneColumn => OneColumn
+		Columns(items) => Columns(
+			items.map(
+				|item| {
+					key: item.key,
+					heading: item.heading,
+					width: item.width,
+					min_width: item.min_width,
+					max_width: item.max_width,
+					align: item.align,
+					resize: item.resize,
+				},
+			),
+		)
+	}
+	word = match ListWords.columns_word(wire_columns) {
+		Ok(encoded) => encoded
+		Err(EmptyColumns) => crash "Ui.list: expected at least one named column"
+		Err(InvalidColumnKey(_)) => crash "Ui.list: column keys must be nonempty and contain no control characters"
+		Err(DuplicateColumnKey(key)) => crash "Ui.list: column key \"${key}\" appears more than once"
+	}
+	saved = ListWords.remember_word(remember) ?? crash "Ui.list: remember needs a nonempty name"
+	# Defaults keep the headerless list's wire and native geometry unchanged.
+	(if (word == "one") [] else [Engine.attr("columns", word)])
+		.concat(if (order == Fixed) [] else [Engine.attr("column-order", ListWords.column_order_word(order))])
+		.concat(if (saved == "forget") [] else [Engine.attr("remember", saved)])
+		.concat(if (style == Inset) [] else [Engine.attr("style", ListWords.style_word(style))])
+		.concat(if (stripes == Plain) [] else [Engine.attr("stripes", ListWords.stripes_word(stripes))])
+}
 
 ## Listen only when the app handles deselection.
 list_deselect_attrs : [Ignored, Handled(Handler(ctx))] -> List(Engine.Attr(ctx))

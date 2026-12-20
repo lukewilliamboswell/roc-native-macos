@@ -288,3 +288,7 @@ each row's index by a scan of the list's rows, up to 64 scans of N.
   symbols into the catalog; hover and hit testing per visible item as
   today. Payoff: large for photo-grid or icon-grid apps; it replaces
   "one view per cell" with "one view per visible cell".
+
+The `rows-columns` spec mounts 200,000 rows with three native columns and
+checks the same 150-row mount bound used by the single-column specs. Set
+the launch storage key `rows-list` to `columns` to use that mode.

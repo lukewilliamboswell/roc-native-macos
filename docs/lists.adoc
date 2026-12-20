@@ -34,6 +34,29 @@ use the field's label to drive the same interaction.
 (expect-visible (text "200 of 200"))
 ----
 
+[#show-rows-in-a-table]
+== Show rows in a table
+
+// spec: examples/contacts/tests/specs/columns.scm
+
+Set `columns` on the Contacts `Ui.table_list`. Give each column a stable
+key, a visible heading, and an initial width.
+
+[source,roc]
+----
+include::../examples/contacts/src/main.roc[tag=contact-columns]
+----
+
+Return the name, company, city, and email elements as the row's four
+children in that order. Each element reads the same contact through its
+row state. Keep this order in the template even when the user moves a header.
+
+Drag a header to move the column and its cells. Drag the edge of a header
+to resize it. With the list focused, use Option and the Left or Right Arrow
+to highlight a column. Add Shift to move it or Command to resize it.
+Close and reopen Contacts to restore that order and those widths. AppKit
+saves them under the name passed to `Remember`.
+
 [#long-list-beside-detail]
 == Show a long list beside a detail
 // spec: examples/contacts/tests/specs/search-select.scm

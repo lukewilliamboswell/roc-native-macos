@@ -302,6 +302,28 @@ preference.
 `opening-height` (scroll, list)::
 `N`. AppKit: a height preference (priority 300) until the window has been sized for it, then 49.
 
+`columns` (list)::
+`one` is a headerless column. `many` is followed by one line per named
+column with tab-separated fields `key, width, min_width, max_width, align,
+resize, heading`. The maximum is a decimal width or `unbounded`. Alignment
+is `leading, center, trailing`, and resizing is `resizable, locked`.
+Backslash, tab, newline, and carriage return in the heading are escaped as
+`\\`, `\t`, `\n`, and `\r`.
+
+`column-order` (list)::
+`fixed` or `reorderable`. AppKit: `allowsColumnReordering`.
+
+`remember` (list)::
+`forget` or `remember:NAME` with a nonempty name. AppKit: `autosaveName`
+and `autosaveTableColumns` after the keys and width bounds are installed.
+Spec runs leave autosave disabled.
+
+`style` (list)::
+`automatic, inset, full-width, plain, source-list`. AppKit: `NSTableView.style`.
+
+`stripes` (list)::
+`plain` or `striped`. AppKit: `usesAlternatingRowBackgroundColors`.
+
 `window-start` (list)::
 `N`, set by `Ui.table_list` from its window: the list is windowed, and its element children are the table's rows from row `N`. AppKit: the table row of the first child; see xref:architecture-views.adoc#lists[Lists].
 
@@ -430,9 +452,21 @@ so a filter that lets a million rows back in is linear.
 Template rows hold their hole values until the presenter needs a view.
 `TEXT, HATTR` and `HPROP` update the values during that time.
 `Host.realize` materializes the row before creating its views. The row's
-own view is the cell's content and Auto Layout measures its height. A
-viewless wrapper keeps the row and cell identity while its current child
-supplies the content and receives selection events.
+own view is the cell's content in a headerless list. A viewless wrapper
+keeps row and cell identity while its current child supplies the content
+and receives selection events.
+
+A row in a list with named columns holds one element per declared key.
+The presenter looks up the declaration index from the native column
+identifier and keeps the cell by row identity and declaration index.
+Identifiers and saved layouts use an ASCII encoding for non-ASCII keys
+and keys beginning with `~`. This preserves Roc's byte equality even
+when Swift would treat two spellings as the same string. Dumps and
+`move-column` use the original keys. The presenter realizes all of the
+row's children when the table asks for its first cell and estimates
+the row height from the tallest fitting cell. AppKit
+changes the order and width of the columns directly, with zero Roc turns.
+The node tree stays in declaration order.
 
 A windowed list (`Ui.table_list`) keeps the engine window and shows
 placeholders for the other rows. The engine sends the window's first

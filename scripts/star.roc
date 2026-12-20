@@ -65,7 +65,7 @@ run! = |args| {
 	}
 	for suite in suites {
 		# These suites have no growth workloads.
-		files = if (["release", "packages", "collections"].contains(suite.name)) ["correctness.roc"] else ["correctness.roc", "perf.roc"]
+		files = if (["release", "packages"].contains(suite.name)) ["correctness.roc"] else ["correctness.roc", "perf.roc"]
 		for file in files {
 			for action in ["check", "test"] {
 				step!(suite.cwd, "roc", [action, "${suite.dir}/${file}"])?

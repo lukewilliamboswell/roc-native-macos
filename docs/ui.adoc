@@ -234,7 +234,8 @@ the table gives a different default. Sizes are in points.
 | `SplitPanes(ctx)` | `primary : Elem(ctx)` and `secondary : Elem(ctx)` (both required)
 | `SplitProps(ctx)` | `axis : SplitAxis ?? SideBySide, opening_primary : U32 ?? 260, min_primary : U32 ?? 140, min_secondary : U32 ?? 180, divider : SplitDivider ?? Thin, remember : [Forget, Remember(Str)] ?? Forget, collapsed : Signal(ctx, SplitCollapse) ?? Engine.const(Expanded), on_collapse : [Ignored, Handled(HandlerOf(ctx, SplitCollapse))] ?? Ignored, width : Length ?? Fill, height : Length ?? Fill, focus_name : FocusName(ctx) ?? Unnamed`
 | `ScrollProps` | `axis : ScrollAxis ?? Vertical, opening_width : U32 ?? 320, opening_height : U32 ?? 240, height : Length ?? AtLeast(80), width : Length ?? Fill, spacing : U32 ?? 8, padding : Insets ?? Zero`
-| `ListProps(ctx)` | `opening_height : U32 ?? 320, height : Length ?? AtLeast(120), width : Length ?? FillAtLeast(240), focus_name : FocusName(ctx) ?? Unnamed, on_deselect : [Ignored, Handled(Handler(ctx))] ?? Ignored`
+| `Column` | `key : Str` and `heading : Str` (required), `width : U32 ?? 120, min_width : U32 ?? 40, max_width : [Unbounded, AtMost(U32)] ?? Unbounded, align : [Leading, Center, Trailing] ?? Leading, resize : [Resizable, Locked] ?? Resizable`
+| `ListProps(ctx)` | `columns : Columns ?? OneColumn, column_order : [Fixed, Reorderable] ?? Fixed, remember : [Forget, Remember(Str)] ?? Forget, style : ListStyle ?? Inset, stripes : [Plain, Striped] ?? Plain, opening_height : U32 ?? 320, height : Length ?? AtLeast(120), width : Length ?? FillAtLeast(240), focus_name : FocusName(ctx) ?? Unnamed, on_deselect : [Ignored, Handled(Handler(ctx))] ?? Ignored`
 | `FocusName(ctx)` | `[Unnamed, Named(Signal(ctx, Str))]`
 | `RowSelection` | `[Selected, Unselected]`
 | `RowProps(ctx)` | `selected : Signal(ctx, RowSelection)` and `on_select : Handler(ctx)` (both required), `on_activate : [Ignored, Handled(Handler(ctx))] ?? Ignored`, `spacing : U32 ?? 8, padding : Insets ?? Zero, align : VerticalAlign ?? Center`
@@ -989,6 +990,42 @@ Ui.table_list(
     |key, contact| row(key, contact),
 )
 ----
+
+=== Columns and headers
+
+Use `columns: Columns([…])` on either list builder to show a native header.
+Supply one child of `Ui.row` per column in declaration order. Each child
+can be any element. The app stops with a row child-count diagnostic when a
+realized row has a different number of element children. `OneColumn`
+lays out each row's children together in a single headerless cell.
+The row's `spacing`, `padding`, and `align` govern that layout. For a named
+cell, set the layout on its child element.
+
+A column's key identifies it across drags and launches. Use unique
+nonempty keys without control characters. Keys are compared by their
+UTF-8 bytes. Headings can contain any text.
+Widths are in points. The minimum is at least one point, a finite maximum
+is at least the minimum, and the initial width stays between them.
+`align` sets the alignment of both the heading and the cell's child.
+`resize: Locked` disables user resizing for that column. Named columns
+scroll horizontally when their widths exceed the available space.
+
+`column_order: Reorderable` allows dragging headers to move columns.
+`remember: Remember("directory")` saves column widths and order under
+that name, which must be nonempty. A new launch keeps the saved order of
+surviving keys, appends new keys in declaration order, and applies the
+current width bounds. Spec runs use the declared order and widths.
+
+`ListStyle` is `Automatic`, `Inset`, `FullWidth`, `Plain`, or `SourceList`.
+`Automatic` lets AppKit follow the list's placement, including a source
+list in a sidebar. `stripes: Striped` asks AppKit for alternating row backgrounds.
+
+With table focus, Option-Left and Option-Right highlight a column.
+Add Shift to move it in a reorderable list or Command to resize it by
+eight points. The native table exposes the column headings and rows to
+accessibility clients. See xref:lists.adoc#show-rows-in-a-table[Show rows in a table].
+
+=== Selection
 
 A row's required `selected` signal controls the native highlight. Write
 the selection in `on_select` to accept a user's request. Use

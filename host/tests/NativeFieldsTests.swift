@@ -391,7 +391,7 @@ enum NativeFieldsTests {
         field.mouseDown(with: down)
     }
 
-    private static func specObservation(_ host: Host, _ verb: String, _ fields: [String]) throws -> [String] {
+    static func specObservation(_ host: Host, _ verb: String, _ fields: [String]) throws -> [String] {
         let pipe = Pipe()
         let original = dup(STDOUT_FILENO)
         try check(original >= 0, "Could not save standard output.")

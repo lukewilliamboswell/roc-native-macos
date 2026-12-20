@@ -25,6 +25,10 @@ TREE)` expects the one node a locator finds, such as
 Packaged text fonts add a `:font` attribute with AppKit's resolved font name.
 For example, `(text "0:00.00" :font-size 60 :font "IBMPlexMono-Medm")`.
 
+A named-column list also shows `:columns (name city email)` and
+`:headings ("Name" "City" "Email")` in displayed order. Its rows show their
+cell children in the same order. A headerless list omits both attributes.
+
 A search field or combo box shows its current text. A secure field shows
 its label and whether it contains text. Use
 `(expect-tree (secure-field "Password") (secure-field "Password" :filled #t))`
@@ -151,7 +155,9 @@ A node can hold `:value` (a number or quoted text), `:help` (quoted text),
 A role without the `AX` prefix is lowercased as written. A missing role
 is `unknown`.
 
-A table reports its total `:rows` and the rows in sight. An unrealized
+A table reports its total `:rows` and the rows in sight. A named-column
+table includes its header and native heading cells in displayed order
+before those rows. An unrealized
 visible row is `(placeholder)`, and `(more)` marks rows out of sight. Reading a
 tree does not create row views. A tree can contain up to 4,096 nodes and
 nest up to 256 levels. A mismatch identifies the first differing node.
@@ -282,6 +288,7 @@ Check the question with the alert locator and each answer by its title.
 | `(deselect)` | requests that the active window's one list clear its selection
 | `(slide LOC VALUE)` | moves the slider LOC finds to that value, as a drag ending there would
 | `(pick LOC "ff9500")` | sends a colour change to the enabled colour well LOC finds without opening the colour panel. Use exactly six ASCII hex digits in either case.
+| `(move-column "KEY" INDEX)` | moves the named column to a zero-based displayed index, as a header drag does. The active window or sheet must have one reorderable list.
 | `(drag-divider LOC POINTS)` | drags the divider to an absolute position in whole points from the primary edge. A drag beyond an edge can request collapse when the split handles it. Otherwise the pane sizes clamp to the available space.
 | `(scroll LOC ROW), (scroll ROW)` | scrolls the list LOC finds to that row, numbered from 0. The short form picks the first list.
 | `(scroll-to LOC)` | brings LOC into view by scrolling its nearest enclosing `Ui.scroll` while preserving keyboard focus. The step fails if scrolling that area alone cannot expose LOC
@@ -318,7 +325,7 @@ run. A spec ends after its last step, through the same teardown as quitting.
 | Expectation | Holds when
 
 | `(expect-text LOC "text")` | the one thing LOC finds shows exactly that text: a button, checkbox, disclosure or group box title, a field's value (except a secure field), a dropdown's or segmented control's chosen item, a slider's integer value, a colour well's six lowercase hex digits, a progress bar's `3/8`, or a text
-| `(expect-visible LOC)` | LOC finds exactly one thing. A view inside `Ui.scroll` must be at least partly visible
+| `(expect-visible LOC)` | LOC finds exactly one thing. A view inside `Ui.scroll` or a named-column list must be at least partly visible
 | `(expect-absent LOC)` | LOC finds nothing
 | `(expect-split LOC :primary 220)` | the primary pane is 220 points wide for a side-by-side split or 220 points tall for a stacked split
 | `(expect-split LOC :collapsed first)` | the first pane is hidden. Use `second` for the second pane or `expanded` for both panes visible.

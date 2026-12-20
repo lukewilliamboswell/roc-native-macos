@@ -62,6 +62,9 @@ New: `Ui.popover`.
 A list row takes `selected`, and it is required. The app owns the
 selection. Lists gain `on_deselect` and rows gain `on_activate`.
 
+Lists take columns with a header. `ListProps` gains `columns`,
+`column_order`, `remember`, `style`, and `stripes`.
+
 Plain Space and arrow shortcuts leave those keys to focused controls that
 use them. Tab order follows the layout after the tree changes, and focus
 moves to the next control when the focused one is removed. Specs gain

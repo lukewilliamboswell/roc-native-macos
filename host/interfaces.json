@@ -2611,6 +2611,10 @@
           "evidence": "`protocol conformance descriptor for Foundation.IndexSet.Index : Swift.Equatable in Foundation`, the Swift Foundation overlay for IndexSet (https://developer.apple.com/documentation/foundation/indexset), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$s10Foundation8IndexSetV10integersInACSnySiG_tcfC",
+          "evidence": "Foundation IndexSet.init(integersIn:) (https://developer.apple.com/documentation/foundation/indexset), used to reload every column of a changed row in Lists.swift; undefined reference in the compiled Lists.o."
+        },
+        {
           "name": "_$s10Foundation8IndexSetV12makeIterators08IndexingE0VyACGyF",
           "evidence": "`Foundation.IndexSet.makeIterator() -> Swift.IndexingIterator<Foundation.IndexSet>`, the Swift Foundation overlay for IndexSet (https://developer.apple.com/documentation/foundation/indexset), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
@@ -3453,6 +3457,14 @@
         {
           "name": "_OBJC_CLASS_$_NSScreen",
           "evidence": "AppKit NSScreen supplies the display frames and visible areas for opening a window at an explicit position (https://developer.apple.com/documentation/appkit/nsscreen)"
+        },
+        {
+          "name": "_OBJC_CLASS_$_NSTableHeaderCell",
+          "evidence": "NSTableHeaderCell (https://developer.apple.com/documentation/appkit/nstableheadercell), read in displayed column order in host/driver/Accessibility.swift. The compiled Accessibility.o imports the class and nm -m on the linked host test runner resolves it to AppKit."
+        },
+        {
+          "name": "_OBJC_CLASS_$_NSTableHeaderView",
+          "evidence": "the AppKit table header view (https://developer.apple.com/documentation/appkit/nstableheaderview), constructed for named columns in host/elements/Lists.swift"
         },
         {
           "name": "_OBJC_CLASS_$_NSTableView",

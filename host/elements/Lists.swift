@@ -3,6 +3,89 @@
 
 import AppKit
 
+private struct ListColumn {
+    let key: String
+    let identifier: NSUserInterfaceItemIdentifier
+
+    /// Roc compares the bytes of a key. Swift Strings, including AppKit's
+    /// identifiers and preference dictionary keys, have Unicode equivalence.
+    /// Reserve "~" for a bijective encoding of every non-ASCII or "~" key.
+    static func identifier(for key: String) -> NSUserInterfaceItemIdentifier {
+        if key.utf8.first != 126 && key.utf8.allSatisfy({ $0 < 128 }) { return .init(key) }
+        let digits = Array("0123456789abcdef".utf8)
+        var encoded: [UInt8] = [126]
+        for byte in key.utf8 {
+            encoded.append(digits[Int(byte >> 4)])
+            encoded.append(digits[Int(byte & 15)])
+        }
+        return .init(String(decoding: encoded, as: UTF8.self))
+    }
+
+    let title: String
+    let width: CGFloat
+    let minimum: CGFloat
+    let maximum: CGFloat
+    let alignment: NSTextAlignment
+    let resizable: Bool
+
+    init?(_ line: String) {
+        let fields = line.components(separatedBy: "\t")
+        guard fields.count == 7, !fields[0].isEmpty,
+              fields[0].unicodeScalars.allSatisfy({ $0.value >= 32 && !(127...159).contains($0.value) }),
+              let width = Self.points(fields[1]), let minimum = Self.points(fields[2]),
+              minimum > 0, width >= minimum, let title = Self.unescape(fields[6]) else { return nil }
+        let maximum = fields[3] == "unbounded" ? CGFloat(UInt32.max) : Self.points(fields[3])
+        guard let maximum, width <= maximum else { return nil }
+        switch fields[4] {
+        case "leading": alignment = .left
+        case "center": alignment = .center
+        case "trailing": alignment = .right
+        default: return nil
+        }
+        switch fields[5] {
+        case "resizable": resizable = true
+        case "locked": resizable = false
+        default: return nil
+        }
+        key = fields[0]
+        identifier = Self.identifier(for: key)
+        self.title = title
+        self.width = width
+        self.minimum = minimum
+        self.maximum = maximum
+    }
+
+    private static func points(_ word: String) -> CGFloat? {
+        guard word.utf8.allSatisfy({ (48...57).contains($0) }), let number = UInt32(word) else { return nil }
+        return CGFloat(number)
+    }
+
+    private static func unescape(_ heading: String) -> String? {
+        var escaped = false
+        var bytes: [UInt8] = []
+        bytes.reserveCapacity(heading.utf8.count)
+        for byte in heading.utf8 {
+            if escaped {
+                switch byte {
+                case 92: bytes.append(92)
+                case 116: bytes.append(9)
+                case 110: bytes.append(10)
+                case 114: bytes.append(13)
+                default: return nil
+                }
+                escaped = false
+            } else if byte == 92 {
+                escaped = true
+            } else if byte == 13 {
+                return nil
+            } else {
+                bytes.append(byte)
+            }
+        }
+        return escaped ? nil : String(decoding: bytes, as: UTF8.self)
+    }
+}
+
 /// AppKit can recycle a row during a live scroll before its notification.
 @MainActor
 private final class FocusListCell: NSTableCellView {
@@ -34,9 +117,17 @@ final class ListTable: NSTableView {
     }
 
     override func keyDown(with event: NSEvent) {
-        if (event.keyCode == 36 || event.keyCode == 76),
-           let list, list.activateSelection() { return }
+        if let list {
+            if (event.keyCode == 36 || event.keyCode == 76), list.activateSelection() { return }
+            if list.columnKeyDown(event) { return }
+        }
         super.keyDown(with: event)
+    }
+
+    override func resignFirstResponder() -> Bool {
+        guard super.resignFirstResponder() else { return false }
+        if list?.hasColumns == true { highlightedTableColumn = nil }
+        return true
     }
 }
 
@@ -52,7 +143,14 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         guard let self, let host, host.canTurn() else { return false }
         return host.byView[ObjectIdentifier(self)] === owner
     })
-    private var cells: [ObjectIdentifier: (row: Node, cell: NSTableCellView)] = [:]
+    private var cells: [ObjectIdentifier: (row: Node, views: [NSTableCellView])] = [:]
+    private var columns: [ListColumn] = []
+    private var anchorRows: [ObjectIdentifier: Node] = [:]
+    private var rowAnchors: [ObjectIdentifier: NSView] = [:]
+    private var declaredIndex: [NSUserInterfaceItemIdentifier: Int] = [:]
+    private var configured = false
+    private var columnPreferenceKey: String?
+    var hasColumns: Bool { !columns.isEmpty }
     private var quiet = false
     private var focusSyncQueued = false
     private var focusViewport = 0..<0
@@ -67,6 +165,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         host.post { [weak self, weak ownerWindow] in
             self?.focusSyncQueued = false
             ownerWindow?.syncFocus()
+            if self?.hasColumns == true { ownerWindow?.syncPopovers(measure: false) }
         }
     }
 
@@ -130,6 +229,136 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     }
 
     required init?(coder: NSCoder) { fatal("ListBox is not archived") }
+
+    /// These properties are static in Ui, including when the list is made
+    /// from a template. Read them together before the first row refresh.
+    func configure(_ owner: Node) {
+        guard !configured else { return }
+        configured = true
+        let name = "ui-list \(owner.id ?? 0)"
+        let word = owner.attrs["columns"] ?? "one"
+        if word != "one" {
+            let lines = word.components(separatedBy: "\n")
+            guard lines.first == "many", lines.count > 1 else {
+                fatal("\(name): expected at least one named column")
+            }
+            for line in lines.dropFirst() {
+                guard let spec = ListColumn(line) else { fatal("\(name): malformed column declaration") }
+                let id = spec.identifier
+                guard declaredIndex[id] == nil else { fatal("\(name): duplicate column key \(Host.quote(spec.key))") }
+                declaredIndex[id] = columns.count
+                columns.append(spec)
+            }
+            table.removeTableColumn(table.tableColumns[0])
+            table.headerView = NSTableHeaderView()
+            table.columnAutoresizingStyle = .noColumnAutoresizing
+            hasHorizontalScroller = true
+            for spec in columns {
+                let column = NSTableColumn(identifier: spec.identifier)
+                column.headerCell.title = spec.title
+                column.headerCell.alignment = spec.alignment
+                column.minWidth = spec.minimum
+                column.maxWidth = spec.maximum
+                column.width = spec.width
+                column.resizingMask = spec.resizable ? .userResizingMask : []
+                table.addTableColumn(column)
+            }
+            table.sizeToFit()
+        }
+        switch owner.attrs["style"] ?? "inset" {
+        case "automatic": table.style = .automatic
+        case "inset": break
+        case "full-width": table.style = .fullWidth
+        case "plain": table.style = .plain
+        case "source-list":
+            table.style = .sourceList
+            // Switching to Source List invalidates AppKit's row count.
+            // Cache the old count now, before RowModel publishes the new
+            // count and inserts the first batch of rows.
+            table.noteNumberOfRowsChanged()
+        default: fatal("\(name): unknown style")
+        }
+        switch owner.attrs["column-order"] ?? "fixed" {
+        case "fixed": table.allowsColumnReordering = false
+        case "reorderable": table.allowsColumnReordering = hasColumns
+        default: fatal("\(name): unknown column order")
+        }
+        switch owner.attrs["stripes"] ?? "plain" {
+        case "plain": break
+        case "striped": table.usesAlternatingRowBackgroundColors = true
+        default: fatal("\(name): unknown stripes")
+        }
+        let remember = owner.attrs["remember"] ?? "forget"
+        if remember != "forget" {
+            let prefix = "remember:".utf8
+            let bytes = remember.utf8
+            guard bytes.starts(with: prefix), bytes.count > prefix.count else {
+                fatal("\(name): remember needs a nonempty name")
+            }
+            if hasColumns, host?.specSteps == nil {
+                restoreColumnLayout(named: String(decoding: bytes.dropFirst(prefix.count), as: UTF8.self))
+            }
+        }
+    }
+
+    private func restoreColumnLayout(named name: String) {
+        let key = "roc-native-macos.list-columns.\(name)"
+        let saved = UserDefaults.standard.dictionary(forKey: key)
+        let knownWidths = saved?["widths"] as? [String: Double] ?? [:]
+        let knownOrder = saved?["order"] as? [String] ?? []
+        var seen = Set<String>()
+        var order: [String] = []
+        for item in knownOrder where declaredIndex[.init(item)] != nil {
+            if seen.insert(item).inserted { order.append(item) }
+        }
+        for column in columns where seen.insert(column.identifier.rawValue).inserted {
+            order.append(column.identifier.rawValue)
+        }
+        let widths = columns.map { column in
+            guard let saved = knownWidths[column.identifier.rawValue], saved.isFinite else { return column.width }
+            return min(column.maximum, max(column.minimum, CGFloat(saved)))
+        }
+
+        table.autosaveName = name
+        table.autosaveTableColumns = true
+        // Native autosave can interleave newly declared keys with surviving
+        // ones. Apply the projected layout without reading its private archive.
+        for (index, item) in order.enumerated() {
+            let current = table.column(withIdentifier: .init(item))
+            if current != index { table.moveColumn(current, toColumn: index) }
+            if let declared = declaredIndex[.init(item)] { table.tableColumns[index].width = widths[declared] }
+        }
+        columnPreferenceKey = key
+    }
+
+    private func saveColumnLayout() {
+        guard let key = columnPreferenceKey, table.autosaveTableColumns else { return }
+        var widths: [String: Double] = [:]
+        for column in table.tableColumns { widths[column.identifier.rawValue] = Double(column.width) }
+        let order = table.tableColumns.map { $0.identifier.rawValue }
+        UserDefaults.standard.set(["order": order, "widths": widths], forKey: key)
+    }
+
+    func columnIndex(for key: String) -> Int {
+        table.column(withIdentifier: ListColumn.identifier(for: key))
+    }
+
+    var displayedColumnKeys: [String] {
+        table.tableColumns.map { column in
+            guard let index = declaredIndex[column.identifier] else { return column.identifier.rawValue }
+            return columns[index].key
+        }
+    }
+
+    func displayedChildren(of row: Node) -> [Node] {
+        let children = row.children.filter { $0.layoutName != nil }
+        return table.tableColumns.compactMap { column in
+            guard let index = declaredIndex[column.identifier], children.indices.contains(index) else { return nil }
+            return children[index]
+        }
+    }
+
+    func isRealized(_ row: Node) -> Bool { cells[ObjectIdentifier(row)] != nil }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
@@ -211,8 +440,10 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
 
     func visibleCells() -> [NSView] {
         var views: [NSView] = []
-        for index in visibleRowRange() {
-            if let cell = table.view(atColumn: 0, row: index, makeIfNecessary: false) { views.append(cell) }
+        for row in visibleRowRange() {
+            for column in 0..<table.numberOfColumns {
+                if let cell = table.view(atColumn: column, row: row, makeIfNecessary: false) { views.append(cell) }
+            }
         }
         return views
     }
@@ -225,9 +456,16 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     }
 
     func isDisplayedRowStale(at index: Int, expected: Node?) -> Bool {
-        guard let shown = table.view(atColumn: 0, row: index, makeIfNecessary: false) else { return false }
-        if let expected { return shown !== cells[ObjectIdentifier(expected)]?.cell }
-        return shown.identifier != Self.placeholderID
+        let held = expected.flatMap { cells[ObjectIdentifier($0)]?.views }
+        for (displayed, column) in table.tableColumns.enumerated() {
+            guard let shown = table.view(atColumn: displayed, row: index, makeIfNecessary: false) else { continue }
+            if expected == nil {
+                if shown.identifier != Self.placeholderID { return true }
+            } else if shown !== held?[declaredIndex[column.identifier] ?? 0] {
+                return true
+            }
+        }
+        return false
     }
 
     func applyRowChange(_ change: RowBatchChange, selecting index: Int?) {
@@ -267,7 +505,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
             refreshFocusLoop()
             for index in indices {
                 workWindow?.work.listRowReload += 1
-                table.reloadData(forRowIndexes: IndexSet(integer: index), columnIndexes: IndexSet(integer: 0))
+                table.reloadData(forRowIndexes: IndexSet(integer: index), columnIndexes: IndexSet(integersIn: 0..<table.numberOfColumns))
             }
         case .refreshRows, .none:
             break
@@ -294,52 +532,204 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
 
     func numberOfRows(in tableView: NSTableView) -> Int { rowModel.total }
 
-    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        guard let n = rowModel.node(at: row) else { return placeholder() }
+    func tableView(_ tableView: NSTableView, didAdd rowView: NSTableRowView, forRow index: Int) {
+        if hasColumns { bindAnchor(rowView, to: rowModel.node(at: index)) }
+    }
+
+    func tableView(_ tableView: NSTableView, didRemove rowView: NSTableRowView, forRow index: Int) {
+        if hasColumns { bindAnchor(rowView, to: nil) }
+    }
+
+    /// Look up an existing AppKit row without creating or retaining one.
+    func rowAnchor(for row: Node, visible: Bool) -> NSView? {
+        guard let anchor = rowAnchors[ObjectIdentifier(row)],
+              !visible || visibleRowRange().contains(table.row(for: anchor)) else { return nil }
+        return anchor
+    }
+
+    func anchoredNode(at view: NSView, pointer: NSPoint?) -> Node? {
+        if let row = anchorRows[ObjectIdentifier(view)] { return host?.shownNode(row) }
+        // NSTableView can return itself from hit-testing the row background.
+        guard hasColumns, view === table, let pointer else { return nil }
+        let index = table.row(at: table.convert(pointer, from: nil))
+        guard index >= 0, let anchor = table.rowView(atRow: index, makeIfNecessary: false),
+              let row = anchorRows[ObjectIdentifier(anchor)] else { return nil }
+        return host?.shownNode(row)
+    }
+
+    private func bindAnchor(_ anchor: NSView, to row: Node?) {
+        let id = ObjectIdentifier(anchor)
+        let previous = anchorRows[id]
+        guard previous !== row else { return }
+        anchorRows[id] = row
+        if let previous {
+            rowAnchors.removeValue(forKey: ObjectIdentifier(previous))
+            refreshRowTooltips(previous)
+        }
+        if let row {
+            if let replaced = rowAnchors.updateValue(anchor, forKey: ObjectIdentifier(row)) {
+                anchorRows.removeValue(forKey: ObjectIdentifier(replaced))
+            }
+            refreshRowTooltips(row)
+        }
         refreshFocusLoop()
-        let key = ObjectIdentifier(n)
-        if let held = cells[key] { return held.cell }
-        if host?.shownView(n) == nil { host?.realize(n) }
-        let cell = FocusListCell()
-        cell.list = self
-        cells[key] = (n, cell)
-        setContent(in: cell, row: n)
-        return cell
     }
 
-    /// Keep the table's row and cell identity when a viewless row wrapper
-    /// loses or replaces the child it presents.
+    private func refreshRowTooltips(_ row: Node) {
+        guard let host else { return }
+        var cursor: Node? = row
+        while let node = cursor {
+            switch node.name {
+            case "ui-tooltip":
+                host.refreshTooltip(node)
+                cursor = node.children.first { $0.layoutName != nil }
+            case "ui-hover", "ui-popover-anchor":
+                cursor = node.children.first { $0.layoutName != nil }
+            case "ui-popover":
+                cursor = node.popoverAnchor
+            default: return
+            }
+        }
+    }
+
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        let index: Int
+        if hasColumns {
+            guard let tableColumn, let declared = declaredIndex[tableColumn.identifier] else { return nil }
+            index = declared
+        } else {
+            index = 0
+        }
+        let rowNode = rowModel.node(at: row)
+        if hasColumns, let anchor = table.rowView(atRow: row, makeIfNecessary: false) {
+            bindAnchor(anchor, to: rowNode)
+        }
+        guard let node = rowNode else { return placeholder() }
+        refreshFocusLoop()
+        let key = ObjectIdentifier(node)
+        if let held = cells[key] { return held.views[index] }
+
+        if host?.shownView(node) == nil { host?.realize(node) }
+        var views: [NSTableCellView] = []
+        for _ in 0..<max(columns.count, 1) {
+            let cell = FocusListCell()
+            cell.list = self
+            views.append(cell)
+        }
+        cells[key] = (node, views)
+        refreshCell(node)
+        return views[index]
+    }
+
+    /// Keep native cell identity when the engine edits or replaces a child.
     func refreshCell(_ row: Node) {
-        guard let held = cells[ObjectIdentifier(row)] else { return }
-        setContent(in: held.cell, row: row)
+        guard let host, let held = cells[ObjectIdentifier(row)] else { return }
+        let contents: [NSView?]
+        if hasColumns {
+            if let node = host.shownNode(row) {
+                let children = node.name == "ui-row" ? node.children.filter { $0.layoutName != nil } : []
+                guard children.count == columns.count else {
+                    let list = host.byView[ObjectIdentifier(self)]?.id ?? 0
+                    fatal("ui-list \(list): expected \(columns.count) element children in its row, got \(children.count)")
+                }
+                contents = children.map(host.shownView)
+            } else {
+                contents = Array(repeating: nil, count: columns.count)
+            }
+            refreshRowTooltips(row)
+        } else {
+            contents = [host.shownView(row)]
+        }
+        // Remove all changed children first. A moved child may be leaving
+        // one cell and joining another in the same engine batch.
+        for (cell, content) in zip(held.views, contents) where cell.subviews.first !== content {
+            for old in cell.subviews {
+                ownerWindow?.focusWillChange(in: old)
+                old.removeFromSuperview()
+            }
+        }
+        for (index, cell) in held.views.enumerated() {
+            if let view = contents[index], view.superview !== cell { place(view, in: cell, at: index) }
+        }
+        if rowModel.windowed, estimate == 0, contents.contains(where: { $0 != nil }) {
+            var height = 16.0
+            for cell in held.views where !cell.subviews.isEmpty {
+                host.window(of: row).work.fittingSize += 1
+                height = max(height, Double(cell.fittingSize.height))
+            }
+            estimate = height
+            table.rowHeight = CGFloat(height)
+        }
     }
 
-    private func setContent(in cell: NSTableCellView, row: Node) {
-        let content = host?.shownView(row)
-        guard cell.subviews.first !== content else { return }
-        for old in cell.subviews {
-            ownerWindow?.focusWillChange(in: old)
-            old.removeFromSuperview()
+    private func place(_ view: NSView, in cell: NSTableCellView, at index: Int) {
+        view.translatesAutoresizingMaskIntoConstraints = false
+        cell.addSubview(view)
+        let leading = view.leadingAnchor
+        let trailing = view.trailingAnchor
+        let left = cell.leadingAnchor
+        let right = cell.trailingAnchor
+        let horizontal: [NSLayoutConstraint]
+        switch hasColumns ? columns[index].alignment : .natural {
+        case .left:
+            horizontal = [leading.constraint(equalTo: left, constant: 4),
+                          trailing.constraint(lessThanOrEqualTo: right, constant: -4)]
+        case .center:
+            horizontal = [view.centerXAnchor.constraint(equalTo: cell.centerXAnchor),
+                          leading.constraint(greaterThanOrEqualTo: left, constant: 4),
+                          trailing.constraint(lessThanOrEqualTo: right, constant: -4)]
+        case .right:
+            horizontal = [leading.constraint(greaterThanOrEqualTo: left, constant: 4),
+                          trailing.constraint(equalTo: right, constant: -4)]
+        default:
+            horizontal = [leading.constraint(equalTo: left, constant: 4),
+                          trailing.constraint(equalTo: right, constant: -4)]
         }
-        if let view = content {
-            view.translatesAutoresizingMaskIntoConstraints = false
-            cell.addSubview(view)
-            NSLayoutConstraint.activate([
-                view.topAnchor.constraint(equalTo: cell.topAnchor, constant: 4),
-                view.bottomAnchor.constraint(equalTo: cell.bottomAnchor, constant: -4),
-                view.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 4),
-                view.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -4),
-            ])
-        }
-        if rowModel.windowed, estimate == 0, content != nil {
-            // Placeholders and rows not yet measured take the first drawn
-            // row's height, so the scroller is sized for rows like it.
-            host?.window(of: row).work.fittingSize += 1
-            let fitting = Double(cell.fittingSize.height)
-            estimate = fitting > 16 ? fitting : 16
-            table.rowHeight = CGFloat(estimate)
-        }
+        NSLayoutConstraint.activate(horizontal + [
+            view.topAnchor.constraint(equalTo: cell.topAnchor, constant: 4),
+            view.bottomAnchor.constraint(equalTo: cell.bottomAnchor, constant: -4),
+        ])
     }
+
+    /// Keyboard access to the same native move and resize operations as the header.
+    fileprivate func columnKeyDown(_ event: NSEvent) -> Bool {
+        guard hasColumns, event.keyCode == 123 || event.keyCode == 124 else { return false }
+        let modifiers = event.modifierFlags.intersection([.option, .control, .shift, .command])
+        guard modifiers == .option || modifiers == [.option, .shift] || modifiers == [.option, .command] else { return false }
+        let direction = event.keyCode == 123 ? -1 : 1
+        let last = table.numberOfColumns - 1
+        let selected = table.highlightedTableColumn
+        let current = selected.map { table.column(withIdentifier: $0.identifier) }
+        let first = direction > 0 ? 0 : last
+        let index = current ?? first
+        switch modifiers {
+        case .option:
+            let next = current.map { min(last, max(0, $0 + direction)) } ?? first
+            table.highlightedTableColumn = table.tableColumns[next]
+            table.scrollColumnToVisible(next)
+        case [.option, .shift] where table.allowsColumnReordering:
+            let next = min(last, max(0, index + direction))
+            table.highlightedTableColumn = table.tableColumns[index]
+            if next != index { table.moveColumn(index, toColumn: next) }
+            table.scrollColumnToVisible(next)
+        case [.option, .command]:
+            let column = table.tableColumns[index]
+            guard column.resizingMask.contains(.userResizingMask) else { return true }
+            table.highlightedTableColumn = column
+            column.width = min(column.maxWidth, max(column.minWidth, column.width + CGFloat(direction * 8)))
+            table.scrollColumnToVisible(index)
+        default:
+            return false
+        }
+        return true
+    }
+
+    func tableViewColumnDidMove(_ note: Notification) {
+        saveColumnLayout()
+        refreshFocusLoop()
+    }
+
+    func tableViewColumnDidResize(_ note: Notification) { saveColumnLayout() }
 
     func selectionTarget(for row: Node) -> Node? {
         host?.materialize(row)
@@ -468,6 +858,23 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
 }
 
 extension Host {
+    /// Identify the row's root and table through any viewless row wrappers.
+    func columnList(of row: Node) -> (ListBox, Node)? {
+        guard row.name == "ui-row" else { return nil }
+        var root = row
+        while let parent = root.parent {
+            if let list = parent.view as? ListBox, let word = parent.attrs["columns"], word != "one" {
+                return (list, root)
+            }
+            switch parent.name {
+            case "ui-hover", "ui-tooltip", "ui-popover-anchor": root = parent
+            case "ui-popover" where parent.popoverAnchor === root: root = parent
+            default: return nil
+            }
+        }
+        return nil
+    }
+
     func makeListView() -> NSView {
         let box = ListBox(host: self)
         box.setContentHuggingPriority(.init(1), for: .vertical)

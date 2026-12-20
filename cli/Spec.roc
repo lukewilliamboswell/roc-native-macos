@@ -240,6 +240,7 @@ Spec := [].{
 		Select(Loc),
 		Activate(Loc),
 		Deselect,
+		MoveColumn(Str, I64),
 		Hover(Loc),
 		Choose(Loc, Str),
 		Press({ key : Str, heard : [Any, Heard(Bool)] }),
@@ -912,7 +913,7 @@ Spec := [].{
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "dismiss", "fill", "clear", "submit", "toggle", "select", "activate", "deselect", "hover", "choose", "focus", "press", "files", "drop", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-checked", "expect-selected", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "dismiss", "fill", "clear", "submit", "toggle", "select", "activate", "deselect", "move-column", "hover", "choose", "focus", "press", "files", "drop", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-checked", "expect-selected", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -1434,6 +1435,8 @@ step_form = |form, number, source_bytes| {
 		("activate", _) => return usage("(activate LOCATOR)")
 		("deselect", []) => Deselect
 		("deselect", _) => return usage("(deselect)")
+		("move-column", [Text(key, _), Int(index, _)]) if !key.is_empty() and index >= 0 => MoveColumn(key, index)
+		("move-column", _) => return usage("(move-column \"key\" INDEX), with columns from 0")
 		("hover", [l]) => Hover(loc(l)?)
 		("hover", _) => return usage("(hover LOCATOR)")
 		("choose", [Text(s, _)]) => Choose([], s)
@@ -2242,6 +2245,7 @@ lowered = |op|
 		Select(l) => ["select"].concat(loc_fields(l))
 		Activate(l) => ["activate"].concat(loc_fields(l))
 		Deselect => ["deselect"]
+		MoveColumn(key, index) => ["move-column", key, index.to_str()]
 		Hover(l) => ["hover"].concat(loc_fields(l))
 		Choose([], s) => ["choose", s]
 		Choose(l, s) => ["choose-at"].concat(loc_fields(l)).append(s)
@@ -4127,4 +4131,10 @@ expect {
 				and Spec.judge(spec, run("true"), Judged).problems.map(|problem| problem.message) == ["expected (list-row 2) to be selected false, saw true"]
 		Err(_) => Bool.False
 	}
+}
+
+expect {
+	source = "(test \"columns\" (steps (move-column \"email\" 0)))"
+	Spec.parse(source).map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n1\tmove-column\temail\t0\n")
+		and Spec.parse(source.replace_each("0)", "-1)")).is_err()
 }

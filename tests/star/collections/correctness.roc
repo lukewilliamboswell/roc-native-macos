@@ -9,6 +9,17 @@ import star.Star
 
 target = Star.suite([
 	Fuzz.target_with({
+		name: "column-words",
+		generator: Fuzz.map2(Fuzz.str, Fuzz.u64, |heading, width| { heading, width: (width % 4294967296).to_u32_wrap() }),
+		test: |{ heading, width }|
+			if (valid_column_words(heading, width)) Fuzz.keep else crash "A column failed to round trip, clamp widths or reject invalid input",
+		show: Str.inspect,
+		examples: [
+			Fuzz.example({ name: "escapes-and-unicode", revision: "1", make: || { heading: "\\t\té\n𐊛\r\\n\\", width: 0 } }),
+			Fuzz.example({ name: "empty-heading", revision: "1", make: || { heading: "", width: 4294967295 } }),
+		],
+	}),
+	Fuzz.target_with({
 		name: "window-words",
 		generator: Fuzz.map2(Fuzz.u64, Fuzz.u64, |start, count| { start, count: if (count == 0) 1 else count }),
 		test: |window|
@@ -168,3 +179,30 @@ valid_selected = |word| match word {
 	"false" => ListWords.selected_word(Unselected) == word and ListWords.parse_selected_word(word) == Ok(Unselected)
 	_ => ListWords.parse_selected_word(word) == Err(BadSelectionWord(word))
 }
+
+valid_column_words : Str, U32 -> Bool
+valid_column_words = |heading, width| {
+	first : ListWords.Column
+	first = { key: "name", heading, width, min_width: 0, max_width: AtMost(20), align: Center, resize: Locked }
+	second = { ..first, key: "café", min_width: 40, max_width: AtMost(20), align: Trailing, resize: Resizable }
+	third = { ..first, key: "cafe\u(0301)", min_width: 25, max_width: Unbounded, align: Leading }
+	items = [first, second, third]
+	expected = [
+		{ ..first, width: U32.min(U32.max(width, 1), 20), min_width: 1 },
+		{ ..second, width: 40, max_width: AtMost(40) },
+		{ ..third, width: U32.max(width, 25) },
+	]
+	word = ListWords.columns_word(Columns(items)) ?? ""
+	ListWords.parse_columns(word) == Ok(Columns(expected))
+		and ListWords.columns_word(OneColumn) == Ok("one")
+		and ListWords.parse_columns("one") == Ok(OneColumn)
+		and ListWords.columns_word(Columns([])) == Err(EmptyColumns)
+		and ListWords.columns_word(Columns([first, first])) == Err(DuplicateColumnKey("name"))
+		and ["", "two\tfields", "two\nlines", "two\rlines", "control\u(0085)"].all(
+			|key| ListWords.columns_word(Columns([{ ..first, key }])) == Err(InvalidColumnKey(key)),
+		)
+		and ListWords.remember_word(Remember("")) == Err(EmptyRememberName)
+		and ListWords.parse_columns("many\na\t10\t1\tunbounded\tleading\tresizable\tbad\\q") == Err(BadColumns)
+}
+
+expect valid_column_words("⋆\t\r\n\\", 21)

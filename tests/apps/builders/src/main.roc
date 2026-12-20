@@ -18,6 +18,7 @@ main = Engine.program_store(
 		Ok("color-wells") => color_wells()
 		Ok("list-selection") => list_selection(Bool.False)
 		Ok("list-selection-conflict") => list_selection(Bool.True)
+		Ok("list-columns") => list_columns()
 		_ => view(boot)
 	},
 )
@@ -500,7 +501,7 @@ accessibility_sample = || {
 						{ opening_height: 64, height: Fixed(64) },
 						cells.sample_rows,
 						{ query: Engine.const({}), plan: |_| { keep: |_, _| Bool.True, sort: |key, _| key } },
-						|_key, label| Ui.row({ selected: Engine.const(Unselected), on_select: Engine.handle(|_| []) }, [Ui.text(label.signal(), {})]),
+						|_key, label| Ui.row({ selected: Engine.const(Unselected), on_select: Engine.does([]) }, [Ui.text(label.signal(), {})]),
 					),
 					Ui.empty(),
 				],
@@ -630,7 +631,7 @@ locator_list = |title| {
 		{ opening_height: 72, height: Fixed(72), width: Fixed(240) },
 		Engine.each(
 			Engine.const(Engine.Rows.by_position(items)),
-			|row| Ui.row({ selected: Engine.const(Unselected), on_select: Engine.handle(|_| []) }, [Ui.text(row.item(), {})]),
+			|row| Ui.row({ selected: Engine.const(Unselected), on_select: Engine.does([]) }, [Ui.text(row.item(), {})]),
 		),
 	)
 }
@@ -720,7 +721,7 @@ focus_behaviour = || {
 				{ height: Fixed(100), focus_name: Named("focus-list") },
 				Engine.each(
 					cells.focus_more.signal().map(|more| Engine.Rows.by_position(if (more) items else items.take_first(2))),
-					|row| Ui.row({ selected: Engine.const(Unselected), on_select: Engine.handle(|_| []) }, [Ui.button(row.item(), { focus_name: Named(row.item()), on_press: Engine.handle(|_| []) })]),
+					|row| Ui.row({ selected: Engine.const(Unselected), on_select: Engine.does([]) }, [Ui.button(row.item(), { focus_name: Named(row.item()), on_press: Engine.handle(|_| []) })]),
 				),
 			),
 			Ui.button("After list", { focus_name: Named("after-list"), on_press: Engine.handle(|_| []) }),
@@ -753,7 +754,7 @@ framed_focus_row = || {
 			Ui.list(
 				{ height: Fixed(80) },
 				Ui.row(
-					{ selected: Engine.const(Unselected), on_select: Engine.handle(|_| []) },
+					{ selected: Engine.const(Unselected), on_select: Engine.does([]) },
 					[
 						Engine.each(actions, |action|
 							Ui.button(action.item(), { width: Fixed(135), height: Fixed(28), on_press: Engine.handle(|_| []) })),
@@ -943,3 +944,22 @@ list_selection = |conflict|
 			],
 		),
 	)
+
+## Mount all native table styles with a viewport narrower than the columns.
+list_columns : () -> Elem(Engine.StoreRoot(_))
+list_columns = || {
+	table_styles = [Automatic, Inset, FullWidth, Plain, SourceList]
+	columns = Columns([
+		{ key: "item", heading: "Item", width: 175, resize: Locked, align: Leading },
+		{ key: "value", heading: "Value", width: 170, resize: Resizable, align: Trailing },
+	])
+	Ui.vstack(
+		{ spacing: 4 },
+		table_styles.map(
+			|style| Ui.list(
+				{ columns, style, stripes: Striped, width: Fixed(240), height: Fixed(90) },
+				Ui.row({ selected: Engine.const(Unselected), on_select: Engine.does([]) }, [Ui.text("Locked column", {}), Ui.text("Value column", {})]),
+			),
+		),
+	)
+}

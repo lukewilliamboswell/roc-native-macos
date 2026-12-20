@@ -6,11 +6,11 @@
     (expect-visible (text "12 of 200"))
     (scroll 1)
     (select (list-row "Alma Ruiz"))
-    (expect-visible (text "alma.ruiz@example.com"))
+    (expect-visible (text "alma.ruiz@example.com" 2))
     (expect-visible (text "Send the updated workshop schedule on Friday."))
     (expect-work (view-create <= 40))
     (screenshot "readme")
-    (expect-dump (window :width 830 :height 559
+    (expect-dump (window :width 1060 :height 559
                    (vstack :views 1
                      (vstack :views 4
                        (hstack :views 4
@@ -21,16 +21,22 @@
                        (hstack :views 2
                          (vstack :views 2
                            (text "12 of 200" :color secondary-label :design monospaced-digits :text-style caption1)
-                           (list :rows 12 :with-views 12 :selected 11 :height 405 :visible-from 1 :visible-to 11
-                             (row :views 2
+                           (list :rows 12 :with-views 12 :selected 11 :height 405 :visible-from 1 :visible-to 11 :columns (name company city email) :headings ("Name" "Company" "City" "Email")
+                             (row
                                (text "Meera Anand" :text-style headline)
-                               (text "Northstar Design" :color secondary-label :text-style caption1))
-                             (row :views 2
+                               (text "Northstar Design" :color secondary-label :text-style caption1)
+                               (text "Lisbon" :color secondary-label :text-style caption1)
+                               (text "meera.anand@example.com" :color secondary-label :text-style caption1))
+                             (row
                                (text "Neel Bose" :text-style headline)
-                               (text "Orchard Ceramics" :color secondary-label :text-style caption1))
-                             (row :views 2
+                               (text "Orchard Ceramics" :color secondary-label :text-style caption1)
+                               (text "Lisbon" :color secondary-label :text-style caption1)
+                               (text "neel.bose@example.com" :color secondary-label :text-style caption1))
+                             (row
                                (text "Élodie Fleury" :text-style headline)
-                               (text "Plover Systems" :color secondary-label :text-style caption1))
+                               (text "Plover Systems" :color secondary-label :text-style caption1)
+                               (text "Lisbon" :color secondary-label :text-style caption1)
+                               (text "élodie.fleury@example.com" :color secondary-label :text-style caption1))
                              (more)))
                          (box :border line:1:separator :fill text-background
                            (vstack :views 10

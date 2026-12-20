@@ -41,6 +41,9 @@ term	api	wrap tag chips	Ui/#Ui.wrap	Ui.wrap
 term	api	wrap line alignment	Ui/#Ui.WrapAlign	Ui.WrapAlign
 term	api	wrap spacing and padding	Ui/#Ui.WrapProps	Ui.WrapProps
 term	api	responsive card grid	Ui/#Ui.grid	Ui.grid
+term	api	table column width and alignment	Ui/#Ui.Column	Ui.Column
+term	api	named list columns and headers	Ui/#Ui.Columns	Ui.Columns
+term	api	native table style	Ui/#Ui.ListStyle	Ui.ListStyle
 term	api	fixed and automatic columns	Ui/#Ui.GridColumns	Ui.GridColumns
 term	api	grid spacing and padding	Ui/#Ui.GridProps	Ui.GridProps
 term	api	submit form	Ui/#Ui.form	Ui.form

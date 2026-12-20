@@ -63,7 +63,7 @@ extension WindowHost {
         probes.report { $0.pointerMoved(eventTime: time, at: $1) }
         guard let content = source ?? window.contentView, let frame = content.superview else { return }
         let hit = content.hitTest(frame.convert(point, from: nil))
-        hover(chain(under: hit), time: time)
+        hover(chain(under: hit, pointer: point), time: time)
     }
 
     /// The pointer has left the window.
@@ -71,11 +71,12 @@ extension WindowHost {
 
     /// The elements listening for `hover` at or above the node whose view is
     /// at or above `view`, outermost first.
-    func chain(under view: NSView?) -> [Node] {
+    func chain(under view: NSView?, pointer: NSPoint? = nil) -> [Node] {
         var cursor = view
         var node: Node?
         while let v = cursor, node == nil {
-            node = host?.byView[ObjectIdentifier(v)]
+            let row = (v.enclosingScrollView as? ListBox)?.anchoredNode(at: v, pointer: pointer)
+            node = row ?? host?.byView[ObjectIdentifier(v)]
             cursor = v.superview
         }
         var chain: [Node] = []
@@ -123,11 +124,18 @@ extension Host {
 
     func shownView(_ n: Node) -> NSView? { shownNode(n)?.view }
 
+    /// A view supplying geometry or help, including an AppKit-owned table row.
+    func presentationView(_ n: Node, visibleRow: Bool = false) -> NSView? {
+        guard let shown = shownNode(n) else { return nil }
+        if let (list, row) = columnList(of: shown) { return list.rowAnchor(for: row, visible: visibleRow) }
+        return shown.view
+    }
+
     func refreshTooltip(_ wrapper: Node) {
         // A wrapper can still be marked dirty after the batch removed it.
         guard wrapper.parent != nil else { return }
         let node = shownNode(wrapper)
-        let target = node?.view
+        let target = node.flatMap { presentationView($0) }
         let key = ObjectIdentifier(wrapper)
         if let previous = tooltipTargets[key], previous !== target {
             previous.toolTip = nil

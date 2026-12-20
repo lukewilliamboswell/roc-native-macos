@@ -359,7 +359,9 @@ A pull request for a new or changed builder explains how it meets each rule.
   AppKit's ring or implement `drawFocusRingMask()` for a custom view.
   Supply a keyboard route for the action behind hover or drag and drop,
   or name the builder that provides it in the reference. Verify its place
-  in the loop with `expect-tab-order`.
+  in the loop with `expect-tab-order`. The builders' named-column spec
+  checks the table stops. Contacts drives the column keyboard shortcuts
+  with the list focused.
 . Keep the first responder in place during engine value updates. Use
   `expect-focused` to check focus after an update or after the focused
   control is removed, hidden or disabled.

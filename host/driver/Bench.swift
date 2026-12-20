@@ -278,7 +278,11 @@ final class Bench: Probe {
         if let list = host.firstList() {
             // The first list: the table's rows, the rows the host holds
             // nodes for (a windowed list's window) and those with views.
-            emit("bench: list rows \(list.rowCount) drawn \(list.rowModel.rows.count) with-views \(list.rowModel.rows.filter { host.shownView($0) != nil }.count)")
+            let columnList = (list as? ListBox).flatMap { $0.hasColumns ? $0 : nil }
+            let realized = list.rowModel.rows.filter { row in
+                columnList?.isRealized(row) ?? (host.shownView(row) != nil)
+            }.count
+            emit("bench: list rows \(list.rowCount) drawn \(list.rowModel.rows.count) with-views \(realized)")
         }
         if let shown = firstShown {
             let m = samples["mount"]?.first ?? Sample()

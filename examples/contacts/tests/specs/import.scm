@@ -14,4 +14,4 @@
     (fill (search-field "Search contacts") "Directory Contact 10000")
     (expect-visible (text "1 of 10200"))
     (select (list-row "Directory Contact 10000"))
-    (expect-visible (text "directory.10000@example.com"))))
+    (expect-visible (text "directory.10000@example.com" 2))))

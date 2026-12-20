@@ -3,6 +3,103 @@ import Engine
 ## Wire values for list, grid, wrap, scroll and split builders and their event handlers.
 ListWords :: [].{
 
+	## One column as it travels on the wire. Widths are normalized.
+	Column : {
+		key : Str,
+		heading : Str,
+		width : U32,
+		min_width : U32,
+		max_width : [Unbounded, AtMost(U32)],
+		align : [Leading, Center, Trailing],
+		resize : [Resizable, Locked],
+	}
+
+	## A headerless list or the declared columns of a table.
+	Columns : [OneColumn, Columns(List(Column))]
+
+	ColumnProblem : [EmptyColumns, InvalidColumnKey(Str), DuplicateColumnKey(Str)]
+
+	## Encode a static column declaration, clamping its widths.
+	columns_word : Columns -> Try(Str, ColumnProblem)
+	columns_word = |columns| match columns {
+		OneColumn => Ok("one")
+		Columns(items) => {
+			if items.is_empty() {
+				return Err(EmptyColumns)
+			}
+			var $seen = Dict.with_capacity(items.len())
+			var $lines = List.with_capacity(items.len() + 1).append("many")
+			for item in items {
+				if !valid_column_key(item.key) {
+					return Err(InvalidColumnKey(item.key))
+				}
+				if $seen.contains(item.key) {
+					return Err(DuplicateColumnKey(item.key))
+				}
+				$seen = $seen.insert(item.key, {})
+				$lines = $lines.append(column_line(item))
+			}
+			Ok(Str.join_with($lines, "\n"))
+		}
+	}
+
+	## Decode a headerless list or its nonempty declaration in source order.
+	parse_columns : Str -> Try(Columns, [BadColumns, EmptyColumns, InvalidColumnKey(Str), DuplicateColumnKey(Str)])
+	parse_columns = |word| {
+		if word == "one" {
+			return Ok(OneColumn)
+		}
+		if word == "many" {
+			return Err(EmptyColumns)
+		}
+		if !word.starts_with("many\n") {
+			return Err(BadColumns)
+		}
+		lines = word.drop_prefix("many\n").split_on("\n")
+		var $seen = Dict.with_capacity(lines.len())
+		var $columns = List.with_capacity(lines.len())
+		for line in lines {
+			item = parse_column_line(line)?
+			if !valid_column_key(item.key) {
+				return Err(InvalidColumnKey(item.key))
+			}
+			if $seen.contains(item.key) {
+				return Err(DuplicateColumnKey(item.key))
+			}
+			$seen = $seen.insert(item.key, {})
+			$columns = $columns.append(item)
+		}
+		Ok(Columns($columns))
+	}
+
+	column_order_word : [Fixed, Reorderable] -> Str
+	column_order_word = |order| match order {
+		Fixed => "fixed"
+		Reorderable => "reorderable"
+	}
+
+	remember_word : [Forget, Remember(Str)] -> Try(Str, [EmptyRememberName])
+	remember_word = |remember| match remember {
+		Forget => Ok("forget")
+		Remember("") => Err(EmptyRememberName)
+		Remember(name) => Ok("remember:${name}")
+	}
+
+	style_word : [Automatic, Inset, FullWidth, Plain, SourceList] -> Str
+	style_word = |style| match style {
+		Automatic => "automatic"
+		Inset => "inset"
+		FullWidth => "full-width"
+		Plain => "plain"
+		SourceList => "source-list"
+	}
+
+	stripes_word : [Plain, Striped] -> Str
+	stripes_word = |stripes| match stripes {
+		Plain => "plain"
+		Striped => "striped"
+	}
+
 	## Encode selection for the native table.
 	selected_word : [Selected, Unselected] -> Str
 	selected_word = |selected| match selected {
@@ -184,6 +281,98 @@ ListWords :: [].{
 
 decimal : Str -> Bool
 decimal = |word| !word.is_empty() and word.to_utf8().all(|byte| byte >= '0' and byte <= '9')
+
+valid_column_key : Str -> Bool
+valid_column_key = |key| {
+	if key.is_empty() {
+		return Bool.False
+	}
+	var $after_c2 = Bool.False
+	for byte in key.to_utf8() {
+		if byte < 32 or byte == 127 or ($after_c2 and byte >= 128 and byte <= 159) {
+			return Bool.False
+		}
+		$after_c2 = byte == 194
+	}
+	Bool.True
+}
+
+column_line : ListWords.Column -> Str
+column_line = |item| {
+	min_width = U32.max(item.min_width, 1)
+	(max_width, width) = match item.max_width {
+		Unbounded => ("unbounded", U32.max(item.width, min_width))
+		AtMost(maximum) => {
+			limit = U32.max(min_width, maximum)
+			(limit.to_str(), U32.min(U32.max(item.width, min_width), limit))
+		}
+	}
+	align = ListWords.wrap_align_word(item.align)
+	resize = match item.resize {
+		Resizable => "resizable"
+		Locked => "locked"
+	}
+	heading = item.heading.replace_each("\\", "\\\\").replace_each("\t", "\\t").replace_each("\n", "\\n").replace_each("\r", "\\r")
+	"${item.key}\t${width.to_str()}\t${min_width.to_str()}\t${max_width}\t${align}\t${resize}\t${heading}"
+}
+
+parse_column_line : Str -> Try(ListWords.Column, [BadColumns])
+parse_column_line = |line| match line.split_on("\t") {
+	[key, wide, lower, upper, alignment, resizing, escaped] => {
+		width = column_width(wide)?
+		min_width = column_width(lower)?
+		max_width = if (upper == "unbounded") Unbounded else AtMost(column_width(upper)?)
+		if min_width == 0 or width < min_width {
+			return Err(BadColumns)
+		}
+		match max_width {
+			AtMost(cap) if width > cap => return Err(BadColumns)
+			_ => {}
+		}
+		align = ListWords.parse_wrap_align(alignment) ? |_| BadColumns
+		resize = match resizing {
+			"resizable" => Resizable
+			"locked" => Locked
+			_ => return Err(BadColumns)
+		}
+		heading = unescape_heading(escaped)?
+		Ok({ key, heading, width, min_width, max_width, align, resize })
+	}
+	_ => Err(BadColumns)
+}
+
+column_width : Str -> Try(U32, [BadColumns])
+column_width = |word| if (decimal(word)) U32.from_str(word).map_err(|_| BadColumns) else Err(BadColumns)
+
+unescape_heading : Str -> Try(Str, [BadColumns])
+unescape_heading = |word| {
+	bytes = word.to_utf8()
+	var $plain = List.with_capacity(bytes.len())
+	var $escaped = Bool.False
+	for byte in bytes {
+		if $escaped {
+			unescaped = match byte {
+				'\\' => '\\'
+				't' => 9
+				'n' => 10
+				'r' => 13
+				_ => return Err(BadColumns)
+			}
+			$plain = $plain.append(unescaped)
+			$escaped = Bool.False
+		} else if byte == '\\' {
+			$escaped = Bool.True
+		} else if byte == 13 {
+			return Err(BadColumns)
+		} else {
+			$plain = $plain.append(byte)
+		}
+	}
+	if $escaped {
+		return Err(BadColumns)
+	}
+	Ok(Str.from_utf8_lossy($plain))
+}
 
 expect ListWords.window_of("40 120") == Ok({ start: 40, count: 120 })
 expect ListWords.window_of(ListWords.window_word({ start: 18446744073709551615, count: 18446744073709551615 })) == Ok({ start: 18446744073709551615, count: 18446744073709551615 })

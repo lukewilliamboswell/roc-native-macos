@@ -431,14 +431,29 @@ extension Host {
                 return .failed("found \(boxes.count) lists; (deselect) needs exactly one", nil)
             }
             box.deselectAll()
+        case "move-column":
+            let scope = primaryWindow.drivenSheet?.node ?? root
+            if let blocked = blockedInteraction(at: scope) { return blocked }
+            let boxes = lists(in: scope)
+            guard boxes.count == 1, let box = boxes.first as? ListBox, box.hasColumns else {
+                return .failed("(move-column) needs exactly one list with named columns", nil)
+            }
+            guard box.table.allowsColumnReordering else { return .failed("the list has fixed column order", nil) }
+            guard f.count == 2, let to = Int(f[1]), (0..<box.table.numberOfColumns).contains(to) else {
+                return .failed("the column destination must be from 0 to \(box.table.numberOfColumns - 1)", nil)
+            }
+            let from = box.columnIndex(for: f[0])
+            guard from >= 0 else { return .failed("the list has no column \(Host.quote(f[0]))", nil) }
+            if from != to { box.table.moveColumn(from, toColumn: to) }
         case "hover":
             let (n, miss) = one("hover target", observationOnly: false)
             guard let n else { return miss }
             let owner = window(of: n)
             var cursor: Node? = n
             while let c = cursor, window(of: c) === owner, c.listeners["hover"] == nil { cursor = c.parent }
-            guard let target = cursor, window(of: target) === owner, let view = shownView(target) else { return .failed("\(Host.describe(Host.locator(f).0)) is not inside anything that listens for hover", nil) }
-            let b = view.bounds
+            guard let target = cursor, window(of: target) === owner, let view = presentationView(target, visibleRow: true) else { return .failed("\(Host.describe(Host.locator(f).0)) is not inside anything that listens for hover", nil) }
+            let b = view.visibleRect
+            guard !b.isEmpty else { return .failed("\(Host.describe(Host.locator(f).0)) has no visible hover target", nil) }
             window(of: target).pointer(at: view.convert(NSPoint(x: b.origin.x + b.size.width / 2, y: b.origin.y + b.size.height / 2), to: nil))
         case "choose", "choose-at":
             return choose(f, located: line.verb == "choose-at")
@@ -606,8 +621,16 @@ extension Host {
             if found.nodes.count == 1 {
                 let n = found.nodes[0]
                 emit("|text \(SpecSteps.escape(shown(n)))")
-                if let view = shownView(n), enclosingScroll(of: n) != nil, !hasVisibleBounds(view) {
-                    emit("|clipped true")
+                if let box = enclosingScroll(of: n, includingColumns: true) {
+                    let view = presentationView(n, visibleRow: true)
+                    if let list = box as? ListBox {
+                        // A realized cell can be detached while offscreen.
+                        if view?.isDescendant(of: list.table) != true || view.map(hasVisibleBounds) != true {
+                            emit("|clipped true")
+                        }
+                    } else if let view, !hasVisibleBounds(view) {
+                        emit("|clipped true")
+                    }
                 }
                 if Host.toggles.contains(n.name ?? ""), let b = n.view as? NSButton { emit("|checked \(b.state == .on)") }
                 if let list = rowContainer(containing: n) { emit("|selected \(list.isSelected(n))") }
@@ -825,10 +848,11 @@ extension Host {
         return !view.visibleRect.intersection(view.bounds).isEmpty
     }
 
-    private func enclosingScroll(of target: Node) -> ScrollBox? {
+    private func enclosingScroll(of target: Node, includingColumns: Bool = false) -> Box? {
         var node = target.parent
         while let ancestor = node, ancestor.name != "ui-sheet" {
             if let box = ancestor.view as? ScrollBox { return box }
+            if includingColumns, let list = ancestor.view as? ListBox, list.hasColumns { return list }
             node = ancestor.parent
         }
         return nil
@@ -838,7 +862,7 @@ extension Host {
         let (node, miss) = locateOne(parts, as: "scroll target")
         guard let node else { return miss }
         if let blocked = blockedInteraction(at: node) { return blocked }
-        guard let box = enclosingScroll(of: node) else {
+        guard let box = enclosingScroll(of: node) as? ScrollBox else {
             return .failed("\(Host.describe(parts)) is outside a scroll area", nil)
         }
         guard let view = shownView(node), view.isDescendant(of: box.document) else {
