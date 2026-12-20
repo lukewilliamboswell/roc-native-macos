@@ -60,18 +60,32 @@ final class SheetPresentations {
         return true
     }
 
-    func unmount(_ entries: [Entry], discardNodes: () -> Void = {}) {
+    func unmount(_ entries: [Entry], deferTeardown: (Entry, @escaping () -> Void) -> Bool,
+                 discardNodes: () -> Void) {
         // Retire all affected identities before invoking any native callbacks.
         ordered.removeAll { active in entries.contains { $0 === active } }
+        var immediate: [Entry] = []
         for entry in entries.reversed() {
-            entry.end?()
-            entry.end = nil
+            if deferTeardown(entry, {
+                Self.endPresentation(entry)
+                Self.closeWindow(entry)
+            }) { continue }
+            Self.endPresentation(entry)
+            immediate.append(entry)
         }
         discardNodes()
-        for entry in entries.reversed() {
-            entry.content.detach()
-            entry.content.window.close()
-        }
+        for entry in immediate { Self.closeWindow(entry) }
+    }
+
+    private static func endPresentation(_ entry: Entry) {
+        let end = entry.end
+        entry.end = nil
+        end?()
+    }
+
+    private static func closeWindow(_ entry: Entry) {
+        entry.content.detach()
+        entry.content.window.close()
     }
 }
 
@@ -103,12 +117,19 @@ extension Host {
     }
 
     func unmountSheets(_ entries: [SheetPresentations.Entry], from owner: WindowHost, discardNodes: () -> Void = {}) {
+        let field = editingTokenField
+        let fieldOwner = field.flatMap { window(for: $0.window) }
         for entry in entries.reversed() {
             fileService?.cancelPanels(in: entry.content)
             entry.content.retirePopovers()
             entry.content.alerts.retire()
         }
-        owner.sheets.unmount(entries, discardNodes: discardNodes)
+        owner.sheets.unmount(entries, deferTeardown: { entry, teardown in
+            // Ending the sheet releases its field editor, including an editor
+            // in a popover owned by the sheet. AppKit is still using that editor.
+            guard let field, entry.content === fieldOwner else { return false }
+            return deferTokenDetach(in: field, teardown)
+        }, discardNodes: discardNodes)
     }
 }
 

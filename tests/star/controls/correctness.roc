@@ -79,6 +79,41 @@ target = Star.suite([
 		],
 	}),
 	Fuzz.target_with({
+		name: "token-lists",
+		generator: Fuzz.list(
+			Fuzz.map2(
+				Fuzz.u8,
+				Fuzz.str,
+				|kind, text|
+					match kind % 5 {
+						0 => " \t\r\n "
+						1 => " ${text} "
+						2 => "${text}\r\nsuffix"
+						3 => "first,${text}"
+						_ => text
+					},
+			),
+			24,
+		),
+		test: |items| {
+			got = UiWords.parse_token_lines(UiWords.token_lines(items))
+			expected = items.map(|item| item.replace_each("\r", " ").replace_each("\n", " ").trim()).drop_if(Str.is_empty)
+			if got != expected or !got.all(|item| item == item.trim() and !item.contains("\r") and !item.contains("\n")) {
+				crash "A token was lost, split or changed during encoding."
+			}
+			if items == expected and got != items {
+				crash "Encoding changed a clean token list."
+			}
+			Fuzz.keep
+		},
+		show: Str.inspect,
+		examples: [
+			Fuzz.example({ name: "blank", revision: "1", make: || ["", "\r\n", " \t "] }),
+			Fuzz.example({ name: "clean", revision: "1", make: || ["東京", "New York", "a,b", "東京"] }),
+			Fuzz.example({ name: "breaks", revision: "1", make: || [" a\rb ", "\nc", "a\r\nb"] }),
+		],
+	}),
+	Fuzz.target_with({
 		name: "choice-keys",
 		generator: Fuzz.map2(
 			Fuzz.list(Fuzz.map2(Fuzz.str, Fuzz.str, |key, label| { key, label }), 20),

@@ -33,6 +33,7 @@ main = Engine.program_store(
 		"list-many" => many_selection(Bool.False)
 		"list-empty" => many_selection(Bool.True)
 		"list-columns" => list_columns()
+		"tokens" => token_fields()
 		"list-sort-ignored" => list_sort(Bool.True)
 		"list-sort-refused" => list_sort(Bool.False)
 		_ => view(boot)
@@ -1269,6 +1270,43 @@ list_sort = |ignore|
 					Ui.row({ selected: Engine.const(Unselected), on_select: Engine.does([]) }, [Ui.text("Ada", {}), Ui.text("First", {})]),
 				),
 				Ui.text(last.signal(), {}),
+			],
+		),
+	)
+
+## Each token field draws what its handler accepts. Restore a removed
+## item in the first and reorder a new item in the second.
+token_fields : () -> Elem(Engine.StoreRoot(_))
+token_fields = ||
+	Engine.state(
+		"Ready",
+		|notice| Ui.form(
+			{ on_submit: notice.update(|_| "Submitted"), align: Fill },
+			[
+				Engine.state(
+					["Keep"],
+					|tags| Ui.token_field(
+						tags.signal(),
+						{
+							label: "Required",
+							label_placement: Above,
+							on_change: tags.set_value(|prior, asked| if (asked.len() < prior.len()) prior else asked),
+						},
+					),
+				),
+				Engine.state(
+					["three"],
+					|tags| Ui.token_field(
+						tags.signal(),
+						{
+							label: "By length",
+							label_placement: Leading,
+							on_change: tags.set_value(|_, asked| asked.sort_by(|token| token.to_utf8().len())),
+						},
+					),
+				),
+				Ui.token_field(Engine.const(["Locked"]), { label: "Read only", enabled: Engine.const(Bool.False), on_change: Engine.handle(|_| []) }),
+				Ui.text(notice.signal(), {}),
 			],
 		),
 	)

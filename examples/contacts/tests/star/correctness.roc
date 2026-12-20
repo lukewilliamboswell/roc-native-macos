@@ -11,12 +11,31 @@ import engine.WireCodec
 import logic.Book
 import logic.Contact
 import logic.Search
+import logic.Tags
 import logic.VCard
 import star.Fuzz
 import star.Star
 
 ## Exercise the same pure modules the address book and its workers use.
-target = Star.suite([parse_bytes, round_trip, batch_round_trip, search_narrows, book_order, book_comparison, selection_changes])
+target = Star.suite([parse_bytes, round_trip, batch_round_trip, search_narrows, book_order, book_comparison, selection_changes, tag_acceptance])
+
+## Normalizing twice keeps the list and its order. Compare the number
+## of distinct values independently of the editor's deduplication.
+tag_acceptance = Fuzz.target_with({
+	name: "accepted-tags",
+	generator: Fuzz.list(Fuzz.str, 24),
+	test: |asked| {
+		tags = Tags.accepted(asked)
+		clean = tags.all(|t| !t.is_empty() and t == t.trim().with_ascii_lowercased() and !t.contains("\n") and !t.contains("\r"))
+		distinct = tags.fold(Set.empty(), |seen, tag| seen.insert(tag)).len() == tags.len()
+		if (clean and distinct and tags.len() <= 10 and tags == Tags.accepted(tags)) Fuzz.keep else crash "Accepted tags are not stable, distinct, clean and bounded."
+	},
+	show: Str.inspect,
+	examples: [
+		Fuzz.example({ name: "case-and-spaces", revision: "1", make: || [" Work ", "work", "Café", "東京", " ", "x\ny"] }),
+		Fuzz.example({ name: "limit", revision: "1", make: || ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"] }),
+	],
+})
 
 ## Broad byte mutation and valid, truncated and malformed seeds reach both
 ## the UTF-8 boundary and the card parser.

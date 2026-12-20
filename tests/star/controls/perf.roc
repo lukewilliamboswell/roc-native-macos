@@ -24,6 +24,14 @@ target = Star.suite([
 		max_growth: Linear,
 	}),
 	Bench.workload({
+		name: "token lines",
+		cases: [16, 32, 64, 128, 256, 512, 1024, 2048, 4096],
+		setup: |size| List.repeat("North Sydney", size),
+		run: UiWords.token_lines,
+		measure: Bench.input(|items| { tokens: items.len() }),
+		max_growth: Linear,
+	}),
+	Bench.workload({
 		name: "check states",
 		cases: [16, 32, 64, 128, 256, 512, 1024, 2048, 4096],
 		setup: |size| List.repeat(Bool.True, size),

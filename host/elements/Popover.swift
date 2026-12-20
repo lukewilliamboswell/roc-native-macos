@@ -172,9 +172,14 @@ final class PopoverHost {
                        animates: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
     }
 
-    func retire() {
+    func retire(host: Host? = nil) {
         alive = false
         dismissalID = nil
+        if let holder, host?.deferTokenDetach(in: holder, { self.detach() }) == true { return }
+        detach()
+    }
+
+    private func detach() {
         close()
         unhold()
     }

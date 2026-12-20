@@ -92,6 +92,7 @@ Follow a builder's name to its exact Roc type in the API reference.
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.caret_field[`caret_field`] | `Signal(ctx, TextState), CaretFieldProps(ctx) -> Elem(ctx)` | editable `NSTextField` whose text and selection the app controls
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.secure_field[`secure_field`] | `Signal(ctx, Str), SecureFieldProps(ctx) -> Elem(ctx)` | `NSSecureTextField` that shows bullets
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.search_field[`search_field`] | `Signal(ctx, Str), SearchFieldProps(ctx) -> Elem(ctx)` | `NSSearchField` with a search icon and a clear button
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.token_field[`token_field`] | `Signal(ctx, List(Str)), TokenFieldProps(ctx) -> Elem(ctx)` | `NSTokenField` for an ordered list of tags or names
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.combo_box[`combo_box`] | `Signal(ctx, Str), ComboBoxProps(ctx) -> Elem(ctx)` | `NSComboBox` that offers suggestions and accepts free text
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.text_area[`text_area`] | `Signal(ctx, Str), TextAreaProps(ctx) -> Elem(ctx)` | `NSTextView` in an `NSScrollView`
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.checkbox[`checkbox`] | `Signal(ctx, Str), CheckboxProps(ctx) -> Elem(ctx)` | checkbox `NSButton`, titled by the subject
@@ -166,6 +167,21 @@ submits the enclosing `form`. The app receives the full text in `on_input`.
   Escape while editing or use the clear button to clear the query.
   Clearing a nonempty field sends `""` once.
   See xref:lists.adoc#filter-a-list[Filter a list from a search field].
+* `token_field` gives VoiceOver the field's label and native tokens.
+  Type a name and press comma, Return or Tab to add it. Return with
+  no unfinished text submits the enclosing form. Select a token to
+  delete it, drag it into place or cut and paste it into another field.
+  The clipboard holds one line of comma-separated text. A token containing
+  a comma or a double quote is enclosed in double quotes, with each
+  embedded quote doubled. For example, `"Book, club",Work` pastes as
+  the two tokens `Book, club` and `Work`.
+  The field replaces each line break or carriage return with a space,
+  trims each token and drops blanks. `on_change` receives the whole
+  proposed list in order. Store it to accept the edit, keep the previous
+  list to refuse it, or store a corrected list. The app decides whether
+  to allow duplicates. Completions leave the typed text alone until
+  the user chooses a match.
+  See xref:controls.adoc#edit-a-list-of-tags[Edit a list of tags].
 * `combo_box` exposes its label and current text as a combo box. Down
   opens the list. Use Up and Down to highlight a suggestion, then Return
   to accept it. AppKit can complete a suggestion while you type.
@@ -336,6 +352,8 @@ the table gives a different default. Sizes are in points.
 | `TextFieldProps(ctx)` | `label : Signal(ctx, Str)` (required), `on_input : Handler(ctx)` (required), `placeholder : Str ?? "", enabled, bezel : [Square, Rounded] ?? Square, size : ControlSize ?? Regular, width : Length ?? AtLeast(220), height, squeeze, focus_name : FocusName(ctx) ?? Unnamed`
 | `CaretFieldProps(ctx)` | `label : Signal(ctx, Str)`, `on_edit : HandlerOf(ctx, TextState)` and `on_select : HandlerOf(ctx, TextRange)` are required. The optional props are the same as on `TextFieldProps(ctx)`.
 | `SecureFieldProps(ctx), SearchFieldProps(ctx)` | `label : Signal(ctx, Str)` and `on_input : Handler(ctx)` (required), `placeholder : Str ?? "", enabled, size : ControlSize ?? Regular, width : Length ?? AtLeast(220), squeeze : Squeeze ?? Standard, focus_name : FocusName(ctx) ?? Unnamed`
+| `TokenFieldProps(ctx)` | Required `label : Signal(ctx, Str)` and `on_change : HandlerOf(ctx, List(Str))`. Defaults to `completions: NoCompletions`, `placeholder: ""`, `enabled: Engine.const(Bool.True)`, `size: Regular`, `width: FillAtLeast(220)`, `squeeze: Standard`, `focus_name: Unnamed` and `label_placement: Hidden`.
+| `TokenCompletions(ctx)` | For `completions: Completing({ matches, on_typing })`, provide `matches : Signal(ctx, List(Str))` in best-first order and `on_typing : Handler(ctx)` to receive the draft text.
 | `ComboBoxProps(ctx)` | The same props and a required `suggestions : Signal(ctx, List(Str))`
 | `TextAreaProps(ctx)` | `label : Signal(ctx, Str)` (required), `on_input : Handler(ctx)` (required), `design : Design ?? Proportional, width : Length ?? FillAtLeast(220), height : Length ?? AtLeast(96), focus_name : FocusName(ctx) ?? Unnamed`
 | `CheckboxProps(ctx)` | `checked : Signal(ctx, Bool)` and `on_change : HandlerOf(ctx, Bool)` (required), `enabled, title_display : TitleDisplay ?? Visible, size, width, squeeze, focus_name : FocusName(ctx) ?? Unnamed`
@@ -850,6 +868,8 @@ the props' defaults, so it fails to type-check where the props are expected.
 | `caret_field` (`on_edit`) | `edit` | the whole text and selection after typing, deleting, pasting, dropping, undoing or committing composed text
 | `caret_field` (`on_select`) | `select` | a selection change without a text edit
 | `secure_field, search_field, combo_box` (`on_input`) | `input` | the full text after an edit, including `""` when cleared or the chosen suggestion
+| `token_field` (`on_change`) | `change` | the requested list after adding, removing, moving, cutting or pasting tokens
+| `token_field` (`on_typing` in `Completing`) | `typing` | the unfinished text at the caret
 | `slider` (`on_input`) | `input` | the new `I64` value while it is dragged
 | `stepper` (`on_change`) | `change` | the requested `I64` after a step
 | `level_indicator` (`on_change: Handled(h)`) | `change` | the requested `I64` from clicking, dragging or stepping an editable level

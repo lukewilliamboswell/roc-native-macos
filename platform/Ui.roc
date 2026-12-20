@@ -51,6 +51,7 @@ import time.GregorianDate
 ## | `alert` | `ui-alert`, `ui-alert-button` | `NSAlert` attached to the window |
 ## | `link` | `ui-link` | borderless `NSButton` with the link accessibility role |
 ## | `text_field`, `caret_field` | `ui-text-field` | editable `NSTextField` |
+## | `token_field` | `ui-token-field` | `NSTokenField` |
 ## | `secure_field` | `ui-secure-field` | `NSSecureTextField` |
 ## | `search_field` | `ui-search-field` | `NSSearchField` |
 ## | `combo_box` | `ui-combo-box` | `NSComboBox` |
@@ -1107,6 +1108,55 @@ Ui := [].{
 			].concat(focus_attrs(props.focus_name)),
 			{ label: props.label, placement: props.label_placement, frame: Framed({ width: props.width, height: props.height, squeeze: props.squeeze }) },
 		)
+
+	## Completions for the token a user is typing.
+	TokenCompletions(ctx) := {
+		## The completions to list, best first.
+		matches : Signal(ctx, List(Str)),
+
+		## Receives the untokenized text as the user types.
+		on_typing : Handler(ctx),
+	}
+
+	## The handler receives the entire requested list after a token edit.
+	TokenFieldProps(ctx) := {
+		label : Signal(ctx, Str),
+		label_placement : LabelPlacement ?? Hidden,
+		focus_name : FocusName(ctx) ?? Unnamed,
+		on_change : HandlerOf(ctx, List(Str)),
+		completions : [NoCompletions, Completing(TokenCompletions(ctx))] ?? NoCompletions,
+		placeholder : Str ?? "",
+		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
+		size : ControlSize ?? Regular,
+		width : Length ?? FillAtLeast(220),
+		squeeze : Squeeze ?? Standard,
+	}
+
+	## Draw the app's accepted list as native tokens, named by `props.label`
+	## for VoiceOver. Save the list in `on_change` to accept the edit, or
+	## save a different list to apply the app's validation.
+	token_field : Signal(ctx, List(Str)), TokenFieldProps(ctx) -> Elem(ctx)
+	token_field = |tokens, props| {
+		completion_attrs = match props.completions {
+			NoCompletions => []
+			Completing(completions) => [
+				Engine.attr_s("completions", completions.matches.map(UiWords.token_lines)),
+				Engine.on("typing", completions.on_typing),
+			]
+		}
+		wrap_labeled(
+			"ui-token-field",
+			[
+				Engine.attr_s("tokens", tokens.map(UiWords.token_lines)),
+				Engine.attr("placeholder", props.placeholder),
+				Engine.attr_s("enabled", props.enabled.map(bool_word)),
+				Engine.attr("size", control_size_word(props.size)),
+				Engine.on("change", props.on_change.from_payload_by(Engine.const({}), |_, word|
+					UiWords.parse_token_lines(word))),
+			].concat(completion_attrs).concat(focus_attrs(props.focus_name)),
+			{ label: props.label, placement: props.label_placement, frame: Framed({ width: props.width, height: Auto, squeeze: props.squeeze }) },
+		)
+	}
 
 	## An undirected range of Unicode scalar offsets. Equal endpoints mark a caret.
 	TextRange : UiWords.TextRange

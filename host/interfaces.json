@@ -1111,6 +1111,14 @@
           "evidence": "`type metadata for Swift.String.UTF8View`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$sSS9UTF16ViewV13_foreignCountSiyF",
+          "evidence": "`Swift.String.UTF16View._foreignCount() -> Swift.Int`, the Swift standard library count for a bridged string (swiftlang/swift, stdlib/public/core). TokenField.activeDraft counts UTF-16 units for AppKit. The pinned optimized token-field probe imports this from libswiftCore."
+        },
+        {
+          "name": "_$sSS9UTF16ViewV16_nativeGetOffset3forSiSS5IndexV_tF",
+          "evidence": "`Swift.String.UTF16View._nativeGetOffset(for: Swift.String.Index) -> Swift.Int`, the Swift standard library UTF-16 offset calculation (swiftlang/swift, stdlib/public/core). The pinned optimized TokenField.activeDraft probe imports this from libswiftCore."
+        },
+        {
           "name": "_$sSS9UTF16ViewV5countSivg",
           "evidence": "`Swift.String.UTF16View.count.getter`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
@@ -3375,6 +3383,10 @@
           "evidence": "NSPasteboardTypeFileURL (https://developer.apple.com/documentation/appkit/nspasteboard/pasteboardtype/fileurl)"
         },
         {
+          "name": "_NSPasteboardTypeString",
+          "evidence": "AppKit plain text pasteboard type used by the token field delegate (https://developer.apple.com/documentation/appkit/nspasteboard/pasteboardtype/string)"
+        },
+        {
           "name": "_NSScrollViewDidEndLiveScrollNotification",
           "evidence": "NSScrollView.didEndLiveScrollNotification, the AppKit notification for user scrolling (https://developer.apple.com/documentation/appkit/nsscrollview/didendlivescrollnotification)"
         },
@@ -3619,6 +3631,10 @@
           "evidence": "the Objective-C class NSTextView (https://developer.apple.com/documentation/appkit/nstextview)"
         },
         {
+          "name": "_OBJC_CLASS_$_NSTokenField",
+          "evidence": "AppKit native token field superclass of TokenField (https://developer.apple.com/documentation/appkit/nstokenfield)"
+        },
+        {
           "name": "_OBJC_CLASS_$_NSTrackingArea",
           "evidence": "the Objective-C class NSTrackingArea (https://developer.apple.com/documentation/appkit/nstrackingarea)"
         },
@@ -3709,6 +3725,10 @@
         {
           "name": "_OBJC_METACLASS_$_NSTextField",
           "evidence": "the metaclass of the Objective-C class NSTextField, which a Swift subclass of NSTextField references (https://developer.apple.com/documentation/appkit/nstextfield)"
+        },
+        {
+          "name": "_OBJC_METACLASS_$_NSTokenField",
+          "evidence": "Objective-C metaclass of AppKit NSTokenField, referenced by the TokenField subclass (https://developer.apple.com/documentation/appkit/nstokenfield)"
         },
         {
           "name": "_OBJC_METACLASS_$_NSView",

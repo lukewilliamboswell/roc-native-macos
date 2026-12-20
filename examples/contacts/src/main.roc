@@ -10,6 +10,7 @@ app [grants, main] {
 import logic.Book
 import logic.Contact
 import logic.Search
+import logic.Tags
 import logic.VCard
 import pf.Engine exposing [Elem, File, Signal, State, Table]
 import pf.Files
@@ -51,6 +52,8 @@ store = Engine.store(
 		selected: Engine.table(Table.empty({})),
 		editor: Engine.cell(Closed),
 		draft: Engine.cell(Contact.blank),
+		tags: Engine.cell([]),
+		typing: Engine.cell(""),
 		name_error: Engine.cell(Bool.False),
 		importing: Engine.cell(Engine.outbox({})),
 		import_busy: Engine.cell(Bool.False),
@@ -400,7 +403,7 @@ detail_line = |symbol, label, value|
 editor : () -> Elem(Engine.StoreRoot(_))
 editor = || {
 	draft = cells.draft.signal()
-	at = { mode: cells.editor.signal(), next: cells.next.signal(), draft }.Signal.map(|value| value)
+	at = { mode: cells.editor.signal(), next: cells.next.signal(), draft, tags: cells.tags.signal() }.Signal.map(|value| value)
 	Ui.form(
 		{ on_submit: Engine.handle_by(at, |saving, _| save_contact(saving)), spacing: 7, align: Fill, width: Fill },
 		[
@@ -426,6 +429,7 @@ editor = || {
 							},
 						),
 					]),
+					Ui.form_row([tag_editor()]),
 					Ui.form_row([
 						Ui.vstack(
 							{ spacing: 2, align: Fill, width: Fill },
@@ -452,6 +456,29 @@ editor = || {
 
 # end::contact-editor[]
 
+## The editor holds imported categories exactly as read until the
+## user changes the tags. Saving an unrelated edit keeps their spelling.
+# tag::contact-tag-editor[]
+tag_editor : () -> Elem(Engine.StoreRoot(_))
+tag_editor = || {
+	known = cells.contacts.signal().map(|table| table.fold([], |tags, _, contact| tags.concat(contact.tags)))
+	Ui.token_field(
+		cells.tags.signal(),
+		{
+			label: "Tags",
+			label_placement: Leading,
+			width: Fill,
+			on_change: Engine.handle(|asked| [cells.tags.set(Tags.accepted(asked)), cells.typing.set("")]),
+			completions: Completing({
+				matches: known.map2(cells.typing.signal(), Tags.matching),
+				on_typing: Engine.handle(|text| [cells.typing.set(text)]),
+			}),
+		},
+	)
+}
+
+# end::contact-tag-editor[]
+
 ## Give each draft field a label and update only that field on input.
 edit_field : Str, Signal(Engine.StoreRoot(_), Str), (Contact.Draft, Str -> Contact.Draft) -> Elem(Engine.StoreRoot(_))
 edit_field = |label, value, change|
@@ -474,30 +501,30 @@ edit_value = |change| Engine.handle(
 ## Start a blank draft while preserving an editor already open.
 new_contact : Editor -> List(Engine.Write(_))
 new_contact = |mode|
-	if (mode == Closed) [cells.draft.set(Contact.blank), cells.name_error.set(Bool.False), cells.editor.set(Creating)] else []
+	if (mode == Closed) [cells.draft.set(Contact.blank), cells.tags.set([]), cells.typing.set(""), cells.name_error.set(Bool.False), cells.editor.set(Creating)] else []
 
 ## Copy the selected card into the draft and keep its key for Save.
 edit_contact : Book.Shown -> List(Engine.Write(_))
 edit_contact = |shown| match shown {
-	Shown({ id, contact }) => [cells.draft.set(contact.draft()), cells.name_error.set(Bool.False), cells.editor.set(Editing(id))]
+	Shown({ id, contact }) => [cells.draft.set(contact.draft()), cells.tags.set(contact.tags), cells.typing.set(""), cells.name_error.set(Bool.False), cells.editor.set(Editing(id))]
 	_ => []
 }
 
 ## Discard the draft and its validation message when the form closes.
 close_editor : () -> List(Engine.Write(_))
-close_editor = || [cells.draft.set(Contact.blank), cells.name_error.set(Bool.False), cells.editor.set(Closed)]
+close_editor = || [cells.draft.set(Contact.blank), cells.tags.set([]), cells.typing.set(""), cells.name_error.set(Bool.False), cells.editor.set(Closed)]
 
 ## Validate first, then allocate a key on create or update the existing key.
-save_contact : { mode : Editor, next : U64, draft : Contact.Draft } -> List(Engine.Write(_))
-save_contact = |{ mode, next, draft }| match Contact.validate(draft) {
+save_contact : { mode : Editor, next : U64, draft : Contact.Draft, tags : List(Str) } -> List(Engine.Write(_))
+save_contact = |{ mode, next, draft, tags }| match Contact.validate(draft) {
 	Err(MissingName) => [cells.name_error.set(Bool.True)]
 	Ok(contact) => match mode {
 		Creating => close_editor().concat([
-			cells.contacts.update(|table| table.insert(next, contact)),
+			cells.contacts.update(|table| table.insert(next, contact.with_tags(tags))),
 			cells.next.set(next + 1),
 			cells.selected.set(Book.select_one(next)),
 		])
-		Editing(id) => close_editor().concat([cells.contacts.update(|table| table.update(id, |prior| contact.with_prior_metadata(prior))), cells.selected.set(Book.select_one(id))])
+		Editing(id) => close_editor().concat([cells.contacts.update(|table| table.update(id, |prior| contact.with_prior_metadata(prior).with_tags(tags))), cells.selected.set(Book.select_one(id))])
 		Closed => []
 	}
 }

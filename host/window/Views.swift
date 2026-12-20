@@ -551,7 +551,7 @@ private extension NSImageView {
 extension Host {
     // MARK: Views
 
-    static let namedFieldKinds = ["ui-secure-field", "ui-search-field", "ui-combo-box"]
+    static let namedFieldKinds = ["ui-secure-field", "ui-search-field", "ui-combo-box", "ui-token-field"]
 
     /// Give an element its AppKit view, decided once by its name.
     func makeView(_ n: Node) {
@@ -639,6 +639,10 @@ extension Host {
             field.delegate = self
             field.usesDataSource = false
             field.completes = true
+            view = field
+        case "ui-token-field":
+            let field = TokenField(frame: .zero)
+            field.delegate = self
             view = field
         case "ui-text-area":
             let scroll = NSTextView.scrollableTextView()
@@ -1097,6 +1101,8 @@ extension Host {
             (scroll.documentView as? NSTextView)?.font = (value ?? "proportional") == "proportional"
                 ? .systemFont(ofSize: size) : .monospacedSystemFont(ofSize: size, weight: .regular)
         // Controls
+        case (let field as TokenField, "tokens"):
+            field.applyTokens(value, driven: specSteps != nil)
         case (_ as NSTextField, "value"), (_ as NSTextField, "selection"):
             updateText(n)
         case (let field as NSTextField, "placeholder"):
@@ -1993,7 +1999,13 @@ extension Host {
             steps.nativeInteractionFailure = "use (choose …) to select a combo box suggestion in a spec"
             return true
         }
+        if let field = control as? TokenField,
+           selector == #selector(NSResponder.insertTab(_:)) || selector == #selector(NSResponder.insertBacktab(_:)) {
+            field.commitBeforeTab(in: textView)
+            return false
+        }
         guard selector == #selector(NSResponder.insertNewline(_:)), let n = byView[ObjectIdentifier(control)] else { return false }
+        if let field = control as? TokenField, field.isTyping { return false }
         submit(from: n)
         // Let AppKit commit the highlighted combo-box item to the editor.
         return n.name != "ui-combo-box"

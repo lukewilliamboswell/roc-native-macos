@@ -23,6 +23,10 @@ shows `:selected-count N` for the held native highlights. `(expect-tree LOCATOR
 TREE)` expects the one node a locator finds, such as
 `(expect-tree (list-row "Ada A. Liskov") (row :views 2 (image _) _))`.
 
+A token field prints its label and committed list, for example
+`(token-field "Tags" :tokens ("family" "work"))`. A disabled field
+also includes `:enabled #f`. Unfinished text stays outside `:tokens`.
+
 An edited window includes `:edited #t` on its `(window …)` line.
 A clean window omits the attribute.
 
@@ -218,6 +222,7 @@ or use position where `K` is supported.
 | `(text-field), (text-field "Search")` | the only text field or the one with that accessibility label
 | `(secure-field), (secure-field "Password"), (secure-field K)` | every secure field, one with that label, or the K-th
 | `(search-field), (search-field "Search contacts"), (search-field K)` | every search field, one with that label, or the K-th
+| `(token-field), (token-field "Tags"), (token-field K)` | the only token field, one with that label, or the K-th
 | `(combo-box), (combo-box "City"), (combo-box K)` | every editable combo box, one with that label, or the K-th
 | `(text-area), (text-area "Notes")` | the only text area or the one with that accessibility label
 | `(list-row "Ada"), (list-row 3)` | the list row holding an element whose text is exactly that (built to be searched, if the list has not shown it yet), or the k-th row from 1 of the one list
@@ -329,15 +334,18 @@ Check the question with the alert locator and each answer by its title.
 | `(dismiss (sheet)), (dismiss (sheet "New Contact"))` | sends the cancel event to the sheet. The step requires exactly one match.
 | `(click LOC)` | clicks the button or link, or toggles a checkbox. A disabled control fails the step
 | `(fill LOC "text")` | focuses a text field, secure field, search field, combo box or text area and replaces its text through the editor
-| `(type LOC "text")` | focuses the control and inserts text at the caret or replaces the selection
+| `(type LOC "text")` | focuses the control and inserts text at the caret or replaces the selection. In a token field this edits the draft and requests completions
+| `(add-token LOC "work")` | asks to append a nonblank token. Use this in place of `fill` for a token field
+| `(remove-token LOC "work")` | asks to remove the first matching token
+| `(move-token LOC "work" 0)` | asks to move the first matching token to a zero-based position in the resulting list
 | `(select-text LOC START END)` | sets a selection in Unicode scalars from offset zero. Equal offsets place the caret.
 | `(compose LOC "text")` | starts or updates marked text. Use `""` to cancel it and restore the selection, applying any deferred app update.
 | `(commit LOC "text")` | replaces the marked text with the committed text
 | `(clear (search-field "Search contacts"))` | activates the search field's clear action. Clearing a nonempty query sends one empty edit. Clearing an empty field sends none
-| `(submit LOC)` | submits the text field's form, as Return does
+| `(submit LOC)` | submits the form from a text field or token field
 | `(toggle LOC)` | toggles the checkbox, switch or disclosure triangle. A disabled control fails the step
-| `(choose LOC "title")` | chooses an item in a dropdown, segmented control or radio group, or a suggestion in a combo box. For example, `(choose (combo-box "City") "Paris")`
-| `(choose "title")` | chooses by title when exactly one dropdown or segmented control offers it. A radio group or combo box always needs its locator.
+| `(choose LOC "title")` | chooses an item in a dropdown, segmented control or radio group, a suggestion in a combo box or a completion in a token field. For example, `(choose (combo-box "City") "Paris")`
+| `(choose "title")` | chooses by title when exactly one dropdown or segmented control offers it. A radio group, combo box or token field always needs its locator.
 | `(select LOC)` | requests replacement with one row. Use `(list-row "text")` or `(list-row K)`, counting from one
 | `(select LOC :command)` | toggles a row in a list with multiple selection
 | `(select LOC :shift)` | requests the range from the held anchor to this row, up to 10,000 rows nearest the click
@@ -398,6 +406,8 @@ run. A spec ends after its last step, through the same teardown as quitting.
 | `(expect-exit)` | the app exited cleanly by the final step. Use it only as the final step. A crash, an earlier exit or a window that stays open fails the spec.
 | `(expect-visible LOC)` | LOC finds exactly one thing. A view inside `Ui.scroll` or a named-column list must be at least partly visible
 | `(expect-absent LOC)` | LOC finds nothing
+| `(expect-tokens LOC "family" "work")` | the committed tokens match in order. Omit the strings to expect an empty list
+| `(expect-completions LOC "work" "workshop")` | the offered completions match in order, including an empty list when no strings follow the locator
 | `(expect-date LOC (date 2028 2 29))` | the date picker displays this Gregorian date
 | `(expect-time LOC (time 9 15))` | the time picker displays this time. Omitted seconds mean zero
 | `(expect-split LOC :primary 220)` | the primary pane is 220 points wide for a side-by-side split or 220 points tall for a stacked split

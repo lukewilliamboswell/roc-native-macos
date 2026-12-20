@@ -87,6 +87,8 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
     let requests: Requests
     private(set) var serviceTable: ServiceTable!
     var byView: [ObjectIdentifier: Node] = [:]
+    var editingTokenField: TokenField?
+    private var deferredTokenDetaches: [() -> Void] = []
     /// The native targets last given each wrapper's tooltip and help.
     var tooltipTargets: [ObjectIdentifier: TooltipTargets] = [:]
     /// Nodes whose view needs its children or text refreshed after a batch.
@@ -808,6 +810,9 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
     }
 
     func sync() {
+        // Rebuilding an enclosing stack would also detach its field editor.
+        // Finish pending token detaches before applying the native layout.
+        guard deferredTokenDetaches.isEmpty else { return }
         syncDepth += 1
         defer {
             syncDepth -= 1
@@ -975,6 +980,29 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
         }
     }
 
+    /// Keep an active field editor attached until AppKit returns from the
+    /// native callback which caused the engine to retire it.
+    func deferTokenDetach(in view: NSView, _ detach: @escaping () -> Void) -> Bool {
+        guard let field = editingTokenField, field === view || field.isDescendant(of: view) else { return false }
+        if deferredTokenDetaches.isEmpty {
+            pending.begin(.posted)
+            // This job owns native teardown even if the page retires before
+            // AppKit returns. A retired page has no layout left to run.
+            MainActorFIFO.shared.post { [self] in
+                defer {
+                    pending.end(.posted)
+                    settleWindowLifecycle()
+                }
+                let detaches = deferredTokenDetaches
+                deferredTokenDetaches.removeAll(keepingCapacity: true)
+                for detach in detaches { detach() }
+                if !turnQueue.retired, canTurn() { sync() }
+            }
+        }
+        deferredTokenDetaches.append(detach)
+        return true
+    }
+
     /// Drop a removed subtree's ids and views from the host's indexes. Its
     /// nodes let go of their parents, which they hold strongly.
     func forget(_ n: Node, in owner: WindowHost? = nil) {
@@ -1013,7 +1041,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
                 if let inner = (v as? NSScrollView)?.documentView { byView.removeValue(forKey: ObjectIdentifier(inner)) }
                 constraints.removeValue(forKey: ObjectIdentifier(v))
                 framedViews.remove(ObjectIdentifier(v))
-                v.removeFromSuperview()
+                if !deferTokenDetach(in: v, { v.removeFromSuperview() }) { v.removeFromSuperview() }
             }
             if !documentKeys.isEmpty { documentKeys.removeAll { $0 === d } }
             if d.name == "ui-tooltip" { forgetTooltip(d) }

@@ -222,6 +222,14 @@ value, move with the arrow keys and extend a selection with Shift.
 Undo should work for an accepted edit. After the app rewrites a
 value, Undo should leave the rewritten value intact.
 
+Open the token fields with `MACOS_GALLERY_PAGE=tokens tests/apps/builders/builders`.
+Add tokens with comma, Return and Tab. Delete a token, drag another
+to a new position, and cut and paste between fields. Check that
+Required restores a refused deletion and By length sorts the result.
+Compose a Japanese name in a token and check the marked text stays
+intact until you commit it. With VoiceOver, check the label and each
+token. In Contacts, use Return once to add a tag and again to save.
+
 [#accessibility-by-hand]
 === Keyboard focus
 

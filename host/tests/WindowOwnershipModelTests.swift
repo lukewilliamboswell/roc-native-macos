@@ -605,7 +605,7 @@ enum WindowOwnershipModelTests {
 
         func unmount(_ slot: Int) {
             let (owner, entry) = slots.removeValue(forKey: slot)!
-            windows[owner]!.unmount([entry])
+            windows[owner]!.unmount([entry], deferTeardown: { _, _ in false }, discardNodes: {})
             syncPending = true
             lastCancel = 0
             lastKey = 0
@@ -614,7 +614,7 @@ enum WindowOwnershipModelTests {
         func close(_ owner: Int) {
             let book = windows[owner]!
             if !book.ordered.isEmpty { syncPending = true }
-            book.unmount(book.ordered)
+            book.unmount(book.ordered, deferTeardown: { _, _ in false }, discardNodes: {})
             slots = slots.filter { $0.value.owner != owner }
             live.remove(owner)
             ends.append(end(owner: owner, id: 0))

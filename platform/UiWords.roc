@@ -470,6 +470,15 @@ UiWords :: [].{
 	lines : List(Str) -> Str
 	lines = |suggestions| Str.join_with(suggestions.drop_if(Str.is_empty).map(single_line), "\n")
 
+	## Each token occupies a line. Flatten line breaks and discard blank tokens.
+	token_lines : List(Str) -> Str
+	token_lines = |tokens|
+		Str.join_with(tokens.map(|text| single_line(text).trim()).drop_if(Str.is_empty), "\n")
+
+	## Decode the requested tokens in their original order, omitting blank lines.
+	parse_token_lines : Str -> List(Str)
+	parse_token_lines = |word| word.split_on("\n").map(Str.trim).drop_if(Str.is_empty)
+
 	## Read an ASCII decimal index from a selection event.
 	choice_key : List(Choice), Str -> Try(Str, [BadChoiceIndex])
 	choice_key = |items, word| {
@@ -779,3 +788,10 @@ expect UiWords.decode_menu_keymap("pa-----3:\u(F728)") == Err(InvalidMenuKey("\u
 	and UiWords.decode_menu_keymap("pa----P3:\u(F728)") == Ok({ key: "\u(F728)", flags: 8 })
 	and UiWords.decode_menu_keymap("pa----P1:\u(08)") == Err(InvalidMenuKey("\u(08)"))
 	and UiWords.decode_menu_keymap("pa----P1:\u(7F)") == Err(InvalidMenuKey("\u(7F)"))
+
+## List encoding preserves order, duplicates, and commas, and flattens LF and CR.
+expect UiWords.token_lines(["  work ", "  \r\n ", "one\ntwo\rthree", "a,b", "work"]) == "work\none two three\na,b\nwork"
+
+## The empty list has an empty wire word. Blank payload lines never become tokens.
+expect UiWords.token_lines([]) == "" and UiWords.parse_token_lines("") == []
+	and UiWords.parse_token_lines("\n one \n \t \n two\r\n") == ["one", "two"]

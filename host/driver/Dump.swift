@@ -193,6 +193,10 @@ extension WindowHost {
             let usual = ["text-style": "body", "font-size": "standard", "weight": "standard", "design": "proportional", "color": "label"]
             let font = n.attrs["font"].flatMap { _ in f.font }.map { " :font \(Host.quote($0.fontName))" } ?? ""
             return ("\(name) \(Host.quote(f.stringValue))\(looks(n, usual))\(font)", [])
+        case let field as TokenField:
+            let label = Host.quote(n.controlLabel)
+            let tokens = field.committed.map(Host.quote).joined(separator: " ")
+            return ("\(name) \(label) :tokens (\(tokens))\(field.isEnabled ? "" : " :enabled #f")", [])
         case let f as NSTextField where n.name == "ui-secure-field":
             let label = Host.quote(n.controlLabel)
             return ("\(name) \(label) :filled \(f.stringValue.isEmpty ? "#f" : "#t")", [])

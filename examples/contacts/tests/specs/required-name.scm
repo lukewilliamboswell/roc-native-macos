@@ -8,9 +8,10 @@
           (hstack :views 2 _
             (box :border line:1:separator :fill text-background
               (form :views 3 _
-                (form-grid :columns (trailing fill) :rows 6 :height _
+                (form-grid :columns (trailing fill) :rows 7 :height _
                   (form-row _ (text-field ""))
-                  _ _ _ _ (form-row (vstack :views 2 _ (text-area ""))))
+                  _ _ _ _ (form-row (labeled "Tags" :placement leading (token-field "Tags" :tokens ())))
+                  (form-row (vstack :views 2 _ (text-area ""))))
                 _)))
           _ _))))
     (fill (text-field "Name") "   ")
@@ -22,10 +23,11 @@
           (hstack :views 2 _
             (box :border line:1:separator :fill text-background
               (form :views 3 _
-                (form-grid :columns (trailing fill) :rows 7 :height _
+                (form-grid :columns (trailing fill) :rows 8 :height _
                   (form-row _ (text-field "   "))
                   (form-row (text "Enter a name." :color red :text-style caption1))
-                  _ _ _ _ (form-row (vstack :views 2 _ (text-area ""))))
+                  _ _ _ _ (form-row (labeled "Tags" :placement leading (token-field "Tags" :tokens ())))
+                  (form-row (vstack :views 2 _ (text-area ""))))
                 _)))
           _ _))))
     (expect-visible (text "200 of 200"))

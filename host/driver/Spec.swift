@@ -390,6 +390,26 @@ extension Host {
             let (n, miss) = one("text field or area", observationOnly: observing)
             guard let n else { return miss }
             let (parts, rest) = Host.locator(f)
+            if let field = n.view as? TokenField {
+                if line.verb == "fill" {
+                    return .failed("\(Host.describe(parts)) takes tokens, so use (add-token …) to add one", nil)
+                }
+                guard line.verb == "type" else {
+                    return .failed("\(Host.describe(parts)) uses (type …) to enter a draft token", nil)
+                }
+                guard field.isEnabled else { return .failed("\(Host.describe(parts)) is disabled", nil) }
+                let owner = window(of: n)
+                if field.editor == nil {
+                    guard owner.focus(n), let editor = field.editor else {
+                        return .failed("\(Host.describe(parts)) could not take keyboard focus", nil)
+                    }
+                    editor.setSelectedRange(NSRange(location: editor.string.utf16.count, length: 0))
+                }
+                if let editor = field.editor {
+                    editor.insertText(rest.first ?? "", replacementRange: editor.selectedRange())
+                }
+                return .next
+            }
             guard let editing = textEditing(n) else {
                 return .failed("\(Host.describe(parts)) is not a text field or text area", nil)
             }
@@ -448,6 +468,43 @@ extension Host {
                     : (editor.hasMarkedText() ? editor.markedRange() : editor.selectedRange())
                 editor.insertText(value, replacementRange: target)
             }
+        case "add-token", "remove-token", "move-token", "tokens", "completions":
+            let observing = line.verb == "tokens" || line.verb == "completions"
+            let (n, miss) = one("token field", observationOnly: observing)
+            guard let n else { return miss }
+            let (parts, args) = Host.locator(f)
+            let description = Host.describe(parts)
+            guard let field = n.view as? TokenField else {
+                return .failed("\(description) is not a token field", nil)
+            }
+            if observing {
+                let items = line.verb == "tokens" ? field.committed : Host.suggestions(n.attrs["completions"])
+                emit("@\(line.k) obs")
+                emit("|\(line.verb)")
+                for item in items { emit("|item \(SpecSteps.escape(item))") }
+                return .next
+            }
+            guard field.isEnabled else { return .failed("\(description) is disabled", nil) }
+            guard let text = args.first else { return .failed("a token edit needs text", nil) }
+            var tokens = field.committed
+            if line.verb == "add-token" {
+                let token = TokenField.clean(text)
+                guard !token.isEmpty else { return .failed("add-token needs nonblank text", nil) }
+                tokens.append(token)
+            } else {
+                guard let from = tokens.firstIndex(where: { TokenField.sameToken($0, text) }) else {
+                    return .failed("\(description) has no token \(Host.quote(text))",
+                                   Located(nodes: [n], candidates: tokens, want: text))
+                }
+                let token = tokens.remove(at: from)
+                if line.verb == "move-token" {
+                    guard args.count == 2, let index = Int(args[1]), index >= 0, index <= tokens.count else {
+                        return .failed("move-token needs an index from 0 through \(tokens.count)", nil)
+                    }
+                    tokens.insert(token, at: index)
+                }
+            }
+            field.request(tokens, node: n, host: self)
         case "clear":
             let (n, miss) = one("search field", observationOnly: false)
             guard let n else { return miss }
@@ -881,7 +938,7 @@ extension Host {
         let target: Node
         let index: Int
         if located {
-            let (node, miss) = locateOne(parts, as: "dropdown, segmented control, radio group or combo box")
+            let (node, miss) = locateOne(parts, as: "dropdown, segmented control, radio group, combo box or token field")
             guard let node else { return miss }
             if let blocked = blockedInteraction(at: node) { return blocked }
             let choices: [String]
@@ -890,10 +947,15 @@ extension Host {
                 choices = Host.choices(node.attrs["choices"])
             case "ui-combo-box":
                 choices = Host.suggestions(node.attrs["suggestions"])
+            case "ui-token-field":
+                choices = Host.suggestions(node.attrs["completions"])
             default:
-                return .failed("\(Host.describe(parts)) is not a dropdown, segmented control, radio group or combo box", nil)
+                return .failed("\(Host.describe(parts)) is not a dropdown, segmented control, radio group, combo box or token field", nil)
             }
-            guard let match = choices.firstIndex(of: arg) else {
+            let match = node.name == "ui-token-field"
+                ? choices.firstIndex { TokenField.sameToken($0, arg) }
+                : choices.firstIndex(of: arg)
+            guard let match else {
                 return .failed("\(Host.describe(parts)) does not offer \(Host.quote(arg))", Located(nodes: [node], candidates: choices, want: arg))
             }
             target = node
@@ -924,6 +986,9 @@ extension Host {
             let button = group.buttons[index]
             if !button.isEnabled { return .failed("\(Host.describe(parts)) is disabled", nil) }
             button.performClick(nil)
+        } else if let field = target.view as? TokenField {
+            guard field.isEnabled else { return .failed("\(Host.describe(parts)) is disabled", nil) }
+            field.choose(arg, node: target, host: self)
         } else if let combo = target.view as? NSComboBox {
             if !combo.isEnabled { return .failed("\(Host.describe(parts)) is disabled", nil) }
             if combo.indexOfSelectedItem == index {
@@ -934,7 +999,7 @@ extension Host {
                 textEditing(target)?.reconcile()
             }
         } else {
-            return .failed("the chosen control has no dropdown, segmented control, radio group or combo box view", nil)
+            return .failed("the chosen control has no dropdown, segmented control, radio group, combo box or token field view", nil)
         }
         return .next
     }
@@ -1218,7 +1283,7 @@ extension Host {
              "color-well", "color-well#", "progress", "progress#", "spinner", "spinner#", "image", "image#", "file-button", "file-button#",
              "drop-zone", "drop-zone#", "list", "list#", "scroll", "scroll#", "link", "link#",
              "disclosure", "disclosure#", "group-box", "group-box#", "split#", "popover", "popover#",
-             "secure-field", "secure-field#", "search-field", "search-field#", "combo-box", "combo-box#":
+             "secure-field", "secure-field#", "search-field", "search-field#", "combo-box", "combo-box#", "token-field", "token-field#":
             let indexed = kind.hasSuffix("#")
             let control = indexed ? String(kind.dropLast()) : kind
             let name = "ui-\(control)"
@@ -1319,6 +1384,7 @@ extension Host {
             return Host.sliderDisplayedValue(slider, n).map(String.init) ?? ""
         case let stepper as InputStepper: return String(stepper.number.value)
         case let level as InputLevelIndicator: return String(level.number.value)
+        case let field as TokenField: return field.committed.joined(separator: ", ")
         case is NSTextField where n.name == "ui-secure-field": return ""
         case let f as NSTextField: return f.stringValue
         case let s as NSScrollView where n.name == "ui-text-area": return (s.documentView as? NSTextView)?.string ?? ""

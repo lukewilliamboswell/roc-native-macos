@@ -107,6 +107,9 @@ term	api	selection range	Ui/#Ui.TextRange	Ui.TextRange
 term	api	text and selection	Ui/#Ui.TextState	Ui.TextState
 term	api	password input	Ui/#Ui.secure_field	Ui.secure_field
 term	api	search field	Ui/#Ui.search_field	Ui.search_field
+term	api	edit tags	Ui/#Ui.token_field	Ui.token_field
+term	api	token field options	Ui/#Ui.TokenFieldProps	Ui.TokenFieldProps
+term	api	suggest tag names	Ui/#Ui.TokenCompletions	Ui.TokenCompletions
 term	api	editable suggestions	Ui/#Ui.combo_box	Ui.combo_box
 term	api	multiline editor	Ui/#Ui.text_area	Ui.text_area
 term	api	check box	Ui/#Ui.checkbox	Ui.checkbox

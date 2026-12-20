@@ -491,13 +491,13 @@ final class WindowHost {
 
     func forgetPopover(_ node: Node) {
         guard let index = popovers.firstIndex(where: { $0.node === node }) else { return }
-        popovers.remove(at: index).retire()
+        popovers.remove(at: index).retire(host: host)
     }
 
     func retirePopovers() {
         let retiring = popovers.reversed()
         popovers.removeAll()
-        for popover in retiring { popover.retire() }
+        for popover in retiring { popover.retire(host: host) }
     }
 
     func syncPopovers(measure: Bool) {

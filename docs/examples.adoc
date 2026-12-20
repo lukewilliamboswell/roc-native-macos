@@ -40,7 +40,7 @@ The Uses column comes from the platform features referenced in each app’s sour
 | App | Uses
 
 | `examples/checksum` | Files.build!, Ui.box, Ui.button, Ui.command_key, Ui.divider, Ui.drop_zone, Ui.empty, Ui.file_button, Ui.form, Ui.hstack, Ui.image, Ui.progress_spinner, Ui.scroll, Ui.shortcut, Ui.spacer, Ui.submit_button, Ui.text, Ui.text_field, Ui.vstack, Worker.task
-| `examples/contacts` | Files.build!, Ui.box, Ui.button, Ui.combo_box, Ui.command_key, Ui.divider, Ui.drop_zone, Ui.empty, Ui.file_button, Ui.form, Ui.form_grid, Ui.form_row, Ui.hstack, Ui.image, Ui.row, Ui.search_field, Ui.shortcut, Ui.spacer, Ui.submit_button, Ui.table_list, Ui.text, Ui.text_area, Ui.text_field, Ui.vstack, Ui.wrap, Worker.task
+| `examples/contacts` | Files.build!, Ui.box, Ui.button, Ui.combo_box, Ui.command_key, Ui.divider, Ui.drop_zone, Ui.empty, Ui.file_button, Ui.form, Ui.form_grid, Ui.form_row, Ui.hstack, Ui.image, Ui.row, Ui.search_field, Ui.shortcut, Ui.spacer, Ui.submit_button, Ui.table_list, Ui.text, Ui.text_area, Ui.text_field, Ui.token_field, Ui.vstack, Ui.wrap, Worker.task
 | `examples/counter` | Ui.box, Ui.button, Ui.command_key, Ui.hstack, Ui.plain_key, Ui.shortcut, Ui.text, Ui.tooltip, Ui.vstack
 | `examples/mandelbrot` | Ui.announce, Ui.button, Ui.choices, Ui.command_key, Ui.dropdown, Ui.empty, Ui.hstack, Ui.overlay, Ui.plain_key, Ui.progress_bar, Ui.segmented, Ui.shortcut, Ui.spacer, Ui.status_text, Ui.surface, Ui.text, Ui.vstack, Worker.task
 | `examples/releases` | Ui.box, Ui.box_s, Ui.button, Ui.combo_box, Ui.dock_tile, Ui.empty, Ui.form, Ui.hstack, Ui.image, Ui.progress_spinner, Ui.scroll, Ui.secure_field, Ui.spacer, Ui.status_text, Ui.submit_button, Ui.text, Ui.vstack, Worker.task

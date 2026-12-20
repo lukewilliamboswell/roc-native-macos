@@ -314,8 +314,13 @@ extension Host {
     }
 
     func controlTextDidBeginEditing(_ note: Notification) { fieldChange(note)?.begin() }
-    func controlTextDidChange(_ note: Notification) { fieldChange(note)?.changed(host: self) }
-    func controlTextDidEndEditing(_ note: Notification) { fieldChange(note)?.end(host: self) }
+    func controlTextDidChange(_ note: Notification) {
+        if !tokenEditingChanged(note, ending: false) { fieldChange(note)?.changed(host: self) }
+    }
+
+    func controlTextDidEndEditing(_ note: Notification) {
+        if !tokenEditingChanged(note, ending: true) { fieldChange(note)?.end(host: self) }
+    }
 }
 
 extension Host: NSTextViewDelegate {

@@ -165,6 +165,27 @@ include::../examples/contacts/src/main.roc[tag=contact-form]
 The single cell in the Note row spans both columns. Wrap the grid in
 `Ui.form` when Return or a submit button should save the contact.
 
+[#edit-a-list-of-tags]
+== Edit a list of tags
+
+// spec: examples/contacts/tests/specs/tags.scm
+
+Keep the tags for the open contact in a cell. Pass its signal to
+`Ui.token_field`. In `on_change`, decide which tags to keep. Contacts
+trims the names, lowercases ASCII letters and keeps the first ten
+distinct nonempty tags in the order the user requested.
+
+[source,roc]
+----
+include::../examples/contacts/src/main.roc[tag=contact-tag-editor]
+----
+
+Use a separate cell for the text under the caret. As the user types
+`cl`, `Tags.matching` looks up tags such as `climbing` in the address
+book. Choosing one goes through the same validation as typing it.
+Save copies the draft list to the contact. Cancel leaves the saved
+tags alone.
+
 [#format-text-as-the-user-types]
 == Format text as the user types
 

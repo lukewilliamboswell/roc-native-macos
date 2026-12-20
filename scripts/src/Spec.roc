@@ -265,6 +265,7 @@ Spec := [].{
 		Click(Loc),
 		Dismiss(Loc),
 		Fill(Loc, Str),
+		TokenEdit(Loc, [Add, Remove, Move(I64)], Str),
 		InsertText(Loc, [Type, Compose, Commit], Str),
 		SelectText(Loc, U64, U64),
 		Clear(Loc),
@@ -306,6 +307,7 @@ Spec := [].{
 		ExpectVisible(Loc),
 		ExpectAbsent(Loc),
 		ExpectText(Loc, Str),
+		ExpectTokenList(Loc, [Tokens, Completions], List(Str)),
 		ExpectTextRange(Loc, U64, U64),
 		ExpectChecked(Loc, Str),
 		ExpectSelected(Loc, Bool),
@@ -964,7 +966,7 @@ Spec := [].{
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "dismiss", "fill", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "drop", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-text-range", "expect-checked", "expect-selected", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-worker-replies", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "dismiss", "fill", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "drop", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-worker-replies", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -1091,7 +1093,7 @@ Spec := [].{
 
 	## The locator kinds.
 	locator_names : List(Str)
-	locator_names = ["button", "link", "checkbox", "disclosure", "group-box", "text", "text-field", "secure-field", "search-field", "combo-box", "text-area", "list-row", "hover-target", "split", "dropdown", "segmented", "switch", "radio-group", "slider", "stepper", "level", "progress", "spinner", "image", "file-button", "drop-zone", "list", "scroll", "surface", "alert", "sheet", "popover", "color-well", "date-picker", "time-picker", "within"]
+	locator_names = ["button", "link", "checkbox", "disclosure", "group-box", "text", "text-field", "secure-field", "search-field", "combo-box", "token-field", "text-area", "list-row", "hover-target", "split", "dropdown", "segmented", "switch", "radio-group", "slider", "stepper", "level", "progress", "spinner", "image", "file-button", "drop-zone", "list", "scroll", "surface", "alert", "sheet", "popover", "color-well", "date-picker", "time-picker", "within"]
 }
 
 # ------------------------------------------------------------------ reader
@@ -1468,6 +1470,11 @@ step_form = |form, number, source_bytes| {
 		("dismiss", _) => return usage("(dismiss SHEET) or (dismiss POPOVER)")
 		("fill", [l, Text(s, _)]) => Fill(loc(l)?, s)
 		("fill", _) => return usage("(fill LOCATOR \"text\")")
+		("add-token", [l, Text(s, _)]) if !s.trim().is_empty() => TokenEdit(loc(l)?, Add, s)
+		("remove-token", [l, Text(s, _)]) if !s.trim().is_empty() => TokenEdit(loc(l)?, Remove, s)
+		("move-token", [l, Text(s, _), Int(index, _)]) if !s.trim().is_empty() and index >= 0 => TokenEdit(loc(l)?, Move(index), s)
+		("add-token", _) | ("remove-token", _) => return usage("(${head} LOCATOR \"text\")")
+		("move-token", _) => return usage("(move-token LOCATOR \"text\" INDEX), with tokens from 0")
 		("type", [l, Text(s, _)]) => InsertText(loc(l)?, Type, s)
 		("compose", [l, Text(s, _)]) => InsertText(loc(l)?, Compose, s)
 		("commit", [l, Text(s, _)]) => InsertText(loc(l)?, Commit, s)
@@ -1579,6 +1586,9 @@ step_form = |form, number, source_bytes| {
 		("expect-visible", _) => return usage("(expect-visible LOCATOR)")
 		("expect-absent", [l]) => ExpectAbsent(loc(l)?)
 		("expect-absent", _) => return usage("(expect-absent LOCATOR)")
+		("expect-tokens", [l, .. as values]) => ExpectTokenList(loc(l)?, Tokens, texts(values, "(expect-tokens LOCATOR \"token\" …)")?)
+		("expect-completions", [l, .. as values]) => ExpectTokenList(loc(l)?, Completions, texts(values, "(expect-completions LOCATOR \"completion\" …)")?)
+		("expect-tokens", _) | ("expect-completions", _) => return usage("(${head} LOCATOR \"text\" …)")
 		("expect-text-range", [l, a, b]) => ExpectTextRange(loc(l)?, scalar_offset(a)?, scalar_offset(b)?)
 		("expect-text-range", _) => return usage("(expect-text-range LOCATOR START END)")
 		("expect-text", [l, Text(s, _)]) => {
@@ -2036,9 +2046,9 @@ picker_pair = |value| if (value < 10) "0${value.to_str()}" else value.to_str()
 
 locator_target : Str, List(Spec.Sx), Spec.Pos -> Try(Spec.LocatorTarget, Spec.Problem)
 locator_target = |kind, args, pos| {
-	control = ["link", "disclosure", "group-box", "secure-field", "search-field", "combo-box", "dropdown", "segmented", "switch", "radio-group", "slider", "stepper", "level", "progress", "spinner", "image", "file-button", "drop-zone", "list", "scroll", "popover", "color-well", "date-picker", "time-picker"].contains(kind)
+	control = ["link", "disclosure", "group-box", "secure-field", "search-field", "combo-box", "token-field", "dropdown", "segmented", "switch", "radio-group", "slider", "stepper", "level", "progress", "spinner", "image", "file-button", "drop-zone", "list", "scroll", "popover", "color-well", "date-picker", "time-picker"].contains(kind)
 	field = kind == "text-field" or kind == "text-area"
-	labelled = field or ["dropdown", "segmented", "switch", "radio-group", "slider", "stepper", "level", "progress", "spinner", "list", "image", "secure-field", "search-field", "combo-box", "popover", "color-well", "date-picker", "time-picker"].contains(kind)
+	labelled = field or ["dropdown", "segmented", "switch", "radio-group", "slider", "stepper", "level", "progress", "spinner", "list", "image", "secure-field", "search-field", "combo-box", "token-field", "popover", "color-well", "date-picker", "time-picker"].contains(kind)
 	named_control = labelled or ["file-button", "link", "disclosure", "group-box"].contains(kind)
 	text_nth = ["button", "checkbox", "text"].contains(kind)
 	shape = || locator_shape(kind, control, named_control, labelled, text_nth)
@@ -2459,6 +2469,11 @@ lowered = |op|
 		Click(l) => ["click"].concat(loc_fields(l))
 		Dismiss(l) => ["dismiss"].concat(loc_fields(l))
 		Fill(l, s) => ["fill"].concat(loc_fields(l)).append(s)
+		TokenEdit(l, edit, s) => match edit {
+			Add => ["add-token"].concat(loc_fields(l)).append(s)
+			Remove => ["remove-token"].concat(loc_fields(l)).append(s)
+			Move(index) => ["move-token"].concat(loc_fields(l)).concat([s, index.to_str()])
+		}
 		InsertText(l, mode, s) => {
 			verb = match mode {
 				Type => "type"
@@ -2517,6 +2532,7 @@ lowered = |op|
 		ExpectVisible(l) => ["find"].concat(loc_fields(l))
 		ExpectAbsent(l) => ["find"].concat(loc_fields(l))
 		ExpectText(l, _) => ["find"].concat(loc_fields(l))
+		ExpectTokenList(l, kind, _) => [token_observation(kind)].concat(loc_fields(l))
 		ExpectTextRange(l, _, _) => ["text-range"].concat(loc_fields(l))
 		ExpectChecked(l, _) | ExpectSelected(l, _) | ExpectSplit(l, _) => ["find"].concat(loc_fields(l))
 		ExpectSort(_) => ["list-sort"]
@@ -2669,7 +2685,7 @@ found = |lines|
 observes : Spec.Op -> Bool
 observes = |op|
 	match op {
-		Screenshot(_) | ExpectExit | ExpectDump(_) | ExpectMenuBar(_) | ExpectTree(_, _) | ExpectAccessible(_, _) | ExpectAccessibility(_) | ExpectVisible(_) | ExpectAbsent(_) | ExpectText(_, _) | ExpectTextRange(_, _, _) | ExpectChecked(_, _) | ExpectSelected(_, _) | ExpectSort(_) | ExpectSplit(_, _) | ExpectDisabled(_, _) | ExpectFocused(_) | ExpectTabOrder(_) | ExpectWorkers(_) => Bool.True
+		Screenshot(_) | ExpectExit | ExpectDump(_) | ExpectMenuBar(_) | ExpectTree(_, _) | ExpectAccessible(_, _) | ExpectAccessibility(_) | ExpectVisible(_) | ExpectAbsent(_) | ExpectText(_, _) | ExpectTokenList(_, _, _) | ExpectTextRange(_, _, _) | ExpectChecked(_, _) | ExpectSelected(_, _) | ExpectSort(_) | ExpectSplit(_, _) | ExpectDisabled(_, _) | ExpectFocused(_) | ExpectTabOrder(_) | ExpectWorkers(_) => Bool.True
 		Picker(_, { set, .. }) => !set
 		ExpectMediaSubscriptions(_, _) | ExpectPendingEffects(_) | ExpectInterval(_, _) | ExpectRequest(_, _) | ExpectEffectState(_, _) => Bool.True
 		ExpectWork(_) | ExpectMetricDelta(_, _) | ExpectMetricDeltaAtMost(_, _, _) | ExpectAllocationsAtMost(_, _) | ExpectAllocatedBytesAtMost(_, _) | ExpectNoNewLiveAllocations => Bool.True
@@ -2760,6 +2776,15 @@ expectation = |op, seen, mark| {
 		ExpectTextRange(l, a, b) => {
 			want = "selection ${a.to_str()} ${b.to_str()}"
 			if (lines == [want]) Ok({}) else Err("expected ${want} for ${Spec.show_loc(l)}, saw ${Str.join_with(lines, ", ")}")
+		}
+		ExpectTokenList(l, kind, want) => {
+			field = token_observation(kind)
+			items = lines.keep_if(|line| line.starts_with("item ")).map(|line| unescape(line.drop_prefix("item ")))
+			if lines.first() == Ok(field) and items == want {
+				Ok({})
+			} else {
+				Err("expected ${Spec.show_loc(l)} to show ${field} ${Str.inspect(want)}, saw ${Str.inspect(items)}")
+			}
 		}
 		ExpectText(l, want) => {
 			f = one(l, found(lines))?
@@ -4597,4 +4622,31 @@ expect {
 	Spec.judge(terminal, clean, Judged).problems.is_empty()
 		and !Spec.judge(terminal, Spec.read_run("@done\n"), Judged).problems.is_empty()
 		and !Spec.judge(ordinary, Spec.read_run(""), Judged).problems.is_empty()
+}
+
+token_observation : [Tokens, Completions] -> Str
+token_observation = |kind| match kind {
+	Tokens => "tokens"
+	Completions => "completions"
+}
+
+## Token steps keep their field locators and order, and empty observations are valid.
+expect {
+	source = "(test \"tags\" (steps (add-token (token-field) \"a b\") (move-token (token-field 1) \"a b\" 0) (remove-token (token-field \"Tags\") \"a b\") (expect-tokens (token-field)) (expect-completions (token-field) \"ab\" \"abc\")))"
+	Spec.parse(source).map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n1\tadd-token\t1\ttoken-field\t\ta b\n2\tmove-token\t1\ttoken-field#\t1\ta b\t0\n3\tremove-token\t1\ttoken-field\tTags\ta b\n4\ttokens\t1\ttoken-field\t\n5\tcompletions\t1\ttoken-field\t\n")
+}
+
+## A negative index and unquoted token expectations fail before the driver runs.
+expect Spec.parse("(test \"tags\" (steps (move-token (token-field) \"a\" -1)))").is_err()
+	and Spec.parse("(test \"tags\" (steps (expect-tokens (token-field) a)))").is_err()
+
+## A native observation preserves token order and handles escaped text.
+expect {
+	source = "(test \"tags\" (steps (expect-tokens (token-field) \"A\\tB\" \"C\") (expect-completions (token-field))))"
+	run = |items| Spec.read_run("@1 obs\n|tokens\n${items}@2 obs\n|completions\n@done\n")
+	match Spec.parse(source) {
+		Ok(spec) => Spec.judge(spec, run("|item A\\tB\n|item C\n"), Judged).problems.is_empty()
+			and Spec.judge(spec, run("|item C\n|item A\\tB\n"), Judged).problems.len() == 1
+		Err(_) => Bool.False
+	}
 }

@@ -157,6 +157,10 @@ when you expose a module or rename an entry.
 | The displayed date is the engine's value clamped to non-inverted native bounds. Attribute writes are silent and edits dispatch within the current limits. Ignoring an edit leaves the display unchanged.
 | Replay only, with four witnesses, a seeded walk and native AppKit checks
 
+| `models/token_field.qnt` for `TokenField` in `host/elements/TokenField.swift`
+| A settled field shows the accepted list. Corrections wait for the insertion callback to return. A field with marked text keeps its editor contents.
+| Replay only, with twelve witnesses and native AppKit checks
+
 | `models/text_field.qnt` for `TextEditing` in `host/elements/TextEditing.swift`
 | Engine writes leave marked text intact. A settled field shows the engine's text and selection. Composition sends no events until commit. An edit sends at most one event. A deferred write stays pending through commit or cancellation until reconciliation, or until the field is removed.
 | Replay only, with a seeded walk and native AppKit checks
