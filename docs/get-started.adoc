@@ -45,7 +45,7 @@ Command-R in the app to load it
 
 For a smaller project, run `roc run macos init --simple my-counter` in the
 parent directory. This creates xref:first-app.adoc#build-the-counter[Counter],
-with one source module and its specs. Both templates include `macos.json`,
+with one source module, its icon and its specs. Both templates include `macos.json`,
 a `.gitignore` and a xref:ship.adoc#ship-your-app[release workflow] in
 `.github/workflows/release.yml`.
 

@@ -1,16 +1,15 @@
-; This recording script uses the spec grammar with live effects and waits.
-; `roc run macos test --check` checks its syntax.
-; https://lukewilliamboswell.github.io/roc-native-macos/test.html#test-an-app
+; The clicks and keys from the Write an app tutorial.
 (demo "counter demo"
   (setup
     (live-effects))
   (steps
     (wait 900)
     (click (button "+")) (wait 450)
-    (click (button "+")) (wait 450)
-    (click (button "+")) (wait 450)
-    (click (button "+")) (wait 450)
-    (click (button "+")) (wait 800)
-    (click (button "−")) (wait 450)
-    (click (button "−")) (wait 900)
-    (click (button "Reset")) (wait 1500)))
+    (click (button "+")) (wait 900)
+    (click (button "Reset")) (wait 900)
+    (press "ArrowUp") (wait 450)
+    (press "=") (wait 450)
+    (press "ArrowDown") (wait 450)
+    (press "-") (wait 900)
+    (press "ArrowUp") (wait 450)
+    (press "cmd+0") (wait 1500)))

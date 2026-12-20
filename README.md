@@ -38,19 +38,24 @@ Here’s the [Counter source](examples/counter/src/main.roc) in `src/main.roc`.
 
 ```roc
 app [grants, main] { pf: platform "https://github.com/lukewilliamboswell/roc-native-macos/releases/download/<version>/<hash>.tar.zst" }
-
+# Keep a tally of people, laps or stitches. See https://lukewilliamboswell.github.io/roc-native-macos/first-app.html#write-an-app
 import pf.Engine exposing [Elem, In, Root, State]
 import pf.Grants
 import pf.Ui
 
+## Counter needs no optional services.
+grants : Grants.Config
 grants = Grants.none
 
-## A counter: one piece of local state and three buttons that change it.
+## Start a local unsigned count at zero and build its view once.
 main : Engine.Program
-main = Engine.program(|| Engine.state(0, view))
+main = Engine.program(|| Engine.state(0.U64, view))
 
-view : State(In(Root, I64), I64) -> Elem(In(Root, I64))
-view = |count|
+## The text follows the count's signal. Add keys in the shortcut list below.
+view : State(In(Root, U64), U64) -> Elem(In(Root, U64))
+view = |count| {
+	increment = |n| n + 1 # Change this step for both the button and keys.
+	reset = |_| 0
 	Ui.vstack(
 		{ spacing: 16, align: Center, padding: Axes({ horizontal: 24, vertical: 14 }), width: AtLeast(320) },
 		[
@@ -62,13 +67,29 @@ view = |count|
 			Ui.hstack(
 				{ spacing: 12 },
 				[
-					Ui.button("−", { enabled: Engine.const(Bool.True), on_press: count.update(|n| n - 1), icon: Symbol("minus"), title_display: Hidden, size: Large }),
-					Ui.button("Reset", { enabled: Engine.const(Bool.True), on_press: count.update(|_| 0), size: Large, width: AtLeast(88) }),
-					Ui.button("+", { enabled: Engine.const(Bool.True), on_press: count.update(|n| n + 1), icon: Symbol("plus"), title_display: Hidden, size: Large }),
+					Ui.tooltip(
+						"Decrease count",
+						Ui.button("−", { enabled: count.signal().map(|n| n > 0), on_press: count.update(decrement), icon: Symbol("minus"), title_display: Hidden, size: Large }),
+					),
+					Ui.button("Reset", { enabled: Engine.const(Bool.True), on_press: count.update(reset), size: Large, width: AtLeast(88) }),
+					Ui.tooltip(
+						"Increase count",
+						Ui.button("+", { enabled: Engine.const(Bool.True), on_press: count.update(increment), icon: Symbol("plus"), title_display: Hidden, size: Large }),
+					),
 				],
 			),
+			Ui.shortcut([Ui.plain_key("ArrowUp"), Ui.plain_key("=")], { on_key: count.update(increment) }),
+			Ui.shortcut([Ui.plain_key("ArrowDown"), Ui.plain_key("-")], { on_key: count.update(decrement) }),
+			Ui.shortcut([Ui.command("0")], { on_key: count.update(reset) }),
 		],
 	)
+}
+
+## Stop at zero so a decrement from the keyboard cannot underflow.
+decrement : U64 -> U64
+decrement = |n| if (n == 0) 0 else n - 1
+
+expect (decrement(0), decrement(3), Grants.check(grants)) == (0, 2, Ok({}))
 ```
 
 [Write an app](https://lukewilliamboswell.github.io/roc-native-macos/first-app.html)
@@ -91,7 +112,7 @@ contributors.
 
 <table>
 <tr>
-<td width="33%" valign="top"><a href="examples/counter/README.md"><img src="docs/images/counter.gif" width="100%" alt="Counter running"></a><br><a href="examples/counter/README.md">Counter</a>. Count up or down and reset to zero.</td>
+<td width="33%" valign="top"><a href="examples/counter/README.md"><img src="docs/images/counter.gif" width="100%" alt="Counter running"></a><br><a href="examples/counter/README.md">Counter</a>. Keep a tally of people, laps or stitches.</td>
 <td width="33%" valign="top"><a href="examples/todos/README.md"><img src="docs/images/todos.gif" width="100%" alt="To-Do running"></a><br><a href="examples/todos/README.md">To-Do</a>. Keep a short list and filter it by completion.</td>
 <td width="33%" valign="top"><a href="examples/stopwatch/README.md"><img src="docs/images/stopwatch.gif" width="100%" alt="Stopwatch running"></a><br><a href="examples/stopwatch/README.md">Stopwatch</a>. Time an activity and compare its laps.</td>
 </tr>

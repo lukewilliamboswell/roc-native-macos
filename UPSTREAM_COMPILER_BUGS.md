@@ -7,17 +7,18 @@ checks in a disposable checkout with the workaround removed.
 ## Counter can crash when the compiler specializes the default button signal
 
 With Roc 0.1.0 on Apple silicon and the platform built, remove
-`enabled: Engine.const(Bool.True)` from Counter's three buttons. Run from
+`enabled: Engine.const(Bool.True)` from Counter's Plus and Reset buttons. Run from
 the checkout root.
 
 ```sh
-roc build examples/counter/src/main.roc --output=build/counter
+roc build examples/counter/src/main.roc --no-cache --output=build/counter
 ```
 
 The compiler can stop in `post-check lambda_solve` with `SIGSEGV` before
 linking. This also happens when the app has an empty worker catalogue
 and `Grants.none`. The explicit signals in the example and its README
-snippet preserve the default value. Retry the command and all three
+snippet preserve the default value. The minus button takes its enabled
+state from the count signal. Retry the command and all three
 profiles with `--specialize=yes` before dropping them. See the Rows
 and Workers cases below for related defaults.
 

@@ -54,9 +54,11 @@ import "../examples/starter/tests/specs/transport.scm" as starter_tests_specs_tr
 import "../examples/starter/tests/star/correctness.roc" as starter_tests_star_correctness_roc : Str
 import "../examples/starter/tests/star/perf.roc" as starter_tests_star_perf_roc : Str
 import "../examples/counter/README.md" as simple_readme_md : Str
+import "../examples/counter/assets/icon.png" as simple_assets_icon_png : List(U8)
 import "../examples/counter/src/main.roc" as simple_src_main_roc : Str
 import "../examples/counter/tests/specs/demo.scm" as simple_tests_specs_demo_scm : Str
 import "../examples/counter/tests/specs/increment.scm" as simple_tests_specs_increment_scm : Str
+import "../examples/counter/tests/specs/keyboard.scm" as simple_tests_specs_keyboard_scm : Str
 import "../examples/counter/tests/specs/reset.scm" as simple_tests_specs_reset_scm : Str
 import "../examples/counter/tests/specs/work.scm" as simple_tests_specs_work_scm : Str
 
@@ -146,9 +148,11 @@ Bundle := [].{
 	simple : List(File)
 	simple = [
 		{ path: "README.md", contents: Text(simple_readme_md) },
+		{ path: "assets/icon.png", contents: Bytes(simple_assets_icon_png) },
 		{ path: "src/main.roc", contents: Text(Scaffold.source(simple_src_main_roc, "#")) },
 		{ path: "tests/specs/demo.scm", contents: Text(Scaffold.source(simple_tests_specs_demo_scm, ";")) },
 		{ path: "tests/specs/increment.scm", contents: Text(Scaffold.source(simple_tests_specs_increment_scm, ";")) },
+		{ path: "tests/specs/keyboard.scm", contents: Text(Scaffold.source(simple_tests_specs_keyboard_scm, ";")) },
 		{ path: "tests/specs/reset.scm", contents: Text(Scaffold.source(simple_tests_specs_reset_scm, ";")) },
 		{ path: "tests/specs/work.scm", contents: Text(Scaffold.source(simple_tests_specs_work_scm, ";")) },
 	]

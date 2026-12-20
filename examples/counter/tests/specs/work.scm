@@ -15,12 +15,18 @@
     (expect-metric-delta create_element 0)
     (expect-metric-delta scopes_created 0)
     (expect-metric-delta-at-most derived_calls_into_roc 2)
-    ; TODO(slow-lambda-sets): 7 with specialization enabled. Re-record when speed drops --specialize=no (cli/BuildProfile.roc).
-    (expect-allocations-at-most 24)
-    ; TODO(slow-lambda-sets): 3450 with specialization enabled. Re-record when speed drops --specialize=no (cli/BuildProfile.roc).
-    (expect-allocated-bytes-at-most 5688)
+    ; The first click also enables minus.
+    (expect-disabled (button "−") false)
+    (expect-allocations-at-most 29)
+    (expect-allocated-bytes-at-most 7240)
     (mark-metrics)
     (click (button "+"))
+    (expect-metric-delta turns 1)
+    (expect-metric-delta set_text 1)
+    ; The enabled signal is still checked while the same control stays enabled.
+    ; Re-record with specialization when the speed profile can use it again.
+    (expect-allocations-at-most 25)
+    (expect-allocated-bytes-at-most 6672)
     (click (button "−"))
     (expect-no-new-live-allocations)
     (mark-metrics)

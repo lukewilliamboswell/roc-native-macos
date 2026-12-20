@@ -9,13 +9,16 @@
     (screenshot "readme")
     (expect-dump (window :width 360 :height 261
                    (vstack :views 1
-                     (vstack :views 3
+                     (vstack :views 6
                        (text "Counter" :color secondary-label :text-style headline)
                        (box :border line:1:separator
                          (text "0" :design monospaced-digits :font-size 72 :weight medium))
                        (hstack :views 3
                          (tooltip "Decrease count"
-                           (button "−"))
+                           (button "−" :enabled #f))
                          (button "Reset")
                          (tooltip "Increase count"
-                           (button "+")))))))))
+                           (button "+")))
+                       (shortcut)
+                       (shortcut)
+                       (shortcut)))))))

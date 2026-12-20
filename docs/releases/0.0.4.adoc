@@ -125,6 +125,8 @@ keep working and share the recorder's measurements.
 The manual explains how to make an app accessible. The conventions
 chapter lists the accessibility requirements for new controls.
 
+Counter has an icon, a README, keyboard shortcuts, and `grants`.
+
 == For contributors
 
 The gate records every example, fixture and benchmark test spec and

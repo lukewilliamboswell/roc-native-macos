@@ -8,14 +8,14 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-170 plans: 30 small, 101 medium, 39 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+169 plans: 29 small, 101 medium, 39 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 | Milestone | Plans | S | M | L |
 |---|---|---|---|---|
 | 1. Ground: toolchain, gate, tests, manual | 0 | 0 | 0 | 0 |
 | 2. Organise the host | 0 | 0 | 0 | 0 |
 | 3. Engine 0.10.0, grants, observatory | 3 | 2 | 1 | 0 |
-| 4. Apps and native UI | 70 | 12 | 45 | 13 |
+| 4. Apps and native UI | 69 | 11 | 45 | 13 |
 | 5. Files, desktop and security | 34 | 8 | 22 | 4 |
 | 6. Workers, network and media | 41 | 6 | 23 | 12 |
 | 7. Visualization and Harbourline | 22 | 2 | 10 | 10 |
@@ -51,7 +51,6 @@ Split the list's row model first, then give each element kind one file, so every
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
 | 70 | [Add Ui.disclosure and Ui.group_box](controls/09-disclosure-and-group-box.md) | controls | M | 1 |
-| 71 | [Polish counter into the smallest complete app](examples/03-counter.md) | examples | S |  |
 | 72 | [Give the starter a README and a place in the examples grid](examples/07-starter-music.md) | examples | M |  |
 | 73 | [Read the accessibility tree in a spec with expect-accessible](accessibility/02-accessibility-probe.md) | accessibility | M | 7 |
 | 74 | [Give every app the standard App, File, Edit, View, Window and Help menus](menus/01-standard-menus.md) | menus | M | 6 |

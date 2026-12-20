@@ -121,7 +121,8 @@ Init :: [].{
 			Simple => (
 				"a counter to build on",
 				[
-					"  src/         the app, src/main.roc: one piece of state and three buttons",
+					"  src/         the app, src/main.roc: a tally with buttons and shortcuts",
+					"  assets/      assets/icon.png is its icon",
 					"  tests/       specs of what it does (tests/specs/, which `${Command.tool_name} test` checks)",
 				],
 				"For a larger start, `${Command.tool_name} init DIR` writes a music player with a logic package and roc-star suites.",
@@ -223,11 +224,19 @@ expect {
 	paths = steps.map(|step| step.path)
 	entry = steps.keep_if(|step| step.path == "src/main.roc").first().map_ok(|step| step.contents)
 	root = match entry {
-		Ok(Text(source)) => source.contains("pf: platform \"${reference}\"") and source.contains("Engine.state(0, view)")
+		Ok(Text(source)) => source.contains("pf: platform \"${reference}\"") and source.contains("Engine.state(0.U64, view)")
 		_ => Bool.False
 	}
 	root
 		and paths.contains("tests/specs/increment.scm")
+		and paths.contains("tests/specs/keyboard.scm")
+		and steps.any(
+			|step|
+				match step.contents {
+					Bytes(bytes) => step.path == "assets/icon.png" and bytes.take_first(4) == [0x89, 'P', 'N', 'G']
+					_ => Bool.False
+				},
+		)
 		and !paths.contains("logic/main.roc")
 		and !paths.contains("macos.roc")
 		and steps.contains({ path: ".gitignore", contents: Text(gitignore) })
