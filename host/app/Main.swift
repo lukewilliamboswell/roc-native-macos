@@ -4,7 +4,7 @@ import AppKit
 @MainActor
 struct Main {
     static func main() {
-        Bench.launched = Bench.now()
+        let launched = HostClock.now()
         let bundle = Bundle.main
         let options = Settings.launchOptions(bundlePath: bundle.bundlePath,
                                              infoDictionary: bundle.infoDictionary,
@@ -22,6 +22,11 @@ struct Main {
         }
         Settings.start(environment: options.environment, spec: !launch.arguments.isEmpty, observing: launch.options?.noFile == false)
         Observe.start(launch.options)
+        var observers: [any Probe] = []
+        if Settings.current.bench { observers.append(Bench(launched: launched)) }
+        if Settings.current.trace { observers.append(TraceProbe()) }
+        if let session = Observe.current { observers.append(CaptureProbe(session)) }
+        let probes = Probes(observers)
         let spec = SpecSteps.launch(launch.arguments)
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)
@@ -29,7 +34,7 @@ struct Main {
         let item = NSMenuItem()
         item.submenu = NSMenu()
         let reloadMode = AppDelegate.reloadMode(bundlePath: bundle.bundlePath, infoDictionary: bundle.infoDictionary)
-        let delegate = AppDelegate(spec: spec, reloadMode: reloadMode)
+        let delegate = AppDelegate(spec: spec, reloadMode: reloadMode, probes: probes)
         if let reloadMode {
             item.submenu?.addItem(withTitle: reloadMode.title, action: #selector(AppDelegate.reloadEngine(_:)), keyEquivalent: "r").target = delegate
         }

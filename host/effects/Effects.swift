@@ -63,7 +63,7 @@ struct ServiceRegistry {
             }
         }
         let teardown = factories.indices.sorted { factories[$0].teardownOrder < factories[$1].teardownOrder }
-        return ServiceTable(handlers: handlers, byKind: table, teardownHandlers: teardown.map { handlers[$0] })
+        return ServiceTable(handlers: handlers, byKind: table, teardownHandlers: teardown.map { handlers[$0] }, probes: host.probes)
     }
 
     /// Every app has these services, even when no optional object is linked.
@@ -96,14 +96,16 @@ final class ServiceTable {
     let handlers: [ServiceHandler]
     private let byKind: [UInt16: ServiceHandler]
     let teardownHandlers: [ServiceHandler]
+    let probes: Probes
     fileprivate var flights: [UInt32: Flight] = [:]
     private var sequence: UInt64 = 0
     fileprivate var closed = false
 
-    init(handlers: [ServiceHandler], byKind: [UInt16: ServiceHandler], teardownHandlers: [ServiceHandler]) {
+    init(handlers: [ServiceHandler], byKind: [UInt16: ServiceHandler], teardownHandlers: [ServiceHandler], probes: Probes) {
         self.handlers = handlers
         self.byKind = byKind
         self.teardownHandlers = teardownHandlers
+        self.probes = probes
     }
 
     var keys: Dictionary<UInt16, ServiceHandler>.Keys { byKind.keys }
@@ -117,6 +119,7 @@ final class ServiceTable {
         flights[id] = Flight(request: ServiceRequest(id: id, sequence: sequence), handler: handler,
                              allowsUpdates: allowsUpdates, observation: observation)
         Observe.current?.writer.gauges.effects(1)
+        probes.report { $0.requestStarted(id: id, kind: kind, at: $1) }
     }
 }
 
@@ -265,6 +268,7 @@ extension Host {
             return
         }
         observeEffect(delivery.request.id)?.answer(payload, last: delivery.last)
+        probes.report { $0.requestAnswered(id: delivery.request.id, last: delivery.last, bytes: payload.count, at: $1) }
         let event = QueuedEvent(node: EngineInstance.effectNode, handler: delivery.request.id, payload: payload, service: delivery)
         turnQueue.enqueue(event)
         if !turnQueue.applying { drain() }
@@ -331,7 +335,8 @@ private final class TimerHandler: ServiceHandler {
         }
         RunLoop.main.add(timer, forMode: .common)
         host.timers[id] = timer
-        host.bench?.timerStarted(host)
+        let count = host.timers.count
+        host.probes.report { $0.timerCountChanged(count) }
     }
 
     func cancel(_ id: UInt32) -> Bool {

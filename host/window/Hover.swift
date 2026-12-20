@@ -41,15 +41,15 @@ final class ContentView: NSView {
 extension WindowHost {
     /// The pointer is at `point`, in window coordinates, moved by an event
     /// at `time` (`systemUptime`; a driven move is now).
-    func pointer(at point: NSPoint, time: Double = Bench.now()) {
-        host?.bench?.moved(time)
+    func pointer(at point: NSPoint, time: Double = HostClock.seconds(HostClock.now())) {
+        probes.report { $0.pointerMoved(eventTime: time, at: $1) }
         guard let content = window.contentView, let frame = content.superview else { return }
         let hit = content.hitTest(frame.convert(point, from: nil))
         hover(chain(under: hit), time: time)
     }
 
     /// The pointer has left the window.
-    func pointerLeft() { hover([], time: Bench.now()) }
+    func pointerLeft() { hover([], time: HostClock.seconds(HostClock.now())) }
 
     /// The elements listening for `hover` at or above the node whose view is
     /// at or above `view`, outermost first.
@@ -84,7 +84,7 @@ extension WindowHost {
         while i > kept { i -= 1; event(hovered[i], "leave") }
         for j in kept..<next.count { event(next[j], "enter") }
         hovered = next
-        if !events.isEmpty { host.bench?.eventTime = time }
+        if !events.isEmpty { probes.report { $0.hoverDispatched(eventTime: time) } }
         host.send(events, as: .hover)
     }
 

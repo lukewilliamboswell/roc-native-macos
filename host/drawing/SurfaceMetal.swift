@@ -636,7 +636,7 @@ final class MetalSurface {
 
     /// GPU time of the frames since the last report (`ROC_SURFACE_TIMING`).
     private var gpuTimes: [Double] = []
-    private var reportedAt: Double?
+    private var reportedAt: UInt64?
 
     private var observation: (session: Observe, surface: Int64)?
 
@@ -718,9 +718,9 @@ final class MetalSurface {
     /// two seconds.
     private func timed(_ ms: Double, label: String, size: (Int, Int)) {
         gpuTimes.append(ms)
-        let now = Bench.now()
+        let now = HostClock.now()
         guard let since = reportedAt else { reportedAt = now; return }
-        guard now - since >= SurfaceDiagnostics.every, !gpuTimes.isEmpty else { return }
+        guard HostClock.seconds(HostClock.elapsed(from: since, to: now)) >= SurfaceDiagnostics.every, !gpuTimes.isEmpty else { return }
         var sum = 0.0, most = 0.0
         for t in gpuTimes {
             sum += t
@@ -782,7 +782,7 @@ extension Host {
                 c.scaleBy(x: scale, y: -scale)
             }
             var previous: CGImage?
-            var began = Bench.now()
+            var began = HostClock.now()
             for f in 0..<frames {
                 let c = contexts[f % 2]
                 NSGraphicsContext.saveGraphicsState()
@@ -804,11 +804,11 @@ extension Host {
                 NSGraphicsContext.restoreGraphicsState()
                 previous = c.makeImage()
             }
-            let cg = (Bench.now() - began) * 1000 / Double(frames)
+            let cg = Double(HostClock.elapsed(from: began, to: HostClock.now())) / 1_000_000 / Double(frames)
             var line = "bench \(px)x\(py) px: core graphics \(Host.decimal(cg, 2)) ms"
             if let renderer = MetalRenderer.acquire() {
                 let target = MetalTarget(renderer: renderer, width: px, height: py, scale: scale)
-                began = Bench.now()
+                began = HostClock.now()
                 var last: MTLCommandBuffer?
                 for _ in 0..<frames {
                     let scene = Tessellation(steps, base: base)
@@ -816,7 +816,7 @@ extension Host {
                     last?.commit()
                 }
                 last?.waitUntilCompleted()
-                let metal = (Bench.now() - began) * 1000 / Double(frames)
+                let metal = Double(HostClock.elapsed(from: began, to: HostClock.now())) / 1_000_000 / Double(frames)
                 line += ", metal \(Host.decimal(metal, 2)) ms (\(renderer.device.name))"
             }
             say("\(line) a frame")

@@ -63,7 +63,7 @@ extension AudioService {
             // What a drawing surface would read now from each audio source.
             report(surfaceSources.names.map { name -> (String, String) in
                 let field = name.hasPrefix("audio.") ? String(name.dropFirst(6)) : name
-                switch SurfaceSources.shared.source(name)?.latest(at: Bench.now()) {
+                switch SurfaceSources.shared.source(name)?.latest(at: HostClock.seconds(HostClock.now())) {
                 case .series(let v)?: return (field, "\(v.count) \(AudioService.hundredths(v.min() ?? 0)) \(AudioService.hundredths(v.max() ?? 0))")
                 case .scalar(let v)?: return (field, AudioService.hundredths(v))
                 case nil: return (field, "none")

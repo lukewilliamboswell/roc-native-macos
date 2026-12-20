@@ -37,7 +37,7 @@ protocol TimingAudio: AnyObject {
 final class AVTiming {
     static let shared = AVTiming()
 
-    static let every = 5.0
+    static let every: UInt64 = 5_000_000_000
     /// The level (0…1, as `audio.level` reads) a flash reaches.
     static let threshold: Float = 0.5
     /// How far from a click a flash is still its flash, in seconds.
@@ -67,7 +67,7 @@ final class AVTiming {
     private var nextId = 1
     /// Frames due that the GPU was too far behind to draw.
     private var skipped = 0
-    private var reportedAt = 0.0
+    private var reportedAt: UInt64 = 0
     weak var audio: TimingAudio?
 
     /// Start again from now (a spec's `(mark-av-timing)`).
@@ -99,9 +99,9 @@ final class AVTiming {
         let level = DrawingSurface.scalar("audio.level", at: drawnFor)
         frames[id % AVTiming.capacity] = Frame(id: id, label: label, tick: tick, target: target, drawnFor: drawnFor, level: level, centre: audio?.drawnCentre ?? -1, short: audio?.drawnShort ?? 0, metal: metal)
         if Settings.current.avTiming, Settings.current.frames == .display {
-            let now = Bench.now()
+            let now = HostClock.now()
             if reportedAt == 0 { reportedAt = now }
-            if now - reportedAt >= AVTiming.every {
+            if HostClock.elapsed(from: reportedAt, to: now) >= AVTiming.every {
                 reportedAt = now
                 for line in summary() { fputs("av-timing: \(line)\n", __stderrp) }
                 mark()

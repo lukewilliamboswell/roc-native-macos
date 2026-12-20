@@ -61,7 +61,7 @@ final class AudioSurfaceSource: SurfaceSource {
         guard let audio else { return nil }
         audio.sampledNatively()
         // A spec's controlled frame clock is not the audio's: it reads now.
-        guard let snap = audio.audibleSnapshot(at: FrameClock.shared.manual ? Bench.now() : frameTime) else {
+        guard let snap = audio.audibleSnapshot(at: FrameClock.shared.manual ? HostClock.seconds(HostClock.now()) : frameTime) else {
             shown = []
             return nil
         }

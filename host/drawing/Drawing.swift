@@ -1297,7 +1297,7 @@ final class FrameClock {
     }
 
     /// The time a new frame is drawn at: monotonic seconds.
-    var now: Double { manual ? manualTime : ProcessInfo.processInfo.systemUptime }
+    var now: Double { manual ? manualTime : HostClock.seconds(HostClock.now()) }
 
     func isTicking(_ s: DrawingSurface) -> Bool { ticking.contains { $0 === s } }
 
@@ -1329,7 +1329,7 @@ final class FrameClock {
         for s in surfaces { stop(s) }
         self.manual = manual
         if manual {
-            manualTime = ProcessInfo.processInfo.systemUptime
+            manualTime = HostClock.seconds(HostClock.now())
             manualUsesUptime = true
         }
         SyntheticSource.followsTime = !manual

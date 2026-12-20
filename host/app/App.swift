@@ -33,12 +33,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     let spec: SpecSteps?
     let reloadMode: ReloadMode?
+    let probes: Probes
     var host: Host?
     let grants = Grants()
 
-    init(spec: SpecSteps?, reloadMode: ReloadMode? = .inPlace) {
+    init(spec: SpecSteps?, reloadMode: ReloadMode? = .inPlace, probes: Probes = .empty) {
         self.spec = spec
         self.reloadMode = reloadMode
+        self.probes = probes
         super.init()
     }
 
@@ -57,7 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case .light: NSApp.appearance = NSAppearance(named: .aqua)
         case .system: break
         }
-        let host = Host(window: window, services: grants.services)
+        let host = Host(window: window, services: grants.services, probes: probes)
         self.host = host
         if let spec { host.drive(spec) }
         host.start()
@@ -74,7 +76,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             host.primaryWindow.refit()
         }
         window.delegate = self
-        host.bench?.shown(host)
+        host.primaryWindow.shown()
     }
 
     /// The window moved to another screen, or the screens changed: the
@@ -126,7 +128,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         host = fresh
         if let spec = old.specSteps { fresh.drive(spec, reloading: true) }
         fresh.start()
-        fresh.bench?.startHUD(fresh)
+        fresh.bench?.startHUD()
         fresh.trace("RELOAD")
         return fresh
     }
@@ -212,7 +214,7 @@ extension Host {
 
     private func teardown() {
         teardownEffects()
-        bench?.teardown(self)
+        bench?.detach(self)
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
         for window in windows { window.detach() }

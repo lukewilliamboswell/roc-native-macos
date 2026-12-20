@@ -371,7 +371,7 @@ extension Host {
             bench.phase = f.first ?? ""
         case "stats":
             guard let bench else { return .failed("stats needs ROC_BENCH=1", nil) }
-            bench.report(self)
+            bench.report()
         case "screenshot":
             return screenshot(line)
         case "window":
@@ -522,11 +522,11 @@ extension Host {
         guard let k = Int(row), k >= 0, k < count else {
             return .failed("the list has \(count) rows, so no row \(row) to scroll to", nil)
         }
-        bench?.begin(.scroll)
-        bench?.engine(0)
+        let bench = self.bench
+        let started = bench.map { _ in HostClock.now() }
         box.scroll(toRow: k)
         primaryWindow.window.contentView?.layoutSubtreeIfNeeded()
-        bench?.end(self)
+        if let started { bench?.scrolled(started: started) }
         return .next
     }
 

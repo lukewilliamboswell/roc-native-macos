@@ -44,8 +44,9 @@ final class Host: NSObject, NSTextFieldDelegate {
     var specSteps: SpecSteps?
     /// The effects a spec holds for its steps to answer (Simulated.swift).
     var held: HeldEffects?
-    /// `ROC_BENCH=1` timings (Bench.swift); nil when off.
-    let bench: Bench? = Settings.current.bench ? Bench() : nil
+    let probes: Probes
+    let bench: Bench?
+    private let captureProbe: CaptureProbe?
     /// Live document key declarations, in the order they were mounted.
     var documentKeys: [Node] = []
     /// Layout constraints the host made for a view, by view and purpose.
@@ -58,12 +59,16 @@ final class Host: NSObject, NSTextFieldDelegate {
     private(set) var turnDepth = 0
     private var callingEngine = false
 
-    convenience init(window: NSWindow, services: ServiceRegistry = .core, grants: GrantTable? = nil) {
-        self.init(windowHost: WindowHost(window), services: services, grants: grants)
+    convenience init(window: NSWindow, services: ServiceRegistry = .core, grants: GrantTable? = nil,
+                     probes: Probes = .empty) {
+        self.init(windowHost: WindowHost(window, probes: probes), services: services, grants: grants)
     }
 
     init(windowHost: WindowHost, services: ServiceRegistry = .core, grants: GrantTable? = nil) {
         self.grants = grants ?? services.grants
+        probes = windowHost.probes
+        bench = probes.observers.first { $0 is Bench } as? Bench
+        captureProbe = probes.observers.first { $0 is CaptureProbe } as? CaptureProbe
         windows = [windowHost]
         pageHandleRange = PageHandleRange(pageHandles)
         super.init()
@@ -77,6 +82,7 @@ final class Host: NSObject, NSTextFieldDelegate {
         // The app's root element fills the window.
         for (name, value) in [("spacing", "12"), ("padding", "20 20 20 20"), ("align", "fill")] { setAttr(root, name, value) }
         serviceTable = services.build(for: self)
+        bench?.attach(self)
     }
 
     var primaryWindow: WindowHost { windows[0] }
@@ -107,7 +113,6 @@ final class Host: NSObject, NSTextFieldDelegate {
         activatePage(self)
         let v = engine.version
         if v != 26 { fatal("engine speaks protocol \(v), this host speaks 26") }
-        bench?.begin(.mount)
         // A spec mounts with its own virtual clock and environment.
         timed(.mount) { engine.mount(now: specSteps?.clock.now, specEnvironment: specSteps?.environment, grants: grants) }
         guard !turnQueue.retired else { return }
@@ -167,20 +172,19 @@ final class Host: NSObject, NSTextFieldDelegate {
         return turnQueue.sendDirect()
     }
 
-    func send(_ node: UInt32, _ handler: UInt32, _ payload: [UInt8], as kind: Bench.Kind = .event) {
+    func send(_ node: UInt32, _ handler: UInt32, _ payload: [UInt8], as kind: TurnKind = .event) {
         guard canTurn() else { return }
         let event = QueuedEvent(node: node, handler: handler, payload: payload)
         guard turnQueue.send(event) == .run else { return }
         let previous = observeTick(primaryWindow)
         defer { endTick(previous) }
-        bench?.begin(kind)
         run(event, as: kind)
         drain()
     }
 
     /// Several events, one engine turn each and in order, with one layout
     /// pass after the last: a pointer move can both leave and enter a view.
-    func send(_ events: [QueuedEvent], as kind: Bench.Kind) {
+    func send(_ events: [QueuedEvent], as kind: TurnKind) {
         guard canTurn(), let first = events.first else { return }
         if turnQueue.send(first) == .queued {
             for event in events.dropFirst() { _ = turnQueue.send(event) }
@@ -188,7 +192,6 @@ final class Host: NSObject, NSTextFieldDelegate {
         }
         let previous = observeTick(primaryWindow)
         defer { endTick(previous) }
-        bench?.begin(kind)
         for (i, event) in events.enumerated() {
             guard canTurn() else { return }
             run(event, as: kind, layout: i == events.count - 1)
@@ -196,7 +199,7 @@ final class Host: NSObject, NSTextFieldDelegate {
         drain()
     }
 
-    private func run(_ event: QueuedEvent, as kind: Bench.Kind, layout: Bool = true) {
+    private func run(_ event: QueuedEvent, as kind: TurnKind, layout: Bool = true) {
         timed(kind, layout: layout, event: event) {
             engine.event(node: event.node, handler: event.handler, payload: event.payload)
         }
@@ -209,14 +212,12 @@ final class Host: NSObject, NSTextFieldDelegate {
         defer { if standalone { endTick(nil) } }
         while canTurn(), let event = turnQueue.drain() {
             guard let delivery = event.service else {
-                bench?.begin(.event)
                 run(event, as: .event)
                 continue
             }
             // Cancel and teardown remove queued frames before this point.
             precondition(canDeliver(delivery))
-            let timing: Bench.Kind = delivery.timer ? .timer : .event
-            bench?.begin(timing)
+            let timing: TurnKind = delivery.timer ? .timer : .event
             if delivery.handles.isEmpty {
                 run(event, as: timing)
             } else {
@@ -259,30 +260,31 @@ final class Host: NSObject, NSTextFieldDelegate {
     /// Run one engine call and apply its batch, laying the window out unless
     /// `layout` is false (a later turn will); `ROC_TRACE=1` reports how long
     /// each half took, and `ROC_BENCH=1` records each phase (Bench.swift).
-    func timed(_ kind: Bench.Kind = .event, layout: Bool = true,
+    func timed(_ kind: TurnKind = .event, layout: Bool = true,
                event: QueuedEvent? = nil, handles: Bool = false, _ call: () -> [UInt8]) {
         withinTurn {
             let tick = observation
             let turn = tick?.beginTurn()
             if let delivery = event?.service { finishDelivery(delivery) }
-            let start = Bench.now()
+            probes.report { $0.turnBegan(kind, at: $1) }
             primaryWindow.work.rocTurn += 1
             let batch = Signposts.measure(.turn(id: turn?.id ?? 0,
                                                 kind: ObserveTick.turnKind(event, handles: handles).rawValue,
                                                 node: event?.node ?? 0, handler: event?.handler ?? 0)) {
                 callEngine(call)
             }
-            let observedEnd = tick?.session.now()
-            let engineDone = Bench.now()
-            bench?.engine(engineDone - start)
+            probes.report { $0.engineReturned(batchBytes: batch.count, at: $1) }
+            let observedEnd = tick.map { tick in
+                if let captureProbe, captureProbe.session === tick.session { return captureProbe.engineDone }
+                return tick.session.now()
+            }
             pageHandles.flushRouteTraces()
             let totals = applyBatch(batch, layout: layout, mount: kind == .mount)
             if let tick, let turn, let observedEnd {
                 tick.finishTurn(turn, engineDone: observedEnd, event: event, handles: handles, bytes: batch.count,
                                 layout: layout, totals: totals)
             }
-            if layout, !turnQueue.retired { bench?.end(self) }
-            trace("turn: engine \(Int((engineDone - start) * 1000)) ms, host \(Int((Bench.now() - engineDone) * 1000)) ms, \(batch.count) bytes")
+            probes.report { $0.turnEnded(at: $1) }
         }
     }
 
@@ -321,7 +323,10 @@ final class Host: NSObject, NSTextFieldDelegate {
     #endif
 
     private func applyBatch(_ batch: [UInt8], layout: Bool, mount: Bool = false) -> [UInt8: CommandTotals] {
-        guard !turnQueue.retired else { return [:] }
+        guard !turnQueue.retired else {
+            probes.report { $0.batchApplied(commands: 0, nodesChanged: 0, at: $1) }
+            return [:]
+        }
         primaryWindow.work.commandBytes += Int64(batch.count)
         // File handles Roc released during the call are dropped once the
         // batch, whose commands may still name them, has been applied.
@@ -331,12 +336,15 @@ final class Host: NSObject, NSTextFieldDelegate {
             for window in windows { window.syncChanges.addBatch(bytes: batch.count, mount: mount) }
         }
         guard !batch.isEmpty else {
+            probes.report { $0.batchApplied(commands: 0, nodesChanged: 0, at: $1) }
             // An earlier attribute can require layout without marking an owner dirty.
             if layout { sync() }
             return [:]
         }
         let commandTurn = tick?.session.recordsCommands == true ? tick?.session.currentTurn ?? 0 : 0
         var commands: [UInt8: CommandTotals] = [:]
+        var commandCount = 0
+        let dirtyBefore = dirty.count
         turnQueue.beginApply()
         var r = Reader(batch)
         let flags = r.u8()
@@ -345,6 +353,7 @@ final class Host: NSObject, NSTextFieldDelegate {
         var opportunities: [UInt64] = []
         while !r.done, !turnQueue.retired {
             let commandStart = r.at
+            commandCount += 1
             let op = r.u8()
             switch op {
             case 1: // INST node parent before tpl holes...
@@ -548,8 +557,8 @@ final class Host: NSObject, NSTextFieldDelegate {
             }
         }
         turnQueue.endApply()
+        probes.report { $0.batchApplied(commands: commandCount, nodesChanged: max(0, dirty.count - dirtyBefore), at: $1) }
         guard !turnQueue.retired else { return commands }
-        bench?.applied()
         if layout { sync() }
         if acknowledge { turnQueue.acknowledge() }
         // Direct turns do not drain ordinary callbacks. Give a service
@@ -570,7 +579,7 @@ final class Host: NSObject, NSTextFieldDelegate {
 
     /// `ROC_TRACE=1` reports effect requests and cancellations on stderr.
     func trace(_ line: @autoclosure () -> String) {
-        if Settings.current.trace { fputs(line() + "\n", __stderrp) }
+        probes.note(line)
     }
 
     /// The attribute an element property row (`PROP`, `HPROP`) stands for.

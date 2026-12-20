@@ -935,11 +935,11 @@ extension Host {
             for window in windows {
                 let key = ObjectIdentifier(window)
                 if let (changes, work) = passes[key] {
-                    window.sync(tick, changes: changes, work: work, started: started, arrange: arrangeNs[key] ?? 0)
+                    window.sync((tick, changes, work, started, arrangeNs[key] ?? 0))
                 }
             }
         } else {
-            for window in windows where window.relayout { window.measure() }
+            for window in windows { window.sync() }
         }
     }
 

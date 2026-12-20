@@ -99,7 +99,7 @@ final class AudioService: ServiceHandler, TimingAudio {
     private var analysisTimer: Timer?
     let surfaceSources = SurfaceSourceGroup()
     /// The audio surface sources sampled recently: they keep the analysis on.
-    var nativeLease: Double = 0
+    var nativeLease: UInt64 = 0
     let analysis = AudioAnalysis()
     private var tapped = false
     private var capturesClicks = false
@@ -573,7 +573,7 @@ final class AudioService: ServiceHandler, TimingAudio {
     /// Under the manual clock only a Roc subscription holds the analysis.
     /// A real output can also be measured for a surface or a capture.
     private var consumed: Bool {
-        capturesClicks || feeds.contains { $0.kind == 343 } || (!manual && Bench.now() - nativeLease < 1)
+        capturesClicks || feeds.contains { $0.kind == 343 } || (!manual && HostClock.elapsed(from: nativeLease, to: HostClock.now()) < 1_000_000_000)
     }
 
     private func refreshClickCapture() {
@@ -624,7 +624,7 @@ final class AudioService: ServiceHandler, TimingAudio {
     func sampledNatively() {
         if manual { return }
         let was = consumed
-        nativeLease = Bench.now()
+        nativeLease = HostClock.now()
         if !was { updateAnalysis() }
         startLeaseTimer()
     }
@@ -636,7 +636,7 @@ final class AudioService: ServiceHandler, TimingAudio {
                 guard let self else { return }
                 if self.capturesClicks { AVTiming.shared.drainAudioClicks(to: Observe.current) }
                 let consumed = self.consumed
-                if !consumed || (self.capturesClicks && !self.tapped && Bench.now() - self.nativeLease >= 1) {
+                if !consumed || (self.capturesClicks && !self.tapped && HostClock.elapsed(from: self.nativeLease, to: HostClock.now()) >= 1_000_000_000) {
                     self.leaseTimer?.invalidate()
                     self.leaseTimer = nil
                     if !consumed { self.updateAnalysis() }
@@ -788,7 +788,7 @@ final class AudioService: ServiceHandler, TimingAudio {
 
     /// Only the newest unsent window matters to a slow subscriber.
     func publishSnapshot() {
-        guard let snap = audibleSnapshot(at: Bench.now()) else { return }
+        guard let snap = audibleSnapshot(at: HostClock.seconds(HostClock.now())) else { return }
         for feed in feeds where feed.kind == 343 && feed.lastSent != snap.seq {
             feed.lastSent = snap.seq
             enqueue(feed, snapshotBytes(snap))
@@ -964,13 +964,13 @@ final class AudioService: ServiceHandler, TimingAudio {
     /// same steps measure the same chunks on every run. A worker that takes
     /// no chunk for 60 s has stopped, which is fatal, never a silent skip.
     private func awaitAnalysis(until done: (AudioAnalysis) -> Bool) {
-        var progress = analysis.counters().consumed, since = Bench.now()
+        var progress = analysis.counters().consumed, since = HostClock.now()
         while !analysis.isStalled, !done(analysis) {
             let consumed = analysis.counters().consumed
             if consumed != progress {
                 progress = consumed
-                since = Bench.now()
-            } else if Bench.now() - since > 60 {
+                since = HostClock.now()
+            } else if HostClock.elapsed(from: since, to: HostClock.now()) > 60_000_000_000 {
                 fatal("audio: the analysis worker took no chunk for 60 s under the manual clock")
             }
             Thread.sleep(forTimeInterval: 0.001)

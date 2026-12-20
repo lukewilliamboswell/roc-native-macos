@@ -1,6 +1,6 @@
 // `ROC_BENCH=1`: how long each turn's phases take, for bench/ harnesses.
 //
-// Off by default: with the variable unset `Host.bench` is nil and nothing
+// Off by default: with the variable unset no bench probe is installed and nothing
 // here runs. On, every operation (a mount, an event's turns, a pointer move's
 // turns, a timer's turn) is one sample of four phases: the engine call(s),
 // applying their commands to the views, laying the window out (`sync`), and
@@ -11,29 +11,28 @@
 import AppKit
 
 @MainActor
-final class Bench: NSObject {
-    nonisolated static func now() -> Double { ProcessInfo.processInfo.systemUptime }
-    /// When the process reached `main`, for the time to first display.
-    static var launched = 0.0
-
-    /// What started an operation.
-    enum Kind {
-        case mount, event, hover, timer, scroll
-        var name: String {
-            switch self {
-            case .mount: return "mount"
-            case .event: return "event"
-            case .hover: return "hover"
-            case .timer: return "timer"
-            case .scroll: return "scroll"
-            }
-        }
+final class Bench: Probe {
+    /// One operation's phases, in seconds.
+    private struct Sample {
+        var engine = 0.0, apply = 0.0, layout = 0.0, display = 0.0, turns = 0, at = 0.0
     }
 
-    /// One operation's phases, in seconds. A struct needs Swift.Double
-    /// type metadata, with evidence like the other scalar types in the
-    /// catalog. Add it and switch to a struct when introducing the probe.
-    final class Sample: NSObject { var engine = 0.0, apply = 0.0, layout = 0.0, display = 0.0, turns = 0, at = 0.0 }
+    private struct Turn {
+        let kind: TurnKind
+        let start: UInt64
+        var engineDone: UInt64 = 0
+        var applied: UInt64 = 0
+        var synced = false
+        var sample = Sample()
+        var eventTime: Double?
+    }
+
+    private let launched: UInt64
+    private weak var host: Host?
+    private var turns: [Turn] = []
+    /// A hover group shares one layout pass and one sample at its own depth.
+    private var deferred: [Int: Turn] = [:]
+    private var hoverTime: Double?
 
     /// What the HUD summarises over its last second: when each sample
     /// ended, each event's latency to its paint, each pointer move and
@@ -42,8 +41,6 @@ final class Bench: NSObject {
     private var latencies: [(at: Double, seconds: Double)] = []
     private var moves: [(at: Double, late: Bool)] = []
     private var draws: [Double] = []
-    /// The timestamp of the input event the operation in progress answers.
-    var eventTime: Double?
     private var hud: NSTextField?
     private var hudTimer: Timer?
     private var structureChanged = true
@@ -55,61 +52,105 @@ final class Bench: NSObject {
     private var order: [String] = []
     /// The spec's phase the samples belong to ("" for none).
     var phase = ""
-    private var current = Sample()
-    private var kind = Kind.event
-    private var mark = 0.0
     /// The most timers alive at once.
     private(set) var peakTimers = 0
     private var firstShown: Double?
     private var firstDisplay = Sample()
 
-    func begin(_ kind: Kind) {
-        self.kind = kind
-        current = Sample()
+    init(launched: UInt64 = HostClock.now()) { self.launched = launched }
+
+    func attach(_ host: Host) {
+        self.host = host
+        structureChanged = true
     }
 
-    func engine(_ seconds: Double) {
-        current.engine += seconds
-        current.turns += 1
-        mark = Bench.now()
+    func turnBegan(_ kind: TurnKind, at: UInt64) {
+        var turn = Turn(kind: kind, start: at)
+        if kind == .hover {
+            if let saved = deferred.removeValue(forKey: turns.count) {
+                turn.sample = saved.sample
+                turn.eventTime = saved.eventTime
+            } else {
+                turn.eventTime = hoverTime
+            }
+            hoverTime = nil
+        }
+        turns.append(turn)
     }
 
-    func applied() {
-        let t = Bench.now()
-        current.apply += t - mark
-        mark = t
+    func engineReturned(batchBytes: Int, at: UInt64) {
+        let current = turns.count - 1
+        turns[current].engineDone = at
+        turns[current].sample.engine += seconds(from: turns[current].start, to: at)
+        turns[current].sample.turns += 1
     }
 
-    /// The operation's last turn has been applied and laid out: draw now,
-    /// and keep the sample.
-    func end(_ host: Host) {
-        var t = Bench.now()
-        current.layout += t - mark
-        if current.layout > 0.0005 { structureChanged = true }
+    func batchApplied(commands: Int, nodesChanged: Int, at: UInt64) {
+        guard !turns.isEmpty else { return }
+        let current = turns.count - 1
+        turns[current].sample.apply += seconds(from: turns[current].engineDone, to: at)
+        turns[current].applied = at
+    }
+
+    func layoutEnded(measured: Bool, at: UInt64) {
+        if measured { structureChanged = true }
+        if !turns.isEmpty { turns[turns.count - 1].synced = true }
+    }
+
+    func turnEnded(at: UInt64) {
+        guard var turn = turns.popLast() else { return }
+        let depth = turns.count
+        // Ending the owner also discards any unfinished group it entered.
+        deferred.removeValue(forKey: depth + 1)
+        guard let host, !host.turnQueue.retired else { return }
+        if !turn.synced {
+            if turn.kind == .hover { deferred[depth] = turn }
+            return
+        }
+        turn.sample.layout += seconds(from: turn.applied, to: at)
+        record(turn.sample, kind: turn.kind, eventTime: turn.eventTime, host: host)
+    }
+
+    func scrolled(started: UInt64) {
+        guard let host else { return }
+        let sample = Sample(layout: seconds(from: started, to: HostClock.now()), turns: 1)
+        record(sample, kind: .scroll, eventTime: nil, host: host)
+    }
+
+    /// Draw at the end of the operation, and keep the completed sample.
+    private func record(_ sample: Sample, kind: TurnKind, eventTime: Double?, host: Host) {
+        var sample = sample
+        if sample.layout > 0.0005 { structureChanged = true }
         if host.primaryWindow.window.isVisible {
             let drawing = host.primaryWindow.window.viewsNeedDisplay
             host.primaryWindow.work.displayForced += 1
+            let began = HostClock.now()
             host.primaryWindow.window.displayIfNeeded()
-            current.display = Bench.now() - t
-            if drawing { draws.append(Bench.now()) }
+            let end = HostClock.now()
+            sample.display = seconds(from: began, to: end)
+            if drawing { draws.append(HostClock.seconds(end)) }
         }
-        t = Bench.now()
-        current.at = t
+        let at = HostClock.seconds(HostClock.now())
+        sample.at = at
         let key = phase.isEmpty || kind == .mount ? kind.name : "\(kind.name)/\(phase)"
         if samples[key] == nil { order.append(key) }
-        samples[key, default: []].append(current)
-        recent.append(current)
-        if let event = eventTime { latencies.append((t, t - event)) }
-        eventTime = nil
-        peakTimers = max(peakTimers, host.timers.count)
-        mark = t
+        samples[key, default: []].append(sample)
+        recent.append(sample)
+        if let eventTime { latencies.append((at, max(0, at - eventTime))) }
+        timerCountChanged(host.timers.count)
     }
 
-    /// A pointer move arrived (`time`: its event's timestamp). It lagged if
-    /// it waited more than a 60 Hz frame for the main thread.
-    func moved(_ time: Double) {
-        let now = Bench.now()
-        moves.append((now, now - time > 1.0 / 60))
+    /// A move lagged if it waited more than a 60 Hz frame for the main thread.
+    func pointerMoved(eventTime: Double, at: UInt64) {
+        let now = HostClock.seconds(at)
+        moves.append((now, now - eventTime > 1.0 / 60))
+    }
+
+    func hoverDispatched(eventTime: Double) { hoverTime = eventTime }
+    func timerCountChanged(_ count: Int) { peakTimers = max(peakTimers, count) }
+
+    private func seconds(from start: UInt64, to end: UInt64) -> Double {
+        HostClock.seconds(HostClock.elapsed(from: start, to: end))
     }
 
     // MARK: Live HUD
@@ -121,7 +162,8 @@ final class Bench: NSObject {
     /// so it is outside the content's layout and hit testing, and never
     /// takes focus. (AppKit does not support views added to a window's
     /// frame view.)
-    func startHUD(_ host: Host) {
+    func startHUD() {
+        guard let host else { return }
         let label = NSTextField(labelWithString: "")
         label.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
         label.textColor = .white
@@ -148,7 +190,11 @@ final class Bench: NSObject {
         refreshHUD(host)
     }
 
-    func teardown(_ host: Host) {
+    func detach(_ host: Host) {
+        guard self.host === host else { return }
+        self.host = nil
+        deferred.removeAll()
+        hoverTime = nil
         hudTimer?.invalidate()
         hudTimer = nil
         if let panel = hud?.window {
@@ -160,7 +206,7 @@ final class Bench: NSObject {
 
     private func refreshHUD(_ host: Host) {
         guard let label = hud, let panel = label.window else { return }
-        let since = Bench.now() - 1
+        let since = HostClock.seconds(HostClock.now()) - 1
         recent.removeAll { $0.at < since }
         latencies.removeAll { $0.at < since }
         moves.removeAll { $0.at < since }
@@ -213,44 +259,43 @@ final class Bench: NSObject {
         return result == KERN_SUCCESS ? Double(info.resident_size) / 1_048_576 : 0
     }
 
-    func timerStarted(_ host: Host) { peakTimers = max(peakTimers, host.timers.count) }
-
     /// The window has just been ordered front: lay it out and draw it, and
     /// note how long after launch it was on screen.
-    func shown(_ host: Host) {
-        guard let content = host.primaryWindow.window.contentView else { return }
-        var t = Bench.now()
+    func windowShown(at: UInt64) {
+        guard let host, let content = host.primaryWindow.window.contentView else { return }
         content.layoutSubtreeIfNeeded()
-        firstDisplay.layout = Bench.now() - t
-        t = Bench.now()
+        let laidOut = HostClock.now()
+        firstDisplay.layout = seconds(from: at, to: laidOut)
         host.primaryWindow.window.displayIfNeeded()
-        firstDisplay.display = Bench.now() - t
-        firstShown = Bench.now() - Bench.launched
-        startHUD(host)
+        let displayed = HostClock.now()
+        firstDisplay.display = seconds(from: laidOut, to: displayed)
+        firstShown = seconds(from: launched, to: displayed)
+        startHUD()
     }
 
     // MARK: Report
 
-    func report(_ host: Host) {
+    func report(_ emit: (String) -> Void = { print($0) }) {
+        guard let host else { return }
         let views = host.primaryWindow.work.liveViews
         var usage = rusage()
         getrusage(RUSAGE_SELF, &usage)
         let rss = Double(usage.ru_maxrss) / 1_048_576  // bytes on macOS
         let size = host.primaryWindow.window.contentView?.frame.size ?? .zero
-        print("bench: views \(views) window \(Int(size.width))x\(Int(size.height)) rss-peak-mb \(f1(rss)) timers-peak \(peakTimers) timers-live \(host.timers.count)")
+        emit("bench: views \(views) window \(Int(size.width))x\(Int(size.height)) rss-peak-mb \(f1(rss)) timers-peak \(peakTimers) timers-live \(host.timers.count)")
         if let list = host.firstList() {
             // The first list: the table's rows, the rows the host holds
             // nodes for (a windowed list's window) and those with views.
-            print("bench: list rows \(list.table.numberOfRows) drawn \(list.rows.count) with-views \(list.rows.filter { $0.view != nil }.count)")
+            emit("bench: list rows \(list.table.numberOfRows) drawn \(list.rows.count) with-views \(list.rows.filter { $0.view != nil }.count)")
         }
         if let shown = firstShown {
             let m = samples["mount"]?.first ?? Sample()
-            print("bench: first-display \(ms(shown)) ms after launch: mount engine \(ms(m.engine)) apply \(ms(m.apply)) layout \(ms(m.layout)) | shown layout \(ms(firstDisplay.layout)) display \(ms(firstDisplay.display))")
+            emit("bench: first-display \(ms(shown)) ms after launch: mount engine \(ms(m.engine)) apply \(ms(m.apply)) layout \(ms(m.layout)) | shown layout \(ms(firstDisplay.layout)) display \(ms(firstDisplay.display))")
         }
         for key in order {
             guard let list = samples[key], !list.isEmpty else { continue }
             let turns = list.reduce(0) { $0 + $1.turns }
-            print("bench: \(key) n \(list.count) turns \(turns)"
+            emit("bench: \(key) n \(list.count) turns \(turns)"
                 + " | engine \(spread(list.map { $0.engine }))"
                 + " | apply \(spread(list.map { $0.apply }))"
                 + " | layout \(spread(list.map { $0.layout }))"
@@ -259,9 +304,7 @@ final class Bench: NSObject {
         }
     }
 
-    /// `p50/p95/max` in milliseconds. (Sorted as whole microseconds: sorting
-    /// Doubles would reference Double's metadata, which the catalog does
-    /// not own.)
+    /// `p50/p95/max` in milliseconds, sorted as whole microseconds.
     private func spread(_ seconds: [Double]) -> String {
         let s = seconds.map { Int(($0 * 1_000_000).rounded()) }.sorted()
         func at(_ q: Double) -> String { f1(Double(s[min(s.count - 1, Int(Double(s.count - 1) * q + 0.5))]) / 1000) }

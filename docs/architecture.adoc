@@ -79,7 +79,7 @@ error, not a silent skip.
 | `host/` | Generated Swift and C glue, the linker catalog and its provenance.
 | `host/abi/` | Roc entry points, the engine bridge and runtime symbols.
 | `host/app/` | App startup, the page engine and its command stream, nodes and templates.
-| `host/core/` | The wire reader and writer, keymaps and key tables, boot declarations, HTTP requests and failures, spec step parsing, `HeldEffects` (the `held_effects` model), `TurnQueue`, handle tables, worker preparation keys, startup settings and native counters in `Work.swift`.
+| `host/core/` | The wire reader and writer, keymaps and key tables, boot declarations, HTTP requests and failures, spec step parsing, `HeldEffects` (the `held_effects` model), `TurnQueue`, handle tables, worker preparation keys, startup settings, the monotonic host clock, probes and native counters in `Work.swift`.
 | `host/window/` | `WindowHost`, AppKit views, frame layout, hover and key handling.
 | `host/elements/` | Native element implementations, starting with lists and assets.
 | `host/effects/` | Service dispatch, HTTP, files, storage and timers.
@@ -90,6 +90,22 @@ error, not a silent skip.
 | `host/driver/` | Spec step dispatch and delivery of simulated replies, scripts, dumps and bench instrumentation.
 | `host/observe/` | The recorder, its double buffer, writer thread, schema and SQLite connection.
 |===
+
+[#host-probes]
+=== Observing the host
+
+The process installs its observers before the first page mounts. A reload
+attaches the new page to the same observers, so a capture and the benchmark's
+samples span both mounts. The host reports when a turn starts, returns from
+Roc, finishes applying commands, lays out a window and ends. The reports
+also cover accepted service requests and answers, pointer moves and the
+first display of the window.
+
+The probe runs synchronously on the main actor at the point it reports.
+An observer receives timestamps and counts and leaves command dispatch and
+turn ordering to the host. The clock measures uptime in nanoseconds.
+A recorder can copy values to its writer thread. The worker runtime records
+its own job execution and modelled transitions stay at their source.
 
 [#host-standing-rules]
 === Standing rules
@@ -175,7 +191,6 @@ removed when that change lands.
   it is being measured. Read named settings and attach bench timing, traces
   and the observatory through the probe. Specs and measurement can then
   drive or observe the same code path as an app.
-  Applies from "Report turns, layout and effects to observers through one probe".
 . Treat a worker instance as able to leave its current thread whenever
   it enters Roc. The runtime may park it in a waiting hosted call or
   move it at the end of a slice.

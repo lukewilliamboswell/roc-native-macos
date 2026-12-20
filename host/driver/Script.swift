@@ -9,7 +9,7 @@ extension Host {
     /// every `ms` milliseconds (`v` is x0, y0, x1, y1, moves, ms).
     /// After the last move or a reload, continue on the window's live host.
     func sweep(_ v: [Double], then done: @escaping (Host) -> Void) {
-        let moves = Int(v[4]), interval = Duration.seconds(v[5] / 1000), began = Bench.now()
+        let moves = Int(v[4]), interval = Duration.seconds(v[5] / 1000), began = HostClock.now()
         let window = primaryWindow
 
         func finish() {
@@ -26,7 +26,7 @@ extension Host {
             return canTurn()
         }
         func report() {
-            say("sweep: \(moves) moves in \(Int((Bench.now() - began) * 1000)) ms (planned \(Int(Double(moves - 1) * v[5])) ms)")
+            say("sweep: \(moves) moves in \(HostClock.elapsed(from: began, to: HostClock.now()) / 1_000_000) ms (planned \(Int(Double(moves - 1) * v[5])) ms)")
         }
 
         let active = move(0)

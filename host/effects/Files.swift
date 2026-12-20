@@ -142,7 +142,6 @@ extension Host {
         let previous = observeTick(window(of: target))
         defer { endTick(previous) }
         let event = QueuedEvent(node: id, handler: handler, payload: head + record)
-        bench?.begin(.event)
         timed(.event, event: event, handles: true) {
             engine.handles(node: id, handler: handler, record: event.payload, handles: boxes)
         }

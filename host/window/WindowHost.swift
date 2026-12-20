@@ -4,6 +4,7 @@ import AppKit
 @MainActor
 final class WindowHost {
     let window: NSWindow
+    let probes: Probes
     let observationID = Observe.current?.nextID() ?? 0
     private(set) weak var host: Host?
     private(set) weak var root: Node?
@@ -41,8 +42,9 @@ final class WindowHost {
     private(set) var page = NSScrollView()
     private(set) var document = FlippedView()
 
-    init(_ window: NSWindow) {
+    init(_ window: NSWindow, probes: Probes = .empty) {
         self.window = window
+        self.probes = probes
     }
 
     /// A reload uses the same window, with the new host's root and views.
@@ -178,19 +180,28 @@ final class WindowHost {
         activeWork = span
     }
 
-    func sync(_ tick: ObserveTick, changes: SyncChanges, work span: WorkSpan, started: Int64, arrange: Int64) {
+    func shown() {
+        probes.report { $0.windowShown(at: $1) }
+    }
+
+    func sync(_ capture: (tick: ObserveTick, changes: SyncChanges, work: WorkSpan,
+                          started: Int64, arrange: Int64)? = nil) {
         let full = relayout && root != nil && content != nil
-        let layoutStart = full ? tick.session.now() : nil
+        let layoutStart = full ? capture?.tick.session.now() : nil
         if relayout { measure() }
-        let end = tick.session.now()
-        let layout = layoutStart.map { end - $0 } ?? 0
-        tick.layoutNs += layout
-        collectWork()
-        activeWork = span.outer
-        tick.recordSync(window: observationID, start: started, end: end, turns: changes.turns,
-                        bytes: changes.bytes, changed: changes.changed, structure: changes.structure,
-                        removed: changes.removed, full: full, mount: changes.mount, arrange: arrange,
-                        layout: layout, paths: changes.paths.joined(separator: "\n"), work: span.counts)
+        if let capture {
+            let (tick, changes, span, started, arrange) = capture
+            let end = tick.session.now()
+            let layout = layoutStart.map { end - $0 } ?? 0
+            tick.layoutNs += layout
+            collectWork()
+            activeWork = span.outer
+            tick.recordSync(window: observationID, start: started, end: end, turns: changes.turns,
+                            bytes: changes.bytes, changed: changes.changed, structure: changes.structure,
+                            removed: changes.removed, full: full, mount: changes.mount, arrange: arrange,
+                            layout: layout, paths: changes.paths.joined(separator: "\n"), work: span.counts)
+        }
+        probes.report { $0.layoutEnded(measured: full, at: $1) }
     }
 
     func measure() {
