@@ -112,22 +112,26 @@ colour with a second cue, such as a text label for an error. See
 xref:ui.adoc#ui-looks[Looks] for the available colours.
 
 // spec: examples/starter/tests/specs/reduced-motion.scm
-To hold an animation still for someone who uses Reduce motion, declare
-`"(prefers-reduced-motion: reduce)"` in `media` when you call
-`Engine.program_store`. Read `Engine.boot_media(boot, query)` before the
-first frame. Music starts its visualizer with `OnDemand` pacing when the
-query matches. The listener can still choose Show motion.
+Declare `media: SystemFacts.queries` when you call `Engine.program_store`.
+In the store initializer, set the initial value of a cell from
+`SystemFacts.at_boot(boot) ?? SystemFacts.usual`. Put an `Engine.watch`
+in a part of the view that stays mounted. Return `SystemFacts.changes()`
+from its plan. For each `Ok(change)` update the cell with
+`|facts| facts.apply(change)`. This preserves the other settings even
+when one changes between launch and subscription.
 
-Keep an `Engine.watch` beside the animation and ask for
-`Engine.media_changes(query)`. When the setting changes, switch between
-`OnDemand` and `Display`. The subscription lasts as long as the view.
-See xref:services.adoc#system-media[Appearance and accessibility] for
-the full list of settings.
+Music starts its visualizer with `OnDemand` pacing when `facts.motion`
+is `Reduced`. The listener can choose *Show motion* until the system
+motion setting changes. Test both paths with
+`(initial-media "(prefers-reduced-motion: reduce)" true)` in setup
+and `(set-media "(prefers-reduced-motion: reduce)" false)` during playback.
 
-In a spec, start with `(initial-media "(prefers-reduced-motion: reduce)" true)`
-and check that the surface has stopped ticking. Use
-`(set-media "(prefers-reduced-motion: reduce)" false)` to check that it
-starts again while the song continues.
+// spec: examples/starter/tests/specs/lyric-contrast.scm
+When `facts.contrast` is `Increased` or `facts.transparency` is `Reduced`,
+Music puts a solid `WindowBackground` behind lyrics and uses `Label`
+for the words. Both colours already follow the light or dark appearance.
+Use `facts.scheme` for artwork that needs a different drawing in each
+appearance. See xref:services.adoc#system-facts[Display settings].
 
 [#assert-what-voiceover-is-given]
 == Assert what VoiceOver is given

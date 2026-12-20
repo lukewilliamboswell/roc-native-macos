@@ -1,5 +1,6 @@
 import pf.Engine exposing [Elem, Signal]
 import pf.Ui
+import pf.SystemFacts
 import logic.Prefs
 import Media
 import Store
@@ -55,6 +56,18 @@ Words := [].{
 			Text(_) => "reading"
 		}
 
+	## Use system colours as a pair. Light artwork text can disappear
+	## on a light window background.
+	solid : SystemFacts -> Bool
+	solid = |facts| facts.contrast == Increased or facts.transparency == Reduced
+
+	backing : () -> Signal(ctx, Ui.BoxProps)
+		where [ctx.store : () -> Engine.Reach(ctx, _)]
+	backing = ||
+		Store.cells.facts.signal().map(
+			|facts| { fill: if (Words.solid(facts)) WindowBackground else Visual.backing, padding: Axes({ horizontal: 14, vertical: 10 }), width: Fill },
+		)
+
 	## The current line, large, and the next one beneath, on their backing.
 	## Before the first line and in an empty cue, nothing shows.
 	following : Signal(ctx, Store.Overlay), Signal(ctx, Prefs.LyricSize) -> Elem(ctx)
@@ -63,13 +76,13 @@ Words := [].{
 		Engine.when(
 			shown.map(|o| Words.now(o).is_empty()),
 			|| Ui.hstack({}, [Ui.spacer(), Words.toggle_button("Read all")]),
-			|| Ui.box(
-				{ fill: Visual.backing, padding: Axes({ horizontal: 14, vertical: 10 }), width: Fill },
+			|| Ui.box_s(
+				Words.backing(),
 				Ui.vstack(
 					{ spacing: 4, align: Fill },
 					[
-						Ui.text_s(shown.map(|o| Str.join_with(Words.now(o), "\n")), size.map(|s| { size: Fixed(Prefs.points(s)), weight: Semibold, color: Visual.light, overflow: Wrap, align: Center, width: Fill })),
-						Ui.text_s(shown.map(|o| Str.join_with(Words.coming(o), "\n")), size.map(|s| { size: Fixed(Prefs.points(s) * 2 // 3), color: Visual.dim, overflow: WrapUpTo(2), align: Center, width: Fill })),
+						Ui.text_s(shown.map(|o| Str.join_with(Words.now(o), "\n")), size.map2(Store.cells.facts.signal(), |s, facts| { size: Fixed(Prefs.points(s)), weight: Semibold, color: if (Words.solid(facts)) Label else Visual.light, overflow: Wrap, align: Center, width: Fill })),
+						Ui.text_s(shown.map(|o| Str.join_with(Words.coming(o), "\n")), size.map2(Store.cells.facts.signal(), |s, facts| { size: Fixed(Prefs.points(s) * 2 // 3), color: if (Words.solid(facts)) Label else Visual.dim, overflow: WrapUpTo(2), align: Center, width: Fill })),
 						Ui.hstack({}, [Ui.spacer(), Words.toggle_button("Read all")]),
 					],
 				),
@@ -80,8 +93,8 @@ Words := [].{
 	reading_all : Signal(ctx, Store.Overlay), Signal(ctx, Prefs.LyricSize) -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	reading_all = |shown, size|
-		Ui.box(
-			{ fill: Visual.backing, padding: Axes({ horizontal: 14, vertical: 10 }), width: Fill },
+		Ui.box_s(
+			Words.backing(),
 			Ui.vstack(
 				{ spacing: 6, align: Fill },
 				[
@@ -96,7 +109,7 @@ Words := [].{
 										_ => ""
 									},
 							),
-							size.map(|s| { size: Fixed(Prefs.points(s) * 3 // 4), color: Visual.light, overflow: Wrap, width: Fill }),
+							size.map2(Store.cells.facts.signal(), |s, facts| { size: Fixed(Prefs.points(s) * 3 // 4), color: if (Words.solid(facts)) Label else Visual.light, overflow: Wrap, width: Fill }),
 						),
 					),
 					Engine.when(

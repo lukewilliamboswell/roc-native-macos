@@ -5,6 +5,7 @@ app [grants, main] {
 }
 # end::app-header[]
 
+import pf.SystemFacts
 import pf.Engine
 import pf.Grants
 import Export
@@ -44,11 +45,10 @@ expect Grants.check(grants) == Ok({})
 ## https://lukewilliamboswell.github.io/roc-native-macos/get-started.html#work-on-the-starter
 main : Engine.Program(_)
 main =
-	# Declare the query once. Read the launch value before drawing the first
-	# picture, then follow changes at the watch site in Player.visualizer.
+	# Initialize the settings in Store.start and keep them up to date in Player.
 	Engine.program_store(
-		{ storage_keys: [Store.presets_key, Store.prefs_key], media: [Player.reduce_motion] },
+		{ storage_keys: [Store.presets_key, Store.prefs_key], media: SystemFacts.queries },
 		Store.start,
-		|boot| Player.view(Engine.boot_media(boot, Player.reduce_motion) ?? Bool.False),
+		|_boot| Player.view(),
 	)
 		.with_workers([Export.task.registration()])

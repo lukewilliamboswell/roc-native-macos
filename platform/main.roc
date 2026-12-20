@@ -6,7 +6,7 @@ platform ""
 		[Store : st] for grants : Grants.Config,
 		main : Engine.Program(Store)
 	}
-	exposes [Audio, Engine, Files, Grants, Layout, Ui, Wire, Worker]
+	exposes [Audio, Engine, Files, Grants, Layout, SystemFacts, Ui, Wire, Worker]
 	packages { engine: "https://github.com/lukewilliamboswell/roc-signals/releases/download/0.10.0/engine-DEgjeYswFwzf74NtPnnwgoTVc2rToDkrsjxUhHRS5nAF.tar.zst", time: "https://github.com/lukewilliamboswell/roc-time/releases/download/0.6.1/roc-time-BXJSgpnY5WHHL3ww6LnqE4M8K3uYU8p9G5bvvn2pdQAb.tar.zst" }
 	provides {
 		"roc_engine_ask": ask_for_host!,
@@ -51,6 +51,7 @@ import Grants
 import Hosted
 import Layout
 import ProgramCore
+import SystemFacts
 import Ui
 import Wire
 import Worker

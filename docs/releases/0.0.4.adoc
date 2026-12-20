@@ -24,9 +24,11 @@ Checksum replaces the `file-inspector` example. It compares downloads with
 a published SHA-256 digest or list and exports a CSV report. The original
 screen moves to `tests/apps/files`.
 
-Apps can follow appearance, contrast, motion, transparency and inverted
-colours. Music respects Reduce motion. Declaring an unsupported media query
-now stops the app at launch and names the supported queries. Read the
+`SystemFacts` gives the user’s colour scheme, contrast, motion, transparency
+and colour inversion settings at launch and as they change. Music respects
+Reduce motion and adjusts lyric colours for contrast and transparency.
+Declaring an unsupported media query now stops the app at launch and
+names the supported queries. Read the
 initial match from `Engine.boot_media` and subsequent changes from
 `Engine.media_changes`. Call `Engine.environment({})` for a fresh sample
 of the declared media queries.

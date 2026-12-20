@@ -143,6 +143,7 @@ term	api	platform facts	Engine/#Engine.Boot	Engine.Boot
 term	api	one-shot delay	Engine/#Engine.timer	Engine.timer
 term	api	repeating timer	Engine/#Engine.interval	Engine.interval
 term	api	follow-up turn	Engine/#Engine.again	Engine.again
+term	api	appearance and accessibility settings	SystemFacts/#SystemFacts.at_boot	SystemFacts.at_boot
 term	api	declared media query	Engine/#Engine.media_changes	Engine.media_changes
 term	api	read persistent preference	Engine/#Engine.storage_get	Engine.storage_get
 term	api	read session storage	Engine/#Engine.session_get	Engine.session_get

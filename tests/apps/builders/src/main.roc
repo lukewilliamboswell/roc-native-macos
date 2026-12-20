@@ -2,6 +2,7 @@ app [grants, main] { pf: platform "../../../../platform/main.roc", time: "https:
 
 import pf.Engine exposing [Elem, Signal, Table]
 import pf.Grants
+import pf.SystemFacts
 import pf.Ui
 import time.ClockTime
 import time.GregorianDate
@@ -16,6 +17,7 @@ main = Engine.program_store(
 	{ media: queries, storage_keys: ["gallery-page"], env_vars: ["MACOS_GALLERY_PAGE"] },
 	|_boot| store,
 	|boot| match Engine.boot_storage(boot, "gallery-page") ?? (Engine.boot_env(boot, "MACOS_GALLERY_PAGE") ?? "") {
+		"system-facts" => facts_gallery(boot)
 		"editing" => editing_gallery()
 		"required-labels" => required_labels()
 		"flow" => flow_gallery()
@@ -35,6 +37,7 @@ store = Engine.store(
 	{
 		tab: Engine.cell("Controls"),
 		sample: Engine.cell(0.U64),
+		listening: Engine.cell(Bool.False),
 		announcement_seq: Engine.cell(0.U64),
 		snapshot: Engine.cell("Not sampled"),
 		pane: Engine.cell(Expanded),
@@ -315,6 +318,34 @@ queries = [
 	"(inverted-colors: inverted)",
 	"(inverted-colors: none)",
 ]
+
+## Leave a gap between sampling at boot and subscribing. A preference
+## changed in that gap must arrive alongside the next live changes.
+facts_gallery : Engine.Boot -> Elem(Engine.StoreRoot(_))
+facts_gallery = |boot|
+	Engine.state(
+		SystemFacts.at_boot(boot) ?? SystemFacts.usual,
+		|facts| Ui.vstack(
+			{ align: Leading },
+			[
+				Ui.text(facts.signal().map(facts_summary), {}),
+				Ui.button("Follow changes", { on_press: Engine.handle(|_| [cells.listening.set(Bool.True)]) }),
+				Engine.watch(
+					cells.listening.signal(),
+					|listening| if (listening) SystemFacts.changes() else [],
+					facts.on_result(
+						|old, _, result| match result {
+							Ok(change) => old.apply(change)
+							Err(Refused) => old
+						},
+					),
+				),
+			],
+		),
+	)
+
+facts_summary : SystemFacts -> Str
+facts_summary = |f| Str.join_with([Str.inspect(f.scheme), Str.inspect(f.contrast), Str.inspect(f.motion), Str.inspect(f.transparency), Str.inspect(f.colors)], " / ")
 
 media : Engine.Boot -> Elem(Engine.StoreRoot(_))
 media = |boot| {

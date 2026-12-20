@@ -1,3 +1,4 @@
+import pf.SystemFacts
 import pf.Engine exposing [File, Signal]
 import pf.Ui
 import logic.Eq
@@ -61,6 +62,8 @@ Store := [Music].{
 
 			## The commands for the player this turn (`Store.send`).
 			media: Engine.cell(Engine.outbox({})),
+			facts: Engine.cell(SystemFacts.usual),
+			show_motion: Engine.cell(Bool.False),
 			volume: Engine.cell(Prefs.defaults.volume),
 			measured: Engine.cell({ track: 0.U64, db: -60.I64 }),
 			eq: Engine.cell(Prefs.defaults.eq),
@@ -123,6 +126,7 @@ Store := [Music].{
 		saved_prefs = Prefs.decode(Engine.boot_storage(boot, Store.prefs_key) ?? "")
 		chosen = Library.find(mine, saved_prefs.preset) ?? Library.default
 		Store.store
+			.with_initial(Store.cells.facts, SystemFacts.at_boot(boot) ?? SystemFacts.usual)
 			.with_initial(Store.cells.mine, mine)
 			.with_initial(Store.cells.chosen, chosen.id)
 			.with_initial(Store.cells.editor, Store.editing(chosen))
@@ -131,6 +135,16 @@ Store := [Music].{
 			.with_initial(Store.cells.volume, saved_prefs.volume)
 			.with_initial(Store.cells.eq, saved_prefs.eq)
 			.with_initial(Store.cells.offsets, saved_prefs.offsets)
+	}
+
+	## An explicit opt-in lasts until the next motion preference change.
+	changed_setting : SystemFacts.Change -> List(Engine.Write(_))
+	changed_setting = |change| {
+		update = Store.cells.facts.update(|facts| facts.apply(change))
+		match change {
+			Motion(_) => [update, Store.cells.show_motion.set(Bool.False)]
+			_ => [update]
+		}
 	}
 
 	## The song queued at launch plays from `assets/`, with lyrics compiled

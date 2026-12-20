@@ -1,3 +1,4 @@
+import pf.SystemFacts
 import pf.Engine exposing [Elem, Signal]
 import pf.Ui
 import logic.Library
@@ -23,13 +24,13 @@ import Words
 Player := [].{
 
 	## The whole window, which `src/main.roc` mounts.
-	view : Bool -> Elem(Engine.StoreRoot(_))
-	view = |reduced|
+	view : () -> Elem(Engine.StoreRoot(_))
+	view = ||
 		Ui.vstack(
 			{ spacing: 12, align: Fill, width: AtLeast(720), padding: Axes({ horizontal: 4, vertical: 4 }) },
 			[
 				Player.title_bar(),
-				Engine.state(if (reduced) Holding else FollowingDisplay, Player.visualizer),
+				Player.visualizer(),
 				Player.transport(),
 				Ui.segmented(Store.cells.panel.signal(), { label: "Player panel", choices: Ui.choices(Panels.names), on_change: Engine.handle(|name| [Store.cells.panel.set(name)]) }),
 				Engine.switch(Store.cells.panel.signal(), Panels.names, Player.panel),
@@ -55,18 +56,13 @@ Player := [].{
 				),
 		)
 
-	## The initial value comes from boot. Asking for changes does not repeat it.
-	reduce_motion : Str
-	reduce_motion = "(prefers-reduced-motion: reduce)"
-
-	Motion : [FollowingDisplay, Holding, ShowingMotion]
-
-	## A listener may opt into motion until the system setting changes again.
-	## The subscription and the visual stay mounted while panels change.
-	visualizer : Engine.State(ctx, Motion) -> Elem(ctx)
-		where [ctx.store : () -> Engine.Reach(ctx, _)]
-	visualizer = |motion| {
-		pacing = motion.signal().map(|mode| if (mode == Holding) OnDemand else Display)
+	## Keep the visual mounted while the system settings or open panel change.
+	visualizer : () -> Elem(Engine.StoreRoot(_))
+	visualizer = || {
+		pacing = Store.cells.facts.signal().map2(
+			Store.cells.show_motion.signal(),
+			|facts, show| if (facts.motion == Reduced and !show) OnDemand else Display,
+		)
 		Ui.hstack(
 			{ spacing: 12, align: Top },
 			[
@@ -77,15 +73,14 @@ Player := [].{
 						Words.overlay(),
 					),
 				),
-				Player.presets(motion),
+				Player.presets(),
 				Engine.watch(
 					Engine.const({}),
-					|_| [Engine.media_changes(Player.reduce_motion)],
-					motion.on_result(
-						|current, _, result| match result {
-							Ok(Bool.True) => Holding
-							Ok(Bool.False) => FollowingDisplay
-							Err(Refused) => current
+					|_| SystemFacts.changes(),
+					Engine.react(
+						|_, result| match result {
+							Ok(change) => Store.changed_setting(change)
+							Err(Refused) => []
 						},
 					),
 				),
@@ -182,9 +177,9 @@ Player := [].{
 
 	## The preset list beside the picture: every preset by name, the chosen
 	## one marked, then New, Duplicate and Edit (Save As is in the editor).
-	presets : Engine.State(ctx, Motion) -> Elem(ctx)
+	presets : () -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
-	presets = |motion| {
+	presets = || {
 		chosen = Store.cells.chosen.signal()
 		mine = Store.cells.mine.signal()
 		items = mine.map2(chosen, |saved, id| Library.all(saved).map(|p| { id: p.id, name: p.name, on: p.id == id }))
@@ -239,10 +234,10 @@ Player := [].{
 					],
 				),
 				Engine.when(
-					motion.signal().map(|mode| mode != FollowingDisplay),
+					Store.cells.facts.signal().map(|facts| facts.motion == Reduced),
 					|| Ui.button(
-						motion.signal().map(|mode| if (mode == Holding) "Show motion" else "Hide motion"),
-						{ on_press: motion.update(|mode| if (mode == Holding) ShowingMotion else Holding), size: Small },
+						Store.cells.show_motion.signal().map(|show| if (show) "Hide motion" else "Show motion"),
+						{ on_press: Engine.handle(|_| [Store.cells.show_motion.update(|show| !show)]), size: Small },
 					),
 					|| Ui.empty(),
 				),

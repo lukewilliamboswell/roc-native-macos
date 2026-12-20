@@ -47,6 +47,7 @@ import "../examples/starter/tests/specs/eq.scm" as starter_tests_specs_eq_scm : 
 import "../examples/starter/tests/specs/fallback.scm" as starter_tests_specs_fallback_scm : Str
 import "../examples/starter/tests/specs/keyboard.scm" as starter_tests_specs_keyboard_scm : Str
 import "../examples/starter/tests/specs/layer-colour.scm" as starter_tests_specs_layer_colour_scm : Str
+import "../examples/starter/tests/specs/lyric-contrast.scm" as starter_tests_specs_lyric_contrast_scm : Str
 import "../examples/starter/tests/specs/lyrics.scm" as starter_tests_specs_lyrics_scm : Str
 import "../examples/starter/tests/specs/plain.scm" as starter_tests_specs_plain_scm : Str
 import "../examples/starter/tests/specs/presets.scm" as starter_tests_specs_presets_scm : Str
@@ -140,6 +141,7 @@ Bundle := [].{
 		{ path: "tests/specs/fallback.scm", contents: Text(Scaffold.source(starter_tests_specs_fallback_scm, ";")) },
 		{ path: "tests/specs/keyboard.scm", contents: Text(Scaffold.source(starter_tests_specs_keyboard_scm, ";")) },
 		{ path: "tests/specs/layer-colour.scm", contents: Text(Scaffold.source(starter_tests_specs_layer_colour_scm, ";")) },
+		{ path: "tests/specs/lyric-contrast.scm", contents: Text(Scaffold.source(starter_tests_specs_lyric_contrast_scm, ";")) },
 		{ path: "tests/specs/lyrics.scm", contents: Text(Scaffold.source(starter_tests_specs_lyrics_scm, ";")) },
 		{ path: "tests/specs/plain.scm", contents: Text(Scaffold.source(starter_tests_specs_plain_scm, ";")) },
 		{ path: "tests/specs/presets.scm", contents: Text(Scaffold.source(starter_tests_specs_presets_scm, ";")) },

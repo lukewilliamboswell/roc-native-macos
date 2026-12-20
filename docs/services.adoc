@@ -386,3 +386,31 @@ Quitting, or closing the window, cancels every effect in flight and ends the
 program; no turn runs after it. A Roc crash or a host error prints the
 message, shows it in an alert and exits with status 1. `dbg` prints to
 standard error.
+
+[#system-facts]
+== Display settings
+
+`SystemFacts` groups the five xref:services.adoc#system-media[media queries]
+for display settings. Declare `media: SystemFacts.queries` in the program.
+`SystemFacts.at_boot(boot)` returns `Ok(facts)` or `Err(Undeclared(query))`
+with the first missing query. `SystemFacts.from_matches(lookup)` decodes
+the same record from a function that returns `Ok(Matches)`,
+`Ok(DoesNotMatch)` or `Err(Undeclared)` for a query.
+
+[cols="1,2,2",options="header"]
+|===
+| Field | Values | System Settings
+
+| `scheme` | `Light` or `Dark` | Appearance, using the app's current appearance for Auto
+| `contrast` | `Standard` or `Increased` | Accessibility → Display → Increase contrast
+| `motion` | `Full` or `Reduced` | Accessibility → Display → Reduce motion
+| `transparency` | `Full` or `Reduced` | Accessibility → Display → Reduce transparency
+| `colors` | `Normal` or `Inverted` | Accessibility → Display → Invert colours
+|===
+
+`SystemFacts.usual` has the first value in each row. It matches a spec
+without `initial-media`. `SystemFacts.changes()` returns five subscriptions
+for one `Engine.watch`. Each answer is `Err(Refused)` or a
+`SystemFacts.Change` in `Ok`. Its tag is `Scheme`, `Contrast`, `Motion`,
+`Transparency` or `Colors` and it carries the new value.
+`SystemFacts.apply(facts, change)` replaces that field alone.
