@@ -130,6 +130,34 @@ grow with the table. Before removing the explicit defaults, build in both
 modes and run `blueprint run check -- bench`. Five ticks should still
 update 15 rows with the same allocation bounds at 2,000 and 200,000 rows.
 
+## An omitted list sort signal also crashes lambda-set solving
+
+On the same Roc 0.1.0 build on Apple silicon, remove only the explicit
+`sort: Engine.const(Unsorted)` arguments from the two unsorted lists in
+Rows, the Packages fixture and the column-count stop fixture. Leave the
+explicit `enabled` arguments in place. From the repository root, after
+building the platform, run each command separately.
+
+```sh
+roc build bench/rows/src/main.roc --output=build/rows
+roc build tests/apps/packages/src/main.roc --output=build/packages
+roc build tests/apps/builders/stops/list-column-count.roc --output=build/column-count
+```
+
+The default specialized builds can stop with `SIGSEGV` in
+`post-check lambda_solve`. Explicit sort signals let all three build.
+See the related default-argument reports
+[roc#13835](https://github.com/roc-lang/roc/issues/13835) and
+[roc#13898](https://github.com/roc-lang/roc/issues/13898). Larger apps
+such as Builders and Contacts can still hit that compiler phase on a
+direct specialized build. Keep the tool's `--specialize=no` speed profile
+for those apps. The Rows allocation checks require specialization.
+
+Before removing the explicit signals, repeat all three builds with
+the defaults omitted and run `blueprint run check -- bench fixtures`.
+Check that Packages displays both dates and that the malformed row still
+stops with the expected two-column diagnostic.
+
 ## Workers crashes in two specialized matrix builds
 
 The same Roc 0.1.0 compiler also stops in `post-check lambda_solve` on

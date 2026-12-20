@@ -511,12 +511,28 @@ extension Host {
                 return .failed("found \(boxes.count) lists; (deselect) needs exactly one", nil)
             }
             box.deselectAll()
-        case "move-column":
+        case "move-column", "press-column", "list-sort":
             let scope = primaryWindow.drivenSheet?.node ?? root
-            if let blocked = blockedInteraction(at: scope) { return blocked }
+            let observesSort = line.verb == "list-sort"
+            if !observesSort, let blocked = blockedInteraction(at: scope) { return blocked }
             let boxes = lists(in: scope)
-            guard boxes.count == 1, let box = boxes.first as? ListBox, box.hasColumns else {
-                return .failed("(move-column) needs exactly one list with named columns", nil)
+            guard boxes.count == 1, let box = boxes.first as? ListBox, observesSort || box.hasColumns else {
+                let need = observesSort ? "(expect-sort) needs exactly one list"
+                    : "(\(line.verb)) needs exactly one list with named columns"
+                return .failed(need, nil)
+            }
+            if observesSort {
+                emit("@\(line.k) obs")
+                let sort = box.displayedSort.map { "\($0.direction) \($0.key)" } ?? "none"
+                emit("|\(SpecSteps.escape(sort))")
+                return .next
+            }
+            if line.verb == "press-column" {
+                guard f.count == 1 else { return .failed("press-column needs a column key", nil) }
+                let index = box.columnIndex(for: f[0])
+                guard index >= 0 else { return .failed("the list has no column \(Host.quote(f[0]))", nil) }
+                box.pressColumn(at: index)
+                return .next
             }
             guard box.table.allowsColumnReordering else { return .failed("the list has fixed column order", nil) }
             guard f.count == 2, let to = Int(f[1]), (0..<box.table.numberOfColumns).contains(to) else {

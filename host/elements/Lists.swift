@@ -27,13 +27,14 @@ private struct ListColumn {
     let maximum: CGFloat
     let alignment: NSTextAlignment
     let resizable: Bool
+    let sortable: Bool
 
     init?(_ line: String) {
         let fields = line.components(separatedBy: "\t")
-        guard fields.count == 7, !fields[0].isEmpty,
+        guard fields.count == 8, !fields[0].isEmpty,
               fields[0].unicodeScalars.allSatisfy({ $0.value >= 32 && !(127...159).contains($0.value) }),
               let width = Self.points(fields[1]), let minimum = Self.points(fields[2]),
-              minimum > 0, width >= minimum, let title = Self.unescape(fields[6]) else { return nil }
+              minimum > 0, width >= minimum, let title = Self.unescape(fields[7]) else { return nil }
         let maximum = fields[3] == "unbounded" ? CGFloat(UInt32.max) : Self.points(fields[3])
         guard let maximum, width <= maximum else { return nil }
         switch fields[4] {
@@ -45,6 +46,11 @@ private struct ListColumn {
         switch fields[5] {
         case "resizable": resizable = true
         case "locked": resizable = false
+        default: return nil
+        }
+        switch fields[6] {
+        case "sortable": sortable = true
+        case "unsortable": sortable = false
         default: return nil
         }
         key = fields[0]
@@ -237,6 +243,9 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     /// from a template. Read them together before the first row refresh.
     func configure(_ owner: Node) {
         guard !configured else { return }
+        let previous = quiet
+        quiet = true
+        defer { quiet = previous }
         configured = true
         let name = "ui-list \(owner.id ?? 0)"
         let word = owner.attrs["columns"] ?? "one"
@@ -264,6 +273,9 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
                 column.maxWidth = spec.maximum
                 column.width = spec.width
                 column.resizingMask = spec.resizable ? .userResizingMask : []
+                if spec.sortable {
+                    column.sortDescriptorPrototype = NSSortDescriptor(key: spec.key, ascending: true)
+                }
                 table.addTableColumn(column)
             }
             table.sizeToFit()
@@ -302,6 +314,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
                 restoreColumnLayout(named: String(decoding: bytes.dropFirst(prefix.count), as: UTF8.self))
             }
         }
+        applySort(owner)
     }
 
     private func restoreColumnLayout(named name: String) {
@@ -344,6 +357,85 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
 
     func columnIndex(for key: String) -> Int {
         table.column(withIdentifier: ListColumn.identifier(for: key))
+    }
+
+    var displayedSort: (key: String, direction: String)? {
+        guard let first = table.sortDescriptors.first, let key = first.key else { return nil }
+        return (key, first.ascending ? "ascending" : "descending")
+    }
+
+    func applySort(_ owner: Node) {
+        let word = owner.attrs["sort"] ?? "none"
+        guard configured else {
+            if word != "none" { host?.markChildren(owner) }
+            return
+        }
+        // AppKit restores the arrow from sortDescriptors but leaves its
+        // accessibility direction unknown, even on a sortable column.
+        // Synchronize the heading on restores and refused requests too.
+        defer { updateAccessibleSort() }
+        var descriptors: [NSSortDescriptor] = []
+        if word != "none" {
+            let parts = word.utf8.split(separator: 58, maxSplits: 1, omittingEmptySubsequences: false)
+            let name = "ui-list \(owner.id ?? 0)"
+            guard parts.count == 2 else { fatal("\(name): malformed sort state \(Host.quote(word))") }
+            let direction = String(decoding: parts[0], as: UTF8.self)
+            guard direction == "ascending" || direction == "descending" else {
+                fatal("\(name): malformed sort state \(Host.quote(word))")
+            }
+            let key = String(decoding: parts[1], as: UTF8.self)
+            guard let index = declaredIndex[ListColumn.identifier(for: key)], columns[index].sortable else {
+                fatal("\(name): cannot sort by column \(Host.quote(key))")
+            }
+            let ascending = direction == "ascending"
+            let shown = table.sortDescriptors
+            if shown.count == 1, let first = shown[0].key,
+               first.utf8.elementsEqual(key.utf8), shown[0].ascending == ascending { return }
+            descriptors = [NSSortDescriptor(key: key, ascending: ascending)]
+        } else if table.sortDescriptors.isEmpty {
+            return
+        }
+        let previous = quiet
+        quiet = true
+        defer { quiet = previous }
+        table.sortDescriptors = descriptors
+    }
+
+    private func updateAccessibleSort() {
+        let descriptor = table.sortDescriptors.first
+        let sorted = descriptor?.key.map(ListColumn.identifier(for:))
+        for column in table.tableColumns where column.sortDescriptorPrototype != nil {
+            let direction: NSAccessibilitySortDirection
+            if column.identifier == sorted, let descriptor {
+                direction = descriptor.ascending ? .ascending : .descending
+            } else {
+                direction = .unknown
+            }
+            if column.headerCell.accessibilitySortDirection() != direction {
+                column.headerCell.setAccessibilitySortDirection(direction)
+            }
+        }
+    }
+
+    // Spec playback makes the same AppKit descriptor change as a header press.
+    func pressColumn(at index: Int) {
+        guard let prototype = table.tableColumns[index].sortDescriptorPrototype,
+              let key = prototype.key else { return }
+        let current = table.sortDescriptors.first
+        let sameKey = current?.key?.utf8.elementsEqual(key.utf8) == true
+        let next = sameKey && current?.ascending == true
+            ? NSSortDescriptor(key: key, ascending: false) : prototype
+        table.sortDescriptors = [next]
+    }
+
+    func tableView(_ tableView: NSTableView, sortDescriptorsDidChange oldDescriptors: [NSSortDescriptor]) {
+        guard !quiet, let host, let owner = host.byView[ObjectIdentifier(self)] else { return }
+        let requested = displayedSort
+        // Restore first because dispatch can synchronously apply the new order.
+        applySort(owner)
+        guard !host.turnQueue.applying, owner.listeners["sort"] != nil, let requested,
+              let index = declaredIndex[ListColumn.identifier(for: requested.key)], columns[index].sortable else { return }
+        host.dispatch("sort", at: owner, text: "\(requested.direction) \(requested.key)")
     }
 
     var displayedColumnKeys: [String] {
@@ -694,15 +786,21 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         ])
     }
 
-    /// Keyboard access to the same native move and resize operations as the header.
+    /// Keyboard access to the native column header operations.
     fileprivate func columnKeyDown(_ event: NSEvent) -> Bool {
-        guard hasColumns, event.keyCode == 123 || event.keyCode == 124 else { return false }
+        guard hasColumns else { return false }
         let modifiers = event.modifierFlags.intersection([.option, .control, .shift, .command])
+        let selected = table.highlightedTableColumn
+        let current = selected.map { table.column(withIdentifier: $0.identifier) }
+        if event.keyCode == 49, modifiers == .option,
+           let current, current >= 0, selected?.sortDescriptorPrototype != nil {
+            if !event.isARepeat { pressColumn(at: current) }
+            return true
+        }
+        guard event.keyCode == 123 || event.keyCode == 124 else { return false }
         guard modifiers == .option || modifiers == [.option, .shift] || modifiers == [.option, .command] else { return false }
         let direction = event.keyCode == 123 ? -1 : 1
         let last = table.numberOfColumns - 1
-        let selected = table.highlightedTableColumn
-        let current = selected.map { table.column(withIdentifier: $0.identifier) }
         let first = direction > 0 ? 0 : last
         let index = current ?? first
         switch modifiers {

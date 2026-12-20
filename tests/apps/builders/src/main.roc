@@ -31,6 +31,8 @@ main = Engine.program_store(
 		"list-selection" => list_selection(Bool.False)
 		"list-selection-conflict" => list_selection(Bool.True)
 		"list-columns" => list_columns()
+		"list-sort-ignored" => list_sort(Bool.True)
+		"list-sort-refused" => list_sort(Bool.False)
 		_ => view(boot)
 	},
 )
@@ -1190,6 +1192,43 @@ list_selection = |conflict|
 					),
 				),
 				Ui.text(state.signal().map(|value| value.status), {}),
+			],
+		),
+	)
+
+## The app can leave the sort handler out or hear a request and refuse
+## it. The displayed order stays ascending in both cases.
+list_sort : Bool -> Elem(Engine.StoreRoot(_))
+list_sort = |ignore|
+	Engine.state(
+		"No request",
+		|last| Ui.vstack(
+			{},
+			[
+				Ui.list(
+					{
+						label: "Requests",
+						columns: Columns([
+							{ key: "full name", heading: "Name", sort: Sortable },
+							{ key: "note", heading: "Note" },
+						]),
+						sort: Engine.const(Ascending("full name")),
+						on_sort: if ignore {
+							Ignored
+						} else {
+							Handled(
+								last.set_value(
+									|_, asked| match asked {
+										Descending(key) => "Declined descending ${key}"
+										_ => "Unexpected direction"
+									},
+								),
+							)
+						},
+					},
+					Ui.row({ selected: Engine.const(Unselected), on_select: Engine.does([]) }, [Ui.text("Ada", {}), Ui.text("First", {})]),
+				),
+				Ui.text(last.signal(), {}),
 			],
 		),
 	)

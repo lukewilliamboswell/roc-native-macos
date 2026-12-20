@@ -158,6 +158,9 @@ extension WindowHost {
                 let keys = columnList.displayedColumnKeys.map(Host.atom).joined(separator: " ")
                 let headings = columnList.table.tableColumns.map { Host.quote($0.headerCell.title) }.joined(separator: " ")
                 head += " :columns (\(keys)) :headings (\(headings))"
+                if let sort = columnList.displayedSort {
+                    head += " :sort (\(Host.atom(sort.key)) \(sort.direction))"
+                }
             }
             var items: [DumpItem] = []
             for i in shown.lowerBound..<min(shown.lowerBound + 3, box.rowCount) {

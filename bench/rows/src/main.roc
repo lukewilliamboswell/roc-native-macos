@@ -55,6 +55,7 @@ store = Engine.store(
 	{
 		rows: Engine.table(Table.empty({})),
 		search: Engine.cell(""),
+		order: Engine.cell(Unsorted),
 		selected: Engine.cell(Nobody),
 		ticking: Engine.cell(Bool.False),
 	}.Engine.Cells,
@@ -88,7 +89,7 @@ view = |every, with_columns| {
 				{ spacing: 8 },
 				[
 					Ui.image("magnifyingglass", { color: SecondaryLabel }),
-					# Roc 0.1.0 needs these two Signal defaults supplied explicitly
+					# Roc 0.1.0 needs enabled and the unsorted lists’ sort signals supplied explicitly
 					# during lambda-set solving (https://github.com/roc-lang/roc/issues/13835
 					# and https://github.com/roc-lang/roc/issues/13898).
 					Ui.text_field(cells.search.signal(), { label: "Filter rows", enabled: Engine.const(Bool.True), placeholder: "Filter rows", on_input: Engine.handle(|typed| [cells.search.set(typed)]), bezel: Rounded, width: Fill }),
@@ -97,24 +98,34 @@ view = |every, with_columns| {
 			),
 			if every {
 				Ui.list(
-					{ label: "Benchmark rows", opening_height: 420 },
+					{ label: "Benchmark rows", opening_height: 420, sort: Engine.const(Unsorted) },
 					Engine.table_view(
 						cells.rows,
 						{ query: cells.search.signal(), plan, window: Engine.const(Engine.every_row) },
 						|key, item| row(selected.select(), key, item),
 					),
 				)
+			} else if with_columns {
+				order = cells.order.signal()
+				query = order.map2(cells.search.signal(), |asked, search| { asked, search })
+				Ui.table_list(
+					{
+						label: "Benchmark rows",
+						opening_height: 420,
+						columns: Columns([
+							{ key: "name", heading: "Name", width: 225, align: Leading },
+							{ key: "key", heading: "Key", width: 130, align: Trailing, sort: Sortable },
+							{ key: "value", heading: "Value", width: 130, align: Trailing },
+						]),
+						sort: order,
+						on_sort: Handled(Engine.handle(|asked| [cells.order.set(asked)])),
+					},
+					cells.rows,
+					{ query: query.lift(), plan: by_key },
+					|key, item| row_cells(selected.lift().select(), key, item, Bool.True),
+				)
 			} else {
-				columns = if with_columns {
-					Columns([
-						{ key: "name", heading: "Name", width: 225, align: Leading },
-						{ key: "key", heading: "Key", width: 130, align: Trailing },
-						{ key: "value", heading: "Value", width: 130, align: Trailing },
-					])
-				} else {
-					OneColumn
-				}
-				Ui.table_list({ label: "Benchmark rows", opening_height: 420, columns }, cells.rows, { query: cells.search.signal(), plan }, |key, item| row_cells(selected.lift().select(), key, item, with_columns))
+				Ui.table_list({ label: "Benchmark rows", opening_height: 420, sort: Engine.const(Unsorted) }, cells.rows, { query: cells.search.signal(), plan }, |key, item| row(selected.lift().select(), key, item))
 			},
 			Ui.text(shown.map(describe), { style: Caption1, color: SecondaryLabel, design: MonospacedDigits }),
 			# While ticking, an interval changes the first rows' values.
@@ -172,6 +183,17 @@ plan : Str -> Engine.QueryPlan(U64, Item, U64)
 plan = |query| {
 	needle = query.trim()
 	{ keep: |_, item| item.search.contains(needle), sort: |key, _| key }
+}
+
+## The Key column is sortable. Reverse its numeric rank in the query so a
+## request changes the whole order while only the visible rows are realised.
+by_key : { asked : Ui.ColumnSort, search : Str } -> Engine.QueryPlan(U64, Item, U64)
+by_key = |{ asked, search }| {
+	forward = plan(search)
+	match asked {
+		Descending("key") => { keep: forward.keep, sort: |key, _| 18446744073709551615.U64 - key }
+		_ => forward
+	}
 }
 
 ## One tick: the first `ticked_rows` rows' values go up by one.

@@ -36,4 +36,18 @@
       (list :rows 1 :with-views 1 :selected 0 :height _ :visible-from 0 :visible-to 0
         :columns (name email company city) :headings ("Name" "Email" "Company" "City")
         _))
-    (expect-metric-delta turns 0)))
+    (expect-metric-delta turns 0)
+    ; Email is highlighted after the move. Sort the Name column now
+    ; at its left and check the native arrow without leaving the list.
+    (press "opt+ArrowLeft")
+    (press "opt+Space")
+    (expect-focused (list 1))
+    (expect-sort "name" ascending)
+    (expect-tree (list 1)
+      (list :rows 1 :with-views 1 :selected 0 :height _ :visible-from 0 :visible-to 0
+        :columns (name email company city) :headings ("Name" "Email" "Company" "City")
+        :sort (name ascending)
+        _))
+    (press "opt+Space")
+    (expect-sort "name" descending)
+    (expect-focused (list 1))))

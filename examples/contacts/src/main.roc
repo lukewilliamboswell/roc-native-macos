@@ -43,12 +43,14 @@ Shown : [Nobody, Shown(Contact)]
 Export : [VCardFile, CsvFile]
 
 ## Keep committed rows, draft text and effect queues in one app store.
+## The header order lives beside search and selection, outside the table.
 store = Engine.store(
 	Contacts,
 	{
 		contacts: Engine.table(Table.empty({})),
 		next: Engine.cell(0.U64),
 		search: Engine.cell(""),
+		order: Engine.cell(Unsorted),
 		selected: Engine.cell(Nobody),
 		editor: Engine.cell(Closed),
 		draft: Engine.cell(Contact.blank),
@@ -147,11 +149,13 @@ search_bar = |find| Ui.hstack(
 	],
 )
 
-## AppKit gives the table its visible row range. The query narrows the
-## table's keyed index and a search edit leaves the committed book intact.
+## AppKit gives the table its visible row range. The query combines the
+## requested order with the search text. Selection stays on the contact's key.
 # tag::contact-directory[]
 directory : Signal(Engine.StoreRoot(_), U64), Signal(Engine.StoreRoot(_), Str) -> Elem(Engine.StoreRoot(_))
-directory = |matches, query| {
+directory = |matches, search| {
+	order = cells.order.signal()
+	query = order.map2(search, |requested, text| { order: directory_order(requested), search: text })
 	selected = Engine.keyed_maybe(
 		cells.selected.signal().map(
 			|choice| match choice {
@@ -168,7 +172,7 @@ directory = |matches, query| {
 			Ui.text(matches.map2(cells.contacts.signal(), |count, rows| "${count.to_str()} of ${rows.len().to_str()}"), { style: Caption1, color: SecondaryLabel, design: MonospacedDigits }),
 			Engine.when(
 				matches.map(|count| count == 0),
-				|| Ui.text(query.map(|text| if (text.trim().is_empty()) "No contacts yet" else "No contacts match “${text}”"), { style: Subheadline, color: SecondaryLabel, overflow: Wrap, width: Fill }),
+				|| Ui.text(search.map(|text| if (text.trim().is_empty()) "No contacts yet" else "No contacts match “${text}”"), { style: Subheadline, color: SecondaryLabel, overflow: Wrap, width: Fill }),
 				|| Ui.empty(),
 			),
 			Ui.table_list(
@@ -178,30 +182,49 @@ directory = |matches, query| {
 					opening_height: 405,
 					# tag::contact-columns[]
 					columns: Columns([
-						{ key: "name", heading: "Name", width: 155 },
-						{ key: "company", heading: "Company", width: 125 },
-						{ key: "city", heading: "City", width: 95 },
+						{ key: "name", heading: "Name", width: 155, sort: Sortable },
+						{ key: "company", heading: "Company", width: 125, sort: Sortable },
+						{ key: "city", heading: "City", width: 95, sort: Sortable },
 						{ key: "email", heading: "Email", width: 175 },
 					]),
 					column_order: Reorderable,
 					# Save the user's column widths and order across launches.
 					remember: Remember("contacts"),
+					sort: order,
+					on_sort: Handled(Engine.handle(|requested| [cells.order.set(requested)])),
 					# end::contact-columns[]
 					on_deselect: Handled(Engine.handle(|_| [cells.selected.set(Nobody)])),
 				},
 				cells.contacts,
-				{ query: cells.search.signal(), plan },
+				{ query: query.lift(), plan },
 				|key, contact| row(selected.lift().select(), key, contact),
 			),
 		],
 	)
 }
 
-## Build a predicate for the query and use the book's family-name order.
-plan : Str -> Engine.QueryPlan(U64, Contact, Book.SortKey)
-plan = |query| {
-	keep = Search.matcher(query.trim())
-	{ keep: |_, contact| keep(contact), sort: Book.sort_key }
+## Start in family-name order and show an arrow after a header is clicked.
+directory_order : Ui.ColumnSort -> Book.Order
+directory_order = |requested| match requested {
+	Unsorted => Book.default_order
+	Ascending(key) => { column: sort_column(key), direction: Ascending }
+	Descending(key) => { column: sort_column(key), direction: Descending }
+}
+
+## Pair each sortable column key with its projection in Book.sort_key_by.
+sort_column : Str -> Book.Column
+sort_column = |key| match key {
+	"name" => Name
+	"company" => Company
+	"city" => City
+	_ => crash "Unknown Contacts sort column: ${key}"
+}
+
+## Use the book's comparison keys for each row that passes the search.
+plan : { order : Book.Order, search : Str } -> Engine.QueryPlan(U64, Contact, Book.SortKey)
+plan = |{ order, search }| {
+	keep = Search.matcher(search.trim())
+	{ keep: |_, contact| keep(contact), sort: |id, contact| Book.sort_key_by(order, id, contact) }
 }
 
 # end::contact-directory[]

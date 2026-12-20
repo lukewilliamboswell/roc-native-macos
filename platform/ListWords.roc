@@ -12,6 +12,7 @@ ListWords :: [].{
 		max_width : [Unbounded, AtMost(U32)],
 		align : [Leading, Center, Trailing],
 		resize : [Resizable, Locked],
+		sort : [Unsortable, Sortable],
 	}
 
 	## A headerless list or the declared columns of a table.
@@ -98,6 +99,31 @@ ListWords :: [].{
 	stripes_word = |stripes| match stripes {
 		Plain => "plain"
 		Striped => "striped"
+	}
+
+	## The column and direction the list header displays.
+	ColumnSort : [Unsorted, Ascending(Str), Descending(Str)]
+
+	## Encode the app's current order for AppKit.
+	sort_word : ColumnSort -> Str
+	sort_word = |sort| match sort {
+		Unsorted => "none"
+		Ascending(key) if (valid_sort_key(key)) => "ascending:${key}"
+		Descending(key) if (valid_sort_key(key)) => "descending:${key}"
+		_ => crash "Ui.list: a sort key must be nonempty and contain no newline"
+	}
+
+	## Decode a header request without splitting or trimming the column key.
+	parse_sort_event : Str -> Try(ColumnSort, [BadSortEvent(Str)])
+	parse_sort_event = |word| {
+		if word.starts_with("ascending ") {
+			key = word.drop_prefix("ascending ")
+			if (valid_sort_key(key)) return Ok(Ascending(key))
+		} else if word.starts_with("descending ") {
+			key = word.drop_prefix("descending ")
+			if (valid_sort_key(key)) return Ok(Descending(key))
+		}
+		Err(BadSortEvent(word))
 	}
 
 	## Encode selection for the native table.
@@ -297,6 +323,9 @@ valid_column_key = |key| {
 	Bool.True
 }
 
+valid_sort_key : Str -> Bool
+valid_sort_key = |key| !key.is_empty() and !key.contains("\n")
+
 column_line : ListWords.Column -> Str
 column_line = |item| {
 	min_width = U32.max(item.min_width, 1)
@@ -312,13 +341,17 @@ column_line = |item| {
 		Resizable => "resizable"
 		Locked => "locked"
 	}
+	sort = match item.sort {
+		Unsortable => "unsortable"
+		Sortable => "sortable"
+	}
 	heading = item.heading.replace_each("\\", "\\\\").replace_each("\t", "\\t").replace_each("\n", "\\n").replace_each("\r", "\\r")
-	"${item.key}\t${width.to_str()}\t${min_width.to_str()}\t${max_width}\t${align}\t${resize}\t${heading}"
+	"${item.key}\t${width.to_str()}\t${min_width.to_str()}\t${max_width}\t${align}\t${resize}\t${sort}\t${heading}"
 }
 
 parse_column_line : Str -> Try(ListWords.Column, [BadColumns])
 parse_column_line = |line| match line.split_on("\t") {
-	[key, wide, lower, upper, alignment, resizing, escaped] => {
+	[key, wide, lower, upper, alignment, resizing, sorting, escaped] => {
 		width = column_width(wide)?
 		min_width = column_width(lower)?
 		max_width = if (upper == "unbounded") Unbounded else AtMost(column_width(upper)?)
@@ -335,8 +368,13 @@ parse_column_line = |line| match line.split_on("\t") {
 			"locked" => Locked
 			_ => return Err(BadColumns)
 		}
+		sort = match sorting {
+			"unsortable" => Unsortable
+			"sortable" => Sortable
+			_ => return Err(BadColumns)
+		}
 		heading = unescape_heading(escaped)?
-		Ok({ key, heading, width, min_width, max_width, align, resize })
+		Ok({ key, heading, width, min_width, max_width, align, resize, sort })
 	}
 	_ => Err(BadColumns)
 }

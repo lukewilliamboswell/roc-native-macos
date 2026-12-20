@@ -98,6 +98,7 @@ Spec := [].{
 		enabled : [Enabled, Disabled],
 		selected : [Selected, Unselected],
 		focused : [Focused, Unfocused],
+		sort : [Unsorted, Ascending, Descending],
 		rows : [NotTable, Rows(U64)],
 		children : List(AccessibilityNode),
 		truncated : [Complete, MoreRows],
@@ -273,6 +274,7 @@ Spec := [].{
 		Activate(Loc),
 		Deselect,
 		MoveColumn(Str, I64),
+		PressColumn(Str),
 		Hover(Loc),
 		Choose(Loc, Str),
 		Press({ key : SpecChord, heard : [Any, Heard(Bool)] }),
@@ -306,6 +308,7 @@ Spec := [].{
 		ExpectTextRange(Loc, U64, U64),
 		ExpectChecked(Loc, Str),
 		ExpectSelected(Loc, Bool),
+		ExpectSort([Unsorted, Sorted(Str, Str)]),
 		ExpectSplit(Loc, [Primary(I64), Collapsed(Str)]),
 		ExpectDisabled(Loc, Bool),
 		ExpectFocused(Loc),
@@ -960,7 +963,7 @@ Spec := [].{
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "dismiss", "fill", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "activate", "deselect", "move-column", "hover", "choose", "focus", "press", "menu", "files", "drop", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-text-range", "expect-checked", "expect-selected", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-worker-replies", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "dismiss", "fill", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "activate", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "drop", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-text-range", "expect-checked", "expect-selected", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-worker-replies", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -1490,6 +1493,8 @@ step_form = |form, number, source_bytes| {
 		("deselect", _) => return usage("(deselect)")
 		("move-column", [Text(key, _), Int(index, _)]) if !key.is_empty() and index >= 0 => MoveColumn(key, index)
 		("move-column", _) => return usage("(move-column \"key\" INDEX), with columns from 0")
+		("press-column", [Text(key, _)]) if !key.is_empty() and !key.contains("\n") => PressColumn(key)
+		("press-column", _) => return usage("(press-column \"key\")")
 		("hover", [l]) => Hover(loc(l)?)
 		("hover", _) => return usage("(hover LOCATOR)")
 		("choose", [Text(s, _)]) => Choose([], s)
@@ -1588,6 +1593,10 @@ step_form = |form, number, source_bytes| {
 		("expect-checked", _) => return usage("(expect-checked LOCATOR true|false|mixed)")
 		("expect-selected", [l, Sym(b, bp)]) => ExpectSelected(loc(l)?, boolean(b, bp)?)
 		("expect-selected", _) => return usage("(expect-selected LOCATOR true|false)")
+		("expect-sort", [Text("", _)]) => ExpectSort(Unsorted)
+		("expect-sort", [Text(key, _), Sym(direction, _)]) if !key.is_empty() and !key.contains("\n") and (direction == "ascending" or direction == "descending") =>
+			ExpectSort(Sorted(key, direction))
+		("expect-sort", _) => return usage("(expect-sort \"key\" ascending|descending) or (expect-sort \"\")")
 		("expect-split", [l, Sym(":primary", _), Int(points, _)]) if points >= 0 => ExpectSplit(loc(l)?, Primary(points))
 		("expect-split", [l, Sym(":collapsed", _), Sym(state, _)]) if ["expanded", "first", "second"].contains(state) => ExpectSplit(loc(l)?, Collapsed(state))
 		("expect-split", _) => return usage("(expect-split LOCATOR :primary POINTS) with nonnegative whole points or (expect-split LOCATOR :collapsed expanded|first|second)")
@@ -2159,7 +2168,7 @@ accessibility_node = |sx| {
 		_ => (Unnamed, args)
 	}
 	var $rest = initial
-	var $node = { role, name, value: NoValue, help: NoHelp, enabled: Enabled, selected: Unselected, focused: Unfocused, rows: NotTable, children: [], truncated: Complete }
+	var $node = { role, name, value: NoValue, help: NoHelp, enabled: Enabled, selected: Unselected, focused: Unfocused, sort: Unsorted, rows: NotTable, children: [], truncated: Complete }
 	var $keys = []
 	while !$rest.is_empty() {
 		match $rest {
@@ -2178,6 +2187,8 @@ accessibility_node = |sx| {
 					(":selected", Sym("#f", _)) => $node
 					(":focused", Sym("#t", _)) => { ..$node, focused: Focused }
 					(":focused", Sym("#f", _)) => $node
+					(":sort", Sym("ascending", _)) => { ..$node, sort: Ascending }
+					(":sort", Sym("descending", _)) => { ..$node, sort: Descending }
 					(":rows", _) if role == Role("table") => {
 						bad = { pos: pos_of(arg), message: "a table row count is a non-negative integer" }
 						rows = match arg {
@@ -2348,11 +2359,16 @@ accessibility_head = |node| {
 	enabled = if (node.enabled == Disabled) " :enabled #f" else ""
 	selected = if (node.selected == Selected) " :selected #t" else ""
 	focused = if (node.focused == Focused) " :focused #t" else ""
+	sort = match node.sort {
+		Ascending => " :sort ascending"
+		Descending => " :sort descending"
+		Unsorted => ""
+	}
 	rows = match node.rows {
 		Rows(n) => " :rows ${n.to_str()}"
 		NotTable => ""
 	}
-	"${atom}${name}${value}${help}${enabled}${selected}${focused}${rows}"
+	"${atom}${name}${value}${help}${enabled}${selected}${focused}${sort}${rows}"
 }
 
 accessibility_forms : Spec.AccessibilityNode, List(Str) -> List(Str)
@@ -2416,7 +2432,7 @@ compare_accessibility = |want, got, trail| {
 	}
 	if want.role != got.role or (want.name != AnyName and want.name != got.name) or want.value != got.value or want.help != got.help
 		or want.enabled != got.enabled or want.selected != got.selected or want.focused != got.focused
-		or want.rows != got.rows or want.truncated != got.truncated {
+		or want.sort != got.sort or want.rows != got.rows or want.truncated != got.truncated {
 		return Err("at ${path()}: expected (${accessibility_head(want)}${if (want.truncated == MoreRows) " (more)" else ""}), saw (${accessibility_head(got)}${if (got.truncated == MoreRows) " (more)" else ""})")
 	}
 	if want.children.len() != got.children.len() {
@@ -2454,6 +2470,7 @@ lowered = |op|
 		Activate(l) => ["activate"].concat(loc_fields(l))
 		Deselect => ["deselect"]
 		MoveColumn(key, index) => ["move-column", key, index.to_str()]
+		PressColumn(key) => ["press-column", key]
 		Hover(l) => ["hover"].concat(loc_fields(l))
 		Choose([], s) => ["choose", s]
 		Choose(l, s) => ["choose-at"].concat(loc_fields(l)).append(s)
@@ -2490,6 +2507,7 @@ lowered = |op|
 		ExpectText(l, _) => ["find"].concat(loc_fields(l))
 		ExpectTextRange(l, _, _) => ["text-range"].concat(loc_fields(l))
 		ExpectChecked(l, _) | ExpectSelected(l, _) | ExpectSplit(l, _) => ["find"].concat(loc_fields(l))
+		ExpectSort(_) => ["list-sort"]
 		ExpectDisabled(l, _) => ["find"].concat(loc_fields(l))
 		ExpectFocused(l) => ["focused"].concat(loc_fields(l))
 		ExpectTabOrder(ls) => ["tab-order"].concat(ls.join_map(loc_fields))
@@ -2639,7 +2657,7 @@ found = |lines|
 observes : Spec.Op -> Bool
 observes = |op|
 	match op {
-		Screenshot(_) | ExpectExit | ExpectDump(_) | ExpectMenuBar(_) | ExpectTree(_, _) | ExpectAccessible(_, _) | ExpectAccessibility(_) | ExpectVisible(_) | ExpectAbsent(_) | ExpectText(_, _) | ExpectTextRange(_, _, _) | ExpectChecked(_, _) | ExpectSelected(_, _) | ExpectSplit(_, _) | ExpectDisabled(_, _) | ExpectFocused(_) | ExpectTabOrder(_) | ExpectWorkers(_) => Bool.True
+		Screenshot(_) | ExpectExit | ExpectDump(_) | ExpectMenuBar(_) | ExpectTree(_, _) | ExpectAccessible(_, _) | ExpectAccessibility(_) | ExpectVisible(_) | ExpectAbsent(_) | ExpectText(_, _) | ExpectTextRange(_, _, _) | ExpectChecked(_, _) | ExpectSelected(_, _) | ExpectSort(_) | ExpectSplit(_, _) | ExpectDisabled(_, _) | ExpectFocused(_) | ExpectTabOrder(_) | ExpectWorkers(_) => Bool.True
 		Picker(_, { set, .. }) => !set
 		ExpectMediaSubscriptions(_, _) | ExpectPendingEffects(_) | ExpectInterval(_, _) | ExpectRequest(_, _) | ExpectEffectState(_, _) => Bool.True
 		ExpectWork(_) | ExpectMetricDelta(_, _) | ExpectMetricDeltaAtMost(_, _, _) | ExpectAllocationsAtMost(_, _) | ExpectAllocatedBytesAtMost(_, _) | ExpectNoNewLiveAllocations => Bool.True
@@ -2754,6 +2772,18 @@ expectation = |op, seen, mark| {
 				Ok({})
 			} else {
 				Err("expected ${Spec.show_loc(l)} to be selected ${wanted}, saw ${f.selected}")
+			}
+		}
+		ExpectSort(sort) => {
+			(want, description) = match sort {
+				Unsorted => ("none", "unsorted")
+				Sorted(key, direction) => ("${direction} ${key}", "sorted by ${Str.inspect(key)} ${direction}")
+			}
+			match lines {
+				[actual] if unescape(actual) == want => Ok({})
+				["none"] => Err("expected the list to be ${description}, saw it unsorted")
+				[actual] => Err("expected the list to be ${description}, saw ${Str.inspect(unescape(actual))}")
+				_ => Err("the host did not report the list sort state")
 			}
 		}
 		ExpectSplit(l, check) => {
@@ -4090,6 +4120,22 @@ expect {
 				and Spec.parse_accessibility(Spec.render_accessibility(child)) == Ok(child)
 				and Spec.render_accessibility(marker) != Spec.render_accessibility(child)
 				and Spec.judge_accessibility(marker, child).is_err()
+		_ => Bool.False
+	}
+}
+
+## The native sort direction survives recording and participates in comparison.
+expect {
+	up = "(button \"Company\" :sort ascending)"
+	down = "(button \"Company\" :sort descending)"
+	match (Spec.parse_accessibility(up), Spec.parse_accessibility(down)) {
+		(Ok(first), Ok(second)) => {
+			Spec.parse_accessibility(Spec.render_accessibility(first)) == Ok(first)
+				and Spec.parse_accessibility(Spec.render_accessibility(second)) == Ok(second)
+				and Spec.judge_accessibility(first, second).is_err()
+				and Spec.parse_accessibility("(button :sort backwards)").is_err()
+				and Spec.parse_accessibility("(button :sort ascending :sort descending)").is_err()
+		}
 		_ => Bool.False
 	}
 }

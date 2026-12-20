@@ -29,6 +29,7 @@ columns = |size|
 			max_width: AtMost(200),
 			align: Leading,
 			resize: Resizable,
+			sort: Unsortable,
 		},
 	)
 

@@ -518,7 +518,12 @@ accessibility_forms = Fuzz.target_with({
 				{ ..accessible_node("group", name), children: [accessible_node("static-text", name)] }
 			},
 		)
-		button = accessible_node("button", "Check")
+		direction = match names.len() % 3 {
+			0 => Unsorted
+			1 => Ascending
+			_ => Descending
+		}
+		button = { ..accessible_node("button", "Check"), sort: direction }
 		tree = { ..accessible_node("window", "App"), children: [button].concat(children) }
 		changed = { ..tree, children: [{ ..button, enabled: Disabled }].concat(children) }
 		form = Spec.render_accessibility(tree)
@@ -554,6 +559,7 @@ accessible_node = |role, name| {
 	enabled: Enabled,
 	selected: Unselected,
 	focused: Unfocused,
+	sort: Unsorted,
 	rows: NotTable,
 	children: [],
 	truncated: Complete,

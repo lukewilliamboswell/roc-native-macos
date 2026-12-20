@@ -292,3 +292,7 @@ each row's index by a scan of the list's rows, up to 64 scans of N.
 The `rows-columns` spec mounts 200,000 rows with three native columns and
 checks the same 150-row mount bound used by the single-column specs. Set
 the launch storage key `rows-list` to `columns` to use that mode.
+
+The `rows-sort` spec presses the Key header to reverse the order, then
+restores it. Each change can create at most 150 rows. The selected key
+stays selected when it returns to the window.

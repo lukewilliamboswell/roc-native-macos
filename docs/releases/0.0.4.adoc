@@ -27,6 +27,9 @@ to let VoiceOver read the parts of a picture.
 Use `label_placement: Above` or `Leading` to show a control's label as
 its VoiceOver title. The default `Hidden` keeps the original layout.
 
+Lists can request a new row order from a header. Set `Column.sort` to
+`Sortable`, handle `on_sort` and show the order with `ListProps.sort`.
+
 Replace `Ui.progress` and `Ui.busy` with `Ui.progress_bar` or
 `Ui.progress_spinner`. Both take a signal of `Ui.Progress` and a required
 `label`. A progress dump now includes the label and a single state, such

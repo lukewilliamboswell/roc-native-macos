@@ -86,6 +86,13 @@ struct AccessibilityProbe {
         if !element.isAccessibilityEnabled() { line += " :enabled #f" }
         if element.isAccessibilitySelected() { line += " :selected #t" }
         if element.isAccessibilityFocused() { line += " :focused #t" }
+        if let heading = element as? NSTableHeaderCell {
+            switch heading.accessibilitySortDirection() {
+            case .ascending: line += " :sort ascending"
+            case .descending: line += " :sort descending"
+            default: break
+            }
+        }
         return line
     }
 

@@ -409,3 +409,20 @@ expect {
 		and Spec.judge(parsed, observation(out_of_order), Judged).problems.map(|problem| problem.message) ==
 			["at menu-bar/Tools entry 1: expected (item \"Close\"), saw (item \"Open\")"]
 }
+
+## Header presses and sort assertions preserve spaces and punctuation in the key.
+expect {
+	source = "(test \"column sort\" (steps (expect-sort \"\") (press-column \"city: label \") (expect-sort \"city: label \" descending)))"
+	printed = "@1 obs\n|none\n@3 obs\n|descending city: label \n@done\n"
+	match Spec.parse(source) {
+		Ok(parsed) =>
+			Spec.lower(parsed) == "roc-spec 1\n0\ttime\t0\n1\tlist-sort\n2\tpress-column\tcity: label \n3\tlist-sort\n"
+				and Spec.judge(parsed, Spec.read_run(printed), Judged).problems.is_empty()
+				and !Spec.judge(parsed, Spec.read_run(printed.replace_each("descending", "ascending")), Judged).problems.is_empty()
+				and !Spec.judge(parsed, Spec.read_run(printed.replace_each("city: label ", "city: label")), Judged).problems.is_empty()
+		Err(_) => Bool.False
+	}
+}
+
+expect ["(press-column \"\")", "(expect-sort \"name\")", "(expect-sort \"\" ascending)", "(expect-sort \"name\" reverse)"].all(|step|
+	Spec.parse("(test \"bad sort\" (steps ${step}))").is_err())

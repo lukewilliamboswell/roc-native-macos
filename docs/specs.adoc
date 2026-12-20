@@ -31,6 +31,9 @@ For example, `(text "0:00.00" :font-size 60 :font "IBMPlexMono-Medm")`.
 A named-column list also shows `:columns (name city email)` and
 `:headings ("Name" "City" "Email")` in displayed order. Its rows show their
 cell children in the same order. A headerless list omits both attributes.
+A sorted list includes `:sort (city ascending)` or `:sort (city descending)`
+for the active key. A key with spaces appears in quotes. A list without
+an arrow omits `:sort`.
 
 A visible control title appears as
 `(labeled "Name" :placement leading (text-field "Ada"))` or with
@@ -176,8 +179,9 @@ is `unknown`.
 
 A table reports its total `:rows` and the rows in sight. A named-column
 table includes its header and native heading cells in displayed order
-before those rows. An unrealized
-visible row is `(placeholder)`, and `(more)` marks rows out of sight. Reading a
+before those rows. A sorted heading includes `:sort ascending` or
+`:sort descending`. When a request is refused, the heading still reports
+the direction the app displays. An unrealized visible row is `(placeholder)`, and `(more)` marks rows out of sight. Reading a
 tree does not create row views. A tree can contain up to 4,096 nodes and
 nest up to 256 levels. A mismatch identifies the first differing node.
 
@@ -341,6 +345,7 @@ Check the question with the alert locator and each answer by its title.
 | `(set-date LOC (date 2028 2 29))` | edits the enabled date picker, clamping a valid date to the current range before sending the change
 | `(set-time LOC (time 9 15))` | edits the enabled time picker at its configured precision. A fourth item supplies seconds, as in `(time 9 15 20)`
 | `(pick LOC "ff9500")` | sends a colour change to the enabled colour well LOC finds without opening the colour panel. Use exactly six ASCII hex digits in either case.
+| `(press-column "KEY")` | presses that column's header on the one list in the active window or sheet. A sortable header requests ascending order first and the opposite direction on a repeated press. An unsortable header leaves the order unchanged.
 | `(move-column "KEY" INDEX)` | moves the named column to a zero-based displayed index, as a header drag does. The active window or sheet must have one reorderable list.
 | `(drag-divider LOC POINTS)` | drags the divider to an absolute position in whole points from the primary edge. A drag beyond an edge can request collapse when the split handles it. Otherwise the pane sizes clamp to the available space.
 | `(scroll LOC ROW), (scroll ROW)` | scrolls the list LOC finds to that row, numbered from 0. The short form picks the first list.
@@ -395,6 +400,7 @@ run. A spec ends after its last step, through the same teardown as quitting.
 | `(expect-split LOC :collapsed first)` | the first pane is hidden. Use `second` for the second pane or `expanded` for both panes visible.
 | `(expect-checked LOC STATE)` | `true` or `false` for a checkbox, switch or disclosure. An aggregate checkbox can also show `mixed`
 | `(expect-disabled LOC true)` | the control is disabled (`false`: enabled)
+| `(expect-sort "KEY" ascending)` | checks the one list's native arrow by column key and direction. Use `descending` for the reverse order and `(expect-sort "")` for no arrow.
 | `(expect-selected LOC true)` | AppKit has selected the row (`false` checks that the row is unselected)
 | `(expect-text-range LOC START END)` | the focused editor's selection begins and ends at these Unicode scalar offsets
 | `(expect-focused LOC)` | the control owns keyboard focus, including a text field's field editor

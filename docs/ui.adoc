@@ -320,8 +320,8 @@ the table gives a different default. Sizes are in points.
 | `SplitPanes(ctx)` | `primary : Elem(ctx)` and `secondary : Elem(ctx)` (both required)
 | `SplitProps(ctx)` | `axis : SplitAxis ?? SideBySide, opening_primary : U32 ?? 260, min_primary : U32 ?? 140, min_secondary : U32 ?? 180, divider : SplitDivider ?? Thin, remember : [Forget, Remember(Str)] ?? Forget, collapsed : Signal(ctx, SplitCollapse) ?? Engine.const(Expanded), on_collapse : [Ignored, Handled(HandlerOf(ctx, SplitCollapse))] ?? Ignored, width : Length ?? Fill, height : Length ?? Fill, focus_name : FocusName(ctx) ?? Unnamed`
 | `ScrollProps` | `axis : ScrollAxis ?? Vertical, opening_width : U32 ?? 320, opening_height : U32 ?? 240, height : Length ?? AtLeast(80), width : Length ?? Fill, spacing : U32 ?? 8, padding : Insets ?? Zero`
-| `Column` | `key : Str` and `heading : Str` (required), `width : U32 ?? 120, min_width : U32 ?? 40, max_width : [Unbounded, AtMost(U32)] ?? Unbounded, align : [Leading, Center, Trailing] ?? Leading, resize : [Resizable, Locked] ?? Resizable`
-| `ListProps(ctx)` | `label : Signal(ctx, Str)` (required), `columns : Columns ?? OneColumn, column_order : [Fixed, Reorderable] ?? Fixed, remember : [Forget, Remember(Str)] ?? Forget, style : ListStyle ?? Inset, stripes : [Plain, Striped] ?? Plain, opening_height : U32 ?? 320, height : Length ?? AtLeast(120), width : Length ?? FillAtLeast(240), focus_name : FocusName(ctx) ?? Unnamed, on_deselect : [Ignored, Handled(Handler(ctx))] ?? Ignored`
+| `Column` | `key : Str` and `heading : Str` (required), `width : U32 ?? 120, min_width : U32 ?? 40, max_width : [Unbounded, AtMost(U32)] ?? Unbounded, align : [Leading, Center, Trailing] ?? Leading, resize : [Resizable, Locked] ?? Resizable, sort : [Unsortable, Sortable] ?? Unsortable`
+| `ListProps(ctx)` | `label : Signal(ctx, Str)` (required), `columns : Columns ?? OneColumn, column_order : [Fixed, Reorderable] ?? Fixed, sort : Signal(ctx, ColumnSort) ?? Engine.const(Unsorted), on_sort : [Ignored, Handled(HandlerOf(ctx, ColumnSort))] ?? Ignored, remember : [Forget, Remember(Str)] ?? Forget, style : ListStyle ?? Inset, stripes : [Plain, Striped] ?? Plain, opening_height : U32 ?? 320, height : Length ?? AtLeast(120), width : Length ?? FillAtLeast(240), focus_name : FocusName(ctx) ?? Unnamed, on_deselect : [Ignored, Handled(Handler(ctx))] ?? Ignored`
 | `FocusName(ctx)` | `[Unnamed, Named(Signal(ctx, Str))]`
 | `RowSelection` | `[Selected, Unselected]`
 | `RowProps(ctx)` | `selected : Signal(ctx, RowSelection)` and `on_select : Handler(ctx)` (both required), `on_activate : [Ignored, Handled(Handler(ctx))] ?? Ignored`, `spacing : U32 ?? 8, padding : Insets ?? Zero, align : VerticalAlign ?? Center`
@@ -858,6 +858,7 @@ the props' defaults, so it fails to type-check where the props are expected.
 | `dropdown, segmented, radio_group, tabs` (`on_change`) | `change` | the chosen key (`Str`)
 | `row` (`on_select`) | `select` | the user requests selection of the row, with empty text
 | `row` (`on_activate`) | `activate` | the user double-clicks the row or presses Return while the list has focus and the row is selected, with empty text
+| `list, table_list` (`on_sort`) | `sort` | a header requests `Ascending(key)` or `Descending(key)`, even when the list has no rows
 | `list, table_list` (`on_deselect`) | `deselect` | the user clears the native selection, with empty text
 | `form` (`on_submit`) | `submit` | Return in one of its text fields, or a click on its `submit_button`
 | `shortcut` (`on_key`) | `keydown` | the `Engine.Key`; compare its `heard` with a chord to tell several apart
@@ -1191,14 +1192,15 @@ A table view's `plan` function takes the query and returns an
 `Engine.QueryPlan` record. `keep` selects rows and `sort` returns an
 ordered value. Rows with the same sort value keep the order their keys
 entered the table. The Contacts example filters on name, company or
-city, then orders by family name, given names and key. See
-xref:lists.adoc#long-list-beside-detail[Show a long list beside a detail].
+city. Its initial order is family name, given names and key. After a header
+press the query includes the chosen column and direction. See
+xref:lists.adoc#sort-from-a-header[Sort from a header].
 
 [source,roc]
 ----
-plan = |query| {
-    keep = Search.matcher(query.trim())
-    { keep: |_, contact| keep(contact), sort: Book.sort_key }
+plan = |{ order, search }| {
+    keep = Search.matcher(search.trim())
+    { keep: |_, contact| keep(contact), sort: |id, contact| Book.sort_key_by(order, id, contact) }
 }
 ----
 
@@ -1250,6 +1252,24 @@ is at least the minimum, and the initial width stays between them.
 `resize: Locked` disables user resizing for that column. Named columns
 scroll horizontally when their widths exceed the available space.
 
+`Column.sort` defaults to `Unsortable`. Set `sort: Sortable` on a column
+to let its header request a change through `on_sort: Handled(handler)`.
+`ListProps.sort` is the signal of the order the app displays.
+`Ui.ColumnSort` is `Unsorted` (no arrow), `Ascending(key)` or
+`Descending(key)`. A key must identify a declared sortable column.
+The app stops with a diagnostic if the arrow names another column or
+appears on a headerless list.
+
+If a specialized Roc build stops in `lambda_solve` on an unsorted list,
+supply the default explicitly with `sort: Engine.const(Unsorted)`. The
+Rows benchmark uses this workaround for both `Ui.list` and `Ui.table_list`.
+
+The app orders the rows. The host keeps the arrow at the current order
+until the app changes `sort`. With `on_sort: Ignored` or a handler that
+keeps the current order, the arrow stays put. Sorting a `table_list`
+through a new query rebuilds its index over the table. Only the current
+window of rows needs views.
+
 `column_order: Reorderable` allows dragging headers to move columns.
 `remember: Remember("directory")` saves column widths and order under
 that name, which must be nonempty. A new launch keeps the saved order of
@@ -1261,9 +1281,10 @@ current width bounds. Spec runs use the declared order and widths.
 list in a sidebar. `stripes: Striped` asks AppKit for alternating row backgrounds.
 
 With table focus, Option-Left and Option-Right highlight a column.
+Press Option-Space to sort by a highlighted sortable column.
 Add Shift to move it in a reorderable list or Command to resize it by
-eight points. The native table exposes the column headings and rows to
-accessibility clients. See xref:lists.adoc#show-rows-in-a-table[Show rows in a table].
+eight points. The native table exposes its column headings, the accepted sort direction
+and the rows to accessibility clients. See xref:lists.adoc#show-rows-in-a-table[Show rows in a table].
 
 === Selection
 

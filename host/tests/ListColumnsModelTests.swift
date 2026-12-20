@@ -4,6 +4,193 @@ import AppKit
 enum ListColumnsModelTests {
     static let model = "list_columns"
     static let cases = [
+        Case("ListColumnsModelTests.pressTwiceReversesTest") {
+            try withRun { run in
+                try run.perform("reorder", 2, 0)
+                try run.perform("pressHeader", 0)
+                try run.perform("reportSort")
+                try check(run.box.table.sortDescriptors.isEmpty, "The native request committed before the engine answered.")
+                try run.perform("engineSort", 0, 1)
+                try check(run.box.displayedSort?.direction == "ascending", "The first answer did not show an ascending arrow.")
+                try run.perform("pressHeader", 0)
+                try run.perform("reportSort")
+                try run.perform("engineSort", 0, 0)
+                try check(run.box.displayedSort?.key == "c0" && run.box.displayedSort?.direction == "descending",
+                          "The second answer did not reverse the moved column.")
+                try check(AlertTests.events.map { String(decoding: $0.payload, as: UTF8.self) } == ["ascending c0", "descending c0"],
+                          "The table sent the wrong requests or echoed an engine answer.")
+            }
+        },
+        Case("ListColumnsModelTests.accessibleSortFollowsEngine") {
+            try withRun { run in
+                let table = run.box.table
+                let first = table.tableColumns[0].headerCell
+                let last = table.tableColumns[2].headerCell
+                try run.perform("reorder", 2, 0)
+                try check(first.accessibilitySortDirection() == .unknown && last.accessibilitySortDirection() == .unknown,
+                          "An unsorted column claimed an accessible sort direction.")
+                try run.perform("engineSort", 2, 1)
+                try check(last.accessibilitySortDirection() == .ascending,
+                          "The moved heading did not announce the accepted ascending sort.")
+                try run.perform("pressHeader", 2)
+                try run.perform("reportSort")
+                try check(last.accessibilitySortDirection() == .ascending,
+                          "A refused request changed the accessible sort direction.")
+                try run.perform("engineSort", 0, 0)
+                try check(last.accessibilitySortDirection() == .unknown && first.accessibilitySortDirection() == .descending,
+                          "Accessible sort direction stayed on the old heading.")
+                var probe = AccessibilityProbe()
+                var lines: [String] = []
+                try probe.append(table, to: &lines)
+                try check(lines.filter { $0.contains(":sort ") }.count == 1 &&
+                          lines.contains { $0.contains("Heading 0") && $0.contains(":sort descending") },
+                          "The accessible dump did not show the one accepted direction.")
+                run.host.apply([0] + AlertTests.attr("sort", "none", at: run.id))
+                try check(first.accessibilitySortDirection() == .unknown,
+                          "Clearing the sort left an accessible direction.")
+            }
+        },
+        Case("ListColumnsModelTests.engineSortOverridesAutosave") {
+            try withRun { run in
+                let original = try mount(run.host, id: 100, schema: 0, name: run.name, sort: "ascending:c2")
+                original.table.moveColumn(2, toColumn: 0)
+                run.host.apply([0] + AlertTests.remove(100))
+
+                // Check that AppKit really has a stored sort, without inspecting its private archive.
+                let saved = NSTableView()
+                for column in original.table.tableColumns {
+                    let copy = NSTableColumn(identifier: column.identifier)
+                    copy.sortDescriptorPrototype = column.sortDescriptorPrototype
+                    saved.addTableColumn(copy)
+                }
+                saved.autosaveName = run.name
+                saved.autosaveTableColumns = true
+                try check(saved.sortDescriptors.first?.key == "c2" && saved.sortDescriptors.first?.ascending == true,
+                          "The fixture did not persist its native sort.")
+                saved.autosaveTableColumns = false
+
+                let next = try mount(run.host, id: 200, schema: 0, name: run.name, sort: "descending:c0")
+                try check(next.displayedColumnKeys == ["c2", "c0", "c1"] && next.table.sortDescriptors.count == 1 &&
+                          next.displayedSort?.key == "c0" && next.displayedSort?.direction == "descending",
+                          "A restored descriptor overrode the new engine order or disturbed the column order.")
+                try check(AlertTests.events.isEmpty, "Restoring a saved descriptor echoed a sort event.")
+            }
+        },
+        Case("ListColumnsModelTests.mouseAndKeyboardPressReorderedHeader") {
+            try AlertTests.withHost(deferredWindow: false, nativeKeys: true) { host in
+                let box = try mount(host, id: 10, schema: 0)
+                let table = box.table
+                let window = host.primaryWindow.window
+                window.makeKeyAndOrderFront(nil)
+                defer { window.orderOut(nil) }
+                table.moveColumn(2, toColumn: 0)
+                window.contentView?.layoutSubtreeIfNeeded()
+                let header = try require(table.headerView, "The native list has no header.")
+                let rect = header.headerRect(ofColumn: 0)
+                let point = header.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)
+                let windowNumber = window.windowNumber
+                func event(_ type: NSEvent.EventType) throws -> NSEvent {
+                    try require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 0,
+                                                   windowNumber: windowNumber,
+                                                   context: nil, eventNumber: 1, clickCount: 1, pressure: 0),
+                                "Could not create a header click.")
+                }
+                NSApp.postEvent(try event(.leftMouseUp), atStart: true)
+                header.mouseDown(with: try event(.leftMouseDown))
+                try check(AlertTests.events.map { String(decoding: $0.payload, as: UTF8.self) } == ["ascending c2"],
+                          "A native header click did not request the key of the moved column.")
+                try check(table.sortDescriptors.isEmpty, "A native click committed an order without an engine answer.")
+
+                host.apply([0] + AlertTests.attr("sort", "ascending:c2", at: 10))
+                try check(window.makeFirstResponder(table), "The table should take focus before sorting by keyboard.")
+                let arrow = try require(NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: [.option], timestamp: 0,
+                    windowNumber: windowNumber, context: nil, characters: "\u{f703}",
+                    charactersIgnoringModifiers: "\u{f703}", isARepeat: false, keyCode: 124
+                ), "Could not create Option–Right Arrow.")
+                let space = try require(NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: [.option], timestamp: 0,
+                    windowNumber: windowNumber, context: nil, characters: "\u{a0}",
+                    charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49
+                ), "Could not create Option–Space.")
+                table.highlightedTableColumn = nil
+                for key in [arrow, space] {
+                    if host.key(key) != nil { window.sendEvent(key) }
+                }
+                try check(AlertTests.events.map { String(decoding: $0.payload, as: UTF8.self) } == ["ascending c2", "descending c2"],
+                          "The keyboard did not reverse the highlighted column.")
+                try check(window.firstResponder === table && box.displayedSort?.direction == "ascending",
+                          "The keyboard request moved focus or changed the arrow before the engine answered.")
+            }
+        },
+        Case("ListColumnsModelTests.appRefusesSortTest") {
+            try withRun { run in
+                try run.perform("engineSort", 2, 1)
+                let table = run.box.table
+                let prototype = try require(table.tableColumns[0].sortDescriptorPrototype, "Missing sort prototype.")
+                table.sortDescriptors = [prototype] + table.sortDescriptors
+                try check(table.sortDescriptors.count == 1 && run.box.displayedSort?.key == "c2" &&
+                          run.box.displayedSort?.direction == "ascending",
+                          "A refused sort disturbed the engine's arrow or kept a secondary arrow.")
+                try check(AlertTests.events.map { String(decoding: $0.payload, as: UTF8.self) } == ["ascending c0"],
+                          "The table reported a secondary descriptor or echoed a restore.")
+            }
+        },
+        Case("ListColumnsModelTests.emptyListUsesExactKeys") {
+            try AlertTests.withHost { host in
+                let key = "  café: name?  "
+                let box = try mount(host, id: 10, schema: 0, names: [key, "same label", "  cafe\u{301}: name?  "],
+                                    empty: true)
+                try check(box.rowCount == 0, "The empty sort fixture has a row.")
+                let step = SpecSteps.Line(k: 1, verb: "press-column", fields: [key])
+                guard case .next = host.perform(step) else { throw ItfProblem("The spec could not press the header.") }
+                try check(AlertTests.events == [.init(node: 10, handler: 110, payload: Array("ascending \(key)".utf8))],
+                          "The empty list lost the exact key or used the heading as the key.")
+                host.apply([0] + AlertTests.attr("sort", "ascending:\(key)", at: 10))
+                try check(host.primaryWindow.dumpWindow().joined(separator: "\n").contains(":sort (\(Host.atom(key)) ascending)"),
+                          "The dump did not quote and preserve the sorted column key.")
+                host.apply([0] + AlertTests.attr("sort", "none", at: 10))
+                try check(!host.primaryWindow.dumpWindow().joined(separator: "\n").contains(":sort"),
+                          "The dump reported a sort for an unsorted list.")
+            }
+        },
+        Case("ListColumnsModelTests.ignoredAndUnsortable") {
+            try AlertTests.withHost { host in
+                let box = try mount(host, id: 10, schema: 0, listenSort: false, sort: "descending:c2")
+                try check(box.table.tableColumns[1].sortDescriptorPrototype == nil, "An unsortable column has a prototype.")
+                box.pressColumn(at: 1)
+                box.pressColumn(at: 0)
+                try check(box.table.sortDescriptors.count == 1 && box.displayedSort?.key == "c2" &&
+                          box.displayedSort?.direction == "descending" && AlertTests.events.isEmpty,
+                          "An unsortable or unhandled press changed the engine's sort.")
+            }
+        },
+        Case("ListColumnsModelTests.suppressesSortDuringApply") {
+            try withRun { run in
+                try run.perform("engineSort", 2, 1)
+                run.host.turnQueue.beginApply()
+                run.box.pressColumn(at: 0)
+                run.host.turnQueue.endApply()
+                try check(run.box.displayedSort?.key == "c2" && run.box.displayedSort?.direction == "ascending" &&
+                          AlertTests.events.isEmpty, "A callback during an engine batch changed or reported the sort.")
+            }
+        },
+        Case("ListColumnsModelTests.rejectsUnknownSortKey", fatalMessage: "ui-list 10: cannot sort by column \"missing key\"") {
+            try AlertTests.withHost { host in
+                _ = try mount(host, id: 10, schema: 0, sort: "ascending:missing key")
+            }
+        },
+        Case("ListColumnsModelTests.rejectsUnsortableSortKey", fatalMessage: "ui-list 10: cannot sort by column \"c1\"") {
+            try AlertTests.withHost { host in
+                _ = try mount(host, id: 10, schema: 0)
+                host.apply([0] + AlertTests.attr("sort", "descending:c1", at: 10))
+            }
+        },
+        Case("ListColumnsModelTests.rejectsHeaderlessSort", fatalMessage: "ui-list 10: cannot sort by column \"row\"") {
+            try AlertTests.withHost { host in
+                host.apply([0] + AlertTests.elem("ui-list", 10, in: 0) + AlertTests.attr("sort", "ascending:row", at: 10))
+            }
+        },
         Case("ListColumnsModelTests.reorderThenResizeTest") {
             try withRun { run in
                 let cell = try run.cell(at: 2)
@@ -215,8 +402,8 @@ enum ListColumnsModelTests {
             host.specSteps = SpecSteps("roc-spec 1\n")
             var batch: [UInt8] = [0]
             batch += AlertTests.elem("ui-list", 10, in: 0)
-            batch += AlertTests.attr("columns", "many\nname\t110\t40\t180\tleading\tresizable\tName\n"
-                                     + "city\t110\t40\t180\tleading\tresizable\tCity", at: 10)
+            batch += AlertTests.attr("columns", "many\nname\t110\t40\t180\tleading\tresizable\tunsortable\tName\n"
+                                     + "city\t110\t40\t180\tleading\tresizable\tunsortable\tCity", at: 10)
             batch += AlertTests.attr("window-start", "0", at: 10)
             batch += AlertTests.attr("view-rows", "150", at: 10)
             batch += AlertTests.attr("height", "fixed:100", at: 10)
@@ -296,7 +483,8 @@ enum ListColumnsModelTests {
 
     private static func mount(_ host: Host, id: UInt32, schema: Int, name: String? = nil,
                               style: String = "inset", locked: Bool = false,
-                              names: [String]? = nil) throws -> ListBox {
+                              names: [String]? = nil, listenSort: Bool = true, sort: String = "none",
+                              empty: Bool = false) throws -> ListBox {
         let keys = declared(schema)
         let maximum = schema == 1 ? 100 : 180
         let lines = keys.enumerated().map { index, key in
@@ -304,7 +492,8 @@ enum ListColumnsModelTests {
             let resizing = locked && index == 0 ? "locked" : "resizable"
             let title = index == 2 ? "Third\\t\\n\\r\\\\ é" : "Heading \(key)"
             let identifier = names?[index] ?? "c\(key)"
-            return "\(identifier)\t\(80 + 5 * key)\t\(40 + 5 * key)\t\(maximum)\t\(align)\t\(resizing)\t\(title)"
+            let sorting = key == 1 ? "unsortable" : "sortable"
+            return "\(identifier)\t\(80 + 5 * key)\t\(40 + 5 * key)\t\(maximum)\t\(align)\t\(resizing)\t\(sorting)\t\(title)"
         }
         var batch: [UInt8] = [0]
         batch += AlertTests.elem("ui-list", id, in: 0)
@@ -314,11 +503,22 @@ enum ListColumnsModelTests {
         batch += AlertTests.attr("style", style, at: id)
         batch += AlertTests.attr("width", "fixed:150", at: id)
         if let name { batch += AlertTests.attr("remember", "remember:\(name)", at: id) }
-        batch += AlertTests.elem("ui-row", id + 1, in: id)
-        for (index, key) in keys.enumerated() {
-            let cell = id + 2 + UInt32(index)
-            batch += AlertTests.elem("ui-text", cell, in: id + 1)
-            batch += AlertTests.text("c\(key)", cell + 50_000, in: cell)
+        batch += AlertTests.attr("sort", sort, at: id)
+        if listenSort {
+            batch.append(11)
+            Wire.putU32(&batch, id)
+            Wire.putU32(&batch, id + 100)
+            Wire.putStr(&batch, "sort")
+            batch.append(0)
+            Wire.putU32(&batch, 0)
+        }
+        if !empty {
+            batch += AlertTests.elem("ui-row", id + 1, in: id)
+            for (index, key) in keys.enumerated() {
+                let cell = id + 2 + UInt32(index)
+                batch += AlertTests.elem("ui-text", cell, in: id + 1)
+                batch += AlertTests.text("c\(key)", cell + 50_000, in: cell)
+            }
         }
         host.apply(batch)
         return try require(host.node(id).view as? ListBox, "No native list for column replay.")
@@ -333,6 +533,8 @@ enum ListColumnsModelTests {
         var schema = 0
         var saved: ItfValue = .variant("None", .tuple([]))
         var restored = true
+        var pending: (key: Int, ascending: Bool)?
+        var requests = 0
 
         init(_ host: Host) throws {
             self.host = host
@@ -395,6 +597,22 @@ enum ListColumnsModelTests {
             case "save":
                 try save()
                 restored = false
+            case "pressHeader":
+                let shown = box.displayedSort
+                let ascending = shown?.key != "c\(first)" || shown?.direction == "descending"
+                pending = (first, ascending)
+                requests += 1
+            case "reportSort":
+                let order = try require(pending, "No header request was pending.")
+                let before = AlertTests.events.count
+                box.pressColumn(at: box.columnIndex(for: "c\(order.key)"))
+                let direction = order.ascending ? "ascending" : "descending"
+                let event = QueuedEvent(node: id, handler: id + 100, payload: Array("\(direction) c\(order.key)".utf8))
+                try check(Array(AlertTests.events.dropFirst(before)) == [event], "The sort callback did not send one exact request.")
+                pending = nil
+            case "engineSort":
+                let sort = first < 0 ? "none" : "\(second == 1 ? "ascending" : "descending"):c\(first)"
+                host.apply([0] + AlertTests.attr("sort", sort, at: id))
             case "restore": try open(schema)
             case "redeclare": try open(first)
             default: throw ItfProblem("Unknown list column action \(action).")
@@ -415,6 +633,17 @@ enum ListColumnsModelTests {
             }
         }
 
+        private func sortValue(_ key: Int, ascending: Bool) -> ItfValue {
+            .variant("Sorted", .record(["key": .int(key), "ascending": .bool(ascending)]))
+        }
+
+        private func observedSort(_ word: String?, separator: String) -> ItfValue {
+            guard let word, word != "none" else { return .variant("Unsorted", .tuple([])) }
+            let fields = word.components(separatedBy: separator)
+            guard fields.count == 2, let key = Int(fields[1].dropFirst()) else { return .int(-1) }
+            return sortValue(key, ascending: fields[0] == "ascending")
+        }
+
         func observe() throws -> ItfValue {
             let keys = declared(schema)
             let shown = box.table.tableColumns.map(Self.key)
@@ -422,9 +651,18 @@ enum ListColumnsModelTests {
                 let label = try label(at: index)
                 return ItfValue.int(keys.firstIndex(of: Int(label.dropFirst()) ?? -1) ?? -1)
             }
+            let displayed = box.displayedSort.map { "\($0.direction):\($0.key)" }
+            let sortable = box.table.tableColumns.filter { $0.sortDescriptorPrototype != nil }.map(Self.key)
+            let reports = AlertTests.events.map { observedSort(String(decoding: $0.payload, as: UTF8.self), separator: " ") }
+            try check(box.table.sortDescriptors.count <= 1, "The header kept a secondary sort descriptor.")
             return .record(["schema": .int(schema), "declared": .list(keys.map(ItfValue.int)),
                             "shown": .list(shown.map(ItfValue.int)), "widths": .list(widths(of: box)),
-                            "cells": .list(cells), "saved": saved, "restored": .bool(restored)])
+                            "cells": .list(cells), "saved": saved, "restored": .bool(restored),
+                            "sortableKeys": .list(keys.filter { sortable.contains($0) }.map(ItfValue.int)),
+                            "arrow": observedSort(displayed, separator: ":"),
+                            "sortAttr": observedSort(host.node(id).attrs["sort"], separator: ":"),
+                            "pending": pending.map { sortValue($0.key, ascending: $0.ascending) } ?? .variant("Unsorted", .tuple([])),
+                            "requests": .int(requests), "reported": .list(reports)])
         }
     }
 
@@ -448,8 +686,10 @@ enum ListColumnsModelTests {
                     try report(.step(ReplayFailure(model: model, trace: file.path, step: index,
                                                    problem: "Swift stopped during \(step.action)", expected: expected.description,
                                                    observed: try run.observe(), stopped: true).description))
-                    let first = step.picks["from"]?.int ?? step.picks["index"]?.int ?? step.picks["schema"]?.int ?? 0
-                    let second = step.picks["destination"]?.int ?? step.picks["points"]?.int ?? 0
+                    let first = step.picks["from"]?.int ?? step.picks["index"]?.int ?? step.picks["schema"]?.int
+                        ?? step.picks["key"]?.int ?? step.picks["sortKey"]?.int ?? 0
+                    let second = step.picks["destination"]?.int ?? step.picks["points"]?.int
+                        ?? (step.picks["ascending"] == .bool(true) ? 1 : 0)
                     try run.perform(step.action, first, second)
                     try check(try run.observe() == expected, "Columns differ after \(step.action).")
                 } catch {

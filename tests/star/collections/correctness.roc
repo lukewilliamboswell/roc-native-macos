@@ -20,6 +20,17 @@ target = Star.suite([
 		],
 	}),
 	Fuzz.target_with({
+		name: "sort-words",
+		generator: Fuzz.str,
+		test: |key| if (valid_sort_words(key)) Fuzz.keep else crash "A sort key changed or an invalid sort event was accepted",
+		show: Str.inspect,
+		examples: [
+			Fuzz.example({ name: "spaces-and-punctuation", revision: "1", make: || " city: (nearby)! " }),
+			Fuzz.example({ name: "newline", revision: "1", make: || "two\nlines" }),
+			Fuzz.example({ name: "empty", revision: "1", make: || "" }),
+		],
+	}),
+	Fuzz.target_with({
 		name: "window-words",
 		generator: Fuzz.map2(Fuzz.u64, Fuzz.u64, |start, count| { start, count: if (count == 0) 1 else count }),
 		test: |window|
@@ -183,8 +194,8 @@ valid_selected = |word| match word {
 valid_column_words : Str, U32 -> Bool
 valid_column_words = |heading, width| {
 	first : ListWords.Column
-	first = { key: "name", heading, width, min_width: 0, max_width: AtMost(20), align: Center, resize: Locked }
-	second = { ..first, key: "café", min_width: 40, max_width: AtMost(20), align: Trailing, resize: Resizable }
+	first = { key: "name", heading, width, min_width: 0, max_width: AtMost(20), align: Center, resize: Locked, sort: Sortable }
+	second = { ..first, key: "café", min_width: 40, max_width: AtMost(20), align: Trailing, resize: Resizable, sort: Unsortable }
 	third = { ..first, key: "cafe\u(0301)", min_width: 25, max_width: Unbounded, align: Leading }
 	items = [first, second, third]
 	expected = [
@@ -202,7 +213,28 @@ valid_column_words = |heading, width| {
 			|key| ListWords.columns_word(Columns([{ ..first, key }])) == Err(InvalidColumnKey(key)),
 		)
 		and ListWords.remember_word(Remember("")) == Err(EmptyRememberName)
-		and ListWords.parse_columns("many\na\t10\t1\tunbounded\tleading\tresizable\tbad\\q") == Err(BadColumns)
+		and ListWords.parse_columns("many\na\t10\t1\tunbounded\tleading\tresizable\tsortable\tbad\\q") == Err(BadColumns)
 }
 
 expect valid_column_words("⋆\t\r\n\\", 21)
+
+valid_sort_words : Str -> Bool
+valid_sort_words = |key| {
+	ascending = "ascending ${key}"
+	descending = "descending ${key}"
+	round_trip = if key.is_empty() or key.contains("\n") {
+		ListWords.parse_sort_event(ascending) == Err(BadSortEvent(ascending))
+			and ListWords.parse_sort_event(descending) == Err(BadSortEvent(descending))
+	} else {
+		ListWords.sort_word(Ascending(key)) == "ascending:${key}"
+			and ListWords.sort_word(Descending(key)) == "descending:${key}"
+			and ListWords.parse_sort_event(ListWords.sort_word(Ascending(key)).replace_first(":", " ")) == Ok(Ascending(key))
+			and ListWords.parse_sort_event(ListWords.sort_word(Descending(key)).replace_first(":", " ")) == Ok(Descending(key))
+	}
+	round_trip and ListWords.sort_word(Unsorted) == "none"
+		and ["", "none", "ascending ", "descending ", "decending name", "ascending:city", "ascending two\nlines"].all(
+			|bad| ListWords.parse_sort_event(bad) == Err(BadSortEvent(bad)),
+		)
+}
+
+expect ["", "city", "work: city?", " company ", "two\nlines", "e\u(0301)"].all(valid_sort_words)

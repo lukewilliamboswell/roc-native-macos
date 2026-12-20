@@ -464,10 +464,21 @@ preference.
 `columns` (list)::
 `one` is a headerless column. `many` is followed by one line per named
 column with tab-separated fields `key, width, min_width, max_width, align,
-resize, heading`. The maximum is a decimal width or `unbounded`. Alignment
+resize, sort, heading`. The maximum is a decimal width or `unbounded`. Alignment
 is `leading, center, trailing`, and resizing is `resizable, locked`.
+The sort field is `sortable` or `unsortable`.
 Backslash, tab, newline, and carriage return in the heading are escaped as
 `\\`, `\t`, `\n`, and `\r`.
+
+`sort` (list)::
+`none`, `ascending:KEY` or `descending:KEY`, with the full column key
+after the first colon. A sortable `NSTableColumn` has an ascending
+`NSSortDescriptor` prototype. A header press changes the descriptors.
+The delegate reads the first request, restores the app's single arrow
+with callbacks suppressed, then dispatches `sort` with `ascending KEY`
+or `descending KEY` when the app listens. A key can contain spaces.
+Restoring before dispatch lets a synchronous turn install the new arrow
+without the delegate undoing it.
 
 `column-order` (list)::
 `fixed` or `reorderable`. AppKit: `allowsColumnReordering`.

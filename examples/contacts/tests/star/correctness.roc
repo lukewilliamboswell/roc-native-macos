@@ -15,7 +15,7 @@ import star.Fuzz
 import star.Star
 
 ## Exercise the same pure modules the address book and its workers use.
-target = Star.suite([parse_bytes, round_trip, batch_round_trip, search_narrows, book_order, selection_after_delete])
+target = Star.suite([parse_bytes, round_trip, batch_round_trip, search_narrows, book_order, book_comparison, selection_after_delete])
 
 ## Broad byte mutation and valid, truncated and malformed seeds reach both
 ## the UTF-8 boundary and the card parser.
@@ -92,24 +92,115 @@ search_narrows = Fuzz.target_with({
 	examples: [Fuzz.example({ name: "ascii-case", revision: "1", make: || { raw: "ANA MARKU", query: "ana", suffix: " marku" } })],
 })
 
-## The sort produces every original row exactly once under the same key.
-## Adding then deleting another row leaves that ordered book intact.
+## Every order preserves each keyed row and is idempotent. Adding then
+## deleting another row leaves the ordered book intact.
 book_order = Fuzz.target_with({
 	name: "book-order",
-	generator: Fuzz.list(Fuzz.str, 32),
-	test: |names| {
-		cards = names.map(card_for)
+	generator: Fuzz.list(card_fields_generator, 32),
+	test: |fields| {
+		cards = fields.map(sortable_card)
 		book = Book.from_contacts(cards)
-		rows = book.sorted()
-		by_id = rows.sort_by(|row| row.id).map(|row| row.contact)
-		keys = rows.map(|row| Book.sort_key(row.id, row.contact))
-		ordered = List.map2(keys.drop_last(1), keys.drop_first(1), |a, b| a.order_relative_to(b) != After).all(|ok| ok)
-		restored = book.add(card_for("Last Addition")).remove(book.next_id()).sorted() == rows
-		if (by_id == cards and ordered and restored) Fuzz.keep else crash "Book rows were lost, duplicated, reordered or changed."
+		original = cards.map_with_index(|contact, id| { id, contact })
+		restored = book.add(card_for("Last Addition")).remove(book.next_id())
+		if (orders.all(|order| book_order_holds(book, restored, original, order))) Fuzz.keep else crash "Book sorting changed a row, used the wrong order, or changed on another pass."
 	},
 	show: Str.inspect,
-	examples: [Fuzz.example({ name: "ties", revision: "1", make: || ["Alma Ruiz", "Alice Zheng", "Alma Ruiz", "Arden Brooks"] })],
+	examples: [Fuzz.example({ name: "field-ties", revision: "1", make: || sort_fields })],
 })
+
+book_order_holds : Book, Book, List(Book.Row), Book.Order -> Bool
+book_order_holds = |book, restored, original, order| {
+	rows = book.sorted_by(order)
+	key = |row| Book.sort_key_by(order, row.id, row.contact)
+	keys = rows.map(key)
+	ordered = List.map2(keys.drop_last(1), keys.drop_first(1), |a, b| a.order_relative_to(b) == Before).all(|ok| ok)
+	same_rows = rows.sort_by(|row| row.id) == original
+	same_order = rows.sort_by(key) == rows
+	same_rows and ordered and same_order and restored.sorted_by(order) == rows
+}
+
+## A sort key compares equal exactly when it is equal. Swapping operands
+## reverses the comparison, and the strict ordering is transitive.
+book_comparison = Fuzz.target_with({
+	name: "book-comparison",
+	generator: { a: card_fields_generator, b: card_fields_generator, c: card_fields_generator }.Fuzz,
+	test: |{ a, b, c }| {
+		if orders.all(|order| comparison_holds(keys_for(order, [a, b, c]))) {
+			Fuzz.keep
+		} else {
+			crash "A book comparator violated equality, sign reversal or transitivity."
+		}
+	},
+	show: Str.inspect,
+	examples: [
+		Fuzz.example({
+			name: "equal-fields",
+			revision: "1",
+			make: || {
+				a = { name: "Ada Bell", company: "Acme", city: "Paris" }
+				{ a, b: { name: "ADA BELL", company: "ACME", city: "PARIS" }, c: a }
+			},
+		}),
+	],
+})
+
+keys_for : Book.Order, List(CardFields) -> List(Book.SortKey)
+keys_for = |order, fields|
+	fields.map_with_index(|field, id| Book.sort_key_by(order, id, sortable_card(field)))
+
+comparison_holds : List(Book.SortKey) -> Bool
+comparison_holds = |keys|
+	keys.all(
+		|a| keys.all(
+			|b| {
+				ab = a.order_relative_to(b)
+				ba = b.order_relative_to(a)
+				(ab == Same) == (a == b)
+					and ba == (
+						match ab {
+							Before => After
+							Same => Same
+							After => Before
+						}
+					)
+					and keys.all(|c| ab != Before or b.order_relative_to(c) != Before or a.order_relative_to(c) == Before)
+			},
+		),
+	)
+
+orders : List(Book.Order)
+orders = [Name, Company, City].fold([], |all, column| all.append({ column, direction: Ascending }).append({ column, direction: Descending }))
+
+CardFields : { name : Str, company : Str, city : Str }
+
+card_fields_generator = { name: Fuzz.str, company: Fuzz.str, city: Fuzz.str }.Fuzz
+
+sortable_card : CardFields -> Contact
+sortable_card = |{ name, company, city }|
+	Contact.validate({ ..Contact.blank, name: "Card ${name}", company, city }) ?? crash "The generated name is required."
+
+sort_fields : List(CardFields)
+sort_fields = [
+	{ name: "Ada Bell", company: "Acme Parts", city: "Zurich" },
+	{ name: "Zoe Young", company: "acme", city: "Paris" },
+	{ name: "Lin YOUNG", company: "ACME", city: "PARIS" },
+	{ name: "ADA BELL", company: "Nori Books", city: "" },
+	{ name: "Lin YOUNG", company: "ACME", city: "PARIS" },
+]
+
+## Different fields and directions have different orders, including empty
+## fields, prefixes, case-folded ties and two identical cards with distinct IDs.
+expect {
+	book = Book.from_contacts(sort_fields.map(sortable_card))
+	orders.map(|order| book.sorted_by(order).map(|row| row.id)) == [
+		[0, 3, 2, 4, 1],
+		[1, 4, 2, 3, 0],
+		[1, 2, 4, 0, 3],
+		[3, 0, 4, 2, 1],
+		[3, 1, 2, 4, 0],
+		[0, 4, 2, 1, 3],
+	]
+}
 
 ## Generate a valid contact with the supplied text in its name and note.
 card_for : Str -> Contact

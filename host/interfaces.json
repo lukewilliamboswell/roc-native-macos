@@ -3815,6 +3815,10 @@
           "evidence": "the Objective-C class NSRunLoop (https://developer.apple.com/documentation/foundation/nsrunloop)"
         },
         {
+          "name": "_OBJC_CLASS_$_NSSortDescriptor",
+          "evidence": "The Foundation Objective-C class NSSortDescriptor, used by ListBox to set a sortable column's AppKit descriptor prototype and display the current sort order (https://developer.apple.com/documentation/foundation/nssortdescriptor)."
+        },
+        {
           "name": "_OBJC_CLASS_$_NSThread",
           "evidence": "the Objective-C class NSThread (https://developer.apple.com/documentation/foundation/nsthread)"
         },

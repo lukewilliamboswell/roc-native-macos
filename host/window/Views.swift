@@ -822,7 +822,7 @@ extension Host {
     /// a batch that only sets these needs a display, not a layout pass.
     static func paintOnly(_ name: String) -> Bool {
         switch name {
-        case "fill", "border", "radius", "color", "text", "selection", "progress": return true
+        case "fill", "border", "radius", "color", "text", "selection", "progress", "sort": return true
         // A drawing surface's scene and look redraw it alone (Drawing.swift).
         case "scene", "background", "pacing", "trail", "reset", "space", "label", "details", "regions": return true
         default: return false
@@ -1011,6 +1011,8 @@ extension Host {
         // Name the AppKit element exposed to accessibility.
         case (let list as ListBox, "label"):
             list.setTableLabel(Host.controlLabel(value))
+        case (let list as ListBox, "sort"):
+            list.applySort(n)
         case (let scroll as NSScrollView, "label") where n.name == "ui-text-area":
             (scroll.documentView as? NSTextView)?.setAccessibilityLabel(Host.controlLabel(value))
         case (let bar as NSProgressIndicator, "label"):

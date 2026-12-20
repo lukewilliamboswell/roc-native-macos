@@ -55,6 +55,20 @@ target = Star.suite([
 		run: Book.sorted,
 		max_growth: NLogN,
 	}),
+	Bench.workload({
+		name: "sorted by company",
+		cases: [250, 500, 1000, 2000, 4000, 8000, 16000],
+		setup: sort_sample,
+		run: |book| book.sorted_by({ column: Company, direction: Ascending }),
+		max_growth: NLogN,
+	}),
+	Bench.workload({
+		name: "sorted by city",
+		cases: [250, 500, 1000, 2000, 4000, 8000, 16000],
+		setup: sort_sample,
+		run: |book| book.sorted_by({ column: City, direction: Descending }),
+		max_growth: NLogN,
+	}),
 ])
 
 ## Achieve the exact target size with a line between complete cards.
@@ -78,6 +92,28 @@ sample = |count|
 				note: "Workshop schedule arrives on Friday.",
 			}) ?? crash "The sample name is required.",
 	).collect()
+
+## Mix primary values independently of the stable keys, with repeated
+## companies and cities to exercise the tie break as the directory grows.
+sort_sample : U64 -> Book
+sort_sample = |count|
+	Book.from_contacts(
+		(0.U64).until(count).map(
+			|index| {
+				company = (index * 307) % (count // 3)
+				city = (index * 193) % (count // 5)
+				Contact.validate({ ..Contact.blank, name: "Alma Ruiz", company: "Company ${company.to_str()}", city: "City ${city.to_str()}" }) ?? crash "The sample name is required."
+			},
+		).collect(),
+	)
+
+expect [250, 16000].all(
+	|count| {
+		book = sort_sample(count)
+		book.sorted_by({ column: Company, direction: Ascending }).len() == count
+			and book.sorted_by({ column: City, direction: Descending }).len() == count
+	},
+)
 
 ## Exercise the same ASCII-folded predicate used by the app's table.
 filter : List(Contact) -> List(Contact)

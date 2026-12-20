@@ -18,7 +18,8 @@ shows that cell's value. Each edit writes the latest query back to it.
 include::../examples/contacts/src/main.roc[tag=contact-search]
 ----
 
-Pass `cells.search.signal()` as the `query` in the plan for `Ui.table_list`.
+Combine `cells.search.signal()` with the order signal for the query
+passed to `Ui.table_list`.
 Let the plan keep every row when the query is empty. AppKit's clear
 button sends `""` through `on_input`, so clearing needs no extra handler.
 
@@ -57,6 +58,36 @@ to highlight a column. Add Shift to move it or Command to resize it.
 Close and reopen Contacts to restore that order and those widths. AppKit
 saves them under the name passed to `Remember`.
 
+[#sort-from-a-header]
+=== Sort from a header
+
+// spec: examples/contacts/tests/specs/sort.scm
+Give the Name, Company and City columns `sort: Sortable`. Leave Email
+at its default. Start an order cell at `Unsorted` and pass its signal
+to the list's `sort` field. In `on_sort`, write the requested order to
+that same cell. See the column declarations above.
+
+Combine the order and search text in one query. Give the query's `sort`
+function a key for each contact, using the contact ID to break ties.
+Keep the selected ID in its own cell so that a change of order keeps the
+same card open. The xref:lists.adoc#long-list-beside-detail[directory]
+shows how Contacts builds the query and maps each column key.
+
+Click Company twice. The first click puts the companies in ascending
+order and the second reverses them. With focus on the list, use Option
+and the Left or Right Arrow to highlight a column, then press Option-Space
+to sort by it. Search for a city and clear the
+field. The Company arrow and order stay the same. A spec can check the
+arrow independently of the values in each row.
+
+[source,scheme]
+----
+(press-column "company")
+(expect-sort "company" ascending)
+(press-column "company")
+(expect-sort "company" descending)
+----
+
 [#long-list-beside-detail]
 == Show a long list beside a detail
 // spec: examples/contacts/tests/specs/search-select.scm
@@ -82,8 +113,9 @@ include::../examples/contacts/src/main.roc[tag=contact-directory]
 ----
 
 `Ui.table_list` tells the engine which rows are visible. Its plan filters
-on name, company and city. `Book.sort_key` orders matches by family name,
-given names and then key. A tap on a row stores its key. The detail pane
+on name, company and city. `Book.sort_key_by` orders matches by the
+chosen column and direction, initially by family name, given names
+and then key. A tap on a row stores its key. The detail pane
 uses that key to look up the current contact.
 
 [#own-the-selection]

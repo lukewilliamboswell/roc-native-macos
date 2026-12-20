@@ -78,35 +78,72 @@ Book := { table : Table(U64, Contact), next : U64 }.{
 		Table.from_list(rows.concat(added)) ?? crash "Contact IDs repeat."
 	}
 
-	## Sort by the same family and given parts the card exports.
-	SortKey := { family : Str, given : Str, id : U64 }.{
+	## The directory supports name, company and city. Add a column's
+	## text projection in sort_key_by when making another header sortable.
+	Column : [Name, Company, City]
 
-		## Compare folded family names, then given names, then stable keys.
+	Direction : [Ascending, Descending]
+
+	Order : { column : Column, direction : Direction }
+
+	## The opening order uses the same family and given parts the card exports.
+	default_order : Order
+	default_order = { column: Name, direction: Ascending }
+
+	## Compare folded text, then the given name when sorting by name, then
+	## the stable ID. Descending reverses the whole order, including ties.
+	SortKey := { primary : Str, given : Str, id : U64, direction : Direction }.{
+
+		is_eq : SortKey, SortKey -> Bool
+		is_eq = |a, b| a.primary == b.primary and a.given == b.given and a.id == b.id and a.direction == b.direction
+
 		order_relative_to : SortKey, SortKey -> [Before, Same, After]
-		order_relative_to = |a, b| match compare_bytes(a.family.to_utf8(), b.family.to_utf8()) {
-			Same => match compare_bytes(a.given.to_utf8(), b.given.to_utf8()) {
-				Same => a.id.order_relative_to(b.id)
-				order => order
-			}
-			order => order
+		order_relative_to = |a, b| match (a.direction, b.direction) {
+			(Ascending, Ascending) => compare_keys(a, b)
+			(Descending, Descending) => compare_keys(b, a)
+			(Ascending, Descending) => Before
+			(Descending, Ascending) => After
 		}
 	}
 
-	## Project a contact and its key into the order used by the table.
-	sort_key : U64, Contact -> SortKey
-	sort_key = |id, contact| {
-		{ family, given, .. } = contact.name_parts
-		SortKey.{ family: searchable_name(family), given: searchable_name(given), id }
+	compare_keys : SortKey, SortKey -> [Before, Same, After]
+	compare_keys = |a, b| match compare_bytes(a.primary.to_utf8(), b.primary.to_utf8()) {
+		Same => match compare_bytes(a.given.to_utf8(), b.given.to_utf8()) {
+			Same => a.id.order_relative_to(b.id)
+			order => order
+		}
+		order => order
 	}
 
-	## Return the whole book in the same order as the unfiltered table.
-	sorted : Book -> List(Row)
-	sorted = |book| Book.sorted_rows(book.table)
+	## Project a contact and its key into the opening order.
+	sort_key : U64, Contact -> SortKey
+	sort_key = |id, contact| Book.sort_key_by(Book.default_order, id, contact)
 
-	## Use the stable ID to break ties between people with the same name.
-	sorted_rows : Table(U64, Contact) -> List(Row)
-	sorted_rows = |rows|
-		rows.fold([], |all, id, contact| all.append({ key: Book.sort_key(id, contact), row: { id, contact } })).sort_by(|entry| entry.key).map(|entry| entry.row)
+	## Share these keys between the table's query plan and whole-book sorting.
+	sort_key_by : Order, U64, Contact -> SortKey
+	sort_key_by = |{ column, direction }, id, contact| {
+		(primary, given) = match column {
+			Name => {
+				{ family, given: given_parts, .. } = contact.name_parts
+				(searchable_name(family), searchable_name(given_parts))
+			}
+			Company => (Search.fold_ascii(contact.company), "")
+			City => (Search.fold_ascii(contact.city), "")
+		}
+		SortKey.{ primary, given, id, direction }
+	}
+
+	## Return the book in its opening order.
+	sorted : Book -> List(Row)
+	sorted = |book| book.sorted_by(Book.default_order)
+
+	## Project each row once and sort the projected keys.
+	sorted_by : Book, Order -> List(Row)
+	sorted_by = |book, order|
+		book.table
+			.fold([], |all, id, contact| all.append({ key: Book.sort_key_by(order, id, contact), row: { id, contact } }))
+			.sort_by(|entry| entry.key)
+			.map(|entry| entry.row)
 
 	## The local snapshot stores its next key and the keys of the following
 	## vCards in the same order. An empty book still has a next key.
