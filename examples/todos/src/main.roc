@@ -4,12 +4,15 @@
 app [grants, main] {
 	logic: "../logic/main.roc",
 	pf: platform "../../../platform/main.roc",
+	time: "https://github.com/lukewilliamboswell/roc-time/releases/download/0.6.1/roc-time-BXJSgpnY5WHHL3ww6LnqE4M8K3uYU8p9G5bvvn2pdQAb.tar.zst",
 }
 
 import logic.Todos
 import pf.Engine exposing [Elem, Signal, State, Table]
 import pf.Grants
 import pf.Ui
+import time.ClockTime
+import time.GregorianDate
 
 ## Saving to local storage needs no service grants.
 grants = Grants.none
@@ -28,6 +31,7 @@ store = Engine.store(
 		todos: Engine.table(Table.empty({})),
 		next: Engine.cell(0.U64),
 		draft: Engine.cell(""),
+		calendar_clock: Engine.cell(calendar_reading({})),
 	}.Engine.Cells,
 )
 
@@ -47,11 +51,50 @@ start = |boot| {
 			store
 				.with_initial(cells.todos, todos)
 				.with_initial(cells.next, saved.len())
+				.with_initial(cells.calendar_clock, calendar_reading(boot))
 		Err(DuplicateKey(key)) => crash "To-Do: the table key ${key.to_str()} repeats"
 	}
 }
 
 # end::load-todos[]
+
+CalendarClock : { today : GregorianDate, next : [Wait(U32), Sample] }
+
+calendar_reading : Engine.Boot -> CalendarClock
+calendar_reading = |boot| {
+	offset = boot.zone.offset_at(boot.now_ms) ?? 0
+	{
+		today: Todos.calendar_today(boot.now_ms, offset),
+		next: Wait(Todos.calendar_delay(boot.now_ms, |at| boot.zone.offset_at(at) ?? offset)),
+	}
+}
+
+CalendarAnswer : [Wake, Sampled(CalendarClock)]
+
+## Keep the boot date live with one timer at a time. Each wake samples
+## the wall clock and zone again, including after sleep or an offset change.
+calendar_refresh : () -> Elem(Engine.StoreRoot(_))
+calendar_refresh = || Engine.watch(
+	cells.calendar_clock.signal(),
+	|clock| match clock.next {
+		Wait(delay) => [Engine.timer(delay).map_ok(|_| Wake).map_err(|_| SampleFailed)]
+		Sample => [Engine.environment({}).map_ok(|boot| Sampled(calendar_reading(boot))).map_err(|_| SampleFailed)]
+	},
+	Engine.react(calendar_answer),
+)
+
+calendar_answer : CalendarClock, Try(CalendarAnswer, [SampleFailed]) -> List(Engine.Write(_))
+calendar_answer = |clock, answer| {
+	next = match answer {
+		Ok(Wake) => { ..clock, next: Sample }
+		Ok(Sampled(reading)) => reading
+		Err(SampleFailed) => match clock.next {
+			Wait(_) => { ..clock, next: Sample }
+			Sample => { ..clock, next: Wait(60_000) }
+		}
+	}
+	[cells.calendar_clock.set(next)]
+}
 
 ## Page spacing and native appearance colors shared by the view.
 Theme : { page : Ui.VStackProps, count : Ui.TextProps, panel : Ui.BoxProps }
@@ -89,6 +132,7 @@ view = || {
 			[
 				Ui.text("To-Do", { style: LargeTitle, weight: Bold }),
 				saving(),
+				calendar_refresh(),
 				# tag::dock-badge[]
 				# Clear the badge when all tasks are complete.
 				Ui.dock_tile({ badge: count.map(|remaining| Todos.remaining_badge(remaining.open)) }),
@@ -236,6 +280,8 @@ row = |key, todo| {
 	title = held.map(|task| task.title)
 	remove_title = title.map(|name| "Remove ${name}")
 	done = held.map(|task| Todos.matches(task, Done))
+	due_status = { task: held, today: cells.calendar_clock.signal().map(|clock| clock.today) }.Signal
+
 	Ui.hstack(
 		{ spacing: 8, padding: Axes({ horizontal: 8, vertical: 7 }) },
 		[
@@ -247,6 +293,14 @@ row = |key, todo| {
 					width: Fill,
 					squeeze: Yield,
 				},
+			),
+			Engine.when(
+				held.map(|task| task.due != NoDueDate),
+				|| Ui.text_s(
+					due_status.map(|{ task, today }| Todos.due_text(task, today)),
+					due_status.map(|{ task, today }| { style: Caption1, color: if (Todos.overdue(task, today)) Red else SecondaryLabel }),
+				),
+				|| Ui.empty(),
 			),
 			Ui.tooltip(
 				remove_title,
@@ -300,6 +354,7 @@ details = |key, task, draft| {
 				{ spacing: 8, padding: All(12) },
 				[
 					Ui.text(task.map(|item| item.title), { style: Headline }),
+					schedule(key, task),
 					Ui.text_area(text, { label: "Task notes", on_input: draft.set_value(|_, notes| Opened(notes)) }),
 					Ui.hstack(
 						{ spacing: 8 },
@@ -341,6 +396,88 @@ details = |key, task, draft| {
 }
 
 # end::task-popover[]
+
+# tag::todo-pickers[]
+## Undated tasks can take today's date with the checkbox. The native
+## picker has a real value even while the optional date is disabled.
+schedule : Signal(r, U64), Signal(r, Todos.Todo) -> Elem(r)
+	where [r.store : () -> Engine.Reach(r, _)]
+schedule = |key, task| {
+	today = cells.calendar_clock.signal().map(|clock| clock.today)
+	has_due = task.map(|item| item.due != NoDueDate)
+	due = { due: task.map(|item| item.due), today }.Signal.map(
+		|at| match at.due {
+			NoDueDate => at.today
+			Due(date) => date
+		},
+	)
+	remind = task.map(|item| item.reminder != NoReminder)
+	default_time = ClockTime.parse("09:00:00") ?? crash "To-Do: invalid default reminder time"
+	time = task.map(
+		|item| match item.reminder {
+			NoReminder => default_time
+			Reminder(value) => value
+		},
+	)
+	Ui.vstack(
+		{ spacing: 6 },
+		[
+			Ui.checkbox(
+				"Has due date",
+				{
+					checked: has_due,
+					on_change: Engine.handle_by(
+						{ key, today }.Signal,
+						|at, active| [
+							cells.todos.update(|table| table.update(at.key, |item| { ..item, due: if (active) Due(at.today) else NoDueDate })),
+						],
+					),
+				},
+			),
+			Ui.date_picker(
+				due,
+				{
+					label: "Due date",
+					min: today.map(|date| Limit(date)),
+					enabled: has_due,
+					on_change: Engine.handle_by(
+						key,
+						|id, date| [
+							cells.todos.update(|table| table.update(id, |item| { ..item, due: Due(date) })),
+						],
+					),
+				},
+			),
+			Ui.checkbox(
+				"Remind me",
+				{
+					checked: remind,
+					on_change: Engine.handle_by(
+						key,
+						|id, active| [
+							cells.todos.update(|table| table.update(id, |item| { ..item, reminder: if (active) Reminder(default_time) else NoReminder })),
+						],
+					),
+				},
+			),
+			Ui.time_picker(
+				time,
+				{
+					label: "Remind at",
+					enabled: remind,
+					on_change: Engine.handle_by(
+						key,
+						|id, value| [
+							cells.todos.update(|table| table.update(id, |item| { ..item, reminder: Reminder(value) })),
+						],
+					),
+				},
+			),
+		],
+	)
+}
+
+# end::todo-pickers[]
 
 ## Table keys are reassigned at launch. The saved ids can have gaps, so
 ## append above the largest saved id. If it is already at the limit, find
@@ -386,10 +523,9 @@ added = |{ title, key, id }|
 # end::add-task[]
 
 # tag::filter-plan[]
-## The chosen filter selects rows by their state. Sorting by key keeps
-## the order in which the tasks were added.
-plan : Todos.Filter -> Engine.QueryPlan(U64, Todos.Todo, U64)
-plan = |filter| { keep: |_, todo| Todos.matches(todo, filter), sort: |key, _| key }
+## Filter by task state and order by due date, keeping addition order for ties.
+plan : Todos.Filter -> Engine.QueryPlan(U64, Todos.Todo, Todos.SortKey)
+plan = |filter| { keep: |_, todo| Todos.matches(todo, filter), sort: Todos.sort_key }
 
 # end::filter-plan[]
 
@@ -409,7 +545,7 @@ expect Grants.check(grants) == Ok({})
 ## Submitting writes a task under the current key and advances that key.
 expect {
 	after = store.after(added({ title: "Buy milk", key: 0, id: 0 }))
-	after.read(cells.todos).get(0) == Ok({ id: 0, title: "Buy milk", state: Open, notes: "" }) and after.read(cells.next) == 1
+	after.read(cells.todos).get(0) == Ok({ id: 0, title: "Buy milk", state: Open, notes: "", due: NoDueDate, reminder: NoReminder }) and after.read(cells.next) == 1
 }
 
 ## Removing the middle task and restoring the other two leaves saved id
@@ -436,9 +572,9 @@ expect added({ title: " \t", key: 3, id: 5 }).is_empty()
 ## shares a saved id with a completed task.
 expect {
 	table = Table.from_list([
-		{ key: 2, row: { id: 42, title: "Buy milk", state: Done, notes: "" } },
-		{ key: 5, row: { id: 42, title: "Get tea", state: Open, notes: "" } },
+		{ key: 2, row: { id: 42, title: "Buy milk", state: Done, notes: "", due: NoDueDate, reminder: NoReminder } },
+		{ key: 5, row: { id: 42, title: "Get tea", state: Open, notes: "", due: NoDueDate, reminder: NoReminder } },
 	])?
 	kept = cleared(table)
-	kept.len() == 1 and kept.get(5) == Ok({ id: 42, title: "Get tea", state: Open, notes: "" })
+	kept.len() == 1 and kept.get(5) == Ok({ id: 42, title: "Get tea", state: Open, notes: "", due: NoDueDate, reminder: NoReminder })
 }

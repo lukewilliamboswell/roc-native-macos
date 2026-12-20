@@ -959,6 +959,10 @@
           "evidence": "`(extension in Swift):Swift.BidirectionalCollection< where A.Element == Swift.String>.joined(separator: Swift.String) -> Swift.String`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$sSL1loiySbx_xtFZTj",
+          "evidence": "Dispatch thunk for Swift.Comparable's less-than operator, used to clamp the AppKit picker bounds (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/Comparable.swift)."
+        },
+        {
           "name": "_$sSL2geoiySbx_xtFZTj",
           "evidence": "The dispatch thunk for `Comparable.>=` compares instants in the audio handler (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/Comparable.swift:165)."
         },
@@ -3395,6 +3399,18 @@
           "evidence": "the Objective-C class NSColorSpace (https://developer.apple.com/documentation/appkit/nscolorspace)"
         },
         {
+          "name": "_OBJC_CLASS_$_NSDatePicker",
+          "evidence": "AppKit's NSDatePicker class for civil date and time input (https://developer.apple.com/documentation/appkit/nsdatepicker)"
+        },
+        {
+          "name": "_OBJC_CLASS_$_NSDatePickerCell",
+          "evidence": "AppKit's NSDatePickerCell class exposes the native accessibility role and date value (https://developer.apple.com/documentation/appkit/nsdatepickercell)."
+        },
+        {
+          "name": "_OBJC_METACLASS_$_NSDatePicker",
+          "evidence": "Metaclass of AppKit's NSDatePicker, the superclass of the host picker (https://developer.apple.com/documentation/appkit/nsdatepicker; Clang Objective-C ABI)."
+        },
+        {
           "name": "_OBJC_CLASS_$_NSColorWell",
           "evidence": "the Objective-C class NSColorWell (https://developer.apple.com/documentation/appkit/nscolorwell)"
         },
@@ -3641,6 +3657,26 @@
         {
           "name": "_$sSy10FoundationE18trimmingCharacters2inSSAA12CharacterSetV_tF",
           "evidence": "Foundation's StringProtocol.trimmingCharacters(in:) tests the text of an accessibility announcement (https://developer.apple.com/documentation/swift/stringprotocol/trimmingcharacters(in:)). Swift demangling names the method, and nm -m on our linked announcement probe names the Foundation framework."
+        },
+        {
+          "name": "_$s10Foundation4DateV19_bridgeToObjectiveCSo6NSDateCyF",
+          "evidence": "Date bridge to NSDate for the picker’s date and bounds (https://developer.apple.com/documentation/foundation/nsdate; Swift ABI mangling, nm -m on the linked host test runner)."
+        },
+        {
+          "name": "_$s10Foundation4DateV36_unconditionallyBridgeFromObjectiveCyACSo6NSDateCSgFZ",
+          "evidence": "Date bridge from NSDate for the picker’s date and bounds (https://developer.apple.com/documentation/foundation/nsdate; Swift ABI mangling, nm -m on the linked host test runner)."
+        },
+        {
+          "name": "_$s10Foundation4DateV1goiySbAC_ACtFZ",
+          "evidence": "Foundation Date greater-than comparison for installing picker bounds (https://developer.apple.com/documentation/foundation/date; Swift ABI mangling, nm -m on the linked host test runner)."
+        },
+        {
+          "name": "_$s10Foundation4DateVSLAAMc",
+          "evidence": "Foundation Date conformance descriptor for Comparable used to clamp the date picker’s selection (https://developer.apple.com/documentation/foundation/date; Swift ABI mangling, nm -m on the linked host test runner)."
+        },
+        {
+          "name": "_$s10Foundation4DateVSQAAMc",
+          "evidence": "Foundation Date conformance descriptor for Equatable used to update the picker only when needed (https://developer.apple.com/documentation/foundation/date; Swift ABI mangling, nm -m on the linked host test runner)."
         },
         {
           "name": "_$sSS10FoundationE6format_S2Sh_s7CVarArg_pdtcfC",

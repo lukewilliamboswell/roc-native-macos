@@ -31,6 +31,28 @@ WALL_TIMESTAMPS = {
         "let utc = Int64(Date().timeIntervalSince1970 * 1000)",
     },
 }
+# NSDatePicker's interface uses Date values to represent zone-less fields.
+# Permit the exact fixed-epoch conversions without permitting wall-clock reads.
+CIVIL_PICKER_DATES = {
+    "host/elements/Pickers.swift": {
+        "static func date(_ day: Int64) -> Date {",
+        "Date(timeIntervalSince1970: Double(day * secondsPerDay))",
+        "static func day(at date: Date) -> Int64 {",
+        "Int64((date.timeIntervalSince1970 / Double(secondsPerDay)).rounded(.down))",
+        "static func timeOfDay(_ date: Date, includeSeconds: Bool) -> Int64 {",
+        "let seconds = Int64(date.timeIntervalSince1970.rounded(.down)) % secondsPerDay",
+        "let value: Date",
+        "private func anchoredTime(_ seconds: Int64) -> Date {",
+        "Date(timeIntervalSince1970: Double(showsSeconds ? seconds : seconds - seconds % 60))",
+    },
+    "host/driver/Accessibility.swift": {
+        "if let cell, let date = value as? Date {",
+    },
+    "host/tests/DatePickerModelTests.swift": {
+        'try check(PickerWire.day(at: Date(timeIntervalSince1970: -0.25)) == -1, "A pre-1970 edit rounded toward zero.")',
+        "run.picker.dateValue = Date(timeIntervalSince1970: -57.5)",
+    },
+}
 DEADLINE_TESTS = {
     "host/tests/AudioAnalysisTests.swift",
     "host/tests/HostSplitTests.swift",
@@ -58,6 +80,8 @@ def source_problems(path, source):
             statement = text.strip()
             if statement in WALL_TIMESTAMPS.get(path, ()):
                 continue
+            if statement in CIVIL_PICKER_DATES.get(path, ()):
+                continue
             if path in DEADLINE_TESTS and TEST_DEADLINE.fullmatch(statement):
                 continue
             yield f"{path}:{line} uses {match.group()!r} outside a timestamp or test deadline."
@@ -78,6 +102,9 @@ def check_sources():
                                    "let deadline = Date(timeIntervalSinceNow: 3)"))
     assert list(source_problems("host/tests/HostSplitTests.swift",
                                "let start = Date().timeIntervalSince1970"))
+    assert not list(source_problems("host/elements/Pickers.swift",
+                                   "Date(timeIntervalSince1970: Double(day * secondsPerDay))"))
+    assert list(source_problems("host/elements/Pickers.swift", "let start = Date().timeIntervalSince1970"))
     paths = subprocess.check_output([
         "git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--",
         "host", "cli", "scripts",

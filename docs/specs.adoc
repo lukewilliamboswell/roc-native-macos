@@ -207,6 +207,8 @@ or use position where `K` is supported.
 | `(slider [K]), (slider "Volume")` | the only or K-th slider, or the slider with that label
 | `(stepper), (stepper K), (stepper "Minutes")` | the only or K-th stepper, or a stepper with that accessible label
 | `(level), (level K), (level "Rating")` | the only or K-th level indicator, or a level indicator with that accessible label
+| `(date-picker), (date-picker K), (date-picker "Due date")` | the only or K-th date picker, or a date picker with that label
+| `(time-picker), (time-picker K), (time-picker "Remind at")` | the only or K-th time picker, or a time picker with that label
 | `(color-well), (color-well K), (color-well "Layer colour")` | the only or K-th colour well, or a well with that label
 | `(progress [K]), (progress "Upload")` | the only or K-th progress bar or busy indicator, or the one with that label
 | `(image), (image K), (image "label")` | the only or K-th SF Symbol or asset image, or either kind with that accessible label
@@ -307,6 +309,8 @@ Check the question with the alert locator and each answer by its title.
 | `(deselect)` | requests that the active window's one list clear its selection
 | `(slide LOC VALUE)` | moves the slider or editable level indicator LOC finds to that whole value, as a drag ending there would
 | `(increment LOC), (decrement LOC)` | steps the stepper LOC finds and respects its range and end behaviour. A slider or editable level moves by one. A disabled or read-only control fails the step
+| `(set-date LOC (date 2028 2 29))` | edits the enabled date picker, clamping a valid date to the current range before sending the change
+| `(set-time LOC (time 9 15))` | edits the enabled time picker at its configured precision. A fourth item supplies seconds, as in `(time 9 15 20)`
 | `(pick LOC "ff9500")` | sends a colour change to the enabled colour well LOC finds without opening the colour panel. Use exactly six ASCII hex digits in either case.
 | `(move-column "KEY" INDEX)` | moves the named column to a zero-based displayed index, as a header drag does. The active window or sheet must have one reorderable list.
 | `(drag-divider LOC POINTS)` | drags the divider to an absolute position in whole points from the primary edge. A drag beyond an edge can request collapse when the split handles it. Otherwise the pane sizes clamp to the available space.
@@ -331,6 +335,14 @@ Check the question with the alert locator and each answer by its title.
 A screenshot name has 1 to 64 ASCII letters, digits, hyphens or underscores.
 The name `failure` is reserved. Screenshot names in a spec must be unique.
 The reserved name and uniqueness are checked without regard to case.
+
+Picker steps use whole numbers for date and time fields. The spec parser
+checks months 1–12, days 1–31, hours 0–23, and minutes and seconds 0–59.
+The host checks the exact Gregorian date and fails the step for an
+impossible date such as 2027-02-29. A picker value in a dump shows the
+effective date or time, for example `(date-picker "Due date" :date 2028-02-29)`
+or `(time-picker "Remind at" :time 09:15 :enabled #f)`.
+
 Use screenshot steps in `(test …)` specs. The demo recorder captures its own frames.
 
 The pointer steps drive the same hit test the mouse does, and a driven run
@@ -347,6 +359,8 @@ run. A spec ends after its last step, through the same teardown as quitting.
 | `(expect-text LOC "text")` | the one thing LOC finds shows exactly that text: a button, checkbox, disclosure or group box title, a field's value (except a secure field), a dropdown's or segmented control's chosen item, a slider's, stepper's or level indicator's integer value, a colour well's six lowercase hex digits, a progress bar's `3/8`, or a text
 | `(expect-visible LOC)` | LOC finds exactly one thing. A view inside `Ui.scroll` or a named-column list must be at least partly visible
 | `(expect-absent LOC)` | LOC finds nothing
+| `(expect-date LOC (date 2028 2 29))` | the date picker displays this Gregorian date
+| `(expect-time LOC (time 9 15))` | the time picker displays this time. Omitted seconds mean zero
 | `(expect-split LOC :primary 220)` | the primary pane is 220 points wide for a side-by-side split or 220 points tall for a stacked split
 | `(expect-split LOC :collapsed first)` | the first pane is hidden. Use `second` for the second pane or `expanded` for both panes visible.
 | `(expect-checked LOC true)` | the checkbox is checked or the disclosure is expanded (`false` means unchecked or collapsed)

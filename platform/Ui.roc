@@ -3,6 +3,7 @@ import ListWords
 import ProgramCore
 import ServiceWire
 import UiWords
+import time.ClockTime
 import time.GregorianDate
 
 ## Native macOS controls for the roc-signals engine.
@@ -59,6 +60,7 @@ import time.GregorianDate
 ## | `slider` | `ui-slider` | `NSSlider` |
 ## | `stepper` | `ui-stepper` | `NSStepper` |
 ## | `level_indicator` | `ui-level` | `NSLevelIndicator` |
+## | `date_picker`, `time_picker` | `ui-date-picker`, `ui-time-picker` | `NSDatePicker` |
 ## | `color_well` | `ui-color-well` | `NSColorWell` |
 ## | `dropdown` | `ui-dropdown` | `NSPopUpButton` |
 ## | `segmented`, `tabs` | `ui-segmented` | `NSSegmentedControl` (`tabs` adds an `Engine.switch`) |
@@ -1415,6 +1417,88 @@ Ui := [].{
 		)
 	}
 
+	## An inclusive date bound, or the corresponding edge of the picker range.
+	DateLimit : [NoLimit, Limit(GregorianDate)]
+
+	## A date field with an optional stepper, or a month calendar.
+	DatePickerStyle : [FieldAndStepper, Field, Calendar]
+
+	DatePickerProps(ctx) := {
+		label : Signal(ctx, Str),
+		on_change : HandlerOf(ctx, GregorianDate),
+		min : Signal(ctx, DateLimit) ?? Engine.const(NoLimit),
+		max : Signal(ctx, DateLimit) ?? Engine.const(NoLimit),
+		style : DatePickerStyle ?? FieldAndStepper,
+		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
+		size : ControlSize ?? Regular,
+	}
+
+	## Display a Gregorian civil date using the user's calendar and locale.
+	## The picker clamps to years 1583 through 9999 and the supplied limits.
+	## If the limits cross, the minimum wins. Clamping sends no event.
+	date_picker : Signal(ctx, GregorianDate), DatePickerProps(ctx) -> Elem(ctx)
+	date_picker = |value, props| {
+		style = match props.style {
+			FieldAndStepper => "field-and-stepper"
+			Field => "field"
+			Calendar => "calendar"
+		}
+		Engine.element(
+			"ui-date-picker",
+			[
+				Engine.attr_s("value", value.map(GregorianDate.to_text)),
+				Engine.attr_s("min", props.min.map(date_limit_word)),
+				Engine.attr_s("max", props.max.map(date_limit_word)),
+				Engine.attr("style", style),
+				Engine.attr_s("label", props.label.map(label_attr_word)),
+				Engine.attr_s("enabled", props.enabled.map(bool_word)),
+				Engine.attr("size", control_size_word(props.size)),
+				Engine.on("change", props.on_change.from_payload_by(Engine.const({}), |_, word|
+					GregorianDate.parse(word) ?? crash "Ui.date_picker: host sent invalid date ${Str.inspect(word)}")),
+			],
+			[],
+		)
+	}
+
+	TimePickerProps(ctx) := {
+		label : Signal(ctx, Str),
+
+		## Minutes precision delivers zero seconds. Both precisions deliver zero microseconds.
+		on_change : HandlerOf(ctx, ClockTime),
+		precision : [Minutes, Seconds] ?? Minutes,
+		style : [FieldAndStepper, Field, Clock] ?? FieldAndStepper,
+		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
+		size : ControlSize ?? Regular,
+	}
+
+	## Display a time of day using the user's 12- or 24-hour setting.
+	time_picker : Signal(ctx, ClockTime), TimePickerProps(ctx) -> Elem(ctx)
+	time_picker = |value, props| {
+		style = match props.style {
+			FieldAndStepper => "field-and-stepper"
+			Field => "field"
+			Clock => "clock"
+		}
+		precision = match props.precision {
+			Minutes => "minutes"
+			Seconds => "seconds"
+		}
+		Engine.element(
+			"ui-time-picker",
+			[
+				Engine.attr_s("value", value.map(ClockTime.to_text)),
+				Engine.attr("style", style),
+				Engine.attr("precision", precision),
+				Engine.attr_s("label", props.label.map(label_attr_word)),
+				Engine.attr_s("enabled", props.enabled.map(bool_word)),
+				Engine.attr("size", control_size_word(props.size)),
+				Engine.on("change", props.on_change.from_payload_by(Engine.const({}), |_, word|
+					ClockTime.parse(word) ?? crash "Ui.time_picker: host sent invalid time ${Str.inspect(word)}")),
+			],
+			[],
+		)
+	}
+
 	## A dropdown, segment or tab stores `key` and shows `label`. Labels
 	## can repeat. A selected key matches its first occurrence.
 	Choice : UiWords.Choice
@@ -2343,6 +2427,12 @@ labelled_field = |name, value, props, extra|
 		].concat(extra).concat(focus_attrs(props.focus_name)).concat(frame_attrs(Engine.const({ width: props.width, height: Auto, squeeze: props.squeeze }))),
 		[],
 	)
+
+date_limit_word : Ui.DateLimit -> Str
+date_limit_word = |limit| match limit {
+	NoLimit => "none"
+	Limit(date) => date.to_text()
+}
 
 choice_attrs : Str, Signal(ctx, Str), Ui.ChoiceProps(ctx) -> List(Engine.Attr(ctx))
 choice_attrs = |builder, selected, props| {

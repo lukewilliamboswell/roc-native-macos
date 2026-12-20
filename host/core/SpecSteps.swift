@@ -18,7 +18,7 @@ final class SpecSteps {
         var startsWork: Bool {
             switch verb {
             case "dump", "menu-bar", "tree", "focused", "tab-order", "accessible", "accessibility", "find", "workers", "effects", "announcements", "media-subscriptions", "metrics", "work", "screenshot",
-                 "probe", "surfaces", "audio-status", "tone", "eq", "snapshot", "history", "sources",
+                 "observe-date", "observe-time", "probe", "surfaces", "audio-status", "tone", "eq", "snapshot", "history", "sources",
                  "av-timing", "await-work", "mark-av-timing", "phase", "stats", "window",
                  "require-metal", "require-av-timing":
                 return false

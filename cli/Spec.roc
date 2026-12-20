@@ -316,6 +316,7 @@ Spec := [].{
 		Increment(Loc),
 		Decrement(Loc),
 		Pick(Loc, Str),
+		Picker(Loc, { date : Bool, set : Bool, value : Str }),
 		StallAnalysis(Bool),
 		ExpectAudioStatus(List(Field)),
 		ExpectTone(I64, Str),
@@ -923,7 +924,7 @@ Spec := [].{
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "dismiss", "fill", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "activate", "deselect", "move-column", "hover", "choose", "focus", "press", "files", "drop", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-text-range", "expect-checked", "expect-selected", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "dismiss", "fill", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "activate", "deselect", "move-column", "hover", "choose", "focus", "press", "files", "drop", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-text-range", "expect-checked", "expect-selected", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -1050,7 +1051,7 @@ Spec := [].{
 
 	## The locator kinds.
 	locator_names : List(Str)
-	locator_names = ["button", "link", "checkbox", "disclosure", "group-box", "text", "text-field", "secure-field", "search-field", "combo-box", "text-area", "list-row", "hover-target", "split", "dropdown", "segmented", "slider", "stepper", "level", "progress", "image", "file-button", "drop-zone", "list", "scroll", "surface", "alert", "sheet", "popover", "color-well", "within"]
+	locator_names = ["button", "link", "checkbox", "disclosure", "group-box", "text", "text-field", "secure-field", "search-field", "combo-box", "text-area", "list-row", "hover-target", "split", "dropdown", "segmented", "slider", "stepper", "level", "progress", "image", "file-button", "drop-zone", "list", "scroll", "surface", "alert", "sheet", "popover", "color-well", "date-picker", "time-picker", "within"]
 }
 
 # ------------------------------------------------------------------ reader
@@ -1629,6 +1630,7 @@ step_form = |form, number, source_bytes| {
 		("decrement", _) => return usage("(decrement LOCATOR)")
 		("slide", [l, Int(v, _)]) => Slide(loc(l)?, v)
 		("slide", _) => return usage("(slide LOCATOR VALUE), as a drag ending there would leave a slider or editable level")
+		("set-date", _) | ("expect-date", _) | ("set-time", _) | ("expect-time", _) => parse_picker(head, args, pos)?
 		("pick", [l, Text(hex, hp)]) => {
 			if hex.to_utf8().len() != 6 or !hex.to_utf8().all(|b| (b >= '0' and b <= '9') or (b >= 'a' and b <= 'f') or (b >= 'A' and b <= 'F')) {
 				return Err({ pos: hp, message: "a colour must be six hexadecimal digits, such as \"ff9500\"" })
@@ -1883,11 +1885,71 @@ loc = |sx|
 		other => Err({ pos: pos_of(other), message: "expected a locator, such as (button \"Save\"), not ${show(other)}" })
 	}
 
+## Validate shape and component ranges while parsing. The host verifies
+## Gregorian month lengths for both an action and an expectation.
+parse_picker : Str, List(Spec.Sx), Spec.Pos -> Try(Spec.Op, Spec.Problem)
+parse_picker = |head, args, pos| {
+	date = head.ends_with("-date")
+	kind = if (date) "date" else "time"
+	usage = {
+		pos,
+		message: if (date) "Use (${head} (date-picker …) (date YEAR MONTH DAY))." else "Use (${head} (time-picker …) (time HOUR MINUTE [SECOND])).",
+	}
+	match args {
+		[l, List([Sym(which, _), Int(a, _), Int(b, _), .. as rest], _)] if which == kind => {
+			located = loc(l)?
+			if located.last().map_ok(|part| part.kind) != Ok("${kind}-picker") {
+				return Err(usage)
+			}
+			value = if date {
+				match rest {
+					[Int(d, _)] if (a >= -2147483648 and a <= 2147483647) and (b >= 1 and b <= 12) and (d >= 1 and d <= 31) => {
+						year = if a < 0 {
+							"-".concat(picker_year(-a))
+						} else if a > 9999 {
+							"+".concat(a.to_str())
+						} else {
+							picker_year(a)
+						}
+						"${year}-${picker_pair(b)}-${picker_pair(d)}"
+					}
+					_ => return Err(usage)
+				}
+			} else {
+				second = match rest {
+					[] => 0
+					[Int(c, _)] if c >= 0 and c < 60 => c
+					_ => return Err(usage)
+				}
+				if a < 0 or a >= 24 or b < 0 or b >= 60 {
+					return Err(usage)
+				}
+				"${picker_pair(a)}:${picker_pair(b)}:${picker_pair(second)}"
+			}
+			Ok(Picker(located, { date, set: head.starts_with("set-"), value }))
+		}
+		_ => Err(usage)
+	}
+}
+
+picker_year : I64 -> Str
+picker_year = |year| {
+	text = year.to_str()
+	if year >= 1000 {
+		text
+	} else {
+		Str.repeat("0", 4 - text.count_utf8_bytes()).concat(text)
+	}
+}
+
+picker_pair : I64 -> Str
+picker_pair = |value| if (value < 10) "0${value.to_str()}" else value.to_str()
+
 locator_target : Str, List(Spec.Sx), Spec.Pos -> Try(Spec.LocatorTarget, Spec.Problem)
 locator_target = |kind, args, pos| {
-	control = ["link", "disclosure", "group-box", "secure-field", "search-field", "combo-box", "dropdown", "segmented", "slider", "stepper", "level", "progress", "image", "file-button", "drop-zone", "list", "scroll", "popover", "color-well"].contains(kind)
+	control = ["link", "disclosure", "group-box", "secure-field", "search-field", "combo-box", "dropdown", "segmented", "slider", "stepper", "level", "progress", "image", "file-button", "drop-zone", "list", "scroll", "popover", "color-well", "date-picker", "time-picker"].contains(kind)
 	field = kind == "text-field" or kind == "text-area"
-	labelled = field or ["dropdown", "segmented", "slider", "stepper", "level", "progress", "list", "image", "secure-field", "search-field", "combo-box", "popover", "color-well"].contains(kind)
+	labelled = field or ["dropdown", "segmented", "slider", "stepper", "level", "progress", "list", "image", "secure-field", "search-field", "combo-box", "popover", "color-well", "date-picker", "time-picker"].contains(kind)
 	named_control = labelled or ["file-button", "link", "disclosure", "group-box"].contains(kind)
 	text_nth = ["button", "checkbox", "text"].contains(kind)
 	shape = || locator_shape(kind, control, named_control, labelled, text_nth)
@@ -2378,6 +2440,11 @@ lowered = |op|
 		Slide(l, v) => ["slide"].concat(loc_fields(l)).append(v.to_str())
 		Increment(l) => ["increment"].concat(loc_fields(l))
 		Decrement(l) => ["decrement"].concat(loc_fields(l))
+		Picker(l, { date, set, value }) => {
+			kind = if (date) "date" else "time"
+			prefix = if (set) "set" else "observe"
+			["${prefix}-${kind}"].concat(loc_fields(l)).append(value)
+		}
 		Pick(l, hex) => ["pick"].concat(loc_fields(l)).append(hex)
 		StallAnalysis(b) => ["stall-analysis", if (b) "true" else "false"]
 		ExpectAudioStatus(_) => ["audio-status"]
@@ -2481,6 +2548,7 @@ observes : Spec.Op -> Bool
 observes = |op|
 	match op {
 		Screenshot(_) | ExpectDump(_) | ExpectMenuBar(_) | ExpectTree(_, _) | ExpectAccessible(_, _) | ExpectAccessibility(_) | ExpectVisible(_) | ExpectAbsent(_) | ExpectText(_, _) | ExpectTextRange(_, _, _) | ExpectChecked(_, _) | ExpectSelected(_, _) | ExpectSplit(_, _) | ExpectDisabled(_, _) | ExpectFocused(_) | ExpectTabOrder(_) | ExpectWorkers(_) => Bool.True
+		Picker(_, { set, .. }) => !set
 		ExpectMediaSubscriptions(_, _) | ExpectPendingEffects(_) | ExpectInterval(_, _) | ExpectRequest(_, _) | ExpectEffectState(_, _) => Bool.True
 		ExpectWork(_) | ExpectMetricDelta(_, _) | ExpectMetricDeltaAtMost(_, _, _) | ExpectAllocationsAtMost(_, _) | ExpectAllocatedBytesAtMost(_, _) | ExpectNoNewLiveAllocations => Bool.True
 		ExpectAnnouncement(_, _, _) | ExpectAnnouncements(_) => Bool.True
@@ -2620,6 +2688,12 @@ expectation = |op, seen, mark| {
 				Err("expected ${Spec.show_loc(l)} to be ${if (want) "disabled" else "enabled"}, saw it ${if (want) "enabled" else "disabled"}")
 			}
 		}
+		Picker(l, { set: Bool.False, value, .. }) =>
+			if lines == [value] {
+				Ok({})
+			} else {
+				Err("expected ${Spec.show_loc(l)} to show ${value}, saw ${Str.join_with(lines, ", ")}")
+			}
 		ExpectFocused(l) =>
 			if lines == ["focused true"] {
 				Ok({})
@@ -3267,7 +3341,7 @@ expect
 
 ## Control locators keep all valid targets and the order of nested scopes.
 expect {
-	kinds = ["dropdown", "segmented", "slider", "color-well", "progress", "image", "file-button", "drop-zone", "list"]
+	kinds = ["dropdown", "segmented", "slider", "color-well", "date-picker", "time-picker", "progress", "image", "file-button", "drop-zone", "list"]
 	forms = kinds.join_map(|kind| ["(expect-visible (${kind}))", "(expect-visible (${kind} 2))"])
 	source = "(test \"x\" (steps ${Str.join_with(forms, " ")} (expect-visible (within (image \"Cover\") (file-button \"Open\")))))"
 	rows = kinds.join_map(|kind| ["find\t1\t${kind}\t", "find\t1\t${kind}#\t2"]).append("find\t2\timage\tCover\tfile-button\tOpen")
@@ -4280,3 +4354,18 @@ expect match Spec.parse("(test \"numbers\" (steps (increment (stepper \"Hours\")
 	Ok(spec) => Spec.lower(spec) == "roc-spec 1\n0\ttime\t0\n1\tincrement\t1\tstepper\tHours\n2\tdecrement\t1\tlevel#\t2\n3\tslide\t1\tlevel\t\t-4\n"
 	Err(_) => Bool.False
 }
+
+## Picker forms lower to locale-independent dates and whole-second times.
+expect {
+	source = "(test \"pickers\" (steps (set-date (date-picker \"Due\") (date 2028 2 29)) (expect-date (date-picker 2) (date -5 3 1)) (set-time (time-picker) (time 9 15)) (expect-time (time-picker) (time 23 59 58))))"
+	Spec.parse(source).map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n1\tset-date\t1\tdate-picker\tDue\t2028-02-29\n2\tobserve-date\t1\tdate-picker#\t2\t-0005-03-01\n3\tset-time\t1\ttime-picker\t\t09:15:00\n4\tobserve-time\t1\ttime-picker\t\t23:59:58\n")
+}
+
+expect [
+	"(set-date (date-picker) (date 2028 13 1))",
+	"(expect-date (date-picker) (date 2028 2 32))",
+	"(set-time (time-picker) (time 24 0))",
+	"(set-time (time-picker) (time 3 -1))",
+	"(expect-time (time-picker) (time 9 15 60))",
+	"(set-time (date-picker) (time 9 15))",
+].all(|step| Spec.parse("(test \"bad picker\" (steps ${step}))").is_err())

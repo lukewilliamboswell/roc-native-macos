@@ -252,6 +252,18 @@ popover stays open until you save or discard the draft. Reopen and check
 that Escape and an outside click each close the unchanged draft and
 return focus to the parent window. Repeat with Reduce Motion enabled.
 
+[#pickers-by-hand]
+=== Date and time pickers
+
+Open To-Do's Details and enable the due date and reminder time. Tab
+into each picker, edit a component with the keyboard, and verify the
+label and value with VoiceOver. Launch the builders fixture with
+`MACOS_GALLERY_PAGE=pickers` and repeat for the field, stepper and
+graphical styles. Switch the system calendar to
+Japanese and then Buddhist, and check the displayed day against the same
+Gregorian date reported by the spec. Switch between 12- and 24-hour
+time, then restore the system settings.
+
 [#av-sync-by-hand]
 === Audio/visual sync
 

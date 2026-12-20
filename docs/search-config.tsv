@@ -98,6 +98,10 @@ term	api	search field	Ui/#Ui.search_field	Ui.search_field
 term	api	editable suggestions	Ui/#Ui.combo_box	Ui.combo_box
 term	api	multiline editor	Ui/#Ui.text_area	Ui.text_area
 term	api	check box	Ui/#Ui.checkbox	Ui.checkbox
+term	api	calendar date picker	Ui/#Ui.date_picker	Ui.date_picker
+term	api	time of day picker	Ui/#Ui.time_picker	Ui.time_picker
+term	api	picker date bounds	Ui/#Ui.DateLimit	Ui.DateLimit
+term	api	picker calendar and field styles	Ui/#Ui.DatePickerStyle	Ui.DatePickerStyle
 term	api	range input	Ui/#Ui.slider	Ui.slider
 term	api	whole-number stepper	Ui/#Ui.stepper	Ui.stepper
 term	api	stepper endpoint behaviour	Ui/#Ui.StepperEnds	Ui.StepperEnds

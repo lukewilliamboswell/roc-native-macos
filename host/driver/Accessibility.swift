@@ -44,7 +44,18 @@ struct AccessibilityProbe {
         return titleElement.accessibilityTitle()
     }
 
-    private static func value(_ value: Any?) -> (text: String, printed: String)? {
+    private static func value(_ value: Any?, cell: NSDatePickerCell? = nil) -> (text: String, printed: String)? {
+        if let cell, let date = value as? Date {
+            let elements = cell.datePickerElements
+            let text: String
+            if elements.contains(.yearMonthDay) {
+                text = PickerWire.dateText(PickerWire.day(at: date))
+            } else {
+                let seconds = elements == .hourMinuteSecond
+                text = PickerWire.timeText(PickerWire.timeOfDay(date, includeSeconds: seconds), includeSeconds: seconds)
+            }
+            return (text, quote(text))
+        }
         if let text = value as? String { return (text, quote(text)) }
         if let number = value as? NSNumber {
             let raw = number.stringValue
@@ -70,7 +81,7 @@ struct AccessibilityProbe {
         var line = bareRole ? role : quote(role)
         if let name = name(element), !name.isEmpty { line += " \(quote(name))" }
         if !isSecureField(element),
-           let value = value(element.accessibilityValue()) { line += " :value \(value.printed)" }
+           let value = value(element.accessibilityValue(), cell: element as? NSDatePickerCell) { line += " :value \(value.printed)" }
         if let help = element.accessibilityHelp(), !help.isEmpty { line += " :help \(quote(help))" }
         if !element.isAccessibilityEnabled() { line += " :enabled #f" }
         if element.isAccessibilitySelected() { line += " :selected #t" }

@@ -220,18 +220,18 @@ key before encoding, since a table can yield rows in any order. The codec
 escapes backslashes, line breaks and tabs so that a task occupies one
 line. Each row starts with its decimal task ID, a colon, and `+` for done
 or `-` for open. A literal tab separates the escaped title from the
-escaped notes. Store the result under `"todos"` in local storage.
+escaped notes, due dates and reminder times. Store the result under `"todos"` in local storage.
 
 [source,roc]
 ----
 include::../examples/todos/src/main.roc[tag=save-todos]
 ----
 
-At launch, read the same key from `Engine.Boot`. The `todos/2` header marks
-the format with escaped titles and notes. The decoder also reads the
-`todos/1` format with title-only records. If the header is missing or
-unrecognized, the app starts with an
-empty list. The decoder preserves IDs. The table uses the positions of
+At launch, read the same key from `Engine.Boot`. The `todos/3` header marks
+the format with escaped titles and notes, due dates and reminder times.
+The decoder also reads `todos/2` with notes and `todos/1` with title-only
+records. If the header is missing or unrecognized, the app starts with
+an empty list. The decoder preserves IDs. The table uses the positions of
 decoded tasks as fresh keys so that even repeated IDs yield distinct rows.
 When adding a task, choose an unused persistent ID separately. Deleting a
 task and reopening the list can leave gaps in the saved IDs.

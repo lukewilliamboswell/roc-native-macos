@@ -49,6 +49,7 @@ and native wrappers.
 | `ui-disclosure` | A disclosure `NSButton` takes its accessibility name from `label`. Its stack holds title text and a conditional body
 | `ui-segmented` | Shared by `segmented, tabs`. The tab builder adds an `Engine.switch` of pages
 | `ui-asset-image` | The `Picture` subclass of `NSView` in `host/elements/Assets.swift` draws an `NSImage` read from app assets
+| `ui-date-picker, ui-time-picker` | `NSDatePicker` edits a date or a time of day
 | `ui-progress` | Shared by `progress, busy` for determinate and indeterminate bars
 | `ui-shortcut` | A hidden `Engine.on_document_key` handler
 | `ui-drop-zone` | `Surface` draws a dashed outline and registers for dragged file URLs
@@ -130,6 +131,22 @@ clamps each finite component to the displayable range, and restores the
 page's value before dispatching `change`. A colour that cannot convert
 restores the value without dispatching. The `style` is `standard`,
 `minimal` or `expanded`. The `label` names the well to accessibility.
+
+The `ui-date-picker` carries ISO Gregorian `value`, `min` and `max`
+strings. Bounds can also be `none`. The host applies the proleptic
+Gregorian leap-year rules and clamps valid dates to 1583–9999. If the
+bounds cross, the minimum wins. Any value or bound write reapplies the
+clamped value. The `ui-time-picker` carries `HH:MM:SS` with optional
+fractional seconds. The host drops fractions and zeroes seconds for
+`precision=minutes`. Malformed attributes stop the host and name the picker.
+
+Both controls pin their time zone to UTC. Civil-date wire conversions
+use integer Gregorian day arithmetic, separate from the system's
+display calendar. Reading a native date floors the day number so a
+pre-1970 edit with retained hours stays on its correct day. Time values
+start on 1970-01-01, with every hour available even if the user's local
+zone skips it on another date. Before emitting `change` with a canonical
+date or whole-second time, the host restores the model's value.
 
 Both `ui-wrap` and `ui-grid` take `spacing-x, spacing-y, padding`
 and `width`. The wrap's `align` uses `leading, center` or `trailing`.

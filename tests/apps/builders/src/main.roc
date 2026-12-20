@@ -1,8 +1,10 @@
-app [grants, main] { pf: platform "../../../../platform/main.roc" }
+app [grants, main] { pf: platform "../../../../platform/main.roc", time: "https://github.com/lukewilliamboswell/roc-time/releases/download/0.6.1/roc-time-BXJSgpnY5WHHL3ww6LnqE4M8K3uYU8p9G5bvvn2pdQAb.tar.zst" }
 
 import pf.Engine exposing [Elem, Signal, Table]
 import pf.Grants
 import pf.Ui
+import time.ClockTime
+import time.GregorianDate
 import "../config/selected/build.txt" as caption : Str
 
 grants = Grants.none
@@ -20,6 +22,7 @@ main = Engine.program_store(
 		"announcements" => announcements()
 		"color-wells" => color_wells()
 		"number-controls" => number_controls()
+		"pickers" => pickers()
 		"list-selection" => list_selection(Bool.False)
 		"list-selection-conflict" => list_selection(Bool.True)
 		"list-columns" => list_columns()
@@ -47,6 +50,9 @@ store = Engine.store(
 		zoom: Engine.cell(200.I64),
 		busy: Engine.cell(Bool.False),
 		well_color: Engine.cell(0xff34c759.U32),
+		picked_date: Engine.cell(sample_date("2028-02-29")),
+		picked_time: Engine.cell(sample_time("09:15:47.123456")),
+		date_enabled: Engine.cell(Bool.True),
 		expanded_well: Engine.cell(Bool.False),
 		notes: Engine.cell(""),
 		password: Engine.cell(""),
@@ -194,6 +200,45 @@ announcements = || {
 		],
 	)
 }
+
+pickers : () -> Elem(Engine.StoreRoot(_))
+pickers = || {
+	date = cells.picked_date.signal()
+	time = cells.picked_time.signal()
+	accept_date = Engine.handle(|picked| [cells.picked_date.set(picked)])
+	accept_time = Engine.handle(|picked| [cells.picked_time.set(picked)])
+	limit = Engine.const(Limit(sample_date("2028-02-28")))
+	Ui.hstack(
+		{ spacing: 16, padding: All(16) },
+		[
+			Ui.vstack(
+				{ spacing: 8, align: Leading },
+				[
+					Ui.date_picker(date, { label: "Due date", min: limit, enabled: cells.date_enabled.signal(), on_change: accept_date }),
+					Ui.date_picker(date, { label: "Bare date", style: Field, on_change: Engine.handle(|_| []) }),
+					Ui.date_picker(date, { label: "Month calendar", style: Calendar, on_change: accept_date }),
+					Ui.date_picker(Engine.const(sample_date("1200-01-01")), { label: "Early date", enabled: Engine.const(Bool.False), on_change: accept_date }),
+					Ui.date_picker(date, { label: "Conflicting limits", min: limit, max: Engine.const(Limit(sample_date("2027-12-31"))), on_change: accept_date }),
+				],
+			),
+			Ui.vstack(
+				{ spacing: 8, align: Leading },
+				[
+					Ui.time_picker(time, { label: "Minute stepper", on_change: accept_time }),
+					Ui.time_picker(time, { label: "Seconds field", style: Field, precision: Seconds, on_change: accept_time }),
+					Ui.time_picker(time, { label: "Clock face", style: Clock, on_change: accept_time }),
+					Ui.checkbox("Date enabled", { checked: cells.date_enabled.signal(), on_change: Engine.handle(|value| [cells.date_enabled.set(value)]) }),
+				],
+			),
+		],
+	)
+}
+
+sample_date : Str -> GregorianDate
+sample_date = |text| GregorianDate.parse(text) ?? crash "Invalid gallery date"
+
+sample_time : Str -> ClockTime
+sample_time = |text| ClockTime.parse(text) ?? crash "Invalid gallery time"
 
 ## The looks the gallery shares.
 Theme : {

@@ -537,6 +537,27 @@ extension Host {
             }
         case "files", "drop", "files-at", "drop-at":
             return specFiles(f, picking: line.verb.hasPrefix("files"), located: line.verb.hasSuffix("-at"))
+        case "set-date", "set-time", "observe-date", "observe-time":
+            let date = line.verb.hasSuffix("-date")
+            let setting = line.verb.hasPrefix("set-")
+            let kind = date ? "date picker" : "time picker"
+            let (node, miss) = one(kind, observationOnly: !setting)
+            guard let node else { return miss }
+            guard let picker = node.view as? CivilPicker, picker.showsDate == date else {
+                return .failed("\(line.verb) needs a \(kind)", nil)
+            }
+            let (_, rest) = Host.locator(f)
+            guard rest.count == 1 else { return .failed("\(line.verb) needs a value", nil) }
+            let valid = date ? PickerWire.day(rest[0]) != nil : PickerWire.seconds(rest[0]) != nil
+            guard valid else { return .failed("\(Host.quote(rest[0])) is not a valid \(date ? "date" : "time")", nil) }
+            if setting {
+                guard picker.isEnabled else { return .failed("the \(kind) is disabled", nil) }
+                _ = picker.enter(rest[0])
+                pickerChanged(picker)
+            } else {
+                emit("@\(line.k) obs")
+                emit("|" + picker.observation(fullTime: true))
+            }
         case "pick":
             let (_, rest) = Host.locator(f)
             let (node, miss) = one("colour well", observationOnly: false)
@@ -990,7 +1011,7 @@ extension Host {
     /// The elements that can be disabled.
     static let toggles: [String] = ["ui-checkbox", "ui-disclosure"]
     static let controls = ["ui-button", "ui-link", "ui-checkbox", "ui-disclosure", "ui-text-field",
-                           "ui-dropdown", "ui-segmented", "ui-slider", "ui-stepper", "ui-level", "ui-color-well", "ui-file-button"] + namedFieldKinds
+                           "ui-dropdown", "ui-segmented", "ui-slider", "ui-stepper", "ui-level", "ui-color-well", "ui-date-picker", "ui-time-picker", "ui-file-button"] + namedFieldKinds
 
     /// A locator's parts from a step's fields (`n kind text …`), and the
     /// fields after it.
@@ -1131,6 +1152,7 @@ extension Host {
             }
         case "text-field", "text-area", "dropdown", "dropdown#", "segmented", "segmented#", "slider", "slider#",
              "stepper", "stepper#", "level", "level#",
+             "date-picker", "date-picker#", "time-picker", "time-picker#",
              "color-well", "color-well#", "progress", "progress#", "image", "image#", "file-button", "file-button#",
              "drop-zone", "drop-zone#", "list", "list#", "scroll", "scroll#", "link", "link#",
              "disclosure", "disclosure#", "group-box", "group-box#", "split#", "popover", "popover#",

@@ -62,6 +62,29 @@ include::../examples/starter/src/Visual.roc[tag=fixed-srgb-color]
 Run `roc run macos test layer-colour` in `examples/starter`. The spec
 changes a colour and checks that the layer's palette reads “Custom”.
 
+[#ask-for-a-date-or-a-time]
+== Ask for a date or a time
+
+// spec: examples/todos/tests/specs/pickers.scm
+
+In To-Do, open a task's Details to set its due date and reminder time.
+Pin the same roc-time release as `platform/main.roc` in the app header.
+Import `time.GregorianDate` and `time.ClockTime` where you use the types.
+To-Do reads the boot clock and local offset to get today's date. A timer
+resamples the clock and zone at local midnight or at an earlier offset
+change. The date signal updates overdue labels and the date picker's
+minimum while the Details popover stays open. The checkboxes carry
+whether a task has each value. The fields keep a valid date and time
+while disabled.
+
+The picker handlers save the selected values with the task. The
+reminder time demonstrates optional time entry and persistence.
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=todo-pickers]
+----
+
 [#say-what-an-icon-button-does]
 == Say what an icon button does
 

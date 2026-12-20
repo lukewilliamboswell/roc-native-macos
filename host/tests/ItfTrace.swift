@@ -220,6 +220,7 @@ enum ReplayModels {
         WindowFrameModelTests.model: .replay(WindowFrameModelTests.replay),
         SplitPanesModelTests.model: .replay(SplitPanesModelTests.replay),
         PopoverModelTests.model: .replay(PopoverModelTests.replay),
+        DatePickerModelTests.model: .replay(DatePickerModelTests.replay),
         TextFieldModelTests.model: .replay(TextFieldModelTests.replay),
         AnnouncementsModelTests.model: .replay(AnnouncementsModelTests.replay),
     ]

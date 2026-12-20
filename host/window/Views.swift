@@ -633,6 +633,11 @@ extension Host {
             level.target = self
             level.action = #selector(levelChanged(_:))
             view = level
+        case "ui-date-picker", "ui-time-picker":
+            let picker = CivilPicker.make(showsDate: name == "ui-date-picker")
+            picker.target = self
+            picker.action = #selector(pickerChanged(_:))
+            view = picker
         case "ui-color-well":
             let well = InputColorWell(frame: .zero)
             well.driven = specSteps != nil
@@ -950,7 +955,7 @@ extension Host {
             where n.name == "ui-text-field" || Host.namedFieldKinds.contains(n.name ?? "")
                 || control is NSSlider || control is NSPopUpButton
                 || control is NSSegmentedControl || control is NSColorWell
-                || control is InputStepper || control is InputLevelIndicator:
+                || control is InputStepper || control is InputLevelIndicator || control is CivilPicker:
             let label = Host.controlLabel(value)
             control.setAccessibilityLabel(label)
             // AppKit can expose a control's cell in its accessibility tree.
@@ -1058,6 +1063,17 @@ extension Host {
                 else { window(of: n).focusWillChange(in: control) }
                 control.isEnabled = enabled
             }
+        case (let picker as CivilPicker, "style"):
+            picker.setStyle(value)
+            picker.applyValue(n.attrs)
+        case (let picker as CivilPicker, "precision") where !picker.showsDate:
+            picker.setPrecision(value)
+            picker.applyValue(n.attrs)
+        case (let picker as CivilPicker, "min") where picker.showsDate,
+             (let picker as CivilPicker, "max") where picker.showsDate:
+            picker.applyValue(n.attrs)
+        case (let picker as CivilPicker, "value"):
+            picker.applyValue(n.attrs)
         case (let well as NSColorWell, "value"):
             if Host.colorWellText(well.color) != value {
                 well.color = colorWellValue(n)

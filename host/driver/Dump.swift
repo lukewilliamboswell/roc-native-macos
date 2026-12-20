@@ -183,6 +183,11 @@ extension WindowHost {
                 selection = " :selection (\(range.start) \(range.end))"
             }
             return ("\(name) \(Host.quote(f.stringValue))\(selection)", [])
+        case let picker as CivilPicker:
+            let label = Host.quote(n.attrs["label"] ?? "")
+            let field = picker.showsDate ? "date" : "time"
+            let disabled = picker.isEnabled ? "" : " :enabled #f"
+            return ("\(name) \(label) :\(field) \(picker.observation())\(disabled)", [])
         case let well as NSColorWell:
             let label = Host.quote(n.attrs["label"] ?? "")
             let value = Host.colorWellText(well.color) ?? ""

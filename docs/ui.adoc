@@ -99,6 +99,8 @@ Follow a builder's name to its exact Roc type in the API reference.
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.slider[`slider`] | `Signal(ctx, I64), SliderProps(ctx) -> Elem(ctx)` | `NSSlider`
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.stepper[`stepper`] | `Signal(ctx, I64), StepperProps(ctx) -> Elem(ctx)` | two arrows in an `NSStepper`
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.level_indicator[`level_indicator`] | `Signal(ctx, I64), LevelIndicatorProps(ctx) -> Elem(ctx)` | capacity, rating or relevancy in an `NSLevelIndicator`
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.date_picker[`date_picker`] | `Signal(ctx, GregorianDate), DatePickerProps(ctx) -> Elem(ctx)` | `NSDatePicker` for a calendar date
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.time_picker[`time_picker`] | `Signal(ctx, ClockTime), TimePickerProps(ctx) -> Elem(ctx)` | `NSDatePicker` for a time of day
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.color_well[`color_well`] | `Signal(ctx, U32), ColorWellProps(ctx) -> Elem(ctx)` | `NSColorWell`
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.dropdown[`dropdown`] | `Signal(ctx, Str), ChoiceProps(ctx) -> Elem(ctx)` | `NSPopUpButton` showing the selection
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.segmented[`segmented`] | `Signal(ctx, Str), ChoiceProps(ctx) -> Elem(ctx)` | `NSSegmentedControl` showing the selection
@@ -204,6 +206,27 @@ a user needs.
 
 See xref:controls.adoc#show-a-measured-level[Show a measured level].
 
+`date_picker` and `time_picker` take roc-time's zone-less
+`GregorianDate` and `ClockTime`. The date picker renders in the user's
+calendar and locale and sends Gregorian dates to Roc. Its display range
+is 1583-01-01 through 9999-12-31. A `Limit(date)` moves one endpoint
+within that range. If the limits cross, the minimum becomes both
+endpoints. Clamping a bound or a displayed value emits no change.
+
+The time picker follows the system's 12- or 24-hour display. With
+`Minutes` precision, edits deliver zero seconds. With `Seconds`,
+edits deliver whole seconds. Both controls require a value, so use a
+checkbox to mark an optional value and drive the picker's `enabled` signal.
+
+VoiceOver reads the picker label and the date or time components AppKit
+exposes. Use Tab to reach the picker. In the field styles, use Left and
+Right to move among components and Up and Down to change a component.
+Type digits to enter an exact component. On the month calendar,
+Left and Right move by one day and Up and Down move by one week.
+On the clock face, Left and Right change the minute, Up and Down
+change the hour, and Page Up and Page Down change seconds with `Seconds` precision. See
+xref:controls.adoc#ask-for-a-date-or-a-time[Ask for a date or a time].
+
 A `color_well` displays an alpha-free sRGB value as `0xRRGGBB`. The high
 byte is ignored. The native well exposes its label and current colour to
 VoiceOver. Tab to the well and press Space to open its picker. An
@@ -291,6 +314,8 @@ the table gives a different default. Sizes are in points.
 | `SliderProps(ctx)` | `label : Signal(ctx, Str)` (required), `range : { min : I64, max : I64 }` and `on_input : HandlerOf(ctx, I64)` (required), `enabled, size, width : Length ?? AtLeast(220), squeeze, focus_name : FocusName(ctx) ?? Unnamed`
 | `StepperProps(ctx)` | Required `label : Signal(ctx, Str), range : { min : I64, max : I64 }, on_change : HandlerOf(ctx, I64)`. Defaults to `step: 1, ends: Stops, enabled: true, size: Regular`.
 | `LevelIndicatorProps(ctx)` | Required `label : Signal(ctx, Str), range : { min : I64, max : I64 }`. Defaults to `style: ContinuousCapacity, warning: NoThreshold, critical: NoThreshold, on_change: Ignored, enabled: true, size: Regular, width: Auto`.
+| `DatePickerProps(ctx)` | `label : Signal(ctx, Str)` and `on_change : HandlerOf(ctx, GregorianDate)` (required), `min, max : Signal(ctx, DateLimit) ?? Engine.const(NoLimit), style : DatePickerStyle ?? FieldAndStepper, enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), size : ControlSize ?? Regular`
+| `TimePickerProps(ctx)` | `label : Signal(ctx, Str)` and `on_change : HandlerOf(ctx, ClockTime)` (required), `precision : [Minutes, Seconds] ?? Minutes, style : [FieldAndStepper, Field, Clock] ?? FieldAndStepper, enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), size : ControlSize ?? Regular`
 | `ColorWellProps(ctx)` | `label : Signal(ctx, Str)` and `on_change : HandlerOf(ctx, U32)` (required), `style : ColorWellStyle ?? Standard, enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), size : ControlSize ?? Regular`
 | `Choice` | `{ key : Str, label : Str }`
 | `ChoiceProps(ctx)` | `label : Signal(ctx, Str)` (required), `choices : List(Choice)` and `on_change : Handler(ctx)` (required), `enabled, size, width, squeeze, focus_name : FocusName(ctx) ?? Unnamed`
@@ -649,6 +674,8 @@ The shared types, all inside `Ui` (`Ui.Length`, `Ui.Color`, …):
 | `Bezel` | `Push, FlexiblePush, Toolbar, AccessoryBar, Badge, Circular, SmallSquare, Borderless, Help`
 | `ButtonRole` | `Normal, Default` (answers Return, drawn in the accent colour), `Cancel` (answers Escape), `Destructive`
 | `Icon` | `NoIcon` or `Symbol(name)`: an SF Symbol beside a title
+| `DateLimit` | `NoLimit` or `Limit(GregorianDate)` for an inclusive bound
+| `DatePickerStyle` | `FieldAndStepper`, `Field`, or `Calendar`
 | `TitleDisplay` | `Visible` or `Hidden`; a hidden title still names the control to VoiceOver, so an icon-only button keeps one: `Ui.button("Remove", { on_press, icon: Symbol("trash"), title_display: Hidden, bezel: Borderless })`
 | `Border` | `NoBorder, Line({ color, width }), Dashed({ color, width })`
 | `Description` | `Decorative` skips the graphic in VoiceOver. `Described(text)` names it. Empty text also skips it.
@@ -754,6 +781,8 @@ the props' defaults, so it fails to type-check where the props are expected.
 | `slider` (`on_input`) | `input` | the new `I64` value while it is dragged
 | `stepper` (`on_change`) | `change` | the requested `I64` after a step
 | `level_indicator` (`on_change: Handled(h)`) | `change` | the requested `I64` from clicking, dragging or stepping an editable level
+| `date_picker` (`on_change`) | `change` | the chosen `GregorianDate` within the effective limits
+| `time_picker` (`on_change`) | `change` | the chosen `ClockTime` at the requested precision
 | `color_well` (`on_change`) | `change` | the chosen alpha-free sRGB value as a `U32`
 | `checkbox` (`on_change`), `disclosure` (`on_toggle`) | `change` | its new Boolean state
 | `dropdown, segmented, tabs` (`on_change`) | `change` | the chosen key (`Str`)

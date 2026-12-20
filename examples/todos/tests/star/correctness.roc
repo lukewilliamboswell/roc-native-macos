@@ -1,14 +1,16 @@
 app [target] {
 	logic: "../../logic/main.roc",
 	star: platform "https://github.com/lukewilliamboswell/roc-star/releases/download/0.10.0/HvZo5etN2kJru2755g1baLos2sRtLGWk4YAsX8k6Lokp.tar.zst",
+	time: "https://github.com/lukewilliamboswell/roc-time/releases/download/0.6.1/roc-time-BXJSgpnY5WHHL3ww6LnqE4M8K3uYU8p9G5bvvn2pdQAb.tar.zst",
 }
 
 import logic.Todos
+import time.GregorianDate
 import star.Fuzz
 import star.Star
 
 ## Run `roc run macos star` from the app directory.
-target = Star.suite([decode_text, round_trip, list_decisions, add_remove, dock_badge])
+target = Star.suite([decode_text, round_trip, list_decisions, add_remove, dock_badge, due_dates])
 
 ## Decode arbitrary UTF-8 both as a file and as the body of a versioned
 ## file. Re-encoding the decoded tasks keeps every valid record.
@@ -16,7 +18,7 @@ decode_text = Fuzz.target_with({
 	name: "decode-text",
 	generator: Fuzz.str,
 	test: |text| {
-		files = [text, "todos/1\n${text}", "todos/1\n0:-${text}"]
+		files = [text, "todos/1\n${text}", "todos/2\n${text}", "todos/3\n${text}"]
 		if files.all(
 			|file| {
 				tasks = Todos.decode(file)
@@ -43,7 +45,7 @@ generated_tasks = Fuzz.list({ title: Fuzz.str, state_bit: Fuzz.u8 }.Fuzz, 32)
 ## Make tasks from generated fields, assigning their ids in list order.
 tasks_from : List(Generated) -> List(Todos.Todo)
 tasks_from = |generated|
-	generated.map_with_index(|{ title, state_bit }, id| { title, id, state: if (state_bit % 2 == 0) Open else Done, notes: "" })
+	generated.map_with_index(|{ title, state_bit }, id| { title, id, state: if (state_bit % 2 == 0) Open else Done, notes: "", due: NoDueDate, reminder: NoReminder })
 
 ## The codec round-trips whole records with arbitrary ids, including
 ## duplicates and gaps, and titles with arbitrary UTF-8 and escapes.
@@ -51,7 +53,7 @@ round_trip = Fuzz.target_with({
 	name: "round-trip",
 	generator: Fuzz.list({ id: Fuzz.u64, title: Fuzz.str, state_bit: Fuzz.u8 }.Fuzz, 32),
 	test: |generated| {
-		tasks = generated.map(|{ id, title, state_bit }| { id, title, state: if (state_bit % 2 == 0) Open else Done, notes: "" })
+		tasks = generated.map(|{ id, title, state_bit }| { id, title, state: if (state_bit % 2 == 0) Open else Done, notes: "", due: NoDueDate, reminder: NoReminder })
 		if Todos.decode(Todos.encode(tasks)) == tasks {
 			Fuzz.keep
 		} else {
@@ -109,7 +111,7 @@ add_remove = Fuzz.target_with({
 		match Todos.add(tasks, { id, title: generated.title }) {
 			Ok(added) =>
 				if !generated.title.trim().is_empty()
-					and added == tasks.append({ id, title: generated.title, state: Open, notes: "" })
+					and added == tasks.append({ id, title: generated.title, state: Open, notes: "", due: NoDueDate, reminder: NoReminder })
 					and Todos.remove(added, id) == tasks {
 					Fuzz.keep
 				} else {
@@ -146,4 +148,35 @@ dock_badge = Fuzz.target_with({
 		Fuzz.example({ name: "all-done", revision: "1", make: || [{ title: "A", state_bit: 1 }] }),
 		Fuzz.example({ name: "one-open", revision: "1", make: || [{ title: "A", state_bit: 0 }, { title: "B", state_bit: 1 }] }),
 	],
+})
+
+due_dates = Fuzz.target_with({
+	name: "due-dates",
+	generator: Fuzz.list(Fuzz.u8, 32),
+	test: |days| {
+		today = GregorianDate.parse("2028-02-29") ?? crash "Invalid test date"
+		rows = days.map_with_index(
+			|day, id| {
+				date = today.add_days(day.to_i64() - 128) ?? crash "Invalid generated date"
+				{ id, title: "", notes: "", state: Open, due: Due(date), reminder: NoReminder }
+			},
+		)
+		want = rows.sort_by(|row| (days.get(row.id) ?? 0).to_u64() * 32 + row.id)
+		have = rows.sort_by(|row| Todos.sort_key(row.id, row))
+		states_correct = rows.all(
+			|row| {
+				day = days.get(row.id) ?? crash "Missing generated due day"
+				Todos.overdue(row, today) == (day < 128)
+					and !Todos.overdue(Todos.toggled(row), today)
+					and (day != 128 or Todos.due_text(row, today) == "Due 2028-02-29")
+			},
+		)
+		if have == want and states_correct and Todos.decode(Todos.encode(rows)) == rows {
+			Fuzz.keep
+		} else {
+			crash "Due dates disagreed with the expected order, overdue state or saved values."
+		}
+	},
+	show: Str.inspect,
+	examples: [Fuzz.example({ name: "ties-and-leap-day", revision: "1", make: || [129, 128, 127, 128] })],
 })
