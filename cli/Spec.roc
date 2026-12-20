@@ -274,19 +274,29 @@ Spec := [].{
 	## step's number from the source, starting at 1. A field escapes `\`,
 	## tab and line break.
 	lower : Parsed -> Str
-	lower = |parsed| Spec.lower_with(parsed, { out: "", failure_shot: NoFailureShot, metrics: Bool.False })
+	lower = |parsed| Spec.lower_with(parsed, { out: "", failure_shot: NoFailureShot, metrics: Bool.False, recording: NoRecording })
+
+	## Record content frames from a demo using an absolute output directory.
+	lower_recording : Parsed, Str, Str, U32 -> Str
+	lower_recording = |parsed, out, format, width|
+		Spec.lower_with(parsed, { out, failure_shot: NoFailureShot, metrics: Bool.False, recording: Recording({ format, width }) })
 
 	## Write runner setup and append a final metrics step when measuring.
-	lower_with : Parsed, { out : Str, failure_shot : FailureShot, metrics : Bool } -> Str
-	lower_with = |{ setup, steps, .. }, { out, failure_shot, metrics }| {
+	lower_with : Parsed, { out : Str, failure_shot : FailureShot, metrics : Bool, recording : [NoRecording, Recording({ format : Str, width : U32 })] } -> Str
+	lower_with = |{ setup, steps, .. }, { out, failure_shot, metrics, recording }| {
 		live = match setup.live {
 			None => []
 			All => ["0\tlive"]
 			HttpOnly => ["0\tlive\thttp"]
 			TimeOnly => ["0\tlive\ttime"]
 		}
+		record = match recording {
+			NoRecording => []
+			Recording({ format, width }) => ["0\trecord\t${escape(format)}\t${width.to_str()}"]
+		}
 		head = ["roc-spec 1"]
 			.concat(if (out.is_empty()) [] else ["0\tout\t${escape(out)}"])
+			.concat(record)
 			.concat(if (failure_shot == SaveFailureShot) ["0\tfailure-shot"] else [])
 			.append("0\ttime\t${setup.time.to_str()}")
 			.concat(if (setup.pool > 0) ["0\tpool\t${setup.pool.to_str()}"] else [])
@@ -303,6 +313,53 @@ Spec := [].{
 			$lines = $lines.append("${next_step_number(steps).to_str()}\tmetrics")
 		}
 		Str.join_with($lines, "\n").concat("\n")
+	}
+
+	Frame : { file : Str, ms : U64 }
+	FrameError : [EmptyFrames, BadFrame(U64), InvalidDuration(U64), DurationOverflow]
+
+	## Accept sequential frame names and positive, decimal millisecond durations.
+	parse_frames_txt : Str -> Try(List(Frame), FrameError)
+	parse_frames_txt = |text| {
+		var $frames = []
+		for line in text.drop_suffix("\n").split_on("\n") {
+			index = $frames.len() + 1
+			match line.split_on("\t") {
+				[name, duration] if index <= 1200 and name == frame_name(index) => {
+					if !decimal(duration) {
+						return Err(InvalidDuration(index))
+					}
+					ms = U64.from_str(duration) ? |_| InvalidDuration(index)
+					if ms == 0 {
+						return Err(InvalidDuration(index))
+					}
+					$frames = $frames.append({ file: name, ms })
+				}
+				_ => return Err(if (text.is_empty()) EmptyFrames else BadFrame(index))
+			}
+		}
+		_ = Spec.summarize_frames($frames)?
+		Ok($frames)
+	}
+
+	summarize_frames : List(Frame) -> Try({ count : U64, duration : U64 }, FrameError)
+	summarize_frames = |frames| {
+		if frames.is_empty() {
+			return Err(EmptyFrames)
+		}
+		var $duration = 0
+		var $index = 1
+		for frame in frames {
+			if frame.ms == 0 {
+				return Err(InvalidDuration($index))
+			}
+			if frame.ms > 18446744073709551615.U64 - $duration {
+				return Err(DurationOverflow)
+			}
+			$duration = $duration + frame.ms
+			$index = $index + 1
+		}
+		Ok({ count: frames.len(), duration: $duration })
 	}
 
 	## The backing-pixel dimensions reported after a shot is saved.
@@ -516,7 +573,7 @@ Spec := [].{
 	## The lowered steps with one more, a `metrics` observation after the
 	## last, for `measure`.
 	lower_measured : Parsed -> Str
-	lower_measured = |parsed| Spec.lower_with(parsed, { out: "", failure_shot: NoFailureShot, metrics: Bool.True })
+	lower_measured = |parsed| Spec.lower_with(parsed, { out: "", failure_shot: NoFailureShot, metrics: Bool.True, recording: NoRecording })
 
 	## What a run measured (`roc run macos test --metrics`): for each step that
 	## expects a metric, every heap metric and each work metric that is not
@@ -1335,6 +1392,15 @@ quote_locator_text = |text| {
 	body = text.replace_each("\\", "\\\\").replace_each("\"", "\\\"").replace_each("\n", "\\n").replace_each("\t", "\\t")
 	"\"${body}\""
 }
+
+frame_name : U64 -> Str
+frame_name = |index| {
+	text = index.to_str()
+	"frame-${Str.repeat("0", 4 - text.to_utf8().len())}${text}.png"
+}
+
+decimal : Str -> Bool
+decimal = |text| !text.is_empty() and text.to_utf8().all(|byte| byte >= '0' and byte <= '9')
 
 # ------------------------------------------------------------------ lowering
 
@@ -2552,7 +2618,7 @@ expect {
 
 expect {
 	source = "(test \"x\" (steps (screenshot \"Here\") (screenshot \"there\")))"
-	Spec.parse(source).map_ok(|parsed| Spec.lower_with(parsed, { out: "a\tb\nc\\d", failure_shot: SaveFailureShot, metrics: Bool.True }))
+	Spec.parse(source).map_ok(|parsed| Spec.lower_with(parsed, { out: "a\tb\nc\\d", failure_shot: SaveFailureShot, metrics: Bool.True, recording: NoRecording }))
 		== Ok("roc-spec 1\n0\tout\ta\\tb\\nc\\\\d\n0\tfailure-shot\n0\ttime\t0\n1\tscreenshot\tHere\n2\tscreenshot\tthere\n3\tmetrics\n")
 		and Spec.parse(source.replace_each("there", "Here")).is_err()
 		and Spec.parse(source.replace_each("there", "here")).is_err()
@@ -2580,4 +2646,10 @@ expect {
 		("(env \"APP_FLAG\" \"value\" \"extra\")", "(env \"KEY\" \"VALUE\") sets one environment variable"),
 	]
 	errors.all(|(form, message)| Spec.parse("(test \"x\" (setup ${form}) (steps (wait 1)))").map_err(|p| p.message) == Err(message))
+}
+
+expect {
+	Spec.parse("(demo \"x\" (setup (live-effects http)) (steps (wait 100)))")
+		.map_ok(|parsed| Spec.lower_recording(parsed, "/tmp/output\tname", "png", 800))
+		== Ok("roc-spec 1\n0\tout\t/tmp/output\\tname\n0\trecord\tpng\t800\n0\ttime\t0\n0\tlive\thttp\n1\twait\t100\n")
 }

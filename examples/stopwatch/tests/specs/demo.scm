@@ -4,7 +4,6 @@
   (setup
     (live-effects))
   (steps
-    (window)
     (wait 900)
     (click (button "Start")) (wait 1300)
     (click (button "Lap")) (wait 1100)

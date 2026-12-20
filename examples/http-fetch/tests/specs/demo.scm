@@ -4,7 +4,6 @@
   (setup
     (live-effects))
   (steps
-    (window)
     (wait 900)
     (fill (text-field) "http://127.0.0.1:9/") (wait 500)
     (click (button "Fetch")) (wait 1600)

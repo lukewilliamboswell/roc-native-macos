@@ -44,7 +44,7 @@ SpecRun := [].{
 	run! : Run => Try(Result, _)
 	run! = |run| SpecRun.run_at!(run, Path.utf8("${run.dir}/${run.spec}"))
 
-	## Both images and the database go under the same safe spec stem.
+	## Screenshots, demo recordings and the database share the same safe spec stem.
 	spec_output : Path.Path -> Try(Str, [RecordingSpecName(Str)])
 	spec_output = |path| {
 		filename = Path.filename(path).map_ok(Path.display) ?? ""
@@ -58,6 +58,23 @@ SpecRun := [].{
 	## Call after acquiring the spec output lock in the app tool.
 	prepare! : Str, Str => Try({}, Str)
 	prepare! = |dir, relative| clear_shots!(dir, relative)
+
+	## The PNG names owned by the last complete demo in this directory.
+	## Refuse an ambiguous index before changing any existing output.
+	recorded_frames! : Str => Try(List(Str), Str)
+	recorded_frames! = |directory| {
+		manifest = Path.utf8("${directory}/frames.txt")
+		match Path.type!(manifest) {
+			Ok(IsFile) => {
+				text = Path.read_utf8!(manifest) ? |_| "could not read ${directory}/frames.txt"
+				frames = Spec.parse_frames_txt(text) ? |_| "the recording index ${directory}/frames.txt is invalid"
+				Ok(frames.map(|frame| frame.file))
+			}
+			Err(PathErr(NotFound, _)) => Ok([])
+			Err(_) => Err("could not inspect ${directory}/frames.txt")
+			Ok(_) => Err("${directory}/frames.txt is not a regular file")
+		}
+	}
 
 	## Run with a spec path as seen by the tool. The app starts in dir.
 	run_at! : Run, Path.Path => Try(Result, _)
@@ -106,12 +123,30 @@ SpecRun := [].{
 				_ => Bool.False
 			},
 		)
+		if capture {
+			frames = match SpecRun.recorded_frames!("${dir}/${out}") {
+				Ok(found) => found
+				Err(problem) => return Ok({ outcome: Failed(["${spec}: ${problem}"]), reported: [], shots: [], stderr: "" })
+			}
+			for step in parsed.steps {
+				match step.op {
+					Screenshot(name) => {
+						file = "${Spec.ShotName.to_str(name)}.png"
+						if frames.contains(file.with_ascii_lowercased()) {
+							problem = { pos: step.pos, message: "the screenshot would replace a demo frame at ${out}/${file}" }
+							return Ok({ outcome: Failed([SpecRun.located(spec, problem)]), reported: [], shots: [], stderr: "" })
+						}
+					}
+					_ => {}
+				}
+			}
+		}
 		setup_out = if (capture) out else ""
 		command = Cmd.new(OsStr.from_str(program))
 			.args(SpecRun.arguments(args).map(OsStr.from_str))
 			.cwd(Path.utf8(dir))
 			.envs(env.map(|(k, v)| (OsStr.from_str(k), OsStr.from_str(v))))
-			.stdin(Bytes((Spec.lower_with(parsed, { out: setup_out, failure_shot, metrics })).to_utf8()))
+			.stdin(Bytes((Spec.lower_with(parsed, { out: setup_out, failure_shot, metrics, recording: NoRecording })).to_utf8()))
 			.timeout(Duration.seconds(120))
 		output = match command.run!() {
 			Ok(done) => done
@@ -213,8 +248,8 @@ SpecRun := [].{
 	}
 }
 
-## Clear only this spec's PNGs. Leave its observatory database in place
-## on a plain run and never follow redirected directories.
+## Clear screenshot PNGs, preserving the frames listed by a demo's index.
+## Leave the observatory database in place and never follow redirected directories.
 clear_shots! : Str, Str => Try({}, Str)
 clear_shots! = |dir, out| {
 	for folder in [".macos", ".macos/specs"] {
@@ -226,9 +261,11 @@ clear_shots! = |dir, out| {
 	path = Path.utf8("${dir}/${out}")
 	match Path.type!(path) {
 		Ok(IsDir) => {
+			frames = SpecRun.recorded_frames!(path.display())?
 			entries = Path.list!(path) ? |error| "could not list ${out}: ${Str.inspect(error)}"
 			for entry in entries {
-				if entry.display().ends_with(".png") {
+				file = Path.filename(entry).map_ok(Path.display) ?? ""
+				if file.ends_with(".png") and !frames.contains(file.with_ascii_lowercased()) {
 					Path.delete!(entry) ? |error| "could not clear ${entry.display()}: ${Str.inspect(error)}"
 				}
 			}

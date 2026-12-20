@@ -4,6 +4,7 @@ import Meta
 import Observe
 import Observing
 import PlatformOverride
+import Record
 import Spec
 import Variant
 
@@ -18,7 +19,7 @@ Command := [].{
 	init_usage = "${Command.tool_name} init [--simple] [DIR] [--platform PLATFORM]"
 
 	## What the user asked for.
-	Request : [Help, CommandHelp(Str), Init(Initialized), Build(Built), Run({ build : Built, observing : Observing.Observing }), Dev(Developed), Test(Tested), Observe(Observe.Invocation), Star(StarOptions), Package(PackageOptions), CiPackage(Built), CiRelease]
+	Request : [Help, CommandHelp(Str), Init(Initialized), Build(Built), Run({ build : Built, observing : Observing.Observing }), Dev(Developed), Test(Tested), Record(Record.Options), Observe(Observe.Invocation), Star(StarOptions), Package(PackageOptions), CiPackage(Built), CiRelease]
 
 	## Which example supplies the new app's files.
 	Template : [Starter, Simple]
@@ -43,7 +44,7 @@ Command := [].{
 
 	## The commands, in the order `help` lists them.
 	commands : List(Str)
-	commands = ["init", "build", "run", "dev", "test", "observe", "star", "package", "ci"]
+	commands = ["init", "build", "run", "dev", "test", "record", "observe", "star", "package", "ci"]
 
 	## What to build by default, or with --target.
 	BuildMode : [Native(Str), Universal]
@@ -64,8 +65,10 @@ Command := [].{
 	## Errors in the arguments to star.
 	StarError : [UnknownFlag(Str), MissingTimeValue, InvalidTimeValue(Str), ConflictingModes({ first : Str, second : Str }), TargetsNotAllowedForGrowth]
 
+	RecordArgument : [MissingDemoPath, MissingFormat, BadFormat(Str), MissingWidth, InvalidWidth(Str), DuplicateRecordFlag(Str), ExtraRecordArgument(Str)]
+
 	## Errors in the arguments to the installed tool.
-	ParseError : [UnknownCommand(Str), UnexpectedArguments({ command : Str, extra : List(Str) }), UnknownTarget(Str), StarProblem(StarError), TestProblem(TestError), UnknownProfile(Str), MissingProfileValue, DuplicateProfile, MissingConfigValue, DuplicateConfig, InvalidPlatform, DuplicatePlatform, BadObserve(Observing.ParseError), ObserveProblem(Observe.Error), DuplicateObserve, DuplicateBundle, ObserveTestPath, ObserveTestMode(Str), InvalidArgumentEncoding]
+	ParseError : [UnknownCommand(Str), UnexpectedArguments({ command : Str, extra : List(Str) }), UnknownTarget(Str), StarProblem(StarError), TestProblem(TestError), RecordProblem(RecordArgument), UnknownProfile(Str), MissingProfileValue, DuplicateProfile, MissingConfigValue, DuplicateConfig, InvalidPlatform, DuplicatePlatform, BadObserve(Observing.ParseError), ObserveProblem(Observe.Error), DuplicateObserve, DuplicateBundle, ObserveTestPath, ObserveTestMode(Str), InvalidArgumentEncoding]
 
 	## The command the arguments name.
 	parse : List(Str) -> Try(Request, ParseError)
@@ -85,6 +88,7 @@ Command := [].{
 			["dev", .. as rest] => Command.dev_options(rest)
 			["observe", .. as rest] => Observe.parse(rest).map_ok(|chosen| Observe(chosen)).map_err(|problem| ObserveProblem(problem))
 			["test", .. as rest] => Command.parse_test_args(rest).map_ok(|chosen| Test(chosen))
+			["record", .. as rest] => Command.record_options(rest, Record.default, Bool.False, Bool.False).map_ok(|chosen| Record(chosen)).map_err(|problem| RecordProblem(problem))
 			["star", .. as extra] if extra.contains("--profile") => Err(UnexpectedArguments({ command: "star", extra }))
 			["star", .. as rest] => Command.parse_star(rest).map_ok(|chosen| Star(chosen)).map_err(|problem| StarProblem(problem))
 			[command, .. as extra] if Command.commands.contains(command) => Err(UnexpectedArguments({ command, extra }))
@@ -98,6 +102,23 @@ Command := [].{
 			Build({ override, .. }) | Package({ override, .. }) | Test({ override, .. }) => override
 			Dev({ override, .. }) | Run({ build: { override, .. }, .. }) => override
 			_ => DefaultPlatform
+		}
+
+	record_options : List(Str), Record.Options, Bool, Bool -> Try(Record.Options, RecordArgument)
+	record_options = |args, chosen, format_set, width_set|
+		match args {
+			[] if chosen.spec.is_empty() => Err(MissingDemoPath)
+			[] => Ok(chosen)
+			["--format", ..] if format_set => Err(DuplicateRecordFlag("--format"))
+			["--format", "gif", .. as rest] => Command.record_options(rest, { ..chosen, format: Gif }, Bool.True, width_set)
+			["--format", "png", .. as rest] => Command.record_options(rest, { ..chosen, format: Png }, Bool.True, width_set)
+			["--format", value, ..] if !value.starts_with("--") => Err(BadFormat(value))
+			["--format", ..] => Err(MissingFormat)
+			["--width", ..] if width_set => Err(DuplicateRecordFlag("--width"))
+			["--width", value, .. as rest] if !value.starts_with("--") => Command.record_options(rest, { ..chosen, width: Record.width(value)? }, format_set, Bool.True)
+			["--width", ..] => Err(MissingWidth)
+			[spec, .. as rest] if chosen.spec.is_empty() and !spec.is_empty() and !spec.starts_with("-") => Command.record_options(rest, { ..chosen, spec }, format_set, width_set)
+			[extra, ..] => Err(ExtraRecordArgument(extra))
 		}
 
 	init_options : List(Str), Initialized, List(Str) -> Try(Request, ParseError)
@@ -414,7 +435,7 @@ Command := [].{
 	explain : ParseError -> { text : Str, code : I32 }
 	explain = |problem|
 		match problem {
-			UnknownCommand(command) => { code: 2, text: "There is no command ${Command.quote(command)}. The commands are init, build, run, dev, test, observe, star, package and ci; `${Command.tool_name} help` describes them." }
+			UnknownCommand(command) => { code: 2, text: "There is no command ${Command.quote(command)}. The commands are init, build, run, dev, test, record, observe, star, package and ci; `${Command.tool_name} help` describes them." }
 			UnexpectedArguments({ command, extra }) if ["ci package", "ci release"].contains(command) and extra.contains("--platform") =>
 				{ code: 2, text: "`${Command.tool_name} ${command}` refuses `--platform` so released apps use the platform declared in src/main.roc." }
 			InvalidPlatform => { code: 2, text: "`--platform` needs a bundle URL or a path to platform/main.roc." }
@@ -432,6 +453,7 @@ Command := [].{
 				{ code: 2, text: "Use `${Command.init_usage}` with each option and the directory at most once (received ${Str.join_with(extra.map(Command.quote), " ")})." }
 			UnexpectedArguments({ command, extra }) => { code: 2, text: "${command} does not take ${Str.join_with(extra.map(Command.quote), " ")}. ${Command.synopsis(command)}" }
 			StarProblem(error) => { code: 2, text: Command.explain_star(error) }
+			RecordProblem(error) => { code: 2, text: Command.explain_record(error) }
 			TestProblem(error) => { code: 2, text: Command.explain_test(error) }
 			UnknownProfile(given) => { code: 2, text: "`--profile` accepts `dev`, `size`, or `speed`, and ${Command.quote(given)} is unknown." }
 			MissingProfileValue => { code: 2, text: "`--profile` needs `dev`, `size`, or `speed`." }
@@ -504,7 +526,14 @@ Command := [].{
 			SpecOutput({ spec, problem: reason }) => { code: 1, text: "Could not prepare output for ${Command.quote(spec)} because the tool reports ${reason}." }
 			NoSpecsInDir(dir) => { code: 1, text: "Select a directory with runnable .scm specs because ${Command.quote(dir)} has none." }
 			UnknownSpecs({ unknown, known }) => { code: 2, text: "test could not find ${Command.names(unknown)} (available spec names without the .scm suffix are ${if (known.is_empty()) "none" else Command.names(known)})." }
-			SpecIsDemo(name) => { code: 2, text: "Spec ${Command.quote(name)} is a demo, which you can record for an example with `roc-stable scripts/record_demos.roc` from the platform checkout." }
+			SpecIsDemo(name) => { code: 2, text: "Spec ${Command.quote(name)} is a demo, so use `${Command.tool_name} record SPEC` with its file path." }
+			NotADemo(spec) => { code: 2, text: "${Command.quote(spec)} is a test spec, so use `${Command.tool_name} test` to run it." }
+			InvalidDemo({ spec, problem: { pos, message } }) =>
+				{ code: 1, text: "Could not parse the demo at ${Command.quote(spec)} line ${U64.to_str(pos.line)}, column ${U64.to_str(pos.column)} (${Command.quote(message)})." }
+			RecordNotAMac(system) => { code: 1, text: "record runs the app on a Mac, so it cannot record a demo on ${system}." }
+			EmptyRecordingFile(path) => { code: 1, text: "The recording output ${Command.quote(path)} is empty." }
+			NoFramesCaptured(spec) => { code: 1, text: "The app captured no frames for ${Command.quote(spec)}." }
+			DemoFailed({ spec, reason }) => { code: 1, text: "Could not record ${Command.quote(spec)} because ${reason}." }
 			RecordingSpecName(name) => { code: 2, text: "Rename ${Command.quote(name)} to give the spec a name other than an empty string, a dot or two dots before the .scm suffix." }
 			RecordingDirectory(path) => { code: 1, text: "Spec output needs a directory at ${Command.quote(path)} that is inside the app and free of symbolic links." }
 			RecordingBusy(directory) => { code: 1, text: "Another spec run holds ${Command.quote("${directory}/.observe.lock")}, so wait for it to finish or remove that empty directory if both the tool and its app have stopped." }
@@ -552,6 +581,18 @@ Command := [].{
 			SqliteMissing => "Install the `sqlite3` program on PATH, or read the SQL files in `${Observe.queries_dir}/` with another SQLite client."
 			QueryFailed({ query, exit_code, stderr }) => "SQLite query ${Command.quote(query)} failed (code ${exit_code.to_str()}, ${Command.quote(stderr)})."
 			QueryFilesFailed(detail) => "Could not write the SQL pack to `${Observe.queries_dir}/` (${Command.quote(detail)})."
+		}
+
+	explain_record : RecordArgument -> Str
+	explain_record = |problem|
+		match problem {
+			MissingDemoPath => "Give `${Command.tool_name} record` one demo spec path."
+			MissingFormat => "`--format` needs `gif` or `png`."
+			BadFormat(format) => "`--format` accepts `gif` or `png`, and ${Command.quote(format)} is unknown."
+			MissingWidth => "`--width` needs a whole number from 16 through 3840."
+			InvalidWidth(width) => "`--width` must be a whole number from 16 through 3840, and ${Command.quote(width)} is invalid."
+			DuplicateRecordFlag(flag) => "Use `${flag}` only once per record command."
+			ExtraRecordArgument(extra) => "record does not accept ${Command.quote(extra)} (see `${Command.tool_name} record --help`)."
 		}
 
 	explain_test : TestError -> Str
@@ -870,7 +911,7 @@ expect {
 		{ code: 2, text: "Unknown test flag \"--a\\nb\" (see `${Command.tool_name} test --help` for valid flags)." },
 		{ code: 1, text: "Select a directory with runnable .scm specs because \"tests/live\" has none." },
 		{ code: 2, text: "test could not find \"increment.scm\", \"missing\" (available spec names without the .scm suffix are \"increment\")." },
-		{ code: 2, text: "Spec \"demo\" is a demo, which you can record for an example with `roc-stable scripts/record_demos.roc` from the platform checkout." },
+		{ code: 2, text: "Spec \"demo\" is a demo, so use `${Command.tool_name} record SPEC` with its file path." },
 	]
 }
 
@@ -960,3 +1001,25 @@ expect {
 		and Command.parse(["dev", "--config", "--bundle"]) == Err(MissingConfigValue)
 		and Command.explain_failure(NotAMac({ command: "dev", system: "Linux", bundle: "" })).code == 1
 }
+
+expect {
+	spec = "tests/specs/demo.scm"
+	defaults = { ..Record.default, spec }
+	Command.parse(["record", spec]) == Ok(Record(defaults))
+		and Command.parse(["record", "--width", "800", spec, "--format", "png"]) == Ok(Record({ ..defaults, format: Png }))
+		and Command.parse(["record", "--format", "gif", spec, "--width", "16"]) == Ok(Record({ ..defaults, width: 16 }))
+		and Command.parse(["record", spec, "--width", "3840"]) == Ok(Record({ ..defaults, width: 3840 }))
+		and ["0", "15", "3841", "4000", "-1", "4294967296", "800px"].all(
+			|value| Command.parse(["record", spec, "--width", value]) == Err(RecordProblem(InvalidWidth(value))),
+		)
+		and Command.parse(["record", spec, "--format", "jpeg"]) == Err(RecordProblem(BadFormat("jpeg")))
+		and Command.parse(["record", spec, "--format", "png", "--format", "gif"]) == Err(RecordProblem(DuplicateRecordFlag("--format")))
+		and Command.parse(["record", spec, "--width", "800", "--width", "16"]) == Err(RecordProblem(DuplicateRecordFlag("--width")))
+		and Command.parse(["record", "--width", "800"]) == Err(RecordProblem(MissingDemoPath))
+		and Command.parse(["record", spec, "extra.scm"]) == Err(RecordProblem(ExtraRecordArgument("extra.scm")))
+}
+
+expect Command.explain_failure(RecordNotAMac("Linux")) == { code: 1, text: "record runs the app on a Mac, so it cannot record a demo on Linux." }
+
+expect Command.explain_failure(NotADemo("spec\nname.scm"))
+	== { code: 2, text: "\"spec\\nname.scm\" is a test spec, so use `${Command.tool_name} test` to run it." }

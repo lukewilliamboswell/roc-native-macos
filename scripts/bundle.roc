@@ -306,7 +306,12 @@ observed_specs! = |root, dir| {
 		.env("ROC_CACHE_DIR", OsStr.from_str("${dir}/cache"))
 		.env("ROC_INSTALL_DIR", OsStr.from_str("${dir}/install"))
 		.args(["${root}/tests/tool/spec_recording.py", app_dir, "roc", "run", "macos"].map(OsStr.from_str))
-	step!(probe, "Exercise spec recording paths and overlapping runs").map_err(|_| "the spec recording regression check failed")
+	step!(probe, "Exercise spec recording paths and overlapping runs") ? |_| "the spec recording regression check failed"
+	record = Cmd.new("python3")
+		.env("ROC_CACHE_DIR", OsStr.from_str("${dir}/cache"))
+		.env("ROC_INSTALL_DIR", OsStr.from_str("${dir}/install"))
+		.args(["${root}/tests/tool/demo_recording.py", app_dir, "roc", "run", "macos"].map(OsStr.from_str))
+	step!(record, "Check demo recording with the installed tool").map_err(|_| "the demo recording regression check failed")
 }
 
 check_observed! : Str, Str => Try({}, Str)

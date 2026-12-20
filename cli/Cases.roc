@@ -10,6 +10,7 @@ import Command
 import Observing
 import Spec
 import SpecRun
+import SpecOutput
 import VariantFiles
 
 ## Select, validate and run the app's specs for `roc run macos test`.
@@ -30,7 +31,7 @@ Cases := [].{
 			return result
 		}
 		work = Path.utf8(App.work)
-		recording_dir!(work)?
+		SpecOutput.ensure_directory!(work)?
 		stage = Env.create_temp_dir_in!(work, "spec-run-") ? |_| RecordingDirectory(App.work)
 		result = Cases.run_selected!(chosen, selection, stage.display())
 		cleaned = if Path.is_dir!(work) == Ok(Bool.True) {
@@ -157,50 +158,7 @@ run_one! = |run, path, observing| {
 	}
 	relative = SpecRun.spec_output(path)?
 	spec_path = Path.absolute!(path)?
-	work = "${run.dir}/${App.work}"
-	directory = "${run.dir}/${relative}"
-	for component in [work, "${work}/specs", directory] {
-		recording_dir!(Path.utf8(component))?
-	}
-	# Resolve only real directory entries. Anchor relative cleanup and the
-	# lock in this directory even if a parent is replaced while the app runs.
-	Env.set_cwd!(Path.utf8(directory)) ? |_| RecordingDirectory(directory)
-	result = if Env.cwd!().map_ok(Path.display) == Ok(directory) {
-		with_output_lock!(run, spec_path, source, parsed, observing, directory)
-	} else {
-		Err(RecordingDirectory(directory))
-	}
-	Env.set_cwd!(Path.utf8(run.dir)) ? |_| RecordingDirectory(run.dir)
-	result
-}
-
-recording_dir! : Path.Path => Try({}, _)
-recording_dir! = |path| {
-	match Path.create_dir!(path) {
-		Ok({}) => Ok({})
-		Err(PathErr(AlreadyExists, _)) =>
-			if Path.is_dir!(path)? {
-				Ok({})
-			} else {
-				Err(RecordingDirectory(path.display()))
-			}
-		Err(problem) => Err(problem)
-	}
-}
-
-with_output_lock! : SpecRun.Run, Path.Path, Str, Spec.Parsed, Observing.Observing, Str => Try({ capture : Str, result : SpecRun.Result }, _)
-with_output_lock! = |run, path, source, parsed, observing, directory| {
-	lock = Path.utf8(".observe.lock")
-	match Path.create_dir!(lock) {
-		Err(PathErr(AlreadyExists, _)) => return Err(RecordingBusy(directory))
-		Err(problem) => return Err(problem)
-		Ok({}) => {}
-	}
-	ran = run_locked!(run, path, source, parsed, observing, directory)
-	unlocked = Path.delete_empty!(lock)
-	recorded = ran?
-	unlocked?
-	Ok(recorded)
+	SpecOutput.with_lock!(run.dir, relative, |directory| run_locked!(run, spec_path, source, parsed, observing, directory))
 }
 
 ## Plain and observed runs share a screenshot directory. Finalize the

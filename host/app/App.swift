@@ -182,6 +182,7 @@ extension Host {
 
     func finishStop() {
         stopPending = false
+        primaryWindow.specRecording?.discard()
         teardown()
         engine.drop()
         pageHandles.discard()

@@ -947,6 +947,10 @@
           "evidence": "`(extension in Swift):Swift.BidirectionalCollection< where A.Element == Swift.String>.joined(separator: Swift.String) -> Swift.String`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$sSL2leoiySbx_xtFZTj",
+          "evidence": "`dispatch thunk of static Swift.Comparable.<= infix(A, A) -> Swift.Bool`, a requirement of Comparable in swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/Comparable.swift"
+        },
+        {
           "name": "_$sSON",
           "evidence": "`type metadata for Swift.ObjectIdentifier`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
@@ -2523,6 +2527,10 @@
           "evidence": "`type metadata accessor for Swift.TaskPriority` (swiftlang/swift, stdlib/public/Concurrency/Task.swift, TaskPriority)"
         },
         {
+          "name": "_$sScT6cancelyyF",
+          "evidence": "`Swift.Task.cancel() -> ()`, in swiftlang/swift, swift-6.2-RELEASE, stdlib/public/Concurrency/Task.swift"
+        },
+        {
           "name": "_$sScTss5NeverORszABRs_rlE11isCancelledSbvgZ",
           "evidence": "`static (extension in Swift):Swift.Task< where A == Swift.Never, B == Swift.Never>.isCancelled.getter : Swift.Bool` (swiftlang/swift, stdlib/public/Concurrency/TaskCancellation.swift)"
         },
@@ -2557,6 +2565,10 @@
         {
           "name": "_$ss15ContinuousClockV7InstantVMn",
           "evidence": "`nominal type descriptor for Swift.ContinuousClock.Instant` (swiftlang/swift, stdlib/public/Concurrency/ContinuousClock.swift)"
+        },
+        {
+          "name": "_$ss15ContinuousClockV7InstantVSLsMc",
+          "evidence": "`protocol conformance descriptor for Swift.ContinuousClock.Instant : Swift.Comparable in Swift` (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/Concurrency/ContinuousClock.swift and Clock.swift)"
         },
         {
           "name": "_$ss15ContinuousClockV7InstantVs0C8ProtocolsMc",
@@ -3093,6 +3105,54 @@
         {
           "name": "_kCGColorSpaceSRGB",
           "evidence": "the colour space name kCGColorSpaceSRGB, which Swift reads as CGColorSpace.sRGB (https://developer.apple.com/documentation/coregraphics/cgcolorspace/srgb)"
+        }
+      ]
+    },
+    {
+      "name": "ImageIO",
+      "path": "System/Library/Frameworks/ImageIO.framework/ImageIO.tbd",
+      "install_name": "/System/Library/Frameworks/ImageIO.framework/Versions/A/ImageIO",
+      "evidence": "Image I/O, /System/Library/Frameworks/ImageIO.framework/Versions/A/ImageIO (https://developer.apple.com/documentation/imageio).",
+      "symbols": [
+        {
+          "name": "_CGImageDestinationAddImage",
+          "evidence": "CGImageDestinationAddImage, Apple's Image I/O documentation (https://developer.apple.com/documentation/imageio/cgimagedestinationaddimage(_:_:_:))"
+        },
+        {
+          "name": "_CGImageDestinationCreateWithURL",
+          "evidence": "CGImageDestinationCreateWithURL, Apple's Image I/O documentation (https://developer.apple.com/documentation/imageio/cgimagedestinationcreatewithurl(_:_:_:_:))"
+        },
+        {
+          "name": "_CGImageDestinationFinalize",
+          "evidence": "CGImageDestinationFinalize, Apple's Image I/O documentation (https://developer.apple.com/documentation/imageio/cgimagedestinationfinalize(_:))"
+        },
+        {
+          "name": "_CGImageDestinationSetProperties",
+          "evidence": "CGImageDestinationSetProperties, Apple's Image I/O documentation (https://developer.apple.com/documentation/imageio/cgimagedestinationsetproperties(_:_:))"
+        },
+        {
+          "name": "_CGImageSourceCreateImageAtIndex",
+          "evidence": "CGImageSourceCreateImageAtIndex, decoding one spooled frame for the final GIF (https://developer.apple.com/documentation/imageio/cgimagesourcecreateimageatindex(_:_:_:))"
+        },
+        {
+          "name": "_CGImageSourceCreateWithURL",
+          "evidence": "CGImageSourceCreateWithURL, opening a spooled frame (https://developer.apple.com/documentation/imageio/cgimagesourcecreatewithurl(_:_:))"
+        },
+        {
+          "name": "_kCGImagePropertyGIFDelayTime",
+          "evidence": "kCGImagePropertyGIFDelayTime, Apple's Image I/O documentation (https://developer.apple.com/documentation/imageio/kcgimagepropertygifdelaytime)"
+        },
+        {
+          "name": "_kCGImagePropertyGIFDictionary",
+          "evidence": "kCGImagePropertyGIFDictionary, Apple's Image I/O documentation (https://developer.apple.com/documentation/imageio/kcgimagepropertygifdictionary)"
+        },
+        {
+          "name": "_kCGImagePropertyGIFLoopCount",
+          "evidence": "kCGImagePropertyGIFLoopCount, Apple's Image I/O documentation (https://developer.apple.com/documentation/imageio/kcgimagepropertygifloopcount)"
+        },
+        {
+          "name": "_kCGImageSourceShouldCache",
+          "evidence": "kCGImageSourceShouldCache, disabling image caching while decoding spooled frames (https://developer.apple.com/documentation/imageio/kcgimagesourceshouldcache)"
         }
       ]
     },

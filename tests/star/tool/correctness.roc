@@ -11,10 +11,11 @@ import tool.Dev
 import tool.InfoPlist
 import tool.Meta
 import tool.PlatformOverride
+import tool.Record
 import tool.Universal
 import tool.Variant
 
-target = Star.suite([command_arguments, test_arguments, metadata_text, metadata_inputs, info_plist, merge_programs, variant_names, variant_plans, variant_paths, platform_replacements])
+target = Star.suite([command_arguments, test_arguments, metadata_text, metadata_inputs, info_plist, merge_programs, variant_names, variant_plans, variant_paths, platform_replacements, record_frame_durations, record_manifest_text])
 
 ## Exercise both arbitrary argument vectors and arbitrary tails of known commands and options.
 command_arguments = Fuzz.target_with({
@@ -23,7 +24,7 @@ command_arguments = Fuzz.target_with({
 		Fuzz.u8,
 		Fuzz.list(Fuzz.str, 32),
 		|index, args| {
-			prefixes = [[], ["init"], ["build"], ["build", "--target"], ["run"], ["dev"], ["test"], ["star"], ["star", "--time"], ["star", "--growth"], ["package", "--sign"], ["ci", "package"]]
+			prefixes = [[], ["init"], ["build"], ["build", "--target"], ["run"], ["dev"], ["test"], ["record"], ["record", "demo.scm", "--width"], ["record", "demo.scm", "--format"], ["star"], ["star", "--time"], ["star", "--growth"], ["package", "--sign"], ["ci", "package"]]
 			(prefixes.get(index.to_u64() % prefixes.len()) ?? []).concat(args)
 		},
 	),
@@ -445,3 +446,69 @@ dev_loop = {
 }
 
 expect Model.check(dev_loop, { depth: 10 }).verdict == Holds(Exhausted)
+
+## Valid numbered frames round-trip with exact duration sums. Zero and overflow
+## durations are rejected by both the manifest parser and the summary.
+record_frame_durations = Fuzz.target_with({
+	name: "record-frame-durations",
+	generator: Fuzz.map2(
+		Fuzz.u8,
+		Fuzz.list(Fuzz.u64, 32),
+		|mode, values| if (mode % 2 == 0) values.map(|value| value % 10000 + 1) else values,
+	),
+	test: |durations| {
+		var $frames = []
+		var $expected = 0.U128
+		for duration in durations {
+			index = ($frames.len() + 1).to_str()
+			file = "frame-${Str.repeat("0", 4 - index.to_utf8().len())}${index}.png"
+			$frames = $frames.append({ file, ms: duration })
+			$expected = $expected + duration.to_u128()
+		}
+		manifest = Str.join_with($frames.map(|frame| "${frame.file}\t${frame.ms.to_str()}\n"), "")
+		summary = Record.summarize($frames)
+		expected = if durations.is_empty() or durations.contains(0) or $expected > 18446744073709551615.U128 {
+			summary.is_err() and Record.parse_frames_txt(manifest).is_err()
+		} else {
+			Record.parse_frames_txt(manifest) == Ok($frames)
+				and summary.map_ok(|report| (report.count, report.duration.to_u128())) == Ok((durations.len(), $expected))
+		}
+		if expected {
+			Fuzz.keep
+		} else {
+			crash "the recording summary disagreed with the frame durations"
+		}
+	},
+	show: Str.inspect,
+	examples: [
+		Fuzz.example({ name: "two-frames", revision: "1", make: || [100, 230] }),
+		Fuzz.example({ name: "zero-duration", revision: "1", make: || [100, 0] }),
+		Fuzz.example({ name: "duration-overflow", revision: "1", make: || [18446744073709551615, 1] }),
+		Fuzz.example({ name: "maximum-duration", revision: "1", make: || [18446744073709551615] }),
+	],
+})
+
+record_manifest_text = Fuzz.target_with({
+	name: "record-manifest-text",
+	generator: Fuzz.str,
+	test: |text| {
+		match Record.parse_frames_txt(text) {
+			Err(_) => Fuzz.keep
+			Ok(frames) => {
+				normalized = Str.join_with(frames.map(|frame| "${frame.file}\t${frame.ms.to_str()}\n"), "")
+				if Record.parse_frames_txt(normalized) == Ok(frames) and Record.summarize(frames).is_ok() {
+					Fuzz.keep
+				} else {
+					crash "the accepted frame manifest could not be summarized or read back"
+				}
+			}
+		}
+	},
+	show: Str.inspect,
+	examples: [
+		Fuzz.example({ name: "valid-manifest", revision: "1", make: || "frame-0001.png\t400\nframe-0002.png\t200\n" }),
+		Fuzz.example({ name: "negative-duration", revision: "1", make: || "frame-0001.png\t-1\n" }),
+		Fuzz.example({ name: "wrong-frame-order", revision: "1", make: || "frame-0002.png\t200\n" }),
+		Fuzz.example({ name: "outside-output", revision: "1", make: || "../frame-0001.png\t200\n" }),
+	],
+})

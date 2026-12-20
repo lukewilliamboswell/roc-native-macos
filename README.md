@@ -102,7 +102,7 @@ contributors.
 </tr>
 <tr>
 <td width="33%" valign="top"><a href="examples/workers/README.md"><img src="docs/images/workers.gif" width="100%" alt="Workers running"></a><br><a href="examples/workers/README.md">Workers</a>. Explore the Mandelbrot set by rendering and zooming into it.</td>
-<td width="33%" valign="top"><a href="examples/starter/README.md"><img src="examples/starter/assets/icon.png" width="100%" alt="Music app icon"></a><br><a href="examples/starter/README.md">Music</a>. Play local songs and follow the timed lyrics.</td>
+<td width="33%" valign="top"><a href="examples/starter/README.md"><img src="docs/images/starter.gif" width="100%" alt="Music playing a song and switching visualizers"></a><br><a href="examples/starter/README.md">Music</a>. Play local songs and follow the timed lyrics.</td>
 </tr>
 </table>
 

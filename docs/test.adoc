@@ -129,6 +129,43 @@ the spec in either mode.
 See xref:observatory.adoc#check-a-capture[Check that a capture is complete]
 for queries to inspect the file.
 
+[#record-a-demo]
+== Record a demo
+// spec: examples/starter/tests/specs/demo.scm
+
+Open Music's `tests/specs/demo.scm` in a new app. A `(demo "Music" …)`
+uses the same steps as a test. Give the viewer time to follow each
+action with `(wait MS)`. Music plays its first song with the manual
+audio clock. `(render 500)` advances the song by half a second,
+`(frame 100)` draws a frame and `(wait 500)` keeps it visible. The
+next steps switch presets.
+
+Run the demo on a Mac from the app directory.
+
+[source,sh]
+----
+roc run macos record tests/specs/demo.scm
+----
+
+Open `.macos/specs/demo/demo.gif`. The tool prints the output path,
+size, frame count and duration. It captures only the app's content view
+and needs no Screen Recording permission or video tools. A frame is
+sampled every 100 ms. Repeated images extend the last frame's duration.
+Keep a demo under two minutes and 1,200 samples.
+
+For individual images, save the GIF elsewhere first. A new recording
+clears the previous recording for this spec.
+The tool publishes the files after the demo finishes successfully.
+
+[source,sh]
+----
+roc run macos record tests/specs/demo.scm --format png --width 640
+----
+
+Open `.macos/specs/demo/frame-0001.png`. Each line in `frames.txt`
+pairs a filename with the number of milliseconds to display it, separated
+by a tab. The images keep the content view's proportions.
+
 [#test-something-that-waits]
 == Test something that waits
 // spec: examples/stopwatch/tests/specs/countdown.scm
@@ -168,10 +205,13 @@ Add a screenshot step after the actions you want to see in the window.
 
 Run the spec with `roc run macos test`. The tool prints the PNG's path,
 such as `.macos/specs/add-a-todo/after-add.png` for `add-a-todo.scm`.
-Each run clears previous PNGs for that spec. A run without `--observe`
-keeps its last `observatory.db`. Two simultaneous runs with the same
-spec name share this directory, even with different `--specs` paths.
-Wait for one to finish before starting the other.
+Each run clears the previous screenshots for that spec and keeps any
+demo frames listed in `frames.txt`. A run without `--observe` keeps its
+last `observatory.db`. A demo and a test with the same filename stem
+share this directory, even when their specs live in different folders.
+Choose a different screenshot name or a different spec stem if a
+screenshot and a demo frame would use the same filename.
+Wait for an active run in the directory to finish before starting another.
 
 The picture shows the window's content, including drawing surfaces, at
 the window's backing scale. A 400-point window is 800 pixels wide at 2×.

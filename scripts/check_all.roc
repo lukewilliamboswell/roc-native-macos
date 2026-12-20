@@ -605,6 +605,7 @@ app_specs! = |kind, update, colour| {
 		$problems = $problems.concat(check_counter_symbols!()?)
 		$problems = $problems.concat(capture_counter!()?)
 		$problems = $problems.concat(capture_counter_allocations!()?)
+		$problems = $problems.concat(run!("python3", ["tests/tool/counter_demo.py"])?)
 		match $cases.find_first(|case| case.example == "counter") {
 			Ok(spec) => {
 				run_start = Monotonic.now!()

@@ -4,7 +4,6 @@
   (setup
     (live-effects))
   (steps
-    (window)
     (wait 1000)
     (fill (text-field) "a") (wait 150) (fill (text-field) "ad") (wait 150) (fill (text-field) "ada") (wait 700)
     (select (list-row "Ada A. Lovelace")) (wait 900)

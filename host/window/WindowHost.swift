@@ -9,6 +9,8 @@ final class WindowHost {
     private(set) weak var root: Node?
     private var content: ContentView?
     private var attachmentConstraints: [NSLayoutConstraint] = []
+    /// A spec's recorder stays with the window when the page reloads.
+    var specRecording: SpecRecording?
     var hovered: [Node] = []
     /// Whether the last sync found a scroll area or list (the window then
     /// stops growing to fit its content).

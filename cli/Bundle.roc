@@ -39,6 +39,7 @@ import "../examples/starter/tests/fixtures/tones-44100.wav" as starter_tests_fix
 import "../examples/starter/tests/fixtures/verses.txt" as starter_tests_fixtures_verses_txt : Str
 import "../examples/starter/tests/specs/broken.scm" as starter_tests_specs_broken_scm : Str
 import "../examples/starter/tests/specs/default.scm" as starter_tests_specs_default_scm : Str
+import "../examples/starter/tests/specs/demo.scm" as starter_tests_specs_demo_scm : Str
 import "../examples/starter/tests/specs/ember.scm" as starter_tests_specs_ember_scm : Str
 import "../examples/starter/tests/specs/eq.scm" as starter_tests_specs_eq_scm : Str
 import "../examples/starter/tests/specs/fallback.scm" as starter_tests_specs_fallback_scm : Str
@@ -124,6 +125,7 @@ Bundle := [].{
 		{ path: "tests/fixtures/verses.txt", contents: Text(starter_tests_fixtures_verses_txt) },
 		{ path: "tests/specs/broken.scm", contents: Text(Scaffold.source(starter_tests_specs_broken_scm, ";")) },
 		{ path: "tests/specs/default.scm", contents: Text(Scaffold.source(starter_tests_specs_default_scm, ";")) },
+		{ path: "tests/specs/demo.scm", contents: Text(Scaffold.source(starter_tests_specs_demo_scm, ";")) },
 		{ path: "tests/specs/ember.scm", contents: Text(Scaffold.source(starter_tests_specs_ember_scm, ";")) },
 		{ path: "tests/specs/eq.scm", contents: Text(Scaffold.source(starter_tests_specs_eq_scm, ";")) },
 		{ path: "tests/specs/fallback.scm", contents: Text(Scaffold.source(starter_tests_specs_fallback_scm, ";")) },

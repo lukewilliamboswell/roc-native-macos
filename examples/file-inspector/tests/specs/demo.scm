@@ -4,7 +4,6 @@
   (setup
     (live-effects))
   (steps
-    (window)
     (wait 900)
     (drop "/usr/share/dict/README") (wait 800)
     (drop "/usr/share/dict/web2") (wait 1000)

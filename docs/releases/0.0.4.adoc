@@ -111,6 +111,7 @@ Record each turn and unit of main-thread work to a SQLite file with
 when the writer needs time to keep up.
 
 `macos.roc observe` reads a capture with the query pack.
+`roc run macos record SPEC` records a `(demo …)` spec as a GIF or PNG frames.
 
 == For contributors
 

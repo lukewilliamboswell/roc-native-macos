@@ -4,7 +4,6 @@
   (setup
     (live-effects))
   (steps
-    (window)
     (wait 800)
     (choose "Fast") (click (button "Draw")) (wait 900)
     (choose "Fine") (click (button "Zoom In")) (wait 1500)

@@ -153,8 +153,8 @@ The third command runs longer CPU and allocation profiles. Look under
 The README's tiles, `docs/images/<example>.gif`, are recorded from the
 built examples. An example's demo is its one spec written `(demo "name" …)`
 in place of `(test "name" …)`, conventionally `tests/specs/demo.scm`.
-Use the usual steps except `screenshot`, which is for tests only. Start
-with `(window)` and use `(live-effects)` to let timers tick and requests go
+Use the usual steps except `screenshot`, which is for tests only. Use
+`(live-effects)` to let timers tick and requests go
 out in real time, paced with `wait` so a person can follow it.
 `roc run macos test`, `blueprint run examples` and the release's tests skip
 every `(demo …)` (`SpecRun.is_demo!`), the `specs` stage parses it with the
@@ -162,7 +162,7 @@ rest, and `scripts/record_demos.roc` finds it by the same rule and runs it
 from the example's directory, as a spec runs.
 Follow the example’s manual walkthrough when recording its demo. Use
 local fixtures for the inputs and avoid showing the recorder’s paths.
-After `blueprint run build`:
+Build the examples with `blueprint run build` before recording.
 
 [source,sh]
 ----
@@ -170,24 +170,20 @@ roc-stable scripts/record_demos.roc                   # every example with a dem
 roc-stable scripts/record_demos.roc -- counter todos  # the named ones
 ----
 
-`scripts/record_demos.roc` runs each example with its steps in the light
-appearance, reads the window's number from its `(window)` step,
-and takes a frame of that window every 100 ms with
-`screencapture -l<number> -o -x` until the spec ends. A capture names the
-window, so the app never needs focus and windows above it never show.
-ffmpeg then scales the frames to 400 pixels wide on the window's backdrop,
-drops repeated frames and frames caught mid-resize, and writes a looping GIF
-with one palette; it prints each GIF's size, frame count and length. Keep a
-tile under 400 KB.
+The host captures its content view in the light appearance every 100 ms,
+so windows in front of it stay out of the recording. No Screen Recording
+permission is needed. The script reads the PNGs and their durations from
+`build/demos/<example>/`. It uses ffmpeg to scale the frames to 400
+pixels wide, pad shorter frames and write a looping GIF with one palette.
+For the host's own GIF without ffmpeg, add `--native` after `--`. Either
+way, the script replaces a tile only if it is below 400 KB.
 
-Recording needs ffmpeg on PATH and the Screen Recording permission for the
-terminal (System Settings, Privacy & Security), so it is not part of the
-check gate; its pure parts (`scripts/src/Demo.roc`) are tested in the
-`scripts` stage. While it records it serves the checkout at
-`http://127.0.0.1:8737/`, which the http-fetch demo fetches so it never
-depends on the network; the file-inspector demo drops files from
-`/usr/share/dict`, so no local path shows in its tile. Its frames are left in
-`build/demos/<example>/`. Review a new GIF before committing it.
+The script serves the checkout at `http://127.0.0.1:8737/` so HTTP Fetch
+can show a real response without internet access. File Inspector uses
+files from `/usr/share/dict`. Music renders its song offline so the
+machine stays silent. Review each GIF before committing it. To record
+an app outside the checkout, follow
+xref:test.adoc#record-a-demo[Record a demo].
 
 [#testing-the-host]
 == Testing the host

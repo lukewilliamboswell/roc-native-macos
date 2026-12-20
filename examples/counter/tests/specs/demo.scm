@@ -5,7 +5,6 @@
   (setup
     (live-effects))
   (steps
-    (window)
     (wait 900)
     (click (button "+")) (wait 450)
     (click (button "+")) (wait 450)

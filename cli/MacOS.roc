@@ -6,6 +6,7 @@ import Bundle
 import Cases
 import Command
 import ObserveRun
+import RecordRun
 import Init
 import Star
 import Ci
@@ -93,6 +94,7 @@ MacOS :: [].{
 			Dev({ home: Bare, override, observing, .. }) => App.dev!(override, observing)
 			Dev(chosen) => App.dev_bundle!(chosen)
 			Test(chosen) => Cases.run!(chosen)
+			Record(chosen) => RecordRun.run!(chosen)
 			Observe(chosen) => ObserveRun.run!(chosen).map_err(|problem| ObserveFailed(problem))
 			Star(chosen) => Star.run!(chosen)
 			Package(chosen) => match VariantFiles.select!(PackageCmd, chosen.config) {
@@ -118,6 +120,7 @@ MacOS :: [].{
 		\\  ${Command.tool_name} dev              Start it with hot reloading. Add --bundle to rebuild and relaunch with Command-R.
 		\\  ${Command.tool_name} test [NAME...]   Run its expect tests, then all or selected specs.
 		\\  ${Command.tool_name} test --check     Check its source, expects, metadata, icon and specs on any system.
+		\\  ${Command.tool_name} record SPEC     Record a demo as a GIF or PNG frames on this Mac.
 		\\  ${Command.tool_name} observe CAPTURE  Read a SQLite capture and report its health and timings.
 		\\  ${Command.tool_name} star [--check]   Run its roc-star suites under tests/star/.
 		\\  ${Command.tool_name} package          Build it, sign it and zip it, as dist/<name>-<version>.zip.
@@ -311,6 +314,17 @@ MacOS :: [].{
 				\\--skip-expects), validates macos.json and the icon, then parses the selected
 				\\specs. It stops at the first failing stage. A directory-wide check includes
 				\\(demo "name" ...) recordings. Leave demo names off the command line.
+
+			"record" =>
+				\\Record a (demo "name" (steps ...)) spec on this Mac.
+				\\
+				\\Usage: ${Command.tool_name} record SPEC [--format gif|png] [--width N]
+				\\
+				\\The default format is a looping GIF (.macos/specs/<stem>/demo.gif).
+				\\Use --format png to save numbered PNG frames and their timings in frames.txt.
+				\\The content width defaults to 800 pixels and accepts 16 through 3840.
+				\\
+				\\Use `${Command.tool_name} test` to run test specs.
 			"observe" =>
 				\\Usage: ${Command.tool_name} observe CAPTURE [QUERY | compare OTHER | --seq SEQ]
 				\\       ${Command.tool_name} observe --list

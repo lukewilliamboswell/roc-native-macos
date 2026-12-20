@@ -71,7 +71,7 @@ extension Host {
     func emit(_ line: String) { print(specSteps?.normalize(line) ?? line) }
 
     private func endSpec(_ status: Int32) -> Never {
-        stop()
+        (primaryWindow.host ?? self).stop()
         Observe.current?.stop()
         fflush(__stdoutp)
         exit(status)
@@ -94,6 +94,18 @@ extension Host {
                     fatal("spec input: out expects a directory")
                 }
                 steps.captureDirectory = dir
+            case "record":
+                guard line.fields.count == 2, let format = SpecRecording.Format(rawValue: line.fields[0]),
+                      let width = Int(line.fields[1]), (16...3840).contains(width) else {
+                    fatal("spec input: record expects gif or png and a width from 16 to 3840")
+                }
+                guard let directory = steps.captureDirectory, directory.hasPrefix("/") else {
+                    fatal("spec input: record requires an absolute output directory")
+                }
+                if !reloading {
+                    guard primaryWindow.specRecording == nil else { fatal("spec input: duplicate record setup") }
+                    primaryWindow.specRecording = SpecRecording(directory: directory, format: format, width: width)
+                }
             case "failure-shot":
                 guard line.fields.isEmpty else { fatal("spec input: failure-shot takes no arguments") }
                 steps.captureFailure = true
@@ -140,9 +152,9 @@ extension Host {
                 while steps.next < steps.lines.count, steps.lines[steps.next].k == 0 { steps.next += 1 }
                 guard steps.next < steps.lines.count else {
                     host.failureScreenshot()
-                    host.emit("@done")
-                    host.endSpec(0)
+                    await host.finishSpec()
                 }
+                host.startRecording()
                 let line = steps.lines[steps.next]
                 steps.next += 1
                 switch host.perform(line) {
@@ -155,8 +167,7 @@ extension Host {
                     // The tool still judges the steps before the skip.
                     host.failureScreenshot()
                     host.emit("@\(line.k) skip \(why)")
-                    host.emit("@done")
-                    host.endSpec(0)
+                    await host.finishSpec()
                 case .awaitWork:
                     let settled = await host.awaitWorkOrTimeout()
                     guard !Task.isCancelled else { return }
@@ -174,6 +185,47 @@ extension Host {
                     host.failureScreenshot()
                     host.endSpec(1)
                 }
+            }
+        }
+    }
+
+    private func finishSpec() async -> Never {
+        if let recording = primaryWindow.specRecording {
+            do {
+                let (count, duration) = try await recording.finish()
+                emit("@record\t\(count)\t\(duration)")
+            } catch {
+                recordingFailed(error)
+            }
+        }
+        emit("@done")
+        endSpec(0)
+    }
+
+    private func recordingFailed(_ error: Error) -> Never {
+        say("roc-native-macos: \(Capture.reason(error))")
+        endSpec(1)
+    }
+
+    private func startRecording() {
+        let window = primaryWindow
+        guard let recording = window.specRecording, recording.start() else { return }
+        let clock = ContinuousClock()
+        let interval = Duration.milliseconds(100)
+        let firstTick = clock.now + interval
+        do { try recording.sample(window.window) }
+        catch { recordingFailed(error) }
+        recording.sampler = Task { @MainActor [weak window] in
+            var tick = firstTick
+            while !Task.isCancelled {
+                do { try await clock.sleep(until: tick, tolerance: .milliseconds(0)) }
+                catch { return }
+                guard !Task.isCancelled, let window, let host = window.host, host.canTurn() else { return }
+                do { try recording.sample(window.window) }
+                catch { host.recordingFailed(error) }
+                tick += interval
+                // If capture missed a tick, continue without replaying it.
+                if tick <= clock.now { tick = clock.now + interval }
             }
         }
     }

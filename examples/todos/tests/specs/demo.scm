@@ -4,7 +4,6 @@
   (setup
     (live-effects))
   (steps
-    (window)
     (wait 900)
     (fill (text-field) "B") (fill (text-field) "Bu") (fill (text-field) "Buy") (fill (text-field) "Buy ") (fill (text-field) "Buy m") (fill (text-field) "Buy mi") (fill (text-field) "Buy mil") (fill (text-field) "Buy milk") (wait 300)
     (submit (text-field)) (wait 600)

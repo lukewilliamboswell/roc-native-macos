@@ -440,6 +440,12 @@ A run without this setup fails when it reaches a screenshot step.
 `0<TAB>failure-shot` also asks the app to capture on failure and on completion,
 so the tool can keep the image if the run fails judging.
 
+For a xref:test.adoc#record-a-demo[demo recording], `out` must supply an
+absolute directory before `0<TAB>record<TAB>FORMAT<TAB>WIDTH`. Use `gif`
+or `png` and a width from 16 to 3840 pixels. Once the encoder finishes,
+the app reports `@record<TAB>FRAMES<TAB>DURATION` before `@done`. The
+fields count the frames written and their total duration in milliseconds.
+
 The app prints one tagged observation per expectation on standard output.
 For example, `@3 obs` starts an observation and `|count 1` and `|text 2`
 are two of its lines. A dump prints one node per line. A saved screenshot
