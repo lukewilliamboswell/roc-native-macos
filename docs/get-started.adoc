@@ -42,9 +42,10 @@ presets, which the app saves and can export as JSON. In EQ, use the Bands triang
 fold the band sliders away or show them again. The starter's `keyboard`
 spec exercises the playback controls and checks Tab order in Queue and EQ.
 
+ifndef::backend-pdf[]
 image::images/starter-guide.png[Music playing the bundled song with timed lyrics visible]
-
-link:https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/starter.png[Open the full-size view].
+endif::[]
+link:https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/starter.png[See Music playing the bundled song with timed lyrics visible].
 
 `init` creates Music from the repository's `starter` example. `run` builds
 `my-app.app` and starts it, with its output in the terminal. To work on

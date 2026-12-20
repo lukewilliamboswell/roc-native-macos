@@ -41,9 +41,10 @@ use the field's label to drive the same interaction.
 Open Contacts, press Command-F to select the search text, type `Lisbon` and select *Alma Ruiz*. The list stays
 on the left while the card on the right shows Alma's email and notes.
 
+ifndef::backend-pdf[]
 image::images/contacts-guide.png[Contacts showing Alma Ruiz beside the results for Lisbon]
-
-link:https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/contacts.png[See the address book with Alma's card open].
+endif::[]
+link:https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/contacts.png[See Contacts with Alma Ruiz beside the results for Lisbon].
 
 === Give each contact a stable key
 
@@ -129,9 +130,10 @@ To-Do saves tasks in the order you add them. Try adding two tasks,
 checking one off and choosing “Active”. Choose “All” again to see the
 completed task, or use “Clear Completed” to remove it.
 
+ifndef::backend-pdf[]
 image::images/todos-guide.png[To-Do showing five tasks, two completed]
-
-link:https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/todos.png[Open the full-size view].
+endif::[]
+link:https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/todos.png[See To-Do with five tasks, two completed].
 
 === Give each task a key
 

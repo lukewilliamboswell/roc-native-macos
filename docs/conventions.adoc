@@ -110,8 +110,9 @@ Keep marking up code in every chapter. For print, `scripts/docs.py` uses
 Python 3 to stage a temporary copy of the manual. In running text the PDF
 prints names such as `Ui.text`, `on_press` and `NSButton` in the body
 font. This saves space in the renderer's limit of 16,384 text runs across
-the book. Listings, commands and tables keep their formatting. The site
-and Markdown use the original markup.
+the book. Listings, commands and tables keep their formatting. Print links
+to screenshots with a description of what each shows. The web and
+Markdown editions keep the images inline and use the original markup.
 
 Update the chapter rows in
 `docs/search-config.tsv` when the manual changes, and revisit the search terms
