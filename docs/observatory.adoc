@@ -159,7 +159,7 @@ roc run macos observe .macos/specs/search-select/observatory.db spec_steps
 ----
 
 Find the selection by its source text or line number. Read `work` for
-the native counters that moved, then compare `engine_ns`, `apply_ns` and
+the native counters that moved, then compare `engine_ns, apply_ns` and
 `layout_ns` to see which phase took the most time. `elapsed_ns` also
 includes time spent waiting for work. `peak_rss_bytes` is the process's
 peak resident memory as of that measurement. The spec result printed by
@@ -233,7 +233,7 @@ roc run macos observe contacts-input.db input_latency
 ----
 
 Look at the `keyDown` rows. `queue_ms` gives the time AppKit held the
-event before Roc delivery began. Compare `turn_ms`, `sync_ms` and
+event before Roc delivery began. Compare `turn_ms, sync_ms` and
 `painted_ms` to see where time passed after receipt. A blank cell means
 the capture lacks that milestone. The exit summary's input percentiles
 measure receipt to the run loop's pre-sleep boundary. The window server

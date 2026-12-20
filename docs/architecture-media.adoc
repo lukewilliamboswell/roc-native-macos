@@ -51,7 +51,7 @@ The other attributes:
   scene's (xref:architecture-media.adoc#surface-shaders[Surface shaders]).
 
 A surface that listens for `shader` (`on_shader`) hears its shaders' status
-as a text payload: `none`, `running`, `fallback`, or `failed` and then one
+as a text payload: `none, running, fallback`, or `failed` and then one
 `STAGE LINE COLUMN MESSAGE` a line, `STAGE` `warp` or `composite`.
 
 The host parses a scene once, when it arrives. A word outside the grammar,
@@ -143,7 +143,7 @@ the same order.
   on a Mac or virtual machine without a device, and every surface of a
   spec unless the spec asks for Metal. It is the reference renderer.
 
-`ROC_SURFACE_RENDERER` (`auto`, `metal` or `cg`) or a spec's
+`ROC_SURFACE_RENDERER` (`auto, metal` or `cg`) or a spec's
 `(renderer …)` step chooses the renderer. `auto`, the default outside a
 spec, is Metal where there is a device; `metal` falls back to Core
 Graphics without one.
@@ -280,9 +280,9 @@ fail the stage without compiling.
 * buffer 0, `RocUniforms`: the size in pixels, a pixel in uv units, the
   aspect, the time since the shaders started (the frame clock's, so a
   spec's is exact), the time since the last frame, the frame number, and
-  `audio.bass`, `audio.mids`, `audio.treble` and `audio.level`;
+  `audio.bass, audio.mids, audio.treble` and `audio.level`;
 * buffer 1, the params' values, each read like a scene number;
-* buffer 2, the audio block: `audio.waveform`, `audio.left` and
+* buffer 2, the audio block: `audio.waveform, audio.left` and
   `audio.right` at 256 points each (the mean of each run of values), then
   the 24 values of `audio.bands`, 800 floats in all, 3,200 bytes;
 * texture 0, the image.
@@ -470,8 +470,8 @@ and makes no AVFAudio calls. Querying the player from the render thread
 can deadlock against `AVAudioPlayerNode.stop` on the main thread.
 A worker `Thread`, looking every millisecond,
 takes slots, keeps a rolling 2048-sample window, and every 512 samples
-measures it with Accelerate (`vDSP_measqv`, `vDSP_maxmgv`,
-`vDSP_hann_window`, `vDSP_ctoz`, `vDSP_fft_zrip`, `vDSP_zvmags`): levels,
+measures it with Accelerate (`vDSP_measqv, vDSP_maxmgv`,
+`vDSP_hann_window, vDSP_ctoz, vDSP_fft_zrip, vDSP_zvmags`): levels,
 24 band energies (each band takes the share of every FFT bin its range
 overlaps, so the bands narrower than a bin below about 160 Hz still read
 the energy there) and the waveform. A snapshot (generation, window-centre

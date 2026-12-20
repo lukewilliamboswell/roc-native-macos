@@ -78,14 +78,14 @@ value before reporting a signed decimal `input`. Roc delivers the
 result as an `I64`.
 
 Both `ui-wrap` and `ui-grid` take `spacing-x, spacing-y, padding`
-and `width`. The wrap's `align` uses `leading`, `center` or `trailing`.
+and `width`. The wrap's `align` uses `leading, center` or `trailing`.
 A grid's `columns` is `fixed:N` for a column count or `auto-fill:N` for
 a minimum column width in points, with positive decimal `N`.
 
 A split takes `axis` (`side-by-side` or `stacked`), `divider`
-(`thin`, `thick` or `pane-splitter`), and `opening-primary`,
+(`thin, thick` or `pane-splitter`), and `opening-primary`,
 `min-primary` and `min-secondary` as whole points. Its `collapsed`
-attribute and `collapse` event payload use `expanded`, `first` or
+attribute and `collapse` event payload use `expanded, first` or
 `second`. An optional `remember` names AppKit's saved divider
 configuration. The engine's collapse attribute takes effect after
 restoring the saved configuration. Specs skip AppKit's autosave.
@@ -95,7 +95,7 @@ attributes. Each answer child carries its title as text, its `role` as
 an attribute and a `click` listener. The host validates the children
 and submits the alert to its owning window after the batch sync.
 
-A form grid takes `columns`, a nonempty list of `leading`, `center`,
+A form grid takes `columns`, a nonempty list of `leading, center`,
 `trailing` or `fill` separated by spaces. It takes `row-spacing` and
 `column-spacing` in whole points, and `baseline` as `first-baseline`,
 `last-baseline` or `unaligned`. Each element child must be a
@@ -118,7 +118,7 @@ engine writes one only when its text changes. The words come from one pure
 function per type in `Ui.roc`, each with `expect`s. The host parses each
 value into its AppKit setting; a word outside the grammar is a fatal error.
 
-`width`, `height` (every element)::
+`width, height` (every element)::
 `auto, fill, fill-at-least:N, fixed:N, at-least:N`, `at-most:N, between:MIN:MAX`. AppKit: host-owned constraints (`==, >=, <=`, required); `fill` sets content hugging to 1 on that side, and across a stack pins the side to the stack's, inside its padding.
 
 `squeeze` (every element)::
@@ -140,7 +140,7 @@ value into its AppKit setting; a word outside the grammar is a fatal error.
 `gravity, fill, fill-equally, fill-proportionally`, `equal-spacing, equal-centering`. AppKit: `NSStackView.distribution`; `gravity` is `.gravityAreas` unless the stack must fill (below).
 
 `text-style`::
-`large-title`, `title1` … `title3, headline, subheadline, body, callout`, `footnote, caption1, caption2`. AppKit: `NSFont.preferredFont(forTextStyle:)`; on a symbol, `NSImage.SymbolConfiguration(textStyle:scale:)`.
+`large-title, title1` … `title3, headline, subheadline, body, callout`, `footnote, caption1, caption2`. AppKit: `NSFont.preferredFont(forTextStyle:)`; on a symbol, `NSImage.SymbolConfiguration(textStyle:scale:)`.
 
 `font-size`::
 `standard`, `N`. AppKit: the style's point size, or `N`.
@@ -158,7 +158,7 @@ value into its AppKit setting; a word outside the grammar is a fatal error.
 `natural, leading, center, trailing, justified`. AppKit: `NSTextField.alignment`.
 
 `color`, `fill`::
-`label`, `secondary-label`, … `clear`, or `adaptive:RRGGBB:RRGGBB`. AppKit: `NSColor.labelColor, .secondaryLabelColor`, `.controlAccentColor, .systemRed`, …; `adaptive` is `NSColor(name:dynamicProvider:)` choosing between two sRGB colours by `bestMatch(from: [.aqua, .darkAqua])`.
+`label, secondary-label`, … `clear`, or `adaptive:RRGGBB:RRGGBB`. AppKit: `NSColor.labelColor, .secondaryLabelColor`, `.controlAccentColor, .systemRed`, …; `adaptive` is `NSColor(name:dynamicProvider:)` choosing between two sRGB colours by `bestMatch(from: [.aqua, .darkAqua])`.
 
 `border`::
 `none, line:W:COLOUR, dashed:W:COLOUR`. AppKit: stroked by the surface.
@@ -176,22 +176,22 @@ Help text for `toolTip` and `setAccessibilityHelp` on the wrapped view.
 Empty text clears both. A text change alone skips layout.
 
 `bezel` (text field)::
-`square`, `rounded`. AppKit: `NSTextField.bezelStyle`.
+`square, rounded`. AppKit: `NSTextField.bezelStyle`.
 
 `role`::
 `normal, default, cancel, destructive`. AppKit: `keyEquivalent` Return or Escape; `hasDestructiveAction`.
 
 `icon`::
-`none`, `symbol:NAME`. AppKit: `NSButton.image`, an SF Symbol.
+`none, symbol:NAME`. AppKit: `NSButton.image`, an SF Symbol.
 
 `title-display`::
-`visible`, `hidden`. AppKit: `imagePosition` (`.imageOnly` hides the title, which still names the control to VoiceOver); reapplied after a title, bezel or size change, since attributes arrive in any order.
+`visible, hidden`. AppKit: `imagePosition` (`.imageOnly` hides the title, which still names the control to VoiceOver); reapplied after a title, bezel or size change, since attributes arrive in any order.
 
 `size`::
 `mini, small, regular, large`. AppKit: `NSControl.controlSize`, with the font `NSFont.systemFontSize(for:)`.
 
 `enabled`::
-`true`, `false`. AppKit: `NSControl.isEnabled`.
+`true, false`. AppKit: `NSControl.isEnabled`.
 
 `scale` (symbol)::
 `small, medium, large`. AppKit: `NSImage.SymbolScale`.
@@ -258,7 +258,7 @@ Stacks are `NSStackView`s and Auto Layout sizes the window, with one
 exception: a stack whose children all have a size known without solving
 anything places them by frame (`host/window/Frames.swift`). A stack is framed
 when its `distribution` is `gravity`, its `align` is not `fill` (nor
-`first-baseline`), its own `width`, `height` and `squeeze` are the usual
+`first-baseline`), its own `width, height` and `squeeze` are the usual
 ones, the window lays out left to right, and every child (at least one) is
 a visible element with a `fixed` width and height or itself a framed
 stack. Scroll areas, lists, splits, form grids and spacers take part in
@@ -319,7 +319,7 @@ A node's children merge inserts and removals in one pass when next read,
 so a filter that lets a million rows back in is linear.
 
 Template rows hold their hole values until the presenter needs a view.
-`TEXT`, `HATTR` and `HPROP` update the values during that time.
+`TEXT, HATTR` and `HPROP` update the values during that time.
 `Host.realize` materializes the row before creating its views. The row's
 own view is the cell's content and Auto Layout measures its height. A
 viewless wrapper keeps the row and cell identity while its current child

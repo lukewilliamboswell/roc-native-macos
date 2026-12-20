@@ -286,7 +286,7 @@ cancellation paths. Its `crash` spec also runs in the build matrix.
 `SERVICE_FX` 8 carries a task name, input, one range per attached file,
 timeout, cancellation policy and optional preparation. A job runs in a
 _worker instance_ of the app's own compiled module, entered
-through `roc_engine_work`, `roc_engine_prepare`, `roc_engine_ask` and
+through `roc_engine_work, roc_engine_prepare, roc_engine_ask` and
 `roc_engine_forget` on a worker thread (`host/workers/Workers.swift`). The page's
 instance never runs a job, and a worker instance never mounts.
 The worker's own table obeys the same
@@ -454,7 +454,7 @@ The `roc_task_*` functions (`Hosted.roc`, reached through `Effects.roc` and
 `Files.roc`) run synchronously on the worker thread, inside the job's call:
 `read` reads a range of a file the job holds into a fresh list (empty when
 the file can no longer be read), `size` gives a file's size, `mint` a fresh
-handle, and a builder (`open`, `append`, `append_file`, `finish`) writes a
+handle, and a builder (`open, append, append_file, finish`) writes a
 temporary file in `TMPDIR`. `append` counts against the job's output bound
 (256 MiB; `ROC_MAX_OUTPUT_BYTES` lowers it) and answers 1 past it;
 `append_file` and `start_from` copy the file's range and do not count.

@@ -39,7 +39,7 @@ Ui.vstack(
 ----
 
 *State is a signal; looks are values.* A field that holds what a control
-shows (its text, `value`, `checked`, `enabled`, a selection) is a `Signal`. A
+shows (its text, `value, checked, enabled`, a selection) is a `Signal`. A
 text literal already is one, and interpolating a signal makes one that
 follows it: `Ui.text("${count} left", {})`. A field that says how something
 looks (spacing, text style, colour, size) is a plain value. When a look must
@@ -51,9 +51,9 @@ record as a signal:
 Ui.text_s(total, over.map(|o| if (o) { color: Red, weight: Bold } else {}))
 ----
 
-`text_s`, `vstack_s`, `hstack_s`, `box_s`, `image_s` and `asset_image_s` exist; a control's
+`text_s, vstack_s, hstack_s, box_s, image_s` and `asset_image_s` exist; a control's
 props already hold signals and handlers, so controls have no `_s` form, and
-neither do `scroll`, `list` and `table_list`, whose sizes the window takes over once open.
+neither do `scroll, list` and `table_list`, whose sizes the window takes over once open.
 
 Handlers are fields too: `Ui.button("Save", { on_press: h })`.
 
@@ -120,7 +120,7 @@ to turn a `List(Str)` into a `List(Choice)` when the titles also serve as keys.
 Labels may repeat. A repeated key selects the first match. Use a distinct
 key for every option that needs to stay selected independently.
 
-Give `secure_field`, `search_field` and `combo_box` a short `label` that
+Give `secure_field, search_field` and `combo_box` a short `label` that
 VoiceOver can use even when typed text replaces the placeholder. Return
 submits the enclosing `form`. The app receives the full text in `on_input`.
 
@@ -291,7 +291,7 @@ pass, so a scene can change at every turn.
   Strokes have round joins and caps. The width is a number
   (xref:ui.adoc#surface-sources[Native sources]), `Value(2)` or one a source
   drives; a width below 0 draws nothing.
-* `Translate(x, y)`, `Rotate(radians)`, `Scale(x, y)` and
+* `Translate(x, y), Rotate(radians), Scale(x, y)` and
   `Matrix({ a, b, c, d, tx, ty })` move everything drawn after them.
   `Opacity(amount)` multiplies its opacity.
 * `Save` keeps the current transform and opacity, and the matching `Restore`
@@ -299,7 +299,7 @@ pass, so a scene can change at every turn.
 
 *Shapes:* `Rect` and `Oval` of an `Area` (`{ x, y, width, height }`),
 `Polyline` and `Polygon` of `Point`s, and `Path` of segments (`MoveTo`,
-`LineTo`, `QuadTo`, `CurveTo`, `Close`).
+`LineTo, QuadTo, CurveTo, Close`).
 
 *Coordinates.* With the default `space: Points`, one unit is one point,
 from the surface's top-left corner, with y down and positive angles
@@ -348,7 +348,7 @@ The playback session (xref:services.adoc#audio[Audio]) registers
 `audio.waveform` (1024 values of the channels mixed, -1 to 1, oldest
 first), `audio.left` and `audio.right` (each channel alone, the same way; a
 mono source's are both its one channel), `audio.bands` (the 24 bands, 0 to
-1), and the numbers `audio.level`, `audio.bass`, `audio.mids` and
+1), and the numbers `audio.level, audio.bass, audio.mids` and
 `audio.treble` (0 to 1). Each reads the measurement nearest what is heard,
 -60 to 0 dB mapped to 0 to 1, rising at once and falling slowly.
 A source that is not registered, or has nothing to show yet, draws nothing,
@@ -472,7 +472,7 @@ shader: Engine.const(Shaders({ warp: Some(zoom), composite: None, params: [("pus
 * `sample(f, uv)` reads `f.image` (beyond its edges, the nearest edge);
   `sample_wrap` tiles it and `sample_mirror` tiles it mirrored;
   `blur(f, uv, radius)` blurs over about `radius` pixels.
-* `wave(f, x)`, `left(f, x)`, `right(f, x)`: `audio.waveform`, `audio.left`
+* `wave(f, x), left(f, x), right(f, x)`: `audio.waveform, audio.left`
   and `audio.right` at `x`, 0 the oldest and 1 the newest, -1 to 1 (256
   points, interpolated); `band(f, x)`: `audio.bands` from 0 (40 Hz) to 1
   (16 kHz), 0 to 1; `band_at(f, i)`: band `i`, 0 to 23.
@@ -480,7 +480,7 @@ shader: Engine.const(Shaders({ warp: Some(zoom), composite: None, params: [("pus
   the bottom and x on the same scale; `uv_of(f, p)` goes back.
   `polar(p)` is `(distance, angle)`, `cartesian(ra)` goes back, and
   `rotate(p, angle)` turns clockwise; `PI` and `TAU`.
-* `hsv2rgb`, `rgb2hsv`, `palette(t, a, b, c, d)` (`a + b cos(TAU (c t + d))`)
+* `hsv2rgb, rgb2hsv, palette(t, a, b, c, d)` (`a + b cos(TAU (c t + d))`)
   and `opaque(rgb)`.
 * `hash(p)` (repeatable noise, 0 to 1), `noise(p)` (smooth value noise) and
   `fbm(p)` (four octaves of it).
@@ -727,7 +727,7 @@ first button. To clear the count, choose Reset explicitly.
 `Ui.form_grid` accepts `Ui.form_row` children. Its default
 `[Trailing, Leading]` places labels against the leading edge of the
 control column. For each column, `ColumnPlacement` is `Leading`,
-`Center`, `Trailing` or `Fill`. `GridBaseline` is `FirstBaseline`,
+`Center, Trailing` or `Fill`. `GridBaseline` is `FirstBaseline`,
 `LastBaseline` or `Unaligned`. Spacing is in points.
 
 A short row spans its last cell across the remaining columns. Put a
@@ -782,7 +782,7 @@ Ui.box({ width: Fill, height: Fill }, Engine.when(visible, || Ui.text("Details",
 
 * `SplitAxis` places the primary pane on the left (`SideBySide`) or
   above the secondary pane (`Stacked`). Distances are points along that axis.
-* `SplitDivider` selects the native `Thin`, `Thick` or `PaneSplitter` style.
+* `SplitDivider` selects the native `Thin, Thick` or `PaneSplitter` style.
 * `opening_primary` sets the first size of the primary pane. The secondary
   pane takes changes in window size first. Both minimums yield if the window
   has too little space for the two panes and the divider.
@@ -879,7 +879,7 @@ element in it gets its views.
 
 `Ui.shortcut([Ui.command("n")], { on_key: Engine.handle(|_key| ...) })` hears Command-N
 when no control's own key handler did, and prevents its default. Key names
-follow the DOM (`Enter`, `Escape`, `ArrowUp`, …). A control's own key
+follow the DOM (`Enter, Escape, ArrowUp`, …). A control's own key
 handler, through `Engine` keymaps, hears keys while it or a view inside it
 has focus.
 

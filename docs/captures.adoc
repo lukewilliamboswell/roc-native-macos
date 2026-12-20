@@ -476,14 +476,14 @@ the first 128 UTF-8 bytes of the task name, shortened to a complete
 Unicode scalar. A zero byte is written as `\0` before truncation. `thread_id` joins to `threads.id`. A job that ends before
 a worker registers uses the UI thread, which closed the job.
 
-`queued_ns`, `started_ns` and `ended_ns` mark admission, dispatch and
+`queued_ns, started_ns` and `ended_ns` mark admission, dispatch and
 completion. A job cancelled before dispatch has `started_ns = ended_ns`.
 `wait` is `cpu` if the job waited for a free worker and `none` otherwise.
 `run_ns` sums the time inside guarded Roc calls. Cancellation ends the
 effect immediately. Its job may continue to run. The job row closes when
 work ends or the page retires, whichever comes first, with the outcome
 already chosen for the effect.
-`slices`, `restarts` and `reserved_bytes` are zero on macOS.
+`slices, restarts` and `reserved_bytes` are zero on macOS.
 
 [cols="1,3",options="header"]
 |===
@@ -513,7 +513,7 @@ release of prepared worker state. The writer reserves room in each
 buffer for the last UI allocation row. Even in `wait` mode, submitting
 this row cannot delay the start of the shutdown deadline.
 
-`allocs`, `reallocs` and `frees` count allocator calls.
+`allocs, reallocs` and `frees` count allocator calls.
 `allocated_bytes` counts the bytes Roc requested through both
 `roc_alloc` and `roc_realloc`. The five columns `class_64`,
 `class_1k, class_64k, class_1m` and `class_large` count those
@@ -582,7 +582,7 @@ See xref:observatory.adoc#find-survivors[Find the blocks that survive].
 `logs.id` identifies the message, `thread_id` its thread and `turn_id`
 the active turn or worker job, or zero outside a call. `at_ns` and `ts_ns`
 give the same timestamp. `kind` is `dbg, expect_failed, crashed`
-or `notice`. The corresponding `level` values are `dbg`, `expect`,
+or `notice`. The corresponding `level` values are `dbg, expect`,
 `crash` and `notice`. `message` and `text` contain the same UTF-8 text
 up to 16 KiB, including any truncation marker. A zero byte appears as `\0`.
 

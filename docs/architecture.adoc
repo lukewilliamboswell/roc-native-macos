@@ -33,18 +33,18 @@ and the row value. The test-only `DateProbe` also requires this specific
 type at its boundary, so a different date type cannot pass the check.
 
 Platform root:: `platform/main.roc` binds `ProgramCore.driver` to the page
-entry points `roc_engine_version`, `roc_engine_keys`, `roc_engine_init`,
+entry points `roc_engine_version, roc_engine_keys, roc_engine_init`,
 `roc_engine_event`, `roc_engine_handles` and `roc_engine_drop`. A listener
 or service answer carrying handles supplies a byte record and an ordered
 list of boxes to `roc_engine_handles`. `WorkerRuntime` runs tasks through
-`roc_engine_work`, `roc_engine_prepare`, `roc_engine_ask` and
+`roc_engine_work, roc_engine_prepare, roc_engine_ask` and
 `roc_engine_forget`. Workers call the `roc_task_*` hosted functions
 (xref:architecture-services.adoc#workers[Workers]).
 
 `Ui.roc`:: The native vocabulary apps use. Each builder is a plain
-`Engine.element` with a native element name (`ui-vstack`, `ui-button`,
-`ui-text-field`, `ui-checkbox`, `ui-slider`, …). A control's state crosses as
-plain attributes (`value`, `checked`, `enabled`), and its look as one
+`Engine.element` with a native element name (`ui-vstack, ui-button`,
+`ui-text-field, ui-checkbox, ui-slider`, …). A control's state crosses as
+plain attributes (`value, checked, enabled`), and its look as one
 attribute per prop (xref:architecture-views.adoc#looks[Looks]); the engine only
 allows its `value`/`checked` _props_ on HTML inputs.
 
@@ -63,7 +63,7 @@ work by window. Its one key monitor routes by the window on the AppKit event.
 
 The node tree mirrors what the engine built and gives each `ui-*`
 element one AppKit view (`ui-hover` lends its place to its child's). It routes AppKit actions back as turns: `click`,
-`input`, `change`, `submit`, a list row's `select`, a windowed list's `window` (text `start count`), key events, `hover` (text `enter` or `leave`), and the
+`input, change, submit`, a list row's `select`, a windowed list's `window` (text `start count`), key events, `hover` (text `enter` or `leave`), and the
 files-kind `change` and `drop`. Any other command or effect is a clear fatal
 error, not a silent skip.
 
@@ -128,7 +128,7 @@ removed when that change lands.
   in a comment. Catalog size alone does not determine the construct.
 . Give every host source a distinct basename across directories.
   `swiftc` uses the file's name for its object and private declarations.
-. Keep `RocGlueCore.swift`, `RocGlueWorkers.swift`, `RocGlueHosted.swift`
+. Keep `RocGlueCore.swift, RocGlueWorkers.swift, RocGlueHosted.swift`
   and `roc_swift_abi.h`
   at `host/`, where the glue generator writes them. The bridging header
   includes the Roc ABI and the worker runtime's `zl.h`. Keep
@@ -222,7 +222,7 @@ specific paths, and review covers what they cannot observe.
 | Run `nm -u` on every Swift object and reject imports of the runtime's parking functions.
 | |
 | Swift discovers an instance through the thread
-| Instance objects must not import `_pthread_getspecific`, `_pthread_self` or `_OBJC_CLASS_$_NSThread`.
+| Instance objects must not import `_pthread_getspecific, _pthread_self` or `_OBJC_CLASS_$_NSThread`.
 | Have 2,000 coroutines yield and compare `zl_current()` with their own context after each resume.
 | Look for a value read from the thread in another file and passed in.
 | An autorelease pool stays open across Roc
@@ -232,7 +232,7 @@ specific paths, and review covers what they cannot observe.
 | A lock stays held across Roc
 | Instance objects must not import `_os_unfair_lock_lock`, which `Mutex` also uses.
 | Resume pool jobs on other threads. Unlocking an unfair lock on a different thread terminates the process.
-| Look for `NSLock`, `NSCondition` and `@synchronized`, whose Objective-C dispatch leaves no matching lock import.
+| Look for `NSLock, NSCondition` and `@synchronized`, whose Objective-C dispatch leaves no matching lock import.
 | Exclusive access stays open across Roc
 | `swift_beginAccess` appears in correct code too.
 | Resume pool jobs on other threads. Ending access on a different thread aborts.
@@ -434,7 +434,7 @@ sequenceDiagram
 ....
 
 The page's `ServiceTable` dispatches each kind to its main-actor handler.
-`TimerService`, `HttpService`, `StorageService`, `FileService`,
+`TimerService, HttpService, StorageService, FileService`,
 `WorkService`, `AudioService` and `WindowService` own their native state.
 The environment handler reads the page's boot declarations through a
 callback. Handlers receive an answer function, the page's handle table and

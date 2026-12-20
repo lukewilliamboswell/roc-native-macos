@@ -81,7 +81,7 @@ or subscription without an error result stops the app on refusal.
 [#effects]
 == Effects
 
-Effects are asks issued by a watch site (`Engine.watch`, `Engine.watch_latest`,
+Effects are asks issued by a watch site (`Engine.watch, Engine.watch_latest`,
 `Engine.watch_changes`) and answered as a turn. Use `watch_latest` for
 anything that starts and stops, such as an interval: plain `watch` never
 cancels what it issued.
@@ -211,7 +211,7 @@ the decoder does not play (Core Audio's `typ?` or `fmt?`) or a slice,
 Status:: `Audio.status({ every_ms })` delivers `{ track, generation, state,
 position_ms, duration_ms, volume, latency_ms, visual_offset_ms, output, eq }` when it subscribes, on
 every change, and every `every_ms` (16 to 60,000; the starter uses 200, five
-a second) while playing; only the newest waits. `state` is `Idle`, `Loading`,
+a second) while playing; only the newest waits. `state` is `Idle, Loading`,
 `Stopped, Playing, Paused` or `Ended`. Times are milliseconds on the
 source's timeline: `position_ms` is where playback has rendered to, and a
 sample is heard `latency_ms` after it: the output's latency as Core Audio
@@ -306,9 +306,9 @@ Engine.watch_latest(cells.text.signal(), |text| [count.ask(text)], Engine.react(
   questions over the same input from it.
 
 What a job may do:: Compute, and call the job effects on the files its
-input holds: `file.read!(range)`, `file.contents!()` and
+input holds: `file.read!(range), file.contents!()` and
 `file.contents_utf8!()` read; `Files.build!({ name, mime, start_from })`
-opens a builder, and `append!`, `append_file!` and `finish!` write a new
+opens a builder, and `append!, append_file!` and `finish!` write a new
 file the answer may hold, which the page can read, digest and save like a
 file the user gave it. A builder never outlives its job, and a job may
 append at most 256 MiB. A job cannot wait for a timer, an event or the

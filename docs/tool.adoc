@@ -36,7 +36,7 @@ before it calls `sqlite3`. If the program is missing, open the capture
 and those files in another SQLite client. Copy a file to another path
 to edit the query, since the tool refreshes the standard filenames.
 
-Pass `--platform PLATFORM` to `build`, `run`, `dev`, `test` (including
+Pass `--platform PLATFORM` to `build, run, dev, test` (including
 `--check`), or `package` to use another platform for that command. Give
 an `https://` URL, an `http://localhost` bundle URL, or a path to a
 `platform/main.roc` file. Relative paths start at the directory where
@@ -80,7 +80,7 @@ in a minimal `.app`, named for the app's `name` (by default `<name>.app`),
 with the app's xref:files.adoc#assets[assets and icon] and its
 xref:tool.adoc#metadata[metadata]. Each Mac runs its own half natively.
 `--target arm64mac` (Apple silicon) or `--target x64mac` (Intel), which
-`build`, `run`, `package` and `ci package` take, builds only that program
+`build, run, package` and `ci package` take, builds only that program
 instead: a thin `.app`, about half the size, for that kind of Mac alone. An
 Apple silicon Mac runs an `x64mac` build under Rosetta; an Intel Mac cannot
 run an `arm64mac` one. `test` and `dev` build the program for the Mac they
@@ -99,7 +99,7 @@ Choose where a value belongs by when it needs to change.
 | Run time | App state, user choices and saved preferences | Change it while the app is running.
 |===
 
-With a `config/` directory, `build`, `run`, `test`, `package` and
+With a `config/` directory, `build, run, test, package` and
 `ci package` accept `--config NAME`. Each defaults to `release` and
 prints `Using config NAME` to standard error before invoking Roc. This
 also applies to `test --check`, so its source check sees the same values as
@@ -132,7 +132,7 @@ xref:security.adoc#keep-secrets-out-of-builds[Keep secrets out of builds].
 [#build-profiles]
 == Build profiles
 
-`build`, `run`, `test`, `package` and `ci package` accept
+`build, run, test, package` and `ci package` accept
 `--profile dev|size|speed`. The build log shows the profile and its Roc
 flags.
 
@@ -140,9 +140,9 @@ flags.
 |===
 | Profile | Roc build flags | Default commands
 
-| `dev` | `--opt=dev` | `run`, `test`, `dev --bundle`
+| `dev` | `--opt=dev` | `run, test, dev --bundle`
 | `size` | `--opt=size` | Choose explicitly for a smaller program
-| `speed` | `--opt=speed --specialize=no` | `build`, `package`, `ci package`
+| `speed` | `--opt=speed --specialize=no` | `build, package, ci package`
 |===
 
 Plain `dev` runs `roc src/main.roc` for hot reloading, using Roc's
@@ -202,7 +202,7 @@ starter:
 |===
 | Field and flag | `Info.plist` key | What it is
 
-| `name`, `--name TEXT` | `CFBundleName`, `CFBundleDisplayName` | the name in the App menu and its items, and the `.app`'s file name, which Finder and the Dock show (a `/` or `:` becomes `-`); by default `<name>`
+| `name`, `--name TEXT` | `CFBundleName, CFBundleDisplayName` | the name in the App menu and its items, and the `.app`'s file name, which Finder and the Dock show (a `/` or `:` becomes `-`); by default `<name>`
 | `id`, `--id ID` | `CFBundleIdentifier` | the bundle identifier, two or more dot-separated parts of letters, digits and hyphens; by default `com.example.<name>`. It also names the app's saved settings (`UserDefaults`), so keep it once people use the app
 | `version`, `--version 1.2.0` | `CFBundleShortVersionString` | one to three whole numbers separated by dots, with no `v`, and optionally a pre-release suffix, as in `1.2.0-beta.1`; by default 0.1. It names the zip `package` writes, suffix and all, while `Info.plist` has its numbers alone, `1.2.0`, as macOS requires
 | `build`, `--build 7` | `CFBundleVersion` | the build number, one to three whole numbers with no suffix; by default the version's numbers. Set it to tell builds of one version apart, such as a beta from the release that follows it
@@ -211,7 +211,7 @@ starter:
 | `minimum_macos`, `--minimum-macos 26.0` | `LSMinimumSystemVersion` | the oldest macOS the app opens on; by default 15.0, the oldest the platform runs on, and never earlier
 |===
 
-`build`, `run` and `package` take each field as a flag, which overrides the
+`build, run` and `package` take each field as a flag, which overrides the
 file, so a release can set its version with `--version` and leave the rest
 in `macos.json`. A field the tool does not know, a value that is not text,
 or a version such as `v1.2` is refused with the line or flag it came from.
@@ -304,7 +304,7 @@ distribution ignores both forms and the variable.
 | `full` | Also records counts and bytes by opcode for each turn and xref:captures.adoc#sampled-allocations[sampled Roc allocations].
 | `sample=N` | At `full` detail, sample about one in N small blocks. The range is 1 through 1,000,000 and the default is 64. Blocks of 64 KiB or more always qualify.
 | `buffer=N` | Cap the pool for detail records in MiB. The range is 1 through 4,096. The default is 256 at `full` and 16 otherwise. Only `full` uses the pool today.
-| `signposts` | Emits `turn`, `sync`, `job` and `frame` intervals to Instruments as well as recording the capture. See xref:observatory.adoc#profile-with-instruments[Profile with Instruments].
+| `signposts` | Emits `turn, sync, job` and `frame` intervals to Instruments as well as recording the capture. See xref:observatory.adoc#profile-with-instruments[Profile with Instruments].
 | `sentry` | Checks each layout pass after mount and reports excessive work or time. See xref:observatory.adoc#read-budget-findings[Read the sentry's findings].
 | `to=none` | Skips SQLite capture. Requires `sentry`, `signposts` or both and must come last. Omit `lossless` and `max=N` in this mode. Use `to=./none` to name a file `none`.
 | `lossless` | Waits for room in the buffer. By default the app drops and counts records when the buffer is full.

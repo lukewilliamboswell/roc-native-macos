@@ -293,7 +293,7 @@ catalog does not own or `run_shim` does not list; a `run_shim` name the
 shims no longer import is only noted, as another supported compiler's may.
 A `roc` embeds the shims of its own architecture, and they are audited
 against what the catalog exports for it: the Intel `roc`'s import the libm
-rounding functions (`ceil`, `floor`, `trunc` and their `f` forms) and
+rounding functions (`ceil, floor, trunc` and their `f` forms) and
 `__bzero`, which Apple silicon's inline, so the Intel CI job audits them.
 The check's `examples` stage then runs the counter's first spec
 through `roc src/main.roc`, so a run mode the stubs cannot link fails the gate.
@@ -304,8 +304,8 @@ catalog's, and with `-Xcc -fno-objc-msgsend-selector-stubs`, so every
 Objective-C call is to the catalog's `_objc_msgSend` rather than to an
 `_objc_msgSend$<selector>` stub for the linker to synthesize, which Swift
 6.3 and later emit on arm64 by default. Roc then links each `X.framework/X.tbd` it finds. The resulting
-binaries load only `AppKit`, `Foundation`, `CoreGraphics`, `AVFAudio`, `AudioToolbox`, `CoreAudio`,
-`Accelerate`, `libSystem`, `libobjc`, SQLite when requested, and the Swift runtime and overlays in
+binaries load only `AppKit, Foundation, CoreGraphics, AVFAudio, AudioToolbox, CoreAudio`,
+`Accelerate, libSystem, libobjc`, SQLite when requested, and the Swift runtime and overlays in
 `/usr/lib/swift`. `Accelerate`'s stub lists the vDSP functions under the
 umbrella's install name, which re-exports vecLib's `libvDSP` where they are
 defined.
