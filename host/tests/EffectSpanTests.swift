@@ -34,9 +34,9 @@ enum EffectSpanTests {
         defer { capture.stop() }
 
         var services = ServiceRegistry.core
-        services.register(teardownOrder: 1, HttpHandler.init)
+        services.register(teardownOrder: 1, HttpService.init)
         try ServiceTableTests.recording(services, grants: HttpGrantTests.table()) { host in
-            let http = try require(host.serviceTable[1] as? HttpHandler, "Missing HTTP handler.")
+            let http = try require(host.serviceTable[1] as? HttpService, "Missing HTTP handler.")
             http.transport.startsSuspended = true
             var finished = 0
             let finish = http.transport.finished
@@ -63,12 +63,19 @@ enum EffectSpanTests {
             @MainActor func reading(_ id: UInt32) -> [UInt8] {
                 ServiceTableTests.effect(id, kind: 11, handles: [token], body: read)
             }
-            host.files.queue.suspend()
-            host.apply([0] + reading(3) + ServiceTableTests.cancel(3) + reading(4), layout: false)
-            host.files.queue.resume()
-            host.files.queue.sync(flags: .barrier) {}
-            // The producer has posted the successful read for 4. The main
-            // actor still owns this turn, so CANCEL can discard its callback.
+            let files = try require(host.fileService, "Missing file service.")
+            var submitted: [UInt32] = []
+            files.didSubmitRead = { submitted.append($0.id) }
+            files.queue.suspend()
+            do {
+                defer { files.queue.resume() }
+                host.apply([0] + reading(3) + reading(4), layout: false)
+                try ServiceTableTests.wait { Set(submitted) == [3, 4] }
+                host.apply([0] + ServiceTableTests.cancel(3), layout: false)
+            }
+            files.queue.sync(flags: .barrier) {}
+            // The producer posted the successful read for 4. Its main actor
+            // task has not resumed yet, so CANCEL still wins.
             host.apply([0] + ServiceTableTests.cancel(4) + reading(5), layout: false)
             try ServiceTableTests.wait { host.pending.requests == 0 }
             let wanted = [
@@ -88,8 +95,8 @@ enum EffectSpanTests {
                       "The copy changed the file contents.")
 
             do {
-                host.files.queue.suspend()
-                defer { host.files.queue.resume() }
+                files.queue.suspend()
+                defer { files.queue.resume() }
                 host.apply([0] + saving("late"), layout: false)
                 try ServiceTableTests.wait { host.pending.requests == 1 }
                 host.apply([0] + saving("abandoned"), layout: false)
@@ -115,8 +122,8 @@ enum EffectSpanTests {
 
         try checkEffect(db, 1, "requested cancelled", outcome: "cancelled")
         try checkEffect(db, 2, "requested timed-out delivered", outcome: "timeout")
-        try checkEffect(db, 3, "requested queued started cancelled", outcome: "cancelled")
-        try checkEffect(db, 4, "requested queued started cancelled", outcome: "cancelled")
+        try checkEffect(db, 3, "requested queued started cancelled", outcome: "cancelled", postedOutcome: .cancelled)
+        try checkEffect(db, 4, "requested queued started cancelled", outcome: "cancelled", postedOutcome: .ok)
         try checkEffect(db, 5, "requested queued started completed delivered", outcome: "ok", accepted: true)
         try checkEffect(db, saves[0], "requested queued started completed", outcome: "ok", accepted: true)
         try checkEffect(db, saves[1], "requested queued started completed", outcome: "failed", accepted: true)
@@ -127,7 +134,7 @@ enum EffectSpanTests {
     }
 
     private static func checkEffect(_ db: SqliteLibrary, _ id: Int64, _ events: String, outcome: String,
-                                    accepted: Bool = false, measured: Bool = true) throws {
+                                    accepted: Bool = false, measured: Bool = true, postedOutcome: ObserveOutcome? = nil) throws {
         let rows = try db.prepare("""
             SELECT group_concat(event, ' '), max(outcome)
             FROM (SELECT event, outcome FROM effects WHERE effect_id = \(id) ORDER BY id)
@@ -135,7 +142,7 @@ enum EffectSpanTests {
         try check(try rows.step() && rows.text(0) == events && rows.text(1) == outcome,
                   "Unexpected lifecycle for transfer \(id).")
         let crossing = try db.prepare("""
-            SELECT action, thread_id, at_ns FROM transitions
+            SELECT action, thread_id, at_ns, args FROM transitions
             WHERE model = 'effect_records' AND args LIKE '\(id) %'
               AND action IN ('resultPosted', 'resultDelivered')
             ORDER BY seq
@@ -143,6 +150,10 @@ enum EffectSpanTests {
         let spans = try db.prepare("SELECT thread_id, start_ns, end_ns FROM spans WHERE span = 'effect-job' AND arg = \(id)")
         if measured {
             try check(try crossing.step() && crossing.text(0) == "resultPosted", "Transfer \(id) did not post its result.")
+            if let postedOutcome {
+                try check(crossing.text(3) == "\(id) 11 \(postedOutcome.rawValue)",
+                          "File transfer \(id) posted the wrong producer outcome.")
+            }
             try check(try spans.step(), "Transfer \(id) lost its off-main interval.")
             let thread = try require(crossing.integer(1), "Missing result producer thread.")
             let start = try require(spans.integer(1), "Missing transfer start time.")

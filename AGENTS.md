@@ -35,8 +35,10 @@ with Node.js 18 or later and `npm ci --prefix models`.
   "The pinned Xcode" and "The pinned Zig").
 - **Roc runs on the main thread, or on its own worker thread.** Swift 6
   and its runtime check the page engine's `@MainActor` isolation. Its turns
-  are synchronous. Use `Host.post` for deferred page work and `Host.request`
-  for worker jobs, file operations and loads. Use `MainActorHop.post` to
+  are synchronous. Use `Host.post` for deferred page work and `Requests.start`
+  for asynchronous service tasks. Use `Requests.holdPending` for callback-based
+  requests covered by `await-work`. Use a separate pending claim for save or
+  load commands and for a worker finishing after cancellation. Use `MainActorHop.post` to
   return an independent callback from another thread and `MainActorFIFO`
   where callback order matters. A worker's entry points run on that worker's
   thread through guarded calls. Only bytes and `FileEntry` values cross

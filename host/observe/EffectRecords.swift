@@ -60,6 +60,12 @@ extension ObservedEffect {
     /// Taken on the producing thread, before hopping to the main actor.
     func resultPosted(_ outcome: ObserveOutcome) {
         transition(.resultPosted, outcome: outcome)
+        switch kind {
+        case 1: requestCapture?.record(.finishHttpPosted)
+        case 8: requestCapture?.record(.deliverWorkPosted)
+        case 11, 13: requestCapture?.record(.fileAnswerPosted)
+        default: break
+        }
     }
 }
 
@@ -92,8 +98,8 @@ final class EffectObservation {
     let token: ObservedEffect
     private var records = EffectRecords()
 
-    init(_ session: Observe, id: UInt32?, kind: UInt16) {
-        token = ObservedEffect(session, id: id, kind: kind)
+    init(_ session: Observe, id: UInt32?, kind: UInt16, request: ServiceRequest? = nil, allowsUpdates: Bool = false) {
+        token = ObservedEffect(session, id: id, kind: kind, request: request, allowsUpdates: allowsUpdates)
         session.step("effect_records", token.instance, "", [1, token.id, Int64(kind)])
         step(.effect)
     }

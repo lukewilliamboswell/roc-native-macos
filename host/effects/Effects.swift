@@ -3,15 +3,13 @@
 import AppKit
 
 @MainActor
-protocol ServiceHandler: AnyObject {
+protocol ServiceHandler: RequestOwner {
     /// The request kinds this handler serves.
     var kinds: [UInt16] { get }
     func start(id: UInt32, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader)
     func command(kind: UInt16, handles: [UInt64], _ r: inout Reader, observation: EffectObservation?)
     /// Whether the kind is a subscription that can answer more than once.
     func allowsUpdates(_ kind: UInt16) -> Bool
-    /// CANCEL: stop the work this handler started, if it is still in flight.
-    func cancel(_ id: UInt32) -> Bool
     /// Quit or reload: stop everything in flight.
     func teardown()
     /// The optional worker pool receives releases after applying a batch.
@@ -43,18 +41,70 @@ extension ServiceHandler {
     func specStep(_ line: SpecSteps.Line, host: Host) -> Host.Performed? { nil }
 }
 
+/// Dependencies available to a handler without an engine or page reference.
+@MainActor
+struct ServiceContext {
+    let requests: Requests
+    let pageHandles: HandleTable
+    var grants: GrantTable = .empty
+    var probes: Probes = .empty
+    var post: (@escaping @MainActor @Sendable () -> Void) -> Void = { _ in }
+    var deliver: (ServiceRequest, UInt16, [UInt8], [UnsafeMutableRawPointer], Bool, Bool) -> Void = { _, _, _, _, _, _ in }
+    var hold: (UInt32, HeldEffect.Kind) -> Bool = { _, _ in false }
+    var denyHTTP: (UInt32, HttpRequest, [UInt8]) -> Void = { _, _, _ in }
+    var canTurn: () -> Bool = { true }
+    var applying: () -> Bool = { false }
+    var say: (String) -> Void = { _ in }
+    var fileService: () -> FileService? = { nil }
+    var declarations: () -> Declarations? = { nil }
+    var specTime: () -> Int64? = { nil }
+
+    func answer(_ request: ServiceRequest, tag: UInt16, _ body: [UInt8],
+                handles: [UnsafeMutableRawPointer] = [], last: Bool, timer: Bool = false) {
+        deliver(request, tag, body, handles, last, timer)
+    }
+
+    func answer(_ request: ServiceRequest, _ payload: [UInt8], last: Bool) {
+        guard let tag = payload.first else { fatal("a service answer has no tag") }
+        answer(request, tag: UInt16(tag), Array(payload.dropFirst()), last: last)
+    }
+
+    func observe(_ id: UInt32) -> EffectObservation? {
+        requests[id]?.observation as? EffectObservation
+    }
+
+    func resolve(_ token: UInt64) -> FileEntry {
+        guard let entry = pageHandles.batchFile(token) else { fatal("a request names file token \(token), which the host does not hold") }
+        return entry
+    }
+
+    func trace(_ line: @autoclosure () -> String) { probes.note(line) }
+}
+
+/// Window access is weak because the window can be reused at reload.
+@MainActor
+final class ServiceWindow {
+    weak var owner: WindowHost?
+
+    init(_ owner: WindowHost?) { self.owner = owner }
+}
+
 @MainActor
 struct ServiceRegistry {
     var grants = GrantTable.empty
-    private var factories: [(teardownOrder: Int, make: @MainActor (Host) -> ServiceHandler)] = []
+    private var factories: [(teardownOrder: Int, make: @MainActor (ServiceContext, ServiceWindow) -> ServiceHandler)] = []
 
     /// Registration supplies the dispatch and spec-step order.
-    mutating func register(teardownOrder: Int = .max, _ make: @escaping @MainActor (Host) -> ServiceHandler) {
+    mutating func register(teardownOrder: Int = .max, _ make: @escaping @MainActor (ServiceContext, ServiceWindow) -> ServiceHandler) {
         factories.append((teardownOrder, make))
     }
 
-    func build(for host: Host) -> ServiceTable {
-        let handlers = factories.map { $0.make(host) }
+    mutating func register(teardownOrder: Int = .max, _ make: @escaping @MainActor (ServiceContext) -> ServiceHandler) {
+        register(teardownOrder: teardownOrder) { context, _ in make(context) }
+    }
+
+    func build(context: ServiceContext, window: ServiceWindow) -> ServiceTable {
+        let handlers = factories.map { $0.make(context, window) }
         var table: [UInt16: ServiceHandler] = [:]
         for handler in handlers {
             for kind in handler.kinds {
@@ -63,64 +113,37 @@ struct ServiceRegistry {
             }
         }
         let teardown = factories.indices.sorted { factories[$0].teardownOrder < factories[$1].teardownOrder }
-        return ServiceTable(handlers: handlers, byKind: table, teardownHandlers: teardown.map { handlers[$0] }, probes: host.probes)
+        return ServiceTable(handlers: handlers, byKind: table, teardownHandlers: teardown.map { handlers[$0] })
     }
 
     /// Every app has these services, even when no optional object is linked.
     static var core: ServiceRegistry {
         var registry = ServiceRegistry()
-        registry.register(teardownOrder: 0, TimerHandler.init)
-        registry.register(teardownOrder: 2, FileHandler.init)
-        registry.register(StorageHandler.init)
-        registry.register(EnvironmentHandler.init)
+        registry.register(teardownOrder: 0) { context, _ in TimerService(context) }
+        registry.register(teardownOrder: 2, FileService.init)
+        registry.register { context, _ in StorageService(context) }
+        registry.register { context, _ in EnvironmentService(context) }
+        registry.register { _, window in WindowService(window) }
         return registry
     }
 }
 
 @MainActor
 final class ServiceTable {
-    fileprivate struct Flight {
-        let request: ServiceRequest
-        let handler: ServiceHandler?
-        let allowsUpdates: Bool
-        let observation: EffectObservation?
-        var denial: String?
-
-        func recordEnd(_ action: String) {
-            if let denial {
-                Observe.transition("service_requests", denial, action, [Int64(request.id), Int64(request.sequence)])
-            }
-        }
-    }
-
     let handlers: [ServiceHandler]
     private let byKind: [UInt16: ServiceHandler]
     let teardownHandlers: [ServiceHandler]
-    let probes: Probes
-    fileprivate var flights: [UInt32: Flight] = [:]
-    private var sequence: UInt64 = 0
-    fileprivate var closed = false
 
-    init(handlers: [ServiceHandler], byKind: [UInt16: ServiceHandler], teardownHandlers: [ServiceHandler], probes: Probes) {
+    init(handlers: [ServiceHandler], byKind: [UInt16: ServiceHandler], teardownHandlers: [ServiceHandler]) {
         self.handlers = handlers
         self.byKind = byKind
         self.teardownHandlers = teardownHandlers
-        self.probes = probes
     }
 
     var keys: Dictionary<UInt16, ServiceHandler>.Keys { byKind.keys }
 
     subscript(kind: UInt16) -> ServiceHandler? { byKind[kind] }
 
-    fileprivate func begin(_ id: UInt32, kind: UInt16, handler: ServiceHandler?, allowsUpdates: Bool) {
-        guard flights[id] == nil else { fatal("effect id \(id) is already in flight") }
-        sequence += 1
-        let observation = Observe.current.map { EffectObservation($0, id: id, kind: kind) }
-        flights[id] = Flight(request: ServiceRequest(id: id, sequence: sequence), handler: handler,
-                             allowsUpdates: allowsUpdates, observation: observation)
-        Observe.current?.writer.gauges.effects(1)
-        probes.report { $0.requestStarted(id: id, kind: kind, at: $1) }
-    }
 }
 
 extension Host {
@@ -136,7 +159,7 @@ extension Host {
     }
 
     func effect(id: UInt32, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
-        guard !serviceTable.closed else { return }
+        guard !requests.closed else { return }
         let decision = ServicePolicy.check(kind: kind, grants: grants)
         switch decision {
         case .unknown: fatal("effect kind \(Int(kind)) is not supported by this host")
@@ -149,12 +172,17 @@ extension Host {
             guard kind == 1, handles.isEmpty else { fatal("invalid denied HTTP request") }
             let request = HttpRequest(&r, progressMS: progressMS)
             guard r.done else { fatal("effect kind 1 has trailing bytes") }
-            serviceTable.begin(id, kind: kind, handler: nil, allowsUpdates: false)
+            requests.begin(id, kind: kind, handler: nil, allowsUpdates: false) { ticket in
+                Observe.current.map { EffectObservation($0, id: id, kind: kind, request: ticket) }
+            }
             denyHTTP(id: id, request: request, payload: payload)
             return
         }
         guard let handler = serviceTable[kind] else { fatal("effect kind \(Int(kind)) is not supported by this host") }
-        serviceTable.begin(id, kind: kind, handler: handler, allowsUpdates: progressMS > 0 || handler.allowsUpdates(kind))
+        let allowsUpdates = progressMS > 0 || handler.allowsUpdates(kind)
+        requests.begin(id, kind: kind, handler: handler, allowsUpdates: allowsUpdates) { ticket in
+            Observe.current.map { EffectObservation($0, id: id, kind: kind, request: ticket, allowsUpdates: allowsUpdates) }
+        }
         handler.start(id: id, kind: kind, progressMS: progressMS, handles: handles, &r)
         guard r.done else { fatal("effect kind \(Int(kind)) has trailing bytes") }
     }
@@ -173,16 +201,22 @@ extension Host {
         // wire id, its use, and the ordinal in the spec. It contains no URL.
         let before = held?.issued.count ?? -1
         held?.deny(id: id, request: request)
+        let denial: String?
         if tag == 253, let session = Observe.current {
             let instance = "denial-\(session.nextID())"
-            serviceTable.flights[id]?.denial = instance
+            denial = instance
+            requests.recordEnd(ticket) { action in
+                Observe.transition("service_requests", instance, action, [Int64(id), Int64(ticket.sequence)])
+            }
             Observe.snapshot("service_requests", instance, [1, 1, Int64(id), Int64(ticket.sequence), Int64(before)])
             Observe.transition("service_requests", instance, "deny",
                                [Int64(id), 1, Int64(ticket.sequence), Int64(held?.issued.last?.number ?? 0)])
+        } else {
+            denial = nil
         }
         post { [weak self] in
-            guard let self, let flight = self.serviceTable.flights[id], flight.request == ticket else { return }
-            if let instance = flight.denial {
+            guard let self, self.requests.contains(ticket) else { return }
+            if let instance = denial {
                 Observe.transition("service_requests", instance, "denialDelivered",
                                    [Int64(id), Int64(ticket.sequence), Int64(tag)])
             }
@@ -191,7 +225,7 @@ extension Host {
     }
 
     func serviceCommand(kind: UInt16, handles: [UInt64], _ r: inout Reader) {
-        guard !serviceTable.closed else { return }
+        guard !requests.closed else { return }
         switch ServicePolicy.check(kind: kind, grants: grants) {
         case .stop: stopForGrant(kind)
         case .run: break
@@ -214,30 +248,15 @@ extension Host {
         }
     }
 
-    func request(_ id: UInt32) -> ServiceRequest? { serviceTable.flights[id]?.request }
-
-    func observeEffect(_ id: UInt32) -> EffectObservation? { serviceTable.flights[id]?.observation }
+    func request(_ id: UInt32) -> ServiceRequest? { requests[id]?.request }
 
     func cancelEffect(id: UInt32) {
-        guard let flight = serviceTable.flights.removeValue(forKey: id) else { return }
-        Observe.current?.writer.gauges.effects(-1)
-        flight.recordEnd("cancelEffect")
-        flight.observation?.step(.cancelEffect, outcome: .cancelled)
-        dropServiceDeliveries(for: flight.request)
-        if !cancelHeld(id: id) { _ = flight.handler?.cancel(id) }
+        requests.cancel(id, cancelHeld: cancelHeld) { dropServiceDeliveries(for: $0) }
     }
 
     func teardownEffects() {
-        guard !serviceTable.closed else { return }
-        serviceTable.closed = true
-        if Observe.current != nil {
-            for flight in serviceTable.flights.values {
-                flight.recordEnd("cancelEffect")
-                flight.observation?.step(.teardownEffects, outcome: .cancelled)
-            }
-        }
-        Observe.current?.writer.gauges.effects(-serviceTable.flights.count)
-        serviceTable.flights.removeAll()
+        guard !requests.closed else { return }
+        requests.teardown()
         dropServiceDeliveries()
         held?.cancelAll()
         for handler in serviceTable.teardownHandlers { handler.teardown() }
@@ -267,27 +286,21 @@ extension Host {
             releaseUnsent(delivery.handles)
             return
         }
-        observeEffect(delivery.request.id)?.answer(payload, last: delivery.last)
-        probes.report { $0.requestAnswered(id: delivery.request.id, last: delivery.last, bytes: payload.count, at: $1) }
+        requests.answered(delivery.request, payload: payload, last: delivery.last)
         let event = QueuedEvent(node: EngineInstance.effectNode, handler: delivery.request.id, payload: payload, service: delivery)
         turnQueue.enqueue(event)
         if !turnQueue.applying { drain() }
     }
 
     func canDeliver(_ delivery: ServiceDelivery) -> Bool {
-        guard let flight = serviceTable.flights[delivery.request.id], flight.request == delivery.request else { return false }
-        guard delivery.last || flight.allowsUpdates else { fatal("effect \(delivery.request.id) does not allow an update") }
-        return true
+        requests.permits(delivery)
     }
 
-    func finishDelivery(_ delivery: ServiceDelivery) {
+    func finishDelivery(_ delivery: ServiceDelivery, payload: [UInt8]) {
+        requests.delivered(delivery, payload: payload)
         guard delivery.last else { return }
         observation?.effectsCompleted += 1
-        if let flight = serviceTable.flights.removeValue(forKey: delivery.request.id) {
-            Observe.current?.writer.gauges.effects(-1)
-            flight.observation?.step(.send)
-            flight.recordEnd("turn")
-        }
+        requests.finish(delivery.request)
         dropServiceDeliveries(for: delivery.request)
     }
 
@@ -312,137 +325,50 @@ extension Host {
     }
 }
 
-private final class TimerHandler: ServiceHandler {
-    let kinds: [UInt16] = [3, 4]
-    private weak var host: Host?
-
-    init(_ host: Host) { self.host = host }
-
-    func start(id: UInt32, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
-        guard let host, let request = host.request(id) else { return }
-        guard handles.isEmpty, progressMS == 0 else { fatal("a timer expects no handles or progress") }
-        let ms = r.u32()
-        let repeats = kind == 4
-        guard !repeats || ms > 0 else { fatal("an interval needs a nonzero period") }
-        if host.hold(id: id, repeats ? .interval(ms) : .timer(ms)) { return }
-        let timer = Timer(timeInterval: Double(ms) / 1000, repeats: repeats) { [weak host] _ in
-            MainActor.assumeIsolated {
-                guard let host, host.request(id) == request else { return }
-                if !repeats { host.timers.removeValue(forKey: id) }
-                let now = Int64(Date().timeIntervalSince1970 * 1000)
-                host.tick(id, at: now, last: !repeats)
-            }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        host.timers[id] = timer
-        let count = host.timers.count
-        host.probes.report { $0.timerCountChanged(count) }
-    }
-
-    func cancel(_ id: UInt32) -> Bool {
-        guard let timer = host?.timers.removeValue(forKey: id) else { return false }
-        timer.invalidate()
-        return true
-    }
-
-    func teardown() {
-        guard let host else { return }
-        for timer in host.timers.values { timer.invalidate() }
-        host.timers.removeAll()
-    }
-
-    func allowsUpdates(_ kind: UInt16) -> Bool { kind == 4 }
-    func holds(_ kind: UInt16) -> Bool { kinds.contains(kind) }
-
-    func specStep(_ line: SpecSteps.Line, host: Host) -> Host.Performed? {
-        guard line.k > 0, let held = host.held else { return nil }
-        let ms = UInt32(line.fields.first ?? "") ?? 0
-        let problem: String?
-        switch line.verb {
-        case "tick-interval": problem = held.tickInterval(ms: ms, deliver: host.deliverHeld)
-        case "fire-timer": problem = held.fireTimer(ms: ms, deliver: host.deliverHeld)
-        default: return nil
-        }
-        if let problem { return .failed(problem, nil) }
-        return .next
-    }
-}
-
-extension Host {
-    /// A live timer reads the system clock, independent of the spec clock.
-    func tick(_ id: UInt32, at now: Int64, last: Bool) {
-        var body: [UInt8] = []
-        Wire.putI64(&body, now)
-        answer(id, tag: 5, body, last: last, timer: true)
-    }
-}
-
-private final class StorageHandler: ServiceHandler {
-    let kinds: [UInt16] = [2, 17, 102, 103, 104, 105, 106]
-    private weak var host: Host?
-
-    init(_ host: Host) { self.host = host }
-
-    func start(id: UInt32, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
-        guard kind == 2 || kind == 17 else { fatal("effect kind \(Int(kind)) is not supported by this host") }
-        guard handles.isEmpty, progressMS == 0 else { fatal("a storage read expects no handles or progress") }
-        guard let host, let request = host.request(id) else { return }
-        let key = r.str()
-        let value = kind == 2 ? LocalStorage.get(key) : SessionStorage.values[key]
-        host.post { [weak host] in
-            host?.answer(request, tag: value == nil ? 4 : 3, Array((value ?? "").utf8), last: true)
-        }
-    }
-
-    func command(kind: UInt16, handles: [UInt64], _ r: inout Reader, observation: EffectObservation?) {
-        guard handles.isEmpty else { fatal("service command \(Int(kind)) expects no handles") }
-        switch kind {
-        case 102: LocalStorage.set(r.str(), r.str())
-        case 103: LocalStorage.remove(r.str())
-        case 104:
-            let key = r.str()
-            SessionStorage.values[key] = r.str()
-        case 105: SessionStorage.values.removeValue(forKey: r.str())
-        case 106: host?.primaryWindow.window.title = r.str()
-        default: fatal("service command kind \(Int(kind)) is not supported by this host")
-        }
-        observation?.step(.complete)
-    }
-
-    func specStep(_ line: SpecSteps.Line, host: Host) -> Host.Performed? {
-        guard line.k == 0, line.verb == "local-storage" || line.verb == "session-storage" else { return nil }
-        guard line.fields.count == 2 else { fatal("spec input: \(line.verb) needs a key and a value") }
-        let key = line.fields[0], value = line.fields[1]
-        if line.verb == "local-storage" { LocalStorage.seed(key, value) }
-        else { SessionStorage.values[key] = value }
-        return .next
-    }
-}
-
-private final class EnvironmentHandler: ServiceHandler {
+private final class EnvironmentService: ServiceHandler {
     let kinds: [UInt16] = [16, 22]
-    private weak var host: Host?
+    private let context: ServiceContext
 
-    init(_ host: Host) { self.host = host }
+    init(_ context: ServiceContext) { self.context = context }
 
     func allowsUpdates(_ kind: UInt16) -> Bool { kind == 16 }
 
     func start(id: UInt32, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
         guard handles.isEmpty, progressMS == 0 else { fatal("an environment request expects no handles or progress") }
-        guard let host, let request = host.request(id) else { return }
+        guard let request = context.requests[id]?.request, let declarations = context.declarations() else { return }
         if kind == 16 {
             let query = r.str()
-            guard host.engine.bootDeclarations.mediaQueries.contains(query) else { fatal("media query \(query) was not declared") }
+            guard declarations.mediaQueries.contains(query) else { fatal("media query \(query) was not declared") }
             let matches: UInt8 = mediaMatches(query) ? 1 : 0
-            host.post { [weak host] in
-                host?.answer(request, tag: 22, [matches], last: false)
+            context.post { [context] in
+                context.answer(request, tag: 22, [matches], last: false)
             }
         } else {
-            host.post { [weak host] in
-                guard let host, host.request(id) == request else { return }
-                let bytes = bootBytes(host.engine.bootDeclarations, now: host.specSteps?.clock.now, mounting: false)
-                host.answer(request, tag: 31, bytes, last: true)
+            context.post { [context] in
+                guard context.requests.contains(request) else { return }
+                let bytes = bootBytes(declarations, now: context.specTime(), mounting: false)
+                context.answer(request, tag: 31, bytes, last: true)
             }
         }
     }
+}
+
+extension EffectObservation: RequestObservation {
+    func requestCancelled() {
+        token.requestCapture?.record(.cancelEffect)
+        step(.cancelEffect, outcome: .cancelled)
+    }
+
+    func requestTornDown() {
+        token.requestCapture?.record(.teardownEffects)
+        step(.teardownEffects, outcome: .cancelled)
+    }
+
+    func requestDelivered(_ delivery: ServiceDelivery, payload: [UInt8]) {
+        guard let trace = token.requestCapture else { return }
+        let tag = UInt16(payload[2]) | UInt16(payload[3]) << 8
+        trace.delivery(delivery, kind: token.kind, tag: tag)
+    }
+
+    func requestFinished() { step(.send) }
 }

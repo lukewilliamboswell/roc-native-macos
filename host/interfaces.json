@@ -955,6 +955,10 @@
           "evidence": "`(extension in Swift):Swift.BidirectionalCollection< where A.Element == Swift.String>.joined(separator: Swift.String) -> Swift.String`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$sSL2geoiySbx_xtFZTj",
+          "evidence": "The dispatch thunk for `Comparable.>=` compares instants in the audio handler (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/Comparable.swift:165)."
+        },
+        {
           "name": "_$sSL2leoiySbx_xtFZTj",
           "evidence": "`dispatch thunk of static Swift.Comparable.<= infix(A, A) -> Swift.Bool`, a requirement of Comparable in swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/Comparable.swift"
         },
@@ -1543,6 +1547,10 @@
           "evidence": "`method descriptor for Swift._HasCustomAnyHashableRepresentation._toCustomAnyHashable() -> Swift.AnyHashable?`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$ss3maxyxx_xtSLRzlF",
+          "evidence": "`Swift.max<T: Comparable>(_:_:)` chooses the later timer deadline (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/Algorithm.swift:54)."
+        },
+        {
           "name": "_$ss4Int8VMn",
           "evidence": "`nominal type descriptor for Swift.Int8` (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/IntegerTypes.swift.gyb; Swift ABI mangling, docs/ABI/Mangling.rst), used by the capture recorder in host/observe/ and host/core/ObserveSettings.swift"
         },
@@ -1775,6 +1783,10 @@
           "evidence": "`Swift.Unicode.Scalar.properties.getter : Swift.Unicode.Scalar.Properties`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$ss8DurationV4zeroABvgZ",
+          "evidence": "The timer's zero tolerance uses `Duration.zero` (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/Duration.swift:312)."
+        },
+        {
           "name": "_$ss8DurationV7secondsyABSdFZ",
           "evidence": "`static Swift.Duration.seconds(Swift.Double) -> Swift.Duration` (swiftlang/swift, stdlib/public/core/Duration.swift)"
         },
@@ -1829,6 +1841,10 @@
         {
           "name": "__swift_stdlib_strtod_clocale",
           "evidence": "`_swift_stdlib_strtod_clocale`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_swift_allocBox",
+          "evidence": "The runtime allocates a box for a captured variable with `swift_allocBox` (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/runtime/HeapObject.cpp:369)."
         },
         {
           "name": "_swift_allocError",
@@ -1917,6 +1933,10 @@
         {
           "name": "_swift_errorRetain",
           "evidence": "`swift_errorRetain`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_swift_getAssociatedConformanceWitness",
+          "evidence": "`swift_getAssociatedConformanceWitness` resolves a protocol witness for an associated type (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/runtime/Metadata.cpp:7218)."
         },
         {
           "name": "_swift_getAssociatedTypeWitness",
@@ -2067,6 +2087,14 @@
           "evidence": "`swift_unknownObjectWeakAssign`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_swift_unknownObjectWeakCopyAssign",
+          "evidence": "`swift_unknownObjectWeakCopyAssign` is the Swift runtime operation for weak Objective-C references used by `ObjCWeakRetainableBox` in swiftlang/swift, swift-6.2-RELEASE, stdlib/public/runtime/MetadataImpl.h:351-377. Each service request holds a weak reference to its owning handler."
+        },
+        {
+          "name": "_swift_unknownObjectWeakCopyInit",
+          "evidence": "`swift_unknownObjectWeakCopyInit` is the Swift runtime operation for weak Objective-C references used by `ObjCWeakRetainableBox` in swiftlang/swift, swift-6.2-RELEASE, stdlib/public/runtime/MetadataImpl.h:351-377. Each service request holds a weak reference to its owning handler."
+        },
+        {
           "name": "_swift_unknownObjectWeakDestroy",
           "evidence": "`swift_unknownObjectWeakDestroy`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
@@ -2077,6 +2105,14 @@
         {
           "name": "_swift_unknownObjectWeakLoadStrong",
           "evidence": "`swift_unknownObjectWeakLoadStrong`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_swift_unknownObjectWeakTakeAssign",
+          "evidence": "`swift_unknownObjectWeakTakeAssign` is the Swift runtime operation for weak Objective-C references used by `ObjCWeakRetainableBox` in swiftlang/swift, swift-6.2-RELEASE, stdlib/public/runtime/MetadataImpl.h:351-377. Each service request holds a weak reference to its owning handler."
+        },
+        {
+          "name": "_swift_unknownObjectWeakTakeInit",
+          "evidence": "`swift_unknownObjectWeakTakeInit` is the Swift runtime operation for weak Objective-C references used by `ObjCWeakRetainableBox` in swiftlang/swift, swift-6.2-RELEASE, stdlib/public/runtime/MetadataImpl.h:351-377. Each service request holds a weak reference to its owning handler."
         },
         {
           "name": "_swift_unownedRelease",
@@ -2539,6 +2575,10 @@
       "evidence": "swiftlang/swift release/6.2, stdlib/public/Concurrency/CMakeLists.txt builds swift_Concurrency as IS_STDLIB, and CMakeLists.txt sets SWIFT_DARWIN_STDLIB_INSTALL_NAME_DIR to /usr/lib/swift.",
       "symbols": [
         {
+          "name": "_$s7Instants5ClockPTl",
+          "evidence": "Associated type descriptor for `Clock.Instant`. The timer handler uses `any Clock<Duration>`. See swiftlang/swift, swift-6.2-RELEASE, stdlib/public/Concurrency/Clock.swift:34-36 and Concurrency/CMakeLists.txt:158."
+        },
+        {
           "name": "_$sScA15unownedExecutorScevgTj",
           "evidence": "`dispatch thunk of Swift.Actor.unownedExecutor.getter` (swiftlang/swift, stdlib/public/Concurrency/Actor.swift)"
         },
@@ -2663,6 +2703,10 @@
           "evidence": "`async function pointer to Swift.withTaskCancellationHandler<A>(operation: () async throws -> A, onCancel: @Sendable () -> (), isolation: isolated Swift.Actor?) async throws -> A` (swiftlang/swift, stdlib/public/Concurrency/TaskCancellation.swift)"
         },
         {
+          "name": "_$ss5ClockMp",
+          "evidence": "Protocol descriptor for `Clock`. The timer handler uses `any Clock<Duration>`. See swiftlang/swift, swift-6.2-RELEASE, stdlib/public/Concurrency/Clock.swift:34-36 and Concurrency/CMakeLists.txt:158."
+        },
+        {
           "name": "_$ss5ClockP3now7InstantQzvgTj",
           "evidence": "`dispatch thunk of Swift.Clock.now.getter : A.Instant` (swiftlang/swift, stdlib/public/Concurrency/Clock.swift)"
         },
@@ -2673,6 +2717,14 @@
         {
           "name": "_$ss5ClockP5sleep5until9tolerancey7InstantQz_8DurationQzSgtYaKFTjTu",
           "evidence": "`async function pointer to dispatch thunk of Swift.Clock.sleep(until: A.Instant, tolerance: A.Duration?) async throws -> ()` (swiftlang/swift, stdlib/public/Concurrency/Clock.swift)"
+        },
+        {
+          "name": "_$ss5ClockP7InstantAB_s0B8ProtocolTn",
+          "evidence": "Conformance descriptor for `Clock.Instant: InstantProtocol`. The timer handler uses `any Clock<Duration>`. See swiftlang/swift, swift-6.2-RELEASE, stdlib/public/Concurrency/Clock.swift:34-36 and Concurrency/CMakeLists.txt:158."
+        },
+        {
+          "name": "_$ss5ClockTL",
+          "evidence": "Base descriptor for the requirements of `Clock`. The timer handler uses `any Clock<Duration>`. See swiftlang/swift, swift-6.2-RELEASE, stdlib/public/Concurrency/Clock.swift:34-36 and Concurrency/CMakeLists.txt:158."
         },
         {
           "name": "_swift_task_alloc",

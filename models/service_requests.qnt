@@ -1,4 +1,4 @@
-// Host and ServiceTable in host/effects/Effects.swift, protocol 26.
+// Requests in host/core/Requests.swift and TurnQueue, protocol 26.
 // External producers post in FIFO order. The main actor accepts a frame
 // into TurnQueue while it is applying a batch, and a turn drains that queue.
 module service_requests_machine {
@@ -321,47 +321,162 @@ module service_requests_rules {
   const POSTED_BOUND: int
   import service_requests_machine(IDS = IDS, POSTED_BOUND = POSTED_BOUND) as requests
   var origin: List[int]
+  // Native windows track one live use. Producer rows may arrive after a
+  // cancellation, but a turn must still name the same live generation.
+  // The denial projection keeps its original five-integer snapshot.
+  var nativeState: List[int]
+  pure val phases = 0.to(5)
+  pure val bits = Set(0, 1)
+  pure def denial(data) = data.length() == 5
+  pure def validNative(data) = all {
+    data.length() == 9,
+    data[4] >= 0 and data[4] <= 65535,
+    bits.contains(data[5]),
+    phases.contains(data[6]),
+    bits.contains(data[7]) and bits.contains(data[8]),
+    data[6] != 0 or (data[7] == 0 and data[8] == 0),
+  }
 
   action restore(data) = all {
-    data.length() == 5 and data[0] == IDS and IDS == 1 and data[1] == POSTED_BOUND and POSTED_BOUND == 1,
-    data[2] >= 0 and data[2] <= 4294967295 and data[3] > 0 and data[4] >= -1,
-    origin' = data,
+    data[0] == IDS and IDS == 1 and data[1] == POSTED_BOUND and POSTED_BOUND == 1,
+    data[2] >= 0 and data[2] <= 4294967295 and data[3] > 0,
+    if (denial(data)) data[4] >= -1 else validNative(data),
+    origin' = data.slice(0, if (denial(data)) 5 else 6),
+    nativeState' = if (denial(data)) List() else data.slice(6, 9),
     requests::init,
   }
-  def matches(data) = origin == data and requests::allInvariants
-  action same = origin' = origin
+  def isDenial = denial(origin)
+  def matches(data) =
+    if (isDenial) origin == data and requests::allInvariants
+    else origin.concat(nativeState) == data
+  action sameDenial = all { origin' = origin, nativeState' = nativeState }
+  action sameNative = all { origin' = origin, requests::state' = requests::state }
+  def identity = origin.slice(2, 4)
+
   action capture_deny(args) = all {
+    isDenial,
     args == List(origin[2], 1, origin[3], origin[4] + 1),
     requests::state.epoch == 0,
-    requests::deny(1, 1), same,
+    requests::deny(1, 1), sameDenial,
   }
   action capture_denialDelivered(args) = all {
+    isDenial,
     args == List(origin[2], origin[3], 253),
     requests::active(requests::state, 1),
-    requests::denialDelivered, same,
-  }
-  action capture_cancelEffect(args) = all {
-    args == List(origin[2], origin[3]),
-    requests::active(requests::state, 1),
-    requests::cancelEffect(1), same,
+    requests::denialDelivered, sameDenial,
   }
   action capture_turn(args) = all {
-    args == List(origin[2], origin[3]),
+    isDenial, args == identity,
     requests::state.queued.length() == 1,
-    requests::turn(0, 1), same,
+    requests::turn(0, 1), sameDenial,
   }
-  action checkpoint = all {
-    requests::allInvariants,
-    requests::state.epoch == 1,
-    not(requests::active(requests::state, 1)),
-    requests::state.log.length() + requests::state.cancelled.length() == 1,
-    requests::state' = requests::state,
-    same,
+
+  action capture_effect(args) = all {
+    not(isDenial), args == identity, nativeState[0] == 0,
+    nativeState' = List(1, 0, 0), sameNative,
   }
+  action closeNative(args, phase) = all {
+    not(isDenial), args == identity, nativeState[0] == 1,
+    nativeState' = nativeState.replaceAt(0, phase), sameNative,
+  }
+  action capture_cancelEffect(args) =
+    if (isDenial) all {
+      args == identity,
+      requests::active(requests::state, 1),
+      requests::cancelEffect(1), sameDenial,
+    } else closeNative(args, 3)
+  action capture_teardownEffects(args) = closeNative(args, 4)
+
+  action posted(args, kinds, progress) = all {
+    not(isDenial), args == identity, kinds.contains(origin[4]),
+    Set(1, 3, 4, 5).contains(nativeState[0]),
+    progress implies origin[5] == 1,
+    progress or nativeState[1] == 0,
+    nativeState' = nativeState.replaceAt(if (progress) 2 else 1, 1),
+    sameNative,
+  }
+  action capture_progressHttpPosted(args) = posted(args, Set(1), true)
+  action capture_finishHttpPosted(args) = posted(args, Set(1), false)
+  action capture_deliverWorkPosted(args) = posted(args, Set(8), false)
+  action capture_fileAnswerPosted(args) = posted(args, Set(11, 13), false)
+  action capture_storageAnswerPosted(args) = posted(args, Set(2, 17), false)
+
+  action delivered(args, needsPost) = all {
+    not(isDenial), nativeState[0] == 1,
+    args.length() == 7 and args.slice(0, 2) == identity and args.slice(5, 7) == identity,
+    args[2] >= 0 and args[2] <= 65535 and bits.contains(args[3]) and args[4] >= 0,
+    args[3] == 1 or origin[5] == 1,
+    needsPost implies nativeState[1] == 1,
+    nativeState' = if (args[3] == 0) nativeState
+      else nativeState.replaceAt(0, if (args[2] == 7) 5 else 2),
+    sameNative,
+  }
+  action capture_progressHttp(args) = all {
+    origin[4] == 1 and args[2] == 26 and args[3] == 0,
+    delivered(args, false),
+  }
+  action capture_finishHttp(args) = all {
+    origin[4] == 1 and Set(1, 2, 253).contains(args[2]) and args[3] == 1,
+    delivered(args, false),
+  }
+  action capture_expireHttp(args) = all {
+    origin[4] == 1 and args[2] == 7 and args[3] == 1,
+    delivered(args, false),
+  }
+  action capture_deliverWork(args) = all {
+    origin[4] == 8 and Set(7, 10, 11).contains(args[2]) and args[3] == 1,
+    delivered(args, args[2] != 7),
+  }
+  action capture_fileAnswer(args) = all {
+    Set(11, 13, 14).contains(origin[4]) and Set(13, 16, 17, 18, 19).contains(args[2]) and args[3] == 1,
+    delivered(args, Set(16, 17, 18).contains(args[2])),
+  }
+  action capture_storageAnswer(args) = all {
+    Set(2, 17).contains(origin[4]) and Set(3, 4).contains(args[2]) and args[3] == 1,
+    delivered(args, true),
+  }
+  action capture_fire(args) = all {
+    Set(3, 4).contains(origin[4]) and args[2] == 5 and args[3] == (if (origin[4] == 3) 1 else 0),
+    delivered(args, false),
+  }
+  action capture_answer(args) = all {
+    not(Set(1, 2, 3, 4, 8, 11, 13, 14, 17).contains(origin[4])),
+    delivered(args, false),
+  }
+
+  action checkpoint =
+    if (isDenial) all {
+      requests::allInvariants,
+      requests::state.epoch == 1,
+      not(requests::active(requests::state, 1)),
+      requests::state.log.length() + requests::state.cancelled.length() == 1,
+      requests::state' = requests::state,
+      sameDenial,
+    } else all {
+      nativeState[0] > 0,
+      nativeState' = nativeState,
+      sameNative,
+    }
 }
 
 module service_requests {
   import service_requests_machine(IDS = 3, POSTED_BOUND = 4).*
+
+  import service_requests_rules(IDS = 1, POSTED_BOUND = 1) as nativeTrace
+
+  run nativeWorkerCaptureTest = nativeTrace::restore(List(1, 1, 7, 2, 8, 0, 0, 0, 0))
+    .then(nativeTrace::capture_effect(List(7, 2)))
+    .then(nativeTrace::capture_deliverWorkPosted(List(7, 2)))
+    .expect(nativeTrace::matches(List(1, 1, 7, 2, 8, 0, 1, 1, 0)))
+    .then(nativeTrace::capture_deliverWork(List(7, 2, 10, 1, 2, 7, 2)))
+    .then(nativeTrace::checkpoint)
+    .expect(nativeTrace::matches(List(1, 1, 7, 2, 8, 0, 2, 1, 0)))
+
+  run lateFileProducerCaptureTest = nativeTrace::restore(List(1, 1, 7, 2, 11, 0, 1, 0, 0))
+    .then(nativeTrace::capture_cancelEffect(List(7, 2)))
+    .then(nativeTrace::capture_fileAnswerPosted(List(7, 2)))
+    .then(nativeTrace::checkpoint)
+    .expect(nativeTrace::matches(List(1, 1, 7, 2, 11, 0, 3, 1, 0)))
 
   run cancelBeforeDenialDeliveredTest = init
     .then(deny(1, 1)).then(cancelEffect(1)).then(effect(1, 1))
@@ -388,6 +503,8 @@ module service_requests {
     .expect(state.log.foldl(List(), (out, f) => out.append(f.serial)) == List(1, 2)
       and slot(state, 1) == { phase: 1, epoch: 2, kind: 3 } and allInvariants)
 
+  // Requests compares the posted ticket's epoch with the active flight
+  // before the storage answer can enter the page's turn queue.
   run storageCancelReuseTest = init
     .then(effect(1, 2)).then(storageAnswerPosted(1)).then(cancelEffect(1))
     .then(effect(1, 2)).then(storageAnswerPosted(1)).then(storageAnswer)

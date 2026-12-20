@@ -10,6 +10,7 @@ enum ProbeTests {
         case ended
         case started(UInt32, UInt16)
         case answered(UInt32, Bool, Int)
+        case finished(UInt32, UInt16, RequestEnd, UInt64)
     }
 
     private final class Recorder: Probe {
@@ -31,6 +32,9 @@ enum ProbeTests {
         func requestStarted(id: UInt32, kind: UInt16, at: UInt64) { record(.started(id, kind), at) }
         func requestAnswered(id: UInt32, last: Bool, bytes: Int, at: UInt64) {
             record(.answered(id, last, bytes), at)
+        }
+        func requestEnded(id: UInt32, kind: UInt16, outcome: RequestEnd, elapsed: UInt64, at: UInt64) {
+            record(.finished(id, kind, outcome, elapsed), at)
         }
     }
 
@@ -250,14 +254,34 @@ enum ProbeTests {
             defer { host.stop() }
             host.start()
             try check(recorder.reports.contains(.started(42, 3)), "Dispatch did not report the request.")
+            let started = try require(recorder.reports.firstIndex(of: .started(42, 3)), "Missing request start.")
+            let startTime = recorder.clock[started]
             recorder.reports.removeAll()
+            recorder.clock.removeAll()
 
             host.answer(42, tag: 600, [25], last: true)
             let frame = Wire.serviceAnswer(tag: 600, [25], handleCount: 0, last: true)
+            let endTime = try require(recorder.clock.dropFirst().first, "Missing request completion.")
             try check(recorder.reports == [
-                .answered(42, true, frame.count), .began(.event), .returned(0),
+                .answered(42, true, frame.count),
+                .finished(42, 3, .delivered, HostClock.elapsed(from: startTime, to: endTime)),
+                .began(.event), .returned(0),
                 .applied(commands: 0, nodes: 0), .layout(false), .ended,
             ], "The service answer reported \(recorder.reports).")
+        },
+        Case("ProbeTests.cancelAndTeardownReportKindAndElapsed") {
+            let recorder = Recorder()
+            let requests = Requests(pending: Pending(), probes: Probes([recorder]))
+            requests.begin(1, kind: 8, handler: nil, allowsUpdates: false)
+            requests.begin(2, kind: 342, handler: nil, allowsUpdates: true)
+            requests.cancel(1, cancelHeld: { _ in false }, drop: { _ in })
+            requests.teardown()
+            try check(recorder.reports.count == 4, "Expected one start and one end per request.")
+            try check(recorder.reports[2] == .finished(1, 8, .cancelled,
+                      HostClock.elapsed(from: recorder.clock[0], to: recorder.clock[2])) &&
+                      recorder.reports[3] == .finished(2, 342, .tornDown,
+                      HostClock.elapsed(from: recorder.clock[1], to: recorder.clock[3])),
+                      "Cancellation and teardown lost their kind or elapsed time.")
         },
     ]
 }

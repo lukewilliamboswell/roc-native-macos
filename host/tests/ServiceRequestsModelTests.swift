@@ -13,9 +13,6 @@ enum ServiceRequestsModelTests {
         Case("ServiceRequestsModelTests.seededWalk") { try seededWalk() },
     ]
 
-    private static let commandKind: UInt16 = 103
-    private static weak var recording: Fixture?
-
     private struct Frame {
         let request: ServiceRequest
         let kind: UInt16
@@ -53,99 +50,33 @@ enum ServiceRequestsModelTests {
         }
     }
 
-    // Replace service producers with a deterministic schedule. The batch
-    // parser, registration, answer path, handle table, and Roc calls are real.
-    private final class Producer: ServiceHandler {
-        let kinds: [UInt16] = [1, 2, 3, 4, 8, 11, commandKind]
-        var onCommand: (() -> Void)?
-        func start(id: UInt32, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {}
-        func allowsUpdates(_ kind: UInt16) -> Bool { kind == 4 }
-        func command(kind: UInt16, handles: [UInt64], _ r: inout Reader, observation: EffectObservation?) {
-            onCommand?()
-            observation?.step(.complete)
-        }
-    }
-
+    // Replay service producers against the request table and turn queue.
+    // The recording answer is the consumer of frames in place of Roc.
     @MainActor
     private final class Fixture {
-        let host: Host
-        let producer = Producer()
-        private var stub = HostSplitTests.mountStub()
+        let pending = Pending()
+        lazy var requests = Requests(pending: pending)
+        let turns = TurnQueue()
+        let pageHandles = HandleTable()
+        let held = HeldEffects()
         private(set) var arrivals: [Arrival] = []
         private var posted: [Frame] = []
         private var samples: [Frame] = []
         private var issued: [UInt64: (request: ServiceRequest, kind: UInt16)] = [:]
         private var sources: [Frame] = []
 
-        init(builtIn: Bool = false) {
-            var services = builtIn ? ServiceRegistry.builtIn : ServiceRegistry()
-            if !builtIn {
-                services.grants = GrantIntegrationTests.all
-                services.register { [producer] _ in producer }
-            }
-            host = HostSplitTests.makeHost(services: services)
-            stub.eventCall = { node, handler, payload in
-                MainActor.assumeIsolated {
-                    if node == EngineInstance.effectNode {
-                        recording?.arrivals.append(Arrival(node: node, id: handler, bytes: payload.bytes, handles: 0))
-                    } else {
-                        // The ordinary turn returns its commands once. A service
-                        // turn that follows it returns an empty batch.
-                        recording?.setEventBatch(.empty)
-                    }
-                    payload.releaseBytes()
-                }
-            }
-            stub.handlesCall = { node, handler, record, list in
-                MainActor.assumeIsolated {
-                    recording?.arrivals.append(Arrival(node: node, id: handler, bytes: record.bytes, handles: list.length))
-                    record.releaseBytes()
-                    if let data = list.elements {
-                        let boxes = data.assumingMemoryBound(to: UnsafeMutableRawPointer.self)
-                        for i in 0..<list.length {
-                            roc_dealloc(RocBoxU64.allocation(of: boxes[i]), RocBoxU64.alignment)
-                        }
-                        roc_dealloc(data - Int(ROC_BOX_U64_LIST_HEADER_BYTES), MemoryLayout<Int>.size)
-                    }
-                }
-            }
-            recording = self
-            roc_test_engine_set_results(stub)
-            host.start()
-            if !builtIn { host.held = HeldEffects() }
-        }
+        func close() { teardown() }
 
-        func close() {
-            host.stop()
-            recording = nil
-            roc_test_engine_reset()
-            stub.keys.releaseBytes()
-        }
-
-        private func setEventBatch(_ batch: RocList) {
-            stub.event.cmds = batch
-            roc_test_engine_set_results(stub)
-        }
-
-        private func effect(_ id: UInt32, _ kind: UInt16, body: [UInt8] = []) -> [UInt8] {
-            ServiceTableTests.effect(id, kind: kind, progressMS: kind == 1 ? 10 : 0, body: body)
-        }
-
-        private func cancel(_ id: UInt32) -> [UInt8] {
-            var bytes: [UInt8] = [14]
-            Wire.putU32(&bytes, id)
-            return bytes
-        }
-
-        func start(_ id: UInt32, _ kind: UInt16, body: [UInt8] = []) {
-            host.apply([0] + effect(id, kind, body: body), layout: false)
-            remember(id, kind)
+        func start(_ id: UInt32, _ kind: UInt16, denied: Bool = false) {
+            guard !requests.closed else { return }
+            requests.begin(id, kind: kind, handler: nil, allowsUpdates: kind == 4 || (kind == 1 && !denied))
+            if kind == 8 || kind == 11 { requests.holdPending(requests[id]!.request) }
+            remember(id, kind, denied: denied)
         }
 
         private func remember(_ id: UInt32, _ kind: UInt16, denied: Bool = false) {
-            guard let request = host.request(id) else { return }
+            guard let request = requests[id]?.request else { return }
             issued[request.sequence] = (request, kind)
-            guard let held = host.held else { return }
             switch kind {
             case 1:
                 var body = Reader(HttpGrantTests.requestBody("https://example.test/"))
@@ -159,38 +90,53 @@ enum ServiceRequestsModelTests {
         }
 
         func deny(_ id: UInt32) throws {
-            host.apply([0] + effect(id, 1), layout: false)
-            remember(id, 1, denied: true)
+            start(id, 1, denied: true)
             try post(id, tag: 253, terminal: true)
         }
 
         func kind(of id: UInt32) -> UInt16? {
-            host.request(id).flatMap { issued[$0.sequence]?.kind }
+            requests[id]?.kind
         }
 
         func stop(_ id: UInt32) {
-            host.apply([0] + cancel(id), layout: false)
+            requests.cancel(id, cancelHeld: held.cancelHeld) { drop($0) }
             samples.removeAll { $0.request.id == id }
         }
 
+        private func drop(_ request: ServiceRequest? = nil) {
+            for event in turns.removeServiceEvents(for: request) {
+                for box in event.service!.handles { pageHandles.releaseUnsent(box) }
+            }
+        }
+
         func teardown() {
-            host.teardownEffects()
+            requests.teardown()
+            held.cancelAll()
+            drop()
             samples.removeAll()
         }
 
         func turn(reusing id: UInt32 = 0, kind: UInt16 = 0) {
-            let bytes = id == 0 ? [] : [0] + cancel(id) + effect(id, kind)
-            let batch = RocList.ownedBytes(bytes)
-            setEventBatch(batch)
-            host.send(0, 0, [])
-            batch.releaseBytes()
-            if id != 0 { remember(id, kind) }
-            samples.removeAll { host.request($0.request.id) != $0.request }
+            if id != 0 {
+                stop(id)
+                start(id, kind)
+            }
+            while let event = turns.drain(), let delivery = event.service {
+                precondition(requests.permits(delivery))
+                if delivery.last {
+                    requests.finish(delivery.request)
+                    drop(delivery.request)
+                }
+                arrivals.append(Arrival(node: event.node, id: event.handler,
+                                        bytes: event.payload, handles: delivery.handles.count))
+                for box in delivery.handles { pageHandles.releaseUnsent(box) }
+            }
+            samples.removeAll { !requests.contains($0.request) }
         }
 
         func source(_ id: UInt32, tag: UInt16, terminal: Bool, handles: Int = 0,
                     epoch: UInt64? = nil) throws -> Frame {
-            guard let sequence = epoch ?? host.request(id)?.sequence,
+            guard let sequence = epoch ?? requests[id]?.request.sequence,
                   let (request, kind) = issued[sequence], request.id == id else {
                 throw ItfProblem("Source \(tag) has no matching request use for id \(id)")
             }
@@ -211,7 +157,7 @@ enum ServiceRequestsModelTests {
             }
             posted.removeFirst()
             if tag == 26 {
-                if host.request(frame.request.id) == frame.request {
+                if requests.contains(frame.request) {
                     samples.removeAll { $0.request == frame.request }
                     samples.append(frame)
                 }
@@ -228,40 +174,24 @@ enum ServiceRequestsModelTests {
             submit(samples.remove(at: index))
         }
 
-        // Deliver during a batch, so that the next command or turn can
-        // cancel an already-minted frame before it enters the engine.
+        // Queue the frame as if it arrived during a batch. The next turn
+        // can cancel it before the recording answer consumes it.
         func submit(_ frame: Frame) {
             if frame.tag == 7 { samples.removeAll { $0.request == frame.request } }
-            let answer = { [host] in
-                if frame.tag == 5 {
-                    host.tick(frame.request.id, at: Int64(frame.serial), last: frame.terminal)
-                    return
-                }
-                var body: [UInt8] = []
-                Wire.putU64(&body, UInt64(frame.serial))
-                let files = (0..<frame.handles).map { i in
-                    FileEntry(path: "/fixture/\(i)", size: 0, name: "\(i)", mime: "application/octet-stream")
-                }
-                if frame.tag == 10 {
-                    host.deliverWork(frame.request, body, files)
-                    return
-                }
-                let boxes = files.map { host.pageHandles.mint($0, as: .file)! }
-                host.answer(frame.request, tag: frame.tag, body, handles: boxes, last: frame.terminal)
+            var body: [UInt8] = []
+            Wire.putU64(&body, UInt64(frame.serial))
+            let boxes = (0..<frame.handles).map { index in
+                let entry = FileEntry(path: "/fixture/\(index)", size: 0, name: "\(index)", mime: "application/octet-stream")
+                return pageHandles.mint(entry, as: .file)!
             }
-            // A posted callback runs even after teardown has closed the
-            // service table. Replay it without sending a new command.
-            guard host.request(frame.request.id) == frame.request else {
-                answer()
+            let delivery = ServiceDelivery(request: frame.request, last: frame.terminal, handles: boxes, timer: frame.tag == 5)
+            guard requests.permits(delivery) else {
+                for box in boxes { pageHandles.releaseUnsent(box) }
                 return
             }
-            producer.onCommand = answer
-            defer { producer.onCommand = nil }
-            var batch: [UInt8] = [0, 33]
-            Wire.putU16(&batch, commandKind)
-            Wire.putU32(&batch, 0)
-            Wire.putU32(&batch, 0)
-            host.apply(batch, layout: false)
+            let bytes = Wire.serviceAnswer(tag: frame.tag, body, handleCount: boxes.count, last: frame.terminal)
+            requests.answered(frame.request, payload: bytes, last: frame.terminal)
+            turns.enqueue(QueuedEvent(node: Wire.effectNode, handler: frame.request.id, payload: bytes, service: delivery))
         }
 
         private func decode(_ arrival: Arrival, request: ServiceRequest? = nil) throws -> Frame {
@@ -282,17 +212,17 @@ enum ServiceRequestsModelTests {
         func log() throws -> [ItfValue] { try arrivals.map { try decode($0).value } }
 
         func observed(ids: [UInt32]) throws -> ItfValue {
-            let queued = try host.turnQueue.queued.map { event in
+            let queued = try turns.queued.map { event in
                 guard let delivery = event.service else { throw ItfProblem("Expected a queued service frame") }
                 let arrival = Arrival(node: event.node, id: event.handler, bytes: event.payload, handles: delivery.handles.count)
                 return try decode(arrival, request: delivery.request).value
             }
             return .record([
-                "active": .list(ids.map { host.request($0).map { .int(Int($0.sequence)) } ?? .int(0) }),
+                "active": .list(ids.map { requests[$0].map { .int(Int($0.request.sequence)) } ?? .int(0) }),
                 "posted": .list(posted.map(\.value)),
                 "samples": .list(samples.map(\.value)),
                 "queued": .list(queued),
-                "ledger": .list((host.held?.issued ?? []).map { item in
+                "ledger": .list(held.issued.map { item in
                     let kind: Int
                     switch item.kind {
                     case .http: kind = 1
@@ -302,7 +232,7 @@ enum ServiceRequestsModelTests {
                     return .record(["number": .int(item.number), "id": .int(Int(item.id)), "kind": .int(kind),
                                     "denied": .bool(item.state == .denied)])
                 }),
-                "held": .int(host.pageHandles.liveCount),
+                "held": .int(pageHandles.liveCount),
                 "log": .list(try log()),
             ])
         }
@@ -451,7 +381,7 @@ enum ServiceRequestsModelTests {
         try fixture.receive(tag: 26)
         try fixture.progress(1)
         fixture.turn()
-        let old = try require(fixture.host.request(1), "Progress closed its request.")
+        let old = try require(fixture.requests[1]?.request, "Progress closed its request.")
         fixture.stop(1)
         fixture.start(1, 1)
         try fixture.post(1, tag: 1, terminal: true, epoch: old.sequence)
@@ -471,7 +401,7 @@ enum ServiceRequestsModelTests {
         fixture.turn()
         try fixture.submit(fixture.source(1, tag: 5, terminal: false))
         fixture.turn(reusing: 1, kind: 3)
-        try check(fixture.arrivals.count == 2 && fixture.host.request(1)?.sequence == 2,
+        try check(fixture.arrivals.count == 2 && fixture.requests[1]?.request.sequence == 2,
                   "The third tick survived cancellation in the engine's batch.")
         for (index, arrival) in fixture.arrivals.enumerated() {
             var frame = try arrival.envelope()
@@ -481,27 +411,24 @@ enum ServiceRequestsModelTests {
     }
 
     private static func storageCancelReuseTest() throws {
-        let fixture = Fixture(builtIn: true)
-        defer { fixture.close() }
-        let key = "ServiceRequestsModelTests.storageCancelReuseTest"
-        defer { SessionStorage.values.removeValue(forKey: key) }
-        var body: [UInt8] = []
-        Wire.putStr(&body, key)
-        SessionStorage.values[key] = "old"
-        fixture.start(1, 17, body: body)
-        fixture.stop(1)
-        SessionStorage.values[key] = "new"
-        fixture.start(1, 17, body: body)
-
-        // A marker in the same FIFO confirms both storage callbacks ran.
-        var drained = false
-        MainActorFIFO.shared.post { drained = true }
-        try ServiceTableTests.wait { drained }
-        try check(fixture.arrivals.count == 1, "Expected exactly one completed storage response.")
-        var frame = try fixture.arrivals[0].envelope()
-        try check(frame.tag == 3 && frame.terminal && frame.body.raw(frame.body.remaining) == Array("new".utf8),
-                  "The cancelled read answered the reused id.")
-        try check(fixture.host.request(1) == nil, "The final response left a request in flight.")
+        try ServiceTableTests.recording(.core) { host in
+            let key = "ServiceRequestsModelTests.storageCancelReuseTest"
+            defer { SessionStorage.values.removeValue(forKey: key) }
+            var body: [UInt8] = []
+            Wire.putStr(&body, key)
+            let read = ServiceTableTests.effect(1, kind: 17, body: body)
+            SessionStorage.values[key] = "old"
+            host.apply([0] + read + ServiceTableTests.cancel(1), layout: false)
+            SessionStorage.values[key] = "new"
+            host.apply([0] + read, layout: false)
+            var drained = false
+            host.post { drained = true }
+            try ServiceTableTests.wait { drained }
+            let expected = Wire.serviceAnswer(tag: 3, Array("new".utf8), handleCount: 0, last: true)
+            try check(ServiceTableTests.received == [.init(id: 1, bytes: expected)],
+                      "The cancelled read answered the reused id.")
+            try check(host.request(1) == nil, "The final response left a request in flight.")
+        }
     }
 
     private static func jobFilesRaceCancelTest() throws {
@@ -510,14 +437,16 @@ enum ServiceRequestsModelTests {
         fixture.start(1, 8)
         try fixture.post(1, tag: 10, terminal: true, handles: 2)
         try fixture.receive(tag: 10)
-        try check(fixture.host.pageHandles.liveCount == 2, "The job did not mint two file handles.")
-        let old = try require(fixture.host.request(1), "The job closed before delivering its frame.")
+        try check(fixture.pageHandles.liveCount == 2 && fixture.pending.requests == 1,
+                  "The job did not own its handles and pending slot until delivery.")
+        let old = try require(fixture.requests[1]?.request, "The job closed before delivering its frame.")
         fixture.stop(1)
-        try check(fixture.host.pageHandles.liveCount == 0, "Cancellation leaked the two unsent handles.")
+        try check(fixture.pageHandles.liveCount == 0 && fixture.pending.requests == 0,
+                  "Cancellation leaked the two unsent handles or the pending slot.")
         try fixture.post(1, tag: 10, terminal: true, handles: 2, epoch: old.sequence)
         try fixture.receive(tag: 10)
         fixture.turn()
-        try check(fixture.arrivals.isEmpty && fixture.host.pageHandles.liveCount == 0,
+        try check(fixture.arrivals.isEmpty && fixture.pageHandles.liveCount == 0,
                   "A cancelled job reached the engine or kept its file handles.")
     }
 
@@ -534,8 +463,8 @@ enum ServiceRequestsModelTests {
         try fixture.receive(tag: 26)
         fixture.turn()
         fixture.start(1, 3)
-        try check(fixture.arrivals.isEmpty && fixture.host.pageHandles.liveCount == 0 &&
-                  (1...3).allSatisfy { fixture.host.request($0) == nil },
+        try check(fixture.arrivals.isEmpty && fixture.pageHandles.liveCount == 0 &&
+                  (1...3).allSatisfy { fixture.requests[$0]?.request == nil },
                   "Teardown left a frame, handle, or request live.")
     }
 
@@ -557,19 +486,19 @@ enum ServiceRequestsModelTests {
                 frames.append(frame)
                 fixture.submit(frame)
             }
-            try check(fixture.host.pageHandles.liveCount == handleCapacity, "The full job queue did not own every handle slot.")
+            try check(fixture.pageHandles.liveCount == handleCapacity, "The full job queue did not own every handle slot.")
             let reused = ids[choose(ids.count)]
             var dropped: Set<UInt32> = [reused]
             for id in ids where id != reused && choose(3) == 0 {
                 dropped.insert(id)
                 fixture.stop(id)
             }
-            try check(fixture.host.pageHandles.liveCount == 2 * (ids.count - dropped.count + 1),
+            try check(fixture.pageHandles.liveCount == 2 * (ids.count - dropped.count + 1),
                       "A cancelled job kept an unsent handle.")
             fixture.turn(reusing: reused, kind: 8)
             expected += frames.filter { !dropped.contains($0.request.id) }.map(\.value)
             try check(try fixture.log() == expected, "The engine's final frames differed from the surviving job order.")
-            try check(fixture.host.pageHandles.liveCount == 0, "The completed batch kept a stale handle.")
+            try check(fixture.pageHandles.liveCount == 0, "The completed batch kept a stale handle.")
             fixture.stop(reused)
         }
     }

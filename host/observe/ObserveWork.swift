@@ -31,13 +31,18 @@ struct ObservedEffect: Sendable {
     let kind: UInt16
     let key: Int64
     let instance: String
+    let requestCapture: ServiceRequestCapture?
 
-    init(_ session: Observe, id: UInt32?, kind: UInt16) {
+    init(_ session: Observe, id: UInt32?, kind: UInt16, request: ServiceRequest? = nil, allowsUpdates: Bool = false) {
         self.session = session
-        key = session.nextID()
+        let key = session.nextID()
+        self.key = key
         self.id = id.map { Int64($0) } ?? -key
         self.kind = kind
         instance = "effect-\(key)"
+        requestCapture = request.flatMap {
+            session.requestCapture(key: key, request: $0, kind: kind, allowsUpdates: allowsUpdates)
+        }
     }
 
     func now() -> Int64 { session.now() }

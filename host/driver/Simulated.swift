@@ -67,7 +67,7 @@ extension Host {
                 }
             }
             emit("|work \(serviceTable[8]?.jobsInFlight ?? 0)")
-            emit("|files \(files.jobs.count)")
+            emit("|files \(fileService?.jobsInFlight ?? 0)")
         default:
             return nil
         }

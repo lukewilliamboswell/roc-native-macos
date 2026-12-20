@@ -78,7 +78,7 @@ enum MainActorOrderTests {
         Case("MainActorOrderTests.pageSettlesAcrossBatches") {
             let host = HostSplitTests.makeHost()
             defer { host.stop() }
-            let request = host.request()
+            let request = host.requests.claimWork()
             let record = Record()
             host.post {
                 record.receive(1)
@@ -103,7 +103,7 @@ enum MainActorOrderTests {
         Case("MainActorOrderTests.awaitWorkTimeoutRemovesWaiter") {
             let host = HostSplitTests.makeHost()
             defer { host.stop() }
-            let request = host.request()
+            let request = host.requests.claimWork()
             var settled: Bool?
             Task { @MainActor in settled = await host.awaitWorkOrTimeout(.milliseconds(50)) }
             try wait { host.pending.waiterCount == 1 || settled != nil }
@@ -116,7 +116,7 @@ enum MainActorOrderTests {
         },
         Case("MainActorOrderTests.retirementSkipsPostedWork") {
             let host = HostSplitTests.makeHost()
-            let request = host.request()
+            let request = host.requests.claimWork()
             let record = Record()
             var settled = false
             Task { @MainActor in

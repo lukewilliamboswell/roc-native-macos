@@ -137,7 +137,7 @@ final class Bench: Probe {
         samples[key, default: []].append(sample)
         recent.append(sample)
         if let eventTime { latencies.append((at, max(0, at - eventTime))) }
-        timerCountChanged(host.timers.count)
+        timerCountChanged(host.liveTimerCount)
     }
 
     /// A move lagged if it waited more than a 60 Hz frame for the main thread.
@@ -231,7 +231,7 @@ final class Bench: Probe {
             lines.append("draws/s \(draws.count) · moves/s \(moves.count) (lagging \(moves.filter { $0.late }.count)) · turns/s \(ops.reduce(0) { $0 + $1.turns })")
             lines.append("p95 ms  engine \(pick(ops.map { $0.engine }, 0.95))  apply \(pick(ops.map { $0.apply }, 0.95))  layout \(pick(ops.map { $0.layout }, 0.95))  display \(pick(ops.map { $0.display }, 0.95))")
         }
-        lines.append("timers \(host.timers.count) · RSS \(f1(Bench.residentMB())) MB")
+        lines.append("timers \(host.liveTimerCount) · RSS \(f1(Bench.residentMB())) MB")
         label.stringValue = lines.joined(separator: "\n")
         label.sizeToFit()
         let size = label.frame.size
@@ -282,7 +282,7 @@ final class Bench: Probe {
         getrusage(RUSAGE_SELF, &usage)
         let rss = Double(usage.ru_maxrss) / 1_048_576  // bytes on macOS
         let size = host.primaryWindow.window.contentView?.frame.size ?? .zero
-        emit("bench: views \(views) window \(Int(size.width))x\(Int(size.height)) rss-peak-mb \(f1(rss)) timers-peak \(peakTimers) timers-live \(host.timers.count)")
+        emit("bench: views \(views) window \(Int(size.width))x\(Int(size.height)) rss-peak-mb \(f1(rss)) timers-peak \(peakTimers) timers-live \(host.liveTimerCount)")
         if let list = host.firstList() {
             // The first list: the table's rows, the rows the host holds
             // nodes for (a windowed list's window) and those with views.

@@ -123,9 +123,9 @@ when you expose a module or rename an entry.
 | Either Metal callback may arrive first. Skipping, retiring or stopping closes a frame once. Late callbacks cannot change a closed row.
 | Validated from captures and replayed
 
-| `service_requests` for `Host` and `ServiceTable` in `host/effects/Effects.swift`
+| `service_requests` for `Requests` in `host/core/Requests.swift` and `TurnQueue`
 | Cancellation, teardown and id reuse drop late frames. Only subscriptions and progress-enabled requests receive updates. Frames keep their production order and end with at most one final frame. Dropped frames release their handles.
-| Denials validated from captures. All actions replayed
+| Requests and denials validated from captures. Model actions replayed
 
 | `grants` for `GrantSeal` and `GrantTable` in `host/core/`
 | Only the sealing thread can register a declared service. The table cannot widen on reload. A request that needs a missing grant never reaches a handler.
@@ -191,9 +191,10 @@ Add any new symbol
 to `host/interfaces.json`, with its library and source evidence, in the
 pull request that first uses the construct requiring it. See
 xref:architecture-build.adoc#linker-inputs[Linker inputs].
-Deferred work:: Call `Host.post` for a page callback and `Host.request`
-for a worker job, file operation or load. Complete its claim on delivery
-or cancellation. A callback arriving on another thread uses
+Deferred work:: Call `Host.post` for a page callback and `Requests.start`
+for a service task. Use `Requests.holdPending` for a callback-based request
+that must count toward `(await-work)`. The table completes either request's
+claim on delivery or cancellation. A callback arriving on another thread uses
 `MainActorHop.post` or the ordered `MainActorFIFO`. The build checks
 `Task { … }` against the task entry points in `scripts/src/Build.roc`.
 See xref:architecture.adoc#effects-and-threads[Effects and threads].

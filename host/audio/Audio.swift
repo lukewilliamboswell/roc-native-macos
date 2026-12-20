@@ -22,7 +22,7 @@ nonisolated func rocGrantRegisterAudio() -> UInt8 {
 
 @MainActor
 final class AudioService: ServiceHandler, TimingAudio {
-    weak var host: Host?
+    private let context: ServiceContext
 
     // MARK: Settings
 
@@ -48,6 +48,7 @@ final class AudioService: ServiceHandler, TimingAudio {
         didSet {
             analysis.offline = manual
             refreshClickCapture()
+            rescheduleFeeds()
         }
     }
     private var engine: AVAudioEngine?
@@ -95,8 +96,6 @@ final class AudioService: ServiceHandler, TimingAudio {
     }
     private var feeds: [Feed] = []
     private var scheduled = false
-    private var statusTimer: Timer?
-    private var analysisTimer: Timer?
     let surfaceSources = SurfaceSourceGroup()
     /// The audio surface sources sampled recently: they keep the analysis on.
     var nativeLease: UInt64 = 0
@@ -108,8 +107,8 @@ final class AudioService: ServiceHandler, TimingAudio {
     /// Ended events sent, for `audio:status`.
     private(set) var endings = 0
 
-    init(host: Host) {
-        self.host = host
+    init(_ context: ServiceContext) {
+        self.context = context
         AVTiming.shared.audio = self
         for kind in AudioSurfaceSource.Kind.all { surfaceSources.register(AudioSurfaceSource(kind, audio: self)) }
         if AVTiming.shared.recording { markOnsets() }
@@ -144,12 +143,11 @@ final class AudioService: ServiceHandler, TimingAudio {
         guard kind == 340 else { fatal("audio: service \(Int(kind)) is not a command") }
         let op = r.u8()
         guard handles.count == (op == 0 ? 1 : 0) else { fatal("audio: command \(op) has the wrong number of file handles") }
-        if Int(op) < Self.commandNames.count { host?.trace("audio: \(Self.commandNames[Int(op)])") }
+        if Int(op) < Self.commandNames.count { context.trace("audio: \(Self.commandNames[Int(op)])") }
         switch op {
         case 0: // Load
             let t = r.u64(), start = r.u64(), length = r.u64()
-            guard let host else { return }
-            let entry = host.resolve(handles[0])
+            let entry = context.resolve(handles[0])
             if start != 0 || length != entry.size {
                 refuse(track: t, "a byte range of a file; give the whole file")
             } else {
@@ -245,24 +243,30 @@ final class AudioService: ServiceHandler, TimingAudio {
         entry = e
         anchor()
         publishStatus()
-        guard let url = URL(string: "file://" + AudioService.percentEncoded(path)), let host else { fatal("audio: no file URL for \(path)") }
+        guard let url = URL(string: "file://" + AudioService.percentEncoded(path)) else { fatal("audio: no file URL for \(path)") }
         // Opening reads the header: off the main thread on the file queue.
-        loadingRequest = host.request(on: host.files.queue, { () -> (AVAudioFile?, (tag: AudioFailure, why: String)) in
+        guard let queue = context.fileService()?.queue else { fatal("audio needs the file service") }
+        let claim = context.requests.claimWork()
+        loadingRequest = claim
+        queue.async { [weak self] in
+            let result: (AVAudioFile?, (tag: AudioFailure, why: String))
             do {
-                return (try AVAudioFile(forReading: url), (AudioFailure.corrupt, "the file holds no audio"))
+                result = (try AVAudioFile(forReading: url), (.corrupt, "the file holds no audio"))
             } catch {
-                return (nil, AudioService.openFailure(error))
+                result = (nil, AudioService.openFailure(error))
             }
-        }) { [weak self] result in
-            guard let self, self.generation == gen else { return }
-            self.loadingRequest = nil
-            self.loaded(gen, result.0, result.1)
+            MainActorHop.post {
+                defer { claim.finish() }
+                guard let self, self.generation == gen else { return }
+                self.loadingRequest = nil
+                self.loaded(gen, result.0, result.1)
+            }
         }
     }
 
     /// The opened file, if its load is still the current one.
     private func loaded(_ gen: UInt64, _ opened: AVAudioFile?, _ failure: (tag: AudioFailure, why: String)) {
-        guard gen == generation, state == .loading, let host, host.canTurn() else { return }
+        guard gen == generation, state == .loading, context.canTurn() else { return }
         guard let f = opened, f.length > 0 else {
             state = .idle
             entry = nil
@@ -294,6 +298,10 @@ final class AudioService: ServiceHandler, TimingAudio {
     }
 
     #if HOST_TEST
+    /// Supply a playing state without opening an output device. The real
+    /// subscription still uses its live scheduling and answer path.
+    func playForSubscriptionTest() { state = .playing }
+
     func prepareOfflineForTest(_ format: AVAudioFormat) throws {
         precondition(manual)
         try prepare(format)
@@ -356,7 +364,7 @@ final class AudioService: ServiceHandler, TimingAudio {
             state = .playing
             anchor()
             publishStatus()
-            startTimers()
+            rescheduleFeeds()
         case .playing, .idle: break
         }
     }
@@ -440,7 +448,7 @@ final class AudioService: ServiceHandler, TimingAudio {
             // On an AVAudioEngine thread: hop to the main thread, where the
             // generation decides whether this completion still counts.
             MainActorHop.post { [weak self] in
-                guard let self, self.host?.canTurn() == true else { return }
+                guard let self, self.context.canTurn() else { return }
                 self.finish(gen)
             }
         }
@@ -728,12 +736,12 @@ final class AudioService: ServiceHandler, TimingAudio {
         }
         let interval: UInt32 = kind == 341 ? 0 : min(max(r.u32(), 16), 60_000)
         guard r.done else { fatal("audio: subscription \(Int(kind)) has extra operands") }
-        guard let request = host?.request(id) else { fatal("audio: subscription has no live request") }
+        guard let request = context.requests[id]?.request else { fatal("audio: subscription has no live request") }
         let feed = Feed(id, request, kind, interval)
         feeds.append(feed)
         if kind == 342 { enqueue(feed, statusBytes()) }
         if kind == 343 { updateAnalysis() }
-        startTimers()
+        rescheduleFeeds()
     }
 
     func cancel(_ id: UInt32) -> Bool {
@@ -741,46 +749,44 @@ final class AudioService: ServiceHandler, TimingAudio {
         let feed = feeds.remove(at: index)
         feed.cancelled = true
         if feed.kind == 343 { updateAnalysis() }
-        startTimers()
+        rescheduleFeeds()
         return true
     }
 
-    private func interval(_ kind: UInt16) -> UInt32? {
-        var smallest: UInt32?
-        for feed in feeds where feed.kind == kind {
-            smallest = min(smallest ?? feed.interval, feed.interval)
-        }
-        return smallest
-    }
-
-    /// Status while playing and snapshots while measured, each at the
-    /// smallest interval its subscribers asked for. The manual clock has no
-    /// timers: `audio:render` publishes after each render instead.
-    private func startTimers() {
-        statusTimer?.invalidate(); statusTimer = nil
-        analysisTimer?.invalidate(); analysisTimer = nil
-        if manual || state != .playing { return }
-        if let every = interval(342) {
-            statusTimer = Timer(timeInterval: Double(every) / 1000, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { self?.tick() }
-            }
-            RunLoop.main.add(statusTimer!, forMode: .common)
-        }
-        if let every = interval(343) {
-            analysisTimer = Timer(timeInterval: Double(every) / 1000, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { self?.publishSnapshot() }
-            }
-            RunLoop.main.add(analysisTimer!, forMode: .common)
+    /// All subscribers to a kind share its smallest requested period.
+    /// Restart their sleeps when the group or playback state changes.
+    private func rescheduleFeeds() {
+        for kind: UInt16 in [342, 343] {
+            let group = feeds.filter { $0.kind == kind }
+            for feed in group { context.requests.stopTask(feed.request) }
+            guard !manual, state == .playing, let interval = group.map(\.interval).min() else { continue }
+            for feed in group { sample(feed, interval: .milliseconds(interval)) }
         }
     }
 
-    private func tick() {
-        if state != .playing { startTimers(); return }
-        publishStatus()
+    private func sample(_ feed: Feed, interval: Duration) {
+        let clock = ContinuousClock()
+        let first = clock.now.advanced(by: interval)
+        context.requests.start(feed.request) { [weak self, weak feed] in
+            var deadline = first
+            while !Task.isCancelled {
+                do { try await clock.sleep(until: deadline) } catch { return }
+                guard !Task.isCancelled, let self, let feed, !feed.cancelled else { return }
+                guard !self.manual, self.state == .playing else { return }
+                deadline = max(deadline, clock.now).advanced(by: interval)
+                if feed.kind == 342 {
+                    self.enqueue(feed, self.statusBytes())
+                } else if let snap = self.audibleSnapshot(at: HostClock.seconds(HostClock.now())),
+                          feed.lastSent != snap.seq {
+                    feed.lastSent = snap.seq
+                    self.enqueue(feed, self.snapshotBytes(snap))
+                }
+            }
+        }
     }
 
     func publishStatus() {
-        if state != .playing { statusTimer?.invalidate(); statusTimer = nil; analysisTimer?.invalidate(); analysisTimer = nil }
+        if state != .playing { rescheduleFeeds() }
         guard feeds.contains(where: { $0.kind == 342 }) else { return }
         let bytes = statusBytes()
         for feed in feeds where feed.kind == 342 { enqueue(feed, bytes) }
@@ -812,7 +818,7 @@ final class AudioService: ServiceHandler, TimingAudio {
     private func enqueue(_ feed: Feed, _ body: [UInt8]) {
         if feed.kind == 341 {
             guard feed.waiting.count < 64 else {
-                host?.say("audio: an event for subscription \(feed.id) was refused: 64 are waiting")
+                context.say("audio: an event for subscription \(feed.id) was refused: 64 are waiting")
                 return
             }
             feed.waiting.append(body)
@@ -821,14 +827,14 @@ final class AudioService: ServiceHandler, TimingAudio {
         }
         if !scheduled {
             scheduled = true
-            host?.post { [weak self] in self?.flush() }
+            context.post { [weak self] in self?.flush() }
         }
     }
 
     private func flush() {
-        guard let host, host.canTurn() else { return }
-        if host.turnQueue.applying {
-            host.post { [weak self] in self?.flush() }
+        guard context.canTurn() else { return }
+        if context.applying() {
+            context.post { [weak self] in self?.flush() }
             return
         }
         scheduled = false
@@ -838,9 +844,9 @@ final class AudioService: ServiceHandler, TimingAudio {
             let count = feed.waiting.count
             for _ in 0..<count {
                 // An earlier answer may have cancelled or replaced this feed.
-                guard !feed.cancelled, host.canTurn() else { break }
+                guard !feed.cancelled, context.canTurn() else { break }
                 let bytes = feed.waiting.removeFirst()
-                host.answer(feed.request, tag: feed.kind, bytes, last: false)
+                context.answer(feed.request, tag: feed.kind, bytes, last: false)
             }
         }
     }
@@ -893,8 +899,6 @@ final class AudioService: ServiceHandler, TimingAudio {
 
     func teardown() {
         newGeneration()
-        statusTimer?.invalidate(); statusTimer = nil
-        analysisTimer?.invalidate(); analysisTimer = nil
         leaseTimer?.invalidate(); leaseTimer = nil
         player.stop()
         // Teardown must finish even if the capture writer has stalled.
@@ -902,7 +906,10 @@ final class AudioService: ServiceHandler, TimingAudio {
         engine = nil
         file = nil
         entry = nil
-        for feed in feeds { feed.cancelled = true }
+        for feed in feeds {
+            feed.cancelled = true
+            context.requests.stopTask(feed.request)
+        }
         feeds.removeAll()
         state = .idle
         surfaceSources.unregister()
@@ -940,7 +947,7 @@ final class AudioService: ServiceHandler, TimingAudio {
         if tapped, let to = renderedNodeFrames() {
             awaitAnalysis { $0.drained }
             let c = analysis.counters()
-            host?.trace("audio: rendered to \(Int(to)), tapped to \(Int(c.tappedTo)) in chunks of \(c.chunkFrames), \(Int(c.tapped)) taps, \(Int(c.consumed)) consumed, \(Int(c.busy)) busy")
+            context.trace("audio: rendered to \(Int(to)), tapped to \(Int(c.tappedTo)) in chunks of \(c.chunkFrames), \(Int(c.tapped)) taps, \(Int(c.consumed)) consumed, \(Int(c.busy)) busy")
         }
         publishStatus()
         publishSnapshot()

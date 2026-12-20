@@ -27,6 +27,10 @@ final class TraceProbe: Probe {
         note { "turn: engine \(engineMS) ms, host \(hostMS) ms, \(turn.bytes) bytes" }
     }
 
+    func requestEnded(id: UInt32, kind: UInt16, outcome: RequestEnd, elapsed: UInt64, at: UInt64) {
+        note { "request \(id) kind \(Int(kind)) \(outcome.rawValue) in \(elapsed) ns" }
+    }
+
     func note(_ line: () -> String) {
         fputs(line() + "\n", __stderrp)
     }

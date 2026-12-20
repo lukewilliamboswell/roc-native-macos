@@ -43,6 +43,7 @@ CaptureChecks := [].{
 			("examples/workers", "file"),
 			("examples/workers", "crash"),
 			("examples/workers", "cancel"),
+			("examples/workers", "quit"),
 			("tests/apps/workers", "internal"),
 		] {
 			paths = app_dir.split_on("/")
@@ -54,6 +55,17 @@ CaptureChecks := [].{
 			}
 			CaptureChecks.check_rows!(path, effect_rows_sql)?
 			CaptureChecks.effect_fixture!(path, name)?
+			if name == "inspect" or (app_name == "workers" and name == "file") {
+				CaptureChecks.request_crossings!(path, dir, name)?
+			}
+			if app_name == "workers" and (name == "cancel" or name == "quit") {
+				action = if (name == "cancel") "cancelEffect" else "teardownEffects"
+				check = "SELECT count(*) FROM transitions t JOIN threads h ON h.id=t.thread_id WHERE t.model='service_requests' AND t.instance LIKE 'request-%' AND t.action='${action}' AND h.role='ui';"
+				count = Validate.sqlite!(path, check)?.trim()
+				if (U64.from_str(count) ?? 0) == 0 {
+					return Err("The ${name} capture did not record ${action} for a worker request.")
+				}
+			}
 			if name == "bands-metal" or name == "shaders" {
 				CaptureChecks.check_rows!(path, frame_rows_sql)?
 				CaptureChecks.frame_fixture!(path, name)?
@@ -111,6 +123,22 @@ CaptureChecks := [].{
 		}
 		matched = Validate.sqlite!(path, sql)?
 		if (matched.trim() == "1") Ok({}) else Err("The ${name} capture did not record its expected effect outcome.")
+	}
+
+	request_crossings! : Str, Str, Str => Try({}, Str)
+	request_crossings! = |path, dir, name| {
+		(posted, delivered) = if (name == "inspect") ("fileAnswerPosted", "fileAnswer") else ("deliverWorkPosted", "deliverWork")
+		check = "SELECT count(*) FROM transitions start JOIN transitions post ON post.model=start.model AND post.instance=start.instance JOIN transitions reply ON reply.model=start.model AND reply.instance=start.instance JOIN threads producer ON producer.id=post.thread_id JOIN threads ui ON ui.id=reply.thread_id WHERE start.model='service_requests' AND start.instance LIKE 'request-%' AND start.action='effect' AND post.action='${posted}' AND reply.action='${delivered}' AND start.seq<post.seq AND post.seq<reply.seq AND start.thread_id=reply.thread_id AND producer.role='worker' AND ui.role='ui';"
+		count = Validate.sqlite!(path, check)?.trim()
+		if (U64.from_str(count) ?? 0) == 0 {
+			return Err("The ${name} capture needs a service request crossing from its producer to the main actor.")
+		}
+		if name == "file" {
+			bad = "${dir}/wrong-request-generation.db"
+			CaptureChecks.change!(path, bad, "UPDATE transitions SET args=rtrim(args, '0123456789') || '4294967296' WHERE seq=(SELECT min(seq) FROM transitions WHERE model='service_requests' AND action='deliverWork');")?
+			CaptureChecks.refused!(bad, ["deliverWork failed at seq", "QNT513"])?
+		}
+		Ok({})
 	}
 
 	frame_fixture! : Str, Str => Try({}, Str)
@@ -209,7 +237,7 @@ CaptureChecks := [].{
 
 	denial! : Str, Str, Str => Try({}, Str)
 	denial! = |path, dir, name| {
-		model = "model='service_requests' AND kind='step'"
+		model = "model='service_requests' AND instance LIKE 'denial-%' AND kind='step'"
 		sequence = Validate.sqlite!(path, "SELECT group_concat(action, ' ') FROM (SELECT action FROM transitions WHERE ${model} ORDER BY seq);")?
 		if sequence.drop_suffix("\n") != "deny denialDelivered turn" {
 			return Err("The ${name} capture did not record exactly one complete denial.")

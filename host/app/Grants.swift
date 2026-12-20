@@ -35,7 +35,7 @@ final class Grants {
     /// Called only by each optional service's own C entry point. Reject
     /// off-main calls without reading the process's mutable launch state.
     nonisolated static func register(_ feature: Feature, teardownOrder: Int,
-                                     _ factory: @escaping @MainActor (Host) -> ServiceHandler) -> UInt8 {
+                                     _ factory: @escaping @MainActor (ServiceContext) -> ServiceHandler) -> UInt8 {
         guard Thread.isMainThread else { return 254 }
         return MainActor.assumeIsolated {
             guard let app = registering, app.sealingActive else {

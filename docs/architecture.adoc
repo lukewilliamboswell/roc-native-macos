@@ -82,7 +82,7 @@ error, not a silent skip.
 | `host/core/` | The wire reader and writer, keymaps and key tables, boot declarations, HTTP requests and failures, spec step parsing, `HeldEffects` (the `held_effects` model), `TurnQueue`, handle tables, worker preparation keys, startup settings, the monotonic host clock, probes and native counters in `Work.swift`.
 | `host/window/` | `WindowHost`, AppKit views, frame layout, hover and key handling.
 | `host/elements/` | Native element implementations, starting with lists and assets.
-| `host/effects/` | Service dispatch, HTTP, files, storage and timers.
+| `host/effects/` | Dispatch and the HTTP, timer, storage, file, worker and window handlers.
 | `host/workers/` | Worker instances, their pool and hosted effects.
 | `host/zig/` | The coroutine runtime, its zio dependency and the `zl.h` C interface.
 | `host/drawing/` | Drawing surfaces, Metal rendering, shaders and surface sources.
@@ -151,10 +151,8 @@ removed when that change lands.
   Applies from "Give each element kind one file for its view, attributes and events".
 . Give each service one handler. Register its request kinds with
   `ServiceRegistry`, state each authority in `ServicePolicy` and send
-  answers through `Host.answer`.
-  Move the service's state into its handler and run each waiting request
-  as one task when "Move each service's state into its handler, and make
-  a request one task" lands.
+  answers through the supplied callback. Keep service state with the handler
+  and put each asynchronous Swift request under a task in `Requests`.
 . Put state machines whose transitions can interleave in a type that a
   test can construct without a window or engine. Use a `host/core/` type
   that decides without starting work, or inject transport, clock and
@@ -380,12 +378,40 @@ sequenceDiagram
     end
 ....
 
-The page's service table owns the request. It allocates a capture ID for
-each use of a wire ID. A worker, file queue or HTTP delegate holds an
-immutable token for that use. It records `resultPosted` before handing
-the reply back. Only the main actor can accept it and record
-`resultDelivered`. The `delivered` event waits until the answer actually
-starts a turn, because a cancellation in the same batch can still drop it.
+The page's `ServiceTable` dispatches each kind to its main-actor handler.
+`TimerService`, `HttpService`, `StorageService`, `FileService`,
+`WorkService`, `AudioService` and `WindowService` own their native state.
+The environment handler reads the page's boot declarations through a
+callback. Handlers receive an answer function, the page's handle table and
+a request starter. The services that show sheets or change the title use
+a weak window lookup.
+
+`Requests` assigns each use of a wire ID its own sequence number, records
+its start and holds its task and pending-work claim where applicable. A
+callback carries that request's ticket. Only the main actor can accept an
+answer and record `resultDelivered`. The `delivered` event waits until
+the answer actually starts a turn, because a cancellation in the same batch
+can still drop it.
+
+[mermaid]
+....
+stateDiagram-v2
+    [*] --> InFlight: Start and register
+    InFlight --> InFlight: Deliver an update
+    InFlight --> Finished: Deliver the last answer
+    InFlight --> Cancelled: CANCEL
+    InFlight --> TornDown: Retire or stop the page
+    Finished --> [*]
+    Cancelled --> [*]
+    TornDown --> [*]
+....
+
+A shared probe reports the service kind, terminal outcome and elapsed time
+from the flight's original start. The `service_requests` capture keeps the
+wire ID and its use through each delivered frame, cancellation and
+teardown. Producer rows carry that same identity from the delegate, file
+queue or worker thread. This trace checks whether the frame could reach
+Roc. The `effect_records` trace checks which author-facing rows it produces.
 
 All participants use the same monotonic clock. File operations and HTTP
 transfers carry their start and end times back with the result. Workers
@@ -431,7 +457,7 @@ decoder consumes them. `terminal` is 0 for an update and 1 for the last
 frame. Only subscriptions and requests with progress enabled can send
 updates. A terminal frame closes the request before Roc can reuse its id.
 
-`ServiceTable` pairs each id with a sequence number. A delayed answer
+`Requests` pairs each id with a sequence number. A delayed answer
 must still belong to that use of the id when it reaches the main actor
 and when its turn begins. Cancellation and teardown remove queued
 answers and release any handles Roc has yet to receive. The same check
@@ -488,16 +514,18 @@ flowchart LR
   application and can synchronously dispatch an event.
 . *Waiting happens at the edges.* URLSession delegates run on a private
   serial queue and use `MainActorFIFO` to deliver progress and results
-  in order. Worker replies use the same queue. `MainActorHop.post` brings
-  independent callbacks such as file completions back to the main actor.
+  in order. Worker replies use the same queue. File reads and digests bridge
+  their dedicated queue into cancellable main-actor tasks with a continuation.
   A main-loop callback uses `MainActor.assumeIsolated` when its declaration
   requires `@Sendable`. A delegate delivered on a background XPC queue
   belongs on a nonisolated helper.
 . *The page counts deferred work.* Each `Host` owns a `Pending` on the
   main actor. `Host.post` counts a callback until its body returns or the
   page drops it. This includes callbacks posted by another callback.
-  `Host.request` tracks a worker job, file operation or audio load until
-  delivery or cancellation. Both paths finish the same claim once.
+  `Requests` counts each worker job, file read and digest until delivery or
+  cancellation. File saves, audio loads and workers finishing after
+  cancellation hold separate pending claims. Timers and subscriptions have
+  no pending-work claim.
   A held effect needs a spec step to answer it and has no claim.
   `host/core/HeldEffects.swift` owns each request's state and its staged
   reply. The registered service decodes the request and checks grants

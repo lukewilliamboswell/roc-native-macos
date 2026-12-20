@@ -15,4 +15,10 @@ static inline int roc_observe_create(const char *path) {
     return openat(AT_FDCWD, path, O_CREAT | O_EXCL | O_NOFOLLOW_ANY | O_RDWR | O_CLOEXEC, 0600);
 }
 
+// Use the same fixed-arity bridge for a reader. O_NONBLOCK lets the reader
+// reject a path replaced with a FIFO without waiting for a writer.
+static inline int roc_file_open_read(const char *path) {
+    return openat(AT_FDCWD, path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+}
+
 #endif

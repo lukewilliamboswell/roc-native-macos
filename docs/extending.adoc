@@ -62,17 +62,21 @@ notification free of tasks and allocation.
 . Consult xref:wire-numbers.adoc#allocating-wire-numbers[Wire numbers] before choosing a
   service kind, answer tag, handle kind or hosted function prefix. Record
   the allocation there in the same pull request.
-. Implement `ServiceHandler` next to the native implementation. Give it
-  the request kinds it owns and decode the request's operands in `start`.
-. Register the factory in `ServiceRegistry`. Arrange its cancel and
-  teardown order around any dependency on another service.
-. Implement `cancel` for requests that are still in flight. Remove the
-  request from tracking before stopping the native work, so a late
-  completion finds nothing to answer. Release remaining work in `teardown`.
-. Return to the main thread before calling `Host.answer`. Pass
-  `last: false` for intermediate values such as progress reports and
-  `last: true` for a terminal result. Use the overload for file handles
-  if the answer carries newly minted handles.
+. Implement a main-actor `ServiceHandler` in its own file under
+  `host/effects/`. Give it the kinds it owns, declare their authorities
+  in `ServicePolicy` and decode the request's operands in `start`.
+. Register the factory in `ServiceRegistry`. The factory receives the
+  request starter, answer callback and page handle table in
+  `ServiceContext`. Use its weak window lookup if the service needs a sheet.
+. Start asynchronous Swift work through `Requests.start`. Choose
+  `awaitingWork: true` if `(await-work)` should wait for the request.
+  A native worker can take a claim with `holdPending` and complete from a
+  callback. Implement `cancel` for native work that needs a stop signal
+  and `teardown` for resources that belong to the handler.
+. Check cancellation after suspension. Pass the original request ticket
+  to the answer callback. Send `last: false` for updates and `last: true`
+  for a terminal result. Pass newly minted handles with their answer.
+  Give each failure a sentence that explains what went wrong.
 . Implement `holds` if a spec should answer the request itself, and
   `specStep` for any setup or step verbs that belong to the service.
   Return `.next` for successful setup or `.failed` with the reason to

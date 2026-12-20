@@ -310,7 +310,9 @@ file handle while the host still needs it for the rest of the turn.
   part of a machine, put the common state and actions in a separate
   module. For example, `service_requests_rules` maps a denied request
   to one slot of `service_requests_machine` with room for one posted
-  frame. `IDS` and `POSTED_BOUND` start the snapshot. It also keeps the
+  frame. A native request trace checks the same wire ID and generation at
+  delivery, including producer rows that can arrive after cancellation.
+  `IDS` and `POSTED_BOUND` start both snapshot shapes. The denial snapshot keeps the
   request id, its sequence and the number of effects issued before it.
   Each transition checks the original id and sequence. A terminal
   response or a cancellation must end the trace.

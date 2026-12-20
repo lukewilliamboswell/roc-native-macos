@@ -42,18 +42,18 @@ enum ServiceTableTests {
 
     private final class QueuedHandleProbe: ServiceHandler {
         let kinds: [UInt16] = [11]
-        unowned let host: Host
+        let context: ServiceContext
         let resource: ReleaseProbe
 
-        init(_ host: Host, _ resource: ReleaseProbe) {
-            self.host = host
+        init(_ context: ServiceContext, _ resource: ReleaseProbe) {
+            self.context = context
             self.resource = resource
         }
 
         func start(id: UInt32, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
             guard r.u8() == 1 else { return }
-            let box = host.pageHandles.mint(resource, as: .file)!
-            host.answer(host.request(id)!, tag: 600, [25], handles: [box], last: true)
+            let box = context.pageHandles.mint(resource, as: .file)!
+            context.answer(context.requests[id]!.request, tag: 600, [25], handles: [box], last: true)
         }
     }
 
@@ -177,15 +177,15 @@ enum ServiceTableTests {
             let host = makeHost()
             defer { host.retire() }
             let kinds: [UInt16] = [1, 2, 3, 4, 8, 11, 13, 14, 16, 17, 22, 102, 103, 104, 105, 106, 107, 340, 341, 342, 343]
-            try check(host.serviceTable.handlers.count == 7, "Expected all seven built-in services.")
+            try check(host.serviceTable.handlers.count == 8, "Expected the seven service handlers and the environment handler.")
             try check(host.serviceTable.handlers.flatMap { $0.kinds }.sorted() == kinds, "Each kind should have exactly one handler.")
             try check(host.serviceTable.keys.sorted() == kinds, "The dispatch table must contain every kind.")
             let held = kinds.filter { host.serviceTable[$0]?.holds($0) == true }
             try check(held == [1, 3, 4], "Only HTTP, timers and intervals should be held.")
             let serviceKinds = host.serviceTable.handlers.map { $0.kinds[0] }
-            try check(serviceKinds == [3, 11, 2, 16, 8, 340, 1], "The services were not registered in dispatch order.")
+            try check(serviceKinds == [3, 11, 2, 16, 106, 8, 340, 1], "The services were not registered in dispatch order.")
             let teardownKinds = host.serviceTable.teardownHandlers.map { $0.kinds[0] }
-            try check(teardownKinds == [3, 1, 11, 8, 340, 2, 16], "The services were not arranged in teardown order.")
+            try check(teardownKinds == [3, 1, 11, 8, 340, 2, 16, 106], "The services were not arranged in teardown order.")
             try check(SurfaceSources.shared.source("audio.waveform") != nil, "Audio did not register its sources.")
             host.retire()
             try check(SurfaceSources.shared.source("audio.waveform") == nil, "Audio sources outlived teardown.")
@@ -232,11 +232,10 @@ enum ServiceTableTests {
             host.apply([0] + effect(31, kind: 3, body: [25, 0, 0, 0]), layout: false)
             let held = try require(host.held?.issued.first, "Timer was not held by the spec.")
             try check(held.id == 31 && held.ms == 25 && held.state == .pending, "The held request did not match the timer.")
-            let live = Timer(timeInterval: 25, repeats: false) { _ in }
-            host.timers[31] = live
+            try check(host.liveTimerCount == 0, "A held timer created a live task.")
             host.apply([0, 14, 31, 0, 0, 0], layout: false)
             try check(held.state == .cancelled, "CANCEL did not mark the held request.")
-            try check(host.timers[31] === live && live.isValid, "CANCEL should stop after claiming the held request.")
+            try check(host.request(31) == nil, "CANCEL left the held request in flight.")
         },
     ]
 
@@ -357,7 +356,7 @@ enum ServiceTableTests {
         Case("ServiceTableTests.httpTaskCallbacksAfterIDReuse") {
             try recording(HttpGrantTests.services(), grants: HttpGrantTests.table()) { host in
                 let id: UInt32 = 17
-                let handler = try require(host.serviceTable[1] as? HttpHandler, "The host has no HTTP handler.")
+                let handler = try require(host.serviceTable[1] as? HttpService, "The host has no HTTP handler.")
                 // Decode and issue real transport tasks without resuming them.
                 handler.transport.startsSuspended = true
                 let body = HttpGrantTests.requestBody("https://example.test/")

@@ -12,6 +12,11 @@ enum TurnKind {
     }
 }
 
+enum RequestEnd: String {
+    case delivered, cancelled
+    case tornDown = "torn down"
+}
+
 @MainActor
 protocol Probe: AnyObject {
     func turnBegan(_ kind: TurnKind, at: UInt64)
@@ -21,6 +26,7 @@ protocol Probe: AnyObject {
     func turnEnded(at: UInt64)
     func requestStarted(id: UInt32, kind: UInt16, at: UInt64)
     func requestAnswered(id: UInt32, last: Bool, bytes: Int, at: UInt64)
+    func requestEnded(id: UInt32, kind: UInt16, outcome: RequestEnd, elapsed: UInt64, at: UInt64)
     func pointerMoved(eventTime: Double, at: UInt64)
     func windowShown(at: UInt64)
     func note(_ line: () -> String)
@@ -37,6 +43,7 @@ extension Probe {
     func turnEnded(at: UInt64) {}
     func requestStarted(id: UInt32, kind: UInt16, at: UInt64) {}
     func requestAnswered(id: UInt32, last: Bool, bytes: Int, at: UInt64) {}
+    func requestEnded(id: UInt32, kind: UInt16, outcome: RequestEnd, elapsed: UInt64, at: UInt64) {}
     func pointerMoved(eventTime: Double, at: UInt64) {}
     func windowShown(at: UInt64) {}
     func note(_ line: () -> String) {}

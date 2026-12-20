@@ -6,7 +6,7 @@ enum FileJobTests {
     static let cases: [Case] = [
         Case("FileJobTests.cancelWhileRunningOnFileQueue") {
             try check(Thread.isMainThread, "File jobs must be cancelled from the main thread.")
-            let files = Files()
+            let files = FileService(ServiceContext(requests: Requests(pending: Pending()), pageHandles: HandleTable()), ServiceWindow(nil))
             let ready = DispatchSemaphore(value: 0)
             let done = DispatchSemaphore(value: 0)
             let observed = Mutex(false)

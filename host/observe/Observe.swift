@@ -247,6 +247,11 @@ final class Observe: Sendable {
         }
     }
 
+    func requestCapture(key: Int64, request: ServiceRequest, kind: UInt16, allowsUpdates: Bool) -> ServiceRequestCapture? {
+        guard detail != .summary else { return nil }
+        return ServiceRequestCapture(self, key: key, request: request, kind: kind, allowsUpdates: allowsUpdates)
+    }
+
     func step(_ model: String, _ instance: String, _ action: String, _ args: [Int64], mayWait: Bool = true) {
         guard detail != .summary else { return }
         let thread = Self.threadID()

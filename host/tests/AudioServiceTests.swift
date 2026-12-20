@@ -113,6 +113,36 @@ enum AudioServiceTests {
     }
 
     static let cases: [Case] = [
+        Case("AudioServiceTests.liveStatusTaskDeliversAndStopsWhileSleeping") {
+            try Services.recording { host in
+                let audio = try require(host.serviceTable[342] as? AudioService, "Missing audio service.")
+                audio.playForSubscriptionTest()
+                let subscribe = Services.effect(1, kind: 342, body: period)
+                host.apply([0] + subscribe, layout: false)
+                let old = try require(host.requests[1]?.task, "Playback did not start a periodic status task.")
+                // The first answer is immediate. A second answer requires
+                // the live task to wake, publish and sleep again.
+                try Services.wait { Services.received.count >= 2 }
+                let beforeCancel = Services.received.count
+                host.apply([0] + Services.cancel(1), layout: false)
+                try check(old.isCancelled && host.request(1) == nil, "CANCEL did not stop the sleeping status task.")
+                var elapsed = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(200)) { elapsed = true }
+                try Services.wait { elapsed }
+                try check(Services.received.count == beforeCancel, "A cancelled status task sent a late answer.")
+
+                host.apply([0] + subscribe, layout: false)
+                let replacement = try require(host.requests[1]?.task, "The reused ID had no periodic task.")
+                try Services.wait { Services.received.count >= beforeCancel + 2 }
+                let beforeRetire = Services.received.count
+                host.retire()
+                try check(replacement.isCancelled && host.request(1) == nil, "Retirement did not stop the sleeping status task.")
+                elapsed = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(200)) { elapsed = true }
+                try Services.wait { elapsed }
+                try check(Services.received.count == beforeRetire, "A retired status task sent a late answer.")
+            }
+        },
         Case("AudioServiceTests.offlineCapture") {
             let arguments = ["--case", "AudioServiceTests.offlineCapture"]
             if CommandLine.arguments.dropFirst().elementsEqual(arguments) {

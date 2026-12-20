@@ -146,6 +146,8 @@ The examples gate checks both properties on the linked Counter binary.
 [#http]
 == HTTP
 
+`HttpService` owns the transfer table and URLSession transport.
+
 Timeout:: `timeout_ms` (0 = none, capped at 600 s by the engine and again by
 the host) is a main-thread `Timer`. On expiry the id is untracked, the task
 cancelled and `Timeout` (tag 7) delivered. URLSession's own idle timeout is
@@ -190,15 +192,32 @@ its total is `Known` only for a `Content-Length` without a
 The macOS API handles text requests and responses. An app gets a local
 file through a picker or a drop target.
 
+== Timers, storage and windows
+
+`TimerService` sleeps on an injected clock, a `ContinuousClock` by default.
+An interval that wakes late schedules its next deadline one period after it
+resumes. `StorageService` posts a read's result for the next main-actor turn
+and checks the request's sequence before answering. Local and session storage
+retain their own values across reloads. `WindowService` applies the title
+command through a weak window lookup.
+
 == File jobs
 
-Reads (`SERVICE_FX` 11), digests (13) and saves follow the same rules on a
-concurrent `DispatchQueue` (`host/effects/Files.swift`); `Host.files.jobs` plays the
-part of `Host.flights`. A job checks its atomic cancellation flag
-between 1 MiB chunks, so `CANCEL` (an inspected file superseded, or its site
-disposed) stops a long digest at the next chunk, and its completion is
-dropped. The handle table is touched only on the main thread; `roc_dealloc`
-reaching it from another thread is a fatal error.
+`FileService` owns the page's open and save panels and its dedicated concurrent
+file queue at user-initiated quality of service. Reads (`SERVICE_FX` 11)
+and digests (13) run there in 64 KiB chunks using `pread`. They check the
+host's byte limit before starting and close their descriptors when finished.
+Cancelling the main-actor request task sets an atomic flag the blocking loop
+checks between chunks. The resumed task checks cancellation and the request
+ticket before answering. The handle table stays on the main thread.
+
+== Audio
+
+`AudioService` owns the playback session, its event queue and the status
+and analysis subscriptions. During live playback the periodic feeds sleep on
+a continuous clock. Each group uses its smallest requested period. The
+manual audio clock publishes changes as the spec renders. See
+xref:architecture-media.adoc[Rendering and audio].
 
 [#files]
 == Files
@@ -333,8 +352,9 @@ a secondary thread's default stack is 512 KiB.
 
 === The pool
 
-`WorkPool` (main thread only) holds the worker slots, the jobs waiting for
-one, and every job in flight by id, as `Host.flights` does for HTTP.
+`WorkService` owns the main-actor `WorkPool`. The pool tracks worker slots,
+waiting jobs and native execution. `Requests` owns the lifetime of each
+job's wire request, including the pending-work claim.
 
 Size:: One worker per core but one, from 1 to 8:
 `max(1, min(8, activeProcessorCount - 1))`. The main thread keeps a core for
@@ -357,7 +377,8 @@ Cancellation:: `CANCEL` of a waiting job drops it. A running job with
 `on_cancel: Stop` has its worker stopped: the slot leaves the pool at once
 (a new worker takes its place when a job needs one), the thread's stop flag
 is set, and the job unwinds at its next allocation or hosted call. With
-`on_cancel: Finish` the job runs on and its answer is dropped, so the worker
+`on_cancel: Finish` the job runs on and holds a pending-work claim
+until it exits, so `await-work` still waits for it. Its answer is dropped, and the worker
 and its prepared state are kept, until its timeout or ten minutes after it
 was performed, when its worker is stopped. `on_dispose` is the engine's and
 does not reach the host.

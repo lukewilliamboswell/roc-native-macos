@@ -460,26 +460,27 @@ Build := [].{
 			return Ok({})
 		}
 		host_file = path == "host/app/Host.swift"
+		request_file = path == "host/core/Requests.swift"
 		bytes = source.to_utf8()
 		var $at = if (bytes.take_first(3) == [0xef, 0xbb, 0xbf]) 3 else 0
 		var $previous = ""
 		var $depth = 0
-		var $in_host = Bool.False
+		var $in_owner = Bool.False
 		var $allowed_depth = 0
 		var $opening_allowed = Bool.False
 		while $at < bytes.len() {
 			(token, next) = Build.swift_token(bytes, $at, $previous)
 			$at = next
-			# Only methods directly on the top-level Host class or its extensions
-			# own these entry points. An extension of Host.Nested has its own scope.
-			if host_file and $depth == 0 and (token == "class" or token == "extension") {
+			# Only methods directly on a top-level owner or its extensions
+			# can start these tasks.
+			if (host_file or request_file) and $depth == 0 and (token == "class" or token == "extension") {
 				(owner, after) = Build.swift_token(bytes, $at, token)
 				(following, _) = Build.swift_token(bytes, after, owner)
-				$in_host = owner == "Host" and ["{", ":", "where", "<"].contains(following)
+				$in_owner = ((host_file and owner == "Host") or (request_file and owner == "Requests")) and ["{", ":", "where", "<"].contains(following)
 			}
-			if $in_host and $depth == 1 and token == "func" {
+			if $in_owner and $depth == 1 and token == "func" {
 				(name, _) = Build.swift_token(bytes, $at, token)
-				$opening_allowed = name == "post" or name == "request"
+				$opening_allowed = (host_file and name == "post") or (request_file and name == "start")
 			}
 			if token == "{" {
 				if $previous == "Task" and $allowed_depth == 0 {
@@ -498,7 +499,7 @@ Build := [].{
 					$depth = $depth - 1
 				}
 				if $depth == 0 {
-					$in_host = Bool.False
+					$in_owner = Bool.False
 					$opening_allowed = Bool.False
 				}
 			}
@@ -1254,8 +1255,10 @@ expect Build.host_task_check("host/app/App.swift", "// Task { }\nlet message = \
 expect Build.host_task_check("host/app/App.swift", "// Task { }\nlet message = \"Task { }\"") == Ok({})
 expect Build.host_task_check("host/core/Pending.swift", "Task { cancel() }") == Ok({})
 expect Build.host_task_check("host/tests/MainActorOrderTests.swift", "Task { run() }") == Ok({})
-expect Build.host_task_check("host/app/Host.swift", "extension Host { func post() { Task { run() } } func request() { Task { run() } } }") == Ok({})
-expect Build.host_task_check("host/app/Host.swift", "@MainActor final class Host: NSObject { func request<T>(_ work: () -> T) { Task { work() } } }") == Ok({})
+expect Build.host_task_check("host/core/Requests.swift", "final class Requests { func start() { Task { run() } } }") == Ok({})
+expect Build.host_task_check("host/core/Requests.swift", "final class Requests { func cancel() { Task { run() } } }").is_err()
+expect Build.host_task_check("host/app/Host.swift", "extension Host { func post() { Task { run() } } }") == Ok({})
+expect Build.host_task_check("host/app/Host.swift", "@MainActor final class Host: NSObject { func request<T>(_ work: () -> T) { Task { work() } } }").is_err()
 expect Build.host_task_check("host/app/Host.swift", "struct Owner { func post() { Task { work() } } }").is_err()
 expect Build.host_task_check("host/app/Host.swift", "extension Owner { func request() { Task { work() } } }").is_err()
 expect Build.host_task_check("host/app/Host.swift", "extension Host.Nested { func post() { Task { work() } } }").is_err()

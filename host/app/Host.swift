@@ -33,7 +33,7 @@ final class Host: NSObject, NSTextFieldDelegate {
             trackingWrites = trackingWork || Signposts.active
         }
     }
-    let pending = Pending()
+    let pending: Pending
     let pageHandles = HandleTable(record: Observe.current?.handleTable("page"))
     private let pageHandleRange: PageHandleRange
     let windows: [WindowHost]
@@ -41,10 +41,8 @@ final class Host: NSObject, NSTextFieldDelegate {
     var nodes: [UInt32: Node] = [:]
     var refs: [UInt32: Node] = [:]
     var templates: [UInt32: Template] = [:]
-    var timers: [UInt32: Timer] = [:]
     let grants: GrantTable
-    /// File reads, digests and saves in flight (Files.swift).
-    let files = Files()
+    let requests: Requests
     private(set) var serviceTable: ServiceTable!
     var byView: [ObjectIdentifier: Node] = [:]
     /// Nodes whose view needs its children or text refreshed after a batch.
@@ -76,6 +74,8 @@ final class Host: NSObject, NSTextFieldDelegate {
     init(windowHost: WindowHost, services: ServiceRegistry = .core, grants: GrantTable? = nil) {
         self.grants = grants ?? services.grants
         probes = windowHost.probes
+        pending = Pending()
+        requests = Requests(pending: pending, probes: probes) { Observe.current?.writer.gauges.effects($0) }
         bench = probes.observers.first { $0 is Bench } as? Bench
         captureProbe = probes.observers.first { $0 is CaptureProbe } as? CaptureProbe
         windows = [windowHost]
@@ -90,9 +90,31 @@ final class Host: NSObject, NSTextFieldDelegate {
         windowHost.attach(self, root: root, stack: stack)
         // The app's root element fills the window.
         for (name, value) in [("spacing", "12"), ("padding", "20 20 20 20"), ("align", "fill")] { setAttr(root, name, value) }
-        serviceTable = services.build(for: self)
+        let context = ServiceContext(
+            requests: requests, pageHandles: pageHandles, grants: self.grants, probes: probes,
+            post: { [weak self] body in self?.post(body) },
+            deliver: { [weak self, pageHandles] ticket, tag, body, handles, last, timer in
+                if let self {
+                    self.answer(ticket, tag: tag, body, handles: handles, last: last, timer: timer)
+                } else {
+                    for handle in handles { pageHandles.releaseUnsent(handle) }
+                }
+            },
+            hold: { [weak self] id, kind in self?.hold(id: id, kind) ?? false },
+            denyHTTP: { [weak self] id, request, payload in self?.denyHTTP(id: id, request: request, payload: payload) },
+            canTurn: { [weak self] in self?.canTurn() == true },
+            applying: { [weak self] in self?.turnQueue.applying == true },
+            say: { [weak self] line in self?.say(line) },
+            fileService: { [weak self] in self?.fileService },
+            declarations: { [weak self] in self?.engine.bootDeclarations },
+            specTime: { [weak self] in self?.specSteps?.clock.now }
+        )
+        serviceTable = services.build(context: context, window: ServiceWindow(windowHost))
         bench?.attach(self)
     }
+
+    var liveTimerCount: Int { requests.taskCount(for: [3, 4]) }
+    var fileService: FileService? { serviceTable[11] as? FileService }
 
     var primaryWindow: WindowHost { windows[0] }
 
@@ -141,26 +163,6 @@ final class Host: NSObject, NSTextFieldDelegate {
             guard self?.canTurn() == true else { return }
             body()
         }
-    }
-
-    /// Track an operation whose completion or cancellation comes through
-    /// a service callback, such as a worker reply.
-    func request() -> Pending.Request { Pending.Request(pending) }
-
-    /// Run a file operation away from the main actor and count it through
-    /// delivery of its result. The returned claim also supports cancellation.
-    @discardableResult
-    func request<Result: Sendable>(on queue: DispatchQueue, _ operation: @escaping @Sendable () -> Result,
-                                  then deliver: @escaping @MainActor @Sendable (Result) -> Void) -> Pending.Request {
-        let claim = request()
-        queue.async {
-            let result = operation()
-            MainActorHop.post {
-                defer { claim.finish() }
-                deliver(result)
-            }
-        }
-        return claim
     }
 
     // MARK: Turns
@@ -274,7 +276,7 @@ final class Host: NSObject, NSTextFieldDelegate {
         withinTurn {
             let tick = observation
             let turn = tick?.beginTurn()
-            if let delivery = event?.service { finishDelivery(delivery) }
+            if let event, let delivery = event.service { finishDelivery(delivery, payload: event.payload) }
             probes.report { $0.turnBegan(kind, at: $1) }
             primaryWindow.work.rocTurn += 1
             let batch = Signposts.measure(.turn(id: turn?.id ?? 0,

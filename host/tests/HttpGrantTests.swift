@@ -8,7 +8,7 @@ enum HttpGrantTests {
 
     static func services() -> ServiceRegistry {
         var registry = ServiceRegistry()
-        registry.register(teardownOrder: 1, HttpHandler.init)
+        registry.register(teardownOrder: 1, HttpService.init)
         return registry
     }
 
@@ -95,7 +95,7 @@ enum HttpGrantTests {
                 try check(held.issued.map(\.stateName) == ["denied", "denied", "denied", "pending"],
                           "Origin checking did not precede holding or changed effect numbering.")
                 try check(ServiceTableTests.received.isEmpty, "An origin denial answered synchronously.")
-                let handler = try require(host.serviceTable[1] as? HttpHandler, "The host has no HTTP handler.")
+                let handler = try require(host.serviceTable[1] as? HttpService, "The host has no HTTP handler.")
                 try check(handler.flights.isEmpty, "A refused or held request started a transfer.")
                 try ServiceTableTests.wait { ServiceTableTests.received.count == 3 }
                 let expected = denied.enumerated().map { index, url in

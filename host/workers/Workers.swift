@@ -85,7 +85,7 @@ enum WorkFault {
 /// all references to the worker context on this side of the boundary.
 @_cdecl("roc_grant_register_workers")
 nonisolated func rocGrantRegisterWorkers() -> UInt8 {
-    let result = Grants.register(.workers, teardownOrder: 3, WorkHandler.init)
+    let result = Grants.register(.workers, teardownOrder: 3, WorkService.init)
     if result == 0 { MainActor.assumeIsolated { installWorkerHooks() } }
     return result
 }
@@ -382,7 +382,7 @@ final class Builder: HeldResource {
     /// not count against the job's output bound.
     func append(_ entry: FileEntry, _ start: UInt64, _ len: UInt64) -> Bool {
         var ok = true
-        let progress = Files.chunks(entry, start, len, nil) { if ok { ok = write($0) } }
+        let progress = FileService.chunks(entry, start, len, nil) { if ok { ok = write($0) } }
         return progress.isDone && ok
     }
 
@@ -786,7 +786,7 @@ final class WorkerThread: @unchecked Sendable {
         guard let entry = table.batchFile(token), start <= entry.size, len <= entry.size - start else { return nil }
         var bytes: [UInt8] = []
         bytes.reserveCapacity(Int(len))
-        return Files.chunks(entry, start, len, nil, { bytes.append(contentsOf: $0) }).isDone ? bytes : nil
+        return FileService.chunks(entry, start, len, nil, { bytes.append(contentsOf: $0) }).isDone ? bytes : nil
     }
 
     func size(_ token: UInt64) -> UInt64 {
@@ -922,16 +922,15 @@ final class WorkJob {
     var slot: WorkerSlot?
     var timer: Timer?
     var finishing = false
-    let claim: Pending.Request
+    var finishingClaim: Pending.Request?
 
-    init(request: ServiceRequest, task: String, payload: [UInt8], files: [FileEntry], prepared: (key: PrepKey, prepare: [UInt8], files: [FileEntry])?, finish: Bool, timeoutMs: UInt32, claim: Pending.Request, token: ObservedEffect?) {
+    init(request: ServiceRequest, task: String, payload: [UInt8], files: [FileEntry], prepared: (key: PrepKey, prepare: [UInt8], files: [FileEntry])?, finish: Bool, timeoutMs: UInt32, token: ObservedEffect?) {
         self.request = request
         self.task = task
         self.payload = payload
         self.files = files
         self.prepared = prepared
         self.finish = finish
-        self.claim = claim
         endBy = performed + UInt64(timeoutMs > 0 ? timeoutMs : WorkPool.maxTimeoutMs) * 1_000_000
         timing = token.map { WorkerJobTiming($0, task: task) }
     }
@@ -987,71 +986,14 @@ final class WorkPool {
     func holder(_ key: PrepKey) -> WorkerSlot? { slots.first { $0.key == key } }
 }
 
-extension Host {
-    // MARK: Worker service 8
-
-    /// Work takes `task:str input:u32+bytes n:u32 (start:u64 len:u64)*n
-    /// timeout_ms:u32 cancel:u8 prepared:u8 [prep:str input_len:u32 input_files:u32]`.
-    /// Resolve the envelope's handles now and send the files as `FileEntry`s.
-    func startWork(id: UInt32, handles: [UInt64], _ r: inout Reader) {
-        guard let request = request(id) else { return }
-        let task = r.str()
-        let input = r.raw(Int(r.u32()))
-        let count = Int(r.u32())
-        guard count == handles.count else { fatal("worker request has a different number of file ranges and handles") }
-        var files: [FileEntry] = []
-        var ranges: [UInt64] = []
-        for token in handles {
-            let start = r.u64(), len = r.u64()
-            let entry = resolve(token)
-            guard start <= entry.size, len <= entry.size - start else { fatal("worker request has an out-of-bounds file range") }
-            files.append(entry)
-            ranges += [token, start, len]
-        }
-        let timeout = min(r.u32(), WorkPool.maxTimeoutMs), cancel = r.u8(), flag = r.u8()
-        guard cancel == 1 || cancel == 2 else { fatal("contract: work request cancel policy \(cancel) is not 1 or 2") }
-        var taskPrefix: [UInt8] = []
-        Wire.putStr(&taskPrefix, task)
-        let effect = observeEffect(id)
-        let job: WorkJob
-        switch flag {
-        case 0:
-            job = WorkJob(request: request, task: task, payload: taskPrefix + input, files: files, prepared: nil, finish: cancel == 2, timeoutMs: timeout, claim: self.request(), token: effect?.token)
-        case 1:
-            let prep = r.str()
-            let initLen = Int(r.u32()), initFiles = Int(r.u32())
-            guard initLen <= input.count, initFiles <= count else { fatal("contract: malformed preparation operands for worker task \(task)") }
-            let initBytes = Array(input[..<initLen])
-            let key = PrepKey(name: prep, initBytes: initBytes, ranges: Array(ranges[..<(3 * initFiles)]))
-            var prepPayload: [UInt8] = []
-            Wire.putStr(&prepPayload, prep)
-            prepPayload += initBytes
-            job = WorkJob(request: request, task: task, payload: taskPrefix + input[initLen...], files: Array(files[initFiles...]),
-                          prepared: (key, prepPayload, Array(files[..<initFiles])), finish: cancel == 2, timeoutMs: timeout, claim: self.request(), token: effect?.token)
-        default:
-            fatal("contract: work request flag \(flag) is not 0 or 1")
-        }
-        work.jobs[id] = job
-        if timeout > 0 {
-            let timer = Timer(timeInterval: Double(timeout) / 1000, repeats: false) { [weak self] _ in
-                MainActor.assumeIsolated { self?.timedOut(job) }
-            }
-            RunLoop.main.add(timer, forMode: .common)
-            job.timer = timer
-        }
-        work.queue.append(job)
-        effect?.step(.startWork, at: job.timing?.queued)
-        trace("work \(id) \(task): queued (\(job.files.count) files\(job.prepared.map { ", preparation \($0.key.name)" } ?? ""))")
-        // After the batch: a CANCEL later in it still wins over a free worker.
-        pumpSoon()
-    }
-
+extension WorkService {
     // MARK: Placement
 
     func pumpSoon() {
         guard !work.pumpQueued else { return }
         work.pumpQueued = true
-        post {
+        context.post { [weak self] in
+            guard let self else { return }
             self.work.pumpQueued = false
             self.pumpWork()
         }
@@ -1114,7 +1056,7 @@ extension Host {
         }
         let slot = WorkerSlot(worker)
         work.slots.append(slot)
-        trace("worker \(worker.seq): started (\(work.slots.count) of \(work.limit))")
+        context.trace("worker \(worker.seq): started (\(work.slots.count) of \(work.limit))")
         return slot
     }
 
@@ -1128,10 +1070,10 @@ extension Host {
         let order = JobOrder(id: job.id, task: job.task, mode: mode, payload: job.payload, files: job.files,
                              prepare: job.prepared?.prepare ?? [], prepareFiles: job.prepared?.files ?? [],
                              maxOutput: Settings.current.maxOutputBytes, timing: job.timing)
-        trace("work \(job.id) \(job.task): \(mode.name) on worker \(slot.worker.seq)")
+        context.trace("work \(job.id) \(job.task): \(mode.name) on worker \(slot.worker.seq)")
         if let timing = job.timing {
             timing.started = timing.token.now()
-            observeEffect(job.id)?.step(.post, at: timing.started)
+            context.observe(job.id)?.step(.post, at: timing.started)
         }
         slot.worker.send(.run(order))
     }
@@ -1150,7 +1092,7 @@ extension Host {
             return
         }
         guard !work.closed, let slot = work.slots.first(where: { $0.worker === worker }) else {
-            trace("worker \(worker.seq): reply after it was stopped: dropped")
+            context.trace("worker \(worker.seq): reply after it was stopped: dropped")
             return
         }
         switch reply {
@@ -1160,7 +1102,7 @@ extension Host {
             pumpWork()
         case .answered(let id, let outcome):
             guard let job = slot.job, job.id == id else { return }
-            defer { job.claim.finish() }
+            defer { job.finishingClaim?.finish() }
             slot.job = nil
             Observe.current?.writer.gauges.workers(-1)
             job.slot = nil
@@ -1169,7 +1111,7 @@ extension Host {
             let current = !job.finishing && work.jobs[id] === job
             if current {
                 work.jobs.removeValue(forKey: id)
-                observeEffect(id)?.step(.resultDelivered, outcome: outcome.observed)
+                context.observe(id)?.step(.resultDelivered, outcome: outcome.observed)
             }
             let thread = worker.observedThread
             switch outcome {
@@ -1177,14 +1119,14 @@ extension Host {
                 if !held { slot.key = nil }
                 if current {
                     work.answered += 1
-                    trace("work \(id) \(job.task): answered in \(job.elapsedMS) ms (\(output.count) bytes, \(files.count) files)")
+                    context.trace("work \(id) \(job.task): answered in \(job.elapsedMS) ms (\(output.count) bytes, \(files.count) files)")
                     deliverWork(job.request, output, files) { outcome in
                         job.timing?.record(thread: thread, outcome: outcome)
                     }
                 } else {
                     job.timing?.record(thread: thread, outcome: .cancelled)
                     work.dropped += 1
-                    trace("work \(id) \(job.task): finished after it was cancelled; answer dropped")
+                    context.trace("work \(id) \(job.task): finished after it was cancelled; answer dropped")
                 }
             case .lost(let code, let message):
                 job.timing?.record(thread: thread, outcome: current ? outcome.observed : .cancelled)
@@ -1193,11 +1135,11 @@ extension Host {
                 work.lost += 1
                 let fault = WorkFault.of(code)
                 if current {
-                    say("roc worker fault [\(fault.name)] in task \"\(job.task)\": \(message)")
-                    answer(job.request, tag: 11, [fault.rawValue], last: true)
+                    context.say("roc worker fault [\(fault.name)] in task \"\(job.task)\": \(message)")
+                    context.answer(job.request, tag: 11, [fault.rawValue], last: true)
                 } else {
                     work.dropped += 1
-                    trace("work \(id) \(job.task): lost [\(fault.name)] after it was cancelled; dropped")
+                    context.trace("work \(id) \(job.task): lost [\(fault.name)] after it was cancelled; dropped")
                 }
             }
             // A state keyed on a file the page no longer holds is let go.
@@ -1208,58 +1150,32 @@ extension Host {
         }
     }
 
-    /// Deliver a job's output and snapshots. Any boxes minted before a
-    /// cancellation belong to the frame until it reaches Roc.
-    func deliverWork(_ request: ServiceRequest, _ output: [UInt8], _ files: [FileEntry],
-                     recordOutcome: (ObserveOutcome) -> Void = { _ in }) {
-        guard self.request(request.id) == request else {
-            recordOutcome(.cancelled)
-            return
-        }
-        let free = pageHandles.free(of: .file)
-        // The page may reject files after the worker's guarded call completes.
-        // Record the page outcome before the answer can synchronously enter Roc.
-        guard free >= files.count else {
-            let fault = WorkFault.resourceLimit.rawValue
-            recordOutcome(.fault(fault))
-            say("roc worker fault [resource_limit] in work \(request.id): the job answered with \(files.count) files and the page has room for \(free)")
-            return answer(request, tag: 11, [fault], last: true)
-        }
-        var body: [UInt8] = []
-        Wire.putU32(&body, UInt32(files.count))
-        var boxes: [UnsafeMutableRawPointer] = []
-        for file in files {
-            boxes.append(pageHandles.mint(file, as: .file)!)
-            Wire.putU64(&body, file.size); Wire.putStr(&body, file.name); Wire.putStr(&body, file.mime)
-        }
-        recordOutcome(.ok)
-        answer(request, tag: 10, body + output, handles: boxes, last: true)
-    }
-
     // MARK: Cancellation, timeouts, teardown
 
     /// `CANCEL` of a job: a waiting job is dropped; a running one is stopped
     /// (its worker discarded and replaced), or with `on_cancel: Finish` runs
     /// on until its end bound and its answer is dropped. Returns whether `id`
     /// was a job.
-    func cancelWork(_ id: UInt32) -> Bool {
+    func cancel(_ id: UInt32) -> Bool {
         guard let job = work.jobs.removeValue(forKey: id) else { return false }
         job.timer?.invalidate()
         job.timer = nil
         if let index = work.queue.firstIndex(where: { $0 === job }) {
             work.queue.remove(at: index)
             job.timing?.record(thread: 0, outcome: .cancelled)
-            job.claim.finish()
-            trace("work \(id) \(job.task): cancelled while waiting")
+            context.trace("work \(id) \(job.task): cancelled while waiting")
         } else if let slot = job.slot {
             if job.finish {
                 job.finishing = true
+                // The revoked request has no reply. The worker still owes
+                // its native completion to await-work.
+                job.finishingClaim = context.requests.claimWork()
                 let timer = Timer(timeInterval: job.remainingSeconds, repeats: false) { [weak self] _ in
                     MainActor.assumeIsolated { self?.overran(job) }
                 }
                 RunLoop.main.add(timer, forMode: .common)
                 job.timer = timer
-                trace("work \(id) \(job.task): cancelled; finishing on worker \(slot.worker.seq)")
+                context.trace("work \(id) \(job.task): cancelled; finishing on worker \(slot.worker.seq)")
             } else {
                 stopWorker(slot, "cancelled", outcome: .cancelled)
             }
@@ -1270,10 +1186,9 @@ extension Host {
 
     /// A job's timeout: it is stopped wherever it is (a finishing one too)
     /// and answered `Timeout`.
-    private func timedOut(_ job: WorkJob) {
+    func timedOut(_ job: WorkJob) {
         job.timer = nil
         guard work.jobs[job.id] === job else { return }
-        defer { job.claim.finish() }
         work.jobs.removeValue(forKey: job.id)
         work.timedOut += 1
         if let index = work.queue.firstIndex(where: { $0 === job }) {
@@ -1281,8 +1196,8 @@ extension Host {
             job.timing?.record(thread: 0, outcome: .timeout)
         }
         if let slot = job.slot { stopWorker(slot, "timed out", outcome: .timeout) }
-        trace("work \(job.id) \(job.task): timed out")
-        answer(job.request, tag: 7, [], last: true)
+        context.trace("work \(job.id) \(job.task): timed out")
+        context.answer(job.request, tag: 7, [], last: true)
         pumpWork()
     }
 
@@ -1305,12 +1220,12 @@ extension Host {
             }
             Observe.current?.writer.gauges.workers(-1)
             job.slot = nil
-            job.claim.finish()
+            job.finishingClaim?.finish()
         }
         slot.job = nil
         slot.worker.stop()
         work.stopped += 1
-        trace("worker \(slot.worker.seq): stopped (\(why))")
+        context.trace("worker \(slot.worker.seq): stopped (\(why))")
     }
 
     /// Let go of an idle worker's prepared state.
@@ -1319,12 +1234,12 @@ extension Host {
         slot.key = nil
         slot.forgetting += 1
         slot.worker.send(.forget)
-        trace("worker \(slot.worker.seq): state released")
+        context.trace("worker \(slot.worker.seq): state released")
     }
 
     /// The page released these file tokens: no prepared state keyed on one
     /// outlives it (a busy holder lets go when its job answers).
-    func releaseWorkStates(_ tokens: [UInt64]) {
+    func releaseStates(_ tokens: [UInt64]) {
         guard !tokens.isEmpty else { return }
         for slot in work.slots where slot.job == nil {
             if let key = slot.key, tokens.contains(where: key.names) { evict(slot) }
@@ -1334,7 +1249,7 @@ extension Host {
     /// Teardown: every worker is stopped and every waiting job dropped;
     /// nothing a worker answers afterwards is delivered. The temporary files
     /// builders wrote are removed.
-    func teardownWorkers() {
+    func teardown() {
         work.closed = true
         let cutoff = Observe.current?.now()
         for stopped in work.stoppedJobs.values {
@@ -1344,7 +1259,6 @@ extension Host {
         for job in work.queue {
             job.timing?.record(thread: 0, outcome: .cancelled, cutoff: cutoff)
             job.timer?.invalidate()
-            job.claim.finish()
         }
         work.jobs.removeAll()
         work.queue.removeAll()
@@ -1354,57 +1268,14 @@ extension Host {
                 job.timing?.record(thread: slot.worker.observedThread, outcome: .cancelled, cutoff: cutoff)
                 job.timer?.invalidate()
                 job.timer = nil
-                job.claim.finish()
+                job.finishingClaim?.finish()
                 job.slot = nil
                 slot.job = nil
             }
             slot.worker.stop()
         }
-        if !work.slots.isEmpty { trace("workers: \(work.slots.count) stopped at teardown") }
+        if !work.slots.isEmpty { context.trace("workers: \(work.slots.count) stopped at teardown") }
         work.slots.removeAll()
         TempFile.removeAll()
-    }
-}
-
-extension Host {
-    var work: WorkPool {
-        guard let handler = serviceTable[8] as? WorkHandler else { fatal("the worker pool was not registered") }
-        return handler.work
-    }
-}
-
-final class WorkHandler: ServiceHandler {
-    let work = WorkPool()
-    func releaseStates(_ tokens: [UInt64]) { host?.releaseWorkStates(tokens) }
-    var jobsInFlight: Int { work.jobs.count }
-    var jobSummary: String { work.summary }
-    let kinds: [UInt16] = [8]
-    private weak var host: Host?
-
-    init(_ host: Host) { self.host = host }
-
-    func start(id: UInt32, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
-        guard progressMS == 0 else { fatal("a worker request expects no progress") }
-        host?.startWork(id: id, handles: handles, &r)
-    }
-    func cancel(_ id: UInt32) -> Bool { host?.cancelWork(id) ?? false }
-    func teardown() { host?.teardownWorkers() }
-
-    func specStep(_ line: SpecSteps.Line, host: Host) -> Host.Performed? {
-        let work = host.work
-        switch line.verb {
-        case "pool" where line.k == 0:
-            guard let n = Int(line.fields.first ?? ""), n >= 1 else { fatal("spec input: pool needs a count") }
-            work.limit = n
-        case "workers" where line.k > 0:
-            let running = work.slots.filter { $0.job != nil }.count
-            host.emit("@\(line.k) obs")
-            for (name, count) in [("limit", work.limit), ("live", work.slots.count), ("running", running), ("queued", work.queue.count), ("started", work.spawned), ("answered", work.answered), ("lost", work.lost), ("stopped", work.stopped), ("timed-out", work.timedOut), ("dropped", work.dropped)] {
-                host.emit("|\(name) \(count)")
-            }
-        default:
-            return nil
-        }
-        return .next
     }
 }

@@ -11,9 +11,9 @@ extension ServiceRegistry {
     static var builtIn: ServiceRegistry {
         var registry = Self.core
         registry.grants = GrantIntegrationTests.all
-        registry.register(teardownOrder: 3, WorkHandler.init)
+        registry.register(teardownOrder: 3, WorkService.init)
         registry.register(teardownOrder: 4, AudioService.init)
-        registry.register(teardownOrder: 1, HttpHandler.init)
+        registry.register(teardownOrder: 1, HttpService.init)
         return registry
     }
 }

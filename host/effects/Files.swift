@@ -10,19 +10,10 @@
 // retires the slot, and once the batch has been applied (its commands may
 // still name the token) the host drops the entry.
 //
-// Threading: the page's Roc instance runs only on the main thread, and no
-// Roc value or Roc-owned memory crosses threads (a worker job's files cross
-// as `FileEntry` values too; Workers.swift). A read,
-// digest or save resolves its token on the main thread into a `FileEntry`
-// (plain Swift data: a URL and a range), runs on `Files.queue` over that,
-// and returns plain bytes to the main thread, where they are encoded and
-// enter the engine as one turn through `Host.send`. `CANCEL` drops a job:
-// its worker stops at the next chunk and its completion, which is checked
-// against the job table on the main thread, never enters Roc.
+// FileService owns the panels and sends blocking reads and writes to a
+// dedicated queue. Only FileEntry values and bytes cross that boundary.
 
 import AppKit
-import CommonCrypto
-import Synchronization
 
 // MARK: - Files and handles
 
@@ -53,55 +44,6 @@ final class FileEntry: HeldResource, Sendable {
 extension HandleTable {
     func batchFile(_ token: UInt64) -> FileEntry? {
         batchFileResource(token) as? FileEntry
-    }
-}
-
-// MARK: - Jobs off the main thread
-
-/// One read, digest or save in flight. The worker reads `isCancelled`
-/// between chunks; the main thread decides whether its completion counts.
-final class FileJob: Sendable {
-    private let cancelled = Atomic(false)
-    @MainActor var request: Pending.Request?
-
-    func cancel() { cancelled.store(true, ordering: .relaxed) }
-
-    var isCancelled: Bool { cancelled.load(ordering: .relaxed) }
-}
-
-/// What a job hands back to the main thread: plain bytes, never Roc memory.
-enum FileOutcome: Sendable {
-    case bytes([UInt8])
-    case failed(UInt8)
-}
-
-/// The host's file service: the job table (main thread only) and the queue
-/// jobs run on.
-@MainActor
-final class Files {
-    /// How much a worker reads at once, and between cancellation checks.
-    nonisolated static let chunk = 1 << 20
-
-    /// `FileFailed` reasons (design.md, Appendix B, result tag 13).
-    nonisolated static let unreadable: UInt8 = 1, tooLarge: UInt8 = 2, unavailable: UInt8 = 3
-
-    /// Reads and digests run concurrently, bounded by the engine's in-flight
-    /// limit; nothing on this queue touches Roc or the handle table.
-    let queue = DispatchQueue(label: "roc-native-macos.files", qos: .userInitiated, attributes: .concurrent)
-
-    /// Effect id → its job in flight. Main thread only.
-    var jobs: [UInt32: FileJob] = [:]
-
-    /// Saves wait here for the save panel, one at a time.
-    var saves: [(entry: FileEntry, start: UInt64, len: UInt64, name: String, observation: EffectObservation?)] = []
-    var saving = false
-    var saveObservations: [Int64: EffectObservation] = [:]
-
-    /// Take the command's single terminal event. Teardown can claim it
-    /// while the panel or a submitted copy still has a callback outstanding.
-    func takeSaveObservation(_ observation: EffectObservation?) -> EffectObservation? {
-        guard let observation else { return nil }
-        return saveObservations.removeValue(forKey: observation.token.key)
     }
 }
 
@@ -169,163 +111,6 @@ extension Host {
         serviceTable[8]?.releaseStates(released)
     }
 
-    // MARK: File effects (11, 13, 14)
-
-    /// The file a request names: a token the host does not hold is the
-    /// runtime's contract fault, as in the browser host.
-    func resolve(_ token: UInt64) -> FileEntry {
-        guard let entry = pageHandles.batchFile(token) else { fatal("a request names file token \(token), which the host does not hold") }
-        return entry
-    }
-
-    func fileEffect(id: UInt32, kind: UInt16, token: UInt64, _ r: inout Reader) {
-        let entry = resolve(token)
-        switch kind {
-        case 11: // READ mode start len max_bytes
-            let mode = r.u8(), start = r.u64(), len = r.u64(), maxBytes = r.u64()
-            guard mode == 1 || mode == 2 else { fatal("read mode \(mode) is not 1 (bytes) or 2 (text)") }
-            if len > maxBytes || len > Settings.current.maxFileBytes { return answer(id, .failed(Files.tooLarge)) }
-            run(id) { job in Files.read(entry, start, len, tag: mode == 1 ? 16 : 17, job) }
-        case 13: // DIGEST algorithm start len
-            let algorithm = r.u8(), start = r.u64(), len = r.u64()
-            guard algorithm == 1 else { fatal("digest algorithm \(algorithm) is not 1 (SHA-256)") }
-            if len > Settings.current.maxFileBytes { return answer(id, .failed(Files.tooLarge)) }
-            run(id) { job in Files.sha256(entry, start, len, job) }
-        case 14: // URL start len
-            let start = r.u64(), len = r.u64()
-            // A file:// URL shows the whole file; a range of one has no URL
-            // of its own natively.
-            if start != 0 || len != entry.size { return answer(id, .failed(Files.unavailable)) }
-            let url = NSURL(fileURLWithPath: entry.path).absoluteString ?? ""
-            answer(id, .bytes([19] + Array(url.utf8)))
-        default:
-            fatal("effect kind \(Int(kind)) is not supported by this host")
-        }
-    }
-
-    /// Run `work` on the file queue under effect `id`, and deliver its
-    /// outcome on the main thread unless it was cancelled meanwhile.
-    func run(_ id: UInt32, _ work: @escaping @Sendable (FileJob) -> FileOutcome?) {
-        let job = FileJob()
-        files.jobs[id] = job
-        let observation = observeEffect(id)
-        observation?.step(.startWork)
-        let token = observation?.token
-        observation?.step(.post)
-        job.request = request(on: files.queue, {
-            let timing = token.map(EffectJob.init)
-            let outcome = work(job)
-            let status: ObserveOutcome
-            switch outcome {
-            case .bytes: status = .ok
-            case .failed: status = .failed
-            case nil: status = .cancelled
-            }
-            return (outcome, timing?.finish(status))
-        }) { [weak self] result in
-            guard let self, let outcome = result.0 else { return }
-            if let timing = result.1, self.files.jobs[id] === job {
-                self.observeEffect(id)?.accept(timing)
-            }
-            self.complete(id, job, outcome)
-        }
-    }
-
-    /// Answer `id` one task later, through the same path as a job.
-    func answer(_ id: UInt32, _ outcome: FileOutcome) {
-        let job = FileJob()
-        files.jobs[id] = job
-        post { self.complete(id, job, outcome) }
-    }
-
-    /// On the main thread: deliver a job's outcome as one turn, if the job is
-    /// still the one tracked under its id.
-    func complete(_ id: UInt32, _ job: FileJob, _ outcome: FileOutcome) {
-        guard files.jobs[id] === job, !job.isCancelled else {
-            trace("file job \(id) finished after it was cancelled: dropped")
-            return
-        }
-        files.jobs.removeValue(forKey: id)
-        switch outcome {
-        case .bytes(let payload): answer(id, payload, last: true)
-        case .failed(let reason): answer(id, [13, reason], last: true)
-        }
-    }
-
-    /// `CANCEL` of a file job: it stops at its next chunk, and its completion
-    /// is dropped. Returns whether `id` was one.
-    @discardableResult
-    func cancelFileJob(_ id: UInt32) -> Bool {
-        guard let job = files.jobs.removeValue(forKey: id) else { return false }
-        job.cancel()
-        job.request?.finish()
-        return true
-    }
-
-    // MARK: SAVE
-
-    /// `SAVE token start len name`: resolved while the batch is applied (the
-    /// handle may be released in the same batch), then saved after it.
-    func save(token: UInt64, start: UInt64, len: UInt64, name: String, observation: EffectObservation?) {
-        // A save streams the range a chunk at a time, so it is not bounded
-        // by maxFileBytes.
-        files.saves.append((resolve(token), start, len, name, observation))
-        if let observation { files.saveObservations[observation.token.key] = observation }
-        post { self.nextSave() }
-    }
-
-    /// Show the save panel for the next waiting save. A spec run never
-    /// opens one: with `ROC_SAVE_DIR` it writes there, otherwise it skips.
-    func nextSave() {
-        guard !turnQueue.retired, !files.saving, !files.saves.isEmpty else { return }
-        let next = files.saves.removeFirst()
-        switch Settings.current.saves {
-        case .directory(let dir):
-            write(next.entry, next.start, next.len, to: dir + "/" + next.name, observation: next.observation)
-            return nextSave()
-        case .skipped:
-            files.takeSaveObservation(next.observation)?.step(.cancelEffect, outcome: .cancelled)
-            say("save \(next.name): skipped (spec run without ROC_SAVE_DIR)")
-            return nextSave()
-        case .panel:
-            break
-        }
-        files.saving = true
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = next.name
-        panel.beginSheetModal(for: window(of: root).window) { response in
-            self.files.saving = false
-            guard !self.turnQueue.retired else { return }
-            if response != .OK {
-                self.files.takeSaveObservation(next.observation)?.step(.cancelEffect, outcome: .cancelled)
-            } else if let path = (panel.url as NSURL?)?.path {
-                self.write(next.entry, next.start, next.len, to: path, observation: next.observation)
-            } else {
-                self.files.takeSaveObservation(next.observation)?.step(.complete, outcome: .failed)
-            }
-            self.nextSave()
-        }
-    }
-
-    /// Copy a file's range to `destination` off the main thread. A save has
-    /// no result in Roc; the outcome is reported on stderr.
-    func write(_ entry: FileEntry, _ start: UInt64, _ len: UInt64, to destination: String,
-               observation: EffectObservation?) {
-        observation?.step(.startWork)
-        observation?.step(.post)
-        let token = observation?.token
-        request(on: files.queue, {
-            let timing = token.map(EffectJob.init)
-            let outcome: ObserveOutcome = Files.copy(entry, start, len, to: destination) ? .ok : .failed
-            return (outcome, timing?.finish(outcome))
-        }) { (outcome, timing) in
-            if let command = self.files.takeSaveObservation(observation) {
-                if let timing { command.accept(timing) }
-                command.step(.complete, outcome: outcome)
-            }
-            self.say(outcome == .ok ? "saved \(destination) (\(len) bytes)" : "save to \(destination) failed")
-        }
-    }
 }
 
 // MARK: - Views: picking and dropping
@@ -346,13 +131,9 @@ extension Host {
     /// the chosen ones as a `change` event.
     @objc func pickFiles(_ sender: NSButton) {
         guard !turnQueue.retired, let n = byView[ObjectIdentifier(sender)] else { return }
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = true
-        panel.beginSheetModal(for: window(of: n).window) { response in
-            guard response == .OK else { return }
-            self.deliverFiles(panel.urls.compactMap { ($0 as NSURL).path }, type: "change", at: n)
+        fileService?.pickFiles(in: ServiceWindow(window(of: n))) { [weak self, weak n] paths in
+            guard let self, let n else { return }
+            self.deliverFiles(paths, type: "change", at: n)
         }
     }
 }
@@ -401,83 +182,6 @@ final class DropZoneView: Surface {
     }
 }
 
-// MARK: - The work itself (any thread; plain Swift data only)
-
-extension Files {
-    enum Progress: Sendable {
-        case done, cancelled, unreadable
-
-        /// Whether every chunk was visited. A `switch`, not `== .done`, for
-        /// the reason `ShaderStage.isWarp` gives.
-        var isDone: Bool {
-            switch self {
-            case .done: return true
-            case .cancelled, .unreadable: return false
-            }
-        }
-    }
-
-    /// Visit `len` bytes of the file from `start`, a chunk at a time
-    /// (stdio: `fopen`, `fseeko`, `fread`), stopping when `job` is
-    /// cancelled. A file that cannot be opened, or that now holds fewer
-    /// bytes than the range, is unreadable.
-    nonisolated static func chunks(_ entry: FileEntry, _ start: UInt64, _ len: UInt64, _ job: FileJob?, _ visit: (UnsafeRawBufferPointer) -> Void) -> Progress {
-        guard let file = fopen(entry.path, "rb") else { return .unreadable }
-        defer { fclose(file) }
-        guard fseeko(file, off_t(start), SEEK_SET) == 0 else { return .unreadable }
-        var buffer = [UInt8](repeating: 0, count: chunk)
-        var left = len
-        while left > 0 {
-            if job?.isCancelled == true { return .cancelled }
-            let want = Int(min(left, UInt64(chunk)))
-            let got = buffer.withUnsafeMutableBytes { fread($0.baseAddress, 1, want, file) }
-            if got == 0 { return .unreadable }
-            buffer.withUnsafeBytes { visit(UnsafeRawBufferPointer(rebasing: $0[0..<got])) }
-            left -= UInt64(got)
-        }
-        return .done
-    }
-
-    /// The range's bytes after the result tag (16 bytes, 17 text; the
-    /// engine checks that text is UTF-8), or nil when cancelled.
-    nonisolated static func read(_ entry: FileEntry, _ start: UInt64, _ len: UInt64, tag: UInt8, _ job: FileJob) -> FileOutcome? {
-        var payload: [UInt8] = [tag]
-        payload.reserveCapacity(Int(len) + 1)
-        switch chunks(entry, start, len, job, { payload.append(contentsOf: $0) }) {
-        case .done: return .bytes(payload)
-        case .cancelled: return nil
-        case .unreadable: return .failed(unreadable)
-        }
-    }
-
-    /// The range's SHA-256 digest (result tag 18), streamed through
-    /// CommonCrypto a chunk at a time, or nil when cancelled.
-    nonisolated static func sha256(_ entry: FileEntry, _ start: UInt64, _ len: UInt64, _ job: FileJob) -> FileOutcome? {
-        var context = CC_SHA256_CTX()
-        CC_SHA256_Init(&context)
-        let progress = chunks(entry, start, len, job) { _ = CC_SHA256_Update(&context, $0.baseAddress, CC_LONG($0.count)) }
-        switch progress {
-        case .done:
-            var digest = [UInt8](repeating: 0, count: Int(CC_SHA256_DIGEST_LENGTH))
-            CC_SHA256_Final(&digest, &context)
-            return .bytes([18] + digest)
-        case .cancelled: return nil
-        case .unreadable: return .failed(unreadable)
-        }
-    }
-
-    /// Write the range to `destination`, replacing it.
-    nonisolated static func copy(_ entry: FileEntry, _ start: UInt64, _ len: UInt64, to destination: String) -> Bool {
-        guard let out = fopen(destination, "wb") else { return false }
-        var failed = false
-        let progress = chunks(entry, start, len, nil) { bytes in
-            if !failed, fwrite(bytes.baseAddress, 1, bytes.count, out) != bytes.count { failed = true }
-        }
-        if fclose(out) != 0 { failed = true }
-        return progress.isDone && !failed
-    }
-}
-
 // MARK: - Media types
 
 /// A file's media type from its extension, `""` when unknown (as a browser
@@ -508,35 +212,5 @@ func mimeType(_ ext: String) -> String {
     case "mov": return "video/quicktime"
     case "wasm": return "application/wasm"
     default: return ""
-    }
-}
-
-final class FileHandler: ServiceHandler {
-    let kinds: [UInt16] = [11, 13, 14, 107]
-    private weak var host: Host?
-
-    init(_ host: Host) { self.host = host }
-
-    func start(id: UInt32, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
-        guard kind != 107 else { fatal("effect kind \(Int(kind)) is not supported by this host") }
-        guard handles.count == 1, progressMS == 0 else { fatal("a file request expects one handle and no progress") }
-        host?.fileEffect(id: id, kind: kind, token: handles[0], &r)
-    }
-
-    func command(kind: UInt16, handles: [UInt64], _ r: inout Reader, observation: EffectObservation?) {
-        guard kind == 107 else { fatal("service command kind \(Int(kind)) is not supported by this host") }
-        guard handles.count == 1 else { fatal("a file save expects one handle") }
-        let start = r.u64(), len = r.u64(), name = r.str()
-        host?.save(token: handles[0], start: start, len: len, name: name, observation: observation)
-    }
-
-    func cancel(_ id: UInt32) -> Bool { host?.cancelFileJob(id) ?? false }
-
-    func teardown() {
-        guard let host else { return }
-        for id in Array(host.files.jobs.keys) { host.cancelFileJob(id) }
-        for save in host.files.saveObservations.values { save.step(.teardownEffects, outcome: .cancelled) }
-        host.files.saveObservations.removeAll()
-        host.files.saves.removeAll()
     }
 }

@@ -85,7 +85,7 @@ enum HostSplitTests {
         }
         roc_test_engine_set_results(stub)
         var services = ServiceRegistry()
-        services.register(SendDuringBatch.init)
+        services.register { _, window in SendDuringBatch(window.owner!.host!) }
         let host = makeHost(window: window, services: services)
         defer { host.stop() }
         try test(host)
