@@ -282,7 +282,7 @@ page = || {
 					Ui.segmented(
 						view.map(|v| v.limit.to_str()),
 						{
-							choices: View.details.map(|limit| limit.to_str()),
+							choices: Ui.choices(View.details.map(|limit| limit.to_str())),
 							on_change: Engine.handle_by(at, |a, choice| apply(a.view, a.serial, Ok({ ..a.view, limit: U32.from_str(choice) ?? a.view.limit }))),
 							enabled: Engine.const(Bool.True),
 						},
@@ -291,7 +291,7 @@ page = || {
 					Ui.dropdown(
 						cells.place.signal(),
 						{
-							choices: places.map(|place| place.name),
+							choices: Ui.choices(places.map(|place| place.name)),
 							on_change: Engine.handle_by(at, |a, name| apply(a.view, a.serial, places.find_first(|place| place.name == name).map_ok(|place| place.view).map_err(|_| InvalidInput))),
 							enabled: Engine.const(Bool.True),
 							width: Fixed(144),

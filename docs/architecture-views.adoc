@@ -41,8 +41,23 @@ turns it into native views, layout, lists and keyboard handling.
 
 A control's state crosses as attributes (`value`, `checked`, `title`,
 `enabled`), because the engine only allows its `value`/`checked` _props_ on
-HTML inputs. A `dropdown`'s `choices` cross as one attribute, joined by
-newlines.
+HTML inputs.
+
+For `ui-dropdown` and `ui-segmented`, `choices` carries labels joined
+by newlines. Roc replaces each carriage return or newline inside a label
+with a space. No attribute means no choices. A present empty string
+means one blank label. Each pop-up item is inserted separately so
+AppKit keeps repeated titles.
+
+The `value` attribute carries a zero-based decimal index or `none`.
+A user selection restores the page's current index and reports the
+chosen index in `change`. Roc looks up its key in the original list.
+That keeps app keys private to Roc and lets dumps show display labels.
+
+For `ui-slider`, the page sends whole-number bounds and raises a smaller
+`max` to `min`. The host also checks the bounds and rounds the native
+value before reporting a signed decimal `input`. Roc delivers the
+result as an `I64`.
 
 A split takes `axis` (`side-by-side` or `stacked`), `divider`
 (`thin`, `thick` or `pane-splitter`), and `opening-primary`,

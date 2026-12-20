@@ -40,7 +40,7 @@ Player := [].{
 					],
 				),
 				Player.transport(),
-				Ui.segmented(Store.cells.panel.signal(), { choices: Panels.names, on_change: Engine.handle(|name| [Store.cells.panel.set(name)]) }),
+				Ui.segmented(Store.cells.panel.signal(), { choices: Ui.choices(Panels.names), on_change: Engine.handle(|name| [Store.cells.panel.set(name)]) }),
 				Engine.switch(Store.cells.panel.signal(), Panels.names, Player.panel),
 				Ui.text(Store.cells.notice.signal(), { style: Callout, color: SecondaryLabel, overflow: Wrap, width: Fill }),
 				Words.reading(),

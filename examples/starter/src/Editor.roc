@@ -44,7 +44,7 @@ Editor := [].{
 				Ui.hstack(
 					{ spacing: 8 },
 					[
-						Ui.dropdown(Engine.const("Add Layer"), { choices: ["Add Layer"].concat(Preset.kinds.map(Preset.kind_name)), on_change: Engine.handle_by(editor, Editor.layer_added) }),
+						Ui.dropdown(Engine.const("add"), { choices: [{ key: "add", label: "Add Layer" }].concat(Editor.layer_kinds), on_change: Engine.handle_by(editor, Editor.layer_added) }),
 						Ui.spacer(),
 						Ui.file_button("Import…", { on_files: Engine.handle(|received| Store.import_chosen(received.files)), icon: Symbol("square.and.arrow.down"), size: Small }),
 						Ui.button("Export…", { on_press: Engine.handle_by({ exporting: Store.cells.exporting.signal(), editor }.Signal.map(|x| x), |x, _| Store.export_asked(x.exporting, x.editor)), icon: Symbol("square.and.arrow.up"), size: Small }),
@@ -64,10 +64,14 @@ Editor := [].{
 	problems_text : Store.Editor -> Str
 	problems_text = |e| Str.join_with(e.problems.map(|p| "${p.field} ${p.problem}"), "\n")
 
-	## A kind chosen from Add Layer: a new layer of it on top.
+	## The preset file keeps the same layer key after a label changes.
+	layer_kinds : List(Ui.Choice)
+	layer_kinds = Preset.kinds.map(|kind| { key: Preset.kind_key(kind), label: Preset.kind_name(kind) })
+
+	## Add a layer of the chosen kind on top.
 	layer_added : Store.Editor, Str -> List(Engine.Write(_))
-	layer_added = |e, name|
-		match Preset.kinds.find_first(|k| Preset.kind_name(k) == name) {
+	layer_added = |e, key|
+		match Preset.kinds.find_first(|k| Preset.kind_key(k) == key) {
 			Ok(kind) if e.draft.layers.len() < Preset.most_layers => Store.edited(e, |d| { ..d, layers: d.layers.append(Preset.layer(kind)) })
 			Ok(_) => [Store.cells.notice.set("A preset has at most ${Preset.most_layers.to_str()} layers.")]
 			Err(_) => []
@@ -77,19 +81,16 @@ Editor := [].{
 	with_layer : Preset.Doc, U64, (Preset.Layer -> Preset.Layer) -> Preset.Doc
 	with_layer = |d, index, change| { ..d, layers: d.layers.update(index, change) ?? d.layers }
 
-	## A slider's text as a number, kept within a property's range.
-	ranged : Str, Preset.Property -> I64
-	ranged = |typed, property| {
-		range = Preset.property_range(property)
-		(I64.from_str(typed) ?? range.min).max(range.min).min(range.max)
-	}
+	## Keep a slider value within the chosen property’s range.
+	ranged : I64, Preset.Property -> I64
+	ranged = |value, property| Editor.clamped(value, Preset.property_range(property))
 
 	## What a layer's row knows: its place and the layer.
 	LayerRow : { index : U64, layer : Preset.Layer }
 
 	## A handler for a control of the layer in `row`: `change` makes the new
 	## layer from the old one and what the control sent.
-	on_layer : Signal(ctx, LayerRow), (Preset.Layer, Str -> Preset.Layer) -> Engine.Handler(ctx)
+	on_layer : Signal(ctx, LayerRow), (Preset.Layer, payload -> Preset.Layer) -> Engine.HandlerOf(ctx, payload)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	on_layer = |row, change| Engine.handle_by({ r: row, e: Store.cells.editor.signal() }.Signal.map(|x| x), |x, sent| Store.edited(x.e, |d| Editor.with_layer(d, x.r.index, |l| change(l, sent))))
 
@@ -110,8 +111,8 @@ Editor := [].{
 						Ui.hstack(
 							{ spacing: 8 },
 							[
-								Ui.dropdown(held.map(|l| Preset.kind_name(l.kind)), { choices: Preset.kinds.map(Preset.kind_name), on_change: Editor.on_layer(item, |l, name| { ..l, kind: Preset.kinds.find_first(|k| Preset.kind_name(k) == name) ?? l.kind }) }),
-								Ui.dropdown(held.map(|l| Library.palette_name(l.colors)), { choices: Library.palettes.map(|p| p.name).append("Custom"), on_change: Editor.on_layer(item, |l, name| { ..l, colors: (Library.palettes.find_first(|p| p.name == name) ?? { name, colors: l.colors }).colors }) }),
+								Ui.dropdown(held.map(|l| Preset.kind_key(l.kind)), { choices: Editor.layer_kinds, on_change: Editor.on_layer(item, |l, key| { ..l, kind: Preset.kinds.find_first(|k| Preset.kind_key(k) == key) ?? l.kind }) }),
+								Ui.dropdown(held.map(|l| Library.palette_name(l.colors)), { choices: Ui.choices(Library.palettes.map(|p| p.name).append("Custom")), on_change: Editor.on_layer(item, |l, name| { ..l, colors: (Library.palettes.find_first(|p| p.name == name) ?? { name, colors: l.colors }).colors }) }),
 								Ui.spacer(),
 								{
 									remove_title = item.map(|r| "Remove Layer ${(r.index + 1).to_str()}")
@@ -122,23 +123,23 @@ Editor := [].{
 								},
 							],
 						),
-						Editor.property_slider("Size", held.map(|l| l.size), Size, Editor.on_layer(item, |l, typed| { ..l, size: Editor.ranged(typed, Size) })),
-						Widgets.labelled_slider("Thickness", held.map(|l| l.thickness), Preset.thickness_range, Editor.on_layer(item, |l, typed| { ..l, thickness: Editor.clamped(typed, Preset.thickness_range) }), held.map(|l| l.thickness.to_str())),
-						Editor.property_slider("Opacity", held.map(|l| l.opacity), Opacity, Editor.on_layer(item, |l, typed| { ..l, opacity: Editor.ranged(typed, Opacity) })),
+						Editor.property_slider("Size", held.map(|l| l.size), Size, Editor.on_layer(item, |l, value| { ..l, size: Editor.ranged(value, Size) })),
+						Widgets.labelled_slider("Thickness", held.map(|l| l.thickness), Preset.thickness_range, Editor.on_layer(item, |l, value| { ..l, thickness: Editor.clamped(value, Preset.thickness_range) }), held.map(|l| l.thickness.to_str())),
+						Editor.property_slider("Opacity", held.map(|l| l.opacity), Opacity, Editor.on_layer(item, |l, value| { ..l, opacity: Editor.ranged(value, Opacity) })),
 						Editor.mappings(item),
 					],
 				)
 			},
 		)
 
-	property_slider : Str, Signal(ctx, I64), Preset.Property, Engine.Handler(ctx) -> Elem(ctx)
+	property_slider : Str, Signal(ctx, I64), Preset.Property, Engine.HandlerOf(ctx, I64) -> Elem(ctx)
 	property_slider = |label, value, property, on_input| Widgets.labelled_slider(label, value, Preset.property_range(property), on_input, value.map(|n| n.to_str()))
 
 	## What a mapping's row knows: its layer's place, its own, and the mapping.
 	MappingRow : { layer : U64, at : U64, mapping : Preset.Mapping }
 
 	## A handler for a control of the mapping in `row`.
-	on_mapping : Signal(ctx, MappingRow), (Preset.Mapping, Str -> Preset.Mapping) -> Engine.Handler(ctx)
+	on_mapping : Signal(ctx, MappingRow), (Preset.Mapping, I64 -> Preset.Mapping) -> Engine.HandlerOf(ctx, I64)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	on_mapping = |row, change| Engine.handle_by({ r: row, e: Store.cells.editor.signal() }.Signal.map(|x| x), |x, sent| Store.edited(x.e, |d| Editor.with_layer(d, x.r.layer, |l| { ..l, mappings: l.mappings.update(x.r.at, |m| change(m, sent)) ?? l.mappings })))
 
@@ -157,7 +158,7 @@ Editor := [].{
 				Ui.dropdown(
 					Engine.const("Add Mapping"),
 					{
-						choices: ["Add Mapping"].concat(Editor.mapping_choices),
+						choices: Ui.choices(["Add Mapping"].concat(Editor.mapping_choices)),
 						on_change: Editor.on_layer(item, Editor.mapping_added),
 					},
 				),
@@ -188,8 +189,8 @@ Editor := [].{
 						},
 					],
 				),
-				Widgets.labelled_slider("From", m.map(|r| r.mapping.from), Editor.mapping_range, Editor.on_mapping(m, |mp, typed| { ..mp, from: Editor.ranged(typed, mp.property) }), m.map(|r| r.mapping.from.to_str())),
-				Widgets.labelled_slider("To", m.map(|r| r.mapping.to), Editor.mapping_range, Editor.on_mapping(m, |mp, typed| { ..mp, to: Editor.ranged(typed, mp.property) }), m.map(|r| r.mapping.to.to_str())),
+				Widgets.labelled_slider("From", m.map(|r| r.mapping.from), Editor.mapping_range, Editor.on_mapping(m, |mp, value| { ..mp, from: Editor.ranged(value, mp.property) }), m.map(|r| r.mapping.from.to_str())),
+				Widgets.labelled_slider("To", m.map(|r| r.mapping.to), Editor.mapping_range, Editor.on_mapping(m, |mp, value| { ..mp, to: Editor.ranged(value, mp.property) }), m.map(|r| r.mapping.to.to_str())),
 			],
 		)
 
@@ -222,8 +223,8 @@ Editor := [].{
 		}
 
 	## A number a feedback slider sent, kept within its range.
-	clamped : Str, { min : I64, max : I64 } -> I64
-	clamped = |typed, range| (I64.from_str(typed) ?? range.min).max(range.min).min(range.max)
+	clamped : I64, { min : I64, max : I64 } -> I64
+	clamped = |value, range| value.max(range.min).min(range.max)
 
 	## Feedback: on or off, its zoom and how long its trails last.
 	## The draft's shaders: each param as a slider over its range, with what
@@ -286,7 +287,7 @@ Editor := [].{
 	ParamRow : { index : U64, param : Preset.Param }
 
 	## A handler for a control of the param in `row`.
-	on_param : Signal(ctx, ParamRow), (Preset.Param, Str -> Preset.Param) -> Engine.Handler(ctx)
+	on_param : Signal(ctx, ParamRow), (Preset.Param, payload -> Preset.Param) -> Engine.HandlerOf(ctx, payload)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	on_param = |row, change| Engine.handle_by({ r: row, e: Store.cells.editor.signal() }.Signal.map(|x| x), |x, sent| Store.edited(x.e, |d| Editor.with_stages(d, |s| { ..s, params: s.params.update(x.r.index, |p| change(p, sent)) ?? s.params })))
 
@@ -317,7 +318,7 @@ Editor := [].{
 						Ui.text(held.map(|p| p.name), { style: Caption1, weight: Semibold, design: Monospaced }),
 						Ui.text(held.map(|p| p.about), { style: Caption1, color: SecondaryLabel, squeeze: Yield, overflow: TruncateTail }),
 						Ui.spacer(),
-						Ui.dropdown(held.map(|p| Editor.follow_name(p.follows)), { choices: Editor.follow_choices, on_change: Editor.on_param(row, |p, chosen| { ..p, follows: Editor.follows_named(chosen) }), size: Small }),
+						Ui.dropdown(held.map(|p| Editor.follow_name(p.follows)), { choices: Ui.choices(Editor.follow_choices), on_change: Editor.on_param(row, |p, chosen| { ..p, follows: Editor.follows_named(chosen) }), size: Small }),
 					],
 				),
 				Ui.hstack(
@@ -346,9 +347,9 @@ Editor := [].{
 	}
 
 	## A slider's thousandths of a param's range, as its value.
-	slid : Preset.Param, Str -> Preset.Param
-	slid = |p, typed| {
-		at = (I64.from_str(typed) ?? 0).max(0).min(1000).to_dec()
+	slid : Preset.Param, I64 -> Preset.Param
+	slid = |p, value| {
+		at = value.max(0).min(1000).to_dec()
 		{ ..p, value: p.low + (p.high - p.low) * at / 1000 }
 	}
 
@@ -401,7 +402,7 @@ Editor := [].{
 	feedback = || {
 		editor = Store.cells.editor.signal()
 		held = editor.map(|e| e.draft.feedback)
-		change = |f| Engine.handle_by(Store.cells.editor.signal(), |e, typed| Store.edited(e, |d| { ..d, feedback: f(d.feedback, typed) }))
+		change = |f| Engine.handle_by(Store.cells.editor.signal(), |e, value| Store.edited(e, |d| { ..d, feedback: f(d.feedback, value) }))
 		Ui.vstack(
 			{ spacing: 4, align: Fill },
 			[
@@ -411,8 +412,8 @@ Editor := [].{
 					|| Ui.vstack(
 						{ spacing: 4, align: Fill },
 						[
-							Widgets.labelled_slider("Zoom ‰", Store.cells.editor.signal().map(|e| e.draft.feedback.zoom), Preset.zoom_range, change(|f, typed| { ..f, zoom: Editor.clamped(typed, Preset.zoom_range) }), Store.cells.editor.signal().map(|e| e.draft.feedback.zoom.to_str())),
-							Widgets.labelled_slider("Half-life", Store.cells.editor.signal().map(|e| e.draft.feedback.half_life_ms), Preset.half_life_range, change(|f, typed| { ..f, half_life_ms: Editor.clamped(typed, Preset.half_life_range) }), Store.cells.editor.signal().map(|e| "${e.draft.feedback.half_life_ms.to_str()} ms")),
+							Widgets.labelled_slider("Zoom ‰", Store.cells.editor.signal().map(|e| e.draft.feedback.zoom), Preset.zoom_range, change(|f, value| { ..f, zoom: Editor.clamped(value, Preset.zoom_range) }), Store.cells.editor.signal().map(|e| e.draft.feedback.zoom.to_str())),
+							Widgets.labelled_slider("Half-life", Store.cells.editor.signal().map(|e| e.draft.feedback.half_life_ms), Preset.half_life_range, change(|f, value| { ..f, half_life_ms: Editor.clamped(value, Preset.half_life_range) }), Store.cells.editor.signal().map(|e| "${e.draft.feedback.half_life_ms.to_str()} ms")),
 						],
 					),
 					|| Ui.empty(),
@@ -451,5 +452,5 @@ expect Editor.mapping_added(Preset.layer(Ring), "Bass → Size").mappings == [{ 
 ## An unknown mapping label leaves the layer alone.
 expect Editor.mapping_added(Preset.layer(Ring), "Nonsense").mappings == []
 
-## Clamp a numeric edit and use the lower bound for unparseable text.
-expect Editor.ranged("5000", Opacity) == 100 and Editor.ranged("x", Rotation) == -180
+## Clamp a numeric edit at either end of the property range.
+expect Editor.ranged(5000, Opacity) == 100 and Editor.ranged(-5000, Rotation) == -180

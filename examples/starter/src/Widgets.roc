@@ -52,7 +52,7 @@ Widgets := [].{
 
 	## A labelled slider with its value beside it, such as an EQ band:
 	## `label`, the slider over `range`, and `readout` (the value as text).
-	labelled_slider : Str, Signal(ctx, I64), { min : I64, max : I64 }, Engine.Handler(ctx), Signal(ctx, Str) -> Elem(ctx)
+	labelled_slider : Str, Signal(ctx, I64), { min : I64, max : I64 }, Engine.HandlerOf(ctx, I64), Signal(ctx, Str) -> Elem(ctx)
 	labelled_slider = |label, value, range, on_input, readout|
 		Ui.hstack(
 			{ spacing: 8 },

@@ -141,6 +141,11 @@ keep working and share the recorder's measurements.
 
 `Ui.split` puts two panes on either side of a divider the user drags.
 
+Breaking change for app authors. `Ui.dropdown`, `Ui.segmented` and
+`Ui.tabs` now take a `List(Choice)` and report the chosen key. Wrap
+a list of titles in `Ui.choices` to keep using each title as its key.
+`Ui.slider` sends its `on_input` handler an `I64`.
+
 `Ui.empty()` is the element for a branch that shows nothing.
 
 The manual explains how to make an app accessible. The conventions

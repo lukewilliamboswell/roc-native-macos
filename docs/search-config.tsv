@@ -6,6 +6,7 @@ document	guides	Get started	../get-started.html	get-started.adoc
 document	guides	Write an app	../first-app.html	first-app.adoc
 document	guides	Build and run while you work	../develop.html	develop.adoc
 document	guides	Lay out windows, sheets and panes	../windows.html	windows.adoc
+document	guides	Use controls and build forms	../controls.html	controls.adoc
 document	guides	Work with files and folders	../files.html	files.adoc
 document	guides	Run timers, workers and other programs	../background.html	background.adoc
 document	guides	Make an app accessible	../accessibility.html	accessibility.adoc
@@ -56,6 +57,8 @@ term	api	single-line input	Ui/#Ui.text_field	Ui.text_field
 term	api	multiline editor	Ui/#Ui.text_area	Ui.text_area
 term	api	check box	Ui/#Ui.checkbox	Ui.checkbox
 term	api	range input	Ui/#Ui.slider	Ui.slider
+term	api	choice key and label	Ui/#Ui.Choice	Ui.Choice
+term	api	list of titles	Ui/#Ui.choices	Ui.choices
 term	api	pop-up menu	Ui/#Ui.dropdown	Ui.dropdown
 term	api	segmented control	Ui/#Ui.segmented	Ui.segmented
 term	api	tab bar	Ui/#Ui.tabs	Ui.tabs

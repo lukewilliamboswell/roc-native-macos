@@ -24,7 +24,7 @@
                            (text-field "")
                            (button "Add")))
                        (vstack :views 2
-                         (segmented :items ("All" "Open" "Done") :selected "Done")
+                         (segmented :items ("All" "Active" "Done") :selected "Done")
                          (box :border line:1:separator :fill text-background
                            (scroll :views 1 :height 220
                              (hstack :views 4
@@ -34,7 +34,9 @@
                                (tooltip "Remove this item"
                                  (button "Remove"))))))
                        (shortcut)))))
-    (choose "Open")
+    (choose (segmented) "Active")
+    (expect-visible (checkbox "Walk the dog"))
+    (expect-absent (checkbox "Buy milk"))
     (expect-dump (window :width 480 :height 416
                    (vstack :views 1
                      (vstack :views 4
@@ -47,7 +49,7 @@
                            (text-field "")
                            (button "Add")))
                        (vstack :views 2
-                         (segmented :items ("All" "Open" "Done") :selected "Open")
+                         (segmented :items ("All" "Active" "Done") :selected "Active")
                          (box :border line:1:separator :fill text-background
                            (scroll :views 1 :height 220
                              (hstack :views 4

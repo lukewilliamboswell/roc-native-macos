@@ -148,7 +148,7 @@ Panels := [].{
 							Eq.centres.map_with_index(
 								|hz, band| {
 									gain = Store.cells.eq.signal().map(|s| s.bands.get(band) ?? 0)
-									Widgets.labelled_slider(Eq.centre_label(hz), gain, Eq.band_range, Engine.handle_by(Store.cells.eq.signal(), |s, typed| Store.band_set(s, band, typed)), gain.map(Eq.label))
+									Widgets.labelled_slider(Eq.centre_label(hz), gain, Eq.band_range, Engine.handle_by(Store.cells.eq.signal(), |s, value| Store.band_set(s, band, value)), gain.map(Eq.label))
 								},
 							),
 						),

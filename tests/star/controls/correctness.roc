@@ -1,0 +1,92 @@
+app [target] {
+	pf: "../../../build/star/platform/test.roc",
+	star: platform "https://github.com/lukewilliamboswell/roc-star/releases/download/0.10.0/HvZo5etN2kJru2755g1baLos2sRtLGWk4YAsX8k6Lokp.tar.zst",
+}
+
+import pf.UiWords
+import star.Fuzz
+import star.Star
+
+target = Star.suite([
+	Fuzz.target_with({
+		name: "choice-keys",
+		generator: Fuzz.map2(
+			Fuzz.list(Fuzz.map2(Fuzz.str, Fuzz.str, |key, label| { key, label }), 20),
+			Fuzz.str,
+			|items, key| { items, key },
+		),
+		test: |sample| if (choice_ok(sample)) Fuzz.keep else crash "A choice lost its label, key or index",
+		show: Str.inspect,
+		examples: [
+			Fuzz.example({ name: "empty", revision: "1", make: || { items: [], key: "" } }),
+			Fuzz.example({ name: "blank-label", revision: "1", make: || { items: [{ key: "none", label: "" }], key: "none" } }),
+			Fuzz.example({ name: "repetitions-and-lines", revision: "1", make: || repeated }),
+		],
+	}),
+	Fuzz.target_with({
+		name: "whole-number-words",
+		generator: Fuzz.map2(Fuzz.u64, Fuzz.str, |bits, noise| { number: bits.to_i64_wrap(), noise }),
+		test: |sample| if (number_ok(sample)) Fuzz.keep else crash "A whole number did not round trip",
+		show: Str.inspect,
+		examples: [
+			Fuzz.example({ name: "minimum", revision: "1", make: || { number: -9223372036854775808, noise: "" } }),
+			Fuzz.example({ name: "zero", revision: "1", make: || { number: 0, noise: "0" } }),
+			Fuzz.example({ name: "maximum", revision: "1", make: || { number: 9223372036854775807, noise: "123" } }),
+		],
+	}),
+])
+
+repeated = {
+	items: [{ key: "a", label: "A\rB\nC" }, { key: "b", label: "A\rB\nC" }, { key: "a", label: "" }],
+	key: "b",
+}
+
+## Check each index, plus the requested key whether it is present or absent.
+choice_ok : { items : List(UiWords.Choice), key : Str } -> Bool
+choice_ok = |{ items, key }| {
+	labels = UiWords.choice_labels_word(items)
+	if items.is_empty() {
+		return labels == "" and UiWords.choice_index(items, key) == NotFound and UiWords.choice_value_word(items, key) == "none" and UiWords.choice_key_at(items, 0).is_err()
+	}
+	lines = if (labels == "") [""] else labels.split_on("\n")
+	if lines.len() != items.len() {
+		return Bool.False
+	}
+	var $index = 0
+	for item in items {
+		line = lines.get($index) ?? return Bool.False
+		safe = item.label.to_utf8().map(|c| if (c == '\n' or c == '\r') ' ' else c)
+		if line.to_utf8() != safe or UiWords.choice_key_at(items, $index) != Ok(item.key) or UiWords.choice_key(items, $index.to_str()) != Ok(item.key) {
+			return Bool.False
+		}
+		if !first_match(items, item.key) {
+			return Bool.False
+		}
+		$index = $index + 1
+	}
+	first_match(items, key)
+		and UiWords.choice_key_at(items, items.len()) == Err(IndexOutOfBounds({ index: items.len(), count: items.len() }))
+		and UiWords.choice_key_at(items, 18446744073709551615).is_err()
+}
+
+first_match : List(UiWords.Choice), Str -> Bool
+first_match = |items, key|
+	match UiWords.choice_index(items, key) {
+		NotFound => !items.any(|item| item.key == key) and UiWords.choice_value_word(items, key) == "none"
+		Index(index) =>
+			UiWords.choice_key_at(items, index) == Ok(key)
+				and !items.take_first(index).any(|earlier| earlier.key == key)
+				and UiWords.choice_value_word(items, key) == index.to_str()
+	}
+
+number_ok : { number : I64, noise : Str } -> Bool
+number_ok = |{ number, noise }|
+	UiWords.parse_whole_number(number.to_str()) == Ok(number)
+		and ["", "abc", "nan", "1.5", "99999999999999999999", "-9223372036854775809", "${noise}x"].all(|word|
+			UiWords.parse_whole_number(word) == Err(InvalidWholeNumber(word)))
+
+## A different label never hides the earlier occurrence of a repeated key.
+expect choice_ok(repeated)
+
+## Exercise the full signed range before the generated cases run.
+expect [-9223372036854775808, 0, 9223372036854775807].all(|number| number_ok({ number, noise: "" }))

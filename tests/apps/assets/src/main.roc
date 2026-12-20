@@ -33,8 +33,8 @@ view = |shown|
 			Ui.text("About", { style: Title1, weight: Semibold }),
 			Ui.text("Version 1.0", { style: Callout, color: SecondaryLabel }),
 			Ui.segmented(
-				shown.signal().map(|file| if (file == "mark.pdf") "Vector" else "Bitmap"),
-				{ choices: ["Bitmap", "Vector"], on_change: shown.set_value(|_, choice| if (choice == "Vector") "mark.pdf" else "icon.png") },
+				shown.signal(),
+				{ choices: [{ key: "icon.png", label: "Bitmap" }, { key: "mark.pdf", label: "Vector" }], on_change: shown.set_value(|_, file| file) },
 			),
 			Ui.hstack(
 				{ spacing: 6 },

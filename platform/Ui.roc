@@ -1,6 +1,7 @@
 import Engine exposing [Elem, Handler, HandlerOf, Signal]
 import ListWords
 import ProgramCore
+import UiWords
 import time.GregorianDate
 
 ## Native macOS controls for the roc-signals engine.
@@ -718,37 +719,48 @@ Ui := [].{
 		)
 	}
 
-	## A slider over `range`; `on_input` receives the new whole value as
-	## text while it is dragged.
+	## The input handler receives the new whole value while the user drags.
 	SliderProps(ctx) := {
 		range : { min : I64, max : I64 },
-		on_input : Handler(ctx),
+		on_input : HandlerOf(ctx, I64),
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
 		size : ControlSize ?? Regular,
 		width : Length ?? AtLeast(220),
 		squeeze : Squeeze ?? Standard,
 	}
 
-	## Shows `value` within the given range. While the user drags it, `on_input`
-	## receives the new integer as text.
+	## Show `value` within the given range. A maximum below the minimum
+	## becomes the minimum, leaving a slider with a single possible value.
 	slider : Signal(ctx, I64), SliderProps(ctx) -> Elem(ctx)
-	slider = |value, props|
+	slider = |value, props| {
+		upper = if (props.range.max < props.range.min) props.range.min else props.range.max
 		Engine.element(
 			"ui-slider",
 			[
 				Engine.attr("min", props.range.min.to_str()),
-				Engine.attr("max", props.range.max.to_str()),
+				Engine.attr("max", upper.to_str()),
 				Engine.attr_s("value", value.map(|n| n.to_str())),
 				Engine.attr_s("enabled", props.enabled.map(bool_word)),
 				Engine.attr("size", control_size_word(props.size)),
-				Engine.on("input", props.on_input),
+				Engine.on("input", props.on_input.from_payload_by(Engine.const({}), |_, word|
+					UiWords.parse_whole_number(word) ?? crash "Ui.slider: host sent invalid whole number ${Str.inspect(word)}")),
 			].concat(frame_attrs(Engine.const({ width: props.width, height: Auto, squeeze: props.squeeze }))),
 			[],
 		)
+	}
 
-	## A choice among `choices`; `on_change` receives the chosen title.
+	## A dropdown, segment or tab stores `key` and shows `label`. Labels
+	## can repeat. A selected key matches its first occurrence.
+	Choice : UiWords.Choice
+
+	## Use each title as its own key, as in `Ui.choices(["Low", "High"])`.
+	choices : List(Str) -> List(Choice)
+	choices = |titles| titles.map(|label| { key: label, label })
+
+	## The handler receives the chosen key. A key outside `choices` leaves
+	## a dropdown or segmented control with no selected item.
 	ChoiceProps(ctx) := {
-		choices : List(Str),
+		choices : List(Choice),
 		on_change : Handler(ctx),
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
 		size : ControlSize ?? Regular,
@@ -756,21 +768,18 @@ Ui := [].{
 		squeeze : Squeeze ?? Standard,
 	}
 
-	## Shows `selected` in a pop-up menu. `on_change` receives the title of the
-	## choice the user picks.
+	## Show the label for the selected key in a pop-up menu.
 	dropdown : Signal(ctx, Str), ChoiceProps(ctx) -> Elem(ctx)
-	dropdown = |selected, props| Engine.element("ui-dropdown", choice_attrs(selected, props), [])
+	dropdown = |selected, props| Engine.element("ui-dropdown", choice_attrs("Ui.dropdown", selected, props), [])
 
-	## Shows one segment per choice. `on_change` receives the chosen title, and
-	## the `selected` signal controls which segment appears selected.
+	## Show one segment per choice and select the first matching key.
 	segmented : Signal(ctx, Str), ChoiceProps(ctx) -> Elem(ctx)
-	segmented = |selected, props| Engine.element("ui-segmented", choice_attrs(selected, props), [])
+	segmented = |selected, props| Engine.element("ui-segmented", choice_attrs("Ui.segmented", selected, props), [])
 
-	## Tabs: a segmented control of `choices` above `page(name)` for the
-	## selected one. Only the shown page is built; switching disposes the
-	## old page with any state inside it (`Engine.switch`).
+	## A segmented control above `page(key)`. Each possible selected key
+	## must appear in `choices` because `Engine.switch` uses them as cases.
 	TabsProps(ctx) := {
-		choices : List(Str),
+		choices : List(Choice),
 		on_change : Handler(ctx),
 		page : Str -> Elem(ctx),
 		spacing : U32 ?? 16,
@@ -785,7 +794,7 @@ Ui := [].{
 			{ spacing: props.spacing, align: Fill },
 			[
 				hstack({ width: Fill }, [spacer(), segmented(selected, { choices: props.choices, on_change: props.on_change, size: props.size, enabled: Engine.const(Bool.True) }), spacer()]),
-				Engine.switch(selected, props.choices, props.page),
+				Engine.switch(selected, props.choices.map(|item| item.key), props.page),
 			],
 		)
 
@@ -1300,15 +1309,18 @@ button_attrs = |props|
 		Engine.attr("size", control_size_word(props.size)),
 	]
 
-choice_attrs : Signal(ctx, Str), Ui.ChoiceProps(ctx) -> List(Engine.Attr(ctx))
-choice_attrs = |selected, props|
-	[
-		Engine.attr("choices", Str.join_with(props.choices, "\n")),
-		Engine.attr_s("value", selected),
+choice_attrs : Str, Signal(ctx, Str), Ui.ChoiceProps(ctx) -> List(Engine.Attr(ctx))
+choice_attrs = |builder, selected, props| {
+	items = props.choices
+	labels = if (items.is_empty()) [] else [Engine.attr("choices", UiWords.choice_labels_word(items))]
+	labels.concat([
+		Engine.attr_s("value", selected.map(|key| UiWords.choice_value_word(items, key))),
 		Engine.attr_s("enabled", props.enabled.map(bool_word)),
 		Engine.attr("size", control_size_word(props.size)),
-		Engine.on("change", props.on_change),
-	].concat(frame_attrs(Engine.const({ width: props.width, height: Auto, squeeze: props.squeeze })))
+		Engine.on("change", props.on_change.from_payload_by(Engine.const({}), |_, word|
+			UiWords.choice_key(items, word) ?? crash "${builder}: host sent invalid choice index ${Str.inspect(word)}")),
+	]).concat(frame_attrs(Engine.const({ width: props.width, height: Auto, squeeze: props.squeeze })))
+}
 
 bool_word : Bool -> Str
 bool_word = |on| if (on) "true" else "false"

@@ -72,7 +72,14 @@ view = ||
 					),
 				],
 			),
-			Ui.tabs(cells.tab.signal(), { choices: ["Controls", "Text", "Styles", "Shortcuts", "Locators", "Panes", "Focus"], on_change: Engine.handle(|name| [cells.tab.set(name)]), page }),
+			Ui.tabs(
+				cells.tab.signal(),
+				{
+					choices: Ui.choices(["Controls", "Text", "Styles", "Shortcuts", "Locators"]).append({ key: "panes", label: "Panes" }).append({ key: "Focus", label: "Focus" }),
+					on_change: Engine.handle(|key| [cells.tab.set(key)]),
+					page,
+				},
+			),
 			Ui.shortcut([Ui.command("n")], { on_key: Engine.handle(|_key| [cells.presses.update(|n| n + 1)]) }),
 			Ui.shortcut([Ui.command("k")], { on_key: Engine.handle(|_key| [cells.presses.set(0)]) }),
 		],
@@ -85,7 +92,7 @@ page = |name|
 		"Text" => text()
 		"Styles" => styles()
 		"Locators" => locators()
-		"Panes" => panes()
+		"panes" => panes()
 		"Focus" => focus_gallery()
 		_ => shortcuts()
 	}
@@ -107,7 +114,7 @@ ranged = |label, cell, range|
 		{},
 		[
 			Ui.text(Engine.const(label), { width: Fixed(40) }),
-			Ui.slider(cell.signal(), { range, on_input: Engine.handle(|typed| [cell.set(I64.from_str(typed) ?? 0)]), width: Fill }),
+			Ui.slider(cell.signal(), { range, on_input: Engine.handle(|value| [cell.set(value)]), width: Fill }),
 			Ui.text(cell.signal().map(|n| n.to_str()), { design: MonospacedDigits, align: Trailing, width: Fixed(40) }),
 		],
 	)
@@ -127,7 +134,7 @@ controls = ||
 							[
 								Ui.image("leaf.fill", { color: Green }),
 								Ui.text("Fruit", {}),
-								Ui.dropdown(cells.fruit.signal(), { choices: ["Apple", "Banana", "Cherry"], on_change: Engine.handle(|chosen| [cells.fruit.set(chosen)]) }),
+								Ui.dropdown(cells.fruit.signal(), { choices: Ui.choices(["Apple", "Banana", "Cherry"]), on_change: Engine.handle(|chosen| [cells.fruit.set(chosen)]) }),
 							],
 						),
 						Ui.text("You picked ${cells.fruit.signal()}", { color: Accent }),
@@ -143,7 +150,7 @@ controls = ||
 							{},
 							[
 								Ui.image("speaker.wave.2.fill", { color: SecondaryLabel }),
-								Ui.slider(cells.level.signal(), { range: { min: 0, max: 100 }, on_input: Engine.handle(|typed| [cells.level.set(I64.from_str(typed) ?? 0)]), width: Fill }),
+								Ui.slider(cells.level.signal(), { range: { min: 0, max: 100 }, on_input: Engine.handle(|value| [cells.level.set(value)]), width: Fill }),
 								Ui.text("${cells.level.signal()}", { design: MonospacedDigits, align: Trailing, width: Fixed(32) }),
 							],
 						),
@@ -331,9 +338,9 @@ locators = || {
 			Ui.hstack(
 				{},
 				[
-					Ui.dropdown(cells.fruit.signal(), { choices: ["Apple", "Banana"], enabled: off, on_change: Engine.handle(|fruit| [cells.fruit.set(fruit)]) }),
-					Ui.dropdown(cells.second_fruit.signal(), { choices: ["Apple", "Banana"], on_change: Engine.handle(|fruit| [cells.second_fruit.set(fruit)]) }),
-					Ui.segmented("Locked", { choices: ["Locked"], enabled: off, on_change: Engine.handle(|_| []) }),
+					Ui.dropdown(cells.fruit.signal(), { choices: Ui.choices(["Apple", "Banana"]), enabled: off, on_change: Engine.handle(|fruit| [cells.fruit.set(fruit)]) }),
+					Ui.dropdown(cells.second_fruit.signal(), { choices: Ui.choices(["Apple", "Banana"]), on_change: Engine.handle(|fruit| [cells.second_fruit.set(fruit)]) }),
+					Ui.segmented("Locked", { choices: Ui.choices(["Locked"]), enabled: off, on_change: Engine.handle(|_| []) }),
 					Ui.image("leaf.fill", { color: Green }),
 				],
 			),
@@ -348,7 +355,7 @@ locators = || {
 			Ui.hstack(
 				{},
 				List.repeat(Ui.slider(Engine.const(0), { range, width: Fixed(52), enabled: off, on_input: Engine.handle(|_| []) }), 5).append(
-					Ui.slider(cells.level.signal(), { range, width: Fixed(52), on_input: Engine.handle(|typed| [cells.level.set(I64.from_str(typed) ?? 0)]) }),
+					Ui.slider(cells.level.signal(), { range, width: Fixed(52), on_input: Engine.handle(|value| [cells.level.set(value)]) }),
 				),
 			),
 			Ui.hstack(
@@ -384,6 +391,22 @@ locators = || {
 							{ align: Fill, width: Fixed(80) },
 							[
 								Ui.asset_image("mark.png", { label: "Disclosure artwork", width: Fill, height: Fixed(20) }),
+								Engine.state(
+									"third",
+									|choice| Ui.vstack(
+										{ align: Fill },
+										[
+											Ui.dropdown(
+												choice.signal(),
+												{
+													choices: [{ key: "first", label: "Tea" }, { key: "second", label: "Tea" }, { key: "third", label: "Juice" }],
+													on_change: choice.set_value(|_, key| key),
+												},
+											),
+											Ui.text("Key ${choice.signal()}", {}),
+										],
+									),
+								),
 								Engine.state(
 									Bool.False,
 									|checked| Ui.checkbox("Local check", { checked: checked.signal(), on_change: checked.set_value(|_, value| value) }),

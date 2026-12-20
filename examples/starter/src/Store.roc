@@ -358,12 +358,16 @@ Store := [Music].{
 	}
 
 	## The seek slider's per-mille of the song.
-	sought : Media.Player, Str -> List(Engine.Write(_))
-	sought = |p, typed| Store.seeked(p, p.duration_ms * (U64.from_str(typed) ?? 0) // 1000)
+	sought : Media.Player, I64 -> List(Engine.Write(_))
+	sought = |p, value| {
+		permille = value.max(0).min(1000).to_u64_wrap()
+		ms = (p.duration_ms // 1000) * permille + (p.duration_ms % 1000) * permille // 1000
+		Store.seeked(p, ms)
+	}
 
-	volume_set : Str -> List(Engine.Write(_))
-	volume_set = |typed| {
-		v = (I64.from_str(typed) ?? 100).max(0).min(100)
+	volume_set : I64 -> List(Engine.Write(_))
+	volume_set = |value| {
+		v = value.max(0).min(100)
 		[Store.cells.volume.set(v)].concat(Store.send([Media.volume(v)]))
 	}
 
@@ -440,9 +444,9 @@ Store := [Music].{
 	}
 
 	## The offset slider moved: kept for the output playing, and applied.
-	offset_set : Sync, Str -> List(Engine.Write(_))
-	offset_set = |{ output, offsets }, typed| {
-		kept = Prefs.with_offset(offsets, output.uid, I64.from_str(typed) ?? 0)
+	offset_set : Sync, I64 -> List(Engine.Write(_))
+	offset_set = |{ output, offsets }, value| {
+		kept = Prefs.with_offset(offsets, output.uid, value)
 		[Store.cells.offsets.set(kept)].concat(Store.send([VisualOffset(Prefs.offset_for(kept, output.uid).to_f32())]))
 	}
 
@@ -473,11 +477,11 @@ Store := [Music].{
 	eq_changed = |settings| [Store.cells.eq.set(settings)].concat(Store.send(Media.equalize(settings)))
 
 	## A band's slider.
-	band_set : Eq.Settings, U64, Str -> List(Engine.Write(_))
-	band_set = |settings, band, typed| Store.eq_changed(Eq.with_band(settings, band, I64.from_str(typed) ?? 0))
+	band_set : Eq.Settings, U64, I64 -> List(Engine.Write(_))
+	band_set = |settings, band, gain| Store.eq_changed(Eq.with_band(settings, band, gain))
 
-	preamp_set : Eq.Settings, Str -> List(Engine.Write(_))
-	preamp_set = |settings, typed| Store.eq_changed(Eq.with_preamp(settings, I64.from_str(typed) ?? 0))
+	preamp_set : Eq.Settings, I64 -> List(Engine.Write(_))
+	preamp_set = |settings, gain| Store.eq_changed(Eq.with_preamp(settings, gain))
 
 	# ------------------------------------------------------------ lyrics
 
@@ -732,7 +736,7 @@ expect {
 ## EQ sliders scale to tenths of a dB and post every gain, the preamp and
 ## bypass to the player.
 expect {
-	after = Store.store.after(Store.band_set(Eq.flat, 2, "-45"))
+	after = Store.store.after(Store.band_set(Eq.flat, 2, -45))
 	after.read(Store.cells.eq).bands.get(2) == Ok(-45) and after.read(Store.cells.media).last() == Posted(Media.equalize(Eq.with_band(Eq.flat, 2, -45)))
 }
 

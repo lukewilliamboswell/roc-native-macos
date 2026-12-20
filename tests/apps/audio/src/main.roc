@@ -81,7 +81,7 @@ view = || {
 								Ui.button("Stop", { on_press: Engine.handle(|_| send([Stop])), enabled: loaded, icon: Symbol("stop.fill") }),
 								Ui.spacer(),
 								Ui.text("Volume", caption),
-								Ui.slider(status.map(|s| whole(s.volume * 100)), { range: { min: 0, max: 100 }, on_input: Engine.handle(|typed| send([Volume(number(typed) / 100)])), width: Fixed(120) }),
+								Ui.slider(status.map(|s| whole(s.volume * 100)), { range: { min: 0, max: 100 }, on_input: Engine.handle(|value| send([Volume(value.to_f32() / 100)])), width: Fixed(120) }),
 							],
 						),
 					],
@@ -214,7 +214,7 @@ row = |label, gain, range, command|
 		{ spacing: 8 },
 		[
 			Ui.text(Engine.const(label), { ..caption, align: Trailing, width: Fixed(56) }),
-			Ui.slider(gain.map(whole), { range, on_input: Engine.handle(|typed| send([command(number(typed))])), size: Small, width: Fill }),
+			Ui.slider(gain.map(whole), { range, on_input: Engine.handle(|value| send([command(value.to_f32())])), size: Small, width: Fill }),
 			Ui.text(gain.map(|db| "${signed(whole(db))} dB"), { ..caption, design: MonospacedDigits, align: Trailing, width: Fixed(52) }),
 		],
 	)
@@ -235,8 +235,8 @@ load = |track, file| [cells.track.set(track), cells.name.set(file.name()), cells
 sample : U64, Str -> List(Engine.Write(_))
 sample = |track, path| [cells.track.set(track), cells.name.set(path), cells.event.set("Loading ${path}…")].concat(send([LoadAsset({ track, path })]))
 
-seeked : Str -> List(Engine.Write(_))
-seeked = |typed| send([Seek((I64.from_str(typed) ?? 0).max(0).to_u64_wrap())])
+seeked : I64 -> List(Engine.Write(_))
+seeked = |value| send([Seek(value.max(0).to_u64_wrap())])
 
 happened : U64, {}, Try(Audio.Event, Audio.AudioError) -> List(Engine.Write(_))
 happened = |ended, _, result|
@@ -313,9 +313,6 @@ hz_label = |hz| if (hz >= 1000) "${(hz / 1000 + 0.5).to_i64_wrap().to_str()}k" e
 ## The nearest whole number.
 whole : F32 -> I64
 whole = |x| if (x < 0) -((0.5 - x).to_i64_wrap()) else (x + 0.5).to_i64_wrap()
-
-number : Str -> F32
-number = |typed| (I64.from_str(typed) ?? 0).to_f32()
 
 signed : I64 -> Str
 signed = |n| if (n > 0) "+${n.to_str()}" else n.to_str()

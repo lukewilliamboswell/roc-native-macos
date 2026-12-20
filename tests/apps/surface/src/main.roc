@@ -56,7 +56,7 @@ view = || {
 					|| Ui.hstack(
 						{ spacing: 12 },
 						[
-							Ui.segmented(cells.test.signal(), { choices: tests, on_change: Engine.handle(|chosen| [cells.test.set(chosen)]) }),
+							Ui.segmented(cells.test.signal(), { choices: Ui.choices(tests), on_change: Engine.handle(|chosen| [cells.test.set(chosen)]) }),
 							Ui.text(cells.status.signal(), { style: Caption1, color: SecondaryLabel, overflow: Wrap, width: Fill }),
 						],
 					),
@@ -83,7 +83,7 @@ view = || {
 
 ## The modes, as a segmented control.
 modes : () -> Elem(Engine.StoreRoot(_))
-modes = || Ui.segmented(cells.mode.signal(), { choices: ["Scope", "Echo", "Bands", "Shaders", "Gallery"], on_change: Engine.handle(|chosen| [cells.mode.set(chosen)]) })
+modes = || Ui.segmented(cells.mode.signal(), { choices: Ui.choices(["Scope", "Echo", "Bands", "Shaders", "Gallery"]), on_change: Engine.handle(|chosen| [cells.mode.set(chosen)]) })
 
 # --- The gallery ---
 
@@ -106,14 +106,14 @@ gallery = || {
 			Ui.hstack(
 				{ spacing: 8 },
 				[
-					Ui.dropdown(cells.preset.signal(), { choices: Presets.names, on_change: Engine.handle(|name| [cells.preset.set(name)]) }),
+					Ui.dropdown(cells.preset.signal(), { choices: Ui.choices(Presets.names), on_change: Engine.handle(|name| [cells.preset.set(name)]) }),
 					Ui.file_button("Choose Audio…", { on_files: Engine.handle_by(cells.track.signal(), chose), icon: Symbol("music.note") }),
 					Ui.button("Play", { on_press: Engine.handle(|_| send([Play])), enabled: loaded, icon: Symbol("play.fill") }),
 					Ui.button("Pause", { on_press: Engine.handle(|_| send([Pause])), enabled: loaded, icon: Symbol("pause.fill") }),
 					Ui.text({ song: cells.song.signal(), playback }.Signal.map(|{ song, playback: s }| playing(song, s)), { design: MonospacedDigits, overflow: TruncateTail, width: Fill }),
 				],
 			),
-			Ui.slider(playback.map(|s| s.position_ms.to_i64_wrap()), { range: { min: 0, max: 300_000 }, on_input: Engine.handle(|typed| send([Seek((I64.from_str(typed) ?? 0).max(0).to_u64_wrap())])), enabled: loaded, width: Fill }),
+			Ui.slider(playback.map(|s| s.position_ms.to_i64_wrap()), { range: { min: 0, max: 300_000 }, on_input: Engine.handle(|value| send([Seek(value.max(0).to_u64_wrap())])), enabled: loaded, width: Fill }),
 			Ui.text(preset.map(|p| p.about), { overflow: Wrap, width: Fill }),
 			Ui.surface(
 				preset.map(|p| p.scene),

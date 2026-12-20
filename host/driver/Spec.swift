@@ -560,6 +560,7 @@ extension Host {
         let (parts, rest) = located ? Host.locator(f) : ([], f)
         let arg = rest.first ?? ""
         let target: Node
+        let index: Int
         if located {
             let (node, miss) = locateOne(parts, as: "dropdown or segmented control")
             guard let node else { return miss }
@@ -567,29 +568,31 @@ extension Host {
                 return .failed("\(Host.describe(parts)) is not a dropdown or segmented control", nil)
             }
             let choices = Host.choices(node.attrs["choices"])
-            guard choices.contains(arg) else {
+            guard let match = choices.firstIndex(of: arg) else {
                 return .failed("\(Host.describe(parts)) does not offer \(Host.quote(arg))", Located(nodes: [node], candidates: choices, want: arg))
             }
             target = node
+            index = match
         } else {
-            var controls: [Node] = []
+            var controls: [(node: Node, index: Int)] = []
             var choices: [String] = []
             root.walk { n in
                 guard n.name == "ui-dropdown" || n.name == "ui-segmented" else { return }
                 let these = Host.choices(n.attrs["choices"])
                 choices += these
-                if these.contains(arg) { controls.append(n) }
+                if let match = these.firstIndex(of: arg) { controls.append((n, match)) }
             }
-            guard controls.count == 1, let node = controls.first else {
-                return .failed("found \(controls.isEmpty ? "no" : "\(controls.count)") dropdowns or segmented controls offering \(arg); a step acts on exactly one", Located(nodes: controls, candidates: choices, want: arg))
+            guard controls.count == 1, let choice = controls.first else {
+                return .failed("found \(controls.isEmpty ? "no" : "\(controls.count)") dropdowns or segmented controls offering \(arg); a step acts on exactly one", Located(nodes: controls.map(\.node), candidates: choices, want: arg))
             }
-            target = node
+            target = choice.node
+            index = choice.index
         }
         if let popup = target.view as? NSPopUpButton {
-            popup.selectItem(withTitle: arg)
+            popup.selectItem(at: index)
             chose(popup)
         } else if let control = target.view as? NSSegmentedControl {
-            control.selectedSegment = Host.choices(target.attrs["choices"]).firstIndex(of: arg) ?? -1
+            control.selectedSegment = index
             segmentChanged(control)
         } else {
             return .failed("the chosen control has no dropdown or segmented view", nil)
@@ -855,7 +858,7 @@ extension Host {
         case is NSButton where n.name == "ui-disclosure": return n.attrs["label"] ?? ""
         case let b as NSButton: return b.bezelStyle == .helpButton ? n.textContent : b.title
         case let box as GroupBox: return box.title
-        case let slider as NSSlider: return Host.sliderText(slider)
+        case let slider as NSSlider: return Host.sliderText(slider, n) ?? ""
         case let f as NSTextField: return f.stringValue
         case let s as NSScrollView where n.name == "ui-text-area": return (s.documentView as? NSTextView)?.string ?? ""
         case let bar as NSProgressIndicator:

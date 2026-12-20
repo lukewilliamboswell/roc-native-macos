@@ -106,8 +106,35 @@ Follow a builder's name to its exact Roc type in the API reference.
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.empty[`empty`] | `() -> Elem(ctx)` | takes no room in a stack. `box`, `group_box`, `overlay`, and `hover` skip it.
 |===
 
-`tabs` keeps its segmented control enabled and builds only the selected
-page. Switching disposes the old page and its local state.
+A `Ui.Choice` has a `key : Str` and a `label : Str`. The control shows
+the label and gives the handler the key. Use
+https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.choices[`Ui.choices`]
+to turn a `List(Str)` into a `List(Choice)` when the titles also serve as keys.
+Labels may repeat. A repeated key selects the first match. Use a distinct
+key for every option that needs to stay selected independently.
+
+A `dropdown` or `segmented` with an unmatched key shows no selection.
+`tabs` requires a matching key for every possible page. It keeps its
+segmented control enabled and builds only `page(key)` for the selected
+key. Switching disposes the old page and its local state.
+See xref:controls.adoc#offer-a-choice-and-store-its-key[Offer a choice and store its key].
+
+With keyboard focus on a control, use these keys. AppKit supplies the
+names, values and selected states to VoiceOver.
+
+* `dropdown` exposes a pop-up button whose value is the selected label.
+  Press Space, Up or Down to open its menu. With no selection there is no
+  value.
+* `segmented` and `tabs` expose a radio group with a named radio button
+  for each label. The selected button has value `1` and the others have
+  value `0`. Left and Right move focus. Space selects the focused segment.
+* `slider` exposes its current value and range. Right and Up increase the
+  value. Left and Down decrease it. With no matching app shortcut,
+  Page Up and Page Down move to the top
+  and bottom of the range.
+
+A `slider` whose `range.max` is smaller than `range.min` takes the
+minimum as both endpoints. Its input handler receives an `I64`.
 
 `Ui.link` requires an `on_press` handler. The pointer becomes a pointing hand
 over an enabled link. VoiceOver reads the title as a link, and Space activates
@@ -166,9 +193,10 @@ the table gives a different default. Sizes are in points.
 | `TextAreaProps(ctx)` | `on_input : Handler(ctx)` (required), `design : Design ?? Proportional`, `width : Length ?? FillAtLeast(220)`, `height : Length ?? AtLeast(96)`
 | `CheckboxProps(ctx)` | `checked : Signal(ctx, Bool)` and `on_change : HandlerOf(ctx, Bool)` (required), `enabled`, `title_display : TitleDisplay ?? Visible`, `size`, `width`, `squeeze`
 | `DisclosureProps(ctx)` | `title : Signal(ctx, Str)`, `expanded : Signal(ctx, Bool)` and `on_toggle : HandlerOf(ctx, Bool)` (required), `enabled`, `spacing : U32 ?? 8`, `size`, `width`
-| `SliderProps(ctx)` | `range : { min : I64, max : I64 }` and `on_input : Handler(ctx)` (required), `enabled`, `size`, `width : Length ?? AtLeast(220)`, `squeeze`
-| `ChoiceProps(ctx)` | `choices : List(Str)` and `on_change : Handler(ctx)` (required), `enabled`, `size`, `width`, `squeeze`
-| `TabsProps(ctx)` | `choices : List(Str)`, `on_change : Handler(ctx)` and `page : Str -> Elem(ctx)` (required), `spacing : U32 ?? 16`, `size`
+| `SliderProps(ctx)` | `range : { min : I64, max : I64 }` and `on_input : HandlerOf(ctx, I64)` (required), `enabled`, `size`, `width : Length ?? AtLeast(220)`, `squeeze`
+| `Choice` | `{ key : Str, label : Str }`
+| `ChoiceProps(ctx)` | `choices : List(Choice)` and `on_change : Handler(ctx)` (required), `enabled`, `size`, `width`, `squeeze`
+| `TabsProps(ctx)` | `choices : List(Choice)`, `on_change : Handler(ctx)` and `page : Str -> Elem(ctx)` (required), `spacing : U32 ?? 16`, `size`
 | `ImageProps` | `color : Color ?? Label`, `style : TextStyle ?? Body` (the symbol is sized as that text), `scale : SymbolScale ?? Medium`, frame
 | `AssetImageProps` | `label : Str ?? ""` (names it to VoiceOver; empty is decorative), `scaling : ImageScaling ?? Fit`, frame (its natural size is the image's; bind one side and the other keeps the aspect ratio)
 | `ProgressProps` | `max : I64 ?? 100`, `size`, `width : Length ?? FillAtLeast(160)`
@@ -547,9 +575,9 @@ the props' defaults, so it fails to type-check where the props are expected.
 | `split` (`on_collapse`) | `collapse` | the requested `SplitCollapse` after a user hides or restores a pane
 | `button` (`on_press`) | `click` | an `Engine.Click`
 | `text_field`, `text_area` (`on_input`) | `input` | the whole text, on every edit
-| `slider` (`on_input`) | `input` | the new whole value, as text, while it is dragged
+| `slider` (`on_input`) | `input` | the new `I64` value while it is dragged
 | `checkbox` (`on_change`), `disclosure` (`on_toggle`) | `change` | its new Boolean state
-| `dropdown`, `segmented`, `tabs` (`on_change`) | `change` | the chosen title
+| `dropdown`, `segmented`, `tabs` (`on_change`) | `change` | the chosen key (`Str`)
 | `row` (`on_select`) | `select` | the user selects the row
 | `form` (`on_submit`) | `submit` | Return in one of its text fields, or a click on its `submit_button`
 | `shortcut` (`on_key`) | `keydown` | the `Engine.Key`; compare its `heard` with a chord to tell several apart

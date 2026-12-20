@@ -114,10 +114,16 @@ view = || {
 				|showing| Ui.vstack(
 					{ spacing: 10, align: Fill, height: Fill },
 					[
+						# tag::filter-control[]
 						Ui.segmented(
-							showing.signal().map(filter_name),
-							{ choices: ["All", "Open", "Done"], on_change: showing.set_value(|held, name| filter_named(name) ?? held), width: Fill },
+							showing.signal().map(filter_key),
+							{
+								choices: [{ key: "all", label: "All" }, { key: "active", label: "Active" }, { key: "done", label: "Done" }],
+								on_change: showing.set_value(|held, key| filter_from_key(key) ?? held),
+								width: Fill,
+							},
 						),
+						# end::filter-control[]
 						Engine.when(
 							cells.todos.signal().map(|table| table.len() == 0),
 							|| empty(),
@@ -180,23 +186,29 @@ row = |key, todo| {
 	)
 }
 
-filter_name : Filter -> Str
-filter_name = |filter|
+# tag::filter-keys[]
+## These keys stay stable when a segment's label changes.
+filter_key : Filter -> Str
+filter_key = |filter|
 	match filter {
-		All => "All"
-		Open => "Open"
-		Done => "Done"
+		All => "all"
+		Open => "active"
+		Done => "done"
 	}
 
-## The filter a segment's title names.
-filter_named : Str -> Try(Filter, [NotAFilter])
-filter_named = |name|
-	match name {
-		"All" => Ok(All)
-		"Open" => Ok(Open)
-		"Done" => Ok(Done)
+## The handler decodes the key once. The query uses the resulting tag.
+filter_from_key : Str -> Try(Filter, [NotAFilter])
+filter_from_key = |key|
+	match key {
+		"all" => Ok(All)
+		"active" => Ok(Open)
+		"done" => Ok(Done)
 		_ => Err(NotAFilter)
 	}
+# end::filter-keys[]
+
+## Renaming the Open filter in the control does not change its meaning.
+expect [All, Open, Done].all(|filter| filter_from_key(filter_key(filter)) == Ok(filter)) and filter_from_key("Active") == Err(NotAFilter)
 
 Adding : { title : Str, next : U64 }
 

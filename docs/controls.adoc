@@ -5,6 +5,36 @@
 Use native controls to give people actions they can discover by pointing,
 using the keyboard or navigating with VoiceOver.
 
+[#offer-a-choice-and-store-its-key]
+== Offer a choice and store its key
+
+// spec: examples/todos/tests/specs/add-toggle-filter.scm
+
+Pick a short key for each filter. To-Do shows “Active” for open tasks.
+The key stays `"active"` if you translate the label or change it to
+“In progress”.
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=filter-control]
+----
+
+Decode the key in `on_change`. Now the rest of the app can match on a
+`Filter` tag, and the query that chooses which tasks to show can ignore
+the words on the control.
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=filter-keys]
+----
+
+Run `roc run macos test add-toggle-filter` in `examples/todos`.
+The test chooses “Active” by its label and checks that the finished
+task disappears while the open one remains.
+
+For a menu whose labels also serve as keys, pass
+`choices: Ui.choices(["Small", "Large"])` to `Ui.dropdown`.
+
 [#say-what-an-icon-button-does]
 == Say what an icon button does
 

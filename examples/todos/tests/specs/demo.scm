@@ -14,5 +14,5 @@
     (toggle (checkbox "Buy milk")) (wait 700)
     (toggle (checkbox "Read a book")) (wait 900)
     (choose "Done") (wait 1200)
-    (choose "Open") (wait 1200)
+    (choose "Active") (wait 1200)
     (choose "All") (wait 1500)))

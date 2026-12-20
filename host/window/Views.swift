@@ -580,15 +580,17 @@ extension Host {
             picture.label(value ?? "")
         // Choices
         case (let popup as NSPopUpButton, "choices"):
-            popup.removeAllItems()
-            popup.addItems(withTitles: Host.choices(value))
-            popup.selectItem(withTitle: n.attrs["value"] ?? "")
+            popup.menu?.removeAllItems()
+            for label in Host.choices(value) {
+                popup.menu?.addItem(NSMenuItem(title: label, action: nil, keyEquivalent: ""))
+            }
+            selectPopup(popup, n.attrs["value"])
         case (let popup as NSPopUpButton, "value"):
-            if popup.titleOfSelectedItem != value { popup.selectItem(withTitle: value ?? "") }
+            selectPopup(popup, value)
         case (let control as NSSegmentedControl, "choices"):
-            let titles = Host.choices(value)
-            control.segmentCount = titles.count
-            for (i, title) in titles.enumerated() { control.setLabel(title, forSegment: i) }
+            let labels = Host.choices(value)
+            control.segmentCount = labels.count
+            for (i, label) in labels.enumerated() { control.setLabel(label, forSegment: i) }
             selectSegment(control, n.attrs["value"])
         case (let control as NSSegmentedControl, "value"):
             selectSegment(control, value)
@@ -678,14 +680,17 @@ extension Host {
         // A slider clamps its value to its range, and attributes arrive in
         // any order: a new range applies the engine's value again, as a new
         // pop-up's choices select its value again.
-        case (let slider as NSSlider, "min"):
-            slider.minValue = Double(value ?? "") ?? 0
-            applyAttr(n, "value", n.attrs["value"])
-        case (let slider as NSSlider, "max"):
-            slider.maxValue = Double(value ?? "") ?? 100
+        case (let slider as NSSlider, "min"), (let slider as NSSlider, "max"):
+            let bounds = Host.sliderBounds(n)
+            let min = Double(bounds.lowerBound)
+            let max = Double(bounds.upperBound)
+            // Keep the native range valid even between the two writes.
+            if min > slider.maxValue { slider.maxValue = max }
+            slider.minValue = min
+            if slider.maxValue != max { slider.maxValue = max }
             applyAttr(n, "value", n.attrs["value"])
         case (let slider as NSSlider, "value"):
-            let v = Double(value ?? "") ?? 0
+            let v = Double(Host.sliderValue(n, in: Host.sliderBounds(n)))
             if slider.doubleValue != v { slider.doubleValue = v }
         default:
             break
@@ -732,16 +737,26 @@ extension Host {
     }
 
     static func choices(_ value: String?) -> [String] {
-        guard let value, !value.isEmpty else { return [] }
+        guard let value else { return [] }
         return value.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
     }
 
-    func selectSegment(_ control: NSSegmentedControl, _ value: String?) {
-        for i in 0..<control.segmentCount where control.label(forSegment: i) == value {
-            if control.selectedSegment != i { control.selectedSegment = i }
-            return
+    static func choiceSelection(_ value: String?, count: Int) -> Int {
+        guard let value, value != "none" else { return -1 }
+        guard let index = Int(value), index >= 0 else {
+            fatal("choice value \(value) is not a non-negative index or none")
         }
-        control.selectedSegment = -1
+        return index < count ? index : -1
+    }
+
+    func selectPopup(_ popup: NSPopUpButton, _ value: String?) {
+        let index = Host.choiceSelection(value, count: popup.numberOfItems)
+        if popup.indexOfSelectedItem != index { popup.selectItem(at: index) }
+    }
+
+    func selectSegment(_ control: NSSegmentedControl, _ value: String?) {
+        let index = Host.choiceSelection(value, count: control.segmentCount)
+        if control.selectedSegment != index { control.selectedSegment = index }
     }
 
     // MARK: Look grammar (docs/architecture-views.adoc)
@@ -1287,29 +1302,50 @@ extension Host {
         dispatch("change", at: n, flag: on)
     }
 
-    static func sliderText(_ slider: NSSlider) -> String {
-        let value = slider.doubleValue.rounded()
-        // Double rounds Int64.max to 2^63.
-        return String(Int(exactly: value) ?? (value < 0 ? Int.min : Int.max))
+    static func sliderBounds(_ n: Node) -> ClosedRange<Int64> {
+        let min = n.attrs["min"].flatMap { Int64($0) } ?? 0
+        let max = n.attrs["max"].flatMap { Int64($0) } ?? 100
+        return min...Swift.max(min, max)
+    }
+
+    static func sliderValue(_ n: Node, in bounds: ClosedRange<Int64>) -> Int64 {
+        let value = n.attrs["value"].flatMap { Int64($0) } ?? 0
+        return min(max(value, bounds.lowerBound), bounds.upperBound)
+    }
+
+    static func sliderText(_ slider: NSSlider, _ n: Node) -> String? {
+        let value = slider.doubleValue
+        guard value.isFinite else { return nil }
+        let bounds = sliderBounds(n)
+        let lower = slider.minValue
+        let upper = slider.maxValue
+        if lower == upper { return String(sliderValue(n, in: bounds)) }
+        // Keep the exact wire endpoints even when Double cannot represent them.
+        if value <= lower { return String(bounds.lowerBound) }
+        if value >= upper { return String(bounds.upperBound) }
+        let rounded = value.rounded()
+        let integer = Int64(exactly: rounded) ?? (rounded < 0 ? Int64.min : Int64.max)
+        return String(min(max(integer, bounds.lowerBound), bounds.upperBound))
     }
 
     @objc func slid(_ sender: NSSlider) {
-        guard let n = byView[ObjectIdentifier(sender)] else { return }
-        dispatch("input", at: n, text: Host.sliderText(sender))
+        guard let n = byView[ObjectIdentifier(sender)], let value = Host.sliderText(sender, n) else { return }
+        dispatch("input", at: n, text: value)
     }
 
     @objc func chose(_ sender: NSPopUpButton) {
-        guard let n = byView[ObjectIdentifier(sender)], let title = sender.titleOfSelectedItem else { return }
+        guard let n = byView[ObjectIdentifier(sender)] else { return }
+        let index = sender.indexOfSelectedItem
         // Keep showing the engine's choice until it answers.
-        sender.selectItem(withTitle: n.attrs["value"] ?? "")
-        dispatch("change", at: n, text: title)
+        selectPopup(sender, n.attrs["value"])
+        if index >= 0 { dispatch("change", at: n, text: String(index)) }
     }
 
     @objc func segmentChanged(_ sender: NSSegmentedControl) {
-        guard let n = byView[ObjectIdentifier(sender)], sender.selectedSegment >= 0 else { return }
-        let title = sender.label(forSegment: sender.selectedSegment) ?? ""
+        guard let n = byView[ObjectIdentifier(sender)] else { return }
+        let index = sender.selectedSegment
         selectSegment(sender, n.attrs["value"])
-        dispatch("change", at: n, text: title)
+        if index >= 0 { dispatch("change", at: n, text: String(index)) }
     }
 
     func controlTextDidChange(_ note: Notification) {
