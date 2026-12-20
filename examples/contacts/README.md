@@ -1,14 +1,21 @@
 # Contacts
 
-Search 10,000 contacts and export the full directory as CSV.
+Keep an address book, starting with 200 fictional contacts. Search by name,
+company or city. Add and edit cards, drop a vCard to import it, or export
+the whole book as vCard or CSV. Press Command-N for a new contact and Return
+to save the form.
 
-![Contacts running](https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/contacts.png)
+![Contacts with Alma Ruiz's card open](https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/contacts.png)
 
-After installing the tool, run this from the extracted examples archive.
+After installing the tool, run these commands in the project directory
+containing `src/main.roc`. In the examples archive, that is
+`examples/contacts`.
 
-```sh
-cd examples/contacts
+~~~sh
 roc run macos run
-```
+roc run macos test
+roc run macos star --check
+~~~
 
-[Export a table as CSV](https://lukewilliamboswell.github.io/roc-native-macos/files.html#export-csv)
+[Show a long list beside a detail](https://lukewilliamboswell.github.io/roc-native-macos/lists.html#long-list-beside-detail)
+walks through the list, editor and import worker.

@@ -1,52 +1,98 @@
-# Use roc-parser's CSV encoder from the release tested with this app.
+## Browse, edit and exchange an address book. Start at main for the program,
+## then read directory for the list, editor for the form and effect_sites
+## for storage and worker jobs. The logic package holds the pure decisions.
 app [grants, main] {
+	logic: "../logic/main.roc",
 	parser: "https://github.com/lukewilliamboswell/roc-parser/releases/download/6.0.0-rc.5/822J9njyNR1vgyX1KG4ck496dBx3AnLfvn2zHXn15Ksw.tar.zst",
 	pf: platform "../../../platform/main.roc",
 }
 
+import logic.Book
+import logic.Contact
+import logic.Search
+import logic.VCard
 import pf.Engine exposing [Elem, File, Signal, State, Table]
-import pf.Grants
 import pf.Files
+import pf.Grants
+import pf.Ui
 import pf.Worker
 import Csv
-import pf.Ui
+import "../assets/contacts.vcf" as seed_vcard : List(U8)
 
+## vCard and CSV work run in the app’s worker pool.
 grants = Grants.use([Grants.workers])
 
-## Browse 10,000 generated contacts in a virtualized `Ui.table_list`.
-## The search field filters the list's query. Selecting a row shows that
-## contact in the detail pane.
+## Import and export need workers. File selection and Save are user actions.
+expect Grants.check(grants) == Ok({})
+
+## Contacts keeps committed cards in a table. The view reads only the
+## visible rows, and the selected key finds the card in the detail pane.
+## A form edits a draft. Workers read and write files while the page stays
+## available to browse the book.
 main : Engine.Program(_)
-main = Engine.program_store({}, |_boot| store.with_initial(cells.contacts, generated(contact_count)), |_boot| view()).with_workers([export_csv.registration()])
+main = Engine.program_store({ storage_keys: ["contacts"] }, start, |_boot| view())
+	.with_workers([import_book.registration(), export_book.registration(), export_csv.registration()])
 
-contact_count : U64
-contact_count = 10000
+## The editor either creates a card or edits the card at a stable key.
+Editor : [Closed, Creating, Editing(U64)]
 
-Contact : { name : Str, email : Str, city : Str, search : Str }
+## Keep the selected key independently of the query and sort order.
+Selection : [Nobody, Picked(U64)]
 
+## Resolve the selected key to the card currently in the table.
+Shown : [Nobody, Shown(Contact)]
+
+## Choose which format to build from the same address book.
+Export : [VCardFile, CsvFile]
+
+## Keep committed rows, draft text and effect queues in one app store.
 store = Engine.store(
 	Contacts,
 	{
 		contacts: Engine.table(Table.empty({})),
+		next: Engine.cell(0.U64),
 		search: Engine.cell(""),
 		selected: Engine.cell(Nobody),
+		editor: Engine.cell(Closed),
+		draft: Engine.cell(Contact.blank),
+		name_error: Engine.cell(Bool.False),
+		importing: Engine.cell(Engine.outbox({})),
+		import_busy: Engine.cell(Bool.False),
 		exporting: Engine.cell(Engine.outbox({})),
 		saving: Engine.cell(Engine.outbox({})),
 		notice: Engine.cell(""),
 	}.Engine.Cells,
 )
 
+## Use the store's typed cell references in views and handlers.
 cells = store.cells()
 
+## A missing key seeds the book. An empty saved value means the user has
+## removed every contact. A damaged saved value is surfaced on launch.
+start : Engine.Boot -> Engine.Store(_, _)
+start = |boot| {
+	saved = match Engine.boot_storage(boot, "contacts") {
+		Ok(text) => Book.from_storage(text)
+		Err(_) => VCard.parse(seed_vcard).map_ok(Book.from_contacts).map_err(|_| InvalidStorage)
+	}
+	match saved {
+		Ok(book) => store.with_initial(cells.contacts, book.table()).with_initial(cells.next, book.next_id())
+		Err(_) => store.with_initial(cells.notice, "Could not read the saved address book, so import a vCard backup.")
+	}
+}
+
+## Lay out the search, table and card while keeping file actions available.
 view : () -> Elem(Engine.StoreRoot(_))
 view = || {
 	contacts = cells.contacts.signal()
+	query = cells.search.signal()
+	matches = contacts.map2(query, matched_count)
 	shown = contacts.map2(cells.selected.signal(), picked)
 	Ui.vstack(
-		{ spacing: 12, align: Fill, padding: All(6), width: AtLeast(700) },
+		{ spacing: 12, align: Fill, padding: All(12), width: AtLeast(790) },
 		[
 			Ui.hstack(
-				{ spacing: 10, align: Center },
+				{ spacing: 12, align: Center },
 				[
 					Ui.text("Contacts", { style: Title2, weight: Semibold }),
 					# tag::contact-search[]
@@ -54,185 +100,428 @@ view = || {
 						cells.search.signal(),
 						{
 							label: "Search contacts",
-							placeholder: "Search names and cities",
-							on_input: Engine.handle(|query| [cells.search.set(query)]),
+							placeholder: "Name, company or city",
+							on_input: Engine.handle(|typed| [cells.search.set(typed)]),
 							width: Fill,
 						},
 					),
 					# end::contact-search[]
-					Ui.text(contacts.map2(cells.search.signal(), matching), { style: Caption1, color: SecondaryLabel, design: MonospacedDigits }),
-					Ui.button("Export CSV…", { on_press: Engine.handle(|_| [cells.exporting.update(|box| box.post(Export)), cells.notice.set("Preparing contacts.csv…")]) }),
+					Ui.button("New Contact", { on_press: Engine.handle_by(cells.editor.signal(), |mode, _| new_contact(mode)), icon: Symbol("plus"), enabled: cells.editor.signal().map(|mode| mode == Closed) }),
 				],
 			),
-			Engine.on_post_by(cells.exporting.signal(), contacts, |table, _| [export_csv.ask(csv_rows(table))], Engine.react(|_, answer| exported(answer))),
-			Engine.on_post(cells.saving.signal(), |file| [Engine.command(File.save(file, {}))], Engine.ignore({})),
-			Engine.when(cells.notice.signal().map(|value| !value.is_empty()), || Ui.text(cells.notice.signal(), { style: Caption1 }), || Ui.empty()),
 			Ui.hstack(
-				{ spacing: 16, align: Fill, width: Fill, height: Fill },
+				{ spacing: 14, align: Fill, width: Fill, height: Fill },
 				[
-					# AppKit creates views for rows near the visible area.
-					Ui.table_list({ width: Fixed(300), opening_height: 400 }, cells.contacts, { query: cells.search.signal(), plan }, |key, contact| row(key, contact)),
-
-					Ui.box(
-						{ fill: TextBackground, padding: All(24), border: Line({ color: Separator, width: 1 }), radius: 14, width: Fill, height: Fill },
-						Engine.when(
-							shown.map(|s| s == Nobody),
-							|| Ui.vstack(
-								{ spacing: 6, align: Center, width: Fill },
-								[
-									Ui.image("person.crop.circle", { style: LargeTitle, scale: Large, color: TertiaryLabel }),
-									Ui.text("Select a contact", { style: Headline, color: SecondaryLabel }),
-								],
-							),
-							|| Ui.vstack(
-								{ spacing: 10, align: Leading, width: Fill },
-								[
-									Ui.image("person.crop.circle.fill", { style: LargeTitle, scale: Large, color: Accent }),
-									Ui.text(shown.map(|s| field(s, |c| c.name)), { style: Title1, weight: Semibold }),
-									Ui.divider(),
-									line("envelope", shown.map(|s| field(s, |c| c.email))),
-									line("mappin.and.ellipse", shown.map(|s| field(s, |c| c.city))),
-								],
-							),
-						),
-					),
+					directory(matches, query),
+					card(shown),
 				],
 			),
-		],
+			Ui.hstack(
+				{ spacing: 8, align: Center },
+				[
+					Ui.drop_zone(
+						{ on_drop: Engine.handle_by(cells.import_busy.signal(), receive), padding: Axes({ horizontal: 10, vertical: 6 }), width: Auto },
+						Ui.text("Drop a vCard here", { style: Caption1, color: SecondaryLabel }),
+					),
+					Ui.file_button("Import…", { on_files: Engine.handle_by(cells.import_busy.signal(), receive), size: Small }),
+					Ui.spacer(),
+					Ui.button("Export vCard…", { on_press: Engine.handle(|_| request_export(VCardFile)), size: Small }),
+					Ui.button("Export CSV…", { on_press: Engine.handle(|_| request_export(CsvFile)), size: Small }),
+				],
+			),
+			Engine.when(cells.notice.signal().map(|text| !text.is_empty()), || Ui.text(cells.notice.signal(), { style: Caption1, overflow: Wrap, width: Fill }), || Ui.empty()),
+			Ui.shortcut([Ui.command("n")], { on_key: Engine.handle_by(cells.editor.signal(), |mode, _| new_contact(mode)) }),
+		].concat(effect_sites(contacts)),
 	)
 }
 
-## Take the complete table when the user requests it, independent of the
-## current search. Only plain values cross to the worker.
-csv_rows : Table(U64, Contact) -> List(List(Str))
-csv_rows = |table| table.fold([["Name", "Email", "City"]], |rows, _, contact| rows.append([contact.name, contact.email, contact.city]))
+## AppKit gives the table its visible row range. The query narrows the
+## table's keyed index and a search edit leaves the committed book intact.
+# tag::contact-directory[]
+directory : Signal(Engine.StoreRoot(_), U64), Signal(Engine.StoreRoot(_), Str) -> Elem(Engine.StoreRoot(_))
+directory = |matches, query|
+	Ui.vstack(
+		{ spacing: 6, align: Fill, width: Fixed(285), height: Fill },
+		[
+			Ui.text(matches.map2(cells.contacts.signal(), |count, rows| "${count.to_str()} of ${rows.len().to_str()}"), { style: Caption1, color: SecondaryLabel, design: MonospacedDigits }),
+			Engine.when(
+				matches.map(|count| count == 0),
+				|| Ui.text(query.map(|text| if (text.trim().is_empty()) "No contacts yet" else "No contacts match “${text}”"), { style: Subheadline, color: SecondaryLabel, overflow: Wrap, width: Fill }),
+				|| Ui.empty(),
+			),
+			Ui.table_list({ width: Fill, opening_height: 405 }, cells.contacts, { query: cells.search.signal(), plan }, |key, contact| row(key, contact)),
+		],
+	)
 
-export_csv : Worker.Task(List(List(Str)), File, [CannotEncode, TooLarge])
-export_csv = Worker.task({ name: "contacts/export-csv", run!: build_csv! })
-
-build_csv! : List(List(Str)) => Try(File, [CannotEncode, TooLarge])
-build_csv! = |rows| {
-	bytes = Csv.encode(rows)?
-	out = Files.build!({ name: "contacts.csv", mime: Mime("text/csv") })
-	out.append!(bytes)?
-	Ok(out.finish!())
+## Build a predicate for the query and use the book's family-name order.
+plan : Str -> Engine.QueryPlan(U64, Contact, Book.SortKey)
+plan = |query| {
+	keep = Search.matcher(query.trim())
+	{ keep: |_, contact| keep(contact), sort: Book.sort_key }
 }
 
-exported : Try(File, _) -> List(Engine.Write(_))
-exported = |answer|
-	match answer {
-		Ok(file) => [cells.saving.update(|box| box.post(file)), cells.notice.set("Prepared contacts.csv.")]
-		Err(_) => [cells.notice.set("The contacts could not be exported.")]
+# end::contact-directory[]
+
+## Count the matches for the summary without creating any row views.
+matched_count : Table(U64, Contact), Str -> U64
+matched_count = |table, query| {
+	needle = query.trim()
+	if needle.is_empty() {
+		return table.len()
 	}
+	keep = Search.matcher(needle)
+	table.fold(0.U64, |n, _, contact| if (keep(contact)) n + 1 else n)
+}
 
-## Keep the header even for an empty address book and let CSV quote the data.
-expect csv_rows(generated(0)) == [["Name", "Email", "City"]]
-expect Csv.encode(csv_rows(generated(1))) == Ok("Name,Email,City\r\nAda A. Lovelace,ada.lovelace0@example.com,Amsterdam\r\n".to_utf8())
-
-## One detail line: a symbol and its text.
-line : Str, Signal(ctx, Str) -> Elem(ctx)
-line = |symbol, value| Ui.hstack({ spacing: 8 }, [Ui.image(symbol, { color: SecondaryLabel }), Ui.text(value, { color: Label, overflow: Wrap, width: Fill })])
-
-## One row: selecting it selects this contact.
+## Render a visible row and select it by key when the user clicks it.
 row : Signal(r, U64), State(r, Contact) -> Elem(r)
 	where [r.store : () -> Engine.Reach(r, _)]
 row = |key, contact|
 	Ui.row(
-		{ on_select: Engine.handle_by(key, |id, _| [cells.selected.set(Picked(id))]), spacing: 10, padding: Axes({ horizontal: 6, vertical: 5 }) },
+		{ on_select: Engine.handle_by(key, |id, _| [cells.selected.set(Picked(id))]), spacing: 8, align: Center, padding: Axes({ horizontal: 8, vertical: 9 }) },
 		[
-			Ui.image("person.crop.circle.fill", { style: Title2, color: SecondaryLabel }),
-			Ui.vstack(
-				{ spacing: 1 },
+			Ui.text(contact.signal().map(|c| c.name), { style: Headline }),
+			Ui.text(contact.signal().map(|c| if (c.company.is_empty()) c.city else c.company), { style: Caption1, color: SecondaryLabel, squeeze: Yield }),
+		],
+	)
+
+## Resolve the key against the latest table so edits appear in the detail.
+picked : Table(U64, Contact), Selection -> Shown
+picked = |table, selection| match selection {
+	Nobody => Nobody
+	Picked(id) => table.get(id).map_ok(|contact| Shown(contact)) ?? Nobody
+}
+
+## Read a field when the card is present, including during a selection turn.
+field : Shown, (Contact -> Str) -> Str
+field = |shown, read| match shown {
+	Shown(contact) => read(contact)
+	Nobody => ""
+}
+
+## The card and form share the detail pane. The form has its own draft;
+## Cancel discards it and Save is the only path that commits it.
+card : Signal(Engine.StoreRoot(_), Shown) -> Elem(Engine.StoreRoot(_))
+card = |shown|
+	Ui.box(
+		{ fill: TextBackground, padding: All(20), border: Line({ color: Separator, width: 1 }), radius: 12, width: Fill, height: Fill },
+		Engine.when(
+			cells.editor.signal().map(|mode| mode != Closed),
+			editor,
+			|| Engine.when(
+				shown.map(|s| s == Nobody),
+				|| Ui.vstack(
+					{ spacing: 8, align: Center, width: Fill },
+					[
+						Ui.image("person.crop.circle", { style: LargeTitle, scale: Large, color: TertiaryLabel }),
+						Ui.text("Select a contact", { style: Headline, color: SecondaryLabel }),
+					],
+				),
+				|| detail(shown),
+			),
+		),
+	)
+
+## Show the committed card and expose actions for the selected key.
+detail : Signal(Engine.StoreRoot(_), Shown) -> Elem(Engine.StoreRoot(_))
+detail = |shown|
+	Ui.vstack(
+		{ spacing: 11, align: Fill, width: Fill },
+		[
+			Ui.hstack(
+				{ spacing: 10, align: Center },
 				[
-					Ui.text(contact.signal().map(|c| c.name), { style: Headline }),
-					Ui.text(contact.signal().map(|c| "${c.email} · ${c.city}"), { style: Caption1, color: SecondaryLabel, squeeze: Yield }),
+					Ui.image("person.crop.circle.fill", { style: LargeTitle, scale: Large, color: Accent }),
+					Ui.text(shown.map(|s| field(s, |c| c.name)), { style: Title1, weight: Semibold, width: Fill, overflow: Wrap }),
+				],
+			),
+			Ui.divider(),
+			detail_line("building.2", shown.map(|s| field(s, |c| c.company))),
+			detail_line("envelope", shown.map(|s| field(s, |c| c.email))),
+			detail_line("phone", shown.map(|s| field(s, |c| c.phone))),
+			detail_line("mappin.and.ellipse", shown.map(|s| field(s, |c| c.city))),
+			detail_line("note.text", shown.map(|s| field(s, |c| c.note))),
+			Ui.spacer(),
+			Ui.hstack(
+				{ spacing: 8 },
+				[
+					Ui.button("Edit", { on_press: Engine.handle_by(shown.map2(cells.selected.signal(), |contact, selection| (contact, selection)), |(contact, selection), _| edit_contact(contact, selection)) }),
+					Ui.button("Delete", { on_press: Engine.handle_by(cells.selected.signal(), |selection, _| delete_contact(selection)) }),
 				],
 			),
 		],
 	)
 
-## The contact the selection names, while it is in the table.
-Shown : [Nobody, Shown(Contact)]
+## Keep empty fields out of the card and wrap long values.
+detail_line : Str, Signal(ctx, Str) -> Elem(ctx)
+detail_line = |symbol, value|
+	Engine.when(
+		value.map(|text| !text.is_empty()),
+		|| Ui.hstack({ spacing: 9 }, [Ui.image(symbol, { color: SecondaryLabel }), Ui.text(value, { overflow: Wrap, width: Fill })]),
+		|| Ui.empty(),
+	)
 
-picked : Table(U64, Contact), [Nobody, Picked(U64)] -> Shown
-picked = |table, selected|
-	match selected {
-		Nobody => Nobody
-		Picked(id) =>
-			match table.get(id) {
-				Ok(contact) => Shown(contact)
-				Err(_) => Nobody
-			}
+# tag::contact-editor[]
+## Submit the same draft from the Save button or Return.
+editor : () -> Elem(Engine.StoreRoot(_))
+editor = || {
+	draft = cells.draft.signal()
+	at = { mode: cells.editor.signal(), next: cells.next.signal(), draft }.Signal.map(|value| value)
+	Ui.form(
+		{ on_submit: Engine.handle_by(at, |saving, _| save_contact(saving)), spacing: 7, align: Fill, width: Fill },
+		[
+			Ui.text(cells.editor.signal().map(|mode| if (mode == Creating) "New Contact" else "Edit Contact"), { style: Title2, weight: Semibold }),
+			edit_field("Name", draft.map(|d| d.name), |d, text| { ..d, name: text }),
+			Engine.when(cells.name_error.signal(), || Ui.text("Enter a name.", { style: Caption1, color: Red }), || Ui.empty()),
+			edit_field("Company", draft.map(|d| d.company), |d, text| { ..d, company: text }),
+			edit_field("Email", draft.map(|d| d.email), |d, text| { ..d, email: text }),
+			edit_field("Phone", draft.map(|d| d.phone), |d, text| { ..d, phone: text }),
+			Ui.text("City", { style: Caption1, color: SecondaryLabel }),
+			Ui.combo_box(
+				draft.map(|d| d.city),
+				{
+					label: "City",
+					suggestions: Engine.const(["Amsterdam", "Berlin", "Cambridge", "Dublin", "Edinburgh", "Helsinki", "Kyoto", "Lisbon", "Melbourne", "Montreal", "Oslo", "Paris", "Portland", "Toronto", "Vancouver", "Vienna", "Zurich"]),
+					on_input: edit_value(|d, text| { ..d, city: text }),
+					width: Fill,
+				},
+			),
+			Ui.text("Note", { style: Caption1, color: SecondaryLabel }),
+			Ui.text_area(draft.map(|d| d.note), { on_input: edit_value(|d, text| { ..d, note: text }), width: Fill, height: Fixed(65) }),
+			Ui.hstack(
+				{ spacing: 8, width: Fill },
+				[
+					Ui.spacer(),
+					Ui.button("Cancel", { on_press: Engine.handle(|_| close_editor()) }),
+					Ui.submit_button("Save", {}),
+				],
+			),
+		],
+	)
+}
+
+# end::contact-editor[]
+
+## Give each draft field a label and update only that field on input.
+edit_field : Str, Signal(Engine.StoreRoot(_), Str), (Contact.Draft, Str -> Contact.Draft) -> Elem(Engine.StoreRoot(_))
+edit_field = |label, value, change|
+	Ui.vstack(
+		{ spacing: 2, align: Fill },
+		[
+			Ui.text(Engine.const(label), { style: Caption1, color: SecondaryLabel }),
+			Ui.text_field(value, { placeholder: label, bezel: Rounded, on_input: edit_value(change), width: Fill }),
+		],
+	)
+
+## Normalize pasted CRLF or CR and discard control characters that vCard
+## text cannot store. Escapes preserve literal backslashes and newlines.
+edit_value : (Contact.Draft, Str -> Contact.Draft) -> Engine.Handler(Engine.StoreRoot(_))
+edit_value = |change| Engine.handle(
+	|text| {
+		clean = text.replace_each("\r\n", "\n").replace_each("\r", "\n")
+		kept = Str.from_utf8(clean.to_utf8().keep_if(|b| (b >= 32 and b != 127) or b == '\n' or b == '\t')) ?? ""
+		[cells.draft.update(|draft| change(draft, kept))]
+	},
+)
+
+## Start a blank draft while preserving an editor already open.
+new_contact : Editor -> List(Engine.Write(_))
+new_contact = |mode|
+	if (mode == Closed) [cells.draft.set(Contact.blank), cells.name_error.set(Bool.False), cells.editor.set(Creating)] else []
+
+## Copy the selected card into the draft and keep its key for Save.
+edit_contact : Shown, Selection -> List(Engine.Write(_))
+edit_contact = |shown, selection| match (shown, selection) {
+	(Shown(contact), Picked(id)) => [cells.draft.set(contact.draft()), cells.name_error.set(Bool.False), cells.editor.set(Editing(id))]
+	_ => []
+}
+
+## Discard the draft and its validation message when the form closes.
+close_editor : () -> List(Engine.Write(_))
+close_editor = || [cells.draft.set(Contact.blank), cells.name_error.set(Bool.False), cells.editor.set(Closed)]
+
+## Validate first, then allocate a key on create or update the existing key.
+save_contact : { mode : Editor, next : U64, draft : Contact.Draft } -> List(Engine.Write(_))
+save_contact = |{ mode, next, draft }| match Contact.validate(draft) {
+	Err(MissingName) => [cells.name_error.set(Bool.True)]
+	Ok(contact) => match mode {
+		Creating => close_editor().concat([
+			cells.contacts.update(|table| table.insert(next, contact)),
+			cells.next.set(next + 1),
+			cells.selected.set(Picked(next)),
+		])
+		Editing(id) => close_editor().concat([cells.contacts.update(|table| table.update(id, |prior| contact.with_prior_name(prior))), cells.selected.set(Picked(id))])
+		Closed => []
+	}
+}
+
+## Remove the selected row and clear the card pane in the same turn.
+delete_contact : Selection -> List(Engine.Write(_))
+delete_contact = |selection| match selection {
+	Nobody => []
+	Picked(id) => [cells.contacts.update(|table| table.remove(id)), cells.selected.set(Nobody)]
+}
+
+## Keep the effects mounted across both panes. Only a committed table
+## change saves storage. Import results append to the current table and
+## export starts from a snapshot of every card.
+# tag::contact-worker-sites[]
+effect_sites : Signal(Engine.StoreRoot(_), Table(U64, Contact)) -> List(Elem(Engine.StoreRoot(_)))
+effect_sites = |contacts| [
+	Engine.watch_changes(contacts.map2(cells.next.signal(), Book.to_storage), |text| [Engine.command(Engine.storage_set(Local, { key: "contacts", value: text }))], Engine.ignore({})),
+	Engine.on_post(
+		cells.importing.signal(),
+		|file| [import_book.ask(file)],
+		Engine.react_by(cells.next.signal(), |next, _, answer| imported(next, answer)),
+	),
+	Engine.on_post_by(
+		cells.exporting.signal(),
+		contacts,
+		|table, kind| match kind {
+			VCardFile => [export_book.ask(export_cards(table)).map_err(|_| "The contacts could not be exported as vCard.")]
+			CsvFile => [export_csv.ask(export_cards(table)).map_err(|_| "The contacts could not be exported as CSV.")]
+		},
+		Engine.react(|_, answer| exported(answer)),
+	),
+	Engine.on_post(cells.saving.signal(), |file| [Engine.command(File.save(file, {}))], Engine.ignore({})),
+]
+
+# end::contact-worker-sites[]
+
+## Keep file errors distinct so the page can offer the right next action.
+ImportError : [InvalidUtf8, EmptyFile, NoValidCards, FileTooLarge, Unreadable]
+
+## Read the File in a worker, after checking the byte bound. A parse error
+## returns no cards. The page never holds a partial import.
+# tag::contact-import[]
+import_book : Worker.Task(File, Contact.Batch, ImportError)
+import_book = Worker.task({ name: "contacts/import-vcard", run!: read_book! })
+
+## Bound the file before reading and translate parser errors for the page.
+read_book! : File => Try(Contact.Batch, ImportError)
+read_book! = |file| {
+	if file.size() > 268_435_456 {
+		return Err(FileTooLarge)
+	}
+	bytes = file.contents!() ? |_| Unreadable
+	VCard.parse(bytes).map_ok(Contact.Batch.of).map_err(
+		|error| match error {
+			InvalidUtf8 => InvalidUtf8
+			EmptyInput => EmptyFile
+			MalformedVCard(_) => NoValidCards
+		},
+	)
+}
+
+# end::contact-import[]
+
+## Send one picked or dropped file at a time to the import worker.
+receive : Bool, Engine.Received -> List(Engine.Write(_))
+receive = |busy, { files, refused }|
+	if busy {
+		[cells.notice.set("Wait for the current import to finish.")]
+	} else if refused > 0 {
+		[cells.notice.set("Could not import the file, so choose a readable vCard no larger than 256 MiB.")]
+	} else {
+		match files {
+			[file] => [cells.importing.update(|box| box.post(file)), cells.import_busy.set(Bool.True), cells.notice.set("Importing vCard…")]
+			[] => []
+			_ => [cells.notice.set("Could not import multiple files at once, so choose one vCard.")]
+		}
 	}
 
-## One field of the shown contact, or nothing.
-field : Shown, (Contact -> Str) -> Str
-field = |shown, read|
-	match shown {
-		Shown(contact) => read(contact)
-		Nobody => ""
+## Append a successful batch using the next key when the worker answers.
+imported : U64, Try(Contact.Batch, Worker.Error(ImportError)) -> List(Engine.Write(_))
+imported = |next, answer| [cells.import_busy.set(Bool.False)].concat(
+	match answer {
+		Ok(batch) => {
+			contacts = batch.contacts()
+			[
+				cells.contacts.update(|table| Book.append_rows(table, next, contacts)),
+				cells.next.set(next + contacts.len()),
+				cells.notice.set("Imported ${contacts.len().to_str()} contacts."),
+			]
+		}
+		Err(error) => [cells.notice.set(import_problem(error))]
+	},
+)
+
+## Turn each import failure into a sentence shown beside the file controls.
+import_problem : Worker.Error(ImportError) -> Str
+import_problem = |error| match error {
+	Failed(InvalidUtf8) => "Could not import the file because it is not UTF-8."
+	Failed(EmptyFile) => "Could not import the empty file, so choose a vCard with contacts."
+	Failed(NoValidCards) => "Could not import the incomplete or invalid vCard 3.0 file."
+	Failed(FileTooLarge) => "Could not import the file because it exceeds the 256 MiB limit."
+	_ => "Could not import the file, so check that it is readable and try again."
+}
+
+## The worker builds a file and returns its handle for the page's Save
+## panel. The same path still supports the CSV example.
+export_book : Worker.Task(Contact.Batch, File, [TooLarge])
+export_book = Worker.task({ name: "contacts/export-vcard", run!: build_book! })
+
+## Write vCard chunks to a bounded file builder on the worker thread.
+build_book! : Contact.Batch => Try(File, [TooLarge])
+build_book! = |batch| {
+	out = Files.build!({ name: "contacts.vcf", mime: Mime("text/vcard") })
+	contacts = batch.contacts()
+	var $at = 0.U64
+	while $at < contacts.len() {
+		chunk = contacts.sublist({ start: $at, len: export_batch_size.min(contacts.len() - $at) })
+		out.append!(VCard.render(chunk))?
+		$at = $at + chunk.len()
 	}
-
-## Match against the combined name and city, ignoring ASCII case.
-## Keep matches in ID order.
-plan : Str -> Engine.QueryPlan(U64, Contact, U64)
-plan = |query| {
-	needle = lower(query.trim())
-	{ keep: |_, contact| contact.search.contains(needle), sort: |key, _| key }
+	Ok(out.finish!())
 }
 
-matching : Table(U64, Contact), Str -> Str
-matching = |table, query| {
-	needle = lower(query.trim())
-	count = table.fold(0.U64, |n, _, contact| if (contact.search.contains(needle)) n + 1 else n)
-	"${count.to_str()} of ${table.len().to_str()}"
-}
+## Pack the committed table so export includes cards outside the query.
+export_cards : Table(U64, Contact) -> Contact.Batch
+export_cards = |table| Contact.Batch.of(table.fold([], |all, _, contact| all.append(contact)))
 
-## ASCII lower case.
-lower : Str -> Str
-lower = |text| Str.from_utf8(text.to_utf8().map(|b| if (b >= 65 and b <= 90) b + 32 else b)) ?? text
+## Choose the three columns shared with the CSV header.
+csv_rows : List(Contact) -> List(List(Str))
+csv_rows = |contacts| contacts.map(|contact| [contact.name, contact.email, contact.city])
 
-firsts : List(Str)
-firsts = ["Ada", "Alan", "Barbara", "Claude", "Dennis", "Edsger", "Frances", "Grace", "Hedy", "Ivan", "Joan", "Ken", "Leslie", "Margaret", "Niklaus", "Ole", "Peter", "Radia", "Robin", "Shafi", "Tony", "Ursula", "Vint", "Whitfield", "Xavier", "Yukihiro", "Zuse"]
+## Register the CSV encoder as a separate worker task.
+export_csv : Worker.Task(Contact.Batch, File, [CannotEncode, TooLarge])
+export_csv = Worker.task({ name: "contacts/export-csv", run!: build_csv! })
 
-lasts : List(Str)
-lasts = ["Lovelace", "Turing", "Liskov", "Shannon", "Ritchie", "Dijkstra", "Allen", "Hopper", "Lamarr", "Sutherland", "Clarke", "Thompson", "Lamport", "Hamilton", "Wirth", "Dahl", "Naur", "Perlman", "Milner", "Goldwasser", "Hoare", "Franklin", "Cerf", "Diffie", "Leroy", "Matsumoto", "Knuth", "Backus", "McCarthy", "Kay"]
-
-cities : List(Str)
-cities = ["Amsterdam", "Berlin", "Cambridge", "Dublin", "Edinburgh", "Helsinki", "Kyoto", "Lisbon", "Melbourne", "Oslo", "Paris", "Toronto", "Zurich"]
-
-initials : List(Str)
-initials = ["A", "B", "C", "D", "E", "F", "G", "H", "J", "K", "L", "M", "N", "P", "R", "S", "T", "W"]
-
-## `count` contacts, a pure function of their ids.
-generated : U64 -> Table(U64, Contact)
-generated = |count| {
-	var $table = Table.empty({})
-	for id in 0..<count {
-		$table = $table.insert(id, contact_of(id))
+## Write the CSV header once and append rows in bounded chunks.
+build_csv! : Contact.Batch => Try(File, [CannotEncode, TooLarge])
+build_csv! = |batch| {
+	out = Files.build!({ name: "contacts.csv", mime: Mime("text/csv") })
+	header = Csv.encode([["Name", "Email", "City"]])?
+	out.append!(header)?
+	contacts = batch.contacts()
+	var $at = 0.U64
+	while $at < contacts.len() {
+		chunk = contacts.sublist({ start: $at, len: export_batch_size.min(contacts.len() - $at) })
+		bytes = Csv.encode(csv_rows(chunk))?
+		out.append!(bytes)?
+		$at = $at + chunk.len()
 	}
-	$table
+	Ok(out.finish!())
 }
 
-contact_of : U64 -> Contact
-contact_of = |id| {
-	pick = |names, n| names.get(n % names.len()) ?? ""
-	first = pick(firsts, id)
-	last = pick(lasts, id // firsts.len())
-	initial = pick(initials, id // (firsts.len() * lasts.len()))
-	city = pick(cities, id // 7)
-	name = "${first} ${initial}. ${last}"
-	{ name, email: "${lower(first)}.${lower(last)}${id.to_str()}@example.com", city, search: lower("${name} ${city}") }
+## Bound the number of cards encoded at once. The builder checks the
+## output byte limit as each chunk is appended.
+export_batch_size : U64
+export_batch_size = 256
+
+## Queue the chosen format and show that the export is in progress.
+request_export : Export -> List(Engine.Write(_))
+request_export = |kind| [cells.exporting.update(|box| box.post(kind)), cells.notice.set("Preparing export…")]
+
+## Hand a built file to the page's save queue or show the build failure.
+exported : Try(File, Str) -> List(Engine.Write(_))
+exported = |answer| match answer {
+	Ok(file) => [cells.saving.update(|box| box.post(file)), cells.notice.set("Prepared ${file.name()}.")]
+	Err(message) => [cells.notice.set(message)]
 }
 
-## Search normalizes ASCII case.
-expect lower("Ada LOVELACE") == "ada lovelace"
-
-## Generated IDs give reproducible contact names.
-expect contact_of(28).name == "Alan A. Turing"
-
-## Show both the number of matches and the table size.
-expect matching(generated(30), "ada") == "2 of 30"
-
-## The selected ID looks up the contact for the detail pane.
-expect field(picked(generated(30), Picked(28)), |c| c.name) == "Alan A. Turing"
+## The bundled directory has 200 contacts with unique email addresses.
+expect {
+	contacts = VCard.parse(seed_vcard)?
+	contacts.len() == 200 and contacts.fold(Set.empty(), |seen, contact| seen.insert(contact.email)).len() == contacts.len()
+}

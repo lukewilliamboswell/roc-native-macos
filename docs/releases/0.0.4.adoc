@@ -100,8 +100,9 @@ The host now frees a shared list reliably when two threads release their
 owners at the same time.
 
 Dates and times use roc-time's types. The platform names roc-time 0.6.1.
-Contacts exports the full address book as CSV with roc-parser, including
-when search hides some rows.
+Contacts is an address book with a 200-person sample book, editing and
+worker-backed vCard import and export. The 10,000 generated rows move to
+an import fixture. CSV export includes contacts hidden by the search.
 
 `build`, `package` and `ci package` now use `--opt=speed --specialize=no`.
 `run` and `test` use `--opt=dev`. Choose a different build with

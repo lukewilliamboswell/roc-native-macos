@@ -143,14 +143,13 @@ roc run macos observe .macos/specs/search-select/observatory.db spec_steps
 ----
 
 Find the `select` action and look for `view-create` in its work. The
-selection creates ten views for the detail pane. The budget also allows
-five views for each of the 11 visible rows. It stays fixed as the address
-book grows.
+selection in this recording created 27 views. The budget allows 40 and
+stays fixed as the address book grows.
 
 [source,scheme]
 ----
-(select (list-row "Ada A. Liskov"))
-(expect-work (view-create <= 65))
+(select (list-row "Alma Ruiz"))
+(expect-work (view-create <= 40))
 ----
 
 For another list, put `(expect-work (view-create >= 0))` after the action

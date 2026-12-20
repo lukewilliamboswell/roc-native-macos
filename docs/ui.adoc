@@ -708,14 +708,15 @@ only when identity follows the position.
 A table view's `plan` function takes the query and returns an
 `Engine.QueryPlan` record. `keep` selects rows and `sort` returns an
 ordered value. Rows with the same sort value keep the order their keys
-entered the table. The contacts example matches the search text and
-orders matches by id.
+entered the table. The Contacts example filters on name, company or
+city, then orders by family name, given names and key. See
+xref:lists.adoc#long-list-beside-detail[Show a long list beside a detail].
 
 [source,roc]
 ----
 plan = |query| {
-    needle = lower(query.trim())
-    { keep: |_, contact| contact.search.contains(needle), sort: |key, _| key }
+    keep = Search.matcher(query.trim())
+    { keep: |_, contact| keep(contact), sort: Book.sort_key }
 }
 ----
 

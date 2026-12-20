@@ -13,8 +13,8 @@ failures and the executable and capture paths before sharing the file.
 == Record a session
 // spec: examples/contacts/tests/specs/search-select.scm
 
-Use the Contacts example to find out how much work a keystroke does over
-10,000 contacts. With the tool installed and the
+Use the Contacts example to find out how much work a keystroke does
+over a large address book. With the tool installed and the
 xref:contributing.adoc#build-the-platform[platform built for this checkout],
 enter the example from the repository root and start a recorded development
 session.
@@ -25,8 +25,11 @@ cd examples/contacts
 roc run macos dev --observe
 ----
 
-Contacts starts with a generated directory. Type `ada` in *Search names
-and cities*, select *Ada A. Liskov*, then quit with Command-Q. The
+On first launch Contacts has 200 sample cards. Drag
+`tests/fixtures/directory.vcf` onto *Drop a vCard here* to add 10,000.
+Wait for the import to finish, then type `Directory Contact 10000` in
+*Search contacts*, select that person and quit with Command-Q. The book
+persists between runs, so import the fixture only once. The
 recorder prints the capture path at startup and again after a clean
 shutdown. Use that path in the commands below.
 
@@ -80,8 +83,8 @@ of each number.
 // spec: examples/contacts/tests/specs/search-select.scm
 
 Start a new Contacts capture as in
-xref:observatory.adoc#record-a-session[Record a session]. Type `ada` in
-*Search names and cities*, then quit to keep the search easy to find.
+xref:observatory.adoc#record-a-session[Record a session]. Type `Lisbon` in
+*Search contacts*, then quit to keep the search easy to find.
 Read the native counters using the reported capture path.
 
 [source,shell]
@@ -90,7 +93,7 @@ roc run macos observe CAPTURE syncs
 ----
 
 In the slowest syncs, find the non-mount pass with a changed path ending
-in `ui-text-field`. The counter report shows
+in `ui-search-field`. The counter report shows
 how many `view-create` operations ran in the session, how many passes
 made views, and the largest such count in a pass. Substitute an id from
 the slowest syncs for `SEARCH_SYNC` to read the work in that pass.
@@ -101,11 +104,11 @@ sqlite3 -readonly -header -column CAPTURE \
   "SELECT op, count FROM sync_work WHERE sync_id = SEARCH_SYNC ORDER BY op"
 ----
 
-Contacts filters 10,000 cards. The driven `search-select` spec fills the
-field with `ada` in one step and shows 371 matches. In that search sync,
-`row-materialize` counted 10 rows and `view-create` counted their 50
-views. Those are the rows the table asked to draw around its visible
-area. The
+The driven `search-select` spec uses the 200 sample cards and fills the
+field with `Lisbon` in one step. It shows 12 matches. In one recording,
+`row-materialize` counted 9 rows and `view-create` counted 27 views in
+that sync. The table requests rows near its visible area. Compare those
+counts with your recording after importing the large directory. The
 xref:captures.adoc#capture-sync-work[native work reference] describes each
 counter.
 
@@ -113,13 +116,13 @@ counter.
 == Read the sentry's findings
 // spec: examples/contacts/tests/specs/search-select.scm
 
-Run `roc run macos dev` from `examples/contacts` and type `ada` in
-*Search names and cities*. Contacts uses the search text to select
+Run `roc run macos dev` from `examples/contacts` and type `Lisbon` in
+*Search contacts*. Contacts uses the search text to select
 the rows the table needs.
 
 [source,roc]
 ----
-include::../examples/contacts/src/main.roc[lines=65]
+include::../examples/contacts/src/main.roc[tag=contact-directory]
 ----
 
 A healthy update stays quiet. If one change costs too much, the sentry
@@ -202,7 +205,7 @@ roc run macos observe build/contacts.db turns
 The first table groups turns by `kind`, `node` and `handler`, ordered by
 `total_ms`. Look at the leading `event` rows for the search and selection
 handlers. To isolate the search, record another run that stops after
-typing `ada`. Read `turns` to see how often that handler ran, its share
+typing `Lisbon`. Read `turns` to see how often that handler ran, its share
 of total turn time in `pct_of_turn_time`, and how many `command_bytes`
 it produced. Run `slow_ticks` to include window work that can be shared
 by several turns.
@@ -211,8 +214,8 @@ by several turns.
 == Measure how long a keystroke takes
 // stage: examples
 
-Open Contacts from the checkout with its generated directory of 10,000
-cards. Type in the window for this check. A driven spec does not supply
+Open Contacts from the checkout with the directory you imported in
+xref:observatory.adoc#record-a-session[Record a session]. Type in the window for this check. A driven spec does not supply
 the AppKit events the report needs.
 
 [source,shell]
@@ -221,7 +224,7 @@ cd examples/contacts
 roc run macos dev --observe=standard,to=contacts-input.db
 ----
 
-Type `ada` in *Search names and cities*, select *Ada A. Liskov*, then
+Type `Lisbon` in *Search contacts*, select *Alma Ruiz*, then
 quit with Command-Q. Use a fresh capture name for another run.
 
 [source,shell]

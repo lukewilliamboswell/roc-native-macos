@@ -1,6 +1,9 @@
+## Encode export rows with the maintained CSV package. See build_csv! in
+## src/main.roc for column selection and the worker's file builder.
 # tag::table-csv[]
 import parser.CSV
 
+## Encode the address book as a CSV file that is safe to open in a spreadsheet.
 Csv := [].{
 
 	## Protect spreadsheet readers before the CSV writer handles quoting.

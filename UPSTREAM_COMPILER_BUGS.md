@@ -254,3 +254,61 @@ equality allows the dev and speed builds to mount and paint. The
 app gives each layer four fields, one for every fifth band.
 Keep the record until the list variant passes the native `home` and `places` specs
 on the pinned compiler.
+
+## Boxed derived record lists can copy the growing wire buffer
+
+Roc 0.1.0 on Apple silicon with roc-signals 0.10.0 and roc-star 0.10.0
+shows near-quadratic cumulative allocation when encoding a list of
+records with specialization off. Save this independent workload as
+`contacts-codec.roc`.
+
+```roc
+app [target] {
+	engine: "https://github.com/lukewilliamboswell/roc-signals/releases/download/0.10.0/engine-DEgjeYswFwzf74NtPnnwgoTVc2rToDkrsjxUhHRS5nAF.tar.zst",
+	star: platform "https://github.com/lukewilliamboswell/roc-star/releases/download/0.10.0/HvZo5etN2kJru2755g1baLos2sRtLGWk4YAsX8k6Lokp.tar.zst",
+}
+
+import engine.WireCodec
+import star.Bench
+import star.Star
+
+target = Star.suite([
+	Bench.workload({
+		name: "derived records",
+		cases: [128, 256, 512, 1024, 2048],
+		setup: |count| List.repeat({ name: "Roc Contact", note: "A short plain-text note" }, count),
+		run: WireCodec.encode,
+		max_growth: Linear,
+	}),
+	Bench.workload({
+		name: "single wire string",
+		cases: [128, 256, 512, 1024, 2048],
+		setup: |count| Str.repeat("Roc Contact, A short plain-text note\n", count),
+		run: WireCodec.encode,
+		max_growth: Linear,
+	}),
+])
+```
+
+```sh
+roc build contacts-codec.roc --opt=speed --specialize=no --debug --output=boxed
+./boxed '--target=derived records' bench --time=1
+./boxed '--target=single wire string' bench --time=1
+roc build contacts-codec.roc --opt=speed --specialize=yes --debug --output=specialized
+./specialized '--target=derived records' bench --time=1
+```
+
+The first benchmark should exit 1 on this compiler because its linear
+growth check fails. At 2,048 records, the boxed run allocated about
+717 MiB in total and peaked at 565 KiB live. With specialization it
+allocated about 2 MiB in total.
+Encoding a single string in the boxed build allocated about 76 KiB.
+These are cumulative allocations, separate from peak memory. The
+difference follows the compiler mode. The cause within lowering or
+the derived codec remains open.
+
+Contacts passes a typed `Contact.Batch` with a length-prefixed text
+representation across the worker boundary. Its round-trip tests cover
+the six fields. Retry both modes on the next compiler and remove the
+extra representation once the derived list is linear and the native
+`import` spec still meets its allocation bound.

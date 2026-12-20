@@ -1,0 +1,103 @@
+## Measure parser, search, worker transport and sorting growth.
+## See correctness.roc for invariants over generated contacts.
+app [target] {
+	engine: "https://github.com/lukewilliamboswell/roc-signals/releases/download/0.10.0/engine-DEgjeYswFwzf74NtPnnwgoTVc2rToDkrsjxUhHRS5nAF.tar.zst",
+	logic: "../../logic/main.roc",
+	star: platform "https://github.com/lukewilliamboswell/roc-star/releases/download/0.10.0/HvZo5etN2kJru2755g1baLos2sRtLGWk4YAsX8k6Lokp.tar.zst",
+}
+
+import engine.WireCodec
+import logic.Book
+import logic.Contact
+import logic.Search
+import logic.VCard
+import star.Bench
+import star.Star
+
+## Setup runs outside measurement. Filtering visits every contact to count
+## the matches, and sorting starts with a table in keyed, unordered form.
+target = Star.suite([
+	Bench.workload({
+		name: "vCard parse",
+		cases: [1024, 4096, 16384, 65536, 262144, 1048576],
+		setup: vcard_bytes,
+		run: VCard.parse,
+		max_growth: Linear,
+	}),
+	Bench.workload({
+		name: "contact search",
+		cases: [250, 500, 1000, 2000, 4000, 8000, 16000],
+		setup: sample,
+		run: filter,
+		max_growth: Linear,
+	}),
+	Bench.workload({
+		name: "contact batch round trip",
+		cases: [250, 500, 1000, 2000, 4000, 8000, 16000],
+		setup: |count| Contact.Batch.of(sample(count)),
+		run: wire_round_trip,
+		max_growth: Linear,
+	}),
+	Bench.workload({
+		name: "book sort",
+		cases: [250, 500, 1000, 2000, 4000, 8000, 16000],
+		setup: |count| Book.from_contacts(sample(count)),
+		run: Book.sorted,
+		max_growth: NLogN,
+	}),
+])
+
+## Achieve the exact target size with a line between complete cards.
+vcard_bytes : U64 -> List(U8)
+vcard_bytes = |size| {
+	card = VCard.render(sample(1))
+	cards = List.repeat(card, size // card.len()).fold([], |out, bytes| out.concat(bytes))
+	cards.concat(List.repeat('\n', size - cards.len()))
+}
+
+## Make a mixed directory with duplicate name parts and searchable fields.
+sample : U64 -> List(Contact)
+sample = |count|
+	(0.U64).until(count).map(
+		|index|
+			Contact.validate({
+				..Contact.blank,
+				name: "Alma ${index.to_str()} Ruiz ${((index * 307) % count).to_str()}",
+				company: "Juniper Press",
+				city: if (index % 2 == 0) "Lisbon" else "Dublin",
+				note: "Workshop schedule arrives on Friday.",
+			}) ?? crash "The sample name is required.",
+	).collect()
+
+## Exercise the same ASCII-folded predicate used by the app's table.
+filter : List(Contact) -> List(Contact)
+filter = |contacts| contacts.keep_if(Search.matcher("LISBON"))
+
+## The parser cases span the intended byte sizes and keep all the cards.
+expect [1024, 4096, 16384, 65536, 262144, 1048576].all(
+	|size| {
+		bytes = vcard_bytes(size)
+		cards = VCard.parse(bytes) ?? []
+		bytes.len() == size and cards.len() == size // VCard.render(sample(1)).len()
+	},
+)
+
+## The smallest and largest sort and search cases visit the full input.
+expect [250, 16000].all(
+	|count| {
+		contacts = sample(count)
+		filter(contacts).len() == count // 2 and Book.from_contacts(contacts).sorted().len() == count
+	},
+)
+
+## Measure encoding and decoding across the worker's wire representation.
+wire_round_trip : Contact.Batch -> Try(List(Contact), WireCodec.Error)
+wire_round_trip = |batch| WireCodec.decode(WireCodec.encode(batch)).map_ok(Contact.Batch.contacts)
+
+## Both ends of the transport workload keep every contact and name part.
+expect [250, 16000].all(
+	|count| {
+		cards = sample(count)
+		wire_round_trip(Contact.Batch.of(cards)) == Ok(cards)
+	},
+)

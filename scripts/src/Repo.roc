@@ -540,7 +540,7 @@ Repo := [].{
 
 	## Existing apps awaiting their polish. Remove an entry when it meets the bar.
 	examples_below_bar : List(Str)
-	examples_below_bar = ["contacts", "file-inspector", "http-fetch", "stopwatch"]
+	examples_below_bar = ["file-inspector", "http-fetch", "stopwatch"]
 
 	## One public feature whose use belongs in a checkout-only fixture.
 	FixtureOnly : { name : Str, fixture : Str, reason : Str }
@@ -552,7 +552,6 @@ Repo := [].{
 		{ name: "Audio.band_edges_hz", fixture: "audio", reason: "The signal analysis fixture labels the loudest band with its frequency bounds." },
 		{ name: "Ui.asset_image_s", fixture: "assets", reason: "The asset fixture varies image layout while changing formats." },
 		{ name: "Ui.busy", fixture: "workers", reason: "A busy indicator beside the heartbeat makes stalls visible during worker jobs." },
-		{ name: "Ui.combo_box", fixture: "builders", reason: "The fields fixture checks changing suggestions alongside free text." },
 		{ name: "Ui.hover", fixture: "builders", reason: "The swatches isolate pointer entry and exit from app actions." },
 		{ name: "Ui.hstack_s", fixture: "builders", reason: "The shortcut counter varies horizontal spacing as its count changes." },
 		{ name: "Ui.image_s", fixture: "builders", reason: "The shortcut counter varies its symbol color as its count changes." },
@@ -798,7 +797,7 @@ Repo := [].{
 						}
 						$seen = $seen.insert(name)
 						features = uses.get(name) ?? []
-						cell = if (features.is_empty()) "—" else Str.join_with(features.map(|feature| "`${feature}`"), ", ")
+						cell = if (features.is_empty()) "—" else Str.join_with(features, ", ")
 						$rows = $rows.append(Str.join_with([first, purpose, keys, walkthrough, cell], " | "))
 					}
 					_ => return Err("Give each example row five cells in docs/examples.adoc.")

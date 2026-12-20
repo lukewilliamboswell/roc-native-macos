@@ -22,16 +22,86 @@ Pass `cells.search.signal()` as the `query` in the plan for `Ui.table_list`.
 Let the plan keep every row when the query is empty. AppKit's clear
 button sends `""` through `on_input`, so clearing needs no extra handler.
 
-Try typing `ada`. Contacts shows 371 of 10,000 people. Clear the field
-and all 10,000 return. The xref:specs.adoc#steps[spec steps] use the
-field's label to drive the same interaction.
+On the first run, type `Lisbon`. The list narrows to 12 of 200 people.
+Clear the field to bring back all 200. The xref:specs.adoc#steps[spec steps]
+use the field's label to drive the same interaction.
 
 [source,scheme]
 ----
-(fill (search-field "Search contacts") "ada")
-(expect-visible (text "371 of 10000"))
+(fill (search-field "Search contacts") "Lisbon")
+(expect-visible (text "12 of 200"))
 (clear (search-field "Search contacts"))
-(expect-visible (text "10000 of 10000"))
+(expect-visible (text "200 of 200"))
+----
+
+[#long-list-beside-detail]
+== Show a long list beside a detail
+// spec: examples/contacts/tests/specs/search-select.scm
+
+Open Contacts, search for `Lisbon` and select *Alma Ruiz*. The list stays
+on the left while the card on the right shows Alma's email and notes.
+
+image::images/contacts-guide.png[Contacts showing Alma Ruiz beside the results for Lisbon]
+
+link:https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/contacts.png[See the address book with Alma's card open].
+
+=== Give each contact a stable key
+
+Put the directory and the detail card in a `Ui.hstack`. Keep the contacts
+in one table keyed by a number. Keep the selected key in a separate cell.
+A name can change and two people can share it. A row's position also
+changes when the user filters the list or corrects a spelling.
+
+[source,roc]
+----
+include::../examples/contacts/src/main.roc[tag=contact-directory]
+----
+
+`Ui.table_list` tells the engine which rows are visible. Its plan filters
+on name, company and city. `Book.sort_key` orders matches by family name,
+given names and then key. A tap on a row stores its key. The detail pane
+uses that key to look up the current contact.
+
+=== Save a draft once
+
+Choose *Edit*, change the city and click *Cancel*. The old city remains
+on the card. Each field writes to a draft until the user clicks *Save*
+or presses Return in a single-line field. Both actions run the same
+`Ui.form` handler. An empty name leaves the draft open with the message
+“Enter a name.” A valid edit updates the existing key. Command-N starts
+a new card, which gets a fresh key when saved.
+
+[source,roc]
+----
+include::../examples/contacts/src/main.roc[tag=contact-editor]
+----
+
+=== Import and export away from the window
+
+Choose *Import…* or drop `tests/fixtures/directory.vcf` on the drop zone.
+The worker checks the file size before reading its bytes and parses the
+supported vCard 3.0 fields. An unreadable file, invalid input or a file
+larger than 256 MiB leaves the book intact.
+
+[source,roc]
+----
+include::../examples/contacts/src/main.roc[tag=contact-import]
+----
+
+When the worker answers, assign fresh keys starting at the current next
+key and append the batch in a single table update. With the original 200
+contacts, importing all 10,000 cards gives 10,200. Search for
+`Directory Contact 10000` to see one of them.
+
+Keep the worker calls and the storage watcher mounted while the user
+switches between reading and editing. *Export vCard…* and *Export CSV…*
+take a snapshot of the entire book, including rows hidden by the search.
+The worker builds the file before the save panel opens. See
+xref:files.adoc#export-csv[Export a table as CSV] for the CSV format.
+
+[source,roc]
+----
+include::../examples/contacts/src/main.roc[tag=contact-worker-sites]
 ----
 
 [#keep-a-list]

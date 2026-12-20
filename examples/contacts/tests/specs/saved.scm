@@ -1,0 +1,27 @@
+; Reopen a committed edit from local storage, then reopen the empty book
+; after its only contact is deleted, then add a card to the reopened book.
+(test "saved"
+  (setup (local-storage "contacts" "Contacts 1\n8\n4\nBEGIN:VCARD\nVERSION:3.0\nFN:Liv Example\nN:Example;Liv;;;\nEND:VCARD\n"))
+  (steps
+    (expect-visible (text "1 of 1"))
+    (select (list-row "Liv Example"))
+    (click (button "Edit"))
+    (fill (text-field "Email") "liv@example.com")
+    (click (button "Save"))
+    (await-work)
+    (reload)
+    (select (list-row "Liv Example"))
+    (expect-visible (text "liv@example.com"))
+    (click (button "Delete"))
+    (await-work)
+    (reload)
+    (expect-visible (text "0 of 0"))
+    (expect-visible (text "No contacts yet"))
+    (click (button "New Contact"))
+    (fill (text-field "Name") "Ren Example")
+    (click (button "Save"))
+    (await-work)
+    (reload)
+    (expect-visible (text "1 of 1"))
+    (select (list-row "Ren Example"))
+    (expect-visible (button "Edit"))))
