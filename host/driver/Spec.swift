@@ -335,12 +335,12 @@ extension Host {
                 guard parts.count == 1 || scope.nodes.count == 1 else { return .failed("found \(scope.nodes.count) of \(Host.describe(Host.allButLast(parts))); a step acts on exactly one", scope) }
                 let boxes = lists(in: parts.count == 1 ? root : scope.nodes[0])
                 guard boxes.count == 1, let box = boxes.first else { return .failed("found \(boxes.count) lists; (list-row K) needs exactly one", nil) }
-                guard let k = Int(last.text), k >= 1, k <= box.table.numberOfRows else { return .failed("the list has \(box.table.numberOfRows) rows, so no row \(last.text)", nil) }
+                guard let k = Int(last.text), k >= 1, k <= box.rowCount else { return .failed("the list has \(box.rowCount) rows, so no row \(last.text)", nil) }
                 box.select(row: k - 1)
             } else {
                 let (n, miss) = one("list row")
                 guard let n else { return miss }
-                guard let box = n.parent?.view as? ListBox else { return .failed("\(Host.describe(parts)) is not a list row", nil) }
+                guard let box = rowContainer(containing: n) else { return .failed("\(Host.describe(parts)) is not a list row", nil) }
                 box.select(n)
             }
         case "hover":
@@ -521,13 +521,13 @@ extension Host {
     }
 
     private func specScroll(_ f: [String], located: Bool) -> Performed {
-        let box: ListBox
+        let box: RowContainer
         let row: String
         if located {
             let (parts, rest) = Host.locator(f)
             let (node, miss) = locateOne(parts, as: "list")
             guard let node else { return miss }
-            guard let list = node.view as? ListBox else {
+            guard let list = node.view as? RowContainer else {
                 return .failed("\(Host.describe(parts)) is not a list", nil)
             }
             box = list
@@ -537,7 +537,7 @@ extension Host {
             box = list
             row = f.first ?? ""
         }
-        let count = box.table.numberOfRows
+        let count = box.rowCount
         guard let k = Int(row), k >= 0, k < count else {
             return .failed("the list has \(count) rows, so no row \(row) to scroll to", nil)
         }
@@ -647,14 +647,14 @@ extension Host {
                 if text.isEmpty || placeholder == text { nodes.append(n) } else { note(placeholder) }
             }
         case "list-row":
-            for box in lists(in: scope) { box.rows.forEach(materialize) }
+            for box in lists(in: scope) { box.rowModel.rows.forEach(materialize) }
             scope.walk { n in
-                guard n.parent?.view is ListBox, n.name != nil else { return }
+                guard n.parent?.view is RowContainer, n.name != nil else { return }
                 if n.contains({ $0.name != nil && $0.textContent == text }) { nodes.append(n) } else { n.walk { if $0.name != nil, !$0.children.contains(where: { $0.name != nil }) { note($0.textContent) } } }
             }
         case "list-row#":
             let boxes = lists(in: scope)
-            if boxes.count == 1, let k = Int(text), k >= 1, let row = boxes[0].node(at: k - 1) {
+            if boxes.count == 1, let k = Int(text), k >= 1, let row = boxes[0].rowModel.node(at: k - 1) {
                 materialize(row)
                 nodes.append(row)
             }
@@ -666,7 +666,7 @@ extension Host {
             let name = "ui-\(control)"
             scope.walk { n in
                 guard n.name == name || (control == "image" && n.name == "ui-asset-image")
-                    || (control == "list" && n.view is ListBox) else { return }
+                    || (control == "list" && n.view is RowContainer) else { return }
                 if indexed || text.isEmpty {
                     nodes.append(n)
                 } else {
@@ -697,11 +697,22 @@ extension Host {
         return Located(nodes: nodes, candidates: nodes.count == 1 ? [] : candidates, want: text)
     }
 
+    private func rowContainer(containing node: Node) -> (any RowContainer)? {
+        var row = node
+        while let parent = row.parent {
+            if let container = parent.view as? RowContainer {
+                return (row === node || shownNode(row) === node) ? container : nil
+            }
+            row = parent
+        }
+        return nil
+    }
+
     /// The lists at or under `scope`.
-    func lists(in scope: Node) -> [ListBox] {
-        var found: [ListBox] = []
+    func lists(in scope: Node) -> [RowContainer] {
+        var found: [RowContainer] = []
         func search(_ n: Node) {
-            if let box = n.view as? ListBox { found.append(box); return }
+            if let box = n.view as? RowContainer { found.append(box); return }
             for child in n.children { search(child) }
         }
         search(scope)

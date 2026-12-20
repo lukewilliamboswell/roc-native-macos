@@ -277,9 +277,7 @@ extension Host {
             box.setContentHuggingPriority(.init(1), for: .vertical)
             view = box
         case "ui-list":
-            let box = ListBox(host: self)
-            box.setContentHuggingPriority(.init(1), for: .vertical)
-            view = box
+            view = makeListView()
         case "ui-text":
             view = Label(labelWithString: "")
         case "ui-button":
@@ -439,17 +437,17 @@ extension Host {
             configure(stack, n)
         case (let box as ScrollBox, "spacing"), (let box as ScrollBox, "padding"):
             configure(box.stack, n)
-        case (let box as ListBox, "window-start"):
+        case (let box as RowContainer, "window-start"):
             // A windowed list (`Ui.table_list`) and where its window starts.
             let text = value ?? ""
             guard let at = UInt32(text) else { fatal("list window-start \(text) is not a row number") }
-            box.windowStart(Int(at), owner: n)
+            box.rowModel.windowStart(Int(at), owner: n)
             markChildren(n)
-        case (let box as ListBox, "view-rows"):
+        case (let box as RowContainer, "view-rows"):
             // How many rows the windowed list's view keeps.
             let text = value ?? ""
             guard let count = UInt32(text) else { fatal("list view-rows \(text) is not a row count") }
-            box.viewRows(Int(count))
+            box.rowModel.viewRows(Int(count))
             markChildren(n)
         case (let box as Box, "opening-height"):
             setSize(box, "opening", value.map { Host.points($0, name) }, priority: .init(box.settled ? 49 : 300))
@@ -1025,7 +1023,7 @@ extension Host {
                 // list rows also need a refresh after their children change.
                 var cursor: Node? = start
                 while let c = cursor, c.view == nil || c.name == nil {
-                    if c.name == "ui-tooltip" || (c.name == "ui-hover" && c.parent?.view is ListBox) { markOwner(c) }
+                    if c.name == "ui-tooltip" || (c.name == "ui-hover" && c.parent?.view is RowContainer) { markOwner(c) }
                     cursor = c.parent
                 }
                 if let owner = cursor { markOwner(owner) }
@@ -1060,7 +1058,7 @@ extension Host {
         window(of: owner).work.refresh += 1
         if owner.name == "ui-tooltip" { refreshTooltip(owner) }
         if owner.name == "ui-tooltip" || owner.name == "ui-hover" {
-            (owner.parent?.view as? ListBox)?.refreshCell(owner)
+            (owner.parent?.view as? RowContainer)?.refreshCell(owner)
             return
         }
         switch owner.view {
@@ -1068,8 +1066,8 @@ extension Host {
             arrange(stack, owner)
         case let box as ScrollBox:
             arrange(box.stack, owner, fillAll: true)
-        case let box as ListBox:
-            box.finish(owner)
+        case let box as RowContainer:
+            box.rowModel.finish(owner)
         case let surface as Surface:
             surface.hold(owner.children.first { $0.name != nil }.flatMap(shownView))
             // A framed box that gains or loses its child changes how its

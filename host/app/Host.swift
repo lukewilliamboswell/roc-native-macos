@@ -440,7 +440,7 @@ final class Host: NSObject, NSTextFieldDelegate {
                 guard let template = templates[tpl] else { fatal("INST of unknown template \(tpl)") }
                 let into = before == 0 ? node(parent) : (node(before).parent ?? node(parent))
                 let row: Node
-                if into.view is ListBox, template.deferrable {
+                if into.view is RowContainer, template.deferrable {
                     // A list row is only its hole values until the table
                     // first shows it (`materialize`), so a list of a million
                     // rows holds a million small nodes, not their trees.
@@ -478,7 +478,7 @@ final class Host: NSObject, NSTextFieldDelegate {
                     }
                 }
                 // A list's row gets its views when the table first shows it.
-                if !(into.view is ListBox) {
+                if !(into.view is RowContainer) {
                     row.walk { n in
                         self.makeView(n)
                         n.attrs.forEach { self.applyAttr(n, $0.key, $0.value) }
@@ -512,7 +512,7 @@ final class Host: NSObject, NSTextFieldDelegate {
                 guard let parent = n.parent else { break }
                 n.detach()
                 parent.insert(n, before: before == 0 ? nil : node(before))
-                (parent.view as? ListBox)?.moved(n, in: parent)
+                (parent.view as? RowContainer)?.rowModel.moved(n, in: parent)
                 recordNodeWrite(n)
                 markChildren(parent, structure: true)
             case 5: // REMOVE node
@@ -522,7 +522,7 @@ final class Host: NSObject, NSTextFieldDelegate {
                 let children = parent.children
                 for child in children { forget(child) }
                 parent.removeAllChildren()
-                (parent.view as? ListBox)?.cleared()
+                (parent.view as? RowContainer)?.rowModel.cleared()
                 markChildren(parent, structure: !children.isEmpty)
             case 7: // TEMPLATE tpl len bytes
                 let tpl = r.u32()
@@ -685,7 +685,7 @@ final class Host: NSObject, NSTextFieldDelegate {
             let window = window(of: p)
             n.walk { window.syncChanges.write($0) }
         }
-        (p.view as? ListBox)?.inserted(n, in: p)
+        (p.view as? RowContainer)?.rowModel.inserted(n, in: p)
         markChildren(p, structure: true)
     }
 
@@ -693,10 +693,21 @@ final class Host: NSObject, NSTextFieldDelegate {
         let parent = n.parent
         let window = window(of: n)
         if trackingWork { window.syncChanges.addPath(to: n) }
-        (parent?.view as? ListBox)?.removed(n)
+        (parent?.view as? RowContainer)?.rowModel.removed(n)
         n.detach()
         forget(n, in: window)
         if let parent { markChildren(parent, structure: true) }
+    }
+
+    /// Give a list row that has none its views, with every attribute and
+    /// text the engine has set on it so far.
+    func realize(_ row: Node) {
+        materialize(row)
+        row.walk { n in
+            makeView(n)
+            n.attrs.forEach { applyAttr(n, $0.key, $0.value) }
+        }
+        row.walk { n in if n.view != nil || n.name == "ui-tooltip" { refresh(n) } }
     }
 
     /// Build a deferred list row's nodes from its template and hole

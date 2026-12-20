@@ -1219,6 +1219,18 @@
           "evidence": "`protocol witness table for Swift.Int : Swift.CustomStringConvertible in Swift`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$sSl8endIndex0B0QzvgTj",
+          "evidence": "`dispatch thunk of Swift.Collection.endIndex.getter : A.Index` (swiftlang/swift, stdlib/public/core/Collection.swift)"
+        },
+        {
+          "name": "_$sSl9formIndex5aftery0B0Qzz_tFTj",
+          "evidence": "`dispatch thunk of Swift.Collection.formIndex(after: inout A.Index) -> ()` (swiftlang/swift, stdlib/public/core/Collection.swift)"
+        },
+        {
+          "name": "_$sSly7ElementQz5IndexQzcirTj",
+          "evidence": "`dispatch thunk of Swift.Collection.subscript.read : (A.Index) -> A.Element` (swiftlang/swift, stdlib/public/core/Collection.swift)"
+        },
+        {
           "name": "_$sSp12deinitialize5countSvSi_tF",
           "evidence": "`Swift.UnsafeMutablePointer.deinitialize(count: Swift.Int) -> Swift.UnsafeMutableRawPointer` (swiftlang/swift, stdlib/public/core/UnsafePointer.swift), called when AudioAnalysis releases its render state and buffers"
         },
@@ -1397,6 +1409,10 @@
         {
           "name": "_$ss15InstantProtocolP8advanced2byx8DurationQz_tFTj",
           "evidence": "`dispatch thunk of Swift.InstantProtocol.advanced(by: A.Duration) -> A` (swiftlang/swift, stdlib/public/core/Instant.swift)"
+        },
+        {
+          "name": "_$ss16IndexingIteratorVMn",
+          "evidence": "`nominal type descriptor for Swift.IndexingIterator` (swiftlang/swift, stdlib/public/core/Collection.swift)"
         },
         {
           "name": "_$ss17_NativeDictionaryV9removeAll8isUniqueySb_tF",
@@ -1891,6 +1907,10 @@
           "evidence": "`swift_bridgeObjectRetain_n`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_swift_conformsToProtocol2",
+          "evidence": "`swift_conformsToProtocol2`, the protocol witness lookup supplied by `swift_conformsToProtocol2Impl` (swiftlang/swift, stdlib/public/runtime/ProtocolConformance.cpp)"
+        },
+        {
           "name": "_swift_coroFrameAlloc",
           "evidence": "`swift_coroFrameAlloc`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
@@ -1943,6 +1963,10 @@
           "evidence": "`swift::swift_getAssociatedTypeWitness`, the Swift runtime's associated type lookup in swiftlang/swift, swift-6.2-RELEASE, stdlib/public/runtime/Metadata.cpp"
         },
         {
+          "name": "_swift_getEnumCaseMultiPayload",
+          "evidence": "`swift_getEnumCaseMultiPayload` (swiftlang/swift, stdlib/public/runtime/Enum.cpp)"
+        },
+        {
           "name": "_swift_getEnumTagSinglePayloadGeneric",
           "evidence": "`swift_getEnumTagSinglePayloadGeneric` (swiftlang/swift, stdlib/public/runtime/Enum.cpp)"
         },
@@ -1981,6 +2005,10 @@
         {
           "name": "_swift_getWitnessTable",
           "evidence": "`swift_getWitnessTable`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_swift_initEnumMetadataMultiPayload",
+          "evidence": "`swift_initEnumMetadataMultiPayload` (swiftlang/swift, stdlib/public/runtime/Enum.cpp)"
         },
         {
           "name": "_swift_initStackObject",
@@ -2049,6 +2077,10 @@
         {
           "name": "_swift_stdlib_isStackAllocationSafe",
           "evidence": "`swift_stdlib_isStackAllocationSafe`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_swift_storeEnumTagMultiPayload",
+          "evidence": "`swift_storeEnumTagMultiPayload` (swiftlang/swift, stdlib/public/runtime/Enum.cpp)"
         },
         {
           "name": "_swift_storeEnumTagSinglePayloadGeneric",
@@ -2395,16 +2427,44 @@
           "evidence": "`static Foundation.Locale.preferredLanguages.getter : [Swift.String]`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$s10Foundation8IndexSetV0B0VMa",
+          "evidence": "`type metadata accessor for Foundation.IndexSet.Index`, the Swift Foundation overlay for IndexSet (https://developer.apple.com/documentation/foundation/indexset), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$s10Foundation8IndexSetV0B0VSQAAMc",
+          "evidence": "`protocol conformance descriptor for Foundation.IndexSet.Index : Swift.Equatable in Foundation`, the Swift Foundation overlay for IndexSet (https://developer.apple.com/documentation/foundation/indexset), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$s10Foundation8IndexSetV12makeIterators08IndexingE0VyACGyF",
+          "evidence": "`Foundation.IndexSet.makeIterator() -> Swift.IndexingIterator<Foundation.IndexSet>`, the Swift Foundation overlay for IndexSet (https://developer.apple.com/documentation/foundation/indexset), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
           "name": "_$s10Foundation8IndexSetV19_bridgeToObjectiveCSo07NSIndexC0CyF",
           "evidence": "`Foundation.IndexSet._bridgeToObjectiveC() -> __C.NSIndexSet`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$s10Foundation8IndexSetV6insertySb8inserted_Si17memberAfterInserttSiF",
+          "evidence": "`Foundation.IndexSet.insert(Swift.Int) -> (inserted: Swift.Bool, memberAfterInsert: Swift.Int)`, the Swift Foundation overlay for IndexSet (https://developer.apple.com/documentation/foundation/indexset), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation8IndexSetV7integerACSi_tcfC",
           "evidence": "`Foundation.IndexSet.init(integer: Swift.Int) -> Foundation.IndexSet`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$s10Foundation8IndexSetVACycfC",
+          "evidence": "`Foundation.IndexSet.init() -> Foundation.IndexSet`, the Swift Foundation overlay for IndexSet (https://developer.apple.com/documentation/foundation/indexset), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
           "name": "_$s10Foundation8IndexSetVMa",
           "evidence": "`type metadata accessor for Foundation.IndexSet`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$s10Foundation8IndexSetVMn",
+          "evidence": "`nominal type descriptor for Foundation.IndexSet`, the Swift Foundation overlay for IndexSet (https://developer.apple.com/documentation/foundation/indexset), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$s10Foundation8IndexSetVSlAAMc",
+          "evidence": "`protocol conformance descriptor for Foundation.IndexSet : Swift.Collection in Foundation`, the Swift Foundation overlay for IndexSet (https://developer.apple.com/documentation/foundation/indexset), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation8TimeZoneV018nextDaylightSavingB10Transition5afterAA4DateVSgAG_tF",

@@ -78,9 +78,9 @@ extension Host {
     }
 
     /// The first list's view, found without walking its rows.
-    func firstList() -> ListBox? {
-        func search(_ n: Node) -> ListBox? {
-            if let box = n.view as? ListBox { return box }
+    func firstList() -> RowContainer? {
+        func search(_ n: Node) -> RowContainer? {
+            if let box = n.view as? RowContainer { return box }
             for child in n.children { if let found = search(child) { return found } }
             return nil
         }

@@ -213,40 +213,55 @@ Hit testing a framed stack searches its children by position.
 [#lists]
 == Lists
 
-The table's row model follows the node tree: each engine insert, remove or
-move of a row is one `insertRows`, `removeRows` or `moveRow`, inside one
-`beginUpdates` per batch. A batch of more than 64 row changes (a mount, a new
-query, a `CLEAR`) reloads once instead. The table's cell holds the row's
-view and uses Auto Layout to size it (`usesAutomaticRowHeights`). A
-viewless wrapper retains the table row's identity while its child supplies
-the view and receives selection events. A template row inside a list is
-only its hole values until the table first asks for it
-(`Host.materialize`): `TEXT`, `HATTR` and `HPROP` update the values, and
-the row's nodes and views are made when it is first shown. A node's
-children take inserts and removals in one pass when next read, so a
-filter that lets a million rows back in is linear.
+A collection view implements `RowContainer` for node commands and driver
+actions and `RowPresenter` for viewport queries and redraws. `ListBox`
+implements both for `NSTableView`. `RowModel` holds the rows, tracks the
+engine window, and sends one change to its presenter per batch. Up to 64
+inserts, removals and moves patch a non-windowed table in one
+`beginUpdates` block. A larger batch or `CLEAR` reloads from the node tree.
+A node's children merge inserts and removals in one pass when next read,
+so a filter that lets a million rows back in is linear.
 
-A windowed list (`Ui.table_list`) holds only the engine's window. The
-list's own `Engine.state` holds the window, which it gives the
-`table_view` and sends the host as `window-start`; the engine tells the
-host how many rows the view keeps as `view-rows` on the list
-(`table_view_counted`, engine patch 0006). The table has that many rows:
-table row `i` is the window's row `i - start`, and a row outside the window
-is a placeholder cell as high as the first row drawn (which also sets the
-table's `rowHeight`, its estimate for rows not yet measured). Each row
-change of the batch only marks the list; at the end of the batch it takes
-its rows from the node tree, reloads the table if the row count changed,
-and otherwise reloads only the rows the table holds views for whose row is
-no longer the one shown (`enumerateAvailableRowViews`). When the visible
-rows come within half the overscan of the window's edge (the overscan is
-the visible rows, at least 20, beyond them on each side), the list sends
-a `window` event, `start count`, asking for the visible rows with the
-overscan around them: at most one per pass of the run loop, after a scroll
-(`reflectScrolledClipView`) or a batch, and never the same window twice in
-a row. A selection made on a placeholder row (arrow keys past the window)
-is sent as the row's `select` once the window holds it. The first window,
-100 rows from the top, covers a list opening at any height, so a list
-that is not scrolled never asks.
+Template rows hold their hole values until the presenter needs a view.
+`TEXT`, `HATTR` and `HPROP` update the values during that time.
+`Host.realize` materializes the row before creating its views. The row's
+own view is the cell's content and Auto Layout measures its height. A
+viewless wrapper keeps the row and cell identity while its current child
+supplies the content and receives selection events.
+
+A windowed list (`Ui.table_list`) keeps the engine window and shows
+placeholders for the other rows. The engine sends the window's first
+row as `window-start` and the filtered row count as `view-rows`. The first
+window covers 100 rows from the top. Placeholders use the height of the
+first drawn row. The presenter reloads the table when its count changes,
+and refreshes only stale cells within the prepared range when the window
+moves at the same count.
+
+After a scroll or a batch, `RowModel` coalesces viewport reports into one
+per pass of the run loop. As the viewport comes within half the overscan
+of the held window's edge, the model asks for a window around the visible
+rows. The overscan on each side is one screenful or 20 rows, whichever is
+larger. While the row count holds, the model suppresses an identical
+request. A placeholder selection sends the row's `select` after the
+window brings it in and only while that selection and its presented node
+remain current.
+
+[mermaid]
+----
+sequenceDiagram
+    participant List as ListBox
+    participant Rows as RowModel
+    participant Host as Host
+    participant Engine as Engine
+    List->>Rows: Queue viewport report after scroll
+    Rows->>List: Read visible row range
+    Rows->>List: Request window with overscan
+    List->>Host: Dispatch window event
+    Host->>Engine: Deliver start and count
+    Engine->>Host: Apply window attributes and row commands
+    Host->>Rows: Finish row batch
+    Rows->>List: Reload or refresh stale prepared rows
+----
 
 `bench/rows` measures a list of 10,000 to 1,000,000 rows, windowed and not:
 selecting, scrolling and repainting a written row cost the same at every

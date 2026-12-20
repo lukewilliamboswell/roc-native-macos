@@ -1,4 +1,5 @@
 import Engine exposing [Elem, Handler, HandlerOf, Signal]
+import ListWords
 import ProgramCore
 import time.GregorianDate
 
@@ -361,14 +362,14 @@ Ui := [].{
 		where [ctx.store : () -> Engine.Reach(ctx, st), k.is_eq : k, k -> Bool, k.to_hash : k, Hasher -> Hasher, q.is_eq : q, q -> Bool, s.order_relative_to : s, s -> [Before, Same, After]]
 	table_list = |props, table, view, template|
 		Engine.state(
-			first_window,
+			ListWords.first_window,
 			|window|
 				Engine.element(
 					"ui-list",
 					[
 						Engine.attr("opening-height", props.opening_height.to_str()),
 						Engine.attr_s("window-start", window.signal().map(|w| w.start.to_str())),
-						Engine.on("window", window.set_value(|_, asked| window_of(asked) ?? crash "Ui.table_list: the host asked for the window \"${asked}\", not \"start count\"")),
+						Engine.on("window", window.set_value(|_, asked| ListWords.window_of(asked) ?? crash "Ui.table_list: the host asked for the window \"${asked}\", not \"start count\"")),
 					].concat(frame_attrs(Engine.const({ width: props.width, height: props.height, squeeze: Standard }))),
 					[Engine.table_view_counted(table, { query: view.query, plan: view.plan, window: window.signal() }, "view-rows", template)],
 				),
@@ -1133,33 +1134,12 @@ frame_attrs = |frame|
 		look("squeeze", frame, |f| squeeze_word(f.squeeze)),
 	]
 
-## A `table_list`'s window until the host first asks for one: more rows
-## than a list opening at any height shows, so a list that fits them never
-## moves its window.
-first_window : Engine.Window
-first_window = { start: 0, count: 100 }
-
-## The window a list's host asks for, as `start count` (`window` event).
-window_of : Str -> Try(Engine.Window, [BadWindow])
-window_of = |asked|
-	match Str.split_on(asked, " ") {
-		[start, count] =>
-			match (U64.from_str(start), U64.from_str(count)) {
-				(Ok(s), Ok(c)) => Ok({ start: s, count: c })
-				_ => Err(BadWindow)
-			}
-		_ => Err(BadWindow)
-	}
-
 ## The table used by tests/apps/packages stores dates without a text conversion.
 expect {
 	day = GregorianDate.parse("2024-02-29")?
 	table = Engine.Table.empty({}).insert(1.U64, day)
 	table.fold(Bool.False, |_, _, value| value == day)
 }
-
-expect window_of("40 120") == Ok({ start: 40, count: 120 })
-expect window_of("40") == Err(BadWindow)
 
 horizontal_attrs : Signal(ctx, Ui.HStackProps) -> List(Engine.Attr(ctx))
 horizontal_attrs = |props|

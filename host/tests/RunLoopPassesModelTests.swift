@@ -393,9 +393,12 @@ enum RunLoopPassesModelTests {
             host.byView[ObjectIdentifier(box)] = owner
             box.frame = NSRect(x: 0, y: 0, width: 250, height: 120)
             window.contentView?.addSubview(box)
-            box.windowStart(0, owner: owner)
-            box.viewRows(80)
-            box.finish(owner)
+            let held = Node(.element("ui-row"))
+            owner.append(held)
+            defer { held.detach() }
+            box.rowModel.windowStart(0, owner: owner)
+            box.rowModel.viewRows(80)
+            box.rowModel.finish(owner)
             box.layoutSubtreeIfNeeded()
             try waitForPosts(host)
 
@@ -428,18 +431,18 @@ enum RunLoopPassesModelTests {
             try waitForPosts(host)
 
             let selected = try click(10)
-            loop.dispatching(selected, at: recording.now()) { box.select(row: 0) }
+            loop.dispatching(selected, at: recording.now()) { box.select(row: 1) }
             loop.activity(.beforeWaiting, at: recording.now())
             host.post { host.send(777, 4, []) }
             let row = Node(.element("ui-row"))
             row.id = 551
             row.listeners["select"] = (2, 5, 0)
             owner.append(row)
-            box.finish(owner)
+            box.rowModel.finish(owner)
             try waitForPosts(host)
 
             let canceled = try click(11)
-            loop.dispatching(canceled, at: recording.now()) { box.select(row: 1) }
+            loop.dispatching(canceled, at: recording.now()) { box.select(row: 2) }
             box.table.deselectAll(nil)
             try waitForPosts(host)
             loop.activity(.beforeWaiting, at: recording.now())

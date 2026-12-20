@@ -278,7 +278,7 @@ final class Bench: Probe {
         if let list = host.firstList() {
             // The first list: the table's rows, the rows the host holds
             // nodes for (a windowed list's window) and those with views.
-            emit("bench: list rows \(list.table.numberOfRows) drawn \(list.rows.count) with-views \(list.rows.filter { $0.view != nil }.count)")
+            emit("bench: list rows \(list.rowCount) drawn \(list.rowModel.rows.count) with-views \(list.rowModel.rows.filter { host.shownView($0) != nil }.count)")
         }
         if let shown = firstShown {
             let m = samples["mount"]?.first ?? Sample()

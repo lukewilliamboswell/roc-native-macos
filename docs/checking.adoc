@@ -160,8 +160,8 @@ Use `blueprint run check -- matrix --update` to record its dumps.
 
 Put a repository suite in `tests/star/<family>/`, with `correctness.roc`
 for properties and `perf.roc` for workloads. The package header reader in
-`scripts`, the release suite validator in `release` and the date type check
-in `packages` have no performance workloads. The date type check passes
+`scripts`, the release suite validator in `release`, the date type check in `packages`,
+and the window word checks in `collections` have no performance workloads. The date type check passes
 dates made by an app to `DateProbe`, which only the staged test package
 exposes. Its argument and return types use the platform's roc-time pin. Start with the existing
 `spec` and `tool` families. An example's suites belong in its

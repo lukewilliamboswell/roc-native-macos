@@ -619,8 +619,8 @@ a table in an `NSTableView`: the rows of an `Engine.table_view` of `table`
 with that `query` and `plan`, each drawn by `template` as a `Ui.row`. The
 list keeps the view's window itself: the engine draws only the rows around
 those on screen (a screenful or more on each side), the table is sized for
-every row the query keeps, and as the user scrolls the list moves the window
-and the engine draws the rows that come into it. A row outside the window
+every row the query keeps. As the user scrolls, the list asks the engine
+for a bounded window using a start index and a positive row count. A row outside the window
 shows as an empty row of the same height until it is drawn, which is rarely
 long enough to see. So mounting the list, holding it and a filter that lets
 many rows in or out cost the rows drawn, not the table: a million rows open

@@ -167,11 +167,16 @@ enum HelpControlsTests {
             let row = host.node(2)
             let cell = try require(box.tableView(box.table, viewFor: nil, row: 0), "Expected the table cell.")
             let original = try require(host.node(4).view, "Expected a realized row view.")
-            try check(box.node(at: 0) === row && cell.subviews.first === original,
+            try check(box.rowModel.node(at: 0) === row && cell.subviews.first === original,
                       "The table should index the wrapper and present the wrapped row.")
             try hasHelp(original, "Select this row")
             try check(host.primaryWindow.form(owner).0.contains(":with-views 1"), "The dump must count the realized row.")
-            box.select(row: 0)
+            let byText = host.locate("list-row", "Original", in: owner).nodes
+            let byIndex = host.locate("list-row#", "1", in: owner).nodes
+            try check(byText.count == 1 && byText.first === row && byIndex.count == 1 && byIndex.first === row,
+                      "Text and numeric locators should both return the stored row wrapper.")
+            let step = SpecSteps.Line(k: 1, verb: "select", fields: ["1", "list-row", "Original"])
+            guard case .next = host.perform(step) else { throw ItfProblem("The spec could not select the row wrapper.") }
             try check(events == [QueuedEvent(node: 4, handler: 11, payload: [])], "Selection should reach the wrapped row's handler.")
 
             host.timed {
@@ -179,29 +184,37 @@ enum HelpControlsTests {
                       element("ui-text", 8, in: 7), text("Replacement", 9, in: 8))
             }
             let replacement = try require(host.node(7).view, "Expected a replacement row view.")
-            try check(box.node(at: 0) === row && cell.subviews.first === replacement &&
+            try check(box.rowModel.node(at: 0) === row && cell.subviews.first === replacement &&
                       box.tableView(box.table, viewFor: nil, row: 0) === cell,
                       "The existing table cell should show the replacement.")
             try hasHelp(original, nil)
             try hasHelp(replacement, "Select this row")
 
             host.timed { [0] + remove(7) }
-            try check(cell.subviews.isEmpty && box.node(at: 0) === row, "An empty wrapper should clear the cell and keep its index.")
+            try check(cell.subviews.isEmpty && box.rowModel.node(at: 0) === row, "An empty wrapper should clear the cell and keep its index.")
             try check(host.primaryWindow.form(owner).0.contains(":with-views 0"), "The dump must report the cleared row.")
             try hasHelp(replacement, nil)
+
+            host.timed { [0] + element("ui-row", 10, in: 3) }
+            let added = try require(host.node(10).view, "Expected the new row view.")
+            try check(cell.subviews.first === added && box.tableView(box.table, viewFor: nil, row: 0) === cell,
+                      "A wrapper that gains a child should update its existing cell.")
+            try hasHelp(added, "Select this row")
         }
     }
 
     private static func tooltipRowReceivesDeferredSelection(replace: Bool) throws {
         try withRecordingHost { host in
             host.timed {
-                batch(element("ui-list", 1), attr("window-start", "0", at: 1), attr("view-rows", "3", at: 1))
+                batch(element("ui-list", 1), attr("window-start", "2", at: 1), attr("view-rows", "3", at: 1),
+                      element("ui-row", 5, in: 1))
             }
             let box = try require(host.node(1).view as? ListBox, "Expected a windowed list.")
             box.select(row: 0)
             try check(events.isEmpty, "A placeholder must wait for the row.")
             host.timed {
-                batch(element("ui-tooltip", 2, in: 1), attr("text", "Select this row", at: 2),
+                batch(remove(5), attr("window-start", "0", at: 1),
+                      element("ui-tooltip", 2, in: 1), attr("text", "Select this row", at: 2),
                       element("ui-row", 3, in: 2), listener("select", kind: 0, handler: 15, at: 3))
             }
             try check(events.isEmpty, "A deferred selection should wait for the list update to finish.")

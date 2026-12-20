@@ -44,24 +44,31 @@ enum MainActorOrderTests {
         let box = ListBox(host: host)
         owner.view = box
         host.byView[ObjectIdentifier(box)] = owner
-        box.windowStart(0, owner: owner)
-        box.viewRows(3)
-        box.finish(owner)
+        let held = Node(.element("ui-row"))
+        owner.append(held)
+        box.rowModel.windowStart(2, owner: owner)
+        box.rowModel.viewRows(3)
+        box.rowModel.finish(owner)
         box.select(row: 0)
+        held.detach()
+        box.rowModel.windowStart(0, owner: owner)
         let selected = Node(.element("ui-row"))
         selected.id = 7
         selected.listeners["select"] = (11, 5, 0)
-        owner.append(selected)
-        box.finish(owner)
+        let wrapper = Node(.element("ui-hover"))
+        wrapper.append(selected)
+        owner.append(wrapper)
+        box.rowModel.finish(owner)
         try check(events.isEmpty, "A deferred selection ran inside the list update.")
         let other = Node(.element("ui-row"))
         other.id = 8
         other.listeners["select"] = (12, 5, 0)
-        owner.insert(other, before: selected)
-        if remove { selected.detach() }
-        box.finish(owner)
+        owner.insert(other, before: wrapper)
+        if remove { wrapper.detach() }
+        box.rowModel.finish(owner)
         defer {
             other.detach()
+            wrapper.detach()
             selected.detach()
         }
         let barrier = Record()

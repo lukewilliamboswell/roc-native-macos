@@ -211,6 +211,7 @@ enum ReplayModels {
         EffectRecordsModelTests.model: .replay(EffectRecordsModelTests.replay),
         FrameRecordsModelTests.model: .replay(FrameRecordsModelTests.replay),
         RunLoopPassesModelTests.model: .replay(RunLoopPassesModelTests.replay),
+        RowWindowModelTests.model: .replay(RowWindowModelTests.replay),
     ]
     #endif
 

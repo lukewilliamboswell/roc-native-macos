@@ -66,19 +66,19 @@ extension WindowHost {
             return ("\(name) :views \((s as? Stack)?.shownCount ?? s.arrangedSubviews.count)", named)
         case let box as ScrollBox:
             return ("\(name) :views \(box.stack.arrangedSubviews.count) :height \(Int(box.frame.height))", named)
-        case let box as ListBox:
-            let selected = box.table.selectedRow
-            let shown = box.table.rows(in: box.table.visibleRect)
-            let realized = box.rows.filter { host?.shownView($0) != nil }.count
-            var head = "\(name) :rows \(box.table.numberOfRows) :with-views \(realized)"
+        case let box as RowContainer:
+            let selected = box.selectedRow
+            let shown = box.visibleRowRange()
+            let realized = box.rowModel.rows.filter { (host?.shownView($0) ?? $0.view) != nil }.count
+            var head = "\(name) :rows \(box.rowCount) :with-views \(realized)"
             if selected >= 0 { head += " :selected \(selected)" }
-            head += " :height \(Int(box.frame.height))"
-            if shown.length > 0 { head += " :visible-from \(shown.location) :visible-to \(shown.location + shown.length - 1)" }
+            head += " :height \(Int(n.view?.frame.height ?? 0))"
+            if !shown.isEmpty { head += " :visible-from \(shown.lowerBound) :visible-to \(shown.upperBound - 1)" }
             var items: [DumpItem] = []
-            for i in max(shown.location, 0)..<min(max(shown.location, 0) + 3, box.table.numberOfRows) {
-                if let c = box.node(at: i) { items.append(.node(c)) } else { items.append(.form("(placeholder)")) }
+            for i in shown.lowerBound..<min(shown.lowerBound + 3, box.rowCount) {
+                if let c = box.rowModel.node(at: i) { items.append(.node(c)) } else { items.append(.form("(placeholder)")) }
             }
-            if box.table.numberOfRows > 3 { items.append(.form("(more)")) }
+            if box.rowCount > 3 { items.append(.form("(more)")) }
             return (head, items)
         case let popup as NSPopUpButton:
             return ("\(name) \(Host.quote(popup.titleOfSelectedItem ?? "")) :items (\(popup.itemTitles.map(Host.quote).joined(separator: " ")))", [])
