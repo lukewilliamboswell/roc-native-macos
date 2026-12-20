@@ -42,6 +42,10 @@ the Xcode tools. The stages run in the order shown.
 words (`PASS`, `FAIL`, `SKIP`, `passed`, `failed`) are coloured; `NO_COLOR`
 or a redirected output leaves them plain, and the word is always printed.
 
+Use xref:conventions.adoc#what-a-builder-must-meet[What a builder must meet]
+when checking a builder change and xref:conventions.adoc#example-accessibility[Example accessibility]
+when checking an example or scaffold.
+
 [#blueprint-tasks]
 == Blueprint tasks
 
@@ -279,6 +283,30 @@ path relative; `libtool -static -D` over the sorted objects with
 `ZERO_AR_DATE=1`), so rebuilding the platform from the same commit names the
 same bundle.
 
+[#what-a-builder-must-meet]
+== What a builder must meet
+
+A pull request for a new or changed builder explains how it meets each rule.
+
+. Use the AppKit control that supplies the right role and value, and the
+  enabled and selected states where applicable. A custom view sets its role
+  and value through `NSAccessibilityProtocol` and updates them in the turn
+  its state changes.
+. Make every pointer action possible from the keyboard. A control accepts
+  first responder, participates in the key view loop, shows a focus ring
+  and responds to the keys used by the corresponding AppKit control. Use
+  AppKit's ring or implement `drawFocusRingMask()` for a custom view.
+  Supply a keyboard route for the action behind hover or drag and drop,
+  or name the builder that provides it in the reference.
+. Keep the first responder in place during engine updates. Focus moves
+  when the user moves it or the app sends `Focus`.
+. Use semantic `Ui.Color` values to follow appearance, increased contrast
+  and the accent colour. Pair colour with another cue whenever it carries
+  information. Host animations stop when Reduce Motion is on.
+. Record what VoiceOver reads and which keys operate the control in
+  xref:ui.adoc#builders[The Ui reference]. Verify the behaviour on a Mac
+  before documenting it.
+
 [#what-an-example-is]
 == What an example is
 
@@ -318,15 +346,6 @@ examples/<name>/
   `ROC_APPEARANCE=dark`. Keep text and controls readable at each size.
 . Design an empty state for every list and pane and give each effect failure
   a sentence the user can act on.
-. Make every action possible from the keyboard. Use Return for the main
-  action and give repeated actions shortcuts. List those shortcuts in
-  xref:examples.adoc#the-examples[The examples].
-. Give controls accessible names and use semantic colors. Supply contrast
-  in both appearances for an `Adaptive` color and use an additional cue
-  whenever color conveys a state. As spec support lands, record each screen's
-  accessible tree, check the tab order and the main task in a `keyboard`
-  spec, check announcements for asynchronous outcomes, and check that
-  Reduce Motion stops animations.
 . Put pure decisions in the `logic/` package and keep views, stores and
   effect sites in `src/`. Use tag unions for closed sets. A one-module app
   without a decision worth extracting may be listed in
@@ -365,6 +384,32 @@ the fixture-only list. Review the changes to the manual tables and any
 updated dumps. The layout gate checks existing examples against a temporary
 list in `Repo.examples_below_bar`. Remove a name from that list as soon as
 the example passes.
+
+[#example-accessibility]
+=== Example accessibility
+
+Apply this bar to every app under `examples/` and to the scaffolds written
+by `macos.roc init`. Use the app's own `tests/specs/` for automated
+coverage as the relevant spec steps become available.
+
+. Record each screen's accessibility tree with `expect-accessibility`.
+  Give each element a meaningful name that uses the app's language.
+  Symbol identifiers and placeholder hints are unsuitable names.
+. Make every action possible from the keyboard. Write a spec named
+  `keyboard` that completes the main task using only `focus`, `press` and
+  `fill` to interact. Use Return for the main action where appropriate and
+  add shortcuts for repeated actions.
+. Assert the tab order of each screen with `expect-tab-order`. The order
+  follows the layout.
+. Assert an announcement with `expect-announcement` for each result or
+  failure that arrives on its own.
+. For an app with animation, set the media query
+  `(prefers-reduced-motion: reduce)` to true with `initial-media` or
+  `set-media` and check that the animation stops.
+. Use semantic `Ui.Color` values or choose both `Adaptive` values for
+  contrast. Use an additional cue whenever colour conveys a state.
+. List shortcuts in the app's row in xref:examples.adoc#the-examples[The examples].
+  Keep the accessibility walkthrough in the manual and the README to 40 lines.
 
 [#add-to-the-manual]
 == Add to the manual

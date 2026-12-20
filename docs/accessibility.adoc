@@ -1,0 +1,87 @@
+[#accessibility]
+= Make an app accessible
+:form: how-to
+:audience: author
+
+Give each control a clear name, make the app's tasks possible from the
+keyboard, and check the result with VoiceOver.
+
+[#name-every-control]
+== Name every control
+
+// spec: tests/apps/builders/tests/specs/locators.scm
+Give buttons and checkboxes titles that make sense on their own, such as
+“Save Copy” or “Show completed tasks”. For an icon-only button, give the
+button a title and set `title_display: Hidden` to keep the name while hiding
+the visible title. See `TitleDisplay` in xref:ui.adoc#ui-looks[Looks].
+
+Give a text field a persistent visible caption. Use a placeholder only to
+suggest a format or give an example. `Ui.text_field` accepts a placeholder.
+It has no prop for an accessible name or for associating the field with a
+separate caption. Check how VoiceOver identifies the field when it is empty
+and after you type into it. See xref:ui.adoc#builders[Builders] for text
+fields, images and drawing surfaces.
+
+[#make-every-action-work-from-the-keyboard]
+== Make every action work from the keyboard
+
+// spec: tests/apps/builders/tests/specs/primary.scm
+// spec: examples/file-inspector/tests/specs/inspect.scm
+Set `role: Default` on the button that should respond to Return, and
+`role: Cancel` on a button that should respond to Escape. Use `Ui.shortcut`
+for actions people repeat. Keep those actions reachable through visible
+controls as well. See xref:ui.adoc#ui-looks[Looks] for button roles and
+xref:ui.adoc#builders[Builders] for shortcuts.
+
+Give any action triggered by `Ui.hover` or `Ui.drop_zone` a keyboard route.
+For example, File Inspector offers a Choose Files button and sends both
+picked and dropped files to the same handler, `received`.
+
+[source,roc]
+----
+include::../examples/file-inspector/src/main.roc[lines=60]
+----
+
+[source,roc]
+----
+include::../examples/file-inspector/src/main.roc[lines=64..74]
+----
+
+Try completing your app's main task with the keyboard and check that the
+focus indicator is visible and the order follows the layout.
+
+[#follow-system-settings]
+== Follow the user's settings
+
+// spec: tests/apps/builders/tests/specs/styles-text.scm
+Use semantic colours such as `Label` for text, `WindowBackground` for a
+window background and `Accent` for emphasis. AppKit resolves them for the
+active appearance and settings.
+
+Use `Adaptive` when the app needs its own colours and check the contrast
+of both the light and dark values against the surrounding content. Pair
+colour with a second cue, such as a text label for an error. See
+xref:ui.adoc#ui-looks[Looks] for the available colours.
+
+[#check-with-voiceover]
+== Check an app with VoiceOver
+
+// spec: examples/file-inspector/tests/specs/inspect.scm
+Try this walkthrough in File Inspector. Its `inspect` spec covers choosing
+a file and displaying its details. Check what VoiceOver says by hand.
+
+. Open File Inspector and press Command-F5 to turn on VoiceOver. In these
+  steps, VO means the VoiceOver modifier, normally Control-Option or Caps Lock.
+. Move through the window with VO-Right Arrow and VO-Left Arrow. Enter a
+  group with VO-Shift-Down Arrow and leave it with VO-Shift-Up Arrow.
+  Listen for meaningful names and for the role, value and state of each
+  control where they apply.
+. Use VO-Space to activate Choose Files and select a small text file.
+  Find Inspect and activate it with VO-Space. Move through the file's
+  details and check that you can find the size, digest and text preview.
+  Listen for any change the user needs to know about.
+. Press Command-F5 again when you are done.
+
+Use xref:ui.adoc#builders[Builders] to look up the controls you encounter.
+See https://support.apple.com/guide/voiceover/vo4be8816d70/mac[Get started with VoiceOver on Mac]
+for Apple's instructions.

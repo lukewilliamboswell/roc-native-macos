@@ -35,6 +35,8 @@ include::develop.adoc[leveloffset=+1]
 
 include::files.adoc[leveloffset=+1]
 
+include::accessibility.adoc[leveloffset=+1]
+
 include::grants.adoc[leveloffset=+1]
 
 include::test.adoc[leveloffset=+1]

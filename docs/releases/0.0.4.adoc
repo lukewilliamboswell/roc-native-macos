@@ -115,6 +115,9 @@ when the writer needs time to keep up.
 
 `Ui.empty()` is the element for a branch that shows nothing.
 
+The manual explains how to make an app accessible. The conventions
+chapter lists the accessibility requirements for new controls.
+
 == For contributors
 
 Building the platform from source needs Zig 0.17.1.

@@ -81,6 +81,7 @@ with Node.js 18 or later and `npm ci --prefix models`.
 - The host layout and standing rules are in [Host structure](docs/architecture.adoc#host-structure).
 - The native vocabulary in `platform/Ui.roc`; the platform root in
   `platform/main.roc`.
+- App authors find accessibility guidance in [Make an app accessible](docs/accessibility.adoc).
 - An example is an app with a short README and commented code. Test screens
   live in `tests/apps/`. See "What an example is" in `docs/conventions.adoc`.
 - An app's tests under its `tests/`: specs in `tests/specs/<name>.scm`
@@ -105,6 +106,7 @@ with Node.js 18 or later and `npm ci --prefix models`.
 
 ## Change discipline
 
+- Every new or changed builder meets [What a builder must meet](docs/conventions.adoc#what-a-builder-must-meet).
 - Before 1.0, breaking changes are fine: no compatibility paths, and a line
   in the next release's notes.
 - Keep the docs in step in the same commit. Update `docs/ui.adoc` with
