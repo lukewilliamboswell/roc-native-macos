@@ -123,6 +123,10 @@ when you expose a module or rename an entry.
 | One turn runs at a time. Queued events preserve arrival order and startup acknowledgment goes first. Retirement drops all events. Ordinary sends drain the queue before settling. The mount witness leaves its acknowledgment for the next ordinary send.
 | Replay only
 
+| `models/window_ownership.qnt` for `AlertPresentations` in `host/window/Alerts.swift`
+| Each window shows one alert at a time and queues the others in order. Every alert has a live owner. Each presentation delivers at most one answer. Unmounting or retiring the alert drops a pending answer. At rest, the mounted tree agrees with the submitted alerts. Five runs cover normal transitions and races. Two more show that a stalled first presentation or reopening would violate that agreement.
+| Replay only
+
 | `observe_writer` for `ObserveBuffer` and `ObserveWriter` in `host/observe/ObserveWriter.swift`
 | Committed, buffered and dropped counts agree. A swap, stop, crash or writer failure releases waiters. A producer never waits after stopping. The quit deadline suppresses the summary and returns even while SQLite is busy. Before publication it leaves an incomplete capture. Once publication starts, the capture's final state depends on the transaction outcome.
 | Replay only

@@ -24,6 +24,9 @@ includes the links to the checked examples. See
 [Test an app](https://lukewilliamboswell.github.io/roc-native-macos/test.html)
 to replay a failing lyrics input and read the parser's growth report.
 
+See [Ask before a destructive action](https://lukewilliamboswell.github.io/roc-native-macos/windows.html#ask-before-a-destructive-action)
+for the alerts that confirm Clear Queue and Delete.
+
 The bundled song is *Polymorphic Defunctionalization Through Lambda Set
 Specialization* by Luke Boswell. Keep its [credits](assets/CREDITS.md)
 with it.

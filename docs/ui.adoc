@@ -658,6 +658,38 @@ room for. A layout that suits small screens gives what is tall a scroll
 area of its own, so that part scrolls, not the window, as the starter's
 panels do.
 
+[#alerts]
+== Alerts
+
+`Ui.alert(message, props)` attaches a native alert sheet to its window
+and takes no space in the layout. `message` is a string signal.
+`Ui.AlertProps(ctx)` has these fields.
+
+* `presentation` is a signal of `Ui.AlertPresentation`. Set it to
+  `Presented` to open the alert and `Dismissed` to close it.
+* `buttons` is a list of one to three `Ui.AlertButton(ctx)` values.
+  Each button supplies a `title`, an `on_press` handler and an optional
+  `role`. `Normal` is the default and `Destructive` adds native emphasis.
+* `detail` is a string signal that defaults to an empty string.
+* `style` is `Informational` (the default), `Warning` or `Critical`.
+
+Return chooses the first button. Escape chooses the `Cancel` button,
+if supplied. A list can have at most one `Cancel` button. Invalid lists
+crash when `Ui.alert` builds the element. Call `Ui.validate_alert_buttons`
+to check a dynamically assembled list before building the alert.
+
+The host reads `message` and `detail` when it presents the alert. Changes
+apply on the next presentation. App state controls dismissal. If an
+answer's handler leaves the signal at `Presented`, the alert opens again
+after the handler's turn. See xref:windows.adoc#ask-before-a-destructive-action[Ask before a destructive action].
+
+To check the alert with VoiceOver, open Shortcuts in the Builders gallery,
+press Command-N and move keyboard focus to `Reset Count…`. Press Space.
+Listen for the question, the detail text and both button titles.
+Press Escape and check that focus returns to `Reset Count…` and the count
+stays at one. Open the alert again. Return chooses Keep Counting, the
+first button. To clear the count, choose Reset explicitly.
+
 [#split-panes]
 == Split panes
 

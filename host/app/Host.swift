@@ -163,9 +163,21 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
         // A spec mounts with its own virtual clock and environment.
         timed(.mount) { engine.mount(now: specSteps?.clock.now, specEnvironment: specSteps?.environment, grants: grants) }
         guard !turnQueue.retired else { return }
+        NotificationCenter.default.addObserver(self, selector: #selector(sheetEnded(_:)),
+                                               name: NSWindow.didEndSheetNotification, object: nil)
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in
-            guard let self, let window = self.window(for: event.window) else { return event }
-            return self.key(event, in: window) ? nil : event
+            guard let self else { return event }
+            if let window = self.window(for: event.window) { return self.key(event, in: window) ? nil : event }
+            return self.windows.contains { $0.alertKey(event) } ? nil : event
+        }
+    }
+
+    @objc private func sheetEnded(_ notification: Notification) {
+        guard let owner = window(for: notification.object as? NSWindow), owner.alertFocusHeld else { return }
+        // AppKit posts this before exposing the next queued sheet.
+        post { [weak owner] in
+            owner?.restoreAlertKeys()
+            owner?.restoreAlertFocus()
         }
     }
 
@@ -196,6 +208,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
             }
         }
         turnQueue.retire()
+        for window in windows { window.alerts.retire() }
         pending.cancelAllWaiters()
     }
 
@@ -500,6 +513,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
                     }
                 }
                 insert(row, parent: parent, before: before)
+                if template.hasAlertNodes { row.walk { if $0 !== row { mountAlertNode($0) } } }
             case 2: // TEXT node hole str
                 let row = node(r.u32()), hole = Int(r.u8())
                 if let lazy = row.lazy {
@@ -695,12 +709,24 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
         let b: Node? = before == 0 ? nil : node(before)
         if let b, let bp = b.parent { p = bp } else { p = node(parent) }
         p.insert(n, before: b)
+        mountAlertNode(n)
         if trackingWrites {
             let window = window(of: p)
             n.walk { window.syncChanges.write($0) }
         }
         (p.view as? RowContainer)?.rowModel.inserted(n, in: p)
         markChildren(p, structure: true)
+    }
+
+    private func mountAlertNode(_ node: Node) {
+        switch node.name {
+        case "ui-alert": window(of: node).alerts.mount(node)
+        case "ui-alert-button":
+            guard node.parent?.name == "ui-alert" else {
+                fatal("ui-alert-button: expected a ui-alert parent")
+            }
+        default: break
+        }
     }
 
     func remove(_ n: Node) {
@@ -758,6 +784,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
             if !referenceIDs.isEmpty, let ids = referenceIDs.removeValue(forKey: ObjectIdentifier(d)) {
                 for id in ids { refs.removeValue(forKey: id) }
             }
+            if d.name == "ui-alert" { window.alerts.unmount(d) }
             d.parent = nil
             if let id = d.id, nodes[id] === d { nodes.removeValue(forKey: id) }
             if let v = d.view {

@@ -449,6 +449,8 @@ extension Host {
             bar.isIndeterminate = false
             bar.minValue = 0
             view = bar
+        case "ui-alert", "ui-alert-button":
+            return
         case "ui-shortcut":
             // Only its key handler matters; a hidden view takes no room in a stack.
             view = NSView()
@@ -1245,6 +1247,9 @@ extension Host {
             }
         } else {
             for window in windows { window.sync() }
+        }
+        if !turnQueue.retired {
+            for window in windows { window.syncAlerts(using: self) }
         }
     }
 

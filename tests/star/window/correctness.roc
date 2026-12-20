@@ -1,0 +1,78 @@
+app [target] {
+	pf: "../../../build/star/platform/test.roc",
+	star: platform "https://github.com/lukewilliamboswell/roc-star/releases/download/0.10.0/HvZo5etN2kJru2755g1baLos2sRtLGWk4YAsX8k6Lokp.tar.zst",
+}
+
+import pf.Engine
+import pf.Ui
+import pf.UiWords
+import star.Fuzz
+import star.Star
+
+target = Star.suite([
+	Fuzz.target_with({
+		name: "alert-buttons",
+		generator: Fuzz.list(Fuzz.u8, 6),
+		test: |bytes| if (buttons_ok(bytes)) Fuzz.keep else crash "Alert buttons did not enforce the button and cancel limits",
+		show: Str.inspect,
+		examples: [
+			Fuzz.example({ name: "empty", revision: "1", make: || [] }),
+			Fuzz.example({ name: "all-roles", revision: "1", make: || [0, 1, 2] }),
+			Fuzz.example({ name: "two-cancels", revision: "1", make: || [1, 1] }),
+			Fuzz.example({ name: "four", revision: "1", make: || [0, 0, 0, 0] }),
+		],
+	}),
+	Fuzz.target_with({
+		name: "alert-words",
+		generator: Fuzz.str,
+		test: |word| if (words_ok(word)) Fuzz.keep else crash "An alert style or button role changed in transit",
+		show: Str.inspect,
+		examples: [
+			Fuzz.example({ name: "cancel", revision: "1", make: || "cancel" }),
+			Fuzz.example({ name: "warning", revision: "1", make: || "warning" }),
+			Fuzz.example({ name: "unknown", revision: "1", make: || "Warning" }),
+		],
+	}),
+])
+
+buttons_ok : List(U8) -> Bool
+buttons_ok = |bytes| {
+	buttons : List(Ui.AlertButton(Engine.Root))
+	buttons = bytes.map(
+		|byte| {
+			role = match byte % 3 {
+				0 => Normal
+				1 => Cancel
+				_ => Destructive
+			}
+			Ui.AlertButton.{ title: byte.to_str(), role, on_press: Engine.handle(|_| []) }
+		},
+	)
+	cancels = bytes.keep_if(|byte| byte % 3 == 1).len()
+	n = bytes.len()
+	match Ui.validate_alert_buttons(buttons) {
+		Ok(valid) => n >= 1 and n <= 3 and cancels <= 1 and valid.len() == n
+		Err(EmptyButtons) => n == 0
+		Err(TooManyButtons(actual)) => actual == n and n > 3
+		Err(MultipleCancelButtons) => n <= 3 and cancels > 1
+	}
+}
+
+words_ok : Str -> Bool
+words_ok = |word| {
+	style = match word {
+		"informational" => Ok(Informational)
+		"warning" => Ok(Warning)
+		"critical" => Ok(Critical)
+		_ => Err(UnknownAlertStyle(word))
+	}
+	role = match word {
+		"normal" => Ok(Normal)
+		"cancel" => Ok(Cancel)
+		"destructive" => Ok(Destructive)
+		_ => Err(UnknownAlertRole(word))
+	}
+	UiWords.alert_style(word) == style and UiWords.alert_role(word) == role
+		and [Informational, Warning, Critical].all(|s| UiWords.alert_style(UiWords.alert_style_word(s)) == Ok(s))
+		and [Normal, Cancel, Destructive].all(|r| UiWords.alert_role(UiWords.alert_role_word(r)) == Ok(r))
+}

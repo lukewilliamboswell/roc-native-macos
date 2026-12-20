@@ -9,7 +9,7 @@ import pf.Ui
 ## To add a widget, write a function here that returns `Elem(ctx)` for
 ## any `ctx`, taking its subject first and what it needs after, as
 ## `Ui`'s own builders do. State only the widget cares about is local to
-## it, in an `Engine.state`, as `section`'s and `confirm_button`'s are.
+## it, in an `Engine.state`, as `section`'s is.
 Widgets := [].{
 
 	## A panel section starts open and owns its expansion state. The body is
@@ -22,33 +22,6 @@ Widgets := [].{
 			|open| Ui.disclosure({ title: title.lift(), expanded: open.signal(), on_toggle: open.set_value(|_, value| value) }, body),
 		)
 	# end::section-disclosure[]
-
-	## Whether a confirm button is asking.
-	Asking : [Idle, Asking]
-
-	## A button for something that cannot be undone, such as deleting a
-	## preset or clearing the queue: pressing it asks first, with a
-	## destructive button titled `confirm` beside Cancel, and only that runs
-	## `on_confirm`. Whether it is asking is local state, one for each button.
-	confirm_button : Str, Str, Engine.HandlerOf(ctx, Engine.Click), Signal(ctx, Bool) -> Elem(ctx)
-	confirm_button = |title, confirm, on_confirm, enabled|
-		Engine.state(
-			Idle,
-			|asking| {
-				held = asking.signal()
-				Engine.when(
-					held.map(|a| a == Asking),
-					|| Ui.hstack(
-						{ spacing: 4 },
-						[
-							Ui.button(Engine.const(confirm), { on_press: on_confirm.lift().also(asking.update(|_| Idle)), role: Destructive, size: Small }),
-							Ui.button("Cancel", { on_press: asking.update(|_| Idle), role: Cancel, size: Small }),
-						],
-					),
-					|| Ui.button(Engine.const(title), { on_press: asking.update(|_| Asking), enabled: enabled.lift(), size: Small }),
-				)
-			},
-		)
 
 	## A labelled slider with its value beside it, such as an EQ band:
 	## `label`, the slider over `range`, and `readout` (the value as text).

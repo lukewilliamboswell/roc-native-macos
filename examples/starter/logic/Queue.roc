@@ -16,6 +16,17 @@
 ## Change queue rules here and see `src/Store.roc` for their playback effects.
 Queue(t) := { held : List({ id : U64, track : t }), on : [Nowhere, At(U64)], turn : U64, fresh_id : U64 }.{
 
+	## Clearing needs a pending question. A late or repeated answer does nothing.
+	ClearState : [Idle, Asking]
+	ClearAction : [Ask, Cancel, Confirm]
+
+	clear_decision : ClearState, ClearAction -> { next : ClearState, clear : Bool }
+	clear_decision = |state, action| match action {
+		Ask => { next: Asking, clear: Bool.False }
+		Cancel => { next: Idle, clear: Bool.False }
+		Confirm => { next: Idle, clear: state == Asking }
+	}
+
 	## The most songs the queue holds: 64 files, less 4 kept for reading
 	## lyric and preset files.
 	most : U64

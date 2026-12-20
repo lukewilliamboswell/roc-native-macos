@@ -32,6 +32,16 @@ A split appears as `(split :axis side-by-side :primary 220 :collapsed expanded â
 The axis is `side-by-side` or `stacked`. The primary size is in whole points.
 The collapse state is `expanded`, `first` or `second`.
 
+Mounted alerts appear directly under the window. An alert includes its
+message, style and ordered buttons with their roles.
+
+[source,scheme]
+----
+(alert "Clear the queue?" :style warning
+  (button "Cancel" :role cancel)
+  (button "Clear" :role destructive))
+----
+
 A tooltip appears in the tree as `(tooltip "Remove this item" (button "Remove"))`.
 A driven pointer does not display AppKit's tooltip bubble. A help button
 appears as `(button "Help")`, using the title supplied by the app.
@@ -124,6 +134,7 @@ text. Use position to find an untitled group box among other groups.
 | Locator | Finds
 
 | `(button "Save")` | the button with that title, including a help button
+| `(alert "Clear the queue?")` | a mounted alert with that message
 | `(link)`, `(link K)`, `(link "Licence")` | the only or K-th link, or a link with that title
 | `(checkbox "Done")` | the checkbox with that title
 | `(disclosure)`, `(disclosure K)`, `(disclosure "Bands")` | the only or K-th disclosure triangle, or a triangle with that label
@@ -150,6 +161,13 @@ text. Use position to find an untitled group box among other groups.
 | `(within OUTER INNER)` | INNER, looked for inside the one thing OUTER finds
 |===
 
+Use `within` to find a button inside the named alert.
+
+[source,scheme]
+----
+(within (alert "Clear the queue?") (button "Cancel"))
+----
+
 [#steps]
 == Steps
 
@@ -158,6 +176,24 @@ next step. You can still act while a worker job or file load runs. For
 example, a spec can start a job, click Cancel and then use `(await-work)`
 to check the outcome. Use `(wait MS)` only to let real time pass, as in
 a recording or a frame pacing measurement.
+
+Specs keep alert nodes in the tree and answer them without opening a
+native sheet. Use `click` with a button locator scoped to the alert.
+While an alert is up, actions such as `click`, `fill`, `toggle`,
+`choose`, `select` and `press` aimed at the covered window fail with
+a message naming the alert. Expectations can still inspect the tree.
+
+A spec can read the native alert's accessibility properties before it
+appears as a sheet. The detached AppKit window has role `window` and
+label `alert`. In a running app the attached sheet has role `sheet`.
+Check the question with the alert locator and each answer by its title.
+
+[source,scheme]
+----
+(expect-accessible (alert "Reset the count?") :role window :label "alert")
+(expect-accessible (within (alert "Reset the count?") (button "Reset"))
+  :role button :label "Reset")
+----
 
 [cols="1,3",options="header"]
 |===

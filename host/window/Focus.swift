@@ -230,9 +230,18 @@ extension WindowHost: FocusWindow {
             window.recalculateKeyViewLoop()
             linkListRows()
         }
+        restoreAlertFocus()
         keyFocus.sync(in: self)
     }
 
-    func beginFocusSheet(opener: NSView? = nil) { keyFocus.beginSheet(in: self, opener: opener) }
-    func endFocusSheet() { keyFocus.endSheet(in: self) }
+    func beginFocusSheet(opener: NSView? = nil) {
+        if focusSheetCount == 0 { keyFocus.beginSheet(in: self, opener: opener) }
+        focusSheetCount += 1
+    }
+
+    func endFocusSheet() {
+        precondition(focusSheetCount > 0)
+        focusSheetCount -= 1
+        if focusSheetCount == 0 { keyFocus.endSheet(in: self) }
+    }
 }

@@ -303,18 +303,36 @@ extension Host {
 
     private func performStep(_ line: SpecSteps.Line) -> Performed {
         let f = line.fields
-        func one(_ what: String) -> (Node?, Performed) {
-            locateOne(Host.locator(f).0, as: what)
+        switch line.verb {
+        case "press", "files", "drop", "files-at", "drop-at", "slide", "drag-divider",
+             "move", "leave", "sweep", "scroll", "scroll-at":
+            if let blocked = blockedByAlert(at: root) { return blocked }
+        default: break
+        }
+        func one(_ what: String, underAlert: Bool = true) -> (Node?, Performed) {
+            let (node, miss) = locateOne(Host.locator(f).0, as: what)
+            if let node, !underAlert, let blocked = blockedByAlert(at: node) { return (nil, blocked) }
+            return (node, miss)
         }
         switch line.verb {
         case "click":
             let (n, miss) = one("button")
             guard let n else { return miss }
+            if let blocked = blockedByAlert(at: n) { return blocked }
+            if n.name == "ui-alert-button", let alert = n.parent {
+                let owner = window(of: alert)
+                guard let entry = owner.alerts.drivenAlert, entry.node === alert,
+                      owner.alerts.choose(entry, button: n) else {
+                    return .failed("the alert button is unavailable", nil)
+                }
+                owner.dispatchAlert(alert, id: entry.id, host: self)
+                return .next
+            }
             guard let b = n.view as? NSButton, n.name == "ui-button" || n.name == "ui-checkbox" || n.name == "ui-link" else { return .failed("\(Host.describe(Host.locator(f).0)) is not a button", nil) }
             if !b.isEnabled { return .failed("\(Host.describe(Host.locator(f).0)) is disabled", nil) }
             if n.name == "ui-checkbox" { b.state = b.state == .on ? .off : .on; toggled(b) } else { pressed(b) }
         case "fill":
-            let (n, miss) = one("text field or area")
+            let (n, miss) = one("text field or area", underAlert: false)
             guard let n else { return miss }
             let (_, rest) = Host.locator(f)
             let value = rest.first ?? ""
@@ -332,7 +350,7 @@ extension Host {
                 return .failed("\(Host.describe(Host.locator(f).0)) is not a text field or text area", nil)
             }
         case "clear":
-            let (n, miss) = one("search field")
+            let (n, miss) = one("search field", underAlert: false)
             guard let n else { return miss }
             guard n.name == "ui-search-field", let field = n.view as? NSSearchField else {
                 return .failed("\(Host.describe(Host.locator(f).0)) is not a search field", nil)
@@ -343,14 +361,14 @@ extension Host {
                 _ = field.sendAction(field.action, to: field.target)
             }
         case "submit":
-            let (n, miss) = one("text field")
+            let (n, miss) = one("text field", underAlert: false)
             guard let n else { return miss }
             if Host.namedFieldKinds.contains(n.name ?? ""), let field = n.view as? NSTextField, !field.isEnabled {
                 return .failed("\(Host.describe(Host.locator(f).0)) is disabled", nil)
             }
             submit(from: n)
         case "toggle":
-            let (n, miss) = one("checkbox or disclosure")
+            let (n, miss) = one("checkbox or disclosure", underAlert: false)
             guard let n else { return miss }
             guard let b = n.view as? NSButton, Host.toggles.contains(n.name ?? "") else {
                 return .failed("\(Host.describe(Host.locator(f).0)) is not a checkbox or disclosure", nil)
@@ -363,18 +381,20 @@ extension Host {
             if let last = parts.last, last.kind == "list-row#" {
                 let scope = locate(Host.allButLast(parts))
                 guard parts.count == 1 || scope.nodes.count == 1 else { return .failed("found \(scope.nodes.count) of \(Host.describe(Host.allButLast(parts))); a step acts on exactly one", scope) }
-                let boxes = lists(in: parts.count == 1 ? root : scope.nodes[0])
+                let target = parts.count == 1 ? root : scope.nodes[0]
+                if let blocked = blockedByAlert(at: target) { return blocked }
+                let boxes = lists(in: target)
                 guard boxes.count == 1, let box = boxes.first else { return .failed("found \(boxes.count) lists; (list-row K) needs exactly one", nil) }
                 guard let k = Int(last.text), k >= 1, k <= box.rowCount else { return .failed("the list has \(box.rowCount) rows, so no row \(last.text)", nil) }
                 box.select(row: k - 1)
             } else {
-                let (n, miss) = one("list row")
+                let (n, miss) = one("list row", underAlert: false)
                 guard let n else { return miss }
                 guard let box = rowContainer(containing: n) else { return .failed("\(Host.describe(parts)) is not a list row", nil) }
                 box.select(n)
             }
         case "hover":
-            let (n, miss) = one("hover target")
+            let (n, miss) = one("hover target", underAlert: false)
             guard let n else { return miss }
             var cursor: Node? = n
             while let c = cursor, c.listeners["hover"] == nil { cursor = c.parent }
@@ -384,7 +404,7 @@ extension Host {
         case "choose", "choose-at":
             return choose(f, located: line.verb == "choose-at")
         case "focus", "focused":
-            let (n, miss) = one("focusable control")
+            let (n, miss) = one("focusable control", underAlert: line.verb != "focus")
             guard let n else { return miss }
             let owner = window(of: n)
             if line.verb == "focus" {
@@ -471,13 +491,19 @@ extension Host {
         case "accessible":
             let (node, miss) = one("accessible element")
             guard let node else { return miss }
-            let control: NSView? = switch node.view {
-            case let list as ListBox: list.table
-            case let scroll as NSScrollView where node.name == "ui-text-area": scroll.documentView
-            default: node.view
+            let fact: Result<String, AccessibilityProbe.Failure>
+            if let alert = WindowHost.accessibleAlert(node) {
+                fact = alert
+            } else {
+                let control: NSView? = switch node.view {
+                case let list as ListBox: list.table
+                case let scroll as NSScrollView where node.name == "ui-text-area": scroll.documentView
+                default: node.view
+                }
+                guard let control else { return .failed("element is ignored by accessibility", nil) }
+                fact = AccessibilityProbe.element(control)
             }
-            guard let control else { return .failed("element is ignored by accessibility", nil) }
-            switch AccessibilityProbe.element(control) {
+            switch fact {
             case .success(let fact):
                 emit("@\(line.k) obs")
                 emit("|" + fact)
@@ -574,6 +600,12 @@ extension Host {
         return (nil, .failed("found \(found.nodes.isEmpty ? "no" : "\(found.nodes.count) of") \(Host.describe(parts)), looking for a \(what); a step acts on exactly one", found))
     }
 
+    private func blockedByAlert(at target: Node) -> Performed? {
+        guard let entry = window(of: target).alerts.drivenAlert,
+              !(target.name == "ui-alert-button" && target.parent === entry.node) else { return nil }
+        return .failed("an alert is up: \(Host.quote(entry.node.alertMessage))", nil)
+    }
+
     private func choose(_ f: [String], located: Bool) -> Performed {
         let (parts, rest) = located ? Host.locator(f) : ([], f)
         let arg = rest.first ?? ""
@@ -582,6 +614,7 @@ extension Host {
         if located {
             let (node, miss) = locateOne(parts, as: "dropdown, segmented control or combo box")
             guard let node else { return miss }
+            if let blocked = blockedByAlert(at: node) { return blocked }
             let choices: [String]
             switch node.name {
             case "ui-dropdown", "ui-segmented":
@@ -597,6 +630,7 @@ extension Host {
             target = node
             index = match
         } else {
+            if let blocked = blockedByAlert(at: root) { return blocked }
             var controls: [(node: Node, index: Int)] = []
             var choices: [String] = []
             root.walk { n in
@@ -783,10 +817,15 @@ extension Host {
         var candidates: [String] = []
         func note(_ s: String) { if !s.isEmpty, candidates.count < 200, !candidates.contains(s) { candidates.append(s) } }
         switch kind {
+        case "alert":
+            scope.walk { n in
+                guard n.name == "ui-alert" else { return }
+                if n.alertMessage == text { nodes.append(n) } else { note(n.alertMessage) }
+            }
         case "button", "checkbox":
             let name = "ui-\(kind)"
             scope.walk { n in
-                guard n.name == name else { return }
+                guard n.name == name || (scope.name == "ui-alert" && n.name == "ui-alert-button" && kind == "button") else { return }
                 let title = kind == "button" ? n.textContent : n.attrs["title"] ?? ""
                 if title == text { nodes.append(n) } else { note(title) }
             }
@@ -886,6 +925,7 @@ extension Host {
 
     /// The text a node shows: a control's title or value, a text's string.
     func shown(_ n: Node) -> String {
+        if n.name == "ui-alert" { return n.alertMessage }
         switch n.view {
         case let popup as NSPopUpButton: return popup.titleOfSelectedItem ?? ""
         case let control as NSSegmentedControl: return control.selectedSegment >= 0 ? control.label(forSegment: control.selectedSegment) ?? "" : ""

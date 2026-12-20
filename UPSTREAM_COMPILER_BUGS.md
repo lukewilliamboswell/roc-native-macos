@@ -312,3 +312,19 @@ representation across the worker boundary. Its round-trip tests cover
 the six fields. Retry both modes on the next compiler and remove the
 extra representation once the derived list is linear and the native
 `import` spec still meets its allocation bound.
+
+## Omitting the alert detail can crash specialization in a benchmark
+
+Roc 0.1.0 on Apple silicon stopped with `SIGSEGV` in `post-check lambda_solve`
+when compiling the alert message benchmark. The same workload passed
+`roc test`. To retry, remove `detail: Engine.const("")` in
+`tests/star/window/perf.roc`, keep its other props and run these commands.
+
+```sh
+blueprint run prepare-star
+roc build --debug tests/star/window/perf.roc --output=build/alert-measure
+build/alert-measure bench --time=1
+```
+
+The explicit signal has the default value. Remove it when the omitted
+detail builds and the mount workload stays linear through 65,536 bytes.

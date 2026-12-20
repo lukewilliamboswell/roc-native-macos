@@ -781,16 +781,17 @@ Repo := [].{
 	coverage_problems : CoverageInput -> List(Str)
 	coverage_problems = |input| Repo.coverage(input).problems
 
-	## Refresh the Uses column while keeping the table's author-written cells.
+	## Generate the API uses table in the order of the author-written app rows.
 	example_table : Str, List(Str), Dict(Str, List(Str)) -> Try(Str, Str)
 	example_table = |manual, names, uses| {
+		apps = marked_table(manual, "example-apps")?
 		block = marked_table(manual, "example-uses")?
 		var $rows = []
 		var $seen = Set.empty()
-		for line in block.table.split_on("\n") {
+		for line in apps.table.split_on("\n") {
 			if line.starts_with("| `examples/") {
 				match line.split_on(" | ") {
-					[first, purpose, keys, walkthrough, _] => {
+					[first, _, _, _] => {
 						name = first.drop_prefix("| `examples/").drop_suffix("`")
 						if !names.contains(name) or $seen.contains(name) {
 							return Err("Fix the duplicate or unrecognised row for ${name} in docs/examples.adoc.")
@@ -798,19 +799,18 @@ Repo := [].{
 						$seen = $seen.insert(name)
 						features = uses.get(name) ?? []
 						cell = if (features.is_empty()) "—" else Str.join_with(features, ", ")
-						$rows = $rows.append(Str.join_with([first, purpose, keys, walkthrough, cell], " | "))
+						$rows = $rows.append("${first} | ${cell}")
 					}
-					_ => return Err("Give each example row five cells in docs/examples.adoc.")
+					_ => return Err("Give each example row four cells in docs/examples.adoc.")
 				}
-			} else {
-				$rows = $rows.append(line)
 			}
 		}
 		missing = names.drop_if(|name| $seen.contains(name))
 		if !missing.is_empty() {
 			return Err("Add rows for ${Str.join_with(missing, ", ")} to docs/examples.adoc.")
 		}
-		Ok("${block.before}${Str.join_with($rows, "\n")}${block.after}")
+		table = Str.join_with(["[cols=\"1,4\",options=\"header\"]", "|===", "| App | Uses", ""].concat($rows).concat(["|===", ""]), "\n")
+		Ok("${block.before}${table}${block.after}")
 	}
 
 	## Render the fixture-only ledger from the same list used by coverage.

@@ -1,0 +1,338 @@
+import AppKit
+
+@MainActor
+enum AlertTests {
+    private static var events: [QueuedEvent] = []
+
+    private static func withHost(_ run: (Host) throws -> Void) throws {
+        // Restore cumulative test-process counters after the stub's Roc
+        // buffers have been freed, before a later suite opens a capture.
+        let initialHeap = pageHeap
+        let initialLive = pageLive
+        defer {
+            pageHeap = initialHeap
+            pageLive = initialLive
+        }
+        do {
+            var stub = HostSplitTests.mountStub()
+            stub.eventCall = { node, handler, payload in
+                MainActor.assumeIsolated {
+                    AlertTests.events.append(QueuedEvent(node: node, handler: handler, payload: payload.bytes))
+                }
+                payload.releaseBytes()
+            }
+            roc_test_engine_set_results(stub)
+            let host = HostSplitTests.makeHost()
+            defer {
+                host.stop()
+                stub.keys.releaseBytes()
+                events.removeAll()
+            }
+            host.start()
+            try run(host)
+        }
+        try check(pageLive.bytes == initialLive.bytes, "An alert test leaked a Roc allocation.")
+    }
+
+    private static func elem(_ name: String, _ id: UInt32, in parent: UInt32) -> [UInt8] {
+        var bytes: [UInt8] = [8]
+        for value in [id, parent, 0] { Wire.putU32(&bytes, value) }
+        bytes.append(0)
+        Wire.putStr(&bytes, "")
+        Wire.putStr(&bytes, name)
+        bytes.append(0)
+        return bytes
+    }
+
+    private static func attr(_ name: String, _ value: String, at id: UInt32) -> [UInt8] {
+        var bytes: [UInt8] = [9]
+        Wire.putU32(&bytes, id)
+        bytes.append(0)
+        Wire.putStr(&bytes, "")
+        Wire.putStr(&bytes, name)
+        bytes.append(1)
+        Wire.putStr(&bytes, value)
+        return bytes
+    }
+
+    private static func text(_ value: String, _ id: UInt32, in parent: UInt32) -> [UInt8] {
+        var bytes: [UInt8] = [10]
+        for value in [id, parent, 0] { Wire.putU32(&bytes, value) }
+        Wire.putStr(&bytes, value)
+        return bytes
+    }
+
+    private static func setText(_ value: String, at id: UInt32) -> [UInt8] {
+        var bytes: [UInt8] = [12]
+        Wire.putU32(&bytes, id)
+        Wire.putStr(&bytes, value)
+        return bytes
+    }
+
+    private static func button(_ title: String, _ role: String, _ id: UInt32, in parent: UInt32) -> [UInt8] {
+        var listen: [UInt8] = [11]
+        Wire.putU32(&listen, id)
+        Wire.putU32(&listen, id + 100)
+        Wire.putStr(&listen, "click")
+        listen.append(0)
+        Wire.putU32(&listen, 0)
+        return elem("ui-alert-button", id, in: parent) + attr("role", role, at: id) + text(title, id + 1, in: id) + listen
+    }
+
+    private static func alert(_ message: String, id: UInt32, firstRole: String = "destructive") -> [UInt8] {
+        var batch = elem("ui-alert", id, in: 0) + text(message, id + 1, in: id)
+        batch += attr("style", "warning", at: id)
+        batch += attr("detail", "Read carefully.", at: id)
+        batch += button("Continue", firstRole, id + 2, in: id)
+        batch += button("Go Back", firstRole == "cancel" ? "normal" : "cancel", id + 4, in: id)
+        return batch
+    }
+
+    private static func remove(_ id: UInt32) -> [UInt8] {
+        var bytes: [UInt8] = [5]
+        Wire.putU32(&bytes, id)
+        return bytes
+    }
+
+    static let cases = [
+        Case("AlertTests.specUsesViewlessTreeAndBlocksOutsideActions") {
+            try withHost { host in
+                let outside = elem("ui-button", 90, in: 0) + text("Outside", 91, in: 90)
+                host.apply([0] + outside + alert("Delete?", id: 10) + alert("Waiting", id: 20))
+                let owner = host.primaryWindow
+                try check(owner.window.sheets.isEmpty, "A driven alert opened a native sheet.")
+                try check((host.root.view as? NSStackView)?.arrangedSubviews.count == 1,
+                          "A viewless alert changed the layout.")
+                let expected = ["(alert \"Delete?\" :style warning", "(button \"Continue\" :role destructive)",
+                                "(button \"Go Back\" :role cancel)"]
+                let dump = owner.dumpWindow().joined(separator: "\n")
+                try check(expected.allSatisfy(dump.contains), "The dump omitted alert content.")
+                let outsideLocator = ["1", "button", "Outside"]
+                for verb in ["click", "fill", "toggle", "choose", "choose-at", "select", "press", "submit", "clear",
+                             "focus", "drag-divider", "files", "slide", "scroll"] {
+                    let result = host.perform(.init(k: 1, verb: verb, fields: outsideLocator))
+                    guard case .failed(let message, _) = result, message.contains("an alert is up") else {
+                        throw CheckFailure(message: "\(verb) reached the window under the alert.", file: #filePath, line: #line)
+                    }
+                }
+                let old = owner.alerts.ordered.first?.id
+                let click = ["2", "alert", "Delete?", "button", "Go Back"]
+                let alertFact = try WindowHost.accessibleAlert(host.node(10))?.get()
+                let buttonFact = try WindowHost.accessibleAlert(host.node(14))?.get()
+                try check(alertFact == #"(window "alert" :enabled #f)"# && buttonFact == #"(button "Go Back")"#,
+                          "The detached AppKit alert did not expose its native accessibility role and button name.")
+                for locator in [["1", "alert", "Delete?"], click] {
+                    guard case .next = host.perform(.init(k: 2, verb: "accessible", fields: locator)) else {
+                        throw CheckFailure(message: "A driven accessibility step could not read a native alert control.",
+                                           file: #filePath, line: #line)
+                    }
+                }
+                try check(owner.window.sheets.isEmpty, "Reading alert accessibility opened a sheet.")
+                guard case .next = host.perform(.init(k: 2, verb: "click", fields: click)) else {
+                    throw CheckFailure(message: "A scoped click did not reach an alert button.", file: #filePath, line: #line)
+                }
+                try check(events == [QueuedEvent(node: 14, handler: 114, payload: [])],
+                          "The alert button did not send a unit click once.")
+                try check(owner.alerts.ordered.first?.node.alertMessage == "Waiting" &&
+                          owner.alerts.ordered.last?.id != old, "The answered alert did not rejoin the end of the queue.")
+            }
+        },
+        Case("AlertTests.drivenHoldsFocusUntilLastDismissal") {
+            try withHost { host in
+                let owner = host.primaryWindow
+                host.apply([0] + elem("ui-text-field", 80, in: 0) + elem("ui-text-field", 90, in: 0))
+                try check(owner.focus(host.node(80)), "The opener did not receive focus.")
+                host.apply([0] + alert("One", id: 10) + alert("Two", id: 20))
+                var focus: [UInt8] = [18, 1]
+                Wire.putU32(&focus, 90)
+                var select: [UInt8] = [18, 3]
+                Wire.putU32(&select, 90)
+                host.apply([0] + focus)
+                try check(owner.focusResponder === host.node(80).view,
+                          "A focus request reached the window under a driven alert.")
+                host.apply([0] + remove(10) + select)
+                try check(owner.focusResponder === host.node(80).view && owner.focusSheetCount == 1,
+                          "Removing one alert released the focus hold of another.")
+                host.apply([0] + remove(20))
+                try check(owner.focusResponder === host.node(80).view && owner.focusSheetCount == 0,
+                          "An ignored request outlived the last alert.")
+                host.apply([0] + alert("Again", id: 30))
+                host.apply([0] + remove(30) + focus)
+                try check(owner.focusResponder === host.node(90).view,
+                          "A request in the dismissal turn did not reach the new control.")
+            }
+        },
+        Case("AlertTests.criticalPrecedence") {
+            try withHost { host in
+                let owner = host.primaryWindow
+                var presented: [NSAlert] = []
+                owner.didShowNativeAlert = { presented.append($0) }
+                owner.window.makeKeyAndOrderFront(nil)
+                defer { owner.window.orderOut(nil) }
+                host.apply([0] + alert("Warning", id: 10))
+                try ServiceTableTests.wait { owner.window.attachedSheet === presented.first?.window }
+                host.apply([0] + alert("Urgent", id: 20, firstRole: "cancel") + attr("style", "critical", at: 20))
+                try check(presented.count == 2, "Missing first critical sheet.")
+                try check(owner.window.attachedSheet === presented[1].window &&
+                          owner.alerts.drivenAlert?.node === host.node(20),
+                          "The critical sheet did not take precedence over the warning.")
+                host.apply([0] + alert("Second urgent", id: 30, firstRole: "cancel") + attr("style", "critical", at: 30))
+                try check(presented.count == 3, "Missing second critical sheet.")
+                let top = try require(owner.window.attachedSheet, "Expected an active sheet.")
+                try check(top === presented[2].window && owner.alerts.drivenAlert?.node === host.node(30),
+                          "The newest critical alert should receive input in AppKit and in specs.")
+                let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                           windowNumber: top.windowNumber, context: nil, characters: "\r",
+                                           charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)
+                let event = try require(key, "Expected Return.")
+                try check(owner.alertKey(event), "The active critical sheet did not handle Return.")
+                try ServiceTableTests.wait { events.count == 1 }
+                try check(events[0].node == 32,
+                          "Return chose the wrong critical sheet or button.")
+                host.retire()
+                try ServiceTableTests.wait { owner.window.sheets.isEmpty }
+            }
+        },
+        Case("AlertTests.nativeSheetsRetireAndAnswerAfterTheBatch") {
+            try withHost { host in
+                let owner = host.primaryWindow
+                var presented: [NSAlert] = []
+                owner.didShowNativeAlert = { presented.append($0) }
+                owner.window.makeKeyAndOrderFront(nil)
+                defer { owner.window.orderOut(nil) }
+                host.apply([0] + alert("First", id: 10) + alert("Queued", id: 20))
+                try check(presented.count == 2, "The host did not submit both AppKit alerts.")
+                let first = presented[0], queued = presented[1]
+                try check(first.messageText == "First" && first.informativeText == "Read carefully." && first.alertStyle == .warning,
+                          "AppKit did not receive the alert text or style.")
+                try check(first.buttons.map(\.keyEquivalent) == ["\r", "\u{1b}"] && first.buttons[0].hasDestructiveAction,
+                          "AppKit did not receive the declared keys and destructive role.")
+                try ServiceTableTests.wait { owner.window.attachedSheet === first.window }
+                try check(owner.window.attachedSheet === first.window, "The first alert was not attached to its owner.")
+                host.apply([0] + remove(20))
+                try check(owner.window.attachedSheet === first.window && !owner.window.sheets.contains { $0 === queued.window },
+                          "Removing a queued alert disturbed the visible sheet.")
+                host.apply([0] + alert("Cancel is the default", id: 30, firstRole: "cancel"))
+                let cancel = try require(presented.last, "The replacement alert was not queued.")
+                host.apply {
+                    owner.window.endSheet(first.window, returnCode: .alertFirstButtonReturn)
+                    return [0] + remove(10)
+                }
+                try ServiceTableTests.wait { host.pending.posted == 0 }
+                try check(events.isEmpty && owner.alerts.ordered.count == 1, "A completion raced with removal and sent a stale click.")
+                try ServiceTableTests.wait { owner.window.attachedSheet === cancel.window && host.pending.posted == 0 }
+                try check(cancel.buttons.map(\.keyEquivalent) == ["\u{1b}", ""], "The first Cancel button lost Escape.")
+                let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                                            timestamp: 0, windowNumber: cancel.window.windowNumber, context: nil,
+                                            characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)
+                let returnEvent = try require(key, "Could not construct a Return key event.")
+                try check(owner.alertKey(returnEvent), "Return did not activate the first Cancel button.")
+                try check(events.isEmpty, "The click ran inside AppKit's completion.")
+                try ServiceTableTests.wait { events.count == 1 }
+                try check(events == [QueuedEvent(node: 32, handler: 132, payload: [])] && presented.count == 4,
+                          "Return failed to send a unit click or the mounted alert did not open again.")
+
+                host.apply([0] + alert("Queued on retirement", id: 50))
+                host.retire()
+                try ServiceTableTests.wait { owner.window.sheets.isEmpty }
+                try check(owner.window.sheets.isEmpty && owner.alerts.ordered.isEmpty && events.count == 1,
+                          "Reload left an active or queued sheet, or sent another click.")
+            }
+        },
+        Case("AlertTests.reentrantRemovalSkipsUnsubmittedAlert") {
+            try withHost { host in
+                let owner = host.primaryWindow
+                var shown: [NSAlert] = []
+                owner.didShowNativeAlert = { alert in
+                    shown.append(alert)
+                    if alert.messageText == "First" { host.apply([0] + remove(20)) }
+                }
+                defer {
+                    owner.didShowNativeAlert = nil
+                    for sheet in owner.window.sheets.reversed() { owner.window.endSheet(sheet) }
+                    owner.window.orderOut(nil)
+                }
+                owner.window.makeKeyAndOrderFront(nil)
+                host.apply([0] + alert("First", id: 10) + alert("Removed", id: 20))
+                try check(shown.map(\.messageText) == ["First"] && owner.window.sheets.count == 1,
+                          "The sync submitted an alert removed while opening the first sheet.")
+                host.apply([0] + remove(10))
+                try ServiceTableTests.wait { owner.window.sheets.isEmpty }
+                try check(owner.window.sheets.isEmpty && events.isEmpty, "Closing the first alert exposed an orphan or delivered a click.")
+            }
+        },
+        Case("AlertTests.reentrantStopSkipsUnsubmittedAlert") {
+            try withHost { host in
+                let owner = host.primaryWindow
+                var shown: [String] = []
+                owner.didShowNativeAlert = { alert in
+                    shown.append(alert.messageText)
+                    if alert.messageText == "First" { host.stop() }
+                }
+                defer {
+                    owner.didShowNativeAlert = nil
+                    for sheet in owner.window.sheets.reversed() { owner.window.endSheet(sheet) }
+                    owner.window.orderOut(nil)
+                }
+                owner.window.makeKeyAndOrderFront(nil)
+                host.apply([0] + alert("First", id: 10) + alert("Retired", id: 20))
+                try ServiceTableTests.wait { owner.window.sheets.isEmpty }
+                try check(shown == ["First"] && owner.window.sheets.isEmpty && events.isEmpty,
+                          "A retired owner submitted another sheet.")
+            }
+        },
+        Case("AlertTests.queuedTextAndAccessibilityWithNativeFocusRecovery") {
+            try withHost { host in
+                let owner = host.primaryWindow
+                var shown: [NSAlert] = []
+                owner.didShowNativeAlert = { shown.append($0) }
+                defer { owner.window.orderOut(nil) }
+                owner.window.makeKeyAndOrderFront(nil)
+                host.apply([0] + elem("ui-text-field", 80, in: 0) + attr("value", "Opener", at: 80)
+                    + elem("ui-text-field", 90, in: 0) + attr("value", "Fallback", at: 90))
+                try check(owner.focus(host.node(80)), "The opener did not get native focus.")
+                host.apply([0] + alert("Visible", id: 10) + alert("Queued", id: 20))
+                try check(shown.count == 2, "The host did not submit both sheets.")
+                let first = shown[0], queued = shown[1]
+                try ServiceTableTests.wait { owner.window.attachedSheet === first.window }
+                try check(owner.window.attachedSheet === first.window && owner.focusSheetCount == 1,
+                          "Opening the alert queue did not hold the owner's focus.")
+                let initialHeight = queued.window.frame.height
+                let newMessage = "This waiting alert's new message is long enough to need more room."
+                host.apply([0] + setText("Future message", at: 11) + attr("detail", "Future detail.", at: 10)
+                    + setText(newMessage, at: 21) + attr("detail", "New queued detail.", at: 20))
+                let original = try AccessibilityProbe.window(first.window).joined(separator: "\n")
+                try check(original.contains(#"(sheet "alert""#) && original.contains(#":value "Visible""#) &&
+                          original.contains(#":value "Read carefully.""#), "A visible alert changed or lost its native sheet role.")
+                host.apply([0] + remove(80) + remove(10))
+                try ServiceTableTests.wait { owner.window.attachedSheet === queued.window }
+                try check(owner.window.attachedSheet === queued.window && owner.focusSheetCount == 1,
+                          "AppKit did not retain the focus hold while promoting the next alert.")
+                let promoted = try AccessibilityProbe.window(queued.window).joined(separator: "\n")
+                try check(promoted.contains(#"(sheet "alert""#) && promoted.contains(":value " + Host.quote(newMessage))
+                          && promoted.contains(#":value "New queued detail.""#), "The promoted sheet still showed its old text.")
+                try check(queued.window.frame.height > initialHeight, "The promoted sheet did not lay out the updated text.")
+                let accessibleButton = try AccessibilityProbe.element(queued.buttons[0]).get()
+                try check(accessibleButton.hasPrefix(#"(button "Continue""#),
+                          "The native alert button has the wrong accessibility role or name.")
+                host.apply([0] + remove(20))
+                try ServiceTableTests.wait { owner.window.attachedSheet == nil && owner.focusResponder === host.node(90).view }
+                try check(owner.window.attachedSheet == nil && owner.focusSheetCount == 0 &&
+                          owner.focusResponder === host.node(90).view && events.isEmpty,
+                          "The owner's native focus did not move to the next control after the final sheet closed.")
+            }
+        },
+        Case("AlertTests.rejectsOrphanButton", fatalMessage: "ui-alert-button: expected a ui-alert parent") {
+            try withHost { $0.apply([0] + button("Orphan", "normal", 1, in: 0)) }
+        },
+        Case("AlertTests.rejectsEmptyAlert", fatalMessage: "ui-alert: expected 1 to 3 button children, got 0") {
+            try withHost { $0.apply([0] + elem("ui-alert", 1, in: 0)) }
+        },
+        Case("AlertTests.rejectsTwoCancelButtons", fatalMessage: "ui-alert: expected at most one cancel button") {
+            try withHost { host in
+                let batch = elem("ui-alert", 1, in: 0) + button("A", "cancel", 2, in: 1) + button("B", "cancel", 4, in: 1)
+                host.apply([0] + batch)
+            }
+        },
+    ]
+}

@@ -60,6 +60,19 @@ enum WindowSyncTests {
             try check(changes.paths == ["ui-vstack/ui-split/ui-text-field", "ui-vstack/ui-split"],
                       "A split and its nested controls should keep their full capture paths.")
         },
+        Case("WindowSyncTests.recordsAlertPaths") {
+            let root = Node(.element("ui-vstack"))
+            let alert = Node(.element("ui-alert"))
+            let button = Node(.element("ui-alert-button"))
+            root.append(alert)
+            alert.append(button)
+            defer { alert.removeAllChildren(); root.removeAllChildren() }
+            var changes = SyncChanges()
+            changes.write(button)
+            changes.changeChildren(of: alert)
+            try check(changes.paths == ["ui-vstack/ui-alert/ui-alert-button", "ui-vstack/ui-alert"],
+                      "A viewless alert and its buttons should keep their full capture paths.")
+        },
         Case("WindowSyncTests.emptyBatchFlushesDeferredAttribute") {
             _ = NSApplication.shared
             let window = ResizeWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 700),

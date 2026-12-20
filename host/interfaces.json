@@ -1511,6 +1511,10 @@
           "evidence": "`Swift._findStringSwitchCase(cases: [Swift.StaticString], string: Swift.String) -> Swift.Int`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$ss22_ContiguousArrayBufferV20_consumeAndCreateNew14bufferIsUnique15minimumCapacity13growForAppendAByxGSb_SiSbtFyXl_Ts5",
+          "evidence": "Swift standard library prespecialization of _ContiguousArrayBuffer._consumeAndCreateNew(bufferIsUnique:minimumCapacity:growForAppend:) for AnyObject, emitted by the Swift 6.2.4 host build in Alerts.o (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/ContiguousArrayBuffer.swift; Swift ABI mangling, docs/ABI/Mangling.rst)."
+        },
+        {
           "name": "_$ss22_minimumMergeRunLengthyS2iF",
           "evidence": "`Swift._minimumMergeRunLength(Swift.Int) -> Swift.Int`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
@@ -3097,6 +3101,10 @@
         {
           "name": "_NSViewNoIntrinsicMetric",
           "evidence": "NSViewNoIntrinsicMetric (https://developer.apple.com/documentation/appkit/nsview/nointrinsicmetric)"
+        },
+        {
+          "name": "_NSWindowDidEndSheetNotification",
+          "evidence": "NSWindow.didEndSheetNotification, the AppKit notification when a sheet closes, used to restore the key equivalents of the sheet AppKit promotes (https://developer.apple.com/documentation/appkit/nswindow/didendsheetnotification)"
         },
         {
           "name": "_OBJC_CLASS_$_NSAlert",

@@ -47,3 +47,27 @@ In the Builders fixture, choose *Panes* and move the first divider.
 The last split shows what happens when the two requested minimums
 exceed the space available. See xref:ui.adoc#split-panes[Split panes]
 for the sizing rules.
+
+[#ask-before-a-destructive-action]
+== Ask before a destructive action
+
+// spec: examples/starter/tests/specs/clear-queue.scm
+
+In Music, open the Queue panel and choose *Clear Queue*. Keep the
+question in a local cell so it lives with the panel. Music starts the
+cell at `Idle` and moves it to `Asking` when the button is pressed.
+Map that state to the alert's `presentation` signal and put the alert
+in the same stack as the button.
+
+[source,roc]
+----
+include::../examples/starter/src/Panels.roc[tag=clear-alert]
+----
+
+Cancel moves the cell back to `Idle` and keeps the queue. Clear reads
+the pending question, clears the queue and resets the cell in the same
+turn. Music puts Cancel first and gives it the `Cancel` role so both
+Return and Escape keep the queue.
+
+Run the `clear-queue` spec to exercise both answers. See
+xref:ui.adoc#alerts[Alerts] for the button rules and presentation lifecycle.

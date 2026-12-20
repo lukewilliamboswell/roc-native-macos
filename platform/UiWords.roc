@@ -1,5 +1,60 @@
-## The host sees labels and positions. Only the page knows the keys.
+## Translate native control attributes and events at the edge of the page.
 UiWords :: [].{
+
+	## Alert styles choose the native icon and emphasis.
+	AlertStyle : [Informational, Warning, Critical]
+
+	## Cancel is the Escape action. Destructive adds AppKit's destructive emphasis.
+	AlertButtonRole : [Normal, Cancel, Destructive]
+
+	## The style attribute on a mounted alert.
+	alert_style_word : AlertStyle -> Str
+	alert_style_word = |style| match style {
+		Informational => "informational"
+		Warning => "warning"
+		Critical => "critical"
+	}
+
+	## Read a style word without treating an unknown style as informational.
+	alert_style : Str -> Try(AlertStyle, [UnknownAlertStyle(Str)])
+	alert_style = |word| match word {
+		"informational" => Ok(Informational)
+		"warning" => Ok(Warning)
+		"critical" => Ok(Critical)
+		_ => Err(UnknownAlertStyle(word))
+	}
+
+	## The role attribute on one alert button.
+	alert_role_word : AlertButtonRole -> Str
+	alert_role_word = |role| match role {
+		Normal => "normal"
+		Cancel => "cancel"
+		Destructive => "destructive"
+	}
+
+	## Read a button role, retaining the word if the host cannot recognise it.
+	alert_role : Str -> Try(AlertButtonRole, [UnknownAlertRole(Str)])
+	alert_role = |word| match word {
+		"normal" => Ok(Normal)
+		"cancel" => Ok(Cancel)
+		"destructive" => Ok(Destructive)
+		_ => Err(UnknownAlertRole(word))
+	}
+
+	## An alert must have an answer, and at most one Escape action.
+	validate_alert_roles : List(AlertButtonRole) -> Try({}, [EmptyButtons, TooManyButtons(U64), MultipleCancelButtons])
+	validate_alert_roles = |roles| {
+		if roles.is_empty() {
+			return Err(EmptyButtons)
+		}
+		if roles.len() > 3 {
+			return Err(TooManyButtons(roles.len()))
+		}
+		if roles.keep_if(|role| role == Cancel).len() > 1 {
+			return Err(MultipleCancelButtons)
+		}
+		Ok({})
+	}
 
 	## Keep the value an app stores separate from the words it shows.
 	Choice : { key : Str, label : Str }
@@ -101,3 +156,17 @@ expect UiWords.lines([]) == "" and UiWords.lines(["", ""]) == "" and UiWords.lin
 
 ## Suggestions keep their order, duplicates and spaces. Each CR or LF becomes one space.
 expect UiWords.lines(["North\nBeach", "City\r\nCentre", "東京", "東京", " "]) == "North Beach\nCity  Centre\n東京\n東京\n "
+
+## Every alert style has one exact spelling on the wire.
+expect [Informational, Warning, Critical].all(|style| UiWords.alert_style(UiWords.alert_style_word(style)) == Ok(style))
+	and UiWords.alert_style("Warning") == Err(UnknownAlertStyle("Warning"))
+
+## Only a button with role Cancel answers Escape.
+expect [Normal, Cancel, Destructive].all(|role| UiWords.alert_role(UiWords.alert_role_word(role)) == Ok(role))
+	and UiWords.alert_role("default") == Err(UnknownAlertRole("default"))
+
+## Invalid counts take precedence over duplicate cancellation roles.
+expect UiWords.validate_alert_roles([Normal]) == Ok({})
+	and UiWords.validate_alert_roles([]) == Err(EmptyButtons)
+	and UiWords.validate_alert_roles([Normal, Cancel, Destructive, Cancel]) == Err(TooManyButtons(4))
+	and UiWords.validate_alert_roles([Cancel, Cancel]) == Err(MultipleCancelButtons)

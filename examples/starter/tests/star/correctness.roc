@@ -19,7 +19,7 @@ import logic.Queue
 ## generator, and examples that reach both success and error paths. Call the
 ## parser in `test`, check what downstream code relies on, and return
 ## `Fuzz.keep` or crash with a diagnostic. Add the target to `Star.suite`.
-target = Star.suite([lrc_parse, lrc_round_trip, json_round_trip, preset_decode, preset_round_trip, queue_invariants])
+target = Star.suite([lrc_parse, lrc_round_trip, json_round_trip, preset_decode, preset_round_trip, queue_invariants, clear_confirmation])
 
 # ------------------------------------------------------------------ lyrics
 
@@ -285,3 +285,41 @@ step = |queue, op, n| {
 		_ => if (op == 255) Queue.cleared(queue) else Queue.added(queue, List.repeat(n, 9)).queue
 	}
 }
+
+## Compare the Clear Queue question with a model that remembers only
+## whether an Ask is outstanding. Repeated and late answers are inert.
+clear_confirmation = Fuzz.target_with({
+	name: "clear-confirmation",
+	generator: Fuzz.map2(Fuzz.list(Fuzz.u8, 60), Fuzz.list(Fuzz.u8, 64), |songs, actions| { songs, actions }),
+	test: |sample| {
+		var $actual = Queue.added(Queue.empty(), sample.songs).queue
+		var $expected = $actual
+		var $state = Idle
+		var $pending = Bool.False
+		for byte in sample.actions {
+			action = match byte % 3 {
+				0 => Ask
+				1 => Confirm
+				_ => Cancel
+			}
+			answer = Queue.clear_decision($state, action)
+			$state = answer.next
+			if answer.clear {
+				$actual = Queue.cleared($actual)
+			}
+			if $pending and action == Confirm {
+				$expected = Queue.cleared($expected)
+			}
+			$pending = action == Ask
+			if $actual != $expected or ($state == Asking) != $pending {
+				crash "Clear Queue changed without a confirmation or left the question open."
+			}
+		}
+		Fuzz.keep
+	},
+	show: Str.inspect,
+	examples: [
+		Fuzz.example({ name: "late-confirm", revision: "1", make: || { songs: [42], actions: [1, 0, 2, 1] } }),
+		Fuzz.example({ name: "one-confirm", revision: "1", make: || { songs: [1, 2], actions: [0, 1, 1] } }),
+	],
+})

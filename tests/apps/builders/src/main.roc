@@ -297,11 +297,37 @@ shortcuts = || {
 							),
 					),
 				),
+				reset_confirmation(),
 				accessibility_sample(),
 			],
 		),
 	)
 }
+
+## Keep the count unchanged until the person answers the alert.
+reset_confirmation : () -> Elem(Engine.StoreRoot(_))
+reset_confirmation = || Engine.state(
+	Bool.False,
+	|asking|
+		Ui.vstack(
+			{ spacing: 0 },
+			[
+				Ui.button("Reset Count…", { on_press: asking.update(|_| Bool.True) }),
+				Ui.alert(
+					"Reset the count?",
+					{
+						presentation: asking.signal().map(|open| if (open) Presented else Dismissed),
+						detail: "This sets the shortcut count to zero.",
+						style: Warning,
+						buttons: [
+							{ title: "Keep Counting", role: Cancel, on_press: asking.update(|_| Bool.False) },
+							{ title: "Reset", role: Destructive, on_press: Engine.handle(|_| [cells.presses.set(0)]).also(asking.update(|_| Bool.False)) },
+						],
+					},
+				),
+			],
+		),
+)
 
 ## The gallery also exposes the contents of custom drawing and layout builders.
 accessibility_sample : () -> Elem(Engine.StoreRoot(_))

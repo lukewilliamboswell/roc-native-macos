@@ -38,7 +38,9 @@ import "../examples/starter/tests/fixtures/ember-tunnel.json" as starter_tests_f
 import "../examples/starter/tests/fixtures/tones-44100.wav" as starter_tests_fixtures_tones_44100_wav : List(U8)
 import "../examples/starter/tests/fixtures/verses.txt" as starter_tests_fixtures_verses_txt : Str
 import "../examples/starter/tests/specs/broken.scm" as starter_tests_specs_broken_scm : Str
+import "../examples/starter/tests/specs/clear-queue.scm" as starter_tests_specs_clear_queue_scm : Str
 import "../examples/starter/tests/specs/default.scm" as starter_tests_specs_default_scm : Str
+import "../examples/starter/tests/specs/delete-preset.scm" as starter_tests_specs_delete_preset_scm : Str
 import "../examples/starter/tests/specs/demo.scm" as starter_tests_specs_demo_scm : Str
 import "../examples/starter/tests/specs/ember.scm" as starter_tests_specs_ember_scm : Str
 import "../examples/starter/tests/specs/eq.scm" as starter_tests_specs_eq_scm : Str
@@ -127,7 +129,9 @@ Bundle := [].{
 		{ path: "tests/fixtures/tones-44100.wav", contents: Bytes(starter_tests_fixtures_tones_44100_wav) },
 		{ path: "tests/fixtures/verses.txt", contents: Text(starter_tests_fixtures_verses_txt) },
 		{ path: "tests/specs/broken.scm", contents: Text(Scaffold.source(starter_tests_specs_broken_scm, ";")) },
+		{ path: "tests/specs/clear-queue.scm", contents: Text(Scaffold.source(starter_tests_specs_clear_queue_scm, ";")) },
 		{ path: "tests/specs/default.scm", contents: Text(Scaffold.source(starter_tests_specs_default_scm, ";")) },
+		{ path: "tests/specs/delete-preset.scm", contents: Text(Scaffold.source(starter_tests_specs_delete_preset_scm, ";")) },
 		{ path: "tests/specs/demo.scm", contents: Text(Scaffold.source(starter_tests_specs_demo_scm, ";")) },
 		{ path: "tests/specs/ember.scm", contents: Text(Scaffold.source(starter_tests_specs_ember_scm, ";")) },
 		{ path: "tests/specs/eq.scm", contents: Text(Scaffold.source(starter_tests_specs_eq_scm, ";")) },

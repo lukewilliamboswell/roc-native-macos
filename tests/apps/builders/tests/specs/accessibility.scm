@@ -118,6 +118,7 @@
                                     (static-text :value "Count a press"))
                                   (unknown :enabled #f
                                     (static-text :value "Reset the count"))))
+                              (button "Reset Count…")
                               (static-text :value "ACCESSIBLE CONTENT")
                               (scroll-area :enabled #f
                                 (image "Sample artwork" :enabled #f)

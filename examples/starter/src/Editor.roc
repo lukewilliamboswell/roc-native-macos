@@ -16,9 +16,18 @@ Editor := [].{
 
 	view : () -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
-	view = || {
+	view = || Engine.state(Keeping, Editor.panel)
+
+	## Keep the saved identity and name fixed while asking the question.
+	Deletion : [Keeping, Removing({ id : Str, name : Str })]
+
+	panel : Engine.State(ctx, Deletion) -> Elem(ctx)
+		where [ctx.store : () -> Engine.Reach(ctx, _)]
+	panel = |deletion| {
 		editor = Store.cells.editor.signal()
 		mine = Store.cells.mine.signal()
+		chosen = Store.cells.chosen.signal()
+		to_delete = deletion.signal()
 		Ui.vstack(
 			{ spacing: 10, align: Fill },
 			[
@@ -28,7 +37,47 @@ Editor := [].{
 						Ui.text("Preset", { style: Headline }),
 						Ui.text_field(editor.map(|e| e.name), { placeholder: "Name", on_input: Engine.handle_by(editor, Store.named_as), bezel: Rounded, width: Fill }),
 						Ui.button("Save As", { on_press: Engine.handle_by({ mine, editor }.Signal.map(|x| x), |x, _| Store.saved(x.mine, x.editor)), role: Default }),
-						Widgets.confirm_button("Delete…", "Delete", Engine.handle_by({ mine, chosen: Store.cells.chosen.signal() }.Signal.map(|x| x), |x, _| Store.deleted(x.mine, x.chosen)), Store.cells.chosen.signal().map(|id| !Library.is_builtin(id))),
+						Ui.button(
+							"Delete…",
+							{
+								enabled: chosen.map(|id| !Library.is_builtin(id)),
+								size: Small,
+								on_press: deletion.update_by(
+									{ mine, chosen }.Signal.map(|x| x),
+									|_, x| match Library.find(x.mine, x.chosen) {
+										Ok(preset) => Removing({ id: preset.id, name: preset.name })
+										Err(_) => Keeping
+									},
+								),
+							},
+						),
+						Ui.alert(
+							to_delete.map(
+								|question| match question {
+									Keeping => ""
+									Removing(preset) => "Delete “${preset.name}”?"
+								},
+							),
+							{
+								presentation: to_delete.map(|question| if (question == Keeping) Dismissed else Presented),
+								detail: "You can't undo this.",
+								style: Warning,
+								buttons: [
+									{ title: "Cancel", role: Cancel, on_press: deletion.update(|_| Keeping) },
+									{
+										title: "Delete",
+										role: Destructive,
+										on_press: Engine.handle_by(
+											{ mine, to_delete }.Signal.map(|x| x),
+											|x, _| match x.to_delete {
+												Keeping => []
+												Removing(preset) => Store.deleted(x.mine, preset.id)
+											},
+										).also(deletion.update(|_| Keeping)),
+									},
+								],
+							},
+						),
 					],
 				),
 				Engine.when(

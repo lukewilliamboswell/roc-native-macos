@@ -40,6 +40,7 @@ term	api	rounded panel	Ui/#Ui.box	Ui.box
 term	api	reactive panel	Ui/#Ui.box_s	Ui.box_s
 term	api	titled group box	Ui/#Ui.group_box	Ui.group_box
 term	api	disclosure triangle	Ui/#Ui.disclosure	Ui.disclosure
+term	api	alert	Ui/#Ui.alert	Ui.alert
 term	api	draggable divider	Ui/#Ui.split	Ui.split
 term	api	split axis	Ui/#Ui.SplitAxis	Ui.SplitAxis
 term	api	split divider style	Ui/#Ui.SplitDivider	Ui.SplitDivider

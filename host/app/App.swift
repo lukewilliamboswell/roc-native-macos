@@ -215,6 +215,7 @@ extension Host {
     private func teardown() {
         teardownEffects()
         bench?.detach(self)
+        NotificationCenter.default.removeObserver(self, name: NSWindow.didEndSheetNotification, object: nil)
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
         for view in tooltipTargets.values {

@@ -40,6 +40,7 @@ import time.GregorianDate
 ## | `list`, `table_list`, `row` | `ui-list`, `ui-row` | view-based `NSTableView`; each `ui-row` is a table row |
 ## | `text`, `text_s` | `ui-text` | `NSTextField` label |
 ## | `button`, `submit_button` | `ui-button` | `NSButton` |
+## | `alert` | `ui-alert`, `ui-alert-button` | `NSAlert` attached to the window |
 ## | `link` | `ui-link` | borderless `NSButton` with the link accessibility role |
 ## | `text_field` | `ui-text-field` | editable `NSTextField` |
 ## | `secure_field` | `ui-secure-field` | `NSSecureTextField` |
@@ -540,6 +541,70 @@ Ui := [].{
 		)
 
 	# --- Controls ---
+
+	## How prominently the window presents an alert.
+	AlertStyle : UiWords.AlertStyle
+
+	## The Cancel button answers Escape. A Destructive button warns of a change that cannot be undone.
+	AlertButtonRole : UiWords.AlertButtonRole
+
+	## The app controls whether its window is asking the question.
+	AlertPresentation : [Presented, Dismissed]
+
+	## One answer to a question. Return chooses the first button.
+	AlertButton(ctx) := {
+		title : Str,
+		on_press : HandlerOf(ctx, {}),
+		role : AlertButtonRole ?? Normal,
+	}
+
+	## A question has one to three answers. At most one can be Cancel.
+	AlertProps(ctx) := {
+		presentation : Signal(ctx, AlertPresentation),
+		buttons : List(AlertButton(ctx)),
+		detail : Signal(ctx, Str) ?? Engine.const(""),
+		style : AlertStyle ?? Informational,
+	}
+
+	## Check a list assembled by the app before passing it to `alert`.
+	validate_alert_buttons : List(AlertButton(ctx)) -> Try(List(AlertButton(ctx)), [EmptyButtons, TooManyButtons(U64), MultipleCancelButtons])
+	validate_alert_buttons = |buttons| {
+		UiWords.validate_alert_roles(buttons.map(|answer| answer.role))?
+		Ok(buttons)
+	}
+
+	## Ask a question in a native sheet while `presentation` is `Presented`.
+	## Set it to `Dismissed` in each answer's handler to close the alert.
+	## Leaving it presented asks the question again. It takes no layout space.
+	alert : Signal(ctx, Str), AlertProps(ctx) -> Elem(ctx)
+	alert = |message, props| {
+		buttons = match validate_alert_buttons(props.buttons) {
+			Ok(checked) => checked
+			Err(EmptyButtons) => crash "Ui.alert: give the alert at least one button."
+			Err(TooManyButtons(count)) => crash "Ui.alert: give the alert at most three buttons (received ${count.to_str()})."
+			Err(MultipleCancelButtons) => crash "Ui.alert: choose at most one Cancel button."
+		}
+		Engine.when(
+			props.presentation.map(|state| state == Presented),
+			|| Engine.element(
+				"ui-alert",
+				[Engine.attr("style", UiWords.alert_style_word(props.style)), Engine.attr_s("detail", props.detail)],
+				[Engine.text_s(message)].concat(
+					buttons.map(
+						|answer| Engine.element(
+							"ui-alert-button",
+							[
+								Engine.attr("role", UiWords.alert_role_word(answer.role)),
+								Engine.on("click", answer.on_press.from_payload_by(Engine.const({}), |_, _| {})),
+							],
+							[Engine.text(answer.title)],
+						),
+					),
+				),
+			),
+			|| empty(),
+		)
+	}
 
 	## A button: `on_press` runs when it is clicked.
 	ButtonProps(ctx) := {
@@ -1355,6 +1420,37 @@ expect {
 	(_, empty_commands, _) = (ProgramCore.driver(Engine.program(Ui.empty)).init)([])
 	(_, text_commands, _) = (ProgramCore.driver(Engine.program(|| Engine.text(""))).init)([])
 	empty_commands == text_commands
+}
+
+## Validate the actual buttons, including a default role and each bad list shape.
+expect {
+	ok : Ui.AlertButton(Engine.Root)
+	ok = Ui.AlertButton.{ title: "OK", on_press: Engine.handle(|_| []) }
+	cancel = Ui.AlertButton.{ title: "Keep", on_press: Engine.handle(|_| []), role: Cancel }
+	remove = Ui.AlertButton.{ title: "Delete", on_press: Engine.handle(|_| []), role: Destructive }
+	check = |buttons| Ui.validate_alert_buttons(buttons).map_ok(List.len)
+	check([ok]) == Ok(1)
+		and check([remove, ok, cancel]) == Ok(3)
+		and check([]) == Err(EmptyButtons)
+		and check([ok, ok, ok, ok]) == Err(TooManyButtons(4))
+		and check([cancel, remove, cancel]) == Err(MultipleCancelButtons)
+}
+
+## Only the presented branch mounts the native question and its button listener.
+expect {
+	mount = |state| {
+		program = Engine.program(
+			|| Ui.alert(
+				"Empty the list?",
+				{ presentation: Engine.const(state), style: Warning, detail: "This clears the list.", buttons: [{ title: "Keep", role: Cancel, on_press: Engine.handle(|_| []) }] },
+			),
+		)
+		(_, commands, _) = (ProgramCore.driver(program).init)([])
+		Str.from_utf8_lossy(commands)
+	}
+	words = mount(Presented)
+	["ui-alert", "Empty the list?", "warning", "This clears the list.", "ui-alert-button", "cancel", "click", "Keep"].all(|word| words.contains(word))
+		and !mount(Dismissed).contains("ui-alert")
 }
 
 # --- Attribute encoding (private) ---

@@ -22,6 +22,7 @@ extension WindowHost {
         let taller = whole.height > size.height + 0.5 ? " :content-height \(Int(whole.height))" : ""
         var out = ["(window :width \(Int(size.width)) :height \(Int(size.height))\(wider)\(taller)"]
         tree(root, 1, &out)
+        for entry in alerts.ordered { tree(entry.node, 1, &out) }
         // The absolute path shown by a view can affect its natural size.
         // Preserve measurements for dumps whose size does not depend on it.
         if let specSteps = host?.specSteps, out.contains(where: { specSteps.normalize($0) != $0 }) {
@@ -54,7 +55,13 @@ extension WindowHost {
     func form(_ n: Node) -> (String, [DumpItem]) {
         var name = n.name ?? "text"
         if name.hasPrefix("ui-") { name = String(name.dropFirst(3)) }
-        let named = n.children.filter { $0.name != nil }.map { DumpItem.node($0) }
+        let named = n.children.filter { $0.name != nil && $0.name != "ui-alert" }.map { DumpItem.node($0) }
+        if n.name == "ui-alert" {
+            return ("alert \(Host.quote(n.alertMessage)) :style \(n.attrs["style"] ?? "informational")", named)
+        }
+        if n.name == "ui-alert-button" {
+            return ("button \(Host.quote(n.textContent)) :role \(n.attrs["role"] ?? "normal")", [])
+        }
         if n.name == "ui-hover" {
             return (name + (hovered.contains { $0 === n } ? " :pointer-inside #t" : ""), named)
         }

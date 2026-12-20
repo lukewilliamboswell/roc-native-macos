@@ -20,6 +20,7 @@ turns it into native views, layout, lists and keyboard handling.
 | `list, table_list, row` | `ui-list, ui-row` | view-based `NSTableView`; each `ui-row` is a table row
 | `text, text_s` | `ui-text` | `Label`, an `NSTextField` label
 | `button, submit_button` | `ui-button` | `NSButton`
+| `alert` | `ui-alert, ui-alert-button` | `NSAlert` sheet and its answer buttons, outside the view layout
 | `link` | `ui-link` | `LinkButton`, a borderless `NSButton` with the link accessibility role
 | `text_field, text_area` | `ui-text-field, ui-text-area` | `NSTextField`; `NSTextView` in an `NSScrollView`
 | `secure_field` | `ui-secure-field` | `NSSecureTextField`
@@ -79,6 +80,11 @@ attribute and `collapse` event payload use `expanded`, `first` or
 `second`. An optional `remember` names AppKit's saved divider
 configuration. The engine's collapse attribute takes effect after
 restoring the saved configuration. Specs skip AppKit's autosave.
+
+An alert carries its message as text and its `style` and `detail` as
+attributes. Each answer child carries its title as text, its `role` as
+an attribute and a `click` listener. The host validates the children
+and submits the alert to its owning window after the batch sync.
 
 [#looks]
 == Looks

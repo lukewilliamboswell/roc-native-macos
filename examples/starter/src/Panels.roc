@@ -15,12 +15,43 @@ Panels := [].{
 	names : List(Str)
 	names = ["Hide Panels", "Queue", "EQ", "Editor"]
 
+	## Keep Cancel first so Return and Escape both keep the queue.
+	clear_buttons : Engine.HandlerOf(ctx, {}), Engine.HandlerOf(ctx, {}) -> List(Ui.AlertButton(ctx))
+	clear_buttons = |cancel, confirm| [
+		{ title: "Cancel", role: Cancel, on_press: cancel },
+		{ title: "Clear", role: Destructive, on_press: confirm },
+	]
+
 	## The queue: every song, the current one marked, each with its lyrics'
 	## state, a button to play it and one to remove it.
 	queue : () -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
-	queue = || {
+	queue = || Engine.state(Idle, Panels.queue_panel)
+
+	# tag::clear-alert[]
+	## The question lives only while the queue is mounted. Confirm reads
+	## the pending question before dismissing it in the same turn.
+	queue_panel : Engine.State(ctx, Queue.ClearState) -> Elem(ctx)
+		where [ctx.store : () -> Engine.Reach(ctx, _)]
+	queue_panel = |asking| {
 		held = Store.cells.queue.signal()
+		question = asking.signal()
+		at = { question, now: Store.queue_and_player() }.Signal.map(|x| x)
+		ask = Ui.button("Clear Queue", { enabled: held.map(|q| Queue.len(q) > 0), size: Small, on_press: asking.update(|state| Queue.clear_decision(state, Ask).next) })
+		alert = Ui.alert(
+			"Clear the queue?",
+			{
+				presentation: question.map(|q| if (q == Asking) Presented else Dismissed),
+				detail: "You can't undo this.",
+				style: Warning,
+				buttons: Panels.clear_buttons(
+					asking.update(|state| Queue.clear_decision(state, Cancel).next),
+					Engine.handle_by(at, |current, _| if (Queue.clear_decision(current.question, Confirm).clear) Store.cleared(current.now) else [])
+						.also(asking.update(|state| Queue.clear_decision(state, Confirm).next)),
+				),
+			},
+		)
+		# end::clear-alert[]
 		Ui.vstack(
 			{ spacing: 8, align: Fill },
 			[
@@ -29,7 +60,8 @@ Panels := [].{
 					[
 						Ui.text(held.map(|q| "Queue · ${Store.counted(Queue.len(q), "song")} of ${Queue.most.to_str()}"), { style: Headline }),
 						Ui.spacer(),
-						Widgets.confirm_button("Clear Queue", "Clear", Engine.handle_by(Store.queue_and_player(), |now, _| Store.cleared(now)), held.map(|q| Queue.len(q) > 0)),
+						ask,
+						alert,
 					],
 				),
 				Engine.when(
@@ -159,4 +191,11 @@ Panels := [].{
 		)
 		# end::eq-group[]
 	}
+}
+
+## Check the alert's answer list before opening the queue panel.
+expect {
+	ignore : Engine.HandlerOf(Engine.Root, {})
+	ignore = Engine.handle(|_| [])
+	Ui.validate_alert_buttons(Panels.clear_buttons(ignore, ignore)).is_ok()
 }

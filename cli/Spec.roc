@@ -1024,7 +1024,7 @@ Spec := [].{
 
 	## The locator kinds.
 	locator_names : List(Str)
-	locator_names = ["button", "link", "checkbox", "disclosure", "group-box", "text", "text-field", "secure-field", "search-field", "combo-box", "text-area", "list-row", "hover-target", "split", "dropdown", "segmented", "slider", "progress", "image", "file-button", "drop-zone", "list", "surface", "within"]
+	locator_names = ["button", "link", "checkbox", "disclosure", "group-box", "text", "text-field", "secure-field", "search-field", "combo-box", "text-area", "list-row", "hover-target", "split", "dropdown", "segmented", "slider", "progress", "image", "file-button", "drop-zone", "list", "surface", "alert", "within"]
 }
 
 # ------------------------------------------------------------------ reader
@@ -1784,7 +1784,7 @@ locator_target = |kind, args, pos| {
 		[] if control or field => Ok(Only)
 		[Text(text, p)] if named_control =>
 			if (text.is_empty()) Err({ pos: p, message: "${kind} takes non-empty text and is written ${shape()}" }) else Ok(Named(text))
-		[Text(text, _)] if text_nth or field or kind == "list-row" or kind == "surface" =>
+		[Text(text, _)] if text_nth or field or kind == "list-row" or kind == "surface" or kind == "alert" =>
 			Ok(if (field and text.is_empty()) Only else Named(text))
 		[Text(_, p)] if control => Err({ pos: p, message: "${kind} is written ${shape()}" })
 		[arg] if control or kind == "list-row" or kind == "hover-target" or kind == "split" =>
@@ -1820,6 +1820,7 @@ locator_shape = |kind, control, named_control, text_nth|
 			"text-field" | "text-area" => "(${kind}) or (${kind} \"placeholder\")"
 			"list-row" => "(list-row \"text in the row\") or (list-row K)"
 			"hover-target" | "split" => "(${kind} K)"
+			"alert" => "(alert \"message\")"
 			_ => "(surface \"label\")"
 		}
 	}
@@ -3922,4 +3923,10 @@ expect {
 	got == { count: 2, text: " leading  and trailing ", checked: "true", disabled: "false", primary: "true", collapsed: "false", candidates: ["First\nline", "Second\tline\\"] }
 		and found(["text stale", "text", "candidate"]).text.is_empty()
 		and unescape("no escapes · no change") == "no escapes · no change"
+}
+
+## A button can be identified by the question that owns it.
+expect {
+	source = "(test \"confirm\" (steps (click (within (alert \"Delete the file?\") (button \"Delete\")))))"
+	Spec.parse(source).map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n1\tclick\t2\talert\tDelete the file?\tbutton\tDelete\n")
 }

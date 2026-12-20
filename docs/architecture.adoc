@@ -370,6 +370,13 @@ call, window sync and pre-sleep boundary. A callback queued behind an
 active turn carries its event ID until delivery. See xref:captures.adoc#capture-input[Input latency] for the
 clock and milestones.
 
+An alert sheet leaves the main actor free to process effects. Its
+AppKit completion posts the chosen answer through `TurnQueue` on
+`@MainActor`. When the callback runs, the host checks that the
+presentation is still current and dispatches one button `click` turn.
+Unmounting the alert or retiring the host invalidates the presentation
+before ending the sheet.
+
 A captured transition belongs where it takes effect. The thread that
 owns the state records it before publishing the effect. If a lock
 guards the state, record while holding it. Crossing a thread boundary

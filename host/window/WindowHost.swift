@@ -21,6 +21,12 @@ final class WindowHost {
     var relayout = false
     var loopDirty = true
     let keyFocus = KeyFocus()
+    var focusSheetCount = 0
+    let alerts = AlertPresentations()
+    var alertFocusHeld = false
+    #if HOST_TEST
+    var didShowNativeAlert: ((NSAlert) -> Void)?
+    #endif
     var syncChanges = SyncChanges()
     var work = WorkCounters()
     private var workBaseline = WorkCounters()
@@ -108,6 +114,8 @@ final class WindowHost {
         attachmentConstraints.removeAll()
         setFocus(nil)
         keyFocus.reset()
+        focusSheetCount = 0
+        alertFocusHeld = false
         loopDirty = true
         root?.view?.removeFromSuperview()
         work.viewRemove += work.liveViews

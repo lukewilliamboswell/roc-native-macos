@@ -66,6 +66,9 @@ by Luke Boswell, is licensed under CC BY 4.0. Keep `assets/CREDITS.md` with
 the song. To start with an empty queue, follow the instructions by
 `Store.default` in `src/Store.roc`.
 
+To see how Music confirms Clear Queue, follow
+xref:windows.adoc#ask-before-a-destructive-action[Ask before a destructive action].
+
 [#layout]
 === How an app is laid out
 
