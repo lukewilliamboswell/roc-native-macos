@@ -9,7 +9,7 @@ enum Menus {
     }
 
     static func buildStandardBar(delegate: AppDelegate) {
-        let bar = NSMenu()
+        let bar = HostMenuBar()
         let application = addMenu(to: bar, title: appName)
         add(to: application, title: "About \(appName)", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)))
         application.addItem(.separator())
@@ -57,6 +57,68 @@ enum Menus {
         NSApp.helpMenu = help
     }
 
+    static func keyFlags(_ modifiers: NSEvent.ModifierFlags) -> UInt8 {
+        var flags: UInt8 = 0
+        if modifiers.contains(.control) { flags |= 1 }
+        if modifiers.contains(.option) { flags |= 2 }
+        if modifiers.contains(.shift) { flags |= 4 }
+        if modifiers.contains(.command) { flags |= 8 }
+        return flags
+    }
+
+    static func chordName(_ key: String, flags: UInt8) -> String {
+        let modifiers: [(UInt8, String)] = [(1, "ctrl"), (2, "opt"), (4, "shift"), (8, "cmd")]
+        let words = modifiers.compactMap { flag, name in flags & flag == 0 ? nil : name }
+        let name = Keymap.asciiLetter(key).map { String(UnicodeScalar($0)) } ?? key
+        return (words + [name]).joined(separator: "+")
+    }
+
+    static func shadowingItem(in menu: NSMenu, entries: [Keymap.Entry]) -> (NSMenuItem, Keymap.Entry)? {
+        for item in menu.items where !item.isHidden {
+            if let submenu = item.submenu {
+                if let match = shadowingItem(in: submenu, entries: entries) { return match }
+            } else if item.isEnabled, item.action != nil, !item.keyEquivalent.isEmpty {
+                let flags = keyFlags(item.keyEquivalentModifierMask)
+                if let entry = entries.first(where: {
+                    let key = Keymap.specKey($0.key, flags: flags).ignoringModifiers
+                    return Keymap.modsMatch($0, flags) && Keymap.keyMatches(item.keyEquivalent, key)
+                }) {
+                    return (item, entry)
+                }
+            }
+        }
+        return nil
+    }
+
+    /// AppKit can claim a disabled equivalent and can dispatch hidden
+    /// items. Match only eligible entries, preserving the original sender.
+    static func performKeyEquivalent(_ event: NSEvent, in menu: NSMenu, driven: Bool) -> Bool {
+        var equivalents: [NSMenuItem] = []
+        func collect(_ menu: NSMenu) {
+            if !driven { menu.update() }
+            for item in menu.items where !item.isHidden {
+                if let submenu = item.submenu { collect(submenu) }
+                else if item.isEnabled, item.action != nil, !item.keyEquivalent.isEmpty, !driven || item is AppMenuItem {
+                    equivalents.append(item)
+                }
+            }
+        }
+        collect(menu)
+        guard !equivalents.isEmpty else { return false }
+
+        let enabledMenu = NSMenu()
+        enabledMenu.autoenablesItems = false
+        let actions = MenuKeyActions()
+        for item in equivalents {
+            let equivalent = enabledMenu.addItem(withTitle: item.title, action: #selector(MenuKeyActions.run(_:)),
+                                                 keyEquivalent: item.keyEquivalent)
+            equivalent.keyEquivalentModifierMask = item.keyEquivalentModifierMask
+            equivalent.target = actions
+            equivalent.representedObject = item
+        }
+        return enabledMenu.performKeyEquivalent(with: event) && actions.handled
+    }
+
     private static func addMenu(to parent: NSMenu, title: String) -> NSMenu {
         let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
         let menu = NSMenu(title: title)
@@ -76,4 +138,35 @@ enum Menus {
 @objc private protocol MenuUndoActions {
     func undo(_ sender: Any?)
     func redo(_ sender: Any?)
+}
+
+/// The main menu must yield the event after the host's ordered dispatch.
+@MainActor
+final class HostMenuBar: NSMenu {
+    // AppKit imports this override as nonisolated. The runtime check
+    // below keeps access to the event on the main actor.
+    nonisolated(unsafe) private weak var routedEvent: NSEvent?
+
+    func skipAppKitEquivalent(for event: NSEvent) {
+        routedEvent = event
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        MainActor.preconditionIsolated()
+        guard routedEvent !== event else { return false }
+        return super.performKeyEquivalent(with: event)
+    }
+}
+
+/// App-owned commands can run during a spec. Standard and system-inserted items use NSMenuItem.
+@MainActor
+final class AppMenuItem: NSMenuItem {}
+
+@MainActor
+private final class MenuKeyActions: NSObject {
+    private(set) var handled = false
+    @objc func run(_ sender: NSMenuItem) {
+        guard let item = sender.representedObject as? NSMenuItem, let action = item.action else { return }
+        handled = NSApp.sendAction(action, to: item.target, from: item)
+    }
 }

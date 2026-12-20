@@ -324,6 +324,8 @@ Player := [].{
 
 	## Command-L toggles lyrics and Command-T starts the picture sync test.
 	## Space plays or pauses. Left and Right skip five seconds.
+	## These keys have no menu item, so the player uses shortcuts.
+	## Put a menu command's key equivalent on the menu item itself.
 	shortcuts : () -> List(Elem(Engine.StoreRoot(_)))
 	shortcuts = || {
 		sync = { now: Store.queue_and_player(), mine: Store.cells.mine.signal() }.Signal.map(|x| x)

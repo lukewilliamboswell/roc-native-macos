@@ -61,10 +61,12 @@ enum HostSplitTests {
     private static let nextSend = QueuedEvent(node: 9, handler: 5, payload: [55])
     private static let ack = QueuedEvent(node: UInt32.max, handler: 0, payload: [254])
 
-    static func makeHost(window: NSWindow? = nil, services: ServiceRegistry = ServiceRegistry()) -> Host {
+    /// A synthesized native key needs a window number, which a deferred window lacks.
+    static func makeHost(window: NSWindow? = nil, services: ServiceRegistry = ServiceRegistry(),
+                         deferredWindow: Bool = true) -> Host {
         _ = NSApplication.shared
         let window = window ?? NSWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 200),
-                                       styleMask: [.titled], backing: .buffered, defer: true)
+                                       styleMask: [.titled], backing: .buffered, defer: deferredWindow)
         window.isReleasedWhenClosed = false
         return Host(window: window, services: services)
     }

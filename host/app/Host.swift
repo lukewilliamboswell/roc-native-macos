@@ -188,10 +188,10 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
                                                name: NSWindow.willCloseNotification, object: nil)
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in
             guard let self else { return event }
-            if let origin = event.window, origin === NSApp.keyWindow, let owner = self.window(for: origin) {
-                return self.key(event, in: owner) ? nil : event
-            }
-            return self.windows.contains { $0.alertKey(event) } ? nil : event
+            // A host-created Ui.alert has a native default-button fallback.
+            if self.windows.contains(where: { $0.alertKey(event) }) { return nil }
+            guard let origin = event.window, origin === NSApp.keyWindow else { return event }
+            return self.key(event)
         }
     }
 
@@ -523,6 +523,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
         if flags > 1 { fatal("unknown batch flags \(flags)") }
         var acknowledge = false
         var opportunities: [UInt64] = []
+        var newDocumentKeys: [Node] = []
         while !r.done, !turnQueue.retired {
             let commandStart = r.at
             commandCount += 1
@@ -634,9 +635,9 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
                 let n = node(r.u32()), handler = r.u32(), type = r.str(), kind = r.u8()
                 let policies = r.u32()
                 if kind == 4, policies & 16 != 0 {
-                    let identity = ObjectIdentifier(n)
-                    if !documentKeys.contains(where: { ObjectIdentifier($0) == identity }) {
-                        documentKeys.append(n)
+                    if !documentKeys.contains(where: { $0 === n }) { documentKeys.append(n) }
+                    if type == "keydown", n.listeners[type]?.handler != handler {
+                        newDocumentKeys.append(n)
                     }
                 }
                 n.listeners[type] = (handler, kind, policies)
@@ -731,6 +732,9 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
         probes.report { $0.batchApplied(commands: commandCount, nodesChanged: max(0, dirty.count - dirtyBefore), at: $1) }
         guard !turnQueue.retired else { return commands }
         if layout { sync() }
+        for node in newDocumentKeys where documentKeys.contains(where: { $0 === node }) {
+            warnAboutShadowedKey(on: node, in: NSApp?.mainMenu)
+        }
         if acknowledge { turnQueue.acknowledge() }
         // Direct turns do not drain ordinary callbacks. Give a service
         // reply queued during such a turn a chance to run after the batch.

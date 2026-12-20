@@ -29,6 +29,17 @@ target = Star.suite([
 		max_growth: Linear,
 	}),
 	Bench.workload({
+		name: "press steps",
+		cases: [64, 128, 256, 512, 1024, 2048],
+		setup: |count| {
+			steps = Str.repeat(" (press \"cmd+alt+shift+N\" :heard true)", count)
+			"(test \"press\" (steps${steps}))"
+		},
+		run: Spec.parse,
+		measure: Bench.input(|source| { bytes: source.count_utf8_bytes() }),
+		max_growth: Linear,
+	}),
+	Bench.workload({
 		name: "tab-order-judge",
 		cases: focus_sizes,
 		setup: focus_input,

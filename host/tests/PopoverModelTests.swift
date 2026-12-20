@@ -473,6 +473,11 @@ enum PopoverModelTests {
                   "Closing the owning window did not retire its popover silently.")
     }
 
+    private final class MenuAction: NSObject {
+        var count = 0
+        @objc func run(_ sender: NSMenuItem) { count += 1 }
+    }
+
     private static func checkNativeKeyboard(_ host: Host, _ window: NSWindow, _ popover: NSPopover,
                                             _ app: PopoverTestApplication) throws {
         let first = try require(host.node(13).view as? NSTextField, "The first popover field is missing.")
@@ -515,12 +520,37 @@ enum PopoverModelTests {
         try send("n", 45, in: window, modifiers: .command)
         try check(nativeShortcuts == 2, "Command-N from the key popup did not reach the document shortcut.")
 
+        let previous = app.mainMenu
+        let bar = HostMenuBar()
+        bar.autoenablesItems = false
+        let actions = MenuAction()
+        for (name, characters, modifiers) in [
+            ("Return", "\r", NSEvent.ModifierFlags()), ("Escape", "\u{1b}", []), ("Cancel", ".", .command),
+        ] {
+            let item = bar.addItem(withTitle: name, action: #selector(MenuAction.run(_:)), keyEquivalent: characters)
+            item.keyEquivalentModifierMask = modifiers
+            item.target = actions
+        }
+        app.mainMenu = bar
+        defer { app.mainMenu = previous }
+        for (characters, code, modifiers) in [
+            ("\r", UInt16(36), NSEvent.ModifierFlags()), (".", 47, .command),
+        ] {
+            let event = try require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers,
+                                                     timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                                     characters: characters, charactersIgnoringModifiers: characters,
+                                                     isARepeat: false, keyCode: code), "Could not make the popover key.")
+            try check(host.key(event) === event && !bar.performKeyEquivalent(with: event),
+                      "A popover confirmation or cancellation key reached the menu.")
+        }
+
         // Prevent a native delegate callback from passing the test if the monitor missed Escape.
         let delegate = popover.delegate
         popover.delegate = nil
         defer { popover.delegate = delegate }
         try send("\u{1b}", 53, in: window)
-        try check(nativeDismissals == 1 && popover.isShown, "The monitor did not request controlled dismissal on Escape.")
+        try check(nativeDismissals == 1 && popover.isShown && actions.count == 0,
+                  "Escape did not request controlled dismissal ahead of the menu.")
     }
 
     private static func listen(_ name: String, at id: UInt32, handler: UInt32,

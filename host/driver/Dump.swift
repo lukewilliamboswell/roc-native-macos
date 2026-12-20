@@ -295,15 +295,7 @@ enum MenuBarDump {
         } else {
             var head = "\(pad)(item \(title)"
             if !item.keyEquivalent.isEmpty {
-                let flags = item.keyEquivalentModifierMask.rawValue
-                let modifiers: [(UInt, String)] = [
-                    (NSEvent.ModifierFlags.command.rawValue, "cmd"),
-                    (NSEvent.ModifierFlags.control.rawValue, "ctrl"),
-                    (NSEvent.ModifierFlags.option.rawValue, "opt"),
-                    (NSEvent.ModifierFlags.shift.rawValue, "shift"),
-                ]
-                let words = modifiers.compactMap { flag, name in flags & flag == 0 ? nil : name }
-                let key = (words + [item.keyEquivalent.lowercased()]).joined(separator: "+")
+                let key = Menus.chordName(item.keyEquivalent, flags: Menus.keyFlags(item.keyEquivalentModifierMask))
                 head += " :key \(Host.quote(key))"
             }
             if !item.isEnabled { head += " :enabled #f" }

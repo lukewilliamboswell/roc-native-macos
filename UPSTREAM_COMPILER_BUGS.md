@@ -400,3 +400,29 @@ roc ../../cli/main.roc test --profile speed
 
 Retry the raw build when updating the compiler, then run the Contacts
 specs on the resulting binary.
+
+## A nested opaque parser triggers a duplicate definition diagnostic
+
+Roc 0.1.0 gives a duplicate definition diagnostic for two associated
+functions named `parse` when one is inside a nested type. Save this as
+`NestedParse.roc` and run `roc test NestedParse.roc`.
+
+```roc
+NestedParse := [].{
+	parse : Str -> Str
+	parse = |value| value
+
+	Chord :: { key : Str }.{
+		parse : Str -> Chord
+		parse = |value| Chord.{ key: value }
+		to_str : Chord -> Str
+		to_str = |value| value.key
+	}
+}
+expect NestedParse.Chord.parse("a").to_str() == NestedParse.parse("a")
+```
+
+The expect passes, but the diagnostic makes the command exit with status
+2. The spec parser keeps `Spec.parse` and names its chord decoder
+`Spec.SpecChord.from_str`. Recheck the standalone expect and both
+`Spec.roc` copies before renaming the chord decoder.

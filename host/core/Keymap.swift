@@ -6,6 +6,10 @@ struct Keymap {
         let outside: Bool
         let mods: UInt8  // Ctrl 1, Alt 2, Shift 4, Meta 8, Primary 16
         let key: String
+
+        var commandModifiers: UInt8 {
+            (mods | ((mods & 16) >> 1)) & 15
+        }
     }
 
     var entries: [Entry] = []
@@ -73,8 +77,7 @@ struct Keymap {
     static func modsMatch(_ e: Entry, _ flags: UInt8) -> Bool {
         let ignoreShift = isPunctuationOrSymbol(e.key)
         let mask: UInt8 = ignoreShift ? 1 | 2 | 8 : 15
-        let required = e.mods | ((e.mods & 16) >> 1)  // Primary is Command.
-        return required & mask == flags & mask
+        return e.commandModifiers & mask == flags & mask
     }
 
     static func isPunctuationOrSymbol(_ key: String) -> Bool {

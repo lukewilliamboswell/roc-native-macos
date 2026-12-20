@@ -185,6 +185,10 @@ when you expose a module or rename an entry.
 | The loop follows the mounted tree after layout. Focus survives value updates, advances on removal and returns to the opener or a successor when a sheet closes. References resolve to the mounted control when issued and run in order after layout. A control mounted in the same turn can receive focus, and a queued request skips a removed or disabled target.
 | Replay only, with a seeded walk over 60 views
 
+| `key_dispatch` for key and menu dispatch in `host/window/Keys.swift`
+| The focused chain gets first chance, then the enabled menu item, then document keymaps. Each event reaches one handler at most. Typed text and modal keys retain native delivery, and driven presses skip system entries.
+| Replay only, with eight witnesses and a seeded walk
+
 | `row_window` for `RowModel` in `host/elements/Rows.swift`
 | Rows keep unique positions. Requests stay within the table. Identical consecutive requests are suppressed while the count holds. Large batches reload, and a windowed table updates only its prepared rows when the count holds. Deferred selections clear on shrink or arrive with the matching row.
 | Replay only, with a seeded walk over 200,000 rows

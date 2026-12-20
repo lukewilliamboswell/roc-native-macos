@@ -129,8 +129,65 @@ Spec := [].{
 	## Whether the item has a checkmark.
 	MenuChecked : [NotCheckable, Checked, Unchecked]
 
+	## Normalized modifier state inside a spec chord.
+	ModState : [Off, On]
+
+	## A validated chord shared by press and menu-bar expectations.
+	SpecChord :: {
+		ctrl : ModState,
+		opt : ModState,
+		shift : ModState,
+		cmd : ModState,
+		key : Str,
+	}.{
+
+		## Read modifiers in any order, accepting alt as opt.
+		## Named from_str because Roc 0.1.0 flags nested parse as a duplicate.
+		from_str : Str -> Try(SpecChord, [EmptyChord, UnknownModifier(Str), MissingKeyName])
+		from_str = |chord| {
+			if chord.is_empty() {
+				return Err(EmptyChord)
+			}
+			literal_plus = chord == "+" or chord.ends_with("++")
+			parts = chord.drop_suffix(if (literal_plus) "+" else "").split_on("+")
+			key = if (literal_plus) "+" else parts.last() ?? ""
+			if key.is_empty() {
+				return Err(MissingKeyName)
+			}
+			var $state = { ctrl: Off, opt: Off, shift: Off, cmd: Off, key: "" }
+			for word in parts.sublist({ start: 0, len: parts.len() - 1 }) {
+				$state = match word {
+					"ctrl" => { ..$state, ctrl: On }
+					"opt" | "alt" => { ..$state, opt: On }
+					"shift" => { ..$state, shift: On }
+					"cmd" => { ..$state, cmd: On }
+					_ => return Err(UnknownModifier(word))
+				}
+			}
+			name = match key.to_utf8() {
+				[letter] if letter >= 'A' and letter <= 'Z' => Str.from_utf8_lossy([letter + 32])
+				_ => key
+			}
+			Ok(SpecChord.{ ..$state, key: name })
+		}
+
+		## Spell the modifiers in ctrl, opt, shift, cmd order.
+		to_str : SpecChord -> Str
+		to_str = |chord|
+			Str.join_with(
+				[(chord.ctrl, "ctrl"), (chord.opt, "opt"), (chord.shift, "shift"), (chord.cmd, "cmd")]
+					.keep_if(|(state, _)| state == On)
+					.map(|(_, word)| word)
+					.append(chord.key),
+				"+",
+			)
+
+		is_eq : _
+		to_hash : _
+	}
+
 	## A canonical key equivalent or an item with no key.
-	MenuKey : [NoKey, Key(Str)]
+	MenuKey : [NoKey, Key(SpecChord)]
 
 	## One node in a menu bar, in display order.
 	MenuNode := [
@@ -160,33 +217,6 @@ Spec := [].{
 			}
 			_ => Err({ pos: pos_of(sx), message: "expected a (menu-bar …) tree" })
 		}
-
-	## Normalize the modifier order, the alt alias, and ASCII letter keys.
-	normalize_menu_key : Str -> Try(Str, [EmptyKey, UnknownModifier(Str), MissingKeyName])
-	normalize_menu_key = |chord| {
-		if chord.is_empty() {
-			return Err(EmptyKey)
-		}
-		parts = chord.split_on("+")
-		key = parts.last() ?? ""
-		if key.is_empty() {
-			return Err(MissingKeyName)
-		}
-		var $held = Set.empty()
-		for word in parts.sublist({ start: 0, len: parts.len() - 1 }) {
-			modifier = match word {
-				"alt" => "opt"
-				"cmd" | "ctrl" | "opt" | "shift" => word
-				_ => return Err(UnknownModifier(word))
-			}
-			$held = $held.insert(modifier)
-		}
-		name = match key.to_utf8() {
-			[letter] if letter >= 'A' and letter <= 'Z' => Str.from_utf8_lossy([letter + 32])
-			_ => key
-		}
-		Ok(Str.join_with(["cmd", "ctrl", "opt", "shift"].keep_if(|word| $held.contains(word)).append(name), "+"))
-	}
 
 	## Render a bar as a canonical S-expression.
 	canonical_menu_bar : List(MenuNode) -> Str
@@ -245,7 +275,7 @@ Spec := [].{
 		MoveColumn(Str, I64),
 		Hover(Loc),
 		Choose(Loc, Str),
-		Press({ key : Str, heard : [Any, Heard(Bool)] }),
+		Press({ key : SpecChord, heard : [Any, Heard(Bool)] }),
 		Focus(Loc),
 		Files(Loc, List(Str)),
 		Drop(Loc, List(Str)),
@@ -1460,8 +1490,8 @@ step_form = |form, number, source_bytes| {
 		("choose", [l, Text(s, _)]) => Choose(loc(l)?, s)
 		("choose", _) => return usage("(choose \"choice\") or (choose LOCATOR \"choice\")")
 		("focus", _) => parse_focus_step(args, pos)?
-		("press", [Text(key, _)]) => Press({ key, heard: Any })
-		("press", [Text(key, _), Sym(":heard", _), Sym(b, bp)]) => Press({ key, heard: Heard(boolean(b, bp)?) })
+		("press", [Text(key, p)]) => Press({ key: spec_chord(key, p, "press")?, heard: Any })
+		("press", [Text(key, p), Sym(":heard", _), Sym(b, bp)]) => Press({ key: spec_chord(key, p, "press")?, heard: Heard(boolean(b, bp)?) })
 		("press", _) => return usage("(press \"cmd+n\"), optionally with :heard true or false")
 		("files", [List(_, _) as l, _, ..]) => Files(loc(l)?, texts(args.drop_first(1), "(files LOCATOR \"path\" …)")?)
 		("files", [Text(_, _), ..]) => Files([], texts(args, "(files \"path\" …)")?)
@@ -2159,6 +2189,18 @@ menu_node = |sx, depth|
 		_ => Err({ pos: pos_of(sx), message: "expected (menu \"title\" …), (item \"title\" …) or (separator)" })
 	}
 
+spec_chord : Str, Spec.Pos, Str -> Try(SpecChord, Spec.Problem)
+spec_chord = |value, pos, field|
+	Spec.SpecChord.from_str(value).map_err(
+		|failure| {
+			message = match failure {
+				EmptyChord | MissingKeyName => "a ${field} chord needs a key name"
+				UnknownModifier(word) => "unknown ${field} modifier ${quote(word)}"
+			}
+			{ pos, message }
+		},
+	)
+
 menu_item : Str, List(Spec.Sx), Spec.Pos -> Try(Spec.MenuNode, Spec.Problem)
 menu_item = |title, attrs, pos| {
 	var $item = { title, key: NoKey, enabled: Enabled, checked: NotCheckable }
@@ -2175,13 +2217,7 @@ menu_item = |title, attrs, pos| {
 		$seen = $seen.insert(name)
 		match (name, attrs.get($at + 1)) {
 			(":key", Ok(Text(key, p))) => {
-				canonical = Spec.normalize_menu_key(key) ? |failure| {
-					message = match failure {
-						EmptyKey | MissingKeyName => "a menu key equivalent needs a key name"
-						UnknownModifier(word) => "unknown menu key modifier ${quote(word)}"
-					}
-					{ pos: p, message }
-				}
+				canonical = spec_chord(key, p, "menu key")?
 				$item = { ..$item, key: Key(canonical) }
 			}
 			(":key", _) => return Err({ pos: attr_pos, message: ":key needs a quoted key equivalent" })
@@ -2214,7 +2250,7 @@ menu_form = |node|
 		Item({ title, key, enabled, checked }) => {
 			key_attr = match key {
 				NoKey => ""
-				Key(chord) => " :key ${quote(chord)}"
+				Key(chord) => " :key ${quote(chord.to_str())}"
 			}
 			enabled_attr = if (enabled == Disabled) " :enabled #f" else ""
 			checked_attr = match checked {
@@ -2371,7 +2407,7 @@ lowered = |op|
 		Choose([], s) => ["choose", s]
 		Choose(l, s) => ["choose-at"].concat(loc_fields(l)).append(s)
 		Focus(l) => ["focus"].concat(loc_fields(l))
-		Press({ key, heard }) => ["press", key, if (heard == Any) "" else "observe"]
+		Press({ key, heard }) => ["press", key.to_str(), if (heard == Any) "" else "observe"]
 		Files([], paths) => ["files"].concat(paths)
 		Files(l, paths) => ["files-at"].concat(loc_fields(l)).concat(paths)
 		Drop([], paths) => ["drop"].concat(paths)
@@ -2809,7 +2845,7 @@ expectation = |op, seen, mark| {
 		ExpectFramePacing(want) => bounds_expect("the frame pacing's", want, lines)
 		Press({ key, heard: Heard(want) }) => {
 			got = lines.contains("heard true")
-			if (got == want) Ok({}) else Err("expected ${key} to be ${if (want) "heard" else "not heard"} by the app, saw it ${if (got) "heard" else "not heard"}")
+			if (got == want) Ok({}) else Err("expected ${key.to_str()} to be ${if (want) "heard" else "not heard"} by the app, saw it ${if (got) "heard" else "not heard"}")
 		}
 		_ => Ok({})
 	}
@@ -4048,20 +4084,38 @@ expect {
 	}
 }
 
-## Key equivalents normalize aliases, modifier order and single ASCII letter keys.
+## Chords normalize aliases, repeated modifiers and ASCII letter keys.
 expect {
-	keys = ["opt+cmd+H", "cmd+alt+h", "cmd+opt+h"]
-	keys.all(|key| Spec.normalize_menu_key(key) == Ok("cmd+opt+h"))
-		and Spec.normalize_menu_key("shift+ctrl+Enter") == Ok("ctrl+shift+Enter")
-		and Spec.normalize_menu_key("") == Err(EmptyKey)
-		and Spec.normalize_menu_key("cmd+") == Err(MissingKeyName)
-		and Spec.normalize_menu_key("meta+h") == Err(UnknownModifier("meta"))
+	keys = ["opt+cmd+H", "cmd+alt+h", "cmd+opt+cmd+h"]
+	keys.all(|key| Spec.SpecChord.from_str(key).map_ok(SpecChord.to_str) == Ok("opt+cmd+h"))
+		and Spec.SpecChord.from_str("shift+ctrl+Enter").map_ok(SpecChord.to_str) == Ok("ctrl+shift+Enter")
+		and Spec.SpecChord.from_str("+").map_ok(SpecChord.to_str) == Ok("+")
+		and Spec.SpecChord.from_str("cmd++").map_ok(SpecChord.to_str) == Ok("cmd++")
+}
+
+## Chords reject an empty string, missing key and unknown modifier.
+expect {
+	Spec.SpecChord.from_str("") == Err(EmptyChord)
+		and Spec.SpecChord.from_str("cmd+") == Err(MissingKeyName)
+		and Spec.SpecChord.from_str("meta+h") == Err(UnknownModifier("meta"))
+		and Spec.SpecChord.from_str("cmd++h") == Err(UnknownModifier(""))
+}
+
+## Press reports chord syntax errors at the source token.
+expect {
+	[("\"\"", "a press chord needs a key name"), ("\"cmd+\"", "a press chord needs a key name"), ("\"meta+h\"", "unknown press modifier \"meta\"")]
+		.all(
+			|(key, message)| match Spec.parse("(test \"key\" (steps (press ${key})))") {
+				Err(problem) => problem.message == message and problem.pos.column == 27
+				Ok(_) => Bool.False
+			},
+		)
 }
 
 ## Titles, separators, key equivalents and both check states round-trip in canonical order.
 expect {
 	source = "(menu-bar (menu \"Tools\" (item \"A\\nB\\\\\\\"\" :checked #t :key \"opt+cmd+H\" :enabled #f) (separator) (menu \"More\" (item \"Ready\" :enabled #t :checked #f))))"
-	canonical = "(menu-bar (menu \"Tools\" (item \"A\\nB\\\\\\\"\" :key \"cmd+opt+h\" :enabled #f :checked #t) (separator) (menu \"More\" (item \"Ready\" :checked #f))))"
+	canonical = "(menu-bar (menu \"Tools\" (item \"A\\nB\\\\\\\"\" :key \"opt+cmd+h\" :enabled #f :checked #t) (separator) (menu \"More\" (item \"Ready\" :checked #f))))"
 	parse_menu_source = |text| Spec.parse_menu_bar(read_one(text, 0)?)
 	parse_menu_source(source).map_ok(Spec.canonical_menu_bar) == Ok(canonical)
 		and parse_menu_source(source) == parse_menu_source(canonical)

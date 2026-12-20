@@ -5,28 +5,37 @@
 import AppKit
 
 extension Host {
-    /// An AppKit key event in the window; true when a keymap that heard it
-    /// prevents its default (AppKit then never sees it).
-    func key(_ event: NSEvent, in owner: WindowHost) -> Bool {
-        guard let name = Host.keyName(event) else { return false }
-        var flags: UInt8 = 0
-        let m = event.modifierFlags
-        if m.contains(.control) { flags |= 1 }
-        if m.contains(.option) { flags |= 2 }
-        if m.contains(.shift) { flags |= 4 }
-        if m.contains(.command) { flags |= 8 }
-        if event.type == .keyDown, event.isARepeat { flags |= 16 }
-        if event.type == .keyDown, name == "Escape", flags == 0,
-           let popover = owner.popovers.first(where: { $0.nativeWindow === event.window && $0.nativeWindow != nil }) {
-            _ = popover.requestDismissal()
-            return true
-        }
-        return routeKey(down: event.type == .keyDown, name: name, code: Keymap.keyCode(event.keyCode), flags: flags, in: owner, from: event.window)
+    enum KeyDelivery: Equatable {
+        case prevented, menu, appKit
     }
 
-    func routeKey(down: Bool, name: String, code: String, flags modifiers: UInt8, in owner: WindowHost, from window: NSWindow? = nil) -> Bool {
+    /// The local monitor must leave foreign windows and blocked owners alone.
+    func key(_ event: NSEvent, menu: NSMenu? = NSApp?.mainMenu) -> NSEvent? {
+        guard let origin = event.window, let owner = window(for: origin),
+              origin.attachedSheet == nil, owner.window.attachedSheet == nil,
+              let name = Host.keyName(event) else { return event }
+
+        let popover = owner.popovers.first { $0.nativeWindow === origin }
+        let down = event.type == .keyDown
+        let flags = Menus.keyFlags(event.modifierFlags) | (down && event.isARepeat ? 16 : 0)
+        let result = routeKey(event, name: name, code: Keymap.keyCode(event.keyCode), flags: flags,
+                              in: owner, from: origin, modal: owner.sheetOwner != nil || popover != nil,
+                              menu: menu, driven: Settings.current.screen == .virtual)
+        guard result == .appKit else { return nil }
+        // AppKit's normal dispatch can offer the same event to the menu bar
+        // again. Keep the rest of its responder processing intact.
+        if down { (NSApp?.mainMenu as? HostMenuBar)?.skipAppKitEquivalent(for: event) }
+        if down, name == "Escape", flags == 0, let popover {
+            _ = popover.requestDismissal()
+            return nil
+        }
+        return event
+    }
+
+    func routeKey(_ event: NSEvent, name: String, code: String, flags modifiers: UInt8, in owner: WindowHost,
+                  from window: NSWindow, modal: Bool, menu: NSMenu?, driven: Bool) -> KeyDelivery {
         var flags = modifiers
-        let responder = (window ?? owner.window).firstResponder
+        let responder = window.firstResponder
         var inText = false
         var view = responder as? NSView
         if let text = responder as? NSTextView {
@@ -38,43 +47,82 @@ extension Host {
         while let v = view, byView[ObjectIdentifier(v)] == nil { view = v.superview }
         let target = view.flatMap { byView[ObjectIdentifier($0)] }
         let nativeControlUsesKey = flags & 15 == 0 && Host.controlUsesPlainKey(name, responder: responder)
-        return deliverKey(down: down, key: name, code: code, flags: flags, target: target,
-                          inText: inText, nativeControlUsesKey: nativeControlUsesKey, in: owner)
+        return dispatchKey(event, name: name, code: code, flags: flags, target: target, inText: inText,
+                           nativeControlUsesKey: nativeControlUsesKey, in: owner, modal: modal, menu: menu, driven: driven)
     }
 
-    /// Dispatch a key: the nearest element at or above `target` whose key
-    /// handler's keymap hears it, otherwise the most recently mounted
-    /// document handler that hears it. Native controls keep the plain keys
-    /// they use ahead of `Ui.shortcut`. Returns whether the key is prevented.
-    func deliverKey(down: Bool, key: String, code: String, flags: UInt8, target: Node?, inText: Bool,
-                    nativeControlUsesKey: Bool = false, in owner: WindowHost) -> Bool {
-        let type = down ? "keydown" : "keyup"
-        let mapName = down ? "keymap-down" : "keymap-up"
-        func hears(_ n: Node, document: Bool) -> Bool? {
-            guard let l = n.listeners[type], l.kind == 4, (l.policies & 16 != 0) == document,
-                  let map = n.attrs[mapName],
-                  let heard = Keymap(map).match(key: key, code: code, flags: flags, inText: inText)
-            else { return nil }
-            var payload: [UInt8] = [flags]
-            Wire.putStr(&payload, key)
-            Wire.putStr(&payload, code)
-            payload.append(heard.mods)
-            Wire.putStr(&payload, heard.key)
-            var route: Node? = n
-            while let r = route, r.id == nil { route = r.parent }
-            if let id = route?.id { send(id, l.handler, payload, sheetID: owner.sheetID) }
-            return heard.prevent
+    func dispatchKey(_ event: NSEvent, name: String, code: String, flags: UInt8, target: Node?, inText: Bool,
+                     nativeControlUsesKey: Bool = false, in owner: WindowHost, modal: Bool,
+                     menu: NSMenu?, driven: Bool) -> KeyDelivery {
+        let down = event.type == .keyDown
+        if let prevent = hearInElements(down: down, key: name, code: code, flags: flags, target: target,
+                                        inText: inText, in: owner) {
+            return prevent ? .prevented : .appKit
         }
+        if hearInMenu(event, name: name, flags: flags, inText: inText, modal: modal, menu: menu, driven: driven) {
+            return .menu
+        }
+        if hearInDocument(down: down, key: name, code: code, flags: flags, inText: inText,
+                          nativeControlUsesKey: nativeControlUsesKey, in: owner) == true {
+            return .prevented
+        }
+        return .appKit
+    }
+
+    func hearInElements(down: Bool, key: String, code: String, flags: UInt8, target: Node?,
+                        inText: Bool, in owner: WindowHost) -> Bool? {
         var cursor = target
         while let n = cursor, window(of: n) === owner {
-            if let prevent = hears(n, document: false) { return prevent }
+            if let prevent = hearKey(down: down, key: key, code: code, flags: flags,
+                                     inText: inText, on: n, document: false, owner: owner) { return prevent }
             cursor = n.parent
         }
+        return nil
+    }
+
+    func hearInMenu(_ event: NSEvent, name: String, flags: UInt8, inText: Bool, modal: Bool,
+                    menu: NSMenu?, driven: Bool) -> Bool {
+        guard event.type == .keyDown, !(inText && flags & 9 == 0), let menu else { return false }
+        if modal && (name == "Enter" || name == "Escape" || (name == "." && flags & 15 == 8)) {
+            return false
+        }
+        return Menus.performKeyEquivalent(event, in: menu, driven: driven)
+    }
+
+    func hearInDocument(down: Bool, key: String, code: String, flags: UInt8, inText: Bool,
+                        nativeControlUsesKey: Bool, in owner: WindowHost) -> Bool? {
         for n in documentKeys.reversed() where window(of: n) === owner {
             if nativeControlUsesKey, n.name == "ui-shortcut" { continue }
-            if let prevent = hears(n, document: true) { return prevent }
+            if let prevent = hearKey(down: down, key: key, code: code, flags: flags,
+                                     inText: inText, on: n, document: true, owner: owner) { return prevent }
         }
-        return false
+        return nil
+    }
+
+    private func hearKey(down: Bool, key: String, code: String, flags: UInt8, inText: Bool,
+                         on node: Node, document: Bool, owner: WindowHost) -> Bool? {
+        let type = down ? "keydown" : "keyup"
+        let mapName = down ? "keymap-down" : "keymap-up"
+        guard let listener = node.listeners[type], listener.kind == 4, (listener.policies & 16 != 0) == document,
+              let map = node.attrs[mapName],
+              let heard = Keymap(map).match(key: key, code: code, flags: flags, inText: inText)
+        else { return nil }
+        var payload: [UInt8] = [flags]
+        Wire.putStr(&payload, key)
+        Wire.putStr(&payload, code)
+        payload.append(heard.mods)
+        Wire.putStr(&payload, heard.key)
+        var route: Node? = node
+        while let candidate = route, candidate.id == nil { route = candidate.parent }
+        if let id = route?.id { send(id, listener.handler, payload, sheetID: owner.sheetID) }
+        return heard.prevent
+    }
+
+    func warnAboutShadowedKey(on node: Node, in menu: NSMenu?) {
+        guard let map = node.attrs["keymap-down"], let menu,
+              let (item, entry) = Menus.shadowingItem(in: menu, entries: Keymap(map).entries) else { return }
+        let chord = Menus.chordName(entry.key, flags: entry.commandModifiers)
+        say("The document shortcut \(Host.quote(chord)) is shadowed by the menu item \(Host.quote(item.title)).")
     }
 
     /// Keep the activation and navigation keys used by native responders.

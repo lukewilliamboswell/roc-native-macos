@@ -4,20 +4,127 @@ import AppKit
 enum MenusTests {
     static let cases = [
         Case("Standard menus are installed under regular and accessory activation") {
-            for test in childCases {
+            for test in startupCases {
                 let child = try ChildRun.run(["--case", test.name])
                 try check(!child.timedOut && child.reason == .exit && child.status == 0,
                           "\(test.name) failed.\n\(child.errorText)")
             }
         },
+        Case("MenusTests.nativeKeyDispatch") {
+            let child = try ChildRun.run(["--case", nativeDispatchChild.name])
+            try check(!child.timedOut && child.reason == .exit && child.status == 0,
+                      "The native keyboard test failed.\n\(child.errorText)")
+            let warning = "The document shortcut \"cmd+q\" is shadowed by the menu item \(Host.quote("Quit \(Menus.appName)"))."
+            let warnings = child.errorText.split(separator: "\n").filter { $0.contains("is shadowed by the menu item") }
+            try check(warnings.map(String.init) == [warning, warning],
+                      "Expected one Quit warning per mount.\n\(child.errorText)")
+        },
     ]
 
     // AppKit registers the Services menu once, so each startup gets its own process.
-    static let childCases = [
+    private static let startupCases = [
         Case("MenusTests.regular") { try verifyMenus(policy: .regular, mode: .inPlace) },
         Case("MenusTests.accessory") { try verifyMenus(policy: .accessory, mode: .rebuild) },
         Case("MenusTests.release") { try verifyMenus(policy: .regular, mode: nil) },
     ]
+
+    private static let nativeDispatchChild = Case("MenusTests.nativeKeyDispatchChild") {
+        try verifyNativeKeyDispatch()
+    }
+
+    static let childCases = startupCases + [nativeDispatchChild]
+
+    private static var receivedKeys: [UInt32] = []
+
+    private static func verifyNativeKeyDispatch() throws {
+        let app = try require(MenuEditingApplication.shared as? MenuEditingApplication, "Missing test application.")
+        let delegate = AppDelegate(spec: nil, reloadMode: nil)
+        Menus.buildStandardBar(delegate: delegate)
+        let bar = try require(app.mainMenu, "Missing the installed menu bar.")
+        let tools = try require(bar.item(withTitle: "View")?.submenu, "Missing View menu.")
+
+        var stub = HostSplitTests.mountStub()
+        stub.eventCall = { _, handler, payload in
+            MainActor.assumeIsolated { MenusTests.receivedKeys.append(handler) }
+            payload.releaseBytes()
+        }
+        roc_test_engine_set_results(stub)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 200),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        let host = HostSplitTests.makeHost(window: window)
+        app.editingWindow = window
+        defer {
+            host.stop()
+            app.editingWindow = nil
+            window.close()
+            roc_test_engine_reset()
+            stub.keys.releaseBytes()
+            receivedKeys.removeAll()
+        }
+        host.start()
+        let action = MenuAction()
+        let menuItem = AppMenuItem(title: "New Note", action: #selector(MenuAction.run(_:)), keyEquivalent: "n")
+        menuItem.target = action
+        menuItem.keyEquivalentModifierMask = .command
+        let document: UInt32 = 1
+        host.apply([0] + AlertTests.elem("ui-shortcut", document, in: 0)
+                   + AlertTests.attr("keymap-down", "pa----P1:n", at: document)
+                   + listenForKey(at: document, handler: 11, document: true))
+        tools.addItem(menuItem)
+
+        func commandN() throws -> NSEvent {
+            let event = try require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+                                                    timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                                    characters: "n", charactersIgnoringModifiers: "n",
+                                                    isARepeat: false, keyCode: 45), "Could not create Command-N.")
+            try check(event.window === window, "The event did not belong to the host window.")
+            return event
+        }
+
+        app.sendEvent(try commandN())
+        try check(action.received == [menuItem] && receivedKeys.isEmpty,
+                  "Command-N must run the menu action exactly once, ahead of the document shortcut.")
+
+        let focused: UInt32 = 2
+        host.apply([0] + AlertTests.elem("ui-vstack", focused, in: 0)
+                   + AlertTests.attr("keymap-down", "ka----P1:n", at: focused)
+                   + listenForKey(at: focused, handler: 22, document: false))
+        let container = try require(host.node(focused).view, "Missing the focused element's native view.")
+        let responder = NSTextView()
+        container.addSubview(responder)
+        try check(window.makeFirstResponder(responder), "Could not focus the native responder.")
+        let kept = try commandN()
+        app.sendEvent(kept)
+        try check(receivedKeys == [22] && action.received == [menuItem],
+                  "The keep-default keymap did not win exclusively through the installed monitor.")
+
+        // Apply real LISTEN and ATTR commands, then repeat the same binding
+        // before removing and remounting it. No Command-Q event is sent.
+        let quit: UInt32 = 3
+        let listen = listenForKey(at: quit, handler: 33, document: true)
+        let mountQuit = AlertTests.elem("ui-shortcut", quit, in: 0) + listen
+            + AlertTests.attr("keymap-down", "pa----P1:q", at: quit)
+        host.apply([0] + mountQuit)
+        host.apply([0] + listen)
+        host.apply([0] + AlertTests.remove(quit) + mountQuit)
+        try check(!window.isVisible, "The keyboard test revealed its window.")
+    }
+
+    private static func listenForKey(at node: UInt32, handler: UInt32, document: Bool) -> [UInt8] {
+        var command: [UInt8] = [11]
+        Wire.putU32(&command, node)
+        Wire.putU32(&command, handler)
+        Wire.putStr(&command, "keydown")
+        command.append(4)
+        Wire.putU32(&command, document ? 16 : 0)
+        return command
+    }
+
+    @MainActor
+    private final class MenuAction: NSObject {
+        var received: [NSMenuItem] = []
+        @objc func run(_ sender: NSMenuItem) { received.append(sender) }
+    }
 
     private static func verifyMenus(policy: NSApplication.ActivationPolicy, mode: AppDelegate.ReloadMode?) throws {
         let app = try require(MenuEditingApplication.shared as? MenuEditingApplication, "missing editing application")

@@ -54,8 +54,12 @@ extension Host {
 
     /// Deliver the same logical chord with or without a first responder.
     func press(_ chord: String) -> SpecPress {
-        var parts = chord.split(separator: "+").map(String.init)
-        let name = chord.hasSuffix("+") ? "+" : parts.popLast() ?? ""
+        let literalPlus = chord == "+" || chord.hasSuffix("++")
+        let prefix = literalPlus ? chord.dropLast() : chord[...]
+        var parts = prefix.split(separator: "+", omittingEmptySubsequences: false)
+        let tail = parts.popLast()
+        let name = literalPlus ? "+" : String(tail ?? "")
+        guard !name.isEmpty else { return .failed("A press chord needs a key name.") }
         var flags: UInt8 = 0
         var modifiers: NSEvent.ModifierFlags = []
         for part in parts {
@@ -74,8 +78,15 @@ extension Host {
         let owner = sheet?.content ?? primaryWindow
         var prevented = false
         for down in [true, false] {
-            let handled = routeKey(down: down, name: key.name, code: key.code, flags: flags, in: owner)
-            if down { prevented = handled }
+            guard let event = NSEvent.keyEvent(with: down ? .keyDown : .keyUp, location: .zero, modifierFlags: modifiers,
+                                               timestamp: 0, windowNumber: owner.window.windowNumber, context: nil,
+                                               characters: key.characters, charactersIgnoringModifiers: key.ignoringModifiers,
+                                               isARepeat: false, keyCode: key.keyCode ?? UInt16.max)
+            else { return .failed("Could not create a native key event.") }
+            let delivery = routeKey(event, name: key.name, code: key.code, flags: flags, in: owner,
+                                    from: owner.window, modal: sheet != nil, menu: NSApp?.mainMenu, driven: true)
+            let handled = delivery != .appKit
+            if down { prevented = delivery == .prevented }
 
             // Use the same loop as expect-tab-order. Sending a native Tab
             // would consult this Mac's Keyboard navigation preference.
@@ -131,13 +142,8 @@ extension Host {
                 if down { return .failed("use (choose …) to select an item from a dropdown in a spec") }
                 continue
             }
-            if let event = NSEvent.keyEvent(with: down ? .keyDown : .keyUp, location: .zero, modifierFlags: modifiers,
-                                            timestamp: 0, windowNumber: owner.window.windowNumber, context: nil,
-                                            characters: key.characters, charactersIgnoringModifiers: key.ignoringModifiers,
-                                            isARepeat: false, keyCode: key.keyCode ?? UInt16.max) {
-                owner.window.sendEvent(event)
-                if let reason = specSteps?.nativeInteractionFailure { return .failed(reason) }
-            }
+            owner.window.sendEvent(event)
+            if let reason = specSteps?.nativeInteractionFailure { return .failed(reason) }
         }
         return .delivered(prevented)
     }

@@ -129,8 +129,8 @@ Titles and key equivalents are quoted strings.
 
 An item can be written `(item "Copy" :key "cmd+c")`. Omit `:key` for
 an item without a shortcut. Keys use the modifier words accepted by
-`press` and are written in the order `cmd, ctrl, opt, shift`.
-Modifier order and `alt` for `opt` are equivalent, and single ASCII
+`press` and are written in the order `ctrl, opt, shift, cmd`.
+Modifier order, repetition and `alt` for `opt` are equivalent. Single ASCII
 letter keys are compared in lowercase. Items default to enabled and
 without a check state. Write `:enabled #f` for a disabled item and
 `:checked #t` or `:checked #f` for a checkable item.
@@ -317,7 +317,7 @@ Check the question with the alert locator and each answer by its title.
 | `(scroll LOC ROW), (scroll ROW)` | scrolls the list LOC finds to that row, numbered from 0. The short form picks the first list.
 | `(scroll-to LOC)` | brings LOC into view by scrolling its nearest enclosing `Ui.scroll` while preserving keyboard focus. The step fails if scrolling that area alone cannot expose LOC
 | `(focus LOC)` | makes the control the window's first responder and brings it into view
-| `(press "cmd+shift+n")` | delivers a key to the focused control and the applicable key handlers. Modifiers are `cmd, shift, ctrl` and `alt` (or `opt`). Use `:heard true` or `:heard false` to check whether a key handler prevented native delivery
+| `(press "cmd+shift+n")` | delivers a key to the focused control and the applicable key handlers. Modifiers `ctrl, opt, shift, cmd` appear in any order. `alt` is an alias for `opt`. An unknown modifier fails when the spec is read. Use `:heard true` or `:heard false` to check whether a key handler prevented native delivery
 | `(files LOC "path" …), (files "path" …)` | gives files to the enabled file button LOC finds without opening a panel. The short form uses the sole file button, or the sole drop zone if there are no file buttons. Paths are relative to the app's directory.
 | `(drop LOC "path" …), (drop "path" …)` | drops files on the drop zone LOC finds. The short form needs exactly one drop zone.
 | `(hover LOC)` | moves the pointer to the middle of the nearest `Ui.hover` at or around what LOC finds
@@ -407,8 +407,10 @@ and wrap at either end. With no current control they start at the first
 or last stop. A key handler that consumes the press prevents the move.
 `press` uses ANSI key positions and a fixed Shift mapping for printable
 keys. For example, `(press "shift+x")` types `X`, and `(press "cmd+/")`
-delivers the `Slash` key position to a key handler. Command chords go
-to the app's key handlers without invoking menu equivalents.
+delivers the `Slash` key position. The focused control's keymap gets
+first chance. An eligible app-declared menu item gets the next chance
+before document shortcuts. Driven presses skip standard menu items,
+including Quit and the system Paste command.
 Use `(files …)` for a file button and `(choose …)` for a dropdown or a
 combo box suggestion. Those steps supply the selection without starting
 a live dialog or menu. A focused combo box accepts text through `press`,

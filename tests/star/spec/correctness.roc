@@ -7,7 +7,56 @@ import star.Fuzz
 import star.Star
 import tool.Spec
 
-target = Star.suite([parse_text, locator_forms, effect_setup, read_output, lower_fields, update_from_run, report_bounds, portable_projection, screenshot_names, accessibility_forms, menu_bar_expectation, focus_forms, media_forms, announcement_forms])
+target = Star.suite([chord_words, parse_text, locator_forms, effect_setup, read_output, lower_fields, update_from_run, report_bounds, portable_projection, screenshot_names, accessibility_forms, menu_bar_expectation, focus_forms, media_forms, announcement_forms])
+
+## Chord identity is independent of modifier order, aliases and ASCII letter case.
+chord_words = Fuzz.target_with({
+	name: "chord words",
+	generator: Fuzz.map2(Fuzz.list(Fuzz.u8, 24), Fuzz.str, |bytes, arbitrary| { bytes, arbitrary }),
+	test: |{ bytes, arbitrary }| {
+		for key in ["a", "Z", "7", ".", "+", " ", "Enter", "ArrowLeft", "ñ", "🎹", "é"] {
+			words = bytes.map(|byte| ["cmd", "ctrl", "shift", "opt", "alt"].get(byte.to_u64() % 5) ?? "cmd")
+			spell = |mods, name| Str.join_with(mods.append(name), "+")
+			input = spell(words, key)
+			equivalent = spell(["shift", "cmd", "opt", "alt", "ctrl"].keep_if(|word| words.contains(word)).concat(words).map(|word| if (word == "alt") "opt" else word), if (key == "a") "A" else if (key == "Z") "z" else key)
+			match Spec.SpecChord.from_str(input) {
+				Ok(parsed_chord) => {
+					if Spec.SpecChord.from_str(parsed_chord.to_str()) != Ok(parsed_chord) or Spec.SpecChord.from_str(equivalent) != Ok(parsed_chord) {
+						crash "chord identity changed for ${Str.inspect(input)}"
+					}
+					if Spec.SpecChord.from_str(spell(words, "F12")) == Ok(parsed_chord) {
+						crash "distinct key compared equal to ${Str.inspect(input)}"
+					}
+					has_opt = words.contains("opt") or words.contains("alt")
+					other = if (has_opt) words.keep_if(|word| word != "alt" and word != "opt") else words.append("opt")
+					if Spec.SpecChord.from_str(spell(other, key)) == Ok(parsed_chord) {
+						crash "distinct modifier state compared equal to ${Str.inspect(input)}"
+					}
+				}
+				Err(_) => crash "generated a valid chord but parsing rejected ${Str.inspect(input)}"
+			}
+		}
+		unknown = "unknown-${arbitrary.replace_each("+", "-")}"
+		if Spec.SpecChord.from_str("${unknown}+a") != Err(UnknownModifier(unknown)) {
+			crash "chord parser lost the invalid modifier"
+		}
+		match Spec.SpecChord.from_str(arbitrary) {
+			Ok(parsed_chord) if Spec.SpecChord.from_str(parsed_chord.to_str()) != Ok(parsed_chord) => crash "an arbitrary accepted chord failed its round trip"
+			_ => Fuzz.keep
+		}
+	},
+	show: Str.inspect,
+	examples: [
+		Fuzz.example({ name: "duplicate-and-alias-modifiers", revision: "1", make: || { bytes: [4, 0, 3, 0, 1, 2], arbitrary: "meta+q" } }),
+		Fuzz.example({ name: "missing-key", revision: "1", make: || { bytes: [], arbitrary: "cmd+" } }),
+	],
+})
+
+chord : Str -> Spec.SpecChord
+chord = |text| match Spec.SpecChord.from_str(text) {
+	Ok(value) => value
+	Err(_) => crash "Invalid test chord ${text}."
+}
 
 ## Any text produces a non-empty spec or a diagnostic at a source position.
 parse_text = Fuzz.target_with({
@@ -527,7 +576,7 @@ menu_bar_expectation = Fuzz.target_with({
 	name: "menu-bar expectation",
 	generator: Fuzz.map2(Fuzz.str, Fuzz.list(Fuzz.list(Fuzz.u8, 12), 7), |title, menus| { title, menus }),
 	test: |{ title, menus }| {
-		probe = { title: "Copy", key: Key("cmd+c"), enabled: Enabled, checked: Unchecked }
+		probe = { title: "Copy", key: Key(chord("cmd+c")), enabled: Enabled, checked: Unchecked }
 		others = menus.map(
 			|bytes| {
 				label = "${title}${byte_characters(bytes)}\"\\\n"
@@ -549,7 +598,7 @@ menu_bar_expectation = Fuzz.target_with({
 				}
 				for changed in [
 					{ ..probe, title: "Paste" },
-					{ ..probe, key: Key("ctrl+c") },
+					{ ..probe, key: Key(chord("ctrl+c")) },
 					{ ..probe, enabled: Disabled },
 					{ ..probe, checked: Checked },
 				] {
@@ -581,8 +630,8 @@ generated_menu_item = |label, byte|
 	match byte % 4 {
 		0 => Separator
 		1 => Item({ title: label, key: NoKey, enabled: Enabled, checked: NotCheckable })
-		2 => Item({ title: label, key: Key("cmd+opt+h"), enabled: Disabled, checked: Checked })
-		_ => Item({ title: label, key: Key("shift+Enter"), enabled: Enabled, checked: Unchecked })
+		2 => Item({ title: label, key: Key(chord("cmd+opt+h")), enabled: Disabled, checked: Checked })
+		_ => Item({ title: label, key: Key(chord("shift+Enter")), enabled: Enabled, checked: Unchecked })
 	}
 
 nested_menu_items : Str, U8, List(Spec.MenuNode) -> List(Spec.MenuNode)

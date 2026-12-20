@@ -44,6 +44,9 @@ roc run macos init my-app
 The default template is Music. It includes a README for the new app, a
 `keyboard` spec and a `demo` spec.
 
+A menu item's key now reaches its item before a `Ui.shortcut` on the same
+chord. A `press` step with an unknown modifier fails when the spec is read.
+
 Use `focus_name` on a control to target it with `Focus`, `Blur` or
 `SelectText`. Command-F selects the search text in Contacts. To-Do returns
 focus to the draft after a task is added.

@@ -1311,6 +1311,10 @@
           "evidence": "`Swift.Substring.subscript.getter : (Swift.String.Index) -> Swift.Character` (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/Substring.swift; Swift ABI mangling, docs/ABI/Mangling.rst), used by the capture recorder in host/observe/ and host/core/ObserveSettings.swift"
         },
         {
+          "name": "_$sSsySsSScfC",
+          "evidence": "`Swift.Substring.init(Swift.String)` in the Swift standard library (swiftlang/swift, stdlib/public/core/Substring.swift). Both pinned host archives reference it from host/driver/Script.swift. An independent Swift 6.2.4 program calling Substring(string) links it from libswiftCore on arm64 and x86_64 (nm -m)."
+        },
+        {
           "name": "_$sSsySsSnySS5IndexVGcig",
           "evidence": "`Swift.Substring.subscript.getter : (Swift.Range<Swift.String.Index>) -> Swift.Substring` (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/Substring.swift; Swift ABI mangling, docs/ABI/Mangling.rst), used by the capture recorder in host/observe/ and host/core/ObserveSettings.swift"
         },
@@ -2915,6 +2919,10 @@
           "evidence": "`protocol witness table for Swift.MainActor : Swift.Actor` (swiftlang/swift, stdlib/public/Concurrency/MainActor.swift, the actor declaration, and Actor.swift, the Actor protocol)"
         },
         {
+          "name": "_$sScMs11GlobalActorsWP",
+          "evidence": "The witness table for MainActor conforming to GlobalActor (swiftlang/swift, stdlib/public/Concurrency/MainActor.swift; nm -m on the compiled actor guard probe identifies libswift_Concurrency)."
+        },
+        {
           "name": "_$sScP8rawValues5UInt8Vvg",
           "evidence": "`Swift.TaskPriority.rawValue.getter : Swift.UInt8` (swiftlang/swift, stdlib/public/Concurrency/Task.swift, TaskPriority.rawValue)"
         },
@@ -2929,6 +2937,10 @@
         {
           "name": "_$sScTss5NeverORszABRs_rlE11isCancelledSbvgZ",
           "evidence": "`static (extension in Swift):Swift.Task< where A == Swift.Never, B == Swift.Never>.isCancelled.getter : Swift.Bool` (swiftlang/swift, stdlib/public/Concurrency/TaskCancellation.swift)"
+        },
+        {
+          "name": "_$ss11GlobalActorPsE20preconditionIsolated_4file4lineySSyXK_s12StaticStringVSutFZ",
+          "evidence": "GlobalActor.preconditionIsolated checks the executor for AppKit menu callbacks (https://developer.apple.com/documentation/swift/globalactor/preconditionisolated(_:file:line:); nm -m on the compiled actor guard probe identifies libswift_Concurrency)."
         },
         {
           "name": "_$ss13withTaskGroup2of9returning9isolation4bodyq_xm_q_mScA_pSgYiq_ScGyxGzYaXEtYas8SendableRzr0_lF",
@@ -3593,6 +3605,14 @@
         {
           "name": "_OBJC_METACLASS_$_NSLevelIndicator",
           "evidence": "the AppKit NSLevelIndicator metaclass referenced by InputLevelIndicator (https://developer.apple.com/documentation/appkit/nslevelindicator). The pinned arm64 and x86_64 builds of host/elements/NumberControls.swift reference this symbol (nm -um NumberControls.o)."
+        },
+        {
+          "name": "_OBJC_METACLASS_$_NSMenu",
+          "evidence": "The AppKit NSMenu metaclass, referenced by HostMenuBar in the compiled host menu object (https://developer.apple.com/documentation/appkit/nsmenu)."
+        },
+        {
+          "name": "_OBJC_METACLASS_$_NSMenuItem",
+          "evidence": "The AppKit NSMenuItem metaclass, referenced by AppMenuItem in the compiled host menu object (https://developer.apple.com/documentation/appkit/nsmenuitem)."
         },
         {
           "name": "_OBJC_METACLASS_$_NSScrollView",

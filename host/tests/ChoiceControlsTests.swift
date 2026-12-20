@@ -392,7 +392,7 @@ enum ChoiceControlsTests {
                                                    windowNumber: window.windowNumber, context: nil, characters: characters,
                                                    charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code),
                                     "Could not create a keyboard event.")
-            if !host.key(event, in: owner) { window.sendEvent(event) }
+            if host.key(event) != nil { window.sendEvent(event) }
         }
     }
 }

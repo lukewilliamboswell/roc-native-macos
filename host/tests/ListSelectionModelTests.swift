@@ -201,13 +201,13 @@ enum ListSelectionModelTests {
     private static func witness(
         _ actions: [(String, Int)], _ verify: (Run) throws -> Void
     ) throws {
-        try witness(actions.map { ($0.0, $0.1, 4) }, verify)
+        try witness(actions.map { ($0.0, $0.1, 4) }, deferredWindow: true, verify)
     }
 
     private static func witness(
-        _ actions: [(String, Int, Int)], _ verify: (Run) throws -> Void
+        _ actions: [(String, Int, Int)], deferredWindow: Bool = true, _ verify: (Run) throws -> Void
     ) throws {
-        try AlertTests.withHost { host in
+        try AlertTests.withHost(deferredWindow: deferredWindow) { host in
             let run = try Run(host)
             try run.perform("engineWindow", 0)
             try run.perform("engineInsertRow", 0)
@@ -304,7 +304,7 @@ enum ListSelectionModelTests {
     }
 
     private static func enterPrefersHandledNativeActivation() throws {
-        try witness([(String, Int)]()) { run in
+        try witness([(String, Int, Int)](), deferredWindow: false) { run in
             let shortcut: UInt32 = 20
             run.host.apply([0] + AlertTests.elem("ui-shortcut", shortcut, in: 0)
                            + AlertTests.attr("keymap-down", "pa-----5:Enter", at: shortcut)
@@ -323,7 +323,7 @@ enum ListSelectionModelTests {
                     windowNumber: window.windowNumber, context: nil, characters: characters,
                     charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code
                 ), "Could not make a native Enter event.")
-                if !run.host.key(event, in: owner) { window.sendEvent(event) }
+                if run.host.key(event) != nil { window.sendEvent(event) }
                 try check(run.events.map(\.handler) == [expectedHandler],
                           "Enter went to the wrong handler.")
             }

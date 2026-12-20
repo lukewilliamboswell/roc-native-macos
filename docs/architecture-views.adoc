@@ -669,14 +669,50 @@ not a node per row; see `bench/rows/README.adoc`.
 [#keys]
 == Keys
 
-The local key monitor routes events through the key window's `WindowHost`.
-View keymaps and document shortcuts only search that window's nodes.
-Refs request focus in their target's window. A sheet window tries AppKit's
-`performKeyEquivalent(with:)` first so a Cancel button can handle Escape.
-It routes Command-period and unhandled Escape to `cancelOperation(_:)`.
-Its `keyDown(with:)` passes Escape through `interpretKeyEvents(_:)` when
-the active editor has no marked text. The resulting cancel turn checks
-the sheet's identity again if it waited in the turn queue.
+The local key monitor resolves the event's active native window to its
+`WindowHost`. It passes events from unregistered windows and system
+panels straight through, as well as events whose window has an
+`attachedSheet`. A registered sheet or popover also reserves Return,
+Escape and Command-period for its own confirmation or cancellation
+handling ahead of the menu bar. A host-created `Ui.alert` keeps its
+native default button fallback when the default choice also owns Escape.
+
+The monitor and `Host.press` use the same key dispatch on the main actor.
+
+. `hearInElements` searches from the focused node towards the root.
+  The nearest matching keymap delivers one kind-4 event to the engine.
+  A prevent policy consumes the key. A keep-default policy sends it
+  directly to AppKit's responder chain.
+. `hearInMenu` offers a key-down to AppKit using the visible, enabled equivalents
+  from the main menu.
+  Text editors keep keys without Command or Control, and sheets and popovers
+  keep their reserved keys. A matching menu action consumes the event once.
+  A spec's `press` offers keys to app commands and skips standard system items.
+. `hearInDocument` searches the `WindowHost`'s document handlers in reverse
+  mount order. Native responders keep the plain keys they use ahead of
+  `Ui.shortcut` (xref:ui.adoc#keyboard-shortcuts[Keys]).
+. AppKit receives remaining keys for text entry, window confirmation or
+  cancellation, and focus navigation. The menu bar skips a second look
+  at a key-down delivered by the monitor.
+
+[mermaid]
+----
+flowchart TD
+  A["Key event"] --> B{"Registered, unblocked surface?"}
+  B -- no --> H["AppKit"]
+  B -- yes --> C{"Element keymap heard it?"}
+  C -- prevent --> I["Consume"]
+  C -- keep default --> H
+  C -- no --> D{"Eligible menu item handled it?"}
+  D -- yes --> I
+  D -- no --> E{"Document keymap prevented it?"}
+  E -- yes --> I
+  E -- no --> H
+----
+
+On mounting a document key handler, the host warns once on standard error
+if an enabled menu item shadows one of its chords. The warning names the
+chord and item.
 
 The engine renders keymaps in property rows 4 and 5. The five modifier
 characters are `C` (Control), `A` (Option), `S` (Shift), `M` (Meta) and
@@ -684,22 +720,14 @@ characters are `C` (Control), `A` (Option), `S` (Shift), `M` (Meta) and
 preserves the matched chord, with bit value 16 for primary. For example,
 `Ui.command("n")` matches Command-N and ignores Control-N.
 
-The host tries entries restricted to outside text entry, exact matches
-in order, physical-key fallbacks (`KeyK`), then `every`. Control, Option
-and Command match exactly, as does Shift except for punctuation and symbol
-chords. A single ASCII letter matches regardless of
-case. The nearest element at or above the focused view whose keymap hears
-the key gets a kind-4 payload. Failing that, the most recently mounted
-document handler (`Engine.on_document_key`, `Ui.shortcut`) that hears it
-does. The host skips `Ui.shortcut` for plain Space or an arrow key when the
-focused native responder uses that key
-(xref:ui.adoc#keyboard-shortcuts[Keys]). A heard `prevent` entry swallows the event, so
-AppKit never sees it. Key names follow the DOM (`Enter, Escape, ArrowUp`, …) and codes the ANSI
-layout.
+A keymap tries exact matches in order, physical-key fallbacks (`KeyK`),
+then `every`, respecting each entry's text-entry restriction. Control,
+Option and Command match exactly, as does Shift except for punctuation
+and symbol chords. A single ASCII letter matches regardless of case.
+Key names follow the DOM and codes follow the ANSI layout.
 
-One handler hears each key, so the `stop` policy has no effect here.
-AppKit handles the standard key equivalents from `host/app/Menus.swift`.
-When AppKit consumes a key itself, the host may receive no `keyup`.
+One handler hears each event, so the `stop` policy has no effect here.
+When AppKit consumes a key itself, the host may receive no key-up.
 
 Tab order follows layout order. Each window enables AppKit's automatic
 key-view-loop updates and recalculates the loop after layout when the

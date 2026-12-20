@@ -87,7 +87,7 @@ enum SplitInteractionTests {
                   "Focusing a collapsed row control scrolled the list or changed the responder.")
     }
 
-    private static func withSplit(axis: String = "side-by-side", handled: Bool = true,
+    private static func withSplit(axis: String = "side-by-side", handled: Bool = true, deferredWindow: Bool = true,
                                   _ check: (Host, SplitBox, (SplitCollapse?) -> Void) throws -> Void) throws {
         var stub = HostSplitTests.mountStub()
         stub.eventCall = { node, handler, payload in
@@ -98,7 +98,7 @@ enum SplitInteractionTests {
         }
         roc_test_engine_set_results(stub)
         var replies: [RocList] = []
-        let host = HostSplitTests.makeHost()
+        let host = HostSplitTests.makeHost(deferredWindow: deferredWindow)
         defer {
             host.stop()
             roc_test_engine_reset()
@@ -133,7 +133,7 @@ enum SplitInteractionTests {
                                                 timestamp: 0, windowNumber: owner.window.windowNumber, context: nil,
                                                 characters: characters, charactersIgnoringModifiers: characters,
                                                 isARepeat: false, keyCode: code), "Could not create a keyboard event.")
-        if host.key(event, in: owner) { return true }
+        if host.key(event) == nil { return true }
         owner.window.sendEvent(event)
         return false
     }
@@ -197,7 +197,7 @@ enum SplitInteractionTests {
 
     private static func keyboardKeepsNativeNavigation() throws {
         for axis in ["side-by-side", "stacked"] {
-            try withSplit(axis: axis, handled: false) { host, split, _ in
+            try withSplit(axis: axis, handled: false, deferredWindow: false) { host, split, _ in
                 let window = host.primaryWindow.window
                 let horizontal = axis == "side-by-side"
                 let parallel = horizontal ? "ArrowRight" : "ArrowDown"

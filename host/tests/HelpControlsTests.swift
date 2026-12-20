@@ -4,7 +4,7 @@ import AppKit
 enum HelpControlsTests {
     private static var events: [QueuedEvent] = []
 
-    private static func withRecordingHost(services: ServiceRegistry = ServiceRegistry(),
+    private static func withRecordingHost(services: ServiceRegistry = ServiceRegistry(), deferredWindow: Bool = true,
                                           _ body: (Host) throws -> Void) throws {
         var stub = HostSplitTests.mountStub()
         stub.eventCall = { node, handler, payload in
@@ -18,7 +18,7 @@ enum HelpControlsTests {
             events.removeAll()
         }
         roc_test_engine_set_results(stub)
-        let host = HostSplitTests.makeHost(services: services)
+        let host = HostSplitTests.makeHost(services: services, deferredWindow: deferredWindow)
         defer { host.stop() }
         host.start()
         try body(host)
@@ -243,7 +243,7 @@ enum HelpControlsTests {
         },
 
         Case("HelpControlsTests.focusedControlKeepsItsKeys") {
-            try withRecordingHost { host in
+            try withRecordingHost(deferredWindow: false) { host in
                 host.timed {
                     batch(element("ui-link", 1), text("Licence", 2, in: 1),
                           listener("click", kind: 10, handler: 21, at: 1),
@@ -269,19 +269,19 @@ enum HelpControlsTests {
                 let spaceDown = try key(.keyDown, " ", 49)
                 let spaceUp = try key(.keyUp, " ", 49)
                 // Route through the monitor decision, then through the real window as AppKit would.
-                for event in [spaceDown, spaceUp] where !host.key(event, in: owner) {
+                for event in [spaceDown, spaceUp] where host.key(event) != nil {
                     window.sendEvent(event)
                 }
                 try check(events.map(\.handler) == [21], "Space must activate the focused native button.")
                 events.removeAll()
 
                 let command = try key(.keyDown, "l", 37, modifiers: .command)
-                try check(host.key(command, in: owner) && events.map(\.handler) == [31],
+                try check(host.key(command) == nil && events.map(\.handler) == [31],
                           "An ordinary Command shortcut must still run with a button focused.")
                 events.removeAll()
 
                 let right = try key(.keyDown, "\u{F703}", 124)
-                try check(host.key(right, in: owner) && events.map(\.handler) == [41],
+                try check(host.key(right) == nil && events.map(\.handler) == [41],
                           "The focused button must leave the right arrow available to a shortcut.")
                 events.removeAll()
 
@@ -289,7 +289,7 @@ enum HelpControlsTests {
                     batch(element("ui-hstack", 5), attr("keymap-down", "pa-----1: ", at: 5),
                           listener("keydown", kind: 4, handler: 51, at: 5, policies: 16))
                 }
-                try check(host.key(spaceDown, in: owner) && events.map(\.handler) == [51],
+                try check(host.key(spaceDown) == nil && events.map(\.handler) == [51],
                           "A document keymap outside Ui.shortcut must retain its existing priority.")
                 events.removeAll()
 
@@ -297,12 +297,12 @@ enum HelpControlsTests {
                     batch(remove(5), attr("keymap-down", "pa-----1: ", at: 1),
                           listener("keydown", kind: 4, handler: 22, at: 1))
                 }
-                try check(host.key(spaceDown, in: owner) && events.map(\.handler) == [22],
+                try check(host.key(spaceDown) == nil && events.map(\.handler) == [22],
                           "An element keymap must keep its priority over document shortcuts.")
                 events.removeAll()
 
                 try check(window.makeFirstResponder(nil), "Could not clear keyboard focus.")
-                try check(host.key(spaceDown, in: owner) && events.map(\.handler) == [41],
+                try check(host.key(spaceDown) == nil && events.map(\.handler) == [41],
                           "Space should reach the playback shortcut with no control focused.")
             }
         },

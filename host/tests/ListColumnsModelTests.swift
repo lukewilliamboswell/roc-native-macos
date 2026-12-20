@@ -91,7 +91,7 @@ enum ListColumnsModelTests {
                     windowNumber: window.windowNumber, context: nil, characters: "\u{f703}",
                     charactersIgnoringModifiers: "\u{f703}", isARepeat: false, keyCode: 124
                 ), "Could not create a resize key event.")
-                if !run.host.key(event, in: run.host.primaryWindow) { window.sendEvent(event) }
+                if run.host.key(event) != nil { window.sendEvent(event) }
                 try check(column.width == original + 8 && table.highlightedTableColumn === column,
                           "The focused table should resize the selected column by eight points.")
                 for _ in 0..<20 { table.keyDown(with: event) }
