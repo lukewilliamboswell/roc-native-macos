@@ -111,8 +111,12 @@ Python 3 to stage a temporary copy of the manual. In running text the PDF
 prints names such as `Ui.text`, `on_press` and `NSButton` in the body
 font. This saves space in the renderer's limit of 16,384 text runs across
 the book. Listings, commands and tables keep their formatting. Print links
-to screenshots with a description of what each shows. The web and
-Markdown editions keep the images inline and use the original markup.
+to screenshots with a description of what each shows.
+
+The printed contents group chapters by topic. Look in the PDF outline
+for the sections within each chapter. This keeps the contents short as
+the book grows. A second pass builds the website and Markdown with the
+original chapter links, inline images and code formatting.
 
 Update the chapter rows in
 `docs/search-config.tsv` when the manual changes, and revisit the search terms
