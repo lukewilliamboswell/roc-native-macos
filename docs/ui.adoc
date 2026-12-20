@@ -106,7 +106,7 @@ Follow a builder's name to its exact Roc type in the API reference.
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.overlay[`overlay`] | `OverlayProps, Elem(ctx), Elem(ctx) -> Elem(ctx)` | a background (a `surface`, say) with a foreground of native views over it
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.divider[`divider`] | `() -> Elem(ctx)` | `NSBox` separator
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.spacer[`spacer`] | `() -> Elem(ctx)` | empty space that grows; spacers in one stack share it equally
-| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.empty[`empty`] | `() -> Elem(ctx)` | takes no room in a stack. `box`, `group_box`, `overlay`, and `hover` skip it.
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.empty[`empty`] | `() -> Elem(ctx)` | takes no room in a stack. `box, group_box, overlay`, and `hover` skip it.
 |===
 
 A `Ui.Choice` has a `key : Str` and a `label : Str`. The control shows
@@ -197,41 +197,41 @@ the table gives a different default. Sizes are in points.
 |===
 | Props | Fields and defaults
 
-| `VStackProps` | `spacing : U32 ?? 8`, `padding : Insets ?? Zero`, `align : HorizontalAlign ?? Leading`, `distribution : Distribution ?? Gravity`, frame
-| `HStackProps` | `spacing : U32 ?? 8`, `padding : Insets ?? Zero`, `align : VerticalAlign ?? Center`, `distribution : Distribution ?? Gravity`, frame
-| `FormProps(ctx)` | `on_submit : Handler(ctx)` (required), `spacing : U32 ?? 8`, `padding : Insets ?? Zero`, `align : HorizontalAlign ?? Leading`, frame
-| `BoxProps` | `fill : Color ?? ControlBackground`, `border : Border ?? NoBorder`, `radius : U32 ?? 8`, `padding : Insets ?? All(12)`, frame
+| `VStackProps` | `spacing : U32 ?? 8, padding : Insets ?? Zero, align : HorizontalAlign ?? Leading, distribution : Distribution ?? Gravity`, frame
+| `HStackProps` | `spacing : U32 ?? 8, padding : Insets ?? Zero, align : VerticalAlign ?? Center, distribution : Distribution ?? Gravity`, frame
+| `FormProps(ctx)` | `on_submit : Handler(ctx)` (required), `spacing : U32 ?? 8, padding : Insets ?? Zero, align : HorizontalAlign ?? Leading`, frame
+| `BoxProps` | `fill : Color ?? ControlBackground, border : Border ?? NoBorder, radius : U32 ?? 8, padding : Insets ?? All(12)`, frame
 | `GroupBoxProps(ctx)` | `title : Signal(ctx, Str)` (required), `padding : Insets ?? All(12)`, frame
 | `SplitPanes(ctx)` | `primary : Elem(ctx)` and `secondary : Elem(ctx)` (both required)
-| `SplitProps(ctx)` | `axis : SplitAxis ?? SideBySide`, `opening_primary : U32 ?? 260`, `min_primary : U32 ?? 140`, `min_secondary : U32 ?? 180`, `divider : SplitDivider ?? Thin`, `remember : [Forget, Remember(Str)] ?? Forget`, `collapsed : Signal(ctx, SplitCollapse) ?? Engine.const(Expanded)`, `on_collapse : [Ignored, Handled(HandlerOf(ctx, SplitCollapse))] ?? Ignored`, `width : Length ?? Fill`, `height : Length ?? Fill`, `focus_name : FocusName(ctx) ?? Unnamed`
-| `ScrollProps` | `opening_height : U32 ?? 240`, `height : Length ?? AtLeast(80)`, `width : Length ?? Fill`, `spacing : U32 ?? 8`, `padding : Insets ?? Zero`
-| `ListProps(ctx)` | `opening_height : U32 ?? 320`, `height : Length ?? AtLeast(120)`, `width : Length ?? FillAtLeast(240)`, `focus_name : FocusName(ctx) ?? Unnamed`
+| `SplitProps(ctx)` | `axis : SplitAxis ?? SideBySide, opening_primary : U32 ?? 260, min_primary : U32 ?? 140, min_secondary : U32 ?? 180, divider : SplitDivider ?? Thin, remember : [Forget, Remember(Str)] ?? Forget, collapsed : Signal(ctx, SplitCollapse) ?? Engine.const(Expanded), on_collapse : [Ignored, Handled(HandlerOf(ctx, SplitCollapse))] ?? Ignored, width : Length ?? Fill, height : Length ?? Fill, focus_name : FocusName(ctx) ?? Unnamed`
+| `ScrollProps` | `opening_height : U32 ?? 240, height : Length ?? AtLeast(80), width : Length ?? Fill, spacing : U32 ?? 8, padding : Insets ?? Zero`
+| `ListProps(ctx)` | `opening_height : U32 ?? 320, height : Length ?? AtLeast(120), width : Length ?? FillAtLeast(240), focus_name : FocusName(ctx) ?? Unnamed`
 | `FocusName(ctx)` | `[Unnamed, Named(Signal(ctx, Str))]`
-| `RowProps(ctx)` | `on_select : Handler(ctx)` (required), `spacing : U32 ?? 8`, `padding : Insets ?? Zero`, `align : VerticalAlign ?? Center`
-| `TextProps` | `style : TextStyle ?? Body`, `size : FontSize ?? Standard`, `weight : Weight ?? Standard`, `design : Design ?? Proportional`, `color : Color ?? Label`, `overflow : TextOverflow ?? TruncateTail`, `align : TextAlign ?? Natural`, frame
-| `ButtonProps(ctx)` | `on_press : HandlerOf(ctx, Engine.Click)` (required), `enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True)`, `bezel : Bezel ?? Push`, `role : ButtonRole ?? Normal`, `icon : Icon ?? NoIcon`, `title_display : TitleDisplay ?? Visible`, `size : ControlSize ?? Regular`, frame, `focus_name : FocusName(ctx) ?? Unnamed`
-| `LinkProps(ctx)` | `on_press : HandlerOf(ctx, Engine.Click)` (required), `enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True)`, `size : ControlSize ?? Regular`, `width : Length ?? Auto`, `squeeze : Squeeze ?? Standard`, `focus_name : FocusName(ctx) ?? Unnamed`
+| `RowProps(ctx)` | `on_select : Handler(ctx)` (required), `spacing : U32 ?? 8, padding : Insets ?? Zero, align : VerticalAlign ?? Center`
+| `TextProps` | `style : TextStyle ?? Body, size : FontSize ?? Standard, weight : Weight ?? Standard, design : Design ?? Proportional, color : Color ?? Label, overflow : TextOverflow ?? TruncateTail, align : TextAlign ?? Natural`, frame
+| `ButtonProps(ctx)` | `on_press : HandlerOf(ctx, Engine.Click)` (required), `enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), bezel : Bezel ?? Push, role : ButtonRole ?? Normal, icon : Icon ?? NoIcon, title_display : TitleDisplay ?? Visible, size : ControlSize ?? Regular`, frame, `focus_name : FocusName(ctx) ?? Unnamed`
+| `LinkProps(ctx)` | `on_press : HandlerOf(ctx, Engine.Click)` (required), `enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), size : ControlSize ?? Regular, width : Length ?? Auto, squeeze : Squeeze ?? Standard, focus_name : FocusName(ctx) ?? Unnamed`
 | `SubmitProps(ctx)` | as `ButtonProps` without `on_press` and `role` (it is always the default button)
-| `TextFieldProps(ctx)` | `on_input : Handler(ctx)` (required), `placeholder : Str ?? ""`, `enabled`, `bezel : [Square, Rounded] ?? Square`, `size : ControlSize ?? Regular`, `width : Length ?? AtLeast(220)`, `height`, `squeeze`, `focus_name : FocusName(ctx) ?? Unnamed`
-| `SecureFieldProps(ctx)`, `SearchFieldProps(ctx)` | `label : Signal(ctx, Str)` and `on_input : Handler(ctx)` (required), `placeholder : Str ?? ""`, `enabled`, `size : ControlSize ?? Regular`, `width : Length ?? AtLeast(220)`, `squeeze : Squeeze ?? Standard`, `focus_name : FocusName(ctx) ?? Unnamed`
+| `TextFieldProps(ctx)` | `on_input : Handler(ctx)` (required), `placeholder : Str ?? "", enabled, bezel : [Square, Rounded] ?? Square, size : ControlSize ?? Regular, width : Length ?? AtLeast(220), height, squeeze, focus_name : FocusName(ctx) ?? Unnamed`
+| `SecureFieldProps(ctx), SearchFieldProps(ctx)` | `label : Signal(ctx, Str)` and `on_input : Handler(ctx)` (required), `placeholder : Str ?? "", enabled, size : ControlSize ?? Regular, width : Length ?? AtLeast(220), squeeze : Squeeze ?? Standard, focus_name : FocusName(ctx) ?? Unnamed`
 | `ComboBoxProps(ctx)` | The same props and a required `suggestions : Signal(ctx, List(Str))`
-| `TextAreaProps(ctx)` | `on_input : Handler(ctx)` (required), `design : Design ?? Proportional`, `width : Length ?? FillAtLeast(220)`, `height : Length ?? AtLeast(96)`, `focus_name : FocusName(ctx) ?? Unnamed`
-| `CheckboxProps(ctx)` | `checked : Signal(ctx, Bool)` and `on_change : HandlerOf(ctx, Bool)` (required), `enabled`, `title_display : TitleDisplay ?? Visible`, `size`, `width`, `squeeze`, `focus_name : FocusName(ctx) ?? Unnamed`
-| `DisclosureProps(ctx)` | `title : Signal(ctx, Str)`, `expanded : Signal(ctx, Bool)` and `on_toggle : HandlerOf(ctx, Bool)` (required), `enabled`, `spacing : U32 ?? 8`, `size`, `width`, `focus_name : FocusName(ctx) ?? Unnamed`
-| `SliderProps(ctx)` | `range : { min : I64, max : I64 }` and `on_input : HandlerOf(ctx, I64)` (required), `enabled`, `size`, `width : Length ?? AtLeast(220)`, `squeeze`, `focus_name : FocusName(ctx) ?? Unnamed`
+| `TextAreaProps(ctx)` | `on_input : Handler(ctx)` (required), `design : Design ?? Proportional, width : Length ?? FillAtLeast(220), height : Length ?? AtLeast(96), focus_name : FocusName(ctx) ?? Unnamed`
+| `CheckboxProps(ctx)` | `checked : Signal(ctx, Bool)` and `on_change : HandlerOf(ctx, Bool)` (required), `enabled, title_display : TitleDisplay ?? Visible, size, width, squeeze, focus_name : FocusName(ctx) ?? Unnamed`
+| `DisclosureProps(ctx)` | `title : Signal(ctx, Str), expanded : Signal(ctx, Bool)` and `on_toggle : HandlerOf(ctx, Bool)` (required), `enabled, spacing : U32 ?? 8, size, width, focus_name : FocusName(ctx) ?? Unnamed`
+| `SliderProps(ctx)` | `range : { min : I64, max : I64 }` and `on_input : HandlerOf(ctx, I64)` (required), `enabled, size, width : Length ?? AtLeast(220), squeeze, focus_name : FocusName(ctx) ?? Unnamed`
 | `Choice` | `{ key : Str, label : Str }`
-| `ChoiceProps(ctx)` | `choices : List(Choice)` and `on_change : Handler(ctx)` (required), `enabled`, `size`, `width`, `squeeze`, `focus_name : FocusName(ctx) ?? Unnamed`
-| `TabsProps(ctx)` | `choices : List(Choice)`, `on_change : Handler(ctx)` and `page : Str -> Elem(ctx)` (required), `spacing : U32 ?? 16`, `size`, `focus_name : FocusName(ctx) ?? Unnamed`
-| `ImageProps` | `color : Color ?? Label`, `style : TextStyle ?? Body` (the symbol is sized as that text), `scale : SymbolScale ?? Medium`, frame
+| `ChoiceProps(ctx)` | `choices : List(Choice)` and `on_change : Handler(ctx)` (required), `enabled, size, width, squeeze, focus_name : FocusName(ctx) ?? Unnamed`
+| `TabsProps(ctx)` | `choices : List(Choice), on_change : Handler(ctx)` and `page : Str -> Elem(ctx)` (required), `spacing : U32 ?? 16, size, focus_name : FocusName(ctx) ?? Unnamed`
+| `ImageProps` | `color : Color ?? Label, style : TextStyle ?? Body` (the symbol is sized as that text), `scale : SymbolScale ?? Medium`, frame
 | `AssetImageProps` | `label : Str ?? ""` (names it to VoiceOver; empty is decorative), `scaling : ImageScaling ?? Fit`, frame (its natural size is the image's; bind one side and the other keeps the aspect ratio)
-| `ProgressProps` | `max : I64 ?? 100`, `size`, `width : Length ?? FillAtLeast(160)`
-| `BusyProps` | `size`, `width : Length ?? FillAtLeast(160)`
+| `ProgressProps` | `max : I64 ?? 100, size, width : Length ?? FillAtLeast(160)`
+| `BusyProps` | `size, width : Length ?? FillAtLeast(160)`
 | `ShortcutProps(ctx)` | `on_key : HandlerOf(ctx, Engine.Key)` (required)
-| `FileButtonProps(ctx)` | `on_files : Engine.FilesHandler(ctx)` (required), `bezel`, `icon`, `title_display`, `size`, `width`, `squeeze`, `focus_name : FocusName(ctx) ?? Unnamed`
-| `DropZoneProps(ctx)` | `on_drop : Engine.FilesHandler(ctx)` (required), `padding : Insets ?? All(16)`, `radius : U32 ?? 10`, `width : Length ?? Fill`, `height`
+| `FileButtonProps(ctx)` | `on_files : Engine.FilesHandler(ctx)` (required), `bezel, icon, title_display, size, width, squeeze, focus_name : FocusName(ctx) ?? Unnamed`
+| `DropZoneProps(ctx)` | `on_drop : Engine.FilesHandler(ctx)` (required), `padding : Insets ?? All(16), radius : U32 ?? 10, width : Length ?? Fill, height`
 | `HoverProps(ctx)` | `on_hover : HandlerOf(ctx, Bool)` (required); `hover` has no frame of its own, its child's is used
-| `SurfaceProps(ctx)` | `label : Str` (required; names it to VoiceOver), `space : Signal(ctx, Space) ?? Engine.const(Points)`, `background : Signal(ctx, Color) ?? Engine.const(Clear)`, `pacing : Signal(ctx, Pacing) ?? Engine.const(OnDemand)`, `trail : Signal(ctx, Trail) ?? Engine.const(NoTrail)`, `reset : Signal(ctx, U64) ?? Engine.const(0)` (a new value clears the trail), `shader : Signal(ctx, Shader) ?? Engine.const(NoShader)` and `on_shader : [Ignored, Handled(HandlerOf(ctx, ShaderStatus))] ?? Ignored` (xref:ui.adoc#shaders[Shaders]), `width : Length ?? Fill`, `height : Length ?? Fixed(160)`, `squeeze`
-| `OverlayProps` | `horizontal : HorizontalAlign ?? Fill`, `vertical : [Top, Center, Bottom, Fill] ?? Bottom`, `padding : Insets ?? All(16)` (between the background's edges and the foreground), `width : Length ?? Fill`, `height`, `squeeze`
+| `SurfaceProps(ctx)` | `label : Str` (required; names it to VoiceOver), `space : Signal(ctx, Space) ?? Engine.const(Points), background : Signal(ctx, Color) ?? Engine.const(Clear), pacing : Signal(ctx, Pacing) ?? Engine.const(OnDemand), trail : Signal(ctx, Trail) ?? Engine.const(NoTrail), reset : Signal(ctx, U64) ?? Engine.const(0)` (a new value clears the trail), `shader : Signal(ctx, Shader) ?? Engine.const(NoShader)` and `on_shader : [Ignored, Handled(HandlerOf(ctx, ShaderStatus))] ?? Ignored` (xref:ui.adoc#shaders[Shaders]), `width : Length ?? Fill, height : Length ?? Fixed(160), squeeze`
+| `OverlayProps` | `horizontal : HorizontalAlign ?? Fill, vertical : [Top, Center, Bottom, Fill] ?? Bottom, padding : Insets ?? All(16)` (between the background's edges and the foreground), `width : Length ?? Fill, height, squeeze`
 |===
 
 [#drawing]
@@ -429,10 +429,10 @@ shader: Engine.const(Shaders({ warp: Some(zoom), composite: None, params: [("pus
 | Field | Is
 
 | `f.uv` | the pixel's centre, 0 to 1 across and down from the top-left corner (y down, as a scene's)
-| `f.pixel`, `f.size`, `f.texel` | the pixel and the surface in pixels, and one pixel in uv units (`1 / size`)
+| `f.pixel, f.size, f.texel` | the pixel and the surface in pixels, and one pixel in uv units (`1 / size`)
 | `f.aspect` | width over height
-| `f.time`, `f.dt`, `f.frame` | seconds since these shaders started, seconds since the previous frame, and the frame's number from 0; make motion a rate of `dt` so it looks the same at 60 Hz and 120 Hz
-| `f.bass`, `f.mids`, `f.treble`, `f.level` | `audio.bass`, `audio.mids`, `audio.treble` and `audio.level`, 0 to 1 (0 with nothing playing)
+| `f.time, f.dt, f.frame` | seconds since these shaders started, seconds since the previous frame, and the frame's number from 0; make motion a rate of `dt` so it looks the same at 60 Hz and 120 Hz
+| `f.bass, f.mids, f.treble, f.level` | `audio.bass, audio.mids, audio.treble` and `audio.level`, 0 to 1 (0 with nothing playing)
 | `f.image` | the previous frame (warp) or this frame (composite); read it with the helpers below
 |===
 
@@ -530,26 +530,26 @@ The shared types, all inside `Ui` (`Ui.Length`, `Ui.Color`, …):
 |===
 | Type | Values
 
-| `Length` | `Auto` (natural size), `Fill` (the room its stack offers on that side), `FillAtLeast(n)` (fill, never under `n`), `Fixed(n)`, `AtLeast(n)`, `AtMost(n)`, `Between({ min, max })`
-| `Squeeze` | `Standard`, `Yield` (truncates or shrinks before its neighbours), `Resist` (after them)
-| `Insets` | `Zero`, `All(n)`, `Axes({ horizontal, vertical })`, `Each({ top, leading, bottom, trailing })` (each defaults to 0: `Each({ top: 8 })`)
-| `HorizontalAlign` | `Leading`, `Center`, `Trailing`, `Fill` (stretch each child to the stack's width)
-| `VerticalAlign` | `Top`, `Center`, `Bottom`, `FirstBaseline`, `Fill`
-| `Distribution` | `Gravity` (AppKit's default), `Fill`, `FillEqually`, `FillProportionally`, `EqualSpacing`, `EqualCentering`
-| `TextStyle` | `LargeTitle`, `Title1`, `Title2`, `Title3`, `Headline`, `Subheadline`, `Body`, `Callout`, `Footnote`, `Caption1`, `Caption2`: AppKit's text styles
+| `Length` | `Auto` (natural size), `Fill` (the room its stack offers on that side), `FillAtLeast(n)` (fill, never under `n`), `Fixed(n), AtLeast(n), AtMost(n), Between({ min, max })`
+| `Squeeze` | `Standard, Yield` (truncates or shrinks before its neighbours), `Resist` (after them)
+| `Insets` | `Zero, All(n), Axes({ horizontal, vertical }), Each({ top, leading, bottom, trailing })` (each defaults to 0: `Each({ top: 8 })`)
+| `HorizontalAlign` | `Leading, Center, Trailing, Fill` (stretch each child to the stack's width)
+| `VerticalAlign` | `Top, Center, Bottom, FirstBaseline, Fill`
+| `Distribution` | `Gravity` (AppKit's default), `Fill, FillEqually, FillProportionally, EqualSpacing, EqualCentering`
+| `TextStyle` | `LargeTitle, Title1, Title2, Title3, Headline, Subheadline, Body, Callout, Footnote, Caption1, Caption2`: AppKit's text styles
 | `FontSize` | `Standard` (the style's size) or `Fixed(n)` points, for a display such as a stopwatch
-| `Weight` | `Standard` (the style's own), `Light`, `Regular`, `Medium`, `Semibold`, `Bold`, `Heavy`
-| `Design` | `Proportional`, `MonospacedDigits` (changing numbers keep still), `Monospaced`
-| `TextOverflow` | `Clip`, `TruncateHead`, `TruncateMiddle`, `TruncateTail`, `Wrap`, `WrapUpTo(lines)`
-| `TextAlign` | `Natural`, `Leading`, `Center`, `Trailing`, `Justified`
-| `Color` | AppKit's semantic colours: `Label`, `SecondaryLabel`, `TertiaryLabel`, `QuaternaryLabel`, `Accent`, `Link`, `PlaceholderText`, `Separator`, `WindowBackground`, `ControlBackground`, `UnderPageBackground`, `TextBackground`, `SelectedContentBackground`, `Red`, `Orange`, `Yellow`, `Green`, `Mint`, `Teal`, `Cyan`, `Blue`, `Indigo`, `Purple`, `Pink`, `Brown`, `Gray`, `Clear`; and `Adaptive({ light, dark })`, two `0xRRGGBB` values
-| `ControlSize` | `Mini`, `Small`, `Regular`, `Large`
-| `Bezel` | `Push`, `FlexiblePush`, `Toolbar`, `AccessoryBar`, `Badge`, `Circular`, `SmallSquare`, `Borderless`, `Help`
-| `ButtonRole` | `Normal`, `Default` (answers Return, drawn in the accent colour), `Cancel` (answers Escape), `Destructive`
+| `Weight` | `Standard` (the style's own), `Light, Regular, Medium, Semibold, Bold, Heavy`
+| `Design` | `Proportional, MonospacedDigits` (changing numbers keep still), `Monospaced`
+| `TextOverflow` | `Clip, TruncateHead, TruncateMiddle, TruncateTail, Wrap, WrapUpTo(lines)`
+| `TextAlign` | `Natural, Leading, Center, Trailing, Justified`
+| `Color` | AppKit's semantic colours: `Label, SecondaryLabel, TertiaryLabel, QuaternaryLabel, Accent, Link, PlaceholderText, Separator, WindowBackground, ControlBackground, UnderPageBackground, TextBackground, SelectedContentBackground, Red, Orange, Yellow, Green, Mint, Teal, Cyan, Blue, Indigo, Purple, Pink, Brown, Gray, Clear`; and `Adaptive({ light, dark })`, two `0xRRGGBB` values
+| `ControlSize` | `Mini, Small, Regular, Large`
+| `Bezel` | `Push, FlexiblePush, Toolbar, AccessoryBar, Badge, Circular, SmallSquare, Borderless, Help`
+| `ButtonRole` | `Normal, Default` (answers Return, drawn in the accent colour), `Cancel` (answers Escape), `Destructive`
 | `Icon` | `NoIcon` or `Symbol(name)`: an SF Symbol beside a title
 | `TitleDisplay` | `Visible` or `Hidden`; a hidden title still names the control to VoiceOver, so an icon-only button keeps one: `Ui.button("Remove", { on_press, icon: Symbol("trash"), title_display: Hidden, bezel: Borderless })`
-| `Border` | `NoBorder`, `Line({ color, width })`, `Dashed({ color, width })`
-| `SymbolScale` | `Small`, `Medium`, `Large`
+| `Border` | `NoBorder, Line({ color, width }), Dashed({ color, width })`
+| `SymbolScale` | `Small, Medium, Large`
 | `ImageScaling` | how an asset image fits a frame of another shape: `Fit` (all of it, letterboxed), `Fill` (covers the frame, cropped), `Stretch` (distorted to the frame), `Original` (its own size, centred and clipped)
 |===
 
@@ -599,11 +599,11 @@ the props' defaults, so it fails to type-check where the props are expected.
 
 | `split` (`on_collapse`) | `collapse` | the requested `SplitCollapse` after a user hides or restores a pane
 | `button` (`on_press`) | `click` | an `Engine.Click`
-| `text_field`, `text_area` (`on_input`) | `input` | the whole text, on every edit
-| `secure_field`, `search_field`, `combo_box` (`on_input`) | `input` | the full text after an edit, including `""` when cleared or the chosen suggestion
+| `text_field, text_area` (`on_input`) | `input` | the whole text, on every edit
+| `secure_field, search_field, combo_box` (`on_input`) | `input` | the full text after an edit, including `""` when cleared or the chosen suggestion
 | `slider` (`on_input`) | `input` | the new `I64` value while it is dragged
 | `checkbox` (`on_change`), `disclosure` (`on_toggle`) | `change` | its new Boolean state
-| `dropdown`, `segmented`, `tabs` (`on_change`) | `change` | the chosen key (`Str`)
+| `dropdown, segmented, tabs` (`on_change`) | `change` | the chosen key (`Str`)
 | `row` (`on_select`) | `select` | the user selects the row
 | `form` (`on_submit`) | `submit` | Return in one of its text fields, or a click on its `submit_button`
 | `shortcut` (`on_key`) | `keydown` | the `Engine.Key`; compare its `heard` with a chord to tell several apart

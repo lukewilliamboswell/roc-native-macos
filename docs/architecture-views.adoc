@@ -11,27 +11,27 @@ turns it into native views, layout, lists and keyboard handling.
 |===
 | Builder | Element | AppKit view
 
-| `vstack`, `hstack` (and `_s`) | `ui-vstack`, `ui-hstack` | `NSStackView`
+| `vstack, hstack` (and `_s`) | `ui-vstack, ui-hstack` | `NSStackView`
 | `form` | `ui-form` | vertical `NSStackView`; Return submits
-| `box`, `box_s` | `ui-box` | `Surface`: an `NSView` drawing a rounded fill and border around one child
+| `box, box_s` | `ui-box` | `Surface`: an `NSView` drawing a rounded fill and border around one child
 | `group_box` | `ui-group-box` | `GroupBox`, a titled `NSBox` with one child pinned inside its content view
 | `split` | `ui-split` | `SplitBox`, an `NSSplitView` with exactly two element children
 | `scroll` | `ui-scroll` | `NSScrollView` around a vertical `NSStackView`
-| `list`, `table_list`, `row` | `ui-list`, `ui-row` | view-based `NSTableView`; each `ui-row` is a table row
-| `text`, `text_s` | `ui-text` | `Label`, an `NSTextField` label
-| `button`, `submit_button` | `ui-button` | `NSButton`
+| `list, table_list, row` | `ui-list, ui-row` | view-based `NSTableView`; each `ui-row` is a table row
+| `text, text_s` | `ui-text` | `Label`, an `NSTextField` label
+| `button, submit_button` | `ui-button` | `NSButton`
 | `link` | `ui-link` | `LinkButton`, a borderless `NSButton` with the link accessibility role
-| `text_field`, `text_area` | `ui-text-field`, `ui-text-area` | `NSTextField`; `NSTextView` in an `NSScrollView`
+| `text_field, text_area` | `ui-text-field, ui-text-area` | `NSTextField`; `NSTextView` in an `NSScrollView`
 | `secure_field` | `ui-secure-field` | `NSSecureTextField`
 | `search_field` | `ui-search-field` | `NSSearchField`
 | `combo_box` | `ui-combo-box` | `NSComboBox`
-| `checkbox`, `slider` | `ui-checkbox`, `ui-slider` | `NSButton` (checkbox), `NSSlider`
+| `checkbox, slider` | `ui-checkbox, ui-slider` | `NSButton` (checkbox), `NSSlider`
 | `disclosure` | `ui-disclosure` | disclosure `NSButton` with `label` as its accessibility name, in a stack with adjacent title text and a conditional body
 | `dropdown` | `ui-dropdown` | `NSPopUpButton`
-| `segmented`, `tabs` | `ui-segmented` | `NSSegmentedControl`; `tabs` adds an `Engine.switch` of pages
-| `image`, `image_s` | `ui-image` | `NSImageView` of an SF Symbol
-| `asset_image`, `asset_image_s` | `ui-asset-image` | `Picture` (`host/elements/Assets.swift`): an `NSView` drawing an `NSImage` read from the app's assets
-| `progress`, `busy` | `ui-progress` | `NSProgressIndicator` bar, determinate or indeterminate
+| `segmented, tabs` | `ui-segmented` | `NSSegmentedControl`; `tabs` adds an `Engine.switch` of pages
+| `image, image_s` | `ui-image` | `NSImageView` of an SF Symbol
+| `asset_image, asset_image_s` | `ui-asset-image` | `Picture` (`host/elements/Assets.swift`): an `NSView` drawing an `NSImage` read from the app's assets
+| `progress, busy` | `ui-progress` | `NSProgressIndicator` bar, determinate or indeterminate
 | `shortcut` | `ui-shortcut` | hidden; an `Engine.on_document_key` handler
 | `file_button` | `ui-file-button` | `NSButton` opening an `NSOpenPanel`
 | `drop_zone` | `ui-drop-zone` | a `Surface` with a dashed outline, registered for dragged file URLs
@@ -39,7 +39,7 @@ turns it into native views, layout, lists and keyboard handling.
 | `tooltip` | `ui-tooltip` | none: its child’s view stands in its place and receives the tooltip and accessibility help
 | `surface` | `ui-surface` | `DrawingSurface` (`host/drawing/Drawing.swift`): one `NSView` drawing a scene with Core Graphics; see xref:architecture-media.adoc#drawing-surfaces[Drawing surfaces]
 | `overlay` | `ui-overlay` | `Overlay` (`host/drawing/Drawing.swift`): an `NSView` holding a background pinned to its edges and a foreground over it
-| `divider`, `spacer` | `ui-divider`, `ui-spacer` | `NSBox` separator, flexible `NSView`
+| `divider, spacer` | `ui-divider, ui-spacer` | `NSBox` separator, flexible `NSView`
 |===
 
 A control's state crosses as attributes (`value`, `checked`, `title`,

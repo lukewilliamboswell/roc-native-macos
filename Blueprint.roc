@@ -157,7 +157,7 @@ config = [
 	# `-- files VERSION DIR` and `-- summary VERSION DIR NOTES`.
 	Task("workflow", [Use("github"), Run(["scripts/workflow.roc", "--"])]),
 	# The manual, into .docs-out/: `site/` and roc-native-macos.pdf.
-	Task("docs", [Use("docs"), Run(["roc-docs", "build", "--workspace", ".", "--pdf-filename", "roc-native-macos.pdf", "--pdf-image-dpi", "96", "--site-url", "https://lukewilliamboswell.github.io/roc-native-macos/", "--repository-url", "https://github.com/lukewilliamboswell/roc-native-macos"])]),
+	Task("docs", [Use("docs"), Run(["roc-docs", "build", "--workspace", ".", "--pdf-filename", "roc-native-macos.pdf", "--pdf-image-dpi", "84", "--site-url", "https://lukewilliamboswell.github.io/roc-native-macos/", "--repository-url", "https://github.com/lukewilliamboswell/roc-native-macos"])]),
 	Task("docs-api", [Use("dev"), Run(["roc", "docs", "--output=.docs-out/site/api", "--search-config=docs/search-config.tsv", "platform/main.roc"])]),
 	# The renderer's resolved path, for actions/blueprint-tool.
 	Task("docs-path", [Use("docs"), Run(["sh", "-c", "realpath \"$(command -v roc-docs)\""])]),

@@ -30,8 +30,8 @@ also records text written in the spec.
 [cols="1,3",options="header"]
 |===
 | Key | Meaning
-| `schema_version`, `platform` | `4` and `macos`
-| `detail` | `summary`, `standard` or `full`
+| `schema_version, platform` | `4` and `macos`
+| `detail` | `summary, standard` or `full`
 | `alloc_sample_rate` | Sampling denominator for small Roc blocks
 | `alloc_sample_always_bytes` | Smallest request that always qualifies, 65,536 bytes
 | `alloc_workload_cutoff_ns` | At `full` detail, the capture-relative timestamp immediately before final app or spec teardown, when recorded
@@ -41,7 +41,7 @@ also records text written in the spec.
 | `sqlite_version` | System SQLite version used for writing
 | `clock_source` | `clock_gettime_nsec_np(CLOCK_UPTIME_RAW)`
 | `clock_origin_ns` | Session start on the uptime clock in nanoseconds. Add this to capture timestamps to compare them with AppKit event time.
-| `executable`, `capture_path` | Paths at startup
+| `executable, capture_path` | Paths at startup
 | `stopped_seq` | Last sequence assigned before stopping, initially zero
 | `clean_shutdown` | `1` for a normal completed stop and `0` otherwise
 | `final_state` | Ending listed below
@@ -82,7 +82,7 @@ driver. See xref:observatory.adoc#read-the-summary[Read the summary].
 | `summary lost` | At least one lost `ticks` or `turns` record
 | `pressure` | For `wait` mode, the positive `recorder_health.waits` count and total `wait_ns`
 | `memory` | Peak sampled resident size and physical footprint from `samples`, and peak observed Roc heap from `metadata.roc_peak_bytes`, in bytes
-| `tick`, `turn` and `sync` | Count and durations (`end_ns - start_ns`) from each nonempty table
+| `tick, turn` and `sync` | Count and durations (`end_ns - start_ns`) from each nonempty table
 | `slowest turn` | Duration, kind, node and handler from `turns`. The lowest id wins a tie.
 | `slowest sync` | Duration, window, layout flag and node counts of the longest window update
 | `input` | Count and duration from `received_ns` to `painted_ns` for inputs with both times
@@ -206,15 +206,15 @@ nested loop can interrupt one of those phases.
 | Column | Meaning
 | `run_loop_id` | Loop instance that owns the tick. Zero identifies the main loop. Each nested invocation has its own capture-local ID.
 | `suspended_ns` | Wall time the host tick spent suspended in nested run loops. Zero for a `poll`.
-| `start_ns`, `end_ns` | Time range of the operation. Equal times with zero totals can indicate a parent whose closing record has yet to arrive.
-| `turn_ns`, `apply_ns` | Time executing the engine and time applying commands, respectively
-| `sync_ns`, `layout_ns` | Window update time and the portion spent measuring and laying out the window
+| `start_ns, end_ns` | Time range of the operation. Equal times with zero totals can indicate a parent whose closing record has yet to arrive.
+| `turn_ns, apply_ns` | Time executing the engine and time applying commands, respectively
+| `sync_ns, layout_ns` | Window update time and the portion spent measuring and laying out the window
 | `paint_ns` | Duration of a `paint` tick, including any work nested in it. Zero for other ticks.
-| `effects_started`, `effects_completed` | Requests started and final replies delivered. A command increments both counts when accepted.
-| `turns`, `command_bytes` | Turn count and total size of returned command streams in bytes
+| `effects_started, effects_completed` | Requests started and final replies delivered. A command increments both counts when accepted.
+| `turns, command_bytes` | Turn count and total size of returned command streams in bytes
 | `alloc_bytes` | Bytes the tick's page turns requested through `roc_alloc` and `roc_realloc`
-| `alloc_calls`, `free_calls` | Counts of `roc_alloc` and `roc_dealloc` calls in the tick's page turns
-| `live_bytes`, `peak_live_bytes` | Shared Roc heap usage at tick end and the peak observed up to that point
+| `alloc_calls, free_calls` | Counts of `roc_alloc` and `roc_dealloc` calls in the tick's page turns
+| `live_bytes, peak_live_bytes` | Shared Roc heap usage at tick end and the peak observed up to that point
 | `rasters_queued` | Reserved count, currently zero
 | `arrange_ns` | Time refreshing the owners of changed views, included in `sync_ns`
 | `forced_display_ns` | Time spent forcing a display during this tick, zero when the bench driver did not request one
@@ -243,12 +243,12 @@ A spec's driven actions do not supply AppKit events.
 [cols="1,3",options="header"]
 |===
 | Column | Meaning
-| `id`, `window_id` | Capture IDs for the input and its native window
+| `id, window_id` | Capture IDs for the input and its native window
 | `msg` | Raw `NSEvent.EventType` value
 | `os_time_ms` | AppKit event time in whole milliseconds on the uptime clock. A zero, invalid or future event time leaves this field null.
 | `received_ns` | Start of delivery to the host on the capture clock
-| `turn_id`, `turn_end_ns` | The first turn's ID and when Roc returned its commands. The full interval in `turns` includes applying commands and syncing the window.
-| `sync_id`, `sync_end_ns` | The first completed sync for the event's window in this pass
+| `turn_id, turn_end_ns` | The first turn's ID and when Roc returned its commands. The full interval in `turns` includes applying commands and syncing the window.
+| `sync_id, sync_end_ns` | The first completed sync for the event's window in this pass
 | `painted_ns` | The pre-sleep run loop boundary after the sync, on the capture clock
 |===
 
@@ -278,8 +278,8 @@ durations even at `summary` detail.
 |===
 | Column | Meaning
 | `surface_id` | Capture-local identity of the renderer instance. Two surfaces can have the same label. Recreating a Metal layer starts a new series.
-| `surface`, `renderer` | Author's label up to 128 UTF-8 bytes and `metal` or `core-graphics`
-| `refresh_ns`, `target_ns` | Display link's last refresh and next target, relative to capture start
+| `surface, renderer` | Author's label up to 128 UTF-8 bytes and `metal` or `core-graphics`
+| `refresh_ns, target_ns` | Display link's last refresh and next target, relative to capture start
 | `drawn_for_ns` | Time the scene represents, including compensation for presentation lag
 | `draw_ns` | Main-thread frame preparation, including Metal encoding or Core Graphics trail compositing. Later AppKit repaints are outside the tick.
 | `presented_ns` | Metal presentation time. NULL for Core Graphics, an invalid time or a presentation still pending at retirement or quit.
@@ -416,9 +416,9 @@ Multiple assertions about the same action have separate rows.
 |===
 | Column | Meaning
 | `id` | Capture-local measurement identifier
-| `spec_file`, `test_name` | Spec path and name of the test
-| `step_text`, `line`, `col` | The measured action's source text and one-based position. Mount is written as `mount` at line and column zero.
-| `start_ns`, `end_ns` | Time from the start of the action to its measurement, relative to capture start
+| `spec_file, test_name` | Spec path and name of the test
+| `step_text, line, col` | The measured action's source text and one-based position. Mount is written as `mount` at line and column zero.
+| `start_ns, end_ns` | Time from the start of the action to its measurement, relative to capture start
 | `peak_rss_bytes` | Peak resident memory of the process through observation
 | `expectation` | The assertion's source text
 | `passed` | NULL on macOS. The app records the measurements and the tool compares them with the bounds after the app exits.
@@ -599,15 +599,15 @@ it cannot queue, even in lossless mode. Look for `samples` in `gaps` and
 [cols="1,3",options="header"]
 |===
 | `samples` column | Meaning
-| `id`, `ts_ns` | Sample identifier and time since capture start
+| `id, ts_ns` | Sample identifier and time since capture start
 | `working_set` | Process resident size in bytes
 | `private_bytes` | Process physical footprint in bytes
-| `roc_live_bytes`, `roc_peak_bytes` | Latest published live Roc heap in bytes and its observed peak
-| `recorder_bytes`, `recorder_backlog_bytes` | Bytes allocated to recorder buffers and bytes queued or being written
+| `roc_live_bytes, roc_peak_bytes` | Latest published live Roc heap in bytes and its observed peak
+| `recorder_bytes, recorder_backlog_bytes` | Bytes allocated to recorder buffers and bytes queued or being written
 | `effects_queued` | Outstanding service requests, including timers, transfers, file operations and worker requests
 | `workers_running` | Worker slots assigned a job
 | `threads_live` | Recorder-registered threads alive at the sample time
-| `gdi_handles`, `user_handles`, `raster_backlog`, `storage_queued` | Windows counters, zero on macOS
+| `gdi_handles, user_handles, raster_backlog, storage_queued` | Windows counters, zero on macOS
 |===
 
 Recorder buffer sizes and Roc heap usage are estimates of the parts of
