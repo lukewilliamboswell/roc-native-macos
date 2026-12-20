@@ -1,0 +1,82 @@
+/// Mutation counts for one window, accumulated until its next sync.
+struct SyncChanges {
+    private(set) var turns = 0
+    private(set) var bytes = 0
+    private(set) var mount = false
+    private(set) var changed = 0
+    private(set) var structure = 0
+    private(set) var removed = 0
+    private(set) var paths: [String] = []
+    private var written = Set<ObjectIdentifier>()
+    private var rearranged = Set<ObjectIdentifier>()
+
+    mutating func addBatch(bytes: Int, mount: Bool) {
+        turns += 1
+        self.bytes += bytes
+        self.mount = self.mount || mount
+    }
+
+    @MainActor
+    mutating func write(_ node: Node) {
+        if written.insert(ObjectIdentifier(node)).inserted {
+            changed += 1
+            addPath(to: node)
+        }
+    }
+
+    @MainActor
+    mutating func changeChildren(of node: Node) {
+        if rearranged.insert(ObjectIdentifier(node)).inserted {
+            structure += 1
+            addPath(to: node)
+        }
+    }
+
+    mutating func remove(_ node: Node) {
+        // Its identity can be reused before a later batch in this sync.
+        let id = ObjectIdentifier(node)
+        written.remove(id)
+        rearranged.remove(id)
+        removed += 1
+    }
+
+    @MainActor
+    mutating func addPath(to node: Node) {
+        guard paths.count < 8 else { return }
+        var names: [String] = []
+        var cursor: Node? = node
+        while let current = cursor {
+            if let name = current.name {
+                guard Self.isElementName(name) else { return }
+                names.append(name)
+            }
+            cursor = current.parent
+        }
+        var path = ""
+        while let name = names.popLast() {
+            if !path.isEmpty { path += "/" }
+            path += name
+        }
+        guard !path.isEmpty else { return }
+        if !paths.contains(path) { paths.append(path) }
+    }
+
+    // Only element names from platform/Ui.roc can enter a capture.
+    private static func isElementName(_ name: String) -> Bool {
+        switch name {
+        case "ui-asset-image", "ui-box", "ui-button", "ui-checkbox", "ui-divider",
+             "ui-drop-zone", "ui-dropdown", "ui-file-button", "ui-form", "ui-hover",
+             "ui-hstack", "ui-image", "ui-list", "ui-overlay", "ui-progress", "ui-row",
+             "ui-scroll", "ui-segmented", "ui-shortcut", "ui-slider", "ui-spacer",
+             "ui-surface", "ui-text", "ui-text-area", "ui-text-field", "ui-vstack":
+            return true
+        default:
+            return false
+        }
+    }
+}
+
+struct CommandTotals {
+    var count = 0
+    var bytes = 0
+}

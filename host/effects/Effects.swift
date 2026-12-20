@@ -7,7 +7,7 @@ protocol ServiceHandler: AnyObject {
     /// The request kinds this handler serves.
     var kinds: [UInt16] { get }
     func start(id: UInt32, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader)
-    func command(kind: UInt16, handles: [UInt64], _ r: inout Reader)
+    func command(kind: UInt16, handles: [UInt64], _ r: inout Reader, observation: EffectObservation?)
     /// Whether the kind is a subscription that can answer more than once.
     func allowsUpdates(_ kind: UInt16) -> Bool
     /// CANCEL: stop the work this handler started, if it is still in flight.
@@ -29,7 +29,7 @@ extension ServiceHandler {
     func start(id: UInt32, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
         fatal("effect kind \(Int(kind)) is not supported by this host")
     }
-    func command(kind: UInt16, handles: [UInt64], _ r: inout Reader) {
+    func command(kind: UInt16, handles: [UInt64], _ r: inout Reader, observation: EffectObservation?) {
         fatal("service command kind \(Int(kind)) is not supported by this host")
     }
     func allowsUpdates(_ kind: UInt16) -> Bool { false }
@@ -83,6 +83,7 @@ final class ServiceTable {
         let request: ServiceRequest
         let handler: ServiceHandler?
         let allowsUpdates: Bool
+        let observation: EffectObservation?
         var denial: String?
 
         func recordEnd(_ action: String) {
@@ -109,10 +110,12 @@ final class ServiceTable {
 
     subscript(kind: UInt16) -> ServiceHandler? { byKind[kind] }
 
-    fileprivate func begin(_ id: UInt32, handler: ServiceHandler?, allowsUpdates: Bool) {
+    fileprivate func begin(_ id: UInt32, kind: UInt16, handler: ServiceHandler?, allowsUpdates: Bool) {
         guard flights[id] == nil else { fatal("effect id \(id) is already in flight") }
         sequence += 1
-        flights[id] = Flight(request: ServiceRequest(id: id, sequence: sequence), handler: handler, allowsUpdates: allowsUpdates)
+        let observation = Observe.current.map { EffectObservation($0, id: id, kind: kind) }
+        flights[id] = Flight(request: ServiceRequest(id: id, sequence: sequence), handler: handler,
+                             allowsUpdates: allowsUpdates, observation: observation)
         Observe.current?.writer.gauges.effects(1)
     }
 }
@@ -143,12 +146,12 @@ extension Host {
             guard kind == 1, handles.isEmpty else { fatal("invalid denied HTTP request") }
             let request = HttpRequest(&r, progressMS: progressMS)
             guard r.done else { fatal("effect kind 1 has trailing bytes") }
-            serviceTable.begin(id, handler: nil, allowsUpdates: false)
+            serviceTable.begin(id, kind: kind, handler: nil, allowsUpdates: false)
             denyHTTP(id: id, request: request, payload: payload)
             return
         }
         guard let handler = serviceTable[kind] else { fatal("effect kind \(Int(kind)) is not supported by this host") }
-        serviceTable.begin(id, handler: handler, allowsUpdates: progressMS > 0 || handler.allowsUpdates(kind))
+        serviceTable.begin(id, kind: kind, handler: handler, allowsUpdates: progressMS > 0 || handler.allowsUpdates(kind))
         handler.start(id: id, kind: kind, progressMS: progressMS, handles: handles, &r)
         guard r.done else { fatal("effect kind \(Int(kind)) has trailing bytes") }
     }
@@ -193,8 +196,13 @@ extension Host {
         }
         guard let handler = serviceTable[kind] else { fatal("service command kind \(Int(kind)) is not supported by this host") }
         validateServiceHandles(handles)
-        handler.command(kind: kind, handles: handles, &r)
+        // A command never replies to Roc. Count its acceptance in this tick.
+        // The handler may report completion later, as a file save does.
+        let command = Observe.current.map { EffectObservation($0, id: nil, kind: kind) }
+        observation?.effectsStarted += 1
+        handler.command(kind: kind, handles: handles, &r, observation: command)
         guard r.done else { fatal("service command kind \(Int(kind)) has trailing bytes") }
+        observation?.effectsCompleted += 1
     }
 
     private func validateServiceHandles(_ handles: [UInt64]) {
@@ -205,10 +213,13 @@ extension Host {
 
     func request(_ id: UInt32) -> ServiceRequest? { serviceTable.flights[id]?.request }
 
+    func observeEffect(_ id: UInt32) -> EffectObservation? { serviceTable.flights[id]?.observation }
+
     func cancelEffect(id: UInt32) {
         guard let flight = serviceTable.flights.removeValue(forKey: id) else { return }
         Observe.current?.writer.gauges.effects(-1)
         flight.recordEnd("cancelEffect")
+        flight.observation?.step(.cancelEffect, outcome: .cancelled)
         dropServiceDeliveries(for: flight.request)
         if !cancelHeld(id: id) { _ = flight.handler?.cancel(id) }
     }
@@ -217,7 +228,10 @@ extension Host {
         guard !serviceTable.closed else { return }
         serviceTable.closed = true
         if Observe.current != nil {
-            for flight in serviceTable.flights.values { flight.recordEnd("cancelEffect") }
+            for flight in serviceTable.flights.values {
+                flight.recordEnd("cancelEffect")
+                flight.observation?.step(.teardownEffects, outcome: .cancelled)
+            }
         }
         Observe.current?.writer.gauges.effects(-serviceTable.flights.count)
         serviceTable.flights.removeAll()
@@ -250,6 +264,7 @@ extension Host {
             releaseUnsent(delivery.handles)
             return
         }
+        observeEffect(delivery.request.id)?.answer(payload, last: delivery.last)
         let event = QueuedEvent(node: EngineInstance.effectNode, handler: delivery.request.id, payload: payload, service: delivery)
         turnQueue.enqueue(event)
         if !turnQueue.applying { drain() }
@@ -266,6 +281,7 @@ extension Host {
         observation?.effectsCompleted += 1
         if let flight = serviceTable.flights.removeValue(forKey: delivery.request.id) {
             Observe.current?.writer.gauges.effects(-1)
+            flight.observation?.step(.send)
             flight.recordEnd("turn")
         }
         dropServiceDeliveries(for: delivery.request)
@@ -373,7 +389,7 @@ private final class StorageHandler: ServiceHandler {
         }
     }
 
-    func command(kind: UInt16, handles: [UInt64], _ r: inout Reader) {
+    func command(kind: UInt16, handles: [UInt64], _ r: inout Reader, observation: EffectObservation?) {
         guard handles.isEmpty else { fatal("service command \(Int(kind)) expects no handles") }
         switch kind {
         case 102: LocalStorage.set(r.str(), r.str())
@@ -385,6 +401,7 @@ private final class StorageHandler: ServiceHandler {
         case 106: host?.primaryWindow.window.title = r.str()
         default: fatal("service command kind \(Int(kind)) is not supported by this host")
         }
+        observation?.step(.complete)
     }
 
     func specStep(_ line: SpecSteps.Line, host: Host) -> Host.Performed? {

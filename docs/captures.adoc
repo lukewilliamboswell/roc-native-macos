@@ -17,7 +17,9 @@ between rows of any one family.
 The capture stores payload and command lengths. It omits their contents,
 including typed input, file names, URLs and bodies. Diagnostics contain
 the app's own text and can include any of these. The executable and the
-capture path are also stored.
+capture path are also stored. Worker jobs include the task name chosen by
+the app author. Like a handler ID, it identifies part of the app. Keep
+personal data out of task names.
 
 [#capture-metadata]
 == Session metadata
@@ -70,8 +72,11 @@ driver. See xref:observatory.adoc#read-the-summary[Read the summary].
 | `summary lost` | At least one lost `ticks` or `turns` record
 | `pressure` | For `wait` mode, the positive `recorder_health.waits` count and total `wait_ns`
 | `memory` | Peak sampled resident size and physical footprint from `samples`, and peak observed Roc heap from `metadata.roc_peak_bytes`, in bytes
-| `tick` and `turn` | Count and durations (`end_ns - start_ns`) from each nonempty table
+| `tick`, `turn` and `sync` | Count and durations (`end_ns - start_ns`) from each nonempty table
 | `slowest turn` | Duration, kind, node and handler from `turns`. The lowest id wins a tie.
+| `slowest sync` | Duration, window, layout flag and node counts of the longest window update
+| `effects` | Requests including commands, final deliveries, cancellations and timeouts
+| `workers` | Jobs, successful jobs and total and longest run time inside Roc
 |===
 
 For each duration column, sort the rows from shortest to longest. `p50`
@@ -153,13 +158,13 @@ mount and `deliver` for a delivery and the turns it drains.
 | `turn_ns`, `apply_ns` | Time executing the engine and time applying commands, respectively
 | `sync_ns`, `layout_ns` | Window update time and the portion spent measuring and laying out the window
 | `paint_ns` | Zero. AppKit paints later.
-| `effects_started`, `effects_completed` | Counts of service requests started and final replies delivered
+| `effects_started`, `effects_completed` | Requests started and final replies delivered. A command increments both counts when accepted.
 | `turns`, `command_bytes` | Turn count and total size of returned command streams in bytes
 | `alloc_bytes` | Bytes the tick's page turns requested through `roc_alloc` and `roc_realloc`
 | `alloc_calls`, `free_calls` | Counts of `roc_alloc` and `roc_dealloc` calls in the tick's page turns
 | `live_bytes`, `peak_live_bytes` | Shared Roc heap usage at tick end and the peak observed up to that point
 | `rasters_queued` | Reserved count, currently zero
-| `arrange_ns` | Reserved time, currently zero
+| `arrange_ns` | Time refreshing the owners of changed views, included in `sync_ns`
 |===
 
 [#capture-turns]
@@ -180,6 +185,87 @@ engine work or `private` for the startup acknowledgement.
 `coalesced` is `1` when layout is deferred to a later turn in this tick,
 otherwise `0`. `alloc_bytes` counts requested bytes for this turn's
 allocations and reallocations. `alloc_calls` counts its `roc_alloc` calls.
+
+[#capture-syncs]
+== Window updates
+
+Each `syncs` row describes one pass over a window after applying commands.
+`tick_id` joins to `ticks.id`. `window_id` identifies the updated window.
+`start_ns` and `end_ns` bracket the pass. `turns` and `command_bytes`
+accumulate since the previous pass, including turns that deferred layout.
+`is_mount` marks the first pass after mount.
+
+`changed` counts nodes created or written, `structure` counts nodes whose
+children changed and `removed` counts removals. `changed_paths` contains
+up to eight distinct paths of `Ui` element names, one per line. For
+example, `ui-vstack/ui-hstack/ui-button` identifies a button by its
+ancestors. Paths omit labels and property values.
+
+A pass that finds nothing to lay out has `full_sync = 0` and zero layout
+time. In a full pass, `arrange_ns` measures refreshing the owners of views
+and `layout_ns` measures AppKit layout and window measurement. At `full`
+detail, `commands` gives the `count` and `bytes` for each `opcode` in
+a turn. Join `turn_id` to `turns.id`. Opcode bytes include operands and
+exclude the batch header.
+
+[#capture-effects]
+== Effects
+
+`effects` has one row per event. `kind` is the
+xref:wire-numbers.adoc#service-kinds[service number]. The `requested`
+row names the issuing turn in `turn_id`. A file or worker job can have
+`queued` and `started` rows. Each delivered HTTP progress sample adds
+`progress`. The final result adds `completed` with its `outcome`, or
+`timed-out` for a timeout. A cancellation before a result adds `cancelled`.
+A late answer to a cancelled request adds no event.
+
+`delivered` names the turn that took the final answer, including a timeout.
+Its `effect_id` matches the turn's `handler`. Other than `requested` and
+`delivered`, rows have a zero `turn_id`. `ts_ns` is the event time and
+`bytes` counts the answer envelope where present. The host can reuse an
+`effect_id`, so read events in `id` order and start a new group at each
+`requested`. The `effects` query does this for you.
+
+A one-way command uses a negative ID local to this capture. It has no
+`delivered` event. Storage, window and audio commands record `completed`
+when the service accepts them. A save records the outcome of the copy.
+Dismissing the panel, skipping the save in a spec or retiring its page
+before completion records `cancelled`.
+
+[#capture-worker-jobs]
+== Worker jobs and spans
+
+`worker_jobs.id` joins to the worker's `alloc_totals.turn_id` and
+`arena_released.job_id`. `effect_id` names the request. `task` contains
+the first 128 UTF-8 bytes of the task name, shortened to a complete
+Unicode scalar. A zero byte is written as `\0` before truncation. `thread_id` joins to `threads.id`. A job that ends before
+a worker registers uses the UI thread, which closed the job.
+
+`queued_ns`, `started_ns` and `ended_ns` mark admission, dispatch and
+completion. A job cancelled before dispatch has `started_ns = ended_ns`.
+`wait` is `cpu` if the job waited for a free worker and `none` otherwise.
+`run_ns` sums the time inside guarded Roc calls. Cancellation ends the
+effect immediately. Its job may continue to run. The job row closes when
+work ends or the page retires, whichever comes first, with the outcome
+already chosen for the effect.
+`slices`, `restarts` and `reserved_bytes` are zero on macOS.
+
+[cols="1,3",options="header"]
+|===
+| Outcome | Meaning
+| `ok` | The worker returned a result
+| `cancelled` | The host stopped the job or retired the page
+| `timeout` | The deadline elapsed
+| `lost-memory` | Out of memory
+| `lost-crash` | An app crash or failed expectation
+| `failed` | A contract, resource limit, availability, executor or internal fault
+|===
+
+`spans` measures work away from the main thread. `span` is `effect-job`
+for a file operation or HTTP transfer, including work that finishes after
+cancellation, and `roc-work` for one guarded call. A worker job can make
+several such calls. `arg` gives the effect ID. `thread_id`, `start_ns` and `end_ns` give
+the reporting thread and time interval.
 
 [#capture-allocations]
 == Allocation totals
@@ -320,9 +406,8 @@ and null.
 [#capture-reserved]
 == Other families
 
-The schema reserves `syncs`, `sync_work`, `findings`, `effects`, `spans`,
-`input`, `commands`, `allocations`,
-`worker_jobs`, `spec_steps`,
+The schema reserves `sync_work`, `findings`, `input`, `allocations`,
+`spec_steps`,
 `spec_step_work` and `spec_step_spans`. Their status is `not_recorded`.
 The shared tables `messages`, `preempt_ticker`, `worker_slices`,
 `worker_budget` and `native_calls` are `unavailable` on macOS.

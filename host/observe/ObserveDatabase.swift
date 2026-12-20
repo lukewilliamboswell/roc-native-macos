@@ -17,8 +17,7 @@ final class ObserveDatabase: ObserveSink {
 
     private static let unavailable = ["messages", "preempt_ticker", "worker_slices", "worker_budget", "native_calls"]
     private static let reserved = [
-        "syncs", "sync_work", "findings", "effects", "spans", "input",
-        "commands", "allocations", "worker_jobs", "spec_steps",
+        "sync_work", "findings", "input", "allocations", "spec_steps",
         "spec_step_work", "spec_step_spans",
     ]
 
@@ -50,7 +49,9 @@ final class ObserveDatabase: ObserveSink {
             }
             try status("thread_samples", "partial", "Recording is in progress.", detail: "summary")
             for family in ObserveFamily.allCases {
-                if family == .transitions, options.detail == .summary {
+                if family == .commands, options.detail != .full {
+                    try status(family.name, "not_recorded", "Command counts require full detail.", detail: "full")
+                } else if family == .transitions, options.detail == .summary {
                     try status(family.name, "not_recorded", "Transitions require standard detail.", detail: "standard")
                 } else {
                     try status(family.name, "partial", "Recording is in progress.", detail: required(family))
@@ -60,7 +61,11 @@ final class ObserveDatabase: ObserveSink {
     }
 
     private func required(_ family: ObserveFamily) -> String {
-        family == .transitions ? "standard" : "summary"
+        switch family {
+        case .transitions: "standard"
+        case .commands: "full"
+        default: "summary"
+        }
     }
 
     private func transaction(_ body: () throws -> Void) throws {
@@ -198,6 +203,18 @@ final class ObserveDatabase: ObserveSink {
         try insert("UPDATE threads SET exited_ns=?1 WHERE id=?2 AND exited_ns IS NULL", [at, id])
     }
 
+    // A swap may separate a pass or a turn from the end of its tick.
+    // Keep the parent even if the process exits or drops the closing row.
+    private func ensureTick(_ tick: Int64, _ thread: Int64, _ window: Int64, _ tickStart: Int64) throws {
+        let tickKind = window == 0 ? "other" : "deliver"
+        try insert("""
+            INSERT OR IGNORE INTO ticks(id,thread_id,window_id,kind,start_ns,end_ns,turn_ns,apply_ns,
+                sync_ns,layout_ns,paint_ns,effects_started,effects_completed,alloc_bytes,alloc_calls,
+                free_calls,live_bytes,peak_live_bytes,turns,command_bytes)
+            VALUES(?1,?2,?3,?5,?4,?4,0,0,0,0,0,0,0,0,0,0,0,0,0,0)
+            """, [tick, thread, window, tickStart], [tickKind])
+    }
+
     private func writeRow(_ family: ObserveFamily, _ seq: Int64, _ record: inout ObserveRecord.Cursor) throws {
         let thread = try record.integer()
         let at = try record.integer()
@@ -219,33 +236,68 @@ final class ObserveDatabase: ObserveSink {
         case .ticks:
             // The tick is complete only after every turn has returned.
             var numbers = [thread, at]
-            for _ in 0..<16 { numbers.append(try record.integer()) }
+            for _ in 0..<17 { numbers.append(try record.integer()) }
             try insert("""
                 INSERT OR REPLACE INTO ticks(id,thread_id,window_id,kind,start_ns,end_ns,turn_ns,apply_ns,
                     sync_ns,layout_ns,paint_ns,effects_started,effects_completed,alloc_bytes,alloc_calls,
-                    free_calls,live_bytes,peak_live_bytes,turns,command_bytes)
-                VALUES(?3,?1,?4,?19,?2,?5,?6,?7,?8,?9,0,?10,?11,?14,?15,?16,?17,?18,?12,?13)
+                    free_calls,live_bytes,peak_live_bytes,turns,command_bytes,arrange_ns)
+                VALUES(?3,?1,?4,?20,?2,?5,?6,?7,?8,?9,0,?10,?11,?14,?15,?16,?17,?18,?12,?13,?19)
                 """, numbers, [try record.text()])
         case .turns:
             let tick = try record.integer()
             let window = try record.integer()
             let tickStart = try record.integer()
-            let tickKind = window == 0 ? "other" : "deliver"
-            // A swap can separate a turn from its enclosing tick. Keep a
-            // parent even if the process exits or drops the closing frame.
-            try insert("""
-                INSERT OR IGNORE INTO ticks(id,thread_id,window_id,kind,start_ns,end_ns,turn_ns,apply_ns,
-                    sync_ns,layout_ns,paint_ns,effects_started,effects_completed,alloc_bytes,alloc_calls,
-                    free_calls,live_bytes,peak_live_bytes,turns,command_bytes)
-                VALUES(?1,?2,?3,?5,?4,?4,0,0,0,0,0,0,0,0,0,0,0,0,0,0)
-                """, [tick, thread, window, tickStart], [tickKind])
+            try ensureTick(tick, thread, window, tickStart)
             var numbers = [thread, at, tick]
             for _ in 0..<11 { numbers.append(try record.integer()) }
             try insert("""
                 INSERT INTO turns(id,tick_id,thread_id,kind,node,handler,start_ns,end_ns,engine_ns,apply_ns,
                     payload_bytes,command_bytes,coalesced,alloc_bytes,alloc_calls,effect_id)
-                VALUES(?4,?3,?1,?15,?5,?6,?2,?7,?8,?9,?10,?11,?12,?13,?14,CASE ?15 WHEN 'effect-answer' THEN ?6 ELSE 0 END)
+                VALUES(?4,?3,?1,?15,?5,?6,?2,?7,?8,?9,?10,?11,?12,?13,?14,CASE WHEN ?5=4294967295 AND ?15 IN ('handles','effect-answer') THEN ?6 ELSE 0 END)
                 """, numbers, [try record.text()])
+        case .syncs:
+            var numbers = [thread, at]
+            for _ in 0..<13 { numbers.append(try record.integer()) }
+            let tickStart = try record.integer()
+            try ensureTick(numbers[3], thread, record.integer(), tickStart)
+            try insert("""
+                INSERT INTO syncs(thread_id,start_ns,id,tick_id,window_id,end_ns,turns,command_bytes,
+                    changed,structure,removed,full_sync,is_mount,arrange_ns,layout_ns,paint_ns,changed_paths)
+                VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,0,?16)
+                """, numbers, [try record.text()])
+        case .commands:
+            let turn = try record.integer()
+            let opcode = try record.integer()
+            let count = try record.integer()
+            let bytes = try record.integer()
+            try insert("INSERT INTO commands(turn_id,opcode,count,bytes) VALUES(?1,?2,?3,?4)",
+                       [turn, opcode, count, bytes])
+        case .effects:
+            var numbers = [thread, at]
+            for _ in 0..<5 { numbers.append(try record.integer()) }
+            try insert("""
+                INSERT INTO effects(thread_id,ts_ns,id,effect_id,kind,turn_id,bytes,event,outcome)
+                VALUES(?1,?2,?3,?4,?5,?6,?7,?8,NULLIF(?9,''))
+                """, numbers, [try record.text(), try record.text()])
+        case .spans:
+            let id = try record.integer()
+            let effect = try record.integer()
+            let end = try record.integer()
+            try insert("""
+                INSERT INTO spans(thread_id,start_ns,id,arg,end_ns,span,depth) VALUES(?1,?2,?3,?4,?5,?6,0)
+                """, [thread, at, id, effect, end], [try record.text()])
+        case .workerJobs:
+            var numbers = [thread, at]
+            for _ in 0..<5 { numbers.append(try record.integer()) }
+            // The remaining scheduler and memory ownership fields belong
+            // to the Windows runtime. The worker owns its arena here.
+            try insert("""
+                INSERT INTO worker_jobs(thread_id,queued_ns,id,effect_id,started_ns,ended_ns,run_ns,task,wait,outcome,
+                    declared_bytes,reserved_bytes,peak_bytes,retained_bytes,host_ns,paused_cpu_ns,paused_memory_ns,
+                    slices,restarts,clock_deliveries,tail_deliveries,host_stops,max_host_call_ns,max_host_gap_ns,
+                    arena_peak_usable,arena_peak_committed,host_peak_bytes,stack_peak_bytes,released_bytes,released_by)
+                VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,'owner')
+                """, numbers, [try record.text(), try record.text(), try record.text()])
         case .allocTotals:
             var numbers = [thread, at]
             for _ in 0..<13 { numbers.append(try record.integer()) }
@@ -336,6 +388,7 @@ final class ObserveDatabase: ObserveSink {
             try insert("UPDATE threads SET exited_ns=?1 WHERE id=?2", [duration, ui])
             for family in ObserveFamily.allCases {
                 if family == .transitions && options.detail == .summary { continue }
+                if family == .commands && options.detail != .full { continue }
                 let index = Int(family.rawValue)
                 let dropped = final.dropped[index]
                 let complete = dropped == 0 && final.state == .complete

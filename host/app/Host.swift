@@ -214,7 +214,6 @@ final class Host: NSObject, NSTextFieldDelegate {
             }
             // Cancel and teardown remove queued frames before this point.
             precondition(canDeliver(delivery))
-            finishDelivery(delivery)
             let timing: Bench.Kind = delivery.timer ? .timer : .event
             bench?.begin(timing)
             if delivery.handles.isEmpty {
@@ -264,15 +263,17 @@ final class Host: NSObject, NSTextFieldDelegate {
         withinTurn {
             let tick = observation
             let turn = tick?.beginTurn()
+            if let delivery = event?.service { finishDelivery(delivery) }
             let start = Bench.now()
             let batch = callEngine(call)
             let observedEnd = tick?.session.now()
             let engineDone = Bench.now()
             bench?.engine(engineDone - start)
             pageHandles.flushRouteTraces()
-            applyBatch(batch, layout: layout)
+            let totals = applyBatch(batch, layout: layout, mount: kind == .mount)
             if let tick, let turn, let observedEnd {
-                tick.finishTurn(turn, engineDone: observedEnd, event: event, handles: handles, bytes: batch.count, layout: layout)
+                tick.finishTurn(turn, engineDone: observedEnd, event: event, handles: handles, bytes: batch.count,
+                                layout: layout, totals: totals)
             }
             if layout, !turnQueue.retired { bench?.end(self) }
             trace("turn: engine \(Int((engineDone - start) * 1000)) ms, host \(Int((Bench.now() - engineDone) * 1000)) ms, \(batch.count) bytes")
@@ -301,7 +302,7 @@ final class Host: NSObject, NSTextFieldDelegate {
 
     #if HOST_TEST
     func apply(_ call: () -> [UInt8], layout: Bool = true) {
-        withinTurn { applyBatch(callEngine(call), layout: layout) }
+        withinTurn { _ = applyBatch(callEngine(call), layout: layout) }
     }
 
     func apply(_ batch: [UInt8], layout: Bool = true) {
@@ -309,15 +310,22 @@ final class Host: NSObject, NSTextFieldDelegate {
     }
     #endif
 
-    private func applyBatch(_ batch: [UInt8], layout: Bool) {
-        guard !turnQueue.retired else { return }
+    private func applyBatch(_ batch: [UInt8], layout: Bool, mount: Bool = false) -> [UInt8: CommandTotals] {
+        guard !turnQueue.retired else { return [:] }
         // File handles Roc released during the call are dropped once the
         // batch, whose commands may still name them, has been applied.
         defer { releaseHandles() }
-        guard !batch.isEmpty else {
-            if layout, !dirty.isEmpty { sync() }
-            return
+        let tick = observation
+        if tick != nil {
+            for window in windows { window.syncChanges.addBatch(bytes: batch.count, mount: mount) }
         }
+        guard !batch.isEmpty else {
+            // An earlier attribute can require layout without marking an owner dirty.
+            if layout { sync() }
+            return [:]
+        }
+        let commandTurn = tick?.session.recordsCommands == true ? tick?.session.currentTurn ?? 0 : 0
+        var commands: [UInt8: CommandTotals] = [:]
         turnQueue.beginApply()
         var r = Reader(batch)
         let flags = r.u8()
@@ -325,6 +333,7 @@ final class Host: NSObject, NSTextFieldDelegate {
         var acknowledge = false
         var opportunities: [UInt64] = []
         while !r.done, !turnQueue.retired {
+            let commandStart = r.at
             let op = r.u8()
             switch op {
             case 1: // INST node parent before tpl holes...
@@ -360,11 +369,11 @@ final class Host: NSObject, NSTextFieldDelegate {
                         row.holes.append((target, hole.attr))
                         switch hole.kind {
                         case 1: target.text = r.str()
-                        case 2: setAttr(target, hole.attr!, r.presence())
+                        case 2: setAttr(target, hole.attr!, r.presence(), record: false)
                         case 3: break
                         case 4: let pid = r.u32(); target.id = pid; nodes[pid] = target
                         case 5: refs[r.u32()] = target
-                        case 6: setAttr(target, hole.attr!, r.str())
+                        case 6: setAttr(target, hole.attr!, r.str(), record: false)
                         default: fatal("unknown hole kind \(hole.kind)")
                         }
                     }
@@ -382,15 +391,18 @@ final class Host: NSObject, NSTextFieldDelegate {
                 let row = node(r.u32()), hole = Int(r.u8())
                 if let lazy = row.lazy {
                     lazy.values[hole] = r.str()
+                    recordNodeWrite(row)
                 } else {
                     let target = row.holes[hole].node
                     target.text = r.str()
+                    recordNodeWrite(target)
                     markText(target)
                 }
             case 3: // HATTR node hole presence [value]
                 let row = node(r.u32()), index = Int(r.u8())
                 if let lazy = row.lazy, lazy.template.holes[index].kind == 2 {
                     lazy.values[index] = r.presence()
+                    recordNodeWrite(row)
                 } else {
                     materialize(row)
                     let hole = row.holes[index]
@@ -402,15 +414,17 @@ final class Host: NSObject, NSTextFieldDelegate {
                 n.detach()
                 parent.insert(n, before: before == 0 ? nil : node(before))
                 (parent.view as? ListBox)?.moved(n, in: parent)
-                markChildren(parent)
+                recordNodeWrite(n)
+                markChildren(parent, structure: true)
             case 5: // REMOVE node
                 remove(node(r.u32()))
             case 6: // CLEAR parent site
                 let parent = node(r.u32()); _ = r.u32()
-                for child in parent.children { forget(child) }
+                let children = parent.children
+                for child in children { forget(child) }
                 parent.removeAllChildren()
                 (parent.view as? ListBox)?.cleared()
-                markChildren(parent)
+                markChildren(parent, structure: !children.isEmpty)
             case 7: // TEMPLATE tpl len bytes
                 let tpl = r.u32()
                 templates[tpl] = Host.decodeTemplate(r.raw(Int(r.u32())))
@@ -442,16 +456,20 @@ final class Host: NSObject, NSTextFieldDelegate {
                     }
                 }
                 n.listeners[type] = (handler, kind, policies)
+                recordNodeWrite(n)
             case 12: // SETTEXT node text
                 let n = node(r.u32()), t = r.str()
                 if case .element = n.kind {
                     for child in n.children { forget(child) }
                     n.removeAllChildren()
                     let t2 = Node(.text); t2.text = t; n.append(t2)
+                    recordNodeWrite(t2)
+                    markChildren(n, structure: true)
                 } else {
                     n.text = t
+                    markText(n)
                 }
-                markText(n)
+                recordNodeWrite(n)
             case 14: // CANCEL id
                 let id = r.u32()
                 trace("CANCEL id \(id)")
@@ -473,6 +491,7 @@ final class Host: NSObject, NSTextFieldDelegate {
                 let row = node(r.u32()), index = Int(r.u8())
                 if let lazy = row.lazy, lazy.template.holes[index].kind == 6 {
                     lazy.values[index] = r.str()
+                    recordNodeWrite(row)
                 } else {
                     materialize(row)
                     let hole = row.holes[index]
@@ -512,9 +531,13 @@ final class Host: NSObject, NSTextFieldDelegate {
             default:
                 fatal("command \(op) is not supported by this host")
             }
+            if commandTurn != 0 {
+                commands[op, default: CommandTotals()].count += 1
+                commands[op, default: CommandTotals()].bytes += r.at - commandStart
+            }
         }
         turnQueue.endApply()
-        guard !turnQueue.retired else { return }
+        guard !turnQueue.retired else { return commands }
         bench?.applied()
         if layout { sync() }
         if acknowledge { turnQueue.acknowledge() }
@@ -531,6 +554,7 @@ final class Host: NSObject, NSTextFieldDelegate {
                 self.send(EngineInstance.effectNode, 0, payload)
             }
         }
+        return commands
     }
 
     /// `ROC_TRACE=1` reports effect requests and cancellations on stderr.
@@ -558,17 +582,22 @@ final class Host: NSObject, NSTextFieldDelegate {
         let b: Node? = before == 0 ? nil : node(before)
         if let b, let bp = b.parent { p = bp } else { p = node(parent) }
         p.insert(n, before: b)
+        if observation != nil {
+            let window = window(of: p)
+            n.walk { window.syncChanges.write($0) }
+        }
         (p.view as? ListBox)?.inserted(n, in: p)
-        markChildren(p)
+        markChildren(p, structure: true)
     }
 
     func remove(_ n: Node) {
         let parent = n.parent
         let window = window(of: n)
+        if observation != nil { window.syncChanges.addPath(to: n) }
         (parent?.view as? ListBox)?.removed(n)
         n.detach()
         forget(n, in: window)
-        if let parent { markChildren(parent) }
+        if let parent { markChildren(parent, structure: true) }
     }
 
     /// Build a deferred list row's nodes from its template and hole
@@ -597,7 +626,10 @@ final class Host: NSObject, NSTextFieldDelegate {
     /// nodes let go of their parents, which they hold strongly.
     func forget(_ n: Node, in owner: WindowHost? = nil) {
         let window = owner ?? window(of: n)
+        let observed = observation == nil ? nil : window
+        if owner == nil { observed?.syncChanges.addPath(to: n) }
         n.walk { d in
+            observed?.syncChanges.remove(d)
             d.parent = nil
             if let id = d.id, nodes[id] === d { nodes.removeValue(forKey: id) }
             if let v = d.view {

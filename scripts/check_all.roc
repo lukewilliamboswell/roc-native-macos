@@ -624,6 +624,9 @@ app_specs! = |kind, update, colour| {
 			}
 		}
 	}
+	if kind == Examples and !update and (only.is_empty() or only.contains("http-fetch")) {
+		$problems = $problems.concat(capture_http_answer!()?)
+	}
 	if kind == Examples and !update and (only.is_empty() or only.contains("workers")) {
 		$problems = $problems.concat(capture_worker_allocations!()?)
 		$problems = $problems.concat(capture_worker_samples!()?)
@@ -667,6 +670,41 @@ capture_counter_allocations! = || {
 	Ok([])
 }
 
+## Held HTTP answers still pass through the same requested and delivered
+## turns as a live transfer, without a network connection.
+capture_http_answer! : () => Try(List(Str), _)
+capture_http_answer! = || {
+	capture = allocation_capture!("examples/http-fetch", "http-fetch", "answer", Bool.False, [])?
+	if capture.outcome != Passed {
+		return Ok(["HTTP Fetch answer failed while recording ${capture.path}: ${Str.inspect(capture.outcome)}"])
+	}
+	sql = Str.join_with(
+		[
+			"SELECT COUNT(*) FROM effects WHERE kind=1 AND event='requested';",
+			"SELECT COUNT(*) FROM effects q JOIN effects c USING(effect_id) JOIN effects d USING(effect_id) JOIN turns a ON a.id=q.turn_id JOIN turns b ON b.id=d.turn_id WHERE q.kind=1 AND q.event='requested' AND c.event='completed' AND c.outcome='ok' AND d.event='delivered' AND q.id<c.id AND c.id<d.id AND a.id<>b.id AND b.handler=q.effect_id;",
+			"SELECT SUM(effects_started)>0 AND SUM(effects_completed)>0 FROM ticks;",
+			"SELECT COUNT(*) FROM gaps;",
+		],
+		"\n",
+	)
+	read = allocation_query!(capture.path, sql)?
+	if read != "1\n1\n1\n0\n" {
+		return Ok(["The held HTTP answer did not join its request to the reply turn in ${capture.path}: ${Str.inspect(read)}"])
+	}
+	work_queries!(capture.path)?
+	allocation_pass!(capture.path, "HTTP Fetch recorded one effect across distinct turns")?
+	Ok([])
+}
+
+work_queries! : Str => Try({}, _)
+work_queries! = |path| {
+	for name in ["effects", "syncs", "workers"] {
+		query = Path.read_utf8!(Path.utf8("observatory/queries/${name}.sql"))?
+		_ = allocation_query!(path, ".dbconfig dqs_dml off\n.dbconfig dqs_ddl off\n${query}")?
+	}
+	Ok({})
+}
+
 capture_worker_allocations! : () => Try(List(Str), _)
 capture_worker_allocations! = || {
 	capture = allocation_capture!("examples/workers", "workers", "crash", Bool.False, [])?
@@ -678,7 +716,12 @@ capture_worker_allocations! = || {
 	if read != "1\ncomplete\n" {
 		return Ok(["The crashing job did not record allocation totals and its discarded arena in ${capture.path}: ${Str.inspect(read)}"])
 	}
-	allocation_pass!(capture.path, "Worker crash recorded allocations and its discarded arena")?
+	jobs = allocation_query!(capture.path, "SELECT COUNT(*)>0 FROM worker_jobs j JOIN threads t ON t.id=j.thread_id JOIN arena_released r ON j.id=r.job_id AND j.thread_id=r.thread_id WHERE j.outcome='lost-crash' AND t.name GLOB 'roc-worker-*' AND j.ended_ns>=j.started_ns AND j.started_ns>=j.queued_ns AND j.run_ns>0; SELECT COUNT(*) FROM gaps;")?
+	if jobs != "1\n0\n" {
+		return Ok(["The crashing job did not join its worker thread and arena without gaps in ${capture.path}: ${Str.inspect(jobs)}"])
+	}
+	work_queries!(capture.path)?
+	allocation_pass!(capture.path, "Worker crash recorded its job, allocations and discarded arena")?
 	Ok([])
 }
 
@@ -805,6 +848,8 @@ capture_counter! = || {
 			"SELECT value FROM metadata WHERE key='pressure';",
 			"SELECT COUNT(*) FROM turns WHERE kind='mount';",
 			"SELECT COUNT(*) FROM turns WHERE kind='event';",
+			"SELECT COUNT(*) FROM syncs WHERE is_mount=1;",
+			"SELECT COUNT(*) FROM syncs WHERE is_mount=0;",
 			"SELECT COUNT(*) FROM gaps;",
 			"SELECT COUNT(*) FROM turns;",
 		],
@@ -814,10 +859,10 @@ capture_counter! = || {
 	report = Str.from_utf8_lossy(first.stderr_bytes)
 	turn_counts = report.split_on("\n").keep_if(|line| line.starts_with("  turn ")).map(|line| line.drop_prefix("  turn ").trim().split_on(" ").first() ?? "")
 	count = turn_counts.first() ?? ""
-	if turn_counts.len() != 1 or !U64.from_str(count).is_ok() or !report.contains("\n  status        complete\n") or !report.ends_with("  Run `roc run macos observe CAPTURE` to read it.\n") {
+	if turn_counts.len() != 1 or !U64.from_str(count).is_ok() or !report.contains("\n  status        complete\n") or !report.contains("\n  sync ") or !report.contains("\n  slowest sync  ") or !report.ends_with("  Run `roc run macos observe CAPTURE` to read it.\n") {
 		$problems = $problems.append("the counter's exit summary was incomplete: ${report}")
 	}
-	if read.status != Exited(0) or Str.from_utf8_lossy(read.stdout_bytes) != "ok\ncomplete\nwait\n1\n4\n0\n${count}\n" {
+	if read.status != Exited(0) or Str.from_utf8_lossy(read.stdout_bytes) != "ok\ncomplete\nwait\n1\n4\n1\n4\n0\n${count}\n" {
 		$problems = $problems.append("unexpected counter capture ${path}: ${Str.from_utf8_lossy(read.stdout_bytes)}${Str.from_utf8_lossy(read.stderr_bytes)}")
 	}
 	$problems = $problems.concat(check_capture_queries!(path)?)

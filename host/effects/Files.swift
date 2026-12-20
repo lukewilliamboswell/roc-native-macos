@@ -93,8 +93,16 @@ final class Files {
     var jobs: [UInt32: FileJob] = [:]
 
     /// Saves wait here for the save panel, one at a time.
-    var saves: [(entry: FileEntry, start: UInt64, len: UInt64, name: String)] = []
+    var saves: [(entry: FileEntry, start: UInt64, len: UInt64, name: String, observation: EffectObservation?)] = []
     var saving = false
+    var saveObservations: [Int64: EffectObservation] = [:]
+
+    /// Take the command's single terminal event. Teardown can claim it
+    /// while the panel or a submitted copy still has a callback outstanding.
+    func takeSaveObservation(_ observation: EffectObservation?) -> EffectObservation? {
+        guard let observation else { return nil }
+        return saveObservations.removeValue(forKey: observation.token.key)
+    }
 }
 
 // MARK: - Host: events, effects and saves
@@ -201,8 +209,26 @@ extension Host {
     func run(_ id: UInt32, _ work: @escaping @Sendable (FileJob) -> FileOutcome?) {
         let job = FileJob()
         files.jobs[id] = job
-        job.request = request(on: files.queue, { work(job) }) { [weak self] outcome in
-            if let outcome { self?.complete(id, job, outcome) }
+        let observation = observeEffect(id)
+        observation?.step(.startWork)
+        let token = observation?.token
+        observation?.step(.post)
+        job.request = request(on: files.queue, {
+            let timing = token.map(EffectJob.init)
+            let outcome = work(job)
+            let status: ObserveOutcome
+            switch outcome {
+            case .bytes: status = .ok
+            case .failed: status = .failed
+            case nil: status = .cancelled
+            }
+            return (outcome, timing?.finish(status))
+        }) { [weak self] result in
+            guard let self, let outcome = result.0 else { return }
+            if let timing = result.1, self.files.jobs[id] === job {
+                self.observeEffect(id)?.accept(timing)
+            }
+            self.complete(id, job, outcome)
         }
     }
 
@@ -241,10 +267,11 @@ extension Host {
 
     /// `SAVE token start len name`: resolved while the batch is applied (the
     /// handle may be released in the same batch), then saved after it.
-    func save(token: UInt64, start: UInt64, len: UInt64, name: String) {
+    func save(token: UInt64, start: UInt64, len: UInt64, name: String, observation: EffectObservation?) {
         // A save streams the range a chunk at a time, so it is not bounded
         // by maxFileBytes.
-        files.saves.append((resolve(token), start, len, name))
+        files.saves.append((resolve(token), start, len, name, observation))
+        if let observation { files.saveObservations[observation.token.key] = observation }
         post { self.nextSave() }
     }
 
@@ -255,9 +282,10 @@ extension Host {
         let next = files.saves.removeFirst()
         switch Settings.current.saves {
         case .directory(let dir):
-            write(next.entry, next.start, next.len, to: dir + "/" + next.name)
+            write(next.entry, next.start, next.len, to: dir + "/" + next.name, observation: next.observation)
             return nextSave()
         case .skipped:
+            files.takeSaveObservation(next.observation)?.step(.cancelEffect, outcome: .cancelled)
             say("save \(next.name): skipped (spec run without ROC_SAVE_DIR)")
             return nextSave()
         case .panel:
@@ -269,16 +297,34 @@ extension Host {
         panel.beginSheetModal(for: window(of: root).window) { response in
             self.files.saving = false
             guard !self.turnQueue.retired else { return }
-            if response == .OK, let path = (panel.url as NSURL?)?.path { self.write(next.entry, next.start, next.len, to: path) }
+            if response != .OK {
+                self.files.takeSaveObservation(next.observation)?.step(.cancelEffect, outcome: .cancelled)
+            } else if let path = (panel.url as NSURL?)?.path {
+                self.write(next.entry, next.start, next.len, to: path, observation: next.observation)
+            } else {
+                self.files.takeSaveObservation(next.observation)?.step(.complete, outcome: .failed)
+            }
             self.nextSave()
         }
     }
 
     /// Copy a file's range to `destination` off the main thread. A save has
     /// no result in Roc; the outcome is reported on stderr.
-    func write(_ entry: FileEntry, _ start: UInt64, _ len: UInt64, to destination: String) {
-        request(on: files.queue, { Files.copy(entry, start, len, to: destination) }) { ok in
-            self.say(ok ? "saved \(destination) (\(len) bytes)" : "save to \(destination) failed")
+    func write(_ entry: FileEntry, _ start: UInt64, _ len: UInt64, to destination: String,
+               observation: EffectObservation?) {
+        observation?.step(.startWork)
+        observation?.step(.post)
+        let token = observation?.token
+        request(on: files.queue, {
+            let timing = token.map(EffectJob.init)
+            let outcome: ObserveOutcome = Files.copy(entry, start, len, to: destination) ? .ok : .failed
+            return (outcome, timing?.finish(outcome))
+        }) { (outcome, timing) in
+            if let command = self.files.takeSaveObservation(observation) {
+                if let timing { command.accept(timing) }
+                command.step(.complete, outcome: outcome)
+            }
+            self.say(outcome == .ok ? "saved \(destination) (\(len) bytes)" : "save to \(destination) failed")
         }
     }
 }
@@ -478,11 +524,11 @@ final class FileHandler: ServiceHandler {
         host?.fileEffect(id: id, kind: kind, token: handles[0], &r)
     }
 
-    func command(kind: UInt16, handles: [UInt64], _ r: inout Reader) {
+    func command(kind: UInt16, handles: [UInt64], _ r: inout Reader, observation: EffectObservation?) {
         guard kind == 107 else { fatal("service command kind \(Int(kind)) is not supported by this host") }
         guard handles.count == 1 else { fatal("a file save expects one handle") }
         let start = r.u64(), len = r.u64(), name = r.str()
-        host?.save(token: handles[0], start: start, len: len, name: name)
+        host?.save(token: handles[0], start: start, len: len, name: name, observation: observation)
     }
 
     func cancel(_ id: UInt32) -> Bool { host?.cancelFileJob(id) ?? false }
@@ -490,6 +536,8 @@ final class FileHandler: ServiceHandler {
     func teardown() {
         guard let host else { return }
         for id in Array(host.files.jobs.keys) { host.cancelFileJob(id) }
+        for save in host.files.saveObservations.values { save.step(.teardownEffects, outcome: .cancelled) }
+        host.files.saveObservations.removeAll()
         host.files.saves.removeAll()
     }
 }

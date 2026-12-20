@@ -1055,6 +1055,10 @@
           "evidence": "`Swift.String.UTF8View._foreignIndex(after: Swift.String.Index) -> Swift.String.Index`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$sSS8UTF8ViewV13_foreignIndex_8offsetBy07limitedF0SS0D0VSgAG_SiAGtF",
+          "evidence": "`Swift.String.UTF8View._foreignIndex(_: Swift.String.Index, offsetBy: Swift.Int, limitedBy: Swift.String.Index) -> Swift.String.Index?`, declared in swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/StringUTF8View.swift, named by Swift's ABI mangling (docs/ABI/Mangling.rst)"
+        },
+        {
           "name": "_$sSS8UTF8ViewV13_foreignIndex_8offsetBySS0D0VAF_SitF",
           "evidence": "`Swift.String.UTF8View._foreignIndex(_: Swift.String.Index, offsetBy: Swift.Int) -> Swift.String.Index`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
@@ -1635,6 +1639,10 @@
           "evidence": "`Swift.Hasher._combine(Swift.UInt8) -> ()`, the Swift standard library overload for UInt8 (swiftlang/swift, stdlib/public/core/Hasher.swift), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$ss6HasherV8_combineyys6UInt64VF",
+          "evidence": "`Swift.Hasher._combine(Swift.UInt64) -> ()`, declared in swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/Hasher.swift, named by Swift's ABI mangling (docs/ABI/Mangling.rst)"
+        },
+        {
           "name": "_$ss6HasherV9_finalizeSiyF",
           "evidence": "`Swift.Hasher._finalize() -> Swift.Int`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
@@ -1881,6 +1889,10 @@
         {
           "name": "_swift_errorRetain",
           "evidence": "`swift_errorRetain`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_swift_getAssociatedTypeWitness",
+          "evidence": "`swift::swift_getAssociatedTypeWitness`, the Swift runtime's associated type lookup in swiftlang/swift, swift-6.2-RELEASE, stdlib/public/runtime/Metadata.cpp"
         },
         {
           "name": "_swift_getEnumTagSinglePayloadGeneric",
@@ -2667,6 +2679,14 @@
           "evidence": "`nominal type descriptor for Synchronization.AtomicLazyReference` (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/Synchronization/Atomics/AtomicLazyReference.swift and Synchronization/CMakeLists.txt)"
         },
         {
+          "name": "_$s15Synchronization19AtomicRepresentableP06decodeB14Representationyx0bE0QznFZTj",
+          "evidence": "`dispatch thunk of static Synchronization.AtomicRepresentable.decodeAtomicRepresentation(__owned A.AtomicRepresentation) -> A` (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/Synchronization/Atomics/AtomicRepresentable.swift and Synchronization/CMakeLists.txt)"
+        },
+        {
+          "name": "_$s15Synchronization19AtomicRepresentableTL",
+          "evidence": "`protocol requirements base descriptor for Synchronization.AtomicRepresentable` (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/Synchronization/Atomics/AtomicRepresentable.swift and Synchronization/CMakeLists.txt)"
+        },
+        {
           "name": "_$s15Synchronization5MutexVMn",
           "evidence": "`nominal type descriptor for Synchronization.Mutex` (swiftlang/swift, stdlib/public/Synchronization/Mutex/Mutex.swift)"
         },
@@ -2677,6 +2697,10 @@
         {
           "name": "_$s15Synchronization6AtomicVMn",
           "evidence": "`nominal type descriptor for Synchronization.Atomic` (swiftlang/swift, stdlib/public/Synchronization/Atomics/Atomic.swift)"
+        },
+        {
+          "name": "_$s20AtomicRepresentation15Synchronization0A13RepresentablePTl",
+          "evidence": "`associated type descriptor for Synchronization.AtomicRepresentable.AtomicRepresentation` (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/Synchronization/Atomics/AtomicRepresentable.swift and Synchronization/CMakeLists.txt)"
         }
       ]
     },

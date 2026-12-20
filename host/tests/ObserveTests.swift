@@ -54,6 +54,13 @@ enum ObserveTests {
                 try check(try String(contentsOfFile: actual.path, encoding: .utf8) == "keep", "Removed nonempty file.")
             }
         },
+        Case("ObserveTests.workOutcomesAndNames") {
+            let outcomes: [ObserveOutcome] = [.failed, .failed, .lostMemory, .lostCrash, .lostCrash, .failed, .failed, .failed]
+            try check((UInt8(1)...8).map(ObserveOutcome.fault) == outcomes, "Unexpected worker fault mapping.")
+            let exact = String(repeating: "🐑", count: 32)
+            try check(ObserveRecord.label(exact + "X") == exact && ObserveRecord.label(exact) == exact,
+                      "A task name did not end on the last complete UTF-8 scalar.")
+        },
         Case("ObserveTests.sqliteFramesAndJoins") {
             try inDirectory { directory in
                 try check(!ObserveSchema.create.contains("\""), "A schema identifier is double quoted.")
@@ -64,9 +71,23 @@ enum ObserveTests {
                 recording.log("dbg", "hi\0世界")
                 recording.step("handles", "page", "", [1, -1, 2])
                 recording.step("handles", "page", "release", [2])
+                let effect = ObservedEffect(recording, id: 42, kind: 8)
+                effect.record(.requested, turn: turn.id, bytes: 17)
+                effect.record(.queued)
+                effect.record(.started)
+                let task = "X\0" + String(repeating: "a", count: 123) + "🐑"
+                effect.workerJob(thread: Int64.max, task: task, queued: 1, started: 2, ended: 3,
+                                 waited: true, run: 1, outcome: .lostCrash)
+                effect.span(.roc, thread: Int64.max, start: 2, end: 3)
+                effect.record(.completed, outcome: .lostCrash)
+                tick.recordSync(window: 22, start: 20, end: 60, turns: 1, bytes: 17,
+                                changed: 2, structure: 1, removed: 1, full: true, mount: true,
+                                arrange: 5, layout: 16, paths: "ui-vstack/ui-button")
                 let event = QueuedEvent(node: 7, handler: 42, payload: [0x41, 0x42])
-                tick.finishTurn(turn, engineDone: recording.now(), event: event, handles: false, bytes: 17, layout: false)
+                tick.finishTurn(turn, engineDone: recording.now(), event: event, handles: false, bytes: 17, layout: false,
+                                totals: [32: CommandTotals(count: 1, bytes: 17)])
                 let next = tick.beginTurn()
+                effect.record(.delivered, turn: next.id)
                 tick.finishTurn(next, engineDone: recording.now(), event: event, handles: true, bytes: 23, layout: true)
                 tick.finish()
                 let message = String(repeating: "🐑", count: 5000)
@@ -91,8 +112,18 @@ enum ObserveTests {
                     ("SELECT name FROM threads WHERE exited_ns=3", "worker-8"),
                     ("SELECT COUNT(*) FROM threads WHERE name='ui'", "1"),
                     ("SELECT COUNT(*) FROM measurement_status WHERE status='unavailable'", "5"),
-                    ("SELECT COUNT(*) FROM measurement_status WHERE status='complete'", "9"),
+                    ("SELECT COUNT(*) FROM measurement_status WHERE status='complete'", "14"),
                     ("SELECT turns FROM ticks WHERE command_bytes=40", "2"),
+                    ("SELECT command_bytes FROM syncs WHERE window_id=22 AND full_sync=1 AND changed_paths='ui-vstack/ui-button' AND arrange_ns=5 AND layout_ns=16 AND changed=2 AND structure=1 AND removed=1", "17"),
+                    ("SELECT arrange_ns FROM ticks", "5"),
+                    ("SELECT bytes FROM commands WHERE opcode=32 AND count=1", "17"),
+                    ("SELECT COUNT(*) FROM pragma_foreign_key_list('commands') WHERE [table]='turns' AND [from]='turn_id'", "1"),
+                    ("SELECT COUNT(*) FROM pragma_foreign_key_list('syncs') WHERE [table]='ticks' AND [from]='tick_id'", "1"),
+                    ("SELECT COUNT(*) FROM effects WHERE kind=8 AND effect_id=42", "5"),
+                    ("SELECT turn_id FROM effects WHERE event='delivered' AND outcome IS NULL", String(next.id)),
+                    ("SELECT outcome FROM effects WHERE event='completed'", "lost-crash"),
+                    ("SELECT length(task) FROM worker_jobs WHERE substr(task, 1, 3)='X\\0' AND outcome='lost-crash' AND wait='cpu' AND run_ns=1 AND effect_id=42", "126"),
+                    ("SELECT arg FROM spans WHERE span='roc-work' AND end_ns-start_ns=1", "42"),
                     ("SELECT COUNT(*) FROM turns WHERE kind='handles' AND coalesced=0", "1"),
                     ("SELECT COUNT(*) FROM turns WHERE kind='event' AND handler=42 AND coalesced=1 AND payload_bytes=2", "1"),
                     ("SELECT message FROM logs JOIN turns ON logs.turn_id=turns.id WHERE turns.node=7", "hi\\0世界"),

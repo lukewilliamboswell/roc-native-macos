@@ -59,7 +59,7 @@ The `memory` line reports the highest sampled resident size and physical
 footprint, and the peak observed Roc heap across the page and worker arenas.
 Run `roc run macos observe CAPTURE resources` to follow those values and
 the number of outstanding requests over time. Use `roc run macos observe
-CAPTURE workers` for CPU time by thread. Substitute the path on the
+CAPTURE workers` for CPU time by thread and the longest jobs. Substitute the path on the
 `file` line for `CAPTURE`.
 
 Read `p50` for the typical duration and `p95` for the duration that covers
@@ -67,7 +67,11 @@ Read `p50` for the typical duration and `p95` for the duration that covers
 app, filtering the directory or opening a contact. Look at `slowest turn`.
 For an `event`, use its node and handler to find the matching rows in
 xref:observatory.adoc#find-the-slowest-handler[Find the slowest handler].
-A `mount` measures startup. The
+A `mount` measures startup. If the slowest turn spent little time in Roc,
+compare `slowest sync` with it. Run `roc run macos observe CAPTURE syncs`
+to see how many views changed and whether the window needed layout.
+Use `roc run macos observe CAPTURE effects` to see whether the delay
+fell before dispatch, during the job or before its answer turn. The
 xref:captures.adoc#exit-summary[exit summary reference] gives the source
 of each number.
 

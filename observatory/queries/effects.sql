@@ -13,18 +13,9 @@
 --   delivery    completed -> delivered  waiting for the UI thread's turn
 --   total       requested -> delivered
 --
--- Effect kinds are the command's effect number:
---
---    1 HTTP request              41 image decode
---    3 timer                     42 clock
---    4 interval                  43 regional settings
---    8 Roc worker                44 timestamp format
---   11, 13, 14 file effects      45, 46 folder write
---   19 clipboard                 47 folder list
---   21 random                    48 file path
---   22 environment               49 bookmark
---   40 folder list               50 open bookmark
---                                51 open folder, 52 open file
+-- Kinds are the platform's service numbers. A page may reuse a wire id,
+-- including after a reload. Start a new group on every request in capture
+-- order. A command has a negative capture-local id and no delivery.
 --
 -- Timers and other effects that never visit a worker have no queue wait
 -- or run. Percentiles are nearest rank.
@@ -45,6 +36,12 @@ evidence AS (
     FROM wanted AS w
     LEFT JOIN measurement_status AS m ON m.family = w.family
 ),
+occurrences AS (
+    SELECT *, SUM(event = 'requested') OVER (
+        PARTITION BY effect_id ORDER BY id ROWS UNBOUNDED PRECEDING
+    ) AS occurrence
+    FROM effects
+),
 lifecycle AS (
     SELECT
         effect_id,
@@ -52,10 +49,10 @@ lifecycle AS (
         MIN(CASE WHEN event = 'requested' THEN ts_ns END) AS requested,
         MIN(CASE WHEN event = 'queued' THEN ts_ns END) AS queued,
         MIN(CASE WHEN event = 'started' THEN ts_ns END) AS started,
-        MAX(CASE WHEN event = 'completed' THEN ts_ns END) AS completed,
+        MAX(CASE WHEN event IN ('completed', 'timed-out') THEN ts_ns END) AS completed,
         MAX(CASE WHEN event = 'delivered' THEN ts_ns END) AS delivered
-    FROM effects
-    GROUP BY effect_id
+    FROM occurrences
+    GROUP BY effect_id, occurrence
 ),
 latencies (kind, ord, metric, v) AS (
     SELECT kind, 1, 'queue wait', started - queued FROM lifecycle WHERE started IS NOT NULL AND queued IS NOT NULL
@@ -75,28 +72,26 @@ report AS (
         kind,
         CASE kind
             WHEN 1 THEN 'http'
+            WHEN 2 THEN 'local storage get'
             WHEN 3 THEN 'timer'
             WHEN 4 THEN 'interval'
             WHEN 8 THEN 'roc worker'
-            WHEN 11 THEN 'file'
-            WHEN 13 THEN 'file'
-            WHEN 14 THEN 'file'
-            WHEN 19 THEN 'clipboard'
-            WHEN 21 THEN 'random'
+            WHEN 11 THEN 'file read'
+            WHEN 13 THEN 'file digest'
+            WHEN 14 THEN 'file url'
+            WHEN 16 THEN 'media changes'
+            WHEN 17 THEN 'session storage get'
             WHEN 22 THEN 'environment'
-            WHEN 40 THEN 'folder list'
-            WHEN 41 THEN 'image decode'
-            WHEN 42 THEN 'clock'
-            WHEN 43 THEN 'regional'
-            WHEN 44 THEN 'timestamp format'
-            WHEN 45 THEN 'folder write'
-            WHEN 46 THEN 'folder write'
-            WHEN 47 THEN 'folder list'
-            WHEN 48 THEN 'file path'
-            WHEN 49 THEN 'bookmark'
-            WHEN 50 THEN 'open bookmark'
-            WHEN 51 THEN 'open folder'
-            WHEN 52 THEN 'open file'
+            WHEN 102 THEN 'local storage set'
+            WHEN 103 THEN 'local storage remove'
+            WHEN 104 THEN 'session storage set'
+            WHEN 105 THEN 'session storage remove'
+            WHEN 106 THEN 'window title'
+            WHEN 107 THEN 'file save'
+            WHEN 340 THEN 'audio control'
+            WHEN 341 THEN 'audio events'
+            WHEN 342 THEN 'audio status'
+            WHEN 343 THEN 'audio analysis'
             ELSE 'kind ' || kind
         END AS kind_name,
         ord,
@@ -131,6 +126,12 @@ evidence AS (
     FROM wanted AS w
     LEFT JOIN measurement_status AS m ON m.family = w.family
 ),
+occurrences AS (
+    SELECT *, SUM(event = 'requested') OVER (
+        PARTITION BY effect_id ORDER BY id ROWS UNBOUNDED PRECEDING
+    ) AS occurrence
+    FROM effects
+),
 per_effect AS (
     SELECT
         effect_id,
@@ -144,8 +145,8 @@ per_effect AS (
         MAX(event = 'timed-out') AS timed_out,
         SUM(event = 'progress') AS progress,
         SUM(bytes) AS bytes
-    FROM effects
-    GROUP BY effect_id
+    FROM occurrences
+    GROUP BY effect_id, occurrence
 ),
 report AS (
     SELECT
@@ -185,6 +186,12 @@ evidence AS (
     FROM wanted AS w
     LEFT JOIN measurement_status AS m ON m.family = w.family
 ),
+occurrences AS (
+    SELECT *, SUM(event = 'requested') OVER (
+        PARTITION BY effect_id ORDER BY id ROWS UNBOUNDED PRECEDING
+    ) AS occurrence
+    FROM effects
+),
 lifecycle AS (
     SELECT
         effect_id,
@@ -192,12 +199,13 @@ lifecycle AS (
         MIN(CASE WHEN event = 'requested' THEN ts_ns END) AS requested,
         MIN(CASE WHEN event = 'queued' THEN ts_ns END) AS queued,
         MIN(CASE WHEN event = 'started' THEN ts_ns END) AS started,
-        MAX(CASE WHEN event = 'completed' THEN ts_ns END) AS completed,
+        MAX(CASE WHEN event IN ('completed', 'timed-out') THEN ts_ns END) AS completed,
         MAX(CASE WHEN event = 'delivered' THEN ts_ns END) AS delivered,
+        MAX(CASE WHEN event = 'requested' THEN turn_id END) AS requested_in_turn,
         MAX(CASE WHEN event = 'delivered' THEN turn_id END) AS turn_id,
-        MAX(CASE WHEN event = 'completed' THEN outcome END) AS outcome
-    FROM effects
-    GROUP BY effect_id
+        MAX(CASE WHEN event IN ('completed', 'timed-out') THEN outcome END) AS outcome
+    FROM occurrences
+    GROUP BY effect_id, occurrence
 ),
 report AS (
     SELECT
@@ -209,6 +217,7 @@ report AS (
         ROUND((delivered - completed) / 1000000.0, 2) AS delivery_ms,
         ROUND((delivered - requested) / 1000000.0, 2) AS total_ms,
         outcome,
+        requested_in_turn,
         turn_id AS delivered_in_turn
     FROM lifecycle
     WHERE delivered IS NOT NULL AND requested IS NOT NULL

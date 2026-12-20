@@ -147,17 +147,19 @@ enum ObserveWriterModelTests {
         let writer = try blockWriter(lossless: lossless, sink: sink)
         defer { sink.resume.signal(); writer.stop() }
         try check(!writer.record(.logs, [4], mayWait: !lossless), "An overfilled buffer accepted a record.")
-        try check(!writer.record(.turns, [5], mayWait: !lossless), "An overfilled buffer accepted a second family.")
+        try check(!writer.record(.turns, [5], mayWait: !lossless, commandRows: 2), "An overfilled buffer accepted a second family.")
         try check(!writer.record(.logs, [6], mayWait: !lossless), "An overfilled buffer accepted a third record.")
         sink.resume.signal()
         try check(writer.stop() == .complete, "Drop run failed to complete.")
         let snapshot = sink.snapshot
         let final = try require(snapshot.final, "Writer omitted final health.")
         try check(snapshot.rows.map(\.sequence) == [1, 2, 3, 4], "Committed records are missing or reordered.")
-        try check(final.stoppedSequence == 7 && final.waits == 0, "Drop mode did not account for every arrival.")
-        try check(final.dropped == dropCounts([.turns: 1, .logs: 2]) && snapshot.finishes == 1, "Wrong drop counts or duplicate finish.")
+        try check(final.stoppedSequence == 9 && final.waits == 0, "Drop mode did not account for every arrival.")
+        try check(final.dropped == dropCounts([.turns: 1, .logs: 2, .commands: 2]) && snapshot.finishes == 1, "Wrong drop counts or duplicate finish.")
         let logGap = try require(snapshot.gaps.first { $0.family == .logs }, "Missing log gap.")
-        try check(logGap.first == 5 && logGap.last == 7 && logGap.count == 2, "Wrong log gap bounds.")
+        try check(logGap.first == 5 && logGap.last == 9 && logGap.count == 2, "Wrong log gap bounds.")
+        let lost = try require(snapshot.gaps.first { $0.family == .commands }, "Missing dependent command gap.")
+        try check(lost.first == 7 && lost.last == 8 && lost.count == 2, "Wrong command gap bounds.")
     }
 
     private static func waitForSwap(holdsHostLock: Bool) throws {

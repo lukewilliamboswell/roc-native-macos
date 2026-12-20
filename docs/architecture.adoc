@@ -347,15 +347,37 @@ operation and before the turn or job ends.
 [mermaid]
 ....
 sequenceDiagram
-    participant Worker as Worker thread
+    participant Roc as Page
     participant Host as Main actor
-    Worker->>Worker: Record workerPosted
+    participant Worker as Worker thread
+    Roc->>Host: Request a worker job
+    Host->>Host: Record effect and startWork
+    Host->>Host: Record post when a slot is free
+    Host->>Worker: Dispatch the job
+    Worker->>Worker: Time the guarded calls
+    Worker->>Worker: Record resultPosted
     Worker-->>Host: Post the reply
-    Note over Host: Other turns can run before delivery
-    Host->>Host: Record workerReplied when delivered
+    alt Request still live
+        Host->>Host: Record resultDelivered and workerReplied
+        Host->>Roc: Record send on the answer turn
+    else Cancelled or retired
+        Host->>Host: Drop the late reply
+    end
 ....
 
-These are the record points for a worker model. See
+The page's service table owns the request. It allocates a capture ID for
+each use of a wire ID. A worker, file queue or HTTP delegate holds an
+immutable token for that use. It records `resultPosted` before handing
+the reply back. Only the main actor can accept it and record
+`resultDelivered`. The `delivered` event waits until the answer actually
+starts a turn, because a cancellation in the same batch can still drop it.
+
+All participants use the same monotonic clock. File operations and HTTP
+transfers carry their start and end times back with the result. Workers
+publish their guarded call times outside the Roc frames. The main actor
+can close a cancelled job using those times without waiting for its thread.
+The independent `effect_records` trace includes crossings and dropped
+replies that would add no row to the author's effect history. See
 xref:checking.adoc#validate-a-model-from-real-runs[Validate a model from real runs].
 
 Protocol 26 uses two service opcodes. Integers are little-endian. An

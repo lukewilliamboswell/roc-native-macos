@@ -12,8 +12,14 @@ struct ObserveRecord {
     /// A log may contain an embedded NUL. Escape that scalar before applying
     /// the byte budget, since the SQLite text interface uses a terminator.
     static func message(_ text: String) -> String {
-        let limit = 16 << 10
-        let suffix = "... [truncated]"
+        bounded(text, limit: 16 << 10, suffix: "... [truncated]")
+    }
+
+    static func label(_ text: String) -> String {
+        bounded(text, limit: 128, suffix: "")
+    }
+
+    private static func bounded(_ text: String, limit: Int, suffix: String) -> String {
         var bytes: [UInt8] = []
         bytes.reserveCapacity(min(text.utf8.count, limit))
         for byte in text.utf8 {
@@ -65,6 +71,11 @@ extension ObserveFamily {
         case .allocTotals: "alloc_totals"
         case .arenaReleased: "arena_released"
         case .samples: "samples"
+        case .syncs: "syncs"
+        case .commands: "commands"
+        case .effects: "effects"
+        case .workerJobs: "worker_jobs"
+        case .spans: "spans"
         }
     }
 }

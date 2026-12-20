@@ -604,18 +604,9 @@ sql_effects =
 	\\--   delivery    completed -> delivered  waiting for the UI thread's turn
 	\\--   total       requested -> delivered
 	\\--
-	\\-- Effect kinds are the command's effect number:
-	\\--
-	\\--    1 HTTP request              41 image decode
-	\\--    3 timer                     42 clock
-	\\--    4 interval                  43 regional settings
-	\\--    8 Roc worker                44 timestamp format
-	\\--   11, 13, 14 file effects      45, 46 folder write
-	\\--   19 clipboard                 47 folder list
-	\\--   21 random                    48 file path
-	\\--   22 environment               49 bookmark
-	\\--   40 folder list               50 open bookmark
-	\\--                                51 open folder, 52 open file
+	\\-- Kinds are the platform's service numbers. A page may reuse a wire id,
+	\\-- including after a reload. Start a new group on every request in capture
+	\\-- order. A command has a negative capture-local id and no delivery.
 	\\--
 	\\-- Timers and other effects that never visit a worker have no queue wait
 	\\-- or run. Percentiles are nearest rank.
@@ -636,6 +627,12 @@ sql_effects =
 	\\    FROM wanted AS w
 	\\    LEFT JOIN measurement_status AS m ON m.family = w.family
 	\\),
+	\\occurrences AS (
+	\\    SELECT *, SUM(event = 'requested') OVER (
+	\\        PARTITION BY effect_id ORDER BY id ROWS UNBOUNDED PRECEDING
+	\\    ) AS occurrence
+	\\    FROM effects
+	\\),
 	\\lifecycle AS (
 	\\    SELECT
 	\\        effect_id,
@@ -643,10 +640,10 @@ sql_effects =
 	\\        MIN(CASE WHEN event = 'requested' THEN ts_ns END) AS requested,
 	\\        MIN(CASE WHEN event = 'queued' THEN ts_ns END) AS queued,
 	\\        MIN(CASE WHEN event = 'started' THEN ts_ns END) AS started,
-	\\        MAX(CASE WHEN event = 'completed' THEN ts_ns END) AS completed,
+	\\        MAX(CASE WHEN event IN ('completed', 'timed-out') THEN ts_ns END) AS completed,
 	\\        MAX(CASE WHEN event = 'delivered' THEN ts_ns END) AS delivered
-	\\    FROM effects
-	\\    GROUP BY effect_id
+	\\    FROM occurrences
+	\\    GROUP BY effect_id, occurrence
 	\\),
 	\\latencies (kind, ord, metric, v) AS (
 	\\    SELECT kind, 1, 'queue wait', started - queued FROM lifecycle WHERE started IS NOT NULL AND queued IS NOT NULL
@@ -666,28 +663,26 @@ sql_effects =
 	\\        kind,
 	\\        CASE kind
 	\\            WHEN 1 THEN 'http'
+	\\            WHEN 2 THEN 'local storage get'
 	\\            WHEN 3 THEN 'timer'
 	\\            WHEN 4 THEN 'interval'
 	\\            WHEN 8 THEN 'roc worker'
-	\\            WHEN 11 THEN 'file'
-	\\            WHEN 13 THEN 'file'
-	\\            WHEN 14 THEN 'file'
-	\\            WHEN 19 THEN 'clipboard'
-	\\            WHEN 21 THEN 'random'
+	\\            WHEN 11 THEN 'file read'
+	\\            WHEN 13 THEN 'file digest'
+	\\            WHEN 14 THEN 'file url'
+	\\            WHEN 16 THEN 'media changes'
+	\\            WHEN 17 THEN 'session storage get'
 	\\            WHEN 22 THEN 'environment'
-	\\            WHEN 40 THEN 'folder list'
-	\\            WHEN 41 THEN 'image decode'
-	\\            WHEN 42 THEN 'clock'
-	\\            WHEN 43 THEN 'regional'
-	\\            WHEN 44 THEN 'timestamp format'
-	\\            WHEN 45 THEN 'folder write'
-	\\            WHEN 46 THEN 'folder write'
-	\\            WHEN 47 THEN 'folder list'
-	\\            WHEN 48 THEN 'file path'
-	\\            WHEN 49 THEN 'bookmark'
-	\\            WHEN 50 THEN 'open bookmark'
-	\\            WHEN 51 THEN 'open folder'
-	\\            WHEN 52 THEN 'open file'
+	\\            WHEN 102 THEN 'local storage set'
+	\\            WHEN 103 THEN 'local storage remove'
+	\\            WHEN 104 THEN 'session storage set'
+	\\            WHEN 105 THEN 'session storage remove'
+	\\            WHEN 106 THEN 'window title'
+	\\            WHEN 107 THEN 'file save'
+	\\            WHEN 340 THEN 'audio control'
+	\\            WHEN 341 THEN 'audio events'
+	\\            WHEN 342 THEN 'audio status'
+	\\            WHEN 343 THEN 'audio analysis'
 	\\            ELSE 'kind ' || kind
 	\\        END AS kind_name,
 	\\        ord,
@@ -722,6 +717,12 @@ sql_effects =
 	\\    FROM wanted AS w
 	\\    LEFT JOIN measurement_status AS m ON m.family = w.family
 	\\),
+	\\occurrences AS (
+	\\    SELECT *, SUM(event = 'requested') OVER (
+	\\        PARTITION BY effect_id ORDER BY id ROWS UNBOUNDED PRECEDING
+	\\    ) AS occurrence
+	\\    FROM effects
+	\\),
 	\\per_effect AS (
 	\\    SELECT
 	\\        effect_id,
@@ -735,8 +736,8 @@ sql_effects =
 	\\        MAX(event = 'timed-out') AS timed_out,
 	\\        SUM(event = 'progress') AS progress,
 	\\        SUM(bytes) AS bytes
-	\\    FROM effects
-	\\    GROUP BY effect_id
+	\\    FROM occurrences
+	\\    GROUP BY effect_id, occurrence
 	\\),
 	\\report AS (
 	\\    SELECT
@@ -776,6 +777,12 @@ sql_effects =
 	\\    FROM wanted AS w
 	\\    LEFT JOIN measurement_status AS m ON m.family = w.family
 	\\),
+	\\occurrences AS (
+	\\    SELECT *, SUM(event = 'requested') OVER (
+	\\        PARTITION BY effect_id ORDER BY id ROWS UNBOUNDED PRECEDING
+	\\    ) AS occurrence
+	\\    FROM effects
+	\\),
 	\\lifecycle AS (
 	\\    SELECT
 	\\        effect_id,
@@ -783,12 +790,13 @@ sql_effects =
 	\\        MIN(CASE WHEN event = 'requested' THEN ts_ns END) AS requested,
 	\\        MIN(CASE WHEN event = 'queued' THEN ts_ns END) AS queued,
 	\\        MIN(CASE WHEN event = 'started' THEN ts_ns END) AS started,
-	\\        MAX(CASE WHEN event = 'completed' THEN ts_ns END) AS completed,
+	\\        MAX(CASE WHEN event IN ('completed', 'timed-out') THEN ts_ns END) AS completed,
 	\\        MAX(CASE WHEN event = 'delivered' THEN ts_ns END) AS delivered,
+	\\        MAX(CASE WHEN event = 'requested' THEN turn_id END) AS requested_in_turn,
 	\\        MAX(CASE WHEN event = 'delivered' THEN turn_id END) AS turn_id,
-	\\        MAX(CASE WHEN event = 'completed' THEN outcome END) AS outcome
-	\\    FROM effects
-	\\    GROUP BY effect_id
+	\\        MAX(CASE WHEN event IN ('completed', 'timed-out') THEN outcome END) AS outcome
+	\\    FROM occurrences
+	\\    GROUP BY effect_id, occurrence
 	\\),
 	\\report AS (
 	\\    SELECT
@@ -800,6 +808,7 @@ sql_effects =
 	\\        ROUND((delivered - completed) / 1000000.0, 2) AS delivery_ms,
 	\\        ROUND((delivered - requested) / 1000000.0, 2) AS total_ms,
 	\\        outcome,
+	\\        requested_in_turn,
 	\\        turn_id AS delivered_in_turn
 	\\    FROM lifecycle
 	\\    WHERE delivered IS NOT NULL AND requested IS NOT NULL
@@ -1218,14 +1227,13 @@ sql_syncs =
 	\\--
 	\\--   sqlite3 -readonly -header -column cap.db < observatory/queries/syncs.sql
 	\\--
-	\\-- A sync (App::flush) brings native windows up to date with the turns
-	\\-- before it. Its work should scale with `changed`, the nodes it created
-	\\-- or changed. Counters are work::Op names, as in (expect-work ...).
-	\\-- Findings are the budget sentry's judgements, recorded for every sync.
+	\\-- WindowHost.sync updates one window after a batch. A no-op has
+	\\-- full_sync = 0. Only the separate counter and budget reports need
+	\\-- sync_work or findings, which older captures may not include.
 	\\
 	\\-- 1. Overview. p50 and p95 are nearest rank.
 	\\WITH
-	\\wanted (family) AS (SELECT 'syncs' UNION ALL SELECT 'sync_work'),
+	\\wanted (family) AS (SELECT 'syncs'),
 	\\evidence AS (
 	\\    SELECT
 	\\        CASE
@@ -1235,7 +1243,9 @@ sql_syncs =
 	\\        END AS evidence_status,
 	\\        group_concat(w.family || '=' || COALESCE(m.status || CASE WHEN m.reason <> '' THEN ' (' || m.reason || ')' ELSE '' END, 'no status row'), '; ')
 	\\            || CASE WHEN (SELECT value FROM metadata WHERE key = 'pressure') = 'wait'
-	\\             THEN '; lossless recording: timings include producer waits' ELSE '' END AS evidence_reason
+	\\             THEN '; lossless recording: timings include producer waits' ELSE '' END
+	\\            || CASE WHEN (SELECT value FROM metadata WHERE key = 'platform') = 'macos'
+	\\             THEN '; paint timings were not recorded' ELSE '' END AS evidence_reason
 	\\    FROM wanted AS w
 	\\    LEFT JOIN measurement_status AS m ON m.family = w.family
 	\\),
@@ -1259,7 +1269,8 @@ sql_syncs =
 	\\        (SELECT MAX(v) FROM ranked) AS max,
 	\\        (SELECT SUM(layout_ns) FROM syncs) AS layout,
 	\\        (SELECT SUM(arrange_ns) FROM syncs) AS arrange,
-	\\        (SELECT SUM(paint_ns) FROM syncs) AS paint
+	\\        CASE WHEN (SELECT value FROM metadata WHERE key = 'platform') = 'macos' THEN NULL
+	\\             ELSE (SELECT SUM(paint_ns) FROM syncs) END AS paint
 	\\)
 	\\SELECT
 	\\    e.evidence_status,
@@ -1316,7 +1327,7 @@ sql_syncs =
 	\\
 	\\-- 3. The 20 slowest syncs, with their biggest counter and what changed.
 	\\WITH
-	\\wanted (family) AS (SELECT 'syncs' UNION ALL SELECT 'sync_work'),
+	\\wanted (family) AS (SELECT 'syncs'),
 	\\evidence AS (
 	\\    SELECT
 	\\        CASE
@@ -1326,7 +1337,9 @@ sql_syncs =
 	\\        END AS evidence_status,
 	\\        group_concat(w.family || '=' || COALESCE(m.status || CASE WHEN m.reason <> '' THEN ' (' || m.reason || ')' ELSE '' END, 'no status row'), '; ')
 	\\            || CASE WHEN (SELECT value FROM metadata WHERE key = 'pressure') = 'wait'
-	\\             THEN '; lossless recording: timings include producer waits' ELSE '' END AS evidence_reason
+	\\             THEN '; lossless recording: timings include producer waits' ELSE '' END
+	\\            || CASE WHEN (SELECT value FROM metadata WHERE key = 'platform') = 'macos'
+	\\             THEN '; paint timings were not recorded' ELSE '' END AS evidence_reason
 	\\    FROM wanted AS w
 	\\    LEFT JOIN measurement_status AS m ON m.family = w.family
 	\\),
@@ -1348,7 +1361,9 @@ sql_syncs =
 	\\        ROUND((s.end_ns - s.start_ns) / 1000000.0, 2) AS duration_ms,
 	\\        ROUND(s.layout_ns / 1000000.0, 2) AS layout_ms,
 	\\        ROUND(s.arrange_ns / 1000000.0, 2) AS arrange_ms,
-	\\        ROUND(s.paint_ns / 1000000.0, 2) AS paint_ms,
+	\\        CASE WHEN (SELECT value FROM metadata WHERE key = 'platform') = 'macos' THEN NULL
+	\\             ELSE ROUND(s.paint_ns / 1000000.0, 2) END AS paint_ms,
+	\\        s.is_mount,
 	\\        s.turns,
 	\\        s.command_bytes,
 	\\        s.changed,
@@ -1623,7 +1638,7 @@ sql_workers =
 	\\LEFT JOIN report AS r ON 1
 	\\ORDER BY r.user_ms + r.kernel_ms DESC;
 	\\
-	\\-- 2. Spans off the UI thread, by thread and span: jobs and their cost.
+	\\-- 2. Spans off the UI thread, by thread and span type. One job can make several calls.
 	\\--    p95 is nearest rank.
 	\\WITH
 	\\wanted (family) AS (SELECT 'spans'),
@@ -1655,7 +1670,7 @@ sql_workers =
 	\\    SELECT
 	\\        thread,
 	\\        span,
-	\\        MAX(n) AS jobs,
+	\\        MAX(n) AS spans,
 	\\        ROUND(SUM(v) / 1000000.0, 2) AS total_ms,
 	\\        ROUND(MAX(CASE WHEN rn = (n * 50 + 99) / 100 THEN v END) / 1000000.0, 2) AS p50_ms,
 	\\        ROUND(MAX(CASE WHEN rn = (n * 95 + 99) / 100 THEN v END) / 1000000.0, 2) AS p95_ms,
@@ -1702,4 +1717,32 @@ sql_workers =
 	\\FROM evidence AS e
 	\\LEFT JOIN report AS r ON 1
 	\\ORDER BY r.second;
+	\\
+	\\-- 4. Ended jobs, with time waiting for a free worker and time in Roc.
+	\\WITH
+	\\wanted (family) AS (SELECT 'worker_jobs'),
+	\\evidence AS (
+	\\    SELECT
+	\\        CASE
+	\\            WHEN SUM(m.status IS NULL OR m.status NOT IN ('complete', 'partial')) > 0 THEN 'not known'
+	\\            WHEN SUM(m.status = 'partial') > 0 THEN 'partial: ' || SUM(m.omitted_events) || ' omitted'
+	\\            ELSE 'complete'
+	\\        END AS evidence_status,
+	\\        group_concat(w.family || '=' || COALESCE(m.status || CASE WHEN m.reason <> '' THEN ' (' || m.reason || ')' ELSE '' END, 'no status row'), '; ')
+	\\            || CASE WHEN (SELECT value FROM metadata WHERE key = 'pressure') = 'wait'
+	\\             THEN '; lossless recording: timings include producer waits' ELSE '' END AS evidence_reason
+	\\    FROM wanted AS w
+	\\    LEFT JOIN measurement_status AS m ON m.family = w.family
+	\\),
+	\\report AS (
+	\\    SELECT j.id AS job_id, j.effect_id, t.name AS thread, j.task, j.outcome, j.wait,
+	\\           ROUND(j.queued_ns / 1000000.0, 2) AS queued_ms,
+	\\           ROUND((j.started_ns - j.queued_ns) / 1000000.0, 2) AS wait_ms,
+	\\           ROUND(j.run_ns / 1000000.0, 2) AS run_ms,
+	\\           ROUND((j.ended_ns - j.queued_ns) / 1000000.0, 2) AS total_ms
+	\\    FROM worker_jobs AS j JOIN threads AS t ON t.id = j.thread_id
+	\\)
+	\\SELECT e.evidence_status, e.evidence_reason, r.*
+	\\FROM evidence AS e LEFT JOIN report AS r ON 1
+	\\ORDER BY r.total_ms DESC, r.job_id;
 	\\

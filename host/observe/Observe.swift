@@ -84,6 +84,9 @@ final class Observe: Sendable {
         if state == .outputLimit && writer.lossless && self === Self.current { exit(1) }
     }
 
+    var recordsCommands: Bool { detail == .full }
+    @MainActor var currentTurn: Int64 { uiTurn.load(ordering: .relaxed) }
+
     func nextID() -> Int64 { counter.wrappingAdd(1, ordering: .relaxed).newValue }
 
     func now() -> Int64 { Int64(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - origin) }
@@ -196,6 +199,7 @@ final class ObserveTick {
     var applyNs: Int64 = 0
     var syncNs: Int64 = 0
     var layoutNs: Int64 = 0
+    var arrangeNs: Int64 = 0
     var effectsStarted: Int64 = 0
     var effectsCompleted: Int64 = 0
     private var turns: Int64 = 0
@@ -214,7 +218,7 @@ final class ObserveTick {
         let row = ObserveRecord([
             session.ui, start, id, window, session.now(), engineNs, applyNs, syncNs,
             layoutNs, effectsStarted, effectsCompleted, turns, commands,
-            allocations.allocatedBytes, allocations.allocs, allocations.frees, heap.live, heap.peak,
+            allocations.allocatedBytes, allocations.allocs, allocations.frees, heap.live, heap.peak, arrangeNs,
         ], [window == 0 ? "other" : "deliver"])
         session.writer.record(.ticks, row.bytes)
     }
@@ -233,7 +237,8 @@ final class ObserveTick {
         let syncAtStart: Int64
     }
 
-    func finishTurn(_ turn: Turn, engineDone: Int64, event: QueuedEvent?, handles: Bool, bytes: Int, layout: Bool) {
+    func finishTurn(_ turn: Turn, engineDone: Int64, event: QueuedEvent?, handles: Bool, bytes: Int,
+                    layout: Bool, totals: [UInt8: CommandTotals] = [:]) {
         let end = session.now()
         let tally = session.finishAllocations()
         allocations += tally
@@ -252,7 +257,12 @@ final class ObserveTick {
             Int64(event?.handler ?? 0), end, elapsed, applied, Int64(event?.payload.count ?? 0),
             Int64(bytes), layout ? 0 : 1, tally.allocatedBytes, tally.allocs,
         ], [Self.kind(event, handles: handles)])
-        session.writer.record(.turns, row.bytes)
+        // Nested layouts can finish their own turn first. Keep each batch's
+        // opcodes behind its parent, even across a buffer swap or a cutoff.
+        guard session.writer.record(.turns, row.bytes, commandRows: totals.count) else { return }
+        for (opcode, total) in totals {
+            recordCommand(turn: turn.id, opcode: opcode, count: total.count, bytes: total.bytes)
+        }
     }
 
     static func kind(_ event: QueuedEvent?, handles: Bool) -> String {

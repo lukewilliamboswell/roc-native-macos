@@ -4,6 +4,24 @@ enum ObserveSummaryTests {
         Case("ObserveSummaryTests.complete") {
             try compare("", header + table)
         },
+        Case("ObserveSummaryTests.recordedWork") {
+            try compare("""
+                INSERT INTO syncs VALUES(1,1,1,1,3000001,1,13,7,2,1,1,0,2000000,0,0,'ui-button',3);
+                INSERT INTO effects VALUES(1,1,1,8,'requested',1,0,NULL,1),
+                                           (2,1,1,8,'timed-out',2,5,'timeout',0),
+                                           (3,1,1,8,'delivered',3,0,NULL,2),
+                                           (4,1,1,1,'requested',4,0,NULL,2),
+                                           (5,1,1,1,'cancelled',5,0,'cancelled',0);
+                INSERT INTO worker_jobs VALUES
+                    (1,1,1,'scan',1,2,2500002,'none',0,0,0,0,'timeout',2500000,0,0,0,0,0,0,0,0,0,0,NULL,NULL,0,0,0,0,0,'owner');
+                """, header + tick +
+                "  turn           2   67.05 ms   67.05 ms   67.05 ms\n" +
+                "  sync           1    3.00 ms    3.00 ms    3.00 ms\n" +
+                "\n  slowest turn  67.05 ms  event, node 41 handler 7\n" +
+                "  slowest sync  3.00 ms  window 3, layout, 7 changed, 1 removed\n" +
+                "  effects       2 requested, 1 delivered, 1 cancelled, 1 timed out\n" +
+                "  workers       1 job, 0 ok, 2.50 ms run, 2.50 ms longest\n" + link)
+        },
         Case("ObserveSummaryTests.lossless") {
             try compare("""
                 UPDATE metadata SET value='wait' WHERE key='pressure';

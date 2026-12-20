@@ -51,13 +51,70 @@ def check_resources(db):
             assert report["other_bytes_estimate"] == max(0, row["private_bytes"] - row["roc_live_bytes"] - row["recorder_bytes"]), report
     else:
         assert len(trend) == 1 and trend[0]["id"] is None, trend
-    _, _, queues = reports(db, "workers")
+    _, _, queues, _ = reports(db, "workers")
     for sample in queues:
         assert sample["max_raster_backlog"] is None and sample["max_storage_queued"] is None, sample
         assert "raster and storage queues were not measured" in sample["evidence_reason"], sample
 
 
+def check_sync_paint(capture):
+    # macOS paints on its display link. Windows measures paint within a sync.
+    with closing(sqlite3.connect(":memory:")) as db:
+        capture.backup(db)
+        db.row_factory = sqlite3.Row
+        overview, _, slow, _ = reports(db, "syncs")
+        assert slow and overview, "Counter must have recorded syncs"
+        for row in overview + slow:
+            assert row["paint_ms"] is None and "paint timings were not recorded" in row["evidence_reason"], row
+        db.execute("UPDATE metadata SET value='windows' WHERE key='platform'")
+        db.execute("UPDATE syncs SET paint_ns=1000000")
+        overview, _, slow, _ = reports(db, "syncs")
+        assert overview[0]["paint_ms"] == db.execute("SELECT COUNT(*) FROM syncs").fetchone()[0], overview
+        for row in overview + slow:
+            assert "paint timings were not recorded" not in row["evidence_reason"], row
+        assert all(row["paint_ms"] == 1 for row in slow), slow
+
+
+def check_effect_reuse(capture):
+    # Two uses of the same wire id can belong to different pages and kinds.
+    # Equal timestamps must still respect the recorder's insertion order.
+    with closing(sqlite3.connect(":memory:")) as db:
+        capture.backup(db)
+        db.row_factory = sqlite3.Row
+        db.execute("DELETE FROM effects")
+        db.execute("UPDATE measurement_status SET status = 'complete', reason = '' WHERE family = 'effects'")
+        thread = db.execute("SELECT id FROM threads WHERE role='ui' LIMIT 1").fetchone()[0]
+        events = [
+            (1, "requested", 0, None, 7),
+            (1, "completed", 1000000, "ok", 0),
+            (1, "delivered", 2000000, None, 8),
+            (13, "requested", 2000000, None, 9),
+            (13, "queued", 3000000, None, 0),
+            (13, "started", 4000000, None, 0),
+            (13, "completed", 5000000, "failed", 0),
+            (13, "delivered", 6000000, None, 10),
+            (1, "requested", 7000000, None, 11),
+            (1, "timed-out", 8000000, "timeout", 0),
+            (1, "delivered", 8000000, None, 12),
+        ]
+        db.executemany(
+            "INSERT INTO effects(id,thread_id,effect_id,kind,event,ts_ns,bytes,outcome,turn_id) "
+            "VALUES(?,?,1,?,?,?,0,?,?)",
+            [(i, thread, *event) for i, event in enumerate(events, start=1)],
+        )
+        timings, counts, longest = reports(db, "effects")
+        assert [(r["kind"], r["requested"], r["delivered"]) for r in counts] == [(1, 2, 2), (13, 1, 1)], counts
+        assert counts[0]["timed_out"] == 1 and counts[1]["failed"] == 1, counts
+        assert [(r["kind_name"], r["p95_ms"]) for r in timings if r["metric"] == "total"] == [
+            ("http", 2.0), ("file digest", 4.0)
+        ], timings
+        assert [(r["requested_in_turn"], r["delivered_in_turn"], r["outcome"]) for r in longest] == [
+            (9, 10, "failed"), (7, 8, "ok"), (11, 12, "timeout")
+        ], longest
+
+
 def check_capture(db):
+    check_effect_reuse(db)
     check_resources(db)
     expected = {
         row["id"]: (row["apply_ms"], row["host_other_ms"])
@@ -141,5 +198,6 @@ if __name__ == "__main__":
     with closing(sqlite3.connect(capture, uri=True)) as db, TemporaryDirectory(dir="build") as tmp:
         db.row_factory = sqlite3.Row
         check_capture(db)
+        check_sync_paint(db)
         check_comparison(db, Path(tmp))
     print("Observatory phase timings, measurement evidence and comparison values passed.")

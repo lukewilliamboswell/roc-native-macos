@@ -66,8 +66,9 @@ struct ObserveSummary {
         }
         let ticks = try timing("ticks", "tick")
         let turns = try timing("turns", "turn")
-        if !ticks.isEmpty || !turns.isEmpty {
-            output += "\n             count        p50        p95        max\n" + ticks + turns
+        let syncs = try timing("syncs", "sync")
+        if !ticks.isEmpty || !turns.isEmpty || !syncs.isEmpty {
+            output += "\n             count        p50        p95        max\n" + ticks + turns + syncs
         }
         if !turns.isEmpty {
             let slowest = try db.prepare("""
@@ -77,6 +78,38 @@ struct ObserveSummary {
             guard try slowest.step(), let length = slowest.integer(0), let kind = try slowest.text(1),
                   let node = slowest.integer(2), let handler = slowest.integer(3) else { throw ObserveRecord.Malformed() }
             output += "\n  slowest turn  \(Self.milliseconds(length))  \(kind), node \(node) handler \(handler)\n"
+        }
+        if !syncs.isEmpty {
+            let slowest = try db.prepare("""
+                SELECT end_ns - start_ns, window_id, changed, removed, full_sync FROM syncs
+                ORDER BY (end_ns - start_ns) DESC, id LIMIT 1
+                """)
+            guard try slowest.step(), let length = slowest.integer(0), let window = slowest.integer(1),
+                  let changed = slowest.integer(2), let removed = slowest.integer(3),
+                  let full = slowest.integer(4) else { throw ObserveRecord.Malformed() }
+            let path = full == 0 ? "no layout" : "layout"
+            output += "  slowest sync  \(Self.milliseconds(length))  window \(window), \(path), " +
+                "\(Self.grouped(changed)) changed, \(Self.grouped(removed)) removed\n"
+        }
+        let effects = try db.prepare("""
+            SELECT COUNT(*), SUM(event='requested'), SUM(event='delivered'),
+                   SUM(event='cancelled'), SUM(event='timed-out') FROM effects
+            """)
+        if try effects.step(), let rows = effects.integer(0), rows > 0 {
+            guard let requested = effects.integer(1), let delivered = effects.integer(2),
+                  let cancelled = effects.integer(3), let timedOut = effects.integer(4) else { throw ObserveRecord.Malformed() }
+            output += "  effects       \(Self.grouped(requested)) requested, \(Self.grouped(delivered)) delivered, " +
+                "\(Self.grouped(cancelled)) cancelled, \(Self.grouped(timedOut)) timed out\n"
+        }
+        let jobs = try db.prepare("""
+            SELECT COUNT(*), SUM(outcome='ok'), SUM(run_ns), MAX(run_ns) FROM worker_jobs
+            """)
+        if try jobs.step(), let count = jobs.integer(0), count > 0 {
+            guard let ok = jobs.integer(1), let total = jobs.integer(2),
+                  let longest = jobs.integer(3) else { throw ObserveRecord.Malformed() }
+            let noun = count == 1 ? "job" : "jobs"
+            output += "  workers       \(Self.grouped(count)) \(noun), \(Self.grouped(ok)) ok, " +
+                "\(Self.milliseconds(total)) run, \(Self.milliseconds(longest)) longest\n"
         }
         return output + "  Run `roc run macos observe CAPTURE` to read it.\n"
     }

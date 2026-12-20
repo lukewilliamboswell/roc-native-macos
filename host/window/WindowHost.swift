@@ -18,6 +18,7 @@ final class WindowHost {
     /// Whether an attribute that can move or resize a view changed since
     /// the last layout pass (`sync`).
     var relayout = false
+    var syncChanges = SyncChanges()
     /// The window's page: a scroll view over the document that holds the
     /// root stack, which scrolls only when the window is smaller than its
     /// content needs (a screen too small for it).
@@ -89,6 +90,7 @@ final class WindowHost {
         hovered.removeAll()
         flexible = false
         relayout = false
+        syncChanges = SyncChanges()
         host = nil
         root = nil
         page = NSScrollView()
@@ -117,11 +119,27 @@ final class WindowHost {
         host?.sync()
     }
 
+    func takeSyncChanges() -> SyncChanges {
+        let changes = syncChanges
+        syncChanges = SyncChanges()
+        return changes
+    }
+
+    func sync(_ tick: ObserveTick, changes: SyncChanges, started: Int64, arrange: Int64) {
+        let full = relayout && root != nil && content != nil
+        let layoutStart = full ? tick.session.now() : nil
+        if relayout { measure() }
+        let end = tick.session.now()
+        let layout = layoutStart.map { end - $0 } ?? 0
+        tick.layoutNs += layout
+        tick.recordSync(window: observationID, start: started, end: end, turns: changes.turns,
+                        bytes: changes.bytes, changed: changes.changed, structure: changes.structure,
+                        removed: changes.removed, full: full, mount: changes.mount, arrange: arrange,
+                        layout: layout, paths: changes.paths.joined(separator: "\n"))
+    }
+
     func measure() {
         guard let root, let host else { return }
-        let tick = host.observation
-        let started = tick?.session.now()
-        defer { if let tick, let started { tick.layoutNs += tick.session.now() - started } }
         relayout = false
         var unsettled: [Box] = []
         let flexibleNow = layoutPass(root, host, &unsettled)

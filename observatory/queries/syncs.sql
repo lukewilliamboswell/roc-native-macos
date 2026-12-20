@@ -4,14 +4,13 @@
 --
 --   sqlite3 -readonly -header -column cap.db < observatory/queries/syncs.sql
 --
--- A sync (App::flush) brings native windows up to date with the turns
--- before it. Its work should scale with `changed`, the nodes it created
--- or changed. Counters are work::Op names, as in (expect-work ...).
--- Findings are the budget sentry's judgements, recorded for every sync.
+-- WindowHost.sync updates one window after a batch. A no-op has
+-- full_sync = 0. Only the separate counter and budget reports need
+-- sync_work or findings, which older captures may not include.
 
 -- 1. Overview. p50 and p95 are nearest rank.
 WITH
-wanted (family) AS (SELECT 'syncs' UNION ALL SELECT 'sync_work'),
+wanted (family) AS (SELECT 'syncs'),
 evidence AS (
     SELECT
         CASE
@@ -21,7 +20,9 @@ evidence AS (
         END AS evidence_status,
         group_concat(w.family || '=' || COALESCE(m.status || CASE WHEN m.reason <> '' THEN ' (' || m.reason || ')' ELSE '' END, 'no status row'), '; ')
             || CASE WHEN (SELECT value FROM metadata WHERE key = 'pressure') = 'wait'
-             THEN '; lossless recording: timings include producer waits' ELSE '' END AS evidence_reason
+             THEN '; lossless recording: timings include producer waits' ELSE '' END
+            || CASE WHEN (SELECT value FROM metadata WHERE key = 'platform') = 'macos'
+             THEN '; paint timings were not recorded' ELSE '' END AS evidence_reason
     FROM wanted AS w
     LEFT JOIN measurement_status AS m ON m.family = w.family
 ),
@@ -45,7 +46,8 @@ overview AS (
         (SELECT MAX(v) FROM ranked) AS max,
         (SELECT SUM(layout_ns) FROM syncs) AS layout,
         (SELECT SUM(arrange_ns) FROM syncs) AS arrange,
-        (SELECT SUM(paint_ns) FROM syncs) AS paint
+        CASE WHEN (SELECT value FROM metadata WHERE key = 'platform') = 'macos' THEN NULL
+             ELSE (SELECT SUM(paint_ns) FROM syncs) END AS paint
 )
 SELECT
     e.evidence_status,
@@ -102,7 +104,7 @@ ORDER BY r.total DESC;
 
 -- 3. The 20 slowest syncs, with their biggest counter and what changed.
 WITH
-wanted (family) AS (SELECT 'syncs' UNION ALL SELECT 'sync_work'),
+wanted (family) AS (SELECT 'syncs'),
 evidence AS (
     SELECT
         CASE
@@ -112,7 +114,9 @@ evidence AS (
         END AS evidence_status,
         group_concat(w.family || '=' || COALESCE(m.status || CASE WHEN m.reason <> '' THEN ' (' || m.reason || ')' ELSE '' END, 'no status row'), '; ')
             || CASE WHEN (SELECT value FROM metadata WHERE key = 'pressure') = 'wait'
-             THEN '; lossless recording: timings include producer waits' ELSE '' END AS evidence_reason
+             THEN '; lossless recording: timings include producer waits' ELSE '' END
+            || CASE WHEN (SELECT value FROM metadata WHERE key = 'platform') = 'macos'
+             THEN '; paint timings were not recorded' ELSE '' END AS evidence_reason
     FROM wanted AS w
     LEFT JOIN measurement_status AS m ON m.family = w.family
 ),
@@ -134,7 +138,9 @@ report AS (
         ROUND((s.end_ns - s.start_ns) / 1000000.0, 2) AS duration_ms,
         ROUND(s.layout_ns / 1000000.0, 2) AS layout_ms,
         ROUND(s.arrange_ns / 1000000.0, 2) AS arrange_ms,
-        ROUND(s.paint_ns / 1000000.0, 2) AS paint_ms,
+        CASE WHEN (SELECT value FROM metadata WHERE key = 'platform') = 'macos' THEN NULL
+             ELSE ROUND(s.paint_ns / 1000000.0, 2) END AS paint_ms,
+        s.is_mount,
         s.turns,
         s.command_bytes,
         s.changed,

@@ -1,0 +1,143 @@
+/// The main actor owns one instance per use of an effect id. A background
+/// callback holds only the immutable ObservedEffect. A late result can
+/// therefore describe a queue crossing without reopening a cancelled use.
+struct EffectRecords {
+    enum Phase: String {
+        case fresh, asked, queued, running, answered, timedOut, cancelled, delivered
+    }
+
+    enum Action: String {
+        case effect, startWork, post, progressHttp, finishHttp, complete, workerReplied
+        case timedOut, cancelEffect, send, teardownEffects, resultPosted, resultDelivered
+    }
+
+    private(set) var phase: Phase = .fresh
+
+    /// Return the new author-facing row, if any. Cancelling a reply already
+    /// queued for Roc drops the delivery but never supplies a second outcome.
+    mutating func apply(_ action: Action) -> ObservedEffect.Event? {
+        switch (phase, action) {
+        case (.fresh, .effect):
+            phase = .asked
+            return .requested
+        case (.asked, .startWork):
+            phase = .queued
+            return .queued
+        case (.queued, .post):
+            phase = .running
+            return .started
+        case (.asked, .progressHttp), (.running, .progressHttp):
+            return .progress
+        case (.asked, .complete), (.queued, .complete), (.running, .complete),
+             (.asked, .finishHttp), (.running, .finishHttp), (.running, .workerReplied):
+            phase = .answered
+            return .completed
+        case (.asked, .timedOut), (.queued, .timedOut), (.running, .timedOut):
+            phase = .timedOut
+            return .timedOut
+        case (.answered, .send), (.timedOut, .send):
+            phase = .delivered
+            return .delivered
+        case (.asked, .cancelEffect), (.queued, .cancelEffect), (.running, .cancelEffect),
+             (.asked, .teardownEffects), (.queued, .teardownEffects), (.running, .teardownEffects):
+            phase = .cancelled
+            return .cancelled
+        case (.answered, .cancelEffect), (.timedOut, .cancelEffect),
+             (.answered, .teardownEffects), (.timedOut, .teardownEffects):
+            phase = .cancelled
+            return nil
+        default:
+            return nil
+        }
+    }
+}
+
+extension ObservedEffect {
+    func transition(_ action: EffectRecords.Action, outcome: ObserveOutcome) {
+        session.step("effect_records", instance, action.rawValue, [id, Int64(kind), outcome.rawValue])
+    }
+
+    /// Taken on the producing thread, before hopping to the main actor.
+    func resultPosted(_ outcome: ObserveOutcome) {
+        transition(.resultPosted, outcome: outcome)
+    }
+}
+
+/// The producer takes both timestamps on its own queue. Its interval and
+/// posted result exist even if the main actor can no longer accept them.
+struct EffectJob: Sendable {
+    let token: ObservedEffect
+    let start: Int64
+
+    init(_ token: ObservedEffect) {
+        self.token = token
+        self.start = token.now()
+    }
+
+    struct Result: Sendable {
+        let key: Int64
+        let outcome: ObserveOutcome
+    }
+
+    func finish(_ outcome: ObserveOutcome) -> Result {
+        let end = token.now()
+        token.span(.job, thread: Observe.threadID(), start: start, end: end)
+        token.resultPosted(outcome)
+        return Result(key: token.key, outcome: outcome)
+    }
+}
+
+@MainActor
+final class EffectObservation {
+    let token: ObservedEffect
+    private var records = EffectRecords()
+
+    init(_ session: Observe, id: UInt32?, kind: UInt16) {
+        token = ObservedEffect(session, id: id, kind: kind)
+        session.step("effect_records", token.instance, "", [1, token.id, Int64(kind)])
+        step(.effect)
+    }
+
+    func step(_ action: EffectRecords.Action, at: Int64? = nil, outcome: ObserveOutcome = .ok, bytes: Int = 0) {
+        token.transition(action, outcome: outcome)
+        guard let event = records.apply(action) else { return }
+        let turn = event == .requested || event == .delivered ? token.session.currentTurn : 0
+        let terminal = event == .completed || event == .cancelled || event == .timedOut
+        token.record(event, at: at, turn: turn, bytes: bytes, outcome: terminal ? outcome : nil)
+    }
+
+    func accept(_ result: EffectJob.Result) {
+        guard result.key == token.key else { return }
+        step(.resultDelivered, outcome: result.outcome)
+    }
+
+    /// The same envelope is used by real services and held spec answers.
+    /// Status depends only on the answer tag and the worker fault byte.
+    func answer(_ payload: [UInt8], last: Bool) {
+        if !last {
+            if token.kind == 1 { step(.progressHttp, bytes: payload.count) }
+            return
+        }
+        let outcome = ObserveOutcome.answer(payload)
+        let action: EffectRecords.Action
+        switch (token.kind, outcome) {
+        case (_, .timeout): action = .timedOut
+        case (1, _): action = .finishHttp
+        case (8, _) where records.phase == .running: action = .workerReplied
+        default: action = .complete
+        }
+        step(action, outcome: outcome, bytes: payload.count)
+    }
+}
+
+extension ObserveOutcome {
+    static func answer(_ payload: [UInt8]) -> Self {
+        guard payload.count >= 12, payload[0] == 32 else { return .failed }
+        switch UInt16(payload[2]) | UInt16(payload[3]) << 8 {
+        case 2, 12, 13, 253: return .failed
+        case 7: return .timeout
+        case 11: return payload.count > 12 ? fault(payload[12]) : .failed
+        default: return .ok
+        }
+    }
+}

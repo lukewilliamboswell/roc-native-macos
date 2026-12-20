@@ -148,7 +148,7 @@ enum ObserveSchema {
         CREATE TABLE syncs (
             id INTEGER PRIMARY KEY,
             thread_id INTEGER NOT NULL REFERENCES threads (id),
-            tick_id INTEGER NOT NULL,
+            tick_id INTEGER NOT NULL REFERENCES ticks (id),
             start_ns INTEGER NOT NULL,
             end_ns INTEGER NOT NULL,
             turns INTEGER NOT NULL,
@@ -161,7 +161,8 @@ enum ObserveSchema {
             layout_ns INTEGER NOT NULL,
             arrange_ns INTEGER NOT NULL,
             paint_ns INTEGER NOT NULL,
-            changed_paths TEXT NOT NULL
+            changed_paths TEXT NOT NULL,
+            window_id INTEGER NOT NULL DEFAULT 0
         );
         CREATE INDEX syncs_by_tick ON syncs (tick_id);
 
@@ -271,7 +272,7 @@ enum ObserveSchema {
         CREATE INDEX native_calls_by_sync ON native_calls (sync_id);
 
         CREATE TABLE commands (
-            turn_id INTEGER NOT NULL,
+            turn_id INTEGER NOT NULL REFERENCES turns (id),
             opcode INTEGER NOT NULL,
             count INTEGER NOT NULL,
             bytes INTEGER NOT NULL,

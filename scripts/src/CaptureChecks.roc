@@ -16,25 +16,37 @@ CaptureChecks := [].{
 		Validate.create_dir!(dir)?
 		plain = "${dir}/plain.db"
 		thread = "${dir}/tsan.db"
-		CaptureChecks.threaded!("none", plain)?
-		CaptureChecks.threaded!("thread", thread)?
-		var $paths = [plain, thread]
+		effects = "${dir}/threaded-effects.db"
+		thread_effects = "${dir}/tsan-effects.db"
+		CaptureChecks.threaded!("none", plain, effects)?
+		CaptureChecks.threaded!("thread", thread, thread_effects)?
+		effect_rows_sql = Path.read_utf8!(Path.utf8("tests/models/effect_rows.sql")) ? |_| "Could not read the effect row check."
+		CaptureChecks.effect_rows!(effects, effect_rows_sql)?
+		CaptureChecks.effect_rows!(thread_effects, effect_rows_sql)?
+		var $paths = [plain, thread, effects, thread_effects]
 		for (app_dir, name) in [
 			("examples/starter", "plain"),
 			("examples/http-fetch", "denied"),
 			("examples/http-fetch", "after-denial"),
+			("examples/http-fetch", "answer"),
+			("examples/http-fetch", "closed-port"),
+			("examples/http-fetch", "timeout-cancel"),
+			("examples/http-fetch", "progress"),
 			("examples/file-inspector", "inspect"),
 			("examples/workers", "file"),
 			("examples/workers", "crash"),
+			("examples/workers", "cancel"),
 			("tests/apps/workers", "internal"),
 		] {
 			paths = app_dir.split_on("/")
 			app_name = paths.last() ?? ""
 			path = "${dir}/${paths.first() ?? ""}-${app_name}-${name}.db"
 			CaptureChecks.spec!(root, app_dir, app_name, name, path)?
-			if app_dir == "examples/http-fetch" {
+			if name == "denied" or name == "after-denial" {
 				CaptureChecks.denial!(path, dir, name)?
 			}
+			CaptureChecks.effect_rows!(path, effect_rows_sql)?
+			CaptureChecks.effect_fixture!(path, name)?
 			$paths = $paths.append(path)
 		}
 		if mode == Full {
@@ -46,19 +58,59 @@ CaptureChecks := [].{
 		cap = if (mode == Gate) Capped(2000) else Uncapped
 		Validate.run!({ ..Validate.defaults, paths: $paths }, cap)?
 		CaptureChecks.corruptions!(dir, plain)?
+		CaptureChecks.effect_corruption!(dir, effects, effect_rows_sql)?
 		CaptureChecks.worker_corruption!(dir, "${dir}/examples-workers-file.db")?
 		Path.delete_all!(Path.utf8(dir)).map_err(|_| "Could not remove successful capture checks from ${dir}.")
 	}
 
-	threaded! : Str, Str => Try({}, Str)
-	threaded! = |sanitizer, path| {
+	threaded! : Str, Str, Str => Try({}, Str)
+	threaded! = |sanitizer, path, effects| {
 		result = Cmd.new("roc-stable")
 			.args(["scripts/host_tests.roc", "--", "--sanitize", OsStr.from_str(sanitizer), "--filter", "threadedCapture"])
 			.env("ROC_HANDLE_TABLE_TEST_CAPTURE", OsStr.from_str(path))
+			.env("ROC_EFFECT_RECORDS_TEST_CAPTURE", OsStr.from_str(effects))
 			.inherit_stdio().run!() ? |_| "Could not run the ${sanitizer} threaded capture case."
 		match result.status {
 			Exited(0) => Ok({})
 			_ => Err("The ${sanitizer} threaded capture case failed with ${Str.inspect(result.status)}.")
+		}
+	}
+
+	effect_rows! : Str, Str => Try({}, Str)
+	effect_rows! = |path, sql| {
+		problem = Validate.sqlite!(path, sql)?.trim()
+		if (problem.is_empty()) Ok({}) else Err("${path}: ${problem}.")
+	}
+
+	effect_fixture! : Str, Str => Try({}, Str)
+	effect_fixture! = |path, name| {
+		sql = match name {
+			"answer" | "closed-port" => {
+				outcome = if (name == "answer") "ok" else "failed"
+				"SELECT sum(event='completed' AND outcome='${outcome}')=1 AND sum(event='delivered')=1 FROM effects WHERE kind=1;"
+			}
+			"timeout-cancel" => "SELECT sum(event='timed-out')=1 AND sum(event='cancelled')=1 FROM effects WHERE kind=1;"
+			"progress" => "SELECT count(*)>0 FROM effects WHERE kind=1 AND event='progress';"
+			"inspect" => "SELECT count(*)>0 FROM transitions WHERE model='effect_records' AND action='resultDelivered';"
+			"crash" => "SELECT count(*)=1 FROM worker_jobs WHERE outcome='lost-crash';"
+			"cancel" => "SELECT count(*)>0 FROM worker_jobs WHERE outcome='cancelled';"
+			_ => return Ok({})
+		}
+		matched = Validate.sqlite!(path, sql)?
+		if (matched.trim() == "1") Ok({}) else Err("The ${name} capture did not record its expected effect outcome.")
+	}
+
+	effect_corruption! : Str, Str, Str => Try({}, Str)
+	effect_corruption! = |dir, source, sql| {
+		invalid_crossing = "${dir}/bad-effect-crossing.db"
+		CaptureChecks.change!(source, invalid_crossing, "UPDATE transitions SET action='resultDelivered' WHERE seq=(SELECT min(seq) FROM transitions WHERE model='effect_records' AND action='resultPosted');")?
+		CaptureChecks.refused!(invalid_crossing, ["effect_records/", "resultDelivered failed at seq", "QNT513"])?
+
+		missing_row = "${dir}/missing-effect-row.db"
+		CaptureChecks.change!(source, missing_row, "DELETE FROM effects WHERE event='delivered';")?
+		match CaptureChecks.effect_rows!(missing_row, sql) {
+			Err(message) if message.contains("Missing or different effect row") => Ok({})
+			_ => Err("The effect row check accepted a capture missing a delivery.")
 		}
 	}
 
@@ -197,9 +249,9 @@ CaptureChecks := [].{
 
 	worker_corruption! : Str, Str => Try({}, Str)
 	worker_corruption! = |dir, source| {
-		route = Validate.sqlite!(source, "SELECT t.seq, t.turn_id, t.instance, h.name FROM transitions t JOIN threads h ON h.id=t.thread_id WHERE h.role='worker' AND t.turn_id>0 AND t.model='handle_table' AND t.action='route' ORDER BY t.seq LIMIT 1;")?
-		(seq, job, instance, name) = match route.drop_suffix("\n").split_on("\t") {
-			[s, j, i, n] if U64.from_str(s).is_ok() and U64.from_str(j).is_ok() => (s, j, i, n)
+		route = Validate.sqlite!(source, "SELECT t.seq, t.turn_id, t.instance, h.name, j.task, j.outcome FROM transitions t JOIN threads h ON h.id=t.thread_id JOIN worker_jobs j ON j.id=t.turn_id AND j.thread_id=t.thread_id WHERE h.role='worker' AND t.turn_id>0 AND t.model='handle_table' AND t.action='route' ORDER BY t.seq LIMIT 1;")?
+		(seq, job, instance, name, task, outcome) = match route.drop_suffix("\n").split_on("\t") {
+			[s, j, i, n, task_name, job_outcome] if U64.from_str(s).is_ok() and U64.from_str(j).is_ok() => (s, j, i, n, task_name, job_outcome)
 			_ => return Err("The workers spec did not record a handle retirement with its worker job id.")
 		}
 		bad = "${dir}/bad-worker-route.db"
@@ -210,7 +262,7 @@ CaptureChecks := [].{
 				"handle_table/${instance} route failed at seq ${seq},",
 				"turn_id ${job}.",
 				"Thread ${name} (worker).",
-				"Worker job ${job} details are unavailable in this capture.",
+				"Worker job ${job} ran task ${task} with outcome ${outcome}.",
 				"QNT513",
 			],
 		)

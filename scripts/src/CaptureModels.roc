@@ -4,7 +4,46 @@ import Trace
 ## the same Quint capture interface for every registered model.
 CaptureModels := [].{
 	schemas : List(Trace.Schema)
-	schemas = [CaptureModels.handle_table, CaptureModels.service_requests]
+	schemas = [CaptureModels.handle_table, CaptureModels.service_requests, CaptureModels.effect_records]
+
+	effect_records : Trace.Schema
+	effect_records = {
+		model: "effect_records",
+		constants: ["IDS"],
+		valid_snapshot: CaptureModels.effect_snapshot,
+		check_action: CaptureModels.effect_action,
+	}
+
+	effect_identity : I64, I64 -> Bool
+	effect_identity = |id, kind| id <= 4294967295 and kind >= 0 and kind <= 65535
+
+	effect_snapshot : List(I64) -> Bool
+	effect_snapshot = |args| match args {
+		[1, id, kind] => CaptureModels.effect_identity(id, kind)
+		_ => Bool.False
+	}
+
+	effect_action : Str, List(I64) -> [Valid, Malformed, Unknown]
+	effect_action = |action, args| match action {
+		"effect"
+		| "startWork"
+		| "post"
+		| "progressHttp"
+		| "finishHttp"
+		| "complete"
+		| "workerReplied"
+		| "timedOut"
+		| "cancelEffect"
+		| "send"
+		| "teardownEffects"
+		| "resultPosted"
+		| "resultDelivered" =>
+			match args {
+				[id, kind, outcome] if CaptureModels.effect_identity(id, kind) and outcome >= 0 and outcome <= 5 => Valid
+				_ => Malformed
+			}
+		_ => Unknown
+	}
 
 	service_requests : Trace.Schema
 	service_requests = {
@@ -83,3 +122,13 @@ expect CaptureModels.denial_action("denialDelivered", [0, 1, 253]) == Valid
 expect CaptureModels.denial_action("turn", [0, 1]) == Valid
 expect CaptureModels.denial_action("cancelEffect", [0]) == Malformed
 expect CaptureModels.denial_action("send", []) == Unknown
+
+expect CaptureModels.effect_snapshot([1, -12, 107])
+expect CaptureModels.effect_snapshot([1, 4294967295, 65535])
+expect !CaptureModels.effect_snapshot([1, 4294967296, 65535])
+expect !CaptureModels.effect_snapshot([1, 1, 65536])
+expect !CaptureModels.effect_snapshot([2, 1, 8])
+expect CaptureModels.effect_action("resultPosted", [1, 8, 5]) == Valid
+expect CaptureModels.effect_action("resultDelivered", [1, 8, 6]) == Malformed
+expect CaptureModels.effect_action("send", [0, 1]) == Malformed
+expect CaptureModels.effect_action("invented", [1, 8, 0]) == Unknown

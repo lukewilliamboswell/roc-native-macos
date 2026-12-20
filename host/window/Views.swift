@@ -308,7 +308,8 @@ extension Host {
         byView[ObjectIdentifier(view)] = n
     }
 
-    func setAttr(_ n: Node, _ name: String, _ value: String?) {
+    func setAttr(_ n: Node, _ name: String, _ value: String?, record: Bool = true) {
+        if record { recordNodeWrite(n) }
         if let value { n.attrs[name] = value } else { n.attrs.removeValue(forKey: name) }
         if !Host.paintOnly(name) { window(of: n).relayout = true }
         applyAttr(n, name, value)
@@ -852,13 +853,18 @@ extension Host {
 
     /// Note that `n`'s children or text changed, once per layout pass
     /// however many of them did (a list's million rows).
-    func markChildren(_ n: Node) {
+    func markChildren(_ n: Node, structure: Bool = false) {
+        if structure, observation != nil { window(of: n).syncChanges.changeChildren(of: n) }
         if n.marked { return }
         n.marked = true
         dirty.append(n)
     }
 
     func markText(_ n: Node) { markChildren(n) }
+
+    func recordNodeWrite(_ node: Node) {
+        if observation != nil { window(of: node).syncChanges.write(node) }
+    }
 
     /// Bring every view touched by the batch up to date: a text-bearing
     /// control shows its subtree's text, a stack arranges its children's
@@ -873,6 +879,15 @@ extension Host {
         let tick = observation
         let started = tick?.session.now()
         defer { if let tick, let started { tick.syncNs += tick.session.now() - started } }
+        var passes: [ObjectIdentifier: SyncChanges] = [:]
+        var arrangeNs: [ObjectIdentifier: Int64] = [:]
+        if tick != nil {
+            // Refresh and measure can reenter the host. This pass owns
+            // the batches already applied; a nested sync starts afresh.
+            for window in windows { passes[ObjectIdentifier(window)] = window.takeSyncChanges() }
+        }
+        let singleArrangeStart = windows.count == 1 && !dirty.isEmpty ? tick?.session.now() : nil
+        let measureOwnerRefresh = tick != nil && windows.count > 1
         // Deepest first, so a stack is arranged after the stacks inside it
         // have decided whether they are framed and how big they are; one
         // that changes marks its parent, which a later round arranges.
@@ -894,11 +909,28 @@ extension Host {
             }
             owners.sort { $0.depth > $1.depth }
             for (_, owner) in owners {
-                window(of: owner).relayout = true
+                let window = window(of: owner)
+                window.relayout = true
+                let refreshStart = measureOwnerRefresh ? tick?.session.now() : nil
                 refresh(owner)
+                if let tick, let refreshStart {
+                    arrangeNs[ObjectIdentifier(window), default: 0] += tick.session.now() - refreshStart
+                }
             }
         }
-        for window in windows where window.relayout { window.measure() }
+        if let tick, let started {
+            if let singleArrangeStart {
+                arrangeNs[ObjectIdentifier(primaryWindow)] = tick.session.now() - singleArrangeStart
+            }
+            for window in windows {
+                let key = ObjectIdentifier(window)
+                if let changes = passes[key] {
+                    window.sync(tick, changes: changes, started: started, arrange: arrangeNs[key] ?? 0)
+                }
+            }
+        } else {
+            for window in windows where window.relayout { window.measure() }
+        }
     }
 
     func refresh(_ owner: Node) {

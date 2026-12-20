@@ -1,0 +1,280 @@
+// Each slot is one use of a wire id. Producer actions describe a crossing
+// without moving the main actor's lifecycle or adding an author-facing row.
+module effect_records_machine {
+  const IDS: int
+  type Flight = {
+    kind: int, command: bool, phase: str, started: bool,
+    posted: int, crossed: bool, rows: List[str],
+  }
+  var state: List[Flight]
+
+  pure val fresh = {
+    kind: 0, command: false, phase: "fresh", started: false,
+    posted: -1, crossed: false, rows: List(),
+  }
+  val ids = 1.to(IDS)
+  action init = state' = 0.range(IDS).foldl(List(), (slots, _) => slots.append(fresh))
+
+  def flight(id: int): Flight = state[id - 1]
+  pure def live(f: Flight): bool =
+    Set("asked", "queued", "running").contains(f.phase)
+  pure def save(f: Flight): bool = f.command and f.kind == 107
+  pure def queuedWork(f: Flight): bool =
+    if (f.command) save(f) else Set(8, 11, 13).contains(f.kind)
+  pure def reply(outcome: int): bool = Set(0, 3, 4, 5).contains(outcome)
+
+  action update(id, f) = state' = state.replaceAt(id - 1, f)
+  pure def row(f: Flight, phase: str, event: str): Flight =
+    { ...f, phase: phase, rows: f.rows.append(event) }
+
+  action begin(id, kind, command) = all {
+    flight(id).phase == "fresh",
+    kind >= 0 and kind <= 65535,
+    update(id, row({ ...fresh, kind: kind, command: command }, "asked", "requested")),
+  }
+  action effect(id, kind) = begin(id, kind, kind == 107)
+  action startWork(id) = {
+    val f = flight(id)
+    all {
+      f.phase == "asked" and queuedWork(f),
+      update(id, row(f, "queued", "queued")),
+    }
+  }
+  action post(id) = {
+    val f = flight(id)
+    all {
+      f.phase == "queued",
+      update(id, row({ ...f, started: true }, "running", "started")),
+    }
+  }
+  action progressHttp(id) = {
+    val f = flight(id)
+    all {
+      f.kind == 1 and not(f.command) and live(f) and not(f.crossed),
+      update(id, row(f, f.phase, "progress")),
+    }
+  }
+
+  action resultPosted(id, outcome) = {
+    val f = flight(id)
+    all {
+      live(f) or count(f.rows, Set("cancelled", "timed-out")) == 1,
+      (not(f.command) and f.kind == 1) or (queuedWork(f) and f.started),
+      save(f) implies Set(0, 3).contains(outcome),
+      f.posted == -1 and outcome >= 0 and outcome <= 5,
+      update(id, { ...f, posted: outcome }),
+    }
+  }
+  action resultDelivered(id, outcome) = {
+    val f = flight(id)
+    all {
+      live(f) and not(f.crossed),
+      outcome >= 0 and outcome <= 5 and outcome == f.posted and outcome != 1,
+      update(id, { ...f, crossed: true }),
+    }
+  }
+  pure def matchingReply(f: Flight, outcome: int): bool =
+    if (f.crossed)
+      outcome == f.posted or (f.kind == 8 and f.posted == 0 and outcome == 3)
+    else f.posted == -1
+
+  action finishHttp(id, outcome) = {
+    val f = flight(id)
+    all {
+      f.kind == 1 and not(f.command) and live(f),
+      Set(0, 3).contains(outcome) and matchingReply(f, outcome),
+      update(id, row(f, "answered", "completed")),
+    }
+  }
+  action complete(id, outcome) = {
+    val f = flight(id)
+    all {
+      live(f) and (
+        if (save(f))
+          (f.phase == "asked" and outcome == 3) or
+            (f.phase == "running" and f.crossed and matchingReply(f, outcome))
+        else if (f.command) outcome == 0
+        else f.kind != 1 and not(f.kind == 8 and f.started) and
+          reply(outcome) and (matchingReply(f, outcome) and (not(f.started) or f.crossed))
+      ),
+      update(id, row(f, "answered", "completed")),
+    }
+  }
+  action workerReplied(id, outcome) = {
+    val f = flight(id)
+    all {
+      f.kind == 8 and f.phase == "running" and f.crossed,
+      reply(outcome) and matchingReply(f, outcome),
+      update(id, row(f, "answered", "completed")),
+    }
+  }
+  action timedOut(id) = {
+    val f = flight(id)
+    all {
+      not(f.command) and live(f) and (f.kind == 1 or f.kind == 8),
+      not(f.crossed) or f.posted == 2,
+      update(id, row(f, "timedOut", "timed-out")),
+    }
+  }
+  pure def cancel(f: Flight): Flight =
+    if (live(f)) row(f, "cancelled", "cancelled") else { ...f, phase: "cancelled" }
+  pure def cancellable(f: Flight): bool =
+    not(f.crossed and live(f)) and
+      (if (f.command) save(f) and live(f) else live(f) or Set("answered", "timedOut").contains(f.phase))
+  action cancelEffect(id) = all {
+    cancellable(flight(id)),
+    update(id, cancel(flight(id))),
+  }
+  action teardownEffects(id) = all {
+    cancellable(flight(id)),
+    update(id, cancel(flight(id))),
+  }
+  action send(id) = {
+    val f = flight(id)
+    all {
+      not(f.command) and Set("answered", "timedOut").contains(f.phase),
+      update(id, row(f, "delivered", "delivered")),
+    }
+  }
+
+  action step = any {
+    nondet id = ids.oneOf()
+    nondet kind = Set(1, 3, 8, 11, 14, 107).oneOf()
+    effect(id, kind),
+    nondet id = ids.oneOf()
+    startWork(id),
+    nondet id = ids.oneOf()
+    post(id),
+    nondet id = ids.oneOf()
+    progressHttp(id),
+    nondet id = ids.oneOf()
+    nondet outcome = Set(0, 1, 2, 3, 4, 5).oneOf()
+    resultPosted(id, outcome),
+    nondet id = ids.oneOf()
+    nondet outcome = Set(flight(id).posted).oneOf()
+    resultDelivered(id, outcome),
+    nondet id = ids.oneOf()
+    nondet outcome = Set(0, 3).oneOf()
+    finishHttp(id, outcome),
+    nondet id = ids.oneOf()
+    nondet outcome = Set(0, 3, 4, 5).oneOf()
+    complete(id, outcome),
+    nondet id = ids.oneOf()
+    nondet outcome = Set(0, 3, 4, 5).oneOf()
+    workerReplied(id, outcome),
+    nondet id = ids.oneOf()
+    timedOut(id),
+    nondet id = ids.oneOf()
+    cancelEffect(id),
+    nondet id = ids.oneOf()
+    teardownEffects(id),
+    nondet id = ids.oneOf()
+    send(id),
+  }
+
+  pure val terminal = Set("completed", "timed-out", "cancelled")
+  pure def count(rows: List[str], events: Set[str]): int =
+    rows.foldl(0, (n, event) => if (events.contains(event)) n + 1 else n)
+  pure def ordered(rows: List[str]): bool = rows.indices().forall(i => {
+    val before = rows.slice(0, i)
+    val event = rows[i]
+    if (i == 0) event == "requested"
+    else if (event == "queued") before == List("requested")
+    else if (event == "started") before == List("requested", "queued")
+    else if (event == "progress" or terminal.contains(event)) count(before, terminal) == 0
+    else if (event == "delivered")
+      Set("completed", "timed-out").contains(before[i - 1]) and i == rows.length() - 1
+    else false
+  })
+  val allInvariants = ids.forall(id => {
+    val f = flight(id)
+    val rows = f.rows
+    and {
+      ordered(rows),
+      count(rows, terminal) <= 1,
+      (f.phase == "fresh") == (rows.length() == 0),
+      f.crossed implies f.posted >= 0,
+      f.command implies count(rows, Set("delivered", "timed-out", "progress")) == 0,
+      (f.command and not(save(f))) implies
+        (rows == List("requested") or rows == List("requested", "completed")),
+      f.phase == "cancelled" implies count(rows, Set("delivered")) == 0,
+      f.started == (count(rows, Set("started")) == 1),
+    }
+  })
+}
+
+// An initial snapshot binds the capture's immutable identity to slot 1.
+// The capture validator checks author-facing rows and thread/turn links.
+module effect_records_rules {
+  const IDS: int
+  import effect_records_machine(IDS = IDS) as records
+  var origin: List[int]
+
+  action restore(data) = all {
+    IDS == 1 and data.length() == 3 and data[0] == IDS,
+    data[1] <= 4294967295 and data[2] >= 0 and data[2] <= 65535,
+    origin' = data,
+    records::init,
+  }
+  def matches(data) = origin == data and records::allInvariants
+  def argsMatch(args) =
+    args.length() == 3 and args[0] == origin[1] and args[1] == origin[2] and
+      args[2] >= 0 and args[2] <= 5
+  action same = origin' = origin
+  action capture_effect(args) = all {
+    argsMatch(args) and args[2] == 0,
+    records::begin(1, args[1], args[0] < 0), same,
+  }
+  action capture_startWork(args) = all { argsMatch(args) and args[2] == 0, records::startWork(1), same }
+  action capture_post(args) = all { argsMatch(args) and args[2] == 0, records::post(1), same }
+  action capture_progressHttp(args) = all { argsMatch(args) and args[2] == 0, records::progressHttp(1), same }
+  action capture_resultPosted(args) = all { argsMatch(args), records::resultPosted(1, args[2]), same }
+  action capture_resultDelivered(args) = all { argsMatch(args), records::resultDelivered(1, args[2]), same }
+  action capture_finishHttp(args) = all { argsMatch(args), records::finishHttp(1, args[2]), same }
+  action capture_complete(args) = all { argsMatch(args), records::complete(1, args[2]), same }
+  action capture_workerReplied(args) = all { argsMatch(args), records::workerReplied(1, args[2]), same }
+  action capture_timedOut(args) = all { argsMatch(args) and args[2] == 2, records::timedOut(1), same }
+  action capture_cancelEffect(args) = all { argsMatch(args) and args[2] == 1, records::cancelEffect(1), same }
+  action capture_teardownEffects(args) = all { argsMatch(args) and args[2] == 1, records::teardownEffects(1), same }
+  action capture_send(args) = all { argsMatch(args) and args[2] == 0, records::send(1), same }
+  action checkpoint = all {
+    records::allInvariants,
+    val f = records::flight(1)
+    f.phase != "fresh" and not(f.crossed and records::live(f)) and
+      (f.command implies (f.phase == "answered" or (records::save(f) and f.phase == "cancelled"))),
+    records::state' = records::state,
+    same,
+  }
+}
+
+module effect_records {
+  import effect_records_machine(IDS = 3).*
+
+  run cancelRacesCompletionTest = init
+    .then(effect(1, 11)).then(startWork(1)).then(post(1))
+    .then(resultPosted(1, 0)).then(cancelEffect(1))
+    .expect(flight(1).rows == List("requested", "queued", "started", "cancelled") and allInvariants)
+
+  run timeoutThenLateReplyTest = init
+    .then(effect(1, 1)).then(timedOut(1)).then(send(1)).then(resultPosted(1, 3))
+    .expect(flight(1).rows == List("requested", "timed-out", "delivered") and allInvariants)
+
+  run saveCommandTest = init
+    .then(effect(1, 107)).then(startWork(1)).then(post(1))
+    .then(resultPosted(1, 3)).then(resultDelivered(1, 3)).then(complete(1, 3))
+    .then(effect(2, 107)).then(cancelEffect(2))
+    .then(effect(3, 107)).then(startWork(3)).then(post(3))
+    .then(teardownEffects(3)).then(resultPosted(3, 0))
+    .expect(flight(1).rows == List("requested", "queued", "started", "completed") and
+      flight(2).rows == List("requested", "cancelled") and
+      flight(3).rows == List("requested", "queued", "started", "cancelled") and allInvariants)
+
+  run reloadWithFlightsTest = init
+    .then(effect(1, 1)).then(effect(2, 8)).then(startWork(2)).then(post(2))
+    .then(resultPosted(2, 0)).then(resultDelivered(2, 0)).then(workerReplied(2, 0))
+    .then(teardownEffects(1)).then(teardownEffects(2)).then(resultPosted(1, 1))
+    .then(effect(3, 1)).then(finishHttp(3, 3)).then(send(3))
+    .expect(flight(1).rows == List("requested", "cancelled") and
+      flight(2).rows == List("requested", "queued", "started", "completed") and
+      flight(3).rows == List("requested", "completed", "delivered") and allInvariants)
+}

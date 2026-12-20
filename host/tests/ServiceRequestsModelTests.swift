@@ -60,7 +60,10 @@ enum ServiceRequestsModelTests {
         var onCommand: (() -> Void)?
         func start(id: UInt32, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {}
         func allowsUpdates(_ kind: UInt16) -> Bool { kind == 4 }
-        func command(kind: UInt16, handles: [UInt64], _ r: inout Reader) { onCommand?() }
+        func command(kind: UInt16, handles: [UInt64], _ r: inout Reader, observation: EffectObservation?) {
+            onCommand?()
+            observation?.step(.complete)
+        }
     }
 
     @MainActor

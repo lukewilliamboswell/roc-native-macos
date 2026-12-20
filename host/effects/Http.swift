@@ -67,6 +67,10 @@ final class HttpHandler: ServiceHandler {
     private(set) var flights: [UInt32: HttpFlight] = [:]
     private(set) lazy var transport: HttpTransport = {
         let transport = HttpTransport(grants: grants)
+        transport.measured = { [weak self] id, task, result in
+            guard let self, self.flights[id]?.task === task else { return }
+            self.host?.observeEffect(id)?.accept(result)
+        }
         transport.finished = { [weak self] id, task, payload in self?.finishHttp(id: id, task: task, payload) }
         transport.progressed = { [weak self] id, task, payload in self?.progressHttp(id: id, task: task, payload) }
         return transport
@@ -94,7 +98,9 @@ final class HttpHandler: ServiceHandler {
         }
         if host.hold(id: id, .http(request)) { return }
         host.trace("HTTP \(id) \(request.method) \(request.url) timeout \(request.timeoutMs) ms cache \(request.cache) credentials \(request.credentials) progress \(request.progressMs) ms")
-        let task = transport.start(id: id, q, noStore: request.cache == 2, progress: request.progressMs > 0)
+        let token = host.observeEffect(id)?.token
+        let task = transport.start(id: id, q, noStore: request.cache == 2, progress: request.progressMs > 0,
+                                   observing: token)
         let flight = HttpFlight(progressMs: request.progressMs, task: task)
         flights[id] = flight
         if request.timeoutMs > 0 {
@@ -176,12 +182,14 @@ final class HttpTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable
         let id: UInt32
         let noStore: Bool
         let progress: Bool
+        let timing: EffectJob?
         var body = Data()
         var redirects = 0
         var failure: [UInt8]?
         var redirectResponse: HTTPURLResponse?
         var total: UInt64?
-        init(id: UInt32, noStore: Bool, progress: Bool) {
+        init(id: UInt32, noStore: Bool, progress: Bool, observing token: ObservedEffect? = nil) {
+            timing = token.map(EffectJob.init)
             self.id = id
             self.noStore = noStore
             self.progress = progress
@@ -194,7 +202,9 @@ final class HttpTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable
     @MainActor private lazy var session = URLSession(configuration: .default, delegate: self, delegateQueue: queue)
     @MainActor private var live = false
 
-    /// Called on the main thread with a terminal payload or a progress report.
+    /// Called on the main thread with a result crossing, a terminal payload,
+    /// or a progress report. The delegate has already recorded the span.
+    @MainActor var measured: (UInt32, URLSessionTask, EffectJob.Result) -> Void = { _, _, _ in }
     @MainActor var finished: (UInt32, URLSessionTask, [UInt8]) -> Void = { _, _, _ in }
     @MainActor var progressed: (UInt32, URLSessionTask, [UInt8]) -> Void = { _, _, _ in }
 
@@ -212,14 +222,15 @@ final class HttpTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable
 
     /// Main thread: make the task and hand it to the queue, which records it
     /// and resumes it.
-    @MainActor func start(id: UInt32, _ request: URLRequest, noStore: Bool, progress: Bool) -> URLSessionTask {
+    @MainActor func start(id: UInt32, _ request: URLRequest, noStore: Bool, progress: Bool,
+                          observing token: ObservedEffect? = nil) -> URLSessionTask {
         live = true
         let task = session.dataTask(with: request)
         #if HOST_TEST
         let suspended = startsSuspended
         #endif
         queue.addOperation {
-            self.transfers[task.taskIdentifier] = Transfer(id: id, noStore: noStore, progress: progress)
+            self.transfers[task.taskIdentifier] = Transfer(id: id, noStore: noStore, progress: progress, observing: token)
             #if HOST_TEST
             if suspended { return }
             #endif
@@ -235,7 +246,11 @@ final class HttpTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable
 
     private func deliver(_ transfer: Transfer, _ task: URLSessionTask, _ payload: [UInt8]) {
         let id = transfer.id
-        MainActorFIFO.shared.post { self.finished(id, task, payload) }
+        let result = transfer.timing?.finish(payload.first == 1 ? .ok : .failed)
+        MainActorFIFO.shared.post {
+            if let result { self.measured(id, task, result) }
+            self.finished(id, task, payload)
+        }
     }
 
     private func report(_ transfer: Transfer, _ task: URLSessionTask, direction: UInt8, done: UInt64, total: UInt64?) {

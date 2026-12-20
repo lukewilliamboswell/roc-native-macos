@@ -1,0 +1,117 @@
+import AppKit
+
+@MainActor
+enum WindowSyncTests {
+    private final class ResizeWindow: NSWindow {
+        var onResize: (() -> Void)?
+
+        override func setContentSize(_ size: NSSize) {
+            super.setContentSize(size)
+            let callback = onResize
+            onResize = nil
+            callback?()
+        }
+    }
+
+    private static func element(_ name: String, id: UInt32) -> [UInt8] {
+        var bytes: [UInt8] = [8]
+        for value in [id, 0, 0] { Wire.putU32(&bytes, value) }
+        bytes.append(0)
+        Wire.putStr(&bytes, "")
+        Wire.putStr(&bytes, name)
+        bytes.append(0)
+        return bytes
+    }
+
+    private static func text(_ value: String) -> [UInt8] {
+        var bytes: [UInt8] = [10]
+        for id: UInt32 in [20, 1, 0] { Wire.putU32(&bytes, id) }
+        Wire.putStr(&bytes, value)
+        return bytes
+    }
+
+    private static func attribute(_ name: String, _ value: String) -> [UInt8] {
+        var bytes: [UInt8] = [9]
+        Wire.putU32(&bytes, 1)
+        bytes.append(0)
+        Wire.putStr(&bytes, "")
+        Wire.putStr(&bytes, name)
+        bytes.append(1)
+        Wire.putStr(&bytes, value)
+        return bytes
+    }
+
+    private static func query(_ db: SqliteLibrary, _ sql: String) throws -> String? {
+        let statement = try db.prepare(sql)
+        return try statement.step() ? statement.text(0) : nil
+    }
+
+    static let cases = [
+        Case("WindowSyncTests.emptyBatchFlushesDeferredAttribute") {
+            _ = NSApplication.shared
+            let window = ResizeWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 700),
+                                      styleMask: [.titled], backing: .buffered, defer: true)
+            let host = HostSplitTests.makeHost(window: window)
+            defer { host.stop() }
+            host.timed(.mount) { [0] + element("ui-text", id: 1) + text("Label") }
+            host.timed(layout: false) { [0] + attribute("font-size", "23") }
+            try check(host.dirty.isEmpty && host.primaryWindow.relayout, "Expected deferred window measurement alone.")
+            host.timed { [] }
+            try check(!host.primaryWindow.relayout, "An unobserved empty batch skipped deferred measurement.")
+        },
+        Case("WindowSyncTests.recordsDelayedMountAndNestedPaint") {
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+            defer { try? FileManager.default.removeItem(at: directory) }
+
+            let names = ["ui-text", "ui-button", "ui-checkbox", "ui-divider", "ui-spacer",
+                         "ui-hstack", "ui-vstack", "ui-row", "ui-overlay"]
+            let elements = names.enumerated().flatMap { element($0.element, id: UInt32($0.offset + 1)) }
+            let payload = text("Private label 🐑")
+            let paint = attribute("color", "label") + attribute("color", "secondary-label")
+            let clear: [UInt8] = [6, 0, 0, 0, 0, 0, 0, 0, 0]
+            let event = QueuedEvent(node: 1, handler: 7, payload: [])
+
+            for detail in [Settings.Observation.Detail.summary, .standard, .full] {
+                let destination = directory.appendingPathComponent("\(detail.rawValue).db").path
+                let recording = try Observe(options: .init(detail: detail, lossless: true, destination: destination),
+                                            onFailure: { print($0) }, onLimit: {})
+                defer { recording.writer.stop() }
+                _ = NSApplication.shared
+                let window = ResizeWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 700),
+                                          styleMask: [.titled], backing: .buffered, defer: true)
+                let host = HostSplitTests.makeHost(window: window)
+                defer { host.stop() }
+                let tick = ObserveTick(recording, window: host.primaryWindow.observationID)
+                host.observation = tick
+                defer { host.observation = nil }
+                window.onResize = { [weak host] in host?.timed(event: event) { [0] + paint } }
+
+                host.timed(.mount, layout: false) { [0] + elements + payload }
+                host.timed(event: event) { [] }
+                host.timed(event: event) { [0] + clear }
+                tick.finish()
+                try check(recording.writer.stop() == .complete, "Recording failed.")
+
+                let db = try SqliteLibrary(path: recording.output.path, flags: SqliteLibrary.reader)
+                for (sql, expected) in [
+                    ("SELECT COUNT(*) FROM syncs", "3"),
+                    ("SELECT COUNT(*) FROM syncs WHERE is_mount=1 AND full_sync=1 AND turns=2 AND command_bytes=\(1 + elements.count + payload.count) AND changed=10 AND structure=2 AND removed=0 AND arrange_ns>0 AND layout_ns>0", "1"),
+                    ("SELECT COUNT(*) FROM syncs WHERE is_mount=0 AND full_sync=0 AND turns=1 AND command_bytes=\(1 + paint.count) AND changed=1 AND structure=0 AND removed=0 AND arrange_ns=0 AND layout_ns=0 AND changed_paths='ui-vstack/ui-text'", "1"),
+                    ("SELECT COUNT(*) FROM syncs WHERE is_mount=0 AND full_sync=1 AND turns=1 AND command_bytes=\(1 + clear.count) AND changed=0 AND structure=1 AND removed=10", "1"),
+                    ("SELECT COUNT(*) FROM commands", detail == .full ? "4" : "0"),
+                    ("SELECT COUNT(*) FROM commands JOIN turns ON turns.id=commands.turn_id WHERE opcode=8 AND count=9 AND bytes=\(elements.count) AND turns.kind='mount' AND coalesced=1", detail == .full ? "1" : "0"),
+                    ("SELECT COUNT(*) FROM commands JOIN turns ON turns.id=commands.turn_id WHERE opcode=9 AND count=2 AND bytes=\(paint.count) AND turns.command_bytes=\(1 + paint.count)", detail == .full ? "1" : "0"),
+                ] {
+                    try check(try query(db, sql) == expected, "Unexpected \(detail) result from \(sql).")
+                }
+                let pathString = try require(try query(db, "SELECT changed_paths FROM syncs WHERE is_mount=1"), "No mount paths.")
+                let paths = pathString.split(separator: "\n").map(String.init)
+                let allowed = Set(["ui-vstack"] + names.map { "ui-vstack/\($0)" })
+                try check(paths.count == 8 && Set(paths).count == 8 && paths.allSatisfy(allowed.contains),
+                          "Mount paths did not use eight distinct UI vocabulary paths.")
+                try check(try query(db, "PRAGMA foreign_key_check") == nil, "Orphaned capture rows.")
+            }
+        },
+    ]
+}

@@ -3,6 +3,7 @@ import Synchronization
 
 enum ObserveFamily: UInt8, CaseIterable, Sendable {
     case threads, ticks, turns, logs, transitions, allocTotals, arenaReleased, samples
+    case syncs, commands, effects, workerJobs, spans
 }
 
 enum ObserveWriterState: String, Sendable {
@@ -493,12 +494,13 @@ final class ObserveWriter: @unchecked Sendable {
     }
 
     @discardableResult
-    func record(_ family: ObserveFamily, _ payload: [UInt8], mayWait: Bool = true) -> Bool {
-        payload.withUnsafeBytes { record(family, $0, mayWait: mayWait) }
+    func record(_ family: ObserveFamily, _ payload: [UInt8], mayWait: Bool = true, commandRows: Int = 0) -> Bool {
+        payload.withUnsafeBytes { record(family, $0, mayWait: mayWait, commandRows: commandRows) }
     }
 
     @discardableResult
-    func record(_ family: ObserveFamily, _ payload: UnsafeRawBufferPointer, mayWait: Bool = true) -> Bool {
+    func record(_ family: ObserveFamily, _ payload: UnsafeRawBufferPointer, mayWait: Bool = true,
+                commandRows: Int = 0) -> Bool {
         pthread_mutex_lock(mutex)
         defer { pthread_mutex_unlock(mutex) }
         var counted = false
@@ -509,6 +511,9 @@ final class ObserveWriter: @unchecked Sendable {
                 pthread_cond_signal(condition)
                 return true
             case .dropped:
+                // A dropped turn also loses the opcode rows that would have
+                // referred to it. Count them before the writer can swap.
+                if commandRows > 0 { buffer.drop(.commands, count: commandRows) }
                 pthread_cond_signal(condition)
                 return false
             case .closed:

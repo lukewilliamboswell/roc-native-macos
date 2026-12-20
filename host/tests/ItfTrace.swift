@@ -1,7 +1,7 @@
 import CoreFoundation
 import Foundation
 
-indirect enum ItfValue: Hashable, CustomStringConvertible {
+indirect enum ItfValue: Hashable, Sendable, CustomStringConvertible {
     case number(String)
     case bool(Bool)
     case text(String)
@@ -207,6 +207,7 @@ enum ReplayModels {
         HeldEffectsModelTests.model: .replay(HeldEffectsModelTests.replay),
         GrantsModelTests.model: .replay(GrantsModelTests.replay),
         ServiceRequestsModelTests.model: .replay(ServiceRequestsModelTests.replay),
+        EffectRecordsModelTests.model: .replay(EffectRecordsModelTests.replay),
     ]
     #endif
 

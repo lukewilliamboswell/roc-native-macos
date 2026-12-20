@@ -107,6 +107,10 @@ when you expose a module or rename an entry.
 | A staged HTTP reply answers one matching request at most. A failure with an empty URL matches any pending HTTP request. Cancelled effects cannot deliver and a completed request has no further replies.
 | Replay only
 
+| `effect_records` for `EffectRecords` in `host/observe/EffectRecords.swift`
+| A request precedes its rows. Only one outcome can win. A cancelled flight cannot deliver a result, even if the producer posted it first.
+| Validated from captures and replayed
+
 | `service_requests` for `Host` and `ServiceTable` in `host/effects/Effects.swift`
 | Cancellation, teardown and id reuse drop late frames. Only subscriptions and progress-enabled requests receive updates. Frames keep their production order and end with at most one final frame. Dropped frames release their handles.
 | Denials validated from captures. All actions replayed

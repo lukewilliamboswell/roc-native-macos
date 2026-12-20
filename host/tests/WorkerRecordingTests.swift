@@ -1,0 +1,224 @@
+import Foundation
+import Synchronization
+
+@MainActor
+enum WorkerRecordingTests {
+    static let cases = [
+        Case("WorkerRecordingTests.serviceCapture") {
+            let result = try ChildRun.run(["--case", "WorkerRecordingTests.driveService"], timeout: 25)
+            try check(!result.timedOut && result.reason == .exit && result.status == 0,
+                      "Worker capture child failed.\n\(result.errorText)")
+        },
+    ]
+
+    static let childCases = [
+        Case("WorkerRecordingTests.driveService", driveService),
+    ]
+
+    // Own the process-wide recorder in a child so the other suites can use
+    // the host without a recorder.
+    private static func driveService() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        Observe.start(.init(lossless: true, destination: directory.path))
+        let capture = try require(Observe.current, "The worker capture did not start.")
+        defer { capture.stop() }
+        installWorkerHooks()
+
+        defer {
+            workerRecordingRelease.signal()
+            workerRecordingReleaseStopped.signal()
+        }
+        var releasedAt: [Int64: Int64] = [:]
+        var shutdownEnd: Int64 = 0
+        try ServiceTableTests.recording(configure: { $0.workCall = workerRecordingStub }) { host in
+            host.work.limit = 1
+            host.apply([0] + effect(1), layout: false)
+            try ServiceTableTests.wait { ServiceTableTests.received.count == 1 }
+            host.apply([0] + effect(2, finish: true), layout: false)
+            try ServiceTableTests.wait { workerRecordingEntered.load(ordering: .acquiring) == 2 }
+
+            host.apply([0] + effect(3) + effect(4, timeout: 100), layout: false)
+            host.pumpWork()
+            host.apply([0] + ServiceTableTests.cancel(3), layout: false)
+            try ServiceTableTests.wait { ServiceTableTests.received.map(\.id) == [1, 4] }
+            host.apply([0] + ServiceTableTests.cancel(2), layout: false)
+
+            releasedAt[2] = capture.now()
+            workerRecordingRelease.signal()
+            try ServiceTableTests.wait { host.work.dropped == 1 }
+            host.apply([0] + effect(6, timeout: 60_000), layout: false)
+            try ServiceTableTests.wait { workerRecordingEntered.load(ordering: .acquiring) == 6 }
+            weak let timedWorker = host.work.slots.first?.worker
+            try require(host.work.jobs[6]?.timer, "The running job had no timeout timer.").fire()
+            try ServiceTableTests.wait { ServiceTableTests.received.map(\.id) == [1, 4, 6] }
+            releasedAt[6] = capture.now()
+            workerRecordingRelease.signal()
+            try ServiceTableTests.wait { timedWorker == nil }
+
+            let path = directory.appendingPathComponent("empty.txt")
+            try Data().write(to: path)
+            let file = FileEntry(path: path.path, size: 0, name: path.lastPathComponent, mime: "text/plain")
+            let boxes = try (0..<handleCapacity).map { _ in
+                try require(host.pageHandles.mint(file, as: .file), "Could not fill the page's file table.")
+            }
+            host.apply([0] + effect(9, file: RocBoxU64.value(of: boxes[0])), layout: false)
+            try ServiceTableTests.wait { ServiceTableTests.received.count == 4 }
+            let fault = Wire.serviceAnswer(tag: 11, [WorkFault.resourceLimit.rawValue], handleCount: 0, last: true)
+            try check(ServiceTableTests.received.last == .init(id: 9, bytes: fault),
+                      "A worker file rejected by the page must answer with ResourceLimit.")
+            try check(host.pageHandles.liveCount(of: .file) == handleCapacity,
+                      "The worker reply changed the full file table.")
+            for box in boxes { host.pageHandles.releaseUnsent(box) }
+
+            // Retire the host with a stopped job and a finishing job still
+            // inside their guards. Both must be recorded before either exits.
+            host.apply([0] + effect(8), layout: false)
+            try ServiceTableTests.wait { workerRecordingEntered.load(ordering: .acquiring) == 8 }
+            weak let stoppedWorker = host.work.slots.first?.worker
+            host.apply([0] + ServiceTableTests.cancel(8), layout: false)
+            host.apply([0] + effect(7, finish: true), layout: false)
+            try ServiceTableTests.wait { workerRecordingEntered.load(ordering: .acquiring) == 7 }
+            weak let finishingWorker = host.work.slots.first?.worker
+            weak let finishingSlot = host.work.slots.first
+            weak let finishingJob = host.work.slots.first?.job
+            host.apply([0] + ServiceTableTests.cancel(7) + effect(5), layout: false)
+            host.stop()
+            shutdownEnd = capture.now()
+            try check(finishingSlot == nil && finishingJob == nil, "Teardown retained a worker slot or its job.")
+            workerRecordingRelease.signal()
+            workerRecordingReleaseStopped.signal()
+            try ServiceTableTests.wait { finishingWorker == nil && stoppedWorker == nil }
+            try check(ServiceTableTests.received.map(\.id) == [1, 4, 6, 9], "A stopped worker delivered an answer.")
+        }
+        try check(capture.writer.stop() == .complete, "The worker capture failed to close.")
+        let db = try SqliteLibrary(path: capture.output.path, flags: SqliteLibrary.reader)
+        try checkJobs(db, releasedAt: releasedAt, shutdownEnd: shutdownEnd)
+        try checkActions(db)
+        let summary = try ObserveSummary(db: db).render()
+        try check(summary.contains("9 jobs, 1 ok,"), "The summary counted the rejected file reply as a success.")
+    }
+
+    private static let task = String(repeating: "a", count: 127) + "é"
+
+    private static func effect(_ id: UInt32, timeout: UInt32 = 0, finish: Bool = false, file: UInt64? = nil) -> [UInt8] {
+        var body: [UInt8] = []
+        Wire.putStr(&body, task)
+        Wire.putU32(&body, 1)
+        body.append(UInt8(id))
+        Wire.putU32(&body, file == nil ? 0 : 1)
+        if file != nil {
+            Wire.putU64(&body, 0)
+            Wire.putU64(&body, 0)
+        }
+        Wire.putU32(&body, timeout)
+        body += [finish ? 2 : 1, 0]
+        return ServiceTableTests.effect(id, kind: 8, handles: file.map { [$0] } ?? [], body: body)
+    }
+
+    private static func checkJobs(_ db: SqliteLibrary, releasedAt: [Int64: Int64], shutdownEnd: Int64) throws {
+        let jobs = try db.prepare("""
+            SELECT effect_id, outcome, wait, task, threads.name, queued_ns, worker_jobs.started_ns, ended_ns, run_ns,
+              (SELECT coalesce(sum(end_ns-start_ns), 0) FROM spans
+               WHERE arg = effect_id AND span = 'roc-work' AND spans.thread_id = worker_jobs.thread_id),
+              (SELECT max(end_ns) FROM spans
+               WHERE arg = effect_id AND span = 'roc-work' AND spans.thread_id = worker_jobs.thread_id),
+              (SELECT ts_ns FROM effects
+               WHERE effects.effect_id = worker_jobs.effect_id AND event IN ('cancelled', 'timed-out'))
+            FROM worker_jobs JOIN threads ON worker_jobs.thread_id = threads.id ORDER BY effect_id
+            """)
+        let expected = [
+            ("ok", "none", "roc-worker-1"), ("cancelled", "none", "roc-worker-1"),
+            ("cancelled", "cpu", "ui"), ("timeout", "cpu", "ui"), ("cancelled", "none", "ui"),
+            ("timeout", "none", "roc-worker-1"), ("cancelled", "none", "roc-worker-3"), ("cancelled", "none", "roc-worker-2"),
+            ("failed", "none", "roc-worker-2"),
+        ]
+        for (index, (outcome, wait, thread)) in expected.enumerated() {
+            let id = Int64(index + 1)
+            try check(try jobs.step() && jobs.integer(0) == id, "Missing worker job \(id).")
+            try check(jobs.text(1) == outcome && jobs.text(2) == wait && jobs.text(4) == thread,
+                      "Worker job \(id) lost its outcome, wait reason or thread.")
+            try check(jobs.text(3) == String(task.dropLast()), "The task was not truncated at a UTF-8 boundary.")
+            let queued = try require(jobs.integer(5), "The job had no queue time.")
+            let started = try require(jobs.integer(6), "The job had no dispatch time.")
+            let ended = try require(jobs.integer(7), "The job had no end time.")
+            let run = try require(jobs.integer(8), "The job had no run time.")
+            try check(queued <= started && started <= ended && run <= ended - started && run == jobs.integer(9),
+                      "Worker job \(id) disagrees with its guarded call times.")
+            try check(thread == "ui" ? (run == 0 && started == ended) : run > 0,
+                      "Worker job \(id) has the wrong execution time for its dispatch state.")
+            if [2, 6, 7, 8].contains(id) {
+                let terminal = try require(jobs.integer(11), "The effect had no terminal event.")
+                let workEnd = try require(jobs.integer(10), "The job had no guarded call.")
+                try check(terminal < workEnd && workEnd <= ended,
+                          "Worker job \(id) lost guarded execution after the effect ended.")
+                if let release = releasedAt[id] {
+                    try check(workEnd >= release, "Worker job \(id) closed its guard before the worker could return.")
+                } else {
+                    try check(workEnd == ended && ended <= shutdownEnd,
+                              "Worker job \(id) was not closed at host teardown.")
+                }
+            }
+        }
+        try check(try !jobs.step(), "A worker job was recorded twice.")
+    }
+
+    private static func checkActions(_ db: SqliteLibrary) throws {
+        let crossing = [("ui", "effect"), ("ui", "startWork"), ("ui", "post")]
+        try checkActions(db, id: 1, actions: crossing + [
+            ("roc-worker-1", "resultPosted"), ("ui", "resultDelivered"), ("ui", "workerReplied"), ("ui", "send"),
+        ])
+        try checkActions(db, id: 2, actions: crossing + [("ui", "cancelEffect"), ("roc-worker-1", "resultPosted")])
+        try checkActions(db, id: 9, actions: crossing + [
+            ("roc-worker-2", "resultPosted"), ("ui", "resultDelivered"), ("ui", "workerReplied"), ("ui", "send"),
+        ])
+    }
+
+    private static func checkActions(_ db: SqliteLibrary, id: Int, actions: [(String, String)]) throws {
+        let steps = try db.prepare("""
+            SELECT threads.name, action, transitions.turn_id, worker_jobs.id FROM transitions
+            JOIN threads ON transitions.thread_id = threads.id
+            JOIN worker_jobs ON transitions.instance = 'effect-' || worker_jobs.id
+            WHERE model = 'effect_records' AND kind = 'step' AND effect_id = \(id) ORDER BY seq
+            """)
+        for (thread, action) in actions {
+            try check(try steps.step() && steps.text(0) == thread && steps.text(1) == action,
+                      "Worker job \(id) lost or reordered \(action).")
+            if action == "resultPosted" {
+                try check(steps.integer(2) == steps.integer(3), "The worker continued under another job's capture id.")
+            }
+        }
+        try check(try !steps.step(), "Worker job \(id) emitted an extra transition.")
+    }
+}
+
+// The stub stores a C function pointer and cannot capture the gate.
+// Only the isolated child uses these signals.
+private let workerRecordingEntered = Atomic<UInt8>(0)
+private let workerRecordingRelease = DispatchSemaphore(value: 0)
+private let workerRecordingReleaseStopped = DispatchSemaphore(value: 0)
+
+private func workerRecordingStub(_ bytes: RocList, _ handles: RocList) -> RocList {
+    let id = bytes.bytes.last ?? 0
+    bytes.releaseBytes()
+    if let elements = handles.elements {
+        // Echo the input file's worker token and release the owned list and
+        // box. WorkerThread resolves the token before draining the table.
+        let box = elements.load(as: UnsafeMutableRawPointer.self)
+        var reply: [UInt8] = []
+        Wire.putU32(&reply, 1)
+        Wire.putU64(&reply, RocBoxU64.value(of: box))
+        rocDealloc(RocBoxU64.allocation(of: box), RocBoxU64.alignment)
+        rocDealloc(elements - Int(ROC_BOX_U64_LIST_HEADER_BYTES), RocBoxU64.alignment)
+        return .ownedBytes(reply)
+    }
+    if id == 2 || id >= 6 {
+        workerRecordingEntered.store(id, ordering: .releasing)
+        let release = id == 8 ? workerRecordingReleaseStopped : workerRecordingRelease
+        guard release.wait(timeout: .now() + 8) == .success else {
+            fatal("The worker recording test did not release the blocked job.")
+        }
+    }
+    return .ownedBytes([0, 0, 0, 0])
+}

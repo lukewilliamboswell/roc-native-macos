@@ -133,7 +133,8 @@ final class AudioService: ServiceHandler, TimingAudio {
         "Volume", "Gain", "Preamp", "Bypass", "Flat", "VisualOffset", "Close",
     ]
 
-    func command(kind: UInt16, handles: [UInt64], _ r: inout Reader) {
+    func command(kind: UInt16, handles: [UInt64], _ r: inout Reader, observation: EffectObservation?) {
+        defer { observation?.step(.complete) }
         guard kind == 340 else { fatal("audio: service \(Int(kind)) is not a command") }
         let op = r.u8()
         guard handles.count == (op == 0 ? 1 : 0) else { fatal("audio: command \(op) has the wrong number of file handles") }

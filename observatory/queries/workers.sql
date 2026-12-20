@@ -56,7 +56,7 @@ FROM evidence AS e
 LEFT JOIN report AS r ON 1
 ORDER BY r.user_ms + r.kernel_ms DESC;
 
--- 2. Spans off the UI thread, by thread and span: jobs and their cost.
+-- 2. Spans off the UI thread, by thread and span type. One job can make several calls.
 --    p95 is nearest rank.
 WITH
 wanted (family) AS (SELECT 'spans'),
@@ -88,7 +88,7 @@ report AS (
     SELECT
         thread,
         span,
-        MAX(n) AS jobs,
+        MAX(n) AS spans,
         ROUND(SUM(v) / 1000000.0, 2) AS total_ms,
         ROUND(MAX(CASE WHEN rn = (n * 50 + 99) / 100 THEN v END) / 1000000.0, 2) AS p50_ms,
         ROUND(MAX(CASE WHEN rn = (n * 95 + 99) / 100 THEN v END) / 1000000.0, 2) AS p95_ms,
@@ -135,3 +135,31 @@ SELECT e.evidence_status, e.evidence_reason, r.*
 FROM evidence AS e
 LEFT JOIN report AS r ON 1
 ORDER BY r.second;
+
+-- 4. Ended jobs, with time waiting for a free worker and time in Roc.
+WITH
+wanted (family) AS (SELECT 'worker_jobs'),
+evidence AS (
+    SELECT
+        CASE
+            WHEN SUM(m.status IS NULL OR m.status NOT IN ('complete', 'partial')) > 0 THEN 'not known'
+            WHEN SUM(m.status = 'partial') > 0 THEN 'partial: ' || SUM(m.omitted_events) || ' omitted'
+            ELSE 'complete'
+        END AS evidence_status,
+        group_concat(w.family || '=' || COALESCE(m.status || CASE WHEN m.reason <> '' THEN ' (' || m.reason || ')' ELSE '' END, 'no status row'), '; ')
+            || CASE WHEN (SELECT value FROM metadata WHERE key = 'pressure') = 'wait'
+             THEN '; lossless recording: timings include producer waits' ELSE '' END AS evidence_reason
+    FROM wanted AS w
+    LEFT JOIN measurement_status AS m ON m.family = w.family
+),
+report AS (
+    SELECT j.id AS job_id, j.effect_id, t.name AS thread, j.task, j.outcome, j.wait,
+           ROUND(j.queued_ns / 1000000.0, 2) AS queued_ms,
+           ROUND((j.started_ns - j.queued_ns) / 1000000.0, 2) AS wait_ms,
+           ROUND(j.run_ns / 1000000.0, 2) AS run_ms,
+           ROUND((j.ended_ns - j.queued_ns) / 1000000.0, 2) AS total_ms
+    FROM worker_jobs AS j JOIN threads AS t ON t.id = j.thread_id
+)
+SELECT e.evidence_status, e.evidence_reason, r.*
+FROM evidence AS e LEFT JOIN report AS r ON 1
+ORDER BY r.total_ms DESC, r.job_id;

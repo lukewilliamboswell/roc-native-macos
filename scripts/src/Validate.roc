@@ -343,8 +343,8 @@ Validate := [].{
 	sql! = |path, sql, flags| {
 		root = Env.cwd!().map_ok(Path.display) ?? "."
 		absolute = if (path.starts_with("/")) path else "${root}/${path}"
-		args = ["-init", "/dev/null", "-batch", "-bail", "-list", "-separator", "\t"].concat(flags).concat([absolute, sql])
-		result = Cmd.new("/usr/bin/sqlite3").args(args.map(OsStr.from_str)).timeout(Duration.seconds(30)).run!() ? |_| "Could not start /usr/bin/sqlite3 for ${path}."
+		args = ["-init", "/dev/null", "-batch", "-bail", "-list", "-separator", "\t"].concat(flags).append(absolute)
+		result = Cmd.new("/usr/bin/sqlite3").args(args.map(OsStr.from_str)).stdin(Bytes(sql.to_utf8())).timeout(Duration.seconds(30)).run!() ? |_| "Could not start /usr/bin/sqlite3 for ${path}."
 		if result.status != Exited(0) {
 			return Err("SQLite could not query ${path}: ${Str.from_utf8_lossy(result.stderr_bytes).trim()}")
 		}
