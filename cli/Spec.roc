@@ -937,7 +937,7 @@ Spec := [].{
 
 	## The locator kinds.
 	locator_names : List(Str)
-	locator_names = ["button", "link", "checkbox", "text", "text-field", "text-area", "list-row", "hover-target", "dropdown", "segmented", "slider", "progress", "image", "file-button", "drop-zone", "list", "surface", "within"]
+	locator_names = ["button", "link", "checkbox", "disclosure", "group-box", "text", "text-field", "text-area", "list-row", "hover-target", "dropdown", "segmented", "slider", "progress", "image", "file-button", "drop-zone", "list", "surface", "within"]
 }
 
 # ------------------------------------------------------------------ reader
@@ -1637,8 +1637,8 @@ loc = |sx|
 
 locator_target : Str, List(Spec.Sx), Spec.Pos -> Try(Spec.LocatorTarget, Spec.Problem)
 locator_target = |kind, args, pos| {
-	control = ["link", "dropdown", "segmented", "slider", "progress", "image", "file-button", "drop-zone", "list"].contains(kind)
-	named_control = kind == "image" or kind == "file-button" or kind == "link"
+	control = ["link", "disclosure", "group-box", "dropdown", "segmented", "slider", "progress", "image", "file-button", "drop-zone", "list"].contains(kind)
+	named_control = ["image", "file-button", "link", "disclosure", "group-box"].contains(kind)
 	field = kind == "text-field" or kind == "text-area"
 	text_nth = ["button", "checkbox", "text"].contains(kind)
 	shape = || locator_shape(kind, control, named_control, text_nth)
@@ -2147,7 +2147,7 @@ expectation = |op, seen, mark| {
 			f = one(l, found(lines))?
 			wanted = if (want) "true" else "false"
 			if f.checked.is_empty() {
-				Err("expected ${Spec.show_loc(l)} to be ${if (want) "checked" else "unchecked"}, saw something that is not a checkbox")
+				Err("expected ${Spec.show_loc(l)} to be ${if (want) "checked" else "unchecked"}, saw something that is neither a checkbox nor a disclosure")
 			} else if f.checked == wanted {
 				Ok({})
 			} else {

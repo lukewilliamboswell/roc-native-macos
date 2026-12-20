@@ -14,7 +14,19 @@
     (expect-tone 4000 -20)
     (expect-snapshot :present true :loudest "7 -20, 18 -20")
     (choose "EQ")
-    (slide (slider 7) -120)
+    (expect-checked (disclosure "Bands") true)
+    (expect-accessible (group-box "Equalizer") :role group :label "Equalizer")
+    (expect-accessible (disclosure "Bands") :role disclosure-triangle :label "Bands" :value "1")
+    (expect-visible (text "250 Hz"))
+    (toggle (disclosure "Bands"))
+    (expect-checked (disclosure "Bands") false)
+    (expect-accessible (disclosure "Bands") :role disclosure-triangle :label "Bands" :value "0")
+    (expect-absent (text "250 Hz"))
+    (expect-text (within (group-box "Equalizer") (slider 1)) "0")
+    (toggle (disclosure "Bands"))
+    (expect-checked (disclosure "Bands") true)
+    (expect-visible (text "250 Hz"))
+    (slide (within (group-box "Equalizer") (slider 5)) -120)
     (render 100)
     (expect-eq :bypass false :preamp 0 :bands "0 0 0 -12 0 0 0 0 0 0" :volume 100)
     (expect-tone 250 -32)
@@ -122,72 +134,70 @@
                        (segmented :items ("Hide Panels" "Queue" "EQ" "Editor") :selected "EQ")
                        (scroll :views 1 :height 289
                          (vstack :views 1
-                           (vstack :views 4
-                             (hstack :views 4
-                               (text "Equalizer" :text-style headline)
-                               (spacer)
-                               (checkbox "Bypass" :checked #f)
-                               (button "Flat" :enabled #f))
-                             (hstack :views 3
-                               (text "Preamp" :color secondary-label :text-style caption1)
-                               (slider :value 0.0)
-                               (text "0.0 dB" :design monospaced-digits :text-style caption1))
-                             (vstack :views 2
+                           (group-box "Equalizer"
+                             (vstack :views 4
                                (hstack :views 3
-                                 (text "Bands" :text-style subheadline :weight semibold)
                                  (spacer)
-                                 (tooltip "Hide Bands"
-                                   (button "Hide Bands")))
-                               (vstack :views 10
-                                 (hstack :views 3
-                                   (text "32 Hz" :color secondary-label :text-style caption1)
-                                   (slider :value 0.0)
-                                   (text "0.0 dB" :design monospaced-digits :text-style caption1))
-                                 (hstack :views 3
-                                   (text "64 Hz" :color secondary-label :text-style caption1)
-                                   (slider :value 0.0)
-                                   (text "0.0 dB" :design monospaced-digits :text-style caption1))
-                                 (hstack :views 3
-                                   (text "125 Hz" :color secondary-label :text-style caption1)
-                                   (slider :value 0.0)
-                                   (text "0.0 dB" :design monospaced-digits :text-style caption1))
-                                 (hstack :views 3
-                                   (text "250 Hz" :color secondary-label :text-style caption1)
-                                   (slider :value 0.0)
-                                   (text "0.0 dB" :design monospaced-digits :text-style caption1))
-                                 (hstack :views 3
-                                   (text "500 Hz" :color secondary-label :text-style caption1)
-                                   (slider :value 0.0)
-                                   (text "0.0 dB" :design monospaced-digits :text-style caption1))
-                                 (hstack :views 3
-                                   (text "1 kHz" :color secondary-label :text-style caption1)
-                                   (slider :value 0.0)
-                                   (text "0.0 dB" :design monospaced-digits :text-style caption1))
-                                 (hstack :views 3
-                                   (text "2 kHz" :color secondary-label :text-style caption1)
-                                   (slider :value 0.0)
-                                   (text "0.0 dB" :design monospaced-digits :text-style caption1))
-                                 (hstack :views 3
-                                   (text "4 kHz" :color secondary-label :text-style caption1)
-                                   (slider :value 0.0)
-                                   (text "0.0 dB" :design monospaced-digits :text-style caption1))
-                                 (hstack :views 3
-                                   (text "8 kHz" :color secondary-label :text-style caption1)
-                                   (slider :value 0.0)
-                                   (text "0.0 dB" :design monospaced-digits :text-style caption1))
-                                 (hstack :views 3
-                                   (text "16 kHz" :color secondary-label :text-style caption1)
-                                   (slider :value 0.0)
-                                   (text "0.0 dB" :design monospaced-digits :text-style caption1))))
-                             (vstack :views 2
+                                 (checkbox "Bypass" :checked #f)
+                                 (button "Flat" :enabled #f))
                                (hstack :views 3
-                                 (text "Picture sync" :text-style headline)
-                                 (spacer)
-                                 (button "Sync Test"))
-                               (hstack :views 3
-                                 (text "Offset" :color secondary-label :text-style caption1)
+                                 (text "Preamp" :color secondary-label :text-style caption1)
                                  (slider :value 0.0)
-                                 (text "0 ms" :design monospaced-digits :text-style caption1))))))
+                                 (text "0.0 dB" :design monospaced-digits :text-style caption1))
+                               (vstack :views 2
+                                 (hstack :views 2
+                                   (disclosure "Bands" :expanded #t)
+                                   (text "Bands"))
+                                 (vstack :views 10
+                                   (hstack :views 3
+                                     (text "32 Hz" :color secondary-label :text-style caption1)
+                                     (slider :value 0.0)
+                                     (text "0.0 dB" :design monospaced-digits :text-style caption1))
+                                   (hstack :views 3
+                                     (text "64 Hz" :color secondary-label :text-style caption1)
+                                     (slider :value 0.0)
+                                     (text "0.0 dB" :design monospaced-digits :text-style caption1))
+                                   (hstack :views 3
+                                     (text "125 Hz" :color secondary-label :text-style caption1)
+                                     (slider :value 0.0)
+                                     (text "0.0 dB" :design monospaced-digits :text-style caption1))
+                                   (hstack :views 3
+                                     (text "250 Hz" :color secondary-label :text-style caption1)
+                                     (slider :value 0.0)
+                                     (text "0.0 dB" :design monospaced-digits :text-style caption1))
+                                   (hstack :views 3
+                                     (text "500 Hz" :color secondary-label :text-style caption1)
+                                     (slider :value 0.0)
+                                     (text "0.0 dB" :design monospaced-digits :text-style caption1))
+                                   (hstack :views 3
+                                     (text "1 kHz" :color secondary-label :text-style caption1)
+                                     (slider :value 0.0)
+                                     (text "0.0 dB" :design monospaced-digits :text-style caption1))
+                                   (hstack :views 3
+                                     (text "2 kHz" :color secondary-label :text-style caption1)
+                                     (slider :value 0.0)
+                                     (text "0.0 dB" :design monospaced-digits :text-style caption1))
+                                   (hstack :views 3
+                                     (text "4 kHz" :color secondary-label :text-style caption1)
+                                     (slider :value 0.0)
+                                     (text "0.0 dB" :design monospaced-digits :text-style caption1))
+                                   (hstack :views 3
+                                     (text "8 kHz" :color secondary-label :text-style caption1)
+                                     (slider :value 0.0)
+                                     (text "0.0 dB" :design monospaced-digits :text-style caption1))
+                                   (hstack :views 3
+                                     (text "16 kHz" :color secondary-label :text-style caption1)
+                                     (slider :value 0.0)
+                                     (text "0.0 dB" :design monospaced-digits :text-style caption1))))
+                               (vstack :views 2
+                                 (hstack :views 3
+                                   (text "Picture sync" :text-style headline)
+                                   (spacer)
+                                   (button "Sync Test"))
+                                 (hstack :views 3
+                                   (text "Offset" :color secondary-label :text-style caption1)
+                                   (slider :value 0.0)
+                                   (text "0 ms" :design monospaced-digits :text-style caption1)))))))
                        (text "Added 1 song." :color secondary-label :text-style callout)
                        (shortcut)
                        (shortcut)

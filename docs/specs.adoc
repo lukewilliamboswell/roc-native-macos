@@ -79,8 +79,8 @@ hand-written values when you update.
 A locator finds controls by kind, text or position. An action must find
 exactly one thing. If it fails, the report gives the nearest matching texts
 or the number of controls found. Control positions `K` start at 1 and follow
-tree order within the current scope. A named image, link or file button takes
-non-empty text.
+tree order within the current scope. A named image, link, file button, disclosure or group box takes non-empty
+text. Use position to find an untitled group box among other groups.
 
 [cols="1,3",options="header"]
 |===
@@ -89,6 +89,8 @@ non-empty text.
 | `(button "Save")` | the button with that title, including a help button
 | `(link)`, `(link K)`, `(link "Licence")` | the only or K-th link, or a link with that title
 | `(checkbox "Done")` | the checkbox with that title
+| `(disclosure)`, `(disclosure K)`, `(disclosure "Bands")` | the only or K-th disclosure triangle, or a triangle with that label
+| `(group-box)`, `(group-box K)`, `(group-box "Equalizer")` | the only or K-th group box, or a group box with that title
 | `(text "Ready")` | the innermost element showing exactly that text: a text, a button's title, a text field's value
 | `(text-field)`, `(text-field "Search")` | every text field, or the one with that placeholder
 | `(text-area)`, `(text-area "Notes")` | likewise for text areas
@@ -123,7 +125,7 @@ a recording or a frame pacing measurement.
 | `(click LOC)` | clicks the button or link, or toggles a checkbox. A disabled control fails the step
 | `(fill LOC "text")` | sets a text field's or a text area's text, as typing it would
 | `(submit LOC)` | submits the text field's form, as Return does
-| `(toggle LOC)` | toggles the checkbox
+| `(toggle LOC)` | toggles the checkbox or disclosure triangle. A disabled control fails the step
 | `(choose LOC "title")`, `(choose "title")` | chooses the item or segment in the dropdown or segmented control LOC finds. The short form needs exactly one control that offers the title.
 | `(select LOC)` | selects a list row, as a click does: `(list-row "text")` or `(list-row K)`
 | `(slide LOC VALUE)` | moves the slider LOC finds to that value, as a drag ending there would
@@ -158,10 +160,10 @@ run. A spec ends after its last step, through the same teardown as quitting.
 |===
 | Expectation | Holds when
 
-| `(expect-text LOC "text")` | the one thing LOC finds shows exactly that text: a button's or checkbox's title, a field's value, a dropdown's or segmented control's chosen item, a slider's integer value, a progress bar's `3/8`, or a text
+| `(expect-text LOC "text")` | the one thing LOC finds shows exactly that text: a button, checkbox, disclosure or group box title, a field's value, a dropdown's or segmented control's chosen item, a slider's integer value, a progress bar's `3/8`, or a text
 | `(expect-visible LOC)` | LOC finds exactly one thing
 | `(expect-absent LOC)` | LOC finds nothing
-| `(expect-checked LOC true)` | the checkbox is checked (`false`: unchecked)
+| `(expect-checked LOC true)` | the checkbox is checked or the disclosure is expanded (`false` means unchecked or collapsed)
 | `(expect-disabled LOC true)` | the control is disabled (`false`: enabled)
 | `(expect-workers …)` | the worker pool's counts it names, such as `:answered 8`, are these
 | `(expect-dump (window …))` | the window and its view tree are this tree (xref:specs.adoc#dumps[Dumps])

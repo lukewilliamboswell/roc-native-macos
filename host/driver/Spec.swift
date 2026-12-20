@@ -323,9 +323,12 @@ extension Host {
             guard let n else { return miss }
             submit(from: n)
         case "toggle":
-            let (n, miss) = one("checkbox")
+            let (n, miss) = one("checkbox or disclosure")
             guard let n else { return miss }
-            guard let b = n.view as? NSButton, n.name == "ui-checkbox" else { return .failed("\(Host.describe(Host.locator(f).0)) is not a checkbox", nil) }
+            guard let b = n.view as? NSButton, Host.toggles.contains(n.name ?? "") else {
+                return .failed("\(Host.describe(Host.locator(f).0)) is not a checkbox or disclosure", nil)
+            }
+            if !b.isEnabled { return .failed("\(Host.describe(Host.locator(f).0)) is disabled", nil) }
             b.state = b.state == .on ? .off : .on
             toggled(b)
         case "select":
@@ -450,7 +453,7 @@ extension Host {
             if found.nodes.count == 1 {
                 let n = found.nodes[0]
                 emit("|text \(SpecSteps.escape(shown(n)))")
-                if n.name == "ui-checkbox", let b = n.view as? NSButton { emit("|checked \(b.state == .on)") }
+                if Host.toggles.contains(n.name ?? ""), let b = n.view as? NSButton { emit("|checked \(b.state == .on)") }
                 if Host.controls.contains(n.name ?? ""), let c = n.view as? NSControl { emit("|disabled \(!c.isEnabled)") }
             } else {
                 for c in found.candidates { emit("|candidate \(SpecSteps.escape(c))") }
@@ -581,7 +584,8 @@ extension Host {
     }
 
     /// The elements that can be disabled.
-    static let controls: [String] = ["ui-button", "ui-link", "ui-checkbox", "ui-text-field", "ui-dropdown", "ui-segmented", "ui-slider", "ui-file-button"]
+    static let toggles: [String] = ["ui-checkbox", "ui-disclosure"]
+    static let controls: [String] = ["ui-button", "ui-link", "ui-checkbox", "ui-disclosure", "ui-text-field", "ui-dropdown", "ui-segmented", "ui-slider", "ui-file-button"]
 
     /// A locator's parts from a step's fields (`n kind text …`), and the
     /// fields after it.
@@ -684,7 +688,8 @@ extension Host {
             }
         case "dropdown", "dropdown#", "segmented", "segmented#", "slider", "slider#",
              "progress", "progress#", "image", "image#", "file-button", "file-button#",
-             "drop-zone", "drop-zone#", "list", "list#", "link", "link#":
+             "drop-zone", "drop-zone#", "list", "list#", "link", "link#",
+             "disclosure", "disclosure#", "group-box", "group-box#":
             let indexed = kind.hasSuffix("#")
             let control = indexed ? String(kind.dropLast()) : kind
             let name = "ui-\(control)"
@@ -694,7 +699,11 @@ extension Host {
                 if indexed || text.isEmpty {
                     nodes.append(n)
                 } else {
-                    let label = control == "file-button" || control == "link" ? n.textContent : n.attrs["label"] ?? ""
+                    let label = switch control {
+                    case "file-button", "link": n.textContent
+                    case "group-box": n.attrs["title"] ?? ""
+                    default: n.attrs["label"] ?? ""
+                    }
                     if label == text { nodes.append(n) } else { note(label) }
                 }
             }
@@ -748,7 +757,9 @@ extension Host {
         switch n.view {
         case let popup as NSPopUpButton: return popup.titleOfSelectedItem ?? ""
         case let control as NSSegmentedControl: return control.selectedSegment >= 0 ? control.label(forSegment: control.selectedSegment) ?? "" : ""
+        case is NSButton where n.name == "ui-disclosure": return n.attrs["label"] ?? ""
         case let b as NSButton: return b.bezelStyle == .helpButton ? n.textContent : b.title
+        case let box as GroupBox: return box.title
         case let slider as NSSlider: return Host.sliderText(slider)
         case let f as NSTextField: return f.stringValue
         case let s as NSScrollView where n.name == "ui-text-area": return (s.documentView as? NSTextView)?.string ?? ""

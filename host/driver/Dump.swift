@@ -88,6 +88,10 @@ extension WindowHost {
             return ("\(name) :items (\(titles.joined(separator: " ")))\(chosen)", [])
         case let b as NSButton:
             if n.name == "ui-checkbox" { return ("\(name) \(Host.quote(b.title)) :checked \(b.state == .on ? "#t" : "#f")", []) }
+            if n.name == "ui-disclosure" {
+                let label = Host.quote(n.attrs["label"] ?? "")
+                return ("\(name) \(label) :expanded \(b.state == .on ? "#t" : "#f")\(b.isEnabled ? "" : " :enabled #f")", [])
+            }
             let title = b.bezelStyle == .helpButton ? n.textContent : b.title
             return ("\(name) \(Host.quote(title))\(b.isEnabled ? "" : " :enabled #f")", [])
         case let f as NSTextField where n.name == "ui-text":
@@ -114,6 +118,8 @@ extension WindowHost {
             return ("\(name) \(surface.dumpHead)", surface.sceneForms().map { DumpItem.form($0) })
         case is Overlay:
             return ("\(name)\(looks(n, ["horizontal": "fill", "vertical": "bottom"]))", named)
+        case let box as GroupBox:
+            return ("\(name) \(Host.quote(box.title))", named)
         case is Surface:
             return ("\(name)\(looks(n, ["fill": "control-background", "border": "none"]))", named)
         default:

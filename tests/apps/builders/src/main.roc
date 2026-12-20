@@ -26,6 +26,7 @@ store = Engine.store(
 		presses: Engine.cell(0.I64),
 		pointed: Engine.cell(""),
 		second_fruit: Engine.cell("Apple"),
+		details_open: Engine.cell(Bool.False),
 		file_target: Engine.cell("No files yet"),
 		sample_rows: Engine.table(Table.from_list([{ key: 1.U64, row: "First sample" }, { key: 2.U64, row: "Second sample" }]) ?? Table.empty({})),
 	}.Engine.Cells,
@@ -364,6 +365,29 @@ locators = || {
 					Ui.link("Licence", { on_press: Engine.handle(|_| [cells.file_target.set("Licence opened")]) }),
 					Ui.link("Unavailable", { enabled: off, on_press: Engine.handle(|_| [cells.file_target.set("Disabled link activated")]) }),
 					Ui.button("Help", { bezel: Help, on_press: Engine.handle(|_| [cells.file_target.set("Help opened")]) }),
+				],
+			),
+			Ui.hstack(
+				{},
+				[
+					Ui.disclosure(
+						{ title: "Details", expanded: cells.details_open.signal(), on_toggle: Engine.handle(|open| [cells.details_open.set(open)]), width: Fixed(300) },
+						|| Ui.vstack(
+							{ align: Fill, width: Fixed(80) },
+							[
+								Ui.asset_image("mark.png", { label: "Disclosure artwork", width: Fill, height: Fixed(20) }),
+								Engine.state(
+									Bool.False,
+									|checked| Ui.checkbox("Local check", { checked: checked.signal(), on_change: checked.set_value(|_, value| value) }),
+								),
+							],
+						),
+					),
+					Ui.disclosure({ title: "Locked details", expanded: off, enabled: off, on_toggle: Engine.handle(|_| []) }, || Ui.empty()),
+					Ui.group_box(
+						{ title: "", padding: Each({ top: 3, leading: 7, bottom: 5, trailing: 11 }) },
+						Engine.when(cells.details_open.signal(), || Ui.text("Inside the box", {}), || Ui.empty()),
+					),
 				],
 			),
 			Ui.text(cells.file_target.signal(), {}),

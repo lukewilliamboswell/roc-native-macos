@@ -178,12 +178,7 @@ class Surface: NSView {
     private func place() {
         NSLayoutConstraint.deactivate(pins)
         guard let view = child else { pins = []; return }
-        pins = [
-            view.topAnchor.constraint(equalTo: topAnchor, constant: insets[0]),
-            view.leadingAnchor.constraint(equalTo: leadingAnchor, constant: insets[1]),
-            trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: insets[3]),
-            bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: insets[2]),
-        ]
+        pins = insetPins(for: view, in: self, insets)
         NSLayoutConstraint.activate(pins)
     }
 
@@ -243,6 +238,59 @@ class Surface: NSView {
     }
 }
 
+@MainActor
+private func insetPins(for child: NSView, in parent: NSView, _ insets: [Double]) -> [NSLayoutConstraint] {
+    [
+        child.topAnchor.constraint(equalTo: parent.topAnchor, constant: insets[0]),
+        child.leadingAnchor.constraint(equalTo: parent.leadingAnchor, constant: insets[1]),
+        parent.trailingAnchor.constraint(equalTo: child.trailingAnchor, constant: insets[3]),
+        parent.bottomAnchor.constraint(equalTo: child.bottomAnchor, constant: insets[2]),
+    ]
+}
+
+/// A native titled border with one inset child in the box's content view.
+@MainActor
+final class GroupBox: NSBox {
+    private var child: NSView?
+    private var pins: [NSLayoutConstraint] = []
+    var insets: [Double] = [12, 12, 12, 12] {
+        didSet { place() }
+    }
+
+    init() {
+        super.init(frame: .zero)
+        boxType = .primary
+        contentViewMargins = .zero
+        setHeading("")
+    }
+
+    required init?(coder: NSCoder) { fatal("GroupBox is not archived") }
+
+    func setHeading(_ text: String) {
+        title = text
+        titlePosition = text.isEmpty ? .noTitle : .atTop
+        setAccessibilityLabel(text.isEmpty ? nil : text)
+    }
+
+    func hold(_ view: NSView?) {
+        if child === view { return }
+        child?.removeFromSuperview()
+        child = view
+        if let view, let contentView {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            contentView.addSubview(view)
+        }
+        place()
+    }
+
+    private func place() {
+        NSLayoutConstraint.deactivate(pins)
+        guard let child, let contentView else { pins = []; return }
+        pins = insetPins(for: child, in: contentView, insets)
+        NSLayoutConstraint.activate(pins)
+    }
+}
+
 /// A native button with link semantics and the pointing-hand cursor.
 @MainActor
 final class LinkButton: InputButton {
@@ -272,6 +320,8 @@ extension Host {
             view = stack
         case "ui-box":
             view = Surface()
+        case "ui-group-box":
+            view = GroupBox()
         case "ui-scroll":
             let box = ScrollBox()
             box.setContentHuggingPriority(.init(1), for: .vertical)
@@ -311,6 +361,14 @@ extension Host {
             view = scroll
         case "ui-checkbox":
             view = InputButton(checkboxWithTitle: "", target: self, action: #selector(toggled(_:)))
+        case "ui-disclosure":
+            let triangle = InputButton(title: "", target: self, action: #selector(toggled(_:)))
+            triangle.setButtonType(.pushOnPushOff)
+            triangle.bezelStyle = .disclosure
+            // AppKit draws this bezel but does not expose it to accessibility.
+            triangle.setAccessibilityElement(true)
+            triangle.setAccessibilityRole(.disclosureTriangle)
+            view = triangle
         case "ui-slider":
             let slider = InputSlider(value: 0, minValue: 0, maxValue: 100, target: self, action: #selector(slid(_:)))
             slider.isContinuous = true
@@ -461,6 +519,13 @@ extension Host {
         case (let surface as Surface, "padding"):
             let e = Host.insets(value ?? "0 0 0 0")
             surface.insets = [e.top, e.left, e.bottom, e.right]
+        case (let box as GroupBox, "title"):
+            box.setHeading(value ?? "")
+        case (let box as GroupBox, "padding"):
+            let e = Host.insets(value ?? "0 0 0 0")
+            box.insets = [e.top, e.left, e.bottom, e.right]
+        case (let button as NSButton, "label") where n.name == "ui-disclosure":
+            button.setAccessibilityLabel(value)
         // Text
         case (let label as NSTextField, "text-style"), (let label as NSTextField, "font-size"),
              (let label as NSTextField, "weight"), (let label as NSTextField, "design"):
@@ -534,7 +599,12 @@ extension Host {
             case let other: fatal("text field bezel \(other) is not square or rounded")
             }
         case (let button as NSButton, "checked"):
-            button.state = value == "true" ? .on : .off
+            let checked = value == "true"
+            button.state = checked ? .on : .off
+            if n.name == "ui-disclosure" {
+                button.setAccessibilityExpanded(checked)
+                button.setAccessibilityValue(NSNumber(value: checked))
+            }
         case (let button as NSButton, "title"):
             if button.bezelStyle != .helpButton { button.title = value ?? "" }
         case (let button as NSButton, "bezel"):
@@ -854,7 +924,7 @@ extension Host {
     /// A hidden title still names the control to VoiceOver; only its symbol
     /// (or a checkbox's box) is drawn.
     func setTitleDisplay(_ button: NSButton, _ word: String) {
-        guard button.bezelStyle != .helpButton else { return }
+        guard button.bezelStyle != .helpButton, button.bezelStyle != .disclosure else { return }
         let checkbox = byView[ObjectIdentifier(button)]?.name == "ui-checkbox"
         switch word {
         case "visible": button.imagePosition = checkbox || button.image != nil ? .imageLeading : .noImage
@@ -1073,6 +1143,9 @@ extension Host {
             // A framed box that gains or loses its child changes how its
             // stack places it (Frames.swift).
             if framedViews.contains(ObjectIdentifier(surface)), let parent = owner.parent { markChildren(parent) }
+        case let box as GroupBox:
+            box.hold(owner.children.first { $0.name != nil }.flatMap(shownView))
+            if framedViews.contains(ObjectIdentifier(box)), let parent = owner.parent { markChildren(parent) }
         case let overlay as Overlay:
             let kids = owner.children.filter { $0.name != nil }
             overlay.hold(kids.first.flatMap(shownView), kids.dropFirst().first.flatMap(shownView))

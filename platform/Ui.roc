@@ -33,6 +33,7 @@ import time.GregorianDate
 ## |---|---|---|
 ## | `vstack`, `hstack`, `form` | `ui-vstack`, `ui-hstack`, `ui-form` | `NSStackView` |
 ## | `box` | `ui-box` | a view drawing a fill, border and corners around one child |
+## | `group_box` | `ui-group-box` | titled `NSBox` |
 ## | `scroll` | `ui-scroll` | `NSScrollView` around a vertical `NSStackView` |
 ## | `list`, `table_list`, `row` | `ui-list`, `ui-row` | view-based `NSTableView`; each `ui-row` is a table row |
 ## | `text`, `text_s` | `ui-text` | `NSTextField` label |
@@ -41,6 +42,7 @@ import time.GregorianDate
 ## | `text_field` | `ui-text-field` | editable `NSTextField` |
 ## | `text_area` | `ui-text-area` | `NSTextView` in an `NSScrollView` |
 ## | `checkbox` | `ui-checkbox` | `NSButton` (checkbox) |
+## | `disclosure` | `ui-disclosure` | `NSButton` (disclosure triangle) with adjacent text |
 ## | `slider` | `ui-slider` | `NSSlider` |
 ## | `dropdown` | `ui-dropdown` | `NSPopUpButton` |
 ## | `segmented`, `tabs` | `ui-segmented` | `NSSegmentedControl` (`tabs` adds an `Engine.switch`) |
@@ -288,6 +290,27 @@ Ui := [].{
 				look("radius", props, |p| p.radius.to_str()),
 				look("padding", props, |p| insets_word(p.padding)),
 			].concat(frame_attrs(props.map(|p| { width: p.width, height: p.height, squeeze: p.squeeze }))),
+			[content],
+		)
+
+	## A native group box with a title and space around its child.
+	GroupBoxProps(ctx) := {
+		title : Signal(ctx, Str),
+		padding : Insets ?? All(12),
+		width : Length ?? Auto,
+		height : Length ?? Auto,
+		squeeze : Squeeze ?? Standard,
+	}
+
+	## Frames one child in a native group. An empty title leaves the border
+	## untitled and reserves no title space.
+	group_box : GroupBoxProps(ctx), Elem(ctx) -> Elem(ctx)
+	group_box = |props, content|
+		Engine.element(
+			"ui-group-box",
+			[Engine.attr_s("title", props.title), Engine.attr("padding", insets_word(props.padding))].concat(
+				frame_attrs(Engine.const({ width: props.width, height: props.height, squeeze: props.squeeze })),
+			),
 			[content],
 		)
 
@@ -593,6 +616,43 @@ Ui := [].{
 			].concat(frame_attrs(Engine.const({ width: props.width, height: Auto, squeeze: props.squeeze }))),
 			[],
 		)
+
+	## A disclosure triangle and its title; `on_toggle` receives the new state.
+	DisclosureProps(ctx) := {
+		title : Signal(ctx, Str),
+		expanded : Signal(ctx, Bool),
+		on_toggle : HandlerOf(ctx, Bool),
+		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
+		spacing : U32 ?? 8,
+		size : ControlSize ?? Regular,
+		width : Length ?? Auto,
+	}
+
+	## A triangle beside its title text. It builds `content()` only while
+	## expanded and disposes that child's state when the section closes.
+	## The body keeps its width, and a body with `width: Fill` stretches
+	## across the section.
+	disclosure : DisclosureProps(ctx), (() -> Elem(ctx)) -> Elem(ctx)
+	disclosure = |props, content| {
+		triangle = Engine.element(
+			"ui-disclosure",
+			[
+				Engine.attr_s("label", props.title),
+				Engine.attr_s("checked", props.expanded.map(bool_word)),
+				Engine.attr_s("enabled", props.enabled.map(bool_word)),
+				Engine.attr("size", control_size_word(props.size)),
+				Engine.on_checked(props.on_toggle),
+			],
+			[],
+		)
+		vstack(
+			{ width: props.width, spacing: props.spacing },
+			[
+				hstack({ spacing: props.spacing }, [triangle, text(props.title, {})]),
+				Engine.when(props.expanded, content, || empty()),
+			],
+		)
+	}
 
 	## A slider over `range`; `on_input` receives the new whole value as
 	## text while it is dragged.
@@ -1104,6 +1164,22 @@ Ui := [].{
 	## `box`, `overlay`, and `hover` skip it.
 	empty : () -> Elem(ctx)
 	empty = || Engine.text("")
+}
+
+## A disclosure keeps the section and body widths independent.
+expect {
+	(_, commands, _) = (
+		ProgramCore.driver(
+			Engine.program(
+				|| Ui.disclosure(
+					{ title: "Details", width: Fixed(300), expanded: Engine.const(Bool.True), on_toggle: Engine.handle(|_| []) },
+					|| Ui.text("Body", { width: Fixed(80) }),
+				),
+			),
+		).init
+	)([])
+	wire = Str.from_utf8_lossy(commands)
+	wire.contains("leading") and wire.contains("fixed:300") and wire.contains("fixed:80")
 }
 
 ## An empty element mounts with the same command stream as an empty text node.

@@ -126,33 +126,37 @@ Panels := [].{
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	eq = || {
 		settings = Store.cells.eq.signal()
-		Ui.vstack(
-			{ spacing: 8, align: Fill },
-			[
-				Ui.hstack(
-					{},
-					[
-						Ui.text("Equalizer", { style: Headline }),
-						Ui.spacer(),
-						Ui.checkbox("Bypass", { checked: settings.map(|s| s.bypass), on_change: Engine.handle_by(settings, |s, on| Store.eq_changed({ ..s, bypass: on })) }),
-						Ui.button("Flat", { on_press: Engine.handle_by(settings, |s, _| Store.eq_changed(Eq.flattened(s))), enabled: settings.map(|s| !Eq.is_flat(s)), size: Small }),
-					],
-				),
-				Widgets.labelled_slider("Preamp", settings.map(|s| s.preamp), Eq.preamp_range, Engine.handle_by(settings, Store.preamp_set), settings.map(|s| Eq.label(s.preamp))),
-				Widgets.section(
-					Engine.const("Bands"),
-					|| Ui.vstack(
-						{ spacing: 4, align: Fill },
-						Eq.centres.map_with_index(
-							|hz, band| {
-								gain = Store.cells.eq.signal().map(|s| s.bands.get(band) ?? 0)
-								Widgets.labelled_slider(Eq.centre_label(hz), gain, Eq.band_range, Engine.handle_by(Store.cells.eq.signal(), |s, typed| Store.band_set(s, band, typed)), gain.map(Eq.label))
-							},
+		# tag::eq-group[]
+		Ui.group_box(
+			{ title: "Equalizer" },
+			Ui.vstack(
+				{ spacing: 8, align: Fill },
+				[
+					Ui.hstack(
+						{},
+						[
+							Ui.spacer(),
+							Ui.checkbox("Bypass", { checked: settings.map(|s| s.bypass), on_change: Engine.handle_by(settings, |s, on| Store.eq_changed({ ..s, bypass: on })) }),
+							Ui.button("Flat", { on_press: Engine.handle_by(settings, |s, _| Store.eq_changed(Eq.flattened(s))), enabled: settings.map(|s| !Eq.is_flat(s)), size: Small }),
+						],
+					),
+					Widgets.labelled_slider("Preamp", settings.map(|s| s.preamp), Eq.preamp_range, Engine.handle_by(settings, Store.preamp_set), settings.map(|s| Eq.label(s.preamp))),
+					Widgets.section(
+						Engine.const("Bands"),
+						|| Ui.vstack(
+							{ spacing: 4, align: Fill, width: Fill },
+							Eq.centres.map_with_index(
+								|hz, band| {
+									gain = Store.cells.eq.signal().map(|s| s.bands.get(band) ?? 0)
+									Widgets.labelled_slider(Eq.centre_label(hz), gain, Eq.band_range, Engine.handle_by(Store.cells.eq.signal(), |s, typed| Store.band_set(s, band, typed)), gain.map(Eq.label))
+								},
+							),
 						),
 					),
-				),
-				Panels.sync(),
-			],
+					Panels.sync(),
+				],
+			),
 		)
+		# end::eq-group[]
 	}
 }

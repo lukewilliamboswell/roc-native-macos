@@ -35,7 +35,8 @@ roc run macos run
 Press Play to hear the bundled song. Command-L shows its timed lyrics
 over the visualizer. Choose another preset or drop songs into the window
 with their `.lrc` or `.txt` lyrics. You can change the EQ and edit presets,
-which the app saves and can export as JSON.
+which the app saves and can export as JSON. In EQ, use the Bands triangle to
+fold the band sliders away or show them again.
 
 `init` creates Music from the repository's `starter` example. `run` builds
 `my-app.app` and starts it, with its output in the terminal. To work on

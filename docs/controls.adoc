@@ -21,3 +21,30 @@ include::../examples/counter/src/main.roc[tag=counter-tooltip]
 
 Keep any instructions needed to complete the task visible in the app.
 Tooltip text also serves as VoiceOver help.
+
+[#group-controls-and-fold-a-section-away]
+== Group controls and fold a section away
+
+Wrap related controls in `Ui.group_box` with a short title. Music groups its
+preamp and bands under Equalizer. Its Bands disclosure lets people fold away
+the individual band sliders.
+
+// spec: examples/starter/tests/specs/eq.scm
+[source,roc]
+----
+include::../examples/starter/src/Panels.roc[tag=eq-group]
+----
+
+Keep the expanded state in a cell. Pass the cell's signal as `expanded` and
+write the new Boolean in `on_toggle`. Pass the body as a zero-argument
+function. Music keeps the disclosure state local to each section.
+
+// spec: examples/starter/tests/specs/eq.scm
+[source,roc]
+----
+include::../examples/starter/src/Widgets.roc[tag=section-disclosure]
+----
+
+Closing a section disposes its body and the body's local state. Keep values
+that should survive closing, such as the EQ settings, in an outer state or
+the store.

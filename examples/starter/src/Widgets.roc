@@ -12,57 +12,16 @@ import pf.Ui
 ## it, in an `Engine.state`, as `section`'s and `confirm_button`'s are.
 Widgets := [].{
 
-	## Whether a section shows its body.
-	Shown : [Open, Closed]
-
-	## A titled part of a panel whose body can be folded away: "Hide Layer 1"
-	## folds it and "Show Layer 1" brings it back. Whether it is open is
-	## local state, one for each section placed: no one else reads it, so it
-	## is not in the store, and it starts open whenever the section is built.
-	## Hiding the body disposes it, and with it any local state inside. The
-	## EQ's bands and each layer of the preset editor are sections.
-	##
-	## The body is built inside the section's state, so it is a function of
-	## no arguments that builds a view for any context.
-	section : Signal(ctx, Str), (() -> Elem(In(ctx, Shown))) -> Elem(ctx)
+	## A panel section starts open and owns its expansion state. The body is
+	## built in that state context and disposed when the triangle closes it.
+	# tag::section-disclosure[]
+	section : Signal(ctx, Str), (() -> Elem(In(ctx, Bool))) -> Elem(ctx)
 	section = |title, body|
 		Engine.state(
-			Open,
-			|shown| {
-				open = shown.signal().map(|s| s == Open)
-				named = title.lift()
-				Ui.vstack(
-					{ spacing: 6, align: Fill },
-					[
-						Ui.hstack(
-							{},
-							[
-								Ui.text(named, { style: Subheadline, weight: Semibold }),
-								Ui.spacer(),
-								{
-									toggle_title = { o: open, t: named }.Signal.map(|x| if (x.o) "Hide ${x.t}" else "Show ${x.t}")
-									Ui.tooltip(
-										toggle_title,
-										Ui.button(
-											toggle_title,
-											{ on_press: shown.update(Widgets.flipped), icon: Symbol("chevron.up.chevron.down"), title_display: Hidden, bezel: Borderless },
-										),
-									)
-								},
-							],
-						),
-						Engine.when(open, body, || Ui.empty()),
-					],
-				)
-			},
+			Bool.True,
+			|open| Ui.disclosure({ title: title.lift(), expanded: open.signal(), on_toggle: open.set_value(|_, value| value) }, body),
 		)
-
-	flipped : Shown -> Shown
-	flipped = |shown|
-		match shown {
-			Open => Closed
-			Closed => Open
-		}
+	# end::section-disclosure[]
 
 	## Whether a confirm button is asking.
 	Asking : [Idle, Asking]
@@ -104,6 +63,3 @@ Widgets := [].{
 			],
 		)
 }
-
-## Toggling a section twice restores its original state.
-expect Widgets.flipped(Widgets.flipped(Open)) == Open

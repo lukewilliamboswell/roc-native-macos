@@ -7,8 +7,8 @@
     (require-metal)
     (renderer metal)
     (choose "Editor")
-    (click (button "Hide File"))
-    (click (button "Hide Composite"))
+    (toggle (disclosure "File"))
+    (toggle (disclosure "Composite"))
     (frame 100)
     (fill (text-area) "float4 warp(Frame f, Params p) {\n    return sample(f, f.uv) * brightness;\n}")
     (frame 100)
@@ -143,11 +143,9 @@
                                (button "Delete…" :enabled #f))
                              (vstack :views 1
                                (vstack :views 2
-                                 (hstack :views 3
-                                   (text "Layer 1" :text-style subheadline :weight semibold)
-                                   (spacer)
-                                   (tooltip "Hide Layer 1"
-                                     (button "Hide Layer 1")))
+                                 (hstack :views 2
+                                   (disclosure "Layer 1" :expanded #t)
+                                   (text "Layer 1"))
                                  (vstack :views 5
                                    (hstack :views 4
                                      (dropdown "Ring" :items ("Waveform" "Circular waveform" "Spectrum bars" "Ring" "Lissajous"))
@@ -185,11 +183,9 @@
                                      (dropdown "Add Mapping" :items ("Add Mapping" "Level → Size" "Level → Thickness" "Level → Opacity" "Level → Brightness" "Level → Rotation" "Bass → Size" "Bass → Thickness" "Bass → Opacity" "Bass → Brightness" "Bass → Rotation" "Mids → Size" "Mids → Thickness" "Mids → Opacity" "Mids → Brightness" "Mids → Rotation" "Treble → Size" "Treble → Thickness" "Treble → Opacity" "Treble → Brightness" "Treble → Rotation"))))))
                              (vstack :views 1
                                (vstack :views 2
-                                 (hstack :views 3
-                                   (text "Layer 2" :text-style subheadline :weight semibold)
-                                   (spacer)
-                                   (tooltip "Hide Layer 2"
-                                     (button "Hide Layer 2")))
+                                 (hstack :views 2
+                                   (disclosure "Layer 2" :expanded #t)
+                                   (text "Layer 2"))
                                  (vstack :views 5
                                    (hstack :views 4
                                      (dropdown "Ring" :items ("Waveform" "Circular waveform" "Spectrum bars" "Ring" "Lissajous"))
@@ -227,11 +223,9 @@
                                      (dropdown "Add Mapping" :items ("Add Mapping" "Level → Size" "Level → Thickness" "Level → Opacity" "Level → Brightness" "Level → Rotation" "Bass → Size" "Bass → Thickness" "Bass → Opacity" "Bass → Brightness" "Bass → Rotation" "Mids → Size" "Mids → Thickness" "Mids → Opacity" "Mids → Brightness" "Mids → Rotation" "Treble → Size" "Treble → Thickness" "Treble → Opacity" "Treble → Brightness" "Treble → Rotation"))))))
                              (vstack :views 1
                                (vstack :views 2
-                                 (hstack :views 3
-                                   (text "Layer 3" :text-style subheadline :weight semibold)
-                                   (spacer)
-                                   (tooltip "Hide Layer 3"
-                                     (button "Hide Layer 3")))
+                                 (hstack :views 2
+                                   (disclosure "Layer 3" :expanded #t)
+                                   (text "Layer 3"))
                                  (vstack :views 5
                                    (hstack :views 4
                                      (dropdown "Ring" :items ("Waveform" "Circular waveform" "Spectrum bars" "Ring" "Lissajous"))
@@ -314,25 +308,19 @@
                                    (text "0.2–0.8" :design monospaced-digits :text-style caption1)))
                                (vstack :views 1
                                  (vstack :views 2
-                                   (hstack :views 3
-                                     (text "Warp" :text-style subheadline :weight semibold)
-                                     (spacer)
-                                     (tooltip "Hide Warp"
-                                       (button "Hide Warp")))
+                                   (hstack :views 2
+                                     (disclosure "Warp" :expanded #t)
+                                     (text "Warp"))
                                    (text-area "float4 warp(Frame f, Params p) {\n    return sample(f, f.uv) * p.decay;\n}")))
                                (vstack :views 1
                                  (vstack :views 1
-                                   (hstack :views 3
-                                     (text "Composite" :text-style subheadline :weight semibold)
-                                     (spacer)
-                                     (tooltip "Show Composite"
-                                       (button "Show Composite"))))))
+                                   (hstack :views 2
+                                     (disclosure "Composite" :expanded #f)
+                                     (text "Composite")))))
                              (vstack :views 1
-                               (hstack :views 3
-                                 (text "File" :text-style subheadline :weight semibold)
-                                 (spacer)
-                                 (tooltip "Show File"
-                                   (button "Show File")))))))
+                               (hstack :views 2
+                                 (disclosure "File" :expanded #f)
+                                 (text "File"))))))
                        (text "The warp, line 2: use of undeclared identifier 'brightness'. The last good shader goes on drawing." :color secondary-label :text-style callout)
                        (shortcut)
                        (shortcut)

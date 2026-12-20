@@ -118,11 +118,9 @@
                              (vstack :views 1
                                (checkbox "Feedback" :checked #f))
                              (vstack :views 2
-                               (hstack :views 3
-                                 (text "File" :text-style subheadline :weight semibold)
-                                 (spacer)
-                                 (tooltip "Hide File"
-                                   (button "Hide File")))
+                               (hstack :views 2
+                                 (disclosure "File" :expanded #t)
+                                 (text "File"))
                                (text-area "{\"version\": 2}")))))
                        (text "A new preset: add a layer, then Save As." :color secondary-label :text-style callout)
                        (shortcut)

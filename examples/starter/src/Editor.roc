@@ -105,7 +105,7 @@ Editor := [].{
 				item = row.lift()
 				held = item.map(|r| r.layer)
 				Ui.vstack(
-					{ spacing: 4, align: Fill },
+					{ spacing: 4, align: Fill, width: Fill },
 					[
 						Ui.hstack(
 							{ spacing: 8 },

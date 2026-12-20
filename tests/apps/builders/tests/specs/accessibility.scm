@@ -125,6 +125,8 @@
     (choose "Locators")
     (expect-accessible (link "Licence") :role link :label "Licence")
     (expect-accessible (button "Help") :role button :label "Help")
+    (expect-accessible (disclosure "Details") :role disclosure-triangle :label "Details" :value "0")
+    (expect-accessible (disclosure "Locked details") :role disclosure-triangle :label "Locked details" :value "0" :enabled false)
     (expect-accessibility (window "Roc" :enabled #f :focused #t
                             (scroll-area :enabled #f
                               (image "square.grid.2x2.fill")
@@ -165,6 +167,11 @@
                               (link "Licence")
                               (link "Unavailable" :enabled #f)
                               (button "Help")
+                              (disclosure-triangle "Details" :value 0)
+                              (static-text :value "Details")
+                              (disclosure-triangle "Locked details" :value 0 :enabled #f)
+                              (static-text :value "Locked details")
+                              (group :enabled #f)
                               (static-text :value "No files yet")
                               (scroll-area :enabled #f
                                 (table :rows 24

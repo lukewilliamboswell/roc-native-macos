@@ -70,6 +70,7 @@ Follow a builder's name to its exact Roc type in the API reference.
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.hstack[`hstack`], https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.hstack_s[`hstack_s`] | `HStackProps, List(Elem(ctx)) -> Elem(ctx)` | horizontal `NSStackView`
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.form[`form`] | `FormProps(ctx), List(Elem(ctx)) -> Elem(ctx)` | vertical `NSStackView`; Return in a text field, or its `submit_button`, runs `on_submit`
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.box[`box`], https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.box_s[`box_s`] | `BoxProps, Elem(ctx) -> Elem(ctx)` | a surface: a rounded fill and border around one child
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.group_box[`group_box`] | `GroupBoxProps(ctx), Elem(ctx) -> Elem(ctx)` | native `NSBox` with one child
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.scroll[`scroll`] | `ScrollProps, Elem(ctx) -> Elem(ctx)` | `NSScrollView` around a vertical `NSStackView`
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.list[`list`] | `ListProps, Elem(ctx) -> Elem(ctx)` | view-based `NSTableView`
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.table_list[`table_list`] | `ListProps, Engine.Cell(st, Table(k, v)), ListView(Engine.In(ctx, Engine.Window), q, k, v, s), (key, row -> Elem(...)) -> Elem(ctx)` | a `list` of a table's rows that draws only those near the visible ones
@@ -81,6 +82,7 @@ Follow a builder's name to its exact Roc type in the API reference.
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.text_field[`text_field`] | `Signal(ctx, Str), TextFieldProps(ctx) -> Elem(ctx)` | editable `NSTextField` showing the value
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.text_area[`text_area`] | `Signal(ctx, Str), TextAreaProps(ctx) -> Elem(ctx)` | `NSTextView` in an `NSScrollView`
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.checkbox[`checkbox`] | `Signal(ctx, Str), CheckboxProps(ctx) -> Elem(ctx)` | checkbox `NSButton`, titled by the subject
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.disclosure[`disclosure`] | `DisclosureProps(ctx), (() -> Elem(ctx)) -> Elem(ctx)` | disclosure triangle beside title text
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.slider[`slider`] | `Signal(ctx, I64), SliderProps(ctx) -> Elem(ctx)` | `NSSlider`
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.dropdown[`dropdown`] | `Signal(ctx, Str), ChoiceProps(ctx) -> Elem(ctx)` | `NSPopUpButton` showing the selection
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.segmented[`segmented`] | `Signal(ctx, Str), ChoiceProps(ctx) -> Elem(ctx)` | `NSSegmentedControl` showing the selection
@@ -100,7 +102,7 @@ Follow a builder's name to its exact Roc type in the API reference.
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.overlay[`overlay`] | `OverlayProps, Elem(ctx), Elem(ctx) -> Elem(ctx)` | a background (a `surface`, say) with a foreground of native views over it
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.divider[`divider`] | `() -> Elem(ctx)` | `NSBox` separator
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.spacer[`spacer`] | `() -> Elem(ctx)` | empty space that grows; spacers in one stack share it equally
-| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.empty[`empty`] | `() -> Elem(ctx)` | takes no room in a stack. `box`, `overlay`, and `hover` skip it.
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.empty[`empty`] | `() -> Elem(ctx)` | takes no room in a stack. `box`, `group_box`, `overlay`, and `hover` skip it.
 |===
 
 `tabs` keeps its segmented control enabled and builds only the selected
@@ -111,6 +113,16 @@ over an enabled link. VoiceOver reads the title as a link, and Space activates
 it when it has keyboard focus. The `Help` button bezel draws a round question
 mark. VoiceOver still reads the button’s title, and Space activates it when
 it has focus.
+
+`Ui.disclosure` builds its child only while expanded. Closing the section
+disposes the child and its local state. The triangle is the control, and the
+title sits beside it as text. VoiceOver reads the triangle's title and
+expanded or collapsed state. Press Space when the triangle has keyboard focus.
+The body keeps its own width. Set the body’s `width: Fill` to stretch it
+across the section.
+
+`Ui.group_box` frames one child. VoiceOver names the group by its title.
+An empty title leaves an unnamed group and reserves no title space.
 
 `Ui.tooltip` keeps the element’s frame and adds no view. AppKit sets the delay
 and position. VoiceOver reads the text as supplemental help. Keep essential
@@ -139,6 +151,7 @@ the table gives a different default. Sizes are in points.
 | `HStackProps` | `spacing : U32 ?? 8`, `padding : Insets ?? Zero`, `align : VerticalAlign ?? Center`, `distribution : Distribution ?? Gravity`, frame
 | `FormProps(ctx)` | `on_submit : Handler(ctx)` (required), `spacing : U32 ?? 8`, `padding : Insets ?? Zero`, `align : HorizontalAlign ?? Leading`, frame
 | `BoxProps` | `fill : Color ?? ControlBackground`, `border : Border ?? NoBorder`, `radius : U32 ?? 8`, `padding : Insets ?? All(12)`, frame
+| `GroupBoxProps(ctx)` | `title : Signal(ctx, Str)` (required), `padding : Insets ?? All(12)`, frame
 | `ScrollProps` | `opening_height : U32 ?? 240`, `height : Length ?? AtLeast(80)`, `width : Length ?? Fill`, `spacing : U32 ?? 8`, `padding : Insets ?? Zero`
 | `ListProps` | `opening_height : U32 ?? 320`, `height : Length ?? AtLeast(120)`, `width : Length ?? FillAtLeast(240)`
 | `RowProps(ctx)` | `on_select : Handler(ctx)` (required), `spacing : U32 ?? 8`, `padding : Insets ?? Zero`, `align : VerticalAlign ?? Center`
@@ -149,6 +162,7 @@ the table gives a different default. Sizes are in points.
 | `TextFieldProps(ctx)` | `on_input : Handler(ctx)` (required), `placeholder : Str ?? ""`, `enabled`, `bezel : [Square, Rounded] ?? Square`, `size : ControlSize ?? Regular`, `width : Length ?? AtLeast(220)`, `height`, `squeeze`
 | `TextAreaProps(ctx)` | `on_input : Handler(ctx)` (required), `design : Design ?? Proportional`, `width : Length ?? FillAtLeast(220)`, `height : Length ?? AtLeast(96)`
 | `CheckboxProps(ctx)` | `checked : Signal(ctx, Bool)` and `on_change : HandlerOf(ctx, Bool)` (required), `enabled`, `title_display : TitleDisplay ?? Visible`, `size`, `width`, `squeeze`
+| `DisclosureProps(ctx)` | `title : Signal(ctx, Str)`, `expanded : Signal(ctx, Bool)` and `on_toggle : HandlerOf(ctx, Bool)` (required), `enabled`, `spacing : U32 ?? 8`, `size`, `width`
 | `SliderProps(ctx)` | `range : { min : I64, max : I64 }` and `on_input : Handler(ctx)` (required), `enabled`, `size`, `width : Length ?? AtLeast(220)`, `squeeze`
 | `ChoiceProps(ctx)` | `choices : List(Str)` and `on_change : Handler(ctx)` (required), `enabled`, `size`, `width`, `squeeze`
 | `TabsProps(ctx)` | `choices : List(Str)`, `on_change : Handler(ctx)` and `page : Str -> Elem(ctx)` (required), `spacing : U32 ?? 16`, `size`
@@ -530,7 +544,7 @@ the props' defaults, so it fails to type-check where the props are expected.
 | `button` (`on_press`) | `click` | an `Engine.Click`
 | `text_field`, `text_area` (`on_input`) | `input` | the whole text, on every edit
 | `slider` (`on_input`) | `input` | the new whole value, as text, while it is dragged
-| `checkbox` (`on_change`) | `change` | its new state
+| `checkbox` (`on_change`), `disclosure` (`on_toggle`) | `change` | its new Boolean state
 | `dropdown`, `segmented`, `tabs` (`on_change`) | `change` | the chosen title
 | `row` (`on_select`) | `select` | the user selects the row
 | `form` (`on_submit`) | `submit` | Return in one of its text fields, or a click on its `submit_button`

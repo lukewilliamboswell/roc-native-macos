@@ -34,6 +34,8 @@ term	api	reactive horizontal stack	Ui/#Ui.hstack_s	Ui.hstack_s
 term	api	submit form	Ui/#Ui.form	Ui.form
 term	api	rounded panel	Ui/#Ui.box	Ui.box
 term	api	reactive panel	Ui/#Ui.box_s	Ui.box_s
+term	api	titled group box	Ui/#Ui.group_box	Ui.group_box
+term	api	disclosure triangle	Ui/#Ui.disclosure	Ui.disclosure
 term	api	scroll view	Ui/#Ui.scroll	Ui.scroll
 term	api	scrolling list	Ui/#Ui.list	Ui.list
 term	api	virtualized table	Ui/#Ui.table_list	Ui.table_list

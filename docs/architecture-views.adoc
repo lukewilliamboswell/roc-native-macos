@@ -14,6 +14,7 @@ turns it into native views, layout, lists and keyboard handling.
 | `vstack`, `hstack` (and `_s`) | `ui-vstack`, `ui-hstack` | `NSStackView`
 | `form` | `ui-form` | vertical `NSStackView`; Return submits
 | `box`, `box_s` | `ui-box` | `Surface`: an `NSView` drawing a rounded fill and border around one child
+| `group_box` | `ui-group-box` | `GroupBox`, a titled `NSBox` with one child pinned inside its content view
 | `scroll` | `ui-scroll` | `NSScrollView` around a vertical `NSStackView`
 | `list`, `table_list`, `row` | `ui-list`, `ui-row` | view-based `NSTableView`; each `ui-row` is a table row
 | `text`, `text_s` | `ui-text` | `Label`, an `NSTextField` label
@@ -21,6 +22,7 @@ turns it into native views, layout, lists and keyboard handling.
 | `link` | `ui-link` | `LinkButton`, a borderless `NSButton` with the link accessibility role
 | `text_field`, `text_area` | `ui-text-field`, `ui-text-area` | `NSTextField`; `NSTextView` in an `NSScrollView`
 | `checkbox`, `slider` | `ui-checkbox`, `ui-slider` | `NSButton` (checkbox), `NSSlider`
+| `disclosure` | `ui-disclosure` | disclosure `NSButton` with `label` as its accessibility name, in a stack with adjacent title text and a conditional body
 | `dropdown` | `ui-dropdown` | `NSPopUpButton`
 | `segmented`, `tabs` | `ui-segmented` | `NSSegmentedControl`; `tabs` adds an `Engine.switch` of pages
 | `image`, `image_s` | `ui-image` | `NSImageView` of an SF Symbol
