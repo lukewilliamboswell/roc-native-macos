@@ -130,6 +130,22 @@ from its assets needs `ROC_ASSETS`.
 The assets are plain files in the bundle: the program's ad hoc signature does
 not cover them, as it does not cover `Info.plist`.
 
+[#use-your-own-font]
+=== Use your own font
+
+Place a static TrueType (`.ttf`) or OpenType (`.otf`) file in `assets/`
+and include its licence and copyright notice there. Pass the path relative
+to `assets/` and the font's declared family to `Ui.text`. Stopwatch
+uses the same face for its clock and its lap times.
+
+[source,roc]
+----
+include::../examples/stopwatch/src/main.roc[tag=clock-font]
+----
+
+If the requested family or face is missing, use the names and faces
+listed in the error. See xref:ui.adoc#packaged-fonts[Packaged fonts].
+
 [#export-csv]
 == Export a table as CSV
 // spec: examples/contacts/tests/specs/export.scm

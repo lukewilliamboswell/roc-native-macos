@@ -18,3 +18,7 @@ roc run macos test
 
 [Run something on a timer](https://lukewilliamboswell.github.io/roc-native-macos/background.html#run-on-a-timer)
 explains how the intervals and countdown state work.
+
+[Use your own font](https://lukewilliamboswell.github.io/roc-native-macos/files.html#use-your-own-font)
+shows how to ship a font like the IBM Plex Mono Medium face used for the
+clock and lap times.

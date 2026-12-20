@@ -119,3 +119,11 @@ contact_sheet = ||
 		),
 	)
 # end::contact-sheet[]
+
+## This fixture ships all four faces. The font word keeps the requested
+## traits separate from the font family and the asset's path.
+expect {
+	font = Ui.PackagedFontProps.{ asset: "fonts/IBMPlexMono-BoldItalic.otf", family: "IBM Plex Mono", face: BoldItalic }
+	word = "bold-italic\nfonts/IBMPlexMono-BoldItalic.otf\nIBM Plex Mono"
+	Ui.encode_packaged_font(font) == Ok(word) and Ui.decode_packaged_font(word) == Ok(font)
+}

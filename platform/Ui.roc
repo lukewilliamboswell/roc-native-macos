@@ -125,6 +125,15 @@ Ui := [].{
 	## `Monospaced` sets every character in the fixed-pitch system face.
 	Design : [Proportional, MonospacedDigits, Monospaced]
 
+	## The bold and italic traits requested from a packaged font file.
+	FontFace : UiWords.FontFace
+
+	## A static TTF or OTF in assets/, its exact family name and its face.
+	PackagedFontProps : UiWords.PackagedFontProps
+
+	## Choose the system face or a face the app ships in assets/.
+	TextFont : [SystemFont, PackagedFont(PackagedFontProps)]
+
 	## Choose clipping, an ellipsis, or wrapping when text exceeds its width.
 	## `WrapUpTo(n)` limits wrapping to a positive number of lines.
 	TextOverflow : [Clip, TruncateHead, TruncateMiddle, TruncateTail, Wrap, WrapUpTo(U32)]
@@ -629,6 +638,7 @@ Ui := [].{
 		size : FontSize ?? Standard,
 		weight : Weight ?? Standard,
 		design : Design ?? Proportional,
+		font : TextFont ?? SystemFont,
 		color : Color ?? Label,
 		overflow : TextOverflow ?? TruncateTail,
 		align : TextAlign ?? Natural,
@@ -640,7 +650,7 @@ Ui := [].{
 	## Text: `Ui.text("To-do", { style: Title1 })`. A literal is constant;
 	## `"${count} left"` or a mapped signal follows its value.
 	text : Signal(ctx, Str), TextProps -> Elem(ctx)
-	text = |content, props| text_s(content, Engine.const(props))
+	text = |content, props| Engine.element("ui-text", static_text_attrs(props), [Engine.text_s(content)])
 
 	## Text whose look follows a signal:
 	## `Ui.text_s(total, over.map(|o| if (o) { color: Red } else {}))`.
@@ -648,17 +658,15 @@ Ui := [].{
 	text_s = |content, props|
 		Engine.element(
 			"ui-text",
-			[
-				look("text-style", props, |p| text_style_word(p.style)),
-				look("font-size", props, |p| font_size_word(p.size)),
-				look("weight", props, |p| weight_word(p.weight)),
-				look("design", props, |p| design_word(p.design)),
-				look("color", props, |p| color_word(p.color)),
-				look("overflow", props, |p| overflow_word(p.overflow)),
-				look("text-align", props, |p| text_align_word(p.align)),
-			].concat(frame_attrs(props.map(|p| { width: p.width, height: p.height, squeeze: p.squeeze }))),
+			text_attrs(props, [Engine.attr_presence("font", props.map(|p| font_presence(p.font)))]),
 			[Engine.text_s(content)],
 		)
+
+	## Encode the face, asset and family after checking them for invalid fields.
+	encode_packaged_font = UiWords.encode_packaged_font
+
+	## Read a packaged font attribute without crashing on malformed input.
+	decode_packaged_font = UiWords.decode_packaged_font
 
 	# --- Controls ---
 
@@ -1747,6 +1755,40 @@ Frame : { width : Ui.Length, height : Ui.Length, squeeze : Ui.Squeeze }
 ## The look props every button shares.
 ButtonLook(ctx) : { enabled : Signal(ctx, Bool), bezel : Ui.Bezel, icon : Ui.Icon, title_display : Ui.TitleDisplay, size : Ui.ControlSize }
 
+## The default system font needs no attribute on a static label. Omitting
+## it keeps the engine's work for ordinary labels unchanged.
+static_text_attrs : Ui.TextProps -> List(Engine.Attr(ctx))
+static_text_attrs = |props| {
+	font = match font_presence(props.font) {
+		Absent => []
+		Present(word) => [Engine.attr("font", word)]
+	}
+	text_attrs(Engine.const(props), font)
+}
+
+text_attrs : Signal(ctx, Ui.TextProps), List(Engine.Attr(ctx)) -> List(Engine.Attr(ctx))
+text_attrs = |props, font|
+	[
+		look("text-style", props, |p| text_style_word(p.style)),
+		look("font-size", props, |p| font_size_word(p.size)),
+		look("weight", props, |p| weight_word(p.weight)),
+		look("design", props, |p| design_word(p.design)),
+		look("color", props, |p| color_word(p.color)),
+		look("overflow", props, |p| overflow_word(p.overflow)),
+		look("text-align", props, |p| text_align_word(p.align)),
+	].concat(font).concat(frame_attrs(props.map(|p| { width: p.width, height: p.height, squeeze: p.squeeze })))
+
+font_presence = |font| match font {
+	SystemFont => Absent
+	PackagedFont(props) => match Ui.encode_packaged_font(props) {
+		Ok(word) => Present(word)
+		Err(EmptyAsset) => crash "Ui.text: give the packaged font a path inside assets/."
+		Err(EmptyFamily) => crash "Ui.text: give the packaged font a family name."
+		Err(InvalidFontFieldCharacter) => crash "Ui.text: a packaged font path or family cannot contain CR, LF or NUL."
+		Err(PathTraversal) => crash "Ui.text: a packaged font path cannot contain a .. segment."
+	}
+}
+
 ## One look attribute following `props` through `word`. A constant props
 ## signal maps to a constant, which the engine sends as a static attribute.
 look : Engine.AttrName, Signal(ctx, p), (p -> Str) -> Engine.Attr(ctx)
@@ -2387,3 +2429,40 @@ expect [Presented, Dismissed].map(popover_presentation_word) == ["presented", "d
 
 ## Leading and trailing preserve their logical sides on the wire.
 expect [Above, Below, Leading, Trailing].map(popover_edge_word) == ["above", "below", "leading", "trailing"]
+
+## A file with no requested traits uses Regular.
+expect {
+	font = Ui.PackagedFontProps.{ asset: "fonts/IBMPlexMono-Medium.ttf", family: "IBM Plex Mono" }
+	Ui.encode_packaged_font(font) == Ok("regular\nfonts/IBMPlexMono-Medium.ttf\nIBM Plex Mono")
+}
+
+## Reject empty fields, line separators, NUL and parent path segments.
+expect Ui.encode_packaged_font({ asset: "", family: "Plex" }) == Err(EmptyAsset)
+	and Ui.encode_packaged_font({ asset: "Plex.ttf", family: "" }) == Err(EmptyFamily)
+	and Ui.encode_packaged_font({ asset: "fonts/../Plex.ttf", family: "Plex" }) == Err(PathTraversal)
+	and ["\n", "\r", "\u(0000)"].all(
+		|char|
+			Ui.encode_packaged_font({ asset: "Plex${char}.ttf", family: "Plex" }) == Err(InvalidFontFieldCharacter)
+				and Ui.encode_packaged_font({ asset: "Plex.ttf", family: "Plex${char}" }) == Err(InvalidFontFieldCharacter),
+	)
+
+## A constant system style omits the font attribute. Both paths send the
+## same complete set of attributes for a packaged face.
+expect {
+	props = Ui.TextProps.{
+		style: Headline,
+		size: Fixed(22),
+		weight: Bold,
+		design: MonospacedDigits,
+		font: PackagedFont({ asset: "one.otf", family: "One" }),
+		color: SecondaryLabel,
+		overflow: Clip,
+		align: Center,
+		width: Fill,
+	}
+	(_, direct, _) = (ProgramCore.driver(Engine.program(|| Ui.text("Sample", props))).init)([])
+	(_, mapped, _) = (ProgramCore.driver(Engine.program(|| Ui.text_s("Sample", Engine.const(props)))).init)([])
+	direct == mapped
+		and Str.from_utf8_lossy(direct).contains("regular\none.otf\nOne")
+		and static_text_attrs(Ui.TextProps.{}).len() + 1 == static_text_attrs(props).len()
+}

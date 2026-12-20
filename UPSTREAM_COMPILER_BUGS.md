@@ -363,3 +363,17 @@ Specialized speed builds can still fail in `lambda_solve` when a Dock
 signal is omitted, even with the direct declarations. Use both explicit
 signals in specialized builds. The app tool uses `--specialize=no` for
 its speed profile, and the dev profile also accepts all four call shapes.
+
+## Building the Windows font fixture can crash during lowering
+
+With Roc 0.1.0 on Apple silicon and the platform built, run from the checkout root.
+
+```sh
+roc build tests/apps/windows/stops/font.roc --output=build/check-windows-font
+```
+
+The fixture passes `roc check` but the default build can exit 139 in
+`post-check lir_gen` when a stateful `Ui.text_s` receives font props from
+button handlers. The stop-spec harness builds using `--opt=speed --specialize=no`.
+On a newer compiler, retry the default command and verify all four
+font stop specs before removing the flags.

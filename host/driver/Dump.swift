@@ -144,7 +144,8 @@ extension WindowHost {
             return ("\(name) \(Host.quote(title))\(b.isEnabled ? "" : " :enabled #f")", [])
         case let f as NSTextField where n.name == "ui-text":
             let usual = ["text-style": "body", "font-size": "standard", "weight": "standard", "design": "proportional", "color": "label"]
-            return ("\(name) \(Host.quote(f.stringValue))\(looks(n, usual))", [])
+            let font = n.attrs["font"].flatMap { _ in f.font }.map { " :font \(Host.quote($0.fontName))" } ?? ""
+            return ("\(name) \(Host.quote(f.stringValue))\(looks(n, usual))\(font)", [])
         case let f as NSTextField where n.name == "ui-secure-field":
             let label = Host.quote(n.attrs["label"] ?? "")
             return ("\(name) \(label) :filled \(f.stringValue.isEmpty ? "#f" : "#t")", [])

@@ -18,7 +18,7 @@
     (expect-interval 47 0)
     (expect-disabled (button "Lap") true)
     (expect-visible (text "0:00.00"))
-    (expect-dump (window :width 470 :height 303
+    (expect-dump (window :width 470 :height 309
                    (vstack :views 1
                      (vstack :views 2
                        (vstack :views 2
@@ -28,7 +28,7 @@
                            (spacer))
                          (vstack :views 5
                            (box
-                             (text "0:00.00" :design monospaced-digits :font-size 60 :weight medium))
+                             (text "0:00.00" :font-size 60 :font "IBMPlexMono-Medm"))
                            (hstack :views 3
                              (button "Reset")
                              (button "Lap" :enabled #f)
@@ -65,7 +65,7 @@
                               (button "Start"))))
     (expect-visible (text "1:00.00"))
     (expect-text (progress) "0/100")
-    (expect-dump (window :width 470 :height 345
+    (expect-dump (window :width 470 :height 351
                    (vstack :views 1
                      (vstack :views 2
                        (vstack :views 2
@@ -75,7 +75,7 @@
                            (spacer))
                          (vstack :views 6
                            (box
-                             (text "1:00.00" :design monospaced-digits :font-size 60 :weight medium))
+                             (text "1:00.00" :font-size 60 :font "IBMPlexMono-Medm"))
                            (progress :value 0 :max 100)
                            (hstack :views 4
                              (button "1 min")

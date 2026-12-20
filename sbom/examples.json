@@ -44,6 +44,20 @@
       "origin": "reviewed"
     },
     {
+      "id": "ibm-plex-mono-medium",
+      "name": "IBM Plex Mono Medium (TrueType)",
+      "version": "v6.4.0",
+      "producer": "Organization: IBM Corp.",
+      "license": "OFL-1.1",
+      "license_url": "",
+      "identity": "https://github.com/IBM/plex/releases/tag/v6.4.0",
+      "download": "https://github.com/IBM/plex/releases/download/v6.4.0/IBM-Plex-Mono.zip",
+      "sha256": "b3b47ba5795ea36abe1afc9fdddab228ba8e2b49feb5fc8aa6de65d3170fa8f2",
+      "modified": "",
+      "target": "",
+      "origin": "reviewed"
+    },
+    {
       "id": "starter-default-song",
       "name": "Polymorphic Defunctionalization Through Lambda Set Specialization (the starter's default song and its timed lyrics)",
       "version": "NOASSERTION",
@@ -64,7 +78,7 @@
       "to": "roc-native-macos-examples",
       "relation": "contains",
       "scope": "",
-      "basis": "Every example's tracked files from examples/ but its demo (its (demo …) spec): its src/main.roc, its header naming the release's platform bundle URL; the Contacts CSV helper, the starter's other modules, its logic package (logic/) and its suites (tests/star/correctness.roc and tests/star/perf.roc, whose headers name roc-star 0.10.0's platform by its content-addressed URL, which the compiler fetches only when the targets are built and which is not in the archive); each example's assets; each example's specs (examples/<example>/tests/specs/<name>.scm) and the fixtures they use (examples/<example>/tests/fixtures); the release config selection under config/selected/ when applicable; and the generated README.md and spec.json. All are this repository's own files. The separate workflow archive of fixture apps under tests/apps/ is excluded."
+      "basis": "Every example's tracked files from examples/ but its demo (its (demo …) spec): its src/main.roc, its header naming the release's platform bundle URL; the Contacts CSV helper, the starter's other modules, its logic package (logic/) and its suites (tests/star/correctness.roc and tests/star/perf.roc, whose headers name roc-star 0.10.0's platform by its content-addressed URL, which the compiler fetches only when the targets are built and which is not in the archive); each example's assets; each example's specs (examples/<example>/tests/specs/<name>.scm) and the fixtures they use (examples/<example>/tests/fixtures); the release config selection under config/selected/ when applicable; and the generated README.md and spec.json. Third-party assets are named by their own components. The separate workflow archive of fixture apps under tests/apps/ is excluded."
     },
     {
       "from": "Subject",
@@ -79,6 +93,13 @@
       "relation": "dependsOn",
       "scope": "",
       "basis": "Contacts names roc-parser directly in its header to encode the address book as CSV. The compiler downloads the package when building Contacts."
+    },
+    {
+      "from": "Subject",
+      "to": "ibm-plex-mono-medium",
+      "relation": "contains",
+      "scope": "",
+      "basis": "Stopwatch's assets/fonts/IBMPlexMono-Medium.ttf is byte for byte the complete TrueType Medium file from IBM-Plex-Mono.zip. assets/fonts/OFL.txt carries the upstream licence and assets/fonts/CREDITS.md records the font file's SHA-256."
     },
     {
       "from": "Subject",

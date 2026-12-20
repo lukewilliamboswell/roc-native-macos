@@ -13,10 +13,10 @@
     (mark-metrics)
     (tick-interval 47)
     (expect-metric-delta set_text 1)
-    ; Measured with both clocks mounted and native initial focus enabled.
+    ; Measured with both clocks mounted, native initial focus, and the packaged face.
     ; TODO(slow-lambda-sets): Re-record when speed drops --specialize=no (cli/BuildProfile.roc).
     (expect-allocations-at-most 114)
-    (expect-allocated-bytes-at-most 15354)
+    (expect-allocated-bytes-at-most 16050)
     (click (button "Lap"))
     (advance-time 750)
     (tick-interval 47)
@@ -27,7 +27,7 @@
     (expect-visible (text "Slowest"))
     (expect-visible (text "Lap 3"))
     (screenshot "readme")
-    (expect-dump (window :width 470 :height 366
+    (expect-dump (window :width 470 :height 375
                    (vstack :views 1
                      (vstack :views 2
                        (vstack :views 2
@@ -37,7 +37,7 @@
                            (spacer))
                          (vstack :views 5
                            (box
-                             (text "0:02.50" :design monospaced-digits :font-size 60 :weight medium))
+                             (text "0:02.50" :font-size 60 :font "IBMPlexMono-Medm"))
                            (hstack :views 3
                              (button "Reset")
                              (button "Lap" :enabled #f)
@@ -55,28 +55,28 @@
                                  (text "Total" :color secondary-label :text-style caption1))
                                (hstack :views 5
                                  (text "Lap 3" :color secondary-label)
-                                 (text "0:00.75" :design monospaced-digits)
+                                 (text "0:00.75" :font "IBMPlexMono-Medm")
                                  (text "" :color secondary-label :text-style caption1)
                                  (spacer)
-                                 (text "0:02.50" :color secondary-label :design monospaced-digits))
+                                 (text "0:02.50" :color secondary-label :font "IBMPlexMono-Medm"))
                                (hstack :views 5
                                  (text "Lap 2" :color secondary-label)
-                                 (text "0:00.50" :design monospaced-digits)
+                                 (text "0:00.50" :font "IBMPlexMono-Medm")
                                  (text "Fastest" :color secondary-label :text-style caption1)
                                  (spacer)
-                                 (text "0:01.75" :color secondary-label :design monospaced-digits))
+                                 (text "0:01.75" :color secondary-label :font "IBMPlexMono-Medm"))
                                (hstack :views 5
                                  (text "Lap 1" :color secondary-label)
-                                 (text "0:01.25" :design monospaced-digits)
+                                 (text "0:01.25" :font "IBMPlexMono-Medm")
                                  (text "Slowest" :color secondary-label :text-style caption1)
                                  (spacer)
-                                 (text "0:01.25" :color secondary-label :design monospaced-digits))))
+                                 (text "0:01.25" :color secondary-label :font "IBMPlexMono-Medm"))))
                            (shortcut)))
                        (vstack :views 0)))))
     (click (button "Reset"))
     (expect-visible (text "0:00.00"))
     (expect-absent (text "Lap 1"))
-    (expect-dump (window :width 470 :height 303
+    (expect-dump (window :width 470 :height 309
                    (vstack :views 1
                      (vstack :views 2
                        (vstack :views 2
@@ -86,7 +86,7 @@
                            (spacer))
                          (vstack :views 5
                            (box
-                             (text "0:00.00" :design monospaced-digits :font-size 60 :weight medium))
+                             (text "0:00.00" :font-size 60 :font "IBMPlexMono-Medm"))
                            (hstack :views 3
                              (button "Reset")
                              (button "Lap" :enabled #f)

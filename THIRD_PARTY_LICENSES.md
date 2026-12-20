@@ -16,6 +16,13 @@ applications link at run time.
   each app. Lyrics and liner notes:
   <https://gist.github.com/lukewilliamboswell/be88b49154f602495f2821a01f995d1f>.
 
+- IBM Plex Mono, Copyright © 2017 IBM Corp., under the
+  [SIL Open Font License 1.1](https://openfontlicense.org/open-font-license-official-text/).
+  Stopwatch ships the Medium TrueType face. The Windows fixture uses the
+  Regular, Bold, Italic and Bold Italic OpenType faces. All come from
+  [IBM Plex v6.4.0](https://github.com/IBM/plex/releases/tag/v6.4.0).
+  Each directory carries the upstream licence and asset credits.
+
 ## Roc packages the compiler fetches
 
 The compiler fetches these by content-addressed URL. Their source is not copied
@@ -100,7 +107,7 @@ THE SOFTWARE.
 
 ## macOS system libraries and generated stubs
 
-Applications link AppKit, Foundation, CoreGraphics, libSystem, libobjc and the
+Applications link AppKit, Foundation, CoreGraphics, CoreText, libSystem, libobjc and the
 Swift runtime and overlays in `/usr/lib/swift`. macOS supplies all of them at
 run time, and the repository does not copy or redistribute any of them.
 

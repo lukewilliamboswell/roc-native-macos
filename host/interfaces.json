@@ -991,6 +991,10 @@
           "evidence": "`Swift.String.init<A>(describing: A) -> Swift.String`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$sSS10reflectingSSx_tclufC",
+          "evidence": "Swift.String.init(reflecting:) quotes a malformed font attribute for a diagnostic (https://developer.apple.com/documentation/swift/string/init(reflecting:)); the Swift ABI names the core standard library initializer."
+        },
+        {
           "name": "_$sSS10lowercasedSSyF",
           "evidence": "`Swift.String.lowercased() -> Swift.String`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
@@ -1203,6 +1207,10 @@
           "evidence": "`type metadata for Swift.Bool`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$sSd11descriptionSSvg",
+          "evidence": "Swift.Double.description formats the requested font point size in a diagnostic (https://developer.apple.com/documentation/swift/double/description); the Swift ABI names the core standard library getter."
+        },
+        {
           "name": "_$sSd5write2toyxz_ts16TextOutputStreamRzlF",
           "evidence": "`Swift.Double.write<A where A: Swift.TextOutputStream>(to: inout A) -> ()`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
@@ -1256,15 +1264,15 @@
         },
         {
           "name": "_$sSs8UTF8ViewVMn",
-          "evidence": "`nominal type descriptor for Swift.Substring.UTF8View`, declared in swiftlang/swift, stdlib/public/core/Substring.swift and named by docs/ABI/Mangling.rst, emitted when Dock tile attributes are validated as UTF-8"
+          "evidence": "`nominal type descriptor for Swift.Substring.UTF8View`, declared in swiftlang/swift, stdlib/public/core/Substring.swift and named by docs/ABI/Mangling.rst, emitted by the Dock tile parser and asset path validation (nm -u on Assets.o and swift-demangle)"
         },
         {
           "name": "_$sSs8UTF8ViewVN",
-          "evidence": "`type metadata for Swift.Substring.UTF8View`, declared in swiftlang/swift, stdlib/public/core/Substring.swift and named by docs/ABI/Mangling.rst, emitted when Dock tile attributes are validated as UTF-8"
+          "evidence": "`type metadata for Swift.Substring.UTF8View`, declared in swiftlang/swift, stdlib/public/core/Substring.swift and named by docs/ABI/Mangling.rst, emitted by the Dock tile parser and asset path validation (nm -u on Assets.o and swift-demangle)"
         },
         {
           "name": "_$sSs8UTF8ViewVys5UInt8VSS5IndexVcig",
-          "evidence": "`Swift.Substring.UTF8View.subscript.getter : (Swift.String.Index) -> Swift.UInt8`, declared in swiftlang/swift, stdlib/public/core/Substring.swift and named by docs/ABI/Mangling.rst, used by the Dock tile's progress word parser"
+          "evidence": "`Swift.Substring.UTF8View.subscript.getter : (Swift.String.Index) -> Swift.UInt8`, declared in swiftlang/swift, stdlib/public/core/Substring.swift and named by docs/ABI/Mangling.rst, used by the Dock tile progress parser and asset path validation (nm -u on Assets.o and swift-demangle)"
         },
         {
           "name": "_$sSsN",
@@ -2227,6 +2235,14 @@
           "evidence": "`swift_weakTakeInit` is the Swift runtime operation for weak references defined in swiftlang/swift, swift-6.2-RELEASE, stdlib/public/runtime/HeapObject.cpp:1031. The run loop uses a weak reference to share an overflow record between callbacks for the same event."
         },
         {
+          "name": "_$syXlN",
+          "evidence": "Swift.AnyObject type metadata, emitted by the compiler for a Core Text descriptor array bridge (https://developer.apple.com/documentation/swift/anyobject; swiftlang/swift, docs/ABI/Mangling.rst)."
+        },
+        {
+          "name": "_swift_willThrowTypedImpl",
+          "evidence": "The Swift runtime hook emitted for a typed font registration failure (swiftlang/swift, stdlib/public/runtime/ErrorObjectCommon.cpp at swift-6.2-RELEASE; Swift typed throws in SE-0413)."
+        },
+        {
           "name": "_swift_willThrow",
           "evidence": "`swift_willThrow`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         }
@@ -2349,6 +2365,14 @@
         {
           "name": "_$s10Foundation22_convertNSErrorToErrorys0E0_pSo0C0CSgF",
           "evidence": "`Foundation._convertNSErrorToError(__C.NSError?) -> Swift.Error`, the bridging of an Objective-C error that Swift emits for a throwing Objective-C method, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst): a throwing Objective-C method's error, as Swift receives it (MTLDevice, the drawing surface; AVAudioFile and AVAudioEngine, the audio session)"
+        },
+        {
+          "name": "_$s10Foundation3URLV13pathExtensionSSvg",
+          "evidence": "URL.pathExtension for the packaged font format check (https://developer.apple.com/documentation/foundation/url/pathextension). A linked host test runner resolves the getter to Foundation (nm -m)."
+        },
+        {
+          "name": "_$s10Foundation3URLV15fileURLWithPathACSSh_tcfC",
+          "evidence": "URL.init(fileURLWithPath:) for a resolved font asset path (https://developer.apple.com/documentation/foundation/url/init(fileurlwithpath:)). A linked host test runner resolves it to Foundation (nm -m)."
         },
         {
           "name": "_$s10Foundation3URLV19_bridgeToObjectiveCSo5NSURLCyF",
@@ -2573,6 +2597,10 @@
         {
           "name": "_$sSa10FoundationE19_bridgeToObjectiveCSo7NSArrayCyF",
           "evidence": "`(extension in Foundation):Swift.Array._bridgeToObjectiveC() -> __C.NSArray`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$sSa10FoundationE34_conditionallyBridgeFromObjectiveC_6resultSbSo7NSArrayC_SayxGSgztFZ",
+          "evidence": "Swift Array conditional Objective-C bridge for casting the Core Text descriptor array (https://developer.apple.com/documentation/swift/array). The Swift ABI identifies the Foundation overlay, and a linked Swift probe resolves it to Foundation (nm -m)."
         },
         {
           "name": "_$sSa10FoundationE36_unconditionallyBridgeFromObjectiveCySayxGSo7NSArrayCSgFZ",
@@ -3431,6 +3459,10 @@
           "evidence": "the Objective-C class NSOperationQueue (https://developer.apple.com/documentation/foundation/nsoperationqueue)"
         },
         {
+          "name": "_$sSy10FoundationE10components11separatedBySaySSGqd___tSyRd__lF",
+          "evidence": "StringProtocol.components(separatedBy:) for parsing the font attribute (https://developer.apple.com/documentation/swift/stringprotocol/components(separatedby:)). A linked host test runner resolves it to Foundation (nm -m)."
+        },
+        {
           "name": "_OBJC_CLASS_$_NSProcessInfo",
           "evidence": "the Objective-C class NSProcessInfo (https://developer.apple.com/documentation/foundation/nsprocessinfo)"
         },
@@ -3475,6 +3507,10 @@
       "evidence": "Core Foundation, /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation (https://developer.apple.com/documentation/corefoundation).",
       "symbols": [
         {
+          "name": "_CFErrorCopyDescription",
+          "evidence": "Core Foundation's public error description API for font registration failures (https://developer.apple.com/documentation/corefoundation/cferrorcopydescription(_:))"
+        },
+        {
           "name": "_CFRunLoopAddObserver",
           "evidence": "CFRunLoopAddObserver, the Core Foundation run loop API (https://developer.apple.com/documentation/corefoundation/cfrunloopaddobserver(_:_:_:))"
         },
@@ -3495,8 +3531,44 @@
           "evidence": "CFRunLoopRemoveObserver, the Core Foundation run loop API (https://developer.apple.com/documentation/corefoundation/cfrunloopremoveobserver(_:_:_:))"
         },
         {
+          "name": "_OBJC_CLASS_$_NSArray",
+          "evidence": "NSArray (https://developer.apple.com/documentation/foundation/nsarray), the Objective-C array class for the Core Text descriptor array bridge. The linked host tests and an optimized Swift probe resolve it to CoreFoundation (nm -m)."
+        },
+        {
           "name": "_kCFRunLoopCommonModes",
           "evidence": "kCFRunLoopCommonModes, the Core Foundation run loop API (https://developer.apple.com/documentation/corefoundation/cfrunloopmode/commonmodes?language=objc)"
+        }
+      ]
+    },
+    {
+      "name": "CoreText",
+      "path": "System/Library/Frameworks/CoreText.framework/CoreText.tbd",
+      "install_name": "/System/Library/Frameworks/CoreText.framework/Versions/A/CoreText",
+      "evidence": "Core Text, /System/Library/Frameworks/CoreText.framework/Versions/A/CoreText (https://developer.apple.com/documentation/coretext).",
+      "symbols": [
+        {
+          "name": "_CTFontDescriptorCopyAttribute",
+          "evidence": "Core Text public declaration, CTFontDescriptorCopyAttribute (https://developer.apple.com/documentation/coretext/ctfontdescriptorcopyattribute(_:_:))."
+        },
+        {
+          "name": "_CTFontManagerCreateFontDescriptorsFromURL",
+          "evidence": "Core Text public declaration, CTFontManagerCreateFontDescriptorsFromURL (https://developer.apple.com/documentation/coretext/ctfontmanagercreatefontdescriptorsfromurl(_:))."
+        },
+        {
+          "name": "_CTFontManagerRegisterFontsForURL",
+          "evidence": "Core Text public declaration, CTFontManagerRegisterFontsForURL (https://developer.apple.com/documentation/coretext/ctfontmanagerregisterfontsforurl(_:_:_:))."
+        },
+        {
+          "name": "_kCTFontFamilyNameAttribute",
+          "evidence": "Core Text public declaration, kCTFontFamilyNameAttribute (https://developer.apple.com/documentation/coretext/kctfontfamilynameattribute)."
+        },
+        {
+          "name": "_kCTFontSymbolicTrait",
+          "evidence": "Core Text public declaration, kCTFontSymbolicTrait (https://developer.apple.com/documentation/coretext/kctfontsymbolictrait)."
+        },
+        {
+          "name": "_kCTFontTraitsAttribute",
+          "evidence": "Core Text public declaration, kCTFontTraitsAttribute (https://developer.apple.com/documentation/coretext/kctfonttraitsattribute)."
         }
       ]
     },

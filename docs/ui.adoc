@@ -235,7 +235,7 @@ the table gives a different default. Sizes are in points.
 | `ListProps(ctx)` | `opening_height : U32 ?? 320, height : Length ?? AtLeast(120), width : Length ?? FillAtLeast(240), focus_name : FocusName(ctx) ?? Unnamed`
 | `FocusName(ctx)` | `[Unnamed, Named(Signal(ctx, Str))]`
 | `RowProps(ctx)` | `on_select : Handler(ctx)` (required), `spacing : U32 ?? 8, padding : Insets ?? Zero, align : VerticalAlign ?? Center`
-| `TextProps` | `style : TextStyle ?? Body, size : FontSize ?? Standard, weight : Weight ?? Standard, design : Design ?? Proportional, color : Color ?? Label, overflow : TextOverflow ?? TruncateTail, align : TextAlign ?? Natural`, frame
+| `TextProps` | `style : TextStyle ?? Body, size : FontSize ?? Standard, weight : Weight ?? Standard, design : Design ?? Proportional, font : TextFont ?? SystemFont, color : Color ?? Label, overflow : TextOverflow ?? TruncateTail, align : TextAlign ?? Natural`, frame
 | `ButtonProps(ctx)` | `on_press : HandlerOf(ctx, Engine.Click)` (required), `enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), bezel : Bezel ?? Push, role : ButtonRole ?? Normal, icon : Icon ?? NoIcon, title_display : TitleDisplay ?? Visible, size : ControlSize ?? Regular`, frame, `focus_name : FocusName(ctx) ?? Unnamed`
 | `LinkProps(ctx)` | `on_press : HandlerOf(ctx, Engine.Click)` (required), `enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), size : ControlSize ?? Regular, width : Length ?? Auto, squeeze : Squeeze ?? Standard, focus_name : FocusName(ctx) ?? Unnamed`
 | `SubmitProps(ctx)` | as `ButtonProps` without `on_press` and `role` (it is always the default button)
@@ -615,12 +615,30 @@ dark ones, so it is never wrong in either.
 A wrapping text (`overflow: Wrap` or `WrapUpTo(n)`) has no width of its own:
 give it one (`width: Fill`, or a bound) and it wraps to it.
 
-Deliberately not styleable: font families and arbitrary sizes beyond
-`Fixed`, the colours of controls themselves (bezels, focus rings, selection),
+AppKit controls keep their system fonts, colours, bezels, focus rings and selection.
+The platform also leaves out
 shadows, gradients, opacity, animation, absolute positions and per-side
 borders. AppKit draws controls to match the system. There is no cascade: a
 text inside a box does not inherit anything from the box, so one call site
 says everything about its element.
+
+[#packaged-fonts]
+=== Packaged fonts
+
+`TextProps.font` selects `SystemFont` (the default) or
+`PackagedFont(PackagedFontProps)`. A packaged font has an `asset` path
+inside `assets/`, the font's exact declared `family` name and a `face`
+of type `FontFace`. Ship one static `.ttf` or `.otf` file per face.
+`Regular` is the default and matches a face with neither the bold nor
+italic trait. `Bold`, `Italic` and `BoldItalic` select the other trait
+combinations.
+
+`style` supplies the default point size and `size: Fixed(n)` overrides
+it. `weight` and `design` apply only to `SystemFont`. AppKit supplies its
+usual glyph fallback. A missing file, an unreadable font, an absent
+family or an absent face stops the app. The last two errors list the
+families and faces available in the file. See
+xref:files.adoc#use-your-own-font[Use your own font].
 
 == Themes
 

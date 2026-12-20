@@ -21,6 +21,9 @@ visible rows and `(more)` when there are others. `(expect-tree LOCATOR
 TREE)` expects the one node a locator finds, such as
 `(expect-tree (list-row "Ada A. Liskov") (row :views 2 (image _) _))`.
 
+Packaged text fonts add a `:font` attribute with AppKit's resolved font name.
+For example, `(text "0:00.00" :font-size 60 :font "IBMPlexMono-Medm")`.
+
 A search field or combo box shows its current text. A secure field shows
 its label and whether it contains text. Use
 `(expect-tree (secure-field "Password") (secure-field "Password" :filled #t))`

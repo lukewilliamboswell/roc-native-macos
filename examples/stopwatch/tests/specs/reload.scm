@@ -16,7 +16,7 @@
     (expect-text (segmented) "Stopwatch")
     (expect-visible (text "0:00.00"))
     (expect-absent (text "Lap 1"))
-    (expect-dump (window :width 470 :height 303
+    (expect-dump (window :width 470 :height 309
                    (vstack :views 1
                      (vstack :views 2
                        (vstack :views 2
@@ -26,7 +26,7 @@
                            (spacer))
                          (vstack :views 5
                            (box
-                             (text "0:00.00" :design monospaced-digits :font-size 60 :weight medium))
+                             (text "0:00.00" :font-size 60 :font "IBMPlexMono-Medm"))
                            (hstack :views 3
                              (button "Reset")
                              (button "Lap" :enabled #f)

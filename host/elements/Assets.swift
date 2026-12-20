@@ -1,6 +1,7 @@
 // Assets: the files an app ships in its `assets/` directory, found by name.
 
 import AppKit
+import CoreText
 
 // MARK: - Finding an asset
 
@@ -50,17 +51,20 @@ enum Assets {
     /// caller that reports it rather than stopping (`Audio`'s `LoadAsset`).
     enum Lookup { case found(String), missing(String) }
 
-    static func lookup(_ name: String) -> Lookup {
-        let parts = name.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
-        if name.isEmpty || parts.contains(where: { $0.isEmpty || $0 == "." || $0 == ".." }) {
+    static func lookup(_ name: String, in directory: String? = Assets.directory) -> Lookup {
+        // POSIX splits paths at slash bytes, including a slash followed by a combining mark.
+        let parts = name.utf8.split(separator: 0x2f, omittingEmptySubsequences: false)
+        if name.utf8.contains(0) || parts.contains(where: {
+            $0.isEmpty || $0.elementsEqual(".".utf8) || $0.elementsEqual("..".utf8)
+        }) {
             return .missing("asset \"\(name)\" is not a name inside the app's assets/ directory (such as logo.png or icons/star.pdf)")
         }
         guard let directory else {
             let looked = Settings.current.assetsDir.map { ["ROC_ASSETS=\($0)"] } ?? searched
             return .missing("asset \"\(name)\": the app has no assets directory (looked in \(looked.joined(separator: ", "))). Run the program from the app's directory, which holds assets/ beside src/, or set ROC_ASSETS to the app's assets directory.")
         }
-        let path = "\(directory)/\(name)"
-        guard kind(path) == 0o100000 else {
+        guard let path = resolved("\(directory)/\(name)"),
+              path.utf8.starts(with: "\(directory == "/" ? "" : directory)/".utf8), kind(path) == 0o100000 else {
             return .missing("asset \"\(name)\" is not in the app's assets (\(directory)). Put it in the app's assets/ directory, beside src/.")
         }
         return .found(path)
@@ -90,6 +94,111 @@ enum Assets {
     nonisolated private static func kind(_ path: String) -> UInt16 {
         var info = stat()
         return stat(path, &info) == 0 ? info.st_mode & 0o170000 : 0
+    }
+}
+
+// MARK: - Packaged fonts
+
+/// The process keeps Core Text registrations and their descriptors across reloads.
+@MainActor
+enum PackagedFonts {
+    enum Face: String, Hashable, CaseIterable {
+        case regular, bold, italic, boldItalic = "bold-italic"
+
+        init(traits: CTFontSymbolicTraits) {
+            switch (traits.contains(.traitBold), traits.contains(.traitItalic)) {
+            case (false, false): self = .regular
+            case (true, false): self = .bold
+            case (false, true): self = .italic
+            case (true, true): self = .boldItalic
+            }
+        }
+    }
+
+    struct Failure: Error {
+        let message: String
+    }
+
+    private struct FaceKey: Hashable {
+        let path: String
+        let family: String
+        let face: Face
+    }
+
+    private struct FileFace {
+        let descriptor: CTFontDescriptor
+        let family: String
+        let face: Face
+
+        init(_ descriptor: CTFontDescriptor) {
+            self.descriptor = descriptor
+            family = CTFontDescriptorCopyAttribute(descriptor, kCTFontFamilyNameAttribute) as? String ?? ""
+            let traits = CTFontDescriptorCopyAttribute(descriptor, kCTFontTraitsAttribute) as? [String: NSNumber]
+            let mask = traits?[kCTFontSymbolicTrait as String]?.uint32Value ?? 0
+            face = Face(traits: CTFontSymbolicTraits(rawValue: mask))
+        }
+    }
+
+    private static var files: [String: [FileFace]] = [:]
+    private static var selected: [FaceKey: CTFontDescriptor] = [:]
+
+    static func font(_ attribute: String, size: CGFloat) -> NSFont {
+        let fields = attribute.components(separatedBy: "\n")
+        guard fields.count == 3, let face = Face(rawValue: fields[0]),
+              !fields[1].isEmpty, !fields[2].isEmpty,
+              !attribute.utf8.contains(0), !attribute.utf8.contains(13) else {
+            fatal("malformed packaged font attribute \(String(reflecting: attribute))")
+        }
+        let asset = fields[1]
+        do {
+            let path = try assetPath(asset)
+            let chosen = try descriptor(path: path, family: fields[2], face: face)
+            guard let font = NSFont(descriptor: chosen as NSFontDescriptor, size: size) else {
+                fatal("cannot create the \(face.rawValue) face of \"\(fields[2])\" from font asset \"\(asset)\" at \(size) points")
+            }
+            return font
+        } catch {
+            fatal(error.message)
+        }
+    }
+
+    static func assetPath(_ asset: String, in directory: String? = Assets.directory) throws(Failure) -> String {
+        switch Assets.lookup(asset, in: directory) {
+        case .found(let path):
+            let ext = URL(fileURLWithPath: asset).pathExtension.lowercased()
+            guard ext == "ttf" || ext == "otf" else {
+                throw Failure(message: "font asset \"\(asset)\" must have a .ttf or .otf extension")
+            }
+            return path
+        case .missing(let why):
+            throw Failure(message: why)
+        }
+    }
+
+    static func descriptor(path: String, family: String, face: Face) throws(Failure) -> CTFontDescriptor {
+        let key = FaceKey(path: path, family: family, face: face)
+        if let cached = selected[key] { return cached }
+        let available = try register(path: path)
+        guard let matched = available.first(where: { $0.family == family && $0.face == face }) else {
+            let found = available.map { "(\"\($0.family)\", \($0.face.rawValue))" }.joined(separator: ", ")
+            throw Failure(message: "font asset \"\(path)\" has no \(face.rawValue) face in family \"\(family)\"; found \(found.isEmpty ? "no faces" : found)")
+        }
+        selected[key] = matched.descriptor
+        return matched.descriptor
+    }
+
+    private static func register(path: String) throws(Failure) -> [FileFace] {
+        if let cached = files[path] { return cached }
+        let url = URL(fileURLWithPath: path) as CFURL
+        var error: Unmanaged<CFError>?
+        guard CTFontManagerRegisterFontsForURL(url, .process, &error) else {
+            let reason = error.map { CFErrorCopyDescription($0.takeRetainedValue()) as String } ?? "unknown Core Text error"
+            throw Failure(message: "cannot register font asset \"\(path)\": \(reason)")
+        }
+        let descriptors = CTFontManagerCreateFontDescriptorsFromURL(url) as? [CTFontDescriptor] ?? []
+        let available = descriptors.map(FileFace.init)
+        files[path] = available
+        return available
     }
 }
 

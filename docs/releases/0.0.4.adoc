@@ -13,6 +13,9 @@ Releases replaces the `http-fetch` example. It lists a GitHub project’s
 releases, notes and downloadable files. The original screen moves to
 `tests/apps/http` and the boot environment fixture to `tests/apps/effects`.
 
+`Ui.text` can use a font file from `assets/` with
+`font: PackagedFont(…)`.
+
 Checksum replaces the `file-inspector` example. It compares downloads with
 a published SHA-256 digest or list and exports a CSV report. The original
 screen moves to `tests/apps/files`.

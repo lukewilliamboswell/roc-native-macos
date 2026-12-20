@@ -113,11 +113,19 @@ clock_effects = || {
 
 # end::clock-effects[]
 
+# tag::clock-font[]
+# Fixed-pitch digits keep the readout and laps steady as time changes.
+# To change the face, ship its file in assets/ and use its declared family here.
+clock_font : Ui.TextFont
+clock_font = PackagedFont({ asset: "fonts/IBMPlexMono-Medium.ttf", family: "IBM Plex Mono" })
+
 readout = |value|
 	Ui.box(
 		{ fill: ControlBackground, radius: 16, padding: Axes({ horizontal: 18, vertical: 14 }), width: Fill },
-		Ui.text(value, { size: Fixed(60), weight: Medium, design: MonospacedDigits, align: Center, width: Fill }),
+		Ui.text(value, { size: Fixed(60), font: clock_font, align: Center, width: Fill }),
 	)
+
+# end::clock-font[]
 
 watch_page : () -> Elem(Engine.StoreRoot(_))
 watch_page = || {
@@ -196,7 +204,7 @@ lap_row = |lap|
 		{},
 		[
 			Ui.text(lap.map(|item| "Lap ${item.number.to_str()}"), { color: SecondaryLabel, width: Fixed(64) }),
-			Ui.text(lap.map(|item| Clock.format(item.split_ms)), { design: MonospacedDigits }),
+			Ui.text(lap.map(|item| Clock.format(item.split_ms)), { font: clock_font }),
 			Ui.text(
 				lap.map(
 					|item| match item.mark {
@@ -208,7 +216,7 @@ lap_row = |lap|
 				{ style: Caption1, color: SecondaryLabel },
 			),
 			Ui.spacer(),
-			Ui.text(lap.map(|item| Clock.format(item.at_ms)), { design: MonospacedDigits, color: SecondaryLabel }),
+			Ui.text(lap.map(|item| Clock.format(item.at_ms)), { font: clock_font, color: SecondaryLabel }),
 		],
 	)
 

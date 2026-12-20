@@ -823,6 +823,8 @@ extension Host {
         case (let button as NSButton, "label") where n.name == "ui-disclosure":
             button.setAccessibilityLabel(value)
         // Text
+        case (let label as NSTextField, "font") where n.name == "ui-text":
+            label.font = Host.font(n.attrs)
         case (let label as NSTextField, "text-style"), (let label as NSTextField, "font-size"),
              (let label as NSTextField, "weight"), (let label as NSTextField, "design"):
             label.font = Host.font(n.attrs)
@@ -1108,6 +1110,7 @@ extension Host {
         let base = NSFont.preferredFont(forTextStyle: textStyle(styleWord))
         let sizeWord = attrs["font-size"] ?? "standard"
         let size = sizeWord == "standard" ? base.pointSize : points(sizeWord, "font-size")
+        if let packaged = attrs["font"] { return PackagedFonts.font(packaged, size: size) }
         let weightWord = attrs["weight"] ?? "standard"
         let design = attrs["design"] ?? "proportional"
         if weightWord == "standard" && design == "proportional" && sizeWord == "standard" { return base }

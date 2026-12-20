@@ -25,10 +25,17 @@ Lookup (`Assets`, `host/elements/Assets.swift`):: The directory is decided once:
 `ROC_ASSETS` if set (the release tests run bare programs away from their
 examples), else `Contents/Resources/assets` when the program (`Bundle.main.executablePath`,
 resolved with `realpath`) is in `<x>.app/Contents/MacOS`, else `assets/`
-beside the program. A name with an empty, `.` or `..` component, a missing
-directory or file, and a file `NSImage` cannot read are each a fatal error
-naming the asset and where the host looked. Images are read synchronously on
-the main thread when first shown and kept by name for the process's life.
+beside the program, or `assets/` in the working directory for a bare
+program. The host resolves symbolic links and requires a regular file
+inside that directory. Names with empty, `.` or `..` components or NUL
+fail lookup. A missing file or unreadable image stops with a diagnostic.
+Images are read synchronously on the main thread when first shown and
+kept by name for the process's life.
+Packaged fonts:: When a text first uses a font file, the host registers
+it with Core Text at process scope on `@MainActor`. The host keeps one
+registration per resolved path and caches the selected descriptor per
+path, family and face across reloads. AppKit constructs the font from
+that descriptor at the text's point size.
 `Picture`:: Its intrinsic size is the image's size in points, hugged and
 resisted at 750; a width-to-height constraint at the image's ratio, priority
 760, makes a frame bound on one side follow the aspect ratio. It draws in

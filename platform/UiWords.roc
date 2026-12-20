@@ -98,6 +98,49 @@ UiWords :: [].{
 		Ok({})
 	}
 
+	## The bold and italic traits requested from a packaged font file.
+	FontFace : [Regular, Bold, Italic, BoldItalic]
+
+	## The font file inside assets/ and the family and face it must contain.
+	PackagedFontProps := {
+		asset : Str,
+		family : Str,
+		face : FontFace ?? Regular,
+	}.{
+		is_eq : _
+	}
+
+	## Encode a face and its asset and family, one per line.
+	encode_packaged_font : PackagedFontProps -> Try(Str, [EmptyAsset, EmptyFamily, InvalidFontFieldCharacter, PathTraversal])
+	encode_packaged_font = |props| {
+		validate_font_fields(props.asset, props.family)?
+		word = match props.face {
+			Regular => "regular"
+			Bold => "bold"
+			Italic => "italic"
+			BoldItalic => "bold-italic"
+		}
+		Ok("${word}\n${props.asset}\n${props.family}")
+	}
+
+	## Read the attribute, retaining the source text of malformed values.
+	decode_packaged_font : Str -> Try(PackagedFontProps, [MalformedFontAttr(Str), UnknownFontFace(Str)])
+	decode_packaged_font = |value| match value.split_on("\n") {
+		[word, asset, family] => {
+			face = match word {
+				"regular" => Regular
+				"bold" => Bold
+				"italic" => Italic
+				"bold-italic" => BoldItalic
+				_ => return Err(UnknownFontFace(word))
+			}
+			props = PackagedFontProps.{ asset, family, face }
+			validate_font_fields(asset, family) ? |_| MalformedFontAttr(value)
+			Ok(props)
+		}
+		_ => Err(MalformedFontAttr(value))
+	}
+
 	## Keep the value an app stores separate from the words it shows.
 	Choice : { key : Str, label : Str }
 
@@ -187,6 +230,26 @@ UiWords :: [].{
 	}
 }
 
+validate_font_fields : Str, Str -> Try({}, [EmptyAsset, EmptyFamily, InvalidFontFieldCharacter, PathTraversal])
+validate_font_fields = |asset, family| {
+	if asset.is_empty() {
+		return Err(EmptyAsset)
+	}
+	if family.is_empty() {
+		return Err(EmptyFamily)
+	}
+	if invalid_font_field(asset) or invalid_font_field(family) {
+		return Err(InvalidFontFieldCharacter)
+	}
+	if asset.split_on("/").contains("..") {
+		return Err(PathTraversal)
+	}
+	Ok({})
+}
+
+invalid_font_field : Str -> Bool
+invalid_font_field = |value| value.to_utf8().any(|byte| byte == 0 or byte == 10 or byte == 13)
+
 single_line : Str -> Str
 single_line = |text| text.replace_each("\n", " ").replace_each("\r", " ")
 
@@ -267,3 +330,19 @@ expect UiWords.dock_progress_word(Determinate({ completed: 50, total: 0 })) == "
 expect ["Idle", "busy", "indeterminate ", "determinate 0 0", "determinate 3 1", "determinate  0 1", "determinate +0 1", "determinate 0 18446744073709551616"].all(
 	|word| UiWords.parse_dock_progress_word(word) == Err(BadProgressWord(word)),
 )
+
+## A declared path and family survive the wire unchanged for every face.
+expect [Regular, Bold, Italic, BoldItalic].all(
+	|face| {
+		props = UiWords.PackagedFontProps.{ asset: "fonts/Plex.ttf", family: "IBM Plex Mono", face }
+		match UiWords.encode_packaged_font(props) {
+			Ok(value) => UiWords.decode_packaged_font(value) == Ok(props)
+			Err(_) => Bool.False
+		}
+	},
+)
+
+## Decode preserves the error details for malformed values and unknown faces.
+expect UiWords.decode_packaged_font("medium\nPlex.ttf\nIBM Plex Mono") == Err(UnknownFontFace("medium"))
+	and UiWords.decode_packaged_font("regular\nPlex.ttf") == Err(MalformedFontAttr("regular\nPlex.ttf"))
+	and UiWords.decode_packaged_font("regular\n../Plex.ttf\nIBM Plex Mono") == Err(MalformedFontAttr("regular\n../Plex.ttf\nIBM Plex Mono"))

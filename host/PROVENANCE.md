@@ -51,6 +51,17 @@ a `CGPoint`. The Swift compiler emits a reference to the `CGFloat` type
 descriptor. `nm -m` and `otool -L` on our linked host test executable
 identify `libswiftCoreFoundation` as its provider.
 
+Packaged text fonts use public [Core Text](https://developer.apple.com/documentation/coretext)
+APIs to register an asset for the process and read its descriptors. Each
+Core Text catalog symbol cites Apple's declaration for the function or
+attribute. Registration failures use
+[CFErrorCopyDescription](https://developer.apple.com/documentation/corefoundation/cferrorcopydescription(_:))
+from Core Foundation. The Swift host's compiled imports provide the
+symbol inventory. Asset lookup splits path components at POSIX slash bytes.
+The compiled host imports the standard library's
+[Substring.UTF8View](https://developer.apple.com/documentation/swift/substring/utf8view)
+metadata, descriptor and byte subscript for this check.
+
 A Swift symbol's evidence names its open-source declaration or an
 Apple-documented Swift overlay API and its module. For overlays the
 [Swift ABI mangling rules](https://github.com/swiftlang/swift/blob/swift-6.2-RELEASE/docs/ABI/Mangling.rst)

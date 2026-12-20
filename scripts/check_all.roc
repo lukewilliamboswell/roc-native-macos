@@ -477,6 +477,51 @@ declaration_checks! = || {
 			$problems = $problems.concat(built)
 		}
 	}
+	Ok($problems.concat(font_stops!(root)?))
+}
+
+## Each failing font spec runs in its own process and inspects the host diagnostic.
+font_stops! : Str => Try(List(Str), _)
+font_stops! = |root| {
+	dir = "${root}/${Repo.fixture_apps}/windows"
+	program = "${root}/build/check-windows-font"
+	built = run!("roc", ["build", "${dir}/stops/font.roc", "--opt=speed", "--specialize=no", "--output=${program}"])?
+	if !built.is_empty() {
+		return Ok(built)
+	}
+	var $problems = []
+	assets = "${dir}/assets"
+	regular = "${assets}/fonts/IBMPlexMono-Regular.otf"
+	for (name, expected) in [
+		("missing", "asset \"fonts/missing.ttf\" is not in the app's assets (${assets}). Put it in the app's assets/ directory, beside src/."),
+		("corrupt", "cannot register font asset \"${assets}/fonts/corrupt.ttf\": "),
+		("family", "font asset \"${regular}\" has no regular face in family \"Imaginary Font\"; found (\"IBM Plex Mono\", regular)"),
+		("face", "font asset \"${regular}\" has no bold face in family \"IBM Plex Mono\"; found (\"IBM Plex Mono\", regular)"),
+	] {
+		path = "${dir}/tests/stops/font-${name}.scm"
+		source = Path.read_utf8!(Path.utf8(path))?
+		match Spec.parse(source) {
+			Ok(spec) => {
+				steps = Spec.lower(spec)
+				result = Cmd.new(OsStr.from_str(program)).args(["--spec", OsStr.from_str(dir)]).env("ROC_ASSETS", OsStr.from_str(assets)).timeout(Duration.seconds(20)).stdin(Bytes(steps.to_utf8())).run!()?
+				stderr = Str.from_utf8_lossy(result.stderr_bytes)
+				prefix = "roc-native-macos: ${expected}"
+				matches = if name == "corrupt" {
+					# Core Text's explanation is localized.
+					stderr.starts_with(prefix) and stderr.ends_with("\n") and !stderr.drop_prefix(prefix).trim().is_empty()
+				} else {
+					stderr == "${prefix}\n"
+				}
+				if result.status != Exited(1) or !matches or !result.stdout_bytes.is_empty() {
+					$problems = $problems.append("${path} should stop with ${Str.inspect(expected)}, saw ${Str.inspect(result.status)}:\n${stderr}")
+				}
+			}
+			Err({ message, .. }) => {
+				$problems = $problems.append("${path} could not be parsed: ${message}")
+			}
+
+		}
+	}
 	Ok($problems)
 }
 

@@ -165,8 +165,8 @@ stateDiagram-v2
 [#looks]
 == Looks
 
-Every prop is one attribute, and `Ui.roc` sends every one, defaults
-included, so a default lives only in Roc. A static props record goes through
+`Ui.roc` sends the defaults for ordinary look attributes. Optional
+attributes can express their default by being absent. A static props record goes through
 `Engine.const`, and the engine sends a constant signal as a plain static
 attribute; an `_s` builder's attributes follow its props signal, and the
 engine writes one only when its text changes. The words come from one pure
@@ -199,6 +199,12 @@ value into its AppKit setting; a word outside the grammar is a fatal error.
 
 `font-size`::
 `standard`, `N`. AppKit: the style's point size, or `N`.
+
+`font` (text)::
+Absent for `SystemFont`, or the face word (`regular`, `bold`, `italic` or
+`bold-italic`), asset path and family name on three lines. AppKit uses the
+registered descriptor at the requested point size. `weight` and `design`
+apply to the system font.
 
 `weight`::
 `standard, light, regular, medium, semibold, bold`, `heavy`. AppKit: `standard` keeps the style's font; otherwise `NSFont.systemFont(ofSize:weight:)`.
