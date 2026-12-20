@@ -53,18 +53,31 @@ Universal := [].{
 			$slices = $slices.append(found)
 		}
 		ordered = $slices.sort_with(|a, b| if (a.cputype < b.cputype) Before else if (a.cputype > b.cputype) After else Same)
-		header_len = 8 + 20 * ordered.len()
-		var $records = []
-		var $body = []
-		var $at = header_len
-		for s in ordered {
-			step = Universal.shl(1, Universal.align(s.cputype)).to_u64()
-			start = ($at + step - 1) // step * step
-			$body = $body.concat(List.repeat(0, start - $at)).concat(s.bytes)
-			$records = $records.concat([s.cputype, s.cpusubtype, start.to_u32_wrap(), s.bytes.len().to_u32_wrap(), Universal.align(s.cputype)].map(Universal.be32).join())
-			$at = start + s.bytes.len()
+		# Plan the offsets first. Reserve the final file once so neither
+		# alignment padding nor prepending the header moves a whole slice.
+		var $end = 8 + 20 * ordered.len()
+		var $placed = List.with_capacity(ordered.len())
+		for part in ordered {
+			alignment = Universal.align(part.cputype)
+			step = Universal.shl(1, alignment).to_u64()
+			start = ($end + step - 1) // step * step
+			$placed = $placed.append({ part, start, alignment })
+			$end = start + part.bytes.len()
 		}
-		Ok([0xCA, 0xFE, 0xBA, 0xBE].concat(Universal.be32(ordered.len().to_u32_wrap())).concat($records).concat($body))
+		var $file = Universal.put_be32(List.with_capacity($end), 0xCAFEBABE)
+		$file = Universal.put_be32($file, ordered.len().to_u32_wrap())
+		for { part, start, alignment } in $placed {
+			$file = Universal.put_be32($file, part.cputype)
+			$file = Universal.put_be32($file, part.cpusubtype)
+			$file = Universal.put_be32($file, start.to_u32_wrap())
+			$file = Universal.put_be32($file, part.bytes.len().to_u32_wrap())
+			$file = Universal.put_be32($file, alignment)
+		}
+		for { part, start, .. } in $placed {
+			padding = start - $file.len()
+			$file = $file.concat(List.repeat(0, padding)).concat(part.bytes)
+		}
+		Ok($file)
 	}
 
 	## The CPU types a universal program holds, from its header.
@@ -95,8 +108,13 @@ Universal := [].{
 	read_be32 : List(U8), U64 -> U32
 	read_be32 = |bytes, at| bytes.drop_first(at).take_first(4).fold(0, |n, b| n.shl_wrap(8) + b.to_u32())
 
-	be32 : U32 -> List(U8)
-	be32 = |n| [n.shr_zf_wrap(24).to_u8_wrap(), n.shr_zf_wrap(16).to_u8_wrap(), n.shr_zf_wrap(8).to_u8_wrap(), n.to_u8_wrap()]
+	put_be32 : List(U8), U32 -> List(U8)
+	put_be32 = |bytes, n|
+		bytes
+			.append(n.shr_zf_wrap(24).to_u8_wrap())
+			.append(n.shr_zf_wrap(16).to_u8_wrap())
+			.append(n.shr_zf_wrap(8).to_u8_wrap())
+			.append(n.to_u8_wrap())
 }
 
 ## The start of a thin program's header for a CPU, and some bytes after it.
@@ -127,3 +145,13 @@ expect {
 }
 
 expect Universal.slice(thin(Universal.x86_64, 40)).map_ok(|s| (s.cputype, s.cpusubtype)) == Ok((0x01000007, 3)) and Universal.cpus([1, 2]) == []
+
+## A single slice still starts at its own page, even without a preceding slice.
+expect {
+	arm = thin(Universal.arm64, 41)
+	file = Universal.merge([arm]) ?? []
+	file.len() == 16_384 + 41
+		and Universal.cpus(file) == [Universal.arm64]
+		and file.drop_first(28).take_first(16_384 - 28) == List.repeat(0, 16_384 - 28)
+		and file.drop_first(16_384) == arm
+}
