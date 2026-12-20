@@ -34,15 +34,17 @@ parse_text = Fuzz.target_with({
 ## is itself a within. Invalid targets report both their position and usage.
 locator_forms = Fuzz.target_with({
 	name: "spec-locators",
-	generator: Fuzz.map2(Fuzz.str, Fuzz.u64_in(1, 18446744073709551615), |label, index| { label, index }),
+	generator: Fuzz.map2(Fuzz.str, Fuzz.u64, |label, index| { label, index }),
 	test: |{ label, index }| {
 		text = quote(label.replace_each("\r", "\n"))
 		name = quote("Label ${label.replace_each("\r", "\n")}")
-		k = index.to_str()
+		# An index of zero belongs to the invalid forms below. Exercise the
+		# first positive index as well when the generated input is zero.
+		k = if (index == 0) "1" else index.to_str()
 		for kind in Spec.locator_names {
 			(valid, invalid) = match kind {
 				"within" => (["(within (dropdown 1) (slider))"], [])
-				"button" | "checkbox" | "text" => (["(${kind} ${text})", "(${kind} ${text} ${k})"], ["0", "${name} 0"])
+				"button" | "checkbox" | "text" => (["(${kind} ${text})", "(${kind} ${text} ${k})"], ["0", "${text} 0"])
 				"text-field" | "text-area" => (["(${kind})", "(${kind} ${text})"], ["0"])
 				"list-row" => (["(list-row ${text})", "(list-row ${k})"], ["0", "-1", "1.5"])
 				"hover-target" => (["(hover-target ${k})"], ["0", "1.5", name])
@@ -71,6 +73,7 @@ locator_forms = Fuzz.target_with({
 	show: Str.inspect,
 	examples: [
 		Fuzz.example({ name: "escaped-label", revision: "1", make: || { label: "café 🎵\n\t\"\\", index: 1 } }),
+		Fuzz.example({ name: "zero-index", revision: "1", make: || { label: "café 🎵\n\t\"\\", index: 0 } }),
 		Fuzz.example({ name: "largest-index", revision: "1", make: || { label: "", index: 18446744073709551615 } }),
 	],
 })
