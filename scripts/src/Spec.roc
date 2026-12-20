@@ -2267,8 +2267,11 @@ escape = |s| s.replace_each("\\", "\\\\").replace_each("\t", "\\t").replace_each
 
 unescape : Str -> Str
 unescape = |s| {
+	if !s.contains("\\") {
+		return s
+	}
 	bytes = s.to_utf8()
-	var $out = []
+	var $out = List.with_capacity(bytes.len())
 	var $i = 0.U64
 	while $i < bytes.len() {
 		b = bytes.get($i) ?? 0
@@ -2310,9 +2313,9 @@ found = |lines|
 	lines.fold(
 		{ count: 0, text: "", checked: "", disabled: "", primary: "", collapsed: "", candidates: [] },
 		|acc, line| {
-			(key, value) = match line.split_on(" ") {
-				[k, .. as rest] => (k, unescape(Str.join_with(rest, " ")))
-				[] => ("", "")
+			(key, value) = match line.split_first(" ") {
+				Ok({ before, after }) => (before, unescape(after))
+				Err(_) => (line, "")
 			}
 			match key {
 				"count" => { ..acc, count: U64.from_str(value) ?? 0 }
@@ -3910,4 +3913,13 @@ expect {
 				and wire.contains("metrics\t2\t2\t(fill (secure-field) \"[redacted]\")")
 		}
 	}
+}
+
+## Only the first space separates the field name. Keep all later spaces
+## and decode escapes once, even when a value ends in a literal backslash.
+expect {
+	got = found(["count 2", "text  leading  and trailing ", "checked true", "disabled false", "primary true", "collapsed false", "candidate First\\nline", "candidate Second\\tline\\\\"])
+	got == { count: 2, text: " leading  and trailing ", checked: "true", disabled: "false", primary: "true", collapsed: "false", candidates: ["First\nline", "Second\tline\\"] }
+		and found(["text stale", "text", "candidate"]).text.is_empty()
+		and unescape("no escapes · no change") == "no escapes · no change"
 }
