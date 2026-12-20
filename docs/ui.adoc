@@ -81,6 +81,9 @@ Follow a builder's name to its exact Roc type in the API reference.
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.link[`link`] | `Signal(ctx, Str), LinkProps(ctx) -> Elem(ctx)` | borderless `NSButton` in the system link colour
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.submit_button[`submit_button`] | `Signal(ctx, Str), SubmitProps(ctx) -> Elem(ctx)` | the window's default button; submits its `form`
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.text_field[`text_field`] | `Signal(ctx, Str), TextFieldProps(ctx) -> Elem(ctx)` | editable `NSTextField` showing the value
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.secure_field[`secure_field`] | `Signal(ctx, Str), SecureFieldProps(ctx) -> Elem(ctx)` | `NSSecureTextField` that shows bullets
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.search_field[`search_field`] | `Signal(ctx, Str), SearchFieldProps(ctx) -> Elem(ctx)` | `NSSearchField` with a search icon and a clear button
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.combo_box[`combo_box`] | `Signal(ctx, Str), ComboBoxProps(ctx) -> Elem(ctx)` | `NSComboBox` that offers suggestions and accepts free text
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.text_area[`text_area`] | `Signal(ctx, Str), TextAreaProps(ctx) -> Elem(ctx)` | `NSTextView` in an `NSScrollView`
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.checkbox[`checkbox`] | `Signal(ctx, Str), CheckboxProps(ctx) -> Elem(ctx)` | checkbox `NSButton`, titled by the subject
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.disclosure[`disclosure`] | `DisclosureProps(ctx), (() -> Elem(ctx)) -> Elem(ctx)` | disclosure triangle beside title text
@@ -112,6 +115,25 @@ https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.choices[`Ui.cho
 to turn a `List(Str)` into a `List(Choice)` when the titles also serve as keys.
 Labels may repeat. A repeated key selects the first match. Use a distinct
 key for every option that needs to stay selected independently.
+
+Give `secure_field`, `search_field` and `combo_box` a short `label` that
+VoiceOver can use even when typed text replaces the placeholder. Return
+submits the enclosing `form`. The app receives the full text in `on_input`.
+
+* `secure_field` exposes a secure text field with the supplied label
+  and a masked value to VoiceOver. Return submits the form. A spec can
+  check whether the field is filled. Dumps omit its text. Keep the value
+  out of other labels and diagnostic messages.
+* `search_field` exposes its label and query as a search field. Press
+  Escape while editing or use the clear button to clear the query.
+  Clearing a nonempty field sends `""` once.
+  See xref:lists.adoc#filter-a-list[Filter a list from a search field].
+* `combo_box` exposes its label and current text as a combo box. Down
+  opens the list. Use Up and Down to highlight a suggestion, then Return
+  to accept it. AppKit can complete a suggestion while you type.
+  Selecting a suggestion sends its text. You can also enter any other text.
+  An empty list clears the suggestions. The menu skips empty strings
+  and replaces each carriage return or newline with a space.
 
 A `dropdown` or `segmented` with an unmatched key shows no selection.
 `tabs` requires a matching key for every possible page. It keeps its
@@ -190,6 +212,8 @@ the table gives a different default. Sizes are in points.
 | `LinkProps(ctx)` | `on_press : HandlerOf(ctx, Engine.Click)` (required), `enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True)`, `size : ControlSize ?? Regular`, `width : Length ?? Auto`, `squeeze : Squeeze ?? Standard`
 | `SubmitProps(ctx)` | as `ButtonProps` without `on_press` and `role` (it is always the default button)
 | `TextFieldProps(ctx)` | `on_input : Handler(ctx)` (required), `placeholder : Str ?? ""`, `enabled`, `bezel : [Square, Rounded] ?? Square`, `size : ControlSize ?? Regular`, `width : Length ?? AtLeast(220)`, `height`, `squeeze`
+| `SecureFieldProps(ctx)`, `SearchFieldProps(ctx)` | `label : Signal(ctx, Str)` and `on_input : Handler(ctx)` (required), `placeholder : Str ?? ""`, `enabled`, `size : ControlSize ?? Regular`, `width : Length ?? AtLeast(220)`, `squeeze : Squeeze ?? Standard`
+| `ComboBoxProps(ctx)` | The same props and a required `suggestions : Signal(ctx, List(Str))`
 | `TextAreaProps(ctx)` | `on_input : Handler(ctx)` (required), `design : Design ?? Proportional`, `width : Length ?? FillAtLeast(220)`, `height : Length ?? AtLeast(96)`
 | `CheckboxProps(ctx)` | `checked : Signal(ctx, Bool)` and `on_change : HandlerOf(ctx, Bool)` (required), `enabled`, `title_display : TitleDisplay ?? Visible`, `size`, `width`, `squeeze`
 | `DisclosureProps(ctx)` | `title : Signal(ctx, Str)`, `expanded : Signal(ctx, Bool)` and `on_toggle : HandlerOf(ctx, Bool)` (required), `enabled`, `spacing : U32 ?? 8`, `size`, `width`
@@ -575,6 +599,7 @@ the props' defaults, so it fails to type-check where the props are expected.
 | `split` (`on_collapse`) | `collapse` | the requested `SplitCollapse` after a user hides or restores a pane
 | `button` (`on_press`) | `click` | an `Engine.Click`
 | `text_field`, `text_area` (`on_input`) | `input` | the whole text, on every edit
+| `secure_field`, `search_field`, `combo_box` (`on_input`) | `input` | the full text after an edit, including `""` when cleared or the chosen suggestion
 | `slider` (`on_input`) | `input` | the new `I64` value while it is dragged
 | `checkbox` (`on_change`), `disclosure` (`on_toggle`) | `change` | its new Boolean state
 | `dropdown`, `segmented`, `tabs` (`on_change`) | `change` | the chosen key (`Str`)

@@ -2,7 +2,13 @@
 ; that contact's detail pane.
 (test "search-select"
   (steps
-    (fill (text-field) "ada")
+    (expect-accessible (search-field) :label "Search contacts")
+    (fill (search-field "Search contacts") "ada")
+    (expect-visible (text "371 of 10000"))
+    (clear (search-field "Search contacts"))
+    (expect-text (search-field 1) "")
+    (expect-visible (text "10000 of 10000"))
+    (fill (search-field "Search contacts") "ada")
     (select (list-row "Ada A. Liskov"))
     ; The detail pane creates 10 views. Allow five views for each of the 11
     ; visible rows as well. Use your own list's visible range and row shape.
@@ -12,10 +18,9 @@
     (expect-dump (window :width 740 :height 486
                    (vstack :views 1
                      (vstack :views 2
-                       (hstack :views 5
+                       (hstack :views 4
                          (text "Contacts" :text-style title2 :weight semibold)
-                         (image magnifyingglass)
-                         (text-field "ada")
+                         (search-field "ada")
                          (text "371 of 10000" :color secondary-label :design monospaced-digits :text-style caption1)
                          (button "Export CSV…"))
                        (hstack :views 2

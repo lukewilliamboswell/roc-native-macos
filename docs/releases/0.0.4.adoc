@@ -139,6 +139,11 @@ when the writer needs time to keep up.
 keep working and share the recorder's measurements.
 `roc run macos record SPEC` records a `(demo …)` spec as a GIF or PNG frames.
 
+`Ui.secure_field` masks typed characters, `Ui.search_field` sends an
+empty query when cleared, and `Ui.combo_box` offers suggestions while
+accepting free text. Specs can clear a search field and check whether
+a secure field is filled.
+
 `Ui.split` puts two panes on either side of a divider the user drags.
 
 Breaking change for app authors. `Ui.dropdown`, `Ui.segmented` and

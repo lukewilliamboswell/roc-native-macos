@@ -56,7 +56,13 @@
                               (scroll-area :enabled #f
                                 (text-area :value "" :enabled #f)
                                 (scroll-bar :value 0 :enabled #f))
-                              (static-text :value "1 lines, 0 bytes"))))
+                              (static-text :value "1 lines, 0 bytes")
+                              (check-box "Enable fields" :value 1)
+                              (text-field "Password")
+                              (text-field "Find cities" :value "")
+                              (combo-box "City" :value "")
+                              (static-text :value "City: ")
+                              (static-text :value "Edits: 0 · Submissions: 0"))))
     (choose "Styles")
     (expect-accessibility (window "Roc" :enabled #f :focused #t
                             (scroll-area :enabled #f

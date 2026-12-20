@@ -16,7 +16,7 @@ The Uses column comes from the platform features referenced in each app’s sour
 |===
 | App | Purpose | Keys | Manual | Uses
 
-| `examples/contacts` | Search 10,000 contacts and export the full directory as CSV. | — | xref:files.adoc#export-csv[Export a table as CSV], xref:observatory.adoc#record-a-session[Record a session], xref:observatory.adoc#see-native-work[See native work], xref:observatory.adoc#read-budget-findings[Read budget findings] | `Files.build!`, `Ui.box`, `Ui.button`, `Ui.divider`, `Ui.empty`, `Ui.hstack`, `Ui.image`, `Ui.row`, `Ui.table_list`, `Ui.text`, `Ui.text_field`, `Ui.vstack`, `Worker.task`
+| `examples/contacts` | Search 10,000 contacts and export the full directory as CSV. | — | xref:files.adoc#export-csv[Export a table as CSV], xref:observatory.adoc#record-a-session[Record a session], xref:observatory.adoc#see-native-work[See native work], xref:observatory.adoc#read-budget-findings[Read budget findings] | `Files.build!`, `Ui.box`, `Ui.button`, `Ui.divider`, `Ui.empty`, `Ui.hstack`, `Ui.image`, `Ui.row`, `Ui.search_field`, `Ui.table_list`, `Ui.text`, `Ui.vstack`, `Worker.task`
 | `examples/counter` | Keep a tally of people, laps or stitches. | Up or `=` adds one. Down or `-` subtracts one. Cmd-0 resets. | xref:first-app.adoc#write-an-app[Write an app with local state, grants and shortcuts], xref:controls.adoc#say-what-an-icon-button-does[Say what an icon button does] | `Ui.box`, `Ui.button`, `Ui.command`, `Ui.hstack`, `Ui.plain_key`, `Ui.shortcut`, `Ui.text`, `Ui.tooltip`, `Ui.vstack`
 | `examples/file-inspector` | Inspect a file’s size, checksum and text preview, or save a copy. | — | xref:files.adoc#assets[Ship assets and an icon], xref:accessibility.adoc#make-every-action-work-from-the-keyboard[Keyboard access], xref:accessibility.adoc#check-with-voiceover[Check with VoiceOver] | `Ui.box`, `Ui.button`, `Ui.divider`, `Ui.drop_zone`, `Ui.empty`, `Ui.file_button`, `Ui.hstack`, `Ui.image`, `Ui.spacer`, `Ui.text`, `Ui.vstack`
 | `examples/http-fetch` | Fetch a URL to read the response, with an option to cancel. | — | xref:services.adoc#effects[Effects], xref:develop.adoc#declared-environment[Boot values] | `Ui.box`, `Ui.box_s`, `Ui.button`, `Ui.checkbox`, `Ui.form`, `Ui.hstack`, `Ui.image`, `Ui.submit_button`, `Ui.text`, `Ui.text_field`, `Ui.text_s`, `Ui.vstack`
@@ -45,11 +45,13 @@ These source paths belong to the platform’s checkout tests.
 | `Audio.band_edges_hz` | `tests/apps/audio` | The signal analysis fixture labels the loudest band with its frequency bounds.
 | `Ui.asset_image_s` | `tests/apps/assets` | The asset fixture varies image layout while changing formats.
 | `Ui.busy` | `tests/apps/workers` | A busy indicator beside the heartbeat makes stalls visible during worker jobs.
+| `Ui.combo_box` | `tests/apps/builders` | The fields fixture checks changing suggestions alongside free text.
 | `Ui.hover` | `tests/apps/builders` | The swatches isolate pointer entry and exit from app actions.
 | `Ui.hstack_s` | `tests/apps/builders` | The shortcut counter varies horizontal spacing as its count changes.
 | `Ui.image_s` | `tests/apps/builders` | The shortcut counter varies its symbol color as its count changes.
 | `Ui.link` | `tests/apps/builders` | The locators fixture activates a link and checks a disabled link.
 | `Ui.list` | `tests/apps/builders` | The control fixture displays a list of fixed rows from an in-memory collection.
+| `Ui.secure_field` | `tests/apps/builders` | The fields fixture checks whether input is present without showing its contents.
 | `Ui.split` | `tests/apps/builders` | The panes fixture checks dragging, controlled collapse and narrow splits.
 | `Ui.tabs` | `tests/apps/workers` | The fixture separates the drawing screen from worker failure scenarios.
 | `Ui.vstack_s` | `tests/apps/builders` | The shortcut counter varies vertical spacing as its count changes.

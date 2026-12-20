@@ -8,14 +8,14 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-160 plans: 29 small, 92 medium, 39 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+159 plans: 29 small, 91 medium, 39 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 | Milestone | Plans | S | M | L |
 |---|---|---|---|---|
 | 1. Ground: toolchain, gate, tests, manual | 0 | 0 | 0 | 0 |
 | 2. Organise the host | 0 | 0 | 0 | 0 |
 | 3. Engine 0.10.0, grants, observatory | 3 | 2 | 1 | 0 |
-| 4. Apps and native UI | 60 | 11 | 36 | 13 |
+| 4. Apps and native UI | 59 | 11 | 35 | 13 |
 | 5. Files, desktop and security | 34 | 8 | 22 | 4 |
 | 6. Workers, network and media | 41 | 6 | 23 | 12 |
 | 7. Visualization and Harbourline | 22 | 2 | 10 | 10 |
@@ -50,7 +50,6 @@ Split the list's row model first, then give each element kind one file, so every
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
-| 80 | [Add Ui.secure_field, Ui.search_field and Ui.combo_box](controls/04-secure-search-combo-fields.md) | controls | M | 3 |
 | 81 | [Polish todos into a to-do list a person would keep](examples/04-todos.md) | examples | M | 2 |
 | 82 | [Polish contacts into an address book](examples/05-contacts.md) | examples | M | 2 |
 | 83 | [Ask a question in a native alert with Ui.alert](windows/02-alert.md) | windows | M | 2 |

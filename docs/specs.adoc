@@ -21,6 +21,13 @@ visible rows and `(more)` when there are others. `(expect-tree LOCATOR
 TREE)` expects the one node a locator finds, such as
 `(expect-tree (list-row "Ada A. Liskov") (row :views 2 (image _) _))`.
 
+A search field or combo box shows its current text. A secure field shows
+its label and whether it contains text. Use
+`(expect-tree (secure-field "Password") (secure-field "Password" :filled #t))`
+or `:filled #f` for an empty field. The parser rejects `expect-text` on a
+secure field. Use dummy input in `fill`. The fixture and the instructions
+sent to the app contain the literal, even though work reports redact it.
+
 A split appears as `(split :axis side-by-side :primary 220 :collapsed expanded …)`.
 The axis is `side-by-side` or `stacked`. The primary size is in whole points.
 The collapse state is `expanded`, `first` or `second`.
@@ -123,6 +130,9 @@ text. Use position to find an untitled group box among other groups.
 | `(group-box)`, `(group-box K)`, `(group-box "Equalizer")` | the only or K-th group box, or a group box with that title
 | `(text "Ready")` | the innermost element showing exactly that text: a text, a button's title, a text field's value
 | `(text-field)`, `(text-field "Search")` | every text field, or the one with that placeholder
+| `(secure-field)`, `(secure-field "Password")`, `(secure-field K)` | every secure field, one with that label, or the K-th
+| `(search-field)`, `(search-field "Search contacts")`, `(search-field K)` | every search field, one with that label, or the K-th
+| `(combo-box)`, `(combo-box "City")`, `(combo-box K)` | every editable combo box, one with that label, or the K-th
 | `(text-area)`, `(text-area "Notes")` | likewise for text areas
 | `(list-row "Ada")`, `(list-row 3)` | the list row holding an element whose text is exactly that (built to be searched, if the list has not shown it yet), or the k-th row from 1 of the one list
 | `(split K)` | the K-th split in tree order, starting at 1
@@ -154,10 +164,12 @@ a recording or a frame pacing measurement.
 | Step | Does
 
 | `(click LOC)` | clicks the button or link, or toggles a checkbox. A disabled control fails the step
-| `(fill LOC "text")` | sets a text field's or a text area's text, as typing it would
+| `(fill LOC "text")` | edits a text field, secure field, search field, combo box or text area
+| `(clear (search-field "Search contacts"))` | activates the search field's clear action. Clearing a nonempty query sends one empty edit. Clearing an empty field sends none
 | `(submit LOC)` | submits the text field's form, as Return does
 | `(toggle LOC)` | toggles the checkbox or disclosure triangle. A disabled control fails the step
-| `(choose LOC "title")`, `(choose "title")` | chooses the item or segment in the dropdown or segmented control LOC finds. The short form needs exactly one control that offers the title.
+| `(choose LOC "title")` | chooses an item in a dropdown or segmented control, or a suggestion in a combo box. For example, `(choose (combo-box "City") "Paris")`
+| `(choose "title")` | chooses by title when exactly one dropdown or segmented control offers it. A combo box always needs its locator.
 | `(select LOC)` | selects a list row, as a click does: `(list-row "text")` or `(list-row K)`
 | `(slide LOC VALUE)` | moves the slider LOC finds to that value, as a drag ending there would
 | `(drag-divider LOC POINTS)` | drags the divider to an absolute position in whole points from the primary edge. A drag beyond an edge can request collapse when the split handles it. Otherwise the pane sizes clamp to the available space.
@@ -193,7 +205,7 @@ run. A spec ends after its last step, through the same teardown as quitting.
 |===
 | Expectation | Holds when
 
-| `(expect-text LOC "text")` | the one thing LOC finds shows exactly that text: a button, checkbox, disclosure or group box title, a field's value, a dropdown's or segmented control's chosen item, a slider's integer value, a progress bar's `3/8`, or a text
+| `(expect-text LOC "text")` | the one thing LOC finds shows exactly that text: a button, checkbox, disclosure or group box title, a field's value (except a secure field), a dropdown's or segmented control's chosen item, a slider's integer value, a progress bar's `3/8`, or a text
 | `(expect-visible LOC)` | LOC finds exactly one thing
 | `(expect-absent LOC)` | LOC finds nothing
 | `(expect-split LOC :primary 220)` | the primary pane is 220 points wide for a side-by-side split or 220 points tall for a stacked split
@@ -230,8 +242,10 @@ expectation to check Tab order and `focus` to move to a named control.
 keys. For example, `(press "shift+x")` types `X`, and `(press "cmd+/")`
 delivers the `Slash` key position to a key handler. Command chords go
 to the app's key handlers without invoking menu equivalents.
-Use `(files …)` for a file button and `(choose …)` for a dropdown.
-Those steps supply the selection without starting a live dialog or menu.
+Use `(files …)` for a file button and `(choose …)` for a dropdown or a
+combo box suggestion. Those steps supply the selection without starting
+a live dialog or menu. A focused combo box accepts text through `press`,
+but Up and Down would open the live menu, so use `choose` for those.
 
 [#effects-in-a-spec]
 == Effects

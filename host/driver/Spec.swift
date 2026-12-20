@@ -318,18 +318,36 @@ extension Host {
             guard let n else { return miss }
             let (_, rest) = Host.locator(f)
             let value = rest.first ?? ""
-            if let field = n.view as? NSTextField, n.name == "ui-text-field" {
+            if let field = n.view as? NSTextField,
+               n.name == "ui-text-field" || Host.namedFieldKinds.contains(n.name ?? "") {
+                if n.name != "ui-text-field", !field.isEnabled {
+                    return .failed("\(Host.describe(Host.locator(f).0)) is disabled", nil)
+                }
                 field.stringValue = value
-                dispatch("input", at: n, text: value)
+                textFieldEdited(field, at: n)
             } else if let text = (n.view as? NSScrollView)?.documentView as? NSTextView, n.name == "ui-text-area" {
                 text.string = value
                 dispatch("input", at: n, text: value)
             } else {
                 return .failed("\(Host.describe(Host.locator(f).0)) is not a text field or text area", nil)
             }
+        case "clear":
+            let (n, miss) = one("search field")
+            guard let n else { return miss }
+            guard n.name == "ui-search-field", let field = n.view as? NSSearchField else {
+                return .failed("\(Host.describe(Host.locator(f).0)) is not a search field", nil)
+            }
+            if !field.isEnabled { return .failed("\(Host.describe(Host.locator(f).0)) is disabled", nil) }
+            if !field.stringValue.isEmpty {
+                field.stringValue = ""
+                _ = field.sendAction(field.action, to: field.target)
+            }
         case "submit":
             let (n, miss) = one("text field")
             guard let n else { return miss }
+            if Host.namedFieldKinds.contains(n.name ?? ""), let field = n.view as? NSTextField, !field.isEnabled {
+                return .failed("\(Host.describe(Host.locator(f).0)) is disabled", nil)
+            }
             submit(from: n)
         case "toggle":
             let (n, miss) = one("checkbox or disclosure")
@@ -562,12 +580,17 @@ extension Host {
         let target: Node
         let index: Int
         if located {
-            let (node, miss) = locateOne(parts, as: "dropdown or segmented control")
+            let (node, miss) = locateOne(parts, as: "dropdown, segmented control or combo box")
             guard let node else { return miss }
-            guard node.name == "ui-dropdown" || node.name == "ui-segmented" else {
-                return .failed("\(Host.describe(parts)) is not a dropdown or segmented control", nil)
+            let choices: [String]
+            switch node.name {
+            case "ui-dropdown", "ui-segmented":
+                choices = Host.choices(node.attrs["choices"])
+            case "ui-combo-box":
+                choices = Host.suggestions(node.attrs["suggestions"])
+            default:
+                return .failed("\(Host.describe(parts)) is not a dropdown, segmented control or combo box", nil)
             }
-            let choices = Host.choices(node.attrs["choices"])
             guard let match = choices.firstIndex(of: arg) else {
                 return .failed("\(Host.describe(parts)) does not offer \(Host.quote(arg))", Located(nodes: [node], candidates: choices, want: arg))
             }
@@ -594,8 +617,17 @@ extension Host {
         } else if let control = target.view as? NSSegmentedControl {
             control.selectedSegment = index
             segmentChanged(control)
+        } else if let combo = target.view as? NSComboBox {
+            if !combo.isEnabled { return .failed("\(Host.describe(parts)) is disabled", nil) }
+            if combo.indexOfSelectedItem == index {
+                // AppKit will not notify the delegate if the row was already selected.
+                combo.stringValue = arg
+                dispatchFieldChange(arg, at: target)
+            } else {
+                combo.selectItem(at: index)
+            }
         } else {
-            return .failed("the chosen control has no dropdown or segmented view", nil)
+            return .failed("the chosen control has no dropdown, segmented control or combo box view", nil)
         }
         return .next
     }
@@ -671,7 +703,8 @@ extension Host {
 
     /// The elements that can be disabled.
     static let toggles: [String] = ["ui-checkbox", "ui-disclosure"]
-    static let controls: [String] = ["ui-button", "ui-link", "ui-checkbox", "ui-disclosure", "ui-text-field", "ui-dropdown", "ui-segmented", "ui-slider", "ui-file-button"]
+    static let controls = ["ui-button", "ui-link", "ui-checkbox", "ui-disclosure", "ui-text-field",
+                           "ui-dropdown", "ui-segmented", "ui-slider", "ui-file-button"] + namedFieldKinds
 
     /// A locator's parts from a step's fields (`n kind text …`), and the
     /// fields after it.
@@ -759,7 +792,7 @@ extension Host {
             }
         case "text":
             scope.walk { n in
-                guard n.name != nil, n.lazy == nil else { return }
+                guard n.name != nil, n.name != "ui-secure-field", n.lazy == nil else { return }
                 let t = n.name == "ui-text-field" ? (n.view as? NSTextField)?.stringValue ?? "" : n.textContent
                 let leaf = !n.children.contains { $0.name != nil && $0.textContent == t }
                 guard leaf else { return }
@@ -787,7 +820,8 @@ extension Host {
         case "dropdown", "dropdown#", "segmented", "segmented#", "slider", "slider#",
              "progress", "progress#", "image", "image#", "file-button", "file-button#",
              "drop-zone", "drop-zone#", "list", "list#", "link", "link#",
-             "disclosure", "disclosure#", "group-box", "group-box#", "split#":
+             "disclosure", "disclosure#", "group-box", "group-box#", "split#",
+             "secure-field", "secure-field#", "search-field", "search-field#", "combo-box", "combo-box#":
             let indexed = kind.hasSuffix("#")
             let control = indexed ? String(kind.dropLast()) : kind
             let name = "ui-\(control)"
@@ -859,6 +893,7 @@ extension Host {
         case let b as NSButton: return b.bezelStyle == .helpButton ? n.textContent : b.title
         case let box as GroupBox: return box.title
         case let slider as NSSlider: return Host.sliderText(slider, n) ?? ""
+        case is NSTextField where n.name == "ui-secure-field": return ""
         case let f as NSTextField: return f.stringValue
         case let s as NSScrollView where n.name == "ui-text-area": return (s.documentView as? NSTextView)?.string ?? ""
         case let bar as NSProgressIndicator:

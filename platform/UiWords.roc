@@ -35,7 +35,12 @@ UiWords :: [].{
 	## so an empty string can still represent a single blank label.
 	choice_labels_word : List(Choice) -> Str
 	choice_labels_word = |items|
-		Str.join_with(items.map(|item| item.label.replace_each("\n", " ").replace_each("\r", " ")), "\n")
+		Str.join_with(items.map(|item| single_line(item.label)), "\n")
+
+	## A combo box offers nonempty suggestions, each on its own line.
+	## An empty word clears the native menu.
+	lines : List(Str) -> Str
+	lines = |suggestions| Str.join_with(suggestions.drop_if(Str.is_empty).map(single_line), "\n")
 
 	## Read an ASCII decimal index from a selection event.
 	choice_key : List(Choice), Str -> Try(Str, [BadChoiceIndex])
@@ -56,6 +61,9 @@ UiWords :: [].{
 		I64.from_str(word).map_err(|_| InvalidWholeNumber(word))
 	}
 }
+
+single_line : Str -> Str
+single_line = |text| text.replace_each("\n", " ").replace_each("\r", " ")
 
 digits : Str -> Bool
 digits = |word| !word.is_empty() and word.to_utf8().all(|c| c >= '0' and c <= '9')
@@ -87,3 +95,9 @@ expect [-9223372036854775808, -1, 0, 1, 9223372036854775807].all(|n| UiWords.par
 ## Refuse overflow, separators, non-decimal digits and fractional text.
 expect ["", "-", "--1", "+1", " 3", "1_2", "0xff", "１２", "nan", "1.5", "9223372036854775808", "-9223372036854775809"].all(|word|
 	UiWords.parse_whole_number(word) == Err(InvalidWholeNumber(word)))
+
+## Empty suggestions do not create blank lines or trailing separators.
+expect UiWords.lines([]) == "" and UiWords.lines(["", ""]) == "" and UiWords.lines(["", "Paris", "", "Oslo", ""]) == "Paris\nOslo"
+
+## Suggestions keep their order, duplicates and spaces. Each CR or LF becomes one space.
+expect UiWords.lines(["North\nBeach", "City\r\nCentre", "東京", "東京", " "]) == "North Beach\nCity  Centre\n東京\n東京\n "

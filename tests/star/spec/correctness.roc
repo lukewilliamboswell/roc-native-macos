@@ -49,7 +49,7 @@ locator_forms = Fuzz.target_with({
 				"list-row" => (["(list-row ${text})", "(list-row ${k})"], ["0", "-1", "1.5"])
 				"hover-target" | "split" => (["(${kind} ${k})"], ["", "0", "-1", "1.5", name])
 				"surface" => (["(surface ${text})"], ["0"])
-				"disclosure" | "group-box" | "link" | "image" | "file-button" => (["(${kind})", "(${kind} ${k})", "(${kind} ${name})"], ["0", "-1", "1.5", "\"\""])
+				"disclosure" | "group-box" | "link" | "image" | "file-button" | "secure-field" | "search-field" | "combo-box" => (["(${kind})", "(${kind} ${k})", "(${kind} ${name})"], ["0", "-1", "1.5", "\"\""])
 				_ => (["(${kind})", "(${kind} ${k})"], ["0", "-1", "1.5", name])
 			}
 			for form in valid {

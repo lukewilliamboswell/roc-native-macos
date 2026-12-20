@@ -99,6 +99,9 @@ extension WindowHost {
         case let f as NSTextField where n.name == "ui-text":
             let usual = ["text-style": "body", "font-size": "standard", "weight": "standard", "design": "proportional", "color": "label"]
             return ("\(name) \(Host.quote(f.stringValue))\(looks(n, usual))", [])
+        case let f as NSTextField where n.name == "ui-secure-field":
+            let label = Host.quote(n.attrs["label"] ?? "")
+            return ("\(name) \(label) :filled \(f.stringValue.isEmpty ? "#f" : "#t")", [])
         case let f as NSTextField:
             return ("\(name) \(Host.quote(f.stringValue))", [])
         case let s as NSSlider:

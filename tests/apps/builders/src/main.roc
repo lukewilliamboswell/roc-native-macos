@@ -24,6 +24,12 @@ store = Engine.store(
 		zoom: Engine.cell(200.I64),
 		busy: Engine.cell(Bool.False),
 		notes: Engine.cell(""),
+		password: Engine.cell(""),
+		query: Engine.cell(""),
+		city: Engine.cell(""),
+		edits: Engine.cell(0.U64),
+		submits: Engine.cell(0.U64),
+		entry_enabled: Engine.cell(Bool.True),
 		presses: Engine.cell(0.I64),
 		pointed: Engine.cell(""),
 		second_fruit: Engine.cell("Apple"),
@@ -190,9 +196,29 @@ text = ||
 			[
 				Ui.text_area(cells.notes.signal(), { on_input: Engine.handle(|typed| [cells.notes.set(typed)]), height: AtLeast(140) }),
 				Ui.text(cells.notes.signal().map(summary), theme.caption),
+				entries(),
 			],
 		),
 	)
+
+## The counters make duplicate action and delegate callbacks visible.
+entries : () -> Elem(Engine.StoreRoot(_))
+entries = || {
+	enabled = cells.entry_enabled.signal()
+	edited = |cell| Engine.handle(|value| [cell.set(value), cells.edits.update(|n| n + 1)])
+	cities = cells.query.signal().map(|query| if (query == "north") ["", "North\nSydney", "Perth"] else ["Paris", "Lisbon"])
+	Ui.form(
+		{ align: Fill, on_submit: Engine.handle(|_| [cells.submits.update(|n| n + 1)]) },
+		[
+			Ui.checkbox("Enable fields", { checked: enabled, on_change: Engine.handle(|on| [cells.entry_enabled.set(on)]) }),
+			Ui.secure_field(cells.password.signal(), { label: "Password", placeholder: "Password", on_input: edited(cells.password), enabled, width: Fill }),
+			Ui.search_field(cells.query.signal(), { label: "Find cities", placeholder: "Find cities", on_input: edited(cells.query), enabled, width: Fill }),
+			Ui.combo_box(cells.city.signal(), { label: "City", placeholder: "City", suggestions: cities, on_input: edited(cells.city), enabled, width: Fill }),
+			Ui.text("City: ${cells.city.signal()}", {}),
+			Ui.text("Edits: ${cells.edits.signal()} · Submissions: ${cells.submits.signal()}", theme.caption),
+		],
+	)
+}
 
 ## Text styles and semantic colours, each named in its own look.
 styles : () -> Elem(Engine.StoreRoot(_))

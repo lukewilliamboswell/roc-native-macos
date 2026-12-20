@@ -9,6 +9,31 @@ import star.Star
 
 target = Star.suite([
 	Fuzz.target_with({
+		name: "line-lists",
+		generator: Fuzz.list(
+			Fuzz.map2(
+				Fuzz.u8,
+				Fuzz.str,
+				|which, text|
+					match which % 5 {
+						0 => ""
+						1 => "${text}\r\n"
+						2 => "\n${text}"
+						_ => text
+					},
+			),
+			24,
+		),
+		test: |items| if (lines_ok(items)) Fuzz.keep else crash "A suggestion changed or split across lines",
+		show: Str.inspect,
+		examples: [
+			Fuzz.example({ name: "empty-list", revision: "1", make: || [] }),
+			Fuzz.example({ name: "empty-items", revision: "1", make: || ["", "", ""] }),
+			Fuzz.example({ name: "line-ends", revision: "1", make: || ["A\nB", "\r", "", "P\r\nQ", " "] }),
+			Fuzz.example({ name: "unchanged", revision: "1", make: || ["東京", "New York", "東京"] }),
+		],
+	}),
+	Fuzz.target_with({
 		name: "choice-keys",
 		generator: Fuzz.map2(
 			Fuzz.list(Fuzz.map2(Fuzz.str, Fuzz.str, |key, label| { key, label }), 20),
@@ -90,3 +115,25 @@ expect choice_ok(repeated)
 
 ## Exercise the full signed range before the generated cases run.
 expect [-9223372036854775808, 0, 9223372036854775807].all(|number| number_ok({ number, noise: "" }))
+
+## Compare against the original UTF-8 bytes to catch changes to any other character.
+lines_ok : List(Str) -> Bool
+lines_ok = |items| {
+	encoded = UiWords.lines(items)
+	actual = if (encoded.is_empty()) [] else encoded.split_on("\n")
+	var $index = 0.U64
+	for item in items {
+		if !item.is_empty() {
+			line = actual.get($index) ?? return Bool.False
+			expected = item.to_utf8().map(|c| if (c == '\r' or c == '\n') ' ' else c)
+			if line.to_utf8() != expected {
+				return Bool.False
+			}
+			$index = $index + 1
+		}
+	}
+	actual.len() == $index
+}
+
+## No empty first or last entry survives, and a single space is a suggestion.
+expect lines_ok(["", "Lisbon", "New\nYork", "\r", "🌃", ""]) and lines_ok(["", ""])

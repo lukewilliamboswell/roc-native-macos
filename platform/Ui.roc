@@ -42,6 +42,9 @@ import time.GregorianDate
 ## | `button`, `submit_button` | `ui-button` | `NSButton` |
 ## | `link` | `ui-link` | borderless `NSButton` with the link accessibility role |
 ## | `text_field` | `ui-text-field` | editable `NSTextField` |
+## | `secure_field` | `ui-secure-field` | `NSSecureTextField` |
+## | `search_field` | `ui-search-field` | `NSSearchField` |
+## | `combo_box` | `ui-combo-box` | `NSComboBox` |
 ## | `text_area` | `ui-text-area` | `NSTextView` in an `NSScrollView` |
 ## | `checkbox` | `ui-checkbox` | `NSButton` (checkbox) |
 ## | `disclosure` | `ui-disclosure` | `NSButton` (disclosure triangle) with adjacent text |
@@ -634,6 +637,70 @@ Ui := [].{
 				Engine.on("input", props.on_input),
 			].concat(frame_attrs(Engine.const({ width: props.width, height: props.height, squeeze: props.squeeze }))),
 			[],
+		)
+
+	## Name the field for VoiceOver. The input handler receives the actual text.
+	SecureFieldProps(ctx) := {
+		label : Signal(ctx, Str),
+		on_input : Handler(ctx),
+		placeholder : Str ?? "",
+		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
+		size : ControlSize ?? Regular,
+		width : Length ?? AtLeast(220),
+		squeeze : Squeeze ?? Standard,
+	}
+
+	## Show bullets as the user types. A spec can check whether this field is filled.
+	secure_field : Signal(ctx, Str), SecureFieldProps(ctx) -> Elem(ctx)
+	secure_field = |value, props|
+		labelled_field(
+			"ui-secure-field",
+			value,
+			{ label: props.label, on_input: props.on_input, placeholder: props.placeholder, enabled: props.enabled, size: props.size, width: props.width, squeeze: props.squeeze },
+			[],
+		)
+
+	## A labelled search field. Each edit sends the entire query.
+	SearchFieldProps(ctx) := {
+		label : Signal(ctx, Str),
+		on_input : Handler(ctx),
+		placeholder : Str ?? "",
+		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
+		size : ControlSize ?? Regular,
+		width : Length ?? AtLeast(220),
+		squeeze : Squeeze ?? Standard,
+	}
+
+	## Show a native search field. Its clear button sends the empty string.
+	search_field : Signal(ctx, Str), SearchFieldProps(ctx) -> Elem(ctx)
+	search_field = |value, props|
+		labelled_field(
+			"ui-search-field",
+			value,
+			{ label: props.label, on_input: props.on_input, placeholder: props.placeholder, enabled: props.enabled, size: props.size, width: props.width, squeeze: props.squeeze },
+			[],
+		)
+
+	## The suggestions can change while the user edits the field.
+	ComboBoxProps(ctx) := {
+		label : Signal(ctx, Str),
+		suggestions : Signal(ctx, List(Str)),
+		on_input : Handler(ctx),
+		placeholder : Str ?? "",
+		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
+		size : ControlSize ?? Regular,
+		width : Length ?? AtLeast(220),
+		squeeze : Squeeze ?? Standard,
+	}
+
+	## Offer suggestions and accept free text. The handler receives either kind of input.
+	combo_box : Signal(ctx, Str), ComboBoxProps(ctx) -> Elem(ctx)
+	combo_box = |value, props|
+		labelled_field(
+			"ui-combo-box",
+			value,
+			{ label: props.label, on_input: props.on_input, placeholder: props.placeholder, enabled: props.enabled, size: props.size, width: props.width, squeeze: props.squeeze },
+			[Engine.attr_s("suggestions", props.suggestions.map(UiWords.lines))],
 		)
 
 	## A multi-line text area; `on_input` receives the whole text on every edit.
@@ -1308,6 +1375,23 @@ button_attrs = |props|
 		Engine.attr("title-display", title_display_word(props.title_display)),
 		Engine.attr("size", control_size_word(props.size)),
 	]
+
+FieldLook(ctx) : { label : Signal(ctx, Str), on_input : Handler(ctx), placeholder : Str, enabled : Signal(ctx, Bool), size : Ui.ControlSize, width : Ui.Length, squeeze : Ui.Squeeze }
+
+labelled_field : Engine.Tag, Signal(ctx, Str), FieldLook(ctx), List(Engine.Attr(ctx)) -> Elem(ctx)
+labelled_field = |name, value, props, extra|
+	Engine.element(
+		name,
+		[
+			Engine.attr_s("label", props.label),
+			Engine.attr_s("value", value),
+			Engine.attr("placeholder", props.placeholder),
+			Engine.attr_s("enabled", props.enabled.map(bool_word)),
+			Engine.attr("size", control_size_word(props.size)),
+			Engine.on("input", props.on_input),
+		].concat(extra).concat(frame_attrs(Engine.const({ width: props.width, height: Auto, squeeze: props.squeeze }))),
+		[],
+	)
 
 choice_attrs : Str, Signal(ctx, Str), Ui.ChoiceProps(ctx) -> List(Engine.Attr(ctx))
 choice_attrs = |builder, selected, props| {

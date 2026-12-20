@@ -35,6 +35,8 @@ include::develop.adoc[leveloffset=+1]
 
 include::windows.adoc[leveloffset=+1]
 
+include::lists.adoc[leveloffset=+1]
+
 include::controls.adoc[leveloffset=+1]
 
 include::files.adoc[leveloffset=+1]

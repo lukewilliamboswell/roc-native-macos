@@ -3135,6 +3135,10 @@
           "evidence": "the Objective-C class NSColorSpace (https://developer.apple.com/documentation/appkit/nscolorspace)"
         },
         {
+          "name": "_OBJC_CLASS_$_NSComboBox",
+          "evidence": "the Objective-C class NSComboBox (https://developer.apple.com/documentation/appkit/nscombobox)"
+        },
+        {
           "name": "_OBJC_CLASS_$_NSControl",
           "evidence": "the Objective-C class NSControl (https://developer.apple.com/documentation/appkit/nscontrol)"
         },
@@ -3203,6 +3207,14 @@
           "evidence": "the Objective-C class NSScrollView (https://developer.apple.com/documentation/appkit/nsscrollview)"
         },
         {
+          "name": "_OBJC_CLASS_$_NSSearchField",
+          "evidence": "the Objective-C class NSSearchField (https://developer.apple.com/documentation/appkit/nssearchfield)"
+        },
+        {
+          "name": "_OBJC_CLASS_$_NSSecureTextField",
+          "evidence": "the Objective-C class NSSecureTextField (https://developer.apple.com/documentation/appkit/nssecuretextfield)"
+        },
+        {
           "name": "_OBJC_CLASS_$_NSSegmentedControl",
           "evidence": "the Objective-C class NSSegmentedControl (https://developer.apple.com/documentation/appkit/nssegmentedcontrol)"
         },
@@ -3265,6 +3277,10 @@
         {
           "name": "_OBJC_METACLASS_$_NSScrollView",
           "evidence": "the metaclass of the Objective-C class NSScrollView, which a Swift subclass of NSScrollView references (https://developer.apple.com/documentation/appkit/nsscrollview)"
+        },
+        {
+          "name": "_OBJC_METACLASS_$_NSSearchField",
+          "evidence": "the metaclass of the AppKit NSSearchField class, referenced by the SearchField subclass that reports one edit per clear (https://developer.apple.com/documentation/appkit/nssearchfield)"
         },
         {
           "name": "_OBJC_METACLASS_$_NSSlider",

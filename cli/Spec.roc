@@ -233,6 +233,7 @@ Spec := [].{
 	Op : [
 		Click(Loc),
 		Fill(Loc, Str),
+		Clear(Loc),
 		Submit(Loc),
 		Toggle(Loc),
 		Select(Loc),
@@ -896,7 +897,7 @@ Spec := [].{
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "fill", "submit", "toggle", "select", "hover", "choose", "focus", "press", "files", "drop", "move", "leave", "sweep", "scroll", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-checked", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "slide", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "fill", "clear", "submit", "toggle", "select", "hover", "choose", "focus", "press", "files", "drop", "move", "leave", "sweep", "scroll", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-checked", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "slide", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -1023,7 +1024,7 @@ Spec := [].{
 
 	## The locator kinds.
 	locator_names : List(Str)
-	locator_names = ["button", "link", "checkbox", "disclosure", "group-box", "text", "text-field", "text-area", "list-row", "hover-target", "split", "dropdown", "segmented", "slider", "progress", "image", "file-button", "drop-zone", "list", "surface", "within"]
+	locator_names = ["button", "link", "checkbox", "disclosure", "group-box", "text", "text-field", "secure-field", "search-field", "combo-box", "text-area", "list-row", "hover-target", "split", "dropdown", "segmented", "slider", "progress", "image", "file-button", "drop-zone", "list", "surface", "within"]
 }
 
 # ------------------------------------------------------------------ reader
@@ -1373,6 +1374,14 @@ step_form = |form, number, source_bytes| {
 		("click", _) => return usage("(click LOCATOR)")
 		("fill", [l, Text(s, _)]) => Fill(loc(l)?, s)
 		("fill", _) => return usage("(fill LOCATOR \"text\")")
+		("clear", [l]) => {
+			target = loc(l)?
+			if target.last().map_ok(|part| part.kind) != Ok("search-field") {
+				return usage("(clear (search-field …))")
+			}
+			Clear(target)
+		}
+		("clear", _) => return usage("(clear (search-field …))")
 		("submit", [l]) => Submit(loc(l)?)
 		("submit", _) => return usage("(submit LOCATOR)")
 		("toggle", [l]) => Toggle(loc(l)?)
@@ -1431,7 +1440,13 @@ step_form = |form, number, source_bytes| {
 		("expect-visible", _) => return usage("(expect-visible LOCATOR)")
 		("expect-absent", [l]) => ExpectAbsent(loc(l)?)
 		("expect-absent", _) => return usage("(expect-absent LOCATOR)")
-		("expect-text", [l, Text(s, _)]) => ExpectText(loc(l)?, s)
+		("expect-text", [l, Text(s, _)]) => {
+			target = loc(l)?
+			if target.last().map_ok(|part| part.kind) == Ok("secure-field") {
+				return Err({ pos, message: "A secure field never exposes its text, so use expect-tree to check :filled." })
+			}
+			ExpectText(target, s)
+		}
 		("expect-text", _) => return usage("(expect-text LOCATOR \"text\")")
 		("expect-checked", [l, Sym(b, bp)]) => ExpectChecked(loc(l)?, boolean(b, bp)?)
 		("expect-checked", _) => return usage("(expect-checked LOCATOR true)")
@@ -1552,7 +1567,14 @@ step_form = |form, number, source_bytes| {
 		("expect-frame-pacing", _) => return usage("(expect-frame-pacing :dropped-at-most 3 :p99-at-most 25)")
 		_ => return Err({ pos, message: "unknown step ${head}; the steps are ${Str.join_with(Spec.step_names, ", ")}" })
 	}
-	Ok({ number, pos, op, text: Str.from_utf8_lossy(source_bytes.sublist({ start, len: end - start })) })
+
+	## Keep the literal only in the operation that drives the edit. Work
+	## failures and observed specs both quote this display text.
+	text = match op {
+		Fill(target, _) if target.last().map_ok(|part| part.kind) == Ok("secure-field") => "(fill (secure-field) \"[redacted]\")"
+		_ => Str.from_utf8_lossy(source_bytes.sublist({ start, len: end - start }))
+	}
+	Ok({ number, pos, op, text })
 }
 
 parse_focus_step : List(Spec.Sx), Spec.Pos -> Try(Spec.Op, Spec.Problem)
@@ -1753,8 +1775,8 @@ loc = |sx|
 
 locator_target : Str, List(Spec.Sx), Spec.Pos -> Try(Spec.LocatorTarget, Spec.Problem)
 locator_target = |kind, args, pos| {
-	control = ["link", "disclosure", "group-box", "dropdown", "segmented", "slider", "progress", "image", "file-button", "drop-zone", "list"].contains(kind)
-	named_control = ["image", "file-button", "link", "disclosure", "group-box"].contains(kind)
+	control = ["link", "disclosure", "group-box", "secure-field", "search-field", "combo-box", "dropdown", "segmented", "slider", "progress", "image", "file-button", "drop-zone", "list"].contains(kind)
+	named_control = ["image", "file-button", "link", "disclosure", "group-box", "secure-field", "search-field", "combo-box"].contains(kind)
 	field = kind == "text-field" or kind == "text-area"
 	text_nth = ["button", "checkbox", "text"].contains(kind)
 	shape = || locator_shape(kind, control, named_control, text_nth)
@@ -1787,7 +1809,7 @@ locator_index = |arg, shape| {
 locator_shape : Str, Bool, Bool, Bool -> Str
 locator_shape = |kind, control, named_control, text_nth|
 	if named_control {
-		what = if (kind == "image") "label" else "title"
+		what = if (["image", "secure-field", "search-field", "combo-box"].contains(kind)) "label" else "title"
 		"(${kind}), (${kind} K) or (${kind} \"${what}\")"
 	} else if control {
 		"(${kind}) or (${kind} K)"
@@ -2144,6 +2166,7 @@ lowered = |op|
 	match op {
 		Click(l) => ["click"].concat(loc_fields(l))
 		Fill(l, s) => ["fill"].concat(loc_fields(l)).append(s)
+		Clear(l) => ["clear"].concat(loc_fields(l))
 		Submit(l) => ["submit"].concat(loc_fields(l))
 		Toggle(l) => ["toggle"].concat(loc_fields(l))
 		Select(l) => ["select"].concat(loc_fields(l))
@@ -3852,4 +3875,39 @@ expect {
 			good.problems.is_empty() and missing.problems.len() == 1 and extra.problems.len() == 1 and swapped.problems.len() == 1
 		},
 	) == Ok(Bool.True)
+}
+
+## Labels, occurrence indices and nested field locators survive lowering.
+expect {
+	source = "(test \"fields\" (steps (fill (secure-field \"PIN\") \"demo\") (submit (secure-field 2)) (clear (within (group-box \"List\") (search-field \"Filter\"))) (choose (combo-box \"City\") \"Paris\") (fill (combo-box) \"Oslo\") (submit (search-field))))"
+	Spec.parse(source).map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n1\tfill\t1\tsecure-field\tPIN\tdemo\n2\tsubmit\t1\tsecure-field#\t2\n3\tclear\t2\tgroup-box\tList\tsearch-field\tFilter\n4\tchoose-at\t1\tcombo-box\tCity\tParis\n5\tfill\t1\tcombo-box\t\tOslo\n6\tsubmit\t1\tsearch-field\t\n")
+}
+
+## A search field is the only element whose native clear action is available.
+expect ["(clear)", "(clear (text-field))", "(clear (secure-field))", "(clear (within (search-field) (combo-box)))", "(clear (search-field 0))", "(clear (search-field \"\"))"].all(|step|
+	Spec.parse("(test \"bad\" (steps ${step}))").is_err())
+
+## Reject a direct or nested text assertion before the host ever sees it.
+expect ["(secure-field)", "(secure-field 1)", "(within (group-box \"Login\") (secure-field \"PIN\"))"].all(
+	|target|
+		match Spec.parse("(test \"filled\" (steps (expect-text ${target} \"sample\")))") {
+			Err(problem) => problem.message.contains("never exposes its text") and problem.message.contains(":filled") and !problem.message.contains("sample")
+			Ok(_) => Bool.False
+		},
+)
+
+## The driver receives the edit once. Work diagnostics and capture annotations
+## retain its position without quoting the text of the secure fill.
+expect {
+	source = "(test \"private\" (steps\n (fill (within (group-box \"Login\") (secure-field 1)) \"fixture-only\") (expect-work (roc-turn = 1))))"
+	match Spec.parse(source) {
+		Err(_) => Bool.False
+		Ok(parsed) => {
+			wire = Spec.lower_observed(parsed, { out: "", failure_shot: NoFailureShot, metrics: Bool.False, file: "fields.scm" })
+			parsed.steps.first().map_ok(|step| step.text) == Ok("(fill (secure-field) \"[redacted]\")")
+				and wire.contains("secure-field#\t1\tfixture-only\n")
+				and wire.split_on("fixture-only").len() == 2
+				and wire.contains("metrics\t2\t2\t(fill (secure-field) \"[redacted]\")")
+		}
+	}
 }

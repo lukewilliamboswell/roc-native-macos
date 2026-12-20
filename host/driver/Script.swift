@@ -80,6 +80,12 @@ extension Host {
             // Command equivalents can invoke app menus or the system pasteboard.
             guard !handled, name != "Tab", !modifiers.contains(.command),
                   let responder = owner.focusResponder, !key.characters.isEmpty else { continue }
+            // An editable combo accepts typed input, but an arrow can enter
+            // AppKit's tracking loop and wait for a physical selection.
+            if responder is NSComboBox, key.name == "ArrowDown" || key.name == "ArrowUp" {
+                if down { return .failed("use (choose …) to select a combo box suggestion in a spec") }
+                continue
+            }
             if responder is NSPopUpButton {
                 if down { return .failed("use (choose …) to select an item from a dropdown in a spec") }
                 continue

@@ -302,8 +302,30 @@ final class LinkButton: InputButton {
     }
 }
 
+/// A cancel click can deliver the control action and text delegate callbacks.
+@MainActor
+final class SearchField: NSSearchField {
+    private var reportedEmpty = true
+
+    func show(_ value: String) {
+        if stringValue != value {
+            stringValue = value
+            reportedEmpty = value.isEmpty
+        }
+    }
+
+    func edit() -> String? {
+        let value = stringValue
+        if value.isEmpty && reportedEmpty { return nil }
+        reportedEmpty = value.isEmpty
+        return value
+    }
+}
+
 extension Host {
     // MARK: Views
+
+    static let namedFieldKinds = ["ui-secure-field", "ui-search-field", "ui-combo-box"]
 
     /// Give an element its AppKit view, decided once by its name.
     func makeView(_ n: Node) {
@@ -358,6 +380,25 @@ extension Host {
         case "ui-text-field":
             let field = NSTextField(string: "")
             field.delegate = self
+            view = field
+        case "ui-secure-field":
+            let field = NSSecureTextField(frame: .zero)
+            field.delegate = self
+            view = field
+        case "ui-search-field":
+            let field = SearchField(frame: .zero)
+            field.delegate = self
+            // Edits arrive through the delegate. Keep the action available
+            // for the cancel button without an extra search action per edit.
+            field.sendsWholeSearchString = true
+            field.target = self
+            field.action = #selector(searchAction(_:))
+            view = field
+        case "ui-combo-box":
+            let field = NSComboBox(frame: .zero)
+            field.delegate = self
+            field.usesDataSource = false
+            field.completes = true
             view = field
         case "ui-text-area":
             let scroll = NSTextView.scrollableTextView()
@@ -615,10 +656,29 @@ extension Host {
             (scroll.documentView as? NSTextView)?.font = (value ?? "proportional") == "proportional"
                 ? .systemFont(ofSize: size) : .monospacedSystemFont(ofSize: size, weight: .regular)
         // Controls
+        case (let field as SearchField, "value") where n.name == "ui-search-field":
+            field.show(value ?? "")
+        case (let combo as NSComboBox, "value"):
+            let text = value ?? ""
+            // AppKit commits the highlighted suggestion after the Return delegate
+            // runs. A form can clear or replace the value in that same turn.
+            let index = combo.indexOfSelectedItem
+            if index >= 0, index < combo.numberOfItems, combo.itemObjectValue(at: index) as? String != text {
+                combo.deselectItem(at: index)
+            }
+            if combo.stringValue != text { combo.stringValue = text }
         case (let field as NSTextField, "value"):
             if field.stringValue != (value ?? "") { field.stringValue = value ?? "" }
         case (let field as NSTextField, "placeholder"):
             field.placeholderString = value
+        case (let field as NSTextField, "label") where Host.namedFieldKinds.contains(n.name ?? ""):
+            field.setAccessibilityLabel(value)
+            // AppKit may expose the cell as the accessible control.
+            field.cell?.setAccessibilityLabel(value)
+        case (let combo as NSComboBox, "suggestions") where n.name == "ui-combo-box":
+            combo.removeAllItems()
+            let items = Host.suggestions(value)
+            if !items.isEmpty { combo.addItems(withObjectValues: items) }
         case (let field as NSTextField, "bezel"):
             field.isBezeled = true
             switch value ?? "square" {
@@ -739,6 +799,10 @@ extension Host {
     static func choices(_ value: String?) -> [String] {
         guard let value else { return [] }
         return value.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+    }
+
+    static func suggestions(_ value: String?) -> [String] {
+        choices(value).filter { !$0.isEmpty }
     }
 
     static func choiceSelection(_ value: String?, count: Int) -> Int {
@@ -1214,7 +1278,7 @@ extension Host {
                 button.title = owner.textContent
                 setTitleDisplay(button, owner.attrs["title-display"] ?? "visible")
             }
-        case let label as NSTextField where !label.isEditable:
+        case let label as NSTextField where owner.name == "ui-text":
             label.stringValue = owner.textContent
         default:
             break
@@ -1348,15 +1412,54 @@ extension Host {
         if index >= 0 { dispatch("change", at: n, text: String(index)) }
     }
 
+    @objc func searchAction(_ field: SearchField) {
+        guard let n = byView[ObjectIdentifier(field)], n.name == "ui-search-field",
+              field.isEnabled, field.stringValue.isEmpty else { return }
+        textFieldEdited(field, at: n)
+    }
+
+    func comboBoxSelectionDidChange(_ note: Notification) {
+        guard let combo = note.object as? NSComboBox, let n = byView[ObjectIdentifier(combo)],
+              n.name == "ui-combo-box", combo.isEnabled, !turnQueue.applying else { return }
+        let index = combo.indexOfSelectedItem
+        guard index >= 0, index < combo.numberOfItems else { return }
+        // AppKit changes the selection before updating the text field.
+        let text = combo.itemObjectValue(at: index) as? String ?? combo.stringValue
+        dispatchFieldChange(text, at: n)
+    }
+
+    func dispatchFieldChange(_ text: String, at node: Node) {
+        if text != (node.attrs["value"] ?? "") { dispatch("input", at: node, text: text) }
+    }
+
     func controlTextDidChange(_ note: Notification) {
         guard let field = note.object as? NSTextField, let n = byView[ObjectIdentifier(field)] else { return }
-        dispatch("input", at: n, text: field.stringValue)
+        textFieldEdited(field, at: n)
+    }
+
+    func textFieldEdited(_ field: NSTextField, at n: Node) {
+        switch n.name {
+        case "ui-search-field":
+            if let value = (field as? SearchField)?.edit() { dispatch("input", at: n, text: value) }
+        case "ui-text-field", "ui-secure-field", "ui-combo-box":
+            dispatch("input", at: n, text: field.stringValue)
+        default:
+            break
+        }
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        // AppKit can translate a text binding such as Control-N into the
+        // same command as Down. Keep the popup closed on the spec path.
+        if control is NSComboBox, let steps = specSteps,
+           selector == #selector(NSResponder.moveDown(_:)) || selector == #selector(NSResponder.moveUp(_:)) {
+            steps.nativeInteractionFailure = "use (choose …) to select a combo box suggestion in a spec"
+            return true
+        }
         guard selector == #selector(NSResponder.insertNewline(_:)), let n = byView[ObjectIdentifier(control)] else { return false }
         submit(from: n)
-        return true
+        // Let AppKit commit the highlighted combo-box item to the editor.
+        return n.name != "ui-combo-box"
     }
 
     func submit(from n: Node) {

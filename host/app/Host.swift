@@ -20,7 +20,7 @@ import AppKit
 // MARK: - Applying commands to AppKit
 
 @MainActor
-final class Host: NSObject, NSTextFieldDelegate {
+final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
     let engine = EngineInstance()
     let turnQueue = TurnQueue()
     // Fileless sessions start before any host. Cache their flags with

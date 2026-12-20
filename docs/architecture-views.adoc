@@ -22,6 +22,9 @@ turns it into native views, layout, lists and keyboard handling.
 | `button`, `submit_button` | `ui-button` | `NSButton`
 | `link` | `ui-link` | `LinkButton`, a borderless `NSButton` with the link accessibility role
 | `text_field`, `text_area` | `ui-text-field`, `ui-text-area` | `NSTextField`; `NSTextView` in an `NSScrollView`
+| `secure_field` | `ui-secure-field` | `NSSecureTextField`
+| `search_field` | `ui-search-field` | `NSSearchField`
+| `combo_box` | `ui-combo-box` | `NSComboBox`
 | `checkbox`, `slider` | `ui-checkbox`, `ui-slider` | `NSButton` (checkbox), `NSSlider`
 | `disclosure` | `ui-disclosure` | disclosure `NSButton` with `label` as its accessibility name, in a stack with adjacent title text and a conditional body
 | `dropdown` | `ui-dropdown` | `NSPopUpButton`
@@ -42,6 +45,16 @@ turns it into native views, layout, lists and keyboard handling.
 A control's state crosses as attributes (`value`, `checked`, `title`,
 `enabled`), because the engine only allows its `value`/`checked` _props_ on
 HTML inputs.
+
+Dispatch on the element name when handling an `NSTextField`. Labels,
+ordinary editors and all three specialised fields share that base class.
+The latter take `label` for accessibility and send `input` with the full
+text. The secure field exposes only `:filled` in dumps. The driver also
+omits its text from accessibility snapshots and work annotations.
+A search field can report one clear through both its action and its
+delegate. The host sends just one empty edit. A combo box receives
+newline-separated `suggestions`. AppKit changes its selected index
+before its text, so the delegate reads the item at that index.
 
 For `ui-dropdown` and `ui-segmented`, `choices` carries labels joined
 by newlines. Roc replaces each carriage return or newline inside a label

@@ -1,0 +1,35 @@
+= Show lists, tables and trees
+:form: how-to
+:audience: author
+
+Use a query to change which rows appear while keeping the original data
+and the keys that identify each row.
+
+[#filter-a-list]
+== Filter a list from a search field
+
+// spec: examples/contacts/tests/specs/search-select.scm
+
+Give the query a cell that starts at `""`. In Contacts, the search field
+shows that cell's value. Each edit writes the latest query back to it.
+
+[source,roc]
+----
+include::../examples/contacts/src/main.roc[tag=contact-search]
+----
+
+Pass `cells.search.signal()` as the `query` in the plan for `Ui.table_list`.
+Let the plan keep every row when the query is empty. AppKit's clear
+button sends `""` through `on_input`, so clearing needs no extra handler.
+
+Try typing `ada`. Contacts shows 371 of 10,000 people. Clear the field
+and all 10,000 return. The xref:specs.adoc#steps[spec steps] use the
+field's label to drive the same interaction.
+
+[source,scheme]
+----
+(fill (search-field "Search contacts") "ada")
+(expect-visible (text "371 of 10000"))
+(clear (search-field "Search contacts"))
+(expect-visible (text "10000 of 10000"))
+----

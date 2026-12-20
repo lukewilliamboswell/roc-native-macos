@@ -9,6 +9,14 @@ import star.Star
 
 target = Star.suite([
 	Bench.workload({
+		name: "suggestion-lines",
+		cases: [16, 32, 64, 128, 256, 512, 1024, 2048, 4096],
+		setup: suggestions,
+		run: UiWords.lines,
+		measure: Bench.input(|items| { suggestions: items.len() }),
+		max_growth: Linear,
+	}),
+	Bench.workload({
 		name: "choice-attributes",
 		cases: [16, 32, 64, 128, 256, 512, 1024, 2048, 4096],
 		setup: menu,
@@ -28,3 +36,9 @@ encode = |sample| (UiWords.choice_labels_word(sample.items), UiWords.choice_valu
 
 ## The workload includes both label cleaning and a scan to the last key.
 expect encode(menu(2)) == ("Side panel\nSide panel", "1")
+
+suggestions : U64 -> List(Str)
+suggestions = |size| List.repeat("North\nSydney", size)
+
+## Each 12-byte item retains its length and every pair has a separator.
+expect UiWords.lines(suggestions(4096)).count_utf8_bytes() == 13 * 4096 - 1

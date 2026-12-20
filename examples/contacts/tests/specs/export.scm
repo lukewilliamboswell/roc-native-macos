@@ -2,7 +2,7 @@
 (test "export"
   (setup (worker-pool 1))
   (steps
-    (fill (text-field) "Lovelace")
+    (fill (search-field "Search contacts") "Lovelace")
     (click (button "Export CSV…"))
     (await-work)
     (expect-workers :answered 1 :lost 0)

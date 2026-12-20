@@ -39,7 +39,8 @@ struct AccessibilityProbe {
         if let label = element.accessibilityLabel(), !label.isEmpty { return label }
         guard let titleElement = element.accessibilityTitleUIElement() as? NSAccessibilityProtocol,
               (titleElement as AnyObject) !== (element as AnyObject) else { return nil }
-        if let value = value(titleElement.accessibilityValue())?.text, !value.isEmpty { return value }
+        if !isSecureField(titleElement),
+           let value = value(titleElement.accessibilityValue())?.text, !value.isEmpty { return value }
         return titleElement.accessibilityTitle()
     }
 
@@ -58,13 +59,18 @@ struct AccessibilityProbe {
         Host.quote(text).replacingOccurrences(of: "\r", with: "\\r")
     }
 
+    private static func isSecureField(_ element: NSAccessibilityProtocol) -> Bool {
+        element is NSSecureTextField || element.accessibilitySubrole()?.rawValue == "AXSecureTextField"
+    }
+
     private static func head(_ element: NSAccessibilityProtocol) -> String {
         let role = Self.role(element.accessibilityRole()?.rawValue)
         let bareRole = role != "more" && role != "placeholder"
             && role.utf8.allSatisfy { (97...122).contains($0) || $0 == 45 }
         var line = bareRole ? role : quote(role)
         if let name = name(element), !name.isEmpty { line += " \(quote(name))" }
-        if let value = value(element.accessibilityValue()) { line += " :value \(value.printed)" }
+        if !isSecureField(element),
+           let value = value(element.accessibilityValue()) { line += " :value \(value.printed)" }
         if let help = element.accessibilityHelp(), !help.isEmpty { line += " :help \(quote(help))" }
         if !element.isAccessibilityEnabled() { line += " :enabled #f" }
         if element.isAccessibilitySelected() { line += " :selected #t" }
@@ -121,7 +127,7 @@ struct AccessibilityProbe {
                 lines.append("\(indent)  (more)")
             }
         } else {
-            let children = suppliedChildren ?? element.accessibilityChildren() ?? []
+            let children = Self.isSecureField(element) ? [] : suppliedChildren ?? element.accessibilityChildren() ?? []
             lines.append("\(indent)(\(head)")
             for case let child as NSAccessibilityProtocol in children {
                 try append(child, depth: depth + 1, to: &lines)

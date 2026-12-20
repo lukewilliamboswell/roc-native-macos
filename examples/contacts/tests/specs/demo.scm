@@ -5,9 +5,9 @@
     (live-effects))
   (steps
     (wait 1000)
-    (fill (text-field) "a") (wait 150) (fill (text-field) "ad") (wait 150) (fill (text-field) "ada") (wait 700)
+    (fill (search-field "Search contacts") "a") (wait 150) (fill (search-field "Search contacts") "ad") (wait 150) (fill (search-field "Search contacts") "ada") (wait 700)
     (select (list-row "Ada A. Lovelace")) (wait 900)
     (select (list-row "Ada A. Turing")) (wait 900)
     (select (list-row "Ada A. Liskov")) (wait 1000)
-    (fill (text-field) "ada l") (wait 150) (fill (text-field) "ada li") (wait 150) (fill (text-field) "ada lis") (wait 1200)
-    (fill (text-field) "") (wait 1200)))
+    (fill (search-field "Search contacts") "ada l") (wait 150) (fill (search-field "Search contacts") "ada li") (wait 150) (fill (search-field "Search contacts") "ada lis") (wait 1200)
+    (clear (search-field "Search contacts")) (wait 1200)))

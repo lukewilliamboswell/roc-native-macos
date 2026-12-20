@@ -49,8 +49,17 @@ view = || {
 				{ spacing: 10, align: Center },
 				[
 					Ui.text("Contacts", { style: Title2, weight: Semibold }),
-					Ui.image("magnifyingglass", { color: SecondaryLabel }),
-					Ui.text_field(cells.search.signal(), { placeholder: "Search names and cities", on_input: Engine.handle(|typed| [cells.search.set(typed)]), bezel: Rounded, width: Fill }),
+					# tag::contact-search[]
+					Ui.search_field(
+						cells.search.signal(),
+						{
+							label: "Search contacts",
+							placeholder: "Search names and cities",
+							on_input: Engine.handle(|query| [cells.search.set(query)]),
+							width: Fill,
+						},
+					),
+					# end::contact-search[]
 					Ui.text(contacts.map2(cells.search.signal(), matching), { style: Caption1, color: SecondaryLabel, design: MonospacedDigits }),
 					Ui.button("Export CSV…", { on_press: Engine.handle(|_| [cells.exporting.update(|box| box.post(Export)), cells.notice.set("Preparing contacts.csv…")]) }),
 				],
