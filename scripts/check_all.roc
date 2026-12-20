@@ -1190,22 +1190,22 @@ check_signposts! = |dir, steps, scratch| {
 	Ok([])
 }
 
-## SQLite can echo .dbconfig changes before the columns. Look for the
-## header itself, independent of how many setting lines the shell prints.
+## Check the first row of the report itself. Neither a data value nor a
+## header from a later statement can supply a missing evidence column.
 has_evidence_columns : Str -> Bool
 has_evidence_columns = |report| {
-	header = report.split_on("\n").find_first(|line| !["", "dqs_dml off", "dqs_ddl off"].contains(line.trim())) ?? ""
+	header = report.split_on("\n").first() ?? ""
 	columns = header.trim().split_on("|")
 	columns.contains("evidence_status") and columns.contains("evidence_reason")
 }
 
 expect {
 	header = "metric|stat|evidence_status|evidence_reason|a|b|change|change_pct\n"
-	["", "  dqs_dml off\n", "  dqs_dml off\n  dqs_ddl off\n"].all(|preamble| has_evidence_columns(preamble.concat(header)))
+	has_evidence_columns(header)
+		and has_evidence_columns("evidence_status|evidence_reason\r\ncomplete|ok\r\n")
 		and !has_evidence_columns("evidence_status|count\nevidence_reason|count\n")
 		and !has_evidence_columns("metric|stat|no_evidence_status|evidence_reason\n")
-		and !has_evidence_columns("dqs_dml off\n\nmetric|stat\nevidence_status|evidence_reason\n")
-		and has_evidence_columns("  dqs_dml off\r\n\r\nevidence_status|evidence_reason\r\ncomplete|ok\r\n")
+		and !has_evidence_columns("metric|stat\n".concat(header))
 		and !has_evidence_columns("")
 }
 
@@ -1221,14 +1221,25 @@ check_capture_queries! = |capture| {
 			"transition_at.sql" => ["-cmd", ".parameter set @seq 10"]
 			_ => []
 		}
-		args = ["-batch", "-bail", "-readonly", "-header", "-list", "-cmd", ".dbconfig dqs_dml off", "-cmd", ".dbconfig dqs_ddl off"]
+		# Ignore the user's SQLite startup file. Start the report after
+		# setup so .dbconfig messages never become its header.
+		report_path = Path.utf8("build/query-${Random.seed_u64!()?.to_str()}.txt")
+		args = ["-init", "/dev/null", "-batch", "-bail", "-readonly", "-header", "-list", "-cmd", ".dbconfig dqs_dml off", "-cmd", ".dbconfig dqs_ddl off"]
 			.concat(setup)
+			.concat(["-cmd", ".output ${report_path.display()}"])
 			.concat([capture, ".read observatory/queries/${filename}"])
 		output = Cmd.new("sqlite3").args(args.map(OsStr.from_str)).run!()?
-		has_evidence = has_evidence_columns(Str.from_utf8_lossy(output.stdout_bytes))
+		report = if Path.exists!(report_path)? {
+			text = Path.read_utf8!(report_path)
+			Path.delete!(report_path)?
+			text?
+		} else {
+			""
+		}
+		has_evidence = has_evidence_columns(report)
 		if output.status != Exited(0) or !output.stderr_bytes.is_empty() or !has_evidence {
 			status = Str.inspect(output.status)
-			header = if (has_evidence) "read the evidence columns" else "missing evidence_status and evidence_reason columns"
+			header = if (has_evidence) "read the evidence columns" else "missing evidence_status and evidence_reason columns in ${report.to_utf8().len().to_str()} bytes"
 			detail = Str.from_utf8_lossy(output.stderr_bytes).trim()
 			suffix = if (detail.is_empty()) "" else ": ${detail}"
 			$problems = $problems.append("observatory query ${filename} failed against ${capture} (sqlite3 ${status}, ${header})${suffix}")
