@@ -184,11 +184,11 @@ stateDiagram-v2
 [#looks]
 == Looks
 
-`Ui.roc` sends the defaults for ordinary look attributes. Optional
-attributes can express their default by being absent. A static props record goes through
-`Engine.const`, and the engine sends a constant signal as a plain static
-attribute; an `_s` builder's attributes follow its props signal, and the
-engine writes one only when its text changes. The words come from one pure
+A static `Ui.text` sends its style, colour and overflow. Its other
+attributes can be absent when the host already supplies their defaults.
+An `_s` builder tracks the whole props signal, including a return to
+a default. The engine writes each attribute only when its word changes.
+The words come from one pure
 function per type in `Ui.roc`, each with `expect`s. The host parses each
 value into its AppKit setting; a word outside the grammar is a fatal error.
 

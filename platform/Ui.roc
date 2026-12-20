@@ -1829,15 +1829,47 @@ Frame : { width : Ui.Length, height : Ui.Length, squeeze : Ui.Squeeze }
 ## The look props every button shares.
 ButtonLook(ctx) : { enabled : Signal(ctx, Bool), bezel : Ui.Bezel, icon : Ui.Icon, title_display : Ui.TitleDisplay, size : Ui.ControlSize }
 
-## The default system font needs no attribute on a static label. Omitting
-## it keeps the engine's work for ordinary labels unchanged.
+## A static label keeps its look for its whole lifetime. Its style
+## establishes the font, and the host supplies the default traits.
 static_text_attrs : Ui.TextProps -> List(Engine.Attr(ctx))
-static_text_attrs = |props| {
-	font = match font_presence(props.font) {
-		Absent => []
-		Present(word) => [Engine.attr("font", word)]
+static_text_attrs = |p| {
+	var $attrs = [Engine.attr("text-style", text_style_word(p.style))]
+	if p.size != Standard {
+		$attrs = $attrs.append(Engine.attr("font-size", font_size_word(p.size)))
 	}
-	text_attrs(Engine.const(props), font)
+	if p.weight != Standard {
+		$attrs = $attrs.append(Engine.attr("weight", weight_word(p.weight)))
+	}
+	if p.design != Proportional {
+		$attrs = $attrs.append(Engine.attr("design", design_word(p.design)))
+	}
+	$attrs = $attrs.append(Engine.attr("color", color_word(p.color))).append(Engine.attr("overflow", overflow_word(p.overflow)))
+	if p.align != Natural {
+		$attrs = $attrs.append(Engine.attr("text-align", text_align_word(p.align)))
+	}
+	match font_presence(p.font) {
+		Absent => {}
+		Present(word) => {
+			$attrs = $attrs.append(Engine.attr("font", word))
+		}
+	}
+	if p.width != Auto {
+		$attrs = $attrs.append(Engine.attr("width", length_word(p.width)))
+	}
+	if p.height != Auto {
+		$attrs = $attrs.append(Engine.attr("height", length_word(p.height)))
+	}
+	if p.squeeze != Standard {
+		$attrs = $attrs.append(Engine.attr("squeeze", squeeze_word(p.squeeze)))
+	}
+	$attrs
+}
+
+## Ordinary list labels need only three look attributes. A customized
+## label keeps every requested change, including its frame.
+expect {
+	varied = Ui.TextProps.{ size: Fixed(16), weight: Bold, design: MonospacedDigits, align: Center, width: Fill, height: Fixed(22), squeeze: Yield }
+	static_text_attrs(Ui.TextProps.{}).len() == 3 and static_text_attrs(varied).len() == 10
 }
 
 text_attrs : Signal(ctx, Ui.TextProps), List(Engine.Attr(ctx)) -> List(Engine.Attr(ctx))
@@ -2521,7 +2553,7 @@ expect Ui.encode_packaged_font({ asset: "", family: "Plex" }) == Err(EmptyAsset)
 	)
 
 ## A constant system style omits the font attribute. Both paths send the
-## same complete set of attributes for a packaged face.
+## same attributes when every field differs from its default.
 expect {
 	props = Ui.TextProps.{
 		style: Headline,
@@ -2533,12 +2565,14 @@ expect {
 		overflow: Clip,
 		align: Center,
 		width: Fill,
+		height: Fixed(30),
+		squeeze: Resist,
 	}
 	(_, direct, _) = (ProgramCore.driver(Engine.program(|| Ui.text("Sample", props))).init)([])
 	(_, mapped, _) = (ProgramCore.driver(Engine.program(|| Ui.text_s("Sample", Engine.const(props)))).init)([])
 	direct == mapped
 		and Str.from_utf8_lossy(direct).contains("regular\none.otf\nOne")
-		and static_text_attrs(Ui.TextProps.{}).len() + 1 == static_text_attrs(props).len()
+		and static_text_attrs({ ..props, font: SystemFont }).len() + 1 == static_text_attrs(props).len()
 }
 
 ## Public codecs preserve literal titles and reject bare text.

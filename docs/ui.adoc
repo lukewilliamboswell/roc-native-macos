@@ -44,7 +44,8 @@ text literal already is one, and interpolating a signal makes one that
 follows it: `Ui.text("${count} left", {})`. A field that says how something
 looks (spacing, text style, colour, size) is a plain value. When a look must
 follow state, the `_s` form of a look-only builder takes the whole props
-record as a signal:
+record as a signal. In a list, use `Ui.text` when only the words change.
+The host can skip applying default font traits and frame settings to each row.
 
 [source,roc]
 ----
