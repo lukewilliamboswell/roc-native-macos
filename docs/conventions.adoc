@@ -99,8 +99,8 @@ when you expose a module or rename an entry.
 | Counts stay nonnegative. A waiter returns once after its chosen work ends, cancellation or retirement. Waiting for posted callbacks alone allows outstanding requests.
 | Replay only
 
-| `held_effects` for `HeldEffects` in `host/driver/Simulated.swift`
-| A simulated reply selects a matching effect. Cancelled effects cannot deliver and a completed request has no further replies.
+| `held_effects` for `HeldEffects` in `host/core/HeldEffects.swift`
+| A staged HTTP reply answers one matching request at most. A failure with an empty URL matches any pending HTTP request. Cancelled effects cannot deliver and a completed request has no further replies.
 | Replay only
 
 | `service_requests` for `Host` and `ServiceTable` in `host/effects/Effects.swift`

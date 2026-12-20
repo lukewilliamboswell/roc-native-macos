@@ -147,10 +147,10 @@ enum ServiceRequestsModelTests {
             case 1:
                 var body = Reader(HttpGrantTests.requestBody("https://example.test/"))
                 let http = HttpRequest(&body, progressMS: 16)
-                if denied { held.deny(id: id, request: http, at: 0) }
-                else { _ = held.hold(id: id, .http(http), at: 0) }
-            case 3: _ = held.hold(id: id, .timer(20), at: 0)
-            case 4: _ = held.hold(id: id, .interval(20), at: 0)
+                if denied { held.deny(id: id, request: http) }
+                else { _ = held.hold(id: id, .http(http)) }
+            case 3: _ = held.hold(id: id, .timer(20))
+            case 4: _ = held.hold(id: id, .interval(20))
             default: break
             }
         }
@@ -431,7 +431,7 @@ enum ServiceRequestsModelTests {
             let ledger = try require(host.held, "No spec ledger.")
             try check(ledger.issued.map(\.number) == [1, 2] && ledger.issued.map(\.stateName) == ["denied", "pending"],
                       "A refusal lost its number or answered the replacement.")
-            try check(ledger.runEffect(1) { _, _ in fatal("a denied effect ran") }?.contains("is denied") == true,
+            try check(ledger.runEffect(index: 1) { _ in fatal("a denied effect ran") }?.contains("is denied") == true,
                       "The ledger allowed a denied effect to run.")
             try check(ServiceTableTests.received.isEmpty && host.request(7)?.sequence == 2,
                       "A stale refusal reached the engine or closed the later use of the id.")

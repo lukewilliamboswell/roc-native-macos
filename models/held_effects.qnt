@@ -3,13 +3,14 @@
 module held_effects {
   type Effect = { id: int, kind: str, issuedAt: int, ms: int, state: str, answers: int }
   type State = { clock: int, effects: List[Effect], live: str, delivered: List[int],
-    advancing: bool, initialCount: int }
+    advancing: bool, initialCount: int, staged: str,
+    stages: List[str], uses: List[{ serial: int, effect: int }] }
 
   var state: State
 
   action start(mode) = state' = {
     clock: 0, effects: List(), live: mode, delivered: List(),
-    advancing: false, initialCount: 0,
+    advancing: false, initialCount: 0, staged: "-", stages: List(), uses: List(),
   }
 
   action init = {
@@ -86,11 +87,29 @@ module held_effects {
     }
   )
 
-  // A replay supplies a staged answer for HTTP before using runEffect.
+  // The empty URL represents fail-http. A dash means no staged answer.
+  pure def requestUrl(number: int): str =
+    if (number % 2 == 1) "http://localhost/" else "http://localhost/second"
+
+  action stage(url) = {
+    val after = begin(state, false)
+    state' = if (state.staged == "-")
+      { ...after, staged: url, stages: state.stages.append(url) }
+    else after
+  }
+
   action runEffect(number) = {
     val after = begin(state, false)
-    val e = state.effects[number - 1]
-    state' = if (e.kind != "interval" and e.state == "pending") answer(after, number - 1) else after
+    state' = if (number <= 0 or number > state.effects.length()) after
+    else {
+      val e = state.effects[number - 1]
+      if (e.state != "pending" or e.kind == "interval") after
+      else if (e.kind == "timer") answer(after, number - 1)
+      else if (state.staged == "" or state.staged == requestUrl(number)) {
+        val consumed = { serial: state.stages.length(), effect: e.id }
+        { ...answer(after, number - 1), staged: "-", uses: state.uses.append(consumed) }
+      } else after
+    }
   }
 
   action step = any {
@@ -107,7 +126,9 @@ module held_effects {
     fireTimer(period),
     nondet interval = Set(1, 2, 5).oneOf()
     tickInterval(interval),
-    nondet number = 1.to(state.effects.length()).oneOf()
+    nondet url = Set("", requestUrl(1), requestUrl(2)).oneOf()
+    stage(url),
+    nondet number = 0.to(state.effects.length() + 1).oneOf()
     runEffect(number),
   }
 
@@ -128,14 +149,39 @@ module held_effects {
   val invOneAnswerPerEffect =
     state.effects.indices().forall(i => state.effects[i].kind == "interval" or state.effects[i].answers <= 1)
 
+  val invStagedUsedOnceAtMatchingUrl = and {
+    state.stages.length() == state.uses.length() + (if (state.staged == "-") 0 else 1),
+    state.uses.indices().forall(i => {
+      val use = state.uses[i]
+      val e = state.effects[use.effect - 1]
+      use.serial == i + 1 and e.kind == "http" and e.answers == 1 and
+        (state.stages[i] == "" or state.stages[i] == requestUrl(use.effect))
+    }),
+  }
+
   val allInvariants = and {
     invFiresInIssueOrder, invNeverFiresEarly, invIssuedDuringDeliveryWaits,
-    invLiveKindNeverHeld, invOneAnswerPerEffect,
+    invLiveKindNeverHeld, invOneAnswerPerEffect, invStagedUsedOnceAtMatchingUrl,
   }
+
+  run stagedMismatchRejectedTest = start("None")
+    .then(hold("http", 2)).then(hold("http", 2))
+    .then(stage(requestUrl(2))).then(stage("")).then(runEffect(1))
+    .expect(state.staged == requestUrl(2) and state.delivered == List() and allInvariants)
+    .then(runEffect(2))
+    .expect(state.delivered == List(2) and state.staged == "-" and allInvariants)
+    .then(runEffect(1))
+    .expect(state.delivered == List() and allInvariants)
+    .then(stage("")).then(runEffect(1))
+    .expect(state.delivered == List(1) and allInvariants)
 
   run liveHttpReservesNumberTest = start("HttpOnly")
     .then(hold("http", 2)).then(hold("timer", 2)).then(advanceTime(2, false, 0))
     .expect(state.delivered == List(2) and state.effects[0].state == "live" and allInvariants)
+
+  run fireImmediateTimerTest = start("None")
+    .then(hold("timer", 0)).then(fireTimer(0))
+    .expect(state.delivered == List(1) and allInvariants)
 
   run zeroMsTimerDuringAdvanceTest = start("None")
     .then(hold("timer", 1)).then(advanceTime(1, true, 0))

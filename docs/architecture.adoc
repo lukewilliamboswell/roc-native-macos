@@ -79,7 +79,7 @@ error, not a silent skip.
 | `host/` | Generated Swift and C glue, the linker catalog and its provenance.
 | `host/abi/` | Roc entry points, the engine bridge and runtime symbols.
 | `host/app/` | App startup, the page engine and its command stream, nodes and templates.
-| `host/core/` | The wire reader and writer, keymaps and key tables, boot declarations, HTTP requests and failures, spec step parsing, `TurnQueue`, handle tables, worker preparation keys and startup settings.
+| `host/core/` | The wire reader and writer, keymaps and key tables, boot declarations, HTTP requests and failures, spec step parsing, `HeldEffects` (the `held_effects` model), `TurnQueue`, handle tables, worker preparation keys and startup settings.
 | `host/window/` | `WindowHost`, AppKit views, frame layout, hover and key handling.
 | `host/elements/` | Native element implementations, starting with lists and assets.
 | `host/effects/` | Service dispatch, HTTP, files, storage and timers.
@@ -87,7 +87,7 @@ error, not a silent skip.
 | `host/zig/` | The coroutine runtime, its zio dependency and the `zl.h` C interface.
 | `host/drawing/` | Drawing surfaces, Metal rendering, shaders and surface sources.
 | `host/audio/` | Audio output, analysis, surface sources and audio/video timing.
-| `host/driver/` | Specs, simulated effects, scripts, dumps and bench instrumentation.
+| `host/driver/` | Spec step dispatch and delivery of simulated replies, scripts, dumps and bench instrumentation.
 | `host/observe/` | The recorder, its double buffer, writer thread, schema and SQLite connection.
 |===
 
@@ -448,6 +448,11 @@ flowchart LR
   `Host.request` tracks a worker job, file operation or audio load until
   delivery or cancellation. Both paths finish the same claim once.
   A held effect needs a spec step to answer it and has no claim.
+  `host/core/HeldEffects.swift` owns each request's state and its staged
+  reply. The registered service decodes the request and checks grants
+  before handing it to `HeldEffects`. An advance takes a snapshot of
+  due effects, then delivers one framed reply at a time. Each delivery
+  can cancel a later effect. New timers wait for the next advance.
 . *The spec driver waits between turns.* Before a step it waits for posted
   work, forces layout and checks again in case layout posted more work or
   a reload replaced the page. `(await-work)` also waits for requests, with

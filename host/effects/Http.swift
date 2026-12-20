@@ -92,7 +92,7 @@ final class HttpHandler: ServiceHandler {
             host.denyHTTP(id: id, request: request, payload: ServicePolicy.httpDenied(request.url))
             return
         }
-        if host.hold(id: id, kind: kind, .http(request)) { return }
+        if host.hold(id: id, .http(request)) { return }
         host.trace("HTTP \(id) \(request.method) \(request.url) timeout \(request.timeoutMs) ms cache \(request.cache) credentials \(request.credentials) progress \(request.progressMs) ms")
         let task = transport.start(id: id, q, noStore: request.cache == 2, progress: request.progressMs > 0)
         let flight = HttpFlight(progressMs: request.progressMs, task: task)
@@ -359,8 +359,7 @@ extension HttpHandler {
         let f = line.fields
         switch line.verb {
         case "stub-http":
-            guard f.count >= 4, let status = UInt16(f[1]), let n = Int(f[3]), f.count >= 4 + 2 * n else { return .failed("stub-http is malformed", nil) }
-            if held.staged != nil { return .failed("an answer is already staged, and no run-effect has used it", nil) }
+            guard f.count >= 4, let status = UInt16(f[1]), let n = Int(f[3]), n >= 0, n <= (f.count - 4) / 2 else { return .failed("stub-http is malformed", nil) }
             var headers: [(String, String)] = []
             for i in 0..<n { headers.append((f[4 + 2 * i].lowercased(), f[5 + 2 * i])) }
             headers.sort { $0.0 < $1.0 }
@@ -369,10 +368,10 @@ extension HttpHandler {
             Wire.putU32(&payload, UInt32(headers.count))
             for (name, value) in headers { Wire.putStr(&payload, name); Wire.putStr(&payload, value) }
             payload.append(contentsOf: Array(f[2].utf8))
-            held.staged = (url: f[0], payload: payload)
+            if let problem = held.stage(url: f[0], payload: payload) { return .failed(problem, nil) }
         case "fail-http":
-            if held.staged != nil { return .failed("an answer is already staged, and no run-effect has used it", nil) }
-            held.staged = (url: "", payload: f.first == "timeout" ? [7] : HttpFailure(f.count > 1 ? f[1] : "").payload)
+            let payload = f.first == "timeout" ? [7] : HttpFailure(f.count > 1 ? f[1] : "").payload
+            if let problem = held.stage(url: "", payload: payload) { return .failed(problem, nil) }
         case "http-progress":
             guard f.count == 4, let number = Int(f[0]), number >= 1, number <= held.issued.count,
                   let done = UInt64(f[2]), let direction = ["upload": UInt8(1), "download": 2][f[1]] else {

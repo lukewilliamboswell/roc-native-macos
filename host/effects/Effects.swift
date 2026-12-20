@@ -165,9 +165,7 @@ extension Host {
         // Each captured denial has one short trace, including the original
         // wire id, its use, and the ordinal in the spec. It contains no URL.
         let before = held?.issued.count ?? -1
-        if let held, let steps = specSteps {
-            held.deny(id: id, request: request, at: steps.clock)
-        }
+        held?.deny(id: id, request: request)
         if tag == 253, let session = Observe.current {
             let instance = "denial-\(session.nextID())"
             serviceTable.flights[id]?.denial = instance
@@ -221,7 +219,7 @@ extension Host {
         }
         serviceTable.flights.removeAll()
         dropServiceDeliveries()
-        for effect in held?.issued ?? [] where effect.state == .pending { effect.state = .cancelled }
+        held?.cancelAll()
         for handler in serviceTable.teardownHandlers { handler.teardown() }
     }
 
@@ -241,12 +239,15 @@ extension Host {
     func answer(_ request: ServiceRequest, tag: UInt16, _ body: [UInt8],
                 handles: [UnsafeMutableRawPointer] = [], last: Bool, timer: Bool = false) {
         let delivery = ServiceDelivery(request: request, last: last, handles: handles, timer: timer)
+        enqueueAnswer(delivery, payload: Wire.serviceAnswer(tag: tag, body, handleCount: handles.count, last: last))
+    }
+
+    func enqueueAnswer(_ delivery: ServiceDelivery, payload: [UInt8]) {
         guard canTurn(), canDeliver(delivery) else {
-            releaseUnsent(handles)
+            releaseUnsent(delivery.handles)
             return
         }
-        let payload = Wire.serviceAnswer(tag: tag, body, handleCount: handles.count, last: last)
-        let event = QueuedEvent(node: EngineInstance.effectNode, handler: request.id, payload: payload, service: delivery)
+        let event = QueuedEvent(node: EngineInstance.effectNode, handler: delivery.request.id, payload: payload, service: delivery)
         turnQueue.enqueue(event)
         if !turnQueue.applying { drain() }
     }
@@ -297,7 +298,7 @@ private final class TimerHandler: ServiceHandler {
         let ms = r.u32()
         let repeats = kind == 4
         guard !repeats || ms > 0 else { fatal("an interval needs a nonzero period") }
-        if host.hold(id: id, kind: kind, repeats ? .interval(ms) : .timer(ms)) { return }
+        if host.hold(id: id, repeats ? .interval(ms) : .timer(ms)) { return }
         let timer = Timer(timeInterval: Double(ms) / 1000, repeats: repeats) { [weak host] _ in
             MainActor.assumeIsolated {
                 guard let host, host.request(id) == request else { return }
@@ -327,26 +328,26 @@ private final class TimerHandler: ServiceHandler {
     func holds(_ kind: UInt16) -> Bool { kinds.contains(kind) }
 
     func specStep(_ line: SpecSteps.Line, host: Host) -> Host.Performed? {
-        guard line.k > 0, let held = host.held, let steps = host.specSteps else { return nil }
+        guard line.k > 0, let held = host.held else { return nil }
         let ms = UInt32(line.fields.first ?? "") ?? 0
+        let problem: String?
         switch line.verb {
-        case "tick-interval":
-            let ticked = held.tickInterval(ms) { host.tick($0.id, at: steps.clock, last: false) }
-            if !ticked { return .failed("no interval of \(ms) ms is live", nil) }
-        case "fire-timer":
-            let fired = held.fireTimer(ms) { host.tick($0.id, at: steps.clock, last: true) }
-            if !fired { return .failed("no timer of \(ms) ms is pending", nil) }
-        default:
-            return nil
+        case "tick-interval": problem = held.tickInterval(ms: ms, deliver: host.deliverHeld)
+        case "fire-timer": problem = held.fireTimer(ms: ms, deliver: host.deliverHeld)
+        default: return nil
         }
+        if let problem { return .failed(problem, nil) }
         return .next
     }
 }
 
-func timerPayload(at now: Int64) -> [UInt8] {
-    var payload: [UInt8] = [5]
-    Wire.putI64(&payload, now)
-    return payload
+extension Host {
+    /// A live timer reads the system clock, independent of the spec clock.
+    func tick(_ id: UInt32, at now: Int64, last: Bool) {
+        var body: [UInt8] = []
+        Wire.putI64(&body, now)
+        answer(id, tag: 5, body, last: last, timer: true)
+    }
 }
 
 private final class StorageHandler: ServiceHandler {
@@ -411,7 +412,7 @@ private final class EnvironmentHandler: ServiceHandler {
         } else {
             host.post { [weak host] in
                 guard let host, host.request(id) == request else { return }
-                let bytes = bootBytes(host.engine.bootDeclarations, now: host.specSteps?.clock, mounting: false)
+                let bytes = bootBytes(host.engine.bootDeclarations, now: host.specSteps?.clock.now, mounting: false)
                 host.answer(request, tag: 31, bytes, last: true)
             }
         }

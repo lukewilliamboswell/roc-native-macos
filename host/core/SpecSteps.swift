@@ -18,7 +18,7 @@ final class SpecSteps {
     /// The virtual clock, in milliseconds since 1970: what a timer's tick
     /// and the boot facts read. Only `advance-time` moves it, and it
     /// carries over a reload.
-    var clock: Int64 = 0
+    let clock = SpecClock()
 
     init(_ text: String, appDirectory: String? = nil) {
         if let appDirectory, appDirectory != "/" {

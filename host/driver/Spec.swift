@@ -81,7 +81,7 @@ extension Host {
     /// is applied, before mount.
     func drive(_ steps: SpecSteps, reloading: Bool = false) {
         specSteps = steps
-        held = HeldEffects()
+        held = HeldEffects(clock: steps.clock)
         setUp(steps, reloading: reloading)
     }
 
@@ -98,7 +98,7 @@ extension Host {
                 guard line.fields.isEmpty else { fatal("spec input: failure-shot takes no arguments") }
                 steps.captureFailure = true
             case "time":
-                if !reloading { steps.clock = Int64(line.fields.first ?? "") ?? 0 }
+                if !reloading { steps.clock.now = Int64(line.fields.first ?? "") ?? 0 }
             case "local-storage" where reloading, "session-storage" where reloading:
                 break
             case "live":
