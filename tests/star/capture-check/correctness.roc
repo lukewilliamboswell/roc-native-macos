@@ -33,7 +33,7 @@ comments = Fuzz.target_with({
 	],
 })
 
-meta = { example: "examples/workers", spec: "crash.scm", capture_path: "crash.db" }
+meta = { example: "tests/apps/workers", spec: "crash.scm", capture_path: "crash.db" }
 
 judgement = Fuzz.target_with({
 	name: "capture-judgement",

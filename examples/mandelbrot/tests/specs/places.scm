@@ -1,0 +1,18 @@
+(test "places"
+  (setup (worker-pool 2))
+  (steps
+    (await-work)
+    (choose (dropdown) "Elephant Valley")
+    (await-work)
+    (choose (dropdown) "Triple Spiral")
+    (await-work)
+    (choose (dropdown) "Mini-brot")
+    (await-work)
+    (choose (dropdown) "Antenna")
+    (await-work)
+    (choose (dropdown) "Seahorse Valley")
+    (await-work)
+    (expect-text (dropdown) "Seahorse Valley")
+    (expect-text (segmented) "600")
+    (expect-workers :answered 240 :lost 0)
+    (screenshot "readme")))

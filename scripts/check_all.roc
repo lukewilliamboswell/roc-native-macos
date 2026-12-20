@@ -84,8 +84,8 @@ import src/Repo
 ## - `models`: simulate each Quint model at seed 1, then replay generated
 ##   and saved traces against the Swift host and validate these same spec captures.
 ## - `matrix`: every build an author can ask `roc build` for. Each of
-##   `Repo.matrix_apps` (the fixture `tests/matrix/arith` and the example
-##   `workers`) built with every `--opt` (`speed`, `size`, `dev`,
+##   `Repo.matrix_apps` (the fixtures `tests/matrix/arith` and
+##   `tests/apps/workers`) built with every `--opt` (`speed`, `size`, `dev`,
 ##   `interpreter`) and `--specialize` for this Mac's own target, each
 ##   build running the app's specs, then `arith` with every `--opt` but
 ##   `interpreter` (which builds only for the native target) for the other
@@ -491,7 +491,7 @@ check_counter_symbols! = || {
 }
 
 ## Each workload requires a specific app or benchmark, so use the
-## recordings actually selected by EXAMPLES and the requested stages.
+## recordings selected by EXAMPLES, FIXTURES and the requested stages.
 check_workloads! : List(CaptureCheck.SpecMetadata) => Try(List(Str), _)
 check_workloads! = |runs| {
 	if runs.is_empty() {
@@ -502,7 +502,7 @@ check_workloads! = |runs| {
 	if runs.any(|run| run.example == "examples/http-fetch") {
 		$problems = $problems.concat(capture_http_answer!(cwd)?)
 	}
-	if runs.any(|run| run.example == "examples/workers") {
+	if runs.any(|run| run.example == "tests/apps/workers") {
 		$problems = $problems.concat(capture_worker_allocations!(cwd)?)
 		$problems = $problems.concat(capture_worker_samples!(cwd)?)
 	}
@@ -890,7 +890,7 @@ capture_grid_work! = |root| {
 
 capture_worker_allocations! : Str => Try(List(Str), _)
 capture_worker_allocations! = |root| {
-	path = CaptureRun.metadata(root, "examples/workers", "tests/specs/crash.scm").capture_path
+	path = CaptureRun.metadata(root, "tests/apps/workers", "tests/specs/crash.scm").capture_path
 	sql = "SELECT COUNT(*)>0 FROM arena_released r JOIN logs l ON l.turn_id=r.job_id AND l.thread_id=r.thread_id JOIN alloc_totals a ON a.thread_id=r.thread_id AND a.turn_id=r.job_id WHERE l.kind='crashed' AND a.allocs+a.reallocs>0 AND r.blocks>0 AND r.usable_bytes>0; SELECT status FROM measurement_status WHERE family='arena_released';"
 	read = allocation_query!(path, sql)?
 	if read != "1\ncomplete\n" {
@@ -907,7 +907,7 @@ capture_worker_allocations! = |root| {
 
 capture_worker_samples! : Str => Try(List(Str), _)
 capture_worker_samples! = |root| {
-	path = CaptureRun.metadata(root, "examples/workers", "tests/specs/draw.scm").capture_path
+	path = CaptureRun.metadata(root, "tests/apps/workers", "tests/specs/draw.scm").capture_path
 	sql = Str.join_with(
 		[
 			"SELECT COUNT(*)>=2 AND MIN(recorder_bytes)>0 AND MIN(working_set)>0 AND MIN(private_bytes)>0 FROM samples;",

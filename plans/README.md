@@ -8,14 +8,14 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-163 plans: 29 small, 95 medium, 39 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+162 plans: 29 small, 94 medium, 39 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 | Milestone | Plans | S | M | L |
 |---|---|---|---|---|
 | 1. Ground: toolchain, gate, tests, manual | 0 | 0 | 0 | 0 |
 | 2. Organise the host | 0 | 0 | 0 | 0 |
 | 3. Engine 0.10.0, grants, observatory | 3 | 2 | 1 | 0 |
-| 4. Apps and native UI | 63 | 11 | 39 | 13 |
+| 4. Apps and native UI | 62 | 11 | 38 | 13 |
 | 5. Files, desktop and security | 34 | 8 | 22 | 4 |
 | 6. Workers, network and media | 41 | 6 | 23 | 12 |
 | 7. Visualization and Harbourline | 22 | 2 | 10 | 10 |
@@ -50,7 +50,6 @@ Split the list's row model first, then give each element kind one file, so every
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
-| 77 | [Replace workers with Mandelbrot, a fractal explorer](examples/10-mandelbrot.md) | examples | M | 3 |
 | 78 | [Keep Tab order in step with the tree and keep focus when a control goes](accessibility/06-key-view-loop.md) | accessibility | M | 2 |
 | 79 | [Identify a choice by key, and hand slider and choice handlers typed values](controls/02-keyed-choices-and-typed-values.md) | controls | M | 2 |
 | 80 | [Add Ui.secure_field, Ui.search_field and Ui.combo_box](controls/04-secure-search-combo-fields.md) | controls | M | 3 |

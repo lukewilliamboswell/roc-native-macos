@@ -42,11 +42,11 @@ CaptureChecks := [].{
 			("examples/http-fetch", "timeout-cancel"),
 			("examples/http-fetch", "progress"),
 			("examples/file-inspector", "inspect"),
-			("examples/workers", "file"),
-			("examples/workers", "crash"),
-			("examples/workers", "cancel"),
-			("examples/workers", "quit"),
-			("tests/apps/workers", "internal"),
+			("tests/apps/workers", "file"),
+			("tests/apps/workers", "crash"),
+			("tests/apps/workers", "cancel"),
+			("tests/apps/workers", "quit"),
+			("tests/apps/worker-resources", "internal"),
 		] {
 			paths = app_dir.split_on("/")
 			app_name = paths.last() ?? ""
@@ -60,7 +60,7 @@ CaptureChecks := [].{
 				CaptureChecks.spec!(root, app_dir, app_name, name, fresh)?
 				fresh
 			}
-			if app_dir == "examples/workers" and name == "file" {
+			if app_dir == "tests/apps/workers" and name == "file" {
 				$worker_file = path
 			}
 			if name == "denied" or name == "after-denial" {

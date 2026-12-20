@@ -1,0 +1,7 @@
+{
+  "name": "Mandelbrot",
+  "id": "dev.roc.native.mandelbrot",
+  "version": "0.1.0",
+  "category": "public.app-category.education",
+  "copyright": "© Roc native macOS contributors"
+}

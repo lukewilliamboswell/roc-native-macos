@@ -143,7 +143,7 @@ expect ["", "timeout", "lost-memory 0", "crash 1", "timeout -1", "cancelled 1.2"
 expect CaptureCheck.verify_capture_set({ ran: ["b", "a"], found: ["a", "b"] }) == []
 expect CaptureCheck.verify_capture_set({ ran: ["b", "b", "a"], found: ["c", "b"] }) == ["Duplicate capture path b.", "Missing capture a.", "Unexpected capture c."]
 expect {
-	meta = { example: "examples/workers", spec: "crash.scm", capture_path: "run.db" }
+	meta = { example: "tests/apps/workers", spec: "crash.scm", capture_path: "run.db" }
 	row = { rule: "worker", detail: "lost-crash" }
 	other = { rule: "logs", detail: "crashed" }
 	expected = [{ outcome: LostCrash, count: 1 }]

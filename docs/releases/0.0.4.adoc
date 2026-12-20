@@ -29,6 +29,11 @@ Use the [platform bundle]({platform-url}) directly if you build with Roc
 alone. The [examples]({examples-url})
 include each app's source, specs, README and app metadata. The gate checks
 example layout and platform feature coverage against the contributor manual.
+
+Mandelbrot, a fractal explorer, replaces the `workers` example. The Lab
+test screen moves to `tests/apps/workers`. Reactive worker resource tests
+live in `tests/apps/worker-resources`.
+
 The examples archive carries `spec.json`, the suite the daily nightly-compatibility
 run replays.
 

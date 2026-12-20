@@ -540,7 +540,7 @@ Repo := [].{
 
 	## Existing apps awaiting their polish. Remove an entry when it meets the bar.
 	examples_below_bar : List(Str)
-	examples_below_bar = ["contacts", "file-inspector", "http-fetch", "stopwatch", "todos", "workers"]
+	examples_below_bar = ["contacts", "file-inspector", "http-fetch", "stopwatch", "todos"]
 
 	## One public feature whose use belongs in a checkout-only fixture.
 	FixtureOnly : { name : Str, fixture : Str, reason : Str }
@@ -551,17 +551,20 @@ Repo := [].{
 		{ name: "Audio.band_centres_hz", fixture: "audio", reason: "The equalizer fixture labels its gain controls with the equalizer’s centre frequencies." },
 		{ name: "Audio.band_edges_hz", fixture: "audio", reason: "The signal analysis fixture labels the loudest band with its frequency bounds." },
 		{ name: "Ui.asset_image_s", fixture: "assets", reason: "The asset fixture varies image layout while changing formats." },
+		{ name: "Ui.busy", fixture: "workers", reason: "A busy indicator beside the heartbeat makes stalls visible during worker jobs." },
 		{ name: "Ui.hover", fixture: "builders", reason: "The swatches isolate pointer entry and exit from app actions." },
 		{ name: "Ui.hstack_s", fixture: "builders", reason: "The shortcut counter varies horizontal spacing as its count changes." },
 		{ name: "Ui.image_s", fixture: "builders", reason: "The shortcut counter varies its symbol color as its count changes." },
 		{ name: "Ui.link", fixture: "builders", reason: "The locators fixture activates a link and checks a disabled link." },
 		{ name: "Ui.list", fixture: "builders", reason: "The control fixture displays a list of fixed rows from an in-memory collection." },
 		{ name: "Ui.split", fixture: "builders", reason: "The panes fixture checks dragging, controlled collapse and narrow splits." },
+		{ name: "Ui.tabs", fixture: "workers", reason: "The fixture separates the drawing screen from worker failure scenarios." },
 		{ name: "Ui.vstack_s", fixture: "builders", reason: "The shortcut counter varies vertical spacing as its count changes." },
-		{ name: "Worker.gather", fixture: "workers", reason: "The resource fixture checks the order of results from multiple jobs." },
-		{ name: "Worker.resource", fixture: "workers", reason: "The resource fixture checks that changes to input start a new job." },
-		{ name: "Worker.resource_when", fixture: "workers", reason: "The resource fixture checks that empty input clears a job’s answer." },
-		{ name: "Worker.status", fixture: "workers", reason: "The resource fixture checks the statuses of a completed and a skipped job." },
+		{ name: "Worker.gather", fixture: "worker-resources", reason: "The resource fixture checks the order of results from multiple jobs." },
+		{ name: "Worker.preparation", fixture: "workers", reason: "The file job prepares the original lines once for repeated searches." },
+		{ name: "Worker.resource", fixture: "worker-resources", reason: "The resource fixture checks that changes to input start a new job." },
+		{ name: "Worker.resource_when", fixture: "worker-resources", reason: "The resource fixture checks that empty input clears a job’s answer." },
+		{ name: "Worker.status", fixture: "worker-resources", reason: "The resource fixture checks the statuses of a completed and a skipped job." },
 	]
 
 	## Modules whose public builders and services need example or fixture coverage.
@@ -827,7 +830,7 @@ Repo := [].{
 	## runs against each build, and whether it builds them for every Mac
 	## target or only for this Mac's own: the fixture `tests/matrix/arith`,
 	## for every target, for the library calls 128-bit, `Dec` and float
-	## arithmetic lower to, which differ by target; the example `workers`,
+	## arithmetic lower to, which differ by target; the fixture `workers`,
 	## for this Mac's alone, for the worker threads' entry points and a
 	## crashed job's unwind out of a guarded call, which do not.
 	## TODO(slow-lambda-sets): `workers` takes 80 to 140 s a build with
@@ -835,7 +838,7 @@ Repo := [].{
 	matrix_apps : List({ name : Str, dir : Str, specs : List(Str), every_target : Bool })
 	matrix_apps = [
 		{ name: "arith", dir: "${Repo.matrix_fixtures}/arith", specs: ["${Repo.specs}/rows.scm", "${Repo.specs}/highest.scm"], every_target: Bool.True },
-		{ name: "workers", dir: "examples/workers", specs: ["${Repo.specs}/crash.scm"], every_target: Bool.False },
+		{ name: "workers", dir: "tests/apps/workers", specs: ["${Repo.specs}/crash.scm"], every_target: Bool.False },
 	]
 
 	## Where the apps that exist only for the matrix stage live, each laid

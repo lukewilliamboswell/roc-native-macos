@@ -1,0 +1,19 @@
+# Mandelbrot
+
+Explore the Mandelbrot set. Zoom into a place, pan with the arrow keys, or
+raise the detail to trace finer structures. Press + or − to zoom and Command-0
+to return Home. The app remembers your last view.
+
+![Mandelbrot showing Seahorse Valley](https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/mandelbrot.png)
+
+[Install the tool](https://lukewilliamboswell.github.io/roc-native-macos/get-started.html),
+then run these commands from the extracted examples archive.
+
+```sh
+cd examples/mandelbrot
+roc run macos run
+roc run macos test
+roc run macos star
+```
+
+[Do slow work off the main thread](https://lukewilliamboswell.github.io/roc-native-macos/background.html#slow-work-off-main-thread)

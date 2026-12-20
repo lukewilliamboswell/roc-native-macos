@@ -18,7 +18,7 @@ star_families : List(Str)
 star_families = ["spec", "spec-work", "tool", "tool-args", "scripts", "release", "packages", "services", "collections", "grants", "observe", "capture-check"]
 
 star_examples : List(Str)
-star_examples = ["starter"]
+star_examples = ["mandelbrot", "starter"]
 
 Suite : { name : Str, cwd : Str, dir : Str }
 

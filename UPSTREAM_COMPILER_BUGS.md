@@ -113,10 +113,10 @@ update 15 rows with the same allocation bounds at 2,000 and 200,000 rows.
 ## Workers crashes in two specialized matrix builds
 
 The same Roc 0.1.0 compiler also stops in `post-check lambda_solve` on
-the Workers example. To reproduce on Apple silicon, remove the explicit
-always-enabled signals from the example and from the segmented control
+the Workers fixture. To reproduce on Apple silicon, remove the explicit
+always-enabled signals from the fixture and from the segmented control
 inside `Ui.tabs`. Leave conditional signals in place. Run from
-`examples/workers` with the platform built.
+`tests/apps/workers` with the platform built.
 
 ```sh
 roc build src/main.roc --target=arm64mac --opt=speed --specialize=yes
@@ -167,19 +167,19 @@ then check the current starter and record allocation bounds again.
 See [roc#13412](https://github.com/roc-lang/roc/issues/13412) and
 [roc#13413](https://github.com/roc-lang/roc/issues/13413).
 
-## Raw builds of the workers fixture crash during lambda-set solving
+## Raw builds of the worker-resources fixture crash during lambda-set solving
 
 On Apple silicon with Roc 0.1.0 and the native platform built, run these
 commands from the checkout root.
 
 ```sh
-cd tests/apps/workers
+cd tests/apps/worker-resources
 roc build src/main.roc --output=workers
 ```
 
 The compiler exits with `SIGSEGV` in `post-check lambda_solve`, before
 linking. The repository's build stage already selects the working Speed
-profile for fixtures. The matrix tests the separate `examples/workers`
+profile for fixtures. The matrix tests the separate `tests/apps/workers`
 app and its profiles.
 
 ```sh
@@ -216,3 +216,41 @@ Before removing this workaround, restore the two original entries in a
 disposable checkout, format and check the platform, and run
 `blueprint run build -- glue --check` and
 `roc check examples/starter/src/main.roc`.
+
+## A derived list of Mandelbrot band drawings crashes at mount
+
+On Apple silicon, Roc 0.1.0 checks and builds the Mandelbrot app when a
+surface derives a `List(Drawing)`, then the app crashes at mount with
+`roc-native-macos: Roc crashed: dispatch on a value that can never exist`.
+
+The reproduced source was `examples/mandelbrot/src/groupplot.roc`. To
+recreate it, copy the app's `src/main.roc` to `src/groupplot.roc`, set
+`bands_per_layer` to four and remove the named `Layer` type. In
+`layer_view`, derive a list from the band table and flatten it in the
+scene signal. Leave the surface's properties and the rest of the app
+in place.
+
+```roc
+drawing = cells.bands.signal().map(
+    |bands| first.until(first + bands_per_layer)
+        .map(|key| bands.get(key) ?? blank_drawing)
+        .collect(),
+)
+# Pass this result to Ui.surface inside Engine.derive(drawing, ...).
+scene.map(|layer| layer.fold([], |marks, d| marks.concat(d.marks)))
+```
+
+With the native platform built, run from the checkout root.
+
+```sh
+roc check examples/mandelbrot/src/groupplot.roc
+roc build --opt=speed --specialize=no examples/mandelbrot/src/groupplot.roc --output=build/plot-group
+printf 'roc-spec 1\n0\ttime\t0\n1\tawait-work\n' |
+  (cd examples/mandelbrot && ../../build/plot-group --spec .)
+```
+
+A named `Layer` record with one `Drawing` field per band and explicit
+equality allows the dev and speed builds to mount and paint. The
+app gives each layer four fields, one for every fifth band.
+Keep the record until the list variant passes the native `home` and `places` specs
+on the pinned compiler.

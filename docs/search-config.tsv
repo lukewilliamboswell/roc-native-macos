@@ -7,6 +7,7 @@ document	guides	Write an app	../first-app.html	first-app.adoc
 document	guides	Build and run while you work	../develop.html	develop.adoc
 document	guides	Lay out windows, sheets and panes	../windows.html	windows.adoc
 document	guides	Work with files and folders	../files.html	files.adoc
+document	guides	Run timers, workers and other programs	../background.html	background.adoc
 document	guides	Make an app accessible	../accessibility.html	accessibility.adoc
 document	guides	Declare what an app may do	../grants.html	grants.adoc
 document	guides	Test an app	../test.html	test.adoc

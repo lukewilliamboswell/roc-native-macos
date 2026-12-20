@@ -123,7 +123,7 @@ contributors.
 </tr>
 <tr>
 <td width="33%" valign="top"><a href="examples/file-inspector/README.md"><img src="docs/images/file-inspector.gif" width="100%" alt="File Inspector running"></a><br><a href="examples/file-inspector/README.md">File Inspector</a>. Inspect a file’s size, checksum and text preview, or save a copy.</td>
-<td width="33%" valign="top"><a href="examples/workers/README.md"><img src="docs/images/workers.gif" width="100%" alt="Workers running"></a><br><a href="examples/workers/README.md">Workers</a>. Explore the Mandelbrot set by rendering and zooming into it.</td>
+<td width="33%" valign="top"><a href="examples/mandelbrot/README.md"><img src="docs/images/mandelbrot.gif" width="100%" alt="Zooming into a spiral in Mandelbrot"></a><br><a href="examples/mandelbrot/README.md">Mandelbrot</a>. Explore a fractal while worker jobs draw it in bands.</td>
 </tr>
 </table>
 

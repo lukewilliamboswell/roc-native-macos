@@ -20,7 +20,7 @@ target = Star.suite([
 
 rows : U64 -> { meta : CaptureCheck.SpecMetadata, violations : List(CaptureCheck.RuleViolation), expected : List(CaptureCheck.ExpectedOutcome) }
 rows = |size| {
-	meta: { example: "examples/workers", spec: "test.scm", capture_path: "test.db" },
+	meta: { example: "tests/apps/workers", spec: "test.scm", capture_path: "test.db" },
 	violations: List.repeat({ rule: "worker", detail: "timeout" }, size),
 	expected: [{ outcome: Timeout, count: size // 2 }],
 }

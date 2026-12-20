@@ -1,0 +1,95 @@
+= Run timers, workers and other programs
+:form: how-to
+:audience: author
+
+Use a worker when your app needs to keep handling clicks and keystrokes
+while it computes a result. This guide shows how to send work to the
+pool and decide which answers still belong on screen.
+
+[#slow-work-off-main-thread]
+== Do slow work off the main thread
+
+// spec: examples/mandelbrot/tests/specs/home.scm
+
+Open `examples/mandelbrot`, choose a place and zoom in. Each horizontal
+band of the picture can be calculated independently. The page draws a
+coarse view first and then requests finer bands for the same view.
+
+// Last frame of a 704-point recording after choosing Seahorse Valley and
+// awaiting work. Keep the full Retina screenshot out of the PDF payload.
+image::images/mandelbrot-guide.png[Mandelbrot showing Seahorse Valley after all forty jobs finish]
+
+link:https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/mandelbrot.png[Open the full-size view].
+
+Define one task for a band. Give it the coordinates and row range it
+needs. Merge adjacent pixels of the same colour into runs, then join
+matching runs on consecutive rows. The worker sends back the rectangle
+coordinates and palette entries. It can compute these values without
+access to a window or a drawing surface.
+
+Each pass has 20 bands. Five `Ui.surface` layers share one rectangle so
+the bands stay aligned when you resize the window. The first layer
+draws bands 1, 6, 11 and 16, the second draws 2, 7, 12 and 17, and so on.
+That spreads a busy region across layers. When a band arrives, only its
+layer changes. Even one rectangle per pixel would take at most 12,800
+rectangles and 51,200 path points on a layer.
+
+[source,roc]
+----
+include::../examples/mandelbrot/src/main.roc[tag=band-task]
+----
+
+Declare `Grants.workers` and register the task once with the program.
+Every worker instance can then look up the same task by name.
+
+[source,roc]
+----
+include::../examples/mandelbrot/src/main.roc[tag=band-register]
+----
+
+Split the rows into bands and request one job per band. Keep a serial
+number for the current view. When the user pans or zooms, advance that
+number, clear the old drawing and start the coarse pass again.
+
+[source,roc]
+----
+include::../examples/mandelbrot/src/main.roc[tag=band-plan]
+----
+
+[mermaid]
+----
+sequenceDiagram
+    participant Page
+    participant Pool as Worker pool
+    Page->>Pool: Request coarse bands for view 1
+    Pool-->>Page: First band for view 1
+    Note over Page: Zoom to view 2
+    Page->>Pool: Cancel outstanding jobs for view 1
+    Page->>Pool: Request coarse bands for view 2
+    Pool-->>Page: Late answer for view 1
+    Note over Page: Ignore the earlier serial
+    Pool-->>Page: Coarse bands for view 2
+    Page->>Pool: Request full bands for view 2
+    Pool-->>Page: Full bands for view 2
+----
+
+Use `Engine.watch_latest` with `on_cancel: Stop` so the worker pool can
+stop computing bands for an old view.
+
+[source,roc]
+----
+include::../examples/mandelbrot/src/main.roc[tag=band-watch]
+----
+
+A job may already have answered by the time cancellation
+reaches the pool. Check the serial before counting a band or drawing
+it. Once all the coarse bands arrive, start the full pass.
+
+[source,roc]
+----
+include::../examples/mandelbrot/src/main.roc[tag=band-answer]
+----
+
+Run `roc run macos test home supersede` in `examples/mandelbrot` to
+check both an uninterrupted drawing and a change of view. For task
+inputs, cancellations and failures, see xref:services.adoc#workers[Workers].

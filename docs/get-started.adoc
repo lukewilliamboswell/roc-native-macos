@@ -40,7 +40,9 @@ the window with their `.lrc` or `.txt` lyrics. You can change the EQ and edit
 presets, which the app saves and can export as JSON. In EQ, use the Bands triangle to
 fold the band sliders away or show them again.
 
-image::images/starter.png[Music playing the bundled song with timed lyrics visible]
+image::images/starter-guide.png[Music playing the bundled song with timed lyrics visible]
+
+link:https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/starter.png[Open the full-size view].
 
 `init` creates Music from the repository's `starter` example. `run` builds
 `my-app.app` and starts it, with its output in the terminal. To work on

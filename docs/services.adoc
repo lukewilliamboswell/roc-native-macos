@@ -253,6 +253,11 @@ nothing is sent while paused or ended.
 
 Requires xref:services.adoc#grants[`Grants.workers`].
 
+Follow xref:background.adoc#slow-work-off-main-thread[Do slow work off the main thread]
+to split a drawing across jobs in `examples/mandelbrot`. The checkout's
+`tests/apps/workers` fixture exercises cancellation, timeouts, crash recovery
+and preparing a file for repeated searches.
+
 A computation that would hold up the window runs as a worker task: a Roc
 function whose jobs run on a background thread, in an instance of the app
 of their own, while the window goes on answering. The API is roc-signals'

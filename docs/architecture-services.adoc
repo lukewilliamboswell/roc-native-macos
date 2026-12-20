@@ -277,6 +277,11 @@ answer tags are listed in xref:wire-numbers.adoc#allocating-wire-numbers[Wire nu
 [#workers]
 == Workers
 
+`examples/mandelbrot` submits a set of bands for each view. See
+xref:background.adoc#slow-work-off-main-thread[how the page handles a change of view].
+The `tests/apps/workers` fixture exercises the pool's crash, timeout and
+cancellation paths. Its `crash` spec also runs in the build matrix.
+
 `WorkerRuntime` builds the task catalogue and checks job names.
 `SERVICE_FX` 8 carries a task name, input, one range per attached file,
 timeout, cancellation policy and optional preparation. A job runs in a
