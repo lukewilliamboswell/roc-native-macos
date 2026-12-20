@@ -507,7 +507,7 @@ check_workloads! = |runs| {
 	}
 	cwd = Env.cwd!()?.display()
 	var $problems = []
-	if runs.any(|run| run.example == "examples/http-fetch") {
+	if runs.any(|run| run.example == "tests/apps/http") {
 		$problems = $problems.concat(capture_http_answer!(cwd)?)
 	}
 	if runs.any(|run| run.example == "tests/apps/workers") {
@@ -841,7 +841,7 @@ capture_counter_allocations! = || {
 ## turns as a live transfer, without a network connection.
 capture_http_answer! : Str => Try(List(Str), _)
 capture_http_answer! = |root| {
-	path = CaptureRun.metadata(root, "examples/http-fetch", "tests/specs/answer.scm").capture_path
+	path = CaptureRun.metadata(root, "tests/apps/http", "tests/specs/answer.scm").capture_path
 	sql = Str.join_with(
 		[
 			"SELECT COUNT(*) FROM effects WHERE kind=1 AND event='requested';",
@@ -1437,8 +1437,8 @@ run_spec! = |{ example, name, parent }, how, observe| {
 	}
 	(program, args) = if (how == RunMode) ("roc", ["src/main.roc"]) else (exe, [])
 	surface_shot = parent == Repo.fixture_apps and example == "surface" and name.starts_with("${Repo.specs}/screenshot-")
-	# Give the HTTP fixture a synthetic process value so the spec must isolate it.
-	env = if parent == Repo.fixture_apps and example == "http" {
+	# Give the effects fixture a synthetic process value so the spec must isolate it.
+	env = if parent == Repo.fixture_apps and example == "effects" {
 		[("MACOS_FIXTURE_FLAG", "from the process")]
 	} else if surface_shot {
 		[("ROC_APPEARANCE", "light")]

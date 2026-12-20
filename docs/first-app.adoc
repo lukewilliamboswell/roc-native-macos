@@ -99,19 +99,19 @@ to check the original shortcuts and the zero floor.
 
 [#explore-other-app-patterns]
 == Explore other app patterns
-// spec: examples/http-fetch/tests/specs/answer.scm
+// spec: tests/apps/http/tests/specs/answer.scm
 
 Effects:: HTTP requests, timers and intervals, file reads and digests are
 asks that a watch site issues when a signal changes, and whose answers come
 back as writes. `Engine.watch_latest` cancels what it issued when the signal
-changes again. The HTTP Fetch example watches its request and also
+changes again. The raw HTTP fixture in `tests/apps/http` watches its request and
 observes transfer progress. It reads `cells.request.signal()`, and its
 `plan` starts an `Engine.http` request with `NoStore` when active, with
 a two-second timeout if enabled. An inactive request plans no effects:
 +
 [source,roc]
 ----
-include::../examples/http-fetch/src/main.roc[tag=http-watch]
+include::../tests/apps/http/src/main.roc[tag=http-watch]
 ----
 
 Files and storage:: Files reach the app as handles, never bytes:

@@ -7,19 +7,19 @@ can use. Start with the smallest declaration that supports your app.
 
 [#select-grants]
 == Select grants
-// spec: examples/http-fetch/tests/specs/denied.scm
-// spec: examples/http-fetch/tests/specs/after-denial.scm
+// spec: tests/apps/http/tests/specs/denied.scm
+// spec: tests/apps/http/tests/specs/after-denial.scm
 
 . Export `grants` beside `main` in your app header, keeping your platform
   URL. Import `pf.Grants`. For an app like Counter, set
   `grants = Grants.none`.
 . For HTTP, list each server the app contacts. Use a scheme, host and
-  optional port. Leave the path in the request. HTTP Fetch uses one
+  optional port. Leave the path in the request. The HTTP fixture in `tests/apps/http` uses one
   public origin and two local ones for tests and recordings.
 +
 [source,roc]
 ----
-include::../examples/http-fetch/src/main.roc[tag=http-grants]
+include::../tests/apps/http/src/main.roc[tag=http-grants]
 ----
 . Keep the `expect` with the declaration and run `roc test src/main.roc`.
   You can check the list on any system. If the first origin has a trailing
@@ -29,10 +29,10 @@ include::../examples/http-fetch/src/main.roc[tag=http-grants]
 ----
 grants entry 1, Grants.http, cannot be sealed: "https://example.com/" is not an exact origin; write a scheme, a host and an optional port, such as "https://api.github.com"
 ----
-. In HTTP Fetch enter `https://example.org/` and press Fetch. The app
+. In the HTTP fixture enter `https://example.org/` and press Fetch. The app
   displays the refusal through `Err(Network(message))`. The host opens
   no connection. Run `roc run macos test denied after-denial` in the
-  example to check this behavior and the next permitted request.
+  fixture to check this behavior and the next permitted request.
 . If your app declares background tasks or plays sound, add
   `Grants.workers` or `Grants.audio` to the same `Grants.use` list.
   Restart the app after changing the list.

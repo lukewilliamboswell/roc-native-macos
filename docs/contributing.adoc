@@ -63,7 +63,7 @@ nix run github:lukewilliamboswell/roc-blueprint/0.15.0 run run -- counter
 blueprint run build                  # Swift host, stubs, examples and fixtures
 blueprint run build -- counter       # one example, after the platform is built
 blueprint run build -- --platform    # only the platform's native inputs
-./examples/counter/counter      # or stopwatch, todos, http-fetch, checksum, contacts, starter, mandelbrot
+./examples/counter/counter      # or stopwatch, todos, releases, checksum, contacts, starter, mandelbrot
 open examples/counter/counter.app
 ----
 

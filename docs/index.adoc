@@ -41,6 +41,8 @@ include::controls.adoc[leveloffset=+1]
 
 include::files.adoc[leveloffset=+1]
 
+include::connections.adoc[leveloffset=+1]
+
 include::background.adoc[leveloffset=+1]
 
 include::accessibility.adoc[leveloffset=+1]

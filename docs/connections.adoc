@@ -1,0 +1,65 @@
+= Connect to servers, databases and devices
+:form: how-to
+:audience: author
+
+A response can arrive after the user has moved on. Keep the request,
+its response and any work that reads the response together so a new
+choice can replace them.
+
+[#fetch-web-api]
+== Fetch from a web API
+// spec: examples/releases/tests/specs/loaded.scm
+// spec: examples/releases/tests/specs/superseded.scm
+// spec: examples/releases/tests/specs/rate-limited.scm
+
+In `examples/releases`, enter `roc-lang/roc` and press Return. Choose a
+version to see its notes and files. Load a second project while the first
+is still loading. Only the second result should appear.
+
+ifndef::backend-pdf[]
+image::images/releases.png[Releases listing the files for Roc 0.1.0]
+endif::[]
+ifdef::backend-pdf[]
+link:https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/releases.png[See the Releases window].
+endif::[]
+
+. Declare `Grants.http` for `https://api.github.com` and `Grants.workers`
+  for the decoder. Validate both components of `owner/name` with
+  `Repo.parse` before building the URL. GitHub's
+  https://docs.github.com/en/rest/releases/releases#list-releases[list releases endpoint]
+  returns one page of releases. A public project needs no token.
++
+[source,roc]
+----
+include::../examples/releases/src/main.roc[tag=release-request]
+----
+. Use a single `watch_latest` site. Each submission increments a serial,
+  even for the same project. The new value cancels any earlier transfer
+  and prevents an older worker result from replacing the new list.
++
+[source,roc]
+----
+include::../examples/releases/src/main.roc[tag=release-watch]
+----
+. On a successful response, send the text to the worker registered with
+  `with_workers`. This keeps JSON parsing off the main thread. To use a
+  different API, change the grant, the URL builder and `Release.decode`.
++
+[source,roc]
+----
+include::../examples/releases/src/main.roc[tag=release-worker]
+----
+. Explain HTTP errors, transport failures and unreadable data separately.
+  On a https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api[rate limit],
+  request a fresh clock sample and compare it with the reset header.
+  Ignore expired or malformed timestamps.
++
+[source,roc]
+----
+include::../examples/releases/logic/Outcome.roc[tag=release-message]
+----
+
+Run `roc run macos test loaded superseded rate-limited`. These
+xref:specs.adoc#effects-in-a-spec[simulated responses] run offline.
+The repository dropdown remembers the twenty most recent valid projects
+that returned a list. Only their names enter local storage.

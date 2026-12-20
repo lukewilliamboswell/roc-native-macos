@@ -348,6 +348,11 @@ but Up and Down would open the live menu, so use `choose` for those.
 [#effects-in-a-spec]
 == Effects
 
+Use `stub-http` to exercise a response without opening a connection.
+xref:connections.adoc#fetch-web-api[Releases] checks a decoded list
+in `examples/releases/tests/specs/loaded.scm`. The raw request and
+cancellation fixtures live in `tests/apps/http`.
+
 A spec holds HTTP requests, timers (`Engine.timer`) and intervals
 (`Engine.interval`) by default and numbers held effects in issue order
 from 1. The virtual clock starts at `(initial-time MS)` (0 by default) and

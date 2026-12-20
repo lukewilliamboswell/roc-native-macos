@@ -66,7 +66,7 @@ EXAMPLES=counter blueprint run check -- examples
 [#driving-an-app]
 == Drive an app
 // spec: examples/todos/tests/specs/add-toggle-filter.scm
-// spec: examples/http-fetch/tests/specs/answer.scm
+// spec: tests/apps/http/tests/specs/answer.scm
 
 A spec drives the real controls through the same action methods AppKit
 calls. Its steps and the `ROC_*` variables are app-author material, listed
@@ -82,7 +82,7 @@ for real.
 roc-stable scripts/lower_spec.roc -- '(test "t" (steps (fill (text-field) "Buy milk") (submit (text-field)) (expect-dump _)))' |
   ./examples/todos/todos --spec examples/todos
 roc-stable scripts/lower_spec.roc -- '(test "t" (setup (live-effects)) (steps (fill (text-field) "https://example.com") (submit (text-field)) (wait 3000) (expect-dump _)))' |
-  ROC_TRACE=1 ./examples/http-fetch/http-fetch --spec examples/http-fetch
+  ROC_TRACE=1 ./tests/apps/http/http --spec tests/apps/http
 ----
 
 The run prints each expectation's observation on standard output (`@3 obs`,
@@ -227,8 +227,10 @@ pixels wide, pad shorter frames and write a looping GIF with one palette.
 For the host's own GIF without ffmpeg, add `--native` after `--`. Either
 way, the script replaces a tile only if it is below 400 KB.
 
-The script serves the checkout at `http://127.0.0.1:8737/` so HTTP Fetch
-can show a real response without internet access. Checksum compares
+For Releases the script serves only `examples/releases/tests/fixtures/`
+at `http://127.0.0.1:8737/`. A separate build in `build/record-releases/`
+uses the recording configuration and can reach only that local server.
+Leave port 8737 free while recording. Checksum compares
 its own sample downloads with a sum list. Music renders its song offline so the
 machine stays silent. Review each GIF before committing it. To record
 an app outside the checkout, follow

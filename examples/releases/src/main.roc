@@ -1,0 +1,397 @@
+## Browse the releases for one public repository. Change Repo.to_url to
+## call another API and Release.decode to describe that API's response.
+## The default build talks to GitHub. The recording build can only reach
+## the local fixture server and never accepts an access token.
+app [grants, main] {
+	logic: "../logic/main.roc",
+	pf: platform "../../../platform/main.roc",
+}
+
+import logic.Outcome
+import logic.Repo
+import logic.Release
+import pf.Engine exposing [Elem, Signal]
+import pf.Grants
+import pf.Ui
+import pf.Worker
+import "../config/selected/api-origin.txt" as origin : Str
+
+## Select the API before compiling. Demo recordings use a loopback-only build.
+api_origin = origin.trim()
+
+github = "https://api.github.com"
+
+uses_github : Str -> Bool
+uses_github = |base| base == github
+
+grants = Grants.use([Grants.http({ origins: [api_origin] }), Grants.workers])
+
+## The app needs only the configured API origin and a decoder worker.
+expect Grants.check(grants) == Ok({}) and (uses_github(api_origin) or api_origin == "http://127.0.0.1:8737")
+
+## A single watch owns the request, decoding job and optional clock sample.
+## Each new submission changes the serial even for two identical loads.
+Job : [Idle, Fetch({ serial : U64, project : Repo, token : Str }), Decode({ project : Repo, body : Str }), Reset({ headers : Outcome.Headers, signed_in : Bool })]
+
+Reply : [Received(Engine.Response), Decoded(List(Release)), Clock(I64)]
+
+Entry : { name : Str, token : Str, serial : U64 }
+
+main : Engine.Program(_)
+main = browser(api_origin)
+
+browser : Str -> Engine.Program(_)
+browser = |base| Engine.program_store(
+	{ storage_keys: ["recent"], env_vars: if (base == github) ["RELEASES_GITHUB_TOKEN"] else [] },
+	start,
+	|_| view(base),
+).with_workers([decoder.registration()])
+
+store = Engine.store(
+	Releases,
+	{
+		name: Engine.cell("roc-lang/roc"),
+		token: Engine.cell(""),
+		recent: Engine.cell([]),
+		serial: Engine.cell(0.U64),
+		job: Engine.cell(Idle),
+		items: Engine.cell([]),
+		selected: Engine.cell(0.U64),
+		message: Engine.cell("Enter an owner and repository, then press Return."),
+		retry: Engine.cell(Bool.False),
+	}.Engine.Cells,
+)
+
+cells = store.cells()
+
+## Only validated repository names go into storage. A token stays in
+## memory for this run and is sent only to the GitHub API.
+start : Engine.Boot -> Engine.Store(_, _)
+start = |boot| {
+	history = Repo.restore(Engine.boot_storage(boot, "recent") ?? "")
+	token = Engine.boot_env(boot, "RELEASES_GITHUB_TOKEN") ?? ""
+	store.with_initial(cells.recent, history).with_initial(cells.token, token)
+}
+
+## Validate the untrimmed field. A typo clears any earlier result and
+## cancels the job so an old response cannot cover the explanation.
+load : Entry -> List(Engine.Write(_))
+load = |entry| {
+	clear = [cells.items.set([]), cells.retry.set(Bool.False)]
+	match Repo.parse(entry.name) {
+		Err(_) => clear.concat([cells.job.set(Idle), cells.message.set("Enter a repository as owner/name, for example roc-lang/roc.")])
+		Ok(project) => {
+			serial = entry.serial + 1
+			token = entry.token.trim()
+			if !token.to_utf8().all(|b| b >= 33 and b <= 126) {
+				return clear.concat([cells.job.set(Idle), cells.message.set("Remove spaces and line breaks from the token, or leave it blank.")])
+			}
+			clear.concat([
+				cells.serial.set(serial),
+				cells.job.set(Fetch({ serial, project, token })),
+				cells.message.set("Loading ${project.to_str()}…"),
+			])
+		}
+	}
+}
+
+# tag::release-request[]
+## Construct one GET from a validated repository. No user-entered URL
+## can change the origin. The fixture variant serves one captured page.
+request : Str, Repo, Str -> Engine.Ask(Engine.Response, Engine.HttpFailure)
+request = |base, project, token| {
+	url = if (base == github) project.to_url() else "${base}/roc-releases.json"
+	Engine.http({ url, headers: request_headers(base, token), timeout: Ms(10000), cache: NoStore })
+}
+
+## Send the optional token only to the GitHub API.
+request_headers : Str, Str -> Outcome.Headers
+request_headers = |base, token| {
+	accept = [("Accept", "application/vnd.github+json")]
+	if (base == github and !token.is_empty()) accept.append(("Authorization", "Bearer ${token}")) else accept
+}
+
+# end::release-request[]
+
+expect {
+	accept = [("Accept", "application/vnd.github+json")]
+	request_headers(github, "demo-only") == accept.append(("Authorization", "Bearer demo-only"))
+		and request_headers(github, "") == accept
+		and request_headers("http://127.0.0.1:8737", "demo-only") == accept
+}
+
+# tag::release-worker[]
+## Response bodies can be several megabytes. Send the text to a worker
+## and return only the typed fields the window displays.
+decoder : Worker.Task(Str, List(Release), Release.DecodeError)
+decoder = Worker.task({ name: "releases/decode", run!: |text| Release.decode(text) })
+
+# end::release-worker[]
+
+# tag::release-plan[]
+## Each phase asks for at most one effect. A fresh clock sample avoids
+## using the app's launch time to calculate when a rate limit resets.
+plan : Str, Job -> List(Engine.Ask(Reply, Outcome.Result))
+plan = |base, job| match job {
+	Idle => []
+	Fetch({ project, token, .. }) => [request(base, project, token).map_ok(|response| Received(response)).map_err(transport)]
+	Decode({ body, .. }) => [decoder.ask(body).map_ok(|items| Decoded(items)).map_err(decode_failure)]
+	Reset(_) => [Engine.environment({}).map_ok(|fresh| Clock(fresh.now_ms)).map_err(|_| Interrupted)]
+}
+
+transport : Engine.HttpFailure -> Outcome.Result
+transport = |failure| match failure {
+	Network(_) => Network
+	Timeout => Timeout
+	Refused => Refused
+}
+
+decode_failure : Worker.Error(Release.DecodeError) -> Outcome.Result
+decode_failure = |failure| match failure {
+	Failed(NotJson) => NotJson
+	Failed(NotReleases) => NotReleases
+	_ => Interrupted
+}
+
+# end::release-plan[]
+
+## A rate-limit header has meaning only on a refused request. Every
+## other non-success status can be explained without reading the body.
+answered : Job, Try(Reply, Outcome.Result) -> List(Engine.Write(_))
+answered = |job, result| match (job, result) {
+	(Fetch({ project, token, .. }), Ok(Received(response))) => {
+		if response.status >= 200 and response.status < 300 {
+			[cells.job.set(Decode({ project, body: response.body })), cells.message.set("Reading the release notes…")]
+		} else if Outcome.limited(response.status, response.headers) {
+			[cells.job.set(Reset({ headers: response.headers, signed_in: !token.is_empty() }))]
+		} else {
+			problem(Http({ status: response.status, project: project.to_str(), headers: response.headers }))
+		}
+	}
+	(Decode({ project, .. }), Ok(Decoded(items))) => {
+		remember = cells.recent.update(|names| Repo.remember(names, project))
+		match items.first() {
+			Err(_) => problem(Empty).append(remember)
+			Ok(first) => [remember, cells.items.set(items), cells.selected.set(first.id), cells.job.set(Idle), cells.message.set("${project.to_str()}  ·  ${count(items.len(), "release")}")]
+		}
+	}
+	(Reset(info), answer) => {
+		now = match answer {
+			Ok(Clock(ms)) if ms >= 0 => ms.to_u64_wrap() // 1000
+			_ => 18446744073709551615
+		}
+		ended(Outcome.sentence({ status_or_error: Limit(info), now_epoch_s: now }))
+	}
+	(_, Err(failure)) => problem(failure)
+	_ => problem(Interrupted)
+}
+
+problem : Outcome.Result -> List(Engine.Write(_))
+problem = |why| ended(Outcome.sentence({ status_or_error: why, now_epoch_s: 0 }))
+
+ended : Str -> List(Engine.Write(_))
+ended = |message| [cells.job.set(Idle), cells.message.set(message), cells.retry.set(Bool.True)]
+
+count : U64, Str -> Str
+count = |n, noun| if (n == 1) "1 ${noun}" else "${n.to_str()} ${noun}s"
+
+## No load is sent until the user asks for one.
+expect plan(github, Idle).is_empty()
+
+## The user sees a sentence for transport and worker failures alike.
+expect transport(Timeout) == Timeout and transport(Network("offline")) == Network and decode_failure(Failed(NotJson)) == NotJson and decode_failure(Refused) == Interrupted
+
+## Submit starts or replaces a load. The combo box combines free input
+## with a dropdown of the last twenty projects that returned a release list.
+view : Str -> Elem(Engine.StoreRoot(_))
+view = |base| {
+	entry = { name: cells.name.signal(), serial: cells.serial.signal(), token: cells.token.signal() }.Signal.map(|v| v)
+	items = cells.items.signal()
+	selection = cells.selected.signal()
+	picked = items.map2(selection, |rows, id| rows.find_first(|item| item.id == id))
+	Ui.vstack(
+		{ spacing: 12, padding: All(16), align: Fill, width: AtLeast(730) },
+		[
+			Ui.hstack(
+				{ align: Center, spacing: 8 },
+				[
+					Ui.image("shippingbox.fill", { style: Title1, color: Accent }),
+					Ui.text("Releases", { style: Title1, weight: Semibold }),
+					Ui.spacer(),
+					Ui.text("GitHub", { style: Headline, color: SecondaryLabel }),
+				],
+			),
+			Ui.form(
+				{ on_submit: Engine.handle_by(entry, |value, _| load(value)), align: Fill, spacing: 6 },
+				[
+					Ui.hstack(
+						{ align: Center, spacing: 8 },
+						[
+							Ui.text("Repository", { weight: Medium }),
+							Ui.combo_box(
+								cells.name.signal(),
+								{
+									label: "Repository",
+									placeholder: "owner/name",
+									width: Fill,
+									suggestions: cells.recent.signal(),
+									on_input: Engine.handle(|name| [cells.name.set(name)]),
+								},
+							),
+							if (base == github)
+								Ui.secure_field(cells.token.signal(), { label: "GitHub token", placeholder: "Token (optional)", width: Fixed(160), on_input: Engine.handle(|token| [cells.token.set(token)]) })
+							else Ui.empty(),
+							Ui.submit_button(cells.retry.signal().map(|again| if (again) "Retry" else "Load"), { icon: Symbol("arrow.clockwise") }),
+						],
+					),
+					Ui.text(cells.message.signal(), { style: Callout, color: SecondaryLabel, width: Fill, overflow: Wrap }),
+				],
+			),
+			Ui.hstack(
+				{ align: Fill, width: Fill, height: Fill, spacing: 12 },
+				[
+					Ui.box(
+						{ radius: 10, fill: ControlBackground, width: Fixed(224), height: Fill },
+						Ui.scroll(
+							{ opening_height: 370, padding: All(10), spacing: 9 },
+							Engine.when(
+								items.map(List.is_empty),
+								|| Ui.text("Releases will appear here.", { color: SecondaryLabel, width: Fill, overflow: Wrap }),
+								|| Engine.each(
+									items.map(release_rows),
+									|row| {
+										item = row.item()
+										active = item.map2(cells.selected.signal(), |r, id| r.id == id)
+										Ui.vstack(
+											{ align: Fill, width: Fill, spacing: 4 },
+											[
+												Ui.button(
+													item.map(|r| r.name),
+													{
+														on_press: Engine.handle_by(item, |r, _| [cells.selected.set(r.id)]),
+														width: Fill,
+													},
+												),
+												Ui.hstack(
+													{ align: Center },
+													[
+														Ui.text(item.map(|r| date(r.published_at)), { style: Caption1, color: SecondaryLabel }),
+														Ui.spacer(),
+														Ui.text(active.map(|yes| if (yes) "Selected" else ""), { style: Caption1, weight: Medium, color: Accent }),
+													],
+												),
+											],
+										)
+									},
+								),
+							),
+						),
+					),
+					Ui.box(
+						{ radius: 10, border: Line({ color: Separator, width: 1 }), fill: TextBackground, width: Fill, height: Fill },
+						Ui.scroll(
+							{ opening_height: 370, padding: All(16) },
+							Engine.when(
+								items.map(List.is_empty),
+								|| Ui.text("Choose a release to read its notes and see the available files.", { color: SecondaryLabel, overflow: Wrap, width: Fill }),
+								|| details(picked.map(|choice| choice ?? crash "The selected release must belong to the displayed page.")),
+							),
+						),
+					),
+				],
+			),
+			# tag::release-watch[]
+			## All phases share this site. Returning to Fetch cancels the
+			## old request and discards a superseded worker's answer.
+			Engine.watch_latest(cells.job.signal(), |job| plan(base, job), Engine.react(answered)),
+			# end::release-watch[]
+			Engine.watch_changes(cells.recent.signal(), |names| [Engine.command(Engine.storage_set(Local, { key: "recent", value: Str.join_with(names, "\n") }))], Engine.ignore({})),
+		],
+	)
+}
+
+release_rows : List(Release) -> Engine.Rows(Release)
+release_rows = |items| Engine.Rows.from_list(items, |r| r.id.to_str()) ?? crash "Release.decode requires unique IDs."
+
+Download : { index : U64, file : Release.Asset }
+
+## Both the position and file name identify a download. Identical names
+## within one release still have distinct rows.
+downloads : Release -> Engine.Rows(Download)
+downloads = |release| {
+	rows = release.assets.map_with_index(|file, index| { index, file })
+	Engine.Rows.from_list(rows, |item| "${item.index.to_str()}/${item.file.name}") ?? crash "Asset positions must be unique."
+}
+
+details : Signal(ctx, Release) -> Elem(ctx)
+details = |item| {
+	kind = item.map(|r| r.status)
+	Ui.vstack(
+		{ align: Fill, width: Fill, spacing: 10 },
+		[
+			Ui.text(item.map(|r| r.name), { style: Title2, weight: Bold, overflow: Wrap, width: Fill }),
+			Ui.hstack(
+				{ align: Center, spacing: 10 },
+				[
+					Ui.box_s(kind.map(badge), Ui.text(kind.map(|s| if (s == Prerelease) "Prerelease" else "Stable"), { style: Caption1, weight: Bold })),
+					Ui.text(item.map(|r| date(r.published_at)), { color: SecondaryLabel }),
+					Ui.text(item.map(|r| r.tag_name), { design: Monospaced, style: Caption1, overflow: TruncateMiddle, squeeze: Yield }),
+				],
+			),
+			Ui.text("Release notes", { style: Headline }),
+			Ui.text(item.map(|r| if (r.body.trim().is_empty()) "No release notes." else r.body), { width: Fill, overflow: Wrap }),
+			Ui.text(item.map(|r| "Files (${r.assets.len().to_str()})"), { style: Headline }),
+			Engine.when(
+				item.map(|r| r.assets.is_empty()),
+				|| Ui.text("No files attached.", { color: SecondaryLabel }),
+				|| Engine.each(
+					item.map(downloads),
+					|row| {
+						file = row.item().map(|d| d.file)
+						Ui.hstack(
+							{ align: Center, spacing: 6, width: Fill },
+							[
+								Ui.image("doc.zipper", { color: SecondaryLabel }),
+								Ui.text(file.map(|f| f.name), { width: Fill, overflow: Wrap }),
+								Ui.text(file.map(|f| size(f.size_bytes)), { color: SecondaryLabel, design: MonospacedDigits, style: Caption1 }),
+							],
+						)
+					},
+				),
+			),
+		],
+	)
+}
+
+badge : Release.ReleaseStatus -> Ui.BoxProps
+badge = |status| {
+	fill : Ui.Color
+	fill = if (status == Prerelease) Adaptive({ light: 0xffe8bb, dark: 0x634204 }) else Adaptive({ light: 0xc9f3d9, dark: 0x145537 })
+	{ fill, radius: 5, padding: Axes({ horizontal: 7, vertical: 3 }) }
+}
+
+date : Str -> Str
+date = |text| {
+	if text.is_empty() {
+		return "Undated"
+	}
+	match text.split_first("T") {
+		Ok({ before, .. }) if before.count_utf8_bytes() == 10 => before
+		_ => text
+	}
+}
+
+size : U64 -> Str
+size = |bytes|
+	if bytes < 1000 {
+		count(bytes, "byte")
+	}
+	else if bytes < 1000000 {
+		"${(bytes // 1000).to_str()}.${((bytes // 100) % 10).to_str()} KB"
+	}
+	else {
+		"${(bytes // 1000000).to_str()}.${((bytes // 100000) % 10).to_str()} MB"
+	}
+
+## Date and size labels stay meaningful for drafts and tiny files.
+expect date("2026-01-02T12:00:00Z") == "2026-01-02" and date("") == "Undated" and size(1) == "1 byte" and size(1567890) == "1.5 MB"

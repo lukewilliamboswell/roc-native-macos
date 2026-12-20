@@ -27,7 +27,8 @@ import src/SpecRun
 ## own directory in the light appearance. The host records the content
 ## view as PNGs. ffmpeg scales them and makes a looping palette GIF.
 ## Use --native to take a GIF directly from the host without ffmpeg.
-## The loopback server gives the http-fetch demo a local URL.
+## Only the Releases recording needs a loopback server. It serves a
+## trimmed GitHub page from the app's fixtures, with no public network.
 main! : List(OsStr) => Try({}, _)
 main! = |raw_args| {
 	args = raw_args.map(OsStr.display)
@@ -55,12 +56,17 @@ main! = |raw_args| {
 			return Err(Exit(2))
 		}
 	}
-	server = Cmd.new("python3")
-		.args(["-I", "-m", "http.server", "8737", "--bind", "127.0.0.1", "--directory", "."])
-		.stdin(Null)
-		.stdout(Null)
-		.stderr(Null)
-		.spawn!()?
+	server = if $demos.any(|demo| demo.name == "releases") {
+		child = Cmd.new("python3")
+			.args(["-I", "-m", "http.server", "8737", "--bind", "127.0.0.1", "--directory", "examples/releases/tests/fixtures"])
+			.stdin(Null)
+			.stdout(Null)
+			.stderr(Null)
+			.spawn!()?
+		Running(child)
+	} else {
+		Offline
+	}
 	var $problems = []
 	for { name, spec } in $demos {
 		match record!(name, spec, native) {
@@ -71,7 +77,12 @@ main! = |raw_args| {
 			}
 		}
 	}
-	server.close!() ?? {}
+	match server {
+		Running(child) => {
+			child.close!() ?? {}
+		}
+		Offline => {}
+	}
 	if $problems.is_empty() {
 		Ok({})
 	} else {
@@ -99,13 +110,43 @@ demo_of! = |name| {
 	}
 }
 
+## Compile a separate copy at the same directory depth as the real app.
+## Its HTTP grant covers only the loopback server. The normal executable
+## and any config selected by an app author stay untouched.
+recording_build! : Str, Str => Try(Str, Str)
+recording_build! = |root, source| {
+	stage = "${root}/build/record-releases"
+	dir = Path.utf8(stage)
+	if Path.exists!(dir) ?? Bool.False {
+		Path.delete_all!(dir) ? |_| "could not clear the previous Releases recording build"
+	}
+	Path.create_all!(Path.utf8("${stage}/config")) ? |_| "could not create the recording build directory"
+	for part in ["src", "logic"] {
+		Path.copy_dir!(Path.utf8("${source}/${part}"), Path.utf8("${stage}/${part}")) ? |_| "could not copy ${part} into the recording build"
+	}
+	Path.copy_dir!(Path.utf8("${source}/config/recording"), Path.utf8("${stage}/config/selected")) ? |_| "could not select the loopback configuration"
+	origin = Path.read_utf8!(Path.utf8("${stage}/config/selected/api-origin.txt")) ? |_| "could not read the recording API origin"
+	if origin.trim() != "http://127.0.0.1:8737" {
+		return Err("the Releases recording configuration must use the local fixture server")
+	}
+	output = Cmd.new("roc")
+		.cwd(dir)
+		.args(["build", "src/main.roc", "--opt=speed", "--specialize=no", "--output=releases"])
+		.stdin(Null)
+		.run!() ? |_| "could not start Roc for the Releases recording build"
+	if output.status != Exited(0) {
+		return Err("the Releases recording build failed. ${Str.from_utf8_lossy(output.stderr_bytes)}")
+	}
+	Ok("${stage}/releases")
+}
+
 ## A directory belongs to this run. Publish a tile only when the host and
 ## any extra compression step both succeeded within the README size limit.
 record! : Str, Str, Bool => Try({ bytes : U64, frames : U64, ms : U64 }, Str)
 record! = |name, spec, native| {
 	root = Env.cwd!().map_ok(|cwd| cwd.display()) ? |_| "could not locate the checkout"
 	app_dir = "${root}/examples/${name}"
-	exe = "${app_dir}/${name}"
+	exe = if (name == "releases") recording_build!(root, app_dir)? else "${app_dir}/${name}"
 	if !(Path.exists!(Path.utf8(exe)) ?? Bool.False) {
 		return Err("examples/${name}/${name} is not built: run `blueprint run build` first")
 	}

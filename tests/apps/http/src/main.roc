@@ -1,73 +1,194 @@
 app [grants, main] { pf: platform "../../../../platform/main.roc" }
 
-import pf.Engine exposing [Elem]
+import pf.Engine exposing [Elem, Signal]
 import pf.Grants
 import pf.Ui
 
-grants = Grants.use([Grants.http({ origins: ["http://127.0.0.1:9"] })])
+# tag::http-grants[]
+## Allow the default URL, the closed port used by its failure spec, and the
+## recording server that serves the Releases fixture on loopback.
+## A request to any other origin fails before opening a connection. Add another
+## exact origin to this list when the app needs another server.
+grants = Grants.use([Grants.http({ origins: ["https://example.com", "http://127.0.0.1:9", "http://127.0.0.1:8737"] })])
 expect Grants.check(grants) == Ok({})
+# end::http-grants[]
 
+## Fetch a URL to see transfer progress, then the response status, size
+## and a preview. `watch_latest` cancels the previous transfer when Fetch
+## starts another request. Cancel changes the request plan to an empty list.
 main : Engine.Program(_)
-main = Engine.program_store(
-	{ session_keys: ["draft"], env_vars: ["MACOS_FIXTURE_FLAG", "macos_fixture_flag", "MACOS_FIXTURE_é", "MACOS_FIXTURE_e\u(0301)"] },
-	|_boot| store,
-	view,
-)
+# tag::http-env[]
+main = Engine.program_store({ env_vars: ["HTTP_FETCH_URL"] }, start, |_boot| view())
+
+## A terminal or test can supply a starting URL. The HTTP grant still
+## determines which origins the app may contact.
+start : Engine.Boot -> Engine.Store(_, _)
+start = |boot| store.with_initial(cells.url, Engine.boot_env(boot, "HTTP_FETCH_URL") ?? "https://example.com")
+
+# end::http-env[]
+
+## The request's serial distinguishes successive fetches of the same URL.
+Fetch : { serial : U64, url : Str, timeout : Bool, active : Bool }
+
+## How the last request went, as the status badge shows it.
+Outcome : [Idle, Fetching, Answered(U16), Failed(Str)]
 
 store = Engine.store(
-	SpecEffects,
+	HttpFetch,
 	{
-		started: Engine.cell(Bool.False),
-		http: Engine.cell("HTTP is idle"),
-		timer: Engine.cell("Timer is idle"),
-		save: Engine.cell(Bool.False),
+		url: Engine.cell(""),
+		timeout: Engine.cell(Bool.False),
+		request: Engine.cell({ serial: 0, url: "", timeout: Bool.False, active: Bool.False }),
+		outcome: Engine.cell(Idle),
+		status: Engine.cell("Enter a URL and press Fetch."),
+		preview: Engine.cell(""),
 	}.Engine.Cells,
 )
 
 cells = store.cells()
 
-view : Engine.Boot -> Elem(Engine.StoreRoot(_))
-view = |boot| {
-	draft = Engine.boot_session(boot, "draft") ?? "No draft"
-	mounted = boot.now_ms
-	env_text = |key| match Engine.boot_env(boot, key) {
-		Ok("") => "empty"
-		Ok(value) => value
-		Err(Missing) => "missing"
-	}
-	started = cells.started.signal()
+view : () -> Elem(Engine.StoreRoot(_))
+view = || {
+	request = cells.request.signal()
+	outcome = cells.outcome.signal()
 	Ui.vstack(
-		{},
+		{ spacing: 14, align: Fill, padding: All(6), width: AtLeast(520) },
 		[
-			Ui.text(Engine.const(draft), {}),
-			Ui.text(Engine.const("Mounted at ${mounted.to_str()}"), {}),
-			Ui.text(Engine.const("Uppercase: ${env_text("MACOS_FIXTURE_FLAG")}"), {}),
-			Ui.text(Engine.const("Lowercase: ${env_text("macos_fixture_flag")}"), {}),
-			Ui.text(Engine.const("Composed: ${env_text("MACOS_FIXTURE_é")}"), {}),
-			Ui.text(Engine.const("Decomposed: ${env_text("MACOS_FIXTURE_e\u(0301)")}"), {}),
-			Ui.text(Engine.const("Undeclared: ${env_text("MACOS_FIXTURE_UNDECLARED")}"), {}),
-			Ui.button("Change draft", { on_press: Engine.handle(|_| [cells.save.set(Bool.True)]) }),
-			Ui.button("Start effects", { on_press: Engine.handle(|_| [cells.started.set(Bool.True)]) }),
-			Ui.text(cells.http.signal(), {}),
-			Ui.text(cells.timer.signal(), {}),
-			# Only the live-HTTP spec reaches the loopback interface. Neither spec depends on a server.
-			Engine.watch_latest(started, |on| if (on) [Engine.http({ url: "http://127.0.0.1:9/local-only" })] else [], Engine.react(|_, _| [cells.http.set("HTTP answered")])),
-			Engine.watch_latest(
-				started,
-				|on| if (on) [Engine.timer(50)] else [],
-				Engine.react(
-					|_, result| match result {
-						Ok(at) if at > 1_000_000_000_000 => [cells.timer.set("Timer answered on the real clock")]
-						Ok(at) => [cells.timer.set("Timer answered at ${at.to_str()}")]
-						_ => [cells.timer.set("Timer answered without a timestamp")]
-					},
+			Ui.text("HTTP fetch", { style: Title2, weight: Semibold }),
+			Ui.box(
+				{ fill: ControlBackground, radius: 12, padding: All(12), width: Fill },
+				Ui.vstack(
+					{ spacing: 8, align: Fill },
+					[
+						Ui.form(
+							{ on_submit: Engine.handle_by(starting(), |next, _| started(next)), align: Fill },
+							[
+								Ui.hstack(
+									{},
+									[
+										Ui.image("globe", { color: SecondaryLabel }),
+										Ui.text_field(cells.url.signal(), { placeholder: "https://…", on_input: Engine.handle(|typed| [cells.url.set(typed)]), bezel: Rounded, width: Fill }),
+										Ui.submit_button("Fetch", { icon: Symbol("arrow.down.circle") }),
+										Ui.button("Cancel", { on_press: Engine.handle_by(request, |r, _| cancelled(r)), enabled: request.map(|r| r.active) }),
+									],
+								),
+							],
+						),
+						Ui.checkbox("Time out after 2 s", { checked: cells.timeout.signal(), on_change: Engine.handle(|on| [cells.timeout.set(on)]) }),
+					],
 				),
 			),
-			Engine.watch_changes(
-				cells.save.signal(),
-				|save| if (save) [Engine.command(Engine.storage_set(Session, { key: "draft", value: "Updated draft" }))] else [],
-				Engine.ignore({}),
+			Ui.text("Response", { style: Headline }),
+			Ui.hstack(
+				{ spacing: 10 },
+				[
+					## The badge's colour follows the outcome: a `box_s`.
+					Ui.box_s(outcome.map(badge_look), Ui.text(outcome.map(badge_text), { style: Caption1, weight: Bold, color: Adaptive({ light: 0xffffff, dark: 0xffffff }) })),
+					Ui.text(cells.status.signal(), { color: SecondaryLabel, overflow: TruncateMiddle, squeeze: Yield }),
+				],
 			),
+			Ui.box(
+				{ fill: TextBackground, border: Line({ color: Separator, width: 1 }), padding: All(14), radius: 12, width: Fill },
+				Ui.text_s(
+					cells.preview.signal().map(|p| if (p.is_empty()) "The start of the body appears here." else p),
+					cells.preview.signal().map(|p| { style: Callout, design: Monospaced, overflow: WrapUpTo(8), width: Fill, color: if (p.is_empty()) TertiaryLabel else Label }),
+				),
+			),
+			# tag::http-watch[]
+			Engine.watch_latest(request, plan, Engine.react(answered).with_progress({ every_ms: 100 }, Engine.react_progress(receiving))),
+			# end::http-watch[]
 		],
 	)
 }
+
+## A badge's words: the status code, or what happened instead.
+badge_text : Outcome -> Str
+badge_text = |outcome|
+	match outcome {
+		Idle => "IDLE"
+		Fetching => "…"
+		Answered(code) => code.to_str()
+		Failed(why) => why
+	}
+
+## Green for 2xx, red for 4xx and 5xx, orange for a failure before any
+## answer, grey otherwise.
+badge_look : Outcome -> Ui.BoxProps
+badge_look = |outcome| {
+	fill : Ui.Color
+	fill = match outcome {
+		Answered(code) if code >= 200 and code < 300 => Green
+		Answered(code) if code >= 400 => Red
+		Failed(_) => Orange
+		_ => Gray
+	}
+	{ fill, radius: 5, padding: Axes({ horizontal: 7, vertical: 2 }) }
+}
+
+## The next request, read when Fetch is pressed.
+starting : () -> Signal(ctx, Fetch)
+	where [ctx.store : () -> Engine.Reach(ctx, _)]
+starting = ||
+	{ url: cells.url.signal(), timeout: cells.timeout.signal(), last: cells.request.signal() }.Signal.map(|{ url, timeout, last }| { serial: last.serial + 1, url: url.trim(), timeout, active: Bool.True })
+
+started : Fetch -> List(Engine.Write(_))
+started = |next| [cells.request.set(next), cells.outcome.set(Fetching), cells.status.set("Fetching ${next.url} (#${next.serial.to_str()})…"), cells.preview.set("")]
+
+cancelled : Fetch -> List(Engine.Write(_))
+cancelled = |r| [cells.request.set({ ..r, active: Bool.False }), cells.outcome.set(Idle), cells.status.set("Cancelled #${r.serial.to_str()}")]
+
+plan : Fetch -> List(Engine.Ask(Engine.Response, Engine.HttpFailure))
+plan = |r|
+	if (r.active)
+		[Engine.http({ url: r.url, timeout: if (r.timeout) Ms(2000) else Unlimited, cache: NoStore })]
+	else
+		[]
+
+## The answer for the request it was issued for; a superseded or cancelled
+## request never gets here.
+answered : Fetch, Try(Engine.Response, Engine.HttpFailure) -> List(Engine.Write(_))
+answered = |r, result| {
+	done = |outcome, text| [cells.request.set({ ..r, active: Bool.False }), cells.outcome.set(outcome), cells.status.set("#${r.serial.to_str()}: ${text}")]
+	match result {
+		Ok(response) => done(Answered(response.status), "${size(response.body.count_utf8_bytes())} from ${r.url}").concat([cells.preview.set(preview(response.body))])
+		Err(Network(message)) => done(Failed("NETWORK"), message)
+		Err(Timeout) => done(Failed("TIMEOUT"), "no answer within 2 s")
+		Err(Refused) => done(Failed("REFUSED"), "too many requests in flight")
+	}
+}
+
+receiving : Fetch, Engine.Transfer -> List(Engine.Write(_))
+receiving = |r, transfer| {
+	of = match transfer.total {
+		Known(total) => " of ${size(total)}"
+		Unknown => ""
+	}
+	[cells.status.set("Fetching #${r.serial.to_str()}: ${size(transfer.done)}${of}")]
+}
+
+## A byte count for people: bytes, KB or MB (1000s, as the Finder counts).
+size : U64 -> Str
+size = |bytes|
+	if bytes < 1000 {
+		"${bytes.to_str()} bytes"
+	} else if bytes < 1_000_000 {
+		"${(bytes // 1000).to_str()}.${((bytes % 1000) // 100).to_str()} KB"
+	} else {
+		"${(bytes // 1_000_000).to_str()}.${((bytes % 1_000_000) // 100_000).to_str()} MB"
+	}
+
+## Flatten up to 400 bytes of the decoded response text onto one line.
+preview : Str -> Str
+preview = |body| Str.join_with(Str.from_utf8_lossy(body.to_utf8().take_first(400)).split_on("\n").map(|line| line.trim()), " ")
+
+## Trim and join the lines of a response preview.
+expect preview("a\n  b") == "a b"
+
+## A cancelled request plan asks for no effects.
+expect plan({ serial: 1, url: "u", timeout: Bool.False, active: Bool.False }).is_empty()
+
+## Report response sizes in decimal units.
+expect [size(512), size(1_256), size(3_400_000)] == ["512 bytes", "1.2 KB", "3.4 MB"]
+
+## The badge distinguishes HTTP status from a transfer failure.
+expect [badge_text(Answered(404)), badge_text(Failed("NETWORK"))] == ["404", "NETWORK"]

@@ -1,0 +1,11 @@
+(test "token"
+  (setup (env "RELEASES_GITHUB_TOKEN" "demo-only"))
+  (steps
+    (expect-tree (secure-field "GitHub token") (secure-field "GitHub token" :filled #t))
+    (click (button "Load"))
+    (stub-http "page" :status 403 :body "{}" :headers (("x-ratelimit-remaining" "0")))
+    (run-effect 1)
+    (await-work)
+    (expect-visible (text "GitHub’s request limit was reached. Try again soon."))
+    (fill (secure-field "GitHub token") "")
+    (expect-tree (secure-field "GitHub token") (secure-field "GitHub token" :filled #f))))

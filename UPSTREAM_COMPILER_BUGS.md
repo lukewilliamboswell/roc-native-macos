@@ -136,7 +136,7 @@ also reproduces the crash against the updated platform. With the platform
 built, run from the checkout root.
 
 ```sh
-roc build --no-cache --opt=speed --specialize=yes tests/apps/http/src/main.roc --output=build/http-specialized
+roc build --no-cache --opt=speed --specialize=yes tests/apps/effects/src/main.roc --output=build/http-specialized
 ```
 
 Use the repository's speed profile (`--opt=speed --specialize=no`) for

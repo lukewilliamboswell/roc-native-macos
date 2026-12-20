@@ -90,8 +90,9 @@ HTTP:: Requires xref:services.adoc#grants[`Grants.http`]. `Engine.http({ url, ti
 timeouts, cancellation and transfer progress
 (`Engine.react(...).with_progress(...)`). Only absolute `http` and `https`
 URLs are fetched, a response body is limited to 16 MiB, and the body is
-decoded as UTF-8. xref:architecture-services.adoc#http[HTTP] has every bound and
-mapping.
+decoded as UTF-8. See xref:connections.adoc#fetch-web-api[Releases]
+for a complete request and `tests/apps/http` for raw requests, or
+xref:architecture-services.adoc#http[HTTP] for bounds and error mappings.
 
 Timers:: `Engine.timer(ms)` asks for a single tick after a `U32` delay
 and accepts zero. `Engine.interval(47)` keeps sending ticks until cancelled.

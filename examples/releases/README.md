@@ -1,0 +1,31 @@
+# Releases
+
+Browse a GitHub project's releases, read its notes and see the files
+published with each version. Type `roc-lang/roc` or another `owner/name`
+and press Return. Pick a release on the left to see its details.
+
+![Releases showing Roc compiler builds](https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/releases.png)
+
+Loading again cancels the previous request. The repository dropdown
+remembers up to twenty projects on this Mac. A GitHub token is optional.
+Enter it in the masked field or supply `RELEASES_GITHUB_TOKEN` at launch.
+The app never saves the token in its history.
+
+## What the app may do
+
+The HTTP grant allows requests to `https://api.github.com` only.
+The worker grant lets the app decode a response off the main thread.
+Tests use recorded data and make no network requests.
+
+Follow [Get started](https://lukewilliamboswell.github.io/roc-native-macos/get-started.html#get-started)
+to install Roc and the tool. From `examples/releases` in the extracted
+examples archive, run these commands.
+
+```sh
+roc run macos run
+roc run macos test
+roc run macos star
+```
+
+[Fetch from a web API](https://lukewilliamboswell.github.io/roc-native-macos/connections.html#fetch-web-api)
+walks through the request, cancellation and worker code.

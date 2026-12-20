@@ -1,0 +1,15 @@
+(test "not-found"
+  (steps
+    (fill (combo-box "Repository") "roc-lang/rock")
+    (click (button "Load"))
+    (expect-request 1 :url "https://api.github.com/repos/roc-lang/rock/releases")
+    (stub-http "page" :status 404 :body "{}")
+    (run-effect 1)
+    (await-work)
+    (expect-visible (text "No repository named roc-lang/rock."))
+    (click (button "Retry"))
+    (expect-request 2 :url "https://api.github.com/repos/roc-lang/rock/releases")
+    (stub-http "page" :status 200 :body "[]")
+    (run-effect 2)
+    (await-work)
+    (expect-visible (text "This project has no releases yet."))))

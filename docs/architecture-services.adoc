@@ -147,6 +147,9 @@ The examples gate checks both properties on the linked Counter binary.
 == HTTP
 
 `HttpService` owns the transfer table and URLSession transport.
+xref:connections.adoc#fetch-web-api[Releases] uses a worker to decode
+each successful page. See `tests/apps/http` for raw requests and
+xref:specs.adoc#effects-in-a-spec[stub-http] for simulated responses.
 
 Timeout:: `timeout_ms` (0 = none, capped at 600 s by the engine and again by
 the host) is a main-thread `Timer`. On expiry the id is untracked, the task

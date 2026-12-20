@@ -9,6 +9,10 @@ the core spec driver. `Engine.http` reaches only the origins listed in
 `Grants.http` and follows redirects only within one origin. Worker tasks
 need `Grants.workers` and audio needs `Grants.audio`.
 
+Releases replaces the `http-fetch` example. It lists a GitHub project’s
+releases, notes and downloadable files. The original screen moves to
+`tests/apps/http` and the boot environment fixture to `tests/apps/effects`.
+
 Checksum replaces the `file-inspector` example. It compares downloads with
 a published SHA-256 digest or list and exports a CSV report. The original
 screen moves to `tests/apps/files`.
