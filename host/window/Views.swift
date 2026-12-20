@@ -337,7 +337,7 @@ extension Host {
         guard n.view == nil, let name = n.name, name != "ui-hover", name != "ui-tooltip", name != "ui-form-row" else { return }
         let view: NSView
         switch name {
-        case "ui-hstack", "ui-vstack", "ui-form", "ui-row":
+        case "ui-hstack", "ui-vstack", "ui-form", "ui-row", "ui-sheet":
             let stack = Stack()  // Frames.swift
             let horizontal = name == "ui-hstack" || name == "ui-row"
             stack.orientation = horizontal ? .horizontal : .vertical
@@ -1272,6 +1272,7 @@ extension Host {
             for window in windows { window.sync() }
         }
         if !turnQueue.retired {
+            for window in windows { window.syncSheets(using: self) }
             for window in windows { window.syncAlerts(using: self) }
         }
     }
@@ -1506,7 +1507,10 @@ extension Host {
 
     func submit(from n: Node) {
         var cursor: Node? = n
-        while let c = cursor, c.name != "ui-form" { cursor = c.parent }
+        while let c = cursor, c.name != "ui-form" {
+            if c.name == "ui-sheet" { return }
+            cursor = c.parent
+        }
         if let form = cursor { dispatch("submit", at: form) }
     }
 }

@@ -1,0 +1,162 @@
+import AppKit
+
+/// Ordinary alerts and form sheets share AppKit's native submission order.
+/// A driven run uses this sequence to identify the same input target.
+@MainActor
+enum SheetSubmissionOrder {
+    private static var sequence: UInt64 = 0
+
+    static func next() -> UInt64 {
+        sequence += 1
+        return sequence
+    }
+}
+
+/// The mounted sheets of one owner. Submitted sheets can be attached or
+/// waiting in AppKit's FIFO. A driven run uses the same submission order.
+@MainActor
+final class SheetPresentations {
+    final class Entry {
+        let id: UInt64
+        let node: Node
+        let content: WindowHost
+        fileprivate(set) var submitted = false
+        fileprivate(set) var submissionOrder: UInt64 = 0
+        fileprivate var label: String?
+        var end: (() -> Void)?
+
+        fileprivate init(id: UInt64, node: Node, content: WindowHost) {
+            self.id = id
+            self.node = node
+            self.content = content
+        }
+    }
+
+    private static var nextID: UInt64 = 0
+    private(set) var ordered: [Entry] = []
+    var drivenSheet: Entry? { ordered.first { $0.submitted } }
+
+    func mount(_ node: Node, content: WindowHost) -> Entry {
+        Self.nextID += 1
+        let entry = Entry(id: Self.nextID, node: node, content: content)
+        ordered.append(entry)
+        return entry
+    }
+
+    func entry(id: UInt64) -> Entry? { ordered.first { $0.id == id } }
+
+    func synchronize(submit: (Entry) -> Void) {
+        for entry in ordered where !entry.submitted && self.entry(id: entry.id) === entry {
+            entry.submitted = true
+            entry.submissionOrder = SheetSubmissionOrder.next()
+            submit(entry)
+        }
+    }
+
+    func completed(_ id: UInt64) -> Bool {
+        guard let entry = entry(id: id), entry.submitted else { return false }
+        entry.submitted = false
+        entry.end = nil
+        return true
+    }
+
+    func unmount(_ entries: [Entry], discardNodes: () -> Void = {}) {
+        // Retire all affected identities before invoking any native callbacks.
+        ordered.removeAll { active in entries.contains { $0 === active } }
+        for entry in entries.reversed() {
+            entry.end?()
+            entry.end = nil
+        }
+        discardNodes()
+        for entry in entries.reversed() {
+            entry.content.detach()
+            entry.content.window.close()
+        }
+    }
+}
+
+extension Host {
+    func mountSheet(_ node: Node) {
+        let owner = window(of: node)
+        guard owner.sheetOwner == nil else { fatal("Ui.sheet cannot contain another Ui.sheet") }
+        let native = HostWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
+        native.isReleasedWhenClosed = false
+        let content = WindowHost(native, probes: probes)
+        content.sheetOwner = owner
+        node.sheetWindow = content
+        let entry = owner.sheets.mount(node, content: content)
+        makeView(node)
+        guard let stack = node.view as? NSStackView else { fatal("Ui.sheet requires a content stack") }
+        content.attach(self, root: node, stack: stack)
+        content.sheetID = entry.id
+        native.sheetCancel = { [weak self, weak owner, weak native, id = entry.id] in
+            guard let self, let owner, let native, owner.window.attachedSheet === native else { return }
+            cancelSheet(id, on: owner)
+        }
+    }
+
+    func cancelSheet(_ id: UInt64, on owner: WindowHost) {
+        guard let entry = owner.sheets.entry(id: id), entry.submitted,
+              let listener = entry.node.listeners["cancel"], let node = route(entry.node) else { return }
+        send(node, listener.handler, [], sheetID: id)
+    }
+
+    func unmountSheets(_ entries: [SheetPresentations.Entry], from owner: WindowHost, discardNodes: () -> Void = {}) {
+        for entry in entries.reversed() {
+            fileService?.cancelPanels(in: entry.content)
+            entry.content.alerts.retire()
+        }
+        owner.sheets.unmount(entries, discardNodes: discardNodes)
+    }
+}
+
+extension WindowHost {
+    var drivenAlert: AlertPresentations.Presentation? {
+        guard let alert = alerts.drivenAlert else { return nil }
+        if let sheet = sheets.drivenSheet, !alert.interruptsSheet, sheet.submissionOrder < alert.submissionOrder {
+            return nil
+        }
+        return alert
+    }
+
+    var drivenSheet: SheetPresentations.Entry? {
+        drivenAlert == nil ? sheets.drivenSheet : nil
+    }
+
+    func syncSheets(using host: Host) {
+        for entry in sheets.ordered {
+            let children = entry.node.children.compactMap(host.shownView)
+            guard children.count <= 1 else { fatal("Ui.sheet requires at most one view-bearing child") }
+            let label = entry.node.attrs["label"] ?? ""
+            if entry.label != label {
+                entry.label = label
+                entry.content.window.setAccessibilityLabel(label)
+            }
+        }
+        let showsNative = Settings.current.alerts && Settings.current.screen != .virtual
+        #if HOST_TEST
+        let useNativeSheet = showsNative || showsNativeSheetsForTests
+        #else
+        let useNativeSheet = showsNative
+        #endif
+        sheets.synchronize { entry in
+            beginFocusSheet()
+            guard useNativeSheet else {
+                entry.end = { [weak self] in self?.endFocusSheet() }
+                return
+            }
+            let native = entry.content.window
+            entry.end = { [weak self, weak native] in
+                guard let self, let native else { return }
+                window.endSheet(native)
+                native.orderOut(nil)
+                endFocusSheet()
+            }
+            window.beginSheet(native) { [weak host, weak self, id = entry.id] _ in
+                guard let host, let self, sheets.completed(id) else { return }
+                endFocusSheet()
+                host.post { [weak host] in host?.sync() }
+            }
+        }
+    }
+}

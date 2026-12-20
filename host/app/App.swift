@@ -13,6 +13,35 @@ import AppKit
 /// screen (`WindowHost.windowRoom`).
 @MainActor
 final class HostWindow: NSWindow {
+    var sheetCancel: (() -> Void)?
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if super.performKeyEquivalent(with: event) { return true }
+        guard sheetCancel != nil else { return false }
+        let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        let escape = event.keyCode == 53 && modifiers.isEmpty && !hasMarkedText
+        let commandPeriod = event.charactersIgnoringModifiers == "." && modifiers == .command
+        guard escape || commandPeriod else { return false }
+        cancelOperation(self)
+        return true
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if sheetCancel != nil, event.keyCode == 53, !hasMarkedText {
+            interpretKeyEvents([event])
+        } else {
+            super.keyDown(with: event)
+        }
+    }
+
+    override func cancelOperation(_ sender: Any?) {
+        if let sheetCancel { sheetCancel() } else { super.cancelOperation(sender) }
+    }
+
+    private var hasMarkedText: Bool {
+        (firstResponder as? NSTextView)?.hasMarkedText() == true
+    }
+
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
         Settings.current.screen == .virtual ? frameRect : super.constrainFrameRect(frameRect, to: screen)
     }
@@ -94,8 +123,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationDidChangeScreenParameters(_ note: Notification) {
         host?.post { [weak host] in
             guard let host, host.canTurn() else { return }
-            host.windows.forEach { $0.refit() }
+            host.primaryWindow.refit()
         }
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        if sender === host?.primaryWindow.window { host?.stopForExit() }
+        return true
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { true }

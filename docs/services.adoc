@@ -122,9 +122,13 @@ when the last `File` holding it goes. On a file: `sha256` streams a digest;
 `read_bytes` and `read_utf8` read it, up to 256 MiB (`TooLarge`
 past that); `slice` narrows it to a range; `object_url` gives a `file://` URL
 of the whole file (`Unavailable` for a range); and `File.save`
-opens a save panel with a suggested name. The app learns nothing of a save's
-outcome. A read defaults to 8 MiB. Supply `{ max_bytes: n }` to change
-the limit. The file methods also work as functions on `Engine`, for
+opens a save panel with a suggested name. A file button opens its panel on
+its own window. A save requested by an input in a sheet opens its panel on
+the sheet. A save whose panel has yet to open moves to the owner window if
+the originating sheet closes. Closing a sheet also closes file panels
+already open on it. Save requests from the main window and background
+work use the main window. The app learns nothing of a save's outcome. A read defaults to 8 MiB. Supply `{ max_bytes: n }` to
+change the limit. The file methods also work as functions on `Engine`, for
 example `Engine.read_utf8(file, {})`. File paste is unavailable on macOS.
 
 Workers:: See xref:services.adoc#workers[Workers] below.

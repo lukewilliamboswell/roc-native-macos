@@ -232,6 +232,7 @@ Spec := [].{
 	## The steps a spec can take.
 	Op : [
 		Click(Loc),
+		Dismiss(Loc),
 		Fill(Loc, Str),
 		Clear(Loc),
 		Submit(Loc),
@@ -900,7 +901,7 @@ Spec := [].{
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "fill", "clear", "submit", "toggle", "select", "hover", "choose", "focus", "press", "files", "drop", "move", "leave", "sweep", "scroll", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-checked", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "slide", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "dismiss", "fill", "clear", "submit", "toggle", "select", "hover", "choose", "focus", "press", "files", "drop", "move", "leave", "sweep", "scroll", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-checked", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "slide", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -1027,7 +1028,7 @@ Spec := [].{
 
 	## The locator kinds.
 	locator_names : List(Str)
-	locator_names = ["button", "link", "checkbox", "disclosure", "group-box", "text", "text-field", "secure-field", "search-field", "combo-box", "text-area", "list-row", "hover-target", "split", "dropdown", "segmented", "slider", "progress", "image", "file-button", "drop-zone", "list", "surface", "alert", "within"]
+	locator_names = ["button", "link", "checkbox", "disclosure", "group-box", "text", "text-field", "secure-field", "search-field", "combo-box", "text-area", "list-row", "hover-target", "split", "dropdown", "segmented", "slider", "progress", "image", "file-button", "drop-zone", "list", "surface", "alert", "sheet", "within"]
 }
 
 # ------------------------------------------------------------------ reader
@@ -1392,6 +1393,14 @@ step_form = |form, number, source_bytes| {
 	op = match (head, args) {
 		("click", [l]) => Click(loc(l)?)
 		("click", _) => return usage("(click LOCATOR)")
+		("dismiss", [l]) => {
+			target = loc(l)?
+			if target.last().map_ok(|part| part.kind) != Ok("sheet") {
+				return usage("(dismiss (sheet)) or (dismiss (sheet \"label\"))")
+			}
+			Dismiss(target)
+		}
+		("dismiss", _) => return usage("(dismiss (sheet)) or (dismiss (sheet \"label\"))")
 		("fill", [l, Text(s, _)]) => Fill(loc(l)?, s)
 		("fill", _) => return usage("(fill LOCATOR \"text\")")
 		("clear", [l]) => {
@@ -1805,10 +1814,10 @@ locator_target = |kind, args, pos| {
 	text_nth = ["button", "checkbox", "text"].contains(kind)
 	shape = || locator_shape(kind, control, named_control, text_nth)
 	match args {
-		[] if control or field => Ok(Only)
+		[] if control or field or kind == "sheet" => Ok(Only)
 		[Text(text, p)] if named_control =>
 			if (text.is_empty()) Err({ pos: p, message: "${kind} takes non-empty text and is written ${shape()}" }) else Ok(Named(text))
-		[Text(text, _)] if text_nth or field or kind == "list-row" or kind == "surface" or kind == "alert" =>
+		[Text(text, _)] if text_nth or field or kind == "list-row" or kind == "surface" or kind == "alert" or kind == "sheet" =>
 			Ok(if (field and text.is_empty()) Only else Named(text))
 		[Text(_, p)] if control => Err({ pos: p, message: "${kind} is written ${shape()}" })
 		[arg] if control or kind == "list-row" or kind == "hover-target" or kind == "split" =>
@@ -1845,6 +1854,7 @@ locator_shape = |kind, control, named_control, text_nth|
 			"list-row" => "(list-row \"text in the row\") or (list-row K)"
 			"hover-target" | "split" => "(${kind} K)"
 			"alert" => "(alert \"message\")"
+			"sheet" => "(sheet) or (sheet \"label\")"
 			_ => "(surface \"label\")"
 		}
 	}
@@ -2190,6 +2200,7 @@ lowered : Spec.Op -> List(Str)
 lowered = |op|
 	match op {
 		Click(l) => ["click"].concat(loc_fields(l))
+		Dismiss(l) => ["dismiss"].concat(loc_fields(l))
 		Fill(l, s) => ["fill"].concat(loc_fields(l)).append(s)
 		Clear(l) => ["clear"].concat(loc_fields(l))
 		Submit(l) => ["submit"].concat(loc_fields(l))
@@ -2280,6 +2291,7 @@ loc_fields = |l| {
 	fields = l.join_map(
 		|{ kind, target }|
 			match target {
+				Only if kind == "sheet" => ["sheet-only", ""]
 				Only => [kind, ""]
 				Named(text) => [kind, text]
 				Nth(k) => ["${kind}#", k.to_str()]
@@ -3989,4 +4001,10 @@ expect {
 			Ok(_) => Bool.False
 		},
 	)
+}
+
+## Sheet dismissal targets an exact label or the only presented sheet.
+expect {
+	source = "(test \"cancel\" (steps (dismiss (sheet \"New Contact\")) (dismiss (sheet))))"
+	Spec.parse(source).map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n1\tdismiss\t1\tsheet\tNew Contact\n2\tdismiss\t1\tsheet-only\t\n")
 }

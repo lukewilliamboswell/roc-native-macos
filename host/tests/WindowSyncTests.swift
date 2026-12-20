@@ -73,6 +73,18 @@ enum WindowSyncTests {
             try check(changes.paths == ["ui-vstack/ui-alert/ui-alert-button", "ui-vstack/ui-alert"],
                       "A viewless alert and its buttons should keep their full capture paths.")
         },
+        Case("WindowSyncTests.recordsWindowElementPaths") {
+            for path in [
+                "ui-vstack/ui-sheet/ui-text-field",
+            ] {
+                let nodes = path.split(separator: "/").map { Node(.element(String($0))) }
+                for (parent, child) in zip(nodes, nodes.dropFirst()) { parent.append(child) }
+                defer { for node in nodes { node.removeAllChildren() } }
+                var changes = SyncChanges()
+                changes.write(nodes[nodes.count - 1])
+                try check(changes.paths == [path], "Lost the capture path \(path).")
+            }
+        },
         Case("WindowSyncTests.recordsPathsThroughFormGrid") {
             let root = Node(.element("ui-vstack"))
             let grid = Node(.element("ui-form-grid"))

@@ -34,6 +34,7 @@ Use `focus_name` on a control to target it with `Focus`, `Blur` or
 focus to the draft after a task is added.
 
 `Ui.alert` asks a question in a native alert attached to the window.
+`Ui.sheet` presents a sheet on a window.
 
 `Ui.wrap` and `Ui.grid` flow their children onto new lines.
 

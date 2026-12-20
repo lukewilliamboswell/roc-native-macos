@@ -741,6 +741,30 @@ cells' native roles, labels and values where available. Keep captions
 visible and check how VoiceOver identifies each field. Each control
 keeps its usual keyboard behavior. Put a grid inside `Ui.form` to handle
 submission. For larger tables of data, use `Ui.list` or `Ui.table_list`.
+[#sheets]
+== Sheets
+
+`Ui.sheet(props, content)` attaches a form or panel to its window and
+takes no layout space. `Ui.SheetProps(ctx)` has these fields.
+
+* `presentation` is a signal of `Ui.SheetPresentation`. Set it to
+  `Presented` to mount the content and `Dismissed` to dispose of it. Local
+  state in the content lasts for one presentation.
+* `on_cancel` handles Escape and Command-period. Change
+  `presentation` to `Dismissed` in the handler to close the sheet. An
+  enabled button with the `Cancel` role handles Escape first.
+* `label` is a string signal for accessibility and spec locators. It
+  defaults to an empty string.
+
+The sheet fits its content within the owner's screen and scrolls when
+the content needs more room. Its owner stays visible, with the owner's
+controls and shortcuts blocked. Other windows remain responsive.
+Sibling sheets wait in presentation order. A sheet may hold one
+view-bearing child, such as a form or stack. Nesting sheets is an error.
+
+Use named focus references to set initial keyboard focus. When the sheet
+closes, focus returns to the opener or the next available control. See
+xref:windows.adoc#collect-input-in-a-sheet[Collect input in a sheet].
 
 [#split-panes]
 == Split panes

@@ -57,11 +57,11 @@ extension Host {
             Wire.putStr(&payload, heard.key)
             var route: Node? = n
             while let r = route, r.id == nil { route = r.parent }
-            if let id = route?.id { send(id, l.handler, payload) }
+            if let id = route?.id { send(id, l.handler, payload, sheetID: owner.sheetID) }
             return heard.prevent
         }
         var cursor = target
-        while let n = cursor {
+        while let n = cursor, window(of: n) === owner {
             if let prevent = hears(n, document: false) { return prevent }
             cursor = n.parent
         }

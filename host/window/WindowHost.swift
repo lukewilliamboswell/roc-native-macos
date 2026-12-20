@@ -23,9 +23,13 @@ final class WindowHost {
     let keyFocus = KeyFocus()
     var focusSheetCount = 0
     let alerts = AlertPresentations()
+    let sheets = SheetPresentations()
+    weak var sheetOwner: WindowHost?
+    var sheetID: UInt64?
     var alertFocusHeld = false
     #if HOST_TEST
     var didShowNativeAlert: ((NSAlert) -> Void)?
+    var showsNativeSheetsForTests = false
     #endif
     var syncChanges = SyncChanges()
     var work = WorkCounters()
@@ -101,8 +105,10 @@ final class WindowHost {
             stack.leadingAnchor.constraint(equalTo: document.leadingAnchor),
             stack.trailingAnchor.constraint(equalTo: document.trailingAnchor),
             stack.bottomAnchor.constraint(equalTo: document.bottomAnchor),
-            document.widthAnchor.constraint(greaterThanOrEqualToConstant: 320),
         ]
+        if sheetOwner == nil {
+            attachmentConstraints.append(document.widthAnchor.constraint(greaterThanOrEqualToConstant: 320))
+        }
         NSLayoutConstraint.activate(attachmentConstraints)
         window.contentView = content
         self.content = content
@@ -140,6 +146,7 @@ final class WindowHost {
     /// the window the same way on any display.
     func windowRoom() -> NSSize {
         let unbounded = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        if let sheetOwner { return sheetOwner.windowRoom() }
         if Settings.current.screen == .virtual { return SpecScreen.room }
         guard let screen = window.screen else { return unbounded }
         return window.contentRect(forFrameRect: screen.visibleFrame).size
@@ -149,6 +156,7 @@ final class WindowHost {
     /// another screen, or a screen's arrangement or resolution changes.
     func refit() {
         relayout = true
+        for entry in sheets.ordered { entry.content.relayout = true }
         guard let host else { return }
         let standalone = host.observation?.isInCurrentRunLoop != true && Observe.current != nil
         let previous = standalone ? host.observeTick(self) : nil
@@ -261,8 +269,9 @@ final class WindowHost {
             let fit = document.fittingSize
             let current = content.frame.size
             let room = windowRoom()
-            let height = flexibleNow && flexible ? max(fit.height, current.height) : fit.height
-            let size = NSSize(width: min(max(fit.width, window.contentLayoutRect.width), room.width), height: min(height, room.height))
+            let height = sheetOwner == nil && flexibleNow && flexible ? max(fit.height, current.height) : fit.height
+            let width = sheetOwner == nil ? max(fit.width, window.contentLayoutRect.width) : fit.width
+            let size = NSSize(width: min(width, room.width), height: min(height, room.height))
             window.contentMinSize = NSSize(width: min(fit.width, room.width), height: min(fit.height, room.height))
             if size != current {
                 work.windowResize += 1
@@ -289,7 +298,7 @@ final class WindowHost {
             return true
         }
         var any = n.view is SplitBox
-        for child in n.children where child.name != nil {
+        for child in n.children where child.name != nil && child.name != "ui-sheet" {
             if layoutPass(child, host, &unsettled) { any = true }
         }
         if let stack = n.view as? NSStackView, (n.attrs["distribution"] ?? "gravity") == "gravity" {

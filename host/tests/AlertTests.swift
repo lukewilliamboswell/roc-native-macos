@@ -2,9 +2,9 @@ import AppKit
 
 @MainActor
 enum AlertTests {
-    private static var events: [QueuedEvent] = []
+    static var events: [QueuedEvent] = []
 
-    private static func withHost(_ run: (Host) throws -> Void) throws {
+    static func withHost(_ run: (Host) throws -> Void) throws {
         // Restore cumulative test-process counters after the stub's Roc
         // buffers have been freed, before a later suite opens a capture.
         let initialHeap = pageHeap
@@ -34,7 +34,7 @@ enum AlertTests {
         try check(pageLive.bytes == initialLive.bytes, "An alert test leaked a Roc allocation.")
     }
 
-    private static func elem(_ name: String, _ id: UInt32, in parent: UInt32) -> [UInt8] {
+    static func elem(_ name: String, _ id: UInt32, in parent: UInt32) -> [UInt8] {
         var bytes: [UInt8] = [8]
         for value in [id, parent, 0] { Wire.putU32(&bytes, value) }
         bytes.append(0)
@@ -44,7 +44,7 @@ enum AlertTests {
         return bytes
     }
 
-    private static func attr(_ name: String, _ value: String, at id: UInt32) -> [UInt8] {
+    static func attr(_ name: String, _ value: String, at id: UInt32) -> [UInt8] {
         var bytes: [UInt8] = [9]
         Wire.putU32(&bytes, id)
         bytes.append(0)
@@ -55,7 +55,7 @@ enum AlertTests {
         return bytes
     }
 
-    private static func text(_ value: String, _ id: UInt32, in parent: UInt32) -> [UInt8] {
+    static func text(_ value: String, _ id: UInt32, in parent: UInt32) -> [UInt8] {
         var bytes: [UInt8] = [10]
         for value in [id, parent, 0] { Wire.putU32(&bytes, value) }
         Wire.putStr(&bytes, value)
@@ -79,7 +79,7 @@ enum AlertTests {
         return elem("ui-alert-button", id, in: parent) + attr("role", role, at: id) + text(title, id + 1, in: id) + listen
     }
 
-    private static func alert(_ message: String, id: UInt32, firstRole: String = "destructive") -> [UInt8] {
+    static func alert(_ message: String, id: UInt32, firstRole: String = "destructive") -> [UInt8] {
         var batch = elem("ui-alert", id, in: 0) + text(message, id + 1, in: id)
         batch += attr("style", "warning", at: id)
         batch += attr("detail", "Read carefully.", at: id)
@@ -88,7 +88,7 @@ enum AlertTests {
         return batch
     }
 
-    private static func remove(_ id: UInt32) -> [UInt8] {
+    static func remove(_ id: UInt32) -> [UInt8] {
         var bytes: [UInt8] = [5]
         Wire.putU32(&bytes, id)
         return bytes

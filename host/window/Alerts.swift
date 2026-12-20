@@ -22,6 +22,8 @@ final class AlertPresentations {
         fileprivate var buttons: [Node] = []
         fileprivate var answer: Node?
         fileprivate var critical = false
+        var interruptsSheet: Bool { critical }
+        fileprivate(set) var submissionOrder: UInt64 = 0
         var endSheet: (() -> Void)?
         var nativeAlert: NSAlert?
         var hasAppeared = false
@@ -66,6 +68,7 @@ final class AlertPresentations {
             entry.buttons = buttons
             entry.critical = entry.node.attrs["style"] == "critical"
             entry.phase = .submitted
+            entry.submissionOrder = SheetSubmissionOrder.next()
             submit(entry, buttons)
         }
     }

@@ -70,7 +70,8 @@ extension Host {
         }
 
         let key = Keymap.specKey(name, flags: flags)
-        let owner = primaryWindow
+        let sheet = primaryWindow.drivenSheet
+        let owner = sheet?.content ?? primaryWindow
         var prevented = false
         for down in [true, false] {
             let handled = routeKey(down: down, name: key.name, code: key.code, flags: flags, in: owner)
@@ -92,6 +93,29 @@ extension Host {
                     guard owner.setFocus(loop[index]) else { return .failed("could not move focus with Tab") }
                 }
                 continue
+            }
+
+            if down, !handled, let sheet {
+                if key.name == "Escape", flags == 0 {
+                    var cancelButton: NSButton?
+                    sheet.node.walk { node in
+                        guard cancelButton == nil, let button = node.view as? NSButton,
+                              button.window === owner.window, button.isEnabled, !button.isHiddenOrHasHiddenAncestor,
+                              button.keyEquivalent == "\u{1b}" else { return }
+                        cancelButton = button
+                    }
+                    if let cancelButton {
+                        pressed(cancelButton)
+                        continue
+                    }
+                    if (owner.window.firstResponder as? NSTextView)?.hasMarkedText() != true {
+                        cancelSheet(sheet.id, on: primaryWindow)
+                        continue
+                    }
+                } else if key.name == ".", flags == 8 {
+                    cancelSheet(sheet.id, on: primaryWindow)
+                    continue
+                }
             }
 
             // Command equivalents can invoke app menus or the system pasteboard.

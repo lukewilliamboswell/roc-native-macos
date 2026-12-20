@@ -56,7 +56,7 @@ import src/Repo
 ## - `host-tests`: plain, Thread Sanitizer and Address Sanitizer builds of the Swift host unit tests.
 ## - `test`: `roc test` on the platform root, each fixture app and each example (its
 ##   `src/main.roc`, which also runs its logic package's
-##   `expect`s).
+##   `expect`s), plus negative checks for app declarations and host behavior.
 ## - `star`: check and test every pure suite, then run the seeded
 ##   campaigns and growth checks where roc-star supports them.
 ## Each spec stage saves one lossless capture per test for integrity,
@@ -448,20 +448,27 @@ declaration_checks! = || {
 		}
 	}
 	root = Env.cwd!()?.display()
-	for (fixture, name, step, sentence) in [
-		("grants", "workers", "find\t1\ttext\tGrant probe", "the app declares worker tasks, which need Grants.workers in its grants"),
-		("grants", "audio", "click\t1\tbutton\tStop", "Audio.send needs Grants.audio in the app's grants"),
-		("builders", "unsupported", "find\t1\ttext\tUnsupported", "unsupported media query \"(min-width: 600px)\", supported queries are (prefers-color-scheme: dark), (prefers-color-scheme: light), (prefers-contrast: more), (prefers-contrast: no-preference), (prefers-reduced-motion: reduce), (prefers-reduced-motion: no-preference), (prefers-reduced-transparency: reduce), (prefers-reduced-transparency: no-preference), (inverted-colors: inverted), (inverted-colors: none)"),
+	for (fixture, name, entry, steps, expected) in [
+		("grants", "workers", "stops/workers.roc", "1\tfind\t1\ttext\tGrant probe\n", Fatal("the app declares worker tasks, which need Grants.workers in its grants")),
+		("grants", "audio", "stops/audio.roc", "1\tclick\t1\tbutton\tStop\n", Fatal("Audio.send needs Grants.audio in the app's grants")),
+		("builders", "unsupported", "stops/unsupported.roc", "1\tfind\t1\ttext\tUnsupported\n", Fatal("unsupported media query \"(min-width: 600px)\", supported queries are (prefers-color-scheme: dark), (prefers-color-scheme: light), (prefers-contrast: more), (prefers-contrast: no-preference), (prefers-reduced-motion: reduce), (prefers-reduced-motion: no-preference), (prefers-reduced-transparency: reduce), (prefers-reduced-transparency: no-preference), (inverted-colors: inverted), (inverted-colors: none)")),
+		("windows", "owner-under-sheet", "src/main.roc", "1\tclick\t1\tbutton\tNew Contact…\n2\tclick\t1\tbutton\tNew Contact…\n", StepFailure("@2 fail the window is under a sheet: \"New Contact\"")),
+		("windows", "nested-sheet", "stops/nested-sheet.roc", "1\tfind\t1\ttext\tInner content\n", Fatal("Ui.sheet cannot contain another Ui.sheet")),
 	] {
-		path = "${Repo.fixture_apps}/${fixture}/stops/${name}.roc"
+		path = "${Repo.fixture_apps}/${fixture}/${entry}"
 		program = "${root}/build/check-${fixture}-${name}"
-		built = run!("roc", ["build", path, "--output=${program}"])?
+		built = run!("roc", ["build", path, "--output=${program}"].concat(Repo.speed_flags))?
 		if built.is_empty() {
-			steps = "roc-spec 1\n1\t${step}\n"
-			result = Cmd.new(OsStr.from_str(program)).args(["--spec", "."]).timeout(Duration.seconds(20)).stdin(Bytes(steps.to_utf8())).run!()?
-			detail = Str.from_utf8_lossy(result.stderr_bytes)
-			if result.status != Exited(1) or detail != "roc-native-macos: ${sentence}\n" or !result.stdout_bytes.is_empty() {
-				$problems = $problems.append("${path} should stop with ${Str.inspect(sentence)}, saw ${Str.inspect(result.status)}:\n${detail}")
+			input = "roc-spec 1\n${steps}"
+			result = Cmd.new(OsStr.from_str(program)).args(["--spec", "."]).timeout(Duration.seconds(20)).stdin(Bytes(input.to_utf8())).run!()?
+			(out, err) = match expected {
+				Fatal(sentence) => ("", "roc-native-macos: ${sentence}\n")
+				StepFailure(line) => ("${line}\n", "")
+			}
+			actual_out = Str.from_utf8_lossy(result.stdout_bytes)
+			actual_err = Str.from_utf8_lossy(result.stderr_bytes)
+			if result.status != Exited(1) or actual_out != out or actual_err != err {
+				$problems = $problems.append("${path} (${name}) should stop with ${Str.inspect(out.concat(err))}, saw ${Str.inspect(result.status)}:\n${actual_out}${actual_err}")
 			}
 		} else {
 			$problems = $problems.concat(built)

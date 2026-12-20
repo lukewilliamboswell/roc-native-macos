@@ -32,6 +32,7 @@ final class FileService: ServiceHandler {
         let length: UInt64
         let name: String
         let observation: EffectObservation?
+        let owner: ServiceWindow
     }
 
     private let context: ServiceContext
@@ -41,8 +42,11 @@ final class FileService: ServiceHandler {
     private var saveObservations: [Int64: EffectObservation] = [:]
     private var savePanel: NSSavePanel?
     private var openPanel: NSOpenPanel?
+    private weak var panelOwner: WindowHost?
     #if HOST_TEST
     var permitOpenPanel: (() -> Bool)?
+    var didShowOpenPanel: ((NSOpenPanel) -> Void)?
+    var didShowSavePanel: ((NSSavePanel) -> Void)?
     #endif
     private var closed = false
     #if HOST_TEST
@@ -147,21 +151,30 @@ final class FileService: ServiceHandler {
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = true
         openPanel = panel
+        panelOwner = owner
         owner.beginFocusSheet(opener: opener)
         panel.beginSheetModal(for: owner.window) { [weak self, weak panel, weak owner] response in
             guard let self, let panel, self.openPanel === panel else { return }
             self.openPanel = nil
+            self.panelOwner = nil
             owner?.endFocusSheet()
             if response == .OK { deliver(panel.urls.compactMap { ($0 as NSURL).path }) }
-            self.nextSave()
+            // A sheet may be ending as part of this turn. AppKit can
+            // drop a new panel queued before that sheet has ended.
+            self.context.post { [weak self] in self?.nextSave() }
         }
+        #if HOST_TEST
+        didShowOpenPanel?(panel)
+        #endif
     }
 
     func command(kind: UInt16, handles: [UInt64], _ r: inout Reader, observation: EffectObservation?) {
         guard kind == 107 else { fatal("service command kind \(Int(kind)) is not supported by this host") }
         guard handles.count == 1 else { fatal("a file save expects one handle") }
         let start = r.u64(), length = r.u64(), name = r.str()
-        saves.append(Save(entry: context.resolve(handles[0]), start: start, length: length, name: name, observation: observation))
+        let owner = window.owner?.host?.eventWindow ?? window.owner
+        saves.append(Save(entry: context.resolve(handles[0]), start: start, length: length, name: name,
+                          observation: observation, owner: ServiceWindow(owner)))
         if let observation { saveObservations[observation.token.key] = observation }
         context.post { [weak self] in self?.nextSave() }
     }
@@ -177,17 +190,21 @@ final class FileService: ServiceHandler {
                 takeSaveObservation(save.observation)?.step(.cancelEffect, outcome: .cancelled)
                 context.say("save \(save.name): skipped (spec run without ROC_SAVE_DIR)")
             case .panel:
-                guard let owner = window.owner, owner.host?.specSteps == nil else {
+                let origin = save.owner.owner
+                let owner = origin?.host != nil ? origin : window.owner
+                guard let owner, let host = owner.host, !host.turnQueue.retired, host.specSteps == nil else {
                     takeSaveObservation(save.observation)?.step(.cancelEffect, outcome: .cancelled)
                     continue
                 }
                 let panel = NSSavePanel()
                 panel.nameFieldStringValue = save.name
                 savePanel = panel
+                panelOwner = owner
                 owner.beginFocusSheet()
                 panel.beginSheetModal(for: owner.window) { [weak self, weak panel, weak owner] response in
                     guard let self, let panel, self.savePanel === panel else { return }
                     self.savePanel = nil
+                    self.panelOwner = nil
                     owner?.endFocusSheet()
                     if response != .OK {
                         self.takeSaveObservation(save.observation)?.step(.cancelEffect, outcome: .cancelled)
@@ -196,8 +213,11 @@ final class FileService: ServiceHandler {
                     } else {
                         self.takeSaveObservation(save.observation)?.step(.complete, outcome: .failed)
                     }
-                    self.nextSave()
+                    self.context.post { [weak self] in self?.nextSave() }
                 }
+                #if HOST_TEST
+                didShowSavePanel?(panel)
+                #endif
                 return
             }
         }
@@ -227,6 +247,16 @@ final class FileService: ServiceHandler {
                 }
                 self.context.say(outcome == .ok ? "saved \(destination) (\(length) bytes)" : "save to \(destination) failed")
             }
+        }
+    }
+
+    func cancelPanels(in owner: WindowHost) {
+        // A completion can start the next save immediately. Reparent
+        // pending saves before AppKit completes the current panel.
+        for save in saves where save.owner.owner === owner { save.owner.owner = nil }
+        if panelOwner === owner {
+            openPanel?.cancel(nil)
+            savePanel?.cancel(nil)
         }
     }
 

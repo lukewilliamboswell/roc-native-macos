@@ -24,6 +24,7 @@ extension WindowHost {
         var out = ["(window :width \(Int(size.width)) :height \(Int(size.height))\(wider)\(taller)"]
         tree(root, 1, &out)
         for entry in alerts.ordered { tree(entry.node, 1, &out) }
+        if let entry = drivenSheet { entry.content.tree(entry.node, 1, &out) }
         // The absolute path shown by a view can affect its natural size.
         // Preserve measurements for dumps whose size does not depend on it.
         if let specSteps = host?.specSteps, out.contains(where: { specSteps.normalize($0) != $0 }) {
@@ -58,8 +59,15 @@ extension WindowHost {
     func form(_ n: Node) -> (String, [DumpItem]) {
         var name = n.name ?? "text"
         if name.hasPrefix("ui-") { name = String(name.dropFirst(3)) }
-        let children = n.children.filter { $0.name != nil && $0.name != "ui-alert" }
+        let children = n.children.filter { $0.name != nil && $0.name != "ui-alert" && $0.name != "ui-sheet" }
         let named = children.map { DumpItem.node($0) }
+        if n.name == "ui-sheet" {
+            let label = n.attrs["label"] ?? ""
+            let name = label.isEmpty ? "sheet" : "sheet \(Host.quote(label))"
+            let size = window.contentView?.frame.size ?? .zero
+            return ("\(name) :width \(Int(size.width)) :height \(Int(size.height))",
+                    named + alerts.ordered.map { .node($0.node) })
+        }
         if n.name == "ui-alert" {
             return ("alert \(Host.quote(n.alertMessage)) :style \(n.attrs["style"] ?? "informational")", named)
         }

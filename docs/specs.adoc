@@ -47,6 +47,10 @@ message, style and ordered buttons with their roles.
   (button "Clear" :role destructive))
 ----
 
+The presented sheet appears as the last child of its owner window.
+The dump shows `(sheet "New Contact" :width W :height H …)` with
+the sheet's content below it. An empty label is omitted.
+
 A tooltip appears in the tree as `(tooltip "Remove this item" (button "Remove"))`.
 A driven pointer does not display AppKit's tooltip bubble. A help button
 appears as `(button "Help")`, using the title supplied by the app.
@@ -140,6 +144,7 @@ text. Use position to find an untitled group box among other groups.
 
 | `(button "Save")` | the button with that title, including a help button
 | `(alert "Clear the queue?")` | a mounted alert with that message
+| `(sheet), (sheet "New Contact")` | the presented sheet, or a presented sheet with exactly that label
 | `(link), (link K), (link "Licence")` | the only or K-th link, or a link with that title
 | `(checkbox "Done")` | the checkbox with that title
 | `(disclosure), (disclosure K)`, `(disclosure "Bands")` | the only or K-th disclosure triangle, or a triangle with that label
@@ -188,6 +193,16 @@ While an alert is up, actions such as `click, fill, toggle`,
 `choose`, `select` and `press` aimed at the covered window fail with
 a message naming the alert. Expectations can still inspect the tree.
 
+The driver lays out a sheet without native animations. Use
+`(within (sheet "New Contact") (text-field "Name"))` to target its
+controls. The owner window's controls reject input while a sheet is
+presented. Key chords go to the sheet. A queued sheet becomes available
+after the current sheet closes. Expectations can still inspect the
+underlying window. Locators skip the controls of queued sheets until they
+are presented. A detached sheet has accessibility role `window` and the
+label supplied to `Ui.sheet`. While a sheet is presented,
+`expect-accessibility` reads that sheet's accessibility tree.
+
 A spec can read the native alert's accessibility properties before it
 appears as a sheet. The detached AppKit window has role `window` and
 label `alert`. In a running app the attached sheet has role `sheet`.
@@ -204,6 +219,7 @@ Check the question with the alert locator and each answer by its title.
 |===
 | Step | Does
 
+| `(dismiss (sheet))`, `(dismiss (sheet "New Contact"))` | sends the cancel event to the sheet. The step requires exactly one match.
 | `(click LOC)` | clicks the button or link, or toggles a checkbox. A disabled control fails the step
 | `(fill LOC "text")` | edits a text field, secure field, search field, combo box or text area
 | `(clear (search-field "Search contacts"))` | activates the search field's clear action. Clearing a nonempty query sends one empty edit. Clearing an empty field sends none

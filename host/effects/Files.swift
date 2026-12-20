@@ -56,18 +56,23 @@ extension Host {
     /// (`change` or `drop`) at `target`: mint a handle for each file that
     /// fits, and send the file record and the handles as one turn.
     func deliverFiles(_ paths: [String], type: String, at target: Node) {
+        let owner = window(of: target)
+        guard filesTargetIsMounted(target, in: owner) else { return }
         switch directTurn() {
         case .run: break
         case .deferred:
-            post { self.deliverFiles(paths, type: type, at: target) }
+            post { [weak self, weak target, weak owner] in
+                guard let self, let target, let owner, self.filesTargetIsMounted(target, in: owner) else { return }
+                self.deliverFiles(paths, type: type, at: target)
+            }
             return
         default: return
         }
         let entries = paths.compactMap(fileEntry)
         guard !entries.isEmpty else { return }  // no files: no dispatch
         var cursor: Node? = target
-        while let node = cursor, node.listeners[type]?.kind != 2 { cursor = node.parent }
-        guard let listener = cursor, let handler = listener.listeners[type]?.handler else { return }
+        while let node = cursor, window(of: node) === owner, node.listeners[type]?.kind != 2 { cursor = node.parent }
+        guard let listener = cursor, window(of: listener) === owner, let handler = listener.listeners[type]?.handler else { return }
         var route: Node? = listener
         while let r = route, r.id == nil { route = r.parent }
         guard let id = route?.id else { return }
@@ -81,12 +86,19 @@ extension Host {
         var head: [UInt8] = []
         Wire.putU32(&head, UInt32(boxes.count)); Wire.putU32(&head, UInt32(entries.count - boxes.count))
         trace("files \(type): \(boxes.count) minted, \(entries.count - boxes.count) refused, \(pageHandles.liveCount(of: .file)) live")
-        let previous = observeTick(window(of: target))
+        let previous = observeTick(owner)
         defer { endTick(previous) }
-        let event = QueuedEvent(node: id, handler: handler, payload: head + record)
+        let event = QueuedEvent(node: id, handler: handler, payload: head + record, sheetID: owner.sheetID)
         timed(.event, event: event, handles: true) {
             engine.handles(node: id, handler: handler, record: event.payload, handles: boxes)
         }
+    }
+
+    private func filesTargetIsMounted(_ node: Node, in owner: WindowHost) -> Bool {
+        guard owner.host === self, window(of: node) === owner else { return false }
+        if node === root { return true }
+        guard let view = node.view else { return false }
+        return byView[ObjectIdentifier(view)] === node
     }
 
     /// A regular file's entry, or nil (a folder, or a file that cannot be read).
@@ -131,8 +143,9 @@ extension Host {
     /// the chosen ones as a `change` event.
     @objc func pickFiles(_ sender: NSButton) {
         guard !turnQueue.retired, let n = byView[ObjectIdentifier(sender)] else { return }
-        fileService?.pickFiles(in: ServiceWindow(window(of: n)), opener: sender) { [weak self, weak n] paths in
-            guard let self, let n else { return }
+        let owner = window(of: n)
+        fileService?.pickFiles(in: ServiceWindow(owner), opener: sender) { [weak self, weak n, weak owner] paths in
+            guard let self, let n, let owner, self.filesTargetIsMounted(n, in: owner) else { return }
             self.deliverFiles(paths, type: "change", at: n)
         }
     }

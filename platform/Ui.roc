@@ -42,6 +42,7 @@ import time.GregorianDate
 ## | `list`, `table_list`, `row` | `ui-list`, `ui-row` | view-based `NSTableView`; each `ui-row` is a table row |
 ## | `text`, `text_s` | `ui-text` | `NSTextField` label |
 ## | `button`, `submit_button` | `ui-button` | `NSButton` |
+## | `sheet` | `ui-sheet` | AppKit sheet window |
 ## | `alert` | `ui-alert`, `ui-alert-button` | `NSAlert` attached to the window |
 ## | `link` | `ui-link` | borderless `NSButton` with the link accessibility role |
 ## | `text_field` | `ui-text-field` | editable `NSTextField` |
@@ -711,6 +712,31 @@ Ui := [].{
 			|| empty(),
 		)
 	}
+
+	## Whether the sheet is attached to its owner window or waiting to attach.
+	SheetPresentation : [Presented, Dismissed]
+
+	## An attached form with a dismissal handler and an optional accessible label.
+	SheetProps(ctx) := {
+		presentation : Signal(ctx, SheetPresentation),
+		on_cancel : HandlerOf(ctx, {}),
+		label : Signal(ctx, Str) ?? Engine.const(""),
+	}
+
+	## Present content as a window-attached sheet. The declaration takes no layout
+	## space. Its content and local state live only while it is presented.
+	## Change presentation to Dismissed in on_cancel to close it.
+	sheet : SheetProps(ctx), Elem(ctx) -> Elem(ctx)
+	sheet = |props, content|
+		Engine.when(
+			props.presentation.map(|state| state == Presented),
+			|| Engine.element(
+				"ui-sheet",
+				[Engine.attr_s("label", props.label), Engine.on("cancel", props.on_cancel.from_payload_by(Engine.const({}), |_, _| {}))],
+				[content],
+			),
+			|| empty(),
+		)
 
 	## A button: `on_press` runs when it is clicked.
 	ButtonProps(ctx) := {
@@ -1557,6 +1583,23 @@ expect {
 	words = mount(Presented)
 	["ui-alert", "Empty the list?", "warning", "This clears the list.", "ui-alert-button", "cancel", "click", "Keep"].all(|word| words.contains(word))
 		and !mount(Dismissed).contains("ui-alert")
+}
+
+## Only the presented branch mounts the sheet, its label and its cancellation listener.
+expect {
+	mount = |state| {
+		program = Engine.program(
+			|| Ui.sheet(
+				{ presentation: Engine.const(state), label: "New Contact", on_cancel: Engine.handle(|_| []) },
+				Ui.text("Name goes here", {}),
+			),
+		)
+		(_, commands, _) = (ProgramCore.driver(program).init)([])
+		Str.from_utf8_lossy(commands)
+	}
+	words = mount(Presented)
+	dismissed = mount(Dismissed)
+	["ui-sheet", "label", "New Contact", "cancel", "Name goes here"].all(|word| words.contains(word) and !dismissed.contains(word))
 }
 
 # --- Attribute encoding (private) ---

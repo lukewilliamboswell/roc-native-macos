@@ -66,7 +66,7 @@ extension WindowHost {
             cursor = v.superview
         }
         var chain: [Node] = []
-        while let n = node {
+        while let n = node, let host, host.window(of: n) === self {
             if n.listeners["hover"] != nil { chain.append(n) }
             node = n.parent
         }
@@ -83,7 +83,7 @@ extension WindowHost {
         var events: [QueuedEvent] = []
         func event(_ n: Node, _ word: String) {
             guard let listener = n.listeners["hover"], let id = host.route(n) else { return }
-            events.append(QueuedEvent(node: id, handler: listener.handler, payload: Array(word.utf8)))
+            events.append(QueuedEvent(node: id, handler: listener.handler, payload: Array(word.utf8), sheetID: sheetID))
         }
         var i = hovered.count
         while i > kept { i -= 1; event(hovered[i], "leave") }
@@ -99,6 +99,7 @@ extension Host {
     /// The node whose view shows `n` in its parent: `n`, or for a viewless
     /// wrapper, its element child's (`nil` without one).
     func shownNode(_ n: Node) -> Node? {
+        if n.name == "ui-sheet" { return nil }
         guard n.name == "ui-hover" || n.name == "ui-tooltip" else { return n }
         return n.children.first { $0.name != nil }.flatMap(shownNode)
     }

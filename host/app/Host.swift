@@ -36,7 +36,9 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
     let pending: Pending
     let pageHandles = HandleTable(record: Observe.current?.handleTable("page"))
     private let pageHandleRange: PageHandleRange
-    let windows: [WindowHost]
+    let primaryWindow: WindowHost
+    var windows: [WindowHost] { [primaryWindow] + primaryWindow.sheets.ordered.map(\.content) }
+    private(set) var eventWindow: WindowHost?
     let root = Node(.element("ui-vstack"))
     var nodes: [UInt32: Node] = [:]
     private(set) var refs: [UInt32: Node] = [:]
@@ -94,7 +96,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
         requests = Requests(pending: pending, probes: probes) { Observe.current?.writer.gauges.effects($0) }
         bench = probes.observers.first { $0 is Bench } as? Bench
         captureProbe = probes.observers.first { $0 is CaptureProbe } as? CaptureProbe
-        windows = [windowHost]
+        primaryWindow = windowHost
         pageHandleRange = PageHandleRange(pageHandles)
         super.init()
         root.id = 0
@@ -133,16 +135,11 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
     var mediaService: MediaService? { serviceTable?[16] as? MediaService }
     var fileService: FileService? { serviceTable[11] as? FileService }
 
-    var primaryWindow: WindowHost { windows[0] }
-
     func window(of node: Node) -> WindowHost {
-        if windows.count == 1 { return primaryWindow }
+        if primaryWindow.sheets.ordered.isEmpty { return primaryWindow }
         var cursor: Node? = node
         while let current = cursor {
-            if let window = windows.first(where: { owner in
-                guard let root = owner.root else { return false }
-                return ObjectIdentifier(root) == ObjectIdentifier(current)
-            }) { return window }
+            if let window = current.sheetWindow { return window }
             cursor = current.parent
         }
         return primaryWindow
@@ -176,7 +173,9 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
                                                name: NSWindow.didEndSheetNotification, object: nil)
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in
             guard let self else { return event }
-            if let window = self.window(for: event.window) { return self.key(event, in: window) ? nil : event }
+            if let window = self.window(for: event.window), window.window.isKeyWindow {
+                return self.key(event, in: window) ? nil : event
+            }
             return self.windows.contains { $0.alertKey(event) } ? nil : event
         }
     }
@@ -217,7 +216,8 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
             }
         }
         turnQueue.retire()
-        for window in windows { window.alerts.retire() }
+        primaryWindow.alerts.retire()
+        unmountSheets(primaryWindow.sheets.ordered, from: primaryWindow)
         pending.cancelAllWaiters()
     }
 
@@ -226,15 +226,15 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
         return turnQueue.sendDirect()
     }
 
-    func send(_ node: UInt32, _ handler: UInt32, _ payload: [UInt8], as kind: TurnKind = .event) {
+    func send(_ node: UInt32, _ handler: UInt32, _ payload: [UInt8], as kind: TurnKind = .event, sheetID: UInt64? = nil) {
         guard canTurn() else { return }
         let input = node == Wire.effectNode ? nil : observeInput()
-        deliver(QueuedEvent(node: node, handler: handler, payload: payload, input: input), as: kind)
+        deliver(QueuedEvent(node: node, handler: handler, payload: payload, input: input, sheetID: sheetID), as: kind)
     }
 
     private func deliver(_ event: QueuedEvent, as kind: TurnKind) {
         guard turnQueue.send(event) == .run else { return }
-        let previous = observeTick(primaryWindow)
+        let previous = observeTick(origin(of: event) ?? primaryWindow)
         defer { endTick(previous) }
         run(event, as: kind)
         drain()
@@ -258,7 +258,12 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
             guard canTurn() else { return }
             var event = events[i]
             event.input = input
-            run(event, as: kind, layout: i == events.count - 1)
+            let layout = i == events.count - 1
+            if !run(event, as: kind, layout: layout), layout {
+                // An earlier event can close the sheet while leaving the
+                // owner with changes that still need their final layout.
+                withinTurn { sync() }
+            }
         }
         drain()
     }
@@ -288,10 +293,21 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
         return runLoop.deferInput(current, window: window.observationID, at: session.now(), id: session.nextID)
     }
 
-    private func run(_ event: QueuedEvent, as kind: TurnKind, layout: Bool = true) {
+    private func origin(of event: QueuedEvent) -> WindowHost? {
+        if let id = event.sheetID { return primaryWindow.sheets.entry(id: id)?.content }
+        return nodes[event.node].map(window(of:))
+    }
+
+    @discardableResult
+    private func run(_ event: QueuedEvent, as kind: TurnKind, layout: Bool = true) -> Bool {
+        if let id = event.sheetID, primaryWindow.sheets.entry(id: id) == nil {
+            if let input = event.input { Observe.current?.runLoop?.cancelQueuedInput(input) }
+            return false
+        }
         timed(kind, layout: layout, event: event) {
             engine.event(node: event.node, handler: event.handler, payload: event.payload)
         }
+        return true
     }
 
     /// The events queued while a turn ran, one turn each.
@@ -327,8 +343,9 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
     /// nearest node at or above that element with an engine id.
     func dispatch(_ type: String, at target: Node, text: String = "", flag: Bool = false,
                   input: InputSource = .native) {
+        let owner = window(of: target)
         var cursor: Node? = target
-        while let node = cursor {
+        while let node = cursor, window(of: node) === owner {
             if let listener = node.listeners[type] {
                 guard let id = route(node) else { return }
                 let payload: [UInt8]
@@ -339,11 +356,11 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
                 }
                 switch input {
                 case .native:
-                    send(id, listener.handler, payload)
+                    send(id, listener.handler, payload, sheetID: owner.sheetID)
                 case let .deferred(cause):
                     guard canTurn() else { return }
                     let input = cause?.claim(queued: turnQueue.applying)
-                    deliver(QueuedEvent(node: id, handler: listener.handler, payload: payload, input: input), as: .event)
+                    deliver(QueuedEvent(node: id, handler: listener.handler, payload: payload, input: input, sheetID: owner.sheetID), as: .event)
                 }
                 return
             }
@@ -365,6 +382,9 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
     func timed(_ kind: TurnKind = .event, layout: Bool = true,
                event: QueuedEvent? = nil, handles: Bool = false, _ call: () -> [UInt8]) {
         withinTurn {
+            let previousWindow = eventWindow
+            eventWindow = event.flatMap(origin(of:))
+            defer { eventWindow = previousWindow }
             let tick = observation
             let previousInput = tick?.input
             tick?.input = event?.input
@@ -513,16 +533,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
                         }
                     }
                 }
-                // A list's row gets its views when the table first shows it.
-                if !(into.view is RowContainer) {
-                    row.walk { n in
-                        self.makeView(n)
-                        n.attrs.forEach { self.applyAttr(n, $0.key, $0.value) }
-                        self.markChildren(n)
-                    }
-                }
-                insert(row, parent: parent, before: before)
-                if template.hasAlertNodes { row.walk { if $0 !== row { mountAlertNode($0) } } }
+                insert(row, parent: parent, before: before, template: template)
             case 2: // TEXT node hole str
                 let row = node(r.u32()), hole = Int(r.u8())
                 if let lazy = row.lazy {
@@ -570,8 +581,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
                 let n = Node(.element(name))
                 n.id = id
                 nodes[id] = n
-                makeView(n)
-                insert(n, parent: parent, before: before)
+                insert(n, parent: parent, before: before, createView: true)
             case 9: // ATTR node name presence [value]
                 let n = node(r.u32()), name = r.expandedName()
                 setAttr(n, name, r.presence())
@@ -713,22 +723,36 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
         return n
     }
 
-    func insert(_ n: Node, parent: UInt32, before: UInt32) {
+    func insert(_ n: Node, parent: UInt32, before: UInt32, createView: Bool = false, template: Template? = nil) {
         let p: Node
         let b: Node? = before == 0 ? nil : node(before)
         if let b, let bp = b.parent { p = bp } else { p = node(parent) }
         p.insert(n, before: b)
-        mountAlertNode(n)
-        if trackingWrites {
-            let window = window(of: p)
-            n.walk { window.syncChanges.write($0) }
+        if let template {
+            if template.hasPresentationNodes { n.walk(mountPresentationNode) }
+            // A list row gets views when first shown. Its independently
+            // presented sheet needs views even if the row is offscreen.
+            let row = p.view is RowContainer
+            if !row || template.hasPresentationNodes {
+                n.walk { child in
+                    if row, window(of: child).sheetOwner == nil { return }
+                    makeView(child)
+                    child.attrs.forEach { applyAttr(child, $0.key, $0.value) }
+                    markChildren(child)
+                }
+            }
+        } else {
+            mountPresentationNode(n)
+            if createView { makeView(n) }
         }
+        if trackingWrites { n.walk { window(of: $0).syncChanges.write($0) } }
         (p.view as? RowContainer)?.rowModel.inserted(n, in: p)
         markChildren(p, structure: true)
     }
 
-    private func mountAlertNode(_ node: Node) {
+    private func mountPresentationNode(_ node: Node) {
         switch node.name {
+        case "ui-sheet": mountSheet(node)
         case "ui-alert": window(of: node).alerts.mount(node)
         case "ui-alert-button":
             guard node.parent?.name == "ui-alert" else {
@@ -785,14 +809,22 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
     /// Drop a removed subtree's ids and views from the host's indexes. Its
     /// nodes let go of their parents, which they hold strongly.
     func forget(_ n: Node, in owner: WindowHost? = nil) {
-        let window = owner ?? window(of: n)
-        let observed = trackingWrites ? window : nil
-        if owner == nil { observed?.syncChanges.addPath(to: n) }
-        n.walk { d in
-            observed?.syncChanges.remove(d)
+        let rootWindow = owner ?? window(of: n)
+        if owner == nil, trackingWrites { rootWindow.syncChanges.addPath(to: n) }
+        let sheets = primaryWindow.sheets.ordered.filter { entry in
+            var cursor: Node? = entry.node
+            while let node = cursor {
+                if node === n { return true }
+                cursor = node.parent
+            }
+            return false
+        }
+        func forgetNode(_ d: Node, in containing: WindowHost) {
             if !referenceIDs.isEmpty, let ids = referenceIDs.removeValue(forKey: ObjectIdentifier(d)) {
                 for id in ids { refs.removeValue(forKey: id) }
             }
+            let window = d.sheetWindow ?? containing
+            if trackingWrites { window.syncChanges.remove(d) }
             if d.name == "ui-alert" { window.alerts.unmount(d) }
             d.parent = nil
             if let id = d.id, nodes[id] === d { nodes.removeValue(forKey: id) }
@@ -808,6 +840,8 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
             if !documentKeys.isEmpty { documentKeys.removeAll { $0 === d } }
             if d.name == "ui-tooltip" { forgetTooltip(d) }
             window.forgetHover(d)
+            for child in d.children { forgetNode(child, in: window) }
         }
+        unmountSheets(sheets, from: primaryWindow) { forgetNode(n, in: rootWindow) }
     }
 }

@@ -1,9 +1,13 @@
-import Foundation
+import AppKit
 
 @MainActor
 enum WindowOwnershipModelTests {
     static let model = "window_ownership"
-    static let cases = [
+    static let cases = alertCases + sheetCases + nativeCases + reviewCases + [
+        Case("WindowOwnershipModelTests.seededWalk") { try seededWalk() },
+    ]
+
+    private static let alertCases: [Case] = [
         Case("WindowOwnershipModelTests.answerThenDismissTest") {
             let run = Walk()
             run.mount(0, owner: 1); run.sync()
@@ -41,8 +45,299 @@ enum WindowOwnershipModelTests {
             try check(run.clicks == [0, 0, 0] && run.slots.isEmpty && !run.staleCallback,
                       "An old completion answered a replacement alert.")
         },
-        Case("WindowOwnershipModelTests.seededWalk") { try seededWalk() },
     ]
+
+    private static let sheetCases: [Case] = [
+        Case("WindowOwnershipModelTests.presentCancelDismissTest") {
+            let run = SheetWalk()
+            run.mount(0, owner: 1); run.begin()
+            run.cancel(owner: 1, id: 1); run.dispatch(1)
+            try check(run.lastCancel == 1, "The attached sheet did not cancel.")
+            run.unmount(0); run.begin()
+            try check(run.slots.isEmpty && run.active(1) == 0, "The dismissed sheet stayed mounted.")
+        },
+        Case("WindowOwnershipModelTests.secondSheetWaitsTest") {
+            let run = SheetWalk()
+            run.mount(0, owner: 1); run.mount(1, owner: 1); run.begin()
+            try check(run.active(1) == 1, "The second sheet interrupted the first.")
+            run.unmount(0)
+            try check(run.active(1) == 2, "Unmounting the first sheet did not expose the second.")
+            run.close(1)
+        },
+        Case("WindowOwnershipModelTests.ownerRemovedUnderSheetTest") {
+            let run = SheetWalk()
+            run.mount(0, owner: 1); run.begin(); run.close(1)
+            try check(run.ends == [run.end(owner: 1, id: 1), run.end(owner: 1, id: 0)] && !run.staleCompletion,
+                      "The sheet outlived its owner.")
+        },
+        Case("WindowOwnershipModelTests.cancelRacesDismissTest") {
+            let run = SheetWalk()
+            run.mount(0, owner: 1); run.begin(); run.cancel(owner: 1, id: 1)
+            run.unmount(0); run.mount(0, owner: 1); run.begin(); run.dispatch(1)
+            try check(run.lastCancel == 0 && run.active(1) == 2, "A stale cancel affected the replacement sheet.")
+            run.close(1)
+        },
+        Case("WindowOwnershipModelTests.shortcutSilentUnderSheetTest") {
+            let run = SheetWalk()
+            run.mount(0, owner: 1); run.begin(); run.keyDown(owner: 1, target: 0)
+            try check(run.lastKey == 0, "The sheet did not silence the owner's shortcut.")
+            run.keyDown(owner: 1, target: 1)
+            try check(run.lastKey == 2, "The sheet's shortcut was silenced.")
+            run.close(1)
+        },
+    ]
+
+    private static let nativeCases: [Case] = [
+        Case("WindowOwnershipModelTests.routesNativeEscapeAndCommandPeriod") {
+            let host = HostSplitTests.makeHost()
+            defer { host.stop() }
+            var batch: [UInt8] = [0]
+            batch += AlertTests.elem("ui-sheet", 10, in: 0)
+            batch += AlertTests.elem("ui-vstack", 20, in: 10)
+            batch += AlertTests.elem("ui-button", 30, in: 20)
+            batch += AlertTests.elem("ui-button", 40, in: 20)
+            batch += AlertTests.attr("role", "cancel", at: 40)
+            host.apply(batch)
+            let entry = try require(host.primaryWindow.sheets.drivenSheet, "The sheet was not mounted.")
+            let window = try require(entry.content.window as? HostWindow, "The sheet does not use HostWindow.")
+            defer { window.sheetCancel = nil }
+            try check(!window.isReleasedWhenClosed, "The sheet is released both by AppKit and ARC.")
+            var cancels = 0
+            var buttonCancels = 0
+            window.sheetCancel = { cancels += 1 }
+            let button = try require(host.node(40).view as? NSButton, "Missing the Escape button.")
+            let action = ButtonAction { buttonCancels += 1 }
+            button.target = action
+            button.action = #selector(ButtonAction.pressed)
+            let escape = try key("\u{1b}", code: 53, in: window)
+            let period = try key(".", code: 47, modifiers: .command, in: window)
+            try check(window.performKeyEquivalent(with: escape) && buttonCancels == 1 && cancels == 0,
+                      "The window intercepted Escape before the Cancel button.")
+            button.isEnabled = false
+            try check(window.performKeyEquivalent(with: period) && cancels == 1, "Command-period did not invoke cancelOperation.")
+            let first = try require(host.node(30).view, "Missing the other button.")
+            _ = window.makeFirstResponder(first)
+            try check(window.performKeyEquivalent(with: escape) && cancels == 2, "Unhandled Escape did not invoke cancelOperation.")
+            _ = window.makeFirstResponder(nil)
+            window.keyDown(with: escape)
+            try check(cancels == 3, "Escape at the window did not resolve through interpretKeyEvents.")
+            host.apply([0] + AlertTests.elem("ui-text-field", 50, in: 20))
+            let field = try require(host.node(50).view as? NSTextField, "Missing the text field.")
+            field.selectText(nil)
+            let editor = try require(window.firstResponder as? NSTextView, "The field did not install its editor.")
+            editor.setMarkedText("composing", selectedRange: NSRange(location: 0, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+            try check(editor.hasMarkedText(), "The field editor has no marked composition.")
+            _ = window.performKeyEquivalent(with: escape)
+            try check(cancels == 3, "Escape cancelled the sheet during IME composition.")
+        },
+        Case("WindowOwnershipModelTests.nativeSheetsQueueAndEndOnRetire") {
+            try AlertTests.withHost { host in
+                let owner = host.primaryWindow
+                owner.showsNativeSheetsForTests = true
+                owner.window.makeKeyAndOrderFront(nil)
+                defer { owner.window.orderOut(nil) }
+
+                var batch: [UInt8] = [0]
+                batch += AlertTests.elem("ui-sheet", 10, in: 0)
+                batch += AlertTests.elem("ui-text-field", 11, in: 10)
+                batch += cancelListener(10, handler: 70)
+                batch += AlertTests.elem("ui-sheet", 20, in: 0)
+                batch += AlertTests.elem("ui-text-field", 21, in: 20)
+                host.apply(batch)
+
+                let entries = owner.sheets.ordered
+                try check(entries.count == 2, "Expected two mounted sheet windows.")
+                let first = try require(entries[0].content.window as? HostWindow, "The sheet does not use HostWindow.")
+                let second = entries[1].content.window
+                try ServiceTableTests.wait { owner.window.attachedSheet === first }
+                try check(owner.window.attachedSheet !== second, "The second sheet replaced the first.")
+                let period = try key(".", code: 47, modifiers: .command, in: first)
+                try check(first.performKeyEquivalent(with: period), "The attached sheet did not handle Command-period.")
+                try check(AlertTests.events == [QueuedEvent(node: 10, handler: 70, payload: [])] &&
+                          owner.window.attachedSheet === first, "Cancellation should deliver once and leave dismissal to Roc.")
+                AlertTests.events.removeAll()
+                host.apply([0] + AlertTests.remove(10))
+                try ServiceTableTests.wait { owner.window.attachedSheet === second }
+                try check(!owner.window.sheets.contains { $0 === first }, "A dismissed sheet remained attached.")
+                host.retire()
+                try ServiceTableTests.wait { owner.window.sheets.isEmpty }
+                try check(owner.sheets.ordered.isEmpty && owner.window.attachedSheet == nil &&
+                          AlertTests.events.isEmpty, "Retirement left an orphan or delivered an unsolicited cancel.")
+            }
+        },
+        Case("WindowOwnershipModelTests.drivenOwnerAndAlertBlockCoveredActions") {
+            try AlertTests.withHost { host in
+                var batch: [UInt8] = [0]
+                batch += AlertTests.elem("ui-button", 1, in: 0)
+                batch += AlertTests.text("Owner", 2, in: 1)
+                batch += AlertTests.alert("Question", id: 50)
+                host.apply(batch)
+
+                batch = [0]
+                batch += AlertTests.elem("ui-sheet", 10, in: 0)
+                batch += AlertTests.attr("label", "Panel", at: 10)
+                batch += AlertTests.elem("ui-button", 11, in: 10)
+                batch += AlertTests.text("Inside", 12, in: 11)
+                host.apply(batch)
+                let owner = host.primaryWindow
+                try check(owner.drivenSheet == nil && owner.drivenAlert?.node.alertMessage == "Question",
+                          "The form sheet interrupted an earlier alert.")
+                host.apply([0] + AlertTests.remove(50))
+                try check(owner.drivenSheet?.node.attrs["label"] == "Panel", "The queued sheet did not become available.")
+                let result = host.perform(.init(k: 1, verb: "click", fields: ["1", "button", "Owner"]))
+                guard case .failed(let message, _) = result else {
+                    throw ItfProblem("A click reached the owner under the sheet.")
+                }
+                try check(message.contains("window is under a sheet"), "The failure did not identify the covering sheet.")
+            }
+        },
+        Case("WindowOwnershipModelTests.dropsQueuedCancelDuringRemoval") {
+            try AlertTests.withHost { host in
+                host.apply([0] + AlertTests.elem("ui-sheet", 10, in: 0) + cancelListener(10, handler: 70))
+                let owner = host.primaryWindow
+                let entry = try require(owner.sheets.drivenSheet, "The sheet was not presented.")
+                host.turnQueue.beginApply()
+                host.cancelSheet(entry.id, on: owner)
+                host.turnQueue.endApply()
+                try check(host.turnQueue.queued.count == 1, "A cancel during apply was not queued.")
+                host.apply([0] + AlertTests.remove(10))
+                host.drain()
+                try check(AlertTests.events.isEmpty && owner.sheets.ordered.isEmpty, "A queued cancel survived removal.")
+            }
+        },
+        Case("WindowOwnershipModelTests.rejectsNestedSheet", fatalMessage: "Ui.sheet cannot contain another Ui.sheet") {
+            let host = HostSplitTests.makeHost()
+            var batch: [UInt8] = [0]
+            batch += AlertTests.elem("ui-sheet", 10, in: 0)
+            batch += AlertTests.elem("ui-vstack", 20, in: 10)
+            batch += AlertTests.elem("ui-sheet", 30, in: 20)
+            host.apply(batch)
+        },
+        Case("WindowOwnershipModelTests.rejectsMultipleChildren", fatalMessage: "Ui.sheet requires at most one view-bearing child") {
+            let host = HostSplitTests.makeHost()
+            var batch: [UInt8] = [0]
+            batch += AlertTests.elem("ui-sheet", 10, in: 0)
+            batch += AlertTests.elem("ui-text-field", 20, in: 10)
+            batch += AlertTests.elem("ui-button", 30, in: 10)
+            host.apply(batch)
+        },
+    ]
+
+    private static let reviewCases: [Case] = [
+        Case("WindowOwnershipModelTests.staleFinalEventStillFlushesTheOwner") {
+            var batch: [UInt8] = [0]
+            batch += AlertTests.elem("ui-button", 2, in: 0)
+            batch += AlertTests.text("Added during leave", 3, in: 2)
+            batch += AlertTests.remove(10)
+            try ServiceTableTests.recording(.core, firstEventBatch: batch) { host in
+                host.apply([0] + AlertTests.elem("ui-sheet", 10, in: 0))
+                let entry = try require(host.primaryWindow.drivenSheet, "Missing sheet.")
+                let leave = QueuedEvent(node: 10, handler: 20, payload: [], sheetID: entry.id)
+                let enter = QueuedEvent(node: 10, handler: 21, payload: [], sheetID: entry.id)
+                host.send([leave, enter], as: .hover)
+                try check(host.primaryWindow.sheets.ordered.isEmpty, "The first event did not close the sheet.")
+                let stack = try require(host.root.view as? NSStackView, "Missing owner stack.")
+                try check(stack.arrangedSubviews.contains { $0 === host.node(2).view },
+                          "Dropping the final event skipped the owner layout.")
+                var calls = [EngineStubCall](repeating: ROC_TEST_ASK, count: 32)
+                let count = roc_test_engine_calls(&calls, calls.count)
+                try check(calls.prefix(count).filter { $0 == ROC_TEST_EVENT }.count == 1,
+                          "The stale enter event ran after sheet retirement.")
+            }
+        },
+        Case("WindowOwnershipModelTests.focusRefFromAListRowStaysInTheAttachedSheet") {
+            try AlertTests.withHost { host in
+                let owner = host.primaryWindow
+                owner.showsNativeSheetsForTests = true
+                owner.window.makeKeyAndOrderFront(nil)
+                defer { owner.window.orderOut(nil) }
+                var batch: [UInt8] = [0]
+                batch += AlertTests.elem("ui-list", 1, in: 0)
+                batch += AlertTests.elem("ui-row", 2, in: 1)
+                batch += AlertTests.elem("ui-button", 3, in: 2)
+                batch += AlertTests.elem("ui-sheet", 10, in: 2)
+                batch += AlertTests.elem("ui-vstack", 11, in: 10)
+                batch += AlertTests.elem("ui-text-field", 12, in: 11)
+                host.apply(batch)
+
+                let sheet = try require(owner.sheets.drivenSheet?.content, "Missing row-owned sheet.")
+                try ServiceTableTests.wait { owner.window.attachedSheet === sheet.window }
+                host.bindReference(25, to: host.node(12))
+                var focus: [UInt8] = [0, 18, 1]
+                Wire.putU32(&focus, 25)
+                host.apply(focus)
+                try check(sheet.focusResponder === host.node(12).view,
+                          "The ref tried to reveal its owner list row instead of focusing the sheet field.")
+            }
+        },
+        Case("WindowOwnershipModelTests.hoverAncestorsStayInTheirWindow") {
+            try AlertTests.withHost { host in
+                var batch: [UInt8] = [0]
+                batch += AlertTests.elem("ui-hover", 1, in: 0)
+                batch += listener(1, handler: 71, type: "hover")
+                batch += AlertTests.elem("ui-vstack", 2, in: 1)
+                batch += AlertTests.elem("ui-sheet", 10, in: 2)
+                batch += AlertTests.elem("ui-text-field", 11, in: 10)
+                host.apply(batch)
+                let result = host.perform(.init(k: 1, verb: "hover", fields: ["1", "text-field", ""]))
+                guard case .failed(let message, _) = result else {
+                    throw ItfProblem("Hover searched the owner under a sheet.")
+                }
+                try check(message.contains("is not inside anything that listens for hover") && AlertTests.events.isEmpty,
+                          "The sheet control used a hover listener in its owner window.")
+            }
+        },
+        Case("WindowOwnershipModelTests.viewCountsBalanceAcrossSheetCycles") {
+            try AlertTests.withHost { host in
+                let owner = host.primaryWindow
+                let initialCreate = owner.work.viewCreate
+                let initialRemove = owner.work.viewRemove
+                for _ in 0..<3 {
+                    var batch: [UInt8] = [0]
+                    batch += AlertTests.elem("ui-sheet", 10, in: 0)
+                    batch += AlertTests.elem("ui-vstack", 11, in: 10)
+                    batch += AlertTests.elem("ui-text", 12, in: 11)
+                    host.apply(batch)
+                    let sheet = try require(owner.drivenSheet?.content, "Missing sheet.")
+                    try check(sheet.work.viewCreate == 3 && sheet.work.liveViews == 3,
+                              "The sheet did not count its own views.")
+                    host.apply([0] + AlertTests.remove(10))
+                    try check(sheet.work.viewRemove == 3 && sheet.work.liveViews == 0,
+                              "Sheet teardown failed to count each removal once.")
+                    try check(owner.work.viewCreate == initialCreate && owner.work.viewRemove == initialRemove,
+                              "Mounting or removing a sheet changed the owner's view counters.")
+                }
+            }
+        },
+    ]
+
+    @MainActor private final class ButtonAction: NSObject {
+        let body: () -> Void
+        init(_ body: @escaping () -> Void) { self.body = body }
+        @objc func pressed() { body() }
+    }
+
+    private static func cancelListener(_ node: UInt32, handler: UInt32) -> [UInt8] {
+        listener(node, handler: handler, type: "cancel")
+    }
+
+    private static func listener(_ node: UInt32, handler: UInt32, type: String) -> [UInt8] {
+        var bytes: [UInt8] = [11]
+        Wire.putU32(&bytes, node)
+        Wire.putU32(&bytes, handler)
+        Wire.putStr(&bytes, type)
+        bytes.append(0)
+        Wire.putU32(&bytes, 0)
+        return bytes
+    }
+
+    private static func key(_ characters: String, code: UInt16, modifiers: NSEvent.ModifierFlags = [],
+                            in window: NSWindow) throws -> NSEvent {
+        try require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers,
+                                     timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                     characters: characters, charactersIgnoringModifiers: characters,
+                                     isARepeat: false, keyCode: code), "Could not create a native key event.")
+    }
 
     @MainActor private final class Window {
         let alerts = AlertPresentations()
@@ -50,8 +345,122 @@ enum WindowOwnershipModelTests {
         var queue: [Int] = []
     }
 
+    @MainActor private final class SheetWalk {
+        let windows = [1: SheetPresentations(), 2: SheetPresentations()]
+        var live: Set<Int> = [1, 2]
+        var slots: [Int: (owner: Int, entry: SheetPresentations.Entry)] = [:]
+        var ids: [UInt64] = [0]
+        var queue = TurnQueue()
+        var pending: Set<Int> = []
+        var lastCancel = 0
+        var lastKey = 0
+        var keyOwner = 0
+        var syncPending = false
+        var staleCompletion = false
+        var ends: [ItfValue] = []
+
+        func end(owner: Int, id: Int) -> ItfValue {
+            .record(["owner": .int(owner), "sheet": .int(id)])
+        }
+
+        func mount(_ slot: Int, owner: Int) {
+            let book = windows[owner]!
+            _ = NSApplication.shared
+            let window = HostWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
+            window.isReleasedWhenClosed = false
+            let entry = book.mount(Node(.element("ui-sheet")), content: WindowHost(window))
+            ids.append(entry.id)
+            let index = ids.count - 1
+            entry.end = { [weak self, weak book, id = entry.id] in
+                guard let self, let book else { return }
+                if book.completed(id) { staleCompletion = true }
+                ends.append(end(owner: owner, id: index))
+            }
+            slots[slot] = (owner, entry)
+            syncPending = true
+            lastCancel = 0
+        }
+
+        func begin() {
+            for book in windows.values { book.synchronize { _ in } }
+            syncPending = false
+            lastCancel = 0
+            lastKey = 0
+        }
+
+        func active(_ owner: Int) -> Int {
+            windows[owner]?.drivenSheet.flatMap { ids.firstIndex(of: $0.id) } ?? 0
+        }
+
+        func cancel(owner: Int, id: Int) {
+            lastCancel = 0
+            guard id > 0, active(owner) == id, pending.insert(id).inserted else { return }
+            queue.beginApply()
+            _ = queue.send(QueuedEvent(node: UInt32(id), handler: 0, payload: [], sheetID: ids[id]))
+            queue.endApply()
+        }
+
+        func dispatch(_ id: Int) {
+            lastCancel = 0
+            guard pending.remove(id) != nil else { return }
+            var events: [QueuedEvent] = []
+            while let event = queue.drain() {
+                if event.node == UInt32(id) {
+                    if windows.values.contains(where: { $0.entry(id: ids[id]) != nil }) { lastCancel = id }
+                } else {
+                    events.append(event)
+                }
+            }
+            for event in events { queue.enqueue(event) }
+        }
+
+        func unmount(_ slot: Int) {
+            let (owner, entry) = slots.removeValue(forKey: slot)!
+            windows[owner]!.unmount([entry])
+            syncPending = true
+            lastCancel = 0
+            lastKey = 0
+        }
+
+        func close(_ owner: Int) {
+            let book = windows[owner]!
+            if !book.ordered.isEmpty { syncPending = true }
+            book.unmount(book.ordered)
+            slots = slots.filter { $0.value.owner != owner }
+            live.remove(owner)
+            ends.append(end(owner: owner, id: 0))
+            if keyOwner == owner { keyOwner = 0 }
+            lastCancel = 0
+            lastKey = 0
+        }
+
+        func keyDown(owner: Int, target: Int) {
+            keyOwner = owner
+            lastKey = target == active(owner) ? target + 1 : 0
+        }
+
+        var observed: ItfValue {
+            let state = (0..<3).map { slot -> ItfValue in
+                let entry = slots[slot]
+                let owner = entry?.owner ?? 0
+                let id = entry.flatMap { ids.firstIndex(of: $0.entry.id) } ?? 0
+                let phase = id == 0 ? "Retired" : active(owner) == id ? "Attached" : "Waiting"
+                return .record(["owner": .int(owner), "id": .int(id), "phase": .text(phase),
+                                "submitted": .bool(entry?.entry.submitted ?? false)])
+            }
+            return .record([
+                "sheets": .list(state), "live": .set(Set(live.map(ItfValue.int))),
+                "mounted": .set(Set(slots.keys.map(ItfValue.int))), "sequence": .int(ids.count - 1),
+                "pending": .set(Set(pending.map(ItfValue.int))), "ends": .list(ends),
+                "lastCancel": .int(lastCancel), "lastKey": .int(lastKey), "keyOwner": .int(keyOwner),
+                "keySheet": .int(active(keyOwner)), "syncPending": .bool(syncPending),
+            ])
+        }
+    }
+
     @MainActor private final class Walk {
         let windows = [1: Window(), 2: Window()]
+        let sheets = SheetWalk()
         var slots: [Int: (owner: Int, entry: AlertPresentations.Presentation)] = [:]
         var presentations: [UInt64] = [0]
         var old: [Int: (slot: Int, owner: Int, node: Node)] = [:]
@@ -138,10 +547,19 @@ enum WindowOwnershipModelTests {
         }
 
         func retire() {
+            for owner in sheets.live.sorted() { sheets.close(owner) }
+            sheets.syncPending = false
             for window in windows.values { window.alerts.retire() }
             slots.removeAll()
             retired = true
             syncPending = false
+            lastDelivery = 0
+        }
+
+        func unmountOwner(_ owner: Int) {
+            sheets.close(owner)
+            windows[owner]?.alerts.retire()
+            slots = slots.filter { $0.value.owner != owner }
             lastDelivery = 0
         }
 
@@ -167,7 +585,7 @@ enum WindowOwnershipModelTests {
             }
             return .record(["alerts": .list(alerts), "sequence": .int(presentations.count - 1),
                             "clicks": .list(clicks.map(ItfValue.int)), "retired": .bool(retired),
-                            "lastDelivery": .int(lastDelivery), "syncPending": .bool(syncPending)])
+                            "lastDelivery": .int(lastDelivery), "syncPending": .bool(syncPending), "sheet": sheets.observed])
         }
 
         func perform(_ step: ItfTrace.State) throws {
@@ -184,15 +602,25 @@ enum WindowOwnershipModelTests {
             case "dispatchAnswer": dispatch(try int("alert"), id: try int("presentation"))
             case "unmountAlert": unmount(try int("alert"))
             case "retire": retire()
+            case "mountSheet": sheets.mount(try int("slot"), owner: try int("owner"))
+            case "beginSheet": sheets.begin()
+            case "cancelOperation": sheets.cancel(owner: try int("owner"), id: try int("id"))
+            case "dispatchCancel": sheets.dispatch(try int("id"))
+            case "unmountSheet": sheets.unmount(try int("slot"))
+            case "unmountOwner": unmountOwner(try int("owner"))
+            case "keyDown": sheets.keyDown(owner: try int("owner"), target: try int("target"))
             default: throw ItfProblem("Unknown alert action \(step.action)")
             }
-            try check(picks.isEmpty && !staleCallback, "Unexpected picks or cancellation callback in \(step.action).")
+            try check(picks.isEmpty && !staleCallback && !sheets.staleCompletion, "Unexpected picks or cancellation callback in \(step.action).")
         }
     }
 
     static func replay(_ file: URL, report: (ReplayEvent) throws -> Void) throws -> Int {
         let trace = try ItfTrace(data: Data(contentsOf: file))
         let run = Walk()
+        defer {
+            for owner in run.sheets.live.sorted() { run.sheets.close(owner) }
+        }
         for index in trace.states.indices {
             var expected = String(describing: trace.states[index])
             do {
@@ -223,6 +651,18 @@ enum WindowOwnershipModelTests {
         for _ in 0..<12 {
             let run = Walk()
             for _ in 0..<150 {
+                let sheetSlot = draw(3)
+                if run.sheets.slots[sheetSlot] == nil {
+                    run.sheets.mount(sheetSlot, owner: draw(2) + 1)
+                } else if draw(2) == 0 {
+                    run.sheets.unmount(sheetSlot)
+                }
+                if draw(3) == 0 { run.sheets.begin() }
+                let sheetOwner = draw(2) + 1
+                let sheetID = run.sheets.active(sheetOwner)
+                run.sheets.cancel(owner: sheetOwner, id: sheetID)
+                if draw(2) == 0 { run.sheets.dispatch(draw(run.sheets.ids.count)) }
+                try check(!run.sheets.staleCompletion, "Teardown accepted a stale sheet completion.")
                 let slot = draw(3)
                 if let (owner, entry) = run.slots[slot] {
                     let id = try require(run.presentations.firstIndex(of: entry.id), "Missing presentation")

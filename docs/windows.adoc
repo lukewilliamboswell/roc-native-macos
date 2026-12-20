@@ -102,3 +102,26 @@ include::../tests/apps/builders/src/main.roc[tag=flow-grid]
 Both layouts keep every child view mounted. See
 xref:ui.adoc#flow-layouts[Flow layouts] for the sizing rules and
 xref:lists.adoc[Show lists, tables and trees] for windowed collections.
+[#collect-input-in-a-sheet]
+== Collect input in a sheet
+
+// spec: tests/apps/windows/tests/specs/submit.scm
+
+Use `Ui.sheet` when the person needs to enter information before continuing.
+The Windows fixture starts its `adding` cell at `Dismissed`. *New Contact…*
+sets the cell to `Presented` and focuses the name field
+through its ref. The sheet listens to the same cell and builds a form
+while it is presented.
+
+[source,roc]
+----
+include::../tests/apps/windows/src/main.roc[tag=contact-sheet]
+----
+
+Submit reads the draft and saves it before closing. The Cancel button and
+the sheet's cancel handler both close the form. `Engine.state` starts a
+fresh draft each time the sheet mounts and discards the draft on close.
+
+Use xref:ui.adoc#alerts[`Ui.alert`] for a short question that can be
+answered with up to three buttons. Run the `submit`, `dismiss` and `queue`
+specs in the Windows fixture to exercise the form and its lifecycle.

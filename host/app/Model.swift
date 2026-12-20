@@ -92,6 +92,7 @@ final class Node {
     /// A row root's hole targets, by the template's hole index.
     var holes: [(node: Node, attr: String?)] = []
     var view: NSView?
+    weak var sheetWindow: WindowHost?
 
     init(_ kind: Kind) { self.kind = kind }
 
@@ -151,11 +152,11 @@ struct Template {
     }
     let root: Node
     let holes: [Hole]
-    let hasAlertNodes: Bool
+    let hasPresentationNodes: Bool
     /// Whether a list row of it can wait to be built: its holes are only
     /// text, attributes and listeners, none an engine id or a ref, which
     /// commands could name before the row is shown.
-    var deferrable: Bool { !hasAlertNodes && holes.allSatisfy { $0.kind != 4 && $0.kind != 5 } }
+    var deferrable: Bool { !hasPresentationNodes && holes.allSatisfy { $0.kind != 4 && $0.kind != 5 } }
 }
 
 /// A list row's template and the values of its holes, kept up to date by

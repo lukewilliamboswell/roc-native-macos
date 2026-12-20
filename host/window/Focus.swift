@@ -176,7 +176,7 @@ extension WindowHost: FocusWindow {
     private func revealedFocusView(_ node: Node) -> NSView? {
         guard window.attachedSheet == nil, node.attrs["enabled"] != "false" else { return nil }
         var ancestor = node
-        while let parent = ancestor.parent {
+        while ancestor !== root, let parent = ancestor.parent {
             // An offscreen template row may not have views yet. Inspect
             // the split's logical children before scrolling it into view.
             if parent.name == "ui-split" {
