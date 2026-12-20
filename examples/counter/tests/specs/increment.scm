@@ -8,6 +8,13 @@
     (click (button "−"))
     (expect-visible (text "2"))
     (expect-absent (text "0"))
+    (expect-accessibility (window "Roc" :enabled #f :focused #t
+                            (scroll-area :enabled #f
+                              (static-text :value "Counter")
+                              (static-text :value "2")
+                              (button "−" :help "Decrease count")
+                              (button "Reset")
+                              (button "+" :help "Increase count"))))
     (expect-dump (window :width 360 :height 261
                    (vstack :views 1
                      (vstack :views 6

@@ -13,7 +13,7 @@
                               (static-text :value "Drop downloads and a SHA256SUMS file here")
                               (static-text :value "Or paste the publisher’s SHA-256 below to check a single download.")
                               (static-text :value "Expected")
-                              (text-field :value "" :focused #t)
+                              (text-field "Expected SHA-256" :value "" :focused #t)
                               (scroll-area :enabled #f
                                 (static-text :value "Choose a file to see its SHA-256 digest."))
                               (static-text :value "0 of 0 match")

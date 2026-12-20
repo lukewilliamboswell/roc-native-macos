@@ -11,9 +11,9 @@
     (expect-accessibility (window "Roc" :enabled #f
                             (scroll-area :enabled #f
                               (text-field "Phone" :value "1234 5" :focused #t)
-                              (text-field :value "")
-                              (text-field :value "")
-                              (text-field :value "abc")
+                              (text-field "Digits" :value "")
+                              (text-field "Uppercase" :value "")
+                              (text-field "Compose" :value "abc")
                               (static-text :value "Committed <abc>")
                               (button "Clear from app"))))
     (expect-text-range (text-field "Phone") 6 6)

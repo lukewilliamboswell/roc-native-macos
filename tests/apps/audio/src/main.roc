@@ -71,7 +71,7 @@ view = || {
 					{ spacing: 8, align: Fill },
 					[
 						Ui.text({ name: cells.name.signal(), status }.Signal.map(|{ name, status: s }| headline(name, s)), { style: Headline, design: MonospacedDigits, overflow: TruncateMiddle, width: Fill }),
-						Ui.slider(status.map(|s| s.position_ms.to_i64_wrap()), { range: { min: 0, max: 60_000 }, on_input: Engine.handle(seeked), enabled: loaded, width: Fill }),
+						Ui.slider(status.map(|s| s.position_ms.to_i64_wrap()), { label: "Position", range: { min: 0, max: 60_000 }, on_input: Engine.handle(seeked), enabled: loaded, width: Fill }),
 						Ui.hstack(
 							{ spacing: 8 },
 							[
@@ -81,7 +81,7 @@ view = || {
 								Ui.button("Stop", { on_press: Engine.handle(|_| send([Stop])), enabled: loaded, icon: Symbol("stop.fill") }),
 								Ui.spacer(),
 								Ui.text("Volume", caption),
-								Ui.slider(status.map(|s| whole(s.volume * 100)), { range: { min: 0, max: 100 }, on_input: Engine.handle(|value| send([Volume(value.to_f32() / 100)])), width: Fixed(120) }),
+								Ui.slider(status.map(|s| whole(s.volume * 100)), { label: "Volume", range: { min: 0, max: 100 }, on_input: Engine.handle(|value| send([Volume(value.to_f32() / 100)])), width: Fixed(120) }),
 							],
 						),
 					],
@@ -163,7 +163,7 @@ level_meter = |status, measuring, level|
 			|| Engine.when(status.map(|s| s.state == Playing), meter_surface, meter_panel),
 			meter_panel,
 		),
-		Ui.progress(level, { max: 60, width: Fill }),
+		Ui.progress(level, { label: "RMS level", max: 60, width: Fill }),
 	)
 
 meter_surface : () -> Elem(ctx)
@@ -214,7 +214,7 @@ row = |label, gain, range, command|
 		{ spacing: 8 },
 		[
 			Ui.text(Engine.const(label), { ..caption, align: Trailing, width: Fixed(56) }),
-			Ui.slider(gain.map(whole), { range, on_input: Engine.handle(|value| send([command(value.to_f32())])), size: Small, width: Fill }),
+			Ui.slider(gain.map(whole), { label: Engine.const("${label} gain"), range, on_input: Engine.handle(|value| send([command(value.to_f32())])), size: Small, width: Fill }),
 			Ui.text(gain.map(|db| "${signed(whole(db))} dB"), { ..caption, design: MonospacedDigits, align: Trailing, width: Fixed(52) }),
 		],
 	)

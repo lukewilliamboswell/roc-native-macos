@@ -91,13 +91,13 @@ view = |every, with_columns| {
 					# Roc 0.1.0 needs these two Signal defaults supplied explicitly
 					# during lambda-set solving (https://github.com/roc-lang/roc/issues/13835
 					# and https://github.com/roc-lang/roc/issues/13898).
-					Ui.text_field(cells.search.signal(), { enabled: Engine.const(Bool.True), placeholder: "Filter rows", on_input: Engine.handle(|typed| [cells.search.set(typed)]), bezel: Rounded, width: Fill }),
+					Ui.text_field(cells.search.signal(), { label: "Filter rows", enabled: Engine.const(Bool.True), placeholder: "Filter rows", on_input: Engine.handle(|typed| [cells.search.set(typed)]), bezel: Rounded, width: Fill }),
 					Ui.checkbox("Tick", { enabled: Engine.const(Bool.True), checked: ticking, on_change: Engine.handle(|on| [cells.ticking.set(on)]) }),
 				],
 			),
 			if every {
 				Ui.list(
-					{ opening_height: 420 },
+					{ label: "Benchmark rows", opening_height: 420 },
 					Engine.table_view(
 						cells.rows,
 						{ query: cells.search.signal(), plan, window: Engine.const(Engine.every_row) },
@@ -114,7 +114,7 @@ view = |every, with_columns| {
 				} else {
 					OneColumn
 				}
-				Ui.table_list({ opening_height: 420, columns }, cells.rows, { query: cells.search.signal(), plan }, |key, item| row_cells(selected.lift().select(), key, item, with_columns))
+				Ui.table_list({ label: "Benchmark rows", opening_height: 420, columns }, cells.rows, { query: cells.search.signal(), plan }, |key, item| row_cells(selected.lift().select(), key, item, with_columns))
 			},
 			Ui.text(shown.map(describe), { style: Caption1, color: SecondaryLabel, design: MonospacedDigits }),
 			# While ticking, an interval changes the first rows' values.

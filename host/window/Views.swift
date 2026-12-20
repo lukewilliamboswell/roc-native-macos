@@ -740,6 +740,12 @@ extension Host {
         }
     }
 
+    /// Roc sends an empty attribute for a blank control label.
+    static func controlLabel(_ value: String?) -> String? {
+        guard let value, !value.isEmpty else { return nil }
+        return value
+    }
+
     /// Apply one attribute to the live control. A control's own state
     /// (`value`, `checked`) is only written when it differs, so an edit in
     /// progress is not disturbed by the engine echoing it back. Look
@@ -888,6 +894,21 @@ extension Host {
             picture.scaling = Host.imageScaling(value ?? "fit")
         case (let picture as Picture, "label"):
             picture.label(value ?? "")
+        // Name the AppKit element exposed to accessibility.
+        case (let list as ListBox, "label"):
+            list.setTableLabel(Host.controlLabel(value))
+        case (let scroll as NSScrollView, "label") where n.name == "ui-text-area":
+            (scroll.documentView as? NSTextView)?.setAccessibilityLabel(Host.controlLabel(value))
+        case (let bar as NSProgressIndicator, "label"):
+            bar.setAccessibilityLabel(Host.controlLabel(value))
+        case (let control as NSControl, "label")
+            where n.name == "ui-text-field" || Host.namedFieldKinds.contains(n.name ?? "")
+                || control is NSSlider || control is NSPopUpButton
+                || control is NSSegmentedControl || control is NSColorWell:
+            let label = Host.controlLabel(value)
+            control.setAccessibilityLabel(label)
+            // AppKit can expose a control's cell in its accessibility tree.
+            control.cell?.setAccessibilityLabel(label)
         // Choices
         case (let popup as NSPopUpButton, "choices"):
             popup.menu?.removeAllItems()
@@ -929,10 +950,6 @@ extension Host {
             updateText(n)
         case (let field as NSTextField, "placeholder"):
             field.placeholderString = value
-        case (let field as NSTextField, "label") where n.name == "ui-text-field" || Host.namedFieldKinds.contains(n.name ?? ""):
-            field.setAccessibilityLabel(value)
-            // AppKit may expose the cell as the accessible control.
-            field.cell?.setAccessibilityLabel(value)
         case (let combo as NSComboBox, "suggestions") where n.name == "ui-combo-box":
             combo.removeAllItems()
             let items = Host.suggestions(value)
@@ -999,8 +1016,6 @@ extension Host {
             if Host.colorWellText(well.color) != value {
                 well.color = colorWellValue(n)
             }
-        case (let well as NSColorWell, "label"):
-            well.setAccessibilityLabel(value)
         case (let well as NSColorWell, "style"):
             switch value ?? "standard" {
             case "standard": well.colorWellStyle = .default
@@ -1026,9 +1041,10 @@ extension Host {
         default:
             break
         }
-        // Setting a button's title, bezel or size can move its image, and
-        // the attributes arrive in any order: place the image last.
-        if let button = n.view as? NSButton, ["title", "bezel", "size", "icon", "title-display"].contains(name) {
+        // Setting a titled button's title, bezel or size can move its image.
+        // Apply its title display last. Pop-up buttons have a separate label.
+        if let button = n.view as? NSButton, n.name != "ui-dropdown",
+           ["title", "bezel", "size", "icon", "title-display"].contains(name) {
             setTitleDisplay(button, n.attrs["title-display"] ?? "visible")
         }
     }

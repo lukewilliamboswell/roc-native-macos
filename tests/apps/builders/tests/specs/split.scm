@@ -9,7 +9,7 @@
                             (scroll-area :enabled #f
                               (static-text :value "Gallery")
                               (static-text :value "Controls, typography, colors, and shortcuts")
-                              (radio-group
+                              (radio-group "Gallery section"
                                 (radio-button "Controls" :value 0)
                                 (radio-button "Text" :value 0)
                                 (radio-button "Styles" :value 0)
@@ -28,7 +28,7 @@
                               (split-group "Split view"
                                 (button "Preview")
                                 (splitter "Divider" :value 90)
-                                (text-field :value ""))
+                                (text-field "Notes" :value ""))
                               (button "Hide preview")
                               (button "Hide notes")
                               (button "Show both")
@@ -45,7 +45,7 @@
                             (scroll-area :enabled #f
                               (static-text :value "Gallery")
                               (static-text :value "Controls, typography, colors, and shortcuts")
-                              (radio-group
+                              (radio-group "Gallery section"
                                 (radio-button "Controls" :value 0)
                                 (radio-button "Text" :value 0)
                                 (radio-button "Styles" :value 0)
@@ -63,7 +63,7 @@
                               (split-group "Split view"
                                 (button "Preview")
                                 (splitter "Divider" :value 90)
-                                (text-field :value ""))
+                                (text-field "Notes" :value ""))
                               (button "Hide preview")
                               (button "Hide notes")
                               (button "Show both")
@@ -85,7 +85,7 @@
                             (scroll-area :enabled #f
                               (static-text :value "Gallery")
                               (static-text :value "Controls, typography, colors, and shortcuts")
-                              (radio-group
+                              (radio-group "Gallery section"
                                 (radio-button "Controls" :value 0)
                                 (radio-button "Text" :value 0)
                                 (radio-button "Styles" :value 0)
@@ -103,7 +103,7 @@
                                 (static-text :value "Details"))
                               (split-group "Split view"
                                 (splitter "Divider" :value 0)
-                                (text-field :value ""))
+                                (text-field "Notes" :value ""))
                               (button "Hide preview")
                               (button "Hide notes")
                               (button "Show both")

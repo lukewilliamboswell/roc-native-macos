@@ -102,7 +102,7 @@ view = || {
 						Ui.hstack(
 							{ spacing: 8 },
 							[
-								Ui.text_field(cells.draft.signal(), { focus_name: Named("draft"), placeholder: "What needs doing?", on_input: Engine.handle(|typed| [cells.draft.set(typed)]), bezel: Rounded, size: Large, width: Fill }),
+								Ui.text_field(cells.draft.signal(), { label: "New to-do", focus_name: Named("draft"), placeholder: "What needs doing?", on_input: Engine.handle(|typed| [cells.draft.set(typed)]), bezel: Rounded, size: Large, width: Fill }),
 								Ui.submit_button("Add", { icon: Symbol("plus"), size: Large }),
 							],
 						),
@@ -166,6 +166,7 @@ task_list = |showing| {
 			Ui.segmented(
 				query.map(Todos.filter_name),
 				{
+					label: "To-do filter",
 					choices: [{ key: "all", label: "All" }, { key: "active", label: "Active" }, { key: "done", label: "Done" }],
 					on_change: showing.set_value(|held, key| Todos.filter_from_name(key) ?? held),
 					width: Fill,
@@ -299,7 +300,7 @@ details = |key, task, draft| {
 				{ spacing: 8, padding: All(12) },
 				[
 					Ui.text(task.map(|item| item.title), { style: Headline }),
-					Ui.text_area(text, { on_input: draft.set_value(|_, notes| Opened(notes)) }),
+					Ui.text_area(text, { label: "Task notes", on_input: draft.set_value(|_, notes| Opened(notes)) }),
 					Ui.hstack(
 						{ spacing: 8 },
 						[

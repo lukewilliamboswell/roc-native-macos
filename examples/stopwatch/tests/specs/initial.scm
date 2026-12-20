@@ -5,7 +5,7 @@
     (expect-tab-order (segmented) (button "Reset") (button "Start"))
     (expect-accessibility (window "Roc" :enabled #f
                             (scroll-area :enabled #f
-                              (radio-group
+                              (radio-group "Clock mode"
                                 (radio-button "Stopwatch" :value 1)
                                 (radio-button "Timer" :value 0))
                               (static-text :value "0:00.00")
@@ -48,19 +48,19 @@
       (text-field "Minutes") (text-field "Seconds") (button "Reset") (button "Start"))
     (expect-accessibility (window "Roc" :enabled #f
                             (scroll-area :enabled #f
-                              (radio-group
+                              (radio-group "Clock mode"
                                 (radio-button "Stopwatch" :value 0)
                                 (radio-button "Timer" :value 1 :focused #t))
                               (static-text :value "1:00.00")
-                              (progress-indicator :value 0 :enabled #f)
+                              (progress-indicator "Elapsed timer progress" :value 0 :enabled #f)
                               (button "1 min")
                               (button "5 min")
                               (button "10 min")
                               (button "25 min")
                               (static-text :value "Minutes")
-                              (text-field :value "1")
+                              (text-field "Minutes" :value "1")
                               (static-text :value "Seconds")
-                              (text-field :value "00")
+                              (text-field "Seconds" :value "00")
                               (button "Reset")
                               (button "Start"))))
     (expect-visible (text "1:00.00"))

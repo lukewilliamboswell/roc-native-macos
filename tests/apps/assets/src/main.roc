@@ -34,7 +34,7 @@ view = |shown|
 			Ui.text("Version 1.0", { style: Callout, color: SecondaryLabel }),
 			Ui.segmented(
 				shown.signal(),
-				{ choices: [{ key: "icon.png", label: "Bitmap" }, { key: "mark.pdf", label: "Vector" }], on_change: shown.set_value(|_, file| file) },
+				{ label: "Image format", choices: [{ key: "icon.png", label: "Bitmap" }, { key: "mark.pdf", label: "Vector" }], on_change: shown.set_value(|_, file| file) },
 			),
 			Ui.hstack(
 				{ spacing: 6 },

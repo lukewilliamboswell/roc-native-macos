@@ -173,6 +173,7 @@ directory = |matches, query| {
 			),
 			Ui.table_list(
 				{
+					label: "Contacts",
 					width: Fill,
 					opening_height: 405,
 					# tag::contact-columns[]
@@ -386,7 +387,7 @@ editor = || {
 							{ spacing: 2, align: Fill, width: Fill },
 							[
 								Ui.text("Note", { style: Caption1, color: SecondaryLabel }),
-								Ui.text_area(draft.map(|d| d.note), { on_input: edit_value(|d, text| { ..d, note: text }), width: Fill, height: Fixed(65) }),
+								Ui.text_area(draft.map(|d| d.note), { label: "Contact notes", on_input: edit_value(|d, text| { ..d, note: text }), width: Fill, height: Fixed(65) }),
 							],
 						),
 					]),
@@ -412,7 +413,7 @@ edit_field : Str, Signal(Engine.StoreRoot(_), Str), (Contact.Draft, Str -> Conta
 edit_field = |label, value, change|
 	Ui.form_row([
 		Ui.text(Engine.const(label), { style: Caption1, color: SecondaryLabel }),
-		Ui.text_field(value, { placeholder: label, bezel: Rounded, on_input: edit_value(change), width: Fill }),
+		Ui.text_field(value, { label: Engine.const(label), placeholder: label, bezel: Rounded, on_input: edit_value(change), width: Fill }),
 	])
 
 ## Normalize pasted CRLF or CR and discard control characters that vCard

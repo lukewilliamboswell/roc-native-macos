@@ -12,7 +12,7 @@
                             (scroll-area :enabled #f
                               (static-text :value "Gallery")
                               (static-text :value "Controls, typography, colors, and shortcuts")
-                              (radio-group
+                              (radio-group "Gallery section"
                                 (radio-button "Controls" :value 0)
                                 (radio-button "Text" :value 0)
                                 (radio-button "Styles" :value 0)
@@ -27,7 +27,7 @@
                               (static-text :value "1")
                               (static-text :value "Command-N counts a press, Command-K resets it.")
                               (scroll-area :enabled #f
-                                (table :rows 2
+                                (table "Keyboard shortcuts" :rows 2
                                   (unknown :enabled #f
                                     (static-text :value "Count a press"))
                                   (unknown :enabled #f
@@ -40,7 +40,7 @@
                                 (static-text :value "Drawing caption")
                                 (button "Count from form")
                                 (scroll-area :enabled #f
-                                  (table :rows 2
+                                  (table "Sample items" :rows 2
                                     (unknown :enabled #f
                                       (static-text :value "First sample"))
                                     (unknown :enabled #f

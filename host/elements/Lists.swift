@@ -136,6 +136,11 @@ final class ListTable: NSTableView {
 final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NSTableViewDelegate {
     private let listTable = ListTable()
     var table: NSTableView { listTable }
+
+    func setTableLabel(_ label: String?) {
+        table.setAccessibilityLabel(label)
+    }
+
     private weak var host: Host?
     lazy var rowModel = RowModel(presenter: self, post: { [weak host] job in
         host?.post(job)

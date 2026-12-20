@@ -37,7 +37,7 @@ locator_forms = Fuzz.target_with({
 	generator: Fuzz.map2(Fuzz.str, Fuzz.u64, |label, index| { label, index }),
 	test: |{ label, index }| {
 		text = quote(label.replace_each("\r", "\n"))
-		name = quote("Label ${label.replace_each("\r", "\n")}")
+		name = quote("Label ${label.replace_each("\r", "\n")}\n\"\\")
 		# An index of zero belongs to the invalid forms below. Exercise the
 		# first positive index as well when the generated input is zero.
 		k = if (index == 0) "1" else index.to_str()
@@ -45,12 +45,12 @@ locator_forms = Fuzz.target_with({
 			(valid, invalid) = match kind {
 				"within" => (["(within (dropdown 1) (slider))"], [])
 				"button" | "checkbox" | "text" => (["(${kind} ${text})", "(${kind} ${text} ${k})"], ["0", "${text} 0"])
-				"text-field" | "text-area" => (["(${kind})", "(${kind} ${text})"], ["0"])
+				"text-field" | "text-area" => (["(${kind})", "(${kind} ${name})"], ["0", "\"\""])
 				"list-row" => (["(list-row ${text})", "(list-row ${k})"], ["0", "-1", "1.5"])
 				"hover-target" | "split" => (["(${kind} ${k})"], ["", "0", "-1", "1.5", name])
 				"sheet" => (["(sheet)", "(sheet ${text})"], ["0", k, "${text} 1"])
 				"surface" | "alert" => (["(${kind} ${text})"], ["", "0", "${text} 1"])
-				"disclosure" | "group-box" | "link" | "image" | "file-button" | "secure-field" | "search-field" | "combo-box" | "popover" | "color-well" => (["(${kind})", "(${kind} ${k})", "(${kind} ${name})"], ["0", "-1", "1.5", "\"\""])
+				"disclosure" | "group-box" | "link" | "image" | "file-button" | "secure-field" | "search-field" | "combo-box" | "popover" | "color-well" | "dropdown" | "segmented" | "slider" | "progress" | "list" => (["(${kind})", "(${kind} ${k})", "(${kind} ${name})"], ["0", "-1", "1.5", "\"\""])
 				_ => (["(${kind})", "(${kind} ${k})"], ["0", "-1", "1.5", name])
 			}
 			for form in valid {
@@ -66,7 +66,7 @@ locator_forms = Fuzz.target_with({
 				# A missing argument points at the kind itself in column 20.
 				# A present but invalid argument must point beyond it.
 				match parse_locator(form) {
-					Err({ pos, message }) if pos.line == 2 and (if (args.is_empty()) pos.column == 20 else pos.column >= 21) and message.contains("(${kind}") => {}
+					Err({ pos, message }) if pos.line == 2 and (if (args.is_empty()) pos.column == 20 else if (args == "\"\"") pos.column == 21 + kind.to_utf8().len() else pos.column >= 21) and message.contains("(${kind}") => {}
 					_ => crash "invalid locator did not report the accepted forms: ${form}"
 				}
 			}

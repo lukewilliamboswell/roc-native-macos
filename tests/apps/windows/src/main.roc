@@ -131,6 +131,7 @@ contact_sheet = ||
 					Ui.text_field(
 						draft.signal(),
 						{
+							label: "Name",
 							placeholder: "Name",
 							focus_name: Named("new-name"),
 							enabled: Engine.const(Bool.True),

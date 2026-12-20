@@ -17,7 +17,7 @@
                               (static-text :value "Drop downloads and a SHA256SUMS file here")
                               (static-text :value "Or paste the publisher’s SHA-256 below to check a single download.")
                               (static-text :value "Expected")
-                              (text-field :value "db63d1790f91ee7b4a53c5ddbe554d5338f089c478f8a0a4432c0d2e03d9e55c" :focused #t)
+                              (text-field "Expected SHA-256" :value "db63d1790f91ee7b4a53c5ddbe554d5338f089c478f8a0a4432c0d2e03d9e55c" :focused #t)
                               (scroll-area :enabled #f
                                 (static-text :value "Guide.txt")
                                 (static-text :value "43 bytes")

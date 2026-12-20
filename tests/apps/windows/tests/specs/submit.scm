@@ -4,7 +4,7 @@
     (click (button "New Contact…"))
     (expect-accessibility (window "New Contact" :enabled #f
                             (scroll-area :enabled #f
-                              (text-field :value "")
+                              (text-field "Name" :value "")
                               (button "Cancel")
                               (button "Add")
                               (button "Queue Review"))))

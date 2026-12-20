@@ -18,7 +18,7 @@
                               (image "The chosen image" :enabled #f)
                               (static-text :value "About")
                               (static-text :value "Version 1.0")
-                              (radio-group
+                              (radio-group "Image format"
                                 (radio-button "Bitmap" :value 1)
                                 (radio-button "Vector" :value 0))
                               (static-text :value "Images from assets/, beside src/"))))
@@ -29,7 +29,7 @@
                             (scroll-area :enabled #f
                               (static-text :value "About")
                               (static-text :value "Version 1.0")
-                              (radio-group
+                              (radio-group "Image format"
                                 (radio-button "Bitmap" :value 0)
                                 (radio-button "Vector" :value 1))
                               (static-text :value "Images from assets/, beside src/"))))

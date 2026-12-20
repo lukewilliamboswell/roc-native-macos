@@ -1,6 +1,7 @@
 import Engine exposing [Elem, Handler, HandlerOf, Signal]
 import ListWords
 import ProgramCore
+import ServiceWire
 import UiWords
 import time.GregorianDate
 
@@ -638,6 +639,7 @@ Ui := [].{
 
 	## A list's columns, appearance, selection and size.
 	ListProps(ctx) := {
+		label : Signal(ctx, Str),
 		columns : Columns ?? OneColumn,
 		column_order : [Fixed, Reorderable] ?? Fixed,
 		remember : [Forget, Remember(Str)] ?? Forget,
@@ -658,11 +660,12 @@ Ui := [].{
 	## view's window. For the rows of a table, `table_list` draws only
 	## those near the visible ones. With named columns, supply one child per
 	## column in declaration order.
+	## VoiceOver names the control from `props.label`.
 	list : ListProps(ctx), Elem(ctx) -> Elem(ctx)
 	list = |props, rows|
 		Engine.element(
 			"ui-list",
-			[Engine.attr("opening-height", props.opening_height.to_str())].concat(list_appearance_attrs(props.columns, props.column_order, props.remember, props.style, props.stripes)).concat(list_deselect_attrs(props.on_deselect)).concat(focus_attrs(props.focus_name)).concat(frame_attrs(Engine.const({ width: props.width, height: props.height, squeeze: Standard }))),
+			[Engine.attr_s("label", props.label.map(label_attr_word)), Engine.attr("opening-height", props.opening_height.to_str())].concat(list_appearance_attrs(props.columns, props.column_order, props.remember, props.style, props.stripes)).concat(list_deselect_attrs(props.on_deselect)).concat(focus_attrs(props.focus_name)).concat(frame_attrs(Engine.const({ width: props.width, height: props.height, squeeze: Standard }))),
 			[rows],
 		)
 
@@ -679,9 +682,10 @@ Ui := [].{
 	## template's context is the list's (`Engine.In(ctx, Engine.Window)`);
 	## cells read and write there as anywhere, and a signal of the enclosing
 	## context enters with `lift`.
+	## VoiceOver names the control from `props.label`.
 	##
 	## ```roc
-	## Ui.table_list({}, cells.contacts, { query: cells.search.signal(), plan }, |key, contact| row(key, contact))
+	## Ui.table_list({ label: "Contacts" }, cells.contacts, { query: cells.search.signal(), plan }, |key, contact| row(key, contact))
 	## ```
 	table_list : ListProps(ctx), Engine.Cell(st, Engine.Table(k, v)), ListView(Engine.In(ctx, Engine.Window), q, k, v, s), (Signal(Engine.ViewRow(Engine.In(ctx, Engine.Window), k), k), Engine.State(Engine.ViewRow(Engine.In(ctx, Engine.Window), k), v) -> Elem(Engine.ViewRow(Engine.In(ctx, Engine.Window), k))) -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, st), k.is_eq : k, k -> Bool, k.to_hash : k, Hasher -> Hasher, q.is_eq : q, q -> Bool, s.order_relative_to : s, s -> [Before, Same, After]]
@@ -692,6 +696,7 @@ Ui := [].{
 				Engine.element(
 					"ui-list",
 					[
+						Engine.attr_s("label", props.label.lift().map(label_attr_word)),
 						Engine.attr("opening-height", props.opening_height.to_str()),
 						Engine.attr_s("window-start", row_window.signal().map(|w| w.start.to_str())),
 						Engine.on("window", row_window.set_value(|_, asked| ListWords.window_of(asked) ?? crash "Ui.table_list: the host asked for the window \"${asked}\", not \"start count\"")),
@@ -955,8 +960,23 @@ Ui := [].{
 			[Engine.text_s(title)],
 		)
 
+	## A control's VoiceOver name. Empty and whitespace-only labels are unnamed.
+	AccessibleLabel : [Unnamed, Named(Str)]
+
+	## Use `Str.trim` to detect blank labels and send every other label verbatim.
+	accessible_label : Str -> AccessibleLabel
+	accessible_label = |raw| if (raw.trim().is_empty()) Unnamed else Named(raw)
+
+	## Encode an unnamed control as an empty attribute to clear its native label.
+	label_attr_word : Str -> Str
+	label_attr_word = |raw| match accessible_label(raw) {
+		Unnamed => ""
+		Named(name) => name
+	}
+
 	## A single-line text field; `on_input` receives the text on every edit.
 	TextFieldProps(ctx) := {
+		label : Signal(ctx, Str),
 		focus_name : FocusName(ctx) ?? Unnamed,
 		on_input : Handler(ctx),
 		placeholder : Str ?? "",
@@ -970,11 +990,13 @@ Ui := [].{
 
 	## Shows `value` and sends the whole text to `on_input` on every edit. Its
 	## default minimum width is 220 points.
+	## VoiceOver names the control from `props.label`.
 	text_field : Signal(ctx, Str), TextFieldProps(ctx) -> Elem(ctx)
 	text_field = |value, props|
 		Engine.element(
 			"ui-text-field",
 			[
+				Engine.attr_s("label", props.label.map(label_attr_word)),
 				Engine.attr_s("value", value),
 				Engine.attr("placeholder", props.placeholder),
 				Engine.attr_s("enabled", props.enabled.map(bool_word)),
@@ -1026,7 +1048,7 @@ Ui := [].{
 			[
 				Engine.attr_s("value", state.map(|current| current.text)),
 				Engine.attr_s("selection", state.map(|current| UiWords.text_range_word(current.selection))),
-				Engine.attr_s("label", props.label),
+				Engine.attr_s("label", props.label.map(label_attr_word)),
 				Engine.attr("placeholder", props.placeholder),
 				Engine.attr_s("enabled", props.enabled.map(bool_word)),
 				Engine.attr(
@@ -1114,6 +1136,7 @@ Ui := [].{
 
 	## A multi-line text area; `on_input` receives the whole text on every edit.
 	TextAreaProps(ctx) := {
+		label : Signal(ctx, Str),
 		focus_name : FocusName(ctx) ?? Unnamed,
 		on_input : Handler(ctx),
 		design : Design ?? Proportional,
@@ -1123,11 +1146,12 @@ Ui := [].{
 
 	## Shows editable multiline text and sends the whole text to `on_input`
 	## on every edit. Its default minimum height is 96 points.
+	## VoiceOver names the control from `props.label`.
 	text_area : Signal(ctx, Str), TextAreaProps(ctx) -> Elem(ctx)
 	text_area = |value, props|
 		Engine.element(
 			"ui-text-area",
-			[Engine.attr_s("value", value), Engine.attr("design", design_word(props.design)), Engine.on("input", props.on_input)].concat(focus_attrs(props.focus_name)).concat(frame_attrs(Engine.const({ width: props.width, height: props.height, squeeze: Standard }))),
+			[Engine.attr_s("label", props.label.map(label_attr_word)), Engine.attr_s("value", value), Engine.attr("design", design_word(props.design)), Engine.on("input", props.on_input)].concat(focus_attrs(props.focus_name)).concat(frame_attrs(Engine.const({ width: props.width, height: props.height, squeeze: Standard }))),
 			[],
 		)
 
@@ -1200,6 +1224,7 @@ Ui := [].{
 
 	## The input handler receives the new whole value while the user drags.
 	SliderProps(ctx) := {
+		label : Signal(ctx, Str),
 		focus_name : FocusName(ctx) ?? Unnamed,
 		range : { min : I64, max : I64 },
 		on_input : HandlerOf(ctx, I64),
@@ -1211,12 +1236,14 @@ Ui := [].{
 
 	## Show `value` within the given range. A maximum below the minimum
 	## becomes the minimum, leaving a slider with a single possible value.
+	## VoiceOver names the control from `props.label`.
 	slider : Signal(ctx, I64), SliderProps(ctx) -> Elem(ctx)
 	slider = |value, props| {
 		upper = if (props.range.max < props.range.min) props.range.min else props.range.max
 		Engine.element(
 			"ui-slider",
 			[
+				Engine.attr_s("label", props.label.map(label_attr_word)),
 				Engine.attr("min", props.range.min.to_str()),
 				Engine.attr("max", upper.to_str()),
 				Engine.attr_s("value", value.map(|n| n.to_str())),
@@ -1255,7 +1282,7 @@ Ui := [].{
 			[
 				Engine.attr_s("value", value.map(UiWords.hex6)),
 				Engine.attr("style", style),
-				Engine.attr_s("label", props.label),
+				Engine.attr_s("label", props.label.map(label_attr_word)),
 				Engine.attr_s("enabled", props.enabled.map(bool_word)),
 				Engine.attr("size", control_size_word(props.size)),
 				Engine.on("change", props.on_change.from_payload_by(Engine.const({}), |_, word|
@@ -1276,6 +1303,7 @@ Ui := [].{
 	## The handler receives the chosen key. A key outside `choices` leaves
 	## a dropdown or segmented control with no selected item.
 	ChoiceProps(ctx) := {
+		label : Signal(ctx, Str),
 		focus_name : FocusName(ctx) ?? Unnamed,
 		choices : List(Choice),
 		on_change : Handler(ctx),
@@ -1286,16 +1314,19 @@ Ui := [].{
 	}
 
 	## Show the label for the selected key in a pop-up menu.
+	## VoiceOver names the control from `props.label`.
 	dropdown : Signal(ctx, Str), ChoiceProps(ctx) -> Elem(ctx)
 	dropdown = |selected, props| Engine.element("ui-dropdown", choice_attrs("Ui.dropdown", selected, props), [])
 
 	## Show one segment per choice and select the first matching key.
+	## VoiceOver names the control from `props.label`.
 	segmented : Signal(ctx, Str), ChoiceProps(ctx) -> Elem(ctx)
 	segmented = |selected, props| Engine.element("ui-segmented", choice_attrs("Ui.segmented", selected, props), [])
 
 	## A segmented control above `page(key)`. Each possible selected key
 	## must appear in `choices` because `Engine.switch` uses them as cases.
 	TabsProps(ctx) := {
+		label : Signal(ctx, Str),
 		focus_name : FocusName(ctx) ?? Unnamed,
 		choices : List(Choice),
 		on_change : Handler(ctx),
@@ -1306,12 +1337,13 @@ Ui := [].{
 
 	## Shows the page for `selected` under a centred tab bar, with 16 points
 	## between them by default. Switching tabs disposes the old page's state.
+	## VoiceOver names the control from `props.label`.
 	tabs : Signal(ctx, Str), TabsProps(ctx) -> Elem(ctx)
 	tabs = |selected, props|
 		vstack(
 			{ spacing: props.spacing, align: Fill },
 			[
-				hstack({ width: Fill }, [spacer(), segmented(selected, { choices: props.choices, on_change: props.on_change, size: props.size, enabled: Engine.const(Bool.True), focus_name: props.focus_name }), spacer()]),
+				hstack({ width: Fill }, [spacer(), segmented(selected, { label: props.label, choices: props.choices, on_change: props.on_change, size: props.size, enabled: Engine.const(Bool.True), focus_name: props.focus_name }), spacer()]),
 				Engine.switch(selected, props.choices.map(|item| item.key), props.page),
 			],
 		)
@@ -1429,18 +1461,21 @@ Ui := [].{
 
 	## The progress range runs from zero to 100 by default. The bar fills
 	## the available width with a minimum of 160 points.
-	ProgressProps := {
+	ProgressProps(ctx) := {
+		label : Signal(ctx, Str),
 		max : I64 ?? 100,
 		size : ControlSize ?? Regular,
 		width : Length ?? FillAtLeast(160),
 	}
 
 	## A determinate progress bar from 0 to `max` following `value`.
-	progress : Signal(ctx, I64), ProgressProps -> Elem(ctx)
+	## VoiceOver names the control from `props.label`.
+	progress : Signal(ctx, I64), ProgressProps(ctx) -> Elem(ctx)
 	progress = |value, props|
 		Engine.element(
 			"ui-progress",
 			[
+				Engine.attr_s("label", props.label.map(label_attr_word)),
 				Engine.attr("max", props.max.to_str()),
 				Engine.attr_s("value", value.map(|n| n.to_str())),
 				Engine.attr("size", control_size_word(props.size)),
@@ -1450,17 +1485,20 @@ Ui := [].{
 
 	## The busy bar fills the available width with a minimum of 160 points
 	## by default.
-	BusyProps := {
+	BusyProps(ctx) := {
+		label : Signal(ctx, Str),
 		size : ControlSize ?? Regular,
 		width : Length ?? FillAtLeast(160),
 	}
 
 	## An indeterminate progress bar, animating while `active` is true.
-	busy : Signal(ctx, Bool), BusyProps -> Elem(ctx)
+	## VoiceOver names the control from `props.label`.
+	busy : Signal(ctx, Bool), BusyProps(ctx) -> Elem(ctx)
 	busy = |active, props|
 		Engine.element(
 			"ui-progress",
 			[
+				Engine.attr_s("label", props.label.map(label_attr_word)),
 				Engine.attr("indeterminate", ""),
 				Engine.attr_s("value", active.map(|on| if (on) "1" else "0")),
 				Engine.attr("size", control_size_word(props.size)),
@@ -2017,6 +2055,46 @@ expect {
 	table.fold(Bool.False, |_, _, value| value == day)
 }
 
+## Empty and whitespace-only labels are unnamed, and a nonblank name keeps every character.
+expect ["", " ", "\t\r\n", "\u(00A0)", "\u(200E)", "\u(200F)"].all(|raw| Ui.accessible_label(raw) == Unnamed)
+	and ["  音量 🎵  ", "\u(200B)"].all(|raw| Ui.accessible_label(raw) == Named(raw))
+
+## Send an empty word to clear an old label. Send a nonblank label verbatim.
+expect ["", " \t", "\u(200E)\u(200F)", "  音量 🎵  ", "\u(200B)"].map(Ui.label_attr_word) == ["", "", "", "  音量 🎵  ", "\u(200B)"]
+
+## All nine control builders send their name, including the tab bar inside Ui.tabs.
+expect {
+	names = ["Draft field", "Notes area", "Level slider", "Theme menu", "Playback mode", "Settings tabs", "Upload progress", "Import activity", "Contacts list"]
+	program = Engine.program(
+		|| Engine.state(
+			{},
+			|state| Ui.vstack(
+				{},
+				[
+					Ui.text_field("", { label: "Draft field", on_input: state.update(|_| {}) }),
+					Ui.text_area("", { label: "Notes area", on_input: state.update(|_| {}) }),
+					Ui.slider(Engine.const(0), { label: "Level slider", range: { min: 0, max: 1 }, on_input: state.update(|_| {}) }),
+					Ui.dropdown("Light", { label: "Theme menu", choices: Ui.choices(["Light"]), on_change: state.update(|_| {}) }),
+					Ui.segmented("Normal", { label: "Playback mode", choices: Ui.choices(["Normal"]), on_change: state.update(|_| {}) }),
+					Ui.tabs("General", { label: "Settings tabs", choices: Ui.choices(["General"]), on_change: state.update(|_| {}), page: |_| Ui.empty() }),
+					Ui.progress(Engine.const(0), { label: "Upload progress" }),
+					Ui.busy(Engine.const(Bool.True), { label: "Import activity" }),
+					Ui.list({ label: "Contacts list" }, Ui.empty()),
+				],
+			),
+		),
+	)
+	(_, commands, _) = (ProgramCore.driver(program).init)([])
+	words = Str.from_utf8_lossy(commands)
+	# ATTR stores a length-prefixed local name, a presence byte, and a length-prefixed value.
+	names.all(
+		|name| {
+			attribute = ServiceWire.put_str(ServiceWire.put_str([], "label").append(1), name)
+			words.contains(Str.from_utf8_lossy(attribute))
+		},
+	)
+}
+
 focus_attrs : Ui.FocusName(ctx) -> List(Engine.Attr(ctx))
 focus_attrs = |focus_name| match focus_name {
 	Unnamed => []
@@ -2044,19 +2122,19 @@ expect {
 						Ui.button("Button", { on_press: state.update(|_| {}), focus_name: Named("button") }),
 						Ui.link("Link", { on_press: state.update(|_| {}), focus_name: Named("link") }),
 						Ui.submit_button("Submit", { focus_name: Named("submit") }),
-						Ui.text_field("", { on_input: state.update(|_| {}), focus_name: Named("field") }),
+						Ui.text_field("", { label: "Draft", on_input: state.update(|_| {}), focus_name: Named("field") }),
 						Ui.secure_field("", { label: "Password", on_input: state.update(|_| {}), focus_name: Named("secure") }),
 						Ui.search_field("", { label: "Search", on_input: state.update(|_| {}), focus_name: Named("search") }),
 						Ui.combo_box("", { label: "City", suggestions: Engine.const([]), on_input: state.update(|_| {}), focus_name: Named("combo") }),
-						Ui.text_area("", { on_input: state.update(|_| {}), focus_name: Named("area") }),
+						Ui.text_area("", { label: "Notes", on_input: state.update(|_| {}), focus_name: Named("area") }),
 						Ui.checkbox("Check", { checked: Engine.const(Bool.False), on_change: state.update(|_| {}), focus_name: Named("check") }),
 						Ui.disclosure({ title: "Disclosure", expanded: Engine.const(Bool.False), on_toggle: state.update(|_| {}), focus_name: Named("disclosure") }, || Ui.empty()),
-						Ui.slider(Engine.const(0), { range: { min: 0, max: 1 }, on_input: state.update(|_| {}), focus_name: Named("slider") }),
-						Ui.dropdown("One", { choices: Ui.choices(["One"]), on_change: state.update(|_| {}), focus_name: Named("dropdown") }),
-						Ui.segmented("One", { choices: Ui.choices(["One"]), on_change: state.update(|_| {}), focus_name: Named("segments") }),
-						Ui.tabs("One", { choices: Ui.choices(["One"]), on_change: state.update(|_| {}), focus_name: Named("tabs"), page: |_| Ui.empty() }),
+						Ui.slider(Engine.const(0), { label: "Level", range: { min: 0, max: 1 }, on_input: state.update(|_| {}), focus_name: Named("slider") }),
+						Ui.dropdown("One", { label: "Choice", choices: Ui.choices(["One"]), on_change: state.update(|_| {}), focus_name: Named("dropdown") }),
+						Ui.segmented("One", { label: "Mode", choices: Ui.choices(["One"]), on_change: state.update(|_| {}), focus_name: Named("segments") }),
+						Ui.tabs("One", { label: "Page", choices: Ui.choices(["One"]), on_change: state.update(|_| {}), focus_name: Named("tabs"), page: |_| Ui.empty() }),
 						Ui.file_button("Open", { on_files: state.update(|_| {}), focus_name: Named("files") }),
-						Ui.list({ focus_name: Named("list") }, Ui.empty()),
+						Ui.list({ label: "Items", focus_name: Named("list") }, Ui.empty()),
 						Ui.split({ focus_name: Named("split") }, { primary: Ui.empty(), secondary: Ui.empty() }),
 						changes,
 					],
@@ -2095,7 +2173,7 @@ labelled_field = |name, value, props, extra|
 	Engine.element(
 		name,
 		[
-			Engine.attr_s("label", props.label),
+			Engine.attr_s("label", props.label.map(Ui.label_attr_word)),
 			Engine.attr_s("value", value),
 			Engine.attr("placeholder", props.placeholder),
 			Engine.attr_s("enabled", props.enabled.map(bool_word)),
@@ -2110,6 +2188,7 @@ choice_attrs = |builder, selected, props| {
 	items = props.choices
 	labels = if (items.is_empty()) [] else [Engine.attr("choices", UiWords.choice_labels_word(items))]
 	labels.concat([
+		Engine.attr_s("label", props.label.map(Ui.label_attr_word)),
 		Engine.attr_s("value", selected.map(|key| UiWords.choice_value_word(items, key))),
 		Engine.attr_s("enabled", props.enabled.map(bool_word)),
 		Engine.attr("size", control_size_word(props.size)),

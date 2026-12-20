@@ -35,7 +35,7 @@ Editor := [].{
 					{ spacing: 8 },
 					[
 						Ui.text("Preset", { style: Headline }),
-						Ui.text_field(editor.map(|e| e.name), { placeholder: "Name", on_input: Engine.handle_by(editor, Store.named_as), bezel: Rounded, width: Fill }),
+						Ui.text_field(editor.map(|e| e.name), { label: "Preset name", placeholder: "Name", on_input: Engine.handle_by(editor, Store.named_as), bezel: Rounded, width: Fill }),
 						Ui.button("Save As", { on_press: Engine.handle_by({ mine, editor }.Signal.map(|x| x), |x, _| Store.saved(x.mine, x.editor)), role: Default }),
 						Ui.button(
 							"Delete…",
@@ -93,7 +93,7 @@ Editor := [].{
 				Ui.hstack(
 					{ spacing: 8 },
 					[
-						Ui.dropdown(Engine.const("add"), { choices: [{ key: "add", label: "Add Layer" }].concat(Editor.layer_kinds), on_change: Engine.handle_by(editor, Editor.layer_added) }),
+						Ui.dropdown(Engine.const("add"), { label: "Add layer", choices: [{ key: "add", label: "Add Layer" }].concat(Editor.layer_kinds), on_change: Engine.handle_by(editor, Editor.layer_added) }),
 						Ui.spacer(),
 						Ui.file_button("Import…", { on_files: Engine.handle(|received| Store.import_chosen(received.files)), icon: Symbol("square.and.arrow.down"), size: Small }),
 						Ui.button("Export…", { on_press: Engine.handle_by({ exporting: Store.cells.exporting.signal(), editor }.Signal.map(|x| x), |x, _| Store.export_asked(x.exporting, x.editor)), icon: Symbol("square.and.arrow.up"), size: Small }),
@@ -103,7 +103,7 @@ Editor := [].{
 				Editor.shaders(),
 				Widgets.section(
 					Engine.const("File"),
-					|| Ui.text_area(Store.cells.editor.signal().map(|e| e.text), { on_input: Engine.handle_by(Store.cells.editor.signal(), Store.edited_text), design: Monospaced, height: AtLeast(140) }),
+					|| Ui.text_area(Store.cells.editor.signal().map(|e| e.text), { label: "Preset JSON", on_input: Engine.handle_by(Store.cells.editor.signal(), Store.edited_text), design: Monospaced, height: AtLeast(140) }),
 				),
 			],
 		)
@@ -160,8 +160,8 @@ Editor := [].{
 						Ui.hstack(
 							{ spacing: 8 },
 							[
-								Ui.dropdown(held.map(|l| Preset.kind_key(l.kind)), { choices: Editor.layer_kinds, on_change: Editor.on_layer(item, |l, key| { ..l, kind: Preset.kinds.find_first(|k| Preset.kind_key(k) == key) ?? l.kind }) }),
-								Ui.dropdown(held.map(|l| Library.palette_name(l.colors)), { choices: Ui.choices(Library.palettes.map(|p| p.name).append("Custom")), on_change: Editor.on_layer(item, |l, name| { ..l, colors: (Library.palettes.find_first(|p| p.name == name) ?? { name, colors: l.colors }).colors }) }),
+								Ui.dropdown(held.map(|l| Preset.kind_key(l.kind)), { label: "Layer kind", choices: Editor.layer_kinds, on_change: Editor.on_layer(item, |l, key| { ..l, kind: Preset.kinds.find_first(|k| Preset.kind_key(k) == key) ?? l.kind }) }),
+								Ui.dropdown(held.map(|l| Library.palette_name(l.colors)), { label: "Layer palette", choices: Ui.choices(Library.palettes.map(|p| p.name).append("Custom")), on_change: Editor.on_layer(item, |l, name| { ..l, colors: (Library.palettes.find_first(|p| p.name == name) ?? { name, colors: l.colors }).colors }) }),
 								Ui.spacer(),
 								{
 									remove_title = item.map(|r| "Remove Layer ${(r.index + 1).to_str()}")
@@ -259,6 +259,7 @@ Editor := [].{
 				Ui.dropdown(
 					Engine.const("Add Mapping"),
 					{
+						label: "Add mapping",
 						choices: Ui.choices(["Add Mapping"].concat(Editor.mapping_choices)),
 						on_change: Editor.on_layer(item, Editor.mapping_added),
 					},
@@ -419,13 +420,13 @@ Editor := [].{
 						Ui.text(held.map(|p| p.name), { style: Caption1, weight: Semibold, design: Monospaced }),
 						Ui.text(held.map(|p| p.about), { style: Caption1, color: SecondaryLabel, squeeze: Yield, overflow: TruncateTail }),
 						Ui.spacer(),
-						Ui.dropdown(held.map(|p| Editor.follow_name(p.follows)), { choices: Ui.choices(Editor.follow_choices), on_change: Editor.on_param(row, |p, chosen| { ..p, follows: Editor.follows_named(chosen) }), size: Small }),
+						Ui.dropdown(held.map(|p| Editor.follow_name(p.follows)), { label: held.map(|p| "${p.name} source"), choices: Ui.choices(Editor.follow_choices), on_change: Editor.on_param(row, |p, chosen| { ..p, follows: Editor.follows_named(chosen) }), size: Small }),
 					],
 				),
 				Ui.hstack(
 					{ spacing: 8 },
 					[
-						Ui.slider(held.map(Editor.thousandths), { range: { min: 0, max: 1000 }, on_input: Editor.on_param(row, Editor.slid), enabled: held.map(|p| p.follows == Fixed), width: Fill }),
+						Ui.slider(held.map(Editor.thousandths), { label: held.map(|p| "${p.name} value"), range: { min: 0, max: 1000 }, on_input: Editor.on_param(row, Editor.slid), enabled: held.map(|p| p.follows == Fixed), width: Fill }),
 						Ui.text(held.map(Editor.value_text), { style: Caption1, design: MonospacedDigits, width: Fixed(110) }),
 					],
 				),
@@ -485,6 +486,7 @@ Editor := [].{
 					},
 			),
 			{
+				label: Engine.const(if (stage == Warp) "Warp shader" else "Composite shader"),
 				on_input: Engine.handle_by(
 					Store.cells.editor.signal(),
 					|e, typed| {

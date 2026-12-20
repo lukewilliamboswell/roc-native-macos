@@ -10,7 +10,7 @@ main : Engine.Program(_)
 main = Engine.program(
 	||
 		Ui.list(
-			{ columns: Columns([{ key: "one", heading: "One" }, { key: "two", heading: "Two" }]) },
+			{ label: "Column count check", columns: Columns([{ key: "one", heading: "One" }, { key: "two", heading: "Two" }]) },
 			Ui.row({ selected: Engine.const(Unselected), on_select: Engine.does([]) }, [Ui.text("Too few cells", {})]),
 		),
 )

@@ -63,6 +63,7 @@ These source paths belong to the platform’s checkout tests.
 
 | `Audio.band_centres_hz` | `tests/apps/audio` | The equalizer fixture labels its gain controls with the equalizer’s centre frequencies.
 | `Audio.band_edges_hz` | `tests/apps/audio` | The signal analysis fixture labels the loudest band with its frequency bounds.
+| `Ui.accessible_label` | `tests/apps/builders` | The account fixture checks which Unicode labels leave a field unnamed.
 | `Ui.asset_image_s` | `tests/apps/assets` | The asset fixture varies image layout while changing formats.
 | `Ui.busy` | `tests/apps/workers` | A busy indicator beside the heartbeat makes stalls visible during worker jobs.
 | `Ui.caret_at` | `tests/apps/builders` | The phone field counts digits before the caret while grouping them.
@@ -81,6 +82,7 @@ These source paths belong to the platform’s checkout tests.
 | `Ui.hover` | `tests/apps/builders` | The swatches isolate pointer entry and exit from app actions.
 | `Ui.hstack_s` | `tests/apps/builders` | The shortcut counter varies horizontal spacing as its count changes.
 | `Ui.image_s` | `tests/apps/builders` | The shortcut counter varies its symbol color as its count changes.
+| `Ui.label_attr_word` | `tests/apps/builders` | The account fixture checks that a blank label clears the native name and a nonblank label keeps its spaces.
 | `Ui.link` | `tests/apps/builders` | The locators fixture activates a link and checks a disabled link.
 | `Ui.list` | `tests/apps/builders` | The control fixture displays a list of fixed rows from an in-memory collection.
 | `Ui.sheet` | `tests/apps/windows` | The windows fixture checks form submission, cancellation and input routing with multiple sheets queued on one owner.

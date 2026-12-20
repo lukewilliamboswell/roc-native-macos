@@ -1867,16 +1867,17 @@ loc = |sx|
 locator_target : Str, List(Spec.Sx), Spec.Pos -> Try(Spec.LocatorTarget, Spec.Problem)
 locator_target = |kind, args, pos| {
 	control = ["link", "disclosure", "group-box", "secure-field", "search-field", "combo-box", "dropdown", "segmented", "slider", "progress", "image", "file-button", "drop-zone", "list", "scroll", "popover", "color-well"].contains(kind)
-	named_control = ["image", "file-button", "link", "disclosure", "group-box", "secure-field", "search-field", "combo-box", "popover", "color-well"].contains(kind)
 	field = kind == "text-field" or kind == "text-area"
+	labelled = field or ["dropdown", "segmented", "slider", "progress", "list", "image", "secure-field", "search-field", "combo-box", "popover", "color-well"].contains(kind)
+	named_control = labelled or ["file-button", "link", "disclosure", "group-box"].contains(kind)
 	text_nth = ["button", "checkbox", "text"].contains(kind)
-	shape = || locator_shape(kind, control, named_control, text_nth)
+	shape = || locator_shape(kind, control, named_control, labelled, text_nth)
 	match args {
 		[] if control or field or kind == "sheet" => Ok(Only)
 		[Text(text, p)] if named_control =>
-			if (text.is_empty()) Err({ pos: p, message: "${kind} takes non-empty text and is written ${shape()}" }) else Ok(Named(text))
-		[Text(text, _)] if text_nth or field or kind == "list-row" or kind == "surface" or kind == "alert" or kind == "sheet" =>
-			Ok(if (field and text.is_empty()) Only else Named(text))
+			if (text.is_empty()) Err({ pos: p, message: "${kind} takes non-empty text; omit the text and write (${kind}), or use ${shape()}" }) else Ok(Named(text))
+		[Text(text, _)] if text_nth or kind == "list-row" or kind == "surface" or kind == "alert" or kind == "sheet" =>
+			Ok(Named(text))
 		[Text(_, p)] if control => Err({ pos: p, message: "${kind} is written ${shape()}" })
 		[arg] if control or kind == "list-row" or kind == "hover-target" or kind == "split" =>
 			locator_index(arg, shape).map_ok(|k| Nth(k))
@@ -1897,18 +1898,17 @@ locator_index = |arg, shape| {
 	if (index >= 1) Ok(index) else Err({ pos: pos_of(arg), message: "the locator index must be an integer >= 1; use ${shape()}" })
 }
 
-locator_shape : Str, Bool, Bool, Bool -> Str
-locator_shape = |kind, control, named_control, text_nth|
+locator_shape : Str, Bool, Bool, Bool, Bool -> Str
+locator_shape = |kind, control, named_control, labelled, text_nth|
 	if named_control {
-		what = if (["image", "secure-field", "search-field", "combo-box", "popover"].contains(kind)) "label" else "title"
-		"(${kind}), (${kind} K) or (${kind} \"${what}\")"
+		what = if (labelled) "label" else "title"
+		if (control) "(${kind}), (${kind} K) or (${kind} \"${what}\")" else "(${kind}) or (${kind} \"${what}\")"
 	} else if control {
 		"(${kind}) or (${kind} K)"
 	} else if text_nth {
 		"(${kind} \"text\") or (${kind} \"text\" K)"
 	} else {
 		match kind {
-			"text-field" | "text-area" => "(${kind}) or (${kind} \"placeholder\")"
 			"list-row" => "(list-row \"text in the row\") or (list-row K)"
 			"hover-target" | "split" => "(${kind} K)"
 			"alert" => "(alert \"message\")"
@@ -2211,7 +2211,10 @@ check_accessible = |check, node| {
 		_ => {}
 	}
 	match check.label {
-		Label(label) if node.name != Named(label) => return wrong("label ${quote(label)}")
+		Label("") if node.name != Unnamed => return wrong("unnamed ${accessibility_role(node)}")
+		Label(label) if !label.is_empty() and node.name == Unnamed =>
+			return Err("expected :label ${quote(label)}, found unnamed ${accessibility_role(node)}")
+		Label(label) if !label.is_empty() and node.name != Named(label) => return wrong("label ${quote(label)}")
 		_ => {}
 	}
 	match check.value {
@@ -2238,6 +2241,11 @@ check_accessible = |check, node| {
 compare_accessibility : Spec.AccessibilityNode, Spec.AccessibilityNode, List(Str) -> Try({}, Str)
 compare_accessibility = |want, got, trail| {
 	path = || Str.join_with(trail, "/")
+	match want.name {
+		Named(label) if got.role == want.role and got.name == Unnamed =>
+			return Err("at ${path()}: expected :label ${quote(label)}, found unnamed ${accessibility_role(got)}")
+		_ => {}
+	}
 	if want.role != got.role or (want.name != AnyName and want.name != got.name) or want.value != got.value or want.help != got.help
 		or want.enabled != got.enabled or want.selected != got.selected or want.focused != got.focused
 		or want.rows != got.rows or want.truncated != got.truncated {
@@ -3229,10 +3237,10 @@ expect {
 ## Invalid targets point to the argument and say which forms the kind takes.
 expect {
 	cases = [
-		("dropdown", "\"x\"", "dropdown is written (dropdown) or (dropdown K)"),
-		("slider", "0", "the locator index must be an integer >= 1; use (slider) or (slider K)"),
-		("list", "-1", "the locator index must be an integer >= 1; use (list) or (list K)"),
-		("image", "\"\"", "image takes non-empty text and is written (image), (image K) or (image \"label\")"),
+		("dropdown", "\"\"", "dropdown takes non-empty text; omit the text and write (dropdown), or use (dropdown), (dropdown K) or (dropdown \"label\")"),
+		("slider", "0", "the locator index must be an integer >= 1; use (slider), (slider K) or (slider \"label\")"),
+		("list", "-1", "the locator index must be an integer >= 1; use (list), (list K) or (list \"label\")"),
+		("text-field", "\"\"", "text-field takes non-empty text; omit the text and write (text-field), or use (text-field) or (text-field \"label\")"),
 	]
 	cases.all(
 		|(kind, arg, message)| {

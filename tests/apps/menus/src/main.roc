@@ -27,6 +27,7 @@ main = Engine.program_store(
 			Ui.text_field(
 				cells.title.signal(),
 				{
+					label: "Document title",
 					on_input: Engine.handle(|title| [cells.title.set(title)]),
 					width: Fill,
 					bezel: Rounded,
@@ -35,6 +36,7 @@ main = Engine.program_store(
 			Ui.text_area(
 				cells.notes.signal(),
 				{
+					label: "Document notes",
 					on_input: Engine.handle(|notes| [cells.notes.set(notes)]),
 					height: AtLeast(120),
 				},

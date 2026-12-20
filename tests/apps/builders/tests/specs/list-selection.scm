@@ -7,7 +7,7 @@
     (expect-accessibility (window "Roc" :enabled #f
                             (scroll-area :enabled #f
                               (scroll-area :enabled #f
-                                (table :focused #t :rows 2
+                                (table "Selection rows" :focused #t :rows 2
                                   (unknown :enabled #f
                                     (static-text :value "Controlled row"))
                                   (unknown :enabled #f

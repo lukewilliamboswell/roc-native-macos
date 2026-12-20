@@ -26,7 +26,7 @@
     (expect-accessible (button "First card") :role button :label "First card")
     (expect-accessibility (window "Roc" :enabled #f
                             (scroll-area :enabled #f
-                              (text-field :value "" :focused #t)
+                              (text-field "Tag name" :value "" :focused #t)
                               (button "Apply tag")
                               (static-text :value "0")
                               (button "First card")

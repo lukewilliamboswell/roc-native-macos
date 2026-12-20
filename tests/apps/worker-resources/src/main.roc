@@ -29,7 +29,7 @@ view = |cell| {
 	Ui.vstack(
 		{ padding: All(16), align: Fill },
 		[
-			Ui.text_field(input, { on_input: cell.set_value(|_, text| text), placeholder: "Words" }),
+			Ui.text_field(input, { label: "Words", on_input: cell.set_value(|_, text| text), placeholder: "Words" }),
 			Worker.resource(count, input, |remote|
 				Ui.text(remote.map(|result| "Always: ${(result.answered() ?? 0).to_str()}"), {})),
 			Worker.resource_when(count, input.map(|text| if (text.is_empty()) Skip else Run(text)), |remote|

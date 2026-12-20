@@ -6,7 +6,7 @@
     (expect-accessibility (window "Roc" :enabled #f
                             (scroll-area :enabled #f
                               (scroll-area :enabled #f
-                                (table :focused #t :rows 1
+                                (table "Automatic columns" :focused #t :rows 1
                                   (group :enabled #f
                                     (button "Item")
                                     (button "Value"))
@@ -20,7 +20,7 @@
                                   (button :enabled #f)
                                   (button :enabled #f)))
                               (scroll-area :enabled #f
-                                (table :rows 1
+                                (table "Inset columns" :rows 1
                                   (group :enabled #f
                                     (button "Item")
                                     (button "Value"))
@@ -34,7 +34,7 @@
                                   (button :enabled #f)
                                   (button :enabled #f)))
                               (scroll-area :enabled #f
-                                (table :rows 1
+                                (table "FullWidth columns" :rows 1
                                   (group :enabled #f
                                     (button "Item")
                                     (button "Value"))
@@ -48,7 +48,7 @@
                                   (button :enabled #f)
                                   (button :enabled #f)))
                               (scroll-area :enabled #f
-                                (table :rows 1
+                                (table "Plain columns" :rows 1
                                   (group :enabled #f
                                     (button "Item")
                                     (button "Value"))
@@ -62,7 +62,7 @@
                                   (button :enabled #f)
                                   (button :enabled #f)))
                               (scroll-area :enabled #f
-                                (table :rows 1
+                                (table "SourceList columns" :rows 1
                                   (group :enabled #f
                                     (button "Item")
                                     (button "Value"))

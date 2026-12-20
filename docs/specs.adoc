@@ -177,8 +177,9 @@ A locator finds controls by kind, text or position. An action must find
 exactly one thing. If it fails, the report gives the nearest matching texts
 or the number of controls found. Control positions `K` start at 1 and follow
 tree order within the current scope. Brackets in a locator mark an
-optional argument. A named image, link, file button, disclosure or group box takes non-empty
-text. Use position to find an untitled group box among other groups.
+optional argument. For controls with a required `label` prop, the named locator takes a
+nonempty label. Use the bare kind to find the only control of that kind,
+or use position where `K` is supported.
 
 [cols="1,3",options="header"]
 |===
@@ -193,24 +194,30 @@ text. Use position to find an untitled group box among other groups.
 | `(disclosure), (disclosure K), (disclosure "Bands")` | the only or K-th disclosure triangle, or a triangle with that label
 | `(group-box), (group-box K), (group-box "Equalizer")` | the only or K-th group box, or a group box with that title
 | `(text "Ready")` | the innermost element showing exactly that text: a text, a button's title, a text field's value
-| `(text-field), (text-field "Search")` | every text field, or the one with that placeholder or accessibility label
+| `(text-field), (text-field "Search")` | the only text field or the one with that accessibility label
 | `(secure-field), (secure-field "Password"), (secure-field K)` | every secure field, one with that label, or the K-th
 | `(search-field), (search-field "Search contacts"), (search-field K)` | every search field, one with that label, or the K-th
 | `(combo-box), (combo-box "City"), (combo-box K)` | every editable combo box, one with that label, or the K-th
-| `(text-area), (text-area "Notes")` | likewise for text areas
+| `(text-area), (text-area "Notes")` | the only text area or the one with that accessibility label
 | `(list-row "Ada"), (list-row 3)` | the list row holding an element whose text is exactly that (built to be searched, if the list has not shown it yet), or the k-th row from 1 of the one list
 | `(scroll [K]), (split K)` | the only or K-th scroll area, or the K-th split
 | `(hover-target 3)` | the k-th element, from 1 in tree order, that listens for hover
-| `(dropdown [K]), (segmented [K]), (slider [K])` | the only or K-th pop-up menu, segmented control (including tab bars), or slider
+| `(dropdown [K]), (dropdown "Theme")` | the only or K-th pop-up menu, or the menu with that label
+| `(segmented [K]), (segmented "Mode")` | the only or K-th segmented control or tab bar, or the group with that label
+| `(slider [K]), (slider "Volume")` | the only or K-th slider, or the slider with that label
 | `(color-well), (color-well K), (color-well "Layer colour")` | the only or K-th colour well, or a well with that label
-| `(progress), (progress K)` | the only or K-th progress bar or busy indicator
+| `(progress [K]), (progress "Upload")` | the only or K-th progress bar or busy indicator, or the one with that label
 | `(image), (image K), (image "label")` | the only or K-th SF Symbol or asset image, or either kind with that accessible label
 | `(file-button), (file-button K), (file-button "title")` | the only or K-th file button, or a file button with that title
-| `(drop-zone [K]), (list [K])` | the only or K-th drop zone or list
+| `(drop-zone [K])` | the only or K-th drop zone
+| `(list [K]), (list "Contacts")` | the only or K-th list, or the list with that label
 | `(surface "Visualizer")` | the drawing surface with that label
 | `(button "Remove" 2)` | the k-th, from 1 in tree order, of several buttons, checkboxes or texts with that title or text
 | `(within OUTER INNER)` | INNER, looked for inside the one thing OUTER finds
 |===
+
+Write `(text-field)` to locate the only field. The parser rejects
+`(text-field "")` at the empty string.
 
 Use `within` to find a button inside the named alert.
 
@@ -358,6 +365,7 @@ run. A spec ends after its last step, through the same teardown as quitting.
 `:running, :queued, :started, :answered, :lost`, `:stopped`,
 `:timed-out` and `:dropped`.
 
+Use `:label ""` in `expect-accessible` to check for an unnamed control.
 An `expect-accessible` step checks any of `:role, :label, :value, :help`,
 `:enabled` and `:selected`. Write a role by name, labels and help in quotes,
 values as numbers or quoted text, and the enabled and selected states as

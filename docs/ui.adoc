@@ -32,7 +32,7 @@ Ui.vstack(
     { spacing: 12, align: Fill },
     [
         Ui.text("To-do", { style: LargeTitle, weight: Bold }),
-        Ui.text_field(draft, { placeholder: "What needs doing?", on_input: typed, width: Fill }),
+        Ui.text_field(draft, { label: "New to-do", placeholder: "What needs doing?", on_input: typed, width: Fill }),
         Ui.button("Save", { on_press: saved, role: Default }),
     ],
 )
@@ -101,8 +101,8 @@ Follow a builder's name to its exact Roc type in the API reference.
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.tabs[`tabs`] | `Signal(ctx, Str), TabsProps(ctx) -> Elem(ctx)` | a centred segmented control above an `Engine.switch` of pages
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.image[`image`], https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.image_s[`image_s`] | `Str, ImageProps -> Elem(ctx)` | `NSImageView` of an SF Symbol (`"star.fill"`)
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.asset_image[`asset_image`], https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.asset_image_s[`asset_image_s`] | `Signal(ctx, Str), AssetImageProps -> Elem(ctx)` | an image from the app's `assets/` (`"logo.png"`), drawn to its frame; see xref:files.adoc#assets[Ship assets and an icon with an app]
-| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.progress[`progress`] | `Signal(ctx, I64), ProgressProps -> Elem(ctx)` | determinate `NSProgressIndicator` bar
-| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.busy[`busy`] | `Signal(ctx, Bool), BusyProps -> Elem(ctx)` | indeterminate bar, animating while true
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.progress[`progress`] | `Signal(ctx, I64), ProgressProps(ctx) -> Elem(ctx)` | determinate `NSProgressIndicator` bar
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.busy[`busy`] | `Signal(ctx, Bool), BusyProps(ctx) -> Elem(ctx)` | indeterminate bar, animating while true
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.shortcut[`shortcut`] | `List(Engine.Chord), ShortcutProps(ctx) -> Elem(ctx)` | none: a document key handler
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.command[`command`] | `Str -> Engine.Chord` | the chord of Command and a key
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.plain_key[`plain_key`] | `Str -> Engine.Chord` | a key with no modifiers, such as `"Escape"`
@@ -125,8 +125,20 @@ to turn a `List(Str)` into a `List(Choice)` when the titles also serve as keys.
 Labels may repeat. A repeated key selects the first match. Use a distinct
 key for every option that needs to stay selected independently.
 
+The required `label` signal gives `text_field`, `text_area`, `slider`,
+`dropdown`, `segmented`, `tabs`, `progress`, `busy`, `list` and
+`table_list` their VoiceOver name. The label takes no space in the layout.
+Give a text field a placeholder to hint at input and supply its name in
+`label`. A label that Roc’s `Str.trim` reduces to an empty string leaves
+the control unnamed. Other labels keep their original text, including
+leading and trailing whitespace. `Ui.accessible_label` returns `Unnamed`
+or `Named(text)` using this rule. `Ui.label_attr_word` returns the
+corresponding text, with an empty string for `Unnamed`.
+Draw a persistent caption as a separate text element where the user needs one.
+
 Give `secure_field, search_field` and `combo_box` a short `label` that
-VoiceOver can use even when typed text replaces the placeholder. Return
+VoiceOver can use even when typed text replaces the placeholder.
+The same rules for blank labels apply. Return
 submits the enclosing `form`. The app receives the full text in `on_input`.
 
 * `secure_field` exposes a secure text field with the supplied label
@@ -153,13 +165,13 @@ See xref:controls.adoc#offer-a-choice-and-store-its-key[Offer a choice and store
 With keyboard focus on a control, use these keys. AppKit supplies the
 names, values and selected states to VoiceOver.
 
-* `dropdown` exposes a pop-up button whose value is the selected label.
+* `dropdown` exposes a named pop-up button whose value is the selected choice label.
   Press Space, Up or Down to open its menu. With no selection there is no
   value.
-* `segmented` and `tabs` expose a radio group with a named radio button
+* `segmented` and `tabs` expose a named radio group with a named radio button
   for each label. The selected button has value `1` and the others have
   value `0`. Left and Right move focus. Space selects the focused segment.
-* `slider` exposes its current value and range. Right and Up increase the
+* `slider` exposes its name, current value and range. Right and Up increase the
   value. Left and Down decrease it. With no matching app shortcut,
   Page Up and Page Down move to the top
   and bottom of the range.
@@ -236,7 +248,7 @@ the table gives a different default. Sizes are in points.
 | `SplitProps(ctx)` | `axis : SplitAxis ?? SideBySide, opening_primary : U32 ?? 260, min_primary : U32 ?? 140, min_secondary : U32 ?? 180, divider : SplitDivider ?? Thin, remember : [Forget, Remember(Str)] ?? Forget, collapsed : Signal(ctx, SplitCollapse) ?? Engine.const(Expanded), on_collapse : [Ignored, Handled(HandlerOf(ctx, SplitCollapse))] ?? Ignored, width : Length ?? Fill, height : Length ?? Fill, focus_name : FocusName(ctx) ?? Unnamed`
 | `ScrollProps` | `axis : ScrollAxis ?? Vertical, opening_width : U32 ?? 320, opening_height : U32 ?? 240, height : Length ?? AtLeast(80), width : Length ?? Fill, spacing : U32 ?? 8, padding : Insets ?? Zero`
 | `Column` | `key : Str` and `heading : Str` (required), `width : U32 ?? 120, min_width : U32 ?? 40, max_width : [Unbounded, AtMost(U32)] ?? Unbounded, align : [Leading, Center, Trailing] ?? Leading, resize : [Resizable, Locked] ?? Resizable`
-| `ListProps(ctx)` | `columns : Columns ?? OneColumn, column_order : [Fixed, Reorderable] ?? Fixed, remember : [Forget, Remember(Str)] ?? Forget, style : ListStyle ?? Inset, stripes : [Plain, Striped] ?? Plain, opening_height : U32 ?? 320, height : Length ?? AtLeast(120), width : Length ?? FillAtLeast(240), focus_name : FocusName(ctx) ?? Unnamed, on_deselect : [Ignored, Handled(Handler(ctx))] ?? Ignored`
+| `ListProps(ctx)` | `label : Signal(ctx, Str)` (required), `columns : Columns ?? OneColumn, column_order : [Fixed, Reorderable] ?? Fixed, remember : [Forget, Remember(Str)] ?? Forget, style : ListStyle ?? Inset, stripes : [Plain, Striped] ?? Plain, opening_height : U32 ?? 320, height : Length ?? AtLeast(120), width : Length ?? FillAtLeast(240), focus_name : FocusName(ctx) ?? Unnamed, on_deselect : [Ignored, Handled(Handler(ctx))] ?? Ignored`
 | `FocusName(ctx)` | `[Unnamed, Named(Signal(ctx, Str))]`
 | `RowSelection` | `[Selected, Unselected]`
 | `RowProps(ctx)` | `selected : Signal(ctx, RowSelection)` and `on_select : Handler(ctx)` (both required), `on_activate : [Ignored, Handled(Handler(ctx))] ?? Ignored`, `spacing : U32 ?? 8, padding : Insets ?? Zero, align : VerticalAlign ?? Center`
@@ -244,22 +256,22 @@ the table gives a different default. Sizes are in points.
 | `ButtonProps(ctx)` | `on_press : HandlerOf(ctx, Engine.Click)` (required), `enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), bezel : Bezel ?? Push, role : ButtonRole ?? Normal, icon : Icon ?? NoIcon, title_display : TitleDisplay ?? Visible, size : ControlSize ?? Regular`, frame, `focus_name : FocusName(ctx) ?? Unnamed`
 | `LinkProps(ctx)` | `on_press : HandlerOf(ctx, Engine.Click)` (required), `enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), size : ControlSize ?? Regular, width : Length ?? Auto, squeeze : Squeeze ?? Standard, focus_name : FocusName(ctx) ?? Unnamed`
 | `SubmitProps(ctx)` | as `ButtonProps` without `on_press` and `role` (it is always the default button)
-| `TextFieldProps(ctx)` | `on_input : Handler(ctx)` (required), `placeholder : Str ?? "", enabled, bezel : [Square, Rounded] ?? Square, size : ControlSize ?? Regular, width : Length ?? AtLeast(220), height, squeeze, focus_name : FocusName(ctx) ?? Unnamed`
-| `CaretFieldProps(ctx)` | `label : Signal(ctx, Str)`, `on_edit : HandlerOf(ctx, TextState)` and `on_select : HandlerOf(ctx, TextRange)` are required. The optional props are the same as on `TextFieldProps`.
+| `TextFieldProps(ctx)` | `label : Signal(ctx, Str)` (required), `on_input : Handler(ctx)` (required), `placeholder : Str ?? "", enabled, bezel : [Square, Rounded] ?? Square, size : ControlSize ?? Regular, width : Length ?? AtLeast(220), height, squeeze, focus_name : FocusName(ctx) ?? Unnamed`
+| `CaretFieldProps(ctx)` | `label : Signal(ctx, Str)`, `on_edit : HandlerOf(ctx, TextState)` and `on_select : HandlerOf(ctx, TextRange)` are required. The optional props are the same as on `TextFieldProps(ctx)`.
 | `SecureFieldProps(ctx), SearchFieldProps(ctx)` | `label : Signal(ctx, Str)` and `on_input : Handler(ctx)` (required), `placeholder : Str ?? "", enabled, size : ControlSize ?? Regular, width : Length ?? AtLeast(220), squeeze : Squeeze ?? Standard, focus_name : FocusName(ctx) ?? Unnamed`
 | `ComboBoxProps(ctx)` | The same props and a required `suggestions : Signal(ctx, List(Str))`
-| `TextAreaProps(ctx)` | `on_input : Handler(ctx)` (required), `design : Design ?? Proportional, width : Length ?? FillAtLeast(220), height : Length ?? AtLeast(96), focus_name : FocusName(ctx) ?? Unnamed`
+| `TextAreaProps(ctx)` | `label : Signal(ctx, Str)` (required), `on_input : Handler(ctx)` (required), `design : Design ?? Proportional, width : Length ?? FillAtLeast(220), height : Length ?? AtLeast(96), focus_name : FocusName(ctx) ?? Unnamed`
 | `CheckboxProps(ctx)` | `checked : Signal(ctx, Bool)` and `on_change : HandlerOf(ctx, Bool)` (required), `enabled, title_display : TitleDisplay ?? Visible, size, width, squeeze, focus_name : FocusName(ctx) ?? Unnamed`
 | `DisclosureProps(ctx)` | `title : Signal(ctx, Str), expanded : Signal(ctx, Bool)` and `on_toggle : HandlerOf(ctx, Bool)` (required), `enabled, spacing : U32 ?? 8, size, width, focus_name : FocusName(ctx) ?? Unnamed`
-| `SliderProps(ctx)` | `range : { min : I64, max : I64 }` and `on_input : HandlerOf(ctx, I64)` (required), `enabled, size, width : Length ?? AtLeast(220), squeeze, focus_name : FocusName(ctx) ?? Unnamed`
+| `SliderProps(ctx)` | `label : Signal(ctx, Str)` (required), `range : { min : I64, max : I64 }` and `on_input : HandlerOf(ctx, I64)` (required), `enabled, size, width : Length ?? AtLeast(220), squeeze, focus_name : FocusName(ctx) ?? Unnamed`
 | `ColorWellProps(ctx)` | `label : Signal(ctx, Str)` and `on_change : HandlerOf(ctx, U32)` (required), `style : ColorWellStyle ?? Standard, enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), size : ControlSize ?? Regular`
 | `Choice` | `{ key : Str, label : Str }`
-| `ChoiceProps(ctx)` | `choices : List(Choice)` and `on_change : Handler(ctx)` (required), `enabled, size, width, squeeze, focus_name : FocusName(ctx) ?? Unnamed`
-| `TabsProps(ctx)` | `choices : List(Choice), on_change : Handler(ctx)` and `page : Str -> Elem(ctx)` (required), `spacing : U32 ?? 16, size, focus_name : FocusName(ctx) ?? Unnamed`
+| `ChoiceProps(ctx)` | `label : Signal(ctx, Str)` (required), `choices : List(Choice)` and `on_change : Handler(ctx)` (required), `enabled, size, width, squeeze, focus_name : FocusName(ctx) ?? Unnamed`
+| `TabsProps(ctx)` | `label : Signal(ctx, Str)` (required), `choices : List(Choice), on_change : Handler(ctx)` and `page : Str -> Elem(ctx)` (required), `spacing : U32 ?? 16, size, focus_name : FocusName(ctx) ?? Unnamed`
 | `ImageProps` | `description : Description ?? Decorative, color : Color ?? Label, style : TextStyle ?? Body` (the symbol is sized as that text), `scale : SymbolScale ?? Medium`, frame
 | `AssetImageProps` | `description : Description` (required), `scaling : ImageScaling ?? Fit`, frame (its natural size is the image's; bind one side and the other keeps the aspect ratio)
-| `ProgressProps` | `max : I64 ?? 100, size, width : Length ?? FillAtLeast(160)`
-| `BusyProps` | `size, width : Length ?? FillAtLeast(160)`
+| `ProgressProps(ctx)` | `label : Signal(ctx, Str)` (required), `max : I64 ?? 100, size, width : Length ?? FillAtLeast(160)`
+| `BusyProps(ctx)` | `label : Signal(ctx, Str)` (required), `size, width : Length ?? FillAtLeast(160)`
 | `ShortcutProps(ctx)` | `on_key : HandlerOf(ctx, Engine.Key)` (required)
 | `FileButtonProps(ctx)` | `on_files : Engine.FilesHandler(ctx)` (required), `bezel, icon, title_display, size, width, squeeze, focus_name : FocusName(ctx) ?? Unnamed`
 | `DropZoneProps(ctx)` | `on_drop : Engine.FilesHandler(ctx)` (required), `padding : Insets ?? All(16), radius : U32 ?? 10, width : Length ?? Fill, height`
@@ -1008,7 +1020,7 @@ write there as anywhere, and a signal of the enclosing context enters with
 [source,roc]
 ----
 Ui.table_list(
-    { width: Fixed(300) },
+    { label: "Contacts", width: Fixed(300) },
     cells.contacts,
     { query: cells.search.signal(), plan },
     |key, contact| row(key, contact),
@@ -1060,7 +1072,7 @@ the list. A selected key outside the held window has no native highlight
 until the window holds it again. Filters and deletions keep the highlight
 on the app's selected key whenever that row is held.
 
-VoiceOver reads the native table and its rows, including their selected
+VoiceOver reads the list’s `label` and its native table rows, including their selected
 state. Tab can focus the list. Up and Down request selection relative
 to the selected row while it is held; the list delivers a request for
 a placeholder when its row arrives. Return activates a held selected row
@@ -1068,7 +1080,7 @@ when the list itself has focus. Set `on_activate: Handled(handler)` on
 rows that offer the same action by double-click. See
 xref:lists.adoc#own-the-selection[Own the selection].
 
-`Ui.list({}, rows)` puts any rows, an `Engine.table_view` (with a `window`
+`Ui.list({ label: "Contacts" }, rows)` puts any rows, an `Engine.table_view` (with a `window`
 of the app's own, or `Engine.every_row`) or an `each` of `Ui.row`s, in an
 `NSTableView`. AppKit draws only the rows on screen, and a row's views are
 made when it is first scrolled into sight, but the engine draws every row

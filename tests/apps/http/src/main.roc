@@ -67,7 +67,7 @@ view = || {
 									{},
 									[
 										Ui.image("globe", { color: SecondaryLabel }),
-										Ui.text_field(cells.url.signal(), { placeholder: "https://…", on_input: Engine.handle(|typed| [cells.url.set(typed)]), bezel: Rounded, width: Fill }),
+										Ui.text_field(cells.url.signal(), { label: "Request URL", placeholder: "https://…", on_input: Engine.handle(|typed| [cells.url.set(typed)]), bezel: Rounded, width: Fill }),
 										Ui.submit_button("Fetch", { icon: Symbol("arrow.down.circle") }),
 										Ui.button("Cancel", { on_press: Engine.handle_by(request, |r, _| cancelled(r)), enabled: request.map(|r| r.active) }),
 									],

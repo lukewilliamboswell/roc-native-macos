@@ -2,13 +2,13 @@
 (test "layout"
   (steps
     (expect-dump (window :width 520 :height 640 :title _ :subtitle "0 items left" _ (dock-tile)))
-    (expect-tab-order (text-field "What needs doing?") (button "Add") (segmented))
+    (expect-tab-order (text-field "New to-do") (button "Add") (segmented))
     (expect-accessibility (window _ :enabled #f
                             (scroll-area :enabled #f
                               (static-text :value "To-Do")
-                              (text-field :value "" :focused #t)
+                              (text-field "New to-do" :value "" :focused #t)
                               (button "Add")
-                              (radio-group
+                              (radio-group "To-do filter"
                                 (radio-button "All" :value 1)
                                 (radio-button "Active" :value 0)
                                 (radio-button "Done" :value 0))
@@ -18,7 +18,7 @@
                               (button "Clear Completed" :enabled #f))))
     (fill (text-field) "Review the longer task in the larger window")
     (submit (text-field))
-    (expect-focused (text-field "What needs doing?"))
+    (expect-focused (text-field "New to-do"))
     (window-size 680 620)
     (expect-dump (window :width 680 :height 620 :title _ :subtitle "1 item left"
                    (vstack :views 1

@@ -282,6 +282,7 @@ page = || {
 					Ui.segmented(
 						view.map(|v| v.limit.to_str()),
 						{
+							label: "Iteration limit",
 							choices: Ui.choices(View.details.map(|limit| limit.to_str())),
 							on_change: Engine.handle_by(at, |a, choice| apply(a.view, a.serial, Ok({ ..a.view, limit: U32.from_str(choice) ?? a.view.limit }))),
 							enabled: Engine.const(Bool.True),
@@ -291,6 +292,7 @@ page = || {
 					Ui.dropdown(
 						cells.place.signal(),
 						{
+							label: "Saved location",
 							choices: Ui.choices(places.map(|place| place.name)),
 							on_change: Engine.handle_by(at, |a, name| apply(a.view, a.serial, places.find_first(|place| place.name == name).map_ok(|place| place.view).map_err(|_| InvalidInput))),
 							enabled: Engine.const(Bool.True),
@@ -305,7 +307,7 @@ page = || {
 				[
 					Ui.text(view.map(coordinates), { style: Caption1, color: SecondaryLabel, design: MonospacedDigits, squeeze: Yield }),
 					Ui.spacer(),
-					Engine.when(working, || Ui.progress(cells.done.signal().map(|n| n.to_i64()), { max: band_count.to_i64(), width: Fixed(96) }), || Ui.empty()),
+					Engine.when(working, || Ui.progress(cells.done.signal().map(|n| n.to_i64()), { label: "Render progress", max: band_count.to_i64(), width: Fixed(96) }), || Ui.empty()),
 					Ui.text({ job: cells.job.signal(), failed: cells.band_failed.signal() }.Signal.map(status), { style: Caption1, design: MonospacedDigits }),
 				],
 			),

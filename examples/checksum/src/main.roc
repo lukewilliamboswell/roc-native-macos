@@ -110,7 +110,7 @@ view = || {
 								_ => ""
 							},
 						),
-						{ placeholder: "Expected SHA-256", focus_name: Named("expected"), width: Fill, on_input: Engine.handle(|text| [cells.input.set(Typed(text)), cells.message.set("")]) },
+						{ label: "Expected SHA-256", placeholder: "Expected SHA-256", focus_name: Named("expected"), width: Fill, on_input: Engine.handle(|text| [cells.input.set(Typed(text)), cells.message.set("")]) },
 					),
 				],
 			),

@@ -27,10 +27,10 @@
                        (text "No row selected" :color secondary-label :design monospaced-digits :text-style caption1)))))
     (expect-accessibility (window "Roc" :enabled #f
                             (scroll-area :enabled #f
-                              (text-field :value "" :focused #t)
+                              (text-field "Filter rows" :value "" :focused #t)
                               (check-box "Tick" :value 0)
                               (scroll-area :enabled #f
-                                (table :rows 1000000
+                                (table "Benchmark rows" :rows 1000000
                                   (unknown :enabled #f
                                     (static-text :value "alpha alpha 0")
                                     (static-text :value "0"))

@@ -550,6 +550,7 @@ Repo := [].{
 	fixture_only = [
 		{ name: "Audio.band_centres_hz", fixture: "audio", reason: "The equalizer fixture labels its gain controls with the equalizer’s centre frequencies." },
 		{ name: "Audio.band_edges_hz", fixture: "audio", reason: "The signal analysis fixture labels the loudest band with its frequency bounds." },
+		{ name: "Ui.accessible_label", fixture: "builders", reason: "The account fixture checks which Unicode labels leave a field unnamed." },
 		{ name: "Ui.asset_image_s", fixture: "assets", reason: "The asset fixture varies image layout while changing formats." },
 		{ name: "Ui.busy", fixture: "workers", reason: "A busy indicator beside the heartbeat makes stalls visible during worker jobs." },
 		{ name: "Ui.caret_at", fixture: "builders", reason: "The phone field counts digits before the caret while grouping them." },
@@ -568,6 +569,7 @@ Repo := [].{
 		{ name: "Ui.hover", fixture: "builders", reason: "The swatches isolate pointer entry and exit from app actions." },
 		{ name: "Ui.hstack_s", fixture: "builders", reason: "The shortcut counter varies horizontal spacing as its count changes." },
 		{ name: "Ui.image_s", fixture: "builders", reason: "The shortcut counter varies its symbol color as its count changes." },
+		{ name: "Ui.label_attr_word", fixture: "builders", reason: "The account fixture checks that a blank label clears the native name and a nonblank label keeps its spaces." },
 		{ name: "Ui.link", fixture: "builders", reason: "The locators fixture activates a link and checks a disabled link." },
 		{ name: "Ui.list", fixture: "builders", reason: "The control fixture displays a list of fixed rows from an in-memory collection." },
 		{ name: "Ui.sheet", fixture: "windows", reason: "The windows fixture checks form submission, cancellation and input routing with multiple sheets queued on one owner." },

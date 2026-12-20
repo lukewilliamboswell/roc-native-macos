@@ -1,7 +1,7 @@
 ; Add, complete, clear and remove tasks with the keyboard.
 (test "keyboard"
   (steps
-    (expect-focused (text-field "What needs doing?"))
+    (expect-focused (text-field "New to-do"))
     (press "b") (press "u") (press "y")
     (press "Enter")
     (expect-text (text-field) "")
@@ -9,10 +9,10 @@
     (press "Tab")
     (expect-focused (button "Add"))
     (press "cmd+n" :heard true)
-    (expect-focused (text-field "What needs doing?"))
+    (expect-focused (text-field "New to-do"))
     (expect-text (text-field) "")
     (expect-tab-order
-      (text-field "What needs doing?") (button "Add") (segmented)
+      (text-field "New to-do") (button "Add") (segmented)
       (checkbox "buy") (button "Remove buy") (button "Details for buy")
       (checkbox "call") (button "Remove call") (button "Details for call"))
     (press "Tab")
@@ -38,7 +38,7 @@
     (press " ")
     (expect-absent (checkbox "buy"))
     (expect-visible (text "1 of 1 left"))
-    (expect-focused (text-field "What needs doing?"))
+    (expect-focused (text-field "New to-do"))
     (press "p") (press "o") (press "s") (press "t")
     (press "Enter")
     (expect-checked (checkbox "post") false)
@@ -59,4 +59,4 @@
     (expect-focused (button "Remove post"))
     (press " ")
     (expect-visible (text "Nothing to do"))
-    (expect-focused (text-field "What needs doing?"))))
+    (expect-focused (text-field "New to-do"))))

@@ -97,7 +97,7 @@
                             (scroll-area :enabled #f
                               (static-text :value "Gallery")
                               (static-text :value "Controls, typography, colors, and shortcuts")
-                              (radio-group
+                              (radio-group "Gallery section"
                                 (radio-button "Controls" :value 0)
                                 (radio-button "Text" :value 0)
                                 (radio-button "Styles" :value 0)
@@ -109,9 +109,9 @@
                                 (radio-button "Forms" :value 1)
                                 (radio-button "Scroll" :value 0))
                               (static-text :value "Name")
-                              (text-field :value "")
+                              (text-field "Name" :value "")
                               (static-text :value "Phone number")
-                              (text-field :value "123" :focused #t)
+                              (text-field "Phone number" :value "123" :focused #t)
                               (button "Toggle company")
                               (static-text :value "Home")
                               (static-text :value "Work")

@@ -75,6 +75,7 @@ view = || {
 			Ui.tabs(
 				selected,
 				{
+					label: "Clock mode",
 					choices: Ui.choices(["Stopwatch", "Timer"]),
 					on_change: Engine.handle(|key| [cells.tab.set(if (key == "Timer") Timer else Stopwatch)]),
 					page: |key| if (key == "Timer") timer_page() else watch_page(),
@@ -276,7 +277,7 @@ timer_page = || {
 							((clock.target_ms() - clock.remaining_ms()) * 100 // clock.target_ms()).to_i64_wrap()
 						},
 				),
-				{},
+				{ label: "Elapsed timer progress" },
 			),
 			Ui.hstack(
 				{ spacing: 8, distribution: FillEqually, width: Fill },
@@ -292,6 +293,7 @@ timer_page = || {
 							Ui.text_field(
 								duration.map(|draft| draft.minutes),
 								{
+									label: "Minutes",
 									placeholder: "Minutes",
 									width: FillAtLeast(86),
 									enabled: editable,
@@ -311,6 +313,7 @@ timer_page = || {
 							Ui.text_field(
 								duration.map(|draft| draft.seconds),
 								{
+									label: "Seconds",
 									placeholder: "Seconds",
 									width: FillAtLeast(86),
 									enabled: editable,

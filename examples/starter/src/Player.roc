@@ -31,7 +31,7 @@ Player := [].{
 				Player.title_bar(),
 				Engine.state(if (reduced) Holding else FollowingDisplay, Player.visualizer),
 				Player.transport(),
-				Ui.segmented(Store.cells.panel.signal(), { choices: Ui.choices(Panels.names), on_change: Engine.handle(|name| [Store.cells.panel.set(name)]) }),
+				Ui.segmented(Store.cells.panel.signal(), { label: "Player panel", choices: Ui.choices(Panels.names), on_change: Engine.handle(|name| [Store.cells.panel.set(name)]) }),
 				Engine.switch(Store.cells.panel.signal(), Panels.names, Player.panel),
 				Ui.text(Store.cells.notice.signal(), { style: Callout, color: SecondaryLabel, overflow: Wrap, width: Fill }),
 				Words.reading(),
@@ -263,7 +263,7 @@ Player := [].{
 				{ spacing: 8 },
 				[
 					Ui.text(player.map(Player.times), { weight: Medium, design: MonospacedDigits, width: Fixed(110) }),
-					Ui.slider(player.map(Player.permille), { range: { min: 0, max: 1000 }, on_input: Engine.handle_by(player, Store.sought), enabled: player.map(|p| p.duration_ms > 0), width: Fill }),
+					Ui.slider(player.map(Player.permille), { label: "Position", range: { min: 0, max: 1000 }, on_input: Engine.handle_by(player, Store.sought), enabled: player.map(|p| p.duration_ms > 0), width: Fill }),
 					Ui.tooltip(
 						"Play previous track",
 						Ui.button("Previous", { on_press: Engine.handle_by(Store.queue_and_player(), |now, _| Store.previous(now)), icon: Symbol("backward.fill"), title_display: Hidden, bezel: Borderless }),
@@ -278,7 +278,7 @@ Player := [].{
 						Ui.button("Next", { on_press: Engine.handle_by(Store.queue_and_player(), |now, _| Store.next(now)), icon: Symbol("forward.fill"), title_display: Hidden, bezel: Borderless }),
 					),
 					Ui.image("speaker.wave.2.fill", { color: SecondaryLabel }),
-					Ui.slider(Store.cells.volume.signal(), { range: { min: 0, max: 100 }, on_input: Engine.handle(Store.volume_set), width: Fixed(90) }),
+					Ui.slider(Store.cells.volume.signal(), { label: "Volume", range: { min: 0, max: 100 }, on_input: Engine.handle(Store.volume_set), width: Fixed(90) }),
 				],
 			),
 		)

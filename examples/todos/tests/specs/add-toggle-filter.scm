@@ -5,7 +5,7 @@
     (press "Tab")
     (expect-focused (button "Add"))
     (click (button "Add"))
-    (expect-focused (text-field "What needs doing?"))
+    (expect-focused (text-field "New to-do"))
     (expect-text (text-field) "")
     (fill (text-field) "Walk the dog")
     (submit (text-field))
@@ -25,9 +25,9 @@
     (expect-accessibility (window _ :enabled #f
                             (scroll-area :enabled #f
                               (static-text :value "To-Do")
-                              (text-field :value "" :focused #t)
+                              (text-field "New to-do" :value "" :focused #t)
                               (button "Add")
-                              (radio-group
+                              (radio-group "To-do filter"
                                 (radio-button "All" :value 1)
                                 (radio-button "Active" :value 0)
                                 (radio-button "Done" :value 0))

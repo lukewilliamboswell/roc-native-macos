@@ -7,7 +7,7 @@
   (steps
     (click (button "New"))
     (fill (text-area) "{\"version\": 1, \"id\": \"user.untitled\", \"name\": \"Untitled\", \"background\": \"#0B0705\", \"layers\": [{\"type\": \"circular-waveform\", \"colors\": [\"#FF8C1A\", \"#FFD27A\"], \"size\": 200, \"thickness\": 25, \"opacity\": 100, \"mappings\": [{\"feature\": \"bass\", \"property\": \"size\", \"from\": 200, \"to\": 380}, {\"feature\": \"treble\", \"property\": \"brightness\", \"from\": 40, \"to\": 100}]}], \"feedback\": {\"enabled\": true, \"zoom\": 1030, \"rotation\": 0, \"half_life_ms\": 300}}")
-    (fill (text-field "Name") "Ember Tunnel")
+    (fill (text-field "Preset name") "Ember Tunnel")
     (click (button "Save As"))
     (expect-visible (text "Saved Ember Tunnel."))
     (click (button "Export…"))

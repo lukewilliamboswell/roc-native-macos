@@ -34,7 +34,7 @@ cells = store.cells()
 view : () -> Elem(Engine.StoreRoot(_))
 view = ||
 	Ui.table_list(
-		{ width: Fixed(220), opening_height: 120 },
+		{ label: "Dates", width: Fixed(220), opening_height: 120 },
 		cells.dates,
 		{ query: cells.start.signal(), plan },
 		|_, date| row(date),

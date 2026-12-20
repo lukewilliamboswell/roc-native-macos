@@ -15,6 +15,7 @@ main = Engine.program_store(
 	|_boot| store,
 	|boot| match Engine.boot_storage(boot, "gallery-page") ?? (Engine.boot_env(boot, "MACOS_GALLERY_PAGE") ?? "") {
 		"editing" => editing_gallery()
+		"required-labels" => required_labels()
 		"flow" => flow_gallery()
 		"color-wells" => color_wells()
 		"list-selection" => list_selection(Bool.False)
@@ -121,6 +122,7 @@ view = |boot|
 			Ui.tabs(
 				cells.tab.signal(),
 				{
+					label: "Gallery section",
 					choices: Ui.choices(["Controls", "Text", "Styles", "Shortcuts", "Locators"]).append({ key: "panes", label: "Panes" }).append({ key: "Focus", label: "Focus" }).append({ key: "Media", label: "Media" }).append({ key: "Forms", label: "Forms" }).append({ key: "Scroll", label: "Scroll" }),
 					on_change: Engine.handle(|key| [cells.tab.set(key)]),
 					page: |name| page(name, boot),
@@ -221,7 +223,7 @@ ranged = |label, cell, range|
 		{},
 		[
 			Ui.text(Engine.const(label), { width: Fixed(40) }),
-			Ui.slider(cell.signal(), { range, on_input: Engine.handle(|value| [cell.set(value)]), width: Fill }),
+			Ui.slider(cell.signal(), { label: Engine.const(label), range, on_input: Engine.handle(|value| [cell.set(value)]), width: Fill }),
 			Ui.text(cell.signal().map(|n| n.to_str()), { design: MonospacedDigits, align: Trailing, width: Fixed(40) }),
 		],
 	)
@@ -241,7 +243,7 @@ controls = ||
 							[
 								Ui.image("leaf.fill", { color: Green }),
 								Ui.text("Fruit", {}),
-								Ui.dropdown(cells.fruit.signal(), { choices: Ui.choices(["Apple", "Banana", "Cherry"]), on_change: Engine.handle(|chosen| [cells.fruit.set(chosen)]) }),
+								Ui.dropdown(cells.fruit.signal(), { label: "Fruit", choices: Ui.choices(["Apple", "Banana", "Cherry"]), on_change: Engine.handle(|chosen| [cells.fruit.set(chosen)]) }),
 							],
 						),
 						Ui.text("You picked ${cells.fruit.signal()}", { color: Accent }),
@@ -257,11 +259,11 @@ controls = ||
 							{},
 							[
 								Ui.image("speaker.wave.2.fill", { color: SecondaryLabel }),
-								Ui.slider(cells.level.signal(), { range: { min: 0, max: 100 }, on_input: Engine.handle(|value| [cells.level.set(value)]), width: Fill }),
+								Ui.slider(cells.level.signal(), { label: "Level", range: { min: 0, max: 100 }, on_input: Engine.handle(|value| [cells.level.set(value)]), width: Fill }),
 								Ui.text("${cells.level.signal()}", { design: MonospacedDigits, align: Trailing, width: Fixed(32) }),
 							],
 						),
-						Ui.progress(cells.level.signal(), {}),
+						Ui.progress(cells.level.signal(), { label: "Level progress" }),
 					],
 				),
 			),
@@ -281,7 +283,7 @@ controls = ||
 					{ spacing: 12, width: Fill },
 					[
 						Ui.checkbox("Working", { checked: cells.busy.signal(), on_change: Engine.handle(|on| [cells.busy.set(on)]) }),
-						Ui.busy(cells.busy.signal(), {}),
+						Ui.busy(cells.busy.signal(), { label: "Working activity" }),
 					],
 				),
 			),
@@ -295,7 +297,7 @@ text = ||
 		Ui.vstack(
 			{ spacing: 6, align: Fill },
 			[
-				Ui.text_area(cells.notes.signal(), { on_input: Engine.handle(|typed| [cells.notes.set(typed)]), height: AtLeast(140) }),
+				Ui.text_area(cells.notes.signal(), { label: "Notes", on_input: Engine.handle(|typed| [cells.notes.set(typed)]), height: AtLeast(140) }),
 				Ui.text(cells.notes.signal().map(summary), theme.caption),
 				entries(),
 			],
@@ -392,7 +394,7 @@ shortcuts = || {
 					],
 				),
 				Ui.list(
-					{ opening_height: 80, height: Fixed(80) },
+					{ label: "Keyboard shortcuts", opening_height: 80, height: Fixed(80) },
 					# The two action labels are distinct.
 					Engine.each(
 						Engine.const(Engine.Rows.distinct(["Count a press", "Reset the count"], |label| label)),
@@ -507,7 +509,7 @@ accessibility_sample = || {
 						[Ui.submit_button("Count from form", { enabled: Engine.const(Bool.True) })],
 					),
 					Ui.table_list(
-						{ opening_height: 64, height: Fixed(64) },
+						{ label: "Sample items", opening_height: 64, height: Fixed(64) },
 						cells.sample_rows,
 						{ query: Engine.const({}), plan: |_| { keep: |_, _| Bool.True, sort: |key, _| key } },
 						|_key, label| Ui.row({ selected: Engine.const(Unselected), on_select: Engine.does([]) }, [Ui.text(label.signal(), {})]),
@@ -543,9 +545,9 @@ locators = || {
 			Ui.hstack(
 				{},
 				[
-					Ui.dropdown(cells.fruit.signal(), { choices: Ui.choices(["Apple", "Banana"]), enabled: off, on_change: Engine.handle(|fruit| [cells.fruit.set(fruit)]) }),
-					Ui.dropdown(cells.second_fruit.signal(), { choices: Ui.choices(["Apple", "Banana"]), on_change: Engine.handle(|fruit| [cells.second_fruit.set(fruit)]) }),
-					Ui.segmented("Locked", { choices: Ui.choices(["Locked"]), enabled: off, on_change: Engine.handle(|_| []) }),
+					Ui.dropdown(cells.fruit.signal(), { label: "Locked fruit", choices: Ui.choices(["Apple", "Banana"]), enabled: off, on_change: Engine.handle(|fruit| [cells.fruit.set(fruit)]) }),
+					Ui.dropdown(cells.second_fruit.signal(), { label: "Second fruit", choices: Ui.choices(["Apple", "Banana"]), on_change: Engine.handle(|fruit| [cells.second_fruit.set(fruit)]) }),
+					Ui.segmented("Locked", { label: "Locked mode", choices: Ui.choices(["Locked"]), enabled: off, on_change: Engine.handle(|_| []) }),
 					Ui.image("leaf.fill", { color: Green }),
 				],
 			),
@@ -554,20 +556,20 @@ locators = || {
 				[
 					Ui.button("Locked button", { enabled: off, on_press: Engine.handle(|_| []) }),
 					Ui.checkbox("Locked check", { enabled: off, checked: off, on_change: Engine.handle(|_| []) }),
-					Ui.text_field("", { enabled: off, on_input: Engine.handle(|_| []) }),
+					Ui.text_field("", { label: "Locked input", enabled: off, on_input: Engine.handle(|_| []) }),
 				],
 			),
 			Ui.hstack(
 				{},
-				List.repeat(Ui.slider(Engine.const(0), { range, width: Fixed(52), enabled: off, on_input: Engine.handle(|_| []) }), 5).append(
-					Ui.slider(cells.level.signal(), { range, width: Fixed(52), on_input: Engine.handle(|value| [cells.level.set(value)]) }),
+				List.repeat(Ui.slider(Engine.const(0), { label: "Locked level", range, width: Fixed(52), enabled: off, on_input: Engine.handle(|_| []) }), 5).append(
+					Ui.slider(cells.level.signal(), { label: "Locator level", range, width: Fixed(52), on_input: Engine.handle(|value| [cells.level.set(value)]) }),
 				),
 			),
 			Ui.hstack(
 				{},
 				[
-					Ui.progress(cells.level.signal(), {}),
-					Ui.progress(Engine.const(9223372036854775806), { max: 9223372036854775807 }),
+					Ui.progress(cells.level.signal(), { label: "Locator progress" }),
+					Ui.progress(Engine.const(9223372036854775806), { label: "Large integer progress", max: 9223372036854775807 }),
 				],
 			),
 			Ui.hstack(
@@ -604,6 +606,7 @@ locators = || {
 											Ui.dropdown(
 												choice.signal(),
 												{
+													label: "Beverage",
 													choices: [{ key: "first", label: "Tea" }, { key: "second", label: "Tea" }, { key: "third", label: "Juice" }],
 													on_change: choice.set_value(|_, key| key),
 												},
@@ -637,7 +640,7 @@ locator_list : Str -> Elem(Engine.StoreRoot(_))
 locator_list = |title| {
 	items = List.repeat({}, 24).map_with_index(|_, i| "${title} row ${i.to_str()}")
 	Ui.list(
-		{ opening_height: 72, height: Fixed(72), width: Fixed(240) },
+		{ label: Engine.const("${title} rows"), opening_height: 72, height: Fixed(72), width: Fixed(240) },
 		Engine.each(
 			Engine.const(Engine.Rows.by_position(items)),
 			|row| Ui.row({ selected: Engine.const(Unselected), on_select: Engine.does([]) }, [Ui.text(row.item(), {})]),
@@ -681,7 +684,7 @@ panes = ||
 				},
 				{
 					primary: Ui.box({ width: Fill, height: Fill }, Ui.button("Preview", { focus_name: Named("preview"), on_press: Engine.handle(|_| [cells.pane.set(SecondCollapsed)]) })),
-					secondary: Ui.box({ width: Fill, height: Fill }, Ui.text_field(cells.notes.signal(), { placeholder: "Notes", on_input: Engine.handle(|value| [cells.notes.set(value)]) })),
+					secondary: Ui.box({ width: Fill, height: Fill }, Ui.text_field(cells.notes.signal(), { label: "Notes", placeholder: "Notes", on_input: Engine.handle(|value| [cells.notes.set(value)]) })),
 				},
 			),
 			# end::controlled-split[]
@@ -722,12 +725,12 @@ focus_behaviour = || {
 					{ align: Fill },
 					[
 						Ui.box({ height: Fixed(154) }, Ui.empty()),
-						Ui.text_area(cells.notes.signal(), { on_input: Engine.handle(|typed| [cells.notes.set(typed)]), height: Fixed(80), focus_name: Named("notes") }),
+						Ui.text_area(cells.notes.signal(), { label: "Focus notes", on_input: Engine.handle(|typed| [cells.notes.set(typed)]), height: Fixed(80), focus_name: Named("notes") }),
 					],
 				),
 			),
 			Ui.list(
-				{ height: Fixed(100), focus_name: Named("focus-list") },
+				{ label: "Focusable rows", height: Fixed(100), focus_name: Named("focus-list") },
 				Engine.each(
 					cells.focus_more.signal().map(|more| Engine.Rows.by_position(if (more) items else items.take_first(2))),
 					|row| Ui.row({ selected: Engine.const(Unselected), on_select: Engine.does([]) }, [Ui.button(row.item(), { focus_name: Named(row.item()), on_press: Engine.handle(|_| []) })]),
@@ -737,7 +740,7 @@ focus_behaviour = || {
 			Ui.button("Check row order", { on_press: Engine.handle(|_| [cells.focus_row_order.set(Bool.True)]) }),
 			Engine.when(
 				cells.focus_draft.signal(),
-				|| Ui.text_field("", { placeholder: "Mounted this turn", on_input: Engine.handle(|_| []), focus_name: Named("new-draft") }),
+				|| Ui.text_field("", { label: "Mounted this turn", placeholder: "Mounted this turn", on_input: Engine.handle(|_| []), focus_name: Named("new-draft") }),
 				|| Ui.empty(),
 			),
 			Ui.shortcut([Ui.command("m")], { on_key: Engine.handle(|_| [cells.focus_draft.set(Bool.True), cells.focus_requests.update(|box| box.post(Focus("new-draft")))]) }),
@@ -761,7 +764,7 @@ framed_focus_row = || {
 		[
 			Ui.button("Swap row controls", { on_press: Engine.handle(|_| [cells.focus_reverse.set(Bool.True)]) }),
 			Ui.list(
-				{ height: Fixed(80) },
+				{ label: "Row actions", height: Fixed(80) },
 				Ui.row(
 					{ selected: Engine.const(Unselected), on_select: Engine.does([]) },
 					[
@@ -785,19 +788,19 @@ forms = || {
 				[
 					Ui.form_row([
 						Ui.text("Name", {}),
-						Ui.text_field(cells.grid_name.signal(), { placeholder: "Name", on_input: Engine.handle(|name| [cells.grid_name.set(name)]) }),
+						Ui.text_field(cells.grid_name.signal(), { label: "Name", placeholder: "Name", on_input: Engine.handle(|name| [cells.grid_name.set(name)]) }),
 					]),
 					Engine.when(
 						cells.grid_optional.signal(),
 						|| Ui.form_row([
 							Ui.text("Company", {}),
-							Ui.text_field(cells.grid_company.signal(), { placeholder: "Company", on_input: Engine.handle(|company| [cells.grid_company.set(company)]) }),
+							Ui.text_field(cells.grid_company.signal(), { label: "Company", placeholder: "Company", on_input: Engine.handle(|company| [cells.grid_company.set(company)]) }),
 						]),
 						|| Ui.empty(),
 					),
 					Ui.form_row([
 						Ui.text("Phone number", {}),
-						Ui.text_field(cells.grid_phone.signal(), { placeholder: "Phone number", on_input: Engine.handle(|phone| [cells.grid_phone.set(phone)]) }),
+						Ui.text_field(cells.grid_phone.signal(), { label: "Phone number", placeholder: "Phone number", on_input: Engine.handle(|phone| [cells.grid_phone.set(phone)]) }),
 					]),
 					Engine.when(
 						cells.grid_optional.signal(),
@@ -827,7 +830,7 @@ flow_gallery = ||
 			Ui.wrap(
 				{ spacing_x: 8, align: Center },
 				[
-					Ui.text_field(cells.query.signal(), { placeholder: "Tag name", width: Fixed(205), on_input: Engine.handle(|value| [cells.query.set(value)]) }),
+					Ui.text_field(cells.query.signal(), { label: "Tag name", placeholder: "Tag name", width: Fixed(205), on_input: Engine.handle(|value| [cells.query.set(value)]) }),
 					Ui.button("Apply tag", { width: Fixed(205), on_press: Engine.handle(|_| [cells.presses.update(|n| n + 1)]) }),
 					Ui.text(cells.presses.signal().map(|n| n.to_str()), { width: Fixed(205) }),
 					Ui.shortcut([Ui.command("n")], { on_key: Engine.handle(|_| [cells.presses.update(|n| n + 1)]) }),
@@ -936,7 +939,7 @@ list_selection = |conflict|
 			{},
 			[
 				Ui.list(
-					{ focus_name: Named("selection-rows"), on_deselect: Handled(state.update(|prior| { ..prior, chosen: Bool.False, status: "Deselected" })) },
+					{ label: "Selection rows", focus_name: Named("selection-rows"), on_deselect: Handled(state.update(|prior| { ..prior, chosen: Bool.False, status: "Deselected" })) },
 					Engine.each(
 						Engine.const(Engine.Rows.distinct(["Controlled row", "Refusing row"], |name| name)),
 						|row| Ui.row(
@@ -966,12 +969,46 @@ list_columns = || {
 		{ spacing: 4 },
 		table_styles.map(
 			|style| Ui.list(
-				{ columns, style, stripes: Striped, width: Fixed(240), height: Fixed(90) },
+				{ label: Engine.const("${Str.inspect(style)} columns"), columns, style, stripes: Striped, width: Fixed(240), height: Fixed(90) },
 				Ui.row({ selected: Engine.const(Unselected), on_select: Engine.does([]) }, [Ui.text("Locked column", {}), Ui.text("Value column", {})]),
 			),
 		),
 	)
 }
+
+## The labels in the account fixture exercise both forms of the native name.
+expect {
+	padded = "  Display name  "
+	Ui.accessible_label("\u(200E)") == Unnamed and Ui.label_attr_word("\u(200E)") == ""
+		and Ui.accessible_label(padded) == Named(padded) and Ui.label_attr_word(padded) == padded
+}
+
+## Exercise names in materialized rows and a label that clears while its field stays mounted.
+required_labels : () -> Elem(Engine.StoreRoot(_))
+required_labels = || Engine.state(
+	{ display: "Display name", password: "Password" },
+	|names| Ui.vstack(
+		{ spacing: 8 },
+		[
+			Ui.group_box({ title: "Account" }, Ui.text_field("Ada", { label: names.signal().map(|value| value.display), placeholder: "For example, Ada", on_input: Engine.does([]) })),
+			Ui.secure_field("", { label: names.signal().map(|value| value.password), on_input: Engine.does([]) }),
+			Ui.button("Clear name", { on_press: names.update(|_| { display: "", password: "" }) }),
+			Ui.button("Blank name", { on_press: names.update(|_| { display: " \t ", password: " \t " }) }),
+			Ui.button("Restore name", { on_press: names.update(|_| { display: "  Display name  ", password: "  Password  " }) }),
+			Ui.button("Direction marks", { on_press: names.update(|_| { display: "\u(200E)", password: "\u(200F)" }) }),
+			Ui.button("Zero-width space", { on_press: names.update(|_| { display: "\u(200B)", password: "\u(200B)" }) }),
+			Ui.table_list(
+				{ label: "Sample people", opening_height: 120 },
+				cells.sample_rows,
+				{ query: Engine.const({}), plan: |_| { keep: |_, _| Bool.True, sort: |key, _| key } },
+				|_, person| Ui.row(
+					{ selected: Engine.const(Unselected), on_select: Engine.does([]) },
+					[Ui.text_field(person.signal(), { label: person.signal().map(|value| "Edit ${value}"), on_input: person.set_value(|_, value| value) })],
+				),
+			),
+		],
+	),
+)
 
 editing_gallery : () -> Elem(Engine.StoreRoot(_))
 editing_gallery = || {
@@ -981,11 +1018,11 @@ editing_gallery = || {
 			phone_field(),
 			Ui.text_field(
 				cells.query.signal(),
-				{ placeholder: "Digits", on_input: Engine.handle(|typed| [cells.query.set(only_digits(typed))]) },
+				{ label: "Digits", placeholder: "Digits", on_input: Engine.handle(|typed| [cells.query.set(only_digits(typed))]) },
 			),
 			Ui.text_field(
 				cells.city.signal(),
-				{ placeholder: "Uppercase", on_input: Engine.handle(|typed| [cells.city.set(uppercase(typed))]) },
+				{ label: "Uppercase", placeholder: "Uppercase", on_input: Engine.handle(|typed| [cells.city.set(uppercase(typed))]) },
 			),
 			composing_field(),
 		],
@@ -1048,7 +1085,7 @@ composing_field = ||
 		|draft| Ui.vstack(
 			{ align: Fill },
 			[
-				Ui.text_field(draft.signal(), { placeholder: "Compose", on_input: draft.set_value(|_, input| input) }),
+				Ui.text_field(draft.signal(), { label: "Compose", placeholder: "Compose", on_input: draft.set_value(|_, input| input) }),
 				Ui.text(draft.signal().map(|input| "Committed <${input}>"), {}),
 				Ui.button("Clear from app", { on_press: draft.update(|_| "") }),
 			],

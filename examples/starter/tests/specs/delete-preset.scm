@@ -2,15 +2,15 @@
 (test "delete-preset"
   (steps
     (click (button "New"))
-    (fill (text-field "Name") "Aurora")
+    (fill (text-field "Preset name") "Aurora")
     (click (button "Save As"))
     (expect-visible (text "Saved Aurora."))
-    (fill (text-field "Name") "Unfinished")
+    (fill (text-field "Preset name") "Unfinished")
     (click (button "Delete…"))
     (expect-visible (alert "Delete “Aurora”?"))
     (click (within (alert "Delete “Aurora”?") (button "Cancel")))
     (expect-absent (alert "Delete “Aurora”?"))
-    (expect-text (text-field "Name") "Unfinished")
+    (expect-text (text-field "Preset name") "Unfinished")
     (click (button "Delete…"))
     (click (within (alert "Delete “Aurora”?") (button "Delete")))
     (expect-absent (alert "Delete “Aurora”?"))

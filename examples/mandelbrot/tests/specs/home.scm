@@ -9,13 +9,13 @@
                               (button "Zoom In")
                               (button "Zoom Out")
                               (static-text :value "Detail")
-                              (radio-group
+                              (radio-group "Iteration limit"
                                 (radio-button "100" :value 0)
                                 (radio-button "250" :value 1)
                                 (radio-button "600" :value 0)
                                 (radio-button "1200" :value 0))
                               (static-text :value "Places")
-                              (pop-up-button :value "Home")
+                              (pop-up-button "Saved location" :value "Home")
                               (image "Mandelbrot set, layer 1 of 5" :enabled #f)
                               (image "Mandelbrot set, layer 2 of 5" :enabled #f)
                               (image "Mandelbrot set, layer 3 of 5" :enabled #f)

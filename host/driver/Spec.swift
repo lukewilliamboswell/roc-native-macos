@@ -1068,15 +1068,6 @@ extension Host {
                 guard leaf else { return }
                 if t == text { nodes.append(n) } else if !n.children.contains(where: { $0.name != nil }) { note(t) }
             }
-        case "text-field", "text-area":
-            let name = "ui-\(kind)"
-            walkSpecTree(scope) { n in
-                guard n.name == name else { return }
-                let placeholder = n.attrs["placeholder"] ?? ""
-                let label = n.attrs["label"] ?? ""
-                if text.isEmpty || placeholder == text || label == text { nodes.append(n) }
-                else { note(label.isEmpty ? placeholder : label) }
-            }
         case "list-row":
             for box in lists(in: scope) { box.rowModel.rows.forEach(materialize) }
             walkSpecTree(scope) { n in
@@ -1099,7 +1090,7 @@ extension Host {
                 materialize(row)
                 nodes.append(row)
             }
-        case "dropdown", "dropdown#", "segmented", "segmented#", "slider", "slider#",
+        case "text-field", "text-area", "dropdown", "dropdown#", "segmented", "segmented#", "slider", "slider#",
              "color-well", "color-well#", "progress", "progress#", "image", "image#", "file-button", "file-button#",
              "drop-zone", "drop-zone#", "list", "list#", "scroll", "scroll#", "link", "link#",
              "disclosure", "disclosure#", "group-box", "group-box#", "split#", "popover", "popover#",
@@ -1117,6 +1108,7 @@ extension Host {
                     let label = switch control {
                     case "file-button", "link": n.textContent
                     case "group-box": n.attrs["title"] ?? ""
+                    // Labelled builders send the same normalized attribute that the native view receives.
                     default: n.attrs["label"] ?? ""
                     }
                     if label == text { nodes.append(n) } else { note(label) }

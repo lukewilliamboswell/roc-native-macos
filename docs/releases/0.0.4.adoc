@@ -63,6 +63,11 @@ New: `Ui.color_well`.
 
 New: `Ui.popover`.
 
+Breaking: `Ui.text_field`, `text_area`, `slider`, `dropdown`, `segmented`,
+`tabs`, `progress`, `busy`, `list` and `table_list` now require a `label`.
+Specs find a text field by its accessibility label. Keep the placeholder
+as an input hint.
+
 A list row takes `selected`, and it is required. The app owns the
 selection. Lists gain `on_deselect` and rows gain `on_activate`.
 

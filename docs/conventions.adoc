@@ -29,7 +29,7 @@ the Xcode tools. The stages run in the order shown.
 | `build` | `scripts/build.roc` with the `roc` on PATH
 | `host-tests` | Standalone Swift core tests, native Zig runtime tests through `zl.h` and Swift host unit tests with a stub engine in plain, Thread Sanitizer and Address Sanitizer builds (xref:checking.adoc#testing-the-host[Testing the host])
 | `test` | `roc test` on `platform/main.roc`, every fixture app and every example (its `src/main.roc`, with the starter's logic package), plus negative checks for app declarations and host behavior
-| `star` | `roc check` and `roc test` on all roc-star suites, including `controls` for choice and slider words, plus seeded correctness campaigns and growth ceilings where the runner is available (xref:checking.adoc#check-pure-roc[Check pure Roc with roc-star])
+| `star` | `roc check` and `roc test` on all roc-star suites, including `controls` for choice and slider words and `ui` for accessibility labels, plus seeded correctness campaigns and growth ceilings where the runner is available (xref:checking.adoc#check-pure-roc[Check pure Roc with roc-star])
 | `examples` | example layout, public feature coverage and generated tables in xref:examples.adoc#the-examples[The examples], then all example specs against the `speed` build (`--opt=speed --specialize=no`), with allocation bounds judged, and every SQL query against Counter’s capture and frame checks against Surface with double-quoted string literals disabled
 | `fixtures` | the specs of the apps in `tests/apps/`, optionally selected with `FIXTURES`
 | `bench` | every harness under `bench/`, built and run at a token size (`bench/<name>/run.sh --smoke`) so it never goes stale, failing unless the run does what it measures; then its specs, `bench/<name>/tests/specs/*.scm`, which count a turn's work with the same bounds at two sizes: a hover or a cooling timer at N=20 and N=60 cells, a tick writing 3 rows and a selection at 2,000 and 200,000 rows. The harnesses' timing ratios are reported as diagnostics and never fail
@@ -358,7 +358,9 @@ A pull request for a new or changed builder explains how it meets each rule.
   and value through `NSAccessibilityProtocol` and updates them in the turn
   its state changes. Name informative graphics with `Described(text)` and
   leave `Decorative` graphics out of the accessibility tree. A button's
-  title names it even when only its icon is visible.
+  title names it even when only its icon is visible. Require a
+  `label : Signal(ctx, Str)` for a control without its own title, and apply
+  it to the AppKit element that VoiceOver reads.
 . Make every pointer action possible from the keyboard. A control accepts
   first responder, participates in the key view loop, shows a focus ring
   and responds to the keys used by the corresponding AppKit control. Use
