@@ -7,7 +7,7 @@ import star.Fuzz
 import star.Star
 import tool.Spec
 
-target = Star.suite([parse_text, locator_forms, effect_setup, read_output, lower_fields, update_from_run, report_bounds, portable_projection, screenshot_names, accessibility_forms])
+target = Star.suite([parse_text, locator_forms, effect_setup, read_output, lower_fields, update_from_run, report_bounds, portable_projection, screenshot_names, accessibility_forms, menu_bar_expectation])
 
 ## Any text produces a non-empty spec or a diagnostic at a source position.
 parse_text = Fuzz.target_with({
@@ -517,3 +517,85 @@ all_bytes = |{}| {
 	}
 	$out
 }
+
+## The typed menu bar round-trips through canonical text, update and judgment.
+## A change to one field is reported even when it is surrounded by generated menus.
+menu_bar_expectation = Fuzz.target_with({
+	name: "menu-bar expectation",
+	generator: Fuzz.map2(Fuzz.str, Fuzz.list(Fuzz.list(Fuzz.u8, 12), 7), |title, menus| { title, menus }),
+	test: |{ title, menus }| {
+		probe = { title: "Copy", key: Key("cmd+c"), enabled: Enabled, checked: Unchecked }
+		others = menus.map(
+			|bytes| {
+				label = "${title}${byte_characters(bytes)}\"\\\n"
+				items = bytes.map(|byte| generated_menu_item(label, byte))
+				depth = (bytes.first() ?? 0) % 4
+				Menu({ title: label, items: nested_menu_items(label, depth, items) })
+			},
+		)
+		bar_with = |item| [Menu({ title, items: [Item(item)] })].concat(others)
+		bar = bar_with(probe)
+		tree = Spec.canonical_menu_bar(bar)
+		recording = parse_menu_spec("_")
+		run = menu_run(tree)
+		updated = Spec.update("(test \"menus\" (steps (expect-menu-bar _)))", recording, run, Judged)
+		match (parse_menu_spec(tree).steps, Spec.parse(updated)) {
+			([{ op: ExpectMenuBar({ tree: Expected(parsed), .. }), .. }], Ok(spec)) if parsed == bar => {
+				if !Spec.judge(spec, run, Judged).problems.is_empty() {
+					crash "Updating the menu bar did not produce a passing expectation"
+				}
+				for changed in [
+					{ ..probe, title: "Paste" },
+					{ ..probe, key: Key("ctrl+c") },
+					{ ..probe, enabled: Disabled },
+					{ ..probe, checked: Checked },
+				] {
+					other = menu_run(Spec.canonical_menu_bar(bar_with(changed)))
+					if Spec.judge(spec, other, Judged).problems.is_empty() {
+						crash "A changed menu item passed judgment"
+					}
+				}
+			}
+			_ => crash "The canonical menu bar did not round-trip or update"
+		}
+		too_deep = Str.repeat("(menu \"Sub\" ", 17).concat("(item \"Copy\")").concat(Str.repeat(")", 17))
+		for bad in [too_deep, "(item \"Copy\" :other #t)", "(item \"Copy\" :key \"meta+c\")"] {
+			bad_tree = "(menu-bar (menu \"Root\" ${bad}))"
+			if Spec.parse("(test \"menus\" (steps (expect-menu-bar ${bad_tree})))").is_ok() {
+				crash "A malformed menu bar parsed as a valid tree"
+			}
+		}
+		Fuzz.keep
+	},
+	show: Str.inspect,
+	examples: [
+		Fuzz.example({ name: "escaped-nested-and-keyless", revision: "1", make: || { title: "café \"\\\n", menus: [[3, 2, 1, 0], [2]] } }),
+	],
+})
+
+generated_menu_item : Str, U8 -> Spec.MenuNode
+generated_menu_item = |label, byte|
+	match byte % 4 {
+		0 => Separator
+		1 => Item({ title: label, key: NoKey, enabled: Enabled, checked: NotCheckable })
+		2 => Item({ title: label, key: Key("cmd+opt+h"), enabled: Disabled, checked: Checked })
+		_ => Item({ title: label, key: Key("shift+Enter"), enabled: Enabled, checked: Unchecked })
+	}
+
+nested_menu_items : Str, U8, List(Spec.MenuNode) -> List(Spec.MenuNode)
+nested_menu_items = |title, depth, items|
+	if depth == 0 {
+		items
+	} else {
+		[Separator, Menu({ title, items: nested_menu_items(title, depth - 1, items) })]
+	}
+
+parse_menu_spec : Str -> Spec.Parsed
+parse_menu_spec = |tree|
+	match Spec.parse("(test \"menus\" (steps (expect-menu-bar ${tree})))") {
+		Ok(parsed) => parsed
+		Err(problem) => crash problem.message
+	}
+
+menu_run : Str -> Spec.Run
+menu_run = |tree| Spec.read_run("@1 obs\n|${tree}\n@done\n")

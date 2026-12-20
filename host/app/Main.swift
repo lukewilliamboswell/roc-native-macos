@@ -31,17 +31,9 @@ struct Main {
         let spec = SpecSteps.launch(launch.arguments)
         let app = Observe.current != nil ? CaptureApplication.shared : NSApplication.shared
         app.setActivationPolicy(.regular)
-        let menu = NSMenu()
-        let item = NSMenuItem()
-        item.submenu = NSMenu()
         let reloadMode = AppDelegate.reloadMode(bundlePath: bundle.bundlePath, infoDictionary: bundle.infoDictionary)
         let delegate = AppDelegate(spec: spec, reloadMode: reloadMode, probes: probes)
-        if let reloadMode {
-            item.submenu?.addItem(withTitle: reloadMode.title, action: #selector(AppDelegate.reloadEngine(_:)), keyEquivalent: "r").target = delegate
-        }
-        item.submenu?.addItem(withTitle: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        menu.addItem(item)
-        app.mainMenu = menu
+        Menus.buildStandardBar(delegate: delegate)
         app.delegate = delegate
         app.run()
     }

@@ -291,6 +291,6 @@ does. A heard `prevent` entry swallows the event, so AppKit never sees it.
 Key names follow the DOM (`Enter`, `Escape`, `ArrowUp`, …) and codes the ANSI
 layout.
 
-Not done: the `stop` policy has no AppKit meaning here (one handler hears
-each key), menus and their key equivalents, and `keyup` for keys AppKit
-consumes itself.
+One handler hears each key, so the `stop` policy has no effect here.
+AppKit handles the standard key equivalents from `host/app/Menus.swift`.
+When AppKit consumes a key itself, the host may receive no `keyup`.

@@ -50,6 +50,32 @@ shows now, a node a line from where the tree starts. Write
 `(expect-dump _)` for it to fill in, and review the change before you commit
 it. With `--profile speed`, `--update` can also lower allocation bounds.
 
+[#menu-bar-dumps]
+=== Menu bars
+
+`(expect-menu-bar (menu-bar …))` compares the host's menu bar in order.
+The bare executable supplies the first menu's name. The test tool names
+it from the project directory, so a project in `My App` has a `my-app`
+menu during a spec. A bar contains `(menu "Title" …)` forms. Each menu holds items,
+`(separator)` forms or nested menus. Submenus may nest up to 16 levels.
+Titles and key equivalents are quoted strings.
+
+An item can be written `(item "Copy" :key "cmd+c")`. Omit `:key` for
+an item without a shortcut. Keys use the modifier words accepted by
+`press` and are written in the order `cmd`, `ctrl`, `opt`, `shift`.
+Modifier order and `alt` for `opt` are equivalent, and single ASCII
+letter keys are compared in lowercase. Items default to enabled and
+without a check state. Write `:enabled #f` for a disabled item and
+`:checked #t` or `:checked #f` for a checkable item.
+
+The observation records the host's items before AppKit validates them
+against the focused responder. AppKit supplies Services entries, the
+window list, Start Dictation, Emoji & Symbols and the Help search field
+at runtime. Those additions are outside the recorded bar.
+
+`roc run macos test --update` rewrites the tree from the observation.
+Start with `(expect-menu-bar _)` to record it for the first time.
+
 [#accessibility-dumps]
 === Accessibility trees
 
@@ -167,6 +193,7 @@ run. A spec ends after its last step, through the same teardown as quitting.
 | `(expect-disabled LOC true)` | the control is disabled (`false`: enabled)
 | `(expect-workers …)` | the worker pool's counts it names, such as `:answered 8`, are these
 | `(expect-dump (window …))` | the window and its view tree are this tree (xref:specs.adoc#dumps[Dumps])
+| `(expect-menu-bar (menu-bar …))` | the bar has these menus, items and shortcuts in order (xref:specs.adoc#menu-bar-dumps[Menu bars])
 | `(expect-tree LOC (kind …))` | the one node LOC finds is this tree
 | `(expect-accessible LOC :role button :label "Save")` | LOC finds exactly one accessible element whose named properties match
 | `(expect-accessibility (window …))` | AppKit exposes this xref:specs.adoc#accessibility-dumps[accessibility tree] for the window

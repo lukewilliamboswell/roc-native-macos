@@ -13,7 +13,18 @@ sizes = [256, 512, 1024, 2048, 4096, 8192]
 accessibility_sizes : List(U64)
 accessibility_sizes = [64, 128, 256, 512, 1024, 2048, 4096]
 
+menu_sizes : List(U64)
+menu_sizes = [64, 128, 256, 512, 1024, 2048]
+
 target = Star.suite([
+	Bench.workload({
+		name: "menu-bar-judge",
+		cases: menu_sizes,
+		setup: menu_input,
+		run: judge,
+		measure: Bench.input(|{ parsed, .. }| menu_items(parsed)),
+		max_growth: Linear,
+	}),
 	Bench.workload({
 		name: "accessibility-parse",
 		cases: accessibility_sizes,
@@ -148,3 +159,29 @@ parse_accessibility = |source|
 
 ## The accessibility workloads use the requested number of nodes.
 expect accessibility_sizes.all(|nodes| parse_accessibility(accessibility_source(nodes)).children.len() + 1 == nodes)
+
+menu_input : U64 -> { parsed : Spec.Parsed, run : Spec.Run }
+menu_input = |items| {
+	tree = "(menu-bar (menu \"Edit\"${Str.repeat(" (item \"Copy\" :key \"cmd+c\")", items)}))"
+	parsed = match Spec.parse("(test \"menu growth\" (steps (expect-menu-bar ${tree})))") {
+		Ok(spec) => spec
+		Err(problem) => crash problem.message
+	}
+	run = Spec.read_run("@1 obs\n|${tree}\n@done\n")
+	{ parsed, run }
+}
+
+menu_items : Spec.Parsed -> U64
+menu_items = |parsed|
+	match parsed.steps {
+		[{ op: ExpectMenuBar({ tree: Expected([Menu({ items, .. })]), .. }), .. }] => items.len()
+		_ => crash "The menu workload should contain one menu expectation"
+	}
+
+## The workload judges every requested number of menu items against host output.
+expect menu_sizes.all(
+	|size| {
+		input = menu_input(size)
+		menu_items(input.parsed) == size and judge(input).is_empty()
+	},
+)

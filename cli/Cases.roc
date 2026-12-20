@@ -25,12 +25,6 @@ Cases := [].{
 			replacements = App.replacement_args!(entry, chosen.override)?
 			return check!(entry, chosen.specs, chosen.names, chosen.expects, replacements, selection)
 		}
-		if chosen.observing == Unrecorded {
-			App.prepare_stage!(selection)?
-			result = Cases.run_selected!(chosen, selection, App.stage(selection))
-			App.clean_stage!(selection)
-			return result
-		}
 		work = Path.utf8(App.work)
 		SpecOutput.ensure_directory!(work)?
 		stage = Env.create_temp_dir_in!(work, "spec-run-") ? |_| RecordingDirectory(App.work)
@@ -84,9 +78,16 @@ Cases := [].{
 			Other(system) => return Err(NotAMac({ command: "test", system, bundle: "" }))
 		}
 		# The specs run this Mac's own program: one build, not two.
-		{ program, .. } = App.compile_in!(entry, { how: Native(target), profile }, replacements, selection, stage)?
+		{ program, .. } = App.compile_test!(entry, { how: Native(target), profile }, replacements, selection, stage)?
 		root = Path.canonicalize!(Path.utf8("."))?.display()
 		executable = Path.absolute!(Path.utf8(program))?.display()
+		assets = Path.utf8("${stage}/assets")
+		environment = [("ROC_HOST_OBSERVE", "")]
+		env = if Env.var_str!(OsStr.from_str("ROC_ASSETS")).is_err() and Path.is_dir!(assets)? {
+			environment.append(("ROC_ASSETS", Path.absolute!(assets)?.display()))
+		} else {
+			environment
+		}
 		total = $cases.len()
 		rewrite = if update {
 			if (bounds == Judged) ", rewriting their dumps and allocation bounds" else ", rewriting their dumps"
@@ -98,7 +99,7 @@ Cases := [].{
 		var $reported = 0.U64
 		for path in $cases {
 			spec = path.display()
-			run = { program: executable, dir: root, spec, update, bounds, metrics, failure_shot, args: [], env: [("ROC_HOST_OBSERVE", "")] }
+			run = { program: executable, dir: root, spec, update, bounds, metrics, failure_shot, args: [], env }
 			{ capture, result: { outcome, reported, shots, stderr } } = run_one!(run, path, observing)?
 			for line in budget_lines(observing, stderr) {
 				Stderr.line!(line)?
@@ -198,7 +199,7 @@ run_locked! = |run, path, source, parsed, observing, directory| {
 				Set(value) => value
 				Cleared => ""
 			}
-			{ capture: "", result: SpecRun.run_parsed!({ ..run, env: [("ROC_HOST_OBSERVE", setting)] }, path, source, parsed, relative)? }
+			{ capture: "", result: SpecRun.run_parsed!({ ..run, env: recorder_env(run.env, setting) }, path, source, parsed, relative)? }
 		}
 		Recorded(_) => record!(run, path, source, parsed, observing, directory, relative)?
 	}
@@ -227,7 +228,7 @@ record! = |run, path, source, parsed, observing, directory, relative| {
 		Set(value) => value
 		Cleared => ""
 	}
-	result = SpecRun.run_parsed!({ ..run, env: [("ROC_HOST_OBSERVE", setting)] }, path, source, parsed, relative)?
+	result = SpecRun.run_parsed!({ ..run, env: recorder_env(run.env, setting) }, path, source, parsed, relative)?
 	present = Path.is_file!(Path.utf8("observatory.db"))?
 	complete = present and recording_complete(result.stderr, capture)
 	if complete {
@@ -239,6 +240,19 @@ record! = |run, path, source, parsed, observing, directory, relative| {
 		_ => [report].concat(SpecRun.tail(result.stderr))
 	}
 	Ok({ capture: if (present) capture else "", result: { ..result, outcome: Failed(problems) } })
+}
+
+## Set the recorder configuration and retain the run's other overrides,
+## including the staged asset path shared with an unrecorded run.
+recorder_env : List((Str, Str)), Str -> List((Str, Str))
+recorder_env = |env, setting| env.drop_if(|(name, _)| name == "ROC_HOST_OBSERVE").append(("ROC_HOST_OBSERVE", setting))
+
+## Each recording mode keeps the private asset copy and unrelated overrides.
+expect {
+	other = [("ROC_ASSETS", "/stage/assets"), ("APP_VALUE", "as supplied")]
+	initial = [("ROC_HOST_OBSERVE", "")].concat(other)
+	settings = ["signposts,to=none", "lossless,to=/run/observatory.db"]
+	settings.all(|setting| recorder_env(initial, setting) == other.append(("ROC_HOST_OBSERVE", setting)))
 }
 
 ## The host writes the summary after the closing COMMIT. Match the

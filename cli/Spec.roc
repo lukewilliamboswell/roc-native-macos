@@ -123,6 +123,75 @@ Spec := [].{
 	judge_accessibility : AccessibilityNode, AccessibilityNode -> Try({}, Problem)
 	judge_accessibility = |want, got| compare_accessibility(want, got, [accessibility_role(want)]).map_err(|message| { pos: { line: 1, column: 1 }, message })
 
+	## Whether the item can be chosen.
+	MenuEnabled : [Enabled, Disabled]
+
+	## Whether the item has a checkmark.
+	MenuChecked : [NotCheckable, Checked, Unchecked]
+
+	## A canonical key equivalent or an item with no key.
+	MenuKey : [NoKey, Key(Str)]
+
+	## One node in a menu bar, in display order.
+	MenuNode := [
+		Menu({ title : Str, items : List(MenuNode) }),
+		Item({ title : Str, key : MenuKey, enabled : MenuEnabled, checked : MenuChecked }),
+		Separator,
+	].{
+		is_eq : _
+		to_hash : _
+	}
+
+	## Parse a menu bar with up to 16 levels of submenus.
+	parse_menu_bar : Sx -> Try(List(MenuNode), Problem)
+	parse_menu_bar = |sx|
+		match sx {
+			List([Sym("menu-bar", _), .. as menus], _) => {
+				var $items = List.with_capacity(menus.len())
+				for menu in menus {
+					match menu {
+						List([Sym("menu", _), ..], _) => {
+							$items = $items.append(menu_node(menu, 0)?)
+						}
+						_ => return Err({ pos: pos_of(menu), message: "a menu bar holds (menu \"title\" …) forms" })
+					}
+				}
+				Ok($items)
+			}
+			_ => Err({ pos: pos_of(sx), message: "expected a (menu-bar …) tree" })
+		}
+
+	## Normalize the modifier order, the alt alias, and ASCII letter keys.
+	normalize_menu_key : Str -> Try(Str, [EmptyKey, UnknownModifier(Str), MissingKeyName])
+	normalize_menu_key = |chord| {
+		if chord.is_empty() {
+			return Err(EmptyKey)
+		}
+		parts = chord.split_on("+")
+		key = parts.last() ?? ""
+		if key.is_empty() {
+			return Err(MissingKeyName)
+		}
+		var $held = Set.empty()
+		for word in parts.sublist({ start: 0, len: parts.len() - 1 }) {
+			modifier = match word {
+				"alt" => "opt"
+				"cmd" | "ctrl" | "opt" | "shift" => word
+				_ => return Err(UnknownModifier(word))
+			}
+			$held = $held.insert(modifier)
+		}
+		name = match key.to_utf8() {
+			[letter] if letter >= 'A' and letter <= 'Z' => Str.from_utf8_lossy([letter + 32])
+			_ => key
+		}
+		Ok(Str.join_with(["cmd", "ctrl", "opt", "shift"].keep_if(|word| $held.contains(word)).append(name), "+"))
+	}
+
+	## Render a bar as a canonical S-expression.
+	canonical_menu_bar : List(MenuNode) -> Str
+	canonical_menu_bar = |menus| "(menu-bar${menu_forms(menus)})"
+
 	## A screenshot's filename stem, safe as one path component.
 	ShotName :: Str.{
 		from_str : Str -> Try(ShotName, [EmptyName, ReservedName, BadShotChar(U8), TooLong])
@@ -183,6 +252,7 @@ Spec := [].{
 		Wait(I64),
 		Reload,
 		ExpectDump(Tree),
+		ExpectMenuBar({ tree : [Record, Expected(List(MenuNode))], pos : Pos }),
 		ExpectTree(Loc, Tree),
 		ExpectAccessible(Loc, AccessibleCheck),
 		ExpectAccessibility({ tree : [Record, Expected(AccessibilityNode)], pos : Pos }),
@@ -669,8 +739,8 @@ Spec := [].{
 		}
 	}
 
-	## The spec's source with each `expect-dump` and `expect-accessibility`'s tree replaced by the one
-	## the run showed, when it fits the spec, laid out a node a line from its
+	## The spec's source with each window, accessibility and menu tree replaced by
+	## the one the run showed, when it fits the spec, laid out a node a line from its
 	## column, and each allocation
 	## bound (`expect-allocations-at-most`, `expect-allocated-bytes-at-most`,
 	## and `expect-metric-delta-at-most` of `allocations`, `reallocations` or
@@ -694,6 +764,17 @@ Spec := [].{
 						Ok({ expr: List([Sym("window", _), ..], _), start: from, end: to })
 						| Ok({ expr: Sym("_", _), start: from, end: to }) => {
 							start = offset_of(bytes, tree.pos)
+							text = Str.from_utf8_lossy(dump.sublist({ start: from, len: to - from }))
+							$edits = $edits.append({ start, end: form_end(bytes, start), text })
+						}
+						_ => {}
+					}
+				}
+				(ExpectMenuBar({ pos, .. }), Ok(lines)) => {
+					dump = dump_literal(lines, pos.column - 1).to_utf8()
+					match read_form(dump, 3) {
+						Ok({ expr, start: from, end: to }) if Spec.parse_menu_bar(expr).is_ok() => {
+							start = offset_of(bytes, pos)
 							text = Str.from_utf8_lossy(dump.sublist({ start: from, len: to - from }))
 							$edits = $edits.append({ start, end: form_end(bytes, start), text })
 						}
@@ -810,7 +891,7 @@ Spec := [].{
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "fill", "submit", "toggle", "select", "hover", "choose", "press", "files", "drop", "move", "leave", "sweep", "scroll", "phase", "stats", "window", "screenshot", "wait", "reload", "expect-dump", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-checked", "expect-disabled", "expect-workers", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "slide", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "fill", "submit", "toggle", "select", "hover", "choose", "press", "files", "drop", "move", "leave", "sweep", "scroll", "phase", "stats", "window", "screenshot", "wait", "reload", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-checked", "expect-disabled", "expect-workers", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "slide", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -1330,6 +1411,8 @@ step_form = |form, number, source_bytes| {
 		("reload", _) => return usage("(reload)")
 		("expect-dump", [tree]) => ExpectDump(tree_of(tree, "window")?)
 		("expect-dump", _) => return usage("(expect-dump (window …)), or (expect-dump _) for `test --update` to fill in")
+		("expect-menu-bar", [tree]) => ExpectMenuBar(menu_expected(tree)?)
+		("expect-menu-bar", _) => return usage("(expect-menu-bar (menu-bar …)), or (expect-menu-bar _) for `test --update` to fill in")
 		("expect-tree", [l, tree]) => ExpectTree(loc(l)?, tree_of(tree, "")?)
 		("expect-tree", _) => return usage("(expect-tree LOCATOR (kind …))")
 		("expect-accessible", [l, first, .. as rest]) => ExpectAccessible(loc(l)?, accessible_check([first].concat(rest))?)
@@ -1821,6 +1904,98 @@ accessibility_node = |sx| {
 	Ok($node)
 }
 
+menu_expected : Spec.Sx -> Try({ tree : [Record, Expected(List(Spec.MenuNode))], pos : Spec.Pos }, Spec.Problem)
+menu_expected = |sx|
+	match sx {
+		Sym("_", pos) => Ok({ tree: Record, pos })
+		_ => Ok({ tree: Expected(Spec.parse_menu_bar(sx)?), pos: pos_of(sx) })
+	}
+
+menu_node : Spec.Sx, U64 -> Try(Spec.MenuNode, Spec.Problem)
+menu_node = |sx, depth|
+	match sx {
+		List([Sym("menu", _), Text(title, _), .. as children], { pos, .. }) => {
+			if depth > 16 {
+				return Err({ pos, message: "menus may nest at most 16 submenu levels" })
+			}
+			var $items = List.with_capacity(children.len())
+			for child in children {
+				$items = $items.append(menu_node(child, depth + 1)?)
+			}
+			Ok(Menu({ title, items: $items }))
+		}
+		List([Sym("item", _), Text(title, _), .. as attrs], { pos, .. }) => menu_item(title, attrs, pos)
+		List([Sym("separator", _)], _) => Ok(Separator)
+		_ => Err({ pos: pos_of(sx), message: "expected (menu \"title\" …), (item \"title\" …) or (separator)" })
+	}
+
+menu_item : Str, List(Spec.Sx), Spec.Pos -> Try(Spec.MenuNode, Spec.Problem)
+menu_item = |title, attrs, pos| {
+	var $item = { title, key: NoKey, enabled: Enabled, checked: NotCheckable }
+	var $seen = Set.empty()
+	var $at = 0
+	while $at < attrs.len() {
+		(name, attr_pos) = match attrs.get($at) {
+			Ok(Sym(word, p)) => (word, p)
+			_ => return Err({ pos, message: "a menu item attribute starts with :key, :enabled or :checked" })
+		}
+		if $seen.contains(name) {
+			return Err({ pos: attr_pos, message: "duplicate menu item attribute ${name}" })
+		}
+		$seen = $seen.insert(name)
+		match (name, attrs.get($at + 1)) {
+			(":key", Ok(Text(key, p))) => {
+				canonical = Spec.normalize_menu_key(key) ? |failure| {
+					message = match failure {
+						EmptyKey | MissingKeyName => "a menu key equivalent needs a key name"
+						UnknownModifier(word) => "unknown menu key modifier ${quote(word)}"
+					}
+					{ pos: p, message }
+				}
+				$item = { ..$item, key: Key(canonical) }
+			}
+			(":key", _) => return Err({ pos: attr_pos, message: ":key needs a quoted key equivalent" })
+			(":enabled", Ok(Sym("#t", _))) => {}
+			(":enabled", Ok(Sym("#f", _))) => {
+				$item = { ..$item, enabled: Disabled }
+			}
+			(":checked", Ok(Sym("#t", _))) => {
+				$item = { ..$item, checked: Checked }
+			}
+			(":checked", Ok(Sym("#f", _))) => {
+				$item = { ..$item, checked: Unchecked }
+			}
+			(":enabled", _) | (":checked", _) => return Err({ pos: attr_pos, message: "${name} needs #t or #f" })
+			_ => return Err({ pos: attr_pos, message: "unknown menu item attribute ${name}" })
+		}
+		$at = $at + 2
+	}
+	Ok(Item($item))
+}
+
+menu_forms : List(Spec.MenuNode) -> Str
+menu_forms = |nodes| Str.join_with(nodes.map(|node| " ${menu_form(node)}"), "")
+
+menu_form : Spec.MenuNode -> Str
+menu_form = |node|
+	match node {
+		Menu({ title, items }) => "(menu ${quote(title)}${menu_forms(items)})"
+		Separator => "(separator)"
+		Item({ title, key, enabled, checked }) => {
+			key_attr = match key {
+				NoKey => ""
+				Key(chord) => " :key ${quote(chord)}"
+			}
+			enabled_attr = if (enabled == Disabled) " :enabled #f" else ""
+			checked_attr = match checked {
+				NotCheckable => ""
+				Checked => " :checked #t"
+				Unchecked => " :checked #f"
+			}
+			"(item ${quote(title)}${key_attr}${enabled_attr}${checked_attr})"
+		}
+	}
+
 accessibility_expected : Spec.Sx -> Try({ tree : [Record, Expected(Spec.AccessibilityNode)], pos : Spec.Pos }, Spec.Problem)
 accessibility_expected = |sx|
 	match sx {
@@ -1959,6 +2134,7 @@ lowered = |op|
 		Wait(ms) => ["wait", ms.to_str()]
 		Reload => ["reload"]
 		ExpectDump(_) => ["dump"]
+		ExpectMenuBar(_) => ["menu-bar"]
 		ExpectTree(l, _) => ["tree"].concat(loc_fields(l))
 		ExpectAccessible(l, _) => ["accessible"].concat(loc_fields(l))
 		ExpectAccessibility(_) => ["accessibility"]
@@ -2093,7 +2269,7 @@ found = |lines|
 observes : Spec.Op -> Bool
 observes = |op|
 	match op {
-		Screenshot(_) | ExpectDump(_) | ExpectTree(_, _) | ExpectAccessible(_, _) | ExpectAccessibility(_) | ExpectVisible(_) | ExpectAbsent(_) | ExpectText(_, _) | ExpectChecked(_, _) | ExpectDisabled(_, _) | ExpectWorkers(_) => Bool.True
+		Screenshot(_) | ExpectDump(_) | ExpectMenuBar(_) | ExpectTree(_, _) | ExpectAccessible(_, _) | ExpectAccessibility(_) | ExpectVisible(_) | ExpectAbsent(_) | ExpectText(_, _) | ExpectChecked(_, _) | ExpectDisabled(_, _) | ExpectWorkers(_) => Bool.True
 		ExpectPendingEffects(_) | ExpectInterval(_, _) | ExpectRequest(_, _) | ExpectEffectState(_, _) => Bool.True
 		ExpectWork(_) | ExpectMetricDelta(_, _) | ExpectMetricDeltaAtMost(_, _, _) | ExpectAllocationsAtMost(_, _) | ExpectAllocatedBytesAtMost(_, _) | ExpectNoNewLiveAllocations => Bool.True
 		Press({ heard: Heard(_), .. }) => Bool.True
@@ -2120,6 +2296,13 @@ expectation = |op, seen, mark| {
 			} else {
 				dump_matches(tree.text, lines)
 			}
+		ExpectMenuBar({ tree, .. }) => {
+			got = parse_observed_menu(lines) ? |{ message, .. }| "expected a menu bar, saw something unreadable (${message})"
+			match tree {
+				Record => Ok({})
+				Expected(want) => compare_menu_items(want, got, ["menu-bar"])
+			}
+		}
 		ExpectAccessible(l, check) => {
 			node = observed_accessibility(lines)?
 			check_accessible(check, node).map_err(|message| "for ${Spec.show_loc(l)}: ${message}")
@@ -2530,6 +2713,28 @@ distance = |a, b| {
 		$row = $next
 	}
 	$row.last() ?? 0
+}
+
+parse_observed_menu : List(Str) -> Try(List(Spec.MenuNode), Spec.Problem)
+parse_observed_menu = |lines| Spec.parse_menu_bar(read_one(Str.join_with(lines, "\n"), 0)?)
+
+compare_menu_items : List(Spec.MenuNode), List(Spec.MenuNode), List(Str) -> Try({}, Str)
+compare_menu_items = |want, got, path| {
+	if want.len() != got.len() {
+		return Err("at ${Str.join_with(path, "/")}: expected ${want.len().to_str()} entries, saw ${got.len().to_str()}")
+	}
+	var $i = 0
+	for expected in want {
+		actual = got.get($i) ?? crash "missing observed menu entry"
+		match (expected, actual) {
+			(Menu({ title, items }), Menu(other)) if title == other.title =>
+				compare_menu_items(items, other.items, path.append(title))?
+			_ if expected == actual => {}
+			_ => return Err("at ${Str.join_with(path, "/")} entry ${($i + 1).to_str()}: expected ${menu_form(expected)}, saw ${menu_form(actual)}")
+		}
+		$i = $i + 1
+	}
+	Ok({})
 }
 
 ## Whether the tree the host showed (`lines`, one node a line) matches the
@@ -3453,4 +3658,45 @@ expect {
 					== ["for (list-row 1): expected accessibility selected true, saw ${unselected}"]
 		Err(_) => Bool.False
 	}
+}
+
+## Key equivalents normalize aliases, modifier order and single ASCII letter keys.
+expect {
+	keys = ["opt+cmd+H", "cmd+alt+h", "cmd+opt+h"]
+	keys.all(|key| Spec.normalize_menu_key(key) == Ok("cmd+opt+h"))
+		and Spec.normalize_menu_key("shift+ctrl+Enter") == Ok("ctrl+shift+Enter")
+		and Spec.normalize_menu_key("") == Err(EmptyKey)
+		and Spec.normalize_menu_key("cmd+") == Err(MissingKeyName)
+		and Spec.normalize_menu_key("meta+h") == Err(UnknownModifier("meta"))
+}
+
+## Titles, separators, key equivalents and both check states round-trip in canonical order.
+expect {
+	source = "(menu-bar (menu \"Tools\" (item \"A\\nB\\\\\\\"\" :checked #t :key \"opt+cmd+H\" :enabled #f) (separator) (menu \"More\" (item \"Ready\" :enabled #t :checked #f))))"
+	canonical = "(menu-bar (menu \"Tools\" (item \"A\\nB\\\\\\\"\" :key \"cmd+opt+h\" :enabled #f :checked #t) (separator) (menu \"More\" (item \"Ready\" :checked #f))))"
+	parse_menu_source = |text| Spec.parse_menu_bar(read_one(text, 0)?)
+	parse_menu_source(source).map_ok(Spec.canonical_menu_bar) == Ok(canonical)
+		and parse_menu_source(source) == parse_menu_source(canonical)
+}
+
+## Invalid titles, attributes, key equivalents and submenu depths have located diagnostics.
+expect {
+	nested = |levels| "(menu-bar (menu \"Root\"${Str.repeat(" (menu \"Sub\"", levels)} (item \"Leaf\")${Str.repeat(")", levels + 2)}"
+	cases = [
+		("(menu-bar (menu File))", "expected (menu"),
+		("(menu-bar (menu \"File\" (item Quit)))", "expected (menu"),
+		("(menu-bar (menu \"File\" (item \"Quit\" :key cmd+q)))", ":key needs a quoted key equivalent"),
+		("(menu-bar (menu \"File\" (item \"Quit\" :key \"meta+q\")))", "unknown menu key modifier \"meta\""),
+		("(menu-bar (menu \"File\" (item \"Quit\" :unexpected #f)))", "unknown menu item attribute :unexpected"),
+		("(menu-bar (menu \"File\" (item \"Quit\" :checked #f :checked #t)))", "duplicate menu item attribute :checked"),
+		("(menu-bar (item \"Quit\"))", "a menu bar holds"),
+		(nested(17), "menus may nest at most 16 submenu levels"),
+	]
+	cases.all(
+		|(tree, message)| match Spec.parse("(test \"menu\" (steps (expect-menu-bar ${tree})))") {
+			Err(problem) => problem.pos.line == 1 and problem.pos.column > 36 and problem.message.starts_with(message)
+			_ => Bool.False
+		},
+	)
+		and Spec.parse("(test \"menu\" (steps (expect-menu-bar ${nested(16)})))").is_ok()
 }

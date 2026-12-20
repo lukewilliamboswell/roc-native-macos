@@ -58,8 +58,10 @@ at run time. The path is relative to the module, so such files can live
 anywhere in the app's directory.
 
 Where they go:: `build` copies `assets/` into
-`<name>.app/Contents/Resources/assets/`, and beside the program it tests,
-`.macos/assets/`. The program looks in `ROC_ASSETS` when that is set, then in
+`<name>.app/Contents/Resources/assets/`, and beside its staged executable
+in `.macos/assets/`. The test tool copies assets into each run's private
+stage and uses that copy when `ROC_ASSETS` is unset. The program looks in
+`ROC_ASSETS` when that is set, then in
 the `.app` it is in, then in `assets/` beside itself, and a bare program last
 in `assets/` of the directory it was started in, which is how
 `roc src/main.roc`, run from the app's directory, finds them. So copy the whole `.app` to share it; a bare program moved away

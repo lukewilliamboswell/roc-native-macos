@@ -106,9 +106,8 @@ App := [].{
 			_ => Bool.True
 		}
 
-	## Build the staged program from the app's root module: for
-	## this Mac's own target (`Native`), which `test` runs, or for every Mac
-	## (`Universal`), which `build` and `run` put in `<name>.app`.
+	## Build the staged program from the app's root module for one or all
+	## Macs. The bundle receives the executable from the stage.
 	compile! : Str, Build, List(Str), VariantFiles.Selection => Try({ name : Str, program : Str }, _)
 	compile! = |entry, build, replacements, selection|
 		App.compile_in!(entry, build, replacements, selection, App.stage(selection))
@@ -116,21 +115,31 @@ App := [].{
 	## Compile into a stage that the caller owns, separate from other invocations.
 	compile_in! : Str, Build, List(Str), VariantFiles.Selection, Str => Try({ name : Str, program : Str }, _)
 	compile_in! = |entry, build, replacements, selection, stage_dir| {
-		compiled = App.compile_program!(entry, build, replacements, selection, stage_dir)?
+		compiled = App.compile_program!(entry, build, replacements, selection, stage_dir, StagedProgram)?
 		App.place_assets!("${stage_dir}/assets")?
 		Ok(compiled)
 	}
 
-	compile_program! : Str, Build, List(Str), VariantFiles.Selection, Str => Try({ name : Str, program : Str }, _)
-	compile_program! = |entry, { how, profile }, replacements, selection, stage_dir| {
+	## Build a bare test executable whose name agrees with the project's
+	## application name. Its own directory keeps names such as assets safe.
+	compile_test! : Str, Build, List(Str), VariantFiles.Selection, Str => Try({ name : Str, program : Str }, _)
+	compile_test! = |entry, build, replacements, selection, stage_dir| {
+		compiled = App.compile_program!(entry, build, replacements, selection, stage_dir, NamedProgram)?
+		App.place_assets!("${stage_dir}/assets")?
+		Ok(compiled)
+	}
+
+	compile_program! : Str, Build, List(Str), VariantFiles.Selection, Str, [StagedProgram, NamedProgram] => Try({ name : Str, program : Str }, _)
+	compile_program! = |entry, { how, profile }, replacements, selection, stage_dir, naming| {
 		if !Cmd.check_available!("roc") {
 			return Err(RocMissing)
 		}
 		cwd = Env.cwd!()?.display()
 		name = App.app_name(App.last_part(cwd))
-		# The app's name can also be the name of a staged directory, such as assets.
-		program = "${stage_dir}/program"
-		Path.create_all!(Path.utf8(stage_dir))?
+		program_dir = if (naming == NamedProgram) "${stage_dir}/exec" else stage_dir
+		file = if (naming == NamedProgram) name else "program"
+		program = "${program_dir}/${file}"
+		Path.create_all!(Path.utf8(program_dir))?
 		if Path.exists!(Path.utf8(program))? {
 			Path.delete!(Path.utf8(program))?
 		}
@@ -526,7 +535,7 @@ App := [].{
 		entry = App.entry!()?
 		replacements = App.replacement_args!(entry, chosen.override)?
 		selection = VariantFiles.select!(DevCmd, chosen.config)?
-		{ name, program } = App.compile_program!(entry, { how: Native(target), profile: Dev }, replacements, selection, stage_dir)?
+		{ name, program } = App.compile_program!(entry, { how: Native(target), profile: Dev }, replacements, selection, stage_dir, StagedProgram)?
 		meta = Meta.resolve(Meta.over(chosen.fields, fields), name)
 		bundle = "${Meta.bundle_name(meta.name)}.app"
 		generation = "${stage_dir}/generation"

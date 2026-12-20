@@ -408,6 +408,9 @@ extension Host {
             // The window as an S-expression, a node a line (Dump.swift).
             emit("@\(line.k) obs")
             for l in primaryWindow.dumpWindow() { emit("|" + l) }
+        case "menu-bar":
+            emit("@\(line.k) obs")
+            for row in Menus.standardDump { emit("|" + row) }
         case "accessible":
             let (node, miss) = one("accessible element")
             guard let node else { return miss }

@@ -64,7 +64,7 @@ enum Runner {
     #else
     private static let selfChecks = RunnerTests.selfChecks
     private static let childCases = RunnerTests.childCases + [ActorIsolationTests.childCase]
-        + WorkerRecordingTests.childCases + EffectSpanTests.childCases
+        + WorkerRecordingTests.childCases + EffectSpanTests.childCases + MenusTests.childCases
     #endif
 
     static func main() {

@@ -271,6 +271,12 @@ empty until "Let a worker job wait without holding a pool slot" fills it.
 
 == Boot and lifecycle
 
+`Menus.buildStandardBar` builds `NSApp.mainMenu` on `@MainActor` before
+`app.run()`. The builder runs for both `.regular` and `.accessory` apps so
+AppKit can route Edit shortcuts in menu-bar windows and popovers. The
+standard menus dispatch through AppKit's responder chain. Reload targets
+the app delegate directly.
+
 Before mount, `roc_engine_keys` returns the declarations for the program.
 `ProgramCore` attaches sections 2 (local keys), 6 (media queries),
 10 (zone span), 11 (session keys) and 12 (environment variable names) with

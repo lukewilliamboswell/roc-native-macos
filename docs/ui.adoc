@@ -675,5 +675,39 @@ element in it gets its views.
 when no control's own key handler did, and prevents its default. Key names
 follow the DOM (`Enter`, `Escape`, `ArrowUp`, …). A control's own key
 handler, through `Engine` keymaps, hears keys while it or a view inside it
-has focus. Menus and their key equivalents are not built yet.
-xref:architecture-views.adoc#keys[Keys] gives the matching rules.
+has focus. xref:architecture-views.adoc#keys[Keys] gives the matching rules.
+
+== Menus
+
+Every app gets these standard menus. The menu titles and item titles are
+in English. AppKit enables commands when the responder chain can handle
+them. For example, Copy needs a selection and Undo needs an edit to undo.
+The Edit commands work in native text fields and text areas, including
+those in menu bar windows and popovers.
+
+[cols="1,3,2",options="header"]
+|===
+| Menu | Item | Shortcut
+
+| App | About _name_ |
+| App | Services |
+| App | Hide _name_ | Command-H
+| App | Hide Others | Option-Command-H
+| App | Show All |
+| App | Quit _name_ | Command-Q
+| File | Close Window | Command-W
+| Edit | Undo | Command-Z
+| Edit | Redo | Shift-Command-Z
+| Edit | Cut | Command-X
+| Edit | Copy | Command-C
+| Edit | Paste | Command-V
+| Edit | Delete |
+| Edit | Select All | Command-A
+| View | Reload (bare development program) | Command-R
+| View | Rebuild and Reload (development bundle) | Command-R
+| View | Enter Full Screen | Control-Command-F
+| Window | Minimize | Command-M
+| Window | Zoom |
+| Window | Bring All to Front |
+| Help | Search |
+|===

@@ -28,6 +28,10 @@ example layout and platform feature coverage against the contributor manual.
 The examples archive carries `spec.json`, the suite the daily nightly-compatibility
 run replays.
 
+Every app has the standard App, File, Edit, View, Window and Help menus,
+so Cut, Copy, Paste, Select All and Undo work in text. Reload moved to the
+View menu.
+
 Specs now run the next step as soon as posted callbacks and layout finish.
 Use `(await-work)` for worker jobs, file operations and audio loads. If a
 spec depends on real elapsed time, specify its duration with `(wait MS)`.
@@ -58,9 +62,10 @@ Interval periods use `Engine.Milliseconds`. For storage writes use
 so remove `Audio.ports` and `.with_ports` and call `Audio.events()`.
 `Engine.fetch`, `upload` and browser-only subscriptions have been removed.
 
-The tool stages its executable at `.macos/program` so that an app named
-`assets` can ship files alongside it. The executable in the app bundle
-keeps the app's name.
+Bundle builds use `program` as the staged executable's filename. Tests
+use private stages with the executable named for the project and a
+separate copy of its assets. The executable in the app bundle keeps
+the app's name.
 
 The manual is organised by task. Start at the
 [front page](https://lukewilliamboswell.github.io/roc-native-macos/).

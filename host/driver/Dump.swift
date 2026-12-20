@@ -165,3 +165,43 @@ extension Host {
         return plain ? s : quote(s)
     }
 }
+
+/// The host's menu structure, before AppKit adds system content and validates actions.
+@MainActor
+enum MenuBarDump {
+    static func lines(_ bar: NSMenu) -> [String] {
+        var out = ["(menu-bar"]
+        for item in bar.items { append(item, depth: 1, to: &out) }
+        out[out.count - 1] += ")"
+        return out
+    }
+
+    private static func append(_ item: NSMenuItem, depth: Int, to out: inout [String]) {
+        let pad = String(repeating: "  ", count: depth)
+        let title = Host.quote(item.title)
+        if let submenu = item.submenu {
+            out.append("\(pad)(menu \(title)")
+            for child in submenu.items { append(child, depth: depth + 1, to: &out) }
+            out[out.count - 1] += ")"
+        } else if item.isSeparatorItem {
+            out.append("\(pad)(separator)")
+        } else {
+            var head = "\(pad)(item \(title)"
+            if !item.keyEquivalent.isEmpty {
+                let flags = item.keyEquivalentModifierMask.rawValue
+                let modifiers: [(UInt, String)] = [
+                    (NSEvent.ModifierFlags.command.rawValue, "cmd"),
+                    (NSEvent.ModifierFlags.control.rawValue, "ctrl"),
+                    (NSEvent.ModifierFlags.option.rawValue, "opt"),
+                    (NSEvent.ModifierFlags.shift.rawValue, "shift"),
+                ]
+                let words = modifiers.compactMap { flag, name in flags & flag == 0 ? nil : name }
+                let key = (words + [item.keyEquivalent.lowercased()]).joined(separator: "+")
+                head += " :key \(Host.quote(key))"
+            }
+            if !item.isEnabled { head += " :enabled #f" }
+            if item.state == .on { head += " :checked #t" }
+            out.append(head + ")")
+        }
+    }
+}

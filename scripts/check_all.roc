@@ -732,6 +732,12 @@ app_specs! = |kind, update, colour| {
 	if kind == Examples and !update and (only.is_empty() or only.contains("file-inspector")) {
 		$problems = $problems.concat(spec_stdin!()?)
 	}
+	# The bare program must have the same menu name through both spec runners.
+	if kind == Fixtures and !update and names.contains("menus") and (only.is_empty() or only.contains("menus")) {
+		dir = Path.utf8("${Repo.fixture_apps}/menus")
+		command = Cmd.new("roc").cwd(dir).args(["${cwd}/cli/main.roc", "test", "--skip-expects", "menu-bar"].map(OsStr.from_str))
+		$problems = $problems.concat(run_with!(command, "roc run macos test menu-bar")?)
+	}
 	if kind == Fixtures and (only.is_empty() or only.contains("builders")) {
 		checked = builder_variants!(update)?
 		$problems = $problems.concat(checked.problems)

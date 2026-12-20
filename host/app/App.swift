@@ -51,7 +51,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
             defer: false)
-        window.title = spec == nil ? ProcessInfo.processInfo.processName : "Roc"
+        window.title = spec == nil ? Menus.appName : "Roc"
         // `ROC_APPEARANCE=dark` (or `light`) draws the app in that appearance
         // whatever the system's, to check both looks.
         switch Settings.current.appearance {

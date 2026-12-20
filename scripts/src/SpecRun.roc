@@ -322,3 +322,30 @@ expect SpecRun.names(["b.scm", "a.scm", "notes.txt"]) == ["a.scm", "b.scm"]
 expect [SpecRun.arguments([]), SpecRun.arguments(["src/main.roc"])] == [["--spec", "."], ["src/main.roc", "--spec", "."]]
 
 expect SpecRun.located("tests/specs/a.scm", { pos: { line: 3, column: 5 }, message: "expected one (button \"+\"), saw none" }) == "tests/specs/a.scm:3:5: expected one (button \"+\"), saw none"
+
+## Recording the host's menu bar replaces the placeholder and keeps surrounding source.
+expect {
+	source = "(test \"menus\" (steps\n  (expect-menu-bar _))) ; keep\n"
+	bar = "(menu-bar (menu \"Edit\" (item \"Copy\" :key \"cmd+c\")))"
+	run = Spec.read_run("@1 obs\n|${bar}\n@done\n")
+	expected = "(test \"menus\" (steps\n  (expect-menu-bar ${bar}))) ; keep\n"
+	Spec.parse(source).map_ok(|parsed| Spec.lower(parsed)) == Ok("roc-spec 1\n0\ttime\t0\n1\tmenu-bar\n")
+		and Spec.parse(source).map_ok(|parsed| Spec.update(source, parsed, run, Judged)) == Ok(expected)
+		and Spec.parse(expected).map_ok(|parsed| Spec.judge(parsed, run, Judged).problems) == Ok([])
+}
+
+## A changed key is located at its expectation, and a malformed observation cannot replace the tree.
+expect {
+	source = "(test \"menus\" (steps\n  (expect-menu-bar (menu-bar (menu \"Edit\" (item \"Copy\" :key \"cmd+c\"))))))"
+	changed = Spec.read_run("@1 obs\n|(menu-bar (menu \"Edit\" (item \"Copy\" :key \"ctrl+c\")))\n@done\n")
+	malformed = Spec.read_run("@1 obs\n|(menu-bar (menu \"Edit\" (item \"Copy\" :key \"win+c\")))\n@done\n")
+	match Spec.parse(source) {
+		Ok(parsed) => {
+			problems = Spec.judge(parsed, changed, Judged).problems.map(|problem| SpecRun.located("tests/specs/menu.scm", problem))
+			problems == ["tests/specs/menu.scm:2:3: at menu-bar/Edit entry 1: expected (item \"Copy\" :key \"cmd+c\"), saw (item \"Copy\" :key \"ctrl+c\")"]
+				and Spec.update(source, parsed, malformed, Judged) == source
+				and !Spec.judge(parsed, malformed, Judged).problems.is_empty()
+		}
+		Err(_) => Bool.False
+	}
+}
