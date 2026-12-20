@@ -71,3 +71,34 @@ Return and Escape keep the queue.
 
 Run the `clear-queue` spec to exercise both answers. See
 xref:ui.adoc#alerts[Alerts] for the button rules and presentation lifecycle.
+
+[#flow-content-onto-new-lines]
+== Flow content onto new lines
+
+// spec: examples/contacts/tests/specs/tag-wrap.scm
+
+Contacts shows vCard categories as tags under the selected name.
+`Ui.wrap` keeps each chip at its natural width while it fits. Narrowing
+the window moves the remaining chips to the next line. `Engine.each`
+updates the tags when the selection changes. A card without categories
+omits the wrap.
+
+[source,roc]
+----
+include::../examples/contacts/src/main.roc[tag=contact-tags]
+----
+
+// spec: tests/apps/builders/tests/specs/flow.scm
+
+Use `Ui.grid` for cards that share a column width. With
+`AutoFill({ min_width: 195 })`, the grid adds another column each time an
+extra 195-point card and its spacing fit.
+
+[source,roc]
+----
+include::../tests/apps/builders/src/main.roc[tag=flow-grid]
+----
+
+Both layouts keep every child view mounted. See
+xref:ui.adoc#flow-layouts[Flow layouts] for the sizing rules and
+xref:lists.adoc[Show lists, tables and trees] for windowed collections.

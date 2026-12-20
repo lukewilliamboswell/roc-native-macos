@@ -4,8 +4,12 @@
 ; sizes, so a turn that grows with the cells fails.
 (test "grid-20"
   (setup
-    (local-storage "grid-n" "20"))
+    (local-storage "grid-n" "20")
+    (local-storage "grid-layout" "flow"))
   (steps
+    ; The grid mounts one container for its cells. Nested stacks also
+    ; arrange one container per row and exceed this bound.
+    (expect-work (arrange <= 5))
     (mark-metrics)
     (hover (hover-target 1))
     (hover (hover-target 2))

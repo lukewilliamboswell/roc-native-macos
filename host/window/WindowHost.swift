@@ -250,8 +250,8 @@ final class WindowHost {
         let flexibleNow = layoutPass(root, host, &unsettled)
         if let content {
             work.layoutPass += 1
-            // Twice: the first pass gives wrapping labels their widths, and
-            // with them their heights (`Label`).
+            // Twice: the first pass gives flows and wrapping labels their
+            // widths, and with them their heights (`Flow`, `Label`).
             content.layoutSubtreeIfNeeded()
             content.layoutSubtreeIfNeeded()
             // What the content needs, measured on the page's document

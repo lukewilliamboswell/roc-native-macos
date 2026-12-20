@@ -17,18 +17,21 @@ grants = Grants.none
 ## engine evaluates every branch's description at mount (1.2 s for the
 ## million-cell one), which would hide the cost being measured.
 main : Engine.Program(_)
-main = Engine.program_boot({ storage_keys: ["grid-n"], max_inflight: 4096 }, |boot| view(Engine.boot_storage(boot, "grid-n") ?? "10"))
+main = Engine.program_boot(
+	{ storage_keys: ["grid-n", "grid-layout"], max_inflight: 4096 },
+	|boot| view(Engine.boot_storage(boot, "grid-n") ?? "10", Engine.boot_storage(boot, "grid-layout") == Ok("flow")),
+)
 
 ## How long a cell stays hot after the pointer last entered it.
 cool_ms : U32
 cool_ms = 500
 
-view : Str -> Elem(Engine.Root)
-view = |n|
+view : Str, Bool -> Elem(Engine.Root)
+view = |n, flow|
 	Ui.vstack(
 		{ spacing: 12 },
 		[
-			grid(n),
+			grid(n, flow),
 			Ui.text(Engine.const(caption(n)), { style: Caption1, color: SecondaryLabel }),
 		],
 	)
@@ -49,11 +52,21 @@ side_of = |n| {
 }
 
 ## The N×N grid: N rows of N cells, with no spacing.
-grid : Str -> Elem(ctx)
-grid = |n| {
-	count = U64.from_str(n) ?? 10
-	row = Ui.hstack({ spacing: 0 }, List.repeat(cell(side_of(n)), count))
-	Ui.vstack({ spacing: 0 }, List.repeat(row, count))
+grid : Str, Bool -> Elem(ctx)
+grid = |n, flow| {
+	count = U32.from_str(n) ?? 10
+	side = side_of(n)
+	item = cell(side)
+	if flow {
+		wide_count = count.to_u64()
+		Ui.grid(
+			{ columns: FixedColumns(count), width: Fixed(count * side), spacing_x: 0, spacing_y: 0 },
+			List.repeat(item, wide_count * wide_count),
+		)
+	} else {
+		row = Ui.hstack({ spacing: 0 }, List.repeat(item, count.to_u64()))
+		Ui.vstack({ spacing: 0 }, List.repeat(row, count.to_u64()))
+	}
 }
 
 ## One cell. Its state is its own: whether it is hot, and how many times

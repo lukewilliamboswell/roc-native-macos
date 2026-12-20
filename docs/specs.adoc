@@ -28,6 +28,11 @@ or `:filled #f` for an empty field. The parser rejects `expect-text` on a
 secure field. Use dummy input in `fill`. The fixture and the instructions
 sent to the app contain the literal, even though work reports redact it.
 
+A wrap appears as `(wrap :lines 2 …)` and a grid as
+`(grid :columns 3 …)`. Each mounted child has a
+`:frame (X Y WIDTH HEIGHT)` giving its frame in whole points, measured
+from the flow's top-left corner.
+
 A split appears as `(split :axis side-by-side :primary 220 :collapsed expanded …)`.
 The axis is `side-by-side` or `stacked`. The primary size is in whole points.
 The collapse state is `expanded`, `first` or `second`.

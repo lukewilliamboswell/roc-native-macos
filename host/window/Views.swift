@@ -106,7 +106,7 @@ final class ScrollBox: Box {
 /// bound), and its height follows from that width.
 @MainActor
 final class Label: NSTextField {
-    private var wraps: Bool { maximumNumberOfLines != 1 }
+    var wraps: Bool { maximumNumberOfLines != 1 }
 
     override var intrinsicContentSize: NSSize {
         var size = super.intrinsicContentSize
@@ -116,8 +116,12 @@ final class Label: NSTextField {
 
     override func layout() {
         super.layout()
-        if wraps, preferredMaxLayoutWidth != frame.width {
-            preferredMaxLayoutWidth = frame.width
+        prepareWrapping(width: frame.width)
+    }
+
+    func prepareWrapping(width: CGFloat) {
+        if wraps, preferredMaxLayoutWidth != width {
+            preferredMaxLayoutWidth = width
             invalidateIntrinsicContentSize()
         }
     }
@@ -340,6 +344,10 @@ extension Host {
             stack.alignment = horizontal ? .centerY : .leading
             stack.spacing = 8
             view = stack
+        case "ui-wrap":
+            view = Flow(.wrap(.leading))
+        case "ui-grid":
+            view = Flow(.autoFill(220))
         case "ui-box":
             view = Surface()
         case "ui-group-box":
@@ -502,7 +510,10 @@ extension Host {
     func setAttr(_ n: Node, _ name: String, _ value: String?, record: Bool = true) {
         if record { recordNodeWrite(n) }
         if let value { n.attrs[name] = value } else { n.attrs.removeValue(forKey: name) }
-        if !Host.paintOnly(name) { window(of: n).relayout = true }
+        if !Host.paintOnly(name) {
+            window(of: n).relayout = true
+            remeasureFlows(above: n)
+        }
         applyAttr(n, name, value)
     }
 
@@ -551,6 +562,11 @@ extension Host {
         case (let stack as NSStackView, "spacing"), (let stack as NSStackView, "padding"),
              (let stack as NSStackView, "align"), (let stack as NSStackView, "distribution"):
             configure(stack, n)
+        case (let flow as Flow, "spacing-x"), (let flow as Flow, "spacing-y"),
+             (let flow as Flow, "padding"),
+             (let flow as Flow, "align") where n.name == "ui-wrap",
+             (let flow as Flow, "columns") where n.name == "ui-grid":
+            configure(flow, n)
         case (let box as ScrollBox, "spacing"), (let box as ScrollBox, "padding"):
             configure(box.stack, n)
         case (let box as RowContainer, "window-start"):
@@ -1236,6 +1252,7 @@ extension Host {
                 window.relayout = true
                 let refreshStart = measureOwnerRefresh ? tick?.session.now() : nil
                 refresh(owner)
+                remeasureFlows(above: owner)
                 if let tick, let refreshStart {
                     arrangeNs[ObjectIdentifier(window), default: 0] += tick.session.now() - refreshStart
                 }
@@ -1269,6 +1286,8 @@ extension Host {
         switch owner.view {
         case let stack as NSStackView:
             arrange(stack, owner)
+        case let flow as Flow:
+            arrange(flow, owner)
         case let box as ScrollBox:
             arrange(box.stack, owner, fillAll: true)
         case let box as RowContainer:

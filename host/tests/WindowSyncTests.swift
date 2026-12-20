@@ -90,6 +90,19 @@ enum WindowSyncTests {
                                         "ui-vstack/ui-form-grid/ui-form-row", "ui-vstack/ui-form-grid"],
                       "Record a grid, its viewless row and the row's field in the capture paths.")
         },
+        Case("WindowSyncTests.recordsPathsThroughFlows") {
+            let grid = Node(.element("ui-grid"))
+            let wrap = Node(.element("ui-wrap"))
+            let field = Node(.element("ui-text-field"))
+            grid.append(wrap)
+            wrap.append(field)
+            defer { wrap.removeAllChildren(); grid.removeAllChildren() }
+            var changes = SyncChanges()
+            changes.write(field)
+            changes.changeChildren(of: wrap)
+            try check(changes.paths == ["ui-grid/ui-wrap/ui-text-field", "ui-grid/ui-wrap"],
+                      "Flows and their nested controls should keep their full capture paths.")
+        },
         Case("WindowSyncTests.emptyBatchFlushesDeferredAttribute") {
             _ = NSApplication.shared
             let window = ResizeWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 700),

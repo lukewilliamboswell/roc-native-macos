@@ -42,7 +42,12 @@ round_trip = Fuzz.target_with({
 	name: "round-trip",
 	generator: Fuzz.list(Fuzz.str, 12),
 	test: |names| {
-		cards = (if (names.is_empty()) [""] else names).map(|name| card_for("${vcard_text(name)},;\\\n"))
+		cards = (if (names.is_empty()) [""] else names).map(
+			|name| {
+				text = "${vcard_text(name)},;\\\n"
+				card_for(text).with_tags(["Climbing", text])
+			},
+		)
 		if (VCard.parse(VCard.render(cards)) == Ok(cards)) Fuzz.keep else crash "Fields changed after rendering and parsing."
 	},
 	show: Str.inspect,
@@ -58,7 +63,7 @@ batch_round_trip = Fuzz.target_with({
 		cards = names.map(
 			|name| {
 				card = card_for("${name}:\u(0000)")
-				card.with_name_parts({ family: ["Family;${name}"], given: [], additional: [name, "A,B"], prefixes: ["Dr."], suffixes: ["🧭"] })
+				card.with_name_parts({ family: ["Family;${name}"], given: [], additional: [name, "A,B"], prefixes: ["Dr."], suffixes: ["🧭"] }).with_tags([name, "Book, club"])
 			},
 		)
 		read : Try(Contact.Batch, WireCodec.Error)

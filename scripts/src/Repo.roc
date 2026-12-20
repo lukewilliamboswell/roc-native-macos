@@ -552,6 +552,7 @@ Repo := [].{
 		{ name: "Audio.band_edges_hz", fixture: "audio", reason: "The signal analysis fixture labels the loudest band with its frequency bounds." },
 		{ name: "Ui.asset_image_s", fixture: "assets", reason: "The asset fixture varies image layout while changing formats." },
 		{ name: "Ui.busy", fixture: "workers", reason: "A busy indicator beside the heartbeat makes stalls visible during worker jobs." },
+		{ name: "Ui.grid", fixture: "builders", reason: "The gallery checks column counts, card positions and keyboard order as the window narrows." },
 		{ name: "Ui.hover", fixture: "builders", reason: "The swatches isolate pointer entry and exit from app actions." },
 		{ name: "Ui.hstack_s", fixture: "builders", reason: "The shortcut counter varies horizontal spacing as its count changes." },
 		{ name: "Ui.image_s", fixture: "builders", reason: "The shortcut counter varies its symbol color as its count changes." },

@@ -35,6 +35,8 @@ focus to the draft after a task is added.
 
 `Ui.alert` asks a question in a native alert attached to the window.
 
+`Ui.wrap` and `Ui.grid` flow their children onto new lines.
+
 Plain Space and arrow shortcuts leave those keys to focused controls that
 use them. Tab order follows the layout after the tree changes, and focus
 moves to the next control when the focused one is removed. Specs gain

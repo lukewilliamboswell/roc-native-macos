@@ -59,11 +59,29 @@ VCard := [].{
 
 	## Return the rendered cards as text for a local storage snapshot.
 	render_text : List(Contact) -> Str
-	render_text = |contacts| Str.join_with(contacts.map(render_card), "")
+	render_text = |contacts| Str.join_with(contacts.map(VCard.render_card), "")
+
+	## Render a complete card with folded lines for export and storage.
+	render_card : Contact -> Str
+	render_card = |contact| {
+		fields = [
+			"BEGIN:VCARD",
+			"VERSION:3.0",
+			"FN:${escape(contact.name)}",
+			"N:${render_name(contact.name_parts)}",
+			"ORG:${escape(contact.company)}",
+			"EMAIL:${escape(contact.email)}",
+			"TEL:${escape(contact.phone)}",
+			"ADR:;;;${escape(contact.city)};;;",
+			"NOTE:${escape(contact.note)}",
+		]
+		tagged = if (contact.tags.is_empty()) fields else fields.append("CATEGORIES:${render_name_part(contact.tags)}")
+		Str.join_with(tagged.map(fold_line), "\r\n").concat("\r\nEND:VCARD\r\n")
+	}
 }
 
 ## Track whether a card is open and which fields and version line it holds.
-CardState : [Between, Open({ fields : Contact.Draft, name_parts : [Missing, Held(Contact.Name)], version : Bool })]
+CardState : [Between, Open({ fields : Contact.Draft, name_parts : [Missing, Held(Contact.Name)], tags : List(Str), version : Bool })]
 
 ## Join physical lines after their continuation prefixes are removed.
 unfold : List(Str) -> Str
@@ -84,7 +102,7 @@ read_line = |card_state, text, line| {
 			if text.is_empty() {
 				Ok(Continue(Between))
 			} else if Search.fold_ascii(text) == "begin:vcard" {
-				Ok(Continue(Open({ fields: Contact.blank, name_parts: Missing, version: Bool.False })))
+				Ok(Continue(Open({ fields: Contact.blank, name_parts: Missing, tags: [], version: Bool.False })))
 			} else {
 				Err(problem("Expected BEGIN:VCARD."))
 			}
@@ -103,7 +121,7 @@ read_line = |card_state, text, line| {
 							Held(parts) => Contact.validate_parts(card.fields, parts)
 						}
 						contact = checked ? |_| problem("Expected a full name (FN).")
-						Ok(Finished(contact))
+						Ok(Finished(contact.with_tags(card.tags)))
 					}
 				"version" =>
 					if value == "3.0" and !card.version {
@@ -111,6 +129,10 @@ read_line = |card_state, text, line| {
 					} else {
 						Err(problem("Expected one VERSION:3.0."))
 					}
+				"categories" => {
+					tags = components(value, ',') ? |_| problem("Invalid vCard text escape.")
+					Ok(Continue(Open({ ..card, tags: card.tags.concat(tags.drop_if(Str.is_empty)) })))
+				}
 				"n" => {
 					parts = structured_name(value) ? |error| match error {
 						BadEscape => problem("Invalid vCard text escape.")
@@ -319,30 +341,12 @@ components = |value, separator| {
 	}
 }
 
-## Render all supported properties and fold long lines for interchange.
-render_card : Contact -> Str
-render_card = |contact| {
-	fields = [
-		"BEGIN:VCARD",
-		"VERSION:3.0",
-		"FN:${escape(contact.name)}",
-		"N:${render_name(contact.name_parts)}",
-		"ORG:${escape(contact.company)}",
-		"EMAIL:${escape(contact.email)}",
-		"TEL:${escape(contact.phone)}",
-		"ADR:;;;${escape(contact.city)};;;",
-		"NOTE:${escape(contact.note)}",
-		"END:VCARD",
-	]
-	Str.join_with(fields.map(fold_line), "\r\n").concat("\r\n")
-}
-
 ## Join the five name components in vCard order.
 render_name : Contact.Name -> Str
 render_name = |{ family, given, additional, prefixes, suffixes }|
 	Str.join_with([family, given, additional, prefixes, suffixes].map(render_name_part), ";")
 
-## Separate escaped values within one name component with commas.
+## Join the escaped values of a name component or category list with commas.
 render_name_part : List(Str) -> Str
 render_name_part = |part| match part {
 	[] => ""
@@ -392,6 +396,14 @@ expect {
 		and [".FN", "bad..FN", "bad group.FN", "FN;BROKEN", "FN;", "FN;=x", "FN;TYPE=\"quoted\"tail", "FN;TYPE=ab\"cd\""].all(
 			|header| card(header) == Err(MalformedVCard({ line: 3, reason: "Expected a property and a colon." })),
 		)
+}
+
+## Categories from several lines survive edits and export as one escaped list.
+expect {
+	input = "BEGIN:VCARD\nVERSION:3.0\nFN:A\nCATEGORIES:Family,Book\\, club\nCATEGORIES:Work\nEND:VCARD"
+	held = VCard.parse(input.to_utf8())?.first()?
+	edited = Contact.validate({ ..Contact.blank, name: "B" })?.with_prior_metadata(held)
+	edited.tags == ["Family", "Book, club", "Work"] and VCard.parse(VCard.render([edited])) == Ok([edited])
 }
 
 ## Escaped punctuation and literal backslashes survive a complete round trip.
@@ -445,8 +457,8 @@ expect {
 expect {
 	imported = VCard.parse("BEGIN:VCARD\nVERSION:3.0\nFN:Anne de Luz\nN:de Luz;Anne;;Dr.;\nEND:VCARD\n".to_utf8())?.first()?
 	fields = imported.draft()
-	edited = Contact.validate({ ..fields, city: "Porto" })?.with_prior_name(imported)
-	renamed = Contact.validate({ ..fields, name: "Anne Mora" })?.with_prior_name(imported)
+	edited = Contact.validate({ ..fields, city: "Porto" })?.with_prior_metadata(imported)
+	renamed = Contact.validate({ ..fields, name: "Anne Mora" })?.with_prior_metadata(imported)
 	created = Contact.validate({ ..Contact.blank, name: "Mary Jane Park" })?
 	VCard.render_text([edited, renamed, created]).split_on("\r\n").keep_if(|line| line.starts_with("N:")) == ["N:de Luz;Anne;;Dr.;", "N:Mora;Anne;;;", "N:Park;Mary Jane;;;"]
 }

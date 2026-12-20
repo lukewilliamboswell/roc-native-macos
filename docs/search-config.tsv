@@ -35,6 +35,12 @@ term	api	vertical stack	Ui/#Ui.vstack	Ui.vstack
 term	api	reactive vertical stack	Ui/#Ui.vstack_s	Ui.vstack_s
 term	api	horizontal stack	Ui/#Ui.hstack	Ui.hstack
 term	api	reactive horizontal stack	Ui/#Ui.hstack_s	Ui.hstack_s
+term	api	wrap tag chips	Ui/#Ui.wrap	Ui.wrap
+term	api	wrap line alignment	Ui/#Ui.WrapAlign	Ui.WrapAlign
+term	api	wrap spacing and padding	Ui/#Ui.WrapProps	Ui.WrapProps
+term	api	responsive card grid	Ui/#Ui.grid	Ui.grid
+term	api	fixed and automatic columns	Ui/#Ui.GridColumns	Ui.GridColumns
+term	api	grid spacing and padding	Ui/#Ui.GridProps	Ui.GridProps
 term	api	submit form	Ui/#Ui.form	Ui.form
 term	api	align form labels	Ui/#Ui.form_grid	Ui.form_grid
 term	api	form cells	Ui/#Ui.form_row	Ui.form_row

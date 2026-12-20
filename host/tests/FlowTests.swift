@@ -1,0 +1,342 @@
+import AppKit
+
+@MainActor
+enum FlowTests {
+    static let cases = [
+        Case("FlowTests.wrapPlacement") { try randomized(grid: false) },
+        Case("FlowTests.gridPlacement") { try randomized(grid: true) },
+        Case("FlowTests.widthChangesMeasureNativeChildren") { try widthChangesMeasureNativeChildren() },
+        Case("FlowTests.wrapMeasuresWidthDependentChildren") { try wrapMeasuresWidthDependentChildren() },
+        Case("FlowTests.measuresWrappingLabelInsideCell") { try measuresWrappingLabelInsideCell() },
+        Case("FlowTests.alertAppearsOnlyAtWindowLevel") { try alertAppearsOnlyAtWindowLevel() },
+        Case("FlowTests.clipsOversizedConstrainedChildren") { try clipsOversizedConstrainedChildren() },
+        Case("FlowTests.clipsOverlayChildrenAddedAfterMount") { try clipsOverlayChildrenAddedAfterMount() },
+        Case("FlowTests.fixedButtonUsesItsFrame") { try fixedButtonUsesItsFrame() },
+        Case("FlowTests.fixedControlsUseTheirCellFrames") { try fixedControlsUseTheirCellFrames() },
+        Case("FlowTests.rejectsSignedColumns", fatalMessage: "ui-grid: columns fixed:+1 must give a positive count or minimum width") {
+            let host = HostSplitTests.makeHost()
+            let grid = Node(.element("ui-grid"))
+            grid.attrs["columns"] = "fixed:+1"
+            host.configure(Flow(.fixedColumns(1)), grid)
+        },
+    ]
+
+    private static func element(_ name: String, _ id: UInt32, in parent: UInt32 = 0) -> [UInt8] {
+        var bytes: [UInt8] = [8]
+        for value in [id, parent, 0] { Wire.putU32(&bytes, value) }
+        bytes.append(0)
+        Wire.putStr(&bytes, "")
+        Wire.putStr(&bytes, name)
+        bytes.append(0)
+        return bytes
+    }
+
+    private static func attr(_ name: String, _ value: String, at id: UInt32) -> [UInt8] {
+        var bytes: [UInt8] = [9]
+        Wire.putU32(&bytes, id)
+        bytes.append(0)
+        Wire.putStr(&bytes, "")
+        Wire.putStr(&bytes, name)
+        bytes.append(1)
+        Wire.putStr(&bytes, value)
+        return bytes
+    }
+
+    private static func text(_ value: String, at id: UInt32) -> [UInt8] {
+        var bytes: [UInt8] = [12]
+        Wire.putU32(&bytes, id)
+        Wire.putStr(&bytes, value)
+        return bytes
+    }
+
+    private static func apply(_ host: Host, _ commands: [UInt8]...) {
+        host.apply([0] + commands.flatMap { $0 })
+    }
+
+    private static func alertAppearsOnlyAtWindowLevel() throws {
+        let host = HostSplitTests.makeHost()
+        defer { host.stop() }
+        apply(host, element("ui-wrap", 1), element("ui-alert", 2, in: 1), text("Confirm?", at: 2),
+              element("ui-alert-button", 3, in: 2), text("OK", at: 3))
+        let owner = host.primaryWindow
+        let flow = try require(host.node(1).view as? Flow, "The wrap did not mount.")
+        let dump = owner.dumpWindow()
+        try check(owner.alerts.drivenAlert?.node === host.node(2), "The alert did not become active.")
+        try check(flow.subviews.isEmpty && flow.placement.lines.isEmpty, "The alert took up space in the wrap.")
+        try check(dump.filter { $0.contains("(alert ") } == ["  (alert \"Confirm?\" :style informational"],
+                  "Expected just the window's alert. \(dump)")
+    }
+
+    private static func clipsOversizedConstrainedChildren() throws {
+        for kind in ["ui-grid", "ui-wrap"] {
+            let host = HostSplitTests.makeHost()
+            defer { host.stop() }
+            apply(host, attr("align", "leading", at: 0), element(kind, 1), attr("width", "fixed:100", at: 1))
+            if kind == "ui-grid" { apply(host, attr("columns", "fixed:1", at: 1)) }
+            apply(host, element("ui-box", 2, in: 1), element("ui-button", 3, in: 2),
+                  attr("width", "fixed:200", at: 3), text("Wide button", at: 3))
+            let flow = try require(host.node(1).view as? Flow, "The \(kind) did not mount.")
+            let box = try require(host.node(2).view as? Surface, "The box did not mount.")
+            let button = try require(host.node(3).view as? NSButton, "The button did not mount.")
+            let cell = try require(box.superview, "The box is detached.")
+            for width in [100, 300, 100] {
+                apply(host, attr("width", "fixed:\(width)", at: 1))
+                host.primaryWindow.window.contentView?.layoutSubtreeIfNeeded()
+                let frame = try require(flow.placement.frames.first, "The \(kind) did not place the box.")
+                let cellWidth = kind == "ui-grid" ? width : min(width, 224)
+                try check(frame.width == CGFloat(cellWidth) && flow.placement.lines.count == 1,
+                          "The box was given the wrong space in the \(kind).")
+                try check(button.frame.minX == 12 && button.frame.width == 200 && box.frame.width == 224,
+                          "The \(kind) broke the box's required width or insets. \(box.frame) \(button.frame)")
+                try check(box.superview === cell && cell.clipsToBounds && cell.frame.width == CGFloat(cellWidth),
+                          "The \(kind) did not keep the box attached and clipped at its cell.")
+                try check(host.primaryWindow.dumpWindow().contains { $0.contains("(box :frame (0 0 \(cellWidth) ") },
+                          "The dump did not report the width allocated to the box.")
+            }
+        }
+    }
+
+    private static func fixedButtonUsesItsFrame() throws {
+        let host = HostSplitTests.makeHost()
+        defer { host.stop() }
+        apply(host, element("ui-wrap", 1), element("ui-button", 2, in: 1), text("Fixed", at: 2),
+              attr("width", "fixed:90", at: 2), attr("height", "fixed:42", at: 2))
+        let flow = try require(host.node(1).view as? Flow, "The wrap did not mount.")
+        let button = try require(host.node(2).view as? NSButton, "The button did not mount.")
+        host.primaryWindow.window.contentView?.layoutSubtreeIfNeeded()
+        try check(!button.translatesAutoresizingMaskIntoConstraints, "The fixed button still generates autoresizing constraints.")
+        try check(button.frame.size == NSSize(width: 90, height: 42), "Auto Layout changed the fixed button's frame.")
+        try check(flow.hitTest(flow.convert(NSPoint(x: 45, y: 21), to: flow.superview)) === button,
+                  "The fixed button did not receive hit testing.")
+        apply(host, attr("width", "auto", at: 2))
+        host.primaryWindow.window.contentView?.layoutSubtreeIfNeeded()
+        try check(button.translatesAutoresizingMaskIntoConstraints && button.intrinsicContentSize.width > 0,
+                  "Changing to natural sizing did not restore the button's intrinsic width.")
+    }
+
+    private static func clipsOverlayChildrenAddedAfterMount() throws {
+        let host = HostSplitTests.makeHost()
+        defer { host.stop() }
+        apply(host, attr("align", "leading", at: 0), element("ui-grid", 1), attr("width", "fixed:100", at: 1),
+              attr("columns", "fixed:1", at: 1), element("ui-overlay", 2, in: 1))
+        let flow = try require(host.node(1).view as? Flow, "The grid did not mount.")
+        let overlay = try require(host.node(2).view as? Overlay, "The overlay did not mount.")
+        let cell = overlay.superview
+
+        apply(host, element("ui-box", 3, in: 2), attr("width", "fixed:200", at: 3), attr("height", "fixed:32", at: 3))
+        host.primaryWindow.window.contentView?.layoutSubtreeIfNeeded()
+        let background = try require(host.node(3).view as? Surface, "The overlay background did not mount.")
+        try check(host.node(1).view === flow && overlay.superview === cell,
+                  "Adding a background replaced or moved the existing views.")
+        try check(cell?.clipsToBounds == true && flow.placement.frames.first?.size == NSSize(width: 100, height: 32),
+                  "The overlay's cell did not keep the grid width and pick up the new background height.")
+        try check(background.frame.size == NSSize(width: 200, height: 32) && overlay.frame.size == background.frame.size,
+                  "The grid broke the late-mounted background's required size. \(overlay.frame) \(background.frame)")
+    }
+
+    private static func fixedControlsUseTheirCellFrames() throws {
+        let host = HostSplitTests.makeHost()
+        defer { host.stop() }
+        apply(host, attr("align", "leading", at: 0), element("ui-grid", 1), attr("width", "fixed:100", at: 1),
+              attr("columns", "fixed:1", at: 1))
+        let kinds = ["ui-text", "ui-text-field", "ui-slider"]
+        for (index, kind) in kinds.enumerated() {
+            let id = UInt32(index + 2)
+            apply(host, element(kind, id, in: 1), attr("width", "fixed:160", at: id), attr("height", "fixed:42", at: id))
+        }
+        apply(host, text("Fixed label", at: 2), attr("value", "Fixed field", at: 3))
+        let flow = try require(host.node(1).view as? Flow, "The grid did not mount.")
+        for width in [100.0, 180.0, 100.0] {
+            apply(host, attr("width", "fixed:\(Int(width))", at: 1))
+            host.primaryWindow.window.contentView?.layoutSubtreeIfNeeded()
+            for (index, kind) in kinds.enumerated() {
+                let control = try require(host.node(UInt32(index + 2)).view as? NSControl, "The \(kind) did not mount.")
+                let frame = NSRect(x: 0, y: index * 50, width: Int(width), height: 42)
+                try check(control.superview === flow && !control.translatesAutoresizingMaskIntoConstraints,
+                          "The fixed \(kind) was not placed directly without autoresizing constraints.")
+                try check(control.frame == frame,
+                          "AppKit changed the fixed \(kind)'s frame from \(frame) to \(control.frame).")
+            }
+        }
+    }
+
+    private struct Generator {
+        var state: UInt64 = 1304
+
+        mutating func next(_ limit: Int) -> Int {
+            state = state &* 6364136223846793005 &+ 1442695040888963407
+            return Int((state >> 32) % UInt64(limit))
+        }
+    }
+
+    private static func randomized(grid: Bool) throws {
+        var random = Generator()
+        for trial in 0..<250 {
+            let count = trial == 0 ? 0 : random.next(201)
+            let width = Double(trial < 3 ? trial : random.next(1300))
+            let sizes = (0..<count).map { _ in
+                NSSize(width: Double(random.next(600)), height: Double(random.next(100)))
+            }
+            let minimum = Double(random.next(160) + 1)
+            let fixed = trial.isMultiple(of: 2) ? random.next(30) + 1 : 0
+            let align: FlowLayout.Alignment = [.leading, .center, .trailing][trial % 3]
+            let mode: FlowLayout.Mode = grid ? (fixed > 0 ? .fixedColumns(fixed) : .autoFill(minimum)) : .wrap(align)
+            let pad = FlowLayout.Padding(top: Double(random.next(12)), leading: Double(random.next(12)),
+                                         bottom: Double(random.next(12)), trailing: Double(random.next(12)))
+            let xGap = Double(random.next(20)), yGap = Double(random.next(20))
+            let metrics = FlowLayout.Metrics(mode: mode, spacingX: xGap, spacingY: yGap, padding: pad)
+            let layout = metrics.place(width: width, count: count) { i, _, _ in sizes[i] }
+            let inner = max(0, width - pad.leading - pad.trailing)
+            let leading = min(width, pad.leading)
+            let label = "trial \(trial), width \(width), count \(count), mode \(mode)"
+            let columns = fixed > 0 ? fixed : max(1, Int((inner + xGap) / (minimum + xGap)))
+
+            try check(layout.frames.count == count, "Missing or extra frame in \(label).")
+            try check(layout.lines.flatMap { Array($0) } == Array(sizes.indices), "Reading order changed in \(label).")
+            try check(layout.columns == (grid ? columns : 0), "Wrong number of columns in \(label).")
+
+            var y = pad.top
+            let epsilon = 1e-8
+            for line in layout.lines {
+                let first = layout.frames[line.lowerBound]
+                let last = layout.frames[line.upperBound - 1]
+                let used = last.maxX - first.minX
+                let offset = !grid ? (inner - used) * align.fraction : 0
+                try check(abs(first.minX - leading - offset) < epsilon, "Wrong line alignment in \(label).")
+                if grid {
+                    try check(line.count == min(columns, count - line.lowerBound), "Wrong row length in \(label).")
+                } else if sizes[line.lowerBound].width > inner {
+                    try check(line.count == 1, "An oversized child shares a line in \(label).")
+                } else if line.upperBound < count {
+                    try check(used + xGap + sizes[line.upperBound].width > inner - epsilon,
+                              "A child was unnecessarily moved to the next line in \(label).")
+                }
+                var previous = first.minX
+                var rowHeight = 0.0
+                for index in line {
+                    let frame = layout.frames[index]
+                    try check(frame.minX >= previous - epsilon && frame.maxX <= leading + inner + epsilon,
+                              "A frame overlaps or runs past the available width in \(label).")
+                    try check(frame.minY == y && frame.height == sizes[index].height,
+                              "A frame has the wrong y or height in \(label).")
+                    if grid {
+                        let cellWidth = max(0, (inner - Double(columns - 1) * xGap) / Double(columns))
+                        try check(abs(frame.width - cellWidth) < epsilon, "Column widths differ in \(label).")
+                        if fixed == 0 && inner >= minimum {
+                            try check(frame.width >= minimum - epsilon, "A column is narrower than requested in \(label).")
+                        }
+                    } else {
+                        try check(frame.width == min(sizes[index].width, inner), "A wrap child changed width in \(label).")
+                    }
+                    if frame.width > 0 && frame.height > 0 {
+                        let left = NSPoint(x: frame.midX, y: frame.midY)
+                        let right = NSPoint(x: width - frame.midX, y: frame.midY)
+                        try check(layout.child(at: left, fromRight: false, width: width) == index,
+                                  "The hit test missed a child in \(label).")
+                        try check(layout.child(at: right, fromRight: true, width: width) == index,
+                                  "The right-to-left hit test missed a child in \(label).")
+                    }
+                    rowHeight = max(rowHeight, frame.height)
+                    previous = frame.maxX
+                }
+                y += rowHeight + yGap
+            }
+            let height = y + pad.bottom - (count == 0 ? 0 : yGap)
+            try check(layout.height == height, "Wrong padded intrinsic height in \(label).")
+        }
+    }
+
+    private static func widthChangesMeasureNativeChildren() throws {
+        let flow = Flow(.autoFill(120))
+        let parent = FlippedView(frame: NSRect(x: 0, y: 0, width: 440, height: 400))
+        flow.frame.size.height = 400
+        parent.addSubview(flow)
+        let label = Label(labelWithString: String(repeating: "native label ", count: 14))
+        label.maximumNumberOfLines = 0
+        label.cell?.wraps = true
+        label.lineBreakMode = .byWordWrapping
+        let box = NSView()
+        flow.hold([
+            Flow.Child(view: label, width: nil, height: nil, sizes: [:]),
+            Flow.Child(view: box, width: 80, height: 24, sizes: [:]),
+        ])
+        flow.frame.size.width = 440
+        flow.layoutSubtreeIfNeeded()
+        let wide = flow.intrinsicContentSize.height
+        try check(flow.placement.columns == 3 && label.frame.width > 120, "A wide flow did not fit three columns.")
+        try check(label.frame.height > 30 && flow.placement.lines.count == 1, "The native label did not wrap in its column.")
+        flow.frame.size.width = 100
+        flow.layoutSubtreeIfNeeded()
+        try check(flow.placement.columns == 1 && flow.placement.lines.count == 2, "The flow did not reflow on resize.")
+        try check(flow.intrinsicContentSize.height > wide && label.frame.width == 100,
+                  "The narrower native label did not update the flow height.")
+        try check(flow.hitTest(NSPoint(x: 50, y: box.frame.midY)) === box, "The hit test missed the second flow row.")
+        try check(flow.hitTest(NSPoint(x: 50, y: box.frame.minY - 1)) === flow, "The row spacing hit a child.")
+    }
+
+    private static func wrapMeasuresWidthDependentChildren() throws {
+        let outer = Flow(.wrap(.leading))
+        let label = Label(labelWithString: String(repeating: "Native wrapping label ", count: 8))
+        label.maximumNumberOfLines = 0
+        label.cell?.wraps = true
+        label.lineBreakMode = .byWordWrapping
+        let nested = Flow(.autoFill(110))
+        let button = NSButton(title: "First card", target: nil, action: nil)
+        let next = NSButton(title: "Second card", target: nil, action: nil)
+        nested.hold([
+            Flow.Child(view: button, width: nil, height: nil, sizes: [:]),
+            Flow.Child(view: next, width: nil, height: nil, sizes: [:]),
+        ])
+        outer.hold([
+            Flow.Child(view: label, width: nil, height: nil, sizes: [:], fillsWidth: true),
+            Flow.Child(view: nested, width: nil, height: nil, sizes: [:]),
+        ])
+        let parent = FlippedView(frame: NSRect(x: 0, y: 0, width: 440, height: 400))
+        parent.addSubview(outer)
+        outer.frame.size.height = 400
+
+        var wideHeight: CGFloat = 0
+        for width in [440.0, 160.0, 440.0] {
+            outer.frame.size.width = width
+            parent.layoutSubtreeIfNeeded()
+            try check(label.frame.width > 0 && label.frame.height > 20, "A wrapping label collapsed to \(label.frame) at \(width).")
+            try check(nested.frame.width > 0 && nested.frame.height > 0,
+                      "An automatic nested grid collapsed to \(nested.frame) at \(width).")
+            try check(nested.placement.columns == (width == 440 ? 3 : 1),
+                      "A nested grid did not reflow at \(width).")
+            try check(nested.frame.height == nested.intrinsicContentSize.height, "The outer wrap used a stale nested height.")
+            let height = outer.intrinsicContentSize.height
+            if wideHeight == 0 {
+                wideHeight = height
+            } else {
+                try check(width == 440 ? height == wideHeight : height > wideHeight, "Wrapping height drifted after resizing.")
+            }
+        }
+    }
+
+    private static func measuresWrappingLabelInsideCell() throws {
+        let grid = Flow(.fixedColumns(1))
+        let box = Surface()
+        let label = Label(labelWithString: String(repeating: "Native wrapping label ", count: 8))
+        label.maximumNumberOfLines = 0
+        label.cell?.wraps = true
+        label.lineBreakMode = .byWordWrapping
+        box.hold(label)
+        grid.hold([Flow.Child(view: box, width: nil, height: nil, sizes: [:])])
+        let parent = FlippedView(frame: NSRect(x: 0, y: 0, width: 440, height: 400))
+        parent.addSubview(grid)
+        grid.frame.size.height = 400
+
+        var heights: [Double] = []
+        for width in [440.0, 160.0, 440.0] {
+            grid.frame.size.width = width
+            parent.layoutSubtreeIfNeeded()
+            parent.layoutSubtreeIfNeeded()
+            try check(label.alignmentRect(forFrame: label.frame).width == width - 24,
+                      "The label did not receive the cell's inner width.")
+            heights.append(grid.intrinsicContentSize.height)
+        }
+        try check(heights[0] > 24 && heights[1] > heights[0] && heights[2] == heights[0],
+                  "The grid measured stale wrapping heights. \(heights)")
+    }
+}

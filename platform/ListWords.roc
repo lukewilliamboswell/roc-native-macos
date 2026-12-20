@@ -109,6 +109,45 @@ ListWords :: [].{
 		"unaligned" => Ok(Unaligned)
 		_ => Err(BadGridBaseline(word))
 	}
+
+	## Encode how a wrapped line uses its spare width.
+	wrap_align_word : [Leading, Center, Trailing] -> Str
+	wrap_align_word = |align| match align {
+		Leading => "leading"
+		Center => "center"
+		Trailing => "trailing"
+	}
+
+	## Decode a wrapped line alignment.
+	parse_wrap_align : Str -> Try([Leading, Center, Trailing], [BadWrapAlign(Str)])
+	parse_wrap_align = |word| match word {
+		"leading" => Ok(Leading)
+		"center" => Ok(Center)
+		"trailing" => Ok(Trailing)
+		_ => Err(BadWrapAlign(word))
+	}
+
+	## Encode a positive column count or minimum width in points.
+	grid_columns_word : [FixedColumns(U32), AutoFill({ min_width : U32 })] -> Try(Str, [ZeroColumnCount, ZeroMinWidth])
+	grid_columns_word = |columns| match columns {
+		FixedColumns(0) => Err(ZeroColumnCount)
+		FixedColumns(count) => Ok("fixed:${count.to_str()}")
+		AutoFill({ min_width: 0 }) => Err(ZeroMinWidth)
+		AutoFill({ min_width }) => Ok("auto-fill:${min_width.to_str()}")
+	}
+
+	## Decode either column strategy, rejecting zero and malformed counts.
+	parse_grid_columns : Str -> Try([FixedColumns(U32), AutoFill({ min_width : U32 })], [BadGridColumns(Str)])
+	parse_grid_columns = |word| match word.split_on(":") {
+		[kind, number] if decimal(number) =>
+			match (kind, U32.from_str(number)) {
+				("fixed", Ok(count)) if count > 0 => Ok(FixedColumns(count))
+				("auto-fill", Ok(width)) if width > 0 => Ok(AutoFill({ min_width: width }))
+				_ => Err(BadGridColumns(word))
+			}
+		_ => Err(BadGridColumns(word))
+	}
+
 }
 
 decimal : Str -> Bool

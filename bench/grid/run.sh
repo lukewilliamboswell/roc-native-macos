@@ -28,7 +28,8 @@ here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
 # A timed session is a spec with real effects and time (`live-effects`),
 # lowered to the steps the host performs (scripts/lower_spec.roc).
-session() { roc-stable "$root/scripts/lower_spec.roc" -- "(test \"session\" (setup (live-effects) (local-storage \"grid-n\" \"$1\")) (steps $2))"; }
+layout="${GRID_LAYOUT:-flow}"
+session() { roc-stable "$root/scripts/lower_spec.roc" -- "(test \"session\" (setup (live-effects) (local-storage \"grid-n\" \"$1\") (local-storage \"grid-layout\" \"$layout\")) (steps $2))"; }
 timeout="${TIMEOUT:-120}"
 smoke=""
 if [[ ${1:-} == --smoke ]]; then
@@ -69,6 +70,7 @@ for n in "${sizes[@]}"; do
 			suite="dev.roc.bench.grid.live.$$"
 			trap 'defaults delete "$suite" >/dev/null 2>&1 || true' EXIT
 			defaults write "$suite" grid-n -string "$n"
+			defaults write "$suite" grid-layout -string "$layout"
 			ROC_BENCH=1 ROC_STORAGE_SUITE="$suite" "${BIN:-$here/grid}" || true
 		)
 		continue

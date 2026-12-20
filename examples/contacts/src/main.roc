@@ -244,6 +244,7 @@ detail = |shown|
 					Ui.text(shown.map(|s| field(s, |c| c.name)), { style: Title1, weight: Semibold, width: Fill, overflow: Wrap }),
 				],
 			),
+			tag_chips(shown),
 			Ui.divider(),
 			detail_line("building.2", shown.map(|s| field(s, |c| c.company))),
 			detail_line("envelope", shown.map(|s| field(s, |c| c.email))),
@@ -260,6 +261,38 @@ detail = |shown|
 			),
 		],
 	)
+
+# tag::contact-tags[]
+## Each category takes only its natural width. A narrow card gives the
+## remaining tags another line, in the same reading order.
+tag_chips : Signal(Engine.StoreRoot(_), Shown) -> Elem(Engine.StoreRoot(_))
+tag_chips = |shown| {
+	tags = shown.map(
+		|selection| match selection {
+			Nobody => []
+			Shown(contact) => contact.tags
+		},
+	)
+	Engine.when(
+		tags.map(|items| !items.is_empty()),
+		|| Ui.wrap(
+			{ spacing_x: 6, spacing_y: 6 },
+			[
+				Engine.each(
+					tags.map(Engine.Rows.by_position),
+					|tag|
+						Ui.box(
+							{ fill: ControlBackground, radius: 10, padding: Axes({ horizontal: 10, vertical: 4 }) },
+							Ui.text(tag.item(), { style: Caption1, weight: Medium }),
+						),
+				),
+			],
+		),
+		|| Ui.empty(),
+	)
+}
+
+# end::contact-tags[]
 
 ## Keep empty fields out of the card and wrap long values.
 detail_line : Str, Signal(ctx, Str) -> Elem(ctx)
@@ -372,7 +405,7 @@ save_contact = |{ mode, next, draft }| match Contact.validate(draft) {
 			cells.next.set(next + 1),
 			cells.selected.set(Picked(next)),
 		])
-		Editing(id) => close_editor().concat([cells.contacts.update(|table| table.update(id, |prior| contact.with_prior_name(prior))), cells.selected.set(Picked(id))])
+		Editing(id) => close_editor().concat([cells.contacts.update(|table| table.update(id, |prior| contact.with_prior_metadata(prior))), cells.selected.set(Picked(id))])
 		Closed => []
 	}
 }

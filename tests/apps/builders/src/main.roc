@@ -10,7 +10,11 @@ grants = Grants.none
 ## Explore native controls, text styles, semantic colours and layout. Hover over a swatch to see its colour name, or try Command-N and
 ## Command-K from any tab.
 main : Engine.Program(_)
-main = Engine.program_store({ media: queries }, |_boot| store, view)
+main = Engine.program_store(
+	{ media: queries, storage_keys: ["gallery-page"] },
+	|_boot| store,
+	|boot| if (Engine.boot_storage(boot, "gallery-page") == Ok("flow")) flow_gallery() else view(boot),
+)
 
 store = Engine.store(
 	Gallery,
@@ -730,3 +734,53 @@ forms = || {
 		],
 	)
 }
+
+## Resizable flows keep their native controls and expose them in reading order.
+flow_gallery : () -> Elem(Engine.StoreRoot(_))
+flow_gallery = ||
+	Ui.vstack(
+		{ width: Fill },
+		[
+			# tag::flow-wrap[]
+			Ui.wrap(
+				{ spacing_x: 8, align: Center },
+				[
+					Ui.text_field(cells.query.signal(), { placeholder: "Tag name", width: Fixed(205), on_input: Engine.handle(|value| [cells.query.set(value)]) }),
+					Ui.button("Apply tag", { width: Fixed(205), on_press: Engine.handle(|_| [cells.presses.update(|n| n + 1)]) }),
+					Ui.text(cells.presses.signal().map(|n| n.to_str()), { width: Fixed(205) }),
+					Ui.shortcut([Ui.command("n")], { on_key: Engine.handle(|_| [cells.presses.update(|n| n + 1)]) }),
+				],
+			),
+			# end::flow-wrap[]
+			# tag::flow-grid[]
+			Ui.grid(
+				{ columns: AutoFill({ min_width: 195 }) },
+				[
+					Ui.button("First card", { on_press: Engine.handle(|_| [cells.presses.update(|n| n + 1)]) }),
+					Ui.shortcut([Ui.command("k")], { on_key: Engine.handle(|_| [cells.presses.set(0)]) }),
+					Ui.text("Grid card", {}),
+					Ui.text("Another card", {}),
+				],
+			),
+			# end::flow-grid[]
+			Ui.wrap(
+				{ width: Fixed(250), align: Center, padding: All(6) },
+				[
+					Ui.box({ width: Fixed(300), height: Fixed(15) }, Ui.empty()),
+					Ui.box({ width: Fixed(80), height: Fixed(12) }, Ui.empty()),
+				],
+			),
+			Ui.wrap({ padding: All(6) }, []),
+			Ui.grid({ columns: FixedColumns(4), padding: All(6) }, []),
+			Ui.wrap(
+				{},
+				[
+					Ui.text("This heading uses all the available width. Its text takes several lines in a narrow window.", { overflow: Wrap, width: Fill }),
+					Ui.grid(
+						{ width: Auto, columns: AutoFill({ min_width: 220 }) },
+						[Ui.text("Nested card", {}), Ui.text("Second nested card", {})],
+					),
+				],
+			),
+		],
+	)

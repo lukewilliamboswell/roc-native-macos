@@ -36,6 +36,7 @@ import time.GregorianDate
 ## | `form_grid`, `form_row` | `ui-form-grid`, `ui-form-row` | `NSGridView` with a grouping element for each row |
 ## | `box` | `ui-box` | a view drawing a fill, border and corners around one child |
 ## | `group_box` | `ui-group-box` | titled `NSBox` |
+## | `wrap`, `grid` | `ui-wrap`, `ui-grid` | Flow layout with native child views |
 ## | `split` | `ui-split` | `NSSplitView` with two panes |
 ## | `scroll` | `ui-scroll` | `NSScrollView` around a vertical `NSStackView` |
 ## | `list`, `table_list`, `row` | `ui-list`, `ui-row` | view-based `NSTableView`; each `ui-row` is a table row |
@@ -243,6 +244,71 @@ Ui := [].{
 	## state. Spacing and padding are in points.
 	hstack_s : Signal(ctx, HStackProps), List(Elem(ctx)) -> Elem(ctx)
 	hstack_s = |props, kids| Engine.element("ui-hstack", horizontal_attrs(props), kids)
+
+	## Alignment of children along each wrapped line.
+	WrapAlign : [Leading, Center, Trailing]
+
+	## Wrap spacing and padding in points. By default the wrap fills its
+	## parent's width and grows in height as children form more lines.
+	WrapProps := {
+		spacing_x : U32 ?? 8,
+		spacing_y : U32 ?? 8,
+		padding : Insets ?? Zero,
+		align : WrapAlign ?? Leading,
+		width : Length ?? Fill,
+	}
+
+	## Place children leading to trailing, starting a new line when the next
+	## child does not fit. An oversized child gets its own line and is
+	## clamped to the available width. All children stay mounted.
+	wrap : WrapProps, List(Elem(ctx)) -> Elem(ctx)
+	wrap = |props, kids|
+		Engine.element(
+			"ui-wrap",
+			[
+				Engine.attr("spacing-x", props.spacing_x.to_str()),
+				Engine.attr("spacing-y", props.spacing_y.to_str()),
+				Engine.attr("padding", insets_word(props.padding)),
+				Engine.attr("align", ListWords.wrap_align_word(props.align)),
+				Engine.attr("width", length_word(props.width)),
+			],
+			kids,
+		)
+
+	## A positive fixed column count, or as many columns as fit at a
+	## positive minimum width in points.
+	GridColumns : [FixedColumns(U32), AutoFill({ min_width : U32 })]
+
+	## Equal columns, with 8 points between them and no padding by default.
+	GridProps := {
+		columns : GridColumns ?? AutoFill({ min_width: 220 }),
+		spacing_x : U32 ?? 8,
+		spacing_y : U32 ?? 8,
+		padding : Insets ?? Zero,
+		width : Length ?? Fill,
+	}
+
+	## Place children in equal-width columns. Each row is as tall as its
+	## tallest child. All children stay mounted.
+	grid : GridProps, List(Elem(ctx)) -> Elem(ctx)
+	grid = |props, kids| {
+		columns = match ListWords.grid_columns_word(props.columns) {
+			Ok(word) => word
+			Err(ZeroColumnCount) => crash "Ui.grid: the column count must be positive."
+			Err(ZeroMinWidth) => crash "Ui.grid: the minimum column width must be positive."
+		}
+		Engine.element(
+			"ui-grid",
+			[
+				Engine.attr("columns", columns),
+				Engine.attr("spacing-x", props.spacing_x.to_str()),
+				Engine.attr("spacing-y", props.spacing_y.to_str()),
+				Engine.attr("padding", insets_word(props.padding)),
+				Engine.attr("width", length_word(props.width)),
+			],
+			kids,
+		)
+	}
 
 	## A form: a vertical stack whose `on_submit` runs when Return is pressed
 	## in one of its text fields, or its `submit_button` is clicked.

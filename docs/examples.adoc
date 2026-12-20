@@ -39,7 +39,7 @@ The Uses column comes from the platform features referenced in each app’s sour
 |===
 | App | Uses
 
-| `examples/contacts` | Files.build!, Ui.box, Ui.button, Ui.combo_box, Ui.command, Ui.divider, Ui.drop_zone, Ui.empty, Ui.file_button, Ui.form, Ui.form_grid, Ui.form_row, Ui.hstack, Ui.image, Ui.row, Ui.search_field, Ui.shortcut, Ui.spacer, Ui.submit_button, Ui.table_list, Ui.text, Ui.text_area, Ui.text_field, Ui.vstack, Worker.task
+| `examples/contacts` | Files.build!, Ui.box, Ui.button, Ui.combo_box, Ui.command, Ui.divider, Ui.drop_zone, Ui.empty, Ui.file_button, Ui.form, Ui.form_grid, Ui.form_row, Ui.hstack, Ui.image, Ui.row, Ui.search_field, Ui.shortcut, Ui.spacer, Ui.submit_button, Ui.table_list, Ui.text, Ui.text_area, Ui.text_field, Ui.vstack, Ui.wrap, Worker.task
 | `examples/counter` | Ui.box, Ui.button, Ui.command, Ui.hstack, Ui.plain_key, Ui.shortcut, Ui.text, Ui.tooltip, Ui.vstack
 | `examples/file-inspector` | Ui.box, Ui.button, Ui.divider, Ui.drop_zone, Ui.empty, Ui.file_button, Ui.hstack, Ui.image, Ui.spacer, Ui.text, Ui.vstack
 | `examples/http-fetch` | Ui.box, Ui.box_s, Ui.button, Ui.checkbox, Ui.form, Ui.hstack, Ui.image, Ui.submit_button, Ui.text, Ui.text_field, Ui.text_s, Ui.vstack
@@ -65,6 +65,7 @@ These source paths belong to the platform’s checkout tests.
 | `Audio.band_edges_hz` | `tests/apps/audio` | The signal analysis fixture labels the loudest band with its frequency bounds.
 | `Ui.asset_image_s` | `tests/apps/assets` | The asset fixture varies image layout while changing formats.
 | `Ui.busy` | `tests/apps/workers` | A busy indicator beside the heartbeat makes stalls visible during worker jobs.
+| `Ui.grid` | `tests/apps/builders` | The gallery checks column counts, card positions and keyboard order as the window narrows.
 | `Ui.hover` | `tests/apps/builders` | The swatches isolate pointer entry and exit from app actions.
 | `Ui.hstack_s` | `tests/apps/builders` | The shortcut counter varies horizontal spacing as its count changes.
 | `Ui.image_s` | `tests/apps/builders` | The shortcut counter varies its symbol color as its count changes.

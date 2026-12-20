@@ -39,6 +39,18 @@ target = Star.suite([
 			Fuzz.example({ name: "all-placements", revision: "1", make: || { columns: [2, 0, 1, 3], noise: "unknown" } }),
 		],
 	}),
+	Fuzz.target_with({
+		name: "flow-words",
+		generator: Fuzz.map(Fuzz.u64, |n| (n % 4294967296).to_u32_try() ?? 0),
+		test: |count| if (valid_flow(count)) Fuzz.keep else crash "A flow word changed meaning",
+		show: Str.inspect,
+		examples: [
+			Fuzz.example({ name: "zero", revision: "1", make: || 0 }),
+			Fuzz.example({ name: "one", revision: "1", make: || 1 }),
+			Fuzz.example({ name: "largest", revision: "1", make: || 4294967295 }),
+		],
+	}),
+
 ])
 
 valid = |window| {
@@ -93,3 +105,23 @@ valid_grid = |raw, noise| {
 
 expect valid_grid([], "")
 expect valid_grid([2, 0, 1, 3], "unknown")
+
+valid_flow : U32 -> Bool
+valid_flow = |count| {
+	fixed = ListWords.grid_columns_word(FixedColumns(count))
+	auto = ListWords.grid_columns_word(AutoFill({ min_width: count }))
+	valid_columns = if count == 0 {
+		fixed == Err(ZeroColumnCount) and auto == Err(ZeroMinWidth)
+	} else {
+		(ListWords.parse_grid_columns(fixed ?? "") == Ok(FixedColumns(count)))
+			and (ListWords.parse_grid_columns(auto ?? "") == Ok(AutoFill({ min_width: count })))
+	}
+	valid_columns
+		and [Leading, Center, Trailing].map(ListWords.wrap_align_word) == ["leading", "center", "trailing"]
+		and [Leading, Center, Trailing].all(|value| ListWords.parse_wrap_align(ListWords.wrap_align_word(value)) == Ok(value))
+		and ListWords.parse_wrap_align("center ") == Err(BadWrapAlign("center "))
+		and ["fixed:0", "auto-fill:0", "fixed:+1", "fixed:4294967296", "fixed:", "auto_fill:2", "auto-fill:1:2"]
+			.all(|word| ListWords.parse_grid_columns(word) == Err(BadGridColumns(word)))
+}
+
+expect [0, 1, 8, 220, 4294967295].all(valid_flow)

@@ -6,6 +6,7 @@ import AppKit
 @MainActor
 enum DumpItem {
     case node(Node)
+    case framed(Node, NSRect)
     case form(String)
 }
 
@@ -34,9 +35,10 @@ extension WindowHost {
 
     /// One node as an S-expression, one node a line, indented two spaces a
     /// level; a node's closing parenthesis ends its last line.
-    func tree(_ n: Node, _ depth: Int, _ out: inout [String]) {
+    func tree(_ n: Node, _ depth: Int, _ out: inout [String], frame: NSRect? = nil) {
         let pad = String(repeating: "  ", count: depth)
-        let (head, items) = form(n)
+        let (kind, items) = form(n)
+        let head = frame.map { "\(kind) :frame (\(Int($0.minX)) \(Int($0.minY)) \(Int($0.width)) \(Int($0.height)))" } ?? kind
         if items.isEmpty {
             out.append("\(pad)(\(head))")
             return
@@ -45,6 +47,7 @@ extension WindowHost {
         for item in items {
             switch item {
             case .node(let child): tree(child, depth + 1, &out)
+            case .framed(let child, let rect): tree(child, depth + 1, &out, frame: rect)
             case .form(let text): out.append("\(pad)  \(text)")
             }
         }
@@ -55,7 +58,8 @@ extension WindowHost {
     func form(_ n: Node) -> (String, [DumpItem]) {
         var name = n.name ?? "text"
         if name.hasPrefix("ui-") { name = String(name.dropFirst(3)) }
-        let named = n.children.filter { $0.name != nil && $0.name != "ui-alert" }.map { DumpItem.node($0) }
+        let children = n.children.filter { $0.name != nil && $0.name != "ui-alert" }
+        let named = children.map { DumpItem.node($0) }
         if n.name == "ui-alert" {
             return ("alert \(Host.quote(n.alertMessage)) :style \(n.attrs["style"] ?? "informational")", named)
         }
@@ -75,6 +79,13 @@ extension WindowHost {
             return ("\(name) :columns (\(columns)) :rows \(grid.numberOfRows) :height \(Int(grid.frame.height))", named)
         case let s as NSStackView where n.name != nil:
             return ("\(name) :views \((s as? Stack)?.shownCount ?? s.arrangedSubviews.count)", named)
+        case let flow as Flow:
+            let geometry = n.name == "ui-wrap" ? ":lines \(flow.placement.lines.count)" : ":columns \(flow.placement.columns)"
+            let items: [DumpItem] = children.map { child in
+                guard let view = host?.shownView(child), let frame = flow.frame(of: view) else { return .node(child) }
+                return .framed(child, frame)
+            }
+            return ("\(name) \(geometry)", items)
         case let split as SplitBox:
             return ("\(name) :axis \(split.axisWord) :primary \(split.primaryPoints) :collapsed \(split.actual.rawValue)", named)
         case let box as ScrollBox:

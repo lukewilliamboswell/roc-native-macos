@@ -12,6 +12,7 @@ turns it into native views, layout, lists and keyboard handling.
 | Builder | Element | AppKit view
 
 | `vstack, hstack` (and `_s`) | `ui-vstack, ui-hstack` | `NSStackView`
+| `wrap, grid` | `ui-wrap, ui-grid` | `Flow`, an `NSView` that places its children by frame
 | `form` | `ui-form` | vertical `NSStackView`; Return submits
 | `form_grid` | `ui-form-grid` | `GridBox`, an Auto Layout container for `NSGridView`
 | `form_row` | `ui-form-row` | viewless row grouping of grid cells
@@ -74,6 +75,11 @@ For `ui-slider`, the page sends whole-number bounds and raises a smaller
 `max` to `min`. The host also checks the bounds and rounds the native
 value before reporting a signed decimal `input`. Roc delivers the
 result as an `I64`.
+
+Both `ui-wrap` and `ui-grid` take `spacing-x, spacing-y, padding`
+and `width`. The wrap's `align` uses `leading`, `center` or `trailing`.
+A grid's `columns` is `fixed:N` for a column count or `auto-fill:N` for
+a minimum column width in points, with positive decimal `N`.
 
 A split takes `axis` (`side-by-side` or `stacked`), `divider`
 (`thin`, `thick` or `pane-splitter`), and `opening-primary`,
@@ -268,6 +274,16 @@ for paint-only updates. A window measurement adds `layout-pass` and
 `fitting-size`, plus `window-resize` if the content size changes.
 `refresh` and `arrange` count dirty owners and stack arrangements.
 Hit testing a framed stack searches its children by position.
+
+`Flow` (`host/elements/Flow.swift`) places children directly by frame.
+It uses known fixed dimensions without asking for a fitting size, and
+fixed empty surfaces bypass autoresizing constraints.
+Otherwise it measures a child's fitting size, at the assigned width for
+grid cells and clamped wrap children. The first layout pass gives the
+flow its width. The flow computes its rows and invalidates its intrinsic
+height when that height changes, and the second pass gives the new
+height to Auto Layout. Hit testing binary-searches the row starts and
+then the child starts within the row, taking O(log N) time for N children.
 
 Auto Layout sizes a split within its parent. AppKit lays out the two
 pane wrappers, and each child pins to all four edges of its wrapper.

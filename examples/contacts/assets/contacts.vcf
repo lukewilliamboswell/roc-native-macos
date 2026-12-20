@@ -1,6 +1,7 @@
 BEGIN:VCARD
 VERSION:3.0
 FN:Alma Ruiz
+CATEGORIES:Family,Climbing,Work,Workshop planning,Lisbon,Photography
 N:Ruiz;Alma;;;
 ORG:Juniper Press
 EMAIL;TYPE=WORK:alma.ruiz@example.com
@@ -21,6 +22,7 @@ END:VCARD
 BEGIN:VCARD
 VERSION:3.0
 FN:Manon Laurent
+CATEGORIES:Work,Design
 N:Laurent;Manon;;;
 ORG:Northstar Design
 EMAIL;TYPE=WORK:manon.laurent@example.com

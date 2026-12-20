@@ -32,9 +32,9 @@ Book := { table : Table(U64, Contact), next : U64 }.{
 	add : Book, Contact -> Book
 	add = |book, contact| Book.{ table: book.table.insert(book.next, contact), next: book.next + 1 }
 
-	## Update the card at its existing key and preserve an unchanged name.
+	## Update the card at its existing key and preserve tags and an unchanged name.
 	replace : Book, U64, Contact -> Book
-	replace = |book, id, contact| Book.{ table: book.table.update(id, |prior| contact.with_prior_name(prior)), next: book.next }
+	replace = |book, id, contact| Book.{ table: book.table.update(id, |prior| contact.with_prior_metadata(prior)), next: book.next }
 
 	## Delete the card while reserving its key against reuse.
 	remove : Book, U64 -> Book
@@ -84,9 +84,9 @@ Book := { table : Table(U64, Contact), next : U64 }.{
 	## vCards in the same order. An empty book still has a next key.
 	to_storage : Table(U64, Contact), U64 -> Str
 	to_storage = |held, next| {
-		rows = held.fold([], |all, id, contact| all.append({ id, contact }))
-		keys = Str.join_with(rows.map(|row| row.id.to_str()), ",")
-		cards = VCard.render_text(rows.map(|row| row.contact))
+		(ids, entries) = held.fold(([], []), |(keys, cards), id, contact| (keys.append(id.to_str()), cards.append(VCard.render_card(contact))))
+		keys = Str.join_with(ids, ",")
+		cards = Str.join_with(entries, "")
 		"Contacts 1\n${next.to_str()}\n${keys}\n${cards}"
 	}
 

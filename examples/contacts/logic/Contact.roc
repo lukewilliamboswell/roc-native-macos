@@ -2,20 +2,27 @@
 ## Read VCard next for parsing and rendering, and Book for key and sort rules.
 import engine.WireCodec
 
-## A contact keeps its six editable fields and the structured name from vCard.
-Contact := { name : Str, company : Str, email : Str, phone : Str, city : Str, note : Str, name_parts : Name }.{
+## A card keeps six editable fields, its structured name and vCard categories.
+Contact := { name : Str, company : Str, email : Str, phone : Str, city : Str, note : Str, name_parts : Name, tags : List(Str) }.{
 
 	## vCard N has five ordered components, each with zero or more values.
 	Name : { family : List(Str), given : List(Str), additional : List(Str), prefixes : List(Str), suffixes : List(Str) }
 
 	## Set the structured name read from an imported vCard.
 	with_name_parts : Contact, Name -> Contact
-	with_name_parts = |contact, parts| Contact.{ name: contact.name, company: contact.company, email: contact.email, phone: contact.phone, city: contact.city, note: contact.note, name_parts: parts }
+	with_name_parts = |contact, parts| Contact.{ name: contact.name, company: contact.company, email: contact.email, phone: contact.phone, city: contact.city, note: contact.note, name_parts: parts, tags: contact.tags }
 
-	## Preserve imported name components when the user edits another field.
-	with_prior_name : Contact, Contact -> Contact
-	with_prior_name = |updated, prior|
-		if (updated.name == prior.name) updated.with_name_parts(prior.name_parts) else updated
+	## Keep the categories in their vCard order, including any escaped commas.
+	with_tags : Contact, List(Str) -> Contact
+	with_tags = |contact, tags| Contact.{ name: contact.name, company: contact.company, email: contact.email, phone: contact.phone, city: contact.city, note: contact.note, name_parts: contact.name_parts, tags }
+
+	## Saving the six editable fields preserves categories. Keep the imported
+	## name components too, unless the full name itself has changed.
+	with_prior_metadata : Contact, Contact -> Contact
+	with_prior_metadata = |updated, prior| {
+		named = if (updated.name == prior.name) updated.with_name_parts(prior.name_parts) else updated
+		named.with_tags(prior.tags)
+	}
 
 	## An editor may hold incomplete fields until Save validates them.
 	Draft : { name : Str, company : Str, email : Str, phone : Str, city : Str, note : Str }
@@ -54,9 +61,9 @@ Contact := { name : Str, company : Str, email : Str, phone : Str, city : Str, no
 		}
 	}
 
-	## Compare editable fields and the imported name components.
+	## Compare editable fields, structured names and categories.
 	is_eq : Contact, Contact -> Bool
-	is_eq = |a, b| a.draft() == b.draft() and a.name_parts == b.name_parts
+	is_eq = |a, b| a.draft() == b.draft() and a.name_parts == b.name_parts and a.tags == b.tags
 
 	## A name is required. Its spelling and spaces are preserved in the card.
 	validate : Draft -> Try(Contact, [MissingName])
@@ -77,6 +84,7 @@ Contact := { name : Str, company : Str, email : Str, phone : Str, city : Str, no
 					city: fields.city,
 					note: fields.note,
 					name_parts,
+					tags: [],
 				},
 			)
 		}
@@ -109,12 +117,12 @@ split_name = |name| {
 pack_contacts : List(Contact) -> Str
 pack_contacts = |contacts| Str.join_with(contacts.map(pack_contact), "")
 
-## Write six editable fields followed by five packed name components.
+## Write six editable fields, five name components and the categories.
 pack_contact : Contact -> Str
 pack_contact = |contact| {
 	{ family, given, additional, prefixes, suffixes } = contact.name_parts
 	fields = [contact.name, contact.company, contact.email, contact.phone, contact.city, contact.note]
-	pack_fields(fields.concat([family, given, additional, prefixes, suffixes].map(pack_fields)))
+	pack_fields(fields.concat([family, given, additional, prefixes, suffixes, contact.tags].map(pack_fields)))
 }
 
 ## Concatenate length-prefixed fields in their original order.
@@ -147,6 +155,7 @@ unpack_contacts = |text| {
 		additional = take_field(bytes, given.next)?
 		prefixes = take_field(bytes, additional.next)?
 		suffixes = take_field(bytes, prefixes.next)?
+		tags = take_field(bytes, suffixes.next)?
 		parts = {
 			family: unpack_fields(family.text)?,
 			given: unpack_fields(given.text)?,
@@ -155,8 +164,8 @@ unpack_contacts = |text| {
 			suffixes: unpack_fields(suffixes.text)?,
 		}
 		card = Contact.validate_parts({ name: name.text, company: company.text, email: email.text, phone: phone.text, city: city.text, note: note.text }, parts) ? |_| InvalidBatch
-		$cards = $cards.append(card)
-		$at = suffixes.next
+		$cards = $cards.append(if (tags.text.is_empty()) card else card.with_tags(unpack_fields(tags.text)?))
+		$at = tags.next
 	}
 	Ok($cards)
 }
@@ -205,7 +214,7 @@ take_field = |bytes, at| {
 expect {
 	fields = { name: "Sámi:7", company: "A\u(0000)B", email: "", phone: "+1", city: "東京", note: "2:\\\n" }
 	base = Contact.validate(fields)?
-	cards = [base.with_name_parts({ family: ["London, Jr."], given: ["M\u(0000)"], additional: [], prefixes: ["Dr.", "Past Chair"], suffixes: ["2:🌿"] })]
+	cards = [base.with_name_parts({ family: ["London, Jr."], given: ["M\u(0000)"], additional: [], prefixes: ["Dr.", "Past Chair"], suffixes: ["2:🌿"] }).with_tags(["Work", "Family, friends", "趣味"])]
 	read : Try(Contact.Batch, WireCodec.Error)
 	read = WireCodec.decode(WireCodec.encode(Contact.Batch.of(cards)))
 	read.map_ok(Contact.Batch.contacts) == Ok(cards) and unpack_contacts(pack_contacts([])) == Ok([])

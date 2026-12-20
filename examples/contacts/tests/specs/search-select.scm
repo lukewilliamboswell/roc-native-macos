@@ -33,10 +33,23 @@
                                (text "Plover Systems" :color secondary-label :text-style caption1))
                              (more)))
                          (box :border line:1:separator :fill text-background
-                           (vstack :views 9
+                           (vstack :views 10
                              (hstack :views 2
                                (image person.crop.circle.fill)
                                (text "Alma Ruiz" :text-style title1 :weight semibold))
+                             (wrap :lines 2
+                               (box :frame _
+                                 (text "Family" :text-style caption1 :weight medium))
+                               (box :frame _
+                                 (text "Climbing" :text-style caption1 :weight medium))
+                               (box :frame _
+                                 (text "Work" :text-style caption1 :weight medium))
+                               (box :frame _
+                                 (text "Workshop planning" :text-style caption1 :weight medium))
+                               (box :frame _
+                                 (text "Lisbon" :text-style caption1 :weight medium))
+                               (box :frame _
+                                 (text "Photography" :text-style caption1 :weight medium)))
                              (divider)
                              (hstack :views 2
                                (image building.2)
