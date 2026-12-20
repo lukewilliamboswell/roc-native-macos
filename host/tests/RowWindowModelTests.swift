@@ -11,6 +11,9 @@ enum RowWindowModelTests {
         Case("RowWindowModelTests.refreshesExactlyTheStalePreparedRows") { try refreshesExactlyTheStalePreparedRows() },
         Case("RowWindowModelTests.bulkReloadTest") { try bulkReload() },
         Case("RowWindowModelTests.seededWalk") { try seededWalk() },
+        Case("RowWindowModelTests.replacingSelectedSearchResult") { try replacingSelectedSearchResult() },
+        Case("RowWindowModelTests.replacingSelectionAfterPlaceholder") { try replacingSelectionAfterPlaceholder() },
+        Case("RowWindowModelTests.queuedSelectionFollowsOnlyTheSelectedRow") { try queuedSelectionFollowsOnlyTheSelectedRow() },
         Case("RowWindowModelTests.nativeViewport") { try nativeViewport() },
     ]
 
@@ -45,10 +48,10 @@ enum RowWindowModelTests {
             scan.append(index)
             return displayed[index] != expected?.id
         }
-        func applyRowChange(_ change: RowBatchChange) {
+        func applyRowChange(_ change: RowBatchChange, selecting index: Int?) {
             self.change = change
             visible = visible.clamped(to: 0..<total)
-            if selectedRow >= total { selectedRow = -1 }
+            selectedRow = index ?? (selectedRow < total ? selectedRow : -1)
         }
         func selectionTarget(for row: Node) -> Node? { row }
         func reportWindow(_ window: RowWindow?, for owner: Node) { request = window }
@@ -169,7 +172,7 @@ enum RowWindowModelTests {
             case "resize": resize(try get("count"))
             case "engineWindow": engineWindow(try get("start"))
             case "engineCount": engineCount(try get("total"))
-            case "selectPlaceholder": select(try get("index"))
+            case "selectPlaceholder", "selectLoaded": select(try get("index"))
             case "report": report()
             default: throw ItfProblem("Unknown row action \(action)")
             }
@@ -350,6 +353,119 @@ enum RowWindowModelTests {
             try check(run.presenter.scan.count <= 16, "Window refresh scanned beyond the prepared rows.")
             try check(run.rowModel.node(at: index) != nil, "The answer did not provide the selected row.")
         }
+    }
+
+    private static func replacingSelectedSearchResult() throws {
+        _ = NSApplication.shared
+        let host = HostSplitTests.makeHost()
+        defer { host.stop() }
+        let owner = Node(.element("ui-list"))
+        host.makeView(owner)
+        let box = try require(owner.view as? ListBox, "Missing native table.")
+        box.frame = NSRect(x: 0, y: 0, width: 250, height: 120)
+        host.primaryWindow.window.contentView?.addSubview(box)
+        defer { owner.removeAllChildren(); box.removeFromSuperview() }
+
+        let first = Node(.element("ui-row"))
+        owner.append(first)
+        box.rowModel.windowStart(0, owner: owner)
+        box.rowModel.viewRows(1)
+        box.rowModel.finish(owner)
+        box.select(row: 0)
+        box.rowModel.finish(owner)
+        try check(box.selectedRow == 0, "An unchanged result lost its selection.")
+
+        first.detach()
+        let second = Node(.element("ui-row"))
+        owner.append(second)
+        box.rowModel.finish(owner)
+        try check(box.selectedRow == -1, "A different search result inherited the selection.")
+        box.select(row: 0)
+        try check(box.selectedRow == 0, "The replacement result could not be selected.")
+    }
+
+    private static func replacingSelectionAfterPlaceholder() throws {
+        _ = NSApplication.shared
+        let host = HostSplitTests.makeHost()
+        defer { host.stop() }
+        let owner = Node(.element("ui-list"))
+        host.makeView(owner)
+        let box = try require(owner.view as? ListBox, "Missing native table.")
+        box.frame = NSRect(x: 0, y: 0, width: 250, height: 120)
+        host.primaryWindow.window.contentView?.addSubview(box)
+        defer { owner.removeAllChildren(); box.removeFromSuperview() }
+
+        let first = Node(.element("ui-row"))
+        first.id = 1
+        owner.append(first)
+        box.rowModel.windowStart(0, owner: owner)
+        box.rowModel.viewRows(2)
+        box.rowModel.finish(owner)
+        box.select(row: 0)
+
+        first.detach()
+        let away = Node(.element("ui-row"))
+        owner.append(away)
+        box.rowModel.windowStart(1, owner: owner)
+        box.rowModel.finish(owner)
+        try check(box.selectedRow == 0 && box.rowModel.node(at: 0) == nil,
+                  "Scrolling away cleared selection before the original row could return.")
+
+        away.detach()
+        owner.append(first)
+        box.rowModel.windowStart(0, owner: owner)
+        box.rowModel.finish(owner)
+        try check(box.selectedRow == 0, "The same row lost selection after leaving the window.")
+
+        first.detach()
+        owner.append(away)
+        box.rowModel.windowStart(1, owner: owner)
+        box.rowModel.finish(owner)
+        away.detach()
+        let replacement = Node(.element("ui-row"))
+        replacement.id = first.id
+        owner.append(replacement)
+        box.rowModel.windowStart(0, owner: owner)
+        box.rowModel.finish(owner)
+        try check(box.selectedRow == -1, "A replacement with a recycled ID inherited a placeholder's selection.")
+        box.select(row: 0)
+        try check(box.selectedRow == 0, "The replacement result could not be selected.")
+    }
+
+    private static func queuedSelectionFollowsOnlyTheSelectedRow() throws {
+        let run = Run()
+        run.mount()
+        run.select(65)
+        run.engineWindow(65)
+        run.finish()
+        run.posts.drain()
+        try check(run.delivered == 1, "Selecting a placeholder did not dispatch when its row arrived.")
+
+        run.delivered = -1
+        run.select(130)
+        run.engineWindow(130)
+        run.finish()
+        let queued = try require(run.rowModel.node(at: 130), "The selected placeholder did not load.")
+        try check(run.rowModel.pendingRow == nil && run.delivered == -1, "The selection must be queued for delivery.")
+        run.moved(from: 0, to: 1)
+        run.engineCount(199)
+        run.finish()
+        try check(run.rowModel.node(at: 131) === queued && run.presenter.selectedRow == 131,
+                  "Selection did not follow the moved row.")
+        run.posts.drain()
+        try check(run.delivered == 1, "The moved selection did not deliver to the same row.")
+
+        run.delivered = -1
+        run.select(0)
+        run.engineWindow(0)
+        run.finish()
+        weak let removed = run.rowModel.node(at: 0)
+        run.removed(at: 0)
+        run.finish()
+        try check(removed == nil, "Selection kept a detached row alive.")
+        try check(run.presenter.selectedRow == -1, "A replacement row inherited the selection.")
+        run.posts.drain()
+        try check(run.delivered == -1, "Clearing selection left its previously posted handler active.")
     }
 
     private static func nativeViewport() throws {

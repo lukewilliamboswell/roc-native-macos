@@ -199,7 +199,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         return shown.identifier != Self.placeholderID
     }
 
-    func applyRowChange(_ change: RowBatchChange) {
+    func applyRowChange(_ change: RowBatchChange, selecting index: Int?) {
         quiet = true
         defer { quiet = false }
         let owner = host?.byView[ObjectIdentifier(self)]
@@ -240,6 +240,10 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
             }
         case .none:
             break
+        }
+        if let index {
+            if index < 0 { table.deselectAll(nil) }
+            else { table.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false) }
         }
     }
 

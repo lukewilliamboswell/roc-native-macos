@@ -66,6 +66,7 @@ enum MainActorOrderTests {
         owner.insert(other, before: wrapper)
         if remove { wrapper.detach() }
         box.rowModel.finish(owner)
+        try check(box.selectedRow == (remove ? -1 : 1), "Native selection did not track the original row.")
         defer {
             other.detach()
             wrapper.detach()
