@@ -44,5 +44,11 @@ expect Grants.check(grants) == Ok({})
 ## https://lukewilliamboswell.github.io/roc-native-macos/get-started.html#work-on-the-starter
 main : Engine.Program(_)
 main =
-	Engine.program_store({ storage_keys: [Store.presets_key, Store.prefs_key] }, Store.start, |_boot| Player.view())
+	# Declare the query once. Read the launch value before drawing the first
+	# picture, then follow changes at the watch site in Player.visualizer.
+	Engine.program_store(
+		{ storage_keys: [Store.presets_key, Store.prefs_key], media: [Player.reduce_motion] },
+		Store.start,
+		|boot| Player.view(Engine.boot_media(boot, Player.reduce_motion) ?? Bool.False),
+	)
 		.with_workers([Export.task.registration()])

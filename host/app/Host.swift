@@ -130,6 +130,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
     }
 
     var liveTimerCount: Int { requests.taskCount(for: [3, 4]) }
+    var mediaService: MediaService? { serviceTable?[16] as? MediaService }
     var fileService: FileService? { serviceTable[11] as? FileService }
 
     var primaryWindow: WindowHost { windows[0] }
@@ -161,7 +162,15 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
         let v = engine.version
         if v != 26 { fatal("engine speaks protocol \(v), this host speaks 26") }
         // A spec mounts with its own virtual clock and environment.
-        timed(.mount) { engine.mount(now: specSteps?.clock.now, specEnvironment: specSteps?.environment, grants: grants) }
+        timed(.mount) {
+            engine.mount(now: specSteps?.clock.now, specEnvironment: specSteps?.environment, grants: grants) { queries in
+                guard let mediaService else {
+                    if !queries.isEmpty { fatal("the host has no media service") }
+                    return []
+                }
+                return mediaService.boot(queries, driven: specSteps != nil)
+            }
+        }
         guard !turnQueue.retired else { return }
         NotificationCenter.default.addObserver(self, selector: #selector(sheetEnded(_:)),
                                                name: NSWindow.didEndSheetNotification, object: nil)

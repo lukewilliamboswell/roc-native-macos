@@ -276,6 +276,8 @@ Spec := [].{
 		FireTimer(I64),
 		AdvanceTime(I64),
 		AwaitWork,
+		SetMedia(Str, Bool),
+		ExpectMediaSubscriptions(Str, I64),
 		ExpectPendingEffects(I64),
 		ExpectInterval(I64, I64),
 		ExpectRequest(I64, List({ field : Str, value : Str })),
@@ -324,7 +326,7 @@ Spec := [].{
 
 	## The setup gives the worker count, virtual time in Unix milliseconds,
 	## local and session storage pairs, environment pairs, live effects, and offline audio mode.
-	Setup : { pool : U64, time : I64, storage : List((Str, Str)), session : List((Str, Str)), env : List((Str, Str)), live : LiveEffects, audio_manual : Bool }
+	Setup : { pool : U64, time : I64, storage : List((Str, Str)), session : List((Str, Str)), env : List((Str, Str)), media : List((Str, Bool)), live : LiveEffects, audio_manual : Bool }
 
 	## A parsed spec, and whether it is a demo, `(demo …)`, rather than a
 	## test, `(test …)`.
@@ -347,7 +349,7 @@ Spec := [].{
 		kind = if (demo) "demo" else "test"
 		match rest {
 			[Text(name, _), .. as sections] => {
-				var $setup = { pool: 0, time: 0, storage: [], session: [], env: [], live: None, audio_manual: Bool.False }
+				var $setup = { pool: 0, time: 0, storage: [], session: [], env: [], media: [], live: None, audio_manual: Bool.False }
 				var $steps = []
 				var $saw_setup = Bool.False
 				var $saw_steps = Bool.False
@@ -487,6 +489,7 @@ Spec := [].{
 			.concat(if (setup.pool > 0) ["0\tpool\t${setup.pool.to_str()}"] else [])
 			.concat(setup.storage.map(|(key, value)| "0\tlocal-storage\t${escape(key)}\t${escape(value)}"))
 			.concat(setup.session.map(|(key, value)| "0\tsession-storage\t${escape(key)}\t${escape(value)}"))
+			.concat(setup.media.map(|(query, matches)| "0\tinitial-media\t${escape(query)}\t${if (matches) "true" else "false"}"))
 			.concat(setup.env.map(|(key, value)| "0\tenv\t${escape(key)}\t${escape(value)}"))
 			.concat(live)
 			.concat(if (setup.audio_manual) ["0\taudio-clock\tmanual"] else [])
@@ -1333,6 +1336,14 @@ setup_form = |setup, form|
 		List([Sym("worker-pool", p), ..], _) => Err({ pos: p, message: "(worker-pool N) takes a count from 1 to 64" })
 		List([Sym("initial-time", _), Int(ms, _)], _) => Ok({ ..setup, time: ms })
 		List([Sym("initial-time", p), ..], _) => Err({ pos: p, message: "(initial-time MS) takes milliseconds since 1970" })
+		List([Sym("initial-media", _), Text(query, pos), Sym(value, value_pos)], _) => {
+			_ = media_query(query, pos)?
+			if setup.media.any(|(name, _)| name == query) {
+				return Err({ pos, message: "a media query may appear only once in setup" })
+			}
+			Ok({ ..setup, media: setup.media.append((query, boolean(value, value_pos)?)) })
+		}
+		List([Sym("initial-media", pos), ..], _) => Err({ pos, message: "(initial-media \"QUERY\" true|false) sets one query's boot value" })
 		List([Sym("local-storage", _), Text(key, _), Text(value, _)], _) => Ok({ ..setup, storage: setup.storage.append((key, value)) })
 		List([Sym("local-storage", p), ..], _) => Err({ pos: p, message: "(local-storage \"key\" \"value\") seeds one pair" })
 		List([Sym("session-storage", _), Text(key, _), Text(value, _)], _) => Ok({ ..setup, session: setup.session.append((key, value)) })
@@ -1353,9 +1364,18 @@ setup_form = |setup, form|
 		List([Sym("live-effects", p), ..], _) => Err({ pos: p, message: "use (live-effects), (live-effects http) or (live-effects time)" })
 		List([Sym("audio-clock", _), Sym("manual", _)], _) => Ok({ ..setup, audio_manual: Bool.True })
 		List([Sym("audio-clock", p), ..], _) => Err({ pos: p, message: "(audio-clock manual) renders the playback session offline, only when a (render MS) step says so" })
-		List([head, ..], _) => Err({ pos: pos_of(head), message: "unknown setup form ${show(head)}; the setup forms are worker-pool, initial-time, local-storage, session-storage, env, live-effects and audio-clock" })
+		List([head, ..], _) => Err({ pos: pos_of(head), message: "unknown setup form ${show(head)}; the setup forms are worker-pool, initial-time, initial-media, local-storage, session-storage, env, live-effects and audio-clock" })
 		other => Err({ pos: pos_of(other), message: "a setup form is a list, such as (worker-pool 1)" })
 	}
+
+media_query : Str, Spec.Pos -> Try(Str, Spec.Problem)
+media_query = |query, pos| {
+	if query.is_empty() or query.count_utf8_bytes() > 256 {
+		Err({ pos, message: "a media query must be 1 to 256 UTF-8 bytes" })
+	} else {
+		Ok(query)
+	}
+}
 
 step_form : Spec.Sx, U64, List(U8) -> Try(Spec.Step, Spec.Problem)
 step_form = |form, number, source_bytes| {
@@ -1478,6 +1498,10 @@ step_form = |form, number, source_bytes| {
 		("advance-time", _) => return usage("(advance-time MS), MS is a non-negative 64-bit integer")
 		("await-work", []) => AwaitWork
 		("await-work", _) => return usage("(await-work)")
+		("set-media", [Text(query, qp), Sym(value, bp)]) => SetMedia(media_query(query, qp)?, boolean(value, bp)?)
+		("set-media", _) => return usage("(set-media \"QUERY\" true|false)")
+		("expect-media-subscriptions", [Text(query, qp), Int(count, _)]) if count >= 0 => ExpectMediaSubscriptions(media_query(query, qp)?, count)
+		("expect-media-subscriptions", _) => return usage("(expect-media-subscriptions \"QUERY\" COUNT), with a non-negative count")
 		("expect-pending-effects", [Int(n, _)]) if n >= 0 => ExpectPendingEffects(n)
 		("expect-pending-effects", _) => return usage("(expect-pending-effects N)")
 		("expect-interval", [Int(ms, _), Int(n, _)]) if ms >= 1 and n >= 0 => ExpectInterval(ms, n)
@@ -2213,6 +2237,8 @@ lowered = |op|
 		FireTimer(ms) => ["fire-timer", ms.to_str()]
 		AdvanceTime(ms) => ["advance-time", ms.to_str()]
 		AwaitWork => ["await-work"]
+		SetMedia(query, matches) => ["set-media", query, if (matches) "true" else "false"]
+		ExpectMediaSubscriptions(query, _) => ["media-subscriptions", query]
 		ExpectPendingEffects(_) => ["effects"]
 		ExpectInterval(_, _) => ["effects"]
 		ExpectRequest(_, _) => ["effects"]
@@ -2336,7 +2362,7 @@ observes : Spec.Op -> Bool
 observes = |op|
 	match op {
 		Screenshot(_) | ExpectDump(_) | ExpectMenuBar(_) | ExpectTree(_, _) | ExpectAccessible(_, _) | ExpectAccessibility(_) | ExpectVisible(_) | ExpectAbsent(_) | ExpectText(_, _) | ExpectChecked(_, _) | ExpectSplit(_, _) | ExpectDisabled(_, _) | ExpectFocused(_) | ExpectTabOrder(_) | ExpectWorkers(_) => Bool.True
-		ExpectPendingEffects(_) | ExpectInterval(_, _) | ExpectRequest(_, _) | ExpectEffectState(_, _) => Bool.True
+		ExpectMediaSubscriptions(_, _) | ExpectPendingEffects(_) | ExpectInterval(_, _) | ExpectRequest(_, _) | ExpectEffectState(_, _) => Bool.True
 		ExpectWork(_) | ExpectMetricDelta(_, _) | ExpectMetricDeltaAtMost(_, _, _) | ExpectAllocationsAtMost(_, _) | ExpectAllocatedBytesAtMost(_, _) | ExpectNoNewLiveAllocations => Bool.True
 		Press({ heard: Heard(_), .. }) => Bool.True
 		ExpectProbe(_, _, _, _) | ExpectSurfaces(_) | ExpectAudioStatus(_) | ExpectTone(_, _) | ExpectEq(_) | ExpectSnapshot(_) | ExpectHistory(_) | ExpectSources(_) => Bool.True
@@ -2485,6 +2511,17 @@ expectation = |op, seen, mark| {
 		ExpectAllocationsAtMost(most, _) => metric_delta("allocations", lines, mark, |d| d <= most, "at most ${most.to_str()}")
 		ExpectAllocatedBytesAtMost(most, _) => metric_delta("allocated_bytes", lines, mark, |d| d <= most, "at most ${most.to_str()}")
 		ExpectNoNewLiveAllocations => metric_delta("live_allocations", lines, mark, |d| d <= 0, "at most 0 (nothing left behind)")
+		ExpectMediaSubscriptions(query, want) => match lines {
+			[line] => match line.split_on(" ") {
+				["subscriptions", count] => match U64.from_str(count) {
+					Ok(got) if got == want.to_u64_wrap() => Ok({})
+					Ok(got) => Err("expected ${want.to_str()} media subscriptions for ${Str.inspect(query)}, saw ${got.to_str()}")
+					Err(_) => Err("the host did not report a valid media subscription count")
+				}
+				_ => Err("the host did not report a valid media subscription count")
+			}
+			_ => Err("the host did not report a valid media subscription count")
+		}
 		ExpectPendingEffects(want) => {
 			e = effects(lines)
 			pending = e.issued.keep_if(|x| x.state == "pending" and x.kind != "interval")
@@ -3929,4 +3966,27 @@ expect {
 expect {
 	source = "(test \"confirm\" (steps (click (within (alert \"Delete the file?\") (button \"Delete\")))))"
 	Spec.parse(source).map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n1\tclick\t2\talert\tDelete the file?\tbutton\tDelete\n")
+}
+
+## Media queries lower with an initial value, a change and live subscription counts.
+expect {
+	source = "(test \"media\" (setup (initial-media \"(prefers-reduced-motion: reduce)\" true)) (steps (set-media \"(prefers-reduced-motion: reduce)\" false) (expect-media-subscriptions \"(prefers-reduced-motion: reduce)\" 1)))"
+	wire = "roc-spec 1\n0\ttime\t0\n0\tinitial-media\t(prefers-reduced-motion: reduce)\ttrue\n1\tset-media\t(prefers-reduced-motion: reduce)\tfalse\n2\tmedia-subscriptions\t(prefers-reduced-motion: reduce)\n"
+	Spec.parse(source).map_ok(Spec.lower) == Ok(wire)
+}
+
+expect {
+	[
+		"(test \"media\" (setup (initial-media \"query\" maybe)) (steps (reload)))",
+		"(test \"media\" (setup (initial-media \"query\" true) (initial-media \"query\" false)) (steps (reload)))",
+		"(test \"media\" (steps (set-media \"\" true)))",
+		"(test \"media\" (steps (set-media \"query\" 1)))",
+		"(test \"media\" (steps (expect-media-subscriptions \"query\" -1)))",
+		"(test \"media\" (steps (expect-media-subscriptions \"${Str.repeat("é", 129)}\" 1)))",
+	].all(
+		|source| match Spec.parse(source) {
+			Err({ pos, message }) => pos.line == 1 and pos.column > 1 and !message.is_empty()
+			Ok(_) => Bool.False
+		},
+	)
 }

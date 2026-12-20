@@ -62,7 +62,7 @@ private func processEnvironmentValue(_ name: String) -> String? {
 
 /// The boot bytes: sections 1–4 and 6–14 in ascending tag order.
 @MainActor
-func bootBytes(_ d: Declarations, now: Int64? = nil, specEnvironment: [[UInt8]: String]? = nil, mounting: Bool = true) -> [UInt8] {
+func bootBytes(_ d: Declarations, media: [UInt8] = [], now: Int64? = nil, specEnvironment: [[UInt8]: String]? = nil, mounting: Bool = true) -> [UInt8] {
     var out: [UInt8] = []
     func section(_ tag: UInt8, _ body: [UInt8]) {
         out.append(tag)
@@ -85,7 +85,7 @@ func bootBytes(_ d: Declarations, now: Int64? = nil, specEnvironment: [[UInt8]: 
     section(2, pairs(d.localKeys) { LocalStorage.get($0) })
     section(3, [1])  // online
     section(4, [1])  // visible
-    section(6, d.mediaQueries.map { mediaMatches($0) ? 1 : 0 })
+    section(6, media)
     var time: [UInt8] = []
     Wire.putI64(&time, nowMs)
     section(7, time)
@@ -95,15 +95,15 @@ func bootBytes(_ d: Declarations, now: Int64? = nil, specEnvironment: [[UInt8]: 
     section(9, languages())
     section(10, zone(days: d.zoneDays, at: nowMs))
     section(11, pairs(d.sessionKeys) { SessionStorage.values[$0] })
-    // Environment variables belong to mount. Refreshes carry an empty section.
-    section(12, pairs(mounting ? d.envVars : []) { name in
+    // Environment variables and startup framing belong to mount.
+    guard mounting else { return out }
+    section(12, pairs(d.envVars) { name in
         if let specEnvironment {
             guard let value = specEnvironment[Array(name.utf8)], value.utf8.count <= maxEnvironmentValueBytes else { return nil }
             return value
         }
         return processEnvironmentValue(name)
     })
-    guard mounting else { return out }
     section(13, mountRoot(d.startup))
     // Profile 0 is the one byte; profile 1 mounts fresh, letting Roc pick
     // the entry from the pathname (or its fallback).
@@ -127,19 +127,6 @@ private func mountRoot(_ startup: [UInt8]) -> [UInt8] {
     Wire.putStr(&b, "")
     Wire.putStr(&b, "div")
     return b
-}
-
-/// The few media queries the system answers directly; any other is false.
-@MainActor
-func mediaMatches(_ query: String) -> Bool {
-    let q = query.lowercased().filter { $0 != " " }
-    // The system-wide setting (what a browser reports), not this window's.
-    let dark = UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark"
-    switch q {
-    case "(prefers-color-scheme:dark)": return dark
-    case "(prefers-color-scheme:light)": return !dark
-    default: return false
-    }
 }
 
 /// Section 9: 1–16 BCP 47 tags of at most 64 bytes; `en-US` when none.

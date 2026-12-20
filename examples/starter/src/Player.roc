@@ -23,22 +23,13 @@ import Words
 Player := [].{
 
 	## The whole window, which `src/main.roc` mounts.
-	view : () -> Elem(Engine.StoreRoot(_))
-	view = ||
+	view : Bool -> Elem(Engine.StoreRoot(_))
+	view = |reduced|
 		Ui.vstack(
 			{ spacing: 12, align: Fill, width: AtLeast(720), padding: Axes({ horizontal: 4, vertical: 4 }) },
 			[
 				Player.title_bar(),
-				Ui.hstack(
-					{ spacing: 12, align: Top },
-					[
-						Ui.drop_zone(
-							{ on_drop: Engine.handle_by(Store.queue_and_player(), |now, received| Store.received(now, received.files, received.refused)), padding: All(2) },
-							Engine.derive(Player.drawing(), |scene| Visual.view(scene, Store.cells.player.signal().map(|p| p.reset), Engine.handle(Store.shader_heard), Words.overlay())),
-						),
-						Player.presets(),
-					],
-				),
+				Engine.state(if (reduced) Holding else FollowingDisplay, Player.visualizer),
 				Player.transport(),
 				Ui.segmented(Store.cells.panel.signal(), { choices: Ui.choices(Panels.names), on_change: Engine.handle(|name| [Store.cells.panel.set(name)]) }),
 				Engine.switch(Store.cells.panel.signal(), Panels.names, Player.panel),
@@ -57,12 +48,50 @@ Player := [].{
 					Media.session({
 						opening: Store.opening,
 						commands: Store.cells.media.signal(),
-						reading: { queue: Store.cells.queue.signal(), player: Store.cells.player.signal() }.Signal.map(|s| s),
+						reading: Store.queue_and_player(),
 						heard: Store.heard,
 						followed: Store.followed,
 					}),
 				),
 		)
+
+	## The initial value comes from boot. Asking for changes does not repeat it.
+	reduce_motion : Str
+	reduce_motion = "(prefers-reduced-motion: reduce)"
+
+	Motion : [FollowingDisplay, Holding, ShowingMotion]
+
+	## A listener may opt into motion until the system setting changes again.
+	## The subscription and the visual stay mounted while panels change.
+	visualizer : Engine.State(ctx, Motion) -> Elem(ctx)
+		where [ctx.store : () -> Engine.Reach(ctx, _)]
+	visualizer = |motion| {
+		pacing = motion.signal().map(|mode| if (mode == Holding) OnDemand else Display)
+		Ui.hstack(
+			{ spacing: 12, align: Top },
+			[
+				Ui.drop_zone(
+					{ on_drop: Engine.handle_by(Store.queue_and_player(), |now, received| Store.received(now, received.files, received.refused)), padding: All(2) },
+					Visual.view(
+						Engine.derive(Player.drawing(), |scene| Visual.picture(scene, Store.cells.player.signal().map(|p| p.reset), pacing.lift(), Engine.handle(Store.shader_heard))),
+						Words.overlay(),
+					),
+				),
+				Player.presets(motion),
+				Engine.watch(
+					Engine.const({}),
+					|_| [Engine.media_changes(Player.reduce_motion)],
+					motion.on_result(
+						|current, _, result| match result {
+							Ok(Bool.True) => Holding
+							Ok(Bool.False) => FollowingDisplay
+							Err(Refused) => current
+						},
+					),
+				),
+			],
+		)
+	}
 
 	## The build can include a readout of the visualizer's frame pacing.
 	timing_readout : [Off, On] -> List(Elem(ctx))
@@ -91,7 +120,8 @@ Player := [].{
 	## The scene the visualization draws: the editor's draft while it is
 	## open, the chosen preset otherwise. `Engine.derive` computes it once per
 	## change of what it reads.
-	drawing : () -> Signal(Engine.StoreRoot(_), Scene.Drawing)
+	drawing : () -> Signal(ctx, Scene.Drawing)
+		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	drawing = || { mine: Store.cells.mine.signal(), chosen: Store.cells.chosen.signal(), editor: Store.cells.editor.signal(), panel: Store.cells.panel.signal() }.Signal.map(Store.drawing)
 
 	## The title, the current song, the Lyrics toggle and its size, and Add
@@ -152,10 +182,12 @@ Player := [].{
 
 	## The preset list beside the picture: every preset by name, the chosen
 	## one marked, then New, Duplicate and Edit (Save As is in the editor).
-	presets : () -> Elem(Engine.StoreRoot(_))
-	presets = || {
+	presets : Engine.State(ctx, Motion) -> Elem(ctx)
+		where [ctx.store : () -> Engine.Reach(ctx, _)]
+	presets = |motion| {
 		chosen = Store.cells.chosen.signal()
-		items = { mine: Store.cells.mine.signal(), chosen }.Signal.map(|x| Library.all(x.mine).map(|p| { id: p.id, name: p.name, on: p.id == x.chosen }))
+		mine = Store.cells.mine.signal()
+		items = mine.map2(chosen, |saved, id| Library.all(saved).map(|p| { id: p.id, name: p.name, on: p.id == id }))
 		Ui.vstack(
 			{ spacing: 8, align: Fill, width: Fixed(190) },
 			[
@@ -175,7 +207,7 @@ Player := [].{
 					],
 				),
 				Ui.text(
-					items.map(|rows| rows.find_first(|p| p.on).map_ok(|p| "Using ${p.name}") ?? ""),
+					mine.map2(chosen, |saved, id| Library.find(saved, id).map_ok(|p| "Using ${p.name}") ?? ""),
 					{ style: Caption1, color: SecondaryLabel, overflow: TruncateTail, width: Fill },
 				),
 				Ui.box(
@@ -206,6 +238,14 @@ Player := [].{
 						Ui.button("Edit", { on_press: Engine.does([Store.cells.panel.set("Editor")]), size: Small }),
 					],
 				),
+				Engine.when(
+					motion.signal().map(|mode| mode != FollowingDisplay),
+					|| Ui.button(
+						motion.signal().map(|mode| if (mode == Holding) "Show motion" else "Hide motion"),
+						{ on_press: motion.update(|mode| if (mode == Holding) ShowingMotion else Holding), size: Small },
+					),
+					|| Ui.empty(),
+				),
 			],
 		)
 	}
@@ -216,7 +256,7 @@ Player := [].{
 	transport = || {
 		player = Store.cells.player.signal()
 		queue = Store.cells.queue.signal()
-		both = { q: queue, p: player }.Signal.map(|x| x)
+		both = Store.queue_and_player()
 		Ui.box(
 			{ fill: ControlBackground, radius: 12, padding: Axes({ horizontal: 12, vertical: 10 }), border: Line({ color: Separator, width: 1 }) },
 			Ui.hstack(
@@ -228,7 +268,7 @@ Player := [].{
 						"Play previous track",
 						Ui.button("Previous", { on_press: Engine.handle_by(Store.queue_and_player(), |now, _| Store.previous(now)), icon: Symbol("backward.fill"), title_display: Hidden, bezel: Borderless }),
 					),
-					Ui.button(player.map(|p| if (p.status == Playing) "Pause" else "Play"), { on_press: Engine.handle_by(both, |x, _| Store.play_pause(x.q, x.p)), icon: Symbol("playpause.fill"), enabled: queue.map(|q| Queue.len(q) > 0) }),
+					Ui.button(player.map(|p| if (p.status == Playing) "Pause" else "Play"), { on_press: Engine.handle_by(both, |now, _| Store.play_pause(now.queue, now.player)), icon: Symbol("playpause.fill"), enabled: queue.map(|q| Queue.len(q) > 0) }),
 					Ui.tooltip(
 						"Stop playback",
 						Ui.button("Stop", { on_press: Engine.handle_by(player, |p, _| Store.stopped(p)), icon: Symbol("stop.fill"), title_display: Hidden, bezel: Borderless }),

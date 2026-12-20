@@ -74,6 +74,7 @@ enum ServiceTableTests {
     static func recording(_ services: ServiceRegistry = .builtIn,
                           grants: GrantTable? = nil,
                           firstEventBatch: [UInt8] = [],
+                          spec: SpecSteps? = nil,
                           configure: (inout EngineStubResults) -> Void = { _ in },
                           _ body: (Host) throws -> Void) throws {
         var stub = HostSplitTests.mountStub()
@@ -116,6 +117,7 @@ enum ServiceTableTests {
             laterEventResults = nil
             received.removeAll()
         }
+        if let spec { host.drive(spec) }
         host.start()
         try body(host)
     }

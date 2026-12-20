@@ -7,7 +7,7 @@ import star.Fuzz
 import star.Star
 import tool.Spec
 
-target = Star.suite([parse_text, locator_forms, effect_setup, read_output, lower_fields, update_from_run, report_bounds, portable_projection, screenshot_names, accessibility_forms, menu_bar_expectation, focus_forms])
+target = Star.suite([parse_text, locator_forms, effect_setup, read_output, lower_fields, update_from_run, report_bounds, portable_projection, screenshot_names, accessibility_forms, menu_bar_expectation, focus_forms, media_forms])
 
 ## Any text produces a non-empty spec or a diagnostic at a source position.
 parse_text = Fuzz.target_with({
@@ -638,3 +638,49 @@ parse_focus_locator = |source|
 		Ok(locator) => locator
 		Err(problem) => crash problem.message
 	}
+
+## The same query survives quoting in setup and steps, then wire escaping.
+media_forms = Fuzz.target_with({
+	name: "media-forms",
+	generator: Fuzz.map2(Fuzz.list(Fuzz.u8, 100), Fuzz.u64, |bytes, value| { bytes, value }),
+	test: |{ bytes, value }| {
+		query = "(${byte_characters(bytes).replace_each("\r", "\n")})"
+		printed = quote(query)
+		flags = if (value % 2 == 0) (Bool.True, "true", Bool.False, "false") else (Bool.False, "false", Bool.True, "true")
+		(initial, initial_text, changed, changed_text) = flags
+		count = value.to_i64_wrap().max(0)
+		source = "(test \"media\" (setup (initial-media ${printed} ${initial_text})) (steps (set-media ${printed} ${changed_text}) (expect-media-subscriptions ${printed} ${count.to_str()})))"
+		wire_query = escape_field(query)
+		wire = "roc-spec 1\n0\ttime\t0\n0\tinitial-media\t${wire_query}\t${initial_text}\n1\tset-media\t${wire_query}\t${changed_text}\n2\tmedia-subscriptions\t${wire_query}\n"
+		match Spec.parse(source) {
+			Ok(parsed) => {
+				ops = parsed.steps.map(|step| step.op)
+				if parsed.setup.media != [(query, initial)] or ops != [SetMedia(query, changed), ExpectMediaSubscriptions(query, count)] or Spec.lower(parsed) != wire {
+					crash "The media forms changed their query, value or count."
+				}
+			}
+			Err(problem) => crash problem.message
+		}
+		for bad in ["", Str.repeat("é", 129)] {
+			for (prefix, suffix) in [
+				("(test \"bad\" (setup\n (initial-media", " true)) (steps (reload)))"),
+				("(test \"bad\" (steps\n (set-media", " true)))"),
+				("(test \"bad\" (steps\n (expect-media-subscriptions", " 0)))"),
+			] {
+				match Spec.parse("${prefix} ${quote(bad)}${suffix}") {
+					Err({ pos, message }) if pos.line == 2 and pos.column > 2 and message.contains("1 to 256 UTF-8 bytes") => {}
+					_ => crash "An invalid media query lost its byte limit or source position."
+				}
+			}
+		}
+		match Spec.parse("(test \"duplicate\" (setup (initial-media ${printed} true)\n (initial-media ${printed} false)) (steps (reload)))") {
+			Err({ pos, message }) if pos == { line: 2, column: 17 } and message.contains("only once") => Fuzz.keep
+			_ => crash "A duplicate initial-media query lost its source position."
+		}
+	},
+	show: Str.inspect,
+	examples: [
+		Fuzz.example({ name: "escaped-query", revision: "1", make: || { bytes: [0, 9, 10, 13, 34, 92, 129], value: 2 } }),
+		Fuzz.example({ name: "false-at-boot", revision: "1", make: || { bytes: [], value: 1 } }),
+	],
+})

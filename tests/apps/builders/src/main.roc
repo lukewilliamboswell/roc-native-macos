@@ -10,12 +10,14 @@ grants = Grants.none
 ## Explore native controls, text styles, semantic colours and layout. Hover over a swatch to see its colour name, or try Command-N and
 ## Command-K from any tab.
 main : Engine.Program(_)
-main = Engine.program_store({}, |_boot| store, |_boot| view())
+main = Engine.program_store({ media: queries }, |_boot| store, view)
 
 store = Engine.store(
 	Gallery,
 	{
 		tab: Engine.cell("Controls"),
+		sample: Engine.cell(0.U64),
+		snapshot: Engine.cell("Not sampled"),
 		pane: Engine.cell(Expanded),
 		show_details: Engine.cell(Bool.True),
 		fruit: Engine.cell("Apple"),
@@ -62,8 +64,8 @@ theme = {
 	caption: { style: Caption1, color: SecondaryLabel },
 }
 
-view : () -> Elem(Engine.StoreRoot(_))
-view = ||
+view : Engine.Boot -> Elem(Engine.StoreRoot(_))
+view = |boot|
 	Ui.vstack(
 		{ spacing: 16, align: Fill, padding: All(6), width: AtLeast(520) },
 		[
@@ -83,9 +85,9 @@ view = ||
 			Ui.tabs(
 				cells.tab.signal(),
 				{
-					choices: Ui.choices(["Controls", "Text", "Styles", "Shortcuts", "Locators"]).append({ key: "panes", label: "Panes" }).append({ key: "Focus", label: "Focus" }),
+					choices: Ui.choices(["Controls", "Text", "Styles", "Shortcuts", "Locators"]).append({ key: "panes", label: "Panes" }).append({ key: "Focus", label: "Focus" }).append({ key: "Media", label: "Media" }),
 					on_change: Engine.handle(|key| [cells.tab.set(key)]),
-					page,
+					page: |name| page(name, boot),
 				},
 			),
 			Engine.on_post(cells.focus_requests.signal(), |request| [Engine.command(request)], Engine.ignore({})),
@@ -94,8 +96,8 @@ view = ||
 		],
 	)
 
-page : Str -> Elem(Engine.StoreRoot(_))
-page = |name|
+page : Str, Engine.Boot -> Elem(Engine.StoreRoot(_))
+page = |name, boot|
 	match name {
 		"Controls" => controls()
 		"Text" => text()
@@ -103,8 +105,66 @@ page = |name|
 		"Locators" => locators()
 		"panes" => panes()
 		"Focus" => focus_gallery()
+		"Media" => media(boot)
 		_ => shortcuts()
 	}
+
+queries : List(Str)
+queries = [
+	"(prefers-color-scheme: dark)",
+	"(prefers-color-scheme: light)",
+	"(prefers-contrast: more)",
+	"(prefers-contrast: no-preference)",
+	"(prefers-reduced-motion: reduce)",
+	"(prefers-reduced-motion: no-preference)",
+	"(prefers-reduced-transparency: reduce)",
+	"(prefers-reduced-transparency: no-preference)",
+	"(inverted-colors: inverted)",
+	"(inverted-colors: none)",
+]
+
+media : Engine.Boot -> Elem(Engine.StoreRoot(_))
+media = |boot| {
+	rows = queries.map(
+		|query| {
+			initial = Engine.boot_media(boot, query) ?? Bool.False
+			Engine.state(
+				initial,
+				|matched| Ui.vstack(
+					{},
+					[
+						Ui.text(matched.signal().map(|value| if (value) "${query} yes" else "${query} no"), {}),
+						Engine.watch(
+							Engine.const({}),
+							|_| [Engine.media_changes(query)],
+							matched.on_result(|old, _, result| result ?? old),
+						),
+					],
+				),
+			)
+		},
+	)
+	Ui.vstack(
+		{ spacing: 6, align: Leading },
+		rows.concat([
+			Ui.button("Sample again", { on_press: Engine.handle(|_| [cells.sample.update(|n| n + 1)]) }),
+			Ui.text(cells.snapshot.signal(), {}),
+			Engine.watch_changes(
+				cells.sample.signal(),
+				|_| [Engine.environment({})],
+				Engine.react(
+					|_, result| match result {
+						Ok(fresh) => {
+							bits = queries.map(|query| if (Engine.boot_media(fresh, query) ?? Bool.False) "1" else "0")
+							[cells.snapshot.set("Sample: ${Str.join_with(bits, "")}")]
+						}
+						Err(_) => [cells.snapshot.set("Unavailable")]
+					},
+				),
+			),
+		]),
+	)
+}
 
 ## A titled group of controls.
 section : Str, Elem(ctx) -> Elem(ctx)

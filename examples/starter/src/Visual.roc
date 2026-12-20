@@ -17,26 +17,25 @@ Visual := [].{
 	height : U32
 	height = 332
 
-	## The picture with the words over it, filling the width. `reset` is the
-	## session's generation: a new one clears the trail.
-	view : Signal(ctx, Scene.Drawing), Signal(ctx, U64), Engine.HandlerOf(ctx, Ui.ShaderStatus), Elem(ctx) -> Elem(ctx)
-	view = |drawing, reset, on_shader, words|
+	## The lyrics and the scene each have their own derived signals.
+	view : Elem(ctx), Elem(ctx) -> Elem(ctx)
+	view = |background, words|
 		Ui.overlay(
 			{ vertical: Bottom, padding: All(14), height: AtLeast(Visual.height) },
-			Visual.picture(drawing, reset, on_shader),
+			background,
 			words,
 		)
 
-	## The drawing surface.
-	picture : Signal(ctx, Scene.Drawing), Signal(ctx, U64), Engine.HandlerOf(ctx, Ui.ShaderStatus) -> Elem(ctx)
-	picture = |drawing, reset, on_shader|
+	## The drawing surface. A new session generation clears the trail.
+	picture : Signal(ctx, Scene.Drawing), Signal(ctx, U64), Signal(ctx, Ui.Pacing), Engine.HandlerOf(ctx, Ui.ShaderStatus) -> Elem(ctx)
+	picture = |drawing, reset, pacing, on_shader|
 		Ui.surface(
 			drawing.map(|d| Scene.marks(d).map(Visual.mark)),
 			{
 				label: "Visualizer",
 				space: Engine.const(Fit(Scene.space)),
 				background: drawing.map(|d| Visual.color(Scene.background(d))),
-				pacing: Engine.const(Display),
+				pacing,
 				trail: drawing.map(|d| Visual.trail(Scene.trail(d))),
 				reset,
 				shader: drawing.map(|d| Visual.shader(d.shader)),

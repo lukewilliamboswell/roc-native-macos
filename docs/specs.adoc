@@ -221,6 +221,7 @@ Check the question with the alert locator and each answer by its title.
 | `(stats)`, `(phase "name")` | with `ROC_BENCH=1`, print timings from the recorder's measurement points, and report the operations from here on apart, as `event/<name>` and so on
 | `(screenshot "name")` | saves the window content as `.macos/specs/<spec>/name.png` and reports the path
 | `(window)` | prints `window <number>` on standard error, for `screencapture -l<number>`
+| `(set-media "QUERY" true)` | sets a declared match to `true` or `false` and delivers changes to live subscribers. Other queries and the drawn appearance stay as they were
 | `(wait MS)` | lets `MS` milliseconds of real time pass, leaving the virtual clock unchanged
 | `(reload)` | reloads as Command-R does (xref:develop.adoc#hot-reloading[Hot reloading]): a fresh engine and view tree in the same window; the steps after it drive the fresh one
 |===
@@ -250,6 +251,7 @@ run. A spec ends after its last step, through the same teardown as quitting.
 | `(expect-disabled LOC true)` | the control is disabled (`false`: enabled)
 | `(expect-focused LOC)` | the control owns keyboard focus, including a text field's field editor
 | `(expect-tab-order LOC …)` | the window's complete key-view loop contains the given controls, in order. Supply at least one locator
+| `(expect-media-subscriptions "QUERY" N)` | exactly `N` subscriptions to that declared query are active
 | `(expect-workers …)` | the worker pool's counts it names, such as `:answered 8`, are these
 | `(expect-dump (window …))` | the window and its view tree are this tree (xref:specs.adoc#dumps[Dumps])
 | `(expect-menu-bar (menu-bar …))` | the bar has these menus, items and shortcuts in order (xref:specs.adoc#menu-bar-dumps[Menu bars])
@@ -506,6 +508,7 @@ changing the compiler and record the bounds with the profile that ships.
 | Setup | Does
 
 | `(worker-pool N)` | at most `N` worker threads, so a spec runs alike on any machine
+| `(initial-media "QUERY" true)` | sets a declared media query to `true` or `false` at boot. Omitted queries start false. Declare each at most once
 | `(initial-time MS)` | the virtual clock at mount, in milliseconds since 1970 (0 by default); the boot facts and held timer and interval ticks read it
 | `(local-storage "key" "value")` | a pair in local storage at mount, which starts empty
 | `(session-storage "key" "value")` | a pair in session storage at mount. Use strings for both fields. If a key repeats, the last value wins

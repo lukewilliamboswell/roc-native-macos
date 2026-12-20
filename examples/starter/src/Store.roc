@@ -377,7 +377,7 @@ Store := [Music].{
 	## The queue and the player together, for a handler's decision.
 	queue_and_player : () -> Signal(ctx, Now)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
-	queue_and_player = || { queue: Store.cells.queue.signal(), player: Store.cells.player.signal() }.Signal.map(|both| both)
+	queue_and_player = || Store.cells.queue.signal().map2(Store.cells.player.signal(), |queue, player| { queue, player })
 
 	## What the player reported. Each event names its song by `track`, the
 	## queue's generation it was loaded at; an event about another song

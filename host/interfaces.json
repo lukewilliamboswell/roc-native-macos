@@ -3107,6 +3107,10 @@
           "evidence": "NSWindow.didEndSheetNotification, the AppKit notification when a sheet closes, used to restore the key equivalents of the sheet AppKit promotes (https://developer.apple.com/documentation/appkit/nswindow/didendsheetnotification)"
         },
         {
+          "name": "_NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification",
+          "evidence": "AppKit notification NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification, referenced by host/effects/Media.swift to observe accessibility settings (https://developer.apple.com/documentation/appkit/nsworkspace/accessibilitydisplayoptionsdidchangenotification)"
+        },
+        {
           "name": "_OBJC_CLASS_$_NSAlert",
           "evidence": "the Objective-C class NSAlert (https://developer.apple.com/documentation/appkit/nsalert)"
         },
@@ -3269,6 +3273,10 @@
         {
           "name": "_OBJC_CLASS_$_NSWindow",
           "evidence": "the Objective-C class NSWindow (https://developer.apple.com/documentation/appkit/nswindow)"
+        },
+        {
+          "name": "_OBJC_CLASS_$_NSWorkspace",
+          "evidence": "AppKit Objective-C class NSWorkspace, referenced by host/effects/Media.swift for the shared workspace and its accessibility settings (https://developer.apple.com/documentation/appkit/nsworkspace)"
         },
         {
           "name": "_OBJC_METACLASS_$_NSApplication",

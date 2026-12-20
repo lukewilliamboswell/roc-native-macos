@@ -202,15 +202,25 @@ Boot := [].{
 
 	## Decode app-visible boot sections after the engine framing has been separated.
 	read_environment : List(U8), List(Str) -> Try(Facts, EnvironmentError)
-	read_environment = |bytes, queries| {
+	read_environment = |bytes, queries| read_sections(bytes, queries, Mount)
+
+	## A snapshot ends with session storage. Environment variables belong to mount.
+	read_snapshot : List(U8), List(Str) -> Try(Facts, EnvironmentError)
+	read_snapshot = |bytes, queries| read_sections(bytes, queries, Snapshot)
+
+	read_sections : List(U8), List(Str), [Mount, Snapshot] -> Try(Facts, EnvironmentError)
+	read_sections = |bytes, queries, frame| {
 		initial : Facts
 		initial = { media: queries.map(|query| (query, False)) }
 		var $boot = initial
-		if bytes.is_empty() {
+		if frame == Mount and bytes.is_empty() {
 			return Ok($boot)
 		}
 		var $at = 0.U64
 		for section in boot_sections(queries) {
+			if frame == Snapshot and section.tag == 12 {
+				break
+			}
 			if $at == bytes.len() {
 				return Err(SectionError({ tag: section.tag, name: section.name, reason: MissingSection }))
 			}
@@ -235,6 +245,14 @@ Boot := [].{
 	## Encode only the declared app-visible facts, without mount or startup data.
 	write_environment : Facts -> List(U8)
 	write_environment = |boot| {
+		session = write_snapshot(boot)
+		env = boot.env.fold(put_u32([1], boot.env.len().to_u32_wrap()), |bytes, (key, value)| put_str(put_str(bytes, key), value))
+		put_section(session, 12, env)
+	}
+
+	## Encode the facts common to a mount and an environment snapshot.
+	write_snapshot : Facts -> List(U8)
+	write_snapshot = |boot| {
 		location = put_section([], 1, put_str([], boot.url))
 		var $storage = put_u32([if (boot.storage_available) 1 else 0], boot.storage.len().to_u32_wrap())
 		for (key, value) in boot.storage {
@@ -254,9 +272,7 @@ Boot := [].{
 		}
 		zone_bytes = put_section(put_section(seed, 9, languages), 10, $offsets)
 		body = boot.session.fold(put_u32([if (boot.session_available) 1 else 0], boot.session.len().to_u32_wrap()), |bytes, (key, value)| put_str(put_str(bytes, key), value))
-		session = put_section(zone_bytes, 11, body)
-		env = boot.env.fold(put_u32([1], boot.env.len().to_u32_wrap()), |bytes, (key, value)| put_str(put_str(bytes, key), value))
-		put_section(session, 12, env)
+		put_section(zone_bytes, 11, body)
 	}
 
 	## The boot value of a declared storage key, or `Missing` if it has none.

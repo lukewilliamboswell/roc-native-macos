@@ -8,14 +8,14 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-155 plans: 28 small, 88 medium, 39 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+154 plans: 28 small, 87 medium, 39 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 | Milestone | Plans | S | M | L |
 |---|---|---|---|---|
 | 1. Ground: toolchain, gate, tests, manual | 0 | 0 | 0 | 0 |
 | 2. Organise the host | 0 | 0 | 0 | 0 |
 | 3. Engine 0.10.0, grants, observatory | 3 | 2 | 1 | 0 |
-| 4. Apps and native UI | 55 | 10 | 32 | 13 |
+| 4. Apps and native UI | 54 | 10 | 31 | 13 |
 | 5. Files, desktop and security | 34 | 8 | 22 | 4 |
 | 6. Workers, network and media | 41 | 6 | 23 | 12 |
 | 7. Visualization and Harbourline | 22 | 2 | 10 | 10 |
@@ -50,7 +50,6 @@ Split the list's row model first, then give each element kind one file, so every
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
-| 84 | [Answer the system-setting media queries and report their changes](accessibility/11-system-media-queries.md) | accessibility | M | 2 |
 | 85 | [Align a form's labels and controls in columns with Ui.form_grid](collections/13-form-grid.md) | collections | M | 2 |
 | 86 | [Add Ui.wrap and Ui.grid for content that flows onto new lines](collections/14-wrap-grid.md) | collections | M | 2 |
 | 87 | [Polish stopwatch into a stopwatch and a timer](examples/06-stopwatch.md) | examples | M | 1 |

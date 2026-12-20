@@ -211,6 +211,11 @@ Run these checks before you release.
   focus to the new-item field.
 . Tab to a file button in File Inspector and press Space. Cancel the open
   panel and check that focus returns to its button.
+. Play a song in Music. In System Settings → Accessibility → Display,
+  toggle Reduce motion, Increase contrast, Reduce transparency and Invert
+  colours in turn. Check that playback continues, the controls remain
+  legible and Reduce motion pauses the visualizer until you choose Show
+  motion. Restore the original settings.
 
 [#av-sync-by-hand]
 === Audio/visual sync

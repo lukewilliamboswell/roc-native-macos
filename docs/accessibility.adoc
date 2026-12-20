@@ -85,6 +85,24 @@ of both the light and dark values against the surrounding content. Pair
 colour with a second cue, such as a text label for an error. See
 xref:ui.adoc#ui-looks[Looks] for the available colours.
 
+// spec: examples/starter/tests/specs/reduced-motion.scm
+To hold an animation still for someone who uses Reduce motion, declare
+`"(prefers-reduced-motion: reduce)"` in `media` when you call
+`Engine.program_store`. Read `Engine.boot_media(boot, query)` before the
+first frame. Music starts its visualizer with `OnDemand` pacing when the
+query matches. The listener can still choose Show motion.
+
+Keep an `Engine.watch` beside the animation and ask for
+`Engine.media_changes(query)`. When the setting changes, switch between
+`OnDemand` and `Display`. The subscription lasts as long as the view.
+See xref:services.adoc#system-media[Appearance and accessibility] for
+the full list of settings.
+
+In a spec, start with `(initial-media "(prefers-reduced-motion: reduce)" true)`
+and check that the surface has stopped ticking. Use
+`(set-media "(prefers-reduced-motion: reduce)" false)` to check that it
+starts again while the song continues.
+
 [#assert-what-voiceover-is-given]
 == Assert what VoiceOver is given
 

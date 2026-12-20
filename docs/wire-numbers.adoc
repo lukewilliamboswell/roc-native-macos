@@ -55,7 +55,7 @@ for framing and delivery.
 | 9, 10 | Retired | Port call and subscription, respectively.
 | 11, 13, 14 | Active requests | File read, digest and URL, respectively.
 | 12, 15 | Reserved | HTTP file bodies.
-| 16, 22 | Active requests | `Environment.media_changes` and `Environment.snapshot`, respectively.
+| 16, 22 | Active requests | `Engine.media_changes` and `Engine.environment`, respectively.
 | 18 | Retired | Local storage changes from another tab. The former macOS host accepted the subscription without emitting updates.
 | 19, 64 | Reserved | Clipboard copy.
 | 40, 47 | Reserved | Folder listings.
@@ -176,8 +176,8 @@ facts. Both use `tag:u8 len:u32 body:len`. Appendix B of
 https://github.com/lukewilliamboswell/roc-signals/blob/0.10.0/design.md[the roc-signals design]
 describes the engine framing. The table gives the macOS assignments.
 An environment snapshot includes the boot facts through session storage
-and an empty environment section. It omits the engine's mount and startup
-sections.
+(section 11). Environment variables and the engine's mount and startup
+sections belong only to the launch sample.
 
 [cols="1,3,3,2",options="header"]
 |===

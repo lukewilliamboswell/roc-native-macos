@@ -29,7 +29,7 @@ tests/apps/*/*
 !tests/apps/*/logic/
 !tests/apps/*/config/
 !tests/apps/grants/forged/
-!tests/apps/grants/stops/
+!tests/apps/*/stops/
 !tests/apps/*/*.roc
 # The bench harnesses' binaries (bench/<name>/<name>), beside their sources
 bench/*/*

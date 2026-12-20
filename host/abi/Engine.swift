@@ -32,11 +32,11 @@ final class EngineInstance {
 
     /// Mount with the boot facts the declarations ask for; returns the
     /// mount batch.
-    func mount(now: Int64? = nil, specEnvironment: [[UInt8]: String]? = nil, grants: GrantTable) -> [UInt8] {
+    func mount(now: Int64? = nil, specEnvironment: [[UInt8]: String]? = nil, grants: GrantTable, media: ([String]) -> [UInt8]) -> [UInt8] {
         bootDeclarations = declarations()
         do { try grants.validateWorkerDeclarations(present: bootDeclarations.hasWorkers) }
         catch { fatal(String(describing: error)) }
-        return take(Roc.initForHost(.ownedBytes(bootBytes(bootDeclarations, now: now, specEnvironment: specEnvironment))))
+        return take(Roc.initForHost(.ownedBytes(bootBytes(bootDeclarations, media: media(bootDeclarations.mediaQueries), now: now, specEnvironment: specEnvironment))))
     }
 
     /// The immutable facts requested by the program, read at mount.

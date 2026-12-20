@@ -19,30 +19,30 @@ Words := [].{
 		cells = Store.cells
 		state = { queue: cells.queue.signal(), player: cells.player.signal(), on: cells.lyrics_on.signal(), all: cells.reading_all.signal() }.Signal.map(Store.overlay)
 		size = cells.lyric_size.signal()
-		Ui.vstack(
-			{ spacing: 6, align: Fill },
-			[
-				Engine.derive(
-					state,
-					|shown|
-						Engine.switch(
-							shown.map(Words.mode),
-							["clear", "following", "reading"],
-							|kind|
-								match kind {
-									"following" => Words.following(shown, size.lift())
-									"reading" => Words.reading_all(shown, size.lift())
-									_ => Ui.empty()
-								},
-						),
+		Engine.derive(
+			state,
+			|shown|
+				Engine.switch(
+					shown.map(Words.mode),
+					["clear", "following", "reading"],
+					|kind| Ui.vstack(
+						{ spacing: 6, align: Fill },
+						match kind {
+							# The cue timer has work only while following timed lyrics.
+							"following" => [
+								Words.following(shown, size.lift()),
+								Media.boundary({
+									player: cells.player.signal(),
+									at: { queue: cells.queue.signal(), player: cells.player.signal(), on: cells.lyrics_on.signal() }.Signal.map(Store.boundary),
+									reading: Store.queue_and_player(),
+									followed: Store.followed,
+								}),
+							]
+							"reading" => [Words.reading_all(shown, size.lift())]
+							_ => [Ui.empty()]
+						},
+					),
 				),
-				Media.boundary({
-					player: cells.player.signal(),
-					at: { queue: cells.queue.signal(), player: cells.player.signal(), on: cells.lyrics_on.signal() }.Signal.map(Store.boundary),
-					reading: { queue: cells.queue.signal(), player: cells.player.signal() }.Signal.map(|s| s),
-					followed: Store.followed,
-				}),
-			],
 		)
 	}
 

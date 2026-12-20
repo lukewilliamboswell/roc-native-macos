@@ -9,6 +9,13 @@ the core spec driver. `Engine.http` reaches only the origins listed in
 `Grants.http` and follows redirects only within one origin. Worker tasks
 need `Grants.workers` and audio needs `Grants.audio`.
 
+Apps can follow appearance, contrast, motion, transparency and inverted
+colours. Music respects Reduce motion. Declaring an unsupported media query
+now stops the app at launch and names the supported queries. Read the
+initial match from `Engine.boot_media` and subsequent changes from
+`Engine.media_changes`. Call `Engine.environment({})` for a fresh sample
+of the declared media queries.
+
 Install the tool once and use it from any app directory. Delete `macos.roc`
 from an existing app.
 

@@ -134,8 +134,8 @@ Audio:: See xref:services.adoc#audio[Audio] below.
 Environment:: `Engine.environment({})` samples the declared
 xref:services.adoc#boot-facts[environment facts] again, including storage
 and the clock. `Engine.media_changes(query)` requires a query listed in
-the program's `media` declaration. The host currently sends its initial
-match. Use an environment request to sample it again.
+the program's `media` declaration. Read the initial match from
+`Engine.boot_media`, then subscribe to changes.
 
 [#audio]
 == Audio
@@ -321,11 +321,46 @@ sets the size, and a test's `pool:N` step does too
 
 `Engine.program_boot` passes an `Engine.Boot` to the view. With
 `Engine.program_store`, the store initializer receives it. At launch,
-the location is `/`; online and visible are
-true; `(prefers-color-scheme: dark)` and `light` follow the system setting,
-and any other media query is false; the time, a random seed, the user's
-preferred languages and the current time zone, with its transitions, are the
-system's.
+the location is `/` and online and visible are true. The host samples the
+clock, a random seed, preferred languages, the current time zone and its
+transitions, and the declared media queries.
+
+[#system-media]
+=== Appearance and accessibility
+
+Declare up to 32 distinct queries in `media`. Each query takes 1 to 256
+UTF-8 bytes. The host ignores ASCII spaces and letter case when matching
+a setting. Use the declared spelling when reading or subscribing. An
+unknown query stops the app at launch and lists the supported queries.
+
+[cols="2,3",options="header"]
+|===
+| Query | When it matches
+
+| `(prefers-color-scheme: dark)` or `(prefers-color-scheme: light)`
+| The app uses that appearance. `ROC_APPEARANCE` overrides the system choice.
+| `(prefers-contrast: more)` or `(prefers-contrast: no-preference)`
+| Increase contrast is on or off, respectively.
+| `(prefers-reduced-motion: reduce)` or `(prefers-reduced-motion: no-preference)`
+| Reduce motion is on or off.
+| `(prefers-reduced-transparency: reduce)` or `(prefers-reduced-transparency: no-preference)`
+| Reduce transparency is on or off.
+| `(inverted-colors: inverted)` or `(inverted-colors: none)`
+| Invert colours is on or off.
+|===
+
+The four accessibility switches are under System Settings → Accessibility
+→ Display. `Engine.boot_media(boot, query)` reads one match. Subscribe
+with `Engine.media_changes(query)` to receive changes, including a change
+between launch and subscription. Several changes in one turn can produce
+a single answer with the latest match. `Engine.environment({})` samples
+the current matches again.
+
+In a spec every query starts false unless setup sets it. Use
+xref:specs.adoc#setup[`initial-media`] and `set-media` to drive each match
+independently. See xref:accessibility.adoc#follow-system-settings[Follow the user's settings].
+
+=== Environment variables
 
 `Engine.ProgramProps.env_vars` lists the names the host reads at boot.
 It defaults to an empty list. Declare at most 64 distinct names, each

@@ -416,7 +416,7 @@ scripts! = || {
 test! : () => Try(List(Str), _)
 test! = || {
 	var $problems = run!("roc", ["test", "platform/main.roc"])?
-	$problems = $problems.concat(grant_checks!()?)
+	$problems = $problems.concat(declaration_checks!()?)
 	for example in examples_found!()? {
 		dir = "examples/${example.name}"
 		selection = VariantFiles.select_in!(dir, TestCmd, DefaultVariant)?
@@ -434,8 +434,8 @@ test! = || {
 
 ## The control shares its program with each rejected declaration. A
 ## missing dependency or compiler crash must not count as a rejection.
-grant_checks! : () => Try(List(Str), _)
-grant_checks! = || {
+declaration_checks! : () => Try(List(Str), _)
+declaration_checks! = || {
 	dir = "${Repo.fixture_apps}/grants"
 	var $problems = run!("roc", ["check", "${dir}/src/main.roc"])?
 	for name in ["config", "grant", "closure", "unwrap", "missing"] {
@@ -448,12 +448,13 @@ grant_checks! = || {
 		}
 	}
 	root = Env.cwd!()?.display()
-	for (name, step, sentence) in [
-		("workers", "find\t1\ttext\tGrant probe", "the app declares worker tasks, which need Grants.workers in its grants"),
-		("audio", "click\t1\tbutton\tStop", "Audio.send needs Grants.audio in the app's grants"),
+	for (fixture, name, step, sentence) in [
+		("grants", "workers", "find\t1\ttext\tGrant probe", "the app declares worker tasks, which need Grants.workers in its grants"),
+		("grants", "audio", "click\t1\tbutton\tStop", "Audio.send needs Grants.audio in the app's grants"),
+		("builders", "unsupported", "find\t1\ttext\tUnsupported", "unsupported media query \"(min-width: 600px)\", supported queries are (prefers-color-scheme: dark), (prefers-color-scheme: light), (prefers-contrast: more), (prefers-contrast: no-preference), (prefers-reduced-motion: reduce), (prefers-reduced-motion: no-preference), (prefers-reduced-transparency: reduce), (prefers-reduced-transparency: no-preference), (inverted-colors: inverted), (inverted-colors: none)"),
 	] {
-		path = "${dir}/stops/${name}.roc"
-		program = "${root}/build/check-grants-${name}"
+		path = "${Repo.fixture_apps}/${fixture}/stops/${name}.roc"
+		program = "${root}/build/check-${fixture}-${name}"
 		built = run!("roc", ["build", path, "--output=${program}"])?
 		if built.is_empty() {
 			steps = "roc-spec 1\n1\t${step}\n"

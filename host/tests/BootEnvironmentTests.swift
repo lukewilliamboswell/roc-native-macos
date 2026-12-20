@@ -2,7 +2,7 @@ import Darwin
 
 @MainActor
 enum BootEnvironmentTests {
-    private static func environment(_ bytes: [UInt8]) -> [[UInt8]: String] {
+    private static func environment(_ bytes: [UInt8]) -> [[UInt8]: String]? {
         var frame = Reader(bytes)
         while !frame.done {
             let tag = frame.u8()
@@ -17,7 +17,7 @@ enum BootEnvironmentTests {
             precondition(body.done)
             return found
         }
-        preconditionFailure("Boot section 12 was absent.")
+        return nil
     }
 
     static let cases = [
@@ -57,13 +57,13 @@ enum BootEnvironmentTests {
             let found = environment(bootBytes(declarations))
             try check(found == [Array(empty.utf8): "", Array(limit.utf8): edge], "Boot must include only valid declared values within the byte limit.")
             declarations.envVars.append(prefixed)
-            let value = environment(bootBytes(declarations))[Array(prefixed.utf8)]
+            let value = environment(bootBytes(declarations))?[Array(prefixed.utf8)]
             try check(value.map { Array($0.utf8) } == Array(original.utf8),
                       "Boot changed a leading U+FEFF or the exact spelling of a combining accent.")
             let spec = [Array(empty.utf8): "from setup", Array(limit.utf8): edge + "x", Array(undeclared.utf8): "from setup"]
             try check(environment(bootBytes(declarations, specEnvironment: spec)) == [Array(empty.utf8): "from setup"],
                       "Spec boot must use only declared setup values within the byte limit.")
-            try check(environment(bootBytes(declarations, mounting: false)).isEmpty,
+            try check(environment(bootBytes(declarations, mounting: false)) == nil,
                       "An environment refresh must omit all boot variables.")
         },
     ]

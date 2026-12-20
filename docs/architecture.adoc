@@ -286,7 +286,7 @@ decodes those sections once and checks their order. A declaration says
 what to collect. The corresponding boot facts come from `host/app/Boot.swift`.
 The engine reserves boot sections 13 and 14 for mounting and startup.
 `Engine.environment({})` samples the other facts again without remounting
-and carries an empty section 12.
+and ends at section 11. Section 12 is read only at mount.
 
 [cols="1,3",options="header"]
 |===
@@ -295,7 +295,7 @@ and carries an empty section 12.
 | 1 location | `/`
 | 2 local storage | the declared keys that exist in `UserDefaults`
 | 3, 4 online, visible | true
-| 6 media | `(prefers-color-scheme: dark)` / `light` from the system setting; any other query false
+| 6 media | One flag per declared xref:services.adoc#system-media[appearance or accessibility query], in declaration order
 | 7 time | now, in ms
 | 8 seed | 16 bytes from `arc4random_buf`
 | 9 languages | `Locale.preferredLanguages` (1–16, each ≤ 64 bytes; `en-US` if none)
@@ -305,6 +305,32 @@ and carries an empty section 12.
 | 13 mount root | an HTML `div`, or a profile-1 program's declared root
 | 14 startup | profile 0, or profile 1 fresh with no entry
 |===
+
+`MediaQueries` records each query's boot match and latest value. A
+kind 16 subscription starts at the boot value, so a change before
+subscription still reaches the page. Multiple settings changes can share
+one delivery. A kind 22 request returns a fresh sample with tag 31 even
+if the queued subscription answers have yet to run. Both operations are
+available without a grant.
+
+[mermaid]
+....
+sequenceDiagram
+    participant System as System Settings
+    participant Main as AppKit main thread
+    participant Media as MediaQueries
+    participant Page as Roc page
+    System->>Main: Display options or effective appearance changed
+    Main->>Media: Update the declared matches
+    Media->>Main: Post once if delivery is pending
+    Main->>Media: Collect changes for live subscriptions
+    Main->>Page: Answer Engine.media_changes with tag 22
+....
+
+The host captures the matching requests before entering Roc. It checks
+each request again before answering because an earlier answer can remove
+the view that owned a later one. Driven runs take the same path from spec
+input and install no settings observer.
 
 So `todos` saves its table under the local key `todos` and reads it back at
 the next launch (`Engine.boot_storage`, `Engine.watch_changes`).

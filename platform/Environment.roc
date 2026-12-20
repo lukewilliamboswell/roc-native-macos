@@ -44,7 +44,7 @@ Environment := [].{
 	## clock, the random seed, or time-zone offsets covering the sample instant.
 	Error : [Refused, TimedOut, Unavailable([Clock, Seed, TimeZone])]
 
-	## Decode each match sent to the subscription, including the initial sample.
+	## Decode changes since boot. The initial sample is in the boot facts.
 	media_changes : Str -> Engine.Ask(Bool, [Refused])
 	media_changes = |query| EngineHost.service_ask(
 		{
@@ -154,7 +154,7 @@ read_snapshot = |payload| {
 	if after_session == payload.len() {
 		return Err(MissingBody)
 	}
-	facts = Boot.read_environment(payload.drop_first(after_session), media) ? |err| Boot(err)
+	facts = Boot.read_snapshot(payload.drop_first(after_session), media) ? |err| Boot(err)
 	Boot.check_keys(facts, { local_keys, session_keys, env_vars: [] }) ? |err| Keys(err)
 	Ok(facts)
 }
@@ -165,9 +165,12 @@ expect {
 	facts : Boot.Facts
 	facts = { url: "/route?query#fragment", now_ms: -7, seed: 41, media: [("(color)", True)], storage: [("theme", "dark")], session: [("draft", "x")] }
 	prefix = Environment.snapshot_declarations(props)
-	bytes = Boot.write_environment(facts)
-	undeclared_bytes = Boot.write_environment({ ..facts, session: [("other", "1")] })
+	bytes = Boot.write_snapshot(facts)
+	undeclared_bytes = Boot.write_snapshot({ ..facts, session: [("other", "1")] })
 	read_snapshot(prefix.concat(bytes)) == Ok(facts)
+		and read_snapshot(prefix) == Err(MissingBody)
+		and read_snapshot(prefix.concat(Boot.write_environment(facts))) == Err(Boot(TrailingBytes))
+		and Boot.read_environment(bytes, props.media).is_err()
 		and read_snapshot(prefix.concat(undeclared_bytes)) == Err(Keys(UndeclaredSessionKey("other")))
 }
 

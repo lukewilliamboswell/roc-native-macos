@@ -349,3 +349,19 @@ expect {
 		Err(_) => Bool.False
 	}
 }
+
+expect {
+	source = "(test \"media\" (steps\n  (expect-media-subscriptions \"(inverted-colors: inverted)\" 2)))"
+	passed = Spec.read_run("@1 obs\n|subscriptions 2\n@done\n")
+	failed = Spec.read_run("@1 obs\n|subscriptions 1\n@done\n")
+	malformed = Spec.read_run("@1 obs\n|subscriptions x\n@done\n")
+	match Spec.parse(source) {
+		Ok(parsed) => {
+			problems = |run| Spec.judge(parsed, run, Judged).problems.map(|problem| SpecRun.located("tests/specs/media.scm", problem))
+			problems(passed) == []
+				and problems(failed) == ["tests/specs/media.scm:2:3: expected 2 media subscriptions for \"(inverted-colors: inverted)\", saw 1"]
+				and problems(malformed) == ["tests/specs/media.scm:2:3: the host did not report a valid media subscription count"]
+		}
+		Err(_) => Bool.False
+	}
+}

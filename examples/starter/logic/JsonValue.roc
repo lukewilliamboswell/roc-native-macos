@@ -342,6 +342,10 @@ JsonValue := [Null, Bool(Bool), Int(I64), Dec(Dec), Text(Str), Array(List(JsonVa
 	## A string in quotes, with what JSON requires escaped.
 	quoted : Str -> Str
 	quoted = |text| {
+		# Field names and most values need no escaping.
+		if !text.to_utf8().any(|byte| byte < 0x20 or byte == '"' or byte == '\\') {
+			return "\"${text}\""
+		}
 		var $out = ['"']
 		for byte in text.to_utf8() {
 			$out =
@@ -379,6 +383,11 @@ expect JsonValue.parse("{\"a\": [1, -2, true, null], \"b\": \"x\"}") == Ok(JsonV
 
 ## Escapes read as what they stand for, including a surrogate pair.
 expect JsonValue.parse("\"a\\n\\\"b\\u00e9\\ud83c\\udfb5\"") == Ok(JsonValue.Text("a\n\"bé🎵"))
+
+## Plain Unicode and escaped controls both round-trip through JSON strings.
+expect ["", "Écho 🎵", "first\nsecond", "\"", "\\", "\t", "\r"].all(
+	|s| JsonValue.parse(JsonValue.encode(JsonValue.Text(s))) == Ok(JsonValue.Text(s)),
+)
 
 ## Encoding then parsing gives the value back.
 expect {

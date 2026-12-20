@@ -122,7 +122,7 @@ struct ServiceRegistry {
         registry.register(teardownOrder: 0) { context, _ in TimerService(context) }
         registry.register(teardownOrder: 2, FileService.init)
         registry.register { context, _ in StorageService(context) }
-        registry.register { context, _ in EnvironmentService(context) }
+        registry.register { context, _ in MediaService(context) }
         registry.register { _, window in WindowService(window) }
         return registry
     }
@@ -322,34 +322,6 @@ extension Host {
             if let result = handler.specStep(line, host: self) { return result }
         }
         return nil
-    }
-}
-
-private final class EnvironmentService: ServiceHandler {
-    let kinds: [UInt16] = [16, 22]
-    private let context: ServiceContext
-
-    init(_ context: ServiceContext) { self.context = context }
-
-    func allowsUpdates(_ kind: UInt16) -> Bool { kind == 16 }
-
-    func start(id: UInt32, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
-        guard handles.isEmpty, progressMS == 0 else { fatal("an environment request expects no handles or progress") }
-        guard let request = context.requests[id]?.request, let declarations = context.declarations() else { return }
-        if kind == 16 {
-            let query = r.str()
-            guard declarations.mediaQueries.contains(query) else { fatal("media query \(query) was not declared") }
-            let matches: UInt8 = mediaMatches(query) ? 1 : 0
-            context.post { [context] in
-                context.answer(request, tag: 22, [matches], last: false)
-            }
-        } else {
-            context.post { [context] in
-                guard context.requests.contains(request) else { return }
-                let bytes = bootBytes(declarations, now: context.specTime(), mounting: false)
-                context.answer(request, tag: 31, bytes, last: true)
-            }
-        }
     }
 }
 

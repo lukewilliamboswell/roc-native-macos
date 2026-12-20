@@ -73,7 +73,7 @@ HostEffects := [].{
 	## Why the host could not provide a fresh environment sample.
 	EnvironmentError : Environment.Error
 
-	## Subscribe to a declared media query. The host sends the initial match.
+	## Subscribe to changes since boot. Read the initial match with `boot_media`.
 	## Use `environment({})` for another sample.
 	media_changes : Str -> Engine.Ask(Bool, [Refused])
 	media_changes = Environment.media_changes
