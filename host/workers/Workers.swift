@@ -910,13 +910,13 @@ final class WorkJob {
     /// When a finishing job is stopped anyway: its timeout, or ten minutes
     /// after it was performed.
     private let endBy: UInt64
-    private let performed = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+    private let performed = HostClock.now()
     let timing: WorkerJobTiming?
 
-    var elapsedMS: UInt64 { (clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - performed) / 1_000_000 }
+    var elapsedMS: UInt64 { HostClock.elapsed(from: performed, to: HostClock.now()) / 1_000_000 }
 
     var remainingSeconds: Double {
-        let now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+        let now = HostClock.now()
         return Double(endBy - min(now, endBy)) / 1_000_000_000
     }
     var slot: WorkerSlot?

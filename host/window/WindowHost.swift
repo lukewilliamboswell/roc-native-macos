@@ -181,7 +181,30 @@ final class WindowHost {
     }
 
     func shown() {
-        probes.report { $0.windowShown(at: $1) }
+        guard let host, host.bench != nil, let content = window.contentView else { return }
+        let previous = host.observeTick(self, activity: .show)
+        let started = HostClock.now()
+        content.layoutSubtreeIfNeeded()
+        let display = displayForBench()
+        let layout = HostClock.elapsed(from: started, to: display.start)
+        host.observation?.syncNs += Int64(layout)
+        host.observation?.layoutNs += Int64(layout)
+        host.endTick(previous)
+        probes.report(at: display.end) { $0.windowShown(layout: layout, display: display.duration, at: $1) }
+    }
+
+    /// Bench forces a display, changing the workload. The capture and HUD
+    /// use the same interval.
+    func displayForBench() -> (start: UInt64, end: UInt64, duration: UInt64, drawing: Bool) {
+        let drawing = window.viewsNeedDisplay
+        work.displayForced += 1
+        let tick = host?.observation
+        let start = HostClock.now()
+        window.displayIfNeeded()
+        let end = HostClock.now()
+        let duration = HostClock.elapsed(from: start, to: end)
+        tick?.forcedDisplayNs += Int64(duration)
+        return (start, end, duration, drawing)
     }
 
     func sync(_ pass: (tick: ObserveTick?, changes: SyncChanges, work: WorkSpan,

@@ -1,0 +1,226 @@
+"""Check the host's one recorder switch and one set of timing points."""
+
+import os
+from pathlib import Path
+import re
+import sqlite3
+import subprocess
+import sys
+import tempfile
+
+
+FORBIDDEN = re.compile(r"ROC_OBSERVE_|--host-observe-|\bBench\s*\.\s*now\b")
+# Check the reads themselves. Subtraction can follow on another line or
+# happen in a caller, well away from the wall-clock read.
+WALL_TIME = re.compile(r"\b(?:Date|NSDate|CFAbsoluteTimeGetCurrent)\b|\.\s*timeIntervalSince\w*\b")
+WALL_TIMESTAMPS = {
+    "host/app/Boot.swift": {
+        "let nowMs = now ?? Int64((Date().timeIntervalSince1970 * 1000).rounded(.down))",
+        "Int32(tz.secondsFromGMT(for: Date(timeIntervalSince1970: Double(ms) / 1000)) / 60)",
+        "var cursor = Date(timeIntervalSince1970: Double(fromMs) / 1000)",
+        "guard let ms = Int64(exactly: (next.timeIntervalSince1970 * 1000).rounded(.down)), ms <= untilMs else { break }",
+    },
+    "host/effects/TimerService.swift": {
+        "let timestamp = Int64(Date().timeIntervalSince1970 * 1000)",
+    },
+    "host/observe/ObserveOutput.swift": {
+        "let utc = Int64(Date().timeIntervalSince1970 * 1000)",
+    },
+}
+DEADLINE_TESTS = {
+    "host/tests/AudioAnalysisTests.swift",
+    "host/tests/HostSplitTests.swift",
+    "host/tests/MainActorOrderTests.swift",
+    "host/tests/ObserveAllocationTests.swift",
+    "host/tests/PendingModelTests.swift",
+    "host/tests/ServiceTableTests.swift",
+    "host/tests/SpecRecordingTests.swift",
+}
+TEST_DEADLINE = re.compile(
+    r"let (?:end|deadline) = Date(?:\(\)\.addingTimeInterval\(\d+\)|\(timeIntervalSinceNow: \d+\))"
+    r"|while [\w .!&=(),]+ Date\(\) < (?:end|deadline) \{(?: Thread\.sleep\(forTimeInterval: 0\.001\) \})?"
+    r"|_ = RunLoop\.main\.run\(mode: \.default, before: Date\(\)\.addingTimeInterval\(0\.\d+\)\)"
+    r"|RunLoop\.current\.run\(until: (?:Date\(timeIntervalSinceNow: 8\)|min\(deadline, Date\(timeIntervalSinceNow: 0\.01\)\))\)"
+)
+
+
+def source_problems(path, source):
+    for match in FORBIDDEN.finditer(source):
+        line = source.count("\n", 0, match.start()) + 1
+        yield f"{path}:{line} uses {match.group()!r}."
+    for line, text in enumerate(source.splitlines(), 1):
+        if match := WALL_TIME.search(text):
+            statement = text.strip()
+            if statement in WALL_TIMESTAMPS.get(path, ()):
+                continue
+            if path in DEADLINE_TESTS and TEST_DEADLINE.fullmatch(statement):
+                continue
+            yield f"{path}:{line} uses {match.group()!r} outside a timestamp or test deadline."
+
+
+def check_sources():
+    for bad in (
+        "ROC_OBSERVE_DETAIL", "--host-observe-mode", "Bench.now()",
+        "Date().timeIntervalSince(start)", "-start.timeIntervalSinceNow", "Date() - start",
+        "(Date().timeIntervalSince1970) - startedAt",
+        "let start = Date()\nlet end = Date()\nlet elapsed = end - start",
+        "let start = Date().timeIntervalSince1970\n"
+        "let end = Date().timeIntervalSince1970\nlet elapsed = end - start",
+    ):
+        assert list(source_problems("host/app/Boot.swift", bad)), bad
+    assert not list(source_problems("host/app/Boot.swift", "ROC_HOST_OBSERVE"))
+    assert not list(source_problems("host/tests/HostSplitTests.swift",
+                                   "let deadline = Date(timeIntervalSinceNow: 3)"))
+    assert list(source_problems("host/tests/HostSplitTests.swift",
+                               "let start = Date().timeIntervalSince1970"))
+    paths = subprocess.check_output([
+        "git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--",
+        "host", "cli", "scripts",
+    ])
+    problems = []
+    for path in filter(None, os.fsdecode(paths).split("\0")):
+        data = Path(path).read_bytes()
+        if Path(path).suffix in (".json", ".md") or b"\0" in data:
+            continue
+        problems.extend(source_problems(path, data.decode()))
+    if problems:
+        raise SystemExit("\n".join(problems))
+    print("PASS one recorder switch and one monotonic host clock")
+
+
+def spread(times):
+    # Match the harness's documented resolution and nearest sample indices.
+    us = sorted((ns + 500) // 1000 for ns in times)
+    result = []
+    for pct in (50, 95, 100):
+        pos = ((len(us) - 1) * pct + 50) // 100
+        tenths = (us[pos] + 50) // 100
+        result.append(f"{tenths // 10}.{tenths % 10}")
+    return "/".join(result)
+
+
+def verify_grid(db, output):
+    flags = dict(db.execute("SELECT key,value FROM metadata"))
+    assert flags["forced_display"] == flags["poison"] == "1", flags
+    assert not list(db.execute("PRAGMA foreign_key_check"))
+    ticks = db.execute("""
+        SELECT min(t.kind),max(t.kind),k.turns,count(*),k.turn_ns,k.apply_ns,
+               k.sync_ns,k.forced_display_ns,sum(t.engine_ns),sum(t.apply_ns)
+        FROM ticks k JOIN turns t ON t.tick_id=k.id
+        GROUP BY k.id ORDER BY k.start_ns
+    """)
+    groups = {"mount": [], "hover": [], "timer": []}
+    kinds = {"mount": "mount", "event": "hover", "effect-answer": "timer"}
+    for kind, last, turns, rows, engine, apply, layout, display, engines, applies in ticks:
+        assert (kind, turns, engine, apply) == (last, rows, engines, applies)
+        groups[kinds[kind]].append((turns, engine, apply, layout, display, engine+apply+layout+display))
+    actual = [line for line in output.splitlines() if re.match(r"bench: \w+ n ", line)]
+    expected = []
+    for name, samples in groups.items():
+        assert samples, f"Missing Grid {name} samples."
+        line = f"bench: {name} n {len(samples)} turns {sum(s[0] for s in samples)}"
+        for col, label in enumerate(("engine", "apply", "layout", "display", "total"), 1):
+            line += f" | {label} {spread(s[col] for s in samples)}"
+        expected.append(line)
+    assert sorted(actual) == sorted(expected), (actual, expected)
+    traces = re.findall(r"turn: engine (\d+) ms, host (\d+) ms, (\d+) bytes", output)
+    turns = db.execute("""
+        SELECT engine_ns / 1000000, (end_ns - start_ns - engine_ns) / 1000000, command_bytes
+        FROM turns ORDER BY end_ns
+    """)
+    assert [tuple(map(int, trace)) for trace in traces] == list(turns)
+    print("PASS Grid stats and trace agree with the recorded ticks and turns")
+
+
+def grid():
+    with tempfile.TemporaryDirectory(dir=Path("build").resolve()) as tmp:
+        capture = Path(tmp) / "grid.db"
+        env = dict(os.environ, NO_BUILD="1", NO_SCALING="1", ROC_TRACE="1", ROC_POISON="1",
+                   ROC_HOST_OBSERVE=f"lossless,to={capture}")
+        for key in ("STEPS", "BIN", "LIVE"):
+            env.pop(key, None)
+        run = subprocess.run(["bash", "bench/grid/run.sh", "--smoke"], env=env, text=True,
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        try:
+            run.check_returncode()
+            with sqlite3.connect(capture.as_uri() + "?mode=ro", uri=True) as db:
+                verify_grid(db, run.stdout)
+        except Exception:
+            print(run.stdout, file=sys.stderr)
+            raise
+
+
+def verify_rows(db, output, forced, count):
+    flags = dict(db.execute("SELECT key,value FROM metadata"))
+    assert flags.get("forced_display") == ("1" if forced else None), flags
+    assert not list(db.execute("PRAGMA foreign_key_check"))
+    scrolls = list(db.execute("""
+        SELECT sync_ns,forced_display_ns FROM ticks WHERE kind='scroll' AND turns=0
+    """))
+    assert len(scrolls) == count and all(layout > 0 for layout, _ in scrolls), scrolls
+    shown = list(db.execute("""
+        SELECT layout_ns,forced_display_ns FROM ticks WHERE kind='show' AND turns=0
+    """))
+    if not forced:
+        assert not shown, shown
+        assert db.execute("SELECT max(forced_display_ns) FROM ticks").fetchone() == (0,)
+        return
+
+    layouts, displays = zip(*scrolls)
+    assert all(display > 0 for display in displays), scrolls
+    expected = (f"bench: scroll/scroll n {count} turns {count}"
+                " | engine 0.0/0.0/0.0 | apply 0.0/0.0/0.0"
+                f" | layout {spread(layouts)} | display {spread(displays)}"
+                f" | total {spread(layout + display for layout, display in scrolls)}")
+    assert expected in output.splitlines(), expected
+
+    [(layout, display)] = shown
+    assert layout > 0 and display > 0, shown
+
+    def ms(ns):
+        tenths = (ns + 50_000) // 100_000
+        return f"{tenths // 10}.{tenths % 10}"
+
+    first_display = [line for line in output.splitlines() if line.startswith("bench: first-display ")]
+    assert len(first_display) == 1, first_display
+    assert first_display[0].endswith(f"| shown layout {ms(layout)} display {ms(display)}"), first_display
+
+
+def rows():
+    with tempfile.TemporaryDirectory(dir=Path("build").resolve()) as tmp:
+        for forced in (True, False):
+            scrolls = "(scroll 30) (scroll 70) (scroll 160) (scroll 0)"
+            steps = f'(phase "scroll") {scrolls} (stats)' if forced else scrolls
+            wire = subprocess.check_output([
+                "roc-stable", "scripts/lower_spec.roc", "--",
+                '(test "rows timing" (setup (live-effects) (local-storage "rows-n" "200")'
+                ' (local-storage "rows-list" "window") (local-storage "rows-build" "bulk"))'
+                f' (steps {steps}))',
+            ], text=True)
+            capture = Path(tmp) / f"rows-{forced}.db"
+            env = dict(os.environ, ROC_HOST_OBSERVE=f"lossless,to={capture}")
+            env.pop("ROC_STORAGE_SUITE", None)
+            env.pop("ROC_BENCH", None)
+            if forced:
+                env["ROC_BENCH"] = "1"
+            run = subprocess.run(["bench/rows/rows", "--spec", "bench/rows"], env=env,
+                                 input=wire, text=True, timeout=60, stdout=subprocess.PIPE,
+                                 stderr=subprocess.STDOUT)
+            try:
+                run.check_returncode()
+                with sqlite3.connect(capture.as_uri() + "?mode=ro", uri=True) as db:
+                    verify_rows(db, run.stdout, forced, count=4)
+            except Exception:
+                print(run.stdout, file=sys.stderr)
+                raise
+    print("PASS Rows scroll and first-display stats agree with recorded ticks")
+    print("PASS a Rows capture with ROC_BENCH unset records scrolls without forcing display")
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--grid"]:
+        grid()
+    elif sys.argv[1:] == ["--rows"]:
+        rows()
+    else:
+        check_sources()

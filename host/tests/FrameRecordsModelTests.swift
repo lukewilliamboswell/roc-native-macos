@@ -123,7 +123,7 @@ enum FrameRecordsModelTests {
 
         let tick = ObserveTick(recording, window: recording.nextID())
         tick.paint = true
-        let draw = FrameRecords.Draw(tick, label: "fixture", time: 0.125, link: nil)
+        let draw = FrameRecords.Draw(tick, timing: .init(label: "fixture", time: 0.125, link: nil))
         let liveSurface = recording.nextID()
         let retiringSurface = recording.nextID()
         let drawn = try require(recording.frames.metal(draw, surface: liveSurface), "No drawn frame token.")
@@ -137,7 +137,7 @@ enum FrameRecordsModelTests {
         try cross(recording, "capture-gpu", post: {
             for frame in [drawn, offscreen, retiring] { frame.step(.gpuPosted) }
         }, deliver: {
-            for frame in [drawn, offscreen, retiring] { frame.gpu(start: 1, end: 1.125) }
+            for frame in [drawn, offscreen, retiring] { frame.gpu(duration: FrameRecords.gpuDuration(start: 1, end: 1.125)) }
         })
         recording.frames.retire(retiringSurface)
 

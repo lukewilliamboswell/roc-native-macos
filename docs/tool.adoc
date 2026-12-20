@@ -225,6 +225,14 @@ The platform reads the host variables below when the app starts. Set them on
 the command line, as in `ROC_APPEARANCE=dark roc run macos run`. App variables
 go in xref:services.adoc#boot-facts[`env_vars`].
 
+Use `ROC_HOST_OBSERVE` for all recording settings. The live diagnostics
+below share the recorder's turn and frame measurements and also work
+without a capture. Trace text can contain URLs and file paths and stays
+on standard error. A bench run forces the window to draw, which changes
+the workload. Look for `forced_display=1` in the capture's metadata and
+`forced_display_ns` on its ticks. A `show` tick measures the window's
+first forced display, and a `scroll` tick measures each spec scroll.
+
 Bare executables, bundles from `build` or `run`, and ad hoc packages read
 these host development variables. `package --sign` and `package --notarize`
 disable them and ignore `--spec DIR`. If a launcher passes `--spec` or sets

@@ -106,7 +106,7 @@ a recording or a frame pacing measurement.
 | `(move X Y)` | moves the pointer to that point of the window's content, in points from its top-left corner
 | `(leave)` | moves the pointer out of the window
 | `(sweep X0 Y0 X1 Y1 MOVES MS)` | moves the pointer along a line in `MOVES` steps, one every `MS`; the next step follows the last move
-| `(stats)`, `(phase "name")` | with `ROC_BENCH=1`, print the timings so far, and report the operations from here on apart, as `event/<name>` and so on
+| `(stats)`, `(phase "name")` | with `ROC_BENCH=1`, print timings from the recorder's measurement points, and report the operations from here on apart, as `event/<name>` and so on
 | `(screenshot "name")` | saves the window content as `.macos/specs/<spec>/name.png` and reports the path
 | `(window)` | prints `window <number>` on standard error, for `screencapture -l<number>`
 | `(wait MS)` | lets `MS` milliseconds of real time pass, leaving the virtual clock unchanged
@@ -489,6 +489,13 @@ fields. The host supplies the omission marker for missing text. As the
 input approaches the limit, the tool can omit positions, then omit
 `spec-source`. A `work` line without fields is shorter than the equivalent
 `metrics` line in an unrecorded run.
+
+A `metrics` observation reports the engine's work record and the page
+heap counters used by the recorder. The `stats` step groups the same
+turn and window timings as the recorder by operation and phase. A hover
+can group several turns that share one window update. Its engine and
+apply times are sums across those turns. Both observations work without
+writing a capture.
 
 The app prints one tagged observation per expectation on standard output.
 For example, `@3 obs` starts an observation and `|count 1` and `|text 2`

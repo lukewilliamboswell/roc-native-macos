@@ -413,7 +413,17 @@ teardown. Producer rows carry that same identity from the delegate, file
 queue or worker thread. This trace checks whether the frame could reach
 Roc. The `effect_records` trace checks which author-facing rows it produces.
 
-All participants use the same monotonic clock. File operations and HTTP
+All participants use the same monotonic clock. `HostClock.now()` reads
+uptime in nanoseconds. Each turn reports its start, engine return, batch
+application and end to the active probes. Nested turns keep their own
+timestamps. The bench panel and recorder share the time spent updating
+windows and the duration of any forced display, including the first
+display after opening a window and the display after a spec scroll.
+The frame recorder and audio timing ring share a display-link sample.
+For Metal, they use the same presentation callback and share the GPU
+duration with the live GPU report.
+
+File operations and HTTP
 transfers carry their start and end times back with the result. Workers
 publish their guarded call times outside the Roc frames. The main actor
 can close a cancelled job using those times without waiting for its thread.

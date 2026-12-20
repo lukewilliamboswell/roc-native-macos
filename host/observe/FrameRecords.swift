@@ -1,3 +1,11 @@
+/// The clock sample taken for one logical surface frame. Display-link
+/// values use system uptime, while a stepped frame can use virtual time.
+struct SurfaceFrameTiming {
+    let label: String
+    let time: Double
+    let link: (tick: Double, target: Double)?
+}
+
 /// Metal callbacks carry a token and their raw times. Only the main actor
 /// joins the two deliveries and writes the frame.
 struct ObservedMetalFrame: Sendable {
@@ -16,8 +24,8 @@ struct ObservedMetalFrame: Sendable {
     }
 
     @MainActor
-    func gpu(start: Double, end: Double) {
-        session.frames.receive(self, .gpu, value: FrameRecords.gpuDuration(start: start, end: end))
+    func gpu(duration: Int64?) {
+        session.frames.receive(self, .gpu, value: duration)
     }
 }
 
@@ -79,23 +87,22 @@ final class FrameRecords {
         unowned let session: Observe
 
         @MainActor
-        init(_ tick: ObserveTick, label: String, time: Double, link: (tick: Double, target: Double)?,
-             manualUsesUptime: Bool = false) {
+        init(_ tick: ObserveTick, timing: SurfaceFrameTiming, manualUsesUptime: Bool = false) {
             self.tick = tick.id
             tickStart = tick.start
             window = tick.window
-            self.label = label
+            label = timing.label
             session = tick.session
             started = session.now()
-            if let link {
+            if let link = timing.link {
                 refresh = FrameRecords.relative(link.tick, origin: session.origin) ?? 0
                 target = FrameRecords.relative(link.target, origin: session.origin) ?? 0
-                drawnFor = FrameRecords.relative(time, origin: session.origin) ?? 0
+                drawnFor = FrameRecords.relative(timing.time, origin: session.origin) ?? 0
             } else {
                 // A fresh manual clock starts at zero. Switching from a live
                 // display to steps instead seeds it from system uptime.
-                refresh = (manualUsesUptime ? FrameRecords.relative(time, origin: session.origin)
-                                             : FrameRecords.nanoseconds(time)) ?? 0
+                refresh = (manualUsesUptime ? FrameRecords.relative(timing.time, origin: session.origin)
+                                             : FrameRecords.nanoseconds(timing.time)) ?? 0
                 target = refresh
                 drawnFor = refresh
             }

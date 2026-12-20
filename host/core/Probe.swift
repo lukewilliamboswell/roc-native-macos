@@ -23,12 +23,14 @@ protocol Probe: AnyObject {
     func engineReturned(batchBytes: Int, at: UInt64)
     func batchApplied(commands: Int, nodesChanged: Int, at: UInt64)
     func layoutEnded(measured: Bool, at: UInt64)
+    func windowsSynced(duration: UInt64)
     func turnEnded(at: UInt64)
     func requestStarted(id: UInt32, kind: UInt16, at: UInt64)
     func requestAnswered(id: UInt32, last: Bool, bytes: Int, at: UInt64)
     func requestEnded(id: UInt32, kind: UInt16, outcome: RequestEnd, elapsed: UInt64, at: UInt64)
     func pointerMoved(eventTime: Double, at: UInt64)
-    func windowShown(at: UInt64)
+    func scrolled(duration: UInt64, at: UInt64)
+    func windowShown(layout: UInt64, display: UInt64, at: UInt64)
     func note(_ line: () -> String)
 
     func hoverDispatched(eventTime: Double)
@@ -40,12 +42,14 @@ extension Probe {
     func engineReturned(batchBytes: Int, at: UInt64) {}
     func batchApplied(commands: Int, nodesChanged: Int, at: UInt64) {}
     func layoutEnded(measured: Bool, at: UInt64) {}
+    func windowsSynced(duration: UInt64) {}
     func turnEnded(at: UInt64) {}
     func requestStarted(id: UInt32, kind: UInt16, at: UInt64) {}
     func requestAnswered(id: UInt32, last: Bool, bytes: Int, at: UInt64) {}
     func requestEnded(id: UInt32, kind: UInt16, outcome: RequestEnd, elapsed: UInt64, at: UInt64) {}
     func pointerMoved(eventTime: Double, at: UInt64) {}
-    func windowShown(at: UInt64) {}
+    func scrolled(duration: UInt64, at: UInt64) {}
+    func windowShown(layout: UInt64, display: UInt64, at: UInt64) {}
     func note(_ line: () -> String) {}
     func hoverDispatched(eventTime: Double) {}
     func timerCountChanged(_ count: Int) {}
@@ -60,9 +64,9 @@ final class Probes {
 
     init(_ observers: [any Probe]) { self.observers = observers }
 
-    func report(_ notify: (any Probe, UInt64) -> Void) {
+    func report(at instant: UInt64? = nil, _ notify: (any Probe, UInt64) -> Void) {
         guard !observers.isEmpty else { return }
-        let now = HostClock.now()
+        let now = instant ?? HostClock.now()
         for observer in observers { notify(observer, now) }
     }
 

@@ -85,6 +85,12 @@ roc-stable scripts/lower_spec.roc -- '(test "t" (setup (live-effects)) (steps (f
 The run prints each expectation's observation on standard output (`@3 obs`,
 then its lines). The bench harnesses drive their timed sessions the same way.
 
+The `pins` stage checks the host, tool and scripts for extra recorder
+switches and wall-clock duration measurements. The `bench` stage records
+a short Grid sweep and compares each operation's printed median, 95th
+percentile and maximum against the capture's ticks. It also compares the
+trace's turn times and byte counts with the turn rows.
+
 To verify a development bundle's reload by hand, start the To-Do app
 with `roc run macos dev --bundle`, add a distinctive to-do, and press
 Command-R. The terminal should report a new native build and the new

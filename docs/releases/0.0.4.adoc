@@ -116,6 +116,8 @@ Record each turn and unit of main-thread work to a SQLite file with
 when the writer needs time to keep up.
 
 `roc run macos observe` reads a capture with the query pack.
+`ROC_TRACE`, `ROC_BENCH`, `ROC_SURFACE_TIMING` and `ROC_AV_TIMING`
+keep working and share the recorder's measurements.
 `roc run macos record SPEC` records a `(demo …)` spec as a GIF or PNG frames.
 
 `Ui.empty()` is the element for a branch that shows nothing.

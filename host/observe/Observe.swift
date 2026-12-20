@@ -97,7 +97,8 @@ final class Observe: Sendable {
         if options.sentry { WorkSentry.start() }
         if options.noFile { return }
         do {
-            let session = try Observe(options: options, poison: Settings.poisonAllocations) { message in
+            let session = try Observe(options: options, poison: Settings.poisonAllocations,
+                                      forcedDisplay: Settings.current.bench) { message in
                 ObserveReport.stderr("roc-native-macos: \(message)\n")
             } onLimit: {
                 // The writer has closed SQLite and allowed time for diagnostics.
@@ -119,19 +120,19 @@ final class Observe: Sendable {
         self.writer = testWriter
         self.output = output
         ui = Self.threadID()
-        origin = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+        origin = HostClock.now()
         detail = .standard
         allocationSampler = nil
         pageDetail = ObserveDetailProducer(thread: ui)
     }
     #endif
 
-    @MainActor init(options: Settings.Observation, poison: Bool = false,
+    @MainActor init(options: Settings.Observation, poison: Bool = false, forcedDisplay: Bool = false,
          onFailure: @escaping @Sendable (String) -> Void,
          onLimit: @escaping @Sendable () -> Void) throws {
         let output = try ObserveOutput.reserve(options.destination)
         let ui = Self.threadID()
-        let origin = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+        let origin = HostClock.now()
         self.output = output
         self.ui = ui
         self.pageDetail = ObserveDetailProducer(thread: ui)
@@ -145,7 +146,8 @@ final class Observe: Sendable {
             self.writer = try ObserveWriter(lossless: options.lossless, quitReserve: ObserveWriter.quitTallySize,
                                             detailCapacity: options.detail == .full ? options.detailBufferMiB << 20 : nil,
                                             report: report, registry: registry, makeSink: {
-                try ObserveDatabase(output: output, options: options, ui: ui, origin: origin, poison: poison)
+                try ObserveDatabase(output: output, options: options, ui: ui, origin: origin, poison: poison,
+                                    forcedDisplay: forcedDisplay)
             }, reportFailure: onFailure, reportOutputLimit: onLimit)
         } catch {
             output.discardEmptyFile()
@@ -203,7 +205,7 @@ final class Observe: Sendable {
 
     func nextID() -> Int64 { counter.wrappingAdd(1, ordering: .relaxed).newValue }
 
-    func now() -> Int64 { Int64(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - origin) }
+    func now() -> Int64 { Int64(HostClock.now() - origin) }
 
     static func threadID() -> Int64 {
         var id: UInt64 = 0
@@ -310,11 +312,17 @@ extension ObserveWriter {
 /// callback during layout can begin a distinct delivery on the same stack.
 @MainActor
 final class ObserveTick {
+    enum Activity: String {
+        case scroll, show
+    }
+
     let session: Observe
     let id: Int64
     let window: Int64
     let start: Int64
+    private let activity: Activity?
     var paint = false
+    var forcedDisplayNs: Int64 = 0
     var engineNs: Int64 = 0
     var applyNs: Int64 = 0
     var syncNs: Int64 = 0
@@ -326,9 +334,10 @@ final class ObserveTick {
     private var commands: Int64 = 0
     private var allocations = AllocTally()
 
-    init(_ session: Observe, window: Int64) {
+    init(_ session: Observe, window: Int64, activity: Activity? = nil) {
         self.session = session
         self.window = window
+        self.activity = activity
         self.id = session.nextID()
         self.start = session.now()
     }
@@ -339,43 +348,47 @@ final class ObserveTick {
         let row = ObserveRecord([
             session.ui, start, id, window, session.now(), engineNs, applyNs, syncNs,
             layoutNs, effectsStarted, effectsCompleted, turns, commands,
-            allocations.allocatedBytes, allocations.allocs, allocations.frees, heap.live, heap.peak, arrangeNs,
-        ], [paint ? "paint" : window == 0 ? "other" : "deliver"])
+            allocations.allocatedBytes, allocations.allocs, allocations.frees, heap.live, heap.peak, arrangeNs, forcedDisplayNs,
+        ], [activity?.rawValue ?? (paint ? "paint" : window == 0 ? "other" : "deliver")])
         session.writer.record(.ticks, row.bytes)
         session.flushPageDetail()
     }
 
-    func beginTurn() -> Turn {
+    func beginTurn(preparing: @MainActor () -> Void = {}) -> Turn {
         session.beginAllocations()
         let next = session.nextID()
         let previous = session.uiTurn.exchange(next, ordering: .relaxed)
-        return Turn(id: next, previous: previous, start: session.now(), syncAtStart: syncNs)
+        preparing()
+        return Turn(id: next, previous: previous, uptime: HostClock.now(), syncAtStart: syncNs)
     }
 
     struct Turn {
         let id: Int64
         let previous: Int64
-        let start: Int64
+        let uptime: UInt64
         let syncAtStart: Int64
     }
 
     func finishTurn(_ turn: Turn, engineDone: Int64, event: QueuedEvent?, handles: Bool, bytes: Int,
-                    layout: Bool, totals: [UInt8: CommandTotals] = [:]) {
-        let end = session.now()
+                    layout: Bool, totals: [UInt8: CommandTotals] = [:],
+                    appliedAt: Int64? = nil, endedAt: UInt64 = HostClock.now()) {
+        let began = Int64(HostClock.elapsed(from: session.origin, to: turn.uptime))
+        let end = Int64(HostClock.elapsed(from: session.origin, to: endedAt))
         let tally = session.finishAllocations()
         allocations += tally
-        session.recordAllocations(tally, thread: session.ui, turn: turn.id, started: turn.start)
+        session.recordAllocations(tally, thread: session.ui, turn: turn.id, started: began)
         session.uiTurn.store(turn.previous, ordering: .relaxed)
-        let elapsed = engineDone - turn.start
-        // sync includes measurement and layout. Exclude the whole interval
-        // from command application so the two phases can be added.
-        let applied = max(0, end - engineDone - (syncNs - turn.syncAtStart))
+        let elapsed = engineDone - began
+        // A live probe has the exact end of application. Tests can also
+        // drive a tick directly, without a probe or a window.
+        let applyEnd = appliedAt ?? (end - (syncNs - turn.syncAtStart))
+        let applied = max(0, applyEnd - engineDone)
         engineNs += elapsed
         applyNs += applied
         turns += 1
         commands += Int64(bytes)
         let row = ObserveRecord([
-            session.ui, turn.start, id, window, start, turn.id, Int64(event?.node ?? 0),
+            session.ui, began, id, window, start, turn.id, Int64(event?.node ?? 0),
             Int64(event?.handler ?? 0), end, elapsed, applied, Int64(event?.payload.count ?? 0),
             Int64(bytes), layout ? 0 : 1, tally.allocatedBytes, tally.allocs,
         ], [Self.kind(event, handles: handles)])
@@ -419,11 +432,11 @@ final class ObserveTick {
 }
 
 extension Host {
-    func observeTick(_ window: WindowHost?) -> ObserveTick? {
+    func observeTick(_ window: WindowHost?, activity: ObserveTick.Activity? = nil) -> ObserveTick? {
         guard let session = Observe.current else { return nil }
         let previous = observation
-        if previous?.paint == true { return previous }
-        observation = ObserveTick(session, window: window?.observationID ?? 0)
+        if activity == nil, previous?.paint == true { return previous }
+        observation = ObserveTick(session, window: window?.observationID ?? 0, activity: activity)
         return previous
     }
 

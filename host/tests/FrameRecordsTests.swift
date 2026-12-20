@@ -78,11 +78,12 @@ enum FrameRecordsTests {
         }
         let tick = ObserveTick(session, window: 0)
         tick.paint = true
-        let draw = FrameRecords.Draw(tick, label: "fixture", time: 0.125, link: nil)
+        let draw = FrameRecords.Draw(tick, timing: .init(label: "fixture", time: 0.125, link: nil))
         try check(draw.refresh == 125_000_000 && draw.target == draw.refresh && draw.drawnFor == draw.refresh,
                   "A manually stepped frame must keep its synthetic clock.")
         let liveTime = Double(session.origin) / 1_000_000_000 + 0.25
-        let stepped = FrameRecords.Draw(tick, label: "fixture", time: liveTime, link: nil, manualUsesUptime: true)
+        let stepped = FrameRecords.Draw(tick, timing: .init(label: "fixture", time: liveTime, link: nil),
+                                        manualUsesUptime: true)
         try check(abs(stepped.refresh - 250_000_000) < 1000 && stepped.target == stepped.refresh,
                   "Stepping after a display tick changed the timestamp epoch.")
         let retiredSurface = session.nextID()
@@ -94,7 +95,7 @@ enum FrameRecordsTests {
 
         session.frames.retire(retiredSurface)
         retired.step(.gpuPosted)
-        retired.gpu(start: 1, end: 2)
+        retired.gpu(duration: FrameRecords.gpuDuration(start: 1, end: 2))
         session.stop()
         try check(session.frames.metal(draw, surface: liveSurface) == nil, "Capture stop accepted a new frame.")
 

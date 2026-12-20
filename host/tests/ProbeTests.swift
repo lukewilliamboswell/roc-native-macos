@@ -63,6 +63,12 @@ enum ProbeTests {
     }
 
     static let cases = [
+        Case("ProbeTests.firstDisplayRoundsHalfTenthsFromNanoseconds") {
+            try check(Bench.displayMilliseconds(2_449_999) == "2.4"
+                && Bench.displayMilliseconds(2_450_000) == "2.5"
+                && Bench.displayMilliseconds(2_450_001) == "2.5",
+                "First display disagrees with the recorded interval at a half-tenth.")
+        },
         Case("ProbeTests.reportsTheBatchAndLayoutInOrder") {
             // Protocol 26: mount one text node, then change its text.
             var batch: [UInt8] = [0, 8]
@@ -161,18 +167,35 @@ enum ProbeTests {
             tick.finish()
             try check(recording.writer.stop() == .complete, "Recording failed.")
 
-            let ends = zip(recorder.reports, recorder.clock).compactMap { report, at -> Int64? in
-                guard case .returned = report else { return nil }
-                return Int64(HostClock.elapsed(from: recording.origin, to: at))
+            // The inner resize turn completes before the outer turn, but
+            // both batches are applied in start order in this fixture.
+            @MainActor func stamps(_ include: (Report) -> Bool) -> [Int64] {
+                zip(recorder.reports, recorder.clock).compactMap { report, at in
+                    include(report) ? Int64(HostClock.elapsed(from: recording.origin, to: at)) : nil
+                }
             }
+            let starts = stamps { if case .began = $0 { return true }; return false }
+            let returns = stamps { if case .returned = $0 { return true }; return false }
+            let applications = stamps { if case .applied = $0 { return true }; return false }
+            let ends = stamps { if case .ended = $0 { return true }; return false }
             let db = try SqliteLibrary(path: recording.output.path, flags: SqliteLibrary.reader)
-            let query = try db.prepare("SELECT start_ns + engine_ns FROM turns ORDER BY id")
-            var captured: [Int64] = []
+            let query = try db.prepare("""
+                SELECT start_ns, start_ns + engine_ns, start_ns + engine_ns + apply_ns, end_ns
+                FROM turns ORDER BY id
+                """)
+            var captured: [[Int64]] = []
             while try query.step() {
-                captured.append(try require(query.integer(0), "The capture did not record an engine-return timestamp."))
+                captured.append(try (0..<4).map { column in
+                    try require(query.integer(Int32(column)), "A turn omitted a probe timestamp.")
+                })
             }
-            try check(ends.count == 2 && captured == ends,
-                      "The capture recorded engine returns \(captured) instead of the probe's \(ends).")
+            try check([starts, returns, applications, ends].allSatisfy { $0.count == 2 },
+                      "Expected two complete turns in the probe.")
+            for i in 0..<2 {
+                let expected = [starts[i], returns[i], applications[i], ends[1 - i]]
+                try check(captured.count == 2 && captured[i] == expected,
+                          "The probe recorded \(expected) for turn \(i). The capture has \(captured).")
+            }
         },
         Case("ProbeTests.fileDeliveryReportsACompleteTurn") {
             var stub = HostSplitTests.mountStub()

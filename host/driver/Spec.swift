@@ -541,11 +541,18 @@ extension Host {
         guard let k = Int(row), k >= 0, k < count else {
             return .failed("the list has \(count) rows, so no row \(row) to scroll to", nil)
         }
-        let bench = self.bench
-        let started = bench.map { _ in HostClock.now() }
+        let window = primaryWindow
+        let previous = observeTick(window, activity: .scroll)
+        defer { endTick(previous) }
+        let started = bench != nil || observation != nil ? HostClock.now() : nil
         box.scroll(toRow: k)
-        primaryWindow.window.contentView?.layoutSubtreeIfNeeded()
-        if let started { bench?.scrolled(started: started) }
+        window.window.contentView?.layoutSubtreeIfNeeded()
+        if let started {
+            let ended = HostClock.now()
+            let duration = HostClock.elapsed(from: started, to: ended)
+            observation?.syncNs += Int64(duration)
+            probes.report(at: ended) { $0.scrolled(duration: duration, at: $1) }
+        }
         return .next
     }
 

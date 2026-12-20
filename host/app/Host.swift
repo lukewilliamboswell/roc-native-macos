@@ -275,9 +275,14 @@ final class Host: NSObject, NSTextFieldDelegate {
                event: QueuedEvent? = nil, handles: Bool = false, _ call: () -> [UInt8]) {
         withinTurn {
             let tick = observation
-            let turn = tick?.beginTurn()
-            if let event, let delivery = event.service { finishDelivery(delivery, payload: event.payload) }
-            probes.report { $0.turnBegan(kind, at: $1) }
+            // Give the response its turn ID before completing the request.
+            // The shared engine interval starts after this bookkeeping.
+            @MainActor func prepare() {
+                if let event, let delivery = event.service { finishDelivery(delivery, payload: event.payload) }
+            }
+            let turn = tick?.beginTurn(preparing: prepare)
+            if tick == nil { prepare() }
+            probes.report(at: turn?.uptime) { $0.turnBegan(kind, at: $1) }
             primaryWindow.work.rocTurn += 1
             let batch = Signposts.measure(.turn(id: turn?.id ?? 0,
                                                 kind: ObserveTick.turnKind(event, handles: handles).rawValue,
@@ -291,11 +296,13 @@ final class Host: NSObject, NSTextFieldDelegate {
             }
             pageHandles.flushRouteTraces()
             let totals = applyBatch(batch, layout: layout, mount: kind == .mount)
-            if let tick, let turn, let observedEnd {
+            let ended = tick.map { _ in HostClock.now() }
+            if let tick, let turn, let observedEnd, let ended {
+                let applied = captureProbe?.session === tick.session ? captureProbe?.appliedAt : nil
                 tick.finishTurn(turn, engineDone: observedEnd, event: event, handles: handles, bytes: batch.count,
-                                layout: layout, totals: totals)
+                                layout: layout, totals: totals, appliedAt: applied, endedAt: ended)
             }
-            probes.report { $0.turnEnded(at: $1) }
+            probes.report(at: ended) { $0.turnEnded(at: $1) }
         }
     }
 

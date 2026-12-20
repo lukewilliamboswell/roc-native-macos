@@ -879,8 +879,20 @@ extension Host {
     /// view, which at 10,000 views takes seconds.
     func sync() {
         let tick = observation
-        let started = tick?.session.now() ?? (WorkSentry.current != nil ? Int64(HostClock.now()) : nil)
-        defer { if let tick, let started { tick.syncNs += tick.session.now() - started } }
+        let syncStart = trackingWork || bench != nil ? HostClock.now() : nil
+        let started: Int64?
+        if trackingWork, let syncStart {
+            started = Int64(HostClock.elapsed(from: tick?.session.origin ?? 0, to: syncStart))
+        } else {
+            started = nil
+        }
+        defer {
+            if let syncStart {
+                let duration = HostClock.elapsed(from: syncStart, to: HostClock.now())
+                tick?.syncNs += Int64(duration)
+                if bench != nil { probes.report { $0.windowsSynced(duration: duration) } }
+            }
+        }
         var passes: [ObjectIdentifier: (SyncChanges, WindowHost.WorkSpan)] = [:]
         var arrangeNs: [ObjectIdentifier: Int64] = [:]
         if started != nil {

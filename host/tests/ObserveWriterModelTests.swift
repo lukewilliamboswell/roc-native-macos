@@ -155,7 +155,7 @@ enum ObserveWriterModelTests {
         try check(sink.entered.wait(timeout: .now() + 5) == .success, "The writer did not enter the test transaction.")
         let tick = ObserveTick(session, window: 1)
         tick.paint = true
-        let draw = FrameRecords.Draw(tick, label: "test", time: 0.1, link: nil)
+        let draw = FrameRecords.Draw(tick, timing: .init(label: "test", time: 0.1, link: nil))
         for id: Int64 in [1, 2] {
             _ = try require(session.frames.metal(draw, surface: id), "Missing pending frame.")
         }

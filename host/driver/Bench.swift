@@ -21,7 +21,6 @@ final class Bench: Probe {
         let kind: TurnKind
         let start: UInt64
         var engineDone: UInt64 = 0
-        var applied: UInt64 = 0
         var synced = false
         var sample = Sample()
         var eventTime: Double?
@@ -55,7 +54,7 @@ final class Bench: Probe {
     /// The most timers alive at once.
     private(set) var peakTimers = 0
     private var firstShown: Double?
-    private var firstDisplay = Sample()
+    private var firstDisplay = (layout: UInt64(0), display: UInt64(0))
 
     init(launched: UInt64 = HostClock.now()) { self.launched = launched }
 
@@ -89,7 +88,6 @@ final class Bench: Probe {
         guard !turns.isEmpty else { return }
         let current = turns.count - 1
         turns[current].sample.apply += seconds(from: turns[current].engineDone, to: at)
-        turns[current].applied = at
     }
 
     func layoutEnded(measured: Bool, at: UInt64) {
@@ -97,8 +95,13 @@ final class Bench: Probe {
         if !turns.isEmpty { turns[turns.count - 1].synced = true }
     }
 
+    func windowsSynced(duration: UInt64) {
+        guard !turns.isEmpty else { return }
+        turns[turns.count - 1].sample.layout += HostClock.seconds(duration)
+    }
+
     func turnEnded(at: UInt64) {
-        guard var turn = turns.popLast() else { return }
+        guard let turn = turns.popLast() else { return }
         let depth = turns.count
         // Ending the owner also discards any unfinished group it entered.
         deferred.removeValue(forKey: depth + 1)
@@ -107,30 +110,26 @@ final class Bench: Probe {
             if turn.kind == .hover { deferred[depth] = turn }
             return
         }
-        turn.sample.layout += seconds(from: turn.applied, to: at)
-        record(turn.sample, kind: turn.kind, eventTime: turn.eventTime, host: host)
+        record(turn.sample, kind: turn.kind, eventTime: turn.eventTime, host: host, ended: at)
     }
 
-    func scrolled(started: UInt64) {
+    func scrolled(duration: UInt64, at: UInt64) {
         guard let host else { return }
-        let sample = Sample(layout: seconds(from: started, to: HostClock.now()), turns: 1)
-        record(sample, kind: .scroll, eventTime: nil, host: host)
+        let sample = Sample(layout: HostClock.seconds(duration), turns: 1)
+        record(sample, kind: .scroll, eventTime: nil, host: host, ended: at)
     }
 
     /// Draw at the end of the operation, and keep the completed sample.
-    private func record(_ sample: Sample, kind: TurnKind, eventTime: Double?, host: Host) {
+    private func record(_ sample: Sample, kind: TurnKind, eventTime: Double?, host: Host, ended: UInt64) {
         var sample = sample
         if sample.layout > 0.0005 { structureChanged = true }
+        var at = HostClock.seconds(ended)
         if host.primaryWindow.window.isVisible {
-            let drawing = host.primaryWindow.window.viewsNeedDisplay
-            host.primaryWindow.work.displayForced += 1
-            let began = HostClock.now()
-            host.primaryWindow.window.displayIfNeeded()
-            let end = HostClock.now()
-            sample.display = seconds(from: began, to: end)
-            if drawing { draws.append(HostClock.seconds(end)) }
+            let display = host.primaryWindow.displayForBench()
+            sample.display = HostClock.seconds(display.duration)
+            at = HostClock.seconds(display.end)
+            if display.drawing { draws.append(at) }
         }
-        let at = HostClock.seconds(HostClock.now())
         sample.at = at
         let key = phase.isEmpty || kind == .mount ? kind.name : "\(kind.name)/\(phase)"
         if samples[key] == nil { order.append(key) }
@@ -259,17 +258,10 @@ final class Bench: Probe {
         return result == KERN_SUCCESS ? Double(info.resident_size) / 1_048_576 : 0
     }
 
-    /// The window has just been ordered front: lay it out and draw it, and
-    /// note how long after launch it was on screen.
-    func windowShown(at: UInt64) {
-        guard let host, let content = host.primaryWindow.window.contentView else { return }
-        content.layoutSubtreeIfNeeded()
-        let laidOut = HostClock.now()
-        firstDisplay.layout = seconds(from: at, to: laidOut)
-        host.primaryWindow.window.displayIfNeeded()
-        let displayed = HostClock.now()
-        firstDisplay.display = seconds(from: laidOut, to: displayed)
-        firstShown = seconds(from: launched, to: displayed)
+    /// Report when the window finished its first forced display.
+    func windowShown(layout: UInt64, display: UInt64, at: UInt64) {
+        firstDisplay = (layout, display)
+        firstShown = seconds(from: launched, to: at)
         startHUD()
     }
 
@@ -290,7 +282,7 @@ final class Bench: Probe {
         }
         if let shown = firstShown {
             let m = samples["mount"]?.first ?? Sample()
-            emit("bench: first-display \(ms(shown)) ms after launch: mount engine \(ms(m.engine)) apply \(ms(m.apply)) layout \(ms(m.layout)) | shown layout \(ms(firstDisplay.layout)) display \(ms(firstDisplay.display))")
+            emit("bench: first-display \(ms(shown)) ms after launch: mount engine \(ms(m.engine)) apply \(ms(m.apply)) layout \(ms(m.layout)) | shown layout \(Self.displayMilliseconds(firstDisplay.layout)) display \(Self.displayMilliseconds(firstDisplay.display))")
         }
         for key in order {
             guard let list = samples[key], !list.isEmpty else { continue }
@@ -306,9 +298,22 @@ final class Bench: Probe {
 
     /// `p50/p95/max` in milliseconds, sorted as whole microseconds.
     private func spread(_ seconds: [Double]) -> String {
-        let s = seconds.map { Int(($0 * 1_000_000).rounded()) }.sorted()
-        func at(_ q: Double) -> String { f1(Double(s[min(s.count - 1, Int(Double(s.count - 1) * q + 0.5))]) / 1000) }
+        // Round the phase sum back to clock ticks before rounding to
+        // microseconds. Floating-point sums can fall just below a half.
+        let s = seconds.map { (Int(($0 * 1_000_000_000).rounded()) + 500) / 1_000 }.sorted()
+        func at(_ q: Double) -> String {
+            let us = s[Int(Double(s.count - 1) * q + 0.5)]
+            let tenths = (us + 50) / 100
+            return "\(tenths / 10).\(tenths % 10)"
+        }
         return "\(at(0.5))/\(at(0.95))/\(at(1))"
+    }
+
+    /// The two presentation intervals come straight from the shared clock.
+    /// Round their nanoseconds once so exact half-tenths also match SQLite.
+    static func displayMilliseconds(_ ns: UInt64) -> String {
+        let tenths = ns / 100_000 + (ns % 100_000 >= 50_000 ? 1 : 0)
+        return "\(tenths / 10).\(tenths % 10)"
     }
 
     private func ms(_ seconds: Double) -> String { f1(seconds * 1000) }

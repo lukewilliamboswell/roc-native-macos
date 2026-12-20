@@ -680,16 +680,18 @@ final class MetalSurface {
         inFlight += 1
         commands.addCompletedHandler { @Sendable [weak self] done in
             let failed = done.status == .error ? (done.error.map { $0.localizedDescription } ?? "the GPU failed the frame") : nil
-            let end = done.gpuEndTime, start = done.gpuStartTime
-            let gpu = (end - start) * 1000
+            let gpu = FrameRecords.gpuDuration(start: done.gpuStartTime, end: done.gpuEndTime)
             frame?.step(.gpuPosted)
             MainActorFIFO.shared.post { [weak self] in
-                frame?.gpu(start: start, end: end)
+                frame?.gpu(duration: gpu)
                 guard let self else { return }
                 self.inFlight -= 1
                 if let failed, shaded { self.onShaderFault?(failed) }
-                if printing { self.timed(gpu, label: label, size: size) }
-                if timed != 0 { AVTiming.shared.gpu(timed, ms: gpu) }
+                if let gpu {
+                    let milliseconds = Double(gpu) / 1_000_000
+                    if printing { self.timed(milliseconds, label: label, size: size) }
+                    if timed != 0 { AVTiming.shared.gpu(timed, ms: milliseconds) }
+                }
             }
         }
         commands.commit()

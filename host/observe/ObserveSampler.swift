@@ -236,18 +236,18 @@ enum ObserveSampler {
     static func start(writer: ObserveWriter, registry: ObserveThreadRegistry, origin: UInt64) {
         let thread = Thread {
             while !writer.samples.isClosed {
-                let began = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+                let began = HostClock.now()
                 autoreleasepool {
                     let memory = processMemory()
                     let threads = registry.sample {
-                        Int64(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - origin)
+                        Int64(HostClock.now() - origin)
                     }
                     let buffers = writer.recorderMemory()
                     writer.samples.queueSample(ObserveSample(
                         threads: threads, workingSet: memory.resident, footprint: memory.footprint,
                         gauges: writer.gauges.read(), recorderBytes: buffers.bytes, backlog: buffers.backlog))
                 }
-                let elapsed = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - began
+                let elapsed = HostClock.now() - began
                 if elapsed < 100_000_000 {
                     Thread.sleep(forTimeInterval: Double(100_000_000 - elapsed) / 1_000_000_000)
                 }

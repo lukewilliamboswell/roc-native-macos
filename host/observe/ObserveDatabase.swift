@@ -20,7 +20,7 @@ final class ObserveDatabase: ObserveSink {
     private static let reserved = ["input"]
     private static let specStepDetails = ["spec_step_work", "spec_step_spans"]
 
-    init(output: ObserveOutput, options: Settings.Observation, ui: Int64, origin: UInt64, poison: Bool = false) throws {
+    init(output: ObserveOutput, options: Settings.Observation, ui: Int64, origin: UInt64, poison: Bool = false, forcedDisplay: Bool = false) throws {
         self.options = options
         self.ui = ui
         self.origin = origin
@@ -40,6 +40,7 @@ final class ObserveDatabase: ObserveSink {
                 ("executable", Bundle.main.executablePath ?? CommandLine.arguments.first ?? ""),
             ] { try metadata(key, value) }
             if poison { try metadata("poison", "1") }
+            if forcedDisplay { try metadata("forced_display", "1") }
             try metadata("alloc_sample_rate", String(options.sampleRate))
             try metadata("alloc_sample_always_bytes", String(ObserveAllocationSampler.alwaysBytes))
             if options.detail == .full { try metadata("deferred_indexes", "pending") }
@@ -183,7 +184,7 @@ final class ObserveDatabase: ObserveSink {
     }
 
     func write(_ batch: ObserveBatch) throws -> Bool {
-        let start = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+        let start = HostClock.now()
         try transaction {
             for (offset, sample) in batch.samples.enumerated() {
                 try writeSample(sample, id: batch.firstSampleID + Int64(offset))
@@ -203,7 +204,7 @@ final class ObserveDatabase: ObserveSink {
             // The sink may throw only before committing a batch.
             outputBytes = try fileBytes()
         }
-        activeNs += Int64(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - start)
+        activeNs += Int64(HostClock.now() - start)
         return outputBytes > outputLimit
     }
 
@@ -258,13 +259,13 @@ final class ObserveDatabase: ObserveSink {
         case .ticks:
             // The tick is complete only after every turn has returned.
             var numbers = [thread, at]
-            for _ in 0..<17 { numbers.append(try record.integer()) }
+            for _ in 0..<18 { numbers.append(try record.integer()) }
             try insert("""
                 INSERT OR REPLACE INTO ticks(id,thread_id,window_id,kind,start_ns,end_ns,turn_ns,apply_ns,
                     sync_ns,layout_ns,paint_ns,effects_started,effects_completed,alloc_bytes,alloc_calls,
-                    free_calls,live_bytes,peak_live_bytes,turns,command_bytes,arrange_ns)
-                VALUES(?3,?1,?4,?20,?2,?5,?6,?7,?8,?9,CASE WHEN ?20='paint' THEN ?5-?2 ELSE 0 END,
-                       ?10,?11,?14,?15,?16,?17,?18,?12,?13,?19)
+                    free_calls,live_bytes,peak_live_bytes,turns,command_bytes,arrange_ns,forced_display_ns)
+                VALUES(?3,?1,?4,?21,?2,?5,?6,?7,?8,?9,CASE WHEN ?21='paint' THEN ?5-?2 ELSE 0 END,
+                       ?10,?11,?14,?15,?16,?17,?18,?12,?13,?19,?20)
                 """, numbers, [try record.text()])
         case .turns:
             let tick = try record.integer()
@@ -485,7 +486,7 @@ final class ObserveDatabase: ObserveSink {
 
     func finish(_ final: ObserveFinal, deferCompletion: Bool = false) throws {
         deferringCompletion = deferCompletion && final.state == .complete
-        let duration = Int64(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - origin)
+        let duration = Int64(HostClock.now() - origin)
         let omitted = final.dropped.reduce(0, +)
         var state = final.state
         let failed: Int64 = final.state == .recorderFailed ? 1 : 0

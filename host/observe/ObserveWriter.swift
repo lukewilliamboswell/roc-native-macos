@@ -148,7 +148,7 @@ struct ObserveQuit {
 }
 
 struct ObserveQuitClock: Sendable {
-    var now: @Sendable () -> UInt64 = { clock_gettime_nsec_np(CLOCK_UPTIME_RAW) }
+    var now: @Sendable () -> UInt64 = { HostClock.now() }
     var notice: UInt64 = 2_000_000_000
     var deadline: UInt64 = 60_000_000_000
 }
@@ -589,9 +589,9 @@ final class ObserveWriter: @unchecked Sendable {
                 }
                 pthread_cond_signal(condition)
                 waiting += 1
-                let before = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+                let before = HostClock.now()
                 pthread_cond_wait(condition, mutex)
-                buffer.waitNanoseconds += Int64(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - before)
+                buffer.waitNanoseconds += Int64(HostClock.now() - before)
                 waiting -= 1
                 if waiting == 0, buffer.ending != nil { pthread_cond_broadcast(condition) }
             }

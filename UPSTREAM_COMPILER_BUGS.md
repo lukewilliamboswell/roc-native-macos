@@ -44,6 +44,22 @@ Before simplifying the hooks, repeat the symbol check in Dev, Speed
 and Size. Check that Workers still runs the file and preparation specs
 and that Counter still contains the spec driver.
 
+## Building the audio app with the default profile
+
+On Apple silicon, Roc 0.1.0 stopped in `post-check lambda_solve` with
+`SIGSEGV` before linking the audio fixture. With the platform built,
+run these commands from the checkout root.
+
+```sh
+cd tests/apps/audio
+roc build src/main.roc --output=audio
+```
+
+The gate already builds this app with `--opt=speed --specialize=no`.
+Adding those flags to the same command produced a working binary.
+Recheck the default command and the audio specs on a newer compiler
+before relying on specialization for this fixture.
+
 ## The audio refusal fixture can crash lambda-set solving
 
 On Apple silicon with Roc 0.1.0, remove `enabled: Engine.const(Bool.True)`

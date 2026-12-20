@@ -92,12 +92,15 @@ final class AVTiming {
     }
 
     /// A frame drawn for a display-link tick: its id, for `presented`.
-    func frame(label: String, tick: Double, target: Double, drawnFor: Double, metal: Bool) -> Int {
-        guard recording else { return 0 }
+    func frame(_ timing: SurfaceFrameTiming, metal: Bool) -> Int {
+        guard recording, let link = timing.link else { return 0 }
         let id = nextId
         nextId += 1
-        let level = DrawingSurface.scalar("audio.level", at: drawnFor)
-        frames[id % AVTiming.capacity] = Frame(id: id, label: label, tick: tick, target: target, drawnFor: drawnFor, level: level, centre: audio?.drawnCentre ?? -1, short: audio?.drawnShort ?? 0, metal: metal)
+        let level = DrawingSurface.scalar("audio.level", at: timing.time)
+        frames[id % AVTiming.capacity] = Frame(
+            id: id, label: timing.label, tick: link.tick, target: link.target, drawnFor: timing.time,
+            level: level, centre: audio?.drawnCentre ?? -1, short: audio?.drawnShort ?? 0, metal: metal
+        )
         if Settings.current.avTiming, Settings.current.frames == .display {
             let now = HostClock.now()
             if reportedAt == 0 { reportedAt = now }

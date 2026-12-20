@@ -23,7 +23,7 @@ enum ObserveSchema {
             id INTEGER PRIMARY KEY,
             thread_id INTEGER NOT NULL REFERENCES threads (id),
             window_id INTEGER NOT NULL,
-            kind TEXT NOT NULL CHECK (kind IN ('deliver', 'paint', 'poll', 'other')),
+            kind TEXT NOT NULL CHECK (kind IN ('deliver', 'paint', 'poll', 'other', 'scroll', 'show')),
             start_ns INTEGER NOT NULL,
             end_ns INTEGER NOT NULL,
             turn_ns INTEGER NOT NULL,
@@ -41,7 +41,8 @@ enum ObserveSchema {
             arrange_ns INTEGER NOT NULL DEFAULT 0,
             turns INTEGER NOT NULL,
             command_bytes INTEGER NOT NULL,
-            rasters_queued INTEGER NOT NULL DEFAULT 0
+            rasters_queued INTEGER NOT NULL DEFAULT 0,
+            forced_display_ns INTEGER NOT NULL DEFAULT 0
         );
 
         CREATE TABLE surface_frames (

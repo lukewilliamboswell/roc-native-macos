@@ -228,6 +228,7 @@ tracked! = |paths| {
 pins! : () => Try(List(Str), _)
 pins! = || {
 	var $problems = run!("roc-policy", ["check", "--root", "."])?
+	$problems = $problems.concat(run!("python3", ["tests/tool/host_timings.py"])?)
 	# The pin walker also sees ignored files. Skip build products and local worktrees.
 	$problems = $problems.concat(run!("roc-policy", ["check-pins", "--root", ".", "--exclude", "build/**", "--exclude", ".claude/**"])?)
 	for path in Repo.stray_pins {
@@ -554,6 +555,8 @@ bench! = |update| {
 	}
 	if !update {
 		$problems = $problems.concat(check_sentry!("bench/rows", "rows", "sentry/budget", Bool.True)?)
+		$problems = $problems.concat(run!("python3", ["tests/tool/host_timings.py", "--grid"])?)
+		$problems = $problems.concat(run!("python3", ["tests/tool/host_timings.py", "--rows"])?)
 	}
 	Ok({ problems: $problems, ran: $ran })
 }

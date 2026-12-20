@@ -171,7 +171,7 @@ final class ObserveDetailLane: @unchecked Sendable {
         var before: UInt64?
         defer {
             if let before {
-                waitNanoseconds += Int64(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - before)
+                waitNanoseconds += Int64(HostClock.now() - before)
                 waiting -= 1
                 condition.broadcast()
             }
@@ -199,7 +199,7 @@ final class ObserveDetailLane: @unchecked Sendable {
             if before == nil {
                 waits += 1
                 waiting += 1
-                before = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+                before = HostClock.now()
                 notify = false
                 condition.unlock()
                 wake()
@@ -356,7 +356,7 @@ struct ObserveAllocationSampler: Sendable {
         guard currentWeight != 0 || priorWeight != 0 else { return }
         // All fields have the same alignment and are encoded inline. A
         // sampled allocator call does not allocate an array of its own.
-        var row = (producer.thread.littleEndian, Int64(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - origin).littleEndian,
+        var row = (producer.thread.littleEndian, Int64(HostClock.now() - origin).littleEndian,
                    turn.littleEndian, kind.rawValue.littleEndian, Int64(bitPattern: UInt64(address)).littleEndian,
                    Int64(bitPattern: UInt64(prior)).littleEndian, Int64(bytes).littleEndian, Int64(priorBytes).littleEndian,
                    currentWeight.littleEndian, priorWeight.littleEndian)
