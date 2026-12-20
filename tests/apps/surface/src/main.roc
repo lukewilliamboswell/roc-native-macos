@@ -13,7 +13,8 @@ grants = Grants.use([Grants.audio])
 ## reads individual samples. The caption is a native overlay above the trail.
 ## Shaders demonstrates Metal stages and how a compile error is reported.
 ## Gallery plays chosen audio through twelve presets, with a separate preset
-## for measuring audio and picture sync.
+## for measuring audio and picture sync. Chart exposes its three bars as
+## VoiceOver images with a shared summary.
 main : Engine.Program(_)
 main = Engine.program_store({}, |_boot| store, |_boot| view())
 
@@ -21,6 +22,7 @@ store = Engine.store(
 	Visualizer,
 	{
 		mode: Engine.cell("Scope"),
+		next_week: Engine.cell(Bool.False),
 		shown: Engine.cell(Bool.True),
 		caption: Engine.cell(Bool.False),
 		resets: Engine.cell(0.U64),
@@ -41,7 +43,10 @@ store = Engine.store(
 cells = store.cells()
 
 view : () -> Elem(Engine.StoreRoot(_))
-view = || {
+view = || Engine.when(cells.mode.signal().map(|mode| mode == "Chart"), || chart(), || visualizer())
+
+visualizer : () -> Elem(Engine.StoreRoot(_))
+visualizer = || {
 	mode = cells.mode.signal()
 	shown = cells.shown.signal()
 	Engine.when(
@@ -83,7 +88,73 @@ view = || {
 
 ## The modes, as a segmented control.
 modes : () -> Elem(Engine.StoreRoot(_))
-modes = || Ui.segmented(cells.mode.signal(), { label: "Surface mode", choices: Ui.choices(["Scope", "Echo", "Bands", "Shaders", "Gallery"]), on_change: Engine.handle(|chosen| [cells.mode.set(chosen)]) })
+modes = || Ui.segmented(cells.mode.signal(), { label: "Surface mode", choices: Ui.choices(["Scope", "Echo", "Bands", "Shaders", "Gallery", "Chart"]), on_change: Engine.handle(|chosen| [cells.mode.set(chosen)]) })
+
+## Use the same areas for the marks and the parts VoiceOver reads.
+chart : () -> Elem(Engine.StoreRoot(_))
+chart = || {
+	days = cells.next_week.signal().map(week)
+	regions = days.map(bars)
+	Ui.vstack(
+		{ spacing: 12, align: Fill },
+		[
+			modes(),
+			# tag::accessible-bars[]
+			Ui.surface(
+				regions.map(|parts| parts.map(|part| Fill(Rect(part.area), Blue))),
+				{
+					description: Described({
+						label: Engine.const("Library visits"),
+						details: days.map(
+							|rows| {
+								total = rows.fold(0.U64, |sum, row| sum + row.visits)
+								Details("${total.to_str()} visits in total")
+							},
+						),
+					}),
+					regions,
+					space: Engine.const(Fit({ width: 300, height: 100 })),
+				},
+			),
+			# end::accessible-bars[]
+			Ui.text(days.map(|rows| Str.join_with(rows.map(|row| "${row.day} ${row.visits.to_str()}"), " · ")), {}),
+			Ui.checkbox("Next week", { checked: cells.next_week.signal(), on_change: Engine.handle(|next| [cells.next_week.set(next)]) }),
+		],
+	)
+}
+
+Day : { day : Str, visits : U64 }
+
+week : Bool -> List(Day)
+week = |next| [
+	{ day: "Monday", visits: 40 },
+	{ day: "Tuesday", visits: if (next) 30 else 60 },
+	{ day: "Wednesday", visits: 80 },
+]
+
+bars : List(Day) -> List(Ui.Region)
+bars = |days|
+	days.map_with_index(
+		|row, i| {
+			height = row.visits.to_f64()
+			{
+				key: row.day,
+				label: row.day,
+				value: Value(row.visits.to_str()),
+				area: { x: i.to_f64() * 100 + 12, y: 100 - height, width: 76, height },
+			}
+		},
+	)
+
+## A new week keeps the day keys and changes the height and value together.
+expect {
+	before = bars(week(Bool.False))
+	after = bars(week(Bool.True))
+	before.map(|part| part.key) == after.map(|part| part.key)
+		and Ui.regions_text(before).split_on("\n").get(1) == Ok("Tuesday\tTuesday\t=60\t112 40 76 60")
+		and Ui.regions_text(after).split_on("\n").get(1) == Ok("Tuesday\tTuesday\t=30\t112 70 76 30")
+		and after.get(1) == Ok({ key: "Tuesday", label: "Tuesday", value: Value("30"), area: { x: 112, y: 70, width: 76, height: 30 } })
+}
 
 # --- The gallery ---
 
@@ -118,7 +189,7 @@ gallery = || {
 			Ui.surface(
 				preset.map(|p| p.scene),
 				{
-					label: "Gallery",
+					description: Described({ label: Engine.const("Gallery") }),
 					space: preset.map(|p| p.space),
 					background: preset.map(|p| p.background),
 					pacing: Engine.const(Display),
@@ -188,7 +259,7 @@ plot = |mode| {
 	surface = Ui.surface(
 		mode.map(scene),
 		{
-			label: "Visualizer",
+			description: Described({ label: Engine.const("Visualizer") }),
 			space: mode.map(space),
 			background: chosen.map(|{ mode: m, test }| if (m == "Shaders" and test == "Invert") black else Clear),
 			pacing: Engine.const(Display),

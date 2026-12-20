@@ -27,12 +27,13 @@ Visual := [].{
 		)
 
 	## The drawing surface. A new session generation clears the trail.
-	picture : Signal(ctx, Scene.Drawing), Signal(ctx, U64), Signal(ctx, Ui.Pacing), Engine.HandlerOf(ctx, Ui.ShaderStatus) -> Elem(ctx)
-	picture = |drawing, reset, pacing, on_shader|
+	picture : Signal(ctx, { name : Str, scene : Scene.Drawing }), Signal(ctx, [NoDetails, Details(Str)]), Signal(ctx, U64), Signal(ctx, Ui.Pacing), Engine.HandlerOf(ctx, Ui.ShaderStatus) -> Elem(ctx)
+	picture = |shown, details, reset, pacing, on_shader| {
+		drawing = shown.map(|p| p.scene)
 		Ui.surface(
 			drawing.map(|d| Scene.marks(d).map(Visual.mark)),
 			{
-				label: "Visualizer",
+				description: Described({ label: shown.map(|p| "Visualizer, ${p.name}"), details }),
 				space: Engine.const(Fit(Scene.space)),
 				background: drawing.map(|d| Visual.color(Scene.background(d))),
 				pacing,
@@ -43,6 +44,7 @@ Visual := [].{
 				height: AtLeast(Visual.height),
 			},
 		)
+	}
 
 	## A scene's mark as the surface takes it: the same tags and fields,
 	## with each `0xRRGGBB` as a colour.

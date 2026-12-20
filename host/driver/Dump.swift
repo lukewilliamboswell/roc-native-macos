@@ -234,7 +234,8 @@ extension WindowHost {
         case let surface as DrawingSurface:
             // A drawing surface, and its last frame's scene (Drawing.swift).
             surface.produceIfDue()
-            return ("\(name) \(surface.dumpHead)", surface.sceneForms().map { DumpItem.form($0) })
+            let regions = surface.regionCount > 0 ? " :regions \(surface.regionCount)" : ""
+            return ("\(name) \(surface.dumpHead)\(regions)", surface.sceneForms().map { DumpItem.form($0) })
         case is Overlay:
             return ("\(name)\(looks(n, ["horizontal": "fill", "vertical": "bottom"]))", named)
         case let box as GroupBox:

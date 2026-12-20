@@ -31,7 +31,7 @@
                        (hstack :views 2
                          (drop-zone
                            (overlay
-                             (surface "Visualizer" :width 506 :height 332 :pacing display :ticking #t :trail empty :shader fallback
+                             (surface "Visualizer, Orb Garden" :width 506 :height 332 :pacing display :ticking #t :trail empty :shader fallback
                                (space :fit 1000.0 1000.0 :scale 0.332 :offset 87.0 0.0))
                              (vstack :views 1
                                (box :fill adaptive:141210:141210

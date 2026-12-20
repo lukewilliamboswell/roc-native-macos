@@ -733,7 +733,7 @@ accessibility_sample = || {
 							Ui.asset_image("mark.png", { description: Described("Sample artwork"), width: Fixed(48), height: Fixed(48) }),
 							Ui.overlay(
 								{},
-								Ui.surface(Engine.const([]), { label: "Sample drawing", background: Engine.const(UnderPageBackground), height: Fixed(48) }),
+								Ui.surface(Engine.const([]), { description: Described({ label: Engine.const("Sample drawing") }), background: Engine.const(UnderPageBackground), height: Fixed(48) }),
 								Ui.text("Drawing caption", {}),
 							),
 						],

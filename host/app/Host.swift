@@ -93,6 +93,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
     var dirty: [Node] = []
     var textControls: [ObjectIdentifier: TextEditing] = [:]
     var dirtyText = Set<ObjectIdentifier>()
+    private var dirtySurfaceAccessibility: [ObjectIdentifier: DrawingSurface] = [:]
     /// The spec this run performs (Spec.swift); nil otherwise.
     var specSteps: SpecSteps?
     /// The effects a spec holds for its steps to answer (Simulated.swift).
@@ -760,12 +761,16 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
             updateWindowDeclaration()
             reconcileText()
         }
+        let accessibilityChanges = reconcileSurfaceAccessibility()
         // Freeze this batch before a layout or probe calls into another turn.
         announcer.endBatch { pendingAnnouncements.append(($0, $1, $2)) }
         turnQueue.endApply()
         probes.report { $0.batchApplied(commands: commandCount, nodesChanged: max(0, dirty.count - dirtyBefore), at: $1) }
         guard !turnQueue.retired else { return commands }
         if layout { sync() }
+        if !turnQueue.retired {
+            for surface in accessibilityChanges { surface.postAccessibilityLayoutChanged() }
+        }
         for node in newDocumentKeys where documentKeys.contains(where: { $0 === node }) {
             warnAboutShadowedKey(on: node, in: NSApp?.mainMenu)
         }
@@ -784,6 +789,21 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
             }
         }
         return commands
+    }
+
+    func markSurfaceAccessibility(_ surface: DrawingSurface) {
+        dirtySurfaceAccessibility[ObjectIdentifier(surface)] = surface
+    }
+
+    private func reconcileSurfaceAccessibility() -> [DrawingSurface] {
+        guard !dirtySurfaceAccessibility.isEmpty else { return [] }
+        let dirty = dirtySurfaceAccessibility
+        dirtySurfaceAccessibility = [:]
+        guard !turnQueue.retired else { return [] }
+        return dirty.compactMap { id, surface in
+            guard byView[id] != nil, surface.reconcileAccessibility() else { return nil }
+            return surface
+        }
     }
 
     func sync() {
@@ -926,6 +946,9 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
             n.attrs.forEach { applyAttr(n, $0.key, $0.value) }
         }
         row.walk { n in if n.view != nil || n.name == "ui-tooltip" || n.name == "ui-popover" { refresh(n) } }
+        if !turnQueue.applying {
+            for surface in reconcileSurfaceAccessibility() { surface.postAccessibilityLayoutChanged() }
+        }
     }
 
     /// Build a deferred list row's nodes from its template and hole

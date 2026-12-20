@@ -111,6 +111,7 @@ This is the example, Harbourline (`examples/business-dashboard`). Its code teach
 - [ ] `examples/business-dashboard/src/main.roc` exports `grants = Grants.none`, implements the 7-screen `Ui.tabs` shell (`Weekly`, `Drivers`, `Service`, `Finance`, `Handoffs`, `Evidence`, `Territories`), week advance + incident response, scorecard targets, and `Engine.Rows.from_list` tables, with clear integration points for `Viz.view`, `Diagrams`, `Charts`, `GeoMap`, `Canvas.with_table`, `Forms`, and `Text.measure_labels!`.
 - [ ] `examples/business-dashboard/{macos.json,README.md,assets/icon.png,assets/CREDITS.md}` and `sbom/examples.json` pass `Repo.example_problems` (README <= 40 lines, icon 1024x1024 PNG).
 - [ ] `examples/business-dashboard/tests/star/correctness.roc` and `perf.roc` (`advance_quarter` `Linear`, `reconcile_ledger` `Linear`, `classify_services` `NLogN`) pass under `scripts/star.roc` and `macos.roc star`.
+- [ ] Build one plot's ordered `Ui.Region` list from its table rows in a commented helper. Record `expect-accessibility` and check that each bar's label and value agree with the table after a week change.
 - [ ] Shell specs (`weekly`, `drivers`, `service`, `validation`, `keyboard`, `demo`) pass under `blueprint run check -- examples` (at least one portable spec), refreshing `docs/images/business-dashboard.{gif,png}`.
 - [ ] `docs/visualize.adoc`, `docs/data.adoc`, `docs/examples.adoc`, and `README.md` are updated and pass `blueprint run check -- manual`, `blueprint run docs`, and `blueprint run check`.
 

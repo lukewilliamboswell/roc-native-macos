@@ -559,9 +559,12 @@ Store := [Music].{
 	shown : { mine : List(Preset.Doc), chosen : Str, editor : Editor, panel : Str } -> Preset.Doc
 	shown = |{ mine, chosen, editor, panel }| if (panel == "Editor") editor.draft else Library.find(mine, chosen) ?? Library.default
 
-	## The scene the visualization draws.
-	drawing : { mine : List(Preset.Doc), chosen : Str, editor : Editor, panel : Str } -> Scene.Drawing
-	drawing = |state| Scene.of(Store.shown(state))
+	## Derive the scene and its accessible name from the same preset.
+	drawing : { mine : List(Preset.Doc), chosen : Str, editor : Editor, panel : Str } -> { name : Str, scene : Scene.Drawing }
+	drawing = |state| {
+		doc = Store.shown(state)
+		{ name: doc.name, scene: Scene.of(doc) }
+	}
 
 	## What the surface said its shaders are doing. A stage that does not
 	## compile is named, with its line and message, in the notice; the

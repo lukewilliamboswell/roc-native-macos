@@ -229,7 +229,7 @@ or use position where `K` is supported.
 | `(file-button), (file-button K), (file-button "title")` | the only or K-th file button, or a file button with that title
 | `(drop-zone [K])` | the only or K-th drop zone
 | `(list [K]), (list "Contacts")` | the only or K-th list, or the list with that label
-| `(surface "Visualizer")` | the drawing surface with that label
+| `(surface "Visualizer, Orb Garden")` | the drawing surface with that current label. Use `(surface "")` for a decorative surface in a drawing probe
 | `(button "Remove" 2)` | the k-th, from 1 in tree order, of several buttons, checkboxes or texts with that title or text
 | `(within OUTER INNER)` | INNER, looked for inside the one thing OUTER finds
 |===
@@ -707,9 +707,10 @@ and another with `(renderer cg)` checks what the surface draws without them;
 a spec compiles them before its next step, and its dump shows each shaded
 surface's `:shader running`, `failed` or `fallback`. `expect-probe` draws at
 2 pixels a point, whatever the screen, so probe away from the edges of
-shapes. A dump shows each surface with its size, pacing and trail, and the
+shapes. A surface with accessible regions includes `:regions N` in its dump.
+The dump shows each surface with its size, pacing and trail, and the
 last frame's scene: the space it maps from and each figure's points in scene
-units, each transform, save and restore, as `(surface "Visualizer" :width
+units, each transform, save and restore, as `(surface "Visualizer, Orb Garden" :width
 428 :height 160 :pacing display :ticking #t (space :fit 640.0 160.0 :scale
 0.669 :offset 0.0 26.5) (stroke green 3.0 0.0,20.0 …))`.
 

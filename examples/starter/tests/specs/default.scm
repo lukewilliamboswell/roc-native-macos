@@ -20,7 +20,7 @@
                               (static-text :value "")
                               (button "Add lyrics…")
                               (check-box "Lyrics" :value 0)
-                              (image "Visualizer" :enabled #f)
+                              (image "Visualizer, Orb Garden" :enabled #f)
                               (static-text :value "Presets")
                               (static-text :value "Simple visuals")
                               (static-text :value "Using Orb Garden")
@@ -97,7 +97,7 @@
                        (hstack :views 2
                          (drop-zone
                            (overlay
-                             (surface "Visualizer" :width 506 :height 332 :pacing display :ticking #t :trail held :shader fallback
+                             (surface "Visualizer, Orb Garden" :width 506 :height 332 :pacing display :ticking #t :trail held :shader fallback
                                (space :fit 1000.0 1000.0 :scale 0.332 :offset 87.0 0.0)
                                (save)
                                (transform 1.000 0.000 0.000 1.000 500.000 500.000)

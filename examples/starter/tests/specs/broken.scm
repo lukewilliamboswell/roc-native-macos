@@ -15,7 +15,7 @@
     (scroll-to (text "warp, line 2: use of undeclared identifier 'brightness'"))
     (expect-visible (text "warp, line 2: use of undeclared identifier 'brightness'"))
     (expect-visible (text "The warp, line 2: use of undeclared identifier 'brightness'. The last good shader goes on drawing."))
-    (expect-probe (surface "Visualizer") 253 140 :r 24 :g 22 :b 45 :a 100 :tolerance 3)
+    (expect-probe (surface "Visualizer, Orb Garden") 253 140 :r 24 :g 22 :b 45 :a 100 :tolerance 3)
     (fill (text-area) "float4 warp(Frame f, Params p) {\n    return sample(f, f.uv) * p.decay;\n}")
     (frame 100)
     (expect-absent (text "warp, line 2: use of undeclared identifier 'brightness'"))
@@ -34,7 +34,7 @@
                        (hstack :views 2
                          (drop-zone
                            (overlay
-                             (surface "Visualizer" :width 506 :height 332 :pacing display :ticking #t :trail held :shader running
+                             (surface "Visualizer, Orb Garden" :width 506 :height 332 :pacing display :ticking #t :trail held :shader running
                                (space :fit 1000.0 1000.0 :scale 0.332 :offset 87.0 0.0)
                                (save)
                                (transform 1.000 0.000 0.000 1.000 500.000 500.000)

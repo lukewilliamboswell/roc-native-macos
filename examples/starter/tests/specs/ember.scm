@@ -43,7 +43,7 @@
                        (hstack :views 2
                          (drop-zone
                            (overlay
-                             (surface "Visualizer" :width 506 :height 633 :pacing display :ticking #t :trail held
+                             (surface "Visualizer, Ember Tunnel" :width 506 :height 633 :pacing display :ticking #t :trail held
                                (space :fit 1000.0 1000.0 :scale 0.506 :offset 0.0 63.5)
                                (save)
                                (transform 1.000 0.000 0.000 1.000 500.000 500.000)

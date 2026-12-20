@@ -2165,13 +2165,40 @@ Ui := [].{
 	## while the surface keeps drawing that stage's last good source, or none.
 	ShaderStatus : [NoShader, Running, Fallback, Failed(List(ShaderError))]
 
-	## How a drawing surface draws. `label` names it to VoiceOver. A change of
-	## `reset` (any new value) clears the trail; it is also cleared when the
+	## The short name of a drawing and a longer description that can change
+	## as the picture changes. `NoDetails` clears an earlier description.
+	GraphicDescriptionProps(ctx) := {
+		label : Signal(ctx, Str),
+		details : Signal(ctx, [NoDetails, Details(Str)]) ?? Engine.const(NoDetails),
+	}
+
+	## VoiceOver reads a `Described` surface and skips a `Decorative` one.
+	GraphicDescription(ctx) : [Decorative, Described(GraphicDescriptionProps(ctx))]
+
+	## One read-only part of a drawing, in the same coordinate space as its
+	## marks. Keep `key` stable so VoiceOver can stay on it as its value changes.
+	Region : {
+		key : Str,
+		label : Str,
+		value : [NoValue, Value(Str)],
+		area : Area,
+	}
+
+	## Encode one line per region for the host. Empty text is a value in
+	## its own right and differs from `NoValue`.
+	regions_text : List(Region) -> Str
+	regions_text = |regions| Str.join_with(regions.map(region_line), "\n")
+
+	## How a drawing surface draws. Only a described surface can have
+	## `regions`. Supply up to 1,024 in reading order with distinct, nonempty
+	## keys. Give a dense plot a summary in `details` and group related marks.
+	## A change of `reset` clears the trail. The trail is also cleared when the
 	## surface is first shown and whenever its size or backing scale changes.
 	## `shader` adds GPU stages to it (`Shader`), and `on_shader`, when
 	## `Handled(handler)`, hears what they are doing (`ShaderStatus`).
 	SurfaceProps(ctx) := {
-		label : Str,
+		description : GraphicDescription(ctx),
+		regions : Signal(ctx, List(Region)) ?? Engine.const([]),
 		space : Signal(ctx, Space) ?? Engine.const(Points),
 		background : Signal(ctx, Color) ?? Engine.const(Clear),
 		pacing : Signal(ctx, Pacing) ?? Engine.const(OnDemand),
@@ -2187,13 +2214,13 @@ Ui := [].{
 	## A drawing surface: one native view drawing `scene`, an ordered list of
 	## marks, over `background`. A new scene redraws only this view, with no
 	## view per shape and no layout pass.
-	## `Ui.surface(points.map(|ps| [Stroke(Polyline(ps), { color: Green, width: Value(2) })]), { label: "Plot" })`.
+	## `Ui.surface(points.map(|ps| [Stroke(Polyline(ps), { color: Green, width: Value(2) })]), { description: Described({ label: Engine.const("Plot") }) })`.
 	surface : Signal(ctx, List(Mark)), SurfaceProps(ctx) -> Elem(ctx)
 	surface = |scene, props|
 		Engine.element(
 			"ui-surface",
 			[
-				Engine.attr("label", props.label),
+				Engine.attr_s("regions", props.regions.map(regions_text)),
 				Engine.attr_s("space", props.space.map(space_word)),
 				Engine.attr_s("background", props.background.map(color_word)),
 				Engine.attr_s("pacing", props.pacing.map(pacing_word)),
@@ -2204,6 +2231,23 @@ Ui := [].{
 				Engine.attr_s("shader-composite", props.shader.map(|s| shader_source(s, Composite))),
 				Engine.attr_s("scene", scene.map(scene_text)),
 			]
+				.concat(
+					match props.description {
+						Decorative => [Engine.attr("label", "")]
+						Described(info) => [
+							Engine.attr_s("label", info.label.map(label_attr_word)),
+							Engine.attr_s(
+								"details",
+								info.details.map(
+									|detail| match detail {
+										NoDetails => ""
+										Details(description) => description
+									},
+								),
+							),
+						]
+					},
+				)
 				.concat(
 					match props.on_shader {
 						Handled(handler) => [Engine.on("shader", handler.from_payload_by(Engine.const({}), |_, word| shader_status(word)))]
@@ -2943,6 +2987,32 @@ shader_error = |line|
 	}
 
 ## A scene, one mark per line (docs/architecture-media.adoc, "Drawing surfaces").
+region_line : Ui.Region -> Str
+region_line = |{ key, label, value, area }| {
+	field = match value {
+		NoValue => ""
+		Value(text) => "=${region_field(text)}"
+	}
+	"${region_field(key)}\t${region_field(label)}\t${field}\t${area_words(area)}"
+}
+
+region_field : Str -> Str
+region_field = |text| text.replace_each("\\", "\\\\").replace_each("\t", "\\t").replace_each("\n", "\\n").replace_each("\r", "\\r")
+
+## Escapes keep tabs and line endings inside their field, including
+## a backslash followed by a literal `n`.
+expect {
+	area = { x: -1, y: 0, width: 2.5, height: 3 }
+	Ui.regions_text([{ key: "a\tb", label: "c\\n", value: Value("é\r\n"), area }]) == "a\\tb\tc\\\\n\t=é\\r\\n\t-1 0 2.5 3"
+}
+
+## An empty value has a marker. An absent value has no marker.
+expect {
+	one = { key: "a", label: "A", value: NoValue, area: { x: 0, y: 0, width: 0, height: 0 } }
+	Ui.regions_text([]) == ""
+		and Ui.regions_text([one, { ..one, key: "b", value: Value("") }]) == "a\tA\t\t0 0 0 0\nb\tA\t=\t0 0 0 0"
+}
+
 scene_text : List(Ui.Mark) -> Str
 scene_text = |marks| Str.join_with(marks.map(mark_line), "\n")
 

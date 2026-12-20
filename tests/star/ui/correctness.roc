@@ -12,6 +12,25 @@ import star.Star
 
 target = Star.suite([
 	Fuzz.target_with({
+		name: "region-text",
+		generator: Fuzz.list(
+			Fuzz.map2(
+				Fuzz.map2(Fuzz.str, Fuzz.str, |key, label| { key, label }),
+				Fuzz.map2(Fuzz.u8, Fuzz.str, |n, text| { n, text }),
+				|names, sample| (names.key, names.label, sample.text, sample.n),
+			),
+			64,
+		),
+		test: |samples| if (regions_ok(samples.map(|(key, label, text, n)| region(key, label, text, n)))) Fuzz.keep else crash "A drawing region failed to round-trip or shared its encoding with another region.",
+		show: Str.inspect,
+		examples: [
+			Fuzz.example({ name: "empty", revision: "1", make: || [] }),
+			Fuzz.example({ name: "absent-and-empty", revision: "1", make: || [("a", "A", "", 0), ("b", "B", "", 1)] }),
+			Fuzz.example({ name: "escaped", revision: "1", make: || [("北\t南", "é\\t\\\n", "\r\n🎵\\", 1), ("a\r", "\n", "=", 3)] }),
+			Fuzz.example({ name: "full", revision: "1", make: || List.repeat({}, 64).map_with_index(|_, i| (i.to_str(), "\r", "\n", 7)) }),
+		],
+	}),
+	Fuzz.target_with({
 		name: "shortcut-wire",
 		generator: Fuzz.list(Fuzz.u8, 24),
 		test: |sample| if (shortcut_ok(sample)) Fuzz.keep else crash "A shortcut lost a chord, changed its order or mounted duplicate attributes.",
@@ -95,4 +114,90 @@ chord_key = |bits| match bits // 16 % 5 {
 	2 => " "
 	3 => "é"
 	_ => "⇥"
+}
+
+region : Str, Str, Str, U8 -> Ui.Region
+region = |key, label, text, n| {
+	x = n.to_f64()
+	{
+		key,
+		label,
+		value: if (n % 2 == 0) NoValue else Value(text),
+		area: { x: x - 128, y: x / 4, width: x / 2, height: 255 - x },
+	}
+}
+
+regions_ok : List(Ui.Region) -> Bool
+regions_ok = |regions| {
+	wire = Ui.regions_text(regions)
+	if regions.is_empty() {
+		return wire.is_empty()
+	}
+	lines = wire.split_on("\n")
+	if lines.len() != regions.len() or wire.contains("\r") {
+		return Bool.False
+	}
+	for (line, i) in lines.map_with_index(|line, i| (line, i)) {
+		match (decode_region(line), regions.get(i)) {
+			(Ok(decoded), Ok(original)) if decoded == original => {}
+			_ => return Bool.False
+		}
+	}
+	# Changing even one label, without changing the row count, needs a different wire value.
+	other = regions.map_with_index(|r, i| if (i == 0) { ..r, label: "${r.label}\n" } else r)
+	Ui.regions_text(other) != wire
+}
+
+decode_region : Str -> Try(Ui.Region, [InvalidRegion])
+decode_region = |line| match line.split_on("\t") {
+	[key, label, value, bounds] => {
+		area = match bounds.split_on(" ") {
+			[x, y, w, h] => {
+				x: F64.from_str(x) ? |_| InvalidRegion,
+				y: F64.from_str(y) ? |_| InvalidRegion,
+				width: F64.from_str(w) ? |_| InvalidRegion,
+				height: F64.from_str(h) ? |_| InvalidRegion,
+			}
+			_ => return Err(InvalidRegion)
+		}
+		reading = if value.is_empty() {
+			NoValue
+		} else if value.starts_with("=") {
+			Value(decode_field(value.drop_prefix("="))?)
+		} else {
+			return Err(InvalidRegion)
+		}
+		Ok({ key: decode_field(key)?, label: decode_field(label)?, value: reading, area })
+	}
+	_ => Err(InvalidRegion)
+}
+
+## Read one escaped field without using the encoder's substitutions.
+decode_field : Str -> Try(Str, [InvalidRegion])
+decode_field = |encoded| {
+	var $bytes = []
+	var $escaping = Bool.False
+	for byte in encoded.to_utf8() {
+		if $escaping {
+			$bytes = $bytes.append(
+				match byte {
+					'n' => '\n'
+					'r' => '\r'
+					't' => '\t'
+					'\\' => '\\'
+					_ => return Err(InvalidRegion)
+				},
+			)
+			$escaping = Bool.False
+		} else if byte == '\\' {
+			$escaping = Bool.True
+		} else {
+			$bytes = $bytes.append(byte)
+		}
+	}
+	if $escaping {
+		Err(InvalidRegion)
+	} else {
+		Str.from_utf8($bytes).map_err(|_| InvalidRegion)
+	}
 }

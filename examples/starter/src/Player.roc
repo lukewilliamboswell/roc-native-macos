@@ -94,7 +94,16 @@ Player := [].{
 				Ui.drop_zone(
 					{ on_drop: Engine.handle_by(Store.queue_and_player(), |now, received| Store.received(now, received.files, received.refused)), padding: All(2) },
 					Visual.view(
-						Engine.derive(Player.drawing(), |scene| Visual.picture(scene, Store.cells.player.signal().map(|p| p.reset), pacing.lift(), Engine.handle(Store.shader_heard))),
+						Engine.derive(
+							Player.drawing(),
+							|picture| Visual.picture(
+								picture,
+								Store.queue_and_player().map(Player.playing_details),
+								Store.cells.player.signal().map(|p| p.reset),
+								pacing.lift(),
+								Engine.handle(Store.shader_heard),
+							),
+						),
 						Words.overlay(),
 					),
 				),
@@ -140,9 +149,17 @@ Player := [].{
 	## The scene the visualization draws: the editor's draft while it is
 	## open, the chosen preset otherwise. `Engine.derive` computes it once per
 	## change of what it reads.
-	drawing : () -> Signal(ctx, Scene.Drawing)
+	drawing : () -> Signal(ctx, { name : Str, scene : Scene.Drawing })
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	drawing = || { mine: Store.cells.mine.signal(), chosen: Store.cells.chosen.signal(), editor: Store.cells.editor.signal(), panel: Store.cells.panel.signal() }.Signal.map(Store.drawing)
+
+	## Describe playback without changing the picture or its trail.
+	playing_details : Store.Now -> [NoDetails, Details(Str)]
+	playing_details = |now|
+		match (now.player.status, Queue.current(now.queue)) {
+			(Playing, Ok(entry)) => Details("Playing ${entry.track.title}")
+			_ => NoDetails
+		}
 
 	## The title, the current song, the Lyrics toggle and its size, and Add
 	## lyrics… for the current song, with why its lyrics could not be read.

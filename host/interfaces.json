@@ -1283,6 +1283,10 @@
           "evidence": "`Swift.Substring.UTF8View.distance(from: Swift.String.Index, to: Swift.String.Index) -> Swift.Int`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$sSs8UTF8ViewV5index_8offsetBy07limitedE0SS5IndexVSgAG_SiAGtF",
+          "evidence": "Swift.Substring.UTF8View.index(_:offsetBy:limitedBy:) advances the surface region parser through wire bytes (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/Substring.swift and docs/ABI/Mangling.rst). The pinned arm64 and x86_64 builds reference this symbol."
+        },
+        {
           "name": "_$sSs8UTF8ViewVMn",
           "evidence": "`nominal type descriptor for Swift.Substring.UTF8View`, declared in swiftlang/swift, stdlib/public/core/Substring.swift and named by docs/ABI/Mangling.rst, emitted by the Dock tile parser and asset path validation (nm -u on Assets.o and swift-demangle)"
         },
@@ -3231,6 +3235,22 @@
           "evidence": "NSAccessibilityDisclosureTriangleRole, the accessibility role of a disclosure triangle (https://developer.apple.com/documentation/appkit/nsaccessibility-swift.struct/role/disclosuretriangle)"
         },
         {
+          "name": "_OBJC_CLASS_$_NSAccessibilityElement",
+          "evidence": "AppKit's NSAccessibilityElement class represents an accessible drawing region (https://developer.apple.com/documentation/appkit/nsaccessibilityelement-swift.class)."
+        },
+        {
+          "name": "_OBJC_METACLASS_$_NSAccessibilityElement",
+          "evidence": "AppKit's NSAccessibilityElement is the superclass of SurfaceRegionElement, which keeps screen frames for zero-width or zero-height regions (https://developer.apple.com/documentation/appkit/nsaccessibilityelement-swift.class/accessibilityframeinparentspace)."
+        },
+        {
+          "name": "_NSAccessibilityGroupRole",
+          "evidence": "AppKit's group accessibility role identifies a drawing surface with regions (https://developer.apple.com/documentation/appkit/nsaccessibility-swift.struct/role/group)."
+        },
+        {
+          "name": "_NSAccessibilityLayoutChangedNotification",
+          "evidence": "AppKit's layout changed notification reports a change to the accessible layout of a drawing surface (https://developer.apple.com/documentation/appkit/nsaccessibility-swift.struct/notification/layoutchanged)."
+        },
+        {
           "name": "_NSAccessibilityImageRole",
           "evidence": "NSAccessibilityImageRole, the role of an asset image VoiceOver reads (https://developer.apple.com/documentation/appkit/nsaccessibility/role/image)"
         },
@@ -3252,7 +3272,7 @@
         },
         {
           "name": "_NSAccessibilityPostNotification",
-          "evidence": "NSAccessibilityPostNotification posts an accessibility notification when a numeric control changes its engine value (https://developer.apple.com/documentation/appkit/nsaccessibilitypostnotification(_:_:)). The pinned arm64 and x86_64 builds of host/elements/NumberControls.swift reference this symbol (nm -um NumberControls.o)."
+          "evidence": "NSAccessibilityPostNotification posts an accessibility notification when a numeric control changes its engine value or a drawing surface changes its accessible layout (https://developer.apple.com/documentation/appkit/nsaccessibilitypostnotification(_:_:)). The pinned arm64 and x86_64 builds of host/elements/NumberControls.swift reference this symbol (nm -um NumberControls.o)."
         },
         {
           "name": "_NSAccessibilityUnignoredChildren",
@@ -3703,6 +3723,10 @@
       "evidence": "Foundation, /System/Library/Frameworks/Foundation.framework/Versions/C/Foundation (https://developer.apple.com/documentation/foundation).",
       "symbols": [
         {
+          "name": "_NSStringFromSelector",
+          "evidence": "Foundation's NSStringFromSelector returns the selector name so a read-only drawing region can decline accessibility action methods (https://developer.apple.com/documentation/foundation/nsstringfromselector(_:)?language=objc). The pinned arm64 and x86_64 builds of SurfaceAccessibility.swift reference this symbol."
+        },
+        {
           "name": "_$s10Foundation12CharacterSetV22whitespacesAndNewlinesACvgZ",
           "evidence": "Foundation.CharacterSet.whitespacesAndNewlines tests the text of an accessibility announcement (https://developer.apple.com/documentation/foundation/characterset/whitespacesandnewlines). Swift demangling names the getter, and nm -m on our linked announcement probe names the Foundation framework."
         },
@@ -3977,6 +4001,10 @@
         {
           "name": "_CGRectGetMinY",
           "evidence": "CGRectGetMinY, used by SplitBox to recover the divider position from a hidden pane’s saved frame. The linked host tests resolve it to CoreGraphics (nm -m). See https://developer.apple.com/documentation/coregraphics/cgrectgetminy(_:)"
+        },
+        {
+          "name": "_CGRectEqualToRect",
+          "evidence": "Core Graphics' CGRectEqualToRect compares the position and size of a drawing region (https://developer.apple.com/documentation/coregraphics/cgrectequaltorect(_:_:)?language=objc). The pinned Swift compiler lowers CGRect equality to this symbol for arm64 and x86_64."
         },
         {
           "name": "_CGRectGetWidth",

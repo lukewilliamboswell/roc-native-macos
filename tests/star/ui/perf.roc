@@ -10,6 +10,20 @@ import star.Star
 
 target = Star.suite([
 	Bench.workload({
+		name: "region text",
+		cases: [64, 128, 256, 512, 1024],
+		setup: |size| List.repeat({}, size).map_with_index(
+			|_, i| {
+				key: i.to_str(),
+				label: "Area\t北\\南",
+				value: Value("Total\r\n42"),
+				area: { x: i.to_f64(), y: -1.25, width: 1, height: 2.5 },
+			},
+		),
+		run: Ui.regions_text,
+		max_growth: Linear,
+	}),
+	Bench.workload({
 		name: "prevent-keymap",
 		cases: [8, 16, 32, 64, 128, 256, 512],
 		setup: |size| List.repeat({}, size).map_with_index(|_, i| Ui.with_shift(Ui.control(i.to_str()))),

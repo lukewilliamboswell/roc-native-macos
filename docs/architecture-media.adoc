@@ -8,12 +8,36 @@ audio, and how it measures the timing between sound and picture.
 [#drawing-surfaces]
 == Drawing surfaces
 
-A `ui-surface` is one `DrawingSurface` (`host/drawing/Drawing.swift`): a flipped,
-layer-backed `NSView` that clips to its bounds and is one accessibility
-element (an image, named by `label`). Its scene is one attribute, so a
-change to it is one `ATTR` command, a paint-only change. The view is marked
-for display, and the window is not laid out again. No shape has a view of
-its own.
+A `ui-surface` is one `DrawingSurface` (`host/drawing/Drawing.swift`), a
+flipped, layer-backed `NSView` that clips to its bounds. The scene travels
+in a single `ATTR` command. A new scene marks the view for display
+without laying out the window. No shape has a view of its own.
+
+=== Accessible parts of a drawing
+
+An empty `label` hides a decorative surface from AppKit's accessibility
+tree. A named surface is an image. Its `details` supply accessibility
+help, falling back to any tooltip when the details clear. A nonempty
+`regions` attribute turns the image into a group of read-only image
+children. A decorative surface with regions is an error.
+
+`Ui.regions_text` writes one region per line with four tab-separated
+fields. The key and label come first. An empty third field means
+`NoValue`. A leading `=` marks a value, including the empty string.
+In these fields, `\\`, `\t`, `\n` and `\r` encode a backslash, tab, line
+feed and carriage return. The last field contains `x y width height` as
+space-separated numbers. An empty attribute clears the list.
+
+The host reconciles the final attributes together at batch end.
+`SurfaceAccessibility` reuses each `NSAccessibilityElement` by the
+UTF-8 bytes of its key and detaches removed children. It uses the scene's
+`Points` or `Fit` mapping, then measures the rectangle's lower edge from
+the bottom of the view for AppKit's parent coordinates. Resizing recomputes
+those frames without a separate notification. A mounted surface posts
+`layoutChanged` once at batch end when a label, the set or order of
+regions, or a region's area changes. It also posts when a new `space`
+changes the mapped frames. Updating a value or help text alone keeps
+the same element and sends no layout notification.
 
 === The scene on the wire
 

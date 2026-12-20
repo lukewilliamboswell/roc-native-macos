@@ -117,6 +117,6 @@
                              (spacer)
                              (text "level -120 dB · peak -120 dB" :design monospaced-digits))
                            (overlay :vertical center
-                             (surface "Meter backlight" :width 564 :height 32 :pacing display :ticking #t :shader fallback)
+                             (surface "" :width 564 :height 32 :pacing display :ticking #t :shader fallback)
                              (level "RMS level" :value 0 :max 60 :style continuous))))
                        (text "Loaded: 0:00.25, 48000 Hz, 1 channel" :color secondary-label :text-style caption1)))))))

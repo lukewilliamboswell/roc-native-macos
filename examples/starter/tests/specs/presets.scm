@@ -29,7 +29,7 @@
                        (hstack :views 2
                          (drop-zone
                            (overlay
-                             (surface "Visualizer" :width 506 :height 332 :pacing display :ticking #t :trail held
+                             (surface "Visualizer, Echo Rings" :width 506 :height 332 :pacing display :ticking #t :trail held
                                (space :fit 1000.0 1000.0 :scale 0.332 :offset 87.0 0.0)
                                (save)
                                (transform 1.000 0.000 0.000 1.000 500.000 500.000)
@@ -143,7 +143,7 @@
                        (hstack :views 2
                          (drop-zone
                            (overlay
-                             (surface "Visualizer" :width 506 :height 332 :pacing display :ticking #t
+                             (surface "Visualizer, Scope" :width 506 :height 332 :pacing display :ticking #t
                                (space :fit 1000.0 1000.0 :scale 0.332 :offset 87.0 0.0)
                                (save)
                                (transform 1.000 0.000 0.000 1.000 500.000 500.000)

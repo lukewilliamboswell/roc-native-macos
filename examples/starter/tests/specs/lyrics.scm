@@ -11,11 +11,13 @@
     (expect-audio-status :state "Stopped" :position 0 :duration 22000 :track 2)
     (click (button "Play"))
     (render 7000)
+    (expect-accessible (surface "Visualizer, Orb Garden") :role image :label "Visualizer, Orb Garden" :help "Playing clicks")
     (expect-absent (text "The first line, at five seconds"))
     (press "cmd+l" :heard true)
     (expect-visible (text "The first line, at five seconds"))
     (expect-visible (text "The second line, at twelve"))
     (click (button "Echo Rings"))
+    (expect-accessible (surface "Visualizer, Echo Rings") :role image :label "Visualizer, Echo Rings" :help "Playing clicks")
     (expect-visible (text "The first line, at five seconds"))
     (press "cmd+l" :heard true)
     (expect-absent (text "The first line, at five seconds"))
@@ -55,7 +57,7 @@
                        (hstack :views 2
                          (drop-zone
                            (overlay
-                             (surface "Visualizer" :width 506 :height 332 :pacing display :ticking #t :trail held
+                             (surface "Visualizer, Echo Rings" :width 506 :height 332 :pacing display :ticking #t :trail held
                                (space :fit 1000.0 1000.0 :scale 0.332 :offset 87.0 0.0)
                                (save)
                                (transform 1.000 0.000 0.000 1.000 500.000 500.000)

@@ -493,6 +493,12 @@ final class DrawingSurface: NSView {
     private var trail: TrailSpec?
     private var resetWord: String?
     private(set) var label = ""
+    private var surfaceAccessibility = SurfaceAccessibility()
+    private var descriptionDetails: String?
+    var regionCount: Int { surfaceAccessibility.count }
+    #if HOST_TEST
+    var onAccessibilityLayoutChanged: (() -> Void)?
+    #endif
     // A label may be truncated, repeated or changed while this view is alive.
     private var coreGraphicsID: Int64?
 
@@ -538,7 +544,7 @@ final class DrawingSurface: NSView {
         layerContentsRedrawPolicy = .onSetNeedsDisplay
         // What a scene draws outside the surface is not shown.
         clipsToBounds = true
-        setAccessibilityElement(true)
+        setAccessibilityElement(false)
         setAccessibilityRole(.image)
         _ = FrameClock.shared
     }
@@ -548,7 +554,7 @@ final class DrawingSurface: NSView {
     override var isFlipped: Bool { true }
 
     /// The attributes a surface reads (all of them paint only).
-    static let attributes = ["scene", "space", "background", "pacing", "trail", "reset", "label", "shader-warp", "shader-composite", "shader-params"]
+    static let attributes = ["scene", "space", "background", "pacing", "trail", "reset", "label", "details", "regions", "shader-warp", "shader-composite", "shader-params"]
 
     func apply(_ name: String, _ value: String?) {
         let word = value ?? ""
@@ -564,6 +570,7 @@ final class DrawingSurface: NSView {
             } else {
                 fatal("surface space \(word) is not points or fit WIDTH HEIGHT")
             }
+            markAccessibilityChanged()
         case "background":
             background = Host.color(value ?? "clear")
         case "pacing":
@@ -596,7 +603,15 @@ final class DrawingSurface: NSView {
             resetWord = value
         case "label":
             label = word
-            setAccessibilityLabel(word.isEmpty ? nil : word)
+            markAccessibilityChanged()
+        case "details":
+            surfaceAccessibility.pendingDetails = word
+            markAccessibilityChanged()
+            return
+        case "regions":
+            surfaceAccessibility.pendingRegions = word
+            markAccessibilityChanged()
+            return
         case "shader-warp", "shader-composite", "shader-params":
             var next = shaders
             if name == "shader-warp" { next.warp = word }
@@ -622,6 +637,38 @@ final class DrawingSurface: NSView {
             break
         }
         wantFrame()
+    }
+
+    private func markAccessibilityChanged() {
+        host?.markSurfaceAccessibility(self)
+    }
+
+    func reconcileAccessibility() -> Bool {
+        // The state calls the surface's AppKit setters while updating its
+        // own region records. Move it out to avoid overlapping Swift access.
+        var state = surfaceAccessibility
+        let changed = state.reconcile(in: self)
+        surfaceAccessibility = state
+        return changed
+    }
+
+    func setDescriptionDetails(_ details: String?) {
+        descriptionDetails = details
+        setAccessibilityHelp(toolTip)
+    }
+
+    override func setAccessibilityHelp(_ accessibilityHelp: String?) {
+        // A tooltip wrapper also supplies help. Keep the graphic's own
+        // description in the tree and leave the visual tooltip in place.
+        super.setAccessibilityHelp(descriptionDetails ?? accessibilityHelp)
+    }
+
+    func postAccessibilityLayoutChanged() {
+        guard window != nil else { return }
+        NSAccessibility.post(element: self, notification: .layoutChanged)
+        #if HOST_TEST
+        onAccessibilityLayoutChanged?()
+        #endif
     }
 
     /// Draw a new frame at the next repaint.
@@ -1017,6 +1064,7 @@ final class DrawingSurface: NSView {
 
     override func layout() {
         super.layout()
+        surfaceAccessibility.updateFrames(in: self)
         layoutMetal()
     }
 
@@ -1106,6 +1154,7 @@ final class DrawingSurface: NSView {
         let changed = newSize != frame.size
         super.setFrameSize(newSize)
         if changed {
+            surfaceAccessibility.updateFrames(in: self)
             clearHistory()
             layoutMetal()
         }

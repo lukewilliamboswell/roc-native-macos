@@ -822,7 +822,7 @@ extension Host {
         switch name {
         case "fill", "border", "radius", "color", "text", "selection", "progress": return true
         // A drawing surface's scene and look redraw it alone (Drawing.swift).
-        case "scene", "background", "pacing", "trail", "reset", "space", "label": return true
+        case "scene", "background", "pacing", "trail", "reset", "space", "label", "details", "regions": return true
         default: return false
         }
     }

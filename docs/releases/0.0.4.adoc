@@ -17,6 +17,10 @@ releases, notes and downloadable files. The original screen moves to
 `description` of `Described(text)` or `Decorative`. Symbols take the same
 field and default to `Decorative`. VoiceOver no longer reads symbol names.
 
+`Ui.surface` replaces `label` with a required `description`. Choose
+`Described({ label, details })` or `Decorative`. Supply `regions`
+to let VoiceOver read the parts of a picture.
+
 Replace `Ui.progress` and `Ui.busy` with `Ui.progress_bar` or
 `Ui.progress_spinner`. Both take a signal of `Ui.Progress` and a required
 `label`. A progress dump now includes the label and a single state, such

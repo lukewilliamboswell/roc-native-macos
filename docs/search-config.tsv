@@ -142,6 +142,9 @@ term	api	file picker	Ui/#Ui.file_button	Ui.file_button
 term	api	drag and drop	Ui/#Ui.drop_zone	Ui.drop_zone
 term	api	pointer enter and leave	Ui/#Ui.hover	Ui.hover
 term	api	drawing canvas	Ui/#Ui.surface	Ui.surface
+term	api	describe a drawing	Ui/#Ui.GraphicDescription	Ui.GraphicDescription
+term	api	graphic label and details	Ui/#Ui.GraphicDescriptionProps	Ui.GraphicDescriptionProps
+term	api	accessible chart region	Ui/#Ui.Region	Ui.Region
 term	api	foreground layer	Ui/#Ui.overlay	Ui.overlay
 term	api	separator line	Ui/#Ui.divider	Ui.divider
 term	api	flexible space	Ui/#Ui.spacer	Ui.spacer

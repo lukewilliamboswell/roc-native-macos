@@ -362,7 +362,7 @@ the table gives a different default. Sizes are in points.
 | `PopoverPresentation` | `[Presented, Dismissed]`
 | `PopoverEdge` | `[Above, Below, Leading, Trailing]`
 | `HoverProps(ctx)` | `on_hover : HandlerOf(ctx, Bool)` (required); `hover` has no frame of its own, its child's is used
-| `SurfaceProps(ctx)` | `label : Str` (required; names it to VoiceOver), `space : Signal(ctx, Space) ?? Engine.const(Points), background : Signal(ctx, Color) ?? Engine.const(Clear), pacing : Signal(ctx, Pacing) ?? Engine.const(OnDemand), trail : Signal(ctx, Trail) ?? Engine.const(NoTrail), reset : Signal(ctx, U64) ?? Engine.const(0)` (a new value clears the trail), `shader : Signal(ctx, Shader) ?? Engine.const(NoShader)` and `on_shader : [Ignored, Handled(HandlerOf(ctx, ShaderStatus))] ?? Ignored` (xref:ui.adoc#shaders[Shaders]), `width : Length ?? Fill, height : Length ?? Fixed(160), squeeze`
+| `SurfaceProps(ctx)` | `description : GraphicDescription(ctx)` (required), `regions : Signal(ctx, List(Region)) ?? Engine.const([])`, `space : Signal(ctx, Space) ?? Engine.const(Points), background : Signal(ctx, Color) ?? Engine.const(Clear), pacing : Signal(ctx, Pacing) ?? Engine.const(OnDemand), trail : Signal(ctx, Trail) ?? Engine.const(NoTrail), reset : Signal(ctx, U64) ?? Engine.const(0)` (a new value clears the trail), `shader : Signal(ctx, Shader) ?? Engine.const(NoShader)` and `on_shader : [Ignored, Handled(HandlerOf(ctx, ShaderStatus))] ?? Ignored` (xref:ui.adoc#shaders[Shaders]), `width : Length ?? Fill, height : Length ?? Fixed(160), squeeze`
 | `OverlayProps` | `horizontal : HorizontalAlign ?? Fill, vertical : [Top, Center, Bottom, Fill] ?? Bottom, padding : Insets ?? All(16)` (between the background's edges and the foreground), `width : Length ?? Fill, height, squeeze`
 |===
 
@@ -401,12 +401,33 @@ Ui.surface(
         Fill(Rect({ x: 0, y: 0, width: 320, height: 160 }), Adaptive({ light: 0xf4f4f4, dark: 0x202020 })),
         Stroke(Polyline(ps), { color: Green, width: Value(2) }),
     ]),
-    { label: "Temperature", space: Engine.const(Fit({ width: 320, height: 160 })) },
+    {
+        description: Described({ label: Engine.const("Temperature") }),
+        space: Engine.const(Fit({ width: 320, height: 160 })),
+    },
 )
 ----
 
 A new scene redraws that one view. There is no view per shape and no layout
 pass, so a scene can change at every turn.
+
+*Description.* Choose a `GraphicDescription(ctx)` for every surface.
+Use `Described({ label, details })` for an informative picture.
+`GraphicDescriptionProps(ctx)` takes a nonempty `label : Signal(ctx, Str)`
+and an optional `details : Signal(ctx, [NoDetails, Details(Str)])`.
+The default is `Engine.const(NoDetails)`. Changing `details` updates the
+picture's accessibility help. `NoDetails` clears the description.
+`Decorative` hides the picture from VoiceOver and requires empty `regions`.
+
+*Regions.* With no regions, a described surface is one image. Give it
+`regions` to make it a group of read-only images in list order. Each
+`Region` has a stable, unique, nonempty `key : Str`, a `label : Str`,
+a `value` of `NoValue` or `Value(Str)` and an `area : Area` in the
+surface's `space`. Supply the final rectangle after any transforms you
+apply to the marks. The coordinates must be finite and the width and
+height must be nonnegative. A surface accepts up to 1,024 regions.
+Use controls for actions. See
+xref:accessibility.adoc#describe-a-picture[Describe a picture].
 
 *Marks*, drawn in order:
 

@@ -38,6 +38,37 @@ a persistent caption if the field needs one. A label that evaluates to
 empty or whitespace leaves the control unnamed. Check a field's name
 both before and after entering text.
 
+[#describe-a-picture]
+== Describe a picture
+
+// spec: examples/starter/tests/specs/lyrics.scm
+Give a drawing a short name and put the changing part of the story in
+`details`. Music names the picture after the preset and supplies the
+track title while it plays. Switch to `NoDetails` when playback pauses.
+
+// spec: tests/apps/surface/tests/specs/regions.scm
+For a chart, build the marks and the `regions` from the same rows.
+Give each bar a key that survives a change in its value. Order the
+regions the way you want someone to read them. The Surface fixture uses
+the daily counts for the total, and the bar rectangles for both the
+marks and their accessibility frames.
+
+[source,roc]
+----
+include::../tests/apps/surface/src/main.roc[tag=accessible-bars]
+----
+
+Check the total with `(expect-accessible (surface "Library visits")
+:role group :help "180 visits in total")`. Record `expect-accessibility`
+to check each day and its value. For a dense series, summarise the trend
+in `details` and group points into meaningful intervals, such as weeks.
+Keep the number of xref:ui.adoc#drawing[regions] at or below 1,024.
+
+// spec: tests/apps/audio/tests/specs/meter-cg.scm
+Use `description: Decorative` for effects like the glow behind a meter
+that already reports its level. Check that the glow is absent from the
+accessibility tree.
+
 [#make-every-action-work-from-the-keyboard]
 == Make every action work from the keyboard
 

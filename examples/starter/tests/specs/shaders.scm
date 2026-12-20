@@ -13,14 +13,14 @@
     (frame 100)
     (frame 100)
     (expect-absent (text "Simple visuals"))
-    (expect-probe (surface "Visualizer") 253 166 :r 22 :g 5 :b 36 :a 100 :tolerance 3)
+    (expect-probe (surface "Visualizer, Orb Garden") 253 166 :r 22 :g 5 :b 36 :a 100 :tolerance 3)
     (click (button "Liquid Drift"))
     (frame 100)
     (frame 100)
-    (expect-probe (surface "Visualizer") 253 166 :r 2 :g 1 :b 8 :a 100 :tolerance 3)
+    (expect-probe (surface "Visualizer, Liquid Drift") 253 166 :r 2 :g 1 :b 8 :a 100 :tolerance 3)
     (click (button "Plasma Weave"))
     (frame 100)
-    (expect-probe (surface "Visualizer") 253 166 :r 36 :g 40 :b 39 :a 100 :tolerance 3)
+    (expect-probe (surface "Visualizer, Plasma Weave") 253 166 :r 36 :g 40 :b 39 :a 100 :tolerance 3)
     (mark-metrics)
     (frame 100)
     (frame 100)
@@ -41,7 +41,7 @@
                        (hstack :views 2
                          (drop-zone
                            (overlay
-                             (surface "Visualizer" :width 506 :height 332 :pacing display :ticking #t :shader running
+                             (surface "Visualizer, Plasma Weave" :width 506 :height 332 :pacing display :ticking #t :shader running
                                (space :fit 1000.0 1000.0 :scale 0.332 :offset 87.0 0.0)
                                (save)
                                (transform 1.000 0.000 0.000 1.000 500.000 500.000)

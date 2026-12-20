@@ -384,7 +384,7 @@ layer_view = |index| {
 		|scene| Ui.surface(
 			scene.map(Layer.merged_marks),
 			{
-				label: "Mandelbrot set, layer ${(index + 1).to_str()} of ${layer_count.to_str()}",
+				description: Described({ label: Engine.const("Mandelbrot set, layer ${(index + 1).to_str()} of ${layer_count.to_str()}") }),
 				space: Engine.const(Fit({ width: View.home.width.to_f64(), height: View.home.height.to_f64() })),
 				background: Engine.const(if (index == 0) Adaptive({ light: 0x091321, dark: 0x091321 }) else Clear),
 				width: Fill,

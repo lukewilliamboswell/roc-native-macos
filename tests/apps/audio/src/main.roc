@@ -185,7 +185,7 @@ meter_surface = ||
 	Ui.surface(
 		Engine.const([]),
 		{
-			label: "Meter backlight",
+			description: Decorative,
 			pacing: Engine.const(Display),
 			background: Engine.const(meter_background),
 			shader: Engine.const(Shaders({ warp: None, composite: Some(meter_glow), params: [] })),

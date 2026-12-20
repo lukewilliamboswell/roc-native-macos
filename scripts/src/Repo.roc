@@ -573,6 +573,7 @@ Repo := [].{
 		{ name: "Ui.link", fixture: "builders", reason: "The locators fixture activates a link and checks a disabled link." },
 		{ name: "Ui.list", fixture: "builders", reason: "The control fixture displays a list of fixed rows from an in-memory collection." },
 		{ name: "Ui.radio_group", fixture: "builders", reason: "The toggle fixture checks vertical and horizontal radio choices, disabled groups and selection by key." },
+		{ name: "Ui.regions_text", fixture: "surface", reason: "The chart checks how its key, spoken value and bar rectangle travel together when the week changes." },
 		{ name: "Ui.sheet", fixture: "windows", reason: "The windows fixture checks form submission, cancellation and input routing with multiple sheets queued on one owner." },
 		{ name: "Ui.split", fixture: "builders", reason: "The panes fixture checks dragging, controlled collapse and narrow splits." },
 		{ name: "Ui.toggle_switch", fixture: "builders", reason: "The toggle fixture checks switch state, accessibility and keyboard activation." },
