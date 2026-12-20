@@ -8,7 +8,11 @@ grants = Grants.use([Grants.http({ origins: ["http://127.0.0.1:9"] })])
 expect Grants.check(grants) == Ok({})
 
 main : Engine.Program(_)
-main = Engine.program_store({ session_keys: ["draft"] }, |_boot| store, |boot| view(Engine.boot_session(boot, "draft") ?? "No draft", boot.now_ms))
+main = Engine.program_store(
+	{ session_keys: ["draft"], env_vars: ["MACOS_FIXTURE_FLAG", "macos_fixture_flag", "MACOS_FIXTURE_é", "MACOS_FIXTURE_e\u(0301)"] },
+	|_boot| store,
+	view,
+)
 
 store = Engine.store(
 	SpecEffects,
@@ -22,14 +26,26 @@ store = Engine.store(
 
 cells = store.cells()
 
-view : Str, I64 -> Elem(Engine.StoreRoot(_))
-view = |draft, mounted| {
+view : Engine.Boot -> Elem(Engine.StoreRoot(_))
+view = |boot| {
+	draft = Engine.boot_session(boot, "draft") ?? "No draft"
+	mounted = boot.now_ms
+	env_text = |key| match Engine.boot_env(boot, key) {
+		Ok("") => "empty"
+		Ok(value) => value
+		Err(Missing) => "missing"
+	}
 	started = cells.started.signal()
 	Ui.vstack(
 		{},
 		[
 			Ui.text(Engine.const(draft), {}),
 			Ui.text(Engine.const("Mounted at ${mounted.to_str()}"), {}),
+			Ui.text(Engine.const("Uppercase: ${env_text("MACOS_FIXTURE_FLAG")}"), {}),
+			Ui.text(Engine.const("Lowercase: ${env_text("macos_fixture_flag")}"), {}),
+			Ui.text(Engine.const("Composed: ${env_text("MACOS_FIXTURE_é")}"), {}),
+			Ui.text(Engine.const("Decomposed: ${env_text("MACOS_FIXTURE_e\u(0301)")}"), {}),
+			Ui.text(Engine.const("Undeclared: ${env_text("MACOS_FIXTURE_UNDECLARED")}"), {}),
 			Ui.button("Change draft", { on_press: Engine.handle(|_| [cells.save.set(Bool.True)]) }),
 			Ui.button("Start effects", { on_press: Engine.handle(|_| [cells.started.set(Bool.True)]) }),
 			Ui.text(cells.http.signal(), {}),

@@ -14,6 +14,9 @@ import star.Star
 field_counts : List(U64)
 field_counts = [64, 128, 256, 512, 1024, 2048]
 
+environment_sizes : List(U64)
+environment_sizes = [128, 512, 2048, 8192, 32768]
+
 message_sizes : List(U64)
 message_sizes = [1024, 4096, 16384, 65536, 262144, 1048576]
 
@@ -26,6 +29,14 @@ target = Star.suite([
 		cases: field_counts,
 		setup: |count| Boot.write_environment(boot_facts(count)),
 		run: |bytes| Boot.read_environment(bytes, []),
+		max_growth: Linear,
+	}),
+	Bench.workload({
+		name: "boot-environment",
+		cases: environment_sizes,
+		setup: |size| Boot.write_environment(boot_environment(size)),
+		run: |bytes| Boot.read_environment(bytes, []),
+		measure: Bench.input(|bytes| { bytes: bytes.len() }),
 		max_growth: Linear,
 	}),
 	Bench.workload({
@@ -72,6 +83,12 @@ boot_facts = |count| {
 	storage: (0.U64).until(count).map(|index| ("key-${(10000 + index).to_str()}", "sample value")).collect(),
 }
 
+boot_environment : U64 -> Boot.Facts
+boot_environment = |size| {
+	value = Str.join_with(List.repeat("x", size), "")
+	{ env: (0.U64).until(32).map(|index| ("APP_ITEM_${index.to_str()}", value)).collect() }
+}
+
 response_head : U64 -> List(U8)
 response_head = |count| {
 	var $bytes = ServiceWire.put_u32([200, 0], count.to_u32_wrap())
@@ -105,6 +122,13 @@ expect field_counts.all(
 		facts = boot_facts(count)
 		Boot.read_environment(Boot.write_environment(facts), []) == Ok(facts)
 			and ServiceWire.response_head(response_head(count)).map_ok(|head| head.headers.len()) == Ok(count)
+	},
+)
+expect environment_sizes.all(
+	|size| {
+		facts = boot_environment(size)
+		bytes = Boot.write_environment(facts)
+		bytes.len() >= size * 32 and Boot.read_environment(bytes, []) == Ok(facts)
 	},
 )
 expect {

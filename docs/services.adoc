@@ -322,6 +322,20 @@ and any other media query is false; the time, a random seed, the user's
 preferred languages and the current time zone, with its transitions, are the
 system's.
 
+`Engine.ProgramProps.env_vars` lists the names the host reads at boot.
+It defaults to an empty list. Declare at most 64 distinct names, each
+1 to 256 UTF-8 bytes. Names cannot contain `=` or NUL or start with
+`ROC_`. Matching is exact and case-sensitive.
+
+`Engine.boot_env(boot, name)` returns `Ok(value)` for a declared name
+with a valid UTF-8 value up to 32,768 bytes, including `Ok("")` when set
+to an empty string. It returns `Err(Missing)` for an undeclared name
+or a value that is unset, oversized or invalid UTF-8. These values are
+available at boot. In a spec, the values come from
+xref:specs.adoc#setup[setup]. See
+xref:develop.adoc#declared-environment[Read declared environment variables]
+for launch commands.
+
 Quitting, or closing the window, cancels every effect in flight and ends the
 program; no turn runs after it. A Roc crash or a host error prints the
 message, shows it in an alert and exits with status 1. `dbg` prints to

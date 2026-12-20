@@ -101,6 +101,17 @@ extension Host {
                 if !reloading { steps.clock.now = Int64(line.fields.first ?? "") ?? 0 }
             case "local-storage" where reloading, "session-storage" where reloading:
                 break
+            case "env":
+                guard line.fields.count == 2 else { fatal("spec input: env expects a name and value") }
+                if !reloading {
+                    let name = Array(line.fields[0].utf8)
+                    guard !name.isEmpty, !name.contains(0), !name.contains(61) else {
+                        fatal("spec input: invalid environment variable name")
+                    }
+                    guard steps.environment.updateValue(line.fields[1], forKey: name) == nil else {
+                        fatal("spec input: duplicate environment variable name")
+                    }
+                }
             case "live":
                 switch line.fields {
                 case []: held?.live = .all

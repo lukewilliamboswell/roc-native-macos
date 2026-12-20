@@ -64,6 +64,8 @@ Boot := [].{
 		ExpectedFlag,
 		TrailingBytes,
 		PairsWhileUnavailable,
+		ExpectedEnvironmentFlag,
+		EnvironmentCountOutOfRange,
 		MediaCountMismatch,
 		LanguageCountOutOfRange,
 		LanguageTooLong,
@@ -90,8 +92,8 @@ Boot := [].{
 	## Validation errors for declared media queries.
 	MediaCatalogueError : [TooManyQueries(Str), InvalidQueryLength(Str), DuplicateQuery(Str)]
 
-	## Validation errors for boot storage keys against the declarations.
-	KeyCheckError : [UndeclaredLocalKey(Str), UndeclaredSessionKey(Str)]
+	## Validation errors for boot storage and environment keys against the declarations.
+	KeyCheckError : [UndeclaredLocalKey(Str), UndeclaredSessionKey(Str), UndeclaredEnvVar(Str)]
 
 	## Format a [ZoneError] for a contract diagnostic.
 	format_zone_error : ZoneError -> Str
@@ -135,6 +137,7 @@ Boot := [].{
 	format_key_check_error = |err| match err {
 		UndeclaredLocalKey(key) => "contract: boot section 2 (local-storage) pair for undeclared key \"${key}\""
 		UndeclaredSessionKey(key) => "contract: boot section 11 (session-storage) pair for undeclared key ${Str.inspect(key)}"
+		UndeclaredEnvVar(key) => "contract: boot section 12 (environment) pair for undeclared key ${Str.inspect(key)}"
 	}
 
 	## For boot and its harnesses: the zone a checked table describes, or
@@ -158,7 +161,8 @@ Boot := [].{
 	## Facts decoded for a boot-based first render or an environment result:
 	## the initial route, declared storage keys' values (missing keys are absent),
 	## connectivity and visibility flags, declared media query values, wall time,
-	## entropy seed, languages, time zone, declared session keys' values. All fields have defaults: a URL of
+	## entropy seed, languages, time zone, declared session keys and environment
+	## variables. All fields have defaults: a URL of
 	## `/`, empty available storage, online and visible, with no media queries,
 	## wall time and seed zero, en-US, full-range UTC. Each returned record is an immutable sample; another
 	## environment request samples again, and timers supply time through timer or interval requests.
@@ -170,6 +174,7 @@ Boot := [].{
 		storage_available : Bool ?? True,
 		session : List((Str, Str)) ?? [],
 		session_available : Bool ?? True,
+		env : List((Str, Str)) ?? [],
 		media : List((Str, Bool)) ?? [],
 		now_ms : I64 ?? 0,
 		seed : U128 ?? 0,
@@ -192,6 +197,7 @@ Boot := [].{
 		media : List(Str) ?? [],
 		zone_days : U16 ?? 366,
 		session_keys : List(Str) ?? [],
+		env_vars : List(Str) ?? [],
 	}
 
 	## Decode app-visible boot sections after the engine framing has been separated.
@@ -248,7 +254,9 @@ Boot := [].{
 		}
 		zone_bytes = put_section(put_section(seed, 9, languages), 10, $offsets)
 		body = boot.session.fold(put_u32([if (boot.session_available) 1 else 0], boot.session.len().to_u32_wrap()), |bytes, (key, value)| put_str(put_str(bytes, key), value))
-		put_section(zone_bytes, 11, body)
+		session = put_section(zone_bytes, 11, body)
+		env = boot.env.fold(put_u32([1], boot.env.len().to_u32_wrap()), |bytes, (key, value)| put_str(put_str(bytes, key), value))
+		put_section(session, 12, env)
 	}
 
 	## The boot value of a declared storage key, or `Missing` if it has none.
@@ -261,6 +269,14 @@ Boot := [].{
 	## The session draft read before mount, or `Missing` when that key was absent.
 	boot_session : Facts, Str -> Try(Str, [Missing])
 	boot_session = |boot, key| match boot.session.find_first(|(name, _)| name == key) {
+		Ok((_, value)) => Ok(value)
+		Err(_) => Err(Missing)
+	}
+
+	## The value of a declared environment variable at boot. `Missing` means
+	## unset or undeclared. A variable set to an empty string answers `Ok("")`.
+	boot_env : Facts, Str -> Try(Str, [Missing])
+	boot_env = |boot, key| match boot.env.find_first(|(name, _)| name == key) {
 		Ok((_, value)) => Ok(value)
 		Err(_) => Err(Missing)
 	}
@@ -296,13 +312,18 @@ Boot := [].{
 		Ok(queries)
 	}
 
-	## Reject storage keys the program did not declare.
-	check_keys : Facts, { local_keys : List(Str), session_keys : List(Str) } -> Try({}, KeyCheckError)
-	check_keys = |boot, { local_keys, session_keys }| {
+	## Reject storage or environment keys the program did not declare.
+	check_keys : Facts, { local_keys : List(Str), session_keys : List(Str), env_vars : List(Str) } -> Try({}, KeyCheckError)
+	check_keys = |boot, { local_keys, session_keys, env_vars }| {
 		check_boot_keys(boot, local_keys) ? |UndeclaredLocalKey(key)| UndeclaredLocalKey(key)
 		for (key, _) in boot.session {
 			if !session_keys.contains(key) {
 				return Err(UndeclaredSessionKey(key))
+			}
+		}
+		for (key, _) in boot.env {
+			if !env_vars.contains(key) {
+				return Err(UndeclaredEnvVar(key))
 			}
 		}
 		Ok({})
@@ -317,6 +338,8 @@ format_section_body_error = |err| match err {
 	ExpectedFlag => "expected a flag (0 or 1)"
 	TrailingBytes => "unexpected trailing bytes in body"
 	PairsWhileUnavailable => "pairs while storage is unavailable"
+	ExpectedEnvironmentFlag => "expected environment flag 1"
+	EnvironmentCountOutOfRange => "expected at most 64 environment variables"
 	MediaCountMismatch => "media flag count differs from declared query count"
 	LanguageCountOutOfRange => "expected 1 to 16 languages"
 	LanguageTooLong => "language exceeds 64 UTF-8 bytes"
@@ -501,7 +524,31 @@ boot_sections = |queries| [
 			Ok({ ..boot, session: $pairs, session_available: available })
 		},
 	},
-
+	{
+		tag: 12,
+		name: "environment",
+		read: |boot, body| {
+			if !(boot_flag(body, 0) ? |_| ExpectedEnvironmentFlag) {
+				return Err(ExpectedEnvironmentFlag)
+			}
+			count = (boot_u32(body, 1) ? |_| TruncatedLength).to_u64()
+			if count > 64 {
+				return Err(EnvironmentCountOutOfRange)
+			}
+			var $at = 5.U64
+			var $pairs = List.with_capacity(count)
+			for _ in (0.U64).until(count) {
+				(key, next) = boot_str(body, $at) ? lift_str_err
+				(value, end) = boot_str(body, next) ? lift_str_err
+				if value.count_utf8_bytes() <= 32_768 {
+					$pairs = $pairs.append((key, value))
+				}
+				$at = end
+			}
+			boot_end(body, $at) ? |_| TrailingBytes
+			Ok({ ..boot, env: $pairs })
+		},
+	},
 ]
 
 lift_str_err : [TruncatedLength, TruncatedText, InvalidUtf8] -> Boot.SectionBodyError
@@ -648,8 +695,8 @@ expect {
 	local = put_section(location, 2, body)
 	defaults : Boot.Facts
 	defaults = {}
-	# The default session section ends the payload and has a five-byte body.
-	session = put_section(Boot.write_environment(defaults).drop_last(10), 11, body)
+	# The default session and environment sections each have five-byte bodies.
+	session = put_section(Boot.write_environment(defaults).drop_last(20), 11, body)
 	(Boot.read_environment(local, []), Boot.read_environment(session, [])) == (
 		Err(SectionError({ tag: 2, name: "local-storage", reason: Body(TruncatedLength) })),
 		Err(SectionError({ tag: 11, name: "session-storage", reason: Body(TruncatedLength) })),
@@ -751,3 +798,36 @@ expect {
 
 read_default : List(U8) -> Try(Boot.Facts, Boot.EnvironmentError)
 read_default = |bytes| Boot.read_environment(bytes, [])
+
+## Launch variables preserve exact case and empty values. Oversized values
+## are omitted, while the 32 KiB UTF-8 boundary is accepted.
+expect {
+	edge = Str.join_with(List.repeat("é", 16_384), "")
+	boot = read_default(Boot.write_environment({ env: [("APP_FLAG", ""), ("app_flag", "on"), ("LIMIT", edge), ("TOO_LONG", edge.concat("x"))] }))?
+	[
+		Boot.boot_env(boot, "APP_FLAG"),
+		Boot.boot_env(boot, "app_flag"),
+		Boot.boot_env(boot, "App_Flag"),
+		Boot.boot_env(boot, "LIMIT"),
+		Boot.boot_env(boot, "TOO_LONG"),
+	] == [Ok(""), Ok("on"), Err(Missing), Ok(edge), Err(Missing)]
+		and Boot.check_keys(boot, { local_keys: [], session_keys: [], env_vars: ["APP_FLAG", "app_flag"] }) == Err(UndeclaredEnvVar("LIMIT"))
+}
+
+## Malformed environment sections report a typed error at section 12.
+expect {
+	prefix = Boot.write_environment(Boot.Facts.{}).drop_last(10)
+	good = put_str(put_u32([1], 1), "APP_FLAG")
+	invalid_utf8 = put_u32(good, 1).append(255)
+	[
+		invalid_utf8,
+		invalid_utf8.drop_last(1),
+		put_u32([1], 65),
+		put_u32([0], 0),
+	].map(|body| Boot.read_environment(put_section(prefix, 12, body), []).map_err(Boot.format_environment_error)) == [
+		Err("contract: boot section 12 (environment) text is not UTF-8"),
+		Err("contract: boot section 12 (environment) truncated text"),
+		Err("contract: boot section 12 (environment) expected at most 64 environment variables"),
+		Err("contract: boot section 12 (environment) expected environment flag 1"),
+	]
+}

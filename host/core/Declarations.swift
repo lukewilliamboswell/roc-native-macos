@@ -1,5 +1,7 @@
+import Foundation
+
 /// What the program declared it reads at boot (design.md, Appendix B, Boot):
-/// the platform attaches sections 2, 6, 10 and 11 as `tag:u8 len:u32 body`.
+/// the platform attaches sections 2, 6, 10, 11 and 12 as `tag:u8 len:u32 body`.
 /// The engine attaches the startup profile in section 14. The platform
 /// appends empty section 15 only for a nonempty worker catalogue.
 struct Declarations {
@@ -8,6 +10,7 @@ struct Declarations {
     var mediaQueries: [String] = []
     var zoneDays: UInt16 = 0
     var sessionKeys: [String] = []
+    var envVars: [String] = []
     /// The whole section 14 body: profile 0 is `[0]`; profile 1 carries the
     /// declared mount root, which the boot's section 13 must then match.
     var startup: [UInt8] = [0]
@@ -26,12 +29,38 @@ struct Declarations {
             case 6: mediaQueries = (0..<body.u32()).map { _ in body.str() }
             case 10: zoneDays = body.u16()
             case 11: sessionKeys = (0..<body.u32()).map { _ in body.str() }
+            case 12: envVars = Self.environmentNames(&body)
             case 14: startup = body.bytes; continue
             case 15: hasWorkers = true
             default: fatal("declaration section \(tag) is not supported by this host")
             }
             if !body.done { fatal("declaration section \(tag) has trailing bytes") }
         }
-        if seen != (hasWorkers ? [2, 6, 10, 11, 14, 15] : [2, 6, 10, 11, 14]) { fatal("unexpected declaration sections \(seen)") }
+        if seen != (hasWorkers ? [2, 6, 10, 11, 12, 14, 15] : [2, 6, 10, 11, 12, 14]) { fatal("unexpected declaration sections \(seen)") }
+    }
+
+    private static func environmentNames(_ body: inout Reader) -> [String] {
+        let count = body.u32()
+        var seen: Set<[UInt8]> = []
+        var names: [String] = []
+        for index in 0..<count {
+            let bytes = body.raw(Int(body.u32()))
+            guard let name = String(validating: bytes, as: UTF8.self) else {
+                fatal("environment variable name at position \(index + 1) is not UTF-8")
+            }
+            let quoted = SpecSteps.quote(name).replacingOccurrences(of: "\0", with: "\\0")
+            guard index < 64 else { fatal("more than 64 environment variables declared at \(quoted)") }
+            guard (1...256).contains(bytes.count) else {
+                fatal("environment variable name \(quoted) must be 1 to 256 UTF-8 bytes")
+            }
+            guard !bytes.contains(0), !bytes.contains(61), !bytes.starts(with: "ROC_".utf8) else {
+                fatal("invalid environment variable name \(quoted)")
+            }
+            // POSIX names are bytes. Swift String equality treats canonically
+            // equivalent spellings as equal, so use UTF-8 for identity.
+            guard seen.insert(bytes).inserted else { fatal("environment variable \(quoted) is declared twice") }
+            names.append(name)
+        }
+        return names
     }
 }

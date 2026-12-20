@@ -175,8 +175,9 @@ A `WorkLost` answer (tag 11) carries one `U8` fault class. The Swift
 facts. Both use `tag:u8 len:u32 body:len`. Appendix B of
 https://github.com/lukewilliamboswell/roc-signals/blob/0.10.0/design.md[the roc-signals design]
 describes the engine framing. The table gives the macOS assignments.
-An environment snapshot includes the boot facts up through session
-storage and omits the engine's mount and startup sections.
+An environment snapshot includes the boot facts through session storage
+and an empty environment section. It omits the engine's mount and startup
+sections.
 
 [cols="1,3,3,2",options="header"]
 |===
@@ -192,7 +193,7 @@ storage and omits the engine's mount and startup sections.
 | 9 | — | Preferred languages | Platform
 | 10 | Time-zone span in days | Time-zone bounds and offsets | Platform
 | 11 | Session storage keys | Session storage pairs | Platform
-| 12 | Environment variable names | Environment values | Reserved
+| 12 | Environment variable names as `n:u32 (name:str)*` | Environment values as `1:u8 n:u32 (name:str value:str)*` | Platform
 | 13 | — | Mount root | Engine
 | 14 | Startup profile | Startup profile | Engine
 | 15 | Empty section when the app declares worker tasks | — | Platform

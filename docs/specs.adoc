@@ -334,11 +334,18 @@ changing the compiler and record the bounds with the profile that ships.
 | `(initial-time MS)` | the virtual clock at mount, in milliseconds since 1970 (0 by default); the boot facts and held timer and interval ticks read it
 | `(local-storage "key" "value")` | a pair in local storage at mount, which starts empty
 | `(session-storage "key" "value")` | a pair in session storage at mount. Use strings for both fields. If a key repeats, the last value wins
+| `(env "KEY" "VALUE")` | sets a boot value for an app variable named in `env_vars`, including an empty string
 | `(live-effects)` | runs HTTP requests, timers and intervals for real
 | `(live-effects http)` | runs HTTP requests for real and keeps timers and intervals virtual
 | `(live-effects time)` | runs timers and intervals on the real clock and keeps HTTP requests held
 | `(audio-clock manual)` | renders the playback session offline on a manual clock, which only `(render MS)` moves (xref:specs.adoc#surfaces-and-audio[Drawing surfaces and audio])
 |===
+
+An `env` entry takes two strings. Each name must be nonempty, contain
+neither `=` nor NUL, and appear at most once. Names match the app's
+declarations exactly. Undeclared names and values larger than 32,768
+UTF-8 bytes are ignored. A spec reads its environment variables solely
+from setup, including after reload.
 
 A reload keeps app changes to local and session storage. Boot facts keep
 using the virtual clock. Live timers and intervals report real wall time.

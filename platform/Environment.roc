@@ -93,7 +93,7 @@ Environment := [].{
 
 	## Build the immutable validation prefix a snapshot reader needs. Flags on
 	## the wire have no query names. The declaration is the only authority for
-	## their order and for the local, session and environment keys a sampler may return.
+	## their order and for the local and session keys a sampler may return.
 	snapshot_declarations : Boot.ProgramProps -> List(U8)
 	snapshot_declarations = |props| named_list(named_list(named_list([], props.media), props.storage_keys), props.session_keys)
 
@@ -155,7 +155,7 @@ read_snapshot = |payload| {
 		return Err(MissingBody)
 	}
 	facts = Boot.read_environment(payload.drop_first(after_session), media) ? |err| Boot(err)
-	Boot.check_keys(facts, { local_keys, session_keys }) ? |err| Keys(err)
+	Boot.check_keys(facts, { local_keys, session_keys, env_vars: [] }) ? |err| Keys(err)
 	Ok(facts)
 }
 

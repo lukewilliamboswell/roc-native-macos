@@ -93,7 +93,7 @@ Choose where a value belongs by when it needs to change.
 |===
 | When | Where it comes from | When it changes
 | Build time | An import from `config/selected/` | Rebuild with another variant or edit its source files and rebuild.
-| Launch time | The process environment, such as `ROC_APPEARANCE` | Launch the same executable with another value.
+| Launch time | xref:services.adoc#boot-facts[Declared app environment variables] and host settings such as `ROC_APPEARANCE` | Launch the same executable with another value.
 | Run time | App state, user choices and saved preferences | Change it while the app is running.
 |===
 
@@ -217,8 +217,9 @@ not clash with another tool's `app.json`.
 [#environment-variables]
 == Environment variables
 
-The platform reads these when the app starts. Set them on the command line,
-as in `ROC_APPEARANCE=dark roc run macos run`.
+The platform reads the host variables below when the app starts. Set them on
+the command line, as in `ROC_APPEARANCE=dark roc run macos run`. App variables
+go in xref:services.adoc#boot-facts[`env_vars`].
 
 Bare executables, bundles from `build` or `run`, and ad hoc packages read
 these host development variables. `package --sign` and `package --notarize`

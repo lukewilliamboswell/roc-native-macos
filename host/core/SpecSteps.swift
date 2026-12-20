@@ -12,6 +12,7 @@ final class SpecSteps {
     struct Line { let k: Int; let verb: String; let fields: [String] }
     private let appPaths: [String]
     var lines: [Line] = []
+    var environment: [[UInt8]: String] = [:]
     var next = 0
     var captureDirectory: String?
     var captureFailure = false

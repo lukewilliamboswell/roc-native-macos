@@ -1088,7 +1088,14 @@ run_spec! = |{ example, name, parent }, how| {
 	}
 	(program, args) = if (how == RunMode) ("roc", ["src/main.roc"]) else (exe, [])
 	surface_shot = parent == Repo.fixture_apps and example == "surface" and name.starts_with("${Repo.specs}/screenshot-")
-	env = if (surface_shot) [("ROC_APPEARANCE", "light")] else []
+	# Give the HTTP fixture a synthetic process value so the spec must isolate it.
+	env = if parent == Repo.fixture_apps and example == "http" {
+		[("MACOS_FIXTURE_FLAG", "from the process")]
+	} else if surface_shot {
+		[("ROC_APPEARANCE", "light")]
+	} else {
+		[]
+	}
 	{ outcome, shots, .. } = SpecRun.run!({ program, dir, spec: name, update: how == Update, bounds: Judged, metrics: how != RunMode and measuring!(), failure_shot: NoFailureShot, args, env })?
 	if !is_failed(outcome) {
 		for shot in shots {

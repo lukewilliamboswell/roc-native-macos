@@ -63,6 +63,42 @@ reloads.
 `roc run macos run` builds the real `.app` and is still how to check the app
 as people will see it.
 
+[#declared-environment]
+== Read declared environment variables
+// spec: examples/http-fetch/tests/specs/answer.scm
+
+HTTP Fetch declares `HTTP_FETCH_URL` and uses it as the initial URL.
+If the variable is missing, the field starts at `https://example.com`.
+The app's HTTP grant still controls which servers it can contact.
+
+[source,roc]
+----
+include::../examples/http-fetch/src/main.roc[tag=http-env]
+----
+
+From a terminal, set the variable when you start the app.
+
+[source,sh]
+----
+cd examples/http-fetch
+HTTP_FETCH_URL=http://127.0.0.1:8737/env roc run macos dev
+----
+
+The same assignment works with `roc run macos run` or the executable
+inside a bundle. Finder and Dock launches use the environment supplied
+by launchd. Use `open --env NAME=VALUE My.app` to supply a value when
+opening a new process from a bundle.
+
+Declare up to 64 distinct names of 1 to 256 UTF-8 bytes each. Use the
+exact spelling and case of the declaration. Names may contain neither
+`=` nor NUL, and the `ROC_` prefix belongs to the host. A value above
+32,768 UTF-8 bytes or with invalid UTF-8 is treated as missing. A value
+set to an empty string is present.
+
+For saved preferences, declare `storage_keys` and read them with
+`Engine.boot_storage`. On macOS, `defaults write` sets a value in the
+app's defaults domain.
+
 [#choose-a-build-variant]
 == Choose a build variant
 // stage: fixtures

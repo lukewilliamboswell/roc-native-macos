@@ -1071,6 +1071,10 @@
           "evidence": "`Swift.String.UTF16View.index(_: Swift.String.Index, offsetBy: Swift.Int) -> Swift.String.Index`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$sSS9_validate_2asSSSgSRy8CodeUnitQzG_xmts16_UnicodeEncodingRzlFZ",
+          "evidence": "`static Swift.String._validate<A where A: Swift._UnicodeEncoding>(_: Swift.UnsafeBufferPointer<A.CodeUnit>, as: A.Type) -> Swift.String?`, declared in swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/StringCreate.swift, named by Swift's ABI mangling (docs/ABI/Mangling.rst)"
+        },
+        {
           "name": "_$sSS9hasPrefixySbSSF",
           "evidence": "`Swift.String.hasPrefix(Swift.String) -> Swift.Bool`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
@@ -1709,6 +1713,14 @@
         {
           "name": "_$ss7UnicodeO15GeneralCategoryOMa",
           "evidence": "`type metadata accessor for Swift.Unicode.GeneralCategory`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$ss7UnicodeO4UTF8ON",
+          "evidence": "`type metadata for Swift.Unicode.UTF8`, declared in swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/UTF8.swift, named by Swift's ABI mangling (docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$ss7UnicodeO4UTF8Os01_A8EncodingsMc",
+          "evidence": "`protocol conformance descriptor for Swift.Unicode.UTF8 : Swift._UnicodeEncoding in Swift`, declared in swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/UTF8.swift, named by Swift's ABI mangling (docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$ss7UnicodeO6ScalarV10PropertiesV15generalCategoryAB07GeneralE0Ovg",

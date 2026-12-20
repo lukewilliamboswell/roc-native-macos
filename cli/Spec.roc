@@ -163,8 +163,8 @@ Spec := [].{
 	LiveEffects : [None, All, HttpOnly, TimeOnly]
 
 	## The setup gives the worker count, virtual time in Unix milliseconds,
-	## local and session storage pairs, live effects, and offline audio mode.
-	Setup : { pool : U64, time : I64, storage : List((Str, Str)), session : List((Str, Str)), live : LiveEffects, audio_manual : Bool }
+	## local and session storage pairs, environment pairs, live effects, and offline audio mode.
+	Setup : { pool : U64, time : I64, storage : List((Str, Str)), session : List((Str, Str)), env : List((Str, Str)), live : LiveEffects, audio_manual : Bool }
 
 	## A parsed spec, and whether it is a demo, `(demo …)`, rather than a
 	## test, `(test …)`.
@@ -186,7 +186,7 @@ Spec := [].{
 		kind = if (demo) "demo" else "test"
 		match rest {
 			[Text(name, _), .. as sections] => {
-				var $setup = { pool: 0, time: 0, storage: [], session: [], live: None, audio_manual: Bool.False }
+				var $setup = { pool: 0, time: 0, storage: [], session: [], env: [], live: None, audio_manual: Bool.False }
 				var $steps = []
 				var $saw_setup = Bool.False
 				var $saw_steps = Bool.False
@@ -292,6 +292,7 @@ Spec := [].{
 			.concat(if (setup.pool > 0) ["0\tpool\t${setup.pool.to_str()}"] else [])
 			.concat(setup.storage.map(|(key, value)| "0\tlocal-storage\t${escape(key)}\t${escape(value)}"))
 			.concat(setup.session.map(|(key, value)| "0\tsession-storage\t${escape(key)}\t${escape(value)}"))
+			.concat(setup.env.map(|(key, value)| "0\tenv\t${escape(key)}\t${escape(value)}"))
 			.concat(live)
 			.concat(if (setup.audio_manual) ["0\taudio-clock\tmanual"] else [])
 		var $lines = head
@@ -896,13 +897,23 @@ setup_form = |setup, form|
 		List([Sym("local-storage", p), ..], _) => Err({ pos: p, message: "(local-storage \"key\" \"value\") seeds one pair" })
 		List([Sym("session-storage", _), Text(key, _), Text(value, _)], _) => Ok({ ..setup, session: setup.session.append((key, value)) })
 		List([Sym("session-storage", p), ..], _) => Err({ pos: p, message: "(session-storage \"key\" \"value\") seeds one pair" })
+		List([Sym("env", _), Text(key, pos), Text(value, _)], _) => {
+			if key.is_empty() or key.contains("=") or key.to_utf8().contains(0) {
+				return Err({ pos, message: "an environment variable name must be nonempty and contain no equals sign or NUL" })
+			}
+			if setup.env.any(|(name, _)| name == key) {
+				return Err({ pos, message: "an environment variable name may appear only once in setup" })
+			}
+			Ok({ ..setup, env: setup.env.append((key, value)) })
+		}
+		List([Sym("env", pos), ..], _) => Err({ pos, message: "(env \"KEY\" \"VALUE\") sets one environment variable" })
 		List([Sym("live-effects", _)], _) => Ok({ ..setup, live: All })
 		List([Sym("live-effects", _), Sym("http", _)], _) => Ok({ ..setup, live: HttpOnly })
 		List([Sym("live-effects", _), Sym("time", _)], _) => Ok({ ..setup, live: TimeOnly })
 		List([Sym("live-effects", p), ..], _) => Err({ pos: p, message: "use (live-effects), (live-effects http) or (live-effects time)" })
 		List([Sym("audio-clock", _), Sym("manual", _)], _) => Ok({ ..setup, audio_manual: Bool.True })
 		List([Sym("audio-clock", p), ..], _) => Err({ pos: p, message: "(audio-clock manual) renders the playback session offline, only when a (render MS) step says so" })
-		List([head, ..], _) => Err({ pos: pos_of(head), message: "unknown setup form ${show(head)}; the setup forms are worker-pool, initial-time, local-storage, session-storage, live-effects and audio-clock" })
+		List([head, ..], _) => Err({ pos: pos_of(head), message: "unknown setup form ${show(head)}; the setup forms are worker-pool, initial-time, local-storage, session-storage, env, live-effects and audio-clock" })
 		other => Err({ pos: pos_of(other), message: "a setup form is a list, such as (worker-pool 1)" })
 	}
 
@@ -2549,3 +2560,24 @@ expect {
 
 expect Spec.parse("(demo \"x\" (steps (window)\n(screenshot \"here\")))")
 	== Err({ pos: { line: 2, column: 1 }, message: "a screenshot step belongs in a test spec" })
+
+## Environment setup preserves exact names, empty values and wire escapes.
+expect {
+	parsed = Spec.parse("(test \"x\" (setup (env \"APP_FLAG\" \"\") (env \"app_flag\" \"a\\tb\\nc\")) (steps (wait 1)))")?
+	parsed.setup.env == [("APP_FLAG", ""), ("app_flag", "a\tb\nc")]
+		and Spec.lower(parsed).contains("0\tenv\tAPP_FLAG\t\n0\tenv\tapp_flag\ta\\tb\\nc\n")
+}
+
+## An environment entry needs two strings and a valid, unique name.
+expect {
+	errors = [
+		("(env \"\" \"value\")", "an environment variable name must be nonempty and contain no equals sign or NUL"),
+		("(env \"A=B\" \"value\")", "an environment variable name must be nonempty and contain no equals sign or NUL"),
+		("(env \"A\u(0000)B\" \"value\")", "an environment variable name must be nonempty and contain no equals sign or NUL"),
+		("(env \"APP_FLAG\" \"\") (env \"APP_FLAG\" \"value\")", "an environment variable name may appear only once in setup"),
+		("(env APP_FLAG \"value\")", "(env \"KEY\" \"VALUE\") sets one environment variable"),
+		("(env \"APP_FLAG\")", "(env \"KEY\" \"VALUE\") sets one environment variable"),
+		("(env \"APP_FLAG\" \"value\" \"extra\")", "(env \"KEY\" \"VALUE\") sets one environment variable"),
+	]
+	errors.all(|(form, message)| Spec.parse("(test \"x\" (setup ${form}) (steps (wait 1)))").map_err(|p| p.message) == Err(message))
+}

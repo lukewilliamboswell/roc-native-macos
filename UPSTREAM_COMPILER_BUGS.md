@@ -105,6 +105,21 @@ Both builds succeed with explicit signals at the call sites and inside
 build. Before removing this workaround, run `blueprint run check -- matrix`
 and exercise the file preparation spec on both specialized binaries.
 
+## The HTTP fixture crashes with speed specialization enabled
+
+On Apple silicon, Roc 0.1.0 can fail in `post-check lambda_solve` with
+`SIGSEGV` on the HTTP fixture. The fixture source from the staged baseline
+also reproduces the crash against the updated platform. With the platform
+built, run from the checkout root.
+
+```sh
+roc build --no-cache --opt=speed --specialize=yes tests/apps/http/src/main.roc --output=build/http-specialized
+```
+
+Use the repository's speed profile (`--opt=speed --specialize=no`) for
+this fixture. Before re-enabling specialization, build both ways and run
+the HTTP fixture specs against each binary.
+
 ## Large stores compile slowly with specialization
 
 The `speed` tool profile uses `--opt=speed --specialize=no`. To reproduce

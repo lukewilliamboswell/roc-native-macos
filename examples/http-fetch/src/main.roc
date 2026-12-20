@@ -17,7 +17,15 @@ expect Grants.check(grants) == Ok({})
 ## and a preview. `watch_latest` cancels the previous transfer when Fetch
 ## starts another request. Cancel changes the request plan to an empty list.
 main : Engine.Program(_)
-main = Engine.program_store({}, |_boot| store, |_boot| view())
+# tag::http-env[]
+main = Engine.program_store({ env_vars: ["HTTP_FETCH_URL"] }, start, |_boot| view())
+
+## A terminal or test can supply a starting URL. The HTTP grant still
+## determines which origins the app may contact.
+start : Engine.Boot -> Engine.Store(_, _)
+start = |boot| store.with_initial(cells.url, Engine.boot_env(boot, "HTTP_FETCH_URL") ?? "https://example.com")
+
+# end::http-env[]
 
 ## The request's serial distinguishes successive fetches of the same URL.
 Fetch : { serial : U64, url : Str, timeout : Bool, active : Bool }
@@ -28,7 +36,7 @@ Outcome : [Idle, Fetching, Answered(U16), Failed(Str)]
 store = Engine.store(
 	HttpFetch,
 	{
-		url: Engine.cell("https://example.com"),
+		url: Engine.cell(""),
 		timeout: Engine.cell(Bool.False),
 		request: Engine.cell({ serial: 0, url: "", timeout: Bool.False, active: Bool.False }),
 		outcome: Engine.cell(Idle),

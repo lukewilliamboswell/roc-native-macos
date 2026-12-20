@@ -67,15 +67,17 @@ check = |ok, failure| if (ok) Fuzz.keep else crash failure
 text_pairs : Fuzz.Generator(List((Str, Str)))
 text_pairs = Fuzz.list(Fuzz.map2(Fuzz.str, Fuzz.str, |key, value| (key, value)), 24)
 
-BootCase : { text : Str, now : I64, seed_high : U64, seed_low : U64, local : List((Str, Str)), session : List((Str, Str)), mask : U8, arbitrary : List(U8) }
+BootCase : { text : Str, now : I64, seed_high : U64, seed_low : U64, local : List((Str, Str)), session : List((Str, Str)), env_values : List(Str), mask : U8, arbitrary : List(U8) }
 
 boot_cases : Fuzz.Generator(BootCase)
-boot_cases = { text: Fuzz.str, now: Fuzz.i64, seed_high: Fuzz.u64, seed_low: Fuzz.u64, local: text_pairs, session: text_pairs, mask: Fuzz.u8, arbitrary: Fuzz.bytes }.Fuzz
+boot_cases = { text: Fuzz.str, now: Fuzz.i64, seed_high: Fuzz.u64, seed_low: Fuzz.u64, local: text_pairs, session: text_pairs, env_values: Fuzz.list(Fuzz.str, 62), mask: Fuzz.u8, arbitrary: Fuzz.bytes }.Fuzz
 
 boot_facts : BootCase -> Bool
-boot_facts = |{ text, now, seed_high, seed_low, local, session, mask, arbitrary }| {
+boot_facts = |{ text, now, seed_high, seed_low, local, session, env_values, mask, arbitrary }| {
 	queries = ["(prefers-color-scheme: dark)", "(prefers-reduced-motion: reduce)"]
 	flag = |bit| mask.bitwise_and(bit) != 0
+	env = [("APP_FLAG", ""), ("app_flag", "enabled")]
+		.concat(env_values.map_with_index(|value, index| ("APP_ITEM_${index.to_str()}", value)).keep_if(|(_, value)| value.count_utf8_bytes() <= 32_768))
 	zone = Boot.zone_from({ name: "Test/Shifted", from_ms: -60_000, until_ms: 60_000, offsets: [{ from_ms: -60_000, minutes: -300 }, { from_ms: 0, minutes: -240 }] }) ?? crash "The test zone must be valid"
 	facts : Boot.Facts
 	facts = {
@@ -86,6 +88,7 @@ boot_facts = |{ text, now, seed_high, seed_low, local, session, mask, arbitrary 
 		storage_available: flag(1),
 		session: if (flag(2)) session else [],
 		session_available: flag(2),
+		env,
 		online: flag(4),
 		visible: flag(8),
 		media: [(queries.get(0) ?? "", flag(16)), (queries.get(1) ?? "", flag(32))],
@@ -95,7 +98,13 @@ boot_facts = |{ text, now, seed_high, seed_low, local, session, mask, arbitrary 
 	valid = Boot.write_environment(facts)
 	# Fuzz both arbitrary frames and the tail of a well-framed sample so that
 	# some malformed inputs reach the final sections.
-	Boot.read_environment(valid, queries) == Ok(facts)
+	decoded = Boot.read_environment(valid, queries)
+	part = Boot.write_environment({ ..facts, env: [] }).drop_last(10)
+	invalid_env_body = ServiceWire.put_u32(ServiceWire.put_str([1, 1, 0, 0, 0], "APP_FLAG"), 1).append(255)
+	invalid_env = ServiceWire.put_u32(part.append(12), invalid_env_body.len().to_u32_wrap()).concat(invalid_env_body)
+	decoded == Ok(facts)
+		and decoded.map_ok(|boot| env.all(|(name, value)| Boot.boot_env(boot, name) == Ok(value)) and Boot.boot_env(boot, "App_Flag") == Err(Missing)) == Ok(True)
+		and Boot.read_environment(invalid_env, queries) == Err(SectionError({ tag: 12, name: "environment", reason: Body(InvalidUtf8) }))
 		and defined_boot_result(arbitrary, queries)
 		and defined_boot_result(valid.drop_last(1).concat(arbitrary), queries)
 		and Boot.read_environment(valid.drop_last(1), queries).is_err()
@@ -279,7 +288,7 @@ worker_catalogue = |{ size: requested_size, duplicate, prefix, mode }| {
 }
 
 boot_example : BootCase
-boot_example = { text: "/é", now: -1, seed_high: 9, seed_low: 7, local: [("a", "")], session: [("β", "1")], mask: 95, arbitrary: [1, 255] }
+boot_example = { text: "/é", now: -1, seed_high: 9, seed_low: 7, local: [("a", "")], session: [("β", "1")], env_values: ["on", "ä"], mask: 95, arbitrary: [1, 255] }
 
 wire_example : WireCase
 wire_example = { prefix: [4, 1], text: "β", after: [7], offset: U64.highest }

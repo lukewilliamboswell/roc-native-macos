@@ -46,9 +46,23 @@ enum SessionStorage {
 
 // MARK: - Boot sections (roc_engine_init)
 
-/// The boot bytes: sections 1–4, 6–11, 13 and 14 in ascending tag order.
+private let maxEnvironmentValueBytes = 32_768
+
+private func processEnvironmentValue(_ name: String) -> String? {
+    guard let value = getenv(name) else { return nil }
+    var bytes: [UInt8] = []
+    while value[bytes.count] != 0 {
+        guard bytes.count < maxEnvironmentValueBytes else { return nil }
+        bytes.append(UInt8(bitPattern: value[bytes.count]))
+    }
+    // An environment value is a byte string. Leading U+FEFF belongs
+    // to that value and must survive UTF-8 validation.
+    return String(validating: bytes, as: UTF8.self)
+}
+
+/// The boot bytes: sections 1–4 and 6–14 in ascending tag order.
 @MainActor
-func bootBytes(_ d: Declarations, now: Int64? = nil, mounting: Bool = true) -> [UInt8] {
+func bootBytes(_ d: Declarations, now: Int64? = nil, specEnvironment: [[UInt8]: String]? = nil, mounting: Bool = true) -> [UInt8] {
     var out: [UInt8] = []
     func section(_ tag: UInt8, _ body: [UInt8]) {
         out.append(tag)
@@ -81,6 +95,14 @@ func bootBytes(_ d: Declarations, now: Int64? = nil, mounting: Bool = true) -> [
     section(9, languages())
     section(10, zone(days: d.zoneDays, at: nowMs))
     section(11, pairs(d.sessionKeys) { SessionStorage.values[$0] })
+    // Environment variables belong to mount. Refreshes carry an empty section.
+    section(12, pairs(mounting ? d.envVars : []) { name in
+        if let specEnvironment {
+            guard let value = specEnvironment[Array(name.utf8)], value.utf8.count <= maxEnvironmentValueBytes else { return nil }
+            return value
+        }
+        return processEnvironmentValue(name)
+    })
     guard mounting else { return out }
     section(13, mountRoot(d.startup))
     // Profile 0 is the one byte; profile 1 mounts fresh, letting Roc pick

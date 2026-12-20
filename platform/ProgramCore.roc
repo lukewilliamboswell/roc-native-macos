@@ -158,6 +158,7 @@ wrap = |props, raw| {
 		{ section: 6, bytes: names(media), entries: [] },
 		{ section: 10, bytes: [props.zone_days.to_u8_wrap(), props.zone_days.shr_zf_wrap(8).to_u8_wrap()], entries: [] },
 		{ section: 11, bytes: names(props.session_keys), entries: [] },
+		{ section: 12, bytes: names(props.env_vars), entries: [] },
 	]
 	declared = declarations.fold(raw, EngineHost.with_declaration)
 	shared = EngineHost.with_service_check(
@@ -202,7 +203,7 @@ boot_facts = |props, bytes| {
 		Ok(boot) => boot
 		Err(err) => crash Boot.format_environment_error(err)
 	}
-	match Boot.check_keys(facts, { local_keys: props.storage_keys, session_keys: props.session_keys }) {
+	match Boot.check_keys(facts, { local_keys: props.storage_keys, session_keys: props.session_keys, env_vars: props.env_vars }) {
 		Ok(_) => facts
 		Err(err) => crash Boot.format_key_check_error(err)
 	}
@@ -211,7 +212,7 @@ boot_facts = |props, bytes| {
 ## The platform declares storage, media and time-zone facts before the engine startup profile.
 expect {
 	program = ProgramCore.program_boot(
-		{ storage_keys: ["state"], media: ["(color)"], zone_days: 10, session_keys: ["draft"] },
+		{ storage_keys: ["state"], media: ["(color)"], zone_days: 10, session_keys: ["draft"], env_vars: ["APP_FLAG"] },
 		|_| Shared.text(""),
 	)
 	bytes = (ProgramCore.driver(program).keys)()
@@ -224,7 +225,7 @@ expect {
 		$sections = $sections.append((tag, body))
 		$at = $at + 5 + len
 	}
-	$sections == [(2, names(["state"])), (6, names(["(color)"])), (10, [10, 0]), (11, names(["draft"])), (14, [0])]
+	$sections == [(2, names(["state"])), (6, names(["(color)"])), (10, [10, 0]), (11, names(["draft"])), (12, names(["APP_FLAG"])), (14, [0])]
 }
 
 ## Through the driver a non-final interval tick updates the view and keeps the request live.
