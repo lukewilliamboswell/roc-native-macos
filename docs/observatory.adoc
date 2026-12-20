@@ -360,8 +360,11 @@ SQL
 ----
 
 Find the file delivery turn and compare the allocation counts with Music's
-`queue add` performance workload in `tests/star/perf.roc`. Start with the
-same number of songs in each run. The delivery includes decoding file
+`queue add` performance workload in `tests/star/perf.roc`. Each case
+adds the indicated number of songs to each of 128 independent empty
+queues. Subtract the allocation for the list of results and divide by
+128 for the cost of one addition. Compare it with a delivery of the
+same number of songs. The delivery includes decoding file
 handles, updating the queue and constructing engine output. To see which
 size of block accounts for a change, inspect the `class_*` columns in
 xref:captures.adoc#capture-allocations[Allocation totals].

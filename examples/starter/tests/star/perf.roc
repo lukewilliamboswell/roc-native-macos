@@ -34,7 +34,7 @@ target = Star.suite([
 	Bench.workload({
 		name: "queue add",
 		cases: [3, 6, 12, 24, 48],
-		setup: songs,
+		setup: song_batches,
 		run: add_songs,
 		max_growth: Linear,
 	}),
@@ -52,13 +52,20 @@ cues = |bytes| (0.U64).until(bytes // 16).map(|index| { start_ms: index * 10, li
 json_of_objects : U64 -> Str
 json_of_objects = |count| "[${Str.join_with(List.repeat("{\"title\":\"Roc\\u0021\",\"on\":true}", count), ",")}]"
 
-## Stay below the queue's song limit so each doubling doubles the number
-## of songs the operation must add.
-songs : U64 -> List(U64)
-songs = |count| (0.U64).until(count).collect()
+## One queue can finish in two ticks of the CI clock. Time 128
+## independent additions at each size, all below the queue's song limit.
+## The x-axis still counts the songs in one addition.
+batch_count : U64
+batch_count = 128
 
-add_songs : List(U64) -> { queue : Queue(U64), refused : U64 }
-add_songs = |tracks| Queue.added(Queue.empty(), tracks)
+song_batches : U64 -> List(List(U64))
+song_batches = |count|
+	(0.U64).until(batch_count).map(
+		|batch| (0.U64).until(count).map(|index| batch * count + index).collect(),
+	).collect()
+
+add_songs : List(List(U64)) -> List({ queue : Queue(U64), refused : U64 })
+add_songs = |batches| batches.map(|tracks| Queue.added(Queue.empty(), tracks))
 
 ## Both ends of the lyrics workload have the stated byte size and contain
 ## every expected cue, including the first and last timestamps.
@@ -80,8 +87,13 @@ expect [32, 512].all(
 ## All songs fit, retain their order, and receive successive ids.
 expect [3, 48].all(
 	|count| {
-		tracks = songs(count)
-		{ queue, refused } = add_songs(tracks)
-		refused == 0 and Queue.len(queue) == count and Queue.entries(queue) == tracks.map_with_index(|track, id| { id, track })
+		batches = song_batches(count)
+		results = add_songs(batches)
+		results.len() == batch_count and results.map_with_index(
+			|{ queue, refused }, batch| {
+				tracks = batches.get(batch) ?? []
+				refused == 0 and Queue.len(queue) == count and Queue.entries(queue) == tracks.map_with_index(|track, id| { id, track })
+			},
+		).all(|ok| ok)
 	},
 )

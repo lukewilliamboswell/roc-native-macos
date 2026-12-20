@@ -88,12 +88,10 @@ Queue(t) := { held : List({ id : U64, track : t }), on : [Nowhere, At(U64)], tur
 		room = Queue.most - queue.held.len().min(Queue.most)
 		taken = tracks.take_first(room)
 		arrived = taken.map_with_index(|track, index| { id: queue.fresh_id + index, track })
-		grown = Queue.make(queue.held.concat(arrived), queue.on, queue.turn, queue.fresh_id + taken.len())
-		chosen =
-			match (queue.on, arrived.first()) {
-				(Nowhere, Ok(first)) => Queue.select(grown, first.id)
-				_ => grown
-			}
+		# The first addition already has the list we want.
+		held = if (queue.held.is_empty()) arrived else queue.held.concat(arrived)
+		grown = Queue.make(held, queue.on, queue.turn, queue.fresh_id + taken.len())
+		chosen = if (queue.on == Nowhere and !taken.is_empty()) Queue.select(grown, queue.fresh_id) else grown
 		{ queue: chosen, refused: tracks.len() - taken.len() }
 	}
 
