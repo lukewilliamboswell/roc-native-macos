@@ -3203,12 +3203,28 @@
           "evidence": "NSAccessibilityImageRole, the role of an asset image VoiceOver reads (https://developer.apple.com/documentation/appkit/nsaccessibility/role/image)"
         },
         {
+          "name": "_NSAccessibilityIncrementorRole",
+          "evidence": "the accessibility role of the stepper mounted by Host.makeView (https://developer.apple.com/documentation/appkit/nsaccessibility/role/incrementor). The pinned arm64 and x86_64 builds of host/window/Views.swift reference this symbol (nm -um Views.o)."
+        },
+        {
+          "name": "_NSAccessibilityLevelIndicatorRole",
+          "evidence": "the accessibility role of the level indicator mounted by Host.makeView (https://developer.apple.com/documentation/appkit/nsaccessibility/role/levelindicator). The pinned arm64 and x86_64 builds of host/window/Views.swift reference this symbol (nm -um Views.o)."
+        },
+        {
           "name": "_NSAccessibilityLinkRole",
           "evidence": "NSAccessibilityLinkRole, the accessibility role of a link (https://developer.apple.com/documentation/appkit/nsaccessibility-swift.struct/role/link)"
         },
         {
+          "name": "_NSAccessibilityPostNotification",
+          "evidence": "NSAccessibilityPostNotification posts an accessibility notification when a numeric control changes its engine value (https://developer.apple.com/documentation/appkit/nsaccessibilitypostnotification(_:_:)). The pinned arm64 and x86_64 builds of host/elements/NumberControls.swift reference this symbol (nm -um NumberControls.o)."
+        },
+        {
           "name": "_NSAccessibilityUnignoredChildren",
           "evidence": "NSAccessibilityUnignoredChildren, the AppKit accessibility hierarchy helper (https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/Accessibility/cocoaAXManipulateHierarchy/cocoaAXManipulateHier.html)"
+        },
+        {
+          "name": "_NSAccessibilityValueChangedNotification",
+          "evidence": "the NSAccessibilityValueChangedNotification sent when a numeric control changes its engine value (https://developer.apple.com/documentation/appkit/nsaccessibilitynotificationname/valuechanged). The pinned arm64 and x86_64 builds of host/elements/NumberControls.swift reference this symbol (nm -um NumberControls.o)."
         },
         {
           "name": "_NSAccessibilityUnignoredDescendant",
@@ -3431,6 +3447,10 @@
           "evidence": "the Objective-C class NSImageView (https://developer.apple.com/documentation/appkit/nsimageview)"
         },
         {
+          "name": "_OBJC_CLASS_$_NSLevelIndicator",
+          "evidence": "the AppKit NSLevelIndicator class referenced by InputLevelIndicator (https://developer.apple.com/documentation/appkit/nslevelindicator). The pinned arm64 and x86_64 builds of host/elements/NumberControls.swift reference this symbol (nm -um NumberControls.o)."
+        },
+        {
           "name": "_OBJC_CLASS_$_NSLayoutConstraint",
           "evidence": "the Objective-C class NSLayoutConstraint (https://developer.apple.com/documentation/appkit/nslayoutconstraint)"
         },
@@ -3477,6 +3497,10 @@
         {
           "name": "_OBJC_CLASS_$_NSSlider",
           "evidence": "the Objective-C class NSSlider (https://developer.apple.com/documentation/appkit/nsslider)"
+        },
+        {
+          "name": "_OBJC_CLASS_$_NSStepper",
+          "evidence": "the AppKit NSStepper class referenced by InputStepper (https://developer.apple.com/documentation/appkit/nsstepper). The pinned arm64 and x86_64 builds of host/elements/NumberControls.swift reference this symbol (nm -um NumberControls.o)."
         },
         {
           "name": "_OBJC_CLASS_$_NSSplitView",
@@ -3551,6 +3575,10 @@
           "evidence": "the metaclass of the AppKit NSColorWell class, referenced by the InputColorWell subclass that suppresses picker activation in driven runs (https://developer.apple.com/documentation/appkit/nscolorwell)"
         },
         {
+          "name": "_OBJC_METACLASS_$_NSLevelIndicator",
+          "evidence": "the AppKit NSLevelIndicator metaclass referenced by InputLevelIndicator (https://developer.apple.com/documentation/appkit/nslevelindicator). The pinned arm64 and x86_64 builds of host/elements/NumberControls.swift reference this symbol (nm -um NumberControls.o)."
+        },
+        {
           "name": "_OBJC_METACLASS_$_NSScrollView",
           "evidence": "the metaclass of the Objective-C class NSScrollView, which a Swift subclass of NSScrollView references (https://developer.apple.com/documentation/appkit/nsscrollview)"
         },
@@ -3561,6 +3589,10 @@
         {
           "name": "_OBJC_METACLASS_$_NSSlider",
           "evidence": "the metaclass of the AppKit NSSlider class, referenced by InputSlider when tracking a native drag (https://developer.apple.com/documentation/appkit/nsslider)"
+        },
+        {
+          "name": "_OBJC_METACLASS_$_NSStepper",
+          "evidence": "the AppKit NSStepper metaclass referenced by InputStepper (https://developer.apple.com/documentation/appkit/nsstepper). The pinned arm64 and x86_64 builds of host/elements/NumberControls.swift reference this symbol (nm -um NumberControls.o)."
         },
         {
           "name": "_OBJC_METACLASS_$_NSSplitView",

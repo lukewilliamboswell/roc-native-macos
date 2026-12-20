@@ -123,7 +123,11 @@ scene (`logic/Scene.roc`) into a display-paced `Ui.surface` with a trail,
 under a `Ui.overlay` whose foreground holds the lyrics, so the words never
 enter the trail. The surface reads the measurements (`audio.waveform`,
 `audio.bands`, `audio.level` and the rest) natively, so the picture moves
-without Roc running each frame. A preset may carry its own Metal shaders
+without Roc running each frame. The transport's level meter reads the
+signal level from the analysis subscription. See
+xref:controls.adoc#show-a-measured-level[Show a measured level].
+
+A preset may carry its own Metal shaders
 (xref:ui.adoc#shaders[Shaders]) with params bound to the sound: fifteen
 built-ins, twelve of them shaded presets, with
 Orb Garden the default, and each preset's layers its Core Graphics

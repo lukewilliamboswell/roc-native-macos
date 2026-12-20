@@ -130,7 +130,7 @@
                              (button "Duplicate")
                              (button "Edit"))))
                        (box :border line:1:separator
-                         (hstack :views 8
+                         (hstack :views 9
                            (text "0:20 / 0:22" :design monospaced-digits :weight medium)
                            (slider :value 913.0)
                            (tooltip "Play previous track"
@@ -141,7 +141,8 @@
                            (tooltip "Play next track"
                              (button "Next"))
                            (image speaker.wave.2.fill)
-                           (slider :value 100.0)))
+                           (slider :value 100.0)
+                           (level "Signal level in decibels" :value -28 :min -60 :max 0 :style continuous)))
                        (segmented :items ("Hide Panels" "Queue" "EQ" "Editor") :selected "Hide Panels")
                        (status-text "Read the words of clicks.lrc." :color secondary-label :text-style callout)
                        (shortcut)

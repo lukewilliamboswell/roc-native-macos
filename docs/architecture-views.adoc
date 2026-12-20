@@ -20,7 +20,7 @@ wire names:
   `deselect`, and rows receive `select` and `activate`.
   Both `list, table_list` use the same list element.
 * Text entry uses `ui-text-field, ui-text-area, ui-secure-field, ui-search-field, ui-combo-box`.
-* Standard controls use `ui-checkbox, ui-slider, ui-color-well, ui-dropdown, ui-image, ui-file-button`.
+* Standard controls use `ui-checkbox, ui-slider, ui-stepper, ui-level, ui-color-well, ui-dropdown, ui-image, ui-file-button`.
 * Other direct views use `ui-divider, ui-spacer`. The spacer is a flexible `NSView`.
 
 The table below covers names shared by several builders, metadata elements
@@ -94,6 +94,35 @@ For `ui-slider`, the page sends whole-number bounds and raises a smaller
 `max` to `min`. The host also checks the bounds and rounds the native
 value before reporting a signed decimal `input`. Roc delivers the
 result as an `I64`.
+
+For `ui-stepper` and `ui-level`, `min, max, value` are signed decimal
+integers. The host collapses reversed bounds to the minimum and clamps
+the value to the range. Both controls use `label` for accessibility
+and accept `size` and `enabled`.
+
+A stepper also takes an integer `step` of at least one and `ends`
+(`stops` or `wraps`). The native arrows move a tracking value one unit
+either side of zero. At a stopped end the native tracking range blocks
+that arrow. The host uses the direction to calculate the change in
+`Int64`, which keeps unit steps and wrapping exact even when adjacent
+integers have the same `Double` representation.
+
+A level indicator takes `style` (`continuous, discrete, rating,
+relevancy`), `warning` and `critical` (a signed integer or `none`),
+and `width`. The host puts an absent threshold above the displayed
+maximum, using the next representable number when needed. The
+`editable` attribute enables clicks and stepping. Pointer input is
+rounded and clamped to the integer range. Keyboard and accessibility
+steps operate on the exact integer. Accessibility exposes the
+engine's whole value and range for both controls. A narrow range near an
+`Int64` limit uses offsets from its minimum so AppKit can still
+distinguish consecutive positions. AppKit draws a
+segment or star for each native division. Wide logical ranges in
+those styles use at most 100 divisions, with the full range kept
+for values and keyboard or accessibility edits.
+
+Each action restores the engine value before sending a signed decimal
+`change`. The engine decides whether to apply the edit.
 
 For `ui-color-well`, `value` and `change` both carry six lowercase
 hexadecimal digits in sRGB order. The host converts a selection to sRGB,

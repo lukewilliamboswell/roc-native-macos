@@ -187,7 +187,20 @@ extension WindowHost {
             let label = Host.quote(n.attrs["label"] ?? "")
             let value = Host.colorWellText(well.color) ?? ""
             return ("\(name) \(label) :value \(value)\(well.isEnabled ? "" : " :enabled #f")", [])
+        case let stepper as InputStepper:
+            let label = Host.quote(n.attrs["label"] ?? "")
+            let number = stepper.number
+            return ("\(name) \(label) :value \(number.value) :min \(number.bounds.lowerBound) :max \(number.bounds.upperBound)\(stepper.isEnabled ? "" : " :enabled #f")", [])
+        case let level as InputLevelIndicator:
+            let label = Host.quote(n.attrs["label"] ?? "")
+            let number = level.number
+            let min = number.bounds.lowerBound == 0 ? "" : " :min \(number.bounds.lowerBound)"
+            let style = n.attrs["style"] ?? "continuous"
+            return ("\(name) \(label) :value \(number.value)\(min) :max \(number.bounds.upperBound) :style \(style)\(level.isEnabled ? "" : " :enabled #f")", [])
         case let s as NSSlider:
+            if let controlled = Host.sliderDisplayedEngineValue(s, n), Int64(exactly: s.doubleValue) != controlled {
+                return ("\(name) :value \(controlled).0", [])
+            }
             return ("\(name) :value \(s.doubleValue)", [])
         case let s as NSScrollView where n.name == "ui-text-area":
             return ("\(name) \(Host.quote((s.documentView as? NSTextView)?.string ?? ""))", [])

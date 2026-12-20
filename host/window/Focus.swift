@@ -40,6 +40,7 @@ extension WindowHost: FocusWindow {
         case let text as NSTextView: return text.isEditable && !text.isFieldEditor
         case is NSTableView, is SplitBox: return true
         case let scroll as ScrollBox: return scroll.keyboardFocusable
+        case let level as InputLevelIndicator: return level.acceptsFirstResponder
         case let control as NSControl: return control.isEnabled && Host.controls.contains(focusNode(view)?.name ?? "")
         default: return false
         }

@@ -106,6 +106,25 @@ Closing a section disposes its body and the body's local state. Keep values
 that should survive closing, such as the EQ settings, in an outer state or
 the store.
 
+[#show-a-measured-level]
+== Show a measured level
+
+Bind a level indicator to a quantity that changes, such as the signal
+level in Music. Give it the measurement's range and choose when the
+warning and critical colours begin. The range below uses decibels
+relative to full scale. The meter follows the audio analysis while the
+volume slider beside it controls the output volume.
+
+// spec: examples/starter/tests/specs/eq.scm
+[source,roc]
+----
+include::../examples/starter/src/Player.roc[tag=audio-level]
+----
+
+Give the control a label with the unit so a screen reader can name the
+measurement. The native bar reflects the quantity in its fill. Use
+`Ui.progress` to show how much of a finite task is complete.
+
 [#lay-out-a-form]
 == Lay out a form
 

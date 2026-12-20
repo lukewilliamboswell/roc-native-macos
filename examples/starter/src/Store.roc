@@ -62,6 +62,7 @@ Store := [Music].{
 			## The commands for the player this turn (`Store.send`).
 			media: Engine.cell(Engine.outbox({})),
 			volume: Engine.cell(Prefs.defaults.volume),
+			measured: Engine.cell({ track: 0.U64, db: -60.I64 }),
 			eq: Engine.cell(Prefs.defaults.eq),
 
 			## Lyric files waiting to be read, read one at a time (`Words.reading`).

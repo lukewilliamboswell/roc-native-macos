@@ -57,6 +57,8 @@ import time.GregorianDate
 ## | `checkbox` | `ui-checkbox` | `NSButton` (checkbox) |
 ## | `disclosure` | `ui-disclosure` | `NSButton` (disclosure triangle) with adjacent text |
 ## | `slider` | `ui-slider` | `NSSlider` |
+## | `stepper` | `ui-stepper` | `NSStepper` |
+## | `level_indicator` | `ui-level` | `NSLevelIndicator` |
 ## | `color_well` | `ui-color-well` | `NSColorWell` |
 ## | `dropdown` | `ui-dropdown` | `NSPopUpButton` |
 ## | `segmented`, `tabs` | `ui-segmented` | `NSSegmentedControl` (`tabs` adds an `Engine.switch`) |
@@ -1289,6 +1291,90 @@ Ui := [].{
 				Engine.on("input", props.on_input.from_payload_by(Engine.const({}), |_, word|
 					UiWords.parse_whole_number(word) ?? crash "Ui.slider: host sent invalid whole number ${Str.inspect(word)}")),
 			].concat(focus_attrs(props.focus_name)).concat(frame_attrs(Engine.const({ width: props.width, height: Auto, squeeze: props.squeeze }))),
+			[],
+		)
+	}
+
+	## What a stepper does at an end of its range.
+	StepperEnds : UiWords.StepperEnds
+
+	## The change handler receives the new whole value. A step below one
+	## becomes one, and a maximum below the minimum becomes the minimum.
+	StepperProps(ctx) := {
+		label : Signal(ctx, Str),
+		range : { min : I64, max : I64 },
+		on_change : HandlerOf(ctx, I64),
+		step : I64 ?? 1,
+		ends : StepperEnds ?? Stops,
+		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
+		size : ControlSize ?? Regular,
+	}
+
+	## Draw two arrows that step a whole value. Put a text display or
+	## text field beside the arrows to show the number.
+	stepper : Signal(ctx, I64), StepperProps(ctx) -> Elem(ctx)
+	stepper = |value, props|
+		Engine.element(
+			"ui-stepper",
+			[
+				Engine.attr_s("label", props.label.map(label_attr_word)),
+				Engine.attr("min", props.range.min.to_str()),
+				Engine.attr("max", UiWords.range_max(props.range).to_str()),
+				Engine.attr("step", UiWords.positive_step(props.step).to_str()),
+				Engine.attr("ends", UiWords.stepper_ends_word(props.ends)),
+				Engine.attr_s("value", value.map(|n| n.to_str())),
+				Engine.attr_s("enabled", props.enabled.map(bool_word)),
+				Engine.attr("size", control_size_word(props.size)),
+				Engine.on("change", props.on_change.from_payload_by(Engine.const({}), |_, word|
+					UiWords.parse_whole_number(word) ?? crash "Ui.stepper: host sent invalid whole number ${Str.inspect(word)}")),
+			],
+			[],
+		)
+
+	## Draw a continuous or discrete capacity bar, stars, or a relevancy bar.
+	LevelStyle : UiWords.LevelStyle
+
+	## The first value drawn in the warning or critical colour.
+	LevelThreshold : UiWords.LevelThreshold
+
+	## A level is read-only by default. Supply `Handled(h)` to edit it.
+	## The maximum becomes the minimum if it would be below it.
+	LevelIndicatorProps(ctx) := {
+		label : Signal(ctx, Str),
+		range : { min : I64, max : I64 },
+		style : LevelStyle ?? ContinuousCapacity,
+		warning : LevelThreshold ?? NoThreshold,
+		critical : LevelThreshold ?? NoThreshold,
+		on_change : [Ignored, Handled(HandlerOf(ctx, I64))] ?? Ignored,
+		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
+		size : ControlSize ?? Regular,
+		width : Length ?? Auto,
+	}
+
+	## Show a whole value as a capacity, rating or relevancy level.
+	level_indicator : Signal(ctx, I64), LevelIndicatorProps(ctx) -> Elem(ctx)
+	level_indicator = |value, props| {
+		editor = match props.on_change {
+			Ignored => []
+			Handled(change) => [
+				Engine.attr("editable", "true"),
+				Engine.on("change", change.from_payload_by(Engine.const({}), |_, word|
+					UiWords.parse_whole_number(word) ?? crash "Ui.level_indicator: host sent invalid whole number ${Str.inspect(word)}")),
+			]
+		}
+		Engine.element(
+			"ui-level",
+			[
+				Engine.attr_s("label", props.label.map(label_attr_word)),
+				Engine.attr("min", props.range.min.to_str()),
+				Engine.attr("max", UiWords.range_max(props.range).to_str()),
+				Engine.attr_s("value", value.map(|n| n.to_str())),
+				Engine.attr("style", UiWords.level_style_word(props.style)),
+				Engine.attr("warning", UiWords.level_threshold_word(props.warning)),
+				Engine.attr("critical", UiWords.level_threshold_word(props.critical)),
+				Engine.attr_s("enabled", props.enabled.map(bool_word)),
+				Engine.attr("size", control_size_word(props.size)),
+			].concat(editor).concat(frame_attrs(Engine.const({ width: props.width, height: Auto, squeeze: Standard }))),
 			[],
 		)
 	}

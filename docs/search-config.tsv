@@ -99,6 +99,13 @@ term	api	editable suggestions	Ui/#Ui.combo_box	Ui.combo_box
 term	api	multiline editor	Ui/#Ui.text_area	Ui.text_area
 term	api	check box	Ui/#Ui.checkbox	Ui.checkbox
 term	api	range input	Ui/#Ui.slider	Ui.slider
+term	api	whole-number stepper	Ui/#Ui.stepper	Ui.stepper
+term	api	stepper endpoint behaviour	Ui/#Ui.StepperEnds	Ui.StepperEnds
+term	api	stepper props	Ui/#Ui.StepperProps	Ui.StepperProps
+term	api	level meter	Ui/#Ui.level_indicator	Ui.level_indicator
+term	api	level indicator style	Ui/#Ui.LevelStyle	Ui.LevelStyle
+term	api	level warning and critical thresholds	Ui/#Ui.LevelThreshold	Ui.LevelThreshold
+term	api	level indicator props	Ui/#Ui.LevelIndicatorProps	Ui.LevelIndicatorProps
 term	api	choice key and label	Ui/#Ui.Choice	Ui.Choice
 term	api	list of titles	Ui/#Ui.choices	Ui.choices
 term	api	pop-up menu	Ui/#Ui.dropdown	Ui.dropdown

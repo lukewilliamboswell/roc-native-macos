@@ -100,5 +100,5 @@
                            (overlay :vertical center
                              (box :fill adaptive:e2ebe8:233330
                                (spacer))
-                             (progress :value 0 :max 60))))
+                             (level "RMS level" :value 0 :max 60 :style continuous))))
                        (text "Loaded: 0:00.50, 44100 Hz, 1 channel" :color secondary-label :text-style caption1)))))))

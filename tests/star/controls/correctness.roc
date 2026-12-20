@@ -145,6 +145,8 @@ first_match = |items, key|
 number_ok : { number : I64, noise : Str } -> Bool
 number_ok = |{ number, noise }|
 	UiWords.parse_whole_number(number.to_str()) == Ok(number)
+		and UiWords.level_threshold_word(From(number)) == number.to_str()
+		and UiWords.level_threshold_word(NoThreshold) == "none"
 		and ["", "abc", "nan", "1.5", "99999999999999999999", "-9223372036854775809", "${noise}x"].all(|word|
 			UiWords.parse_whole_number(word) == Err(InvalidWholeNumber(word)))
 

@@ -163,7 +163,7 @@ level_meter = |status, measuring, level|
 			|| Engine.when(status.map(|s| s.state == Playing), meter_surface, meter_panel),
 			meter_panel,
 		),
-		Ui.progress(level, { label: "RMS level", max: 60, width: Fill }),
+		Ui.level_indicator(level, { label: "RMS level", range: { min: 0, max: 60 }, warning: From(48), critical: From(57), width: Fill }),
 	)
 
 meter_surface : () -> Elem(ctx)

@@ -550,21 +550,44 @@ extension Host {
             }
             well.color = color
             colorChanged(well)
-        case "slide":
-            // The slider moved to a value, as a drag ending there would leave it.
+        case "increment", "decrement", "slide":
             let (parts, rest) = Host.locator(f)
-            let found = locate(parts)
-            guard found.nodes.count == 1 else {
-                return .failed("found \(found.nodes.isEmpty ? "no" : "\(found.nodes.count) of") \(Host.describe(parts)), looking for a slider; a step acts on exactly one", found)
-            }
-            let node = found.nodes[0]
+            let sliding = line.verb == "slide"
+            let (node, miss) = locateOne(parts, as: sliding ? "slider or editable level" : "stepper, slider or editable level")
+            guard let node else { return miss }
             if let blocked = blockedInteraction(at: node) { return blocked }
-            guard let s = node.view as? NSSlider else {
-                return .failed("\(Host.describe(parts)) is not a slider", nil)
+            let description = Host.describe(parts)
+            if let control = node.view as? NSControl, !control.isEnabled {
+                return .failed("\(description) is disabled", nil)
             }
-            guard let value = Double(rest.first ?? "") else { return .failed("slide needs a value", nil) }
-            s.doubleValue = value
-            slid(s)
+            let up = line.verb == "increment"
+            let value = rest.first.flatMap { Int64($0) }
+            if sliding, value == nil { return .failed("slide needs a whole number", nil) }
+            switch node.view {
+            case let stepper as InputStepper where !sliding:
+                if up { _ = stepper.accessibilityPerformIncrement() }
+                else { _ = stepper.accessibilityPerformDecrement() }
+            case let level as InputLevelIndicator:
+                guard level.isEditable else { return .failed("\(description) is read-only", nil) }
+                if let value { setLevel(level, to: value) }
+                else if up { _ = level.accessibilityPerformIncrement() }
+                else { _ = level.accessibilityPerformDecrement() }
+            case let slider as NSSlider:
+                if let value {
+                    slider.doubleValue = Double(value)
+                    slid(slider)
+                } else {
+                    let bounds = Host.sliderBounds(node)
+                    guard let current = Host.sliderDisplayedValue(slider, node) else {
+                        return .failed("\(description) has no finite value", nil)
+                    }
+                    let number = WholeControlValue(min: bounds.lowerBound, max: bounds.upperBound, value: current)
+                    let next = number.moved(up: up)
+                    if next != current { dispatch("input", at: node, text: String(next)) }
+                }
+            default:
+                return .failed("\(description) does not support \(line.verb)", nil)
+            }
         case "drag-divider":
             let (parts, rest) = Host.locator(f)
             let (node, result) = locateOne(parts, as: "split")
@@ -967,7 +990,7 @@ extension Host {
     /// The elements that can be disabled.
     static let toggles: [String] = ["ui-checkbox", "ui-disclosure"]
     static let controls = ["ui-button", "ui-link", "ui-checkbox", "ui-disclosure", "ui-text-field",
-                           "ui-dropdown", "ui-segmented", "ui-slider", "ui-color-well", "ui-file-button"] + namedFieldKinds
+                           "ui-dropdown", "ui-segmented", "ui-slider", "ui-stepper", "ui-level", "ui-color-well", "ui-file-button"] + namedFieldKinds
 
     /// A locator's parts from a step's fields (`n kind text …`), and the
     /// fields after it.
@@ -1107,6 +1130,7 @@ extension Host {
                 nodes.append(row)
             }
         case "text-field", "text-area", "dropdown", "dropdown#", "segmented", "segmented#", "slider", "slider#",
+             "stepper", "stepper#", "level", "level#",
              "color-well", "color-well#", "progress", "progress#", "image", "image#", "file-button", "file-button#",
              "drop-zone", "drop-zone#", "list", "list#", "scroll", "scroll#", "link", "link#",
              "disclosure", "disclosure#", "group-box", "group-box#", "split#", "popover", "popover#",
@@ -1207,7 +1231,10 @@ extension Host {
         case let b as NSButton: return b.bezelStyle == .helpButton ? n.textContent : b.title
         case let box as GroupBox: return box.title
         case let well as NSColorWell: return Host.colorWellText(well.color) ?? ""
-        case let slider as NSSlider: return Host.sliderText(slider, n) ?? ""
+        case let slider as NSSlider:
+            return Host.sliderDisplayedValue(slider, n).map(String.init) ?? ""
+        case let stepper as InputStepper: return String(stepper.number.value)
+        case let level as InputLevelIndicator: return String(level.number.value)
         case is NSTextField where n.name == "ui-secure-field": return ""
         case let f as NSTextField: return f.stringValue
         case let s as NSScrollView where n.name == "ui-text-area": return (s.documentView as? NSTextView)?.string ?? ""

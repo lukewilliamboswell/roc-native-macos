@@ -10,6 +10,7 @@
     (click (button "Play"))
     (render 300)
     (expect-snapshot :present true :at "267.0" :rate 44100 :rms -20 :peak -14 :finite true :loudest "7 -20, 18 -20")
+    (expect-text (level "RMS level") "40")
     (expect-sources :waveform "1024 -0.20 0.20" :bands "24 0.00 0.67" :level "0.67" :bass "0.48" :mids "0.66" :treble "0.67")
     (slide (slider 2) 50)
     (render 100)
@@ -116,5 +117,5 @@
                              (text "level -120 dB · peak -120 dB" :design monospaced-digits))
                            (overlay :vertical center
                              (surface "Meter backlight" :width 564 :height 32 :pacing display :ticking #t :shader fallback)
-                             (progress :value 0 :max 60))))
+                             (level "RMS level" :value 0 :max 60 :style continuous))))
                        (text "Loaded: 0:00.25, 48000 Hz, 1 channel" :color secondary-label :text-style caption1)))))))

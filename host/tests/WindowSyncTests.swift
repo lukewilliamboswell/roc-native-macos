@@ -79,6 +79,8 @@ enum WindowSyncTests {
                 "ui-vstack/ui-popover/ui-popover-anchor/ui-button",
                 "ui-vstack/ui-popover/ui-text",
                 "ui-vstack/ui-color-well",
+                "ui-vstack/ui-level",
+                "ui-vstack/ui-stepper",
                 "ui-vstack/ui-dock-tile",
                 "ui-window/ui-vstack/ui-sheet/ui-text-field",
             ] {

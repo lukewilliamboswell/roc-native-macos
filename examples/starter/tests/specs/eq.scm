@@ -13,6 +13,7 @@
     (expect-tone 250 -20)
     (expect-tone 4000 -20)
     (expect-snapshot :present true :loudest "7 -20, 18 -20")
+    (expect-text (level "Signal level in decibels") "-20")
     (choose "EQ")
     (expect-checked (disclosure "Bands") true)
     (expect-accessible (group-box "Equalizer") :role group :label "Equalizer")
@@ -103,6 +104,7 @@
                               (button "Next" :help "Play next track")
                               (slider "Volume" :value 50
                                 (value-indicator :value 50 :enabled #f))
+                              (level-indicator "Signal level in decibels" :value -20)
                               (radio-group "Player panel"
                                 (radio-button "Hide Panels" :value 0)
                                 (radio-button "Queue" :value 0)
@@ -251,7 +253,7 @@
                              (button "Duplicate")
                              (button "Edit"))))
                        (box :border line:1:separator
-                         (hstack :views 8
+                         (hstack :views 9
                            (text "0:00 / 0:00" :design monospaced-digits :weight medium)
                            (slider :value 800.0)
                            (tooltip "Play previous track"
@@ -262,7 +264,8 @@
                            (tooltip "Play next track"
                              (button "Next"))
                            (image speaker.wave.2.fill)
-                           (slider :value 50.0)))
+                           (slider :value 50.0)
+                           (level "Signal level in decibels" :value -20 :min -60 :max 0 :style continuous)))
                        (segmented :items ("Hide Panels" "Queue" "EQ" "Editor") :selected "EQ")
                        (scroll :views 1 :height 289 :axis vertical :content-width _ :content-height _ :visible _
                          (vstack :views 1

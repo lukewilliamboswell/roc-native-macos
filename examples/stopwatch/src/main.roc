@@ -290,19 +290,29 @@ timer_page = || {
 						{ spacing: 4, align: Fill },
 						[
 							Ui.text("Minutes", { style: Caption1, color: SecondaryLabel }),
-							Ui.text_field(
-								duration.map(|draft| draft.minutes),
-								{
-									label: "Minutes",
-									placeholder: "Minutes",
-									width: FillAtLeast(86),
-									enabled: editable,
-									on_input: Engine.handle(
-										|value| [
-											cells.timer.update(|reading| { ..reading, duration: { ..reading.duration, minutes: value }, clock: reading.clock.reset() }),
-										],
+							Ui.hstack(
+								{ spacing: 4, width: Fill },
+								[
+									Ui.text_field(
+										duration.map(|draft| draft.minutes),
+										{
+											label: "Minutes",
+											placeholder: "Minutes",
+											width: FillAtLeast(86),
+											enabled: editable,
+											on_input: Engine.handle(set_minutes),
+										},
 									),
-								},
+									Ui.stepper(
+										duration.map(|draft| I64.from_str(draft.minutes) ?? 0),
+										{
+											label: "Adjust minutes",
+											range: { min: 0, max: 999 },
+											enabled: editable,
+											on_change: Engine.handle(|value| set_minutes(value.to_str())),
+										},
+									),
+								],
 							),
 						],
 					),
@@ -374,6 +384,11 @@ timer_page = || {
 		],
 	)
 }
+
+set_minutes : Str -> List(Engine.Write(_))
+set_minutes = |value| [
+	cells.timer.update(|reading| { ..reading, duration: { ..reading.duration, minutes: value }, clock: reading.clock.reset() }),
+]
 
 preset : Str, Signal(Engine.StoreRoot(_), Bool) -> Elem(Engine.StoreRoot(_))
 preset = |minutes, enabled|

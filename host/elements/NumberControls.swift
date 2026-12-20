@@ -1,0 +1,287 @@
+// Integer values belong to the engine. AppKit draws the controls and
+// supplies pointer input, but cannot represent every Int64 as a Double.
+import AppKit
+
+struct WholeControlValue {
+    let bounds: ClosedRange<Int64>
+    let value: Int64
+
+    init(min: Int64 = 0, max: Int64 = 100, value: Int64 = 0) {
+        bounds = min...Swift.max(min, max)
+        self.value = Swift.min(Swift.max(value, bounds.lowerBound), bounds.upperBound)
+    }
+
+    func clamped(_ number: Int64) -> Int64 {
+        min(max(number, bounds.lowerBound), bounds.upperBound)
+    }
+
+    func moved(up: Bool, step: Int64 = 1, wraps: Bool = false) -> Int64 {
+        let amount = max(1, step)
+        let (next, overflow) = up ? value.addingReportingOverflow(amount) : value.subtractingReportingOverflow(amount)
+        if !overflow && bounds.contains(next) { return next }
+        return up == wraps ? bounds.lowerBound : bounds.upperBound
+    }
+
+    func rounded(_ native: Double) -> Int64 {
+        guard native.isFinite else { return value }
+        let min = Double(bounds.lowerBound)
+        let max = Double(bounds.upperBound)
+        if min == max { return value }
+        if native <= min { return bounds.lowerBound }
+        if native >= max { return bounds.upperBound }
+        let rounded = native.rounded()
+        return clamped(Int64(exactly: rounded) ?? (rounded < 0 ? Int64.min : Int64.max))
+    }
+
+    var span: UInt64 { offset(of: bounds.upperBound) }
+
+    func offset(of number: Int64) -> UInt64 {
+        UInt64(bitPattern: number) &- UInt64(bitPattern: bounds.lowerBound)
+    }
+
+    func at(offset: UInt64) -> Int64 {
+        Int64(bitPattern: UInt64(bitPattern: bounds.lowerBound) &+ offset)
+    }
+}
+
+@MainActor
+private func arrowDirection(_ event: NSEvent) -> Bool? {
+    let modifiers: NSEvent.ModifierFlags = [.shift, .control, .option, .command]
+    guard event.modifierFlags.intersection(modifiers).isEmpty else { return nil }
+    switch Host.keyName(event) {
+    case "ArrowUp", "ArrowRight": return true
+    case "ArrowDown", "ArrowLeft": return false
+    default: return nil
+    }
+}
+
+@MainActor
+final class InputStepper: NSStepper {
+    private(set) var number = WholeControlValue()
+    private(set) var step: Int64 = 1
+    private(set) var wraps = false
+    private var press: NSEvent?
+
+    override var acceptsFirstResponder: Bool { isEnabled }
+
+    func apply(_ number: WholeControlValue, step: Int64, wraps: Bool) {
+        let previous = self.number.value
+        self.number = number
+        self.step = max(1, step)
+        self.wraps = wraps
+        // The native cell tracks directions on either side of zero.
+        // A stopped arrow has nowhere to move, even in AppKit.
+        doubleValue = 0
+        minValue = number.moved(up: false, step: step, wraps: wraps) == number.value ? 0 : -1
+        maxValue = number.moved(up: true, step: step, wraps: wraps) == number.value ? 0 : 1
+        increment = 1
+        valueWraps = false
+        if previous != number.value, window != nil { NSAccessibility.post(element: self, notification: .valueChanged) }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let previous = press
+        press = event
+        defer { press = previous }
+        super.mouseDown(with: event)
+    }
+
+    override func sendAction(_ action: Selector?, to target: Any?) -> Bool {
+        sendTrackedAction(press, continuous: true) { super.sendAction(action, to: target) }
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if let up = arrowDirection(event) {
+            _ = sendStep(up: up)
+        } else {
+            super.keyDown(with: event)
+        }
+    }
+
+    override func accessibilityValue() -> Any? { NSNumber(value: number.value) }
+    override func accessibilityMinValue() -> Any? { NSNumber(value: number.bounds.lowerBound) }
+    override func accessibilityMaxValue() -> Any? { NSNumber(value: number.bounds.upperBound) }
+    override func accessibilityPerformIncrement() -> Bool { sendStep(up: true) }
+    override func accessibilityPerformDecrement() -> Bool { sendStep(up: false) }
+
+    private func sendStep(up: Bool) -> Bool {
+        guard isEnabled, number.moved(up: up, step: step, wraps: wraps) != number.value else { return false }
+        doubleValue = up ? 1 : -1
+        return sendAction(action, to: target)
+    }
+}
+
+@MainActor
+final class InputLevelIndicator: NSLevelIndicator {
+    private(set) var number = WholeControlValue()
+    private var press: NSEvent?
+
+    override var acceptsFirstResponder: Bool { isEditable && isEnabled }
+
+    // Native ranges can use offsets from the lower endpoint.
+    private var offsetMaximum: Double?
+
+    func apply(_ number: WholeControlValue, style: NSLevelIndicator.Style, warning: Int64?, critical: Int64?) {
+        let previous = self.number.value
+        self.number = number
+        let segmented = style == .rating || style == .discreteCapacity
+        let exactLimit: Int64 = 1 << 53
+        let needsOffset = number.span > 0 && number.span <= UInt64(exactLimit)
+            && (number.bounds.lowerBound < -exactLimit || number.bounds.upperBound > exactLimit)
+        // AppKit draws one star or segment per unit. A bounded offset scale
+        // also keeps narrow ranges near either Int64 limit distinguishable.
+        offsetMaximum = if segmented { Double(min(number.span, 100)) }
+            else if needsOffset { Double(number.span) }
+            else { nil }
+        let min = offsetMaximum == nil ? Double(number.bounds.lowerBound) : 0
+        let max = offsetMaximum ?? Double(number.bounds.upperBound)
+        // Before expanding an AppKit range, leave any style that would
+        // try to allocate a glyph for every value in it.
+        if !segmented, levelIndicatorStyle != style { levelIndicatorStyle = style }
+        if min > maxValue { maxValue = max }
+        minValue = min
+        maxValue = max
+        if segmented, levelIndicatorStyle != style { levelIndicatorStyle = style }
+        warningValue = threshold(warning)
+        criticalValue = threshold(critical)
+        restoreValue()
+        if previous != number.value, window != nil { NSAccessibility.post(element: self, notification: .valueChanged) }
+    }
+
+    private func display(_ value: Int64) -> Double {
+        guard let offsetMaximum else { return Double(value) }
+        let span = Double(number.span)
+        let offset = Double(number.offset(of: value))
+        if offsetMaximum == span { return offset }
+        return offset / span * offsetMaximum
+    }
+
+    private func threshold(_ threshold: Int64?) -> Double {
+        // Adding one at a large maximum can round back to the same number.
+        let above = max(maxValue + 1, maxValue.nextUp)
+        guard let threshold else { return above }
+        guard number.bounds.contains(threshold) else {
+            return threshold > number.bounds.upperBound ? above : minValue
+        }
+        let displayed = display(number.value)
+        let limit = display(threshold)
+        // Preserve the threshold comparison even when the two integers
+        // round to the same native value.
+        return number.value < threshold && displayed == limit ? displayed.nextUp : limit
+    }
+
+    func chosenValue() -> Int64 {
+        guard let offsetMaximum else { return number.rounded(doubleValue) }
+        let native = doubleValue
+        guard offsetMaximum > 0 && native.isFinite else { return number.value }
+        if native <= 0 { return number.bounds.lowerBound }
+        if native >= offsetMaximum { return number.bounds.upperBound }
+        let span = Double(number.span)
+        let offset = offsetMaximum == span ? native : native / offsetMaximum * span
+        return number.at(offset: min(UInt64(exactly: offset.rounded()) ?? number.span, number.span))
+    }
+
+    func restoreValue() {
+        let displayed = display(number.value)
+        if doubleValue != displayed { doubleValue = displayed }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard isEditable && isEnabled else { return }
+        let previous = press
+        press = event
+        defer { press = previous }
+        super.mouseDown(with: event)
+    }
+
+    override func sendAction(_ action: Selector?, to target: Any?) -> Bool {
+        sendTrackedAction(press, continuous: isContinuous) { super.sendAction(action, to: target) }
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if isEditable, let up = arrowDirection(event) {
+            _ = sendStep(up: up)
+        } else {
+            super.keyDown(with: event)
+        }
+    }
+
+    override func accessibilityValue() -> Any? { NSNumber(value: number.value) }
+    override func accessibilityMinValue() -> Any? { NSNumber(value: number.bounds.lowerBound) }
+    override func accessibilityMaxValue() -> Any? { NSNumber(value: number.bounds.upperBound) }
+    override func accessibilityPerformIncrement() -> Bool { sendStep(up: true) }
+    override func accessibilityPerformDecrement() -> Bool { sendStep(up: false) }
+
+    private func sendStep(up: Bool) -> Bool {
+        (target as? Host)?.setLevel(self, to: number.moved(up: up)) ?? false
+    }
+}
+
+extension Host {
+    func wholeValue(_ node: Node) -> WholeControlValue {
+        WholeControlValue(min: numberAttr(node, "min") ?? 0, max: numberAttr(node, "max") ?? 100,
+                          value: numberAttr(node, "value") ?? 0)
+    }
+
+    private func numberAttr(_ node: Node, _ attr: String) -> Int64? {
+        guard let word = node.attrs[attr] else { return nil }
+        if (attr == "warning" || attr == "critical") && word == "none" { return nil }
+        guard let value = Int64(word) else {
+            fatal("\(node.name ?? "control") \(attr) \(Host.quote(word)) must be a whole number")
+        }
+        return value
+    }
+
+    func applyStepper(_ stepper: InputStepper, _ node: Node) {
+        let wraps: Bool
+        switch node.attrs["ends"] ?? "stops" {
+        case "stops": wraps = false
+        case "wraps": wraps = true
+        case let word: fatal("stepper ends \(Host.quote(word)) must be stops or wraps")
+        }
+        stepper.apply(wholeValue(node), step: numberAttr(node, "step") ?? 1, wraps: wraps)
+    }
+
+    func applyLevel(_ indicator: InputLevelIndicator, _ node: Node, attribute: String) {
+        if attribute == "editable" {
+            let editable = node.attrs["editable"] != nil
+            if indicator.isEditable != editable {
+                if editable { window(of: node).loopDirty = true }
+                else { window(of: node).focusWillChange(in: indicator) }
+                indicator.isEditable = editable
+            }
+        }
+        let style: NSLevelIndicator.Style
+        switch node.attrs["style"] ?? "continuous" {
+        case "continuous": style = .continuousCapacity
+        case "discrete": style = .discreteCapacity
+        case "rating": style = .rating
+        case "relevancy": style = .relevancy
+        case let word: fatal("level style \(Host.quote(word)) must be continuous, discrete, rating or relevancy")
+        }
+        indicator.apply(wholeValue(node), style: style, warning: numberAttr(node, "warning"), critical: numberAttr(node, "critical"))
+    }
+
+    @objc func stepped(_ sender: InputStepper) {
+        let direction = sender.doubleValue
+        sender.doubleValue = 0
+        guard sender.isEnabled, direction.isFinite, direction != 0,
+              let node = byView[ObjectIdentifier(sender)] else { return }
+        let next = sender.number.moved(up: direction > 0, step: sender.step, wraps: sender.wraps)
+        if next != sender.number.value { dispatch("change", at: node, text: String(next)) }
+    }
+
+    @objc func levelChanged(_ sender: InputLevelIndicator) {
+        let chosen = sender.chosenValue()
+        _ = setLevel(sender, to: chosen)
+    }
+
+    @discardableResult
+    func setLevel(_ sender: InputLevelIndicator, to value: Int64) -> Bool {
+        sender.restoreValue()
+        guard sender.isEnabled && sender.isEditable, let node = byView[ObjectIdentifier(sender)] else { return false }
+        let chosen = sender.number.clamped(value)
+        if chosen != sender.number.value { dispatch("change", at: node, text: String(chosen)) }
+        return true
+    }
+}

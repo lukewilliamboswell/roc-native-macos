@@ -128,19 +128,21 @@ Media := [].{
 		),
 	]
 
-	## The site that keeps the session measuring while a song plays. The
-	## drawing surface reads the measurements natively and holds them on
-	## while it draws; this subscription holds them on too, so the
-	## `audio.*` sources are fed wherever the surface's own hold is not
-	## counted, as on a spec's manual audio clock. Its answers, once a
-	## second, are ignored: the picture never waits on Roc.
-	measuring : Signal(ctx, Player) -> Elem(ctx)
-		where [ctx.store : () -> Engine.Reach(ctx, _)]
-	measuring = |player|
+	## Keep the session measuring while a song plays. Its subscription feeds
+	## the meter and keeps the drawing surface's native sources fed in specs
+	## that use a manual audio clock.
+	measuring : { player : Signal(ctx, Player), heard : ({ track : U64, db : I64 } -> List(Engine.Write(st))) } -> Elem(ctx)
+		where [ctx.store : () -> Engine.Reach(ctx, st)]
+	measuring = |{ player, heard }|
 		Engine.watch_latest(
 			player.map(|p| p.status == Playing),
-			|on| if (on) [Audio.analysis({ every_ms: 1000 })] else [],
-			Engine.ignore({}),
+			|on| if (on) [Audio.analysis({ every_ms: 100 })] else [],
+			Engine.react(
+				|_, result| match result {
+					Ok(sample) => heard({ track: sample.track, db: (sample.rms_db - 0.5).to_i64_wrap() })
+					Err(_) => []
+				},
+			),
 		)
 
 	## The site that follows which output is playing, for picture sync: a

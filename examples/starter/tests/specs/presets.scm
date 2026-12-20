@@ -101,7 +101,7 @@
                              (button "Duplicate")
                              (button "Edit"))))
                        (box :border line:1:separator
-                         (hstack :views 8
+                         (hstack :views 9
                            (text "0:00 / 2:59" :design monospaced-digits :weight medium)
                            (slider :value 0.0)
                            (tooltip "Play previous track"
@@ -112,7 +112,8 @@
                            (tooltip "Play next track"
                              (button "Next"))
                            (image speaker.wave.2.fill)
-                           (slider :value 100.0)))
+                           (slider :value 100.0)
+                           (level "Signal level in decibels" :value -60 :min -60 :max 0 :style continuous)))
                        (segmented :items ("Hide Panels" "Queue" "EQ" "Editor") :selected "Hide Panels")
                        (status-text "Press Play for the default song, or drop your own songs here with their .lrc or .txt lyrics." :color secondary-label :text-style callout)
                        (shortcut)
@@ -215,7 +216,7 @@
                              (button "Duplicate")
                              (button "Edit"))))
                        (box :border line:1:separator
-                         (hstack :views 8
+                         (hstack :views 9
                            (text "0:00 / 2:59" :design monospaced-digits :weight medium)
                            (slider :value 0.0)
                            (tooltip "Play previous track"
@@ -226,7 +227,8 @@
                            (tooltip "Play next track"
                              (button "Next"))
                            (image speaker.wave.2.fill)
-                           (slider :value 100.0)))
+                           (slider :value 100.0)
+                           (level "Signal level in decibels" :value -60 :min -60 :max 0 :style continuous)))
                        (segmented :items ("Hide Panels" "Queue" "EQ" "Editor") :selected "Hide Panels")
                        (status-text "Press Play for the default song, or drop your own songs here with their .lrc or .txt lyrics." :color secondary-label :text-style callout)
                        (shortcut)

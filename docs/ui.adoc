@@ -97,6 +97,8 @@ Follow a builder's name to its exact Roc type in the API reference.
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.checkbox[`checkbox`] | `Signal(ctx, Str), CheckboxProps(ctx) -> Elem(ctx)` | checkbox `NSButton`, titled by the subject
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.disclosure[`disclosure`] | `DisclosureProps(ctx), (() -> Elem(ctx)) -> Elem(ctx)` | disclosure triangle beside title text
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.slider[`slider`] | `Signal(ctx, I64), SliderProps(ctx) -> Elem(ctx)` | `NSSlider`
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.stepper[`stepper`] | `Signal(ctx, I64), StepperProps(ctx) -> Elem(ctx)` | two arrows in an `NSStepper`
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.level_indicator[`level_indicator`] | `Signal(ctx, I64), LevelIndicatorProps(ctx) -> Elem(ctx)` | capacity, rating or relevancy in an `NSLevelIndicator`
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.color_well[`color_well`] | `Signal(ctx, U32), ColorWellProps(ctx) -> Elem(ctx)` | `NSColorWell`
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.dropdown[`dropdown`] | `Signal(ctx, Str), ChoiceProps(ctx) -> Elem(ctx)` | `NSPopUpButton` showing the selection
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.segmented[`segmented`] | `Signal(ctx, Str), ChoiceProps(ctx) -> Elem(ctx)` | `NSSegmentedControl` showing the selection
@@ -180,6 +182,27 @@ names, values and selected states to VoiceOver.
 
 A `slider` whose `range.max` is smaller than `range.min` takes the
 minimum as both endpoints. Its input handler receives an `I64`.
+
+A `stepper` draws two arrows. Put text or a text field beside it to show
+the number. A `level_indicator` shows a quantity as a capacity bar, a row
+of stars, or a relevancy bar. It follows the value signal and is read-only
+with the default `Ignored`. Use `Handled(h)` to accept edits.
+
+Both controls expose their label and current whole value to VoiceOver,
+with the incrementor and level indicator roles. With keyboard focus, Up or Right increases the
+stepper or editable level and Down or Left decreases it. The stepper
+moves by `step` and the level indicator moves by one.
+
+A maximum below the minimum becomes the minimum. A step of zero or less
+becomes one. `Stops` clamps a step to the nearest endpoint. `Wraps` goes
+to the opposite endpoint when a step would cross either end. The
+`warning` and `critical` colours begin at the specified value, including
+when that value is the maximum. `NoThreshold` leaves the respective
+colour inactive. Discrete capacity and rating styles draw up to 100 divisions
+across their range. Pair the colours with text when they carry information
+a user needs.
+
+See xref:controls.adoc#show-a-measured-level[Show a measured level].
 
 A `color_well` displays an alpha-free sRGB value as `0xRRGGBB`. The high
 byte is ignored. The native well exposes its label and current colour to
@@ -266,6 +289,8 @@ the table gives a different default. Sizes are in points.
 | `CheckboxProps(ctx)` | `checked : Signal(ctx, Bool)` and `on_change : HandlerOf(ctx, Bool)` (required), `enabled, title_display : TitleDisplay ?? Visible, size, width, squeeze, focus_name : FocusName(ctx) ?? Unnamed`
 | `DisclosureProps(ctx)` | `title : Signal(ctx, Str), expanded : Signal(ctx, Bool)` and `on_toggle : HandlerOf(ctx, Bool)` (required), `enabled, spacing : U32 ?? 8, size, width, focus_name : FocusName(ctx) ?? Unnamed`
 | `SliderProps(ctx)` | `label : Signal(ctx, Str)` (required), `range : { min : I64, max : I64 }` and `on_input : HandlerOf(ctx, I64)` (required), `enabled, size, width : Length ?? AtLeast(220), squeeze, focus_name : FocusName(ctx) ?? Unnamed`
+| `StepperProps(ctx)` | Required `label : Signal(ctx, Str), range : { min : I64, max : I64 }, on_change : HandlerOf(ctx, I64)`. Defaults to `step: 1, ends: Stops, enabled: true, size: Regular`.
+| `LevelIndicatorProps(ctx)` | Required `label : Signal(ctx, Str), range : { min : I64, max : I64 }`. Defaults to `style: ContinuousCapacity, warning: NoThreshold, critical: NoThreshold, on_change: Ignored, enabled: true, size: Regular, width: Auto`.
 | `ColorWellProps(ctx)` | `label : Signal(ctx, Str)` and `on_change : HandlerOf(ctx, U32)` (required), `style : ColorWellStyle ?? Standard, enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), size : ControlSize ?? Regular`
 | `Choice` | `{ key : Str, label : Str }`
 | `ChoiceProps(ctx)` | `label : Signal(ctx, Str)` (required), `choices : List(Choice)` and `on_change : Handler(ctx)` (required), `enabled, size, width, squeeze, focus_name : FocusName(ctx) ?? Unnamed`
@@ -617,6 +642,9 @@ The shared types, all inside `Ui` (`Ui.Length`, `Ui.Color`, …):
 | `TextAlign` | `Natural, Leading, Center, Trailing, Justified`
 | `Color` | AppKit's semantic colours: `Label, SecondaryLabel, TertiaryLabel, QuaternaryLabel, Accent, Link, PlaceholderText, Separator, WindowBackground, ControlBackground, UnderPageBackground, TextBackground, SelectedContentBackground, Red, Orange, Yellow, Green, Mint, Teal, Cyan, Blue, Indigo, Purple, Pink, Brown, Gray, Clear`; and `Adaptive({ light, dark })`, two `0xRRGGBB` values
 | `ControlSize` | `Mini, Small, Regular, Large`
+| `StepperEnds` | `Stops` clamps at each end and `Wraps` crosses to the other end
+| `LevelStyle` | `ContinuousCapacity, DiscreteCapacity, Rating, Relevancy`
+| `LevelThreshold` | `NoThreshold` or `From(I64)`
 | `ColorWellStyle` | `Standard` opens the colour panel, `Minimal` opens a popover of swatches, and `Expanded` offers both
 | `Bezel` | `Push, FlexiblePush, Toolbar, AccessoryBar, Badge, Circular, SmallSquare, Borderless, Help`
 | `ButtonRole` | `Normal, Default` (answers Return, drawn in the accent colour), `Cancel` (answers Escape), `Destructive`
@@ -724,6 +752,8 @@ the props' defaults, so it fails to type-check where the props are expected.
 | `caret_field` (`on_select`) | `select` | a selection change without a text edit
 | `secure_field, search_field, combo_box` (`on_input`) | `input` | the full text after an edit, including `""` when cleared or the chosen suggestion
 | `slider` (`on_input`) | `input` | the new `I64` value while it is dragged
+| `stepper` (`on_change`) | `change` | the requested `I64` after a step
+| `level_indicator` (`on_change: Handled(h)`) | `change` | the requested `I64` from clicking, dragging or stepping an editable level
 | `color_well` (`on_change`) | `change` | the chosen alpha-free sRGB value as a `U32`
 | `checkbox` (`on_change`), `disclosure` (`on_toggle`) | `change` | its new Boolean state
 | `dropdown, segmented, tabs` (`on_change`) | `change` | the chosen key (`Str`)
@@ -1169,8 +1199,8 @@ handler, through `Engine` keymaps, hears keys while it or a view inside it
 has focus.
 
 For `Ui.shortcut`, plain Space goes to a focused button, segmented control or text editor.
-Plain arrow keys go to a focused slider, popup button, segmented control,
-table or text editor. Element keymaps are checked first.
+Plain arrow keys go to a focused slider, stepper, editable level indicator,
+popup button, segmented control, table or text editor. Element keymaps are checked first.
 
 xref:architecture-views.adoc#keys[Keys] gives the matching rules.
 

@@ -38,7 +38,7 @@ Player := [].{
 				Editor.importing(),
 				Export.site(),
 				Export.saving(),
-				Media.measuring(Store.cells.player.signal()),
+				Media.measuring({ player: Store.cells.player.signal(), heard: |reading| [Store.cells.measured.set(reading)] }),
 				Media.output({ reading: { output: Store.cells.output.signal(), offsets: Store.cells.offsets.signal() }.Signal.map(|s| s), heard: Store.output_heard }),
 			]
 				.concat(Player.timing_readout(Build.frame_timing))
@@ -279,9 +279,32 @@ Player := [].{
 					),
 					Ui.image("speaker.wave.2.fill", { color: SecondaryLabel }),
 					Ui.slider(Store.cells.volume.signal(), { label: "Volume", range: { min: 0, max: 100 }, on_input: Engine.handle(Store.volume_set), width: Fixed(90) }),
+					Player.meter(),
 				],
 			),
 		)
+	}
+
+	## The signal's level beside the output volume control.
+	meter : () -> Elem(Engine.StoreRoot(_))
+	meter = || {
+		reading = Store.cells.measured.signal().map2(Store.cells.player.signal(), |sample, player|
+			if (player.status == Playing and sample.track == player.generation) sample.db else -60)
+
+		# tag::audio-level[]
+		Ui.level_indicator(
+			reading,
+			{
+				label: "Signal level in decibels",
+				range: { min: -60, max: 0 },
+				# RMS decibels relative to full scale. Warn near full scale
+				# and mark the last 3 dB as critical.
+				warning: From(-12),
+				critical: From(-3),
+				width: Fixed(58),
+			},
+		)
+		# end::audio-level[]
 	}
 
 	## Elapsed time and length, `0:07 / 3:12`; a length not known yet is

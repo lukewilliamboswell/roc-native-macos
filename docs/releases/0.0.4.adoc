@@ -265,3 +265,5 @@ edit. Rewriting text clears the editor's Undo history.
 
 `Ui.status_text` and `Ui.announce` tell VoiceOver about a change without
 moving focus. Specs gain `expect-announcement` and `expect-announcements`.
+
+New controls `Ui.stepper` and `Ui.level_indicator` adjust and display whole values.

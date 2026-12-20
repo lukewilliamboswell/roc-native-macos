@@ -98,7 +98,7 @@
                              (text "level -20 dB · peak -14 dB · loudest 4k–5k" :design monospaced-digits))
                            (overlay :vertical center
                              (surface "Meter backlight" :width 564 :height 32 :pacing display :ticking #t :shader fallback)
-                             (progress :value 40 :max 60))))
+                             (level "RMS level" :value 40 :max 60 :style continuous))))
                        (text "Loaded: 0:00.50, 44100 Hz, 1 channel" :color secondary-label :text-style caption1)))))
     (toggle (checkbox "Measure levels"))
     (expect-absent (surface "Meter backlight"))

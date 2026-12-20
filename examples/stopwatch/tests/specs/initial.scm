@@ -45,7 +45,7 @@
     (choose "Timer")
     (expect-text (segmented) "Timer")
     (expect-tab-order (segmented) (button "1 min") (button "5 min") (button "10 min") (button "25 min")
-      (text-field "Minutes") (text-field "Seconds") (button "Reset") (button "Start"))
+      (text-field "Minutes") (stepper "Adjust minutes") (text-field "Seconds") (button "Reset") (button "Start"))
     (expect-accessibility (window "Roc" :enabled #f
                             (scroll-area :enabled #f
                               (radio-group "Clock mode"
@@ -59,6 +59,9 @@
                               (button "25 min")
                               (static-text :value "Minutes")
                               (text-field "Minutes" :value "1")
+                              (incrementor "Adjust minutes" :value 1
+                                (button :enabled #f)
+                                (button :enabled #f))
                               (static-text :value "Seconds")
                               (text-field "Seconds" :value "00")
                               (button "Reset")
@@ -85,7 +88,9 @@
                            (hstack :views 2
                              (vstack :views 2
                                (text "Minutes" :color secondary-label :text-style caption1)
-                               (text-field "1"))
+                               (hstack :views 2
+                                 (text-field "1")
+                                 (stepper "Adjust minutes" :value 1 :min 0 :max 999)))
                              (vstack :views 2
                                (text "Seconds" :color secondary-label :text-style caption1)
                                (text-field "00")))

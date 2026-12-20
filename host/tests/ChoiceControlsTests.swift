@@ -166,6 +166,147 @@ enum ChoiceControlsTests {
                 try check(events.count == 2 && events.last == event("40"), "Left Arrow should dispatch the preceding whole value.")
             }
         },
+        Case("ChoiceControlsTests.stepperKeepsExactValuesAcrossNativeActions") {
+            try withControl("stepper", listens: "change") { host, node in
+                let stepper = try require(node.view as? InputStepper, "Expected a native stepper.")
+                host.setAttr(node, "min", String(Int64.min))
+                host.setAttr(node, "max", String(Int64.max))
+                host.setAttr(node, "step", "-9")
+                host.setAttr(node, "label", "Timeout")
+                host.setAttr(node, "value", String(Int64.max - 1))
+                let ax = try AccessibilityProbe.element(stepper).get()
+                try check(ax.hasPrefix(#"(incrementor "Timeout" :value 9223372036854775806"#),
+                          "Accessibility should name the native stepper and expose its exact value. \(ax)")
+                try check(stepper.step == 1 && stepper.number.value == Int64.max - 1, "The engine's exact value must survive.")
+                try focus(stepper, in: host)
+                try key("\u{F700}", code: 126, in: host)
+                try check(events == [event(String(Int64.max))] && stepper.doubleValue == 0,
+                          "The native key should propose the next value and restore the unaccepted edit.")
+                try check(host.primaryWindow.window.firstResponder === stepper, "The value change should keep focus.")
+
+                host.setAttr(node, "value", String(Int64.max))
+                try check(stepper.maxValue == 0 && !stepper.accessibilityPerformIncrement(),
+                          "The stopping stepper should disable movement beyond its maximum.")
+                host.setAttr(node, "ends", "wraps")
+                try check(stepper.accessibilityPerformIncrement(), "The wrapping stepper should increment through accessibility.")
+                try check(events.last == event(String(Int64.min)), "The upper endpoint should wrap exactly.")
+                host.setAttr(node, "value", String(Int64.min))
+                stepper.doubleValue = -1
+                try check(stepper.sendAction(stepper.action, to: stepper.target), "Expected a native decrement action.")
+                try check(events.last == event(String(Int64.max)), "The lower endpoint should wrap exactly.")
+                host.setAttr(node, "max", String(Int64.min))
+                host.setAttr(node, "min", "4")
+                try check(stepper.number.bounds == 4...4 && stepper.minValue == 0 && stepper.maxValue == 0,
+                          "A reversed range should pin both directions.")
+            }
+        },
+        Case("ChoiceControlsTests.levelKeepsEngineValueAndExactThresholds") {
+            try withControl("level", listens: "change") { host, node in
+                let level = try require(node.view as? InputLevelIndicator, "Expected a native level indicator.")
+                host.setAttr(node, "label", "Level")
+                host.setAttr(node, "warning", "none")
+                host.setAttr(node, "critical", "none")
+                host.setAttr(node, "min", "-5")
+                host.setAttr(node, "max", "5")
+                host.setAttr(node, "value", "5")
+                try check(level.warningValue == 6 && level.criticalValue == 6 && level.doubleValue == 5,
+                          "An absent threshold should not tint a value at the maximum.")
+                host.setAttr(node, "warning", "5")
+                host.setAttr(node, "max", "9")
+                try check(level.warningValue == 5 && level.criticalValue == 10 && level.doubleValue == 5,
+                          "A range update should keep the value and reapply both thresholds.")
+                try check(!level.acceptsFirstResponder && !level.accessibilityPerformDecrement() && events.isEmpty,
+                          "The read-only indicator must not focus or dispatch edits.")
+                let ax = try AccessibilityProbe.element(level).get()
+                try check(ax.hasPrefix(#"(level-indicator "Level" :value 5"#),
+                          "Accessibility should expose the level name and value. \(ax)")
+                let readOnly = SpecSteps.Line(k: 1, verb: "slide", fields: ["1", "level", "Level", "3"])
+                guard case .failed = host.perform(readOnly) else { throw ItfProblem("A read-only level accepted a spec slide.") }
+
+                host.setAttr(node, "editable", "true")
+                try focus(level, in: host)
+                level.doubleValue = 3.6
+                try check(level.sendAction(level.action, to: level.target) && level.doubleValue == 5 && events == [event("4")],
+                          "A native level action rounds its value and restores the engine's unmodified value.")
+                try key("\u{F703}", code: 124, in: host)
+                try check(events.last == event("6") && level.doubleValue == 5, "Right Arrow should step by one.")
+                host.setAttr(node, "enabled", "false")
+                let disabled = SpecSteps.Line(k: 1, verb: "increment", fields: ["1", "level", "Level"])
+                guard case .failed = host.perform(disabled) else { throw ItfProblem("A disabled level accepted a spec step.") }
+
+                host.setAttr(node, "min", String(Int64.min))
+                host.setAttr(node, "max", String(Int64.max))
+                host.setAttr(node, "value", String(Int64.max - 1))
+                host.setAttr(node, "warning", String(Int64.max))
+                try check(level.warningValue > level.doubleValue && level.criticalValue > level.maxValue,
+                          "A threshold must distinguish equal Double representations of adjacent integers.")
+                let number = level.number
+                try check(number.rounded(Double(Int64.max)) == Int64.max && number.rounded(Double(Int64.min)) == Int64.min
+                          && number.rounded(.nan) == number.value && number.rounded(.infinity) == number.value,
+                          "Exact endpoints and non-finite conversions must stay within Int64.")
+                host.setAttr(node, "value", String(Int64.max))
+                try check(level.warningValue == level.doubleValue && level.criticalValue > level.doubleValue,
+                          "An explicit maximum should tint at the endpoint, and an absent threshold should stay above it.")
+                host.setAttr(node, "style", "rating")
+                try check(level.minValue == 0 && level.maxValue == 100 && level.doubleValue == 100,
+                          "A wide rating needs a bounded number of stars at its exact endpoint.")
+                level.doubleValue = 50
+                try check(level.chosenValue() == 0, "The midpoint of a wide native rating should map back to its whole range.")
+                host.setAttr(node, "style", "discrete")
+                try check(level.maxValue == 100 && level.warningValue == 100 && level.criticalValue == 101,
+                          "Discrete capacity should bound its divisions and keep both endpoint thresholds.")
+            }
+        },
+        Case("ChoiceControlsTests.narrowLevelsTrackBothNativeEndpoints") {
+            try withControl("level", listens: "change") { host, node in
+                let level = try require(node.view as? InputLevelIndicator, "Expected a native level indicator.")
+                level.frame.size = NSSize(width: 100, height: 25)
+                @MainActor func clickLevel(at fraction: CGFloat) throws {
+                    let bounds = level.bounds
+                    try pointerClick(level, at: NSPoint(x: bounds.minX + bounds.width * fraction, y: bounds.midY))
+                }
+                for (index, (style, lower)) in [("continuous", Int64.max - 1), ("relevancy", Int64.min)].enumerated() {
+                    let upper = lower + 1
+                    host.setAttr(node, "style", style)
+                    host.setAttr(node, "min", String(lower))
+                    host.setAttr(node, "max", String(upper))
+                    host.setAttr(node, "warning", String(upper))
+                    host.setAttr(node, "value", String(lower))
+                    try check(level.minValue == 0 && level.maxValue == 1 && level.doubleValue == 0 && level.warningValue == 1,
+                              "The native scale must distinguish adjacent Int64 endpoints.")
+                    host.setAttr(node, "editable", nil)
+                    try clickLevel(at: 0.95)
+                    host.setAttr(node, "editable", "true")
+                    host.setAttr(node, "enabled", "false")
+                    try clickLevel(at: 0.95)
+                    try check(events.count == index * 2 && level.doubleValue == 0,
+                              "The disabled or read-only level must ignore a pointer press.")
+                    host.setAttr(node, "enabled", "true")
+                    try clickLevel(at: 0.95)
+                    try check(events.count == index * 2 + 1 && events.last == event(String(upper)) && level.doubleValue == 0,
+                              "The native \(style) level must propose its exact upper endpoint and restore its value.")
+                    host.setAttr(node, "value", String(upper))
+                    try clickLevel(at: 0.05)
+                    try check(events.count == index * 2 + 2 && events.last == event(String(lower)) && level.doubleValue == 1,
+                              "The native \(style) level must propose its exact lower endpoint and restore its value.")
+                }
+            }
+        },
+        Case("ChoiceControlsTests.stepperTracksPointerAndIgnoresDisabledPress") {
+            try withControl("stepper", listens: "change") { host, node in
+                let stepper = try require(node.view as? InputStepper, "Expected a native stepper.")
+                host.setAttr(node, "value", "5")
+                stepper.frame.size = stepper.intrinsicContentSize
+                let lower = NSPoint(x: stepper.bounds.midX, y: stepper.bounds.height / 4)
+                try pointerClick(stepper, at: lower)
+                try check(events == [event("4")] && stepper.doubleValue == 0,
+                          "The native lower arrow must propose a decrement and restore its tracking value.")
+                host.setAttr(node, "enabled", "false")
+                try pointerClick(stepper, at: lower)
+                try check(events == [event("4")] && stepper.doubleValue == 0,
+                          "A disabled stepper must ignore the pointer press.")
+            }
+        },
     ]
 
     private static func withControl(_ name: String, listens: String, _ body: (Host, Node) throws -> Void) throws {
@@ -212,6 +353,29 @@ enum ChoiceControlsTests {
     private static func slide(_ slider: NSSlider, to value: Double) throws {
         slider.doubleValue = value
         try check(slider.sendAction(slider.action, to: slider.target), "The slider should send a native action.")
+    }
+
+    private static func pointerClick(_ control: NSControl, at point: NSPoint) throws {
+        let window = try require(control.window, "Expected a mounted native control.")
+        let position = control.convert(point, to: nil)
+        let windowNumber = window.windowNumber
+        let down = try require(NSEvent.mouseEvent(with: .leftMouseDown, location: position, modifierFlags: [],
+                                                  timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: windowNumber,
+                                                  context: nil, eventNumber: 1, clickCount: 1, pressure: 1),
+                               "Could not create the pointer press.")
+        let release = Timer(timeInterval: 0.04, repeats: false) { _ in
+            MainActor.assumeIsolated {
+                if let up = NSEvent.mouseEvent(with: .leftMouseUp, location: position, modifierFlags: [],
+                                               timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: windowNumber,
+                                               context: nil, eventNumber: 2, clickCount: 1, pressure: 0) {
+                    NSApp.postEvent(up, atStart: true)
+                }
+            }
+        }
+        RunLoop.main.add(release, forMode: .eventTracking)
+        RunLoop.main.add(release, forMode: .common)
+        defer { release.invalidate() }
+        control.mouseDown(with: down)
     }
 
     private static func focus(_ control: NSControl, in host: Host) throws {

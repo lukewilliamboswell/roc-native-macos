@@ -614,6 +614,25 @@ extension Host {
             let slider = InputSlider(value: 0, minValue: 0, maxValue: 100, target: self, action: #selector(slid(_:)))
             slider.isContinuous = true
             view = slider
+        case "ui-stepper":
+            let stepper = InputStepper()
+            stepper.autorepeat = true
+            stepper.focusRingType = .exterior
+            stepper.setAccessibilityElement(true)
+            stepper.setAccessibilityRole(.incrementor)
+            stepper.target = self
+            stepper.action = #selector(stepped(_:))
+            view = stepper
+        case "ui-level":
+            let level = InputLevelIndicator()
+            level.levelIndicatorStyle = .continuousCapacity
+            level.isEditable = false
+            level.focusRingType = .exterior
+            level.setAccessibilityElement(true)
+            level.setAccessibilityRole(.levelIndicator)
+            level.target = self
+            level.action = #selector(levelChanged(_:))
+            view = level
         case "ui-color-well":
             let well = InputColorWell(frame: .zero)
             well.driven = specSteps != nil
@@ -706,10 +725,11 @@ extension Host {
             markListSelection(above: n)
             return
         }
+        let paintValue = name == "value" && ["ui-color-well", "ui-stepper", "ui-level"].contains(n.name ?? "")
         let announcementOnly = n.name == "ui-announce" || (n.name == "ui-status-text" && name == "announcement")
         let statusText = n.name == "ui-status-text" && name == "text"
         if n.name != "ui-dock-tile", !announcementOnly,
-           statusText || (!Host.paintOnly(name) && !(n.name == "ui-color-well" && name == "value")) {
+           statusText || (!Host.paintOnly(name) && !paintValue) {
             window(of: n).relayout = true
             remeasureFlows(above: n)
         }
@@ -929,7 +949,8 @@ extension Host {
         case (let control as NSControl, "label")
             where n.name == "ui-text-field" || Host.namedFieldKinds.contains(n.name ?? "")
                 || control is NSSlider || control is NSPopUpButton
-                || control is NSSegmentedControl || control is NSColorWell:
+                || control is NSSegmentedControl || control is NSColorWell
+                || control is InputStepper || control is InputLevelIndicator:
             let label = Host.controlLabel(value)
             control.setAccessibilityLabel(label)
             // AppKit can expose a control's cell in its accessibility tree.
@@ -1024,7 +1045,7 @@ extension Host {
         case (let control as NSControl, "size"):
             let size = Host.controlSize(value ?? "regular")
             control.controlSize = size
-            if !(control is NSSlider) { control.font = .systemFont(ofSize: NSFont.systemFontSize(for: size)) }
+            if !(control is NSSlider || control is InputStepper || control is InputLevelIndicator) { control.font = .systemFont(ofSize: NSFont.systemFontSize(for: size)) }
         case (let control as NSControl, "enabled"):
             let enabled: Bool
             switch value ?? "true" {
@@ -1048,6 +1069,10 @@ extension Host {
             case "expanded": well.colorWellStyle = .expanded
             case let other: fatal("colour well style \(other) is not standard, minimal or expanded")
             }
+        case (let stepper as InputStepper, _) where ["min", "max", "value", "step", "ends"].contains(name):
+            applyStepper(stepper, n)
+        case (let level as InputLevelIndicator, _) where ["min", "max", "value", "warning", "critical", "editable", "style"].contains(name):
+            applyLevel(level, n, attribute: name)
         // A slider clamps its value to its range, and attributes arrive in
         // any order: a new range applies the engine's value again, as a new
         // pop-up's choices select its value again.
@@ -1730,24 +1755,35 @@ extension Host {
         return min(max(value, bounds.lowerBound), bounds.upperBound)
     }
 
-    static func sliderText(_ slider: NSSlider, _ n: Node) -> String? {
+    /// Recover the exact engine value when it still agrees with the thumb.
+    /// A native drag can move the thumb ahead of the last engine value.
+    static func sliderDisplayedEngineValue(_ slider: NSSlider, _ n: Node) -> Int64? {
+        let controlled = sliderValue(n, in: sliderBounds(n))
+        return Double(controlled) == slider.doubleValue ? controlled : nil
+    }
+
+    static func sliderDisplayedValue(_ slider: NSSlider, _ n: Node) -> Int64? {
+        sliderDisplayedEngineValue(slider, n) ?? sliderNativeValue(slider, n)
+    }
+
+    private static func sliderNativeValue(_ slider: NSSlider, _ n: Node) -> Int64? {
         let value = slider.doubleValue
         guard value.isFinite else { return nil }
         let bounds = sliderBounds(n)
         let lower = slider.minValue
         let upper = slider.maxValue
-        if lower == upper { return String(sliderValue(n, in: bounds)) }
+        if lower == upper { return sliderValue(n, in: bounds) }
         // Keep the exact wire endpoints even when Double cannot represent them.
-        if value <= lower { return String(bounds.lowerBound) }
-        if value >= upper { return String(bounds.upperBound) }
+        if value <= lower { return bounds.lowerBound }
+        if value >= upper { return bounds.upperBound }
         let rounded = value.rounded()
         let integer = Int64(exactly: rounded) ?? (rounded < 0 ? Int64.min : Int64.max)
-        return String(min(max(integer, bounds.lowerBound), bounds.upperBound))
+        return min(max(integer, bounds.lowerBound), bounds.upperBound)
     }
 
     @objc func slid(_ sender: NSSlider) {
-        guard let n = byView[ObjectIdentifier(sender)], let value = Host.sliderText(sender, n) else { return }
-        dispatch("input", at: n, text: value)
+        guard let n = byView[ObjectIdentifier(sender)], let value = Host.sliderNativeValue(sender, n) else { return }
+        dispatch("input", at: n, text: String(value))
     }
 
     /// Quantize only after converting to sRGB, including wide-gamut colours.

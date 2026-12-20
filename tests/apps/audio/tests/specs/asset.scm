@@ -100,5 +100,5 @@
                            (overlay :vertical center
                              (box :fill adaptive:e2ebe8:233330
                                (spacer))
-                             (progress :value 0 :max 60))))
+                             (level "RMS level" :value 0 :max 60 :style continuous))))
                        (text "Could not play it: unsupported (asset \"../tests/fixtures/clicks.wav\" is not a name inside the app's assets/ directory (such as logo.png or icons/star.pdf))" :color secondary-label :text-style caption1)))))))

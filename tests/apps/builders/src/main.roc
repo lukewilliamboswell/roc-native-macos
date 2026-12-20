@@ -19,6 +19,7 @@ main = Engine.program_store(
 		"flow" => flow_gallery()
 		"announcements" => announcements()
 		"color-wells" => color_wells()
+		"number-controls" => number_controls()
 		"list-selection" => list_selection(Bool.False)
 		"list-selection-conflict" => list_selection(Bool.True)
 		"list-columns" => list_columns()
@@ -37,6 +38,11 @@ store = Engine.store(
 		show_details: Engine.cell(Bool.True),
 		fruit: Engine.cell("Apple"),
 		level: Engine.cell(40.I64),
+		stopping: Engine.cell(2.I64),
+		wrapping: Engine.cell(9223372036854775806.I64),
+		rating: Engine.cell(3.I64),
+		wide_slider: Engine.cell(9007199254740993.I64),
+		refused_slider: Engine.cell(3.I64),
 		gain: Engine.cell(-6.I64),
 		zoom: Engine.cell(200.I64),
 		busy: Engine.cell(Bool.False),
@@ -70,6 +76,89 @@ store = Engine.store(
 )
 
 cells = store.cells()
+
+number_controls : () -> Elem(Engine.StoreRoot(_))
+number_controls = ||
+	Ui.vstack(
+		{ padding: All(12), align: Leading },
+		[
+			Ui.stepper(
+				cells.stopping.signal(),
+				{
+					label: "Stopping",
+					range: { min: 1, max: 4 },
+					step: 2,
+					on_change: Engine.handle(|n| [cells.stopping.set(n)]),
+				},
+			),
+			Ui.stepper(
+				cells.wrapping.signal(),
+				{
+					label: "Wrapping",
+					range: { min: -9223372036854775808, max: 9223372036854775807 },
+					ends: Wraps,
+					on_change: Engine.handle(|n| [cells.wrapping.set(n)]),
+				},
+			),
+			Ui.level_indicator(
+				cells.rating.signal(),
+				{
+					label: "Rating",
+					range: { min: 0, max: 5 },
+					style: Rating,
+					on_change: Handled(Engine.handle(|n| if (n == 2) [] else [cells.rating.set(n)])),
+				},
+			),
+			Ui.level_indicator(
+				Engine.const(8),
+				{
+					label: "Capacity",
+					range: { min: 0, max: 10 },
+					warning: From(7),
+					critical: From(10),
+					width: Fixed(100),
+				},
+			),
+			Ui.level_indicator(
+				Engine.const(5),
+				{
+					label: "Slots",
+					range: { min: 0, max: 5 },
+					style: DiscreteCapacity,
+					width: Fixed(100),
+				},
+			),
+			Ui.level_indicator(
+				Engine.const(40),
+				{
+					label: "Relevance",
+					range: { min: 0, max: 100 },
+					style: Relevancy,
+					enabled: Engine.const(Bool.False),
+					width: Fixed(100),
+				},
+			),
+			Ui.slider(
+				cells.wide_slider.signal(),
+				{
+					label: "Wide range",
+					range: { min: 0, max: 9223372036854775807 },
+					on_input: Engine.handle(|n| if (n == 9007199254740996) [] else [cells.wide_slider.set(n)]),
+				},
+			),
+			Ui.group_box(
+				{ title: "Refused input" },
+				Ui.slider(
+					cells.refused_slider.signal(),
+					{
+						label: "Drag value",
+						range: { min: 0, max: 10 },
+						on_input: Engine.handle(|n| if ([7, 9, 10].contains(n)) [] else [cells.refused_slider.set(n)]),
+					},
+				),
+			),
+		],
+	)
 
 color_wells : () -> Elem(Engine.StoreRoot(_))
 color_wells = || {

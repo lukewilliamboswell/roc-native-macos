@@ -2,6 +2,12 @@
 (test "timer-refused"
   (steps
     (choose "Timer")
+    (focus (stepper "Adjust minutes"))
+    (press "ArrowUp")
+    (expect-focused (stepper "Adjust minutes"))
+    (expect-text (text-field "Minutes") "2")
+    (decrement (stepper "Adjust minutes"))
+    (expect-text (text-field "Minutes") "1")
     (fill (text-field "Minutes") "")
     (expect-visible (text "Enter minutes (0–999) and seconds (0–59)."))
     (expect-disabled (button "Start") true)

@@ -34,6 +34,46 @@ UiWords :: [].{
 		Ok(TextState.{ text: after, selection })
 	}
 
+	## What an integer stepper does when it would cross an endpoint.
+	StepperEnds : [Stops, Wraps]
+
+	## The two stepper modes on the wire.
+	stepper_ends_word : StepperEnds -> Str
+	stepper_ends_word = |ends| match ends {
+		Stops => "stops"
+		Wraps => "wraps"
+	}
+
+	## The four native level indicator styles.
+	LevelStyle : [ContinuousCapacity, DiscreteCapacity, Rating, Relevancy]
+
+	## The style tokens used by the native level indicator.
+	level_style_word : LevelStyle -> Str
+	level_style_word = |style| match style {
+		ContinuousCapacity => "continuous"
+		DiscreteCapacity => "discrete"
+		Rating => "rating"
+		Relevancy => "relevancy"
+	}
+
+	## The start of a warning or critical level, if specified.
+	LevelThreshold : [NoThreshold, From(I64)]
+
+	## Encode absence separately from every integer, including the maximum.
+	level_threshold_word : LevelThreshold -> Str
+	level_threshold_word = |threshold| match threshold {
+		NoThreshold => "none"
+		From(n) => n.to_str()
+	}
+
+	## A reversed range collapses to its minimum.
+	range_max : { min : I64, max : I64 } -> I64
+	range_max = |range| range.max.max(range.min)
+
+	## Zero and negative increments step by one.
+	positive_step : I64 -> I64
+	positive_step = |step| step.max(1)
+
 	## Progress when the total amount of work may be unknown.
 	Progress : [Idle, Indeterminate, Determinate({ completed : U64, total : U64 })]
 
@@ -564,3 +604,17 @@ expect UiWords.parse_text_state("2,3\n🙂,e\u(0301)\nline 2") == Ok(UiWords.Tex
 expect ["", "01", "1,", ",2", "1, 0", "1,2,3", "0,-1", "+1,2", "18446744073709551616,2"].all(
 	|bad| UiWords.parse_text_range(bad) == Err(InvalidTextRange(bad)) and UiWords.parse_text_state("${bad}\ntext") == Err(InvalidTextState("${bad}\ntext")),
 ) and UiWords.parse_text_state("1,2") == Err(InvalidTextState("1,2"))
+
+## Both end behaviours have distinct wire words.
+expect UiWords.stepper_ends_word(Stops) == "stops" and UiWords.stepper_ends_word(Wraps) == "wraps"
+
+## All four level styles keep distinct wire words.
+expect [ContinuousCapacity, DiscreteCapacity, Rating, Relevancy].map(UiWords.level_style_word) == ["continuous", "discrete", "rating", "relevancy"]
+
+## A real threshold at the maximum differs from an absent threshold.
+expect UiWords.level_threshold_word(NoThreshold) == "none" and UiWords.level_threshold_word(From(9223372036854775807)) == "9223372036854775807"
+
+## Reversed bounds collapse and nonpositive steps become one.
+expect UiWords.range_max({ min: 3, max: -2 }) == 3
+	and UiWords.range_max({ min: -2, max: 3 }) == 3
+	and [0, -2, 3].map(UiWords.positive_step) == [1, 1, 3]

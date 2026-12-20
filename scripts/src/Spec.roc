@@ -313,6 +313,8 @@ Spec := [].{
 		ExpectSurfaces(List(Field)),
 		Render(I64),
 		Slide(Loc, I64),
+		Increment(Loc),
+		Decrement(Loc),
 		Pick(Loc, Str),
 		StallAnalysis(Bool),
 		ExpectAudioStatus(List(Field)),
@@ -921,7 +923,7 @@ Spec := [].{
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "dismiss", "fill", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "activate", "deselect", "move-column", "hover", "choose", "focus", "press", "files", "drop", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-text-range", "expect-checked", "expect-selected", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "dismiss", "fill", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "activate", "deselect", "move-column", "hover", "choose", "focus", "press", "files", "drop", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-text-range", "expect-checked", "expect-selected", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -1048,7 +1050,7 @@ Spec := [].{
 
 	## The locator kinds.
 	locator_names : List(Str)
-	locator_names = ["button", "link", "checkbox", "disclosure", "group-box", "text", "text-field", "secure-field", "search-field", "combo-box", "text-area", "list-row", "hover-target", "split", "dropdown", "segmented", "slider", "progress", "image", "file-button", "drop-zone", "list", "scroll", "surface", "alert", "sheet", "popover", "color-well", "within"]
+	locator_names = ["button", "link", "checkbox", "disclosure", "group-box", "text", "text-field", "secure-field", "search-field", "combo-box", "text-area", "list-row", "hover-target", "split", "dropdown", "segmented", "slider", "stepper", "level", "progress", "image", "file-button", "drop-zone", "list", "scroll", "surface", "alert", "sheet", "popover", "color-well", "within"]
 }
 
 # ------------------------------------------------------------------ reader
@@ -1621,8 +1623,12 @@ step_form = |form, number, source_bytes| {
 		("expect-surfaces", _) => return usage("(expect-surfaces :shown 1 :ticking 1 :time \"200.0\")")
 		("render", [Int(ms, _)]) if ms >= 1 => Render(ms)
 		("render", _) => return usage("(render MS), with (audio-clock manual)")
+		("increment", [l]) => Increment(loc(l)?)
+		("increment", _) => return usage("(increment LOCATOR)")
+		("decrement", [l]) => Decrement(loc(l)?)
+		("decrement", _) => return usage("(decrement LOCATOR)")
 		("slide", [l, Int(v, _)]) => Slide(loc(l)?, v)
-		("slide", _) => return usage("(slide (slider K) VALUE), as a drag ending there would leave it")
+		("slide", _) => return usage("(slide LOCATOR VALUE), as a drag ending there would leave a slider or editable level")
 		("pick", [l, Text(hex, hp)]) => {
 			if hex.to_utf8().len() != 6 or !hex.to_utf8().all(|b| (b >= '0' and b <= '9') or (b >= 'a' and b <= 'f') or (b >= 'A' and b <= 'F')) {
 				return Err({ pos: hp, message: "a colour must be six hexadecimal digits, such as \"ff9500\"" })
@@ -1879,9 +1885,9 @@ loc = |sx|
 
 locator_target : Str, List(Spec.Sx), Spec.Pos -> Try(Spec.LocatorTarget, Spec.Problem)
 locator_target = |kind, args, pos| {
-	control = ["link", "disclosure", "group-box", "secure-field", "search-field", "combo-box", "dropdown", "segmented", "slider", "progress", "image", "file-button", "drop-zone", "list", "scroll", "popover", "color-well"].contains(kind)
+	control = ["link", "disclosure", "group-box", "secure-field", "search-field", "combo-box", "dropdown", "segmented", "slider", "stepper", "level", "progress", "image", "file-button", "drop-zone", "list", "scroll", "popover", "color-well"].contains(kind)
 	field = kind == "text-field" or kind == "text-area"
-	labelled = field or ["dropdown", "segmented", "slider", "progress", "list", "image", "secure-field", "search-field", "combo-box", "popover", "color-well"].contains(kind)
+	labelled = field or ["dropdown", "segmented", "slider", "stepper", "level", "progress", "list", "image", "secure-field", "search-field", "combo-box", "popover", "color-well"].contains(kind)
 	named_control = labelled or ["file-button", "link", "disclosure", "group-box"].contains(kind)
 	text_nth = ["button", "checkbox", "text"].contains(kind)
 	shape = || locator_shape(kind, control, named_control, labelled, text_nth)
@@ -2370,6 +2376,8 @@ lowered = |op|
 		ExpectSurfaces(_) => ["surfaces"]
 		Render(ms) => ["render", ms.to_str()]
 		Slide(l, v) => ["slide"].concat(loc_fields(l)).append(v.to_str())
+		Increment(l) => ["increment"].concat(loc_fields(l))
+		Decrement(l) => ["decrement"].concat(loc_fields(l))
 		Pick(l, hex) => ["pick"].concat(loc_fields(l)).append(hex)
 		StallAnalysis(b) => ["stall-analysis", if (b) "true" else "false"]
 		ExpectAudioStatus(_) => ["audio-status"]
@@ -4266,3 +4274,9 @@ expect [
 	"(expect-announcement 1 \"Hi\" :politeness \"polite\")",
 	"(expect-announcements -1)",
 ].all(|step| Spec.parse("(test \"invalid\" (steps ${step}))").is_err())
+
+## Named, indexed and sole numeric controls lower with their numeric actions.
+expect match Spec.parse("(test \"numbers\" (steps (increment (stepper \"Hours\")) (decrement (level 2)) (slide (level) -4)))") {
+	Ok(spec) => Spec.lower(spec) == "roc-spec 1\n0\ttime\t0\n1\tincrement\t1\tstepper\tHours\n2\tdecrement\t1\tlevel#\t2\n3\tslide\t1\tlevel\t\t-4\n"
+	Err(_) => Bool.False
+}
