@@ -200,6 +200,9 @@ term	api	tooltip	Ui/#Ui.tooltip	Ui.tooltip
 term	api	clickable link	Ui/#Ui.link	Ui.link
 term	api	colour picker	Ui/#Ui.color_well	Ui.color_well
 term	api	colour well style	Ui/#Ui.ColorWellStyle	Ui.ColorWellStyle
+term	api	row selection change	Ui/#Ui.SelectChange	Ui.SelectChange
+term	api	select all matching rows	Ui/#Ui.ManySelection	Ui.ManySelection
+term	api	multiple row selection	Ui/#Ui.ListSelection	Ui.ListSelection
 term	api	row selection	Ui/#Ui.RowSelection	Ui.RowSelection
 term	api	status_text	Ui/#Ui.status_text	Ui.status_text
 term	api	announce	Ui/#Ui.announce	Ui.announce

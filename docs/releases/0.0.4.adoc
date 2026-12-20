@@ -27,6 +27,10 @@ to let VoiceOver read the parts of a picture.
 Use `label_placement: Above` or `Leading` to show a control's label as
 its VoiceOver title. The default `Hidden` keeps the original layout.
 
+Set `selection: Many({})` to select several list rows. A row's
+`on_select` now receives a `Ui.SelectChange`. A single-selection
+handler can ignore the argument.
+
 Lists can request a new row order from a header. Set `Column.sort` to
 `Sortable`, handle `on_sort` and show the order with `ListProps.sort`.
 

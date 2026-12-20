@@ -383,6 +383,14 @@ expect {
 	Spec.parse(source).map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n1\tactivate\t1\tlist-row#\t1\n2\tdeselect\n3\tfind\t1\tlist-row#\t1\n")
 }
 
+## Selection modifiers and Select All lower to the native list steps.
+expect {
+	source = "(test \"multi\" (steps (select (list-row 1)) (select (list-row 2) :command) (select (list-row 4) :shift) (select-all)))"
+	Spec.parse(source).map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n1\tselect\t1\tlist-row#\t1\n2\tselect\t1\tlist-row#\t2\tcommand\n3\tselect\t1\tlist-row#\t4\tshift\n4\tselect-all\n")
+		and Spec.parse(source.replace_each(":shift", ":option")).is_err()
+		and Spec.parse(source.replace_each("(select-all)", "(select-all (list))")).is_err()
+}
+
 ## A partial bar checks complete menus in order and survives --update unchanged.
 expect {
 	source = "(test \"menus\" (steps (expect-menu-bar :contains (menu-bar (menu \"View\" (item \"Pins\" :checked #t)) (menu \"Tools\" (item \"Run\" :enabled #f))))))"

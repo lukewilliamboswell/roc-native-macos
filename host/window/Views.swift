@@ -929,6 +929,9 @@ extension Host {
         case (is ListBox, "columns"), (is ListBox, "column-order"), (is ListBox, "remember"),
              (is ListBox, "style"), (is ListBox, "stripes"):
             markChildren(n)
+        case (let box as ListBox, "selection"):
+            box.configureSelection(value ?? "one")
+            markChildren(n)
         case (let box as RowContainer, "window-start"):
             // A windowed list (`Ui.table_list`) and where its window starts.
             let text = value ?? ""

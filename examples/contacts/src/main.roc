@@ -26,7 +26,7 @@ grants = Grants.use([Grants.workers])
 expect Grants.check(grants) == Ok({})
 
 ## Contacts keeps committed cards in a table. The view reads only the
-## visible rows, and the selected key finds the card in the detail pane.
+## visible rows, and the selected keys drive the details and bulk actions.
 ## A form edits a draft. Workers read and write files while the page stays
 ## available to browse the book.
 main : Engine.Program(_)
@@ -35,9 +35,6 @@ main = Engine.program_store({ storage_keys: ["contacts"] }, start, |_boot| view(
 
 ## The editor either creates a card or edits the card at a stable key.
 Editor : [Closed, Creating, Editing(U64)]
-
-## Resolve the selected key to the card currently in the table.
-Shown : [Nobody, Shown(Contact)]
 
 ## Choose which format to build from the same address book.
 Export : [VCardFile, CsvFile]
@@ -51,7 +48,7 @@ store = Engine.store(
 		next: Engine.cell(0.U64),
 		search: Engine.cell(""),
 		order: Engine.cell(Unsorted),
-		selected: Engine.cell(Nobody),
+		selected: Engine.table(Table.empty({})),
 		editor: Engine.cell(Closed),
 		draft: Engine.cell(Contact.blank),
 		name_error: Engine.cell(Bool.False),
@@ -86,12 +83,8 @@ view = || {
 	contacts = cells.contacts.signal()
 	query = cells.search.signal()
 	matches = contacts.map2(query, matched_count)
-	shown = contacts.map2(cells.selected.signal(), picked).map2(
-		query,
-		|detail, search| match detail {
-			Shown(contact) if Search.matcher(search.trim())(contact) => detail
-			_ => Nobody
-		},
+	shown = { contacts, selected: cells.selected.signal(), query }.Engine.Signal.map(
+		|current| Book.shown(current.contacts, current.selected, current.query),
 	)
 	Ui.vstack(
 		{ spacing: 12, align: Fill, padding: All(12), width: AtLeast(1020) },
@@ -156,16 +149,9 @@ directory : Signal(Engine.StoreRoot(_), U64), Signal(Engine.StoreRoot(_), Str) -
 directory = |matches, search| {
 	order = cells.order.signal()
 	query = order.map2(search, |requested, text| { order: directory_order(requested), search: text })
-	selected = Engine.keyed_maybe(
-		cells.selected.signal().map(
-			|choice| match choice {
-				Nobody => Unselected
-				Picked(id) => Selected(id)
-			},
-		),
-		Selected,
-		Unselected,
-	)
+	# tag::contact-selection[]
+	selected = Engine.keyed_table(cells.selected, |held| if (held.is_ok()) Selected else Unselected)
+	# end::contact-selection[]
 	Ui.vstack(
 		{ spacing: 6, align: Fill, width: Fixed(570), height: Fill },
 		[
@@ -193,7 +179,10 @@ directory = |matches, search| {
 					sort: order,
 					on_sort: Handled(Engine.handle(|requested| [cells.order.set(requested)])),
 					# end::contact-columns[]
-					on_deselect: Handled(Engine.handle(|_| [cells.selected.set(Nobody)])),
+					selection: Many({
+						on_select_all: Handled(Engine.handle_by(cells.contacts.signal().map2(search, |table, text| (table, text)), |(table, text), _| [cells.selected.set(Book.select_all_shown(table, text))])),
+					}),
+					on_deselect: Handled(Engine.handle(|_| [cells.selected.set(Table.empty({}))])),
 				},
 				cells.contacts,
 				{ query: query.lift(), plan },
@@ -247,11 +236,11 @@ row = |selected, key, contact|
 	Ui.row(
 		{
 			selected,
-			on_select: Engine.handle_by(key, |id, _| [cells.selected.set(Picked(id))]),
+			on_select: Engine.handle_by(key, change_selection),
 			on_activate: Handled(
 				Engine.handle_by(
 					{ id: key, value: contact.signal(), mode: cells.editor.signal() }.Engine.Signal,
-					|{ id, value, mode }, _| if (mode == Closed) edit_contact(Shown(value), Picked(id)) else [],
+					|{ id, value, mode }, _| if (mode == Closed) edit_contact(Shown({ id, contact: value })) else [],
 				),
 			),
 		},
@@ -264,23 +253,20 @@ row = |selected, key, contact|
 		],
 	)
 
-## Resolve the key against the latest table so edits appear in the detail.
-picked : Table(U64, Contact), Book.Selection -> Shown
-picked = |table, selection| match selection {
-	Nobody => Nobody
-	Picked(id) => table.get(id).map_ok(|contact| Shown(contact)) ?? Nobody
-}
+## Change a single key in the selection table for a Command- or Shift-click.
+change_selection : U64, Ui.SelectChange -> List(Engine.Write(_))
+change_selection = |id, change| [cells.selected.update(|table| Book.apply_change(table, id, change))]
 
 ## Read a field when the card is present, including during a selection turn.
-field : Shown, (Contact -> Str) -> Str
+field : Book.Shown, (Contact -> Str) -> Str
 field = |shown, read| match shown {
-	Shown(contact) => read(contact)
-	Nobody => ""
+	Shown({ contact, .. }) => read(contact)
+	_ => ""
 }
 
 ## The card and form share the detail pane. The form has its own draft;
 ## Cancel discards it and Save is the only path that commits it.
-card : Signal(Engine.StoreRoot(_), Shown) -> Elem(Engine.StoreRoot(_))
+card : Signal(Engine.StoreRoot(_), Book.Shown) -> Elem(Engine.StoreRoot(_))
 card = |shown|
 	Ui.box(
 		{ fill: TextBackground, padding: All(20), border: Line({ color: Separator, width: 1 }), radius: 12, width: Fill, height: Fill },
@@ -296,13 +282,22 @@ card = |shown|
 						Ui.text("No contact selected", { style: Headline, color: SecondaryLabel }),
 					],
 				),
-				|| detail(shown),
+				|| Engine.when(
+					shown.map(
+						|state| match state {
+							Several(_) => Bool.True
+							_ => Bool.False
+						},
+					),
+					|| selection_summary(shown),
+					|| detail(shown),
+				),
 			),
 		),
 	)
 
 ## Show the committed card and expose actions for the selected key.
-detail : Signal(Engine.StoreRoot(_), Shown) -> Elem(Engine.StoreRoot(_))
+detail : Signal(Engine.StoreRoot(_), Book.Shown) -> Elem(Engine.StoreRoot(_))
 detail = |shown|
 	Ui.vstack(
 		{ spacing: 11, align: Fill, width: Fill },
@@ -325,22 +320,48 @@ detail = |shown|
 			Ui.hstack(
 				{ spacing: 8 },
 				[
-					Ui.button("Edit", { on_press: Engine.handle_by(shown.map2(cells.selected.signal(), |contact, selection| (contact, selection)), |(contact, selection), _| edit_contact(contact, selection)) }),
-					Ui.button("Delete", { on_press: Engine.handle_by(cells.contacts.signal().map2(cells.selected.signal(), |table, selection| (table, selection)), |(table, selection), _| delete_contact(table, selection)) }),
+					Ui.button("Edit", { on_press: Engine.handle_by(shown, |selection, _| edit_contact(selection)) }),
+					delete_button(),
 				],
 			),
 		],
 	)
 
+## Multiple cards share a selection count and a single Delete action.
+selection_summary : Signal(Engine.StoreRoot(_), Book.Shown) -> Elem(Engine.StoreRoot(_))
+selection_summary = |shown| Ui.vstack(
+	{ spacing: 11, align: Fill, width: Fill },
+	[
+		Ui.text(
+			shown.map(
+				|state| match state {
+					Several(count) => "${count.to_str()} contacts selected"
+					_ => ""
+				},
+			),
+			{ style: Title2, weight: Semibold },
+		),
+		Ui.spacer(),
+		delete_button(),
+	],
+)
+
+## Read the current search as well as the selected keys before deleting.
+delete_button : () -> Elem(Engine.StoreRoot(_))
+delete_button = || {
+	at = { contacts: cells.contacts.signal(), selected: cells.selected.signal(), search: cells.search.signal() }.Engine.Signal
+	Ui.button("Delete", { on_press: Engine.handle_by(at, |{ contacts, selected, search }, _| delete_contacts(Book.selected_ids_shown(contacts, selected, search))) })
+}
+
 # tag::contact-tags[]
 ## Each category takes only its natural width. A narrow card gives the
 ## remaining tags another line, in the same reading order.
-tag_chips : Signal(Engine.StoreRoot(_), Shown) -> Elem(Engine.StoreRoot(_))
+tag_chips : Signal(Engine.StoreRoot(_), Book.Shown) -> Elem(Engine.StoreRoot(_))
 tag_chips = |shown| {
 	tags = shown.map(
 		|selection| match selection {
-			Nobody => []
-			Shown(contact) => contact.tags
+			Shown({ contact, .. }) => contact.tags
+			_ => []
 		},
 	)
 	Engine.when(
@@ -456,9 +477,9 @@ new_contact = |mode|
 	if (mode == Closed) [cells.draft.set(Contact.blank), cells.name_error.set(Bool.False), cells.editor.set(Creating)] else []
 
 ## Copy the selected card into the draft and keep its key for Save.
-edit_contact : Shown, Book.Selection -> List(Engine.Write(_))
-edit_contact = |shown, selection| match (shown, selection) {
-	(Shown(contact), Picked(id)) => [cells.draft.set(contact.draft()), cells.name_error.set(Bool.False), cells.editor.set(Editing(id))]
+edit_contact : Book.Shown -> List(Engine.Write(_))
+edit_contact = |shown| match shown {
+	Shown({ id, contact }) => [cells.draft.set(contact.draft()), cells.name_error.set(Bool.False), cells.editor.set(Editing(id))]
 	_ => []
 }
 
@@ -474,22 +495,19 @@ save_contact = |{ mode, next, draft }| match Contact.validate(draft) {
 		Creating => close_editor().concat([
 			cells.contacts.update(|table| table.insert(next, contact)),
 			cells.next.set(next + 1),
-			cells.selected.set(Picked(next)),
+			cells.selected.set(Book.select_one(next)),
 		])
-		Editing(id) => close_editor().concat([cells.contacts.update(|table| table.update(id, |prior| contact.with_prior_metadata(prior))), cells.selected.set(Picked(id))])
+		Editing(id) => close_editor().concat([cells.contacts.update(|table| table.update(id, |prior| contact.with_prior_metadata(prior))), cells.selected.set(Book.select_one(id))])
 		Closed => []
 	}
 }
 
-## Remove the selected row and clear the card pane in the same turn.
-delete_contact : Table(U64, Contact), Book.Selection -> List(Engine.Write(_))
-delete_contact = |table, selection| match selection {
-	Nobody => []
-	Picked(id) => {
-		remaining = table.remove(id)
-		[cells.contacts.set(remaining), cells.selected.set(Book.selection_after(remaining, selection))]
-	}
-}
+## Remove the matching selected contacts and their keys in the same turn.
+delete_contacts : List(U64) -> List(Engine.Write(_))
+delete_contacts = |ids| [
+	cells.contacts.update(|table| ids.fold(table, |remaining, id| remaining.remove(id))),
+	cells.selected.update(|table| ids.fold(table, |remaining, id| remaining.remove(id))),
+]
 
 ## Keep the effects mounted across both panes. Only a committed table
 ## change saves storage. Import results append to the current table and

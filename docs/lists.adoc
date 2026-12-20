@@ -69,8 +69,8 @@ that same cell. See the column declarations above.
 
 Combine the order and search text in one query. Give the query's `sort`
 function a key for each contact, using the contact ID to break ties.
-Keep the selected ID in its own cell so that a change of order keeps the
-same card open. The xref:lists.adoc#long-list-beside-detail[directory]
+Keep selected IDs separately so that a change of order keeps the same
+contacts selected. The xref:lists.adoc#long-list-beside-detail[directory]
 shows how Contacts builds the query and maps each column key.
 
 Click Company twice. The first click puts the companies in ascending
@@ -88,6 +88,39 @@ arrow independently of the values in each row.
 (expect-sort "company" descending)
 ----
 
+[#select-several-rows]
+=== Select several rows
+
+// spec: examples/contacts/tests/specs/multi-select.scm
+
+Set `selection: Many({})` on the list. Give the selected keys a
+table cell of their own. Each key needs only an empty record as its
+value. Use `Engine.keyed_table` to read just the entry for the current
+row, then pass `picked.lift().select()` to `selected` inside the
+windowed template.
+
+[source,roc]
+----
+include::../examples/contacts/src/main.roc[tag=contact-selection]
+----
+
+In `on_select`, combine the row's key and the change with
+`Engine.handle_by`. For `Replaced`, start a new table containing just
+that key. For `Added`, insert it. For `Removed`, remove it. Clear the
+table in `on_deselect`.
+
+Click a contact and Shift-click another two rows away. The detail pane
+shows *3 contacts selected*. Command-click the middle row to remove it
+from the selection. Try the same operation from the keyboard. Select
+the first contact, press Shift-Down, then Shift-Space to drop the
+middle contact and Shift-Down to add the third.
+
+// spec: examples/contacts/tests/specs/keyboard-multi.scm
+To let Command-A select every match, give `Many`
+an `on_select_all: Handled(handler)` that builds the set from the
+current search. Use those same keys to delete the selected contacts
+together.
+
 [#long-list-beside-detail]
 == Show a long list beside a detail
 // spec: examples/contacts/tests/specs/search-select.scm
@@ -103,7 +136,7 @@ link:https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/
 === Give each contact a stable key
 
 Put the directory and the detail card in a `Ui.hstack`. Keep the contacts
-in one table keyed by a number. Keep the selected key in a separate cell.
+in one table keyed by a number. Keep the selected keys in a separate table.
 A name can change and two people can share it. A row's position also
 changes when the user filters the list or corrects a spelling.
 
@@ -115,24 +148,22 @@ include::../examples/contacts/src/main.roc[tag=contact-directory]
 `Ui.table_list` tells the engine which rows are visible. Its plan filters
 on name, company and city. `Book.sort_key_by` orders matches by the
 chosen column and direction, initially by family name, given names
-and then key. A tap on a row stores its key. The detail pane
-uses that key to look up the current contact.
+and then key. A click on a row stores its key. The detail pane shows the card for
+one key or the number of selected contacts.
 
 [#own-the-selection]
 === Own the selection
 
-Keep the selected key in a cell. Convert it to the engine's keyed
-selection, then use `select()` for each row's required `selected` signal.
-Inside a `table_list` template, lift the selection into the list's
-window context. Only the previously selected and newly selected rows
-re-evaluate when the key changes.
+A single-selection list can keep the key in a cell and use
+`Engine.keyed_maybe`. Call `select()` for each row's required
+`selected` signal. Inside a `table_list` template, lift the selection
+into the window context. Only the rows gaining and losing the
+highlight need to update.
 
-In Contacts, `on_select` writes the row's key, `on_deselect` clears it
-and `on_activate` opens the editor for that row. The book picks its first
-contact when it opens. A search can hide the selected card and leave the
-key available for when the query matches again. When deleting, pass the
-updated table and prior selection to `Book.selection_after`. It retains
-a surviving key and clears a deleted one with one table lookup.
+Contacts uses xref:lists.adoc#select-several-rows[several selected keys].
+A search can hide a selected card. Keep its key in the table to
+restore its highlight when it matches again. Use `on_activate` to
+open an editor for the double-clicked row.
 
 === Save a draft once
 

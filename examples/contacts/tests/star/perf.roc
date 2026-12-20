@@ -6,6 +6,7 @@ app [target] {
 	star: platform "https://github.com/lukewilliamboswell/roc-star/releases/download/0.10.0/HvZo5etN2kJru2755g1baLos2sRtLGWk4YAsX8k6Lokp.tar.zst",
 }
 
+import engine.Engine exposing [Table]
 import engine.WireCodec
 import logic.Book
 import logic.Contact
@@ -38,15 +39,19 @@ target = Star.suite([
 		run: wire_round_trip,
 		max_growth: Linear,
 	}),
-	Bench.workload({
-		name: "selection after delete",
+	Bench.in_place({
+		name: "apply 1 change",
 		cases: [250, 500, 1000, 2000, 4000, 8000, 16000],
-		setup: |size| {
-			book = Book.from_contacts(sample(size)).remove(size - 1)
-			{ held: book.table(), deleted: Picked(size - 1), surviving: Picked(size // 2) }
-		},
-		run: |{ held, deleted, surviving }| (Book.selection_after(held, deleted), Book.selection_after(held, surviving)),
+		setup: selected_keys,
+		update: |picked| Book.apply_change(picked, 0, Removed),
 		max_growth: Logarithmic,
+	}),
+	Bench.workload({
+		name: "select all shown",
+		cases: [250, 500, 1000, 2000, 4000, 8000, 16000],
+		setup: |count| Book.from_contacts(sample(count)).table(),
+		run: |contacts| Book.select_all_shown(contacts, "LISBON"),
+		max_growth: Linear,
 	}),
 	Bench.workload({
 		name: "book sort",
@@ -92,6 +97,23 @@ sample = |count|
 				note: "Workshop schedule arrives on Friday.",
 			}) ?? crash "The sample name is required.",
 	).collect()
+
+## Fill a selection table so the measured removal updates an existing key.
+selected_keys : U64 -> Book.Selection
+selected_keys = |count| {
+	rows = (0.U64).until(count).map(|key| { key, row: {} }).collect()
+	Table.from_list(rows) ?? crash "Sample selection IDs repeat."
+}
+
+expect [250, 16000].all(
+	|count| {
+		changed = Book.apply_change(selected_keys(count), 0, Removed)
+		contacts = Book.from_contacts(sample(count)).table()
+		selected = Book.select_all_shown(contacts, "LISBON")
+		changed.len() == count - 1 and !changed.contains(0) and changed.contains(count - 1)
+			and selected.len() == count // 2 and selected.contains(0) and !selected.contains(1)
+	},
+)
 
 ## Mix primary values independently of the stable keys, with repeated
 ## companies and cities to exercise the tie break as the directory grows.

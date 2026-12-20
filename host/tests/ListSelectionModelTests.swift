@@ -17,9 +17,11 @@ enum ListSelectionModelTests {
                           "The placeholder did not deliver once when its held row arrived.")
             }
         },
+        Case("ListSelectionModelTests.commandClickPlaceholder") { try commandClickPlaceholder() },
         Case("ListSelectionModelTests.appRefusesSelectTest") {
             try witness([("userSelect", 1)]) { run in
-                try check(run.selected == 0 && run.events.map(\.node) == [101], "The refused selection changed the highlight.")
+                try check(run.selected == 0 && run.changes.map(\.node) == [101] && run.words == ["replaced"],
+                          "A refused single selection changed the highlight or lost its replacement payload.")
                 try run.perform("userDeselect", 0)
                 try check(run.selected == 0 && run.events.map(\.handler) == [3], "Refused deselection changed the highlight.")
                 try run.perform("userActivate", 0)
@@ -73,6 +75,26 @@ enum ListSelectionModelTests {
             }
         },
         Case("ListSelectionModelTests.seededWalk") { try seededWalk() },
+        Case("ListSelectionModelTests.shiftPastWindowTest") { try shiftPastWindow() },
+        Case("ListSelectionModelTests.commandClickRemovesTest") { try commandClickRemoves() },
+        Case("ListSelectionModelTests.selectAllIgnoredTest") { try selectAllThroughResponder() },
+        Case("ListSelectionModelTests.anchorScrolledAwayTest") { try anchorScrolledAway() },
+        Case("ListSelectionModelTests.reverseShiftClampedTest") { try reverseShiftClamped() },
+        Case("ListSelectionModelTests.rangeSkipsUnselectableRows") { try rangeSkipsUnselectableRows() },
+        Case("ListSelectionModelTests.keyboardReversesOverExistingSelection") { try keyboardReversesOverExistingSelection() },
+        Case("ListSelectionModelTests.keyboardWindowEdge") { try keyboardWindowEdge() },
+        Case("ListSelectionModelTests.keyboardAfterUnselectableEndpoint") { try keyboardAfterUnselectableEndpoint() },
+        Case("ListSelectionModelTests.keyboardAfterMouseRange") { try keyboardAfterMouseRange() },
+        Case("ListSelectionModelTests.keyboardRange") { try keyboardRange() },
+        Case("ListSelectionModelTests.multiSeededWalk") { try multiSeededWalk() },
+        Case("ListSelectionModelTests.doubleClickAfterRemoval") { try doubleClickAfterRemoval() },
+        Case("ListSelectionModelTests.placeholderIsAField") { try placeholderIsAField() },
+        Case("ListSelectionModelTests.interruptedSelectionBatch") { try interruptedSelectionBatch() },
+        Case("ListSelectionModelTests.invalidMode", fatalMessage: "ui-list: selection must be one or many, got both") {
+            try witness([(String, Int)]()) { run in
+                run.host.apply([0] + AlertTests.attr("selection", "both", at: 10))
+            }
+        },
     ]
 
     private struct Row: Equatable {
@@ -100,6 +122,8 @@ enum ListSelectionModelTests {
         var next = Table()
         var selected: Int { box.table.selectedRowIndexes.first ?? -1 }
         var events: [QueuedEvent] { AlertTests.events }
+        var changes: [QueuedEvent] { events.filter { $0.handler == 1 } }
+        var words: [String] { changes.map { String(decoding: $0.payload, as: UTF8.self) } }
         var finished = true
 
         init(_ host: Host) throws {
@@ -158,10 +182,30 @@ enum ListSelectionModelTests {
             switch action {
             case "init": finished = true
             case "userSelect", "userSelectPlaceholder": box.select(row: value)
+            case "engineMany":
+                host.apply([0] + AlertTests.attr("selection", "many", at: 10) + Self.listen("window", 4, at: 10))
+            case "engineHandlesSelectAll":
+                host.apply([0] + Self.listen("select-all", 5, at: 10))
+            case "userCommandClick": box.select(row: value, gesture: .command)
+            case "userShiftClick": box.select(row: value, gesture: .shift)
+            case "userSelectAll": box.table.selectAll(nil)
+            case "rangeAsksWindow":
+                if let range = box.rowModel.pendingRangeBounds {
+                    try ServiceTableTests.wait { host.pending.posted == 0 }
+                    try check(box.rowModel.asked == RowWindow(start: range.lowerBound, count: range.count),
+                              "The native list did not ask for the range window.")
+                } else {
+                    throw ItfProblem("No pending range to request.")
+                }
             case "userDeselect": box.deselectAll()
             case "userActivate": box.activate(row: value)
             case "engineSetSelected":
                 for index in next.rows.indices { next.rows[index].wants = next.rows[index].key == value }
+            case "engineToggleSelected":
+                if let row = next.rows.firstIndex(where: { $0.key == value }) { next.rows[row].wants.toggle() }
+            case "windowDropsRows":
+                next.start += 1
+                next.rows.removeFirst()
             case "engineInsertRow": next.rows.append(Row(key: value))
             case "engineRemoveRow": next.rows.removeAll { $0.key == value }
             case "engineWindow":
@@ -170,14 +214,14 @@ enum ListSelectionModelTests {
                 next.rows = Array(next.rows.prefix(total - value))
             case "reload":
                 next = held
-                box.applyRowChange(.reloadAll, selecting: box.rowModel.selectedIndex)
+                box.applyRowChange(.reloadAll, selecting: box.rowModel.selectedIndexes)
             case "finish": try finish()
             default: throw ItfProblem("Unknown selection action \(action).")
             }
         }
 
         var observed: ItfValue {
-            let selectedEvents = events.filter { $0.handler == 1 }
+            let selectedEvents = changes.filter { $0.payload == Array("replaced".utf8) }
             let activatedEvents = events.filter { $0.handler == 2 }
             let deselections = events.filter { $0.handler == 3 }
             let eventCount = selectedEvents.count + activatedEvents.count + deselections.count
@@ -187,8 +231,16 @@ enum ListSelectionModelTests {
             }
             let nativeHeld = Table(rows: nativeRows, start: box.rowModel.start, total: box.rowCount)
             let delivered = selectedEvents.first.map { Int($0.node) - 100 } ?? -1
+            let nativeHighlights = box.selectedRows.map(ItfValue.int)
+            let nativeChanges: [ItfValue] = changes.map {
+                .record(["key": .int(Int($0.node) - 100), "kind": .text(String(decoding: $0.payload, as: UTF8.self))])
+            }
             return .record([
-                "held": nativeHeld.observed, "next": next.observed, "highlight": .int(selected),
+                "held": nativeHeld.observed, "next": next.observed, "highlight": .int(box.selectedRows.last ?? -1),
+                "mode": .text(box.allowsMultipleSelection ? "many" : "one"),
+                "highlights": .list(nativeHighlights), "anchor": .int(box.rowModel.anchorRow ?? -1),
+                "changes": .list(nativeChanges),
+                "selectAllSent": .bool(events.contains { $0.handler == 5 }),
                 "pending": .int(box.rowModel.pendingRow ?? -1), "selected": .int(delivered),
                 "activated": .int(activatedEvents.first.map { Int($0.node) - 100 } ?? -1),
                 "deselected": .bool(!deselections.isEmpty), "quietEvents": .int(eventCount - distinct),
@@ -220,18 +272,18 @@ enum ListSelectionModelTests {
         }
     }
 
-    private static func mouseClick(row index: Int, in run: Run) throws {
+    private static func mouseClick(row index: Int, in run: Run, flags: NSEvent.ModifierFlags = []) throws {
         let table = run.box.table
         let rect = table.rect(ofRow: index)
         let point = table.convert(NSPoint(x: table.rect(ofColumn: 0).midX, y: rect.midY), to: nil)
         func event(_ type: NSEvent.EventType) throws -> NSEvent {
             try require(NSEvent.mouseEvent(
-                with: type, location: point, modifierFlags: [], timestamp: 0,
+                with: type, location: point, modifierFlags: flags, timestamp: 0,
                 windowNumber: run.host.primaryWindow.window.windowNumber,
                 context: nil, eventNumber: 1, clickCount: 1, pressure: 0
             ), "Could not make a native mouse event.")
         }
-        NSApp.postEvent(try event(.leftMouseUp), atStart: true)
+        if flags.isEmpty { NSApp.postEvent(try event(.leftMouseUp), atStart: true) }
         table.mouseDown(with: try event(.leftMouseDown))
     }
 
@@ -353,6 +405,341 @@ enum ListSelectionModelTests {
         }
     }
 
+    private static func commandClickPlaceholder() throws {
+        // The placeholder itself cannot tell whether the app has selected
+        // this key. Decide which change to request from the arriving row.
+        for selected in [false, true] {
+            try witness([("engineMany", 0), ("userCommandClick", 2)]) { run in
+                try check(run.changes.isEmpty && run.box.rowModel.pendingRow == 2,
+                          "Command-click guessed the selection of a missing row.")
+                try run.perform("engineInsertRow", 2)
+                if selected { try run.perform("engineToggleSelected", 2) }
+                try run.perform("finish", 0)
+                try check(run.changes.map(\.node) == [102] && run.words == [selected ? "removed" : "added"],
+                          "Command-click did not toggle the arriving row's selection.")
+                try check(run.box.rowModel.anchorRow == 2 && run.box.selectedRows.contains(2) == selected,
+                          "The deferred Command-click moved the highlight or lost the anchor.")
+            }
+        }
+        try witness([("engineMany", 0), ("userCommandClick", 2), ("engineInsertRow", 2),
+                     ("engineSetSelected", 2), ("finish", 0)]) { run in
+            try check(run.events.filter { $0.handler != 4 }.map(\.handler) == [3] && run.selected == 2,
+                      "Command-click on the only arriving highlight did not request deselection.")
+        }
+    }
+
+    private static func shiftPastWindow() throws {
+        try witness([("engineMany", 0), ("userSelect", 0), ("userShiftClick", 2), ("rangeAsksWindow", 0)]) { run in
+            try check(run.box.rowModel.pendingRangeBounds == 0...2 && run.changes.isEmpty,
+                      "The range ran before its requested window arrived.")
+            // A newer click invalidates the already requested window.
+            try run.perform("userShiftClick", 3)
+            try check(run.box.rowModel.pendingRangeBounds == 0...3, "The first range was not superseded.")
+            try run.perform("engineInsertRow", 2)
+            try run.perform("finish", 0)
+            try check(run.changes.isEmpty, "The old window delivered the superseded range.")
+            try run.perform("engineInsertRow", 3)
+            try run.perform("finish", 0)
+            try check(run.changes.map(\.node) == [101, 102, 103] && run.words == ["added", "added", "added"],
+                      "The complete range did not add only the rows the app did not already select.")
+            try check(run.selected == 0 && run.box.rowModel.pendingRangeBounds == nil,
+                      "The list displayed the range before the app accepted it.")
+        }
+    }
+
+    private static func commandClickRemoves() throws {
+        try witness([("engineMany", 0), ("engineToggleSelected", 1), ("finish", 0)]) { run in
+            try mouseClick(row: 0, in: run, flags: .command)
+            try check(run.changes.map(\.node) == [100] && run.words == ["removed"] && Array(run.box.selectedRows) == [0, 1],
+                      "Native Command-click removed more than one row or mutated the app's highlight.")
+            try run.perform("engineToggleSelected", 0)
+            try run.perform("finish", 0)
+            try check(Array(run.box.selectedRows) == [1], "The list did not display the app's removal.")
+            try mouseClick(row: 0, in: run, flags: .command)
+            try check(run.changes.map(\.node) == [100] && run.words == ["added"],
+                      "Native Command-click emitted a replacement instead of an addition.")
+        }
+    }
+
+    private static func selectAllThroughResponder() throws {
+        try witness([("engineMany", 0, 4)], deferredWindow: false) { run in
+            let window = run.host.primaryWindow.window
+            try check(window.makeFirstResponder(run.box.table), "Could not focus the native table.")
+            let action = #selector(NSText.selectAll(_:))
+            let item = NSMenuItem(title: "Select All", action: action, keyEquivalent: "a")
+            try check(!run.box.table.validateUserInterfaceItem(item), "Ignored Select All was enabled in Edit.")
+            try check(window.firstResponder?.tryToPerform(action, with: item) == true,
+                      "Select All did not travel through the native responder.")
+            try check(run.events.isEmpty && Array(run.box.selectedRows) == [0], "Ignored Select All changed the selection.")
+            try run.perform("engineHandlesSelectAll", 0)
+            try run.perform("engineWindow", 0, 0)
+            try run.perform("finish", 0)
+            try check(run.box.table.validateUserInterfaceItem(item), "Edit disabled Select All for the empty list.")
+            try check(window.firstResponder?.tryToPerform(action, with: item) == true,
+                      "Select All did not reach the empty list responder.")
+            try check(run.events.map(\.handler) == [5] && run.box.selectedRows.isEmpty,
+                      "The empty list did not emit exactly one Select All event.")
+        }
+    }
+
+    private static func anchorScrolledAway() throws {
+        try witness([("engineMany", 0), ("userSelect", 0), ("windowDropsRows", 0), ("finish", 0)]) { run in
+            try check(run.box.rowModel.anchorRow == nil && run.box.selectedRows.isEmpty,
+                      "An off-window row kept its native anchor or highlight.")
+            try mouseClick(row: 1, in: run, flags: .shift)
+            try check(run.changes.map(\.node) == [101] && run.words == ["replaced"],
+                      "Native Shift-click used a stale anchor instead of replacing.")
+            try run.perform("engineWindow", 0)
+            run.next.rows = [Row(key: 0, wants: true), Row(key: 1)]
+            try run.perform("finish", 0)
+            try check(Array(run.box.selectedRows) == [0], "An incoming window lost the app's stored selection.")
+        }
+    }
+
+    private static func reverseShiftClamped() throws {
+        try AlertTests.withHost { host in
+            let run = try Run(host)
+            try run.perform("engineMany", 0)
+            try run.perform("engineWindow", 20_000, 30_000)
+            try run.perform("engineInsertRow", 0)
+            try run.perform("finish", 0)
+            try run.perform("userSelect", 20_000)
+            try run.perform("userShiftClick", 1)
+            try check(run.box.rowModel.pendingRangeBounds == 1...10_000, "The reverse range was not capped at the clicked end.")
+            try run.perform("rangeAsksWindow", 0)
+        }
+    }
+
+    private static func rangeSkipsUnselectableRows() throws {
+        try witness([("engineMany", 0), ("engineInsertRow", 2), ("finish", 0), ("userSelect", 0)]) { run in
+            run.host.node(101).listeners["select"] = nil
+            try run.perform("userShiftClick", 2)
+            try check(run.changes.map(\.node) == [102] && run.words == ["added"],
+                      "Shift-click offered selection to a nonselectable row inside its range.")
+            run.host.node(100).listeners["select"] = nil
+            try run.perform("userShiftClick", 2)
+            try check(run.changes.map(\.node) == [102] && run.words == ["replaced"],
+                      "A row that lost its select listener remained the range anchor.")
+        }
+    }
+
+    private static func keyboardReversesOverExistingSelection() throws {
+        try witness([("engineMany", 0, 4), ("engineInsertRow", 2, 4), ("finish", 0, 4)],
+                    deferredWindow: false) { run in
+            try mouseClick(row: 2, in: run, flags: .command)
+            try run.perform("engineToggleSelected", 2)
+            try run.perform("finish", 0)
+            _ = run.host.press("shift+ArrowUp")
+            try check(run.words == ["added"], "The first key did not add row 1.")
+            try run.perform("engineToggleSelected", 1)
+            try run.perform("finish", 0)
+            _ = run.host.press("shift+ArrowUp")
+            _ = run.host.press("shift+ArrowDown")
+            try check(run.changes.isEmpty, "Reversing the range removed a pre-existing highlight.")
+            _ = run.host.press("shift+ArrowDown")
+            try check(run.changes.map(\.node) == [101] && run.words == ["removed"],
+                      "Reversing the range did not remove its own addition.")
+        }
+    }
+
+    private static func keyboardWindowEdge() throws {
+        try witness([("engineMany", 0, 4), ("engineSetSelected", 1, 4), ("finish", 0, 4)],
+                    deferredWindow: false) { run in
+            try check(run.host.primaryWindow.window.makeFirstResponder(run.box.table), "Could not focus windowed rows.")
+            _ = run.host.press("shift+ArrowDown")
+            try check(run.box.rowModel.pendingRangeBounds == 1...2, "The requested window lost the anchor.")
+            try run.perform("rangeAsksWindow", 0)
+            try run.perform("engineWindow", 1)
+            try run.perform("engineRemoveRow", 0)
+            try run.perform("engineInsertRow", 2)
+            try run.perform("finish", 0)
+            try check(run.changes.map(\.node) == [102] && run.words == ["added"], "The arrived row was not added.")
+            try run.perform("engineToggleSelected", 2)
+            try run.perform("finish", 0)
+            _ = run.host.press("shift+ArrowUp")
+            try check(run.changes.map(\.node) == [102] && run.words == ["removed"],
+                      "Reversing the key at a window edge did not release the added row.")
+        }
+    }
+
+    private static func keyboardAfterUnselectableEndpoint() throws {
+        try witness([("engineMany", 0, 4), ("userSelect", 0, 4), ("userShiftClick", 2, 4)],
+                    deferredWindow: false) { run in
+            // The last placeholder resolves to a heading without a select handler.
+            run.host.apply([0] + AlertTests.elem("ui-row", 102, in: 10))
+            try ServiceTableTests.wait { run.host.pending.posted == 0 }
+            try check(run.changes.map(\.node) == [101] && run.words == ["added"],
+                      "A deferred range did not stop at the last selectable row.")
+            run.host.apply([0] + AlertTests.attr("selected", "true", at: 101))
+            try check(run.host.primaryWindow.window.makeFirstResponder(run.box.table), "Could not focus the table.")
+            AlertTests.events.removeAll()
+            _ = run.host.press("shift+Space")
+            try check(run.changes.map(\.node) == [101] && run.words == ["removed"],
+                      "An unselectable endpoint took the keyboard lead from the preceding row.")
+        }
+    }
+
+    private static func keyboardAfterMouseRange() throws {
+        try witness([("engineMany", 0, 4), ("engineInsertRow", 2, 4), ("finish", 0, 4)],
+                    deferredWindow: false) { run in
+            try run.perform("userSelect", 0)
+            try mouseClick(row: 2, in: run, flags: .shift)
+            try run.perform("engineToggleSelected", 1)
+            try run.perform("engineToggleSelected", 2)
+            try run.perform("finish", 0)
+            _ = run.host.press("shift+Space")
+            try check(run.changes.map(\.node) == [102] && run.words == ["removed"],
+                      "Shift-Space toggled the anchor instead of the mouse endpoint.")
+        }
+    }
+
+    private static func keyboardRange() throws {
+        try witness([("engineMany", 0, 4), ("engineInsertRow", 2, 4), ("engineInsertRow", 3, 4),
+                     ("finish", 0, 4)], deferredWindow: false) { run in
+            let window = run.host.primaryWindow.window
+            try check(window.makeFirstResponder(run.box.table), "Could not focus the multi-select list.")
+            run.host.node(101).listeners["select"] = nil
+
+            @MainActor
+            func press(_ chord: String, _ index: Int, _ word: String) throws {
+                AlertTests.events.removeAll()
+                if case .failed(let message) = run.host.press(chord) { throw ItfProblem(message) }
+                try check(run.changes.map(\.node) == [UInt32(100 + index)] && run.words == [word],
+                          "The keyboard lead sent the wrong delta for \(chord).")
+                try check(run.box.selectedRows.contains(index) == (word == "removed"),
+                          "The key changed the app's highlight before the engine replied.")
+                try run.perform("engineToggleSelected", index)
+                try run.perform("finish", 0)
+            }
+            try press("shift+ArrowDown", 2, "added")
+            try press("shift+ArrowDown", 3, "added")
+            try press("shift+ArrowUp", 3, "removed")
+            try press("shift+Space", 2, "removed")
+            try press("shift+ArrowDown", 3, "added")
+            try check(Array(run.box.selectedRows) == [0, 3], "The keyboard could not select disjoint rows.")
+        }
+    }
+
+    private static func multiSeededWalk() throws {
+        try witness([("engineMany", 0), ("engineInsertRow", 2), ("engineInsertRow", 3), ("finish", 0)]) { run in
+            var seed: UInt64 = 11
+            var anchor: Int?
+            var held: Set<Int> = [0]
+            for _ in 0..<120 {
+                seed = seed &* 6364136223846793005 &+ 1
+                let index = Int(seed >> 32) % 4
+                let known = held
+                let previousAnchor = anchor
+                let action = ["userSelect", "userCommandClick", "userShiftClick"][Int(seed % 3)]
+                try run.perform(action, index)
+                switch action {
+                case "userCommandClick":
+                    anchor = index
+                    if held.contains(index) { held.remove(index) } else { held.insert(index) }
+                case "userShiftClick" where anchor != nil:
+                    let start = anchor ?? index
+                    held.formUnion(min(start, index)...max(start, index))
+                default:
+                    anchor = index
+                    held = [index]
+                }
+                let replaced = action == "userSelect" || (action == "userShiftClick" && previousAnchor == nil)
+                let expected = replaced ? ["replaced"] : held.isEmpty ? []
+                    : known.subtracting(held).sorted().map { _ in "removed" }
+                      + held.subtracting(known).sorted().map { _ in "added" }
+                try check(run.words == expected && Set(run.box.selectedRows) == known,
+                          "Unexpected diff or optimistic highlight during seeded selection.")
+                if held.isEmpty { try check(run.events.map(\.handler) == [3], "Empty selection did not send deselect.") }
+                if seed.isMultiple(of: 7) { held = known; continue }
+                for index in run.next.rows.indices { run.next.rows[index].wants = held.contains(index) }
+                try run.perform("finish", 0)
+                try check(Set(run.box.selectedRows) == held && run.changes.isEmpty, "Applying the diff echoed a turn.")
+            }
+        }
+    }
+
+    private static var removedRowReply: RocList?
+
+    /// Selection on the second row removes a row in the same turn.
+    private static func withRemoval(_ removed: UInt32, selected: Int, _ verify: (Run) throws -> Void) throws {
+        let reply = RocList.ownedBytes([0] + AlertTests.remove(removed))
+        removedRowReply = reply
+        defer {
+            removedRowReply = nil
+            reply.releaseBytes()
+        }
+        var stub = HostSplitTests.mountStub()
+        stub.eventCommands = { node, handler, _, out in
+            if node == 101 && handler == 1 {
+                MainActor.assumeIsolated { out.pointee = ListSelectionModelTests.removedRowReply ?? RocList() }
+            }
+        }
+        stub.eventCall = { node, handler, payload in
+            MainActor.assumeIsolated {
+                AlertTests.events.append(QueuedEvent(node: node, handler: handler, payload: payload.bytes))
+            }
+            payload.releaseBytes()
+        }
+        roc_test_engine_set_results(stub)
+        let host = HostSplitTests.makeHost(deferredWindow: false)
+        defer {
+            host.stop()
+            stub.keys.releaseBytes()
+            AlertTests.events.removeAll()
+        }
+        host.start()
+        let run = try Run(host)
+        try run.perform("engineMany", 0)
+        try run.perform("engineWindow", 0)
+        for index in 0..<4 { try run.perform("engineInsertRow", index) }
+        try run.perform("engineSetSelected", selected)
+        try run.perform("finish", 0)
+        AlertTests.events.removeAll()
+        try verify(run)
+    }
+
+    private static func interruptedSelectionBatch() throws {
+        try withRemoval(102, selected: 0) { run in
+            try run.perform("userSelect", 0)
+            try run.perform("userShiftClick", 3)
+            try check(run.changes.map(\.node) == [101, 103] && run.words == ["added", "added"],
+                      "A removed row received a stale selection or interrupted the remaining live row.")
+        }
+    }
+
+    private static func doubleClickAfterRemoval() throws {
+        for removed: UInt32 in [101, 100] {
+            try withRemoval(removed, selected: 1) { run in
+                let table = run.box.table
+                let point = NSPoint(x: table.rect(ofColumn: 0).midX, y: table.rect(ofRow: 1).midY)
+                let event = try require(NSEvent.mouseEvent(
+                    with: .leftMouseDown, location: table.convert(point, to: nil), modifierFlags: [], timestamp: 0,
+                    windowNumber: run.host.primaryWindow.window.windowNumber, context: nil,
+                    eventNumber: 1, clickCount: 2, pressure: 0
+                ), "Could not make a double-click.")
+                table.mouseDown(with: event)
+                let activated = run.events.filter { $0.handler == 2 }.map(\.node)
+                try check(run.changes.map(\.node) == [101] && run.words == ["replaced"],
+                          "The double-click did not enter the selection handler.")
+                try check(activated == (removed == 101 ? [] : [101]),
+                          "Activation followed the old position instead of the double-clicked row.")
+            }
+        }
+    }
+
+    private static func placeholderIsAField() throws {
+        try witness([("engineMany", 0), ("userCommandClick", 2)]) { run in
+            // A caret field listens to a different event with the same name.
+            run.host.apply([0] + AlertTests.elem("ui-text-field", 102, in: 10)
+                           + Run.listen("select", 9, at: 102))
+            try ServiceTableTests.wait { run.host.pending.posted == 0 }
+            try check(run.box.rowModel.pendingRow == nil && run.box.rowModel.node(at: 2)?.id == 102,
+                      "The pending intent did not resolve when the field arrived.")
+            try check(!run.events.contains { $0.handler == 9 } && run.box.rowModel.anchorRow == nil,
+                      "A field's text selection handler received a row selection.")
+        }
+    }
+
     static func replay(_ file: URL, report: (ReplayEvent) throws -> Void) throws -> Int {
         let trace = try ItfTrace(data: Data(contentsOf: file))
         try AlertTests.withHost { host in
@@ -362,7 +749,10 @@ enum ListSelectionModelTests {
                 guard case .record(let envelope) = step.values, case .record(let state) = envelope["state"] else {
                     throw ItfProblem("Missing list selection state.")
                 }
-                let expected = ItfValue.record(state)
+                // The model also keeps the user's proposal to check the emitted diff.
+                let expected = ItfValue.record(state.filter { ![
+                    "pendingRange", "rangeAsked", "proposed", "replacement", "handlesSelectAll",
+                ].contains($0.key) })
                 do {
                     try report(.step(ReplayFailure(model: model, trace: file.path, step: index,
                                                    problem: "Swift stopped during \(step.action)", expected: expected.description,
@@ -370,6 +760,11 @@ enum ListSelectionModelTests {
                     let value = step.picks["index"]?.int ?? step.picks["key"]?.int ?? step.picks["start"]?.int ?? 0
                     try run.perform(step.action, value, step.picks["total"]?.int ?? 4)
                     try check(run.observed == expected, "Selection differs after \(step.action).")
+                    if case .record(let range) = state["pendingRange"],
+                       let low = range["low"]?.int, let high = range["high"]?.int {
+                        let bounds = low == -1 ? nil : low...high
+                        try check(run.box.rowModel.pendingRangeBounds == bounds, "Pending range differs after \(step.action).")
+                    }
                 } catch {
                     throw ReplayFailure(model: model, trace: file.path, step: index, problem: String(describing: error),
                                         expected: expected.description, observed: run.observed)

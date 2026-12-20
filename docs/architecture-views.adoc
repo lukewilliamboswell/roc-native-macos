@@ -16,8 +16,10 @@ The host uses the native views straight from the builder table for these
 wire names:
 
 * Stacks, scrolling and list views use `ui-vstack, ui-hstack, ui-scroll, ui-list, ui-row`.
-  A row's `selected` attribute takes `true` or `false`. The list receives
-  `deselect`, and rows receive `select` and `activate`.
+  The list's `selection` is `one` or `many`. A row's `selected` attribute
+  takes `true` or `false`. The list receives `deselect` and `select-all`.
+  Rows receive `activate` and a `select` carrying `replaced`, `added` or
+  `removed`.
   Both `list, table_list` use the same list element.
 * Text entry uses `ui-text-field, ui-text-area, ui-secure-field, ui-search-field, ui-combo-box`.
 * Standard controls use `ui-checkbox, ui-switch, ui-slider, ui-stepper, ui-level, ui-color-well, ui-dropdown, ui-image, ui-file-button`.
@@ -662,7 +664,23 @@ selection events. A user selection or deselection restores that same
 highlight before it dispatches the request. The synchronous engine turn
 can then change the attribute. A removed row or a row that leaves the
 held window loses its highlight, including when another row now occupies
-its index. Two held selected rows produce a fatal diagnostic.
+its index. Two held selected rows produce a fatal diagnostic in
+`one` mode.
+
+In `many` mode the presenter compares AppKit's proposed indexes with
+the held selection. It sends a replacement for a plain click or a
+`deselect` for an empty selection. Otherwise each changed row receives
+one addition or removal. `Host.send` runs the events in order with a
+single layout after the last turn. Select All sends a request to the
+list and leaves the choice of keys to the app.
+
+The anchor belongs to a held, selectable row. Shift-click adds a range,
+skips non-selectable rows and limits the range to the 10,000 positions
+nearest the click. If the window is missing part of that range,
+`RowModel` requests the span with `window`. A later gesture supersedes
+the pending request. Once all rows arrive, the presenter dispatches
+additions only to rows outside the current selection. Template rows
+can receive these events without creating views.
 
 [mermaid]
 ----

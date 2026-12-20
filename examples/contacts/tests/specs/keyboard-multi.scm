@@ -1,0 +1,25 @@
+; Each Shift-arrow moves the lead, even when the app restores its highlights.
+(test "keyboard-multi"
+  (setup
+    (local-storage "contacts" "Contacts 1\n4\n0,1,2,3\nBEGIN:VCARD\nVERSION:3.0\nFN:Ada Bell\nN:Bell;Ada;;;\nADR:;;;Lisbon;;;\nEND:VCARD\nBEGIN:VCARD\nVERSION:3.0\nFN:Ben Hart\nN:Hart;Ben;;;\nADR:;;;Vienna;;;\nEND:VCARD\nBEGIN:VCARD\nVERSION:3.0\nFN:Lin Park\nN:Park;Lin;;;\nADR:;;;Lisbon;;;\nEND:VCARD\nBEGIN:VCARD\nVERSION:3.0\nFN:Zoe Young\nN:Young;Zoe;;;\nADR:;;;Lisbon;;;\nEND:VCARD\n"))
+  (steps
+    (focus (list "Contacts"))
+    (select (list-row "Ada Bell"))
+    (press "shift+ArrowDown")
+    (expect-selected (list-row "Ada Bell") true)
+    (expect-selected (list-row "Ben Hart") true)
+    (expect-visible (text "2 contacts selected"))
+    (press "shift+ArrowDown")
+    (expect-selected (list-row "Lin Park") true)
+    (expect-visible (text "3 contacts selected"))
+    (press "shift+ArrowUp")
+    (expect-selected (list-row "Lin Park") false)
+    (expect-visible (text "2 contacts selected"))
+    (press "shift+Space")
+    (expect-selected (list-row "Ada Bell") true)
+    (expect-selected (list-row "Ben Hart") false)
+    (press "shift+ArrowDown")
+    (expect-selected (list-row "Ada Bell") true)
+    (expect-selected (list-row "Ben Hart") false)
+    (expect-selected (list-row "Lin Park") true)
+    (expect-visible (text "2 contacts selected"))))

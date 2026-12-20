@@ -321,10 +321,13 @@ the table gives a different default. Sizes are in points.
 | `SplitProps(ctx)` | `axis : SplitAxis ?? SideBySide, opening_primary : U32 ?? 260, min_primary : U32 ?? 140, min_secondary : U32 ?? 180, divider : SplitDivider ?? Thin, remember : [Forget, Remember(Str)] ?? Forget, collapsed : Signal(ctx, SplitCollapse) ?? Engine.const(Expanded), on_collapse : [Ignored, Handled(HandlerOf(ctx, SplitCollapse))] ?? Ignored, width : Length ?? Fill, height : Length ?? Fill, focus_name : FocusName(ctx) ?? Unnamed`
 | `ScrollProps` | `axis : ScrollAxis ?? Vertical, opening_width : U32 ?? 320, opening_height : U32 ?? 240, height : Length ?? AtLeast(80), width : Length ?? Fill, spacing : U32 ?? 8, padding : Insets ?? Zero`
 | `Column` | `key : Str` and `heading : Str` (required), `width : U32 ?? 120, min_width : U32 ?? 40, max_width : [Unbounded, AtMost(U32)] ?? Unbounded, align : [Leading, Center, Trailing] ?? Leading, resize : [Resizable, Locked] ?? Resizable, sort : [Unsortable, Sortable] ?? Unsortable`
-| `ListProps(ctx)` | `label : Signal(ctx, Str)` (required), `columns : Columns ?? OneColumn, column_order : [Fixed, Reorderable] ?? Fixed, sort : Signal(ctx, ColumnSort) ?? Engine.const(Unsorted), on_sort : [Ignored, Handled(HandlerOf(ctx, ColumnSort))] ?? Ignored, remember : [Forget, Remember(Str)] ?? Forget, style : ListStyle ?? Inset, stripes : [Plain, Striped] ?? Plain, opening_height : U32 ?? 320, height : Length ?? AtLeast(120), width : Length ?? FillAtLeast(240), focus_name : FocusName(ctx) ?? Unnamed, on_deselect : [Ignored, Handled(Handler(ctx))] ?? Ignored`
+| `ListProps(ctx)` | `label : Signal(ctx, Str)` (required), `columns : Columns ?? OneColumn, column_order : [Fixed, Reorderable] ?? Fixed, sort : Signal(ctx, ColumnSort) ?? Engine.const(Unsorted), on_sort : [Ignored, Handled(HandlerOf(ctx, ColumnSort))] ?? Ignored, remember : [Forget, Remember(Str)] ?? Forget, style : ListStyle ?? Inset, stripes : [Plain, Striped] ?? Plain, opening_height : U32 ?? 320, height : Length ?? AtLeast(120), width : Length ?? FillAtLeast(240), focus_name : FocusName(ctx) ?? Unnamed, selection : ListSelection(ctx) ?? One, on_deselect : [Ignored, Handled(Handler(ctx))] ?? Ignored`
 | `FocusName(ctx)` | `[Unnamed, Named(Signal(ctx, Str))]`
+| `ListSelection(ctx)` | `[One, Many(ManySelection(ctx))]`
+| `ManySelection(ctx)` | `on_select_all : [Ignored, Handled(Handler(ctx))] ?? Ignored`
+| `SelectChange` | `[Replaced, Added, Removed]`
 | `RowSelection` | `[Selected, Unselected]`
-| `RowProps(ctx)` | `selected : Signal(ctx, RowSelection)` and `on_select : Handler(ctx)` (both required), `on_activate : [Ignored, Handled(Handler(ctx))] ?? Ignored`, `spacing : U32 ?? 8, padding : Insets ?? Zero, align : VerticalAlign ?? Center`
+| `RowProps(ctx)` | `selected : Signal(ctx, RowSelection)` and `on_select : HandlerOf(ctx, SelectChange)` (both required), `on_activate : [Ignored, Handled(Handler(ctx))] ?? Ignored`, `spacing : U32 ?? 8, padding : Insets ?? Zero, align : VerticalAlign ?? Center`
 | `TextProps` | `style : TextStyle ?? Body, size : FontSize ?? Standard, weight : Weight ?? Standard, design : Design ?? Proportional, font : TextFont ?? SystemFont, color : Color ?? Label, overflow : TextOverflow ?? TruncateTail, align : TextAlign ?? Natural`, frame
 | `ButtonProps(ctx)` | `on_press : HandlerOf(ctx, Engine.Click)` (required), `enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), bezel : Bezel ?? Push, role : ButtonRole ?? Normal, icon : Icon ?? NoIcon, title_display : TitleDisplay ?? Visible, size : ControlSize ?? Regular`, frame, `focus_name : FocusName(ctx) ?? Unnamed`
 | `LinkProps(ctx)` | `on_press : HandlerOf(ctx, Engine.Click)` (required), `enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), size : ControlSize ?? Regular, width : Length ?? Auto, squeeze : Squeeze ?? Standard, focus_name : FocusName(ctx) ?? Unnamed`
@@ -856,7 +859,8 @@ the props' defaults, so it fails to type-check where the props are expected.
 | `checkbox, toggle_switch` (`on_change`), `disclosure` (`on_toggle`) | `change` | its new Boolean state
 | `aggregate_checkbox` (`on_change`) | `change` | `Bool.True` from `Unchecked` or `Mixed`, `Bool.False` from `Checked`
 | `dropdown, segmented, radio_group, tabs` (`on_change`) | `change` | the chosen key (`Str`)
-| `row` (`on_select`) | `select` | the user requests selection of the row, with empty text
+| `row` (`on_select`) | `select` | `Replaced` makes this row the sole selection, `Added` joins it to the set and `Removed` takes it out
+| `list, table_list` (`on_select_all`) | `select-all` | the user requests Select All, even on an empty list
 | `row` (`on_activate`) | `activate` | the user double-clicks the row or presses Return while the list has focus and the row is selected, with empty text
 | `list, table_list` (`on_sort`) | `sort` | a header requests `Ascending(key)` or `Descending(key)`, even when the list has no rows
 | `list, table_list` (`on_deselect`) | `deselect` | the user clears the native selection, with empty text
@@ -1288,14 +1292,30 @@ and the rows to accessibility clients. See xref:lists.adoc#show-rows-in-a-table[
 
 === Selection
 
-A row's required `selected` signal controls the native highlight. Write
-the selection in `on_select` to accept a user's request. Use
-`on_deselect: Handled(handler)` to clear it when the user Command-clicks
-the selected row or clicks below the rows. With `Ignored`, the row stays
-selected. Two held rows reporting `Selected` stop the app and identify
-the list. A selected key outside the held window has no native highlight
-until the window holds it again. Filters and deletions keep the highlight
-on the app's selected key whenever that row is held.
+A row's required `selected` signal controls its highlight.
+A plain click sends `Replaced` to that row's `on_select`. By default,
+a list uses `selection: One`. It stops with a diagnostic naming the
+list if two held rows report `Selected`. Clear the selection with
+`on_deselect: Handled(handler)` when the user clicks below the rows
+or Command-clicks the last highlighted row. With `Ignored` the app's
+selection stays in place.
+
+Set `selection: Many({})` to allow several highlights. Command-click
+requests `Added` or `Removed` for the affected row. Shift-click adds
+a range from the last plain click or Command-click. If the anchor
+leaves the held window or ceases to be selectable, Shift-click acts
+as a plain click. A range covers at most 10,000 rows, counting back
+from the clicked row towards the anchor. The app can keep keys outside
+the window. When their rows return, the list reads `selected` again.
+
+With the list focused, Shift-Up and Shift-Down extend the selection
+one selectable row at a time. Reverse direction to shrink it.
+Shift-Space toggles the row at the moving end of the selection.
+
+Use `Many({ on_select_all: Handled(handler) })` for Edit > Select All.
+The app decides which keys to include, for example every match for the
+current search. The default `Ignored` leaves the highlights alone.
+See xref:lists.adoc#select-several-rows[Select several rows].
 
 VoiceOver reads the list’s `label` and its native table rows, including their selected
 state. Tab can focus the list. Up and Down request selection relative

@@ -46,10 +46,12 @@ enum RowWindowModelTests {
             scan.append(index)
             return displayed[index] != expected?.id
         }
-        func applyRowChange(_ change: RowBatchChange, selecting index: Int?) {
+        let allowsMultipleSelection = false
+        func isSelectable(_ row: Node) -> Bool { true }
+        func applyRowChange(_ change: RowBatchChange, selecting indexes: IndexSet) {
             self.change = change
             visible = visible.clamped(to: 0..<total)
-            selectedRow = index ?? -1
+            selectedRow = indexes.first ?? -1
         }
         func selectionWord(for row: Node) -> String? { row.attrs["selected"] }
         func selectionTarget(for row: Node) -> Node? { row }

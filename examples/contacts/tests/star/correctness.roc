@@ -6,6 +6,7 @@ app [target] {
 	star: platform "https://github.com/lukewilliamboswell/roc-star/releases/download/0.10.0/HvZo5etN2kJru2755g1baLos2sRtLGWk4YAsX8k6Lokp.tar.zst",
 }
 
+import engine.Engine exposing [Table]
 import engine.WireCodec
 import logic.Book
 import logic.Contact
@@ -15,7 +16,7 @@ import star.Fuzz
 import star.Star
 
 ## Exercise the same pure modules the address book and its workers use.
-target = Star.suite([parse_bytes, round_trip, batch_round_trip, search_narrows, book_order, book_comparison, selection_after_delete])
+target = Star.suite([parse_bytes, round_trip, batch_round_trip, search_narrows, book_order, book_comparison, selection_changes])
 
 ## Broad byte mutation and valid, truncated and malformed seeds reach both
 ## the UTF-8 boundary and the card parser.
@@ -210,25 +211,48 @@ card_for = |name| Contact.validate({ ..Contact.blank, name: "Card ${name}", comp
 vcard_text : Str -> Str
 vcard_text = |text| Str.from_utf8(text.to_utf8().keep_if(|b| b == '\n' or b == '\t' or (b >= 32 and b != 127))) ?? ""
 
-## Lookup preserves a living selection and clears a deleted or unknown key.
-selection_after_delete = Fuzz.target_with({
-	name: "selection-after-delete",
-	generator: Fuzz.map2(Fuzz.list(Fuzz.str, 24), Fuzz.u64, |names, index| { names, index }),
-	test: |{ names, index }| {
-		book = Book.from_contacts(names.map(card_for))
-		key = index % (names.len() + 1)
-		selection = Picked(key)
-		held = book.table()
-		want = if (held.contains(key)) selection else Nobody
-		removed = book.remove(key).table()
-		if Book.selection_after(held, selection) != want or Book.selection_after(removed, selection) != Nobody or Book.selection_after(held, Nobody) != Nobody {
-			crash "Selection after deletion did not follow the stable contact key."
+## Compare the keyed selection to a list after every generated row event.
+selection_changes = Fuzz.target_with({
+	name: "selection-changes",
+	generator: Fuzz.list({ id: Fuzz.u64_in(0, 15), kind: Fuzz.u8_in(0, 2) }.Fuzz, 96),
+	test: |steps| {
+		var $selected = Table.empty({})
+		var $reference = []
+		for { id, kind } in steps {
+			change = match kind {
+				0 => Replaced
+				1 => Added
+				_ => Removed
+			}
+			$selected = Book.apply_change($selected, id, change)
+			$reference = reference_change($reference, id, change)
+			if $selected.len() != $reference.len() or !$reference.all(|key| $selected.contains(key)) {
+				crash "The keyed selection diverged from the list of selected contacts."
+			}
 		}
 		Fuzz.keep
 	},
 	show: Str.inspect,
 	examples: [
-		Fuzz.example({ name: "removed", revision: "1", make: || { names: ["Ada Bell", "David Barnett"], index: 1 } }),
-		Fuzz.example({ name: "empty", revision: "1", make: || { names: [], index: 0 } }),
+		Fuzz.example({
+			name: "replace-add-remove",
+			revision: "1",
+			make: || [
+				{ id: 1, kind: 0 },
+				{ id: 2, kind: 1 },
+				{ id: 2, kind: 1 },
+				{ id: 3, kind: 2 },
+				{ id: 1, kind: 2 },
+				{ id: 3, kind: 0 },
+				{ id: 3, kind: 2 },
+			],
+		}),
 	],
 })
+
+reference_change : List(U64), U64, Book.SelectChange -> List(U64)
+reference_change = |keys, id, change| match change {
+	Replaced => [id]
+	Added => if (keys.contains(id)) keys else keys.append(id)
+	Removed => keys.drop_if(|key| key == id)
+}

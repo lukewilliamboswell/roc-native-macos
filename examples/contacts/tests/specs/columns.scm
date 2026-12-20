@@ -4,7 +4,7 @@
   (steps
     (expect-visible (list-row "Ada A. Liskov"))
     (expect-tree (list 1)
-      (list :rows 1 :with-views 1 :selected 0 :height _ :visible-from 0 :visible-to 0
+      (list :rows 1 :with-views 1 :selected-count 1 :height _ :visible-from 0 :visible-to 0
         :columns (name company city email) :headings ("Name" "Company" "City" "Email")
         _))
     (expect-tree (list-row "Ada A. Liskov")
@@ -18,7 +18,7 @@
     (expect-metric-delta turns 0)
     (expect-visible (list-row "Ada A. Liskov"))
     (expect-tree (list 1)
-      (list :rows 1 :with-views 1 :selected 0 :height _ :visible-from 0 :visible-to 0
+      (list :rows 1 :with-views 1 :selected-count 1 :height _ :visible-from 0 :visible-to 0
         :columns (email name company city) :headings ("Email" "Name" "Company" "City")
         _))
     (expect-tree (list-row "Ada A. Liskov")
@@ -33,7 +33,7 @@
     (press "opt+shift+ArrowRight")
     (expect-visible (list-row "Ada A. Liskov"))
     (expect-tree (list 1)
-      (list :rows 1 :with-views 1 :selected 0 :height _ :visible-from 0 :visible-to 0
+      (list :rows 1 :with-views 1 :selected-count 1 :height _ :visible-from 0 :visible-to 0
         :columns (name email company city) :headings ("Name" "Email" "Company" "City")
         _))
     (expect-metric-delta turns 0)
@@ -44,7 +44,7 @@
     (expect-focused (list 1))
     (expect-sort "name" ascending)
     (expect-tree (list 1)
-      (list :rows 1 :with-views 1 :selected 0 :height _ :visible-from 0 :visible-to 0
+      (list :rows 1 :with-views 1 :selected-count 1 :height _ :visible-from 0 :visible-to 0
         :columns (name email company city) :headings ("Name" "Email" "Company" "City")
         :sort (name ascending)
         _))

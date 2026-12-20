@@ -1,4 +1,4 @@
-## Keep committed contacts under stable keys and serialize the local book.
+## Keep contacts and selection under stable keys and serialize the local book.
 ## Read VCard for card encoding or src/main.roc's directory for the table.
 import engine.Engine exposing [Table]
 import Contact
@@ -16,13 +16,68 @@ Book := { table : Table(U64, Contact), next : U64 }.{
 	empty : () -> Book
 	empty = || Book.{ table: Table.empty({}), next: 0 }
 
-	## Keep selection by stable key through edits. A deleted key clears it.
-	Selection : [Nobody, Picked(U64)]
+	## Selection persists by key through filtering and sorting.
+	Selection : Table(U64, {})
 
-	selection_after : Table(U64, Contact), Selection -> Selection
-	selection_after = |book, selected| match selected {
-		Picked(id) if book.contains(id) => selected
-		_ => Nobody
+	SelectChange : [Replaced, Added, Removed]
+
+	## The detail pane describes the selected contacts that match the search.
+	Shown : [Nobody, Shown(Row), Several(U64)]
+
+	## Apply the typed row event. Keyed changes preserve the table's history.
+	apply_change : Selection, U64, SelectChange -> Selection
+	apply_change = |selected, id, change| match change {
+		Replaced => Book.select_one(id)
+		Added => selected.insert(id, {})
+		Removed => selected.remove(id)
+	}
+
+	select_one : U64 -> Selection
+	select_one = |id| Table.empty({}).insert(id, {})
+
+	## Select every matching key independently of the list's mounted window.
+	select_all_shown : Table(U64, Contact), Str -> Selection
+	select_all_shown = |contacts, search| {
+		keep = Search.matcher(search.trim())
+		rows = contacts.fold([], |all, key, contact| if (keep(contact)) all.append({ key, row: {} }) else all)
+		Table.from_list(rows) ?? crash "Selected contact IDs repeat."
+	}
+
+	## Browse only the matching selection while retaining other selected keys.
+	shown : Table(U64, Contact), Selection, Str -> Shown
+	shown = |contacts, selected, search| {
+		# Every selected key belongs to the book. Without a filter, the table
+		# count gives the summary directly, even for a large selection.
+		if search.trim().is_empty() and selected.len() > 1 {
+			return Several(selected.len())
+		}
+		fold_shown(
+			contacts,
+			selected,
+			search,
+			Nobody,
+			|shown_so_far, id, contact| match shown_so_far {
+				Nobody => Shown({ id, contact })
+				Shown(_) => Several(2)
+				Several(count) => Several(count + 1)
+			},
+		)
+	}
+
+	## Delete only the selected keys that the current search lets the user see.
+	selected_ids_shown : Table(U64, Contact), Selection, Str -> List(U64)
+	selected_ids_shown = |contacts, selected, search| fold_shown(contacts, selected, search, [], |keys, id, _| keys.append(id))
+
+	fold_shown : Table(U64, Contact), Selection, Str, a, (a, U64, Contact -> a) -> a
+	fold_shown = |contacts, selected, search, initial, step| {
+		keep = Search.matcher(search.trim())
+		selected.fold(
+			initial,
+			|found, id, _| match contacts.get(id) {
+				Ok(contact) if keep(contact) => step(found, id, contact)
+				_ => found
+			},
+		)
 	}
 
 	## Choose the first contact in the same order as the directory.
@@ -39,8 +94,8 @@ Book := { table : Table(U64, Contact), next : U64 }.{
 			},
 		)
 		match first {
-			Ok(entry) => Picked(entry.key)
-			Err(_) => Nobody
+			Ok(entry) => Book.select_one(entry.key)
+			Err(_) => Table.empty({})
 		}
 	}
 
@@ -251,12 +306,22 @@ expect {
 	Book.from_contacts(cards).sorted().map(|row| row.contact.name) == ["Lin Park", "Rene van der Harten"]
 }
 
-## The opening selection agrees with the table order, including missing IDs.
+## The opening selection agrees with the table order after a deletion.
 expect {
-	contacts = ["Paul Allen", "Amy Zimmer", "Anne Allen"].keep_oks(|name| Contact.validate({ ..Contact.blank, name }))
+	contacts = ["Paul Allen", "Amy Zimmer", "Anne Allen", "Paul Allen"].keep_oks(|name| Contact.validate({ ..Contact.blank, name }))
 	book = Book.from_contacts(contacts).remove(2)
-	book.first_selection() == Picked(0)
-		and Book.empty().first_selection() == Nobody
-		and Book.selection_after(book.table(), Picked(0)) == Picked(0)
-		and Book.selection_after(book.table(), Picked(2)) == Nobody
+	selected = book.first_selection()
+	selected.len() == 1 and selected.contains(0) and Book.empty().first_selection().len() == 0
+}
+
+## Filtering can hide a selection. Only matching keys enter a bulk delete.
+expect {
+	contacts = ["Ada Bell", "Lin Park", "Zoe Bell"].keep_oks(|name| Contact.validate({ ..Contact.blank, name }))
+	table = Book.from_contacts(contacts).table()
+	all = Book.select_all_shown(table, "")
+	bells = Book.select_all_shown(table, " BELL ")
+	Book.shown(table, all, "Bell") == Several(2)
+		and Book.shown(table, bells, "Park") == Nobody
+		and Book.selected_ids_shown(table, all, "Bell").sort_by(|id| id) == [0, 2]
+		and bells.len() == 2 and bells.contains(0) and bells.contains(2)
 }

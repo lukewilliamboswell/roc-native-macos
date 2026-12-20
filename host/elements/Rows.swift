@@ -18,12 +18,18 @@ enum RowBatchChange {
     case none
 }
 
+enum RowSelectionGesture: String {
+    case plain, command, shift
+}
+
 @MainActor
 protocol RowPresenter: AnyObject {
     func visibleRowRange() -> Range<Int>
     func preparedRowRange() -> Range<Int>
     func isDisplayedRowStale(at index: Int, expected: Node?) -> Bool
-    func applyRowChange(_ change: RowBatchChange, selecting index: Int?)
+    var allowsMultipleSelection: Bool { get }
+    func applyRowChange(_ change: RowBatchChange, selecting indexes: IndexSet)
+    func isSelectable(_ row: Node) -> Bool
     func selectionWord(for row: Node) -> String?
     func selectionTarget(for row: Node) -> Node?
     func reportWindow(_ window: RowWindow?, for owner: Node)
@@ -34,9 +40,12 @@ protocol RowContainer: AnyObject {
     var rowModel: RowModel { get }
     var rowCount: Int { get }
     var selectedRow: Int { get }
+    var selectedRows: IndexSet { get }
+    var allowsMultipleSelection: Bool { get }
     func visibleRowRange() -> Range<Int>
-    func select(row: Int)
-    func select(_ row: Node)
+    func select(row: Int, gesture: RowSelectionGesture)
+    func select(_ row: Node, gesture: RowSelectionGesture)
+    func requestSelectAll()
     func activate(row: Int)
     func activate(_ row: Node)
     func deselectAll()
@@ -45,10 +54,16 @@ protocol RowContainer: AnyObject {
     func scroll(toRow row: Int)
 }
 
+extension RowContainer {
+    func select(row: Int) { select(row: row, gesture: .plain) }
+    func select(_ row: Node) { select(row, gesture: .plain) }
+}
+
 @MainActor
 final class RowModel {
     static let bulkLimit = 64
     static let overscan = 20
+    static let maxRangeRows = 10_000
 
     private weak var presenter: (any RowPresenter)?
     private weak var owner: Node?
@@ -66,9 +81,17 @@ final class RowModel {
     private var reportQueued = false
     private var pendingSelection: (row: Int, deliver: @MainActor @Sendable (Node) -> Void)?
     private var selectionRevision = 0
-    private(set) var selectedIndex: Int?
+    private(set) var selectedIndexes = IndexSet()
+    private(set) var anchorRow: Int?
+    private weak var anchorNode: Node?
+    private struct RangeRequest {
+        let rows: ClosedRange<Int>
+        let deliver: @MainActor @Sendable (ClosedRange<Int>) -> Void
+    }
+    private var pendingRange: RangeRequest?
 
     var pendingRow: Int? { pendingSelection?.row }
+    var pendingRangeBounds: ClosedRange<Int>? { pendingRange?.rows }
 
     init(presenter: any RowPresenter, post: @escaping (@escaping @MainActor @Sendable () -> Void) -> Void,
          isActive: @escaping (Node) -> Bool) {
@@ -112,7 +135,15 @@ final class RowModel {
 
     private func report() {
         guard let owner, let presenter, isActive(owner) else { return }
-        presenter.reportWindow(request(in: presenter.visibleRowRange()), for: owner)
+        if let pendingRange {
+            let range = pendingRange.rows
+            let want = RowWindow(start: range.lowerBound, count: range.count)
+            guard !holds(range), asked != want else { return }
+            asked = want
+            presenter.reportWindow(want, for: owner)
+        } else {
+            presenter.reportWindow(request(in: presenter.visibleRowRange()), for: owner)
+        }
     }
 
     private func request(in viewport: Range<Int>) -> RowWindow? {
@@ -202,20 +233,32 @@ final class RowModel {
         }
         patches.removeAll(keepingCapacity: true)
         bulk = false
-        selectedIndex = nil
+        var selected = IndexSet()
         for (offset, row) in rows.enumerated() {
             let index = start + offset
             if Self.wantsSelection(presenter.selectionWord(for: row)), index < total {
-                guard selectedIndex == nil else {
+                guard presenter.allowsMultipleSelection || selected.isEmpty else {
                     let name = owner.attrs["focus-name"] ?? owner.id.map(String.init) ?? "?"
                     fatal("ui-list \(name): more than one row is selected")
                 }
-                selectedIndex = index
+                selected.insert(index)
             }
         }
-        presenter.applyRowChange(change, selecting: selectedIndex)
-        if stale || total < previousTotal { selectionChanged() }
-        else { resolveSelection(owner: owner) }
+        selectedIndexes = selected
+        presenter.applyRowChange(change, selecting: selected)
+        var replacedAnchor = false
+        if let anchorRow {
+            if let row = node(at: anchorRow) {
+                replacedAnchor = row !== anchorNode || !presenter.isSelectable(row)
+            }
+            if replacedAnchor || node(at: anchorRow) == nil { setAnchor(nil) }
+        }
+        if stale || total < previousTotal || (replacedAnchor && pendingRange != nil) {
+            selectionChanged()
+        } else {
+            resolveSelection(owner: owner)
+            resolveRange(owner: owner)
+        }
         queueReport()
     }
 
@@ -247,7 +290,48 @@ final class RowModel {
 
     func selectionChanged() {
         pendingSelection = nil
+        pendingRange = nil
         selectionRevision += 1
+    }
+
+    func setAnchor(_ index: Int?) {
+        let node = index.flatMap(node(at:))
+        anchorNode = node
+        anchorRow = node == nil ? nil : index
+    }
+
+    func shiftRange(to clicked: Int) -> ClosedRange<Int>? {
+        guard let anchorRow, let anchor = node(at: anchorRow),
+              anchor === anchorNode, presenter?.isSelectable(anchor) == true else {
+            setAnchor(nil)
+            return nil
+        }
+        let span = Self.maxRangeRows - 1
+        if clicked >= anchorRow { return max(anchorRow, clicked - span)...clicked }
+        return clicked...min(anchorRow, clicked + span)
+    }
+
+    func holds(_ range: ClosedRange<Int>) -> Bool {
+        node(at: range.lowerBound) != nil && node(at: range.upperBound) != nil
+    }
+
+    func requestRange(_ range: ClosedRange<Int>,
+                      deliver: @escaping @MainActor @Sendable (ClosedRange<Int>) -> Void) {
+        guard windowed else { return }
+        pendingRange = RangeRequest(rows: range, deliver: deliver)
+        queueReport()
+    }
+
+    private func resolveRange(owner: Node) {
+        guard let pendingRange, holds(pendingRange.rows) else { return }
+        let revision = selectionRevision
+        post { [weak self, weak owner] in
+            guard let self, let owner, self.isActive(owner), self.selectionRevision == revision,
+                  self.pendingRange != nil, self.holds(pendingRange.rows) else { return }
+            self.pendingRange = nil
+            pendingRange.deliver(pendingRange.rows)
+            self.queueReport()
+        }
     }
 
     func selectPlaceholder(_ row: Int, deliver: @escaping @MainActor @Sendable (Node) -> Void) {

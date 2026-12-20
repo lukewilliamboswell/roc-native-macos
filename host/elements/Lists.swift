@@ -110,20 +110,39 @@ final class ListTable: NSTableView {
     override func mouseDown(with event: NSEvent) {
         let index = row(at: convert(event.locationInWindow, from: nil))
         if let list {
-            if index < 0 || (index == selectedRow && event.modifierFlags.contains(.command)) {
+            let command = event.modifierFlags.contains(.command)
+            if index < 0 || (!list.allowsMultipleSelection && index == selectedRow && command) {
                 list.deselectAll()
                 return
             }
-            // Reselecting the highlight does not notify the delegate.
-            if index == selectedRow { list.rowModel.selectionChanged() }
+            if list.allowsMultipleSelection, event.modifierFlags.contains(.shift) || command {
+                window?.makeFirstResponder(self)
+                list.selectGesture(at: index, gesture: event.modifierFlags.contains(.shift) ? .shift : .command)
+                return
+            }
+            // Selection is synchronous. It can move or delete the row
+            // before the second click activates it.
+            let clicked = event.clickCount == 2 ? list.rowModel.node(at: index) : nil
+            if list.notePlainClick(at: index) {
+                window?.makeFirstResponder(self)
+                if let clicked { list.activate(clicked) }
+                return
+            }
         }
         super.mouseDown(with: event)
+    }
+
+    override func selectAll(_ sender: Any?) { list?.selectAllFromResponder() }
+
+    override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+        if item.action == #selector(NSText.selectAll(_:)) { return list?.handlesSelectAll == true }
+        return super.validateUserInterfaceItem(item)
     }
 
     override func keyDown(with event: NSEvent) {
         if let list {
             if (event.keyCode == 36 || event.keyCode == 76), list.activateSelection() { return }
-            if list.columnKeyDown(event) { return }
+            if list.selectionKeyDown(event) || list.columnKeyDown(event) { return }
         }
         super.keyDown(with: event)
     }
@@ -154,6 +173,11 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     })
     private var cells: [ObjectIdentifier: (row: Node, views: [NSTableCellView])] = [:]
     private var columns: [ListColumn] = []
+    // Restoring the app's selection after each key loses AppKit's lead.
+    // Keep the row itself so a replacement at the same index cannot inherit it.
+    private weak var keyboardLead: Node?
+    // Reversing an extension never removes a previously selected row.
+    private var priorSelection = Set<ObjectIdentifier>()
     private var anchorRows: [ObjectIdentifier: Node] = [:]
     private var rowAnchors: [ObjectIdentifier: NSView] = [:]
     private var declaredIndex: [NSUserInterfaceItemIdentifier: Int] = [:]
@@ -526,6 +550,24 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
 
     var rowCount: Int { table.numberOfRows }
     var selectedRow: Int { table.selectedRow }
+    var selectedRows: IndexSet { table.selectedRowIndexes }
+    var allowsMultipleSelection: Bool { table.allowsMultipleSelection }
+
+    func configureSelection(_ mode: String) {
+        let many: Bool
+        switch mode {
+        case "one": many = false
+        case "many": many = true
+        default: fatal("ui-list: selection must be one or many, got \(mode)")
+        }
+        guard many != allowsMultipleSelection else { return }
+        keyboardLead = nil
+        quiet = true
+        defer { quiet = false }
+        rowModel.selectionChanged()
+        rowModel.setAnchor(nil)
+        table.allowsMultipleSelection = many
+    }
 
     func visibleRowRange() -> Range<Int> {
         let visible = table.rows(in: table.visibleRect)
@@ -563,7 +605,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         return false
     }
 
-    func applyRowChange(_ change: RowBatchChange, selecting index: Int?) {
+    func applyRowChange(_ change: RowBatchChange, selecting indexes: IndexSet) {
         quiet = true
         defer { quiet = false }
         let owner = host?.byView[ObjectIdentifier(self)]
@@ -605,13 +647,13 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         case .refreshRows, .none:
             break
         }
-        showSelection(index)
+        showSelection(indexes)
     }
 
-    private func showSelection(_ index: Int?) {
-        guard selectedRow != (index ?? -1) else { return }
-        if let index { table.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false) }
-        else { table.deselectAll(nil) }
+    private func showSelection(_ indexes: IndexSet) {
+        guard selectedRows != indexes else { return }
+        if indexes.isEmpty { table.deselectAll(nil) }
+        else { table.selectRowIndexes(indexes, byExtendingSelection: false) }
     }
 
     func reportWindow(_ window: RowWindow?, for owner: Node) {
@@ -833,6 +875,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     func tableViewColumnDidResize(_ note: Notification) { saveColumnLayout() }
 
     func selectionTarget(for row: Node) -> Node? {
+        guard isSelectable(row) else { return nil }
         host?.materialize(row)
         return host?.shownNode(row)
     }
@@ -852,27 +895,215 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         return shown.attrs["selected"]
     }
 
+    private func selectableTarget(for row: Node) -> Node? {
+        guard let target = host?.shownNode(row.lazy?.template.root ?? row),
+              target.name == "ui-row", target.listeners["select"] != nil else { return nil }
+        return target
+    }
+
+    func isSelectable(_ row: Node) -> Bool { selectableTarget(for: row) != nil }
+
+    func tableView(_ tableView: NSTableView, shouldSelectRow index: Int) -> Bool {
+        rowModel.node(at: index).map(isSelectable) ?? true
+    }
+
+    private var acceptsSelection: Bool {
+        !quiet && host?.turnQueue.applying == false
+    }
+
+    private var selectionOwner: Node? { host?.byView[ObjectIdentifier(self)] }
+
     func tableViewSelectionDidChange(_ note: Notification) {
-        guard !quiet, let host, !host.turnQueue.applying else { return }
-        let at = selectedRow
-        rowModel.selectionChanged()
-
-        // The turn is synchronous. Restore the current selection first;
-        // a batch returned by the handler can then display its answer.
+        guard acceptsSelection else { return }
+        keyboardLead = nil
+        let next = selectedRows
+        // Restore the app's answer before running any selection handlers.
         quiet = true
-        showSelection(rowModel.selectedIndex)
+        showSelection(rowModel.selectedIndexes)
         quiet = false
+        rowModel.selectionChanged()
+        if allowsMultipleSelection {
+            rowModel.setAnchor(next.count == 1 ? next.first : nil)
+        }
+        requestSelection(next, replacing: next.count == 1)
+    }
 
-        if at < 0 {
-            if let owner = host.byView[ObjectIdentifier(self)] { host.dispatch("deselect", at: owner) }
-        } else if let row = rowModel.node(at: at) {
-            if let target = selectionTarget(for: row) { host.dispatch("select", at: target) }
+    fileprivate func selectionKeyDown(_ event: NSEvent) -> Bool {
+        guard allowsMultipleSelection, acceptsSelection,
+              event.modifierFlags.intersection([.shift, .option, .command, .control]) == .shift,
+              event.keyCode == 125 || event.keyCode == 126 || event.keyCode == 49 else { return false }
+        let lead = keyboardLead.flatMap { isSelectable($0) ? rowModel.index(of: $0) : nil }
+        let current = lead ?? rowModel.anchorRow ?? selectedRow
+        guard let row = rowModel.node(at: current), isSelectable(row) else { return false }
+        if event.keyCode == 49 {
+            if !event.isARepeat { selectGesture(at: current, gesture: .command) }
+            return true
+        }
+
+        rowModel.selectionChanged()
+        if lead == nil || rowModel.anchorRow == nil {
+            priorSelection.removeAll()
+            rowModel.setAnchor(current)
+        }
+        extendSelection(from: current, direction: event.keyCode == 125 ? 1 : -1)
+        return true
+    }
+
+    private func extendSelection(from current: Int, direction: Int) {
+        guard let row = rowModel.node(at: current) else { return }
+        var next = current + direction
+        while next >= 0, next < rowCount, !tableView(table, shouldSelectRow: next) {
+            next += direction
+        }
+        guard next >= 0, next < rowCount else { return }
+        table.scrollRowToVisible(next)
+        guard let target = rowModel.node(at: next) else {
+            // Fetch the anchor and its moving end together. A singleton
+            // window would discard the anchor before the return keystroke.
+            guard let range = rowModel.shiftRange(to: next) else { return }
+            rowModel.requestRange(range) { [weak self, weak row] _ in
+                guard let self, let row, let index = self.rowModel.index(of: row) else { return }
+                self.extendSelection(from: index, direction: direction)
+            }
+            return
+        }
+        keyboardLead = target
+        if let anchor = rowModel.anchorRow, abs(next - anchor) < abs(current - anchor) {
+            var selected = rowModel.selectedIndexes
+            if selected.contains(current), !priorSelection.contains(ObjectIdentifier(row)) {
+                selected.remove(current)
+                requestSelection(selected, replacing: false)
+            }
         } else {
-            let cause = host.deferListInput(in: table)
-            rowModel.selectPlaceholder(at) { [weak host] target in
-                host?.dispatch("select", at: target, input: .deferred(cause))
+            addRange(next...next, end: next)
+        }
+    }
+
+    fileprivate func notePlainClick(at index: Int) -> Bool {
+        guard acceptsSelection, tableView(table, shouldSelectRow: index) else { return false }
+        keyboardLead = nil
+        rowModel.selectionChanged()
+        rowModel.setAnchor(allowsMultipleSelection ? index : nil)
+        // AppKit does not notify the delegate when only this row was
+        // highlighted. A multi-select replacement can still clear keys
+        // outside the held window.
+        guard allowsMultipleSelection, selectedRows.count == 1, selectedRow == index else { return false }
+        requestSelection(IndexSet(integer: index), replacing: true)
+        return true
+    }
+
+    fileprivate func selectGesture(at index: Int, gesture: RowSelectionGesture) {
+        guard acceptsSelection, tableView(table, shouldSelectRow: index) else { return }
+        keyboardLead = nil
+        rowModel.selectionChanged()
+        if gesture == .shift, let range = rowModel.shiftRange(to: index) {
+            priorSelection.removeAll()
+            if rowModel.holds(range) { addRange(range, end: index) }
+            else { rowModel.requestRange(range) { [weak self] in self?.addRange($0, end: index) } }
+            return
+        }
+        rowModel.setAnchor(index)
+        if gesture == .command {
+            if rowModel.node(at: index) == nil {
+                selectPlaceholder(at: index, toggling: true)
+                return
+            }
+            var next = rowModel.selectedIndexes
+            if next.contains(index) { next.remove(index) }
+            else { next.insert(index) }
+            requestSelection(next, replacing: false)
+        } else {
+            requestSelection(IndexSet(integer: index), replacing: true)
+        }
+    }
+
+    private func requestSelection(_ next: IndexSet, replacing: Bool) {
+        guard let host else { return }
+        if next.isEmpty {
+            if let owner = selectionOwner { host.dispatch("deselect", at: owner) }
+            return
+        }
+        if replacing, let index = next.first {
+            if let event = selectionEvent(at: index, word: "replaced") {
+                host.send(event.node, event.handler, event.payload, sheetID: event.sheetID)
+            } else if rowModel.node(at: index) == nil {
+                selectPlaceholder(at: index, toggling: false)
+            }
+            return
+        }
+        let held = rowModel.selectedIndexes
+        var events: [QueuedEvent] = []
+        for index in held where !next.contains(index) {
+            if let event = selectionEvent(at: index, word: "removed") { events.append(event) }
+        }
+        for index in next where !held.contains(index) {
+            if let event = selectionEvent(at: index, word: "added") { events.append(event) }
+        }
+        host.send(events, as: .event, skipRemovedTargets: true)
+    }
+
+    private func addRange(_ range: ClosedRange<Int>, end: Int) {
+        guard acceptsSelection, let host else { return }
+        // A placeholder can turn out to be a heading. Start the next
+        // keystroke at the nearest selectable row on the clicked side.
+        var lead = end
+        let step = end == range.lowerBound ? 1 : -1
+        while range.contains(lead), let row = rowModel.node(at: lead), !isSelectable(row) {
+            lead += step
+        }
+        keyboardLead = range.contains(lead) ? rowModel.node(at: lead) : nil
+        let held = rowModel.selectedIndexes
+        var events: [QueuedEvent] = []
+        for index in range {
+            if held.contains(index), let row = rowModel.node(at: index) {
+                priorSelection.insert(ObjectIdentifier(row))
+            } else if let event = selectionEvent(at: index, word: "added") {
+                events.append(event)
             }
         }
+        host.send(events, as: .event, skipRemovedTargets: true)
+    }
+
+    private func selectionEvent(at index: Int, word: String) -> QueuedEvent? {
+        guard let host, let row = rowModel.node(at: index), let target = selectableTarget(for: row),
+              let handler = target.listeners["select"]?.handler,
+              let id = host.route(row.lazy == nil ? target : row) else { return nil }
+        return QueuedEvent(node: id, handler: handler, payload: Array(word.utf8),
+                           sheetID: host.window(of: row).sheetID)
+    }
+
+    private func selectPlaceholder(at index: Int, toggling: Bool) {
+        guard let host else { return }
+        let cause = host.deferListInput(in: table)
+        rowModel.selectPlaceholder(index) { [weak host, weak self] target in
+            guard let self, self.acceptsSelection, target.listeners["select"] != nil,
+                  let arrived = self.rowIndex(of: target) else { return }
+            // The row may have moved while loading. Toggle the selection
+            // the app sent with it, just as for a click on a held row.
+            if self.allowsMultipleSelection { self.rowModel.setAnchor(arrived) }
+            let selected = self.rowModel.selectedIndexes
+            if toggling && selected.contains(arrived) && selected.count == 1 {
+                if let owner = self.selectionOwner {
+                    host?.dispatch("deselect", at: owner, input: .deferred(cause))
+                }
+                return
+            }
+            let word = toggling ? (selected.contains(arrived) ? "removed" : "added") : "replaced"
+            host?.dispatch("select", at: target, text: word, input: .deferred(cause))
+        }
+    }
+
+    func requestSelectAll() { table.selectAll(nil) }
+
+    fileprivate var handlesSelectAll: Bool {
+        allowsMultipleSelection && selectionOwner?.listeners["select-all"] != nil
+    }
+
+    fileprivate func selectAllFromResponder() {
+        guard acceptsSelection, handlesSelectAll, let owner = selectionOwner else { return }
+        keyboardLead = nil
+        rowModel.selectionChanged()
+        host?.dispatch("select-all", at: owner)
     }
 
     @objc private func doubleClick() { activate(row: table.clickedRow) }
@@ -896,8 +1127,17 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     func activate(row: Int) { dispatchActivation(row: row) }
 
     func deselectAll() {
-        if selectedRow < 0 { rowModel.selectionChanged() }
-        else { table.deselectAll(nil) }
+        guard acceptsSelection else { return }
+        keyboardLead = nil
+        rowModel.setAnchor(nil)
+        if allowsMultipleSelection {
+            rowModel.selectionChanged()
+            requestSelection(IndexSet(), replacing: false)
+        } else if selectedRow < 0 {
+            rowModel.selectionChanged()
+        } else {
+            table.deselectAll(nil)
+        }
     }
 
     static let placeholderID = NSUserInterfaceItemIdentifier("placeholder")
@@ -923,18 +1163,24 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     }
 
     /// Select table row `at` as the user would.
-    func select(row at: Int) {
-        guard at >= 0, at < rowCount else { return }
-        if at == selectedRow { rowModel.selectionChanged() }
+    func select(row at: Int, gesture: RowSelectionGesture) {
+        guard acceptsSelection, at >= 0, at < rowCount,
+              tableView(table, shouldSelectRow: at) else { return }
         rememberFocusedRow()
         wheelInput = nil
         reportInput = nil
         table.scrollRowToVisible(at)
-        table.selectRowIndexes(IndexSet(integer: at), byExtendingSelection: false)
+        if !allowsMultipleSelection, gesture == .command, at == selectedRow {
+            deselectAll()
+        } else if allowsMultipleSelection && gesture != .plain {
+            selectGesture(at: at, gesture: gesture)
+        } else if !notePlainClick(at: at) {
+            table.selectRowIndexes(IndexSet(integer: at), byExtendingSelection: false)
+        }
     }
 
-    func select(_ node: Node) {
-        if let index = rowIndex(of: node) { select(row: index) }
+    func select(_ node: Node, gesture: RowSelectionGesture) {
+        if let index = rowIndex(of: node) { select(row: index, gesture: gesture) }
     }
 
     func activate(_ node: Node) {
@@ -942,7 +1188,8 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     }
 
     func isSelected(_ node: Node) -> Bool {
-        rowIndex(of: node) == selectedRow
+        guard let index = rowIndex(of: node) else { return false }
+        return selectedRows.contains(index)
     }
 
     private func rowIndex(of node: Node) -> Int? {

@@ -659,6 +659,14 @@ Ui := [].{
 	## The column and direction shown in the header. The app sorts the rows.
 	ColumnSort : ListWords.ColumnSort
 
+	## Multi-selection options on a list.
+	ManySelection(ctx) := {
+		on_select_all : [Ignored, Handled(Handler(ctx))] ?? Ignored,
+	}
+
+	## How many rows a list lets the user select.
+	ListSelection(ctx) : [One, Many(ManySelection(ctx))]
+
 	## A list's columns, appearance, sorting, selection and size.
 	ListProps(ctx) := {
 		label : Signal(ctx, Str),
@@ -669,6 +677,7 @@ Ui := [].{
 		stripes : [Plain, Striped] ?? Plain,
 		sort : Signal(ctx, ColumnSort) ?? Engine.const(Unsorted),
 		on_sort : [Ignored, Handled(HandlerOf(ctx, ColumnSort))] ?? Ignored,
+		selection : ListSelection(ctx) ?? One,
 		on_deselect : [Ignored, Handled(Handler(ctx))] ?? Ignored,
 		focus_name : FocusName(ctx) ?? Unnamed,
 		opening_height : U32 ?? 320,
@@ -689,7 +698,7 @@ Ui := [].{
 	list = |props, rows|
 		Engine.element(
 			"ui-list",
-			[Engine.attr_s("label", props.label.map(label_attr_word)), Engine.attr("opening-height", props.opening_height.to_str())].concat(list_appearance_attrs(props.columns, props.column_order, props.remember, props.style, props.stripes)).concat(list_sort_attrs(props.sort, props.on_sort)).concat(list_deselect_attrs(props.on_deselect)).concat(focus_attrs(props.focus_name)).concat(frame_attrs(Engine.const({ width: props.width, height: props.height, squeeze: Standard }))),
+			[Engine.attr_s("label", props.label.map(label_attr_word)), Engine.attr("opening-height", props.opening_height.to_str())].concat(list_appearance_attrs(props.columns, props.column_order, props.remember, props.style, props.stripes)).concat(list_sort_attrs(props.sort, props.on_sort)).concat(list_selection_attrs(props.selection)).concat(list_deselect_attrs(props.on_deselect)).concat(focus_attrs(props.focus_name)).concat(frame_attrs(Engine.const({ width: props.width, height: props.height, squeeze: Standard }))),
 			[rows],
 		)
 
@@ -733,6 +742,18 @@ Ui := [].{
 							},
 						),
 					).concat(
+						list_selection_attrs(
+							match props.selection {
+								One => One
+								Many(options) => Many({
+									on_select_all: match options.on_select_all {
+										Ignored => Ignored
+										Handled(handler) => Handled(handler.lift())
+									},
+								})
+							},
+						),
+					).concat(
 						list_deselect_attrs(
 							match props.on_deselect {
 								Ignored => Ignored
@@ -754,10 +775,13 @@ Ui := [].{
 	## Whether the app has selected this row.
 	RowSelection : [Selected, Unselected]
 
+	## How a row's selection changed.
+	SelectChange : ListWords.SelectChange
+
 	## One row of a `list`, with app-owned selection.
 	RowProps(ctx) := {
 		selected : Signal(ctx, RowSelection),
-		on_select : Handler(ctx),
+		on_select : HandlerOf(ctx, SelectChange),
 		on_activate : [Ignored, Handled(Handler(ctx))] ?? Ignored,
 		spacing : U32 ?? 8,
 		padding : Insets ?? Zero,
@@ -772,7 +796,8 @@ Ui := [].{
 			"ui-row",
 			horizontal_attrs(Engine.const({ spacing: props.spacing, padding: props.padding, align: props.align, distribution: Gravity, width: Fill, height: Auto, squeeze: Standard }))
 				.append(Engine.attr_s("selected", props.selected.map(ListWords.selected_word)))
-				.append(Engine.on("select", props.on_select))
+				.append(Engine.on("select", props.on_select.from_payload_by(Engine.const({}), |_, word|
+					ListWords.parse_select_change(word) ?? crash "Ui.row: unknown selection change ${Str.inspect(word)}")))
 				.concat(
 					match props.on_activate {
 						Ignored => []
@@ -3448,6 +3473,19 @@ list_sort_attrs = |sort, on_sort| {
 			Engine.on("sort", handler.from_payload_by(Engine.const({}), |_, word|
 				ListWords.parse_sort_event(word) ?? crash "Ui.list: unknown sort request ${Str.inspect(word)}")),
 		]
+	}
+}
+
+## Publish the selection mode and listen when the app handles Select All.
+list_selection_attrs : Ui.ListSelection(ctx) -> List(Engine.Attr(ctx))
+list_selection_attrs = |selection| {
+	attribute = Engine.attr("selection", ListWords.selection_mode_word(selection))
+	match selection {
+		Many(options) => match options.on_select_all {
+			Handled(handler) => [attribute, Engine.on("select-all", handler)]
+			Ignored => [attribute]
+		}
+		One => [attribute]
 	}
 }
 

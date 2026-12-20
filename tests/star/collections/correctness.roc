@@ -50,6 +50,19 @@ target = Star.suite([
 		],
 	}),
 	Fuzz.target_with({
+		name: "select-change-words",
+		generator: Fuzz.str,
+		test: |word| if (valid_select_change(word)) Fuzz.keep else crash "A selection change or mode changed meaning",
+		show: Str.inspect,
+		examples: [
+			Fuzz.example({ name: "replaced", revision: "1", make: || "replaced" }),
+			Fuzz.example({ name: "added", revision: "1", make: || "added" }),
+			Fuzz.example({ name: "removed", revision: "1", make: || "removed" }),
+			Fuzz.example({ name: "wrong-case", revision: "1", make: || "Added" }),
+			Fuzz.example({ name: "trailing-space", revision: "1", make: || "removed " }),
+		],
+	}),
+	Fuzz.target_with({
 		name: "scroll-words",
 		generator: Fuzz.str,
 		test: |word| if (valid_scroll(word)) Fuzz.keep else crash "A scroll axis changed meaning",
@@ -238,3 +251,16 @@ valid_sort_words = |key| {
 }
 
 expect ["", "city", "work: city?", " company ", "two\nlines", "e\u(0301)"].all(valid_sort_words)
+
+valid_select_change : Str -> Bool
+valid_select_change = |word| {
+	expected = match word {
+		"replaced" => Ok(Replaced)
+		"added" => Ok(Added)
+		"removed" => Ok(Removed)
+		_ => Err(BadSelectChange(word))
+	}
+	ListWords.parse_select_change(word) == expected
+		and ListWords.selection_mode_word(One) == "one"
+		and ListWords.selection_mode_word(Many({})) == "many"
+}

@@ -30,6 +30,8 @@ main = Engine.program_store(
 		"toggles" => toggles()
 		"list-selection" => list_selection(Bool.False)
 		"list-selection-conflict" => list_selection(Bool.True)
+		"list-many" => many_selection(Bool.False)
+		"list-empty" => many_selection(Bool.True)
 		"list-columns" => list_columns()
 		"list-sort-ignored" => list_sort(Bool.True)
 		"list-sort-refused" => list_sort(Bool.False)
@@ -1168,6 +1170,44 @@ scroll_gallery = || {
 		],
 	)
 }
+
+## The populated list deliberately ignores Select All. The empty list
+## handles it so a spec can observe the command without any row events.
+many_selection : Bool -> Elem(ctx)
+many_selection = |empty|
+	Engine.state(
+		"No request",
+		|last| {
+			items = if (empty) [] else ["First", "Second", "Third"]
+			all = if (empty) Handled(last.update(|_| "Select all requested")) else Ignored
+			Ui.vstack(
+				{},
+				[
+					Ui.list(
+						{ label: "Several rows", selection: Many({ on_select_all: all }), sort: Engine.const(Unsorted) },
+						Engine.each(
+							Engine.const(Engine.Rows.distinct(items, |item| item)),
+							|row| Ui.row(
+								{
+									selected: row.item().map(|item| if (item == "Second") Unselected else Selected),
+									on_select: last.lift_row().set_value(
+										|_, change|
+											match change {
+												Replaced => "Replace requested"
+												Added => "Add requested"
+												Removed => "Remove requested"
+											},
+									),
+								},
+								[Ui.text(row.item(), {})],
+							),
+						),
+					),
+					Ui.text(last.signal(), {}),
+				],
+			)
+		},
+	)
 
 ## One controlled row and a second row whose selection request is refused.
 list_selection : Bool -> Elem(ctx)

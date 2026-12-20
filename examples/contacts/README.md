@@ -8,7 +8,10 @@ appear as tags. Editing a contact keeps its categories in the book and in
 vCard exports.
 Press Command-N for a new contact and Return to save the form. Command-F
 selects the current search text. The table remembers the column widths
-and order you set by dragging its headers.
+and order you set by dragging its headers. Shift-click selects a range,
+Command-click adds or removes a contact, and Command-A in the table
+selects every search result. The detail pane counts matching selected
+contacts and lets you delete them together.
 
 ![Contacts with Alma Ruiz's card open](https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/contacts.png)
 

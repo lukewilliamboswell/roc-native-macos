@@ -81,7 +81,7 @@
                        (hstack :views 2
                          (vstack :views 2
                            (text "1 of 200" :color secondary-label :design monospaced-digits :text-style caption1)
-                           (list :rows 1 :with-views 1 :selected 0 :height 405 :visible-from 0 :visible-to 0 :columns (name company city email) :headings ("Name" "Company" "City" "Email")
+                           (list :rows 1 :with-views 1 :selected-count 1 :height 405 :visible-from 0 :visible-to 0 :columns (name company city email) :headings ("Name" "Company" "City" "Email")
                              (row :selected #t
                                (text "Alma Ruiz" :text-style headline)
                                (text "Juniper Press" :color secondary-label :text-style caption1)

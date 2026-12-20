@@ -467,7 +467,7 @@ enum HelpControlsTests {
                       "Text and numeric locators should both return the stored row wrapper.")
             let step = SpecSteps.Line(k: 1, verb: "select", fields: ["1", "list-row", "Original"])
             guard case .next = host.perform(step) else { throw ItfProblem("The spec could not select the row wrapper.") }
-            try check(events == [QueuedEvent(node: 4, handler: 11, payload: [])], "Selection should reach the wrapped row's handler.")
+            try check(events == [QueuedEvent(node: 4, handler: 11, payload: Array("replaced".utf8))], "Selection should reach the wrapped row's handler.")
 
             host.timed {
                 batch(remove(4), element("ui-row", 7, in: 3),
@@ -516,7 +516,7 @@ enum HelpControlsTests {
             if replace {
                 try check(selected.parent == nil && events.isEmpty, "Selection should reach neither the detached row nor its replacement.")
             } else {
-                try check(events == [QueuedEvent(node: 3, handler: 15, payload: [])],
+                try check(events == [QueuedEvent(node: 3, handler: 15, payload: Array("replaced".utf8))],
                           "The deferred selection should reach the wrapped row's handler exactly once.")
             }
         }

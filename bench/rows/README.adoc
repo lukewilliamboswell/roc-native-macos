@@ -37,8 +37,10 @@ creates at most 150 rows (one window), five ticks of the interval, each
 writing three rows, update at most 15 rows and emit at most 15 commands,
 and changing the selected row takes one turn and emits at most three commands.
 The commands clear the old row, select the new row and update the summary.
-The specs cap that turn at 14 allocations at both sizes. A table
-that draws every row exceeds the mount bound. The tick bounds catch extra
+The specs cap that turn at 14 allocations at both sizes. The handler
+writes through the selection cell using the row key. The filter reads
+the displayed name directly so each tick copies one name per changed
+row. A table that draws every row exceeds the mount bound. The tick bounds catch extra
 work during writes. The timings
 that follow are diagnostics, reported and never failing, each comparing
 two sizes in fresh processes:
@@ -52,6 +54,13 @@ after inserting 2,000 and 18,000 rows with `Table.insert`. It takes the
 faster of two runs per size and reports a ratio of 25 or more, using a
 1 ms floor for the smaller run. Linear scaling gives roughly nine times
 the work across these sizes.
+
+With `rows-list` set to `many`, `rows-many` selects a range of 3,000
+out of 200,000 rows. In `rows-many-limit` a range of 50,000 keeps the
+10,000 rows nearest the click. Both specs allow the selected rows plus
+one window of 150 rows to be created during the change. The host may
+materialize at most 150 of those rows. The rest can send their selection
+changes directly from their row templates.
 
 == Running it
 

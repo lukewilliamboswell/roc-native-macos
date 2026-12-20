@@ -294,7 +294,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
 
     /// Several events, one engine turn each and in order, with one layout
     /// pass after the last: a pointer move can both leave and enter a view.
-    func send(_ events: [QueuedEvent], as kind: TurnKind) {
+    func send(_ events: [QueuedEvent], as kind: TurnKind, skipRemovedTargets: Bool = false) {
         guard canTurn(), !events.isEmpty else { return }
         let input = observeInput()
         if turnQueue.applying {
@@ -311,7 +311,8 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
             var event = events[i]
             event.input = input
             let layout = i == events.count - 1
-            if !run(event, as: kind, layout: layout), layout {
+            let alive = !skipRemovedTargets || nodes[event.node] != nil
+            if !(alive && run(event, as: kind, layout: layout)), layout {
                 // An earlier event can close a presentation and leave its
                 // owner with changes that still need their final layout.
                 withinTurn { sync() }

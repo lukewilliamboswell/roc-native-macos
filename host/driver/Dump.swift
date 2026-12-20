@@ -151,7 +151,8 @@ extension WindowHost {
                 return (host?.shownView(row) ?? row.view) != nil
             }.count
             var head = "\(name) :rows \(box.rowCount) :with-views \(realized)"
-            if selected >= 0 { head += " :selected \(selected)" }
+            if box.allowsMultipleSelection { head += " :selected-count \(box.selectedRows.count)" }
+            else if selected >= 0 { head += " :selected \(selected)" }
             head += " :height \(Int(n.view?.frame.height ?? 0))"
             if !shown.isEmpty { head += " :visible-from \(shown.lowerBound) :visible-to \(shown.upperBound - 1)" }
             if let columnList {

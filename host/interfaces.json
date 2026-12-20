@@ -2035,6 +2035,10 @@
           "evidence": "`value witness table for ()`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$syycWV",
+          "evidence": "Value witness table for `() -> ()`, named by Swift's ABI (swiftlang/swift, docs/ABI/Mangling.rst). Rows.o references it for deferred selection. The pinned probe resolves it to libswiftCore (nm -um)."
+        },
+        {
           "name": "_OBJC_CLASS_$__TtCs12_SwiftObject",
           "evidence": "`OBJC_CLASS_$_Swift._SwiftObject`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
@@ -3757,6 +3761,30 @@
         {
           "name": "_$s10Foundation4DateVSQAAMc",
           "evidence": "Foundation Date conformance descriptor for Equatable used to update the picker only when needed (https://developer.apple.com/documentation/foundation/date; Swift ABI mangling, nm -m on the linked host test runner)."
+        },
+        {
+          "name": "_$s10Foundation8IndexSetV36_unconditionallyBridgeFromObjectiveCyACSo07NSIndexC0CSgFZ",
+          "evidence": "`static Foundation.IndexSet._unconditionallyBridgeFromObjectiveC(NSIndexSet?) -> Foundation.IndexSet` for multiple row selection (https://developer.apple.com/documentation/foundation/indexset). The pinned Swift IndexSet probe imports this symbol from Foundation (nm -um)."
+        },
+        {
+          "name": "_$s10Foundation8IndexSetV5countSivg",
+          "evidence": "`Foundation.IndexSet.count.getter : Swift.Int` for multiple row selection (https://developer.apple.com/documentation/foundation/indexset). The pinned Swift IndexSet probe imports this symbol from Foundation (nm -um)."
+        },
+        {
+          "name": "_$s10Foundation8IndexSetV5firstSiSgvg",
+          "evidence": "`Foundation.IndexSet.first.getter : Swift.Int?` for multiple row selection (https://developer.apple.com/documentation/foundation/indexset). The pinned Swift IndexSet probe imports this symbol from Foundation (nm -um)."
+        },
+        {
+          "name": "_$s10Foundation8IndexSetV6removeySiSgSiF",
+          "evidence": "`Foundation.IndexSet.remove(Swift.Int) -> Swift.Int?` for multiple row selection (https://developer.apple.com/documentation/foundation/indexset). The pinned Swift IndexSet probe imports this symbol from Foundation (nm -um)."
+        },
+        {
+          "name": "_$s10Foundation8IndexSetV8containsySbSiF",
+          "evidence": "`Foundation.IndexSet.contains(Swift.Int) -> Swift.Bool` for multiple row selection (https://developer.apple.com/documentation/foundation/indexset). The pinned Swift IndexSet probe imports this symbol from Foundation (nm -um)."
+        },
+        {
+          "name": "_$s10Foundation8IndexSetVSQAAMc",
+          "evidence": "`protocol conformance descriptor for Foundation.IndexSet : Swift.Equatable in Foundation` for multiple row selection (https://developer.apple.com/documentation/foundation/indexset). The pinned Swift IndexSet probe imports this symbol from Foundation (nm -um)."
         },
         {
           "name": "_$sSS10FoundationE6format_S2Sh_s7CVarArg_pdtcfC",

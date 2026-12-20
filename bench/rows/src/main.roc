@@ -22,6 +22,7 @@ main = Engine.program_store(
 	|boot| store.with_initial(cells.rows, built(Engine.boot_storage(boot, "rows-build"), count_of(Engine.boot_storage(boot, "rows-n") ?? "10000"))),
 	|boot| match Engine.boot_storage(boot, "rows-list") {
 		Ok("budget") => budget_rows()
+		Ok("many") => many_rows()
 		mode => view(mode == Ok("every"), mode == Ok("columns"))
 	},
 )
@@ -48,7 +49,8 @@ built = |how, count| if (how == Ok("insert")) inserted(count) else generated(cou
 ticked_rows : U64
 ticked_rows = 3
 
-Item : { name : Str, value : U64, search : Str }
+## The filter reads the same name the row shows.
+Item : { name : Str, value : U64 }
 
 store = Engine.store(
 	Rows,
@@ -57,6 +59,7 @@ store = Engine.store(
 		search: Engine.cell(""),
 		order: Engine.cell(Unsorted),
 		selected: Engine.cell(Nobody),
+		chosen: Engine.table(Table.empty({})),
 		ticking: Engine.cell(Bool.False),
 	}.Engine.Cells,
 )
@@ -138,6 +141,45 @@ view = |every, with_columns| {
 	)
 }
 
+## Keep only selected keys. Each row reads its own entry and the footer
+## reads the size of the table, so neither needs a scan on a range edit.
+many_rows : () -> Elem(Engine.StoreRoot(_))
+many_rows = || {
+	chosen = Engine.keyed_table(cells.chosen, |held| if (held.is_ok()) Selected else Unselected)
+	Ui.vstack(
+		{ spacing: 12, align: Fill, width: AtLeast(520) },
+		[
+			Ui.table_list(
+				{
+					label: "Benchmark rows",
+					opening_height: 420,
+					selection: Many({}),
+					sort: Engine.const(Unsorted),
+					on_deselect: Handled(Engine.does([cells.chosen.set(Table.empty({}))])),
+				},
+				cells.rows,
+				{ query: Engine.const(""), plan },
+				|key, item| Ui.row(
+					{
+						selected: chosen.lift().select(),
+						on_select: Engine.handle_by(
+							key,
+							|id, change|
+								match change {
+									Replaced => [cells.chosen.set(Table.empty({}).insert(id, {}))]
+									Added => [cells.chosen.update(|keys| keys.insert(id, {}))]
+									Removed => [cells.chosen.update(|keys| keys.remove(id))]
+								},
+						),
+					},
+					[Ui.text(item.signal().map(|i| i.name), {})],
+				),
+			),
+			Ui.text(cells.chosen.signal().map(|keys| "${keys.len().to_str()} selected"), { style: Caption1 }),
+		],
+	)
+}
+
 ## One row: its name, and its value at the trailing edge.
 row : Signal(r, Ui.RowSelection), Signal(r, U64), State(r, Item) -> Elem(r)
 	where [r.store : () -> Engine.Reach(r, _)]
@@ -148,7 +190,7 @@ row_cells : Signal(r, Ui.RowSelection), Signal(r, U64), State(r, Item), Bool -> 
 row_cells = |selected, key, item, with_columns| {
 	middle = if (with_columns) Ui.text(key.map(|id| id.to_str()), { design: MonospacedDigits }) else Ui.spacer()
 	Ui.row(
-		{ selected, on_select: Engine.handle_by(key, |id, _| [cells.selected.set(Picked(id))]), spacing: 8, padding: Axes({ horizontal: 4, vertical: 2 }) },
+		{ selected, on_select: cells.selected.state().update_by(key, |_, id| Picked(id)), spacing: 8, padding: Axes({ horizontal: 4, vertical: 2 }) },
 		[
 			Ui.text(item.signal().map(|i| i.name), {}),
 			middle,
@@ -182,7 +224,7 @@ describe = |shown|
 plan : Str -> Engine.QueryPlan(U64, Item, U64)
 plan = |query| {
 	needle = query.trim()
-	{ keep: |_, item| item.search.contains(needle), sort: |key, _| key }
+	{ keep: |_, item| item.name.contains(needle), sort: |key, _| key }
 }
 
 ## The Key column is sortable. Reverse its numeric rank in the query so a
@@ -235,10 +277,10 @@ item_of : U64 -> Item
 item_of = |id| {
 	pick = |n| words.get(n % words.len()) ?? ""
 	name = "${pick(id)} ${pick(id // words.len())} ${id.to_str()}"
-	{ name, value: id % 1000, search: name }
+	{ name, value: id % 1000 }
 }
 
 expect item_of(27).name == "bravo bravo 27"
 expect describe(picked(generated(30), Picked(2))) == "Selected charlie alpha 2, value 2"
-expect bump(generated(5)).get(1) == Ok({ name: "bravo alpha 1", value: 2, search: "bravo alpha 1" })
+expect bump(generated(5)).get(1) == Ok({ name: "bravo alpha 1", value: 2 })
 expect built(Ok("insert"), 30).len() == 30 and inserted(30).get(29) == generated(30).get(29)

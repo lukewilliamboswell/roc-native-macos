@@ -202,7 +202,7 @@ when you expose a module or rename an entry.
 | Replay only, with a seeded walk over 200,000 rows
 
 | `list_selection` for `RowModel` and `ListBox` in `host/elements/`
-| After a batch the native highlight follows the held rows' selection. Programmatic changes emit no event, selections dispatch only to held rows, and pending placeholder requests clear on arrival or shrink. Two held selected rows stop the host.
+| After a batch the native highlight follows the held rows' selection. Programmatic changes emit no event, selections dispatch only to held rows, and pending placeholder requests clear on arrival or shrink. Only a single-selection list rejects a second highlight. Multi-selection changes target held rows, the anchor stays in the window, a pending range contains the click and at most 10,000 rows, and Select All waits for the app's answer.
 | Replayed against AppKit with a seeded walk, four selection witnesses and a fatal diagnostic test
 
 | `split_panes` for `SplitBox` in `host/elements/Split.swift`

@@ -126,6 +126,25 @@ ListWords :: [].{
 		Err(BadSortEvent(word))
 	}
 
+	## How a row's selection changed.
+	SelectChange : [Replaced, Added, Removed]
+
+	## Encode the selection mode for the native table.
+	selection_mode_word : [One, Many(options)] -> Str
+	selection_mode_word = |selection| match selection {
+		One => "one"
+		Many(_) => "many"
+	}
+
+	## Read the selection change sent to a row handler.
+	parse_select_change : Str -> Try(SelectChange, [BadSelectChange(Str)])
+	parse_select_change = |word| match word {
+		"replaced" => Ok(Replaced)
+		"added" => Ok(Added)
+		"removed" => Ok(Removed)
+		_ => Err(BadSelectChange(word))
+	}
+
 	## Encode selection for the native table.
 	selected_word : [Selected, Unselected] -> Str
 	selected_word = |selected| match selected {

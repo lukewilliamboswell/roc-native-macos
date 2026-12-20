@@ -485,7 +485,14 @@ extension Host {
                 toggled(b)
             }
         case "select", "activate":
-            let (parts, _) = Host.locator(f)
+            let (parts, rest) = Host.locator(f)
+            let gesture: RowSelectionGesture
+            switch rest.first {
+            case nil: gesture = .plain
+            case "command": gesture = .command
+            case "shift": gesture = .shift
+            default: return .failed("select accepts :command or :shift", nil)
+            }
             if let last = parts.last, last.kind == "list-row#" {
                 let scope = locate(Host.allButLast(parts))
                 guard parts.count == 1 || scope.nodes.count == 1 else { return .failed("found \(scope.nodes.count) of \(Host.describe(Host.allButLast(parts))); a step acts on exactly one", scope) }
@@ -494,23 +501,24 @@ extension Host {
                 let boxes = lists(in: target)
                 guard boxes.count == 1, let box = boxes.first else { return .failed("found \(boxes.count) lists; (list-row K) needs exactly one", nil) }
                 guard let k = Int(last.text), k >= 1, k <= box.rowCount else { return .failed("the list has \(box.rowCount) rows, so no row \(last.text)", nil) }
-                if line.verb == "select" { box.select(row: k - 1) }
+                if line.verb == "select" { box.select(row: k - 1, gesture: gesture) }
                 else { box.activate(row: k - 1) }
             } else {
                 let (n, miss) = one("list row", observationOnly: false)
                 guard let n else { return miss }
                 guard let box = rowContainer(containing: n) else { return .failed("\(Host.describe(parts)) is not a list row", nil) }
-                if line.verb == "select" { box.select(n) }
+                if line.verb == "select" { box.select(n, gesture: gesture) }
                 else { box.activate(n) }
             }
-        case "deselect":
+        case "deselect", "select-all":
             let scope = primaryWindow.drivenSheet?.node ?? root
             if let blocked = blockedInteraction(at: scope) { return blocked }
             let boxes = lists(in: scope)
             guard boxes.count == 1, let box = boxes.first else {
-                return .failed("found \(boxes.count) lists; (deselect) needs exactly one", nil)
+                return .failed("found \(boxes.count) lists; (\(line.verb)) needs exactly one", nil)
             }
-            box.deselectAll()
+            if line.verb == "select-all" { box.requestSelectAll() }
+            else { box.deselectAll() }
         case "move-column", "press-column", "list-sort":
             let scope = primaryWindow.drivenSheet?.node ?? root
             let observesSort = line.verb == "list-sort"

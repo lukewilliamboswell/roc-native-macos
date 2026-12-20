@@ -270,7 +270,8 @@ Spec := [].{
 		Clear(Loc),
 		Submit(Loc),
 		Toggle(Loc),
-		Select(Loc),
+		Select(Loc, [Plain, Command, Shift]),
+		SelectAll,
 		Activate(Loc),
 		Deselect,
 		MoveColumn(Str, I64),
@@ -963,7 +964,7 @@ Spec := [].{
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "dismiss", "fill", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "activate", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "drop", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-text-range", "expect-checked", "expect-selected", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-worker-replies", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "dismiss", "fill", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "drop", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-text-range", "expect-checked", "expect-selected", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-worker-replies", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -1485,8 +1486,12 @@ step_form = |form, number, source_bytes| {
 		("submit", _) => return usage("(submit LOCATOR)")
 		("toggle", [l]) => Toggle(loc(l)?)
 		("toggle", _) => return usage("(toggle LOCATOR)")
-		("select", [l]) => Select(loc(l)?)
-		("select", _) => return usage("(select LOCATOR)")
+		("select", [l]) => Select(loc(l)?, Plain)
+		("select", [l, Sym(":command", _)]) => Select(loc(l)?, Command)
+		("select", [l, Sym(":shift", _)]) => Select(loc(l)?, Shift)
+		("select", _) => return usage("(select LOCATOR [:command|:shift])")
+		("select-all", []) => SelectAll
+		("select-all", _) => return usage("(select-all)")
 		("activate", [l]) => Activate(loc(l)?)
 		("activate", _) => return usage("(activate LOCATOR)")
 		("deselect", []) => Deselect
@@ -2466,7 +2471,14 @@ lowered = |op|
 		Clear(l) => ["clear"].concat(loc_fields(l))
 		Submit(l) => ["submit"].concat(loc_fields(l))
 		Toggle(l) => ["toggle"].concat(loc_fields(l))
-		Select(l) => ["select"].concat(loc_fields(l))
+		Select(l, gesture) => ["select"].concat(loc_fields(l)).concat(
+			match gesture {
+				Plain => []
+				Command => ["command"]
+				Shift => ["shift"]
+			},
+		)
+		SelectAll => ["select-all"]
 		Activate(l) => ["activate"].concat(loc_fields(l))
 		Deselect => ["deselect"]
 		MoveColumn(key, index) => ["move-column", key, index.to_str()]
