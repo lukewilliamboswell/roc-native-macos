@@ -614,6 +614,22 @@ extension Host {
         case "menu-bar":
             emit("@\(line.k) obs")
             for row in Menus.standardDump { emit("|" + row) }
+        case "announcements":
+            let announcements = specSteps?.announcements ?? []
+            emit("@\(line.k) obs")
+            if f.isEmpty {
+                emit("|count \(announcements.count)")
+            } else {
+                guard f.count == 1, let number = Int(f[0]), number > 0 else {
+                    return .failed("an announcement number must be a positive integer", nil)
+                }
+                if number <= announcements.count {
+                    let entry = announcements[number - 1]
+                    // The expectation compares the exact text, including app paths.
+                    print("|\(entry.politeness.rawValue) \(Host.quote(entry.text))")
+                }
+            }
+            return .next
         case "accessible":
             let (node, miss) = one("accessible element")
             guard let node else { return miss }
@@ -1152,6 +1168,7 @@ extension Host {
         var text = ""
         walkSpecTree(node) { child in
             if case .text = child.kind { text += child.text }
+            if child.name == "ui-status-text" { text += child.textContent }
         }
         return text
     }

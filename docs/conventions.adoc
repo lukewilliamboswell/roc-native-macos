@@ -149,6 +149,10 @@ when you expose a module or rename an entry.
 | Engine writes leave marked text intact. A settled field shows the engine's text and selection. Composition sends no events until commit. An edit sends at most one event. A deferred write stays pending through commit or cancellation until reconciliation, or until the field is removed.
 | Replay only, with a seeded walk and native AppKit checks
 
+| `models/announcements.qnt` for `Announcer` in `host/core/Announcer.swift`
+| Every batch posts at most one final non-blank message per element. A status mounts silently, an event speaks once per sequence, and removal drops pending messages.
+| Replay only, with a seeded walk and a native batch check
+
 | `observe_writer` for `ObserveBuffer` and `ObserveWriter` in `host/observe/ObserveWriter.swift`
 | Committed, buffered and dropped counts agree. A swap, stop, crash or writer failure releases waiters. A producer never waits after stopping. The quit deadline suppresses the summary and returns even while SQLite is busy. Before publication it leaves an incomplete capture. Once publication starts, the capture's final state depends on the transaction outcome.
 | Replay only
@@ -376,6 +380,9 @@ A pull request for a new or changed builder explains how it meets each rule.
 . Use semantic `Ui.Color` values to follow appearance, increased contrast
   and the accent colour. Pair colour with another cue whenever it carries
   information. Host animations stop when Reduce Motion is on.
+. Announce meaningful background outcomes without moving focus. Keep
+  ordinary progress changes silent and verify what the host would speak
+  with `expect-announcement` and `expect-announcements`.
 . Record what VoiceOver reads and which keys operate the control in
   xref:ui.adoc#builders[The Ui reference]. Verify the behaviour on a Mac
   before documenting it.

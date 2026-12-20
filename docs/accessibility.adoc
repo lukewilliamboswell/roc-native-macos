@@ -79,6 +79,25 @@ response should leave the user's focus where it is.
 Use `focus_name` to name the target and `Focus` or `SelectText` to move focus
 from an effect site. See xref:ui.adoc#focus[Move focus].
 
+[#tell-voiceover-what-changed]
+== Tell VoiceOver what changed
+
+// spec: examples/releases/tests/specs/not-found.scm
+Keep a `Ui.status_text` mounted where people can find the latest result.
+Its initial hint is silent and subsequent messages speak while focus
+stays where the user left it. In Releases, the repository field keeps
+focus while the result is announced. Routine loading stays quiet.
+
+Use `Ui.announce` for an event without a visible message, or one that
+must speak each time even when its wording repeats. Give each event a
+fresh `seq`. In Mandelbrot, the progress display stays quiet while the
+bands arrive, and VoiceOver announces the completed drawing once.
+
+Keep ordinary results `Polite` so VoiceOver finishes its current speech.
+Reserve `Assertive` for urgent errors that need the user's immediate
+attention. A native progress indicator already exposes its value to
+VoiceOver when the user navigates to it.
+
 [#follow-system-settings]
 == Follow the user's settings
 

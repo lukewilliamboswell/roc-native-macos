@@ -331,7 +331,7 @@
                                (hstack :views 2
                                  (disclosure "File" :expanded #f)
                                  (text "File"))))))
-                       (text "The warp, line 2: use of undeclared identifier 'brightness'. The last good shader goes on drawing." :color secondary-label :text-style callout)
+                       (status-text "The warp, line 2: use of undeclared identifier 'brightness'. The last good shader goes on drawing." :color secondary-label :text-style callout)
                        (shortcut)
                        (shortcut)
                        (shortcut)))))))

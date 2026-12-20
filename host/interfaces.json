@@ -3179,6 +3179,22 @@
       "evidence": "AppKit, /System/Library/Frameworks/AppKit.framework/Versions/C/AppKit (https://developer.apple.com/documentation/appkit).",
       "symbols": [
         {
+          "name": "_NSAccessibilityAnnouncementKey",
+          "evidence": "NSAccessibilityAnnouncementKey, the localized text of an AppKit accessibility announcement (https://developer.apple.com/documentation/appkit/nsaccessibility-swift.struct/notificationuserinfokey/announcement?language=objc)"
+        },
+        {
+          "name": "_NSAccessibilityAnnouncementRequestedNotification",
+          "evidence": "NSAccessibilityAnnouncementRequestedNotification, the AppKit notification that requests an announcement (https://developer.apple.com/documentation/appkit/nsaccessibility-swift.struct/notification/announcementrequested?language=objc)"
+        },
+        {
+          "name": "_NSAccessibilityPostNotificationWithUserInfo",
+          "evidence": "NSAccessibilityPostNotificationWithUserInfo, the AppKit function that posts an accessibility notification with announcement text and priority (https://developer.apple.com/documentation/appkit/nsaccessibility-swift.struct/notification/announcementrequested?language=objc)"
+        },
+        {
+          "name": "_NSAccessibilityPriorityKey",
+          "evidence": "NSAccessibilityPriorityKey, the AppKit user info key for the priority of an accessibility announcement (https://developer.apple.com/documentation/appkit/nsaccessibility-swift.struct/notificationuserinfokey/priority?language=objc)"
+        },
+        {
           "name": "_NSAccessibilityDisclosureTriangleRole",
           "evidence": "NSAccessibilityDisclosureTriangleRole, the accessibility role of a disclosure triangle (https://developer.apple.com/documentation/appkit/nsaccessibility-swift.struct/role/disclosuretriangle)"
         },
@@ -3582,6 +3598,18 @@
       "install_name": "/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation",
       "evidence": "Foundation, /System/Library/Frameworks/Foundation.framework/Versions/C/Foundation (https://developer.apple.com/documentation/foundation).",
       "symbols": [
+        {
+          "name": "_$s10Foundation12CharacterSetV22whitespacesAndNewlinesACvgZ",
+          "evidence": "Foundation.CharacterSet.whitespacesAndNewlines tests the text of an accessibility announcement (https://developer.apple.com/documentation/foundation/characterset/whitespacesandnewlines). Swift demangling names the getter, and nm -m on our linked announcement probe names the Foundation framework."
+        },
+        {
+          "name": "_$s10Foundation12CharacterSetVMa",
+          "evidence": "The type metadata accessor for the publicly documented Foundation.CharacterSet (https://developer.apple.com/documentation/foundation/characterset), emitted when Announcer uses the whitespace character set. Swift demangling names the accessor, and nm -m on our linked announcement probe names the Foundation framework."
+        },
+        {
+          "name": "_$sSy10FoundationE18trimmingCharacters2inSSAA12CharacterSetV_tF",
+          "evidence": "Foundation's StringProtocol.trimmingCharacters(in:) tests the text of an accessibility announcement (https://developer.apple.com/documentation/swift/stringprotocol/trimmingcharacters(in:)). Swift demangling names the method, and nm -m on our linked announcement probe names the Foundation framework."
+        },
         {
           "name": "_$sSS10FoundationE6format_S2Sh_s7CVarArg_pdtcfC",
           "evidence": "The Foundation extension Swift.String.init(format:_:) used by the colour well hex formatter (https://developer.apple.com/documentation/swift/string/init(format:_:); nm -m on the linked host test runner identifies Foundation)"

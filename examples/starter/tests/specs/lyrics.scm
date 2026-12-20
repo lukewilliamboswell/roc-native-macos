@@ -143,7 +143,7 @@
                            (image speaker.wave.2.fill)
                            (slider :value 100.0)))
                        (segmented :items ("Hide Panels" "Queue" "EQ" "Editor") :selected "Hide Panels")
-                       (text "Read the words of clicks.lrc." :color secondary-label :text-style callout)
+                       (status-text "Read the words of clicks.lrc." :color secondary-label :text-style callout)
                        (shortcut)
                        (shortcut)
                        (shortcut)))))))

@@ -330,7 +330,7 @@
                                    (text "Offset" :color secondary-label :text-style caption1)
                                    (slider :value 0.0)
                                    (text "0 ms" :design monospaced-digits :text-style caption1)))))))
-                       (text "Added 1 song." :color secondary-label :text-style callout)
+                       (status-text "Added 1 song." :color secondary-label :text-style callout)
                        (shortcut)
                        (shortcut)
                        (shortcut)))))))

@@ -168,7 +168,7 @@ extension WindowHost {
             }
             let title = b.bezelStyle == .helpButton ? n.textContent : b.title
             return ("\(name) \(Host.quote(title))\(b.isEnabled ? "" : " :enabled #f")", [])
-        case let f as NSTextField where n.name == "ui-text":
+        case let f as NSTextField where n.name == "ui-text" || n.name == "ui-status-text":
             let usual = ["text-style": "body", "font-size": "standard", "weight": "standard", "design": "proportional", "color": "label"]
             let font = n.attrs["font"].flatMap { _ in f.font }.map { " :font \(Host.quote($0.fontName))" } ?? ""
             return ("\(name) \(Host.quote(f.stringValue))\(looks(n, usual))\(font)", [])

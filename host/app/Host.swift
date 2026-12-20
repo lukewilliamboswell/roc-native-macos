@@ -38,6 +38,14 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
     private let pageHandleRange: PageHandleRange
     let primaryWindow: WindowHost
     let dockTile = DockTile(screen: Settings.current.screen)
+    let announcer = Announcer()
+    private var announcementNodes: [UInt32: Node] = [:]
+    private var nextAnnouncementID: UInt32 = 0
+    private typealias Announcement = (id: UInt32, text: String, politeness: Announcer.Politeness)
+    private var pendingAnnouncements: [Announcement] = []
+    private var syncedAnnouncements: [Announcement] = []
+    private var syncDepth = 0
+    private var postingAnnouncements = false
     var windows: [WindowHost] { [primaryWindow] + primaryWindow.sheets.ordered.map(\.content) }
     private(set) var eventWindow: WindowHost?
     let root = Node(.element("ui-vstack"))
@@ -231,6 +239,10 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
         }
         turnQueue.retire()
         dockTile.clear()
+        announcer.reload()
+        pendingAnnouncements.removeAll()
+        syncedAnnouncements.removeAll()
+        announcementNodes.removeAll()
         primaryWindow.retirePopovers()
         primaryWindow.alerts.retire()
         unmountSheets(primaryWindow.sheets.ordered, from: primaryWindow)
@@ -457,7 +469,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
         defer {
             for (window, span) in suspended { window.resumeSyncWork(span) }
             turnDepth -= 1
-            if turnDepth == 0, stopPending { finishStop() }
+            finishTurnOrSync()
         }
         perform()
     }
@@ -713,6 +725,8 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
             primaryWindow.configure(root.children)
             reconcileText()
         }
+        // Freeze this batch before a layout or probe calls into another turn.
+        announcer.endBatch { pendingAnnouncements.append(($0, $1, $2)) }
         turnQueue.endApply()
         probes.report { $0.batchApplied(commands: commandCount, nodesChanged: max(0, dirty.count - dirtyBefore), at: $1) }
         guard !turnQueue.retired else { return commands }
@@ -732,6 +746,47 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
             }
         }
         return commands
+    }
+
+    func sync() {
+        syncDepth += 1
+        defer {
+            syncDepth -= 1
+            finishTurnOrSync()
+        }
+        // A group of hover turns shares one layout. Announcements prepared
+        // after this pass starts wait for a pass of their own.
+        if !pendingAnnouncements.isEmpty {
+            syncedAnnouncements.append(contentsOf: pendingAnnouncements)
+            pendingAnnouncements.removeAll(keepingCapacity: true)
+        }
+        syncWindows()
+    }
+
+    private func finishTurnOrSync() {
+        guard turnDepth == 0, syncDepth == 0 else { return }
+        if stopPending { finishStop() }
+        guard !postingAnnouncements, !syncedAnnouncements.isEmpty else { return }
+        postingAnnouncements = true
+        defer { postingAnnouncements = false }
+        while !syncedAnnouncements.isEmpty {
+            let messages = syncedAnnouncements
+            syncedAnnouncements = []
+            for (id, text, politeness) in messages {
+                // Only the same logical mount may deliver a prepared message.
+                guard !turnQueue.retired, announcementNodes[id] != nil else { continue }
+                if let specSteps {
+                    specSteps.announcements.append((text, politeness))
+                } else {
+                    WindowHost.postAnnouncement(text, politeness: politeness, to: announcementWindow(id))
+                }
+            }
+        }
+    }
+
+    func announcementWindow(_ id: UInt32) -> NSWindow {
+        if let node = announcementNodes[id], node.parent != nil { return window(of: node).window }
+        return NSApp.mainWindow ?? primaryWindow.window
     }
 
     /// `ROC_TRACE=1` reports effect requests and cancellations on stderr.
@@ -788,6 +843,15 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
         case "ui-sheet": mountSheet(node)
         case "ui-alert": window(of: node).alerts.mount(node)
         case "ui-dock-tile": dockTile.mount(node)
+        case "ui-status-text", "ui-announce":
+            nextAnnouncementID += 1
+            let id = nextAnnouncementID
+            announcementNodes[id] = node
+            node.announcementID = id
+            announcer.mount(id, node.name == "ui-status-text" ? .statusText : .announce)
+            for name in ["text", "announcement", "seq", "politeness"] {
+                if let value = node.attrs[name] { applyAnnouncementAttr(node, name, value) }
+            }
         case "ui-alert-button":
             guard node.parent?.name == "ui-alert" else {
                 fatal("ui-alert-button: expected a ui-alert parent")
@@ -862,6 +926,10 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
             if d.name == "ui-alert" { window.alerts.unmount(d) }
             if d.name == "ui-dock-tile" { dockTile.unmount(d) }
             if d.name == "ui-popover" { window.forgetPopover(d) }
+            if let id = d.announcementID {
+                announcer.forget(id)
+                announcementNodes.removeValue(forKey: id)
+            }
             d.parent = nil
             if let id = d.id, nodes[id] === d { nodes.removeValue(forKey: id) }
             if let v = d.view {

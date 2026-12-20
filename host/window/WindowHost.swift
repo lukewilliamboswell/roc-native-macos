@@ -387,6 +387,12 @@ final class WindowHost {
         probes.report { $0.layoutEnded(measured: full, at: $1) }
     }
 
+    static func postAnnouncement(_ text: String, politeness: Announcer.Politeness, to window: NSWindow) {
+        let priority = politeness == .polite ? NSAccessibilityPriorityLevel.medium : .high
+        NSAccessibility.post(element: window, notification: .announcementRequested,
+                             userInfo: [.announcement: text, .priority: priority.rawValue])
+    }
+
     func measure() {
         guard let root, let host else { return }
         relayout = false

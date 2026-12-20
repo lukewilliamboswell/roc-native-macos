@@ -268,6 +268,7 @@ page : () -> Elem(Engine.StoreRoot(_))
 page = || {
 	view = cells.view.signal()
 	at = { view, serial: cells.serial.signal() }.Signal
+	progress = { job: cells.job.signal(), failed: cells.band_failed.signal() }.Signal
 	working = cells.job.signal().map(|job| job != Idle)
 	Ui.vstack(
 		{ align: Fill, spacing: 10, padding: All(12), width: AtLeast(664), height: Fill },
@@ -308,7 +309,8 @@ page = || {
 					Ui.text(view.map(coordinates), { style: Caption1, color: SecondaryLabel, design: MonospacedDigits, squeeze: Yield }),
 					Ui.spacer(),
 					Engine.when(working, || Ui.progress(cells.done.signal().map(|n| n.to_i64()), { label: "Render progress", max: band_count.to_i64(), width: Fixed(96) }), || Ui.empty()),
-					Ui.text({ job: cells.job.signal(), failed: cells.band_failed.signal() }.Signal.map(status), { style: Caption1, design: MonospacedDigits }),
+					# Bands arrive too often to read progress aloud. Speak once per finished picture.
+					Ui.status_text(progress.map(status), { announcement: Quiet, text: { style: Caption1, design: MonospacedDigits } }),
 				],
 			),
 			Engine.when(
@@ -326,6 +328,15 @@ page = || {
 				{ on_key: Engine.handle_by(at, |a, key| keys(a.view, a.serial, key)) },
 			),
 			Engine.watch_changes(view.map(View.encode), |value| [Engine.command(Engine.storage_set(Local, { key: storage_key, value }))], Engine.ignore({})),
+			Ui.announce(
+				progress.map2(
+					cells.serial.signal(),
+					|state, serial|
+						if (state.job == Idle and !state.failed)
+							{ seq: serial + 1, text: status(state) }
+						else { seq: serial, text: "" },
+				),
+			),
 			render_site(),
 		],
 	)

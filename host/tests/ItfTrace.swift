@@ -221,6 +221,7 @@ enum ReplayModels {
         SplitPanesModelTests.model: .replay(SplitPanesModelTests.replay),
         PopoverModelTests.model: .replay(PopoverModelTests.replay),
         TextFieldModelTests.model: .replay(TextFieldModelTests.replay),
+        AnnouncementsModelTests.model: .replay(AnnouncementsModelTests.replay),
     ]
     #endif
 

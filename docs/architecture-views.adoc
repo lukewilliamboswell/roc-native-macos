@@ -38,6 +38,8 @@ and native wrappers.
 | `ui-split` | `SplitBox` expects exactly two children
 | `ui-text` | `Label` wraps the native text label
 | `ui-text-field` | `NSTextField` sends `input` for a plain field or `edit` and `select` for a field with a `selection` attribute
+| `ui-status-text` | native `Label` with explicit text and announcement attributes
+| `ui-announce` | hidden view outside layout and the accessibility tree
 | `ui-button` | Shared by `button, submit_button`
 | `ui-window` | Viewless root wrapper that configures the app’s `NSWindow`
 | `ui-sheet` | Attached `HostWindow` with a content stack outside the owner layout
@@ -117,6 +119,21 @@ An alert carries its message as text and its `style` and `detail` as
 attributes. Each answer child carries its title as text, its `role` as
 an attribute and a `click` listener. The host validates the children
 and submits the alert to its owning window after the batch sync.
+
+A status label uses the ordinary text look and frame attributes and adds
+`text` and `announcement` (`quiet`, `polite`, or `assertive`). A
+`ui-announce` carries an unsigned `seq`, `text` and `politeness`
+(`polite` or `assertive`). The host registers the elements on insertion and
+drops pending messages when an element is removed or the host retires.
+
+`Host` applies attributes on the main actor and prepares one final message
+per element, up to 32 per batch, before layout can reenter the engine.
+It posts batches in command order after the outermost sync and turn.
+Several hover turns can share a sync. The owning `WindowHost` supplies the
+window for the AppKit `announcementRequested` notification. A detached
+element uses the main window if present, otherwise the primary window.
+AppKit receives medium priority for `polite` and high for `assertive`.
+A driven run records the messages for specs.
 
 A form grid takes `columns`, a nonempty list of `leading, center`,
 `trailing` or `fill` separated by spaces. It takes `row-spacing` and

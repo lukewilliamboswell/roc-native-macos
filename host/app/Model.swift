@@ -20,6 +20,7 @@ final class Node {
 
     let kind: Kind
     var id: UInt32?
+    var announcementID: UInt32?
     var text = ""
     var attrs: [String: String] = [:]
     /// How its view hugged and resisted when it was made (Views.swift).
@@ -101,14 +102,18 @@ final class Node {
     /// The name used to select layout children. The application-level Dock
     /// declaration stays in the engine tree for attributes and unmounting.
     var layoutName: String? {
-        guard let name, name != "ui-dock-tile" else { return nil }
+        guard let name, name != "ui-dock-tile", name != "ui-announce" else { return nil }
         return name
     }
+
+    /// Fixed positions can hold an announcement without a native view.
+    var isLayoutSlot: Bool { layoutName != nil || name == "ui-announce" }
 
     var textContent: String {
         switch kind {
         case .text: return text
         case .comment: return ""
+        case .element("ui-status-text"): return attrs["text"] ?? ""
         case .element: return children.map(\.textContent).joined()
         }
     }

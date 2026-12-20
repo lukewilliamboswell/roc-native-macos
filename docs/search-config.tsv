@@ -170,3 +170,9 @@ term	api	clickable link	Ui/#Ui.link	Ui.link
 term	api	colour picker	Ui/#Ui.color_well	Ui.color_well
 term	api	colour well style	Ui/#Ui.ColorWellStyle	Ui.ColorWellStyle
 term	api	row selection	Ui/#Ui.RowSelection	Ui.RowSelection
+term	api	status_text	Ui/#Ui.status_text	Ui.status_text
+term	api	announce	Ui/#Ui.announce	Ui.announce
+term	api	Announcement	Ui/#Ui.Announcement	Ui.Announcement
+term	api	StatusTextProps	Ui/#Ui.StatusTextProps	Ui.StatusTextProps
+term	api	Politeness	Ui/#Ui.Politeness	Ui.Politeness
+term	api	AnnouncementEvent	Ui/#Ui.AnnouncementEvent	Ui.AnnouncementEvent

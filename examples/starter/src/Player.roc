@@ -33,7 +33,7 @@ Player := [].{
 				Player.transport(),
 				Ui.segmented(Store.cells.panel.signal(), { label: "Player panel", choices: Ui.choices(Panels.names), on_change: Engine.handle(|name| [Store.cells.panel.set(name)]) }),
 				Engine.switch(Store.cells.panel.signal(), Panels.names, Player.panel),
-				Ui.text(Store.cells.notice.signal(), { style: Callout, color: SecondaryLabel, overflow: Wrap, width: Fill }),
+				Ui.status_text(Store.cells.notice.signal(), { text: { style: Callout, color: SecondaryLabel, overflow: Wrap, width: Fill } }),
 				Words.reading(),
 				Editor.importing(),
 				Export.site(),

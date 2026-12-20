@@ -3,6 +3,8 @@
   (steps
     (fill (combo-box "Repository") "not/a/repository")
     (click (button "Load"))
+    (expect-announcement 1 "Enter a repository as owner/name, for example roc-lang/roc." :politeness polite)
+    (expect-announcements 1)
     (expect-visible (text "Enter a repository as owner/name, for example roc-lang/roc."))
     (expect-pending-effects 0)
     (fill (combo-box "Repository") "a/b?")

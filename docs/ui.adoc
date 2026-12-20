@@ -83,6 +83,8 @@ Follow a builder's name to its exact Roc type in the API reference.
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.table_list[`table_list`] | `ListProps(ctx), Engine.Cell(st, Table(k, v)), ListView(Engine.In(ctx, Engine.Window), q, k, v, s), (key, row -> Elem(...)) -> Elem(ctx)` | a `list` of a table's rows that draws only those near the visible ones
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.row[`row`] | `RowProps(ctx), List(Elem(ctx)) -> Elem(ctx)` | one table row of a `list`, its children leading to trailing
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.text[`text`], https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.text_s[`text_s`] | `Signal(ctx, Str), TextProps -> Elem(ctx)` | `NSTextField` label
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.status_text[`status_text`] | `Signal(ctx, Str), StatusTextProps -> Elem(ctx)` | static text with optional VoiceOver announcements
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.announce[`announce`] | `Signal(ctx, AnnouncementEvent) -> Elem(ctx)` | speaks without taking space or receiving focus
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.button[`button`] | `Signal(ctx, Str), ButtonProps(ctx) -> Elem(ctx)` | `NSButton`
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.link[`link`] | `Signal(ctx, Str), LinkProps(ctx) -> Elem(ctx)` | borderless `NSButton` in the system link colour
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.submit_button[`submit_button`] | `Signal(ctx, Str), SubmitProps(ctx) -> Elem(ctx)` | the window's default button; submits its `form`
@@ -640,6 +642,33 @@ shadows, gradients, opacity, animation, absolute positions and per-side
 borders. AppKit draws controls to match the system. There is no cascade: a
 text inside a box does not inherit anything from the box, so one call site
 says everything about its element.
+
+[#announcements]
+=== Announcements
+
+`Ui.status_text(message, {})` displays a native static text label. It
+keeps keyboard focus in place and announces changes after its first
+mount. If a batch changes its text repeatedly, the final value is the
+one announced. An empty or whitespace-only final value is silent.
+
+`StatusTextProps` has two fields. Its `text` field accepts the same
+`TextProps` as `Ui.text` and defaults to `{}`. Its `announcement` field
+takes an `Announcement` value of `Quiet`, `Polite` or `Assertive`.
+`Quiet` keeps the text visible and silent. `Polite` is the default and
+lets the current speech finish. `Assertive` requests immediate speech.
+Changing the setting alone is silent.
+
+`Ui.announce(event)` takes a signal of `AnnouncementEvent` records.
+Each record has a `seq` of type `U64`, a `text` string and a
+`politeness` field of type `Politeness`, either `Polite` (default) or
+`Assertive`. It speaks at mount if the text is non-blank. Give each
+subsequent event a fresh sequence number, including when repeating the
+same text. Changing the text without a new number is silent. An
+announcement has no visual layout or keyboard interaction. In a split,
+overlay or form row it leaves its position empty and the other children
+keep their positions.
+
+See xref:accessibility.adoc#tell-voiceover-what-changed[Tell VoiceOver what changed].
 
 [#packaged-fonts]
 === Packaged fonts

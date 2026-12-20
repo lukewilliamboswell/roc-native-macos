@@ -138,7 +138,7 @@
                                    (button "Play clicks"))
                                  (tooltip "Remove clicks"
                                    (button "Remove clicks")))))))
-                       (text "Read the words of verses.txt." :color secondary-label :text-style callout)
+                       (status-text "Read the words of verses.txt." :color secondary-label :text-style callout)
                        (shortcut)
                        (shortcut)
                        (shortcut)))))))

@@ -7,7 +7,7 @@ import star.Fuzz
 import star.Star
 import tool.Spec
 
-target = Star.suite([parse_text, locator_forms, effect_setup, read_output, lower_fields, update_from_run, report_bounds, portable_projection, screenshot_names, accessibility_forms, menu_bar_expectation, focus_forms, media_forms])
+target = Star.suite([parse_text, locator_forms, effect_setup, read_output, lower_fields, update_from_run, report_bounds, portable_projection, screenshot_names, accessibility_forms, menu_bar_expectation, focus_forms, media_forms, announcement_forms])
 
 ## Any text produces a non-empty spec or a diagnostic at a source position.
 parse_text = Fuzz.target_with({
@@ -683,5 +683,38 @@ media_forms = Fuzz.target_with({
 	examples: [
 		Fuzz.example({ name: "escaped-query", revision: "1", make: || { bytes: [0, 9, 10, 13, 34, 92, 129], value: 2 } }),
 		Fuzz.example({ name: "false-at-boot", revision: "1", make: || { bytes: [], value: 1 } }),
+	],
+})
+
+## Announcements preserve arbitrary UTF-8 and compare the priority as well as the message.
+announcement_forms = Fuzz.target_with({
+	name: "announcement-forms",
+	generator: Fuzz.map2(Fuzz.str, Fuzz.u8, |text, byte| { text, urgent: byte % 2 == 1 }),
+	test: |{ text, urgent }| {
+		encoded = quote(text).replace_each("\r", "\\r")
+		priority : Spec.Politeness
+		priority = if (urgent) Assertive else Polite
+		word = if (urgent) "assertive" else "polite"
+		other = if (urgent) "polite" else "assertive"
+		source = "(test \"announcements\" (steps (expect-announcement 1 ${encoded} :politeness ${word}) (expect-announcements 1)))"
+		match Spec.parse(source) {
+			Ok(parsed) => {
+				wanted = [ExpectAnnouncement(1, text, priority), ExpectAnnouncements(1)]
+				run = |line, count| Spec.read_run("@1 obs\n|${line}\n@2 obs\n|count ${count}\n@done\n")
+				got = "${word} ${quote(text)}"
+				if parsed.steps.map(|step| step.op) != wanted or !Spec.judge(parsed, run(got, "1"), Judged).problems.is_empty() {
+					crash "An announcement did not round-trip and pass judgment"
+				}
+				if Spec.judge(parsed, run("${other} ${quote(text)}", "2"), Judged).problems.len() != 2 {
+					crash "The wrong announcement priority or count passed judgment"
+				}
+			}
+			Err(problem) => crash problem.message
+		}
+		Fuzz.keep
+	},
+	show: Str.inspect,
+	examples: [
+		Fuzz.example({ name: "quoted-multiline-utf8", revision: "1", make: || { text: "🎵 \"Prêt\"\r\n\t\\", urgent: Bool.True } }),
 	],
 })

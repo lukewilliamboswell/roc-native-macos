@@ -21,6 +21,14 @@ focus_sizes = [16, 32, 64, 128, 256, 512, 1024]
 
 target = Star.suite([
 	Bench.workload({
+		name: "announcement-judge",
+		cases: [16, 32, 64, 128, 256, 512, 1024, 2048, 4096],
+		setup: announcement_input,
+		run: judge,
+		measure: Bench.input(|{ run, .. }| { announcements: run.observed.len() - 1 }),
+		max_growth: Linear,
+	}),
+	Bench.workload({
 		name: "tab-order-judge",
 		cases: focus_sizes,
 		setup: focus_input,
@@ -226,3 +234,21 @@ expect focus_sizes.all(
 		}
 	},
 )
+
+announcement_input : U64 -> { parsed : Spec.Parsed, run : Spec.Run }
+announcement_input = |n| {
+	numbers : List(U64)
+	numbers = (1.U64).until(n + 1).collect()
+	steps = numbers.map(|i| "(expect-announcement ${i.to_str()} \"Message ${i.to_str()}\")")
+	source = "(test \"announcements\" (steps\n${Str.join_with(steps, "\n")}\n(expect-announcements ${n.to_str()})))"
+	parsed = Spec.parse(source) ?? crash "The announcement workload must parse"
+	observed = numbers.map(|i| { step: i, lines: ["polite \"Message ${i.to_str()}\""] })
+	run = { observed: observed.append({ step: n + 1, lines: ["count ${n.to_str()}"] }), failed: Err(None), skipped: Err(None), done: Bool.True }
+	{ parsed, run }
+}
+
+## The workload checks each announcement and the final count.
+expect {
+	input = announcement_input(4096)
+	input.run.observed.len() == 4097 and judge(input).is_empty()
+}

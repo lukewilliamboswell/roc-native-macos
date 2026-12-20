@@ -358,6 +358,8 @@ run. A spec ends after its last step, through the same teardown as quitting.
 | `(expect-menu-bar (menu-bar …))` | the bar has these menus, items and shortcuts in order (xref:specs.adoc#menu-bar-dumps[Menu bars])
 | `(expect-tree LOC (kind …))` | the one node LOC finds is this tree
 | `(expect-accessible LOC :role button :label "Save")` | LOC finds exactly one accessible element whose named properties match
+| `(expect-announcement N "text" :politeness polite)` | announcement number `N` matches the quoted text and priority. Use `assertive` for urgent speech. Omit `:politeness` to expect `polite`.
+| `(expect-announcements N)` | exactly `N` announcements have been emitted in the driven run
 | `(expect-accessibility (window …))` | AppKit exposes this xref:specs.adoc#accessibility-dumps[accessibility tree] for the window
 |===
 
@@ -373,6 +375,11 @@ values as numbers or quoted text, and the enabled and selected states as
 single accessible descendant represents it. A text-area locator reads
 the document text view, and a list locator reads the table inside its
 scroll area.
+
+A driven run records what the host would post for VoiceOver, numbered
+from 1 in the order posted. Use `expect-announcements 0` to check silence.
+`Ui.status_text` is static text to `expect-accessible` and appears as
+`(status-text "…")` in a dump.
 
 The spec sets focus in its own window while the user's key window stays
 as it was. `expect-tab-order` uses the order available with macOS
@@ -759,7 +766,9 @@ available with `|native-work`, followed by a `|step NAME COUNT` line for
 each native counter that moved. A dump prints
 one node per line. A saved screenshot
 reports `|screenshot WIDTH HEIGHT` in backing pixels. The app's absolute
-directory is written as `<app>`. A window dump containing that directory
+directory is written as `<app>` in diagnostics and view observations.
+Announcement observations preserve the exact quoted message, including
+any app path. A window dump containing that directory
 uses `_` for width and height since the length of the path can affect its
 size.
 

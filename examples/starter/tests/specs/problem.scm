@@ -122,7 +122,7 @@
                                  (disclosure "File" :expanded #t)
                                  (text "File"))
                                (text-area "{\"version\": 2}")))))
-                       (text "A new preset: add a layer, then Save As." :color secondary-label :text-style callout)
+                       (status-text "A new preset: add a layer, then Save As." :color secondary-label :text-style callout)
                        (shortcut)
                        (shortcut)
                        (shortcut)))))))

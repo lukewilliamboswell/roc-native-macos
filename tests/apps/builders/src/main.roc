@@ -1,6 +1,6 @@
 app [grants, main] { pf: platform "../../../../platform/main.roc" }
 
-import pf.Engine exposing [Elem, Table]
+import pf.Engine exposing [Elem, Signal, Table]
 import pf.Grants
 import pf.Ui
 import "../config/selected/build.txt" as caption : Str
@@ -17,6 +17,7 @@ main = Engine.program_store(
 		"editing" => editing_gallery()
 		"required-labels" => required_labels()
 		"flow" => flow_gallery()
+		"announcements" => announcements()
 		"color-wells" => color_wells()
 		"list-selection" => list_selection(Bool.False)
 		"list-selection-conflict" => list_selection(Bool.True)
@@ -30,6 +31,7 @@ store = Engine.store(
 	{
 		tab: Engine.cell("Controls"),
 		sample: Engine.cell(0.U64),
+		announcement_seq: Engine.cell(0.U64),
 		snapshot: Engine.cell("Not sampled"),
 		pane: Engine.cell(Expanded),
 		show_details: Engine.cell(Bool.True),
@@ -83,6 +85,23 @@ color_wells = || {
 			Engine.when(cells.expanded_well.signal(), || Ui.color_well(rgb, { label: "Expanded ink", style: Expanded, on_change }), || Ui.empty()),
 			Ui.text(rgb.map(|value| "RGB: ${value.to_str()}"), {}),
 			Ui.shortcut([Ui.plain_key(" ")], { on_key: Engine.handle(|_| [cells.well_color.set(0)]) }),
+		],
+	)
+}
+
+## Separate the text signal from its event sequence so a change in either
+## field can be driven independently.
+announcements : () -> Elem(Engine.StoreRoot(_))
+announcements = || {
+	text = cells.sample.signal().map(|n| "Sample ${n.to_str()}")
+	event = { seq: cells.announcement_seq.signal(), text }.Signal.map(|e| { seq: e.seq, text: e.text, politeness: Assertive })
+	Ui.vstack(
+		{},
+		[
+			Ui.status_text(text, { announcement: Quiet }),
+			Ui.announce(event),
+			Ui.button("Change text", { on_press: Engine.handle(|_| [cells.sample.update(|n| n + 1)]) }),
+			Ui.button("Speak again", { on_press: Engine.handle(|_| [cells.announcement_seq.update(|n| n + 1)]) }),
 		],
 	)
 }

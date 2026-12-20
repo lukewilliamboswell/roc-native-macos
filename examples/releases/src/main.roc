@@ -218,6 +218,9 @@ view = |base| {
 	items = cells.items.signal()
 	selection = cells.selected.signal()
 	picked = items.map2(selection, |rows, id| rows.find_first(|item| item.id == id))
+	idle = cells.job.signal().map(|job| job == Idle)
+	message = cells.message.signal()
+	message_style = { style: Callout, color: SecondaryLabel, width: Fill, overflow: Wrap }
 	Ui.vstack(
 		{ spacing: 12, padding: All(16), align: Fill, width: AtLeast(730) },
 		[
@@ -253,7 +256,10 @@ view = |base| {
 							Ui.submit_button(cells.retry.signal().map(|again| if (again) "Retry" else "Load"), { icon: Symbol("arrow.clockwise") }),
 						],
 					),
-					Ui.text(cells.message.signal(), { style: Callout, color: SecondaryLabel, width: Fill, overflow: Wrap }),
+					# Keep the polite status mounted so results speak without interrupting
+					# the user or moving focus. Loading and decoding are visible only.
+					Ui.status_text(idle.map2(message, |ready, text| if (ready) text else ""), { text: message_style }),
+					Engine.when(idle, || Ui.empty(), || Ui.text(message, message_style)),
 				],
 			),
 			Ui.hstack(

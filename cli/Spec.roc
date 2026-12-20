@@ -277,6 +277,8 @@ Spec := [].{
 		ExpectFocused(Loc),
 		ExpectTabOrder(List(Loc)),
 		ExpectWorkers(List({ field : Str, count : I64 })),
+		ExpectAnnouncement(I64, Str, Politeness),
+		ExpectAnnouncements(I64),
 		StubHttp({ url : Str, status : I64, body : Str, headers : List((Str, Str)) }),
 		FailHttp({ kind : Str, detail : Str }),
 		HttpProgress({ number : I64, direction : Str, bytes : I64, total : Str }),
@@ -332,6 +334,9 @@ Spec := [].{
 	Step : { number : U64, pos : Pos, op : Op, text : Str }
 
 	## Which effect kinds the spec runs on the real system.
+	## The priority of a spoken announcement.
+	Politeness : [Polite, Assertive]
+
 	LiveEffects : [None, All, HttpOnly, TimeOnly]
 
 	## The setup gives the worker count, virtual time in Unix milliseconds,
@@ -916,7 +921,7 @@ Spec := [].{
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "dismiss", "fill", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "activate", "deselect", "move-column", "hover", "choose", "focus", "press", "files", "drop", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-text-range", "expect-checked", "expect-selected", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "dismiss", "fill", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "activate", "deselect", "move-column", "hover", "choose", "focus", "press", "files", "drop", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-text-range", "expect-checked", "expect-selected", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -1522,6 +1527,14 @@ step_form = |form, number, source_bytes| {
 		("expect-focused", [l]) => ExpectFocused(loc(l)?)
 		("expect-focused", _) => return usage("(expect-focused LOCATOR)")
 		("expect-tab-order", _) => parse_tab_order(args, pos)?
+		("expect-announcement", [Int(n, _), Text(text, _)]) if n >= 1 => ExpectAnnouncement(n, text, Polite)
+		("expect-announcement", [Int(n, _), Text(text, _), Sym(":politeness", _), Sym("polite", _)]) if n >= 1 =>
+			ExpectAnnouncement(n, text, Polite)
+		("expect-announcement", [Int(n, _), Text(text, _), Sym(":politeness", _), Sym("assertive", _)]) if n >= 1 =>
+			ExpectAnnouncement(n, text, Assertive)
+		("expect-announcement", _) => return usage("(expect-announcement NUMBER \"text\" :politeness polite-or-assertive), with NUMBER at least 1")
+		("expect-announcements", [Int(count, _)]) if count >= 0 => ExpectAnnouncements(count)
+		("expect-announcements", _) => return usage("(expect-announcements COUNT), with COUNT at least 0")
 		("expect-workers", [_, ..]) => ExpectWorkers(worker_counts(args)?)
 		("expect-workers", _) => return usage("(expect-workers :answered 8 …)")
 		("stub-http", [Text(_, _), .. as rest]) => StubHttp(stub(rest, { url: "", status: 200, body: "", headers: [] })?)
@@ -2322,6 +2335,8 @@ lowered = |op|
 		ExpectFocused(l) => ["focused"].concat(loc_fields(l))
 		ExpectTabOrder(ls) => ["tab-order"].concat(ls.join_map(loc_fields))
 		ExpectWorkers(_) => ["workers"]
+		ExpectAnnouncement(n, _, _) => ["announcements", n.to_str()]
+		ExpectAnnouncements(_) => ["announcements"]
 		StubHttp({ url, status, body, headers }) => ["stub-http", url, status.to_str(), body, headers.len().to_str()].concat(headers.join_map(|(n, v)| [n, v]))
 		FailHttp({ kind, detail }) => ["fail-http", kind, detail]
 		HttpProgress({ number, direction, bytes, total }) => ["http-progress", number.to_str(), direction, bytes.to_str(), total]
@@ -2460,6 +2475,7 @@ observes = |op|
 		Screenshot(_) | ExpectDump(_) | ExpectMenuBar(_) | ExpectTree(_, _) | ExpectAccessible(_, _) | ExpectAccessibility(_) | ExpectVisible(_) | ExpectAbsent(_) | ExpectText(_, _) | ExpectTextRange(_, _, _) | ExpectChecked(_, _) | ExpectSelected(_, _) | ExpectSplit(_, _) | ExpectDisabled(_, _) | ExpectFocused(_) | ExpectTabOrder(_) | ExpectWorkers(_) => Bool.True
 		ExpectMediaSubscriptions(_, _) | ExpectPendingEffects(_) | ExpectInterval(_, _) | ExpectRequest(_, _) | ExpectEffectState(_, _) => Bool.True
 		ExpectWork(_) | ExpectMetricDelta(_, _) | ExpectMetricDeltaAtMost(_, _, _) | ExpectAllocationsAtMost(_, _) | ExpectAllocatedBytesAtMost(_, _) | ExpectNoNewLiveAllocations => Bool.True
+		ExpectAnnouncement(_, _, _) | ExpectAnnouncements(_) => Bool.True
 		Press({ heard: Heard(_), .. }) => Bool.True
 		ExpectProbe(_, _, _, _) | ExpectSurfaces(_) | ExpectAudioStatus(_) | ExpectTone(_, _) | ExpectEq(_) | ExpectSnapshot(_) | ExpectHistory(_) | ExpectSources(_) => Bool.True
 		ExpectAvOffset(_) | ExpectFramePacing(_) => Bool.True
@@ -2635,6 +2651,26 @@ expectation = |op, seen, mark| {
 				_ => Err("the host did not report a valid media subscription count")
 			}
 			_ => Err("the host did not report a valid media subscription count")
+		}
+		ExpectAnnouncement(number, text, politeness) => {
+			word = match politeness {
+				Polite => "polite"
+				Assertive => "assertive"
+			}
+			want = "${word} ${quote_host_text(text)}"
+			match lines {
+				[got] if got == want => Ok({})
+				[got] => Err("expected announcement #${number.to_str()} to be ${want}, saw ${got}")
+				_ => Err("expected announcement #${number.to_str()} to be ${want}, saw no such announcement")
+			}
+		}
+		ExpectAnnouncements(count) => {
+			want = count.to_str()
+			match lines {
+				[saw] if saw == "count ${want}" => Ok({})
+				[saw] => Err("expected ${want} announcements, saw ${saw.drop_prefix("count ")}")
+				_ => Err("expected ${want} announcements, saw no announcement count")
+			}
 		}
 		ExpectPendingEffects(want) => {
 			e = effects(lines)
@@ -3112,7 +3148,11 @@ render_short = |sx|
 	}
 
 quote : Str -> Str
-quote = |text| "\"${text.replace_each("\\", "\\\\").replace_each("\"", "\\\"").replace_each("\n", "\\n").replace_each("\t", "\\t").replace_each("\r", "\\r")}\""
+quote = |text| quote_host_text(text).replace_each("\r", "\\r")
+
+# Host.quote preserves carriage returns within a quoted observation.
+quote_host_text : Str -> Str
+quote_host_text = |text| "\"${text.replace_each("\\", "\\\\").replace_each("\"", "\\\"").replace_each("\n", "\\n").replace_each("\t", "\\t")}\""
 
 ## A tree a spec expects, of the kind `head` (any kind, when empty), or `_`.
 tree_of : Spec.Sx, Str -> Try(Spec.Tree, Spec.Problem)
@@ -4204,3 +4244,25 @@ expect ["type", "compose", "commit"].all(
 		}
 	},
 )
+
+## Announcement expectations lower to an indexed lookup or a count and judge the exact result.
+expect {
+	source = "(test \"announcements\" (steps (expect-announcement 1 \"Détail\\nprêt\" :politeness assertive) (expect-announcements 1)))"
+	match Spec.parse(source) {
+		Ok(spec) => {
+			run = Spec.read_run("@1 obs\n|assertive \"Détail\\nprêt\"\n@2 obs\n|count 1\n@done\n")
+			spec.steps.map(|step| step.op) == [ExpectAnnouncement(1, "Détail\nprêt", Assertive), ExpectAnnouncements(1)]
+				and Spec.lower(spec).contains("1\tannouncements\t1\n2\tannouncements\n")
+				and Spec.judge(spec, run, Judged).problems.is_empty()
+		}
+		Err(_) => Bool.False
+	}
+}
+
+## Announcement numbers start at one, counts start at zero, and the priority vocabulary is closed.
+expect [
+	"(expect-announcement 0 \"Hi\")",
+	"(expect-announcement 1 \"Hi\" :politeness quiet)",
+	"(expect-announcement 1 \"Hi\" :politeness \"polite\")",
+	"(expect-announcements -1)",
+].all(|step| Spec.parse("(test \"invalid\" (steps ${step}))").is_err())

@@ -550,7 +550,7 @@ extension Host {
             view = box
         case "ui-list":
             view = makeListView()
-        case "ui-text":
+        case "ui-text", "ui-status-text":
             view = Label(labelWithString: "")
         case "ui-button":
             view = InputButton(title: "", target: self, action: #selector(pressed(_:)))
@@ -648,8 +648,8 @@ extension Host {
             view = bar
         case "ui-alert", "ui-alert-button", "ui-dock-tile":
             return
-        case "ui-shortcut":
-            // Only its key handler matters; a hidden view takes no room in a stack.
+        case "ui-shortcut", "ui-announce":
+            // These declarations take no room in a stack.
             view = NSView()
             view.isHidden = true
         case "ui-divider":
@@ -706,7 +706,10 @@ extension Host {
             markListSelection(above: n)
             return
         }
-        if n.name != "ui-dock-tile", !Host.paintOnly(name) && !(n.name == "ui-color-well" && name == "value") {
+        let announcementOnly = n.name == "ui-announce" || (n.name == "ui-status-text" && name == "announcement")
+        let statusText = n.name == "ui-status-text" && name == "text"
+        if n.name != "ui-dock-tile", !announcementOnly,
+           statusText || (!Host.paintOnly(name) && !(n.name == "ui-color-well" && name == "value")) {
             window(of: n).relayout = true
             remeasureFlows(above: n)
         }
@@ -746,12 +749,34 @@ extension Host {
         return value
     }
 
+    func applyAnnouncementAttr(_ node: Node, _ name: String, _ value: String?) {
+        guard let id = node.announcementID else { return }
+        switch (node.name, name) {
+        case (_, "text"):
+            let text = value ?? ""
+            announcer.setText(id, text)
+            if let label = node.view as? Label, label.stringValue != text { label.stringValue = text }
+        case ("ui-announce", "seq"):
+            guard let seq = UInt64(value ?? "0") else { fatal("ui-announce: invalid seq") }
+            announcer.setSeq(id, seq)
+        case ("ui-status-text", "announcement"), ("ui-announce", "politeness"):
+            let word = value ?? "polite"
+            guard let level = Announcer.Level(rawValue: word), level != .quiet || node.name == "ui-status-text" else {
+                fatal("\(node.name ?? "announcement"): unknown \(name) \(word)")
+            }
+            announcer.setPoliteness(id, level)
+        default: break
+        }
+    }
+
     /// Apply one attribute to the live control. A control's own state
     /// (`value`, `checked`) is only written when it differs, so an edit in
     /// progress is not disturbed by the engine echoing it back. Look
     /// attributes use the closed grammar in docs/architecture-views.adoc; a word
     /// outside it is a fatal error.
     func applyAttr(_ n: Node, _ name: String, _ value: String?) {
+        if n.announcementID != nil { applyAnnouncementAttr(n, name, value) }
+        if n.name == "ui-announce" { return }
         if n.name == "ui-dock-tile" {
             if dockTile.node === n { dockTile.setAttribute(name, value) }
             return
@@ -864,7 +889,7 @@ extension Host {
         case (let button as NSButton, "label") where n.name == "ui-disclosure":
             button.setAccessibilityLabel(value)
         // Text
-        case (let label as NSTextField, "font") where n.name == "ui-text":
+        case (let label as NSTextField, "font") where n.name == "ui-text" || n.name == "ui-status-text":
             label.font = Host.font(n.attrs)
         case (let label as NSTextField, "text-style"), (let label as NSTextField, "font-size"),
              (let label as NSTextField, "weight"), (let label as NSTextField, "design"):
@@ -1460,7 +1485,7 @@ extension Host {
     /// colour change, the common case of a hover or a timer) skips all of
     /// it: measuring the window rebuilds a constraint solver over every
     /// view, which at 10,000 views takes seconds.
-    func sync() {
+    func syncWindows() {
         let tick = observation
         let syncStart = trackingWork || bench != nil ? HostClock.now() : nil
         let started: Int64?
@@ -1591,13 +1616,13 @@ extension Host {
             arrangeGrid(grid, owner)
         case let split as SplitBox:
             guard byView[ObjectIdentifier(split)] === owner else { return }
-            let children = owner.children.filter { $0.layoutName != nil }
+            let children = owner.children.filter(\.isLayoutSlot)
             guard children.count == 2 else {
                 fatal("ui-split: expected exactly 2 element children, got \(children.count)")
             }
             split.hold(shownView(children[0]), shownView(children[1]))
         case let overlay as Overlay:
-            let kids = owner.children.filter { $0.layoutName != nil }
+            let kids = owner.children.filter(\.isLayoutSlot)
             overlay.hold(kids.first.flatMap(shownView), kids.dropFirst().first.flatMap(shownView))
         case let link as LinkButton:
             link.title = owner.textContent

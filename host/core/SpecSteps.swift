@@ -17,7 +17,7 @@ final class SpecSteps {
         /// These steps inspect or wait for the work of the previous action.
         var startsWork: Bool {
             switch verb {
-            case "dump", "menu-bar", "tree", "focused", "tab-order", "accessible", "accessibility", "find", "workers", "effects", "media-subscriptions", "metrics", "work", "screenshot",
+            case "dump", "menu-bar", "tree", "focused", "tab-order", "accessible", "accessibility", "find", "workers", "effects", "announcements", "media-subscriptions", "metrics", "work", "screenshot",
                  "probe", "surfaces", "audio-status", "tone", "eq", "snapshot", "history", "sources",
                  "av-timing", "await-work", "mark-av-timing", "phase", "stats", "window",
                  "require-metal", "require-av-timing":
@@ -44,6 +44,7 @@ final class SpecSteps {
     var captureDirectory: String?
     var captureFailure = false
     var nativeInteractionFailure: String?
+    var announcements: [(text: String, politeness: Announcer.Politeness)] = []
     /// The virtual clock, in milliseconds since 1970: what a timer's tick
     /// and the boot facts read. Only `advance-time` moves it, and it
     /// carries over a reload.

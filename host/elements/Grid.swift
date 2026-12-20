@@ -176,7 +176,7 @@ extension Host {
         let rows = owner.children.compactMap { row -> GridBox.Row? in
             guard let name = row.layoutName else { return nil }
             guard name == "ui-form-row" else { fatal("ui-form-grid: expected a ui-form-row child, got \(name)") }
-            let cells = row.children.filter { $0.layoutName != nil }
+            let cells = row.children.filter(\.isLayoutSlot)
             guard cells.count <= columns.count else {
                 fatal("ui-form-grid: row has \(cells.count) cells for \(columns.count) columns")
             }

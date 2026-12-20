@@ -262,3 +262,6 @@ types. Every text control shows the app's value after an edit, waits for
 an input method to commit its text and preserves an active composition
 during app updates. Returning no change from a handler now rejects the
 edit. Rewriting text clears the editor's Undo history.
+
+`Ui.status_text` and `Ui.announce` tell VoiceOver about a change without
+moving focus. Specs gain `expect-announcement` and `expect-announcements`.

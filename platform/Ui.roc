@@ -42,6 +42,8 @@ import time.GregorianDate
 ## | `scroll` | `ui-scroll` | `NSScrollView` around an `NSStackView` |
 ## | `list`, `table_list`, `row` | `ui-list`, `ui-row` | view-based `NSTableView`; each `ui-row` is a table row |
 ## | `text`, `text_s` | `ui-text` | `NSTextField` label |
+## | `status_text` | `ui-status-text` | `NSTextField` label with optional announcements |
+## | `announce` | `ui-announce` | none: a VoiceOver announcement |
 ## | `button`, `submit_button` | `ui-button` | `NSButton` |
 ## | `window` | `ui-window` | configures the app’s `NSWindow` |
 ## | `sheet` | `ui-sheet` | AppKit sheet window |
@@ -782,6 +784,41 @@ Ui := [].{
 			text_attrs(props, [Engine.attr_presence("font", props.map(|p| font_presence(p.font)))]),
 			[Engine.text_s(content)],
 		)
+
+	## Whether a status text is announced when it changes, and how urgently.
+	Announcement : [Quiet, Polite, Assertive]
+
+	## How soon a spoken announcement is presented.
+	Politeness : [Polite, Assertive]
+
+	## A status text announces changes politely by default and uses ordinary text styling.
+	StatusTextProps := {
+		announcement : Announcement ?? Polite,
+		text : TextProps ?? {},
+	}
+
+	## A visible label that announces text changes without moving focus.
+	## Its initial text is silent, as are blank and whitespace-only values.
+	status_text : Signal(ctx, Str), StatusTextProps -> Elem(ctx)
+	status_text = |content, props|
+		Engine.element(
+			"ui-status-text",
+			status_attrs(content, props.announcement).concat(static_text_attrs(props.text)),
+			[],
+		)
+
+	## An announcement's sequence number identifies the event. Give repeated
+	## messages fresh numbers, and use empty text to start silently.
+	AnnouncementEvent := {
+		seq : U64,
+		text : Str,
+		politeness : Politeness ?? Polite,
+	}
+
+	## Announces each new event with non-blank text, including at mount.
+	## Takes no space and leaves focus in place.
+	announce : Signal(ctx, AnnouncementEvent) -> Elem(ctx)
+	announce = |event| Engine.element("ui-announce", announce_attrs(event), [])
 
 	## Encode the face, asset and family after checking them for invalid fields.
 	encode_packaged_font = UiWords.encode_packaged_font
@@ -2034,6 +2071,44 @@ font_presence = |font| match font {
 		Err(PathTraversal) => crash "Ui.text: a packaged font path cannot contain a .. segment."
 	}
 }
+
+status_attrs : Signal(ctx, Str), Ui.Announcement -> List(Engine.Attr(ctx))
+status_attrs = |text, level| [Engine.attr_s("text", text), Engine.attr("announcement", announcement_word(level))]
+
+announce_attrs : Signal(ctx, Ui.AnnouncementEvent) -> List(Engine.Attr(ctx))
+announce_attrs = |event|
+	[
+		Engine.attr_s("seq", event.map(|e| e.seq.to_str())),
+		Engine.attr_s("text", event.map(|e| e.text)),
+		Engine.attr_s("politeness", event.map(|e| politeness_word(e.politeness))),
+	]
+
+## An announcement setting as its wire word.
+announcement_word : Ui.Announcement -> Str
+announcement_word = |level| match level {
+	Quiet => "quiet"
+	Polite => "polite"
+	Assertive => "assertive"
+}
+
+## A politeness level as its wire word.
+politeness_word : Ui.Politeness -> Str
+politeness_word = |level| match level {
+	Polite => "polite"
+	Assertive => "assertive"
+}
+
+## Status text uses one of three announcement words.
+expect [Quiet, Polite, Assertive].map(announcement_word) == ["quiet", "polite", "assertive"]
+
+## Event announcements use either the polite or assertive priority.
+expect [Polite, Assertive].map(politeness_word) == ["polite", "assertive"]
+
+## The status label emits its message and announcement setting alongside ordinary text attributes.
+expect (status_attrs(Engine.const("Saved"), Quiet)).len() == 2
+
+## A one-off announcement emits its sequence, message and politeness attributes.
+expect (announce_attrs(Engine.const({ seq: 1, text: "Saved" }))).len() == 3
 
 ## One look attribute following `props` through `word`. A constant props
 ## signal maps to a constant, which the engine sends as a static attribute.
