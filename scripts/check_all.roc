@@ -470,6 +470,7 @@ bench! = |update| {
 	if !update {
 		$problems = $problems.concat(capture_rows_allocations!()?)
 		$problems = $problems.concat(capture_grid_work!()?)
+		$problems = $problems.concat(check_sentry!("bench/rows", "rows", "budget", Bool.True)?)
 	}
 	Ok($problems)
 }
@@ -606,6 +607,7 @@ app_specs! = |kind, update, colour| {
 	if kind == Examples and !update and (only.is_empty() or only.contains("counter")) {
 		$problems = $problems.concat(check_counter_symbols!()?)
 		$problems = $problems.concat(capture_counter!()?)
+		$problems = $problems.concat(check_sentry!("examples/counter", "counter", "increment", Bool.False)?)
 		$problems = $problems.concat(capture_counter_allocations!()?)
 		$problems = $problems.concat(run!("python3", ["tests/tool/counter_demo.py"])?)
 		match $cases.find_first(|case| case.example == "counter") {
@@ -885,6 +887,56 @@ allocation_pass! = |path, message| {
 	}
 	note!("PASS ${message}")
 	Ok({})
+}
+
+## A repeated write to the same label counts as one changed node. Drive
+## the real bench in both modes, then compare it with an ordinary app.
+check_sentry! : Str, Str, Str, Bool => Try(List(Str), _)
+check_sentry! = |app_path, program, spec, expensive| {
+	root = Env.cwd!()?.display()
+	dir = "${root}/${app_path}"
+	text = Path.read_utf8!(Path.utf8("${dir}/tests/specs/${spec}.scm"))?
+	steps = match Spec.parse(text) {
+		Ok(parsed) => Spec.lower(parsed)
+		Err(error) => return Ok(["could not parse ${spec} for the sentry: ${error.message}"])
+	}
+	nonce = Random.seed_u64!()?.to_str()
+	work = Path.utf8("${root}/build/sentry-${nonce}")
+	Path.create_all!(work)?
+	run = Cmd.new(OsStr.from_str("${dir}/${program}")).cwd(work).args(["--spec", dir].map(OsStr.from_str)).timeout(Duration.seconds(20)).stdin(Bytes(steps.to_utf8()))
+	if expensive {
+		alone = run.env("ROC_HOST_OBSERVE", "sentry,to=none").run!()?
+		report = Str.from_utf8_lossy(alone.stderr_bytes)
+		if alone.status != Exited(0) or !Str.from_utf8_lossy(alone.stdout_bytes).ends_with("@done\n") or !report.contains("budget: sync ") or !report.contains("attr-apply 320 (allowed 256)") or report.contains("observatory capture") or !Path.list!(work)?.is_empty() {
+			return Ok(["${program} did not report the excessive attribute writes without a file: ${report}"])
+		}
+	}
+	path = "${work.display()}/capture.db"
+	paired = run.env("ROC_HOST_OBSERVE", OsStr.from_str("sentry,to=${path}")).run!()?
+	report = Str.from_utf8_lossy(paired.stderr_bytes)
+	if paired.status != Exited(0) or !Str.from_utf8_lossy(paired.stdout_bytes).ends_with("@done\n") or !report.contains("  sentry        ") {
+		return Ok(["${program}'s budget capture failed: ${report}"])
+	}
+	sql = Str.join_with(
+		[
+			"SELECT status FROM measurement_status WHERE family='findings';",
+			"SELECT COUNT(*) FROM findings WHERE kind='per-node';",
+			"SELECT COUNT(*) FROM findings f JOIN syncs s ON f.sync_id=s.id WHERE f.kind='per-node' AND f.op='attr-apply' AND f.value=320 AND f.per_node=256 AND s.changed=16 AND s.is_mount=0;",
+			# Validate duration findings against the recorded time, which can vary with machine load.
+			"SELECT COUNT(*) FROM syncs s WHERE (s.is_mount=0 AND s.end_ns-s.start_ns>16000000) != (SELECT COUNT(*) FROM findings f WHERE f.sync_id=s.id AND f.kind='slow' AND f.value=s.end_ns-s.start_ns);",
+			"SELECT COUNT(*) FROM findings WHERE kind NOT IN ('per-node','slow');",
+			"PRAGMA foreign_key_check;",
+		],
+		"\n",
+	)
+	count = if (expensive) "1" else "0"
+	read = allocation_query!(path, sql)?
+	if read != "complete\n${count}\n${count}\n0\n0\n" {
+		return Ok(["unexpected budget findings for ${program} in ${path}: ${Str.inspect(read)}"])
+	}
+	Path.delete_all!(work)?
+	note!("PASS ${program} recorded ${count} per-node budget findings")
+	Ok([])
 }
 
 ## Record the actual increment spec and read it with an external SQLite

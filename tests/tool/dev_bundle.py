@@ -21,6 +21,10 @@ import sys
 import time
 
 args = sys.argv[1:]
+if args[-1:] == ["../src/main.roc"]:
+    assert os.environ["ROC_HOST_OBSERVE"] == os.environ["TEST_OBSERVE"]
+    print("Checked bare dev environment")
+    sys.exit(0)
 target = os.environ["TEST_TARGET"]
 output = Path(next(arg.removeprefix("--output=") for arg in args if arg.startswith("--output=")))
 assert args == ["build", "src/main.roc", f"--target={target}", f"--output={output}",
@@ -58,7 +62,7 @@ if count == 0:
         fields = json.loads(metadata.read_text())
         fields["name"] = os.environ["TEST_RELOAD_NAME"]
         metadata.write_text(json.dumps(fields))
-assert os.environ["ROC_HOST_OBSERVE"] == "lossless,to=run log.db"
+assert os.environ["ROC_HOST_OBSERVE"] == os.environ["TEST_OBSERVE"]
 code = json.loads(os.environ["TEST_EXITS"])[count]
 if code < 0:
     os.kill(os.getpid(), -code)
@@ -85,16 +89,22 @@ def check(tool, root):
         "--version", "2.3.4", "--observe=lossless,to=run log.db",
     ]
 
-    def run(builds=None, exits=None, *, name="Development App", rename_to=""):
+    def run(builds=None, exits=None, *, name="Development App", rename_to="",
+            args=flags, inherited=None, expected="lossless,to=run log.db"):
         env = os.environ | {
             "PATH": str(shim) + os.pathsep + os.environ["PATH"],
             "TEST_TARGET": {"arm64": "arm64mac", "x86_64": "x64mac"}.get(platform.machine(), ""),
             "TEST_BUILDS": json.dumps(builds),
             "TEST_EXITS": json.dumps(exits),
             "TEST_RELOAD_NAME": rename_to,
+            "TEST_OBSERVE": expected,
         }
+        if inherited is None:
+            env.pop("ROC_HOST_OBSERVE", None)
+        else:
+            env["ROC_HOST_OBSERVE"] = inherited
         metadata = ["--name", name] if name is not None else []
-        return subprocess.run([tool, *flags, *metadata], cwd=project, env=env, text=True,
+        return subprocess.run([tool, *args, *metadata], cwd=project, env=env, text=True,
                               input="inherited stdin\n", capture_output=True, timeout=30)
 
     if sys.platform != "darwin":
@@ -310,6 +320,19 @@ def check(tool, root):
     assert not (project / "launch.log").exists()
     bundle.unlink()
     bundle.symlink_to(old_link)
+
+    for inherited, explicit, expected in [
+        (None, [], "sentry,to=none"),
+        ("", [], ""),
+        ("summary", [], "summary"),
+        ("summary", ["--observe=signposts,to=none"], "signposts,to=none"),
+    ]:
+        clear_loop_logs()
+        bare = run(args=["dev", *explicit], name=None, inherited=inherited, expected=expected)
+        assert bare.returncode == 0 and "Checked bare dev environment" in bare.stdout, bare
+        packaged = run([("checked", True)], [0], args=flags[:-1] + explicit, inherited=inherited, expected=expected)
+        assert packaged.returncode == 0, packaged
+    assert not (project / ".macos/observatory").exists()
 
     lock = dev / ".session.lock"
     lock.mkdir()

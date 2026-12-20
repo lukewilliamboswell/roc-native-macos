@@ -220,6 +220,8 @@ MacOS :: [].{
 				\\
 				\\Both modes accept host development variables such as ROC_APPEARANCE and
 				\\ROC_TRACE. Use --observe to record to .macos/observatory/.
+				\\With no --observe or ROC_HOST_OBSERVE, dev reports excessive layout work
+				\\without a file. Use --observe=sentry to also record the findings.
 				\\Use --observe=signposts to include Instruments intervals, or --observe=signposts,to=none for intervals alone.
 				\\Quit the app to return to the terminal.
 				\\

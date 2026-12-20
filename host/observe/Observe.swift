@@ -58,6 +58,7 @@ final class Observe: Sendable {
         guard let options else { return }
         precondition(current == nil)
         if options.signposts { Signposts.start() }
+        if options.sentry { WorkSentry.start() }
         if options.noFile { return }
         do {
             let session = try Observe(options: options, poison: Settings.poisonAllocations) { message in

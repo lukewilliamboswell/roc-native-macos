@@ -12,10 +12,11 @@ Observing := [].{
 		sample_rate : U32 ?? 64,
 		detail_buffer : DetailBuffer ?? DefaultForDetail,
 		signposts : [NoSignposts, Signposts] ?? NoSignposts,
+		sentry : [Unjudged, Judged] ?? Unjudged,
 		to : Destination ?? DefaultPath,
 	}.{
 		is_eq : Settings, Settings -> Bool
-		is_eq = |a, b| a.detail == b.detail and a.pressure == b.pressure and a.max_mib == b.max_mib and a.sample_rate == b.sample_rate and a.detail_buffer == b.detail_buffer and a.signposts == b.signposts and a.to == b.to
+		is_eq = |a, b| a.detail == b.detail and a.pressure == b.pressure and a.max_mib == b.max_mib and a.sample_rate == b.sample_rate and a.detail_buffer == b.detail_buffer and a.signposts == b.signposts and a.sentry == b.sentry and a.to == b.to
 	}
 
 	Observing : [Unrecorded, Recorded(Settings)]
@@ -38,7 +39,7 @@ Observing := [].{
 	host_variable = |observing|
 		match observing {
 			Unrecorded => Cleared
-			Recorded({ detail, pressure, max_mib, sample_rate, detail_buffer, signposts, to }) => {
+			Recorded({ detail, pressure, max_mib, sample_rate, detail_buffer, signposts, sentry, to }) => {
 				detail_words = match detail {
 					Summary => ["summary"]
 					Standard => []
@@ -51,7 +52,8 @@ Observing := [].{
 					DefaultForDetail => sampling
 					MiB(amount) => sampling.append("buffer=${amount.to_str()}")
 				}
-				sinks = if (signposts == Signposts) sized.append("signposts") else sized
+				trace = if (signposts == Signposts) sized.append("signposts") else sized
+				sinks = if (sentry == Judged) trace.append("sentry") else trace
 				words = match to {
 					DefaultPath => sinks
 					NoFile => sinks.append("to=none")
@@ -90,11 +92,11 @@ scan = |tail, settings, seen| {
 			return Err(EmptyPath)
 		}
 		if path == "none" {
-			if settings.signposts == NoSignposts {
-				return Err(NothingToRecord)
-			}
 			if settings.pressure == Wait or seen.limit {
 				return Err(NothingToKeep)
+			}
+			if settings.signposts == NoSignposts and settings.sentry == Unjudged {
+				return Err(NothingToRecord)
 			}
 			return Ok({ ..settings, to: NoFile })
 		}
@@ -116,6 +118,11 @@ scan = |tail, settings, seen| {
 			return Err(ConflictingSetting(word))
 		}
 		({ ..settings, detail: detail ?? Standard }, { ..seen, detail: Bool.True })
+	} else if word == "sentry" {
+		if settings.sentry == Judged {
+			return Err(ConflictingSetting(word))
+		}
+		({ ..settings, sentry: Judged }, seen)
 	} else if word == "signposts" {
 		if settings.signposts == Signposts {
 			return Err(ConflictingSetting(word))
@@ -169,9 +176,17 @@ expect Observing.host_variable(Recorded({ detail: Full, pressure: Wait, sample_r
 expect ["", "0", "+1", "-1", " 1", "1 ", "1a", "4294967296"].all(|digits| Observing.parse("sample=${digits}") == Err(InvalidLimit(digits)) and Observing.parse("buffer=${digits}") == Err(InvalidLimit(digits)))
 
 expect Observing.parse("signposts") == Ok({ signposts: Signposts })
+expect Observing.parse("sentry") == Ok({ sentry: Judged })
+expect Observing.parse("sentry,to=none") == Ok({ sentry: Judged, to: NoFile })
+expect Observing.parse("sentry,signposts,to=none") == Ok({ sentry: Judged, signposts: Signposts, to: NoFile })
+expect Observing.parse("sentry,sentry") == Err(ConflictingSetting("sentry"))
+expect Observing.parse("lossless,sentry,to=none") == Err(NothingToKeep)
+expect Observing.parse("sentry,max=2048,to=none") == Err(NothingToKeep)
 expect Observing.parse("signposts,to=none") == Ok({ signposts: Signposts, to: NoFile })
 expect Observing.parse("signposts,to=none,more") == Ok({ signposts: Signposts, to: At("none,more") })
 expect Observing.parse("to=./none") == Ok({ to: At("./none") })
+expect Observing.parse("lossless,to=none") == Err(NothingToKeep)
+expect Observing.parse("max=1,to=none") == Err(NothingToKeep)
 expect Observing.parse("to=none") == Err(NothingToRecord)
 expect Observing.parse("signposts,signposts") == Err(ConflictingSetting("signposts"))
 expect Observing.parse("signposts,lossless,to=none") == Err(NothingToKeep)

@@ -93,6 +93,9 @@ allocation bounds.
 `roc run macos dev`, `run` and `test` take `--observe`, with the settings
 `ROC_HOST_OBSERVE` takes.
 
+`roc run macos dev` reports layout passes that take too long or do
+disproportionate native work. Use `--observe=sentry` to save the findings.
+
 A development reload no longer uses up file-handle slots.
 
 `macos.roc dev --bundle` runs the app from a development bundle, for

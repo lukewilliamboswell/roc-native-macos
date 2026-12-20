@@ -79,7 +79,8 @@ roundtrip : { choice : U8, path : Str } -> Bool
 roundtrip = |{ choice, path }| {
 	detail = [Summary, Standard, Full].get((choice.to_u64() // 3) % 3) ?? Standard
 	no_file = choice % 11 == 0 and choice != 0
-	signposts = if (no_file or choice % 4 == 3) Signposts else NoSignposts
+	sentry = if ((choice // 9) % 2 == 1) Judged else Unjudged
+	signposts = if ((no_file and sentry == Unjudged) or choice % 4 == 3) Signposts else NoSignposts
 	pressure = if (choice % 2 == 0 and !no_file) Wait else Drop
 	max_mib = if (no_file) 2048 else (choice.to_u32() * 4096) + 1
 	name = command(choice)
@@ -87,7 +88,7 @@ roundtrip = |{ choice, path }| {
 	sample_rate = if (choice % 5 == 0) 64 else (choice.to_u32() * 3921) + 1
 	detail_buffer = if (choice % 7 == 0) DefaultForDetail else MiB((choice.to_u32() + 1) * 16)
 	settings : Observing.Settings
-	settings = { detail, pressure, max_mib, sample_rate, detail_buffer, signposts, to }
+	settings = { detail, pressure, max_mib, sample_rate, detail_buffer, signposts, sentry, to }
 	recording = Recorded(settings)
 	other_args = match name {
 		"dev" => ["--platform", "platform/main.roc"]
@@ -103,7 +104,15 @@ roundtrip = |{ choice, path }| {
 				Ok(Dev({ observing: parsed, .. })) | Ok(Run({ observing: parsed, .. })) | Ok(Test({ observing: parsed, .. })) => parsed
 				_ => Unrecorded
 			}
-			Observing.parse(text) == Ok(settings) and observing == recording
+			level = if (choice % 2 == 1) "full" else "summary"
+			buffer = (choice.to_u32() + 1).to_str()
+			prefix = "${level},buffer=${buffer},sample=${buffer},"
+			sink = if (choice % 2 == 0) "sentry" else "signposts,sentry"
+			Observing.parse("${prefix}to=none") == Err(NothingToRecord)
+				and Observing.parse("${prefix}lossless,to=none") == Err(NothingToKeep)
+				and Observing.parse("${prefix}max=${buffer},to=none") == Err(NothingToKeep)
+				and Observing.parse("${prefix}${sink},lossless,to=none") == Err(NothingToKeep)
+				and Observing.parse(text) == Ok(settings) and observing == recording
 				and match Observing.host_variable(observing) {
 					Set(rendered) => Command.parse([name, "--observe=${rendered}"].concat(other_args)) == request
 					Cleared => Bool.False
@@ -122,6 +131,8 @@ expect {
 		("summary,full", ConflictingSetting("full")),
 		("to=none", NothingToRecord),
 		("full,to=none", NothingToRecord),
+		("lossless,to=none", NothingToKeep),
+		("max=1,to=none", NothingToKeep),
 		("signposts,max=2048,to=none", NothingToKeep),
 		("signposts,lossless,to=none", NothingToKeep),
 		("signposts,summary,signposts", ConflictingSetting("signposts")),

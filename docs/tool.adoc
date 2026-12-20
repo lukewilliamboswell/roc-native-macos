@@ -18,7 +18,7 @@ and `macos.json`:
 | `roc run macos init [--simple] [DIR]` | create Music, or xref:first-app.adoc#build-the-counter[Counter] with `--simple`. The directory defaults to the current one. The tool checks all destinations before writing and never overwrites a file.
 | `roc run macos build` | build `<name>.app`, universal, on any system; `--target arm64mac` or `--target x64mac` builds it for that Mac alone
 | `roc run macos run [--observe[=SETTINGS]]` | build the app and start it, on a Mac; it takes `--target` as `build` does
-| `roc run macos dev [--observe[=SETTINGS]]` | start the bare app with Roc's file watcher on a Mac (xref:develop.adoc#hot-reloading[Hot reloading])
+| `roc run macos dev [--observe[=SETTINGS]]` | start the bare app with Roc's file watcher and budget checks on a Mac (xref:develop.adoc#hot-reloading[Hot reloading])
 | `roc run macos dev --bundle [--config NAME] [METADATA FLAGS]` | build and start a native development app at `.macos/dev/<name>.app` on a Mac. Command-R rebuilds and relaunches it. Accepts the metadata flags from `run` and `--observe` (xref:develop.adoc#develop-inside-the-bundle[Develop inside the bundle]).
 | `roc run macos test [--observe[=SETTINGS]] [NAME...]` | run the app's `expect` tests, then build the app for this Mac and run its specs. Use `--skip-expects` to run the specs alone or `--specs DIR` to pick a directory in place of `tests/specs/`. Use `--check` on any system to type-check the source, run the expects, check `macos.json` and the icon, and parse specs. See xref:test.adoc#run-app-tests[Run an app's tests].
 | `roc run macos record SPEC [--format FORMAT] [--width N]` | build the app for this Mac and record a `(demo …)` spec with real waits. Use `--format gif` for a looping GIF (the default) or `--format png` for individual frames and `frames.txt`. The content width defaults to 800 pixels and accepts 16 through 3840. See xref:test.adoc#record-a-demo[Record a demo].
@@ -236,7 +236,7 @@ standard error and opens normally.
 | Variable | Effect
 
 | `ROC_APPEARANCE=dark` (or `light`) | draws the app in that appearance whatever the system's, to check both looks
-| `ROC_HOST_OBSERVE` | selects SQLite capture and Instruments intervals with the xref:tool.adoc#recording-options[recording settings]
+| `ROC_HOST_OBSERVE` | selects SQLite capture, budget checks and Instruments intervals with the xref:tool.adoc#recording-options[recording settings]
 | `ROC_TRACE=1` | logs effect requests, cancellations, minted and released file handles, worker jobs (queued, placed, answered, stopped, timed out, dropped) and worker threads (started, unwound, ended), the teardown (`DROP`), and each turn's engine and host time, including turns that deliver files
 | `ROC_BENCH=1` | times each operation (a mount, an event, a pointer move, a timer, a file delivery, a spec's scroll) in four phases: engine, applying the commands, layout and a forced display, and shows them live in a panel over the window; `stats` prints them with the view count and RSS
 | `ROC_POISON=1` | fills every new allocation with `Z`, to expose reads of uninitialised memory
@@ -256,6 +256,12 @@ standard error and opens normally.
 [#recording-options]
 === Recording settings
 
+With neither an explicit flag nor an inherited `ROC_HOST_OBSERVE`,
+`dev` and `dev --bundle` use `sentry,to=none`. Both report costly layout
+passes to standard error without writing a file. Set an empty
+`ROC_HOST_OBSERVE` to turn this off. An explicit `--observe` selects its
+own settings. Use `--observe=sentry` to record and judge the same run.
+
 Use `--observe` with `dev`, `run` or `test` to record with the defaults,
 or use `--observe=SETTINGS` to choose the settings below. Quote the flag
 as one argument if a destination contains spaces.
@@ -267,7 +273,7 @@ as one argument if a destination contains spaces.
 * `run` uses the bundled app's default directory in Application Support.
 * `test` writes `.macos/specs/<name>/observatory.db` for each runnable spec
   and prints the capture path beneath its result when a file was created.
-  With `signposts,to=none`, it leaves any earlier capture in place and prints no path.
+  With `to=none`, it leaves any earlier capture in place and prints no path.
   The name is the filename without `.scm`. It accepts `--metrics` alongside
   `--observe` and exits with an error if the recording cannot complete.
   Use `--check` and `--update` in separate invocations. With no `--observe`,
@@ -291,7 +297,8 @@ distribution ignores both forms and the variable.
 | `sample=N` | At `full` detail, sample about one in N small blocks. The range is 1 through 1,000,000 and the default is 64. Blocks of 64 KiB or more always qualify.
 | `buffer=N` | Cap the pool for detail records in MiB. The range is 1 through 4,096. The default is 256 at `full` and 16 otherwise. Only `full` uses the pool today.
 | `signposts` | Emits `turn`, `sync`, `job` and `frame` intervals to Instruments as well as recording the capture. See xref:observatory.adoc#profile-with-instruments[Profile with Instruments].
-| `to=none` | Emits only signposts. Requires `signposts` and must come last. Omit `lossless` and `max=N` in this mode. Use `to=./none` to name a file `none`.
+| `sentry` | Checks each layout pass after mount and reports excessive work or time. See xref:observatory.adoc#read-budget-findings[Read the sentry's findings].
+| `to=none` | Skips SQLite capture. Requires `sentry`, `signposts` or both and must come last. Omit `lossless` and `max=N` in this mode. Use `to=./none` to name a file `none`.
 | `lossless` | Waits for room in the buffer. By default the app drops and counts records when the buffer is full.
 | `max=N` | Stops after the first batch that exceeds N MiB or if the final allocation index would exceed it. The range is 1 through 1,048,576 and the default is 2,048.
 | `to=PATH` | Uses a new file or an existing directory. This setting consumes the rest of the value, including commas, and must come last.

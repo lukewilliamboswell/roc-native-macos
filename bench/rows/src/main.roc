@@ -20,8 +20,22 @@ main : Engine.Program(_)
 main = Engine.program_store(
 	{ storage_keys: ["rows-n", "rows-build", "rows-list"] },
 	|boot| store.with_initial(cells.rows, built(Engine.boot_storage(boot, "rows-build"), count_of(Engine.boot_storage(boot, "rows-n") ?? "10000"))),
-	|boot| view(Engine.boot_storage(boot, "rows-list") == Ok("every")),
+	|boot| match Engine.boot_storage(boot, "rows-list") {
+		Ok("budget") => budget_rows()
+		mode => view(mode == Ok("every"))
+	},
 )
+
+## Exercise a real but deliberately wasteful update. Each of the sixteen
+## visible labels has twenty bindings that paint it the same colour.
+## None changes its layout. The sentry should name only attr-apply.
+budget_rows : () -> Elem(Engine.StoreRoot(_))
+budget_rows = || {
+	color = cells.ticking.signal().map(|on| if (on) "accent" else "label")
+	label = Engine.element("ui-text", List.repeat(Engine.attr_s("color", color), 20), [Engine.text("Row")])
+	rewrite = Ui.button("Rewrite rows", { enabled: Engine.const(Bool.True), on_press: Engine.does([cells.ticking.set(Bool.True)]) })
+	Ui.vstack({ spacing: 2 }, [rewrite].concat(List.repeat(label, 16)))
+}
 
 ## The rows, built as `rows-build` says: `insert` inserts them one at a
 ## time (`inserted`), as `examples/contacts` does; anything else keys a

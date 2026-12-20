@@ -408,13 +408,14 @@ App := [].{
 		Stdout.line!("Running ${entry} with `roc ${entry}`: it rebuilds when you save, and Command-R in the app shows the new code.")?
 		dev = App.dev_run(entry, Env.var_str!(OsStr.from_str("ROC_ASSETS")).is_ok(), replacements)
 		VariantFiles.verify!(selection)?
-		recording = match observing {
+		observed = App.dev_observation(observing, Env.var_str!(OsStr.from_str("ROC_HOST_OBSERVE")).is_ok())
+		recording = match observed {
 			Recorded({ to: DefaultPath, .. }) => {
 				Path.create_all!(Path.utf8("${App.work}/observatory"))?
 				Observing.with_destination(observing, "observatory/")
 			}
 			Recorded({ to: At(path), .. } as settings) if !path.starts_with("/") => Recorded({ ..settings, to: At("../${path}") })
-			_ => observing
+			_ => observed
 		}
 		command = Cmd.new("roc")
 			.args(dev.args.map(OsStr.from_str))
@@ -468,12 +469,13 @@ App := [].{
 
 	dev_loop! : Command.Developed, Str, Str, Str => Try({}, _)
 	dev_loop! = |chosen, target, directory, stage_dir| {
-		recording = match chosen.observing {
+		observed = App.dev_observation(chosen.observing, Env.var_str!(OsStr.from_str("ROC_HOST_OBSERVE")).is_ok())
+		recording = match observed {
 			Recorded({ to: DefaultPath, .. }) => {
 				Path.create_all!(Path.utf8("${App.work}/observatory"))?
 				Observing.with_destination(chosen.observing, "${App.work}/observatory/")
 			}
-			_ => chosen.observing
+			_ => observed
 		}
 		var $prior = Err(NoPriorBuild)
 		var $action = Dev.step({ outcome: InitialBuild, prior: NoPriorBuild })
@@ -536,6 +538,15 @@ App := [].{
 		published = DevBundle.publish!(directory, stage_dir, bundle)?
 		Ok({ bundle, path, program: "${published}/Contents/MacOS/${name}" })
 	}
+
+	## An explicit flag wins. An inherited setting, even the empty string,
+	## is passed through to the host by leaving the child environment alone.
+	dev_observation : Observing.Observing, Bool -> Observing.Observing
+	dev_observation = |observing, inherited|
+		match observing {
+			Unrecorded if !inherited => Recorded({ sentry: Judged, to: NoFile })
+			_ => observing
+		}
 
 	observe_command : Cmd.Command, Observing.Observing -> Cmd.Command
 	observe_command = |command, observing|
@@ -716,6 +727,9 @@ expect {
 ## `dev` runs `roc ../src/main.roc` from `.macos/`, so Roc's `.zig-cache/`
 ## lands there, and points the app at its `assets/` unless `ROC_ASSETS` is
 ## set.
+expect Observing.host_variable(App.dev_observation(Unrecorded, Bool.False)) == Set("sentry,to=none")
+expect Observing.host_variable(App.dev_observation(Unrecorded, Bool.True)) == Cleared
+expect [Bool.True, Bool.False].all(|inherited| App.dev_observation(Recorded({}), inherited) == Recorded({}))
 expect [App.dev_run("src/main.roc", Bool.False, []), App.dev_run("src/main.roc", Bool.True, [])] == [{ dir: ".macos", args: ["../src/main.roc"], env: [("ROC_ASSETS", "../assets")] }, { dir: ".macos", args: ["../src/main.roc"], env: [] }]
 
 ## Preserve the declaration in the pure arguments and put compiler flags

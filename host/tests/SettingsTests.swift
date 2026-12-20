@@ -27,6 +27,10 @@ enum SettingsTests {
                       "Recorder rejected supported bounds.")
             try check(Settings.Observation().sampleRate == 64 && Settings.Observation().detailBufferMiB == 16
                       && Settings.Observation(detail: .full).detailBufferMiB == 256, "Recorder defaults changed.")
+            let budget = try Settings.observation(environment: ["ROC_HOST_OBSERVE": "sentry,to=none"], arguments: [])
+            try check(budget.options == Settings.Observation(sentry: true, noFile: true), "Fileless budget setting changed.")
+            let paired = try Settings.observation(environment: [:], arguments: ["--host-observe=signposts,sentry,lossless"])
+            try check(paired.options == Settings.Observation(lossless: true, signposts: true, sentry: true), "A paired sink was lost.")
             let traceOnly = try Settings.observation(environment: [key: "signposts,to=none"], arguments: [])
             try check(traceOnly.options == Settings.Observation(signposts: true, noFile: true),
                       "Signposts alone still requested a file.")
@@ -42,7 +46,8 @@ enum SettingsTests {
                         "max=-1", "max=1000000000000000000000", "max=1x",
                         "sample=0", "sample=1000001", "sample=1,sample=2", "sample=4294967297", "sample=+1", "sample=",
                         "buffer=0", "buffer=4097", "buffer=1,buffer=2", "buffer=4294967297", "buffer=１", "buffer=",
-                        "to=none", "signposts,signposts", "lossless,signposts,to=none", "signposts,max=2048,to=none",
+                        "to=none", "sentry,sentry", "sentry,lossless,to=none", "sentry,max=2048,to=none",
+                        "signposts,signposts", "lossless,signposts,to=none", "signposts,max=2048,to=none",
                         "to=", "to=\0", "summary,", ",", ",standard"] {
                 do {
                     _ = try Settings.observation(environment: [key: raw], arguments: [])

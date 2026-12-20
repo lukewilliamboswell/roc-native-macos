@@ -80,7 +80,13 @@ native host inputs removed. Related reports cover omitted defaults that
 produce signals or closures in [roc#13835](https://github.com/roc-lang/roc/issues/13835)
 and [roc#13898](https://github.com/roc-lang/roc/issues/13898).
 
-Supplying both signals keeps the default optimized build. The interval
+The same failure occurs in the budget fixture with both signals present
+if `Ui.button("Rewrite rows", ...)` uses the default for `enabled`.
+After removing only that button's explicit signal, `roc build src/main.roc
+--output=rows` stops in `lambda_solve`. Retry the default build as well
+as the two specialized builds above before removing this workaround.
+
+Supplying all three signals keeps the default optimized build. The interval
 reuses its update list so the table write stays within the allocation
 budget. Disabling specialization for this benchmark makes the write cost
 grow with the table. Before removing the explicit defaults, build in both

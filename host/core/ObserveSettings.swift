@@ -10,13 +10,14 @@ extension Settings {
         var sampleRate: UInt32 = 64
         var detailBuffer: UInt32?
         var signposts = false
+        var sentry = false
         var noFile = false
 
         var detailBufferMiB: Int { detailBuffer.map(Int.init) ?? (detail == .full ? 256 : 16) }
     }
 
     struct InvalidObservation: Error {
-        let message = "Use ROC_HOST_OBSERVE or --host-observe with 1 or a comma-separated list of summary, standard or full, signposts, lossless, max=1 through 1048576, sample=1 through 1000000, buffer=1 through 4096 and a final to=PATH, each at most once, or use signposts,to=none without lossless or max=N."
+        let message = "Use ROC_HOST_OBSERVE or --host-observe with 1 or a comma-separated list of summary, standard or full, signposts, sentry, lossless, max=1 through 1048576, sample=1 through 1000000, buffer=1 through 4096 and a final to=PATH, each at most once, or combine to=none with sentry or signposts and omit lossless and max=N."
     }
 
     /// The flag takes precedence over the environment, even if that value
@@ -49,7 +50,7 @@ extension Settings {
                 let path = String(decoding: tail.dropFirst(3), as: UTF8.self)
                 guard !path.isEmpty, !path.utf8.contains(0) else { throw InvalidObservation() }
                 if path == "none" {
-                    guard result.signposts, !result.lossless, !limitSet else { throw InvalidObservation() }
+                    guard result.signposts || result.sentry, !result.lossless, !limitSet else { throw InvalidObservation() }
                     result.noFile = true
                 } else {
                     result.destination = path
@@ -61,6 +62,8 @@ extension Settings {
             if let level = Observation.Detail(rawValue: word), !detailSet {
                 result.detail = level
                 detailSet = true
+            } else if word == "sentry", !result.sentry {
+                result.sentry = true
             } else if word == "signposts", !result.signposts {
                 result.signposts = true
             } else if word == "lossless", !result.lossless {

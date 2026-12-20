@@ -440,9 +440,9 @@ Command := [].{
 				{ code: 2, text: "`${Command.tool_name} ${command}` refuses `--platform` so released apps use the platform declared in src/main.roc." }
 			InvalidPlatform => { code: 2, text: "`--platform` needs a bundle URL or a path to platform/main.roc." }
 			ObserveProblem(error) => { code: 2, text: Command.explain_observe(error) }
-			BadObserve(NothingToRecord) => { code: 2, text: "Use `signposts,to=none` to emit intervals without a capture file, or omit `to=none` to record a capture." }
+			BadObserve(NothingToRecord) => { code: 2, text: "Use `sentry` or `signposts` with `to=none`, or omit `to=none` to record a capture." }
 			BadObserve(NothingToKeep) => { code: 2, text: "Omit `lossless` and `max=N` when `to=none` disables the capture file." }
-			BadObserve(_) => { code: 2, text: "Use `--observe` or `--observe=1` for defaults, or give a comma-separated list of summary, standard or full, signposts, lossless, max=1 through 1048576, sample=1 through 1000000, buffer=1 through 4096 and a final to=PATH, with each setting at most once." }
+			BadObserve(_) => { code: 2, text: "Use `--observe` or `--observe=1` for defaults, or give a comma-separated list of summary, standard or full, signposts, sentry, lossless, max=1 through 1048576, sample=1 through 1000000, buffer=1 through 4096 and a final to=PATH, with each setting at most once." }
 			DuplicateBundle => { code: 2, text: "Use `--bundle` only once per command." }
 			DuplicateObserve => { code: 2, text: "Use `--observe` only once per command." }
 			ObserveTestPath => { code: 2, text: "`test --observe` chooses a separate destination for each spec, so omit `to=PATH`." }

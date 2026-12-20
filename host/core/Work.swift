@@ -94,3 +94,53 @@ struct WorkCounters {
         for op in WorkOp.allCases { self[op] += other[op] }
     }
 }
+
+/// The same rules apply to a live pass and to its row in the writer.
+enum WorkBudget {
+    static let frame: Int64 = 16_000_000
+    static let judged: [WorkOp] = [
+        .viewCreate, .viewRemove, .attrApply, .refresh, .arrange,
+        .fittingSize, .windowResize, .listReload, .listRowReload, .rowMaterialize,
+    ]
+
+    struct Finding: Equatable {
+        let op: WorkOp?
+        let value: Int64
+        let allowance: Int64
+
+        var kind: String { op == nil ? "slow" : "per-node" }
+        var name: String { op?.name ?? "duration-ns" }
+    }
+
+    static func judge(_ work: WorkCounters, changed: Int64, duration: Int64, mount: Bool) -> [Finding] {
+        guard !mount else { return [] }
+        let limit = changed > Int64.max / 16 ? Int64.max : 16 * max(16, changed)
+        var findings: [Finding] = []
+        for op in judged where work[op] > limit {
+            findings.append(Finding(op: op, value: work[op], allowance: limit))
+        }
+        if duration > frame {
+            findings.append(Finding(op: nil, value: duration, allowance: frame))
+        }
+        return findings
+    }
+
+    /// A line reports the worst counter and a slow duration together.
+    /// Count only findings that the reader did not see.
+    struct Limiter {
+        private var last: UInt64?
+        private var held = 0
+
+        mutating func report(at now: UInt64, count: Int, slow: Bool) -> Int? {
+            guard count > 0 else { return nil }
+            if let last, now < last || now - last < 1_000_000_000 {
+                held += count
+                return nil
+            }
+            let previous = held
+            last = now
+            held = max(0, count - (slow ? 2 : 1))
+            return previous
+        }
+    }
+}

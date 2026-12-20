@@ -102,6 +102,23 @@ struct ObserveSummary {
             output += "  slowest sync  \(Self.milliseconds(length))  window \(window), \(path), " +
                 "\(Self.grouped(changed)) changed, \(Self.grouped(removed)) removed\n"
         }
+        let budget = try db.prepare("""
+            SELECT (SELECT COUNT(*) FROM findings), worst.sync_id, worst.op, worst.value, worst.per_node
+            FROM measurement_status AS m
+            LEFT JOIN (
+                SELECT sync_id, op, value, per_node FROM findings
+                ORDER BY 1.0 * value / per_node DESC, sync_id, id LIMIT 1
+            ) AS worst ON 1
+            WHERE m.family='findings' AND m.status IN ('partial', 'complete')
+            """)
+        if try budget.step(), let count = budget.integer(0) {
+            output += "  sentry        \(Self.grouped(count)) " + (count == 1 ? "finding" : "findings")
+            if let id = budget.integer(1), let op = try budget.text(2),
+               let value = budget.integer(3), let limit = budget.integer(4) {
+                output += ", worst sync \(id), \(op) \(Self.grouped(value)) (allowed \(Self.grouped(limit)))"
+            }
+            output += "\n"
+        }
         let effects = try db.prepare("""
             SELECT COUNT(*), SUM(event='requested'), SUM(event='delivered'),
                    SUM(event='cancelled'), SUM(event='timed-out') FROM effects
@@ -154,7 +171,7 @@ struct ObserveSummary {
         return row + "\n"
     }
 
-    private static func milliseconds(_ ns: Int64) -> String {
+    static func milliseconds(_ ns: Int64) -> String {
         Host.decimal(ns / 1000, perWhole: 1000, places: 2) + " ms"
     }
 
@@ -166,7 +183,7 @@ struct ObserveSummary {
         String(repeating: " ", count: max(1, width - value.utf8.count)) + value
     }
 
-    private static func grouped(_ count: Int64) -> String {
+    static func grouped(_ count: Int64) -> String {
         if count < 1000 { return String(count) }
         let part = String(count % 1000)
         return grouped(count / 1000) + "," + String(repeating: "0", count: 3 - part.utf8.count) + part

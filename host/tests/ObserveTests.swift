@@ -114,6 +114,7 @@ enum ObserveTests {
                     ("SELECT COUNT(*) FROM measurement_status WHERE status='unavailable'", "5"),
                     ("SELECT COUNT(*) FROM measurement_status WHERE status='complete'", "18"),
                     ("SELECT status FROM measurement_status WHERE family='audio_clicks'", "not_recorded"),
+                    ("SELECT status FROM measurement_status WHERE family='findings'", "not_recorded"),
                     ("SELECT value FROM metadata WHERE key='platform_tables'", "surface_frames,audio_clicks"),
                     ("SELECT turns FROM ticks WHERE command_bytes=40", "2"),
                     ("SELECT command_bytes FROM syncs WHERE window_id=22 AND full_sync=1 AND changed_paths='ui-vstack/ui-button' AND arrange_ns=5 AND layout_ns=16 AND changed=2 AND structure=1 AND removed=1", "17"),
@@ -144,10 +145,43 @@ enum ObserveTests {
                           !truncated.contains("\u{fffd}"), "Truncation split a UTF-8 scalar or exceeded the limit.")
             }
         },
+        Case("ObserveTests.budgetFindings") {
+            try inDirectory { directory in
+                let session = try record(.init(detail: .summary, lossless: true, destination: directory, sentry: true))
+                defer { session.writer.stop() }
+                let tick = ObserveTick(session, window: 22)
+                var work = WorkCounters()
+                work.attrApply = 1204
+                work.viewCreate = 258
+                work.commandBytes = 12345
+                let mount = tick.recordSync(window: 22, start: 0, end: 18_000_000, turns: 1, bytes: 30,
+                                            changed: 1, structure: 0, removed: 0, full: true, mount: true,
+                                            arrange: 0, layout: 0, paths: "", work: work)
+                let update = tick.recordSync(window: 22, start: 18_000_001, end: 35_000_001, turns: 1, bytes: 20,
+                                             changed: 1, structure: 0, removed: 0, full: true, mount: false,
+                                             arrange: 0, layout: 0, paths: "", work: work)
+                tick.finish()
+                try check(session.writer.stop() == .complete, "The budget capture did not complete.")
+                let db = try SqliteLibrary(path: session.output.path, flags: SqliteLibrary.reader)
+                for (sql, expected) in [
+                    ("SELECT COUNT(*) FROM findings WHERE sync_id=\(mount)", "0"),
+                    ("SELECT COUNT(*) FROM findings WHERE sync_id=\(update)", "3"),
+                    ("SELECT COUNT(*) FROM findings WHERE kind='per-node' AND per_node=256", "2"),
+                    ("SELECT value FROM findings WHERE kind='slow' AND op='duration-ns' AND per_node=16000000", "17000000"),
+                    ("SELECT rows_recorded FROM measurement_status WHERE family='findings' AND status='complete'", "3"),
+                    ("SELECT COUNT(*) FROM pragma_foreign_key_list('findings') WHERE [table]='syncs' AND [from]='sync_id'", "1"),
+                ] {
+                    try check(try query(db, sql) == expected, "Unexpected budget result from \(sql).")
+                }
+                let report = try ObserveSummary(db: db).render()
+                try check(report.contains("sentry        3 findings, worst sync \(update), attr-apply 1,204 (allowed 256)"),
+                          "The summary did not name the worst budget finding.")
+            }
+        },
         Case("ObserveTests.syncWorkSurvivesWithItsSync") {
             try inDirectory { directory in
                 let session = try record(.init(detail: .summary, lossless: true,
-                                               destination: directory + "/work.db"))
+                                               destination: directory + "/work.db", sentry: true))
                 defer { session.writer.stop() }
                 let tick = ObserveTick(session, window: 22)
                 var work = WorkCounters()
@@ -155,6 +189,7 @@ enum ObserveTests {
                 let retained = tick.recordSync(window: 22, start: 15, end: 20, turns: 0, bytes: 0,
                                                changed: 0, structure: 0, removed: 0, full: true, mount: false,
                                                arrange: 0, layout: 5, paths: "", work: work)
+                work.attrApply = 1000
                 // The writer drops a frame over its per-record limit even in lossless mode.
                 tick.recordSync(window: 22, start: 20, end: 25, turns: 0, bytes: 0,
                                 changed: 0, structure: 0, removed: 0, full: true, mount: false,
@@ -164,6 +199,8 @@ enum ObserveTests {
                 let db = try SqliteLibrary(path: session.output.path, flags: SqliteLibrary.reader)
                 for (sql, expected) in [
                     ("SELECT COUNT(*) FROM syncs", "1"),
+                    ("SELECT COUNT(*) FROM findings", "0"),
+                    ("SELECT dropped FROM measurement_status WHERE family='findings' AND status='partial' AND rows_recorded=0", "1"),
                     ("SELECT sync_id FROM sync_work WHERE op='layout-pass' AND count=1", String(retained)),
                     ("SELECT COUNT(*) FROM sync_work", "1"),
                     ("SELECT COUNT(*) FROM measurement_status WHERE family IN ('syncs', 'sync_work') AND status='partial' AND rows_recorded=1 AND dropped=1", "2"),

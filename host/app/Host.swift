@@ -23,7 +23,16 @@ import AppKit
 final class Host: NSObject, NSTextFieldDelegate {
     let engine = EngineInstance()
     let turnQueue = TurnQueue()
-    var observation: ObserveTick?
+    // Fileless sessions start before any host. Cache their flags with
+    // the active tick so node writes still test just one Boolean.
+    private(set) var trackingWork = WorkSentry.current != nil
+    private(set) var trackingWrites = WorkSentry.current != nil || Signposts.active
+    var observation: ObserveTick? {
+        didSet {
+            trackingWork = observation != nil || WorkSentry.current != nil
+            trackingWrites = trackingWork || Signposts.active
+        }
+    }
     let pending = Pending()
     let pageHandles = HandleTable(record: Observe.current?.handleTable("page"))
     private let pageHandleRange: PageHandleRange
@@ -292,7 +301,7 @@ final class Host: NSObject, NSTextFieldDelegate {
     /// returned. Teardown waits for those nested turns and layouts to finish.
     private func withinTurn(_ perform: () -> Void) {
         turnDepth += 1
-        let suspended = observation == nil ? [] : windows.compactMap { window in
+        let suspended = !trackingWork ? [] : windows.compactMap { window in
             window.suspendSyncWork().map { (window, $0) }
         }
         defer {
@@ -332,7 +341,7 @@ final class Host: NSObject, NSTextFieldDelegate {
         // batch, whose commands may still name them, has been applied.
         defer { releaseHandles() }
         let tick = observation
-        if tick != nil {
+        if trackingWork {
             for window in windows { window.syncChanges.addBatch(bytes: batch.count, mount: mount) }
         }
         guard !batch.isEmpty else {
@@ -602,7 +611,7 @@ final class Host: NSObject, NSTextFieldDelegate {
         let b: Node? = before == 0 ? nil : node(before)
         if let b, let bp = b.parent { p = bp } else { p = node(parent) }
         p.insert(n, before: b)
-        if observation != nil || Signposts.active {
+        if trackingWrites {
             let window = window(of: p)
             n.walk { window.syncChanges.write($0) }
         }
@@ -613,7 +622,7 @@ final class Host: NSObject, NSTextFieldDelegate {
     func remove(_ n: Node) {
         let parent = n.parent
         let window = window(of: n)
-        if observation != nil { window.syncChanges.addPath(to: n) }
+        if trackingWork { window.syncChanges.addPath(to: n) }
         (parent?.view as? ListBox)?.removed(n)
         n.detach()
         forget(n, in: window)
@@ -647,7 +656,7 @@ final class Host: NSObject, NSTextFieldDelegate {
     /// nodes let go of their parents, which they hold strongly.
     func forget(_ n: Node, in owner: WindowHost? = nil) {
         let window = owner ?? window(of: n)
-        let observed = observation != nil || Signposts.active ? window : nil
+        let observed = trackingWrites ? window : nil
         if owner == nil { observed?.syncChanges.addPath(to: n) }
         n.walk { d in
             observed?.syncChanges.remove(d)

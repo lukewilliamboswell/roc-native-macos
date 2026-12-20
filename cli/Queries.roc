@@ -1493,15 +1493,19 @@ sql_syncs =
 	\\LEFT JOIN report AS r ON 1
 	\\ORDER BY r.duration_ms DESC, r.sync_id;
 	\\
-	\\-- 4. Budget sentry findings, by kind and counter. A finding is a lead:
-	\\--    reproduce the sync in a spec or a test_host budget test.
+	\\-- 4. Each budget sentry finding and the pass that incurred it.
+	\\--    One pass may exceed more than one budget. On macOS, a dropped
+	\\--    pass also drops all its findings and both statuses report that loss.
 	\\WITH
-	\\wanted (family) AS (SELECT 'findings'),
+	\\wanted (family) AS (VALUES ('findings'), ('syncs')),
 	\\evidence AS (
 	\\    SELECT
 	\\        CASE
 	\\            WHEN SUM(m.status IS NULL OR m.status NOT IN ('complete', 'partial')) > 0 THEN 'not known'
-	\\            WHEN SUM(m.status = 'partial') > 0 THEN 'partial: ' || SUM(m.omitted_events) || ' omitted'
+	\\            WHEN SUM(m.status = 'partial') > 0 THEN 'partial: ' || SUM(
+	\\                CASE WHEN w.family = 'findings' AND (SELECT value FROM metadata WHERE key = 'platform') = 'macos'
+	\\                     THEN 0 ELSE m.omitted_events END
+	\\            ) || ' omitted'
 	\\            ELSE 'complete'
 	\\        END AS evidence_status,
 	\\        group_concat(w.family || '=' || COALESCE(m.status || CASE WHEN m.reason <> '' THEN ' (' || m.reason || ')' ELSE '' END, 'no status row'), '; ')
@@ -1512,21 +1516,23 @@ sql_syncs =
 	\\),
 	\\report AS (
 	\\    SELECT
+	\\        f.id AS finding_id,
+	\\        f.sync_id,
+	\\        s.tick_id,
 	\\        f.kind,
-	\\        COALESCE(f.op, '') AS op,
-	\\        COUNT(*) AS findings,
-	\\        MAX(f.value) AS max_value,
-	\\        MAX(f.per_node) AS max_per_node,
-	\\        MIN(f.sync_id) AS first_sync,
-	\\        MAX(f.sync_id) AS last_sync
+	\\        f.op,
+	\\        f.value,
+	\\        f.per_node AS allowance,
+	\\        s.changed,
+	\\        s.changed_paths,
+	\\        ROUND((s.end_ns - s.start_ns) / 1000000.0, 2) AS duration_ms
 	\\    FROM findings AS f
-	\\    GROUP BY f.kind, f.op
-	\\    ORDER BY findings DESC
+	\\    JOIN syncs AS s ON s.id = f.sync_id
 	\\)
 	\\SELECT e.evidence_status, e.evidence_reason, r.*
 	\\FROM evidence AS e
 	\\LEFT JOIN report AS r ON 1
-	\\ORDER BY r.findings DESC;
+	\\ORDER BY r.sync_id, r.finding_id;
 	\\
 
 sql_transition_at =

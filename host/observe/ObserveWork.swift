@@ -103,3 +103,38 @@ extension ObserveTick {
         session.recordCommand(row.bytes)
     }
 }
+
+/// One limiter across windows and reloads. When there is no SQLite session
+/// a local sequence still identifies the pass in a live diagnostic.
+@MainActor
+final class WorkSentry {
+    private(set) static var current: WorkSentry?
+    private var limiter = WorkBudget.Limiter()
+    private var sequence: Int64 = 0
+
+    static func start() {
+        precondition(current == nil)
+        current = WorkSentry()
+    }
+
+    func report(id: Int64?, changes: SyncChanges, duration: Int64, work: WorkCounters) {
+        if id == nil { sequence += 1 }
+        let findings = WorkBudget.judge(work, changed: Int64(changes.changed), duration: duration, mount: changes.mount)
+        guard !findings.isEmpty,
+              let held = limiter.report(at: HostClock.now(), count: findings.count, slow: duration > WorkBudget.frame) else { return }
+        // A count is incomparable with nanoseconds. Name the largest
+        // counter, and always include the pass duration.
+        var line = "roc-native-macos: budget: sync \(id ?? sequence) changed \(changes.changed) node"
+        if changes.changed != 1 { line += "s" }
+        var worst: WorkBudget.Finding?
+        for finding in findings where finding.op != nil && finding.value > (worst?.value ?? 0) { worst = finding }
+        if let worst {
+            line += ", \(worst.name) \(ObserveSummary.grouped(worst.value)) (allowed \(ObserveSummary.grouped(worst.allowance)))"
+        }
+        line += ", \(ObserveSummary.milliseconds(duration))"
+        if duration > WorkBudget.frame { line += " (allowed 16 ms)" }
+        if held != 0 { line += ", \(held) held back" }
+        if !changes.paths.isEmpty { line += "  " + changes.paths.joined(separator: ", ") }
+        ObserveReport.stderr(line + "\n")
+    }
+}

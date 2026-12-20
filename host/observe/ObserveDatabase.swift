@@ -18,7 +18,7 @@ final class ObserveDatabase: ObserveSink {
 
     private static let unavailable = ["messages", "preempt_ticker", "worker_slices", "worker_budget", "native_calls"]
     private static let reserved = [
-        "findings", "input", "spec_steps",
+        "input", "spec_steps",
         "spec_step_work", "spec_step_spans",
     ]
 
@@ -54,6 +54,11 @@ final class ObserveDatabase: ObserveSink {
             }
             try status("paint", "partial", "Recording is in progress.", detail: "summary")
             try status("sync_work", "partial", "Recording is in progress.", detail: "summary")
+            if options.sentry {
+                try status("findings", "partial", "Recording is in progress.", detail: "summary")
+            } else {
+                try status("findings", "not_recorded", "Enable sentry to judge layout passes.", detail: "summary")
+            }
             try status("thread_samples", "partial", "Recording is in progress.", detail: "summary")
             for family in ObserveFamily.allCases {
                 if required(family) == "full", options.detail != .full {
@@ -282,11 +287,22 @@ final class ObserveDatabase: ObserveSink {
                     changed,structure,removed,full_sync,is_mount,arrange_ns,layout_ns,paint_ns,changed_paths)
                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,0,?16)
                 """, numbers, [try record.text()])
+            var work = WorkCounters()
             while !record.done {
                 guard let op = WorkOp(rawValue: Int(try record.integer())) else { throw ObserveRecord.Malformed() }
                 let count = try record.integer()
                 guard count > 0 else { throw ObserveRecord.Malformed() }
                 try insert("INSERT INTO sync_work(sync_id,op,count) VALUES(?1,?3,?2)", [numbers[2], count], [op.name])
+                if options.sentry { work[op] = count }
+            }
+            if options.sentry {
+                // Derive every finding from the same committed facts as the
+                // live check. A sync, its work and all findings share a fate.
+                let findings = WorkBudget.judge(work, changed: numbers[8], duration: numbers[5] - at, mount: numbers[12] != 0)
+                for finding in findings {
+                    try insert("INSERT INTO findings(sync_id,kind,op,value,per_node) VALUES(?1,?4,?5,?2,?3)",
+                               [numbers[2], finding.value, finding.allowance], [finding.kind, finding.name])
+                }
             }
         case .commands:
             let turn = try record.integer()
@@ -488,6 +504,10 @@ final class ObserveDatabase: ObserveSink {
                     // the sink how many work rows it would have inserted.
                     try status("sync_work", complete && !deferringCompletion ? "complete" : "partial", reason,
                                detail: "summary", dropped: dropped, rows: try scalar("SELECT COUNT(*) FROM sync_work"))
+                    if options.sentry {
+                        try status("findings", complete && !deferringCompletion ? "complete" : "partial", reason,
+                                   detail: "summary", dropped: dropped, rows: try scalar("SELECT COUNT(*) FROM findings"))
+                    }
                 }
                 // A paint duration lives in the closing tick. A missing tick
                 // can be a missing paint even if its frame arrived intact.

@@ -296,6 +296,27 @@ automatic layout and display are outside these counts. For `sync_work`,
 `measurement_status.rows_recorded` counts counter rows and
 `measurement_status.dropped` counts lost syncs.
 
+[#capture-findings]
+=== Budget findings
+
+With `sentry`, `findings` holds every budget violation for each recorded
+pass, even when the host limits its messages on standard error. A pass
+can have several findings. Each has a unique `id` and a `sync_id`
+referencing `syncs.id`. Mounts are exempt.
+
+[cols="1,2,2,2",options="header"]
+|===
+| `kind` | `op` | `value` | `per_node`
+| `per-node` | The name from `sync_work` | Operations counted | The allowance, the greater of 256 and 16 times `syncs.changed`
+| `slow` | `duration-ns` | `end_ns - start_ns` | The limit of 16,000,000 nanoseconds
+|===
+
+Only values strictly above the limit produce a finding. The schema
+also accepts `whole-redraw` and `paint-in-sync` for Windows captures.
+The macOS host emits neither. A lost sync loses all its findings.
+`measurement_status.rows_recorded` counts finding rows, and `dropped`
+counts lost syncs. With the sentry off the status is `not_recorded`.
+
 [#capture-effects]
 == Effects
 
@@ -533,7 +554,7 @@ and null.
 [#capture-reserved]
 == Other families
 
-The schema reserves `findings`, `input`, `spec_steps`,
+The schema reserves `input`, `spec_steps`,
 `spec_step_work` and `spec_step_spans`. Their status is `not_recorded`.
 The shared tables `messages`, `preempt_ticker`, `worker_slices`,
 `worker_budget` and `native_calls` are `unavailable` on macOS.

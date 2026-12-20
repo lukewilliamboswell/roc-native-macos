@@ -185,6 +185,36 @@ machine stays silent. Review each GIF before committing it. To record
 an app outside the checkout, follow
 xref:test.adoc#record-a-demo[Record a demo].
 
+[#watch-a-budget]
+== Watch a running app's budget
+// stage: bench
+
+Start the app with `roc run macos dev`. A pass after mount gets at
+least 256 operations of each judged kind, or 16 times the number of
+changed nodes if that is larger. The host judges view creation and
+removal, attribute writes, refresh, arrangement, fitting measurements,
+window resizes, list and row reloads, and row materialization. It
+also reports any pass longer than 16 ms, even with no changed nodes.
+
+Run `blueprint run check -- bench` to exercise the Rows fixture. To
+inspect its warning after building the harness, run these commands
+from the repository root.
+
+[source,shell]
+----
+cd bench/rows
+roc run macos test --skip-expects --observe=sentry budget
+roc run macos observe .macos/specs/budget/observatory.db syncs
+----
+
+Find the `attr-apply` row with a value of 320. The benchmark repeats
+a paint-only write without forcing another layout. The `examples`
+stage checks that Counter's ordinary increments stay within the work
+allowance. This is a count of operations per changed node. A slow
+machine can also record a `slow` finding when a pass really takes more
+than 16 ms. See xref:captures.adoc#capture-findings[Budget findings]
+for the two kinds of rows.
+
 [#check-instruments]
 == Check the Instruments timeline
 // stage: examples

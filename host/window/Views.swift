@@ -856,7 +856,7 @@ extension Host {
     /// Note that `n`'s children or text changed, once per layout pass
     /// however many of them did (a list's million rows).
     func markChildren(_ n: Node, structure: Bool = false) {
-        if structure, observation != nil { window(of: n).syncChanges.changeChildren(of: n) }
+        if structure, trackingWork { window(of: n).syncChanges.changeChildren(of: n) }
         if n.marked { return }
         n.marked = true
         dirty.append(n)
@@ -865,7 +865,7 @@ extension Host {
     func markText(_ n: Node) { markChildren(n) }
 
     func recordNodeWrite(_ node: Node) {
-        if observation != nil || Signposts.active { window(of: node).syncChanges.write(node) }
+        if trackingWrites { window(of: node).syncChanges.write(node) }
     }
 
     /// Bring every view touched by the batch up to date: a text-bearing
@@ -879,20 +879,20 @@ extension Host {
     /// view, which at 10,000 views takes seconds.
     func sync() {
         let tick = observation
-        let started = tick?.session.now()
+        let started = tick?.session.now() ?? (WorkSentry.current != nil ? Int64(HostClock.now()) : nil)
         defer { if let tick, let started { tick.syncNs += tick.session.now() - started } }
         var passes: [ObjectIdentifier: (SyncChanges, WindowHost.WorkSpan)] = [:]
         var arrangeNs: [ObjectIdentifier: Int64] = [:]
-        if tick != nil {
+        if started != nil {
             // Refresh and measure can reenter the host. This pass owns
             // the batches already applied; a nested sync starts afresh.
             for window in windows {
                 passes[ObjectIdentifier(window)] = (window.takeSyncChanges(), window.beginSyncWork())
             }
         }
-        // A fileless trace needs only the change count. Opening a WorkSpan
-        // here would leave it on the window because only a capture closes it.
-        let interval = Signposts.begin(.sync(changed: tick == nil
+        // A trace alone needs only the change count. A capture or sentry
+        // also needs a work span for each window.
+        let interval = Signposts.begin(.sync(changed: started == nil
             ? windows.reduce(0) { $0 + $1.takeSyncChanges().changed }
             : passes.values.reduce(0) { $0 + $1.0.changed }))
         defer { interval?.end() }
@@ -928,8 +928,8 @@ extension Host {
                 }
             }
         }
-        if let tick, let started {
-            if let singleArrangeStart {
+        if let started {
+            if let tick, let singleArrangeStart {
                 arrangeNs[ObjectIdentifier(primaryWindow)] = tick.session.now() - singleArrangeStart
             }
             for window in windows {

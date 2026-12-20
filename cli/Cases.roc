@@ -2,6 +2,7 @@ import cli.Cmd
 import cli.Env
 import cli.OsStr
 import cli.Path
+import cli.Stderr
 import cli.Stdout
 import cli.System
 import App
@@ -98,7 +99,10 @@ Cases := [].{
 		for path in $cases {
 			spec = path.display()
 			run = { program: executable, dir: root, spec, update, bounds, metrics, failure_shot, args: [], env: [("ROC_HOST_OBSERVE", "")] }
-			{ capture, result: { outcome, reported, shots, .. } } = run_one!(run, path, observing)?
+			{ capture, result: { outcome, reported, shots, stderr } } = run_one!(run, path, observing)?
+			for line in budget_lines(observing, stderr) {
+				Stderr.line!(line)?
+			}
 			match outcome {
 				Measured(lines) => {
 					Stdout.line!("MEASURE ${spec}")?
@@ -146,6 +150,26 @@ Cases := [].{
 		}
 		Stdout.line!("${summary}${skipped}")
 	}
+}
+
+## Keep explicitly requested warnings even when the spec passed. Other
+## stderr, including the capture summary, belongs to the spec runner.
+budget_lines : Observing.Observing, Str -> List(Str)
+budget_lines = |observing, stderr| match observing {
+	Recorded({ sentry: Judged, .. }) => stderr.split_on("\n").keep_if(|line| line.starts_with("roc-native-macos: budget: "))
+	_ => []
+}
+
+expect {
+	line = "roc-native-macos: budget: sync 2 changed 1 node, attr-apply 300 (allowed 256)"
+	log = "unrelated\n${line}\n  sentry        1 finding\n"
+	choices = ["sentry", "sentry,to=none", "signposts,sentry,to=none"]
+	choices.all(
+		|choice| match Observing.parse(choice) {
+			Ok(options) => budget_lines(Recorded(options), log) == [line]
+			Err(_) => Bool.False
+		},
+	) and budget_lines(Unrecorded, log).is_empty()
 }
 
 ## Parse the source before touching an earlier capture, then run that same source.

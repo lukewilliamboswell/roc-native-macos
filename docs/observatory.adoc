@@ -109,6 +109,39 @@ area. The
 xref:captures.adoc#capture-sync-work[native work reference] describes each
 counter.
 
+[#read-budget-findings]
+== Read the sentry's findings
+// spec: examples/contacts/tests/specs/search-select.scm
+
+Run `roc run macos dev` from `examples/contacts` and type `ada` in
+*Search names and cities*. Contacts uses the search text to select
+the rows the table needs.
+
+[source,roc]
+----
+include::../examples/contacts/src/main.roc[lines=65]
+----
+
+A healthy update stays quiet. If one change costs too much, the sentry
+names the pass, the number of nodes written, the most excessive counter
+and the time taken. It lists the affected element paths when available.
+For example, the deliberately wasteful Rows benchmark produces a line
+containing `changed 16 nodes, attr-apply 320 (allowed 256)`. Its sixteen
+labels each get twenty writes of the same colour. A single binding per
+label would do the job.
+
+To keep every finding, restart with `roc run macos dev --observe=sentry`
+and repeat the action. Quit the app and run
+`roc run macos observe CAPTURE syncs` with the printed path in place
+of `CAPTURE`. The final table lists each finding with its value,
+allowance and affected paths. Match the sync number from a `budget:`
+line to `sync_id` in that run.
+The exit summary names the pass with the largest ratio to its limit.
+The terminal prints at most one warning per second. A later warning
+counts the findings held back since the previous line. Check
+xref:observatory.adoc#check-a-capture[capture completeness] before
+concluding that no pass exceeded its budget.
+
 [#check-a-capture]
 == Check that a capture is complete
 // stage: examples

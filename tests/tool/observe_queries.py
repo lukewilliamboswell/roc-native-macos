@@ -205,6 +205,23 @@ def check_sync_paint(capture):
         db.row_factory = sqlite3.Row
         overview, _, slow, _ = reports(db, "syncs")
         assert slow and overview, "Counter must have recorded syncs"
+        # Three findings for one counter must keep all three identities
+        # and their individual values, limits and affected paths.
+        ids = [row[0] for row in db.execute("SELECT id FROM syncs ORDER BY id LIMIT 3")]
+        assert len(ids) == 3
+        db.execute("DELETE FROM findings")
+        db.execute("UPDATE measurement_status SET status='complete', reason='' WHERE family='findings'")
+        expected = []
+        for index, sync in enumerate(ids):
+            paths = f"row-{index}"
+            value, limit = [(605, 256), (571, 416), (835, 288)][index]
+            db.execute("UPDATE syncs SET changed_paths=? WHERE id=?", (paths, sync))
+            db.execute("INSERT INTO findings(sync_id,kind,op,value,per_node) VALUES(?,'per-node','attr-apply',?,?)",
+                       (sync, value, limit))
+            expected.append((sync, value, limit, paths))
+        findings = reports(db, "syncs")[-1]
+        assert [(r["sync_id"], r["value"], r["allowance"], r["changed_paths"])
+                for r in findings] == expected, findings
         for row in overview + slow:
             assert row["paint_ms"] is None and "paint timings were not recorded" in row["evidence_reason"], row
         db.execute("UPDATE metadata SET value='windows' WHERE key='platform'")
@@ -303,10 +320,10 @@ def controlled_capture(capture, path, duration, allocation_status):
 
 def check_sync_omissions(before, after):
     cases = (
-        (before, "macos", {"syncs": 1, "sync_work": 1, "ticks": 7, "turns": 11}, 1),
-        (after, "windows", {"syncs": 3, "sync_work": 5}, 8),
+        (before, "macos", {"syncs": 1, "sync_work": 1, "findings": 1, "ticks": 7, "turns": 11}, 1, 1),
+        (after, "windows", {"syncs": 3, "sync_work": 5, "findings": 2}, 8, 5),
     )
-    for path, platform, losses, expected in cases:
+    for path, platform, losses, expected, lost_findings in cases:
         with closing(sqlite3.connect(path)) as db:
             db.row_factory = sqlite3.Row
             db.execute("UPDATE metadata SET value=? WHERE key='platform'", (platform,))
@@ -314,7 +331,10 @@ def check_sync_omissions(before, after):
                 "UPDATE measurement_status SET status='partial', omitted_events=?, dropped=? WHERE family=?",
                 [(count, count, family) for family, count in losses.items()],
             )
-            _, counters, _, _ = reports(db, "syncs")
+            _, counters, _, findings = reports(db, "syncs")
+            assert findings and all(row["evidence_status"] == f"partial: {lost_findings} omitted" for row in findings), [
+                dict(row) for row in findings
+            ]
             assert counters and all(row["evidence_status"] == f"partial: {expected} omitted" for row in counters), counters
             db.commit()
 
