@@ -1,6 +1,31 @@
 ## Translate native control attributes and events at the edge of the page.
 UiWords :: [].{
 
+	## Decode the single prevented chord carried by property 4 for a menu item.
+	## The key length counts UTF-8 bytes, and P is the primary modifier.
+	decode_menu_keymap : Str -> Try({ key : Str, flags : U8 }, [MalformedKeymap, InvalidMenuKey(Str)])
+	decode_menu_keymap = |word| match word.to_utf8() {
+		['p', 'a', ctrl, opt, shift, meta, primary, .. as rest] => {
+			ctrl_flag = key_flag(ctrl, 'C', 1)?
+			opt_flag = key_flag(opt, 'A', 2)?
+			shift_flag = key_flag(shift, 'S', 4)?
+			meta_flag = key_flag(meta, 'M', 8)?
+			primary_flag = key_flag(primary, 'P', 8)?
+			flags = U8.bitwise_or(U8.bitwise_or(ctrl_flag, opt_flag), U8.bitwise_or(shift_flag, U8.bitwise_or(meta_flag, primary_flag)))
+			suffix = Str.from_utf8(rest) ? |_| MalformedKeymap
+			{ before, after: key } = suffix.split_first(":") ? |_| MalformedKeymap
+			if before != key.to_utf8().len().to_str() {
+				return Err(MalformedKeymap)
+			}
+			deletion = key == "Backspace" or key == "Delete" or key == "\u(F728)"
+			if !menu_key_name(key) or (deletion and U8.bitwise_and(flags, 11) == 0) {
+				return Err(InvalidMenuKey(key))
+			}
+			Ok({ key, flags })
+		}
+		_ => Err(MalformedKeymap)
+	}
+
 	## Offsets count Unicode scalars from the start of the text.
 	TextRange := { start : U64, end : U64 }.{
 		is_eq : _
@@ -707,3 +732,50 @@ expect UiWords.level_threshold_word(NoThreshold) == "none" and UiWords.level_thr
 expect UiWords.range_max({ min: 3, max: -2 }) == 3
 	and UiWords.range_max({ min: -2, max: 3 }) == 3
 	and [0, -2, 3].map(UiWords.positive_step) == [1, 1, 3]
+
+key_flag : U8, U8, U8 -> Try(U8, [MalformedKeymap])
+key_flag = |byte, letter, flag|
+	if byte == letter {
+		Ok(flag)
+	} else if byte == '-' {
+		Ok(0)
+	} else {
+		Err(MalformedKeymap)
+	}
+
+menu_key_name : Str -> Bool
+menu_key_name = |key|
+	if ["Enter", "Tab", "Backspace", "Escape", "Delete", "ArrowLeft", "ArrowRight", "ArrowDown", "ArrowUp", "Home", "End", "PageUp", "PageDown", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12"].contains(key) {
+		Bool.True
+	} else {
+		bytes = key.to_utf8()
+		match bytes {
+			[byte] => byte >= 32 and byte != 127
+			[194, byte] if byte >= 128 and byte <= 159 => Bool.False
+			_ => bytes.keep_if(|byte| byte < 128 or byte >= 192).len() == 1
+		}
+	}
+
+## Primary and Meta each map to Command. UTF-8 length counts bytes.
+expect UiWords.decode_menu_keymap("pa----P1:n") == Ok({ key: "n", flags: 8 })
+	and UiWords.decode_menu_keymap("pa---M-2:é") == Ok({ key: "é", flags: 8 })
+	and UiWords.decode_menu_keymap("paCASMP5:Enter") == Ok({ key: "Enter", flags: 15 })
+
+## Empty, truncated and multi-chord words are invalid. Deletion needs a
+## non-Shift modifier, and one scalar or a supported key name is required.
+expect UiWords.decode_menu_keymap("") == Err(MalformedKeymap)
+	and UiWords.decode_menu_keymap("pa----P1:é") == Err(MalformedKeymap)
+	and UiWords.decode_menu_keymap("pa----P1:npa-----1:x") == Err(MalformedKeymap)
+	and UiWords.decode_menu_keymap("pa--S--9:Backspace") == Err(InvalidMenuKey("Backspace"))
+	and UiWords.decode_menu_keymap("pa-----6:Delete") == Err(InvalidMenuKey("Delete"))
+	and UiWords.decode_menu_keymap("pa----P4:Oops") == Err(InvalidMenuKey("Oops"))
+	and UiWords.decode_menu_keymap("pa----P2:\u(0085)") == Err(InvalidMenuKey("\u(0085)"))
+	and UiWords.decode_menu_keymap("pa----P9:Backspace") == Ok({ key: "Backspace", flags: 8 })
+
+## AppKit's literal forward Delete character has the same modifier rule
+## as the named key. Literal Backspace and DEL are control characters.
+expect UiWords.decode_menu_keymap("pa-----3:\u(F728)") == Err(InvalidMenuKey("\u(F728)"))
+	and UiWords.decode_menu_keymap("pa--S--3:\u(F728)") == Err(InvalidMenuKey("\u(F728)"))
+	and UiWords.decode_menu_keymap("pa----P3:\u(F728)") == Ok({ key: "\u(F728)", flags: 8 })
+	and UiWords.decode_menu_keymap("pa----P1:\u(08)") == Err(InvalidMenuKey("\u(08)"))
+	and UiWords.decode_menu_keymap("pa----P1:\u(7F)") == Err(InvalidMenuKey("\u(7F)"))

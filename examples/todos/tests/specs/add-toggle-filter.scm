@@ -59,7 +59,7 @@
     (expect-absent (checkbox "Walk the dog"))
     (expect-dump (window :width 520 :height 640 :title _ :subtitle "3 items left"
                    (vstack :views 1
-                     (vstack :views 5
+                     (vstack :views 4
                        (text "To-Do" :text-style large-title :weight bold)
                        (form :views 1
                          (hstack :views 2
@@ -85,8 +85,7 @@
                        (hstack :views 3
                          (text "3 of 5 left" :color secondary-label :design monospaced-digits :text-style subheadline)
                          (spacer)
-                         (button "Clear Completed"))
-                       (shortcut)))
+                         (button "Clear Completed"))))
                    (dock-tile :badge "3")))
     (choose (segmented) "Active")
     (expect-visible (checkbox "Walk the dog"))

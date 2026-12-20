@@ -142,11 +142,11 @@ view = || {
 			),
 			notice(cells.message.signal()),
 			Ui.shortcut(
-				[Ui.command("o"), Ui.command("l")],
+				[Ui.command_key("o"), Ui.command_key("l")],
 				{
 					on_key: Engine.handle(
 						|key| {
-							request = if (key.heard == Ui.command("o")) Focus("open") else SelectText("expected")
+							request = if (key.heard == Ui.command_key("o")) Focus("open") else SelectText("expected")
 							[cells.focus.update(|box| box.post(request))]
 						},
 					),

@@ -53,6 +53,7 @@ and native wrappers.
 | `ui-date-picker, ui-time-picker` | `NSDatePicker` edits a date or a time of day
 | `ui-progress`, `ui-spinner` | `NSProgressIndicator` with the bar or spinning style
 | `ui-shortcut` | A hidden `Engine.on_document_key` handler
+| `ui-menu-bar, ui-menu, ui-menu-item, ui-menu-separator` | Viewless nodes for xref:architecture-views.adoc#menu-mirror[the native menu mirror]
 | `ui-drop-zone` | `Surface` draws a dashed outline and registers for dragged file URLs
 | `ui-hover` | Occupies its child's view and uses one window-level `NSTrackingArea` in `Hover.swift`
 | `ui-popover, ui-popover-anchor` | The first child's view anchors an `NSPopover` holding the second child
@@ -747,7 +748,19 @@ The engine renders keymaps in property rows 4 and 5. The five modifier
 characters are `C` (Control), `A` (Option), `S` (Shift), `M` (Meta) and
 `P` (primary). On macOS primary matches Command. The `heard` modifier byte
 preserves the matched chord, with bit value 16 for primary. For example,
-`Ui.command("n")` matches Command-N and ignores Control-N.
+`Ui.command_key("n")` matches Command-N and ignores Control-N.
+
+A menu item's idle key listener emits property 4. The host reads its
+chord as an AppKit key equivalent and dispatches `select` or `change`.
+The mirror keeps the declared key and modifiers for driven presses and
+menu dumps. Native presses use AppKit's installed equivalents, which can
+change when the system already owns a chord.
+A single ASCII letter becomes lowercase with Shift in the modifier mask.
+On Mac keyboards backward Delete produces AppKit's `NSDeleteCharacter`
+(0x7F). Forward Delete uses `NSDeleteFunctionKey` (0xF728).
+`NSBackspaceCharacter` (0x08) does not match the backward Delete event.
+Both deletion keys need at least one of Command, Control or Option as a
+menu equivalent.
 
 A keymap tries exact matches in order, physical-key fallbacks (`KeyK`),
 then `every`, respecting each entry's text-entry restriction. Control,
@@ -799,4 +812,33 @@ stateDiagram-v2
     Window --> Sheet: beginSheet
     Sheet --> View: endSheet, opener or successor remains
     Sheet --> Window: endSheet, no control remains
+----
+
+[#menu-mirror]
+== Menus
+
+The wire types `ui-menu-bar`, `ui-menu`, `ui-menu-item` and
+`ui-menu-separator` have no view. The host keeps native items and updates
+their attributes in place. Insert, move, remove and clear commands mark
+the containing menu. It updates the dirty menus once at the end of the
+batch and installs only the most recently mounted bar's app items.
+Standard menus and their items retain their AppKit identities.
+
+A tracking menu runs a nested event loop. Effect answers can still
+remove or disable an item in that loop. The shared target checks that
+the app item remains mounted, enabled, and unblocked by a sheet or alert
+on validation and again on selection. An `Engine.each` item's event uses
+the nearest instantiated node's engine id.
+
+[mermaid]
+----
+sequenceDiagram
+    participant A as AppKit
+    participant M as Menu mirror
+    participant E as Engine
+    A->>M: Begin tracking
+    E->>M: Remove item in a batch
+    M->>M: Rebuild the containing menu
+    A->>M: Attempt selection from the tracked menu
+    M-->>A: Refuse the removed item
 ----

@@ -102,7 +102,7 @@ final class Node {
     /// The name used to select layout children. The application-level Dock
     /// declaration stays in the engine tree for attributes and unmounting.
     var layoutName: String? {
-        guard let name, name != "ui-dock-tile", name != "ui-announce" else { return nil }
+        guard let name, name != "ui-dock-tile", name != "ui-announce", !Menus.elementNames.contains(name) else { return nil }
         return name
     }
 

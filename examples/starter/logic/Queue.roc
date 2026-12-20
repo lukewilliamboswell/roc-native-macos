@@ -100,6 +100,17 @@ Queue(t) := { held : List({ id : U64, track : t }), on : [Nowhere, At(U64)], tur
 	select : Queue(t), U64 -> Queue(t)
 	select = |queue, id| if (queue.held.any(|e| e.id == id)) Queue.make(queue.held, At(id), queue.turn + 1, queue.fresh_id) else queue
 
+	## Whether Next moves to another track.
+	can_next : Queue(t) -> Bool
+	can_next = |queue| match Queue.position(queue) {
+		Ok(at) => at + 1 < queue.held.len()
+		Err(_) => Bool.False
+	}
+
+	## Previous can restart the first track.
+	can_previous : Queue(t) -> Bool
+	can_previous = |queue| Queue.position(queue).is_ok()
+
 	## The song after the current one; at the last song, nothing changes.
 	next : Queue(t) -> Queue(t)
 	next = |queue|

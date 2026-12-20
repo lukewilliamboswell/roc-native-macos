@@ -113,8 +113,13 @@ Follow a builder's name to its exact Roc type in the API reference.
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.asset_image[`asset_image`], https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.asset_image_s[`asset_image_s`] | `Signal(ctx, Str), AssetImageProps -> Elem(ctx)` | an image from the app's `assets/` (`"logo.png"`), drawn to its frame; see xref:files.adoc#assets[Ship assets and an icon with an app]
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.progress_bar[`progress_bar`] | `Signal(ctx, Progress), ProgressBarProps(ctx) -> Elem(ctx)` | native bar with a filled fraction or an animated stripe
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.progress_spinner[`progress_spinner`] | `Signal(ctx, Progress), ProgressSpinnerProps(ctx) -> Elem(ctx)` | native spinner or filling ring
+| `menu_bar` | `MenuBarProps(ctx), List(Elem(ctx)) -> Elem(ctx)` | system menu bar declaration
+| `menu` | `Signal(ctx, Str), List(Elem(ctx)) -> Elem(ctx)` | `NSMenu`
+| `menu_action` | `Command(ctx) -> Elem(ctx)` | `NSMenuItem`
+| `menu_toggle` | `Signal(ctx, Str), MenuToggleProps(ctx) -> Elem(ctx)` | checkable `NSMenuItem`
+| `menu_separator` | `() -> Elem(ctx)` | menu separator
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.shortcut[`shortcut`] | `List(Engine.Chord), ShortcutProps(ctx) -> Elem(ctx)` | none: a document key handler
-| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.command[`command`] | `Str -> Engine.Chord` | the chord of Command and a key
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.command_key[`command_key`] | `Str -> Engine.Chord` | the chord of Command and a key
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.plain_key[`plain_key`] | `Str -> Engine.Chord` | a key with no modifiers, such as `"Escape"`
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.file_button[`file_button`] | `Signal(ctx, Str), FileButtonProps(ctx) -> Elem(ctx)` | `NSButton` opening an `NSOpenPanel`, as in xref:files.adoc#work-with-files[Checksum]
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.drop_zone[`drop_zone`] | `DropZoneProps(ctx), Elem(ctx) -> Elem(ctx)` | a dashed drop target around one child, highlighted when files are over it. See xref:files.adoc#work-with-files[Work with files]
@@ -347,6 +352,9 @@ the table gives a different default. Sizes are in points.
 | `Progress` | `[Idle, Indeterminate, Determinate({ completed : U64, total : U64 })]`
 | `ProgressBarProps(ctx)` | `label : Signal(ctx, Str)` (required), `size : ControlSize ?? Regular, width : Length ?? FillAtLeast(160)`
 | `ProgressSpinnerProps(ctx)` | `label : Signal(ctx, Str)` (required), `size : ControlSize ?? Regular`
+| `MenuBarProps(ctx)` | `application`, `file`, `edit`, `view`, `window`, `help` each default to an empty `List(Elem(ctx))`
+| `Command(ctx)` | `title : Signal(ctx, Str), on_run : Handler(ctx)`, `key : KeyEquivalent ?? NoKey, icon : Icon ?? NoIcon, enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True)`
+| `MenuToggleProps(ctx)` | `checked : Signal(ctx, Bool), on_toggle : HandlerOf(ctx, Bool)`, `key : KeyEquivalent ?? NoKey, enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True)`
 | `ShortcutProps(ctx)` | `on_key : HandlerOf(ctx, Engine.Key)` (required)
 | `FileButtonProps(ctx)` | `on_files : Engine.FilesHandler(ctx)` (required), `bezel, icon, title_display, size, width, squeeze, focus_name : FocusName(ctx) ?? Unnamed`
 | `DropZoneProps(ctx)` | `on_drop : Engine.FilesHandler(ctx)` (required), `padding : Insets ?? All(16), radius : U32 ?? 10, width : Length ?? Fill, height`
@@ -1276,11 +1284,11 @@ The menu bar gets the next chance. An enabled menu item's key equivalent
 wins over a `Ui.shortcut` on the same key. Plain, Shift and Option menu
 equivalents yield to the text editor while the user is typing.
 
-Use `Ui.shortcut([Ui.command("n")], { on_key: Engine.handle(|_key| ...) })`
+Use `Ui.shortcut([Ui.command_key("n")], { on_key: Engine.handle(|_key| ...) })`
 for a key outside the menu bar. A shortcut that hears the key prevents its
 default action. Key names follow the DOM (`Enter, Escape, ArrowUp`, …).
 
-Use `Ui.command("l")` for a chord that should work even while someone is
+Use `Ui.command_key("l")` for a chord that should work even while someone is
 typing. `Ui.control("a")` runs immediately outside text entry and yields
 to a focused editor, preserving standard macOS text bindings such as
 Control-A, Control-E and Control-K, as well as Control-Space input-source
@@ -1316,7 +1324,36 @@ targets.
 
 See xref:accessibility.adoc#move-focus-for-the-user[Move focus for the user].
 
+[#menus]
 == Menus
+
+Use `Ui.menu_bar` to add items to the standard bar and to mount custom
+menus between View and Window. The declaration takes no space in the
+window. The newest mounted bar supplies the app commands. Removing it
+restores the previous bar, or the standard bar.
+
+The `application` slot adds items after About. Roc reserves the name
+`app`. The `file` slot inserts before Close Window, `edit` after
+Select All, `view` before Enter Full Screen, `window` after Zoom and
+`help` under the Help search field. Standard items always remain.
+
+Use `Ui.menu_action` with a `Ui.Command` carrying a reactive title and
+enabled state, and an optional icon and `Key(chord)`. Use `Ui.menu_toggle`
+with a checked signal and a handler that receives the requested checked
+state. A `Ui.menu` inside another menu becomes a submenu. Add separators
+between groups and use `Engine.each` for changing lists of items.
+
+Single-character keys and named keys such as `Enter`, `Escape`,
+`ArrowUp` and `F12` are accepted in `Key(chord)`. Backspace and forward
+Delete require Command, Control or Option, optionally with Shift. The
+same rule applies to the literal forward Delete character (U+F728).
+Use `Key(Ui.command_key("Backspace"))` for Command-Delete or
+`Key(Ui.command_key("Delete"))` for Command-forward Delete.
+This avoids the menu bar flashing while the user deletes text.
+Leave unmodified Delete to the focused editor. Unknown key names and
+misplaced menu elements stop with an error.
+
+See xref:commands.adoc#declare-a-menu-bar[Declare a menu bar].
 
 Every app gets these standard menus. The menu titles and item titles are
 in English. AppKit enables commands when the responder chain can handle

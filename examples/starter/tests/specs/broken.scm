@@ -21,7 +21,7 @@
     (expect-absent (text "warp, line 2: use of undeclared identifier 'brightness'"))
     (expect-dump (window :width 760 :height 840
                    (vstack :views 1
-                     (vstack :views 9
+                     (vstack :views 8
                        (hstack :views 6
                          (asset-image icon.png :pixels 1024x1024 :width 30 :height 30)
                          (text "Music" :text-style title2 :weight bold)
@@ -333,6 +333,5 @@
                                  (disclosure "File" :expanded #f)
                                  (text "File"))))))
                        (status-text "The warp, line 2: use of undeclared identifier 'brightness'. The last good shader goes on drawing." :color secondary-label :text-style callout)
-                       (shortcut)
                        (shortcut)
                        (shortcut)))))))

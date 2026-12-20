@@ -1,0 +1,37 @@
+= Give an app commands and menus
+:form: how-to
+:audience: author
+
+[#declare-a-menu-bar]
+== Declare a menu bar
+
+// spec: examples/starter/tests/specs/menus.scm
+// spec: examples/todos/tests/specs/menu.scm
+
+Mount `Ui.menu_bar` beside the views of your app. Pass the items for the
+standard menus in its first argument and the custom menus in its second.
+Music adds Show Lyrics to View and puts transport commands in Playback.
+The same signals that drive its transport controls also determine the menu
+titles, checkmark and whether the queue can move.
+
+[source,roc]
+----
+include::../examples/starter/src/Commands.roc[tag=music-menu]
+----
+
+Pick `Ui.command_key("l")` for Command-L. A menu key takes precedence over
+`Ui.shortcut` when the focused control has no matching key handler. Keep
+the shortcut with the command so a user can discover it in the menu.
+
+Use `Ui.menu` again to create a submenu. Use `Engine.each` to populate one
+from changing data, such as recent documents. A selected action receives
+an empty payload. A toggle receives the requested state and its checkmark
+follows the app's `checked` signal.
+
+Call `(menu "Playback" "Next")` in a spec to exercise a command by title.
+To-Do tests its File command by title and tests Command-N through
+`press`. Use `expect-menu-bar :contains` to check whole menus while allowing
+the App menu's name to follow the project the user created.
+
+See xref:ui.adoc#menus[Menus] for slot placement and key equivalents, and
+xref:specs.adoc#menu-bar-dumps[Menu bars] for the specification grammar.

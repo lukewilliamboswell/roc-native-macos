@@ -12,7 +12,7 @@
     (frame)
     (expect-dump (window :width 760 :height 840
                    (vstack :views 1
-                     (vstack :views 9
+                     (vstack :views 8
                        (hstack :views 6
                          (asset-image icon.png :pixels 1024x1024 :width 30 :height 30)
                          (text "Music" :text-style title2 :weight bold)
@@ -124,6 +124,5 @@
                                  (text "File"))
                                (text-area "{\"version\": 2}")))))
                        (status-text "A new preset: add a layer, then Save As." :color secondary-label :text-style callout)
-                       (shortcut)
                        (shortcut)
                        (shortcut)))))))

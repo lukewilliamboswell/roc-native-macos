@@ -46,6 +46,8 @@ extension Host {
         var hasPresentationNodes = false
         root.walk {
             switch $0.name {
+            case let name? where Menus.elementNames.contains(name):
+                hasPresentationNodes = true
             case "ui-alert", "ui-alert-button", "ui-sheet", "ui-dock-tile", "ui-window", "ui-status-text", "ui-announce":
                 hasPresentationNodes = true
             default: break

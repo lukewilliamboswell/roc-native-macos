@@ -37,7 +37,7 @@
     (frame)
     (expect-dump (window :width 760 :height 539
                    (vstack :views 1
-                     (vstack :views 8
+                     (vstack :views 7
                        (hstack :views 7
                          (asset-image icon.png :pixels 1024x1024 :width 30 :height 30)
                          (text "Music" :text-style title2 :weight bold)
@@ -145,6 +145,5 @@
                            (level "Signal level in decibels" :value -28 :min -60 :max 0 :style continuous)))
                        (segmented :items ("Hide Panels" "Queue" "EQ" "Editor") :selected "Hide Panels")
                        (status-text "Read the words of clicks.lrc." :color secondary-label :text-style callout)
-                       (shortcut)
                        (shortcut)
                        (shortcut)))))))

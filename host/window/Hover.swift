@@ -114,6 +114,7 @@ extension Host {
     /// wrapper, its element child's (`nil` without one).
     func shownNode(_ n: Node) -> Node? {
         switch n.name {
+        case let name? where Menus.elementNames.contains(name): return nil
         case "ui-sheet", "ui-dock-tile", "ui-announce": return nil
         case "ui-popover": return n.popoverAnchor.flatMap(shownNode)
         case "ui-hover", "ui-tooltip", "ui-popover-anchor", "ui-window":

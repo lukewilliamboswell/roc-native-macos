@@ -82,6 +82,7 @@ my-app/
   src/Build.roc      typed values imported from the selected build variant
   src/Store.roc      shared state, and the decisions that change it
   src/Player.roc     the window, composed from the store and the panels
+  src/Commands.roc   Playback and View menu items
   src/Words.roc      the lyrics over the picture, and reading lyric files
   src/Panels.roc     the queue and EQ panels
   src/Editor.roc     the preset editor panel

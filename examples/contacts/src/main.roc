@@ -116,7 +116,7 @@ view = || {
 				],
 			),
 			Engine.when(cells.notice.signal().map(|text| !text.is_empty()), || Ui.text(cells.notice.signal(), { style: Caption1, overflow: Wrap, width: Fill }), || Ui.empty()),
-			Ui.shortcut([Ui.command("n")], { on_key: Engine.handle_by(cells.editor.signal(), |mode, _| new_contact(mode)) }),
+			Ui.shortcut([Ui.command_key("n")], { on_key: Engine.handle_by(cells.editor.signal(), |mode, _| new_contact(mode)) }),
 		].concat(effect_sites(contacts)),
 	)
 }
@@ -142,7 +142,7 @@ search_bar = |find| Ui.hstack(
 		),
 		# end::contact-search[]
 		Ui.button("New Contact", { on_press: Engine.handle_by(cells.editor.signal(), |mode, _| new_contact(mode)), icon: Symbol("plus"), enabled: cells.editor.signal().map(|mode| mode == Closed) }),
-		Ui.shortcut([Ui.command("f")], { on_key: find.update(|n| n + 1) }),
+		Ui.shortcut([Ui.command_key("f")], { on_key: find.update(|n| n + 1) }),
 		Engine.watch_changes(find.signal(), |_| [Engine.command(SelectText("search"))], Engine.ignore({})),
 	],
 )

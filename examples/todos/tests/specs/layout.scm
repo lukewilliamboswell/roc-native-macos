@@ -23,7 +23,7 @@
     (window-size 680 620)
     (expect-dump (window :width 680 :height 620 :title _ :subtitle "1 item left"
                    (vstack :views 1
-                     (vstack :views 5
+                     (vstack :views 4
                        (text "To-Do" :text-style large-title :weight bold)
                        (form :views 1
                          (hstack :views 2
@@ -43,8 +43,7 @@
                        (hstack :views 3
                          (text "1 of 1 left" :color secondary-label :design monospaced-digits :text-style subheadline)
                          (spacer)
-                         (button "Clear Completed" :enabled #f))
-                       (shortcut)))
+                         (button "Clear Completed" :enabled #f))))
                    (dock-tile :badge "1")))
     (window-size 100 100)
     (expect-dump (window :width 480 :height 500 :title _ :subtitle "1 item left" _ (dock-tile :badge "1")))

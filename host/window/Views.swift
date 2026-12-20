@@ -723,6 +723,8 @@ extension Host {
             view = Picture()  // Assets.swift
         case "ui-progress", "ui-spinner":
             view = ProgressIndicator(style: name == "ui-spinner" ? .spinning : .bar)
+        case let name where Menus.elementNames.contains(name):
+            return
         case "ui-alert", "ui-alert-button", "ui-dock-tile":
             return
         case "ui-shortcut", "ui-announce":
@@ -778,6 +780,10 @@ extension Host {
     func setAttr(_ n: Node, _ name: String, _ value: String?, record: Bool = true) {
         if record { recordNodeWrite(n) }
         if let value { n.attrs[name] = value } else { n.attrs.removeValue(forKey: name) }
+        if let element = n.name, Menus.elementNames.contains(element) {
+            menuMirror.attribute(n, name)
+            return
+        }
         if n.name == "ui-row", name == "selected" {
             _ = RowModel.wantsSelection(value)
             markListSelection(above: n)

@@ -19,7 +19,50 @@ enum MenusTests {
             try check(warnings.map(String.init) == [warning, warning],
                       "Expected one Quit warning per mount.\n\(child.errorText)")
         },
+        Case("Menus reject a command outside a menu", fatalMessage: "ui-menu-item cannot be mounted inside ui-vstack") {
+            try AlertTests.withHost { host in
+                host.apply([0] + AlertTests.elem("ui-menu-item", 1, in: 0))
+            }
+        },
+        Case("Menus reject a view inside a menu", fatalMessage: "ui-button cannot be mounted inside ui-menu") {
+            try AlertTests.withHost { host in
+                host.apply([0] + AlertTests.elem("ui-menu-bar", 1, in: 0) + AlertTests.elem("ui-menu", 2, in: 1)
+                           + AlertTests.elem("ui-button", 3, in: 2))
+            }
+        },
+        Case("Menus reject plain Backspace", fatalMessage: invalidKey("Backspace")) {
+            try invalidMenuKey("pa-----9:Backspace")
+        },
+        Case("Menus reject Shift-only Delete", fatalMessage: invalidKey("Delete")) {
+            try invalidMenuKey("pa--S--6:Delete")
+        },
+        Case("Menus reject plain literal forward Delete", fatalMessage: invalidKey("\u{F728}")) {
+            try invalidMenuKey("pa-----3:\u{F728}")
+        },
+        Case("Menus reject Shift-only literal forward Delete", fatalMessage: invalidKey("\u{F728}")) {
+            try invalidMenuKey("pa--S--3:\u{F728}")
+        },
+        Case("Menus accept modified forward Delete and reject literal ASCII deletion codes") {
+            try check(Menus.keyEquivalent("\u{F728}", flags: 8) == "\u{F728}",
+                      "Command with literal forward Delete should still work.")
+            try check(Menus.keyEquivalent("\u{7F}", flags: 8) == nil && Menus.keyEquivalent("\u{08}", flags: 8) == nil,
+                      "ASCII control characters should use the named Backspace key.")
+        },
+        Case("Menus reject unknown keys", fatalMessage: invalidKey("Oops")) {
+            try invalidMenuKey("pa----P4:Oops")
+        },
     ]
+
+    private static func invalidKey(_ key: String) -> String {
+        "ui-menu-item: invalid menu key \(Host.quote(key)) (use Ui.command_key(\"Backspace\") or Ui.command_key(\"Delete\") for a deletion shortcut)"
+    }
+
+    private static func invalidMenuKey(_ word: String) throws {
+        try AlertTests.withHost { host in
+            host.apply([0] + AlertTests.elem("ui-menu-bar", 1, in: 0) + AlertTests.elem("ui-menu", 2, in: 1)
+                       + AlertTests.elem("ui-menu-item", 3, in: 2) + AlertTests.attr("keymap-down", word, at: 3))
+        }
+    }
 
     // AppKit registers the Services menu once, so each startup gets its own process.
     private static let startupCases = [
@@ -107,16 +150,63 @@ enum MenusTests {
         host.apply([0] + mountQuit)
         host.apply([0] + listen)
         host.apply([0] + AlertTests.remove(quit) + mountQuit)
+        try verifyDrivenMenuKeys(host, in: bar)
         try check(!window.isVisible, "The keyboard test revealed its window.")
     }
 
+    private static func verifyDrivenMenuKeys(_ host: Host, in bar: NSMenu) throws {
+        let systemQuit = try require(bar.items.first?.submenu?.item(withTitle: "Quit \(Menus.appName)"), "Missing standard Quit.")
+        let standardAction = MenuAction()
+        systemQuit.action = #selector(MenuAction.run(_:))
+        systemQuit.target = standardAction
+
+        host.apply([0] + AlertTests.elem("ui-menu-bar", 4, in: 0)
+                   + AlertTests.elem("ui-menu", 5, in: 4) + AlertTests.attr("title", "Commands", at: 5))
+        for (id, title) in [(6 as UInt32, "First Command"), (7 as UInt32, "Second Command")] {
+            host.apply([0] + AlertTests.elem("ui-menu-item", id, in: 5)
+                       + AlertTests.attr("title", title, at: id)
+                       + AlertTests.attr("keymap-down", "pa----P1:q", at: id)
+                       + listen(at: id, handler: id, event: "select", kind: 0, policies: 0))
+            let native = try require(host.menuMirror.item(host.node(id)), "Missing declared command.")
+            // AppKit can clear an installed equivalent that conflicts with Quit.
+            native.keyEquivalent = ""
+            native.keyEquivalentModifierMask = .shift
+        }
+        try check(host.menuMirror.dump().contains { $0.contains("(item \"First Command\" :key \"cmd+q\")") },
+                  "The dump lost the declared equivalent after AppKit changed it.")
+
+        let nativeEvent = try require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+                                                        timestamp: 0, windowNumber: host.primaryWindow.window.windowNumber,
+                                                        context: nil, characters: "q", charactersIgnoringModifiers: "q",
+                                                        isARepeat: false, keyCode: 12), "Missing Command-Q event.")
+        try check(Menus.performKeyEquivalent(nativeEvent, in: bar, driven: false) && standardAction.received == [systemQuit],
+                  "Native Command-Q no longer reaches the standard command.")
+
+        receivedKeys.removeAll()
+        guard case .delivered(true) = host.press("cmd+q") else {
+            throw CheckFailure(message: "A driven press missed the declared Command-Q.", file: #filePath, line: #line)
+        }
+        try check(receivedKeys == [6] && standardAction.received == [systemQuit],
+                  "The first eligible app command did not receive the driven press.")
+        host.apply([0] + AlertTests.attr("enabled", "false", at: 6))
+        guard case .delivered(true) = host.press("cmd+q") else {
+            throw CheckFailure(message: "The enabled app command did not receive the driven press.", file: #filePath, line: #line)
+        }
+        try check(receivedKeys == [6, 7] && standardAction.received == [systemQuit],
+                  "The driven press did not skip the disabled app command.")
+    }
+
     private static func listenForKey(at node: UInt32, handler: UInt32, document: Bool) -> [UInt8] {
+        listen(at: node, handler: handler, event: "keydown", kind: 4, policies: document ? 16 : 0)
+    }
+
+    private static func listen(at node: UInt32, handler: UInt32, event: String, kind: UInt8, policies: UInt32) -> [UInt8] {
         var command: [UInt8] = [11]
         Wire.putU32(&command, node)
         Wire.putU32(&command, handler)
-        Wire.putStr(&command, "keydown")
-        command.append(4)
-        Wire.putU32(&command, document ? 16 : 0)
+        Wire.putStr(&command, event)
+        command.append(kind)
+        Wire.putU32(&command, policies)
         return command
     }
 

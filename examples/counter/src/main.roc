@@ -46,7 +46,7 @@ view = |count| {
 			# tag::counter-keys[]
 			Ui.shortcut([Ui.plain_key("ArrowUp"), Ui.plain_key("=")], { on_key: count.update(increment) }),
 			Ui.shortcut([Ui.plain_key("ArrowDown"), Ui.plain_key("-")], { on_key: count.update(decrement) }),
-			Ui.shortcut([Ui.command("0")], { on_key: count.update(reset) }),
+			Ui.shortcut([Ui.command_key("0")], { on_key: count.update(reset) }),
 			# end::counter-keys[]
 		],
 	)

@@ -176,7 +176,7 @@
                                   (button :enabled #f))))))
     (expect-dump (window :width 760 :height 840
                    (vstack :views 1
-                     (vstack :views 9
+                     (vstack :views 8
                        (hstack :views 6
                          (asset-image icon.png :pixels 1024x1024 :width 30 :height 30)
                          (text "Music" :text-style title2 :weight bold)
@@ -334,6 +334,5 @@
                                    (slider :value 0.0)
                                    (text "0 ms" :design monospaced-digits :text-style caption1)))))))
                        (status-text "Added 1 song." :color secondary-label :text-style callout)
-                       (shortcut)
                        (shortcut)
                        (shortcut)))))))

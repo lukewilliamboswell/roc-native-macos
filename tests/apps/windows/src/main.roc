@@ -59,7 +59,7 @@ body = ||
 			),
 			Ui.text("Contact: ${cells.saved.signal()}", {}),
 			Ui.text(cells.last_action.signal(), {}),
-			Ui.shortcut([Ui.command("k")], { on_key: Engine.handle(|_| [cells.last_action.set("Owner shortcut")]) }),
+			Ui.shortcut([Ui.command_key("k")], { on_key: Engine.handle(|_| [cells.last_action.set("Owner shortcut")]) }),
 			Engine.on_post(cells.focus_requests.signal(), |request| [Engine.command(request)], Engine.ignore({})),
 			Engine.watch_latest(
 				cells.adding.signal(),
@@ -141,7 +141,7 @@ contact_sheet = ||
 					Ui.button("Cancel", { enabled: Engine.const(Bool.True), role: Cancel, on_press: Engine.handle(|_| [cells.adding.set(Dismissed), cells.last_action.set("Cancel button")]) }),
 					Ui.submit_button("Add", { enabled: Engine.const(Bool.True) }),
 					Ui.button("Queue Review", { enabled: Engine.const(Bool.True), on_press: Engine.handle(|_| [cells.reviewing.set(Presented)]) }),
-					Ui.shortcut([Ui.command("k")], { on_key: Engine.handle(|_| [cells.last_action.set("Sheet shortcut")]) }),
+					Ui.shortcut([Ui.command_key("k")], { on_key: Engine.handle(|_| [cells.last_action.set("Sheet shortcut")]) }),
 				],
 			),
 		),

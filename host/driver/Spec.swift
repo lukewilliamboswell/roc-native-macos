@@ -660,9 +660,11 @@ extension Host {
             // The window as an S-expression, a node a line (Dump.swift).
             emit("@\(line.k) obs")
             for l in primaryWindow.dumpWindow() { emit("|" + l) }
+        case "menu":
+            if let failure = menuMirror.choose(path: f) { return .failed(failure, nil) }
         case "menu-bar":
             emit("@\(line.k) obs")
-            for row in Menus.standardDump { emit("|" + row) }
+            for row in menuMirror.dump() { emit("|" + row) }
         case "announcements":
             let announcements = specSteps?.announcements ?? []
             emit("@\(line.k) obs")

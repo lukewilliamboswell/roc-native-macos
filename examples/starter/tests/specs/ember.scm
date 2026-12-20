@@ -24,7 +24,7 @@
     (expect-checked (checkbox "Lyrics") true)
     (expect-dump (window :width 760 :height 539
                    (vstack :views 1
-                     (vstack :views 8
+                     (vstack :views 7
                        (hstack :views 7
                          (asset-image icon.png :pixels 1024x1024 :width 30 :height 30)
                          (text "Music" :text-style title2 :weight bold)
@@ -133,6 +133,5 @@
                            (level "Signal level in decibels" :value -60 :min -60 :max 0 :style continuous)))
                        (segmented :items ("Hide Panels" "Queue" "EQ" "Editor") :selected "Hide Panels")
                        (status-text "Press Play for the default song, or drop your own songs here with their .lrc or .txt lyrics." :color secondary-label :text-style callout)
-                       (shortcut)
                        (shortcut)
                        (shortcut)))))))

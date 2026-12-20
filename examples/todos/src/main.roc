@@ -168,7 +168,19 @@ view = || {
 						),
 					],
 				),
-				Ui.shortcut([Ui.command("n")], { on_key: Engine.handle_by(draft, |at, _| added(at)) }),
+				Ui.menu_bar(
+					{
+						file: [
+							Ui.menu_action({
+								title: "New To-Do",
+								enabled: Engine.const(Bool.True),
+								on_run: Engine.handle_by(draft, |at, _| added(at)),
+								key: Key(Ui.command_key("n")),
+							}),
+						],
+					},
+					[],
+				),
 			],
 		),
 	)

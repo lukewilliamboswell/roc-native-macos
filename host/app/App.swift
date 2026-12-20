@@ -275,6 +275,7 @@ extension Host {
     }
 
     private func teardown() {
+        menuMirror.retire()
         // Reload and stop both release the shared colour panel's target.
         for node in byView.values { (node.view as? NSColorWell)?.deactivate() }
         teardownEffects()

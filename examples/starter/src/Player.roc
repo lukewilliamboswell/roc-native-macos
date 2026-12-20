@@ -6,6 +6,7 @@ import logic.Prefs
 import logic.Queue
 import logic.Scene
 import Build
+import Commands
 import Editor
 import Export
 import Media
@@ -29,6 +30,7 @@ Player := [].{
 		Ui.vstack(
 			{ spacing: 12, align: Fill, width: AtLeast(720), padding: Axes({ horizontal: 4, vertical: 4 }) },
 			[
+				Commands.menu_bar(),
 				Player.title_bar(),
 				Player.visualizer(),
 				Player.transport(),
@@ -317,7 +319,7 @@ Player := [].{
 	permille : Media.Player -> I64
 	permille = |p| if (p.duration_ms == 0) 0 else (p.position_ms * 1000 // p.duration_ms).to_i64_wrap()
 
-	## Command-L toggles lyrics and Command-T starts the picture sync test.
+	## Command-T starts the picture sync test.
 	## Space plays or pauses when the focused control leaves it available.
 	## Left and Right skip five seconds or move a focused slider or caret.
 	## These keys have no menu item, so the player uses shortcuts.
@@ -326,8 +328,7 @@ Player := [].{
 	shortcuts = || {
 		sync = { now: Store.queue_and_player(), mine: Store.cells.mine.signal() }.Signal.map(|x| x)
 		[
-			Ui.shortcut([Ui.command("l")], { on_key: Engine.handle_by(Store.cells.lyrics_on.signal(), Player.first_press(Store.toggled_lyrics)) }),
-			Ui.shortcut([Ui.command("t")], { on_key: Engine.handle_by(sync, Player.first_press(|x| Store.sync_test(x.now, x.mine))) }),
+			Ui.shortcut([Ui.command_key("t")], { on_key: Engine.handle_by(sync, Player.first_press(|x| Store.sync_test(x.now, x.mine))) }),
 			Ui.shortcut([Ui.plain_key(" "), Ui.plain_key("ArrowLeft"), Ui.plain_key("ArrowRight")], { on_key: Engine.handle_by(Store.queue_and_player(), Player.playback_key) }),
 		]
 	}
@@ -378,13 +379,11 @@ expect {
 	now = { queue: Store.first_queue, player }
 	space : Engine.Key
 	space = { key: " ", code: "Space", ctrl: Bool.False, alt: Bool.False, shift: Bool.False, meta: Bool.False, repeat: Bool.False, composing: Bool.False, heard: Ui.plain_key(" ") }
-	lyrics = { ..space, key: "l", code: "KeyL", meta: Bool.True, repeat: Bool.True, heard: Ui.command("l") }
-	sync = { ..lyrics, key: "t", code: "KeyT", heard: Ui.command("t") }
+	sync = { ..space, key: "t", code: "KeyT", meta: Bool.True, repeat: Bool.True, heard: Ui.command_key("t") }
 	left = { ..space, key: "ArrowLeft", code: "ArrowLeft", repeat: Bool.True, heard: Ui.plain_key("ArrowLeft") }
 	right = { ..left, key: "ArrowRight", code: "ArrowRight", heard: Ui.plain_key("ArrowRight") }
 	Store.store.after(Player.playback_key(now, space)).read(Store.cells.player).status == Paused
 		and Player.playback_key(now, { ..space, repeat: Bool.True }).is_empty()
-		and Player.first_press(Store.toggled_lyrics)(Bool.False, lyrics).is_empty()
 		and Player.first_press(|state| Store.sync_test(state, []))(now, sync).is_empty()
 		and Store.store.after(Player.playback_key(now, left)).read(Store.cells.player).position_ms == 1_000
 		and Store.store.after(Player.playback_key(now, right)).read(Store.cells.player).position_ms == 11_000

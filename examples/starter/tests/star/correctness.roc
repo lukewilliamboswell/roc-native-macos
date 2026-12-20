@@ -19,7 +19,7 @@ import logic.Queue
 ## generator, and examples that reach both success and error paths. Call the
 ## parser in `test`, check what downstream code relies on, and return
 ## `Fuzz.keep` or crash with a diagnostic. Add the target to `Star.suite`.
-target = Star.suite([lrc_parse, lrc_round_trip, json_round_trip, preset_decode, preset_round_trip, queue_invariants, clear_confirmation])
+target = Star.suite([lrc_parse, lrc_round_trip, json_round_trip, preset_decode, preset_round_trip, queue_invariants, playback_commands, clear_confirmation])
 
 # ------------------------------------------------------------------ lyrics
 
@@ -263,6 +263,29 @@ queue_invariants = Fuzz.target_with({
 	show: Str.inspect,
 	examples: [
 		Fuzz.example({ name: "fill-and-move", revision: "1", make: || [63, 63, 63, 63, 63, 63, 63, 1, 1, 2, 5, 4, 6, 3, 255] }),
+	],
+})
+
+## A playback command is enabled exactly when its queue operation
+## advances the generation, including restarting the first song.
+playback_commands = Fuzz.target_with({
+	name: "playback commands",
+	generator: Fuzz.list(Fuzz.u8, 64),
+	test: |ops| {
+		var $queue = Queue.empty()
+		for (op, index) in ops.map_with_index(|op, index| (op, index)).prepend((1, 0)) {
+			$queue = step($queue, op, index)
+			generation = Queue.generation($queue)
+			if Queue.can_next($queue) != (Queue.generation(Queue.next($queue)) > generation)
+				or Queue.can_previous($queue) != (Queue.generation(Queue.previous($queue)) > generation) {
+				crash "Playback command availability diverged from the queue."
+			}
+		}
+		Fuzz.keep
+	},
+	show: Str.inspect,
+	examples: [
+		Fuzz.example({ name: "queue-boundaries", revision: "1", make: || [14, 2, 1, 1, 4, 255, 5] }),
 	],
 })
 

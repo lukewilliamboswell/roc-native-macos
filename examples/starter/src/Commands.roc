@@ -1,0 +1,63 @@
+import pf.Engine exposing [Elem]
+import pf.Ui
+import logic.Queue
+import Store
+
+## The player's menu commands follow the same queue and player as the controls.
+Commands := [].{
+	# tag::music-menu[]
+	## Put playback commands in their own menu and Show Lyrics in View.
+	menu_bar : () -> Elem(Engine.StoreRoot(_))
+	menu_bar = || {
+		queue = Store.cells.queue.signal()
+		now = Store.queue_and_player()
+		Ui.menu_bar(
+			{
+				view: [
+					Ui.menu_toggle(
+						"Show Lyrics",
+						{
+							checked: Store.cells.lyrics_on.signal(),
+							enabled: Engine.const(Bool.True),
+							on_toggle: Engine.handle(|checked| Store.toggled_lyrics(!checked)),
+							key: Key(Ui.command_key("l")),
+						},
+					),
+				],
+			},
+			[
+				Ui.menu(
+					"Playback",
+					[
+						Ui.menu_action({
+							title: Store.cells.player.signal().map(|player| if (player.status == Playing) "Pause" else "Play"),
+							on_run: Engine.handle_by(now, |current, _| Store.play_pause(current.queue, current.player)),
+							enabled: queue.map(|current| Queue.len(current) > 0),
+							icon: Symbol("playpause.fill"),
+						}),
+						Ui.menu_action({
+							title: "Stop",
+							enabled: Engine.const(Bool.True),
+							on_run: Engine.handle_by(Store.cells.player.signal(), |player, _| Store.stopped(player)),
+							icon: Symbol("stop.fill"),
+						}),
+						Ui.menu_separator(),
+						Ui.menu_action({
+							title: "Previous",
+							on_run: Engine.handle_by(now, |current, _| Store.previous(current)),
+							enabled: queue.map(Queue.can_previous),
+							icon: Symbol("backward.fill"),
+						}),
+						Ui.menu_action({
+							title: "Next",
+							on_run: Engine.handle_by(now, |current, _| Store.next(current)),
+							enabled: queue.map(Queue.can_next),
+							icon: Symbol("forward.fill"),
+						}),
+					],
+				),
+			],
+		)
+	}
+	# end::music-menu[]
+}

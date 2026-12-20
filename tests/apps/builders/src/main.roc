@@ -336,8 +336,8 @@ view = |boot|
 				},
 			),
 			Engine.on_post(cells.focus_requests.signal(), |request| [Engine.command(request)], Engine.ignore({})),
-			Ui.shortcut([Ui.command("n")], { on_key: Engine.handle(|_key| [cells.presses.update(|n| n + 1)]) }),
-			Ui.shortcut([Ui.command("k")], { on_key: Engine.handle(|_key| [cells.presses.set(0)]) }),
+			Ui.shortcut([Ui.command_key("n")], { on_key: Engine.handle(|_key| [cells.presses.update(|n| n + 1)]) }),
+			Ui.shortcut([Ui.command_key("k")], { on_key: Engine.handle(|_key| [cells.presses.set(0)]) }),
 		],
 	)
 
@@ -924,7 +924,7 @@ panes = ||
 				},
 			),
 			# end::controlled-split[]
-			Ui.shortcut([Ui.command("p")], { on_key: Engine.handle(|_| [cells.focus_requests.update(|box| box.post(Focus("preview")))]) }),
+			Ui.shortcut([Ui.command_key("p")], { on_key: Engine.handle(|_| [cells.focus_requests.update(|box| box.post(Focus("preview")))]) }),
 			Ui.hstack(
 				{ spacing: 10 },
 				[
@@ -979,14 +979,14 @@ focus_behaviour = || {
 				|| Ui.text_field("", { label: "Mounted this turn", placeholder: "Mounted this turn", on_input: Engine.handle(|_| []), focus_name: Named("new-draft") }),
 				|| Ui.empty(),
 			),
-			Ui.shortcut([Ui.command("m")], { on_key: Engine.handle(|_| [cells.focus_draft.set(Bool.True), cells.focus_requests.update(|box| box.post(Focus("new-draft")))]) }),
-			Ui.shortcut([Ui.command("e")], { on_key: Engine.handle(|_| [cells.focus_requests.update(|box| box.post(Focus("notes")))]) }),
-			Ui.shortcut([Ui.command("d")], { on_key: Engine.handle(|_| [cells.focus_requests.update(|box| box.post(Focus("can-disable")))]) }),
-			Ui.shortcut([Ui.command("h")], { on_key: Engine.handle(|_| [cells.focus_visible.set(Bool.False), cells.focus_requests.update(|box| box.post(Focus("can-hide")))]) }),
-			Ui.shortcut([Ui.command("l")], { on_key: Engine.handle(|_| [cells.focus_requests.update(|box| box.post(SelectText("after-list")))]) }),
-			Ui.shortcut([Ui.command("b")], { on_key: Engine.handle(|_| [cells.focus_requests.update(|box| box.post(Blur("notes")))]) }),
-			Ui.shortcut([Ui.command("1")], { on_key: Engine.handle(|_| [cells.focus_requests.update(|box| box.post(Focus("Focus row 1")))]) }),
-			Ui.shortcut([Ui.command("2")], { on_key: Engine.handle(|_| [cells.focus_requests.update(|box| box.post(Focus("focus-list")))]) }),
+			Ui.shortcut([Ui.command_key("m")], { on_key: Engine.handle(|_| [cells.focus_draft.set(Bool.True), cells.focus_requests.update(|box| box.post(Focus("new-draft")))]) }),
+			Ui.shortcut([Ui.command_key("e")], { on_key: Engine.handle(|_| [cells.focus_requests.update(|box| box.post(Focus("notes")))]) }),
+			Ui.shortcut([Ui.command_key("d")], { on_key: Engine.handle(|_| [cells.focus_requests.update(|box| box.post(Focus("can-disable")))]) }),
+			Ui.shortcut([Ui.command_key("h")], { on_key: Engine.handle(|_| [cells.focus_visible.set(Bool.False), cells.focus_requests.update(|box| box.post(Focus("can-hide")))]) }),
+			Ui.shortcut([Ui.command_key("l")], { on_key: Engine.handle(|_| [cells.focus_requests.update(|box| box.post(SelectText("after-list")))]) }),
+			Ui.shortcut([Ui.command_key("b")], { on_key: Engine.handle(|_| [cells.focus_requests.update(|box| box.post(Blur("notes")))]) }),
+			Ui.shortcut([Ui.command_key("1")], { on_key: Engine.handle(|_| [cells.focus_requests.update(|box| box.post(Focus("Focus row 1")))]) }),
+			Ui.shortcut([Ui.command_key("2")], { on_key: Engine.handle(|_| [cells.focus_requests.update(|box| box.post(Focus("focus-list")))]) }),
 		],
 	)
 }
@@ -1069,7 +1069,7 @@ flow_gallery = ||
 					Ui.text_field(cells.query.signal(), { label: "Tag name", placeholder: "Tag name", width: Fixed(205), on_input: Engine.handle(|value| [cells.query.set(value)]) }),
 					Ui.button("Apply tag", { width: Fixed(205), on_press: Engine.handle(|_| [cells.presses.update(|n| n + 1)]) }),
 					Ui.text(cells.presses.signal().map(|n| n.to_str()), { width: Fixed(205) }),
-					Ui.shortcut([Ui.command("n")], { on_key: Engine.handle(|_| [cells.presses.update(|n| n + 1)]) }),
+					Ui.shortcut([Ui.command_key("n")], { on_key: Engine.handle(|_| [cells.presses.update(|n| n + 1)]) }),
 				],
 			),
 			# end::flow-wrap[]
@@ -1078,7 +1078,7 @@ flow_gallery = ||
 				{ columns: AutoFill({ min_width: 195 }) },
 				[
 					Ui.button("First card", { on_press: Engine.handle(|_| [cells.presses.update(|n| n + 1)]) }),
-					Ui.shortcut([Ui.command("k")], { on_key: Engine.handle(|_| [cells.presses.set(0)]) }),
+					Ui.shortcut([Ui.command_key("k")], { on_key: Engine.handle(|_| [cells.presses.set(0)]) }),
 					Ui.text("Grid card", {}),
 					Ui.text("Another card", {}),
 				],
@@ -1366,7 +1366,7 @@ key_order_gallery = ||
 						Ui.control("e"),
 						Ui.control("k"),
 						Ui.control(" "),
-						Ui.command("l"),
+						Ui.command_key("l"),
 						Ui.with_shift(Ui.plain_key("b")),
 						Ui.with_alt(Ui.plain_key("b")),
 					],

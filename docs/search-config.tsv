@@ -6,6 +6,7 @@ document	guides	Get started	../get-started.html	get-started.adoc
 document	guides	Write an app	../first-app.html	first-app.adoc
 document	guides	Build and run while you work	../develop.html	develop.adoc
 document	guides	Work with the desktop	../desktop.html	desktop.adoc
+document	guides	Give an app commands and menus	../commands.html	commands.adoc
 document	guides	Lay out windows, sheets and panes	../windows.html	windows.adoc
 document	guides	Use controls and build forms	../controls.html	controls.adoc
 document	guides	Show lists, tables and trees	../lists.html	lists.adoc
@@ -128,7 +129,7 @@ term	api	task progress state	Ui/#Ui.Progress	Ui.Progress
 term	api	determinate progress bar	Ui/#Ui.progress_bar	Ui.progress_bar
 term	api	indeterminate progress spinner	Ui/#Ui.progress_spinner	Ui.progress_spinner
 term	api	keyboard shortcut	Ui/#Ui.shortcut	Ui.shortcut
-term	api	command chord	Ui/#Ui.command	Ui.command
+term	api	command chord	Ui/#Ui.command_key	Ui.command_key
 term	api	unmodified key	Ui/#Ui.plain_key	Ui.plain_key
 term	api	control chord	Ui/#Ui.control	Ui.control
 term	api	shift chord	Ui/#Ui.with_shift	Ui.with_shift
@@ -197,3 +198,9 @@ term	api	Announcement	Ui/#Ui.Announcement	Ui.Announcement
 term	api	StatusTextProps	Ui/#Ui.StatusTextProps	Ui.StatusTextProps
 term	api	Politeness	Ui/#Ui.Politeness	Ui.Politeness
 term	api	AnnouncementEvent	Ui/#Ui.AnnouncementEvent	Ui.AnnouncementEvent
+term	api	menu_bar	Ui/#Ui.menu_bar	Ui.menu_bar
+term	api	menu	Ui/#Ui.menu	Ui.menu
+term	api	menu_action	Ui/#Ui.menu_action	Ui.menu_action
+term	api	menu_toggle	Ui/#Ui.menu_toggle	Ui.menu_toggle
+term	api	menu_separator	Ui/#Ui.menu_separator	Ui.menu_separator
+term	api	Command	Ui/#Ui.Command	Ui.Command

@@ -276,6 +276,7 @@ Spec := [].{
 		Hover(Loc),
 		Choose(Loc, Str),
 		Press({ key : SpecChord, heard : [Any, Heard(Bool)] }),
+		MenuAction(List(Str)),
 		Focus(Loc),
 		Files(Loc, List(Str)),
 		Drop(Loc, List(Str)),
@@ -292,7 +293,7 @@ Spec := [].{
 		Wait(I64),
 		Reload,
 		ExpectDump(Tree),
-		ExpectMenuBar({ tree : [Record, Expected(List(MenuNode))], pos : Pos }),
+		ExpectMenuBar({ tree : [Record, Expected(List(MenuNode)), Contains(List(MenuNode))], pos : Pos }),
 		ExpectTree(Loc, Tree),
 		ExpectAccessible(Loc, AccessibleCheck),
 		ExpectAccessibility({ tree : [Record, Expected(AccessibilityNode)], pos : Pos }),
@@ -833,7 +834,7 @@ Spec := [].{
 						_ => {}
 					}
 				}
-				(ExpectMenuBar({ pos, .. }), Ok(lines)) => {
+				(ExpectMenuBar({ pos, tree }), Ok(lines)) if !partial_menu_check(tree) => {
 					dump = dump_literal(lines, pos.column - 1).to_utf8()
 					match read_form(dump, 3) {
 						Ok({ expr, start: from, end: to }) if Spec.parse_menu_bar(expr).is_ok() => {
@@ -954,7 +955,7 @@ Spec := [].{
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "dismiss", "fill", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "activate", "deselect", "move-column", "hover", "choose", "focus", "press", "files", "drop", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-text-range", "expect-checked", "expect-selected", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "dismiss", "fill", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "activate", "deselect", "move-column", "hover", "choose", "focus", "press", "menu", "files", "drop", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-text-range", "expect-checked", "expect-selected", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -1490,6 +1491,18 @@ step_form = |form, number, source_bytes| {
 		("choose", [l, Text(s, _)]) => Choose(loc(l)?, s)
 		("choose", _) => return usage("(choose \"choice\") or (choose LOCATOR \"choice\")")
 		("focus", _) => parse_focus_step(args, pos)?
+		("menu", [Text(menu, _), Text(item, _), .. as tail]) => {
+			var $path = [menu, item]
+			for part in tail {
+				$path = match part {
+					Text(title, _) => $path.append(title)
+					_ => return usage("(menu \"menu title\" \"item title\") with quoted submenu titles in between")
+				}
+			}
+			MenuAction($path)
+		}
+		("menu", _) => return usage("(menu \"menu title\" \"item title\") with quoted submenu titles in between")
+
 		("press", [Text(key, p)]) => Press({ key: spec_chord(key, p, "press")?, heard: Any })
 		("press", [Text(key, p), Sym(":heard", _), Sym(b, bp)]) => Press({ key: spec_chord(key, p, "press")?, heard: Heard(boolean(b, bp)?) })
 		("press", _) => return usage("(press \"cmd+n\"), optionally with :heard true or false")
@@ -1526,6 +1539,13 @@ step_form = |form, number, source_bytes| {
 		("reload", _) => return usage("(reload)")
 		("expect-dump", [tree]) => ExpectDump(tree_of(tree, "window")?)
 		("expect-dump", _) => return usage("(expect-dump (window …)), or (expect-dump _) for `test --update` to fill in")
+		("expect-menu-bar", [Sym(":contains", _), tree]) => {
+			menus = Spec.parse_menu_bar(tree)?
+			if menus.is_empty() {
+				return usage("(expect-menu-bar :contains (menu-bar (menu \"title\" …))) needs at least one menu")
+			}
+			ExpectMenuBar({ tree: Contains(menus), pos: pos_of(tree) })
+		}
 		("expect-menu-bar", [tree]) => ExpectMenuBar(menu_expected(tree)?)
 		("expect-menu-bar", _) => return usage("(expect-menu-bar (menu-bar …)), or (expect-menu-bar _) for `test --update` to fill in")
 		("expect-tree", [l, tree]) => ExpectTree(loc(l)?, tree_of(tree, "")?)
@@ -2176,12 +2196,18 @@ accessibility_node = |sx| {
 	Ok($node)
 }
 
-menu_expected : Spec.Sx -> Try({ tree : [Record, Expected(List(Spec.MenuNode))], pos : Spec.Pos }, Spec.Problem)
+menu_expected : Spec.Sx -> Try({ tree : [Record, Expected(List(Spec.MenuNode)), Contains(List(Spec.MenuNode))], pos : Spec.Pos }, Spec.Problem)
 menu_expected = |sx|
 	match sx {
 		Sym("_", pos) => Ok({ tree: Record, pos })
 		_ => Ok({ tree: Expected(Spec.parse_menu_bar(sx)?), pos: pos_of(sx) })
 	}
+
+partial_menu_check : [Record, Expected(List(Spec.MenuNode)), Contains(List(Spec.MenuNode))] -> Bool
+partial_menu_check = |tree| match tree {
+	Contains(_) => Bool.True
+	_ => Bool.False
+}
 
 menu_node : Spec.Sx, U64 -> Try(Spec.MenuNode, Spec.Problem)
 menu_node = |sx, depth|
@@ -2419,6 +2445,7 @@ lowered = |op|
 		Choose([], s) => ["choose", s]
 		Choose(l, s) => ["choose-at"].concat(loc_fields(l)).append(s)
 		Focus(l) => ["focus"].concat(loc_fields(l))
+		MenuAction(path) => ["menu"].concat(path)
 		Press({ key, heard }) => ["press", key.to_str(), if (heard == Any) "" else "observe"]
 		Files([], paths) => ["files"].concat(paths)
 		Files(l, paths) => ["files-at"].concat(loc_fields(l)).concat(paths)
@@ -2657,6 +2684,7 @@ expectation = |op, seen, mark| {
 			match tree {
 				Record => Ok({})
 				Expected(want) => compare_menu_items(want, got, ["menu-bar"])
+				Contains(want) => contains_menus(want, got)
 			}
 		}
 		ExpectAccessible(l, check) => {
@@ -3148,6 +3176,33 @@ distance = |a, b| {
 
 parse_observed_menu : List(Str) -> Try(List(Spec.MenuNode), Spec.Problem)
 parse_observed_menu = |lines| Spec.parse_menu_bar(read_one(Str.join_with(lines, "\n"), 0)?)
+
+contains_menus : List(Spec.MenuNode), List(Spec.MenuNode) -> Try({}, Str)
+contains_menus = |want, got| {
+	var $remaining = got
+	for expected in want {
+		index = $remaining.find_first_index(|actual| actual == expected)
+			? |_| {
+				title = menu_title(expected)
+				missing = "menu-bar: could not find ${quote(title)} in the expected order"
+				match $remaining.find_first(|actual| menu_title(actual) == title) {
+					Ok(actual) => match compare_menu_items([expected], [actual], ["menu-bar"]) {
+						Err(message) => message
+						Ok({}) => missing
+					}
+					Err(_) => missing
+				}
+			}
+		$remaining = $remaining.drop_first(index + 1)
+	}
+	Ok({})
+}
+
+menu_title : Spec.MenuNode -> Str
+menu_title = |node| match node {
+	Menu({ title, .. }) => title
+	_ => crash "expected a top-level menu"
+}
 
 compare_menu_items : List(Spec.MenuNode), List(Spec.MenuNode), List(Str) -> Try({}, Str)
 compare_menu_items = |want, got, path| {
@@ -4440,3 +4495,11 @@ expect [
 	"(expect-time (time-picker) (time 9 15 60))",
 	"(set-time (date-picker) (time 9 15))",
 ].all(|step| Spec.parse("(test \"bad picker\" (steps ${step}))").is_err())
+
+## Menu actions lower a path of quoted titles. Incomplete paths and bare names fail.
+expect {
+	script = "(test \"menu\" (steps (menu \"File\" \"Open Recent\" \"Note\")))"
+	Spec.parse(script).map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n1\tmenu\tFile\tOpen Recent\tNote\n")
+		and Spec.parse("(test \"menu\" (steps (menu \"File\")))").is_err()
+		and Spec.parse("(test \"menu\" (steps (menu \"File\" \"Open Recent\" Note)))").is_err()
+}

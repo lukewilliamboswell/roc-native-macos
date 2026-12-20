@@ -250,7 +250,7 @@ apply = |current, serial, result|
 keys : View, U64, Engine.Key -> List(Engine.Write(_))
 keys = |view, serial, key| {
 	chord = key.heard
-	if chord == Ui.command("0") {
+	if chord == Ui.command_key("0") {
 		apply(view, serial, Ok(View.home))
 	} else if chord == Ui.plain_key("-") {
 		apply(view, serial, zoom(view, 0.5))
@@ -324,7 +324,7 @@ page = || {
 				|| Ui.empty(),
 			),
 			Ui.shortcut(
-				[Ui.command("0"), Ui.plain_key("="), Ui.plain_key("+"), Ui.plain_key("-"), Ui.plain_key("ArrowLeft"), Ui.plain_key("ArrowRight"), Ui.plain_key("ArrowUp"), Ui.plain_key("ArrowDown")],
+				[Ui.command_key("0"), Ui.plain_key("="), Ui.plain_key("+"), Ui.plain_key("-"), Ui.plain_key("ArrowLeft"), Ui.plain_key("ArrowRight"), Ui.plain_key("ArrowUp"), Ui.plain_key("ArrowDown")],
 				{ on_key: Engine.handle_by(at, |a, key| keys(a.view, a.serial, key)) },
 			),
 			Engine.watch_changes(view.map(View.encode), |value| [Engine.command(Engine.storage_set(Local, { key: storage_key, value }))], Engine.ignore({})),

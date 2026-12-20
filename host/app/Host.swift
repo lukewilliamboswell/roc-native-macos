@@ -38,6 +38,16 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
     private let pageHandleRange: PageHandleRange
     let primaryWindow: WindowHost
     let dockTile = DockTile(screen: Settings.current.screen)
+    lazy var menuMirror = Menus.Mirror(standard: Menus.standard, blocked: { [weak self] node in
+        guard let self else { return true }
+        let owner = self.window(of: node)
+        return owner.sheetOwner != nil || owner.window.attachedSheet != nil
+            || owner.drivenSheet != nil || owner.drivenAlert != nil || owner.alertFocusHeld
+    }, dispatch: { [weak self] node, type, payload in
+        guard let self, self.canTurn(), let id = self.route(node), let listener = node.listeners[type] else { return false }
+        self.send(id, listener.handler, Array(payload.utf8), sheetID: self.window(of: node).sheetID)
+        return true
+    })
     let announcer = Announcer()
     private var announcementNodes: [UInt32: Node] = [:]
     private var nextAnnouncementID: UInt32 = 0
@@ -580,6 +590,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
                 } else {
                     let target = row.holes[hole].node
                     target.text = r.str()
+                    Menus.Mirror.validatePlacement(target)
                     recordNodeWrite(target)
                     markText(target)
                 }
@@ -599,6 +610,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
                 guard let parent = n.parent else { break }
                 n.detach()
                 parent.insert(n, before: before == 0 ? nil : node(before))
+                if let name = parent.name, Menus.elementNames.contains(name) { menuMirror.mark(parent) }
                 (parent.view as? RowContainer)?.rowModel.moved(n, in: parent)
                 recordNodeWrite(n)
                 markChildren(parent, structure: true)
@@ -609,6 +621,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
                 let children = parent.children
                 for child in children { forget(child) }
                 parent.removeAllChildren()
+                if let name = parent.name, Menus.elementNames.contains(name) { menuMirror.mark(parent) }
                 (parent.view as? RowContainer)?.rowModel.cleared()
                 markChildren(parent, structure: !children.isEmpty)
             case 7: // TEMPLATE tpl len bytes
@@ -648,10 +661,12 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
                     for child in n.children { forget(child) }
                     n.removeAllChildren()
                     let t2 = Node(.text); t2.text = t; n.append(t2)
+                    Menus.Mirror.validatePlacement(t2)
                     recordNodeWrite(t2)
                     markChildren(n, structure: true)
                 } else {
                     n.text = t
+                    Menus.Mirror.validatePlacement(n)
                     markText(n)
                 }
                 recordNodeWrite(n)
@@ -723,6 +738,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
             }
         }
         if !turnQueue.retired {
+            menuMirror.rebuildMarked()
             primaryWindow.configure(root.children)
             reconcileText()
         }
@@ -818,6 +834,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
         let b: Node? = before == 0 ? nil : node(before)
         if let b, let bp = b.parent { p = bp } else { p = node(parent) }
         p.insert(n, before: b)
+        Menus.Mirror.validatePlacement(n)
         if let template {
             if template.hasPresentationNodes { n.walk(mountPresentationNode) }
             // A list row gets views when first shown. Its independently
@@ -841,6 +858,11 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
     }
 
     private func mountPresentationNode(_ node: Node) {
+        if let name = node.name, Menus.elementNames.contains(name) {
+            menuMirror.mount(node)
+            return
+        }
+        Menus.Mirror.validatePlacement(node)
         switch node.name {
         case "ui-window":
             guard node.parent === root else { fatal("Ui.window must be the outermost element") }
@@ -869,6 +891,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
         let window = window(of: n)
         if trackingWork { window.syncChanges.addPath(to: n) }
         (parent?.view as? RowContainer)?.rowModel.removed(n)
+        if let parent, let name = parent.name, Menus.elementNames.contains(name) { menuMirror.mark(parent) }
         n.detach()
         forget(n, in: window)
         if let parent { markChildren(parent, structure: true) }
@@ -929,6 +952,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
             if trackingWrites { window.syncChanges.remove(d) }
             if d.name == "ui-alert" { window.alerts.unmount(d) }
             if d.name == "ui-dock-tile" { dockTile.unmount(d) }
+            if let name = d.name, Menus.elementNames.contains(name) { menuMirror.forget(d) }
             if d.name == "ui-popover" { window.forgetPopover(d) }
             if let id = d.announcementID {
                 announcer.forget(id)

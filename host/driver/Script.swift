@@ -76,7 +76,7 @@ extension Host {
         let key = Keymap.specKey(name, flags: flags)
         let sheet = primaryWindow.drivenSheet
         let owner = sheet?.content ?? primaryWindow
-        var prevented = false
+        var heard = false
         for down in [true, false] {
             guard let event = NSEvent.keyEvent(with: down ? .keyDown : .keyUp, location: .zero, modifierFlags: modifiers,
                                                timestamp: 0, windowNumber: owner.window.windowNumber, context: nil,
@@ -88,7 +88,7 @@ extension Host {
             let handled = delivery != .appKit
             let fallback = owner.responderShortcut
             defer { owner.responderShortcut = nil }
-            if down { prevented = delivery == .prevented }
+            if down { heard = handled }
 
             guard !handled, !key.characters.isEmpty else { continue }
             // The raw loop keeps spec focus independent of the system's
@@ -128,10 +128,10 @@ extension Host {
                 continue
             }
             owner.window.sendEvent(event)
-            if down, fallback?.prevented == true { prevented = true }
+            if down, fallback?.prevented == true { heard = true }
             if let reason = specSteps?.nativeInteractionFailure { return .failed(reason) }
         }
-        return .delivered(prevented)
+        return .delivered(heard)
     }
 
     func say(_ line: String) { fputs(line + "\n", __stderrp) }

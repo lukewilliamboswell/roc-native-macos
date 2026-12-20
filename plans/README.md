@@ -8,14 +8,14 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-129 plans: 24 small, 70 medium, 35 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+128 plans: 24 small, 70 medium, 34 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 | Milestone | Plans | S | M | L |
 |---|---|---|---|---|
 | 1. Ground: toolchain, gate, tests, manual | 0 | 0 | 0 | 0 |
 | 2. Organise the host | 0 | 0 | 0 | 0 |
 | 3. Engine 0.10.0, grants, observatory | 3 | 2 | 1 | 0 |
-| 4. Apps and native UI | 29 | 6 | 14 | 9 |
+| 4. Apps and native UI | 28 | 6 | 14 | 8 |
 | 5. Files, desktop and security | 34 | 8 | 22 | 4 |
 | 6. Workers, network and media | 41 | 6 | 23 | 12 |
 | 7. Visualization and Harbourline | 22 | 2 | 10 | 10 |
@@ -52,7 +52,6 @@ Split the list's row model first, then give each element kind one file, so every
 |---|---|---|---|---|
 | 104 | [Draw a hand-ordered table in a windowed list](collections/08-ordered-list.md) | collections | S | 1 |
 | 108 | [Audit every builder with VoiceOver and the keyboard, and record a baseline](accessibility/03-voiceover-keyboard-audit.md) | accessibility | M |  |
-| 113 | [Declare an app's commands and menus with Ui.menu_bar](menus/03-menu-bar.md) | menus | L | 6 |
 | 114 | [Let a window hear its close request, and hold quit while work is unsaved](windows/03-close-request.md) | windows | M | 3 |
 | 115 | [Describe a drawing surface and its regions to VoiceOver](accessibility/13-surface-description-and-regions.md) | accessibility | M | 2 |
 | 116 | [Show a control's label beside it and make it the VoiceOver title](accessibility/09-visible-label.md) | accessibility | M | 1 |

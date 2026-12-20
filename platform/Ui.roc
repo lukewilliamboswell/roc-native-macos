@@ -70,6 +70,10 @@ import time.GregorianDate
 ## | `asset_image`, `asset_image_s` | `ui-asset-image` | a view drawing an image from the app's `assets/` |
 ## | `dock_tile` | `ui-dock-tile` | the app’s Dock tile, outside the window layout |
 ## | `progress_bar`, `progress_spinner` | `ui-progress`, `ui-spinner` | `NSProgressIndicator` (bar or ring) |
+## | `menu_bar` | `ui-menu-bar` | app menu bar declaration |
+## | `menu` | `ui-menu` | native menu or submenu |
+## | `menu_action`, `menu_toggle` | `ui-menu-item` | native command |
+## | `menu_separator` | `ui-menu-separator` | native menu separator |
 ## | `shortcut` | `ui-shortcut` | none: a document key handler |
 ## | `file_button` | `ui-file-button` | `NSButton` opening an `NSOpenPanel` |
 ## | `drop_zone` | `ui-drop-zone` | a dashed drop target around one child |
@@ -1797,6 +1801,7 @@ Ui := [].{
 	## Explicit chords wait while an input method is composing.
 	## A shortcut that hears the key prevents its default action. Compare
 	## the payload's `heard` with a chord to tell several apart.
+	## `Ui.shortcut([Ui.command_key("n")], { on_key: Engine.handle(|_key| ...) })`.
 	shortcut : List(Engine.Chord), ShortcutProps(ctx) -> Elem(ctx)
 		where [ctx.outside_rows : () -> Engine.OutsideRows(ctx)]
 	shortcut = |chords, props|
@@ -1804,8 +1809,8 @@ Ui := [].{
 
 	## The chord of Command and `key` (a lower-case letter, or a key name
 	## such as `"Enter"`).
-	command : Str -> Engine.Chord
-	command = |key| Engine.Chord.plain(key).primary()
+	command_key : Str -> Engine.Chord
+	command_key = |key| Engine.Chord.plain(key).primary()
 
 	## The chord of `key` with no modifiers, such as `"Escape"`.
 	plain_key : Str -> Engine.Chord
@@ -1822,6 +1827,92 @@ Ui := [].{
 	## Add Option (Alt) to a chord.
 	with_alt : Engine.Chord -> Engine.Chord
 	with_alt = |chord| chord.with_alt()
+
+	## A command can have a native menu key equivalent.
+	KeyEquivalent : [NoKey, Key(Engine.Chord)]
+
+	## A reusable command title, handler, icon and enabled signal.
+	## The key equivalent only takes effect in the menu bar.
+	Command(ctx) := {
+		title : Signal(ctx, Str),
+		on_run : Handler(ctx),
+		key : KeyEquivalent ?? NoKey,
+		icon : Icon ?? NoIcon,
+		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
+	}
+
+	## A menu item that runs the command when selected.
+	menu_action : Command(ctx) -> Elem(ctx)
+		where [ctx.store : () -> Engine.Reach(ctx, st)]
+	menu_action = |command|
+		Engine.element(
+			"ui-menu-item",
+			[
+				Engine.attr_s("title", command.title),
+				Engine.attr_s("enabled", command.enabled.map(bool_word)),
+				Engine.attr("icon", icon_word(command.icon)),
+				Engine.on("select", command.on_run),
+			].concat(menu_key_attrs(command.key)),
+			[],
+		)
+
+	## A toggle's current state and the handler for a requested state.
+	MenuToggleProps(ctx) := {
+		checked : Signal(ctx, Bool),
+		on_toggle : HandlerOf(ctx, Bool),
+		key : KeyEquivalent ?? NoKey,
+		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
+	}
+
+	## A checkable menu item. The checkmark follows the checked signal.
+	menu_toggle : Signal(ctx, Str), MenuToggleProps(ctx) -> Elem(ctx)
+		where [ctx.store : () -> Engine.Reach(ctx, st)]
+	menu_toggle = |title, props|
+		Engine.element(
+			"ui-menu-item",
+			[
+				Engine.attr_s("title", title),
+				Engine.attr_s("enabled", props.enabled.map(bool_word)),
+				Engine.attr_s("checked", props.checked.map(bool_word)),
+				Engine.on("change", props.on_toggle.from_payload_by(Engine.const({}), |_, word| word == "true")),
+			].concat(menu_key_attrs(props.key)),
+			[],
+		)
+
+	## A custom menu in the menu bar, or a submenu within another menu.
+	menu : Signal(ctx, Str), List(Elem(ctx)) -> Elem(ctx)
+	menu = |title, items| Engine.element("ui-menu", [Engine.attr_s("title", title)], items)
+
+	## A separator between groups of items.
+	menu_separator : () -> Elem(ctx)
+	menu_separator = || Engine.element("ui-menu-separator", [], [])
+
+	## Items added at the fixed positions in the standard menus.
+	MenuBarProps(ctx) := {
+		application : List(Elem(ctx)) ?? [],
+		file : List(Elem(ctx)) ?? [],
+		edit : List(Elem(ctx)) ?? [],
+		view : List(Elem(ctx)) ?? [],
+		window : List(Elem(ctx)) ?? [],
+		help : List(Elem(ctx)) ?? [],
+	}
+
+	## Declare the app's viewless menu bar. Custom menus go between
+	## View and Window. The most recently mounted bar is active.
+	menu_bar : MenuBarProps(ctx), List(Elem(ctx)) -> Elem(ctx)
+	menu_bar = |props, menus|
+		Engine.element(
+			"ui-menu-bar",
+			[],
+			[
+				menu_slot("app", props.application),
+				menu_slot("file", props.file),
+				menu_slot("edit", props.edit),
+				menu_slot("view", props.view),
+				menu_slot("window", props.window),
+				menu_slot("help", props.help),
+			].concat(menus),
+		)
 
 	## A button that opens an open panel (several files may be chosen).
 	FileButtonProps(ctx) := {
@@ -3167,7 +3258,7 @@ expect Ui.caret_at(0) == Ui.TextRange.{ start: 0, end: 0 }
 	and Ui.caret_at(5) == Ui.TextRange.{ start: 5, end: 5 }
 
 ## The shortcut uses the same engine chords as a menu item or key handler.
-expect Ui.command("l") == Engine.Chord.plain("l").primary()
+expect Ui.command_key("l") == Engine.Chord.plain("l").primary()
 
 ## Control stays distinct from the primary modifier.
 expect Ui.control("a") == Engine.Chord.plain("a").with_ctrl()
@@ -3180,7 +3271,7 @@ expect Ui.with_alt(Ui.with_shift(Ui.control("x"))) == Engine.Chord.plain("x").wi
 
 ## A shortcut mounts one hidden element and one keymap, in chord order.
 expect {
-	chords = [Ui.command("l"), Ui.control("a"), Ui.plain_key("Escape"), Ui.with_shift(Ui.plain_key("x")), Ui.with_alt(Ui.plain_key("x"))]
+	chords = [Ui.command_key("l"), Ui.control("a"), Ui.plain_key("Escape"), Ui.with_shift(Ui.plain_key("x")), Ui.with_alt(Ui.plain_key("x"))]
 	program = ProgramCore.program(|| Ui.shortcut(chords, { on_key: Engine.handle(|_| []) }))
 	(_, commands, _) = (ProgramCore.driver(program).init)([])
 	word = "pa----P1:lpaC----1:apa-----6:Escapepa--S--1:xpa-A---1:x"
@@ -3190,4 +3281,30 @@ expect {
 	prop = ServiceWire.put_str([21, 1, 0, 0, 0, 4], word)
 	listener = ServiceWire.put_str([11, 1, 0, 0, 0, 0, 0, 0, 0], "keydown").concat([4, 16, 0, 0, 0])
 	commands == element.concat(prop).concat(listener)
+}
+
+menu_slot : Str, List(Elem(ctx)) -> Elem(ctx)
+menu_slot = |slot, items| Engine.element("ui-menu", [Engine.attr("slot", slot)], items)
+
+menu_key_attrs : Ui.KeyEquivalent -> List(Engine.Attr(ctx))
+	where [ctx.store : () -> Engine.Reach(ctx, st)]
+menu_key_attrs = |key| match key {
+	NoKey => []
+	Key(chord) => [Engine.on_key({ keymap: Engine.const(Engine.Keymap.prevent([chord])) }, Engine.handle(|_| []))]
+}
+
+## A declared action emits its title, enabled state, select listener and
+## key equivalent. A toggle emits its checked state and change listener.
+expect {
+	program = Engine.program(
+		|| Ui.menu_bar(
+			{ file: [Ui.menu_action({ title: "New Note", enabled: Engine.const(Bool.True), on_run: Engine.handle(|_| []), key: Key(Ui.command_key("n")) })] },
+			[Ui.menu("Tools", [Ui.menu_separator(), Ui.menu_toggle("Pinned", { enabled: Engine.const(Bool.True), checked: Engine.const(Bool.True), on_toggle: Engine.handle(|_| []) })])],
+		),
+	)
+	(_, commands, _) = (ProgramCore.driver(program).init)([])
+	batch = Str.from_utf8_lossy(commands)
+	batch.contains("ui-menu-bar") and batch.contains("ui-menu-separator")
+		and batch.contains("select") and batch.contains("change") and batch.contains("checked")
+		and batch.contains("pa----P1:n")
 }

@@ -13,7 +13,7 @@
     (choose (segmented) "Queue")
     (expect-dump (window :width 760 :height 840
                    (vstack :views 1
-                     (vstack :views 9
+                     (vstack :views 8
                        (hstack :views 7
                          (asset-image icon.png :pixels 1024x1024 :width 30 :height 30)
                          (text "Music" :text-style title2 :weight bold)
@@ -140,6 +140,5 @@
                                  (tooltip "Remove clicks"
                                    (button "Remove clicks")))))))
                        (status-text "Read the words of verses.txt." :color secondary-label :text-style callout)
-                       (shortcut)
                        (shortcut)
                        (shortcut)))))))

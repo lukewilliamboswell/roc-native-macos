@@ -22,6 +22,26 @@ state from the count signal. Retry the command and all three
 profiles with `--specialize=yes` before dropping them. See the Rows
 and Workers cases below for related defaults.
 
+## Menu mount suites can crash when the enabled signal is defaulted
+
+On Apple silicon with Roc 0.1.0, omit the explicit always-enabled
+signals from the menu actions and toggles in
+`tests/star/menus/{correctness,perf}.roc` and prepare the pure test platform.
+Run from the checkout root.
+
+```sh
+roc build --fuzz tests/star/menus/correctness.roc --output=build/menu-campaign
+roc build --debug tests/star/menus/perf.roc --output=build/menu-measure
+```
+
+Both builds stopped with SIGSEGV in `post-check lambda_solve`. The call
+sites in the suites, menu fixture and examples supply the default signal
+explicitly. This is the same class of omitted signal default described in
+[roc#13835](https://github.com/roc-lang/roc/issues/13835) and
+[roc#13898](https://github.com/roc-lang/roc/issues/13898). Before removing
+the explicit defaults, build the suites, Menu fixture, Music and To-Do
+and rerun the menu campaign and mount workloads.
+
 ## Hosted task callbacks survive an empty worker catalogue
 
 Roc 0.1.0 on Apple silicon emits calls to the hosted task functions for

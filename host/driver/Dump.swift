@@ -281,30 +281,50 @@ extension Host {
 /// The host's menu structure, before AppKit adds system content and validates actions.
 @MainActor
 enum MenuBarDump {
-    static func lines(_ bar: NSMenu) -> [String] {
+    struct Label {
+        let title: String
+        let chord: String?
+
+        @MainActor init(_ item: NSMenuItem) {
+            title = item.title
+            if let appItem = item as? AppMenuItem, appItem.mirror != nil {
+                chord = appItem.declaredEquivalent?.name
+            } else {
+                chord = item.keyEquivalent.isEmpty ? nil :
+                    Menus.chordName(item.keyEquivalent, flags: Menus.keyFlags(item.keyEquivalentModifierMask))
+            }
+        }
+    }
+
+    static func lines(_ bar: NSMenu, originals: [ObjectIdentifier: Label], include: (NSMenuItem) -> Bool) -> [String] {
         var out = ["(menu-bar"]
-        for item in bar.items { append(item, depth: 1, to: &out) }
+        for item in bar.items where include(item) {
+            append(item, depth: 1, originals: originals, include: include, to: &out)
+        }
         out[out.count - 1] += ")"
         return out
     }
 
-    private static func append(_ item: NSMenuItem, depth: Int, to out: inout [String]) {
+    private static func append(_ item: NSMenuItem, depth: Int, originals: [ObjectIdentifier: Label],
+                               include: (NSMenuItem) -> Bool, to out: inout [String]) {
         let pad = String(repeating: "  ", count: depth)
-        let title = Host.quote(item.title)
+        let label = originals[ObjectIdentifier(item)] ?? Label(item)
+        let title = Host.quote(label.title)
         if let submenu = item.submenu {
             out.append("\(pad)(menu \(title)")
-            for child in submenu.items { append(child, depth: depth + 1, to: &out) }
+            for child in submenu.items where include(child) {
+                append(child, depth: depth + 1, originals: originals, include: include, to: &out)
+            }
             out[out.count - 1] += ")"
         } else if item.isSeparatorItem {
             out.append("\(pad)(separator)")
         } else {
             var head = "\(pad)(item \(title)"
-            if !item.keyEquivalent.isEmpty {
-                let key = Menus.chordName(item.keyEquivalent, flags: Menus.keyFlags(item.keyEquivalentModifierMask))
-                head += " :key \(Host.quote(key))"
+            if let key = label.chord { head += " :key \(Host.quote(key))" }
+            if let node = (item as? AppMenuItem)?.node {
+                if node.attrs["enabled"] == "false" { head += " :enabled #f" }
+                if let checked = node.attrs["checked"] { head += checked == "true" ? " :checked #t" : " :checked #f" }
             }
-            if !item.isEnabled { head += " :enabled #f" }
-            if item.state == .on { head += " :checked #t" }
             out.append(head + ")")
         }
     }

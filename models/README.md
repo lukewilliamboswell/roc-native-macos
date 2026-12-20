@@ -8,8 +8,11 @@ and [The models](../docs/conventions.adoc#the-models) in the manual.
 
 Register each model in `host/tests/ItfTrace.swift` with its Swift replay driver
 or as `.witnessOnly`. A witness-only model cannot have saved traces.
-`key_dispatch` replays on the main actor against the host's keymaps and
-AppKit menu equivalents. Run it alone with `blueprint run test-models -- key_dispatch`.
+`key_dispatch` replays focused and document keymaps with standard AppKit menu
+equivalents and app items that can be mounted, removed, or retargeted.
+`menu_mirror` replays menu order, stacked bars, toggles, and stale actions
+during tracking on the main actor. Run both with
+`blueprint run test-models -- key_dispatch menu_mirror`.
 
 Validate a complete host capture with `blueprint run test-models -- validate CAPTURE.db`.
 For manual investigation of a state-only trace, first save its states and use

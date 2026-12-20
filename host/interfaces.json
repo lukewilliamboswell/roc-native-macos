@@ -1495,6 +1495,10 @@
           "evidence": "`static Swift._SetStorage.resize(original: Swift.__RawSetStorage, capacity: Swift.Int, move: Swift.Bool) -> Swift._SetStorage<A>`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$ss11_SetStorageC8allocate8capacityAByxGSi_tFZ",
+          "evidence": "Swift standard library _SetStorage.allocate(capacity:) used by the menu mirror's sets (https://fossies.org/linux/swift-swift/stdlib/public/core/SetStorage.swift; nm -u on the compiled Menus.o)."
+        },
+        {
           "name": "_$ss11_SetStorageCMn",
           "evidence": "`nominal type descriptor for Swift._SetStorage`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
@@ -1963,8 +1967,16 @@
           "evidence": "`enum case for Swift.Unicode.GeneralCategory.connectorPunctuation(Swift.Unicode.GeneralCategory.Type) -> Swift.Unicode.GeneralCategory`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$ss7UnicodeO15GeneralCategoryO7controlyA2DmFWC",
+          "evidence": "Swift.Unicode.GeneralCategory.control used to validate menu key equivalents (https://developer.apple.com/documentation/swift/unicode/generalcategory/control; nm -u on Menus.o and nm -m on the linked host test runner identify libswiftCore)."
+        },
+        {
           "name": "_$ss7UnicodeO15GeneralCategoryOMa",
           "evidence": "`type metadata accessor for Swift.Unicode.GeneralCategory`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$ss7UnicodeO15GeneralCategoryOSQsWP",
+          "evidence": "Swift.Unicode.GeneralCategory Equatable witness table for menu key validation (https://developer.apple.com/documentation/swift/unicode/generalcategory; nm -u on Menus.o and nm -m on the linked host test runner identify libswiftCore)."
         },
         {
           "name": "_$ss7UnicodeO4UTF8ON",

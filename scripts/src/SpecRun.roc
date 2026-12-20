@@ -382,3 +382,30 @@ expect {
 	source = "(test \"list\" (steps (activate (list-row 1)) (deselect) (expect-selected (list-row 1) false)))"
 	Spec.parse(source).map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n1\tactivate\t1\tlist-row#\t1\n2\tdeselect\n3\tfind\t1\tlist-row#\t1\n")
 }
+
+## A partial bar checks complete menus in order and survives --update unchanged.
+expect {
+	source = "(test \"menus\" (steps (expect-menu-bar :contains (menu-bar (menu \"View\" (item \"Pins\" :checked #t)) (menu \"Tools\" (item \"Run\" :enabled #f))))))"
+	renamed = "@1 obs\n|(menu-bar (menu \"my-app\" (item \"Quit my-app\")) (menu \"View\" (item \"Pins\" :checked #t)) (menu \"Tools\" (item \"Run\" :enabled #f)) (menu \"Help\"))\n@done\n"
+	reversed = "@1 obs\n|(menu-bar (menu \"Tools\" (item \"Run\" :enabled #f)) (menu \"View\" (item \"Pins\" :checked #t)))\n@done\n"
+	parsed = Spec.parse(source) ?? crash "partial menu check did not parse"
+	actual = Spec.read_run(renamed)
+	Spec.judge(parsed, actual, Judged).problems.is_empty()
+		and Spec.update(source, parsed, actual, Judged) == source
+		and !Spec.judge(parsed, Spec.read_run(reversed), Judged).problems.is_empty()
+		and !Spec.judge(parsed, Spec.read_run(renamed.replace_each(":enabled #f", "")), Judged).problems.is_empty()
+		and Spec.parse("(test \"empty\" (steps (expect-menu-bar :contains (menu-bar))))").is_err()
+}
+
+## A partial bar uses the first complete match among menus with the same
+## title. Duplicate titles still have to occur in the expected order.
+expect {
+	source = "(test \"duplicate menus\" (steps (expect-menu-bar :contains (menu-bar (menu \"Tools\" (item \"Open\")) (menu \"View\" (item \"Pins\")) (menu \"Tools\" (item \"Close\"))))))"
+	observation = |bar| Spec.read_run("@1 obs\n|${bar}\n@done\n")
+	in_order = "(menu-bar (menu \"Tools\" (item \"Hide\")) (menu \"Tools\" (item \"Open\")) (menu \"View\" (item \"Pins\")) (menu \"Tools\" (item \"Open\")) (menu \"Tools\" (item \"Close\")))"
+	out_of_order = "(menu-bar (menu \"Tools\" (item \"Close\")) (menu \"Tools\" (item \"Open\")) (menu \"View\" (item \"Pins\")) (menu \"Tools\" (item \"Open\")))"
+	parsed = Spec.parse(source) ?? crash "duplicate menu check did not parse"
+	Spec.judge(parsed, observation(in_order), Judged).problems.is_empty()
+		and Spec.judge(parsed, observation(out_of_order), Judged).problems.map(|problem| problem.message) ==
+			["at menu-bar/Tools entry 1: expected (item \"Close\"), saw (item \"Open\")"]
+}

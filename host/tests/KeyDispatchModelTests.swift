@@ -28,7 +28,7 @@ enum KeyDispatchModelTests {
         var received: [Int] = []
 
         @objc func run(_ item: NSMenuItem) {
-            if let chord = item.representedObject as? Int { received.append(chord) }
+            received.append(item.tag)
         }
     }
 
@@ -45,7 +45,11 @@ enum KeyDispatchModelTests {
         let actions = Actions()
         let elements = (0..<3).map { _ in Node(.element("ui-vstack")) }
         let shortcuts = (0..<3).map { _ in Node(.element("ui-shortcut")) }
-        let items: [NSMenuItem]
+        private let appBar = Node(.element("ui-menu-bar"))
+        private let appMenu = Node(.element("ui-menu"))
+        private let mirror: Menus.Mirror
+        private var menuNodes: [Int: Node] = [:]
+        private(set) var items: [Int: NSMenuItem] = [:]
         var keys: [Int: Binding] = [:]
         var document: [Binding] = []
         var focused = 0
@@ -57,7 +61,7 @@ enum KeyDispatchModelTests {
         var engineReceipts: [QueuedEvent] = []
         var delivery: Host.KeyDelivery?
 
-        init() {
+        init() throws {
             _ = NSApplication.shared
             primary = BlockableWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
             foreign = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
@@ -68,29 +72,36 @@ enum KeyDispatchModelTests {
                 element.parent = id == elements.count - 1 ? host.root : elements[id + 1]
                 shortcuts[id].id = UInt32(id + 4)
             }
-            items = chords.enumerated().map { id, chord in
-                let key = Keymap.specKey(chord.name, flags: Menus.keyFlags(chord.modifier)).ignoringModifiers
-                let item = id == 1
-                    ? NSMenuItem(title: "Quit", action: #selector(Actions.run(_:)), keyEquivalent: key)
-                    : AppMenuItem(title: chord.name, action: #selector(Actions.run(_:)), keyEquivalent: key)
-                item.keyEquivalentModifierMask = chord.modifier
-                item.representedObject = id
-                return item
-            }
             menu.autoenablesItems = false
-            let submenu = NSMenu(title: "Commands")
-            submenu.autoenablesItems = false
-            let header = NSMenuItem(title: "Commands", action: nil, keyEquivalent: "")
-            header.submenu = submenu
-            menu.addItem(header)
-            for item in items {
-                item.target = actions
-                submenu.addItem(item)
-            }
+            let application = NSMenu(title: "Application")
+            application.autoenablesItems = false
+            let header = menu.addItem(withTitle: "Application", action: nil, keyEquivalent: "")
+            header.submenu = application
+            let quit = application.addItem(withTitle: "Quit", action: #selector(Actions.run(_:)), keyEquivalent: "q")
+            quit.keyEquivalentModifierMask = .command
+            quit.target = actions
+            quit.tag = 1
+            items[1] = quit
+            let labels = Dictionary(uniqueKeysWithValues: [header, quit].map { (ObjectIdentifier($0), MenuBarDump.Label($0)) })
+            let standard = Menus.StandardBar(bar: menu, slots: [:], items: labels)
+            mirror = Menus.Mirror(standard: standard, blocked: { [weak primary] _ in primary?.attachedSheet != nil },
+                                  dispatch: { [actions] node, type, payload in
+                guard let id = node.id, type == "select", payload.isEmpty else { return false }
+                actions.received.append(Int(id))
+                return true
+            })
+            appMenu.attrs["title"] = "Commands"
+            appBar.append(appMenu)
+            mirror.mount(appBar)
+            mirror.mount(appMenu)
+            mirror.item(appMenu)?.submenu?.autoenablesItems = false
+            for id in [0, 2, 3] { try insertItem(id, chord: id) }
         }
 
         func close() {
             primary.blockingSheet = nil
+            mirror.retire()
+            appBar.walk { $0.parent = nil }
             host.stop()
             primary.close()
             foreign.close()
@@ -138,9 +149,50 @@ enum KeyDispatchModelTests {
             primary.blockingSheet = surface == 3 ? foreign : nil
         }
 
-        func setEnabled(_ chord: Int, active: Bool, hidden: Bool) {
-            items[chord].isEnabled = active
-            items[chord].isHidden = hidden
+        private static func equivalent(_ chord: Int) -> String {
+            let key = chords[chord]
+            return Keymap.specKey(key.name, flags: Menus.keyFlags(key.modifier)).ignoringModifiers
+        }
+
+        private static func keymap(_ chord: Int) -> String {
+            let key = chords[chord]
+            let modifiers = key.modifier.isEmpty ? "-----" : "----P"
+            return "pa\(modifiers)\(key.name.utf8.count):\(key.name)"
+        }
+
+        func insertItem(_ id: Int, chord: Int) throws {
+            let node = Node(.element("ui-menu-item"))
+            node.id = UInt32(id)
+            node.attrs = ["title": "Command \(id)", "keymap-down": Self.keymap(chord)]
+            appMenu.append(node)
+            mirror.mount(node)
+            let item = try require(mirror.item(node), "Missing declared menu item.")
+            item.tag = id
+            items[id] = item
+            menuNodes[id] = node
+            mirror.rebuildMarked()
+        }
+
+        func removeItem(_ id: Int) throws {
+            let node = try require(menuNodes.removeValue(forKey: id), "Missing removable app item.")
+            mirror.mark(node.parent)
+            node.detach()
+            mirror.forget(node)
+            items.removeValue(forKey: id)
+            mirror.rebuildMarked()
+        }
+
+        func setItemAttr(_ id: Int, chord: Int, active: Bool, hidden: Bool) throws {
+            let item = try require(items[id], "Missing native item for attributes.")
+            if let node = menuNodes[id] {
+                node.attrs["enabled"] = String(active)
+                node.attrs["keymap-down"] = Self.keymap(chord)
+                mirror.attribute(node, "enabled")
+                mirror.attribute(node, "keymap-down")
+            } else {
+                item.isEnabled = active
+            }
+            item.isHidden = hidden
         }
 
         func performKey(_ chord: Int, down: Bool = true, driven: Bool = false) throws {
@@ -182,7 +234,12 @@ enum KeyDispatchModelTests {
 
         var state: ItfValue {
             let maps = Dictionary(uniqueKeysWithValues: keys.map { (ItfValue.int($0.key), $0.value.state) })
-            let menuState: [ItfValue] = items.map { .record(["enabled": .bool($0.isEnabled), "hidden": .bool($0.isHidden)]) }
+            let menuState: [ItfValue] = menu.items.flatMap { $0.submenu?.items ?? [] }.map { item in
+                let chord = chords.indices.first { Self.equivalent($0) == item.keyEquivalent &&
+                    chords[$0].modifier == item.keyEquivalentModifierMask }
+                return .record(["id": .int(item.tag), "chord": .int(chord ?? -1),
+                                "enabled": .bool(item.isEnabled), "hidden": .bool(item.isHidden)])
+            }
             return .record(["state": .record([
                 "elements": .map(maps), "document": .list(document.map(\.state)), "menu": .list(menuState),
                 "focused": .int(focused), "inText": .bool(inText), "surface": .int(surface),
@@ -212,7 +269,10 @@ enum KeyDispatchModelTests {
             case "listen": try listen(binding())
             case "forget": try forget(number("node"))
             case "focus": try focus(number("node"), inText: boolean("inText"), surface: number("surface"))
-            case "setEnabled": try setEnabled(number("chord"), active: boolean("active"), hidden: boolean("hidden"))
+            case "insertItem": try insertItem(number("id"), chord: number("chord"))
+            case "removeItem": try removeItem(number("id"))
+            case "setItemAttr": try setItemAttr(number("id"), chord: number("chord"),
+                                                active: boolean("active"), hidden: boolean("hidden"))
             default: throw ItfProblem("Unknown key dispatch action \(step.action).")
             }
         }
@@ -220,7 +280,7 @@ enum KeyDispatchModelTests {
 
     static func replay(_ file: URL, report: (ReplayEvent) throws -> Void) throws -> Int {
         let trace = try ItfTrace(data: Data(contentsOf: file))
-        let run = Replay()
+        let run = try Replay()
         defer { run.close() }
         for index in trace.states.indices {
             var expected = String(describing: trace.states[index])
@@ -250,7 +310,7 @@ enum KeyDispatchModelTests {
     }
 
     private static func withReplay(_ body: (Replay) throws -> Void) throws {
-        let run = Replay()
+        let run = try Replay()
         defer { run.close() }
         try body(run)
     }
@@ -271,7 +331,7 @@ enum KeyDispatchModelTests {
                 run.listen(Binding(node: 0, chord: 0, prevent: true))
                 for (active, hidden) in [(false, false), (true, true)] {
                     run.clearOutput()
-                    run.setEnabled(0, active: active, hidden: hidden)
+                    try run.setItemAttr(0, chord: 0, active: active, hidden: hidden)
                     try run.performKey(0)
                     try check(run.delivery == .prevented && run.actions.received.isEmpty && run.engineReceipts.count == 1,
                               "An unavailable menu item shadowed the shortcut.")
@@ -347,8 +407,29 @@ enum KeyDispatchModelTests {
                 NSApp.mainMenu = run.menu
                 defer { NSApp.mainMenu = previous }
                 guard case .delivered(false) = run.host.press("cmd+q") else { throw ItfProblem("Could not press Command-Q.") }
-                guard case .delivered(false) = run.host.press("cmd+n") else { throw ItfProblem("Could not press Command-N.") }
+                guard case .delivered(true) = run.host.press("cmd+n") else { throw ItfProblem("Could not press Command-N.") }
                 try check(run.actions.received == [0], "A driven press ran Quit or missed the app command.")
+            }
+        },
+        Case("KeyDispatchModelTests.pressChoosesFirstEnabledTest") {
+            try withReplay { run in
+                let previous = NSApp.mainMenu
+                NSApp.mainMenu = run.menu
+                defer { NSApp.mainMenu = previous }
+                @MainActor func press(_ chord: String, _ id: Int) throws {
+                    run.clearOutput()
+                    guard case .delivered(true) = run.host.press(chord) else { throw ItfProblem("Could not press \(chord).") }
+                    try check(run.actions.received == [id], "Press \(chord) dispatched \(run.actions.received), expected [\(id)].")
+                }
+                try run.insertItem(4, chord: 0)
+                try run.insertItem(5, chord: 0)
+                try press("cmd+n", 0)
+                try run.setItemAttr(0, chord: 0, active: false, hidden: false)
+                try press("cmd+n", 4)
+                try run.removeItem(4)
+                try press("cmd+n", 5)
+                try run.setItemAttr(5, chord: 1, active: true, hidden: false)
+                try press("cmd+q", 5)
             }
         },
         Case("KeyDispatchModelTests.systemPanelPassesThroughUntouchedTest") {
@@ -377,7 +458,7 @@ enum KeyDispatchModelTests {
                                            keyEquivalent: key.charactersIgnoringModifiers ?? "")
                     item.keyEquivalentModifierMask = mods
                     item.target = run.actions
-                    item.representedObject = 42
+                    item.tag = 42
                     run.menu.addItem(item)
                     try check(run.host.key(key, menu: run.menu) === key && run.actions.received.isEmpty,
                               "The menu took a sheet key from its responder chain.")
@@ -394,13 +475,22 @@ enum KeyDispatchModelTests {
                 for _ in 0..<300 {
                     run.clearOutput()
                     let binding = Binding(node: pick(3), chord: pick(4), prevent: pick(2) == 0)
-                    switch pick(6) {
+                    let id = pick(7)
+                    switch pick(8) {
                     case 0: run.setKeymap(binding)
                     case 1:
                         if !run.document.contains(where: { $0.node == binding.node }) { run.listen(binding) }
                     case 2: run.forget(binding.node)
                     case 3: run.focus(binding.node, inText: pick(2) == 0, surface: pick(4))
-                    case 4: run.setEnabled(binding.chord, active: pick(2) == 0, hidden: pick(2) == 0)
+                    case 4:
+                        if run.items[id] != nil {
+                            try run.setItemAttr(id, chord: id == 1 ? 1 : binding.chord,
+                                                active: pick(2) == 0, hidden: pick(2) == 0)
+                        }
+                    case 5:
+                        if run.items[id] == nil { try run.insertItem(id, chord: binding.chord) }
+                    case 6:
+                        if id != 1 && run.items[id] != nil { try run.removeItem(id) }
                     default:
                         try run.performKey(binding.chord, down: pick(2) == 0, driven: pick(2) == 0)
                         try check(run.receipts.count <= 1, "A key ran multiple handlers.")
