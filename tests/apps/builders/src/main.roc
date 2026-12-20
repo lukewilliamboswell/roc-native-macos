@@ -316,6 +316,14 @@ locators = || {
 					Ui.drop_zone({ on_drop: Engine.handle(|_| [cells.file_target.set("Second drop zone")]) }, Ui.text("Drop second", {})),
 				],
 			),
+			Ui.hstack(
+				{},
+				[
+					Ui.link("Licence", { on_press: Engine.handle(|_| [cells.file_target.set("Licence opened")]) }),
+					Ui.link("Unavailable", { enabled: off, on_press: Engine.handle(|_| [cells.file_target.set("Disabled link activated")]) }),
+					Ui.button("Help", { bezel: Help, on_press: Engine.handle(|_| [cells.file_target.set("Help opened")]) }),
+				],
+			),
 			Ui.text(cells.file_target.signal(), {}),
 			Ui.hstack({}, [locator_list("First"), locator_list("Second")]),
 		],

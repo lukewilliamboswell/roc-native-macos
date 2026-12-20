@@ -91,10 +91,13 @@
                          (hstack :views 8
                            (text "0:00 / 2:59" :design monospaced-digits :weight medium)
                            (slider :value 0.0)
-                           (button "Previous")
+                           (tooltip "Play previous track"
+                             (button "Previous"))
                            (button "Play")
-                           (button "Stop")
-                           (button "Next")
+                           (tooltip "Stop playback"
+                             (button "Stop"))
+                           (tooltip "Play next track"
+                             (button "Next"))
                            (image speaker.wave.2.fill)
                            (slider :value 100.0)))
                        (segmented :items ("Hide Panels" "Queue" "EQ" "Editor") :selected "Editor")
@@ -118,7 +121,8 @@
                                (hstack :views 3
                                  (text "File" :text-style subheadline :weight semibold)
                                  (spacer)
-                                 (button "Hide File"))
+                                 (tooltip "Hide File"
+                                   (button "Hide File")))
                                (text-area "{\"version\": 2}")))))
                        (text "A new preset: add a layer, then Save As." :color secondary-label :text-style callout)
                        (shortcut)

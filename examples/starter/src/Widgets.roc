@@ -39,10 +39,16 @@ Widgets := [].{
 							[
 								Ui.text(named, { style: Subheadline, weight: Semibold }),
 								Ui.spacer(),
-								Ui.button(
-									{ o: open, t: named }.Signal.map(|x| if (x.o) "Hide ${x.t}" else "Show ${x.t}"),
-									{ on_press: shown.update(Widgets.flipped), icon: Symbol("chevron.up.chevron.down"), title_display: Hidden, bezel: Borderless },
-								),
+								{
+									toggle_title = { o: open, t: named }.Signal.map(|x| if (x.o) "Hide ${x.t}" else "Show ${x.t}")
+									Ui.tooltip(
+										toggle_title,
+										Ui.button(
+											toggle_title,
+											{ on_press: shown.update(Widgets.flipped), icon: Symbol("chevron.up.chevron.down"), title_display: Hidden, bezel: Borderless },
+										),
+									)
+								},
 							],
 						),
 						Engine.when(open, body, || Ui.empty()),

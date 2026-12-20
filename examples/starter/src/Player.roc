@@ -125,8 +125,14 @@ Player := [].{
 					|| Ui.hstack(
 						{ spacing: 2 },
 						[
-							Ui.button("Smaller Lyrics", { on_press: Engine.handle(|_| [Store.cells.lyric_size.update(Prefs.smaller)]), icon: Symbol("textformat.size.smaller"), title_display: Hidden, bezel: Borderless }),
-							Ui.button("Larger Lyrics", { on_press: Engine.handle(|_| [Store.cells.lyric_size.update(Prefs.larger)]), icon: Symbol("textformat.size.larger"), title_display: Hidden, bezel: Borderless }),
+							Ui.tooltip(
+								"Make lyrics smaller",
+								Ui.button("Smaller Lyrics", { on_press: Engine.handle(|_| [Store.cells.lyric_size.update(Prefs.smaller)]), icon: Symbol("textformat.size.smaller"), title_display: Hidden, bezel: Borderless }),
+							),
+							Ui.tooltip(
+								"Make lyrics larger",
+								Ui.button("Larger Lyrics", { on_press: Engine.handle(|_| [Store.cells.lyric_size.update(Prefs.larger)]), icon: Symbol("textformat.size.larger"), title_display: Hidden, bezel: Borderless }),
+							),
 						],
 					),
 					|| Ui.empty(),
@@ -218,10 +224,19 @@ Player := [].{
 				[
 					Ui.text(player.map(Player.times), { weight: Medium, design: MonospacedDigits, width: Fixed(110) }),
 					Ui.slider(player.map(Player.permille), { range: { min: 0, max: 1000 }, on_input: Engine.handle_by(player, Store.sought), enabled: player.map(|p| p.duration_ms > 0), width: Fill }),
-					Ui.button("Previous", { on_press: Engine.handle_by(Store.queue_and_player(), |now, _| Store.previous(now)), icon: Symbol("backward.fill"), title_display: Hidden, bezel: Borderless }),
+					Ui.tooltip(
+						"Play previous track",
+						Ui.button("Previous", { on_press: Engine.handle_by(Store.queue_and_player(), |now, _| Store.previous(now)), icon: Symbol("backward.fill"), title_display: Hidden, bezel: Borderless }),
+					),
 					Ui.button(player.map(|p| if (p.status == Playing) "Pause" else "Play"), { on_press: Engine.handle_by(both, |x, _| Store.play_pause(x.q, x.p)), icon: Symbol("playpause.fill"), enabled: queue.map(|q| Queue.len(q) > 0) }),
-					Ui.button("Stop", { on_press: Engine.handle_by(player, |p, _| Store.stopped(p)), icon: Symbol("stop.fill"), title_display: Hidden, bezel: Borderless }),
-					Ui.button("Next", { on_press: Engine.handle_by(Store.queue_and_player(), |now, _| Store.next(now)), icon: Symbol("forward.fill"), title_display: Hidden, bezel: Borderless }),
+					Ui.tooltip(
+						"Stop playback",
+						Ui.button("Stop", { on_press: Engine.handle_by(player, |p, _| Store.stopped(p)), icon: Symbol("stop.fill"), title_display: Hidden, bezel: Borderless }),
+					),
+					Ui.tooltip(
+						"Play next track",
+						Ui.button("Next", { on_press: Engine.handle_by(Store.queue_and_player(), |now, _| Store.next(now)), icon: Symbol("forward.fill"), title_display: Hidden, bezel: Borderless }),
+					),
 					Ui.image("speaker.wave.2.fill", { color: SecondaryLabel }),
 					Ui.slider(Store.cells.volume.signal(), { range: { min: 0, max: 100 }, on_input: Engine.handle(Store.volume_set), width: Fixed(90) }),
 				],

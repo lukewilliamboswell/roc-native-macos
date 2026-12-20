@@ -123,10 +123,13 @@
                          (hstack :views 8
                            (text "0:00 / 2:59" :design monospaced-digits :weight medium)
                            (slider :value 0.0)
-                           (button "Previous")
+                           (tooltip "Play previous track"
+                             (button "Previous"))
                            (button "Play")
-                           (button "Stop")
-                           (button "Next")
+                           (tooltip "Stop playback"
+                             (button "Stop"))
+                           (tooltip "Play next track"
+                             (button "Next"))
                            (image speaker.wave.2.fill)
                            (slider :value 100.0)))
                        (segmented :items ("Hide Panels" "Queue" "EQ" "Editor") :selected "Editor")
@@ -143,13 +146,15 @@
                                  (hstack :views 3
                                    (text "Layer 1" :text-style subheadline :weight semibold)
                                    (spacer)
-                                   (button "Hide Layer 1"))
+                                   (tooltip "Hide Layer 1"
+                                     (button "Hide Layer 1")))
                                  (vstack :views 5
                                    (hstack :views 4
                                      (dropdown "Ring" :items ("Waveform" "Circular waveform" "Spectrum bars" "Ring" "Lissajous"))
                                      (dropdown "Custom" :items ("Phosphor" "Amber" "Ice" "Orchid" "Paper" "Custom"))
                                      (spacer)
-                                     (button "Remove Layer 1"))
+                                     (tooltip "Remove Layer 1"
+                                       (button "Remove Layer 1")))
                                    (hstack :views 3
                                      (text "Size" :color secondary-label :text-style caption1)
                                      (slider :value 90.0)
@@ -167,7 +172,8 @@
                                        (hstack :views 3
                                          (text "Band 3 → Size, 70 to 150" :text-style caption1)
                                          (spacer)
-                                         (button "Remove Mapping 1.1"))
+                                         (tooltip "Remove Mapping 1.1"
+                                           (button "Remove Mapping 1.1")))
                                        (hstack :views 3
                                          (text "From" :color secondary-label :text-style caption1)
                                          (slider :value 70.0)
@@ -182,13 +188,15 @@
                                  (hstack :views 3
                                    (text "Layer 2" :text-style subheadline :weight semibold)
                                    (spacer)
-                                   (button "Hide Layer 2"))
+                                   (tooltip "Hide Layer 2"
+                                     (button "Hide Layer 2")))
                                  (vstack :views 5
                                    (hstack :views 4
                                      (dropdown "Ring" :items ("Waveform" "Circular waveform" "Spectrum bars" "Ring" "Lissajous"))
                                      (dropdown "Custom" :items ("Phosphor" "Amber" "Ice" "Orchid" "Paper" "Custom"))
                                      (spacer)
-                                     (button "Remove Layer 2"))
+                                     (tooltip "Remove Layer 2"
+                                       (button "Remove Layer 2")))
                                    (hstack :views 3
                                      (text "Size" :color secondary-label :text-style caption1)
                                      (slider :value 75.0)
@@ -206,7 +214,8 @@
                                        (hstack :views 3
                                          (text "Band 10 → Size, 60 to 130" :text-style caption1)
                                          (spacer)
-                                         (button "Remove Mapping 2.1"))
+                                         (tooltip "Remove Mapping 2.1"
+                                           (button "Remove Mapping 2.1")))
                                        (hstack :views 3
                                          (text "From" :color secondary-label :text-style caption1)
                                          (slider :value 60.0)
@@ -221,13 +230,15 @@
                                  (hstack :views 3
                                    (text "Layer 3" :text-style subheadline :weight semibold)
                                    (spacer)
-                                   (button "Hide Layer 3"))
+                                   (tooltip "Hide Layer 3"
+                                     (button "Hide Layer 3")))
                                  (vstack :views 5
                                    (hstack :views 4
                                      (dropdown "Ring" :items ("Waveform" "Circular waveform" "Spectrum bars" "Ring" "Lissajous"))
                                      (dropdown "Custom" :items ("Phosphor" "Amber" "Ice" "Orchid" "Paper" "Custom"))
                                      (spacer)
-                                     (button "Remove Layer 3"))
+                                     (tooltip "Remove Layer 3"
+                                       (button "Remove Layer 3")))
                                    (hstack :views 3
                                      (text "Size" :color secondary-label :text-style caption1)
                                      (slider :value 65.0)
@@ -245,7 +256,8 @@
                                        (hstack :views 3
                                          (text "Band 17 → Size, 50 to 120" :text-style caption1)
                                          (spacer)
-                                         (button "Remove Mapping 3.1"))
+                                         (tooltip "Remove Mapping 3.1"
+                                           (button "Remove Mapping 3.1")))
                                        (hstack :views 3
                                          (text "From" :color secondary-label :text-style caption1)
                                          (slider :value 50.0)
@@ -305,19 +317,22 @@
                                    (hstack :views 3
                                      (text "Warp" :text-style subheadline :weight semibold)
                                      (spacer)
-                                     (button "Hide Warp"))
+                                     (tooltip "Hide Warp"
+                                       (button "Hide Warp")))
                                    (text-area "float4 warp(Frame f, Params p) {\n    return sample(f, f.uv) * p.decay;\n}")))
                                (vstack :views 1
                                  (vstack :views 1
                                    (hstack :views 3
                                      (text "Composite" :text-style subheadline :weight semibold)
                                      (spacer)
-                                     (button "Show Composite")))))
+                                     (tooltip "Show Composite"
+                                       (button "Show Composite"))))))
                              (vstack :views 1
                                (hstack :views 3
                                  (text "File" :text-style subheadline :weight semibold)
                                  (spacer)
-                                 (button "Show File"))))))
+                                 (tooltip "Show File"
+                                   (button "Show File")))))))
                        (text "The warp, line 2: use of undeclared identifier 'brightness'. The last good shader goes on drawing." :color secondary-label :text-style callout)
                        (shortcut)
                        (shortcut)

@@ -34,8 +34,10 @@
                            (text "" :color red :text-style caption1)
                            (file-button "Add lyrics…"))
                          (hstack :views 2
-                           (button "Smaller Lyrics")
-                           (button "Larger Lyrics"))
+                           (tooltip "Make lyrics smaller"
+                             (button "Smaller Lyrics"))
+                           (tooltip "Make lyrics larger"
+                             (button "Larger Lyrics")))
                          (checkbox "Lyrics" :checked #t))
                        (hstack :views 2
                          (drop-zone
@@ -119,10 +121,13 @@
                          (hstack :views 8
                            (text "0:00 / 2:59" :design monospaced-digits :weight medium)
                            (slider :value 0.0)
-                           (button "Previous")
+                           (tooltip "Play previous track"
+                             (button "Previous"))
                            (button "Play")
-                           (button "Stop")
-                           (button "Next")
+                           (tooltip "Stop playback"
+                             (button "Stop"))
+                           (tooltip "Play next track"
+                             (button "Next"))
                            (image speaker.wave.2.fill)
                            (slider :value 100.0)))
                        (segmented :items ("Hide Panels" "Queue" "EQ" "Editor") :selected "Hide Panels")

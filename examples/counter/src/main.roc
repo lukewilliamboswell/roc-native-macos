@@ -34,9 +34,17 @@ view = |count|
 			Ui.hstack(
 				{ spacing: 12 },
 				[
-					Ui.button("−", { enabled: Engine.const(Bool.True), on_press: count.update(|n| n - 1), icon: Symbol("minus"), title_display: Hidden, size: Large }),
+					Ui.tooltip(
+						"Decrease count",
+						Ui.button("−", { enabled: Engine.const(Bool.True), on_press: count.update(|n| n - 1), icon: Symbol("minus"), title_display: Hidden, size: Large }),
+					),
 					Ui.button("Reset", { enabled: Engine.const(Bool.True), on_press: count.update(|_| 0), size: Large, width: AtLeast(88) }),
-					Ui.button("+", { enabled: Engine.const(Bool.True), on_press: count.update(|n| n + 1), icon: Symbol("plus"), title_display: Hidden, size: Large }),
+					# tag::counter-tooltip[]
+					Ui.tooltip(
+						"Increase count",
+						Ui.button("+", { enabled: Engine.const(Bool.True), on_press: count.update(|n| n + 1), icon: Symbol("plus"), title_display: Hidden, size: Large }),
+					),
+					# end::counter-tooltip[]
 				],
 			),
 		],

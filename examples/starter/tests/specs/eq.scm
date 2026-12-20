@@ -110,10 +110,13 @@
                          (hstack :views 8
                            (text "0:00 / 0:00" :design monospaced-digits :weight medium)
                            (slider :value 800.0)
-                           (button "Previous")
+                           (tooltip "Play previous track"
+                             (button "Previous"))
                            (button "Pause")
-                           (button "Stop")
-                           (button "Next")
+                           (tooltip "Stop playback"
+                             (button "Stop"))
+                           (tooltip "Play next track"
+                             (button "Next"))
                            (image speaker.wave.2.fill)
                            (slider :value 50.0)))
                        (segmented :items ("Hide Panels" "Queue" "EQ" "Editor") :selected "EQ")
@@ -133,7 +136,8 @@
                                (hstack :views 3
                                  (text "Bands" :text-style subheadline :weight semibold)
                                  (spacer)
-                                 (button "Hide Bands"))
+                                 (tooltip "Hide Bands"
+                                   (button "Hide Bands")))
                                (vstack :views 10
                                  (hstack :views 3
                                    (text "32 Hz" :color secondary-label :text-style caption1)

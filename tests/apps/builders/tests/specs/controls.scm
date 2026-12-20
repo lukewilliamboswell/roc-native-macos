@@ -1,6 +1,7 @@
 ; A dropdown choice, and a shortcut the app hears twice.
 (test "controls"
   (steps
+    (expect-absent (link))
     (choose "Cherry")
     (press "cmd+n" :heard true)
     (press "cmd+n" :heard true)

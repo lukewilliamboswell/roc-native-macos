@@ -1,0 +1,278 @@
+import AppKit
+
+@MainActor
+enum HelpControlsTests {
+    private static var events: [QueuedEvent] = []
+
+    private static func withRecordingHost(_ body: (Host) throws -> Void) throws {
+        var stub = HostSplitTests.mountStub()
+        stub.eventCall = { node, handler, payload in
+            MainActor.assumeIsolated {
+                HelpControlsTests.events.append(QueuedEvent(node: node, handler: handler, payload: payload.bytes))
+            }
+            payload.releaseBytes()
+        }
+        defer {
+            stub.keys.releaseBytes()
+            events.removeAll()
+        }
+        roc_test_engine_set_results(stub)
+        let host = HostSplitTests.makeHost()
+        defer { host.stop() }
+        host.start()
+        try body(host)
+    }
+
+    private static func listener(_ name: String, kind: UInt8, handler: UInt32, at id: UInt32) -> [UInt8] {
+        var bytes: [UInt8] = [11]
+        Wire.putU32(&bytes, id)
+        Wire.putU32(&bytes, handler)
+        Wire.putStr(&bytes, name)
+        bytes.append(kind)
+        Wire.putU32(&bytes, 0)
+        return bytes
+    }
+
+    private static func element(_ kind: String, _ id: UInt32, in parent: UInt32 = 0) -> [UInt8] {
+        var bytes: [UInt8] = [8]
+        for value in [id, parent, 0] { Wire.putU32(&bytes, value) }
+        bytes.append(0)
+        Wire.putStr(&bytes, "")
+        Wire.putStr(&bytes, kind)
+        bytes.append(0)
+        return bytes
+    }
+
+    private static func attr(_ name: String, _ value: String?, at id: UInt32) -> [UInt8] {
+        var bytes: [UInt8] = [9]
+        Wire.putU32(&bytes, id)
+        bytes.append(0)
+        Wire.putStr(&bytes, "")
+        Wire.putStr(&bytes, name)
+        if let value {
+            bytes.append(1)
+            Wire.putStr(&bytes, value)
+        } else {
+            bytes.append(0)
+        }
+        return bytes
+    }
+
+    private static func text(_ value: String, _ id: UInt32, in parent: UInt32) -> [UInt8] {
+        var bytes: [UInt8] = [10]
+        for field in [id, parent, 0] { Wire.putU32(&bytes, field) }
+        Wire.putStr(&bytes, value)
+        return bytes
+    }
+
+    private static func setText(_ value: String, at id: UInt32) -> [UInt8] {
+        var bytes: [UInt8] = [12]
+        Wire.putU32(&bytes, id)
+        Wire.putStr(&bytes, value)
+        return bytes
+    }
+
+    private static func remove(_ id: UInt32) -> [UInt8] {
+        var bytes: [UInt8] = [5]
+        Wire.putU32(&bytes, id)
+        return bytes
+    }
+
+    private static func batch(_ commands: [UInt8]...) -> [UInt8] {
+        [0] + commands.flatMap { $0 }
+    }
+
+    private static func hasHelp(_ view: NSView, _ text: String?) throws {
+        try check(view.toolTip == text && view.accessibilityHelp() == text,
+                  "Expected the same tooltip and accessibility help: \(text ?? "nil").")
+    }
+
+    static let cases = [
+        Case("HelpControlsTests.tooltipFollowsItsShownChild") {
+            let host = HostSplitTests.makeHost()
+            defer { host.stop() }
+            host.timed(.mount) { [0] + element("ui-tooltip", 1) + attr("text", "Remove this item", at: 1) + element("ui-hover", 2, in: 1) }
+            try check(host.shownView(host.node(1)) == nil, "A tooltip without a child has no view.")
+
+            host.timed { [0] + element("ui-button", 3, in: 2) + text("Remove", 4, in: 3) }
+            let first = try require(host.node(3).view, "The button should have a view.")
+            try check(host.shownView(host.node(1)) === first, "Nested wrappers should show the button.")
+            try hasHelp(first, "Remove this item")
+
+            let layouts = host.primaryWindow.work[.layoutPass]
+            host.timed { [0] + attr("text", "Remove this row", at: 1) }
+            try hasHelp(first, "Remove this row")
+            try check(host.primaryWindow.work[.layoutPass] == layouts, "Updating tooltip text should skip layout.")
+
+            host.timed { [0] + remove(3) + element("ui-button", 5, in: 2) }
+            let replacement = try require(host.node(5).view, "The replacement should have a view.")
+            try hasHelp(first, nil)
+            try hasHelp(replacement, "Remove this row")
+            host.timed { [0] + attr("text", "", at: 1) }
+            try hasHelp(replacement, nil)
+            host.timed { [0] + attr("text", "Temporary", at: 1) }
+            host.timed { [0] + remove(5) + text("", 6, in: 2) }
+            try hasHelp(replacement, nil)
+            try check(host.shownView(host.node(1)) == nil, "An empty text node should have no view.")
+
+            host.timed { [0] + remove(6) + element("ui-text", 7, in: 2) }
+            let label = try require(host.node(7).view, "The label should have a view.")
+            try hasHelp(label, "Temporary")
+            host.timed { [0] + text("", 8, in: 1) + remove(1) }
+            try hasHelp(label, nil)
+            try check(host.tooltipTargets.isEmpty, "A pending refresh should not retain removed views.")
+        },
+        Case("HelpControlsTests.tooltipTextCanArriveAfterTheChild") {
+            let host = HostSplitTests.makeHost()
+            defer { host.stop() }
+            host.timed(.mount) { [0] + element("ui-tooltip", 1) + element("ui-text", 2, in: 1) }
+            let label = try require(host.node(2).view, "The label should have a view.")
+            try hasHelp(label, nil)
+            host.timed { [0] + attr("text", "Useful details", at: 1) }
+            try hasHelp(label, "Useful details")
+            host.timed { [0] + attr("text", nil, at: 1) }
+            try hasHelp(label, nil)
+        },
+        Case("HelpControlsTests.helpUsesTheEngineTitleAsItsLabel") {
+            let host = HostSplitTests.makeHost()
+            defer { host.stop() }
+            host.timed(.mount) { [0] + element("ui-button", 1) + attr("bezel", "help", at: 1) + text("Help", 2, in: 1) }
+            let n = host.node(1)
+            let button = try require(n.view as? NSButton, "Expected a native button.")
+            try check(button.bezelStyle == .helpButton && button.title.isEmpty, "The help glyph needs a title-free help bezel.")
+            try check(button.accessibilityLabel() == "Help" && host.shown(n) == "Help", "The help title must remain accessible and testable.")
+            host.timed { [0] + setText("More help", at: 2) }
+            try check(button.title.isEmpty, "Updating the help label should still leave an empty native title.")
+            try check(button.accessibilityLabel() == "More help" && host.shown(n) == "More help", "The help label must follow the engine.")
+            host.timed { [0] + attr("bezel", "push", at: 1) }
+            try check(button.bezelStyle == .push && button.title == "More help", "Leaving the help bezel should restore the visible title.")
+        },
+        Case("HelpControlsTests.tooltipRowKeepsItsCellAndSelection") { try tooltipRowKeepsItsCellAndSelection() },
+        Case("HelpControlsTests.tooltipRowReceivesDeferredSelection") { try tooltipRowReceivesDeferredSelection(replace: false) },
+        Case("HelpControlsTests.tooltipRowDropsSelectionForDetachedChild") { try tooltipRowReceivesDeferredSelection(replace: true) },
+        Case("HelpControlsTests.tooltipSpacersShareTheSameWidth") { try tooltipSpacersShareTheSameWidth() },
+        Case("HelpControlsTests.linkHasNativeRoleAndFocus") { try linkHasNativeRoleAndFocus() },
+    ]
+
+    private static func tooltipRowKeepsItsCellAndSelection() throws {
+        try withRecordingHost { host in
+            host.timed {
+                batch(element("ui-list", 1), element("ui-hover", 2, in: 1),
+                      element("ui-tooltip", 3, in: 2), attr("text", "Select this row", at: 3),
+                      element("ui-row", 4, in: 3), listener("select", kind: 0, handler: 11, at: 4),
+                      element("ui-text", 5, in: 4), text("Original", 6, in: 5))
+            }
+            let owner = host.node(1)
+            let box = try require(owner.view as? ListBox, "Expected a list.")
+            let row = host.node(2)
+            let cell = try require(box.tableView(box.table, viewFor: nil, row: 0), "Expected the table cell.")
+            let original = try require(host.node(4).view, "Expected a realized row view.")
+            try check(box.node(at: 0) === row && cell.subviews.first === original,
+                      "The table should index the wrapper and present the wrapped row.")
+            try hasHelp(original, "Select this row")
+            try check(host.primaryWindow.form(owner).0.contains(":with-views 1"), "The dump must count the realized row.")
+            box.select(row: 0)
+            try check(events == [QueuedEvent(node: 4, handler: 11, payload: [])], "Selection should reach the wrapped row's handler.")
+
+            host.timed {
+                batch(remove(4), element("ui-row", 7, in: 3),
+                      element("ui-text", 8, in: 7), text("Replacement", 9, in: 8))
+            }
+            let replacement = try require(host.node(7).view, "Expected a replacement row view.")
+            try check(box.node(at: 0) === row && cell.subviews.first === replacement &&
+                      box.tableView(box.table, viewFor: nil, row: 0) === cell,
+                      "The existing table cell should show the replacement.")
+            try hasHelp(original, nil)
+            try hasHelp(replacement, "Select this row")
+
+            host.timed { [0] + remove(7) }
+            try check(cell.subviews.isEmpty && box.node(at: 0) === row, "An empty wrapper should clear the cell and keep its index.")
+            try check(host.primaryWindow.form(owner).0.contains(":with-views 0"), "The dump must report the cleared row.")
+            try hasHelp(replacement, nil)
+        }
+    }
+
+    private static func tooltipRowReceivesDeferredSelection(replace: Bool) throws {
+        try withRecordingHost { host in
+            host.timed {
+                batch(element("ui-list", 1), attr("window-start", "0", at: 1), attr("view-rows", "3", at: 1))
+            }
+            let box = try require(host.node(1).view as? ListBox, "Expected a windowed list.")
+            box.select(row: 0)
+            try check(events.isEmpty, "A placeholder must wait for the row.")
+            host.timed {
+                batch(element("ui-tooltip", 2, in: 1), attr("text", "Select this row", at: 2),
+                      element("ui-row", 3, in: 2), listener("select", kind: 0, handler: 15, at: 3))
+            }
+            try check(events.isEmpty, "A deferred selection should wait for the list update to finish.")
+            let selected = host.node(3)
+            if replace {
+                host.timed { batch(remove(3), element("ui-row", 4, in: 2), listener("select", kind: 0, handler: 16, at: 4)) }
+            }
+            try ServiceTableTests.wait { host.pending.posted == 0 }
+            if replace {
+                try check(selected.parent == nil && events.isEmpty, "Selection should reach neither the detached row nor its replacement.")
+            } else {
+                try check(events == [QueuedEvent(node: 3, handler: 15, payload: [])],
+                          "The deferred selection should reach the wrapped row's handler exactly once.")
+            }
+        }
+    }
+
+    private static func tooltipSpacersShareTheSameWidth() throws {
+        let host = HostSplitTests.makeHost()
+        defer { host.stop() }
+        host.timed(.mount) {
+            batch(element("ui-hstack", 1), element("ui-tooltip", 2, in: 1), element("ui-spacer", 3, in: 2),
+                  element("ui-text", 4, in: 1), text("Centered", 5, in: 4), element("ui-spacer", 6, in: 1))
+        }
+        let wrapped = try require(host.node(3).view, "Expected the wrapped spacer.")
+        let plain = try require(host.node(6).view, "Expected the plain spacer.")
+        let share = try require(host.constraints[ObjectIdentifier(plain)]?["share"], "Expected the spacer equality constraint.")
+        try check(share.isActive && share.firstItem === plain && share.secondItem === wrapped &&
+                  share.firstAttribute == .width && share.secondAttribute == .width,
+                  "The plain and wrapped spacers must share space equally.")
+    }
+
+    private static func linkHasNativeRoleAndFocus() throws {
+        try withRecordingHost { host in
+            host.timed {
+                batch(element("ui-text-field", 3), element("ui-link", 1), text("Licence", 2, in: 1),
+                      listener("click", kind: 10, handler: 21, at: 1))
+            }
+            let button = try require(host.node(1).view as? LinkButton, "Expected a native link button.")
+            try check(button.accessibilityLabel() == "Licence" && button.accessibilityRole() == .link,
+                      "VoiceOver should get the native link role and title.")
+            let exposed = try require(NSAccessibility.unignoredDescendant(of: button) as? NSAccessibilityProtocol,
+                                      "The link needs a visible accessibility element.")
+            try check(exposed.accessibilityRole() == .link && exposed.accessibilityLabel() == "Licence",
+                      "The accessibility hierarchy must expose the link role and title.")
+            try check(button.contentTintColor == .linkColor && !button.isBordered, "A link uses the system link colour and no border.")
+            let window = host.primaryWindow.window
+            let field = try require(host.node(3).view, "Expected the preceding text field.")
+            window.recalculateKeyViewLoop()
+            // AppKit can insert a control's internal views into this loop.
+            var next = field.nextKeyView
+            var visited: Set<ObjectIdentifier> = [ObjectIdentifier(field)]
+            while let view = next, view !== button, visited.insert(ObjectIdentifier(view)).inserted {
+                next = view.nextKeyView
+            }
+            try check(next === button, "The link must join the key-view loop.")
+            if NSApp.isFullKeyboardAccessEnabled {
+                window.selectKeyView(following: field)
+                try check(window.firstResponder === button, "Tab should reach the link with full keyboard access.")
+            }
+            try check(button.acceptsFirstResponder && window.makeFirstResponder(button), "The link must accept keyboard focus.")
+            for type in [NSEvent.EventType.keyDown, .keyUp] {
+                let space = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [], timestamp: 0,
+                                             windowNumber: window.windowNumber, context: nil,
+                                             characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49)
+                window.sendEvent(try require(space, "Could not make a Space key event."))
+            }
+            try check(events == [QueuedEvent(node: 1, handler: 21, payload: [0, 0])],
+                      "Space should reach the link's actual engine handler exactly once.")
+            host.timed { [0] + attr("enabled", "false", at: 1) }
+            try check(!button.isEnabled && !button.acceptsFirstResponder, "A disabled link should stop accepting focus.")
+        }
+    }
+}

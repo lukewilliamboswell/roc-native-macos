@@ -301,7 +301,7 @@ extension Host {
         case "click":
             let (n, miss) = one("button")
             guard let n else { return miss }
-            guard let b = n.view as? NSButton, n.name == "ui-button" || n.name == "ui-checkbox" else { return .failed("\(Host.describe(Host.locator(f).0)) is not a button", nil) }
+            guard let b = n.view as? NSButton, n.name == "ui-button" || n.name == "ui-checkbox" || n.name == "ui-link" else { return .failed("\(Host.describe(Host.locator(f).0)) is not a button", nil) }
             if !b.isEnabled { return .failed("\(Host.describe(Host.locator(f).0)) is disabled", nil) }
             if n.name == "ui-checkbox" { b.state = b.state == .on ? .off : .on; toggled(b) } else { pressed(b) }
         case "fill":
@@ -557,7 +557,7 @@ extension Host {
     }
 
     /// The elements that can be disabled.
-    static let controls: [String] = ["ui-button", "ui-checkbox", "ui-text-field", "ui-dropdown", "ui-segmented", "ui-slider", "ui-file-button"]
+    static let controls: [String] = ["ui-button", "ui-link", "ui-checkbox", "ui-text-field", "ui-dropdown", "ui-segmented", "ui-slider", "ui-file-button"]
 
     /// A locator's parts from a step's fields (`n kind text …`), and the
     /// fields after it.
@@ -660,7 +660,7 @@ extension Host {
             }
         case "dropdown", "dropdown#", "segmented", "segmented#", "slider", "slider#",
              "progress", "progress#", "image", "image#", "file-button", "file-button#",
-             "drop-zone", "drop-zone#", "list", "list#":
+             "drop-zone", "drop-zone#", "list", "list#", "link", "link#":
             let indexed = kind.hasSuffix("#")
             let control = indexed ? String(kind.dropLast()) : kind
             let name = "ui-\(control)"
@@ -670,7 +670,7 @@ extension Host {
                 if indexed || text.isEmpty {
                     nodes.append(n)
                 } else {
-                    let label = control == "file-button" ? n.textContent : n.attrs["label"] ?? ""
+                    let label = control == "file-button" || control == "link" ? n.textContent : n.attrs["label"] ?? ""
                     if label == text { nodes.append(n) } else { note(label) }
                 }
             }
@@ -713,7 +713,7 @@ extension Host {
         switch n.view {
         case let popup as NSPopUpButton: return popup.titleOfSelectedItem ?? ""
         case let control as NSSegmentedControl: return control.selectedSegment >= 0 ? control.label(forSegment: control.selectedSegment) ?? "" : ""
-        case let b as NSButton: return b.title
+        case let b as NSButton: return b.bezelStyle == .helpButton ? n.textContent : b.title
         case let slider as NSSlider: return Host.sliderText(slider)
         case let f as NSTextField: return f.stringValue
         case let s as NSScrollView where n.name == "ui-text-area": return (s.documentView as? NSTextView)?.string ?? ""

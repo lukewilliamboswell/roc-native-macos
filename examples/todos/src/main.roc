@@ -169,9 +169,12 @@ row = |key, todo| {
 			Ui.checkbox(held.map(|t| t.title), { checked: held.map(|t| t.done), on_change: todo.set_value(|was, checked| { ..was, done: checked }), title_display: Hidden }),
 			Ui.text_s(held.map(|t| t.title), held.map(|t| if (t.done) { color: SecondaryLabel } else {})),
 			Ui.spacer(),
-			Ui.button(
-				"Remove",
-				{ on_press: Engine.handle_by(key, |id, _| [cells.todos.update(|table| table.remove(id))]), icon: Symbol("trash"), title_display: Hidden, bezel: Borderless },
+			Ui.tooltip(
+				"Remove this item",
+				Ui.button(
+					"Remove",
+					{ on_press: Engine.handle_by(key, |id, _| [cells.todos.update(|table| table.remove(id))]), icon: Symbol("trash"), title_display: Hidden, bezel: Borderless },
+				),
 			),
 		],
 	)

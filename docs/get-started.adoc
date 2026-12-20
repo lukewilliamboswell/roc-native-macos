@@ -51,6 +51,7 @@ a `.gitignore` and a xref:ship.adoc#ship-your-app[release workflow] in
 
 Music plays through the platform's `Audio` session and draws on a `Ui.surface`
 (xref:get-started.adoc#starter-seams[Where the starter meets the platform]).
+Rest the pointer over an icon-only button, such as Next, to see its action.
 Its default song, _Polymorphic Defunctionalization Through Lambda Set Specialization_
 by Luke Boswell, is licensed under CC BY 4.0. Keep `assets/CREDITS.md` with
 the song. To start with an empty queue, follow the instructions by

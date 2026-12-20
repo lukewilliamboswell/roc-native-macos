@@ -20,6 +20,10 @@ visible rows and `(more)` when there are others. `(expect-tree LOCATOR
 TREE)` expects the one node a locator finds, such as
 `(expect-tree (list-row "Ada A. Liskov") (row :views 2 (image _) _))`.
 
+A tooltip appears in the tree as `(tooltip "Remove this item" (button "Remove"))`.
+A driven pointer does not display AppKit's tooltip bubble. A help button
+appears as `(button "Help")`, using the title supplied by the app.
+
 A spec's window is on the same virtual screen on every Mac, with room for
 1440 × 840 points of content (a 1440 × 900 screen less its menu bar and
 title bar), whatever display the run has; `(screen-size W H)` gives it
@@ -51,14 +55,15 @@ it. With `--profile speed`, `--update` can also lower allocation bounds.
 A locator finds controls by kind, text or position. An action must find
 exactly one thing. If it fails, the report gives the nearest matching texts
 or the number of controls found. Control positions `K` start at 1 and follow
-tree order within the current scope. A named image or file button takes
+tree order within the current scope. A named image, link or file button takes
 non-empty text.
 
 [cols="1,3",options="header"]
 |===
 | Locator | Finds
 
-| `(button "Save")` | the button with that title
+| `(button "Save")` | the button with that title, including a help button
+| `(link)`, `(link K)`, `(link "Licence")` | the only or K-th link, or a link with that title
 | `(checkbox "Done")` | the checkbox with that title
 | `(text "Ready")` | the innermost element showing exactly that text: a text, a button's title, a text field's value
 | `(text-field)`, `(text-field "Search")` | every text field, or the one with that placeholder
@@ -91,7 +96,7 @@ a recording or a frame pacing measurement.
 |===
 | Step | Does
 
-| `(click LOC)` | clicks the button (a checkbox toggles); a disabled one fails the step
+| `(click LOC)` | clicks the button or link, or toggles a checkbox. A disabled control fails the step
 | `(fill LOC "text")` | sets a text field's or a text area's text, as typing it would
 | `(submit LOC)` | submits the text field's form, as Return does
 | `(toggle LOC)` | toggles the checkbox

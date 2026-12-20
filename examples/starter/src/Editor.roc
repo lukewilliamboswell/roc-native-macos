@@ -113,7 +113,13 @@ Editor := [].{
 								Ui.dropdown(held.map(|l| Preset.kind_name(l.kind)), { choices: Preset.kinds.map(Preset.kind_name), on_change: Editor.on_layer(item, |l, name| { ..l, kind: Preset.kinds.find_first(|k| Preset.kind_name(k) == name) ?? l.kind }) }),
 								Ui.dropdown(held.map(|l| Library.palette_name(l.colors)), { choices: Library.palettes.map(|p| p.name).append("Custom"), on_change: Editor.on_layer(item, |l, name| { ..l, colors: (Library.palettes.find_first(|p| p.name == name) ?? { name, colors: l.colors }).colors }) }),
 								Ui.spacer(),
-								Ui.button(item.map(|r| "Remove Layer ${(r.index + 1).to_str()}"), { on_press: Engine.handle_by({ r: item, e: Store.cells.editor.signal() }.Signal.map(|x| x), |x, _| Store.edited(x.e, |d| { ..d, layers: d.layers.drop_at(x.r.index) })), icon: Symbol("trash"), title_display: Hidden, bezel: Borderless }),
+								{
+									remove_title = item.map(|r| "Remove Layer ${(r.index + 1).to_str()}")
+									Ui.tooltip(
+										remove_title,
+										Ui.button(remove_title, { on_press: Engine.handle_by({ r: item, e: Store.cells.editor.signal() }.Signal.map(|x| x), |x, _| Store.edited(x.e, |d| { ..d, layers: d.layers.drop_at(x.r.index) })), icon: Symbol("trash"), title_display: Hidden, bezel: Borderless }),
+									)
+								},
 							],
 						),
 						Editor.property_slider("Size", held.map(|l| l.size), Size, Editor.on_layer(item, |l, typed| { ..l, size: Editor.ranged(typed, Size) })),
@@ -170,10 +176,16 @@ Editor := [].{
 					[
 						Ui.text(m.map(|r| "${Preset.feature_name(r.mapping.feature)} → ${Preset.property_name(r.mapping.property)}, ${r.mapping.from.to_str()} to ${r.mapping.to.to_str()}"), { style: Caption1 }),
 						Ui.spacer(),
-						Ui.button(
-							m.map(|r| "Remove Mapping ${(r.layer + 1).to_str()}.${(r.at + 1).to_str()}"),
-							{ on_press: Engine.handle_by({ r: m, e: Store.cells.editor.signal() }.Signal.map(|x| x), |x, _| Store.edited(x.e, |d| Editor.with_layer(d, x.r.layer, |l| { ..l, mappings: l.mappings.drop_at(x.r.at) }))), icon: Symbol("minus.circle"), title_display: Hidden, bezel: Borderless },
-						),
+						{
+							remove_title = m.map(|r| "Remove Mapping ${(r.layer + 1).to_str()}.${(r.at + 1).to_str()}")
+							Ui.tooltip(
+								remove_title,
+								Ui.button(
+									remove_title,
+									{ on_press: Engine.handle_by({ r: m, e: Store.cells.editor.signal() }.Signal.map(|x| x), |x, _| Store.edited(x.e, |d| Editor.with_layer(d, x.r.layer, |l| { ..l, mappings: l.mappings.drop_at(x.r.at) }))), icon: Symbol("minus.circle"), title_display: Hidden, bezel: Borderless },
+								),
+							)
+						},
 					],
 				),
 				Widgets.labelled_slider("From", m.map(|r| r.mapping.from), Editor.mapping_range, Editor.on_mapping(m, |mp, typed| { ..mp, from: Editor.ranged(typed, mp.property) }), m.map(|r| r.mapping.from.to_str())),

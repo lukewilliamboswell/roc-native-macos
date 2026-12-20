@@ -27,7 +27,8 @@
                                (checkbox "Buy milk" :checked #t)
                                (text "Buy milk" :color secondary-label)
                                (spacer)
-                               (button "Remove")))))
+                               (tooltip "Remove this item"
+                                 (button "Remove"))))))
                        (shortcut)))))
     (choose "Open")
     (expect-dump (window :width 480 :height 416
@@ -49,5 +50,6 @@
                                (checkbox "Walk the dog" :checked #f)
                                (text "Walk the dog")
                                (spacer)
-                               (button "Remove")))))
+                               (tooltip "Remove this item"
+                                 (button "Remove"))))))
                        (shortcut)))))))

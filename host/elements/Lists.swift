@@ -309,14 +309,18 @@ final class ListBox: Box, NSTableViewDataSource, NSTableViewDelegate {
                     pendingSelection = nil
                 } else if let n = node(at: pending.row) {
                     pendingSelection = nil
-                    // A later batch can move the selected row before
-                    // delivery. Follow it unless selection changed again.
+                    guard let host, let target = selectionTarget(n, host: host) else {
+                        queueReport()
+                        return
+                    }
+                    // Follow a moved row only if its selection and shown content survive.
                     let revision = selectionRevision
-                    host?.post { [weak self, weak n, cause = pending.cause] in
+                    host.post { [weak self, weak n, weak target, cause = pending.cause] in
                         guard let self, self.selectionRevision == revision, let host = self.host, host.canTurn(),
                               let owner = self.owner, host.byView[ObjectIdentifier(self)] === owner,
-                              let n, n.parent === owner else { return }
-                        host.dispatch("select", at: n, input: .deferred(cause))
+                              let n, n.parent === owner, let target,
+                              host.shownNode(n) === target else { return }
+                        host.dispatch("select", at: target, input: .deferred(cause))
                     }
                 }
             }
@@ -342,10 +346,27 @@ final class ListBox: Box, NSTableViewDataSource, NSTableViewDelegate {
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         guard let n = node(at: row) else { return placeholder() }
-        if let held = cells[ObjectIdentifier(n)] { return held.cell }
-        if n.view == nil { host?.realize(n) }
+        let key = ObjectIdentifier(n)
+        if let held = cells[key] { return held.cell }
+        if host?.shownView(n) == nil { host?.realize(n) }
         let cell = NSTableCellView()
-        if let view = n.view {
+        cells[key] = (n, cell)
+        setContent(in: cell, row: n)
+        return cell
+    }
+
+    /// Keep the table's row and cell identity when a viewless row wrapper
+    /// loses or replaces the child it presents.
+    func refreshCell(_ row: Node) {
+        guard let held = cells[ObjectIdentifier(row)] else { return }
+        setContent(in: held.cell, row: row)
+    }
+
+    private func setContent(in cell: NSTableCellView, row: Node) {
+        let content = host?.shownView(row)
+        guard cell.subviews.first !== content else { return }
+        for old in cell.subviews { old.removeFromSuperview() }
+        if let view = content {
             view.translatesAutoresizingMaskIntoConstraints = false
             cell.addSubview(view)
             NSLayoutConstraint.activate([
@@ -355,16 +376,19 @@ final class ListBox: Box, NSTableViewDataSource, NSTableViewDelegate {
                 view.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -4),
             ])
         }
-        if windowed, estimate == 0 {
+        if windowed, estimate == 0, content != nil {
             // Placeholders and rows not yet measured take the first drawn
             // row's height, so the scroller is sized for rows like it.
-            host?.window(of: n).work.fittingSize += 1
+            host?.window(of: row).work.fittingSize += 1
             let fitting = Double(cell.fittingSize.height)
             estimate = fitting > 16 ? fitting : 16
             table.rowHeight = CGFloat(estimate)
         }
-        cells[ObjectIdentifier(n)] = (n, cell)
-        return cell
+    }
+
+    private func selectionTarget(_ row: Node, host: Host) -> Node? {
+        host.materialize(row)
+        return host.shownNode(row)
     }
 
     func tableViewSelectionDidChange(_ note: Notification) {
@@ -374,7 +398,7 @@ final class ListBox: Box, NSTableViewDataSource, NSTableViewDelegate {
         let at = table.selectedRow
         guard at >= 0 else { return }
         if let n = node(at: at) {
-            host.dispatch("select", at: n)
+            if let target = selectionTarget(n, host: host) { host.dispatch("select", at: target) }
         } else if windowed {
             pendingSelection = (at, host.deferListInput(in: table))
             queueReport()
@@ -425,6 +449,6 @@ extension Host {
             makeView(n)
             n.attrs.forEach { applyAttr(n, $0.key, $0.value) }
         }
-        row.walk { n in if n.view != nil, n.name != nil { refresh(n) } }
+        row.walk { n in if n.view != nil || n.name == "ui-tooltip" { refresh(n) } }
     }
 }

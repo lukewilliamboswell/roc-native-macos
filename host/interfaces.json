@@ -2915,6 +2915,10 @@
           "evidence": "NSAccessibilityImageRole, the role of an asset image VoiceOver reads (https://developer.apple.com/documentation/appkit/nsaccessibility/role/image)"
         },
         {
+          "name": "_NSAccessibilityLinkRole",
+          "evidence": "NSAccessibilityLinkRole, the accessibility role of a link (https://developer.apple.com/documentation/appkit/nsaccessibility-swift.struct/role/link)"
+        },
+        {
           "name": "_NSApp",
           "evidence": "NSApp, the shared application (https://developer.apple.com/documentation/appkit/nsapp)"
         },
@@ -3053,6 +3057,10 @@
         {
           "name": "_OBJC_CLASS_$_NSControl",
           "evidence": "the Objective-C class NSControl (https://developer.apple.com/documentation/appkit/nscontrol)"
+        },
+        {
+          "name": "_OBJC_CLASS_$_NSCursor",
+          "evidence": "the Objective-C class NSCursor, which supplies pointingHand (https://developer.apple.com/documentation/appkit/nscursor/pointinghand)"
         },
         {
           "name": "_OBJC_CLASS_$_NSEvent",

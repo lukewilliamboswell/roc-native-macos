@@ -23,8 +23,10 @@
                            (text "" :color red :text-style caption1)
                            (file-button "Add lyrics…"))
                          (hstack :views 2
-                           (button "Smaller Lyrics")
-                           (button "Larger Lyrics"))
+                           (tooltip "Make lyrics smaller"
+                             (button "Smaller Lyrics"))
+                           (tooltip "Make lyrics larger"
+                             (button "Larger Lyrics")))
                          (checkbox "Lyrics" :checked #t))
                        (hstack :views 2
                          (drop-zone
@@ -100,10 +102,13 @@
                          (hstack :views 8
                            (text "0:00 / 0:22" :design monospaced-digits :weight medium)
                            (slider :value 0.0)
-                           (button "Previous")
+                           (tooltip "Play previous track"
+                             (button "Previous"))
                            (button "Play")
-                           (button "Stop")
-                           (button "Next")
+                           (tooltip "Stop playback"
+                             (button "Stop"))
+                           (tooltip "Play next track"
+                             (button "Next"))
                            (image speaker.wave.2.fill)
                            (slider :value 100.0)))
                        (segmented :items ("Hide Panels" "Queue" "EQ" "Editor") :selected "Queue")
@@ -120,15 +125,19 @@
                                  (text "Polymorphic Defunctionalization Through Lambda Set Specialization")
                                  (spacer)
                                  (text "timed lyrics" :color secondary-label :text-style caption1)
-                                 (button "Play Polymorphic Defunctionalization Through Lambda Set Specialization")
-                                 (button "Remove Polymorphic Defunctionalization Through Lambda Set Specialization"))
+                                 (tooltip "Play Polymorphic Defunctionalization Through Lambda Set Specialization"
+                                   (button "Play Polymorphic Defunctionalization Through Lambda Set Specialization"))
+                                 (tooltip "Remove Polymorphic Defunctionalization Through Lambda Set Specialization"
+                                   (button "Remove Polymorphic Defunctionalization Through Lambda Set Specialization")))
                                (hstack :views 6
                                  (text "▶" :color secondary-label :design monospaced-digits)
                                  (text "clicks")
                                  (spacer)
                                  (text "lyrics as text" :color secondary-label :text-style caption1)
-                                 (button "Play clicks")
-                                 (button "Remove clicks"))))))
+                                 (tooltip "Play clicks"
+                                   (button "Play clicks"))
+                                 (tooltip "Remove clicks"
+                                   (button "Remove clicks")))))))
                        (text "Read the words of verses.txt." :color secondary-label :text-style callout)
                        (shortcut)
                        (shortcut)

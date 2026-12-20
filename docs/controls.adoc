@@ -1,0 +1,23 @@
+= Use controls and build forms
+:form: how-to
+:audience: author
+
+Use native controls to give people actions they can discover by pointing,
+using the keyboard or navigating with VoiceOver.
+
+[#say-what-an-icon-button-does]
+== Say what an icon button does
+
+Give the button a title so VoiceOver can name it and specs can find it.
+Set `title_display: Hidden` to show the symbol on its own. Wrap the button
+with `Ui.tooltip` to describe what happens when it is pressed. Counter's
+plus button uses `+` as its title and “Increase count” as its tooltip.
+
+// spec: examples/counter/tests/specs/increment.scm
+[source,roc]
+----
+include::../examples/counter/src/main.roc[tag=counter-tooltip]
+----
+
+Keep any instructions needed to complete the task visible in the app.
+Tooltip text also serves as VoiceOver help.

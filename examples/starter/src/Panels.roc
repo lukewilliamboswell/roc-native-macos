@@ -78,8 +78,20 @@ Panels := [].{
 				Ui.text(item.map(|r| r.title), { squeeze: Yield, overflow: TruncateTail }),
 				Ui.spacer(),
 				Ui.text(item.map(|r| r.lyrics), { style: Caption1, color: SecondaryLabel }),
-				Ui.button(item.map(|r| "Play ${r.title}"), { on_press: Engine.handle_by({ r: item, now: Store.queue_and_player() }.Signal.map(|x| x), |x, _| Store.selected(x.now, x.r.id)), icon: Symbol("play.fill"), title_display: Hidden, bezel: Borderless }),
-				Ui.button(item.map(|r| "Remove ${r.title}"), { on_press: Engine.handle_by({ r: item, now: Store.queue_and_player() }.Signal.map(|x| x), |x, _| Store.removed(x.now, x.r.id)), icon: Symbol("minus.circle"), title_display: Hidden, bezel: Borderless }),
+				{
+					play_title = item.map(|r| "Play ${r.title}")
+					Ui.tooltip(
+						play_title,
+						Ui.button(play_title, { on_press: Engine.handle_by({ r: item, now: Store.queue_and_player() }.Signal.map(|x| x), |x, _| Store.selected(x.now, x.r.id)), icon: Symbol("play.fill"), title_display: Hidden, bezel: Borderless }),
+					)
+				},
+				{
+					remove_title = item.map(|r| "Remove ${r.title}")
+					Ui.tooltip(
+						remove_title,
+						Ui.button(remove_title, { on_press: Engine.handle_by({ r: item, now: Store.queue_and_player() }.Signal.map(|x| x), |x, _| Store.removed(x.now, x.r.id)), icon: Symbol("minus.circle"), title_display: Hidden, bezel: Borderless }),
+					)
+				},
 			],
 		)
 

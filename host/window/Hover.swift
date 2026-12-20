@@ -92,11 +92,40 @@ extension WindowHost {
 
 extension Host {
     /// The node whose view shows `n` in its parent: `n`, or for a viewless
-    /// `ui-hover`, its element child's (`nil` without one).
+    /// wrapper, its element child's (`nil` without one).
     func shownNode(_ n: Node) -> Node? {
-        guard n.name == "ui-hover" else { return n }
+        guard n.name == "ui-hover" || n.name == "ui-tooltip" else { return n }
         return n.children.first { $0.name != nil }.flatMap(shownNode)
     }
 
     func shownView(_ n: Node) -> NSView? { shownNode(n)?.view }
+
+    func refreshTooltip(_ wrapper: Node) {
+        // A wrapper can still be marked dirty after the batch removed it.
+        guard wrapper.parent != nil else { return }
+        let node = shownNode(wrapper)
+        let target = node?.view
+        let key = ObjectIdentifier(wrapper)
+        if let previous = tooltipTargets[key], previous !== target {
+            previous.toolTip = nil
+            previous.setAccessibilityHelp(nil)
+        }
+        tooltipTargets[key] = target
+        guard let node, let target else { return }
+        // Adjacent wrappers can share a view. The innermost tooltip owns
+        // its help, regardless of which wrapper refreshed last.
+        var parent = node.parent
+        while let current = parent, current.name == "ui-hover" { parent = current.parent }
+        let text = parent?.attrs["text"] ?? ""
+        let help = text.isEmpty ? nil : text
+        target.toolTip = help
+        target.setAccessibilityHelp(help)
+    }
+
+    func forgetTooltip(_ wrapper: Node) {
+        if let view = tooltipTargets.removeValue(forKey: ObjectIdentifier(wrapper)) {
+            view.toolTip = nil
+            view.setAccessibilityHelp(nil)
+        }
+    }
 }

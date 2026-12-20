@@ -873,7 +873,7 @@ Spec := [].{
 
 	## The locator kinds.
 	locator_names : List(Str)
-	locator_names = ["button", "checkbox", "text", "text-field", "text-area", "list-row", "hover-target", "dropdown", "segmented", "slider", "progress", "image", "file-button", "drop-zone", "list", "surface", "within"]
+	locator_names = ["button", "link", "checkbox", "text", "text-field", "text-area", "list-row", "hover-target", "dropdown", "segmented", "slider", "progress", "image", "file-button", "drop-zone", "list", "surface", "within"]
 }
 
 # ------------------------------------------------------------------ reader
@@ -1553,8 +1553,8 @@ loc = |sx|
 
 locator_target : Str, List(Spec.Sx), Spec.Pos -> Try(Spec.LocatorTarget, Spec.Problem)
 locator_target = |kind, args, pos| {
-	control = ["dropdown", "segmented", "slider", "progress", "image", "file-button", "drop-zone", "list"].contains(kind)
-	named_control = kind == "image" or kind == "file-button"
+	control = ["link", "dropdown", "segmented", "slider", "progress", "image", "file-button", "drop-zone", "list"].contains(kind)
+	named_control = kind == "image" or kind == "file-button" or kind == "link"
 	field = kind == "text-field" or kind == "text-area"
 	text_nth = ["button", "checkbox", "text"].contains(kind)
 	shape = || locator_shape(kind, control, named_control, text_nth)
@@ -2743,6 +2743,10 @@ expect {
 expect Spec.parse("(test \"x\" (steps (expect-eq :loudness 3)))").is_err() and Spec.parse("(test \"x\" (steps (click (button \"Remove\" 0))))").is_err()
 
 expect Spec.show_loc([{ kind: "button", target: NamedNth("Remove", 2) }]) == "(button \"Remove\" 2)"
+
+## Links can be found by title or position. A bare locator matches every link.
+expect Spec.parse("(test \"links\" (steps (expect-absent (link)) (click (link \"Licence\")) (expect-disabled (link 2) true)))").map_ok(Spec.lower)
+	== Ok("roc-spec 1\n0\ttime\t0\n1\tfind\t1\tlink\t\n2\tclick\t1\tlink\tLicence\n3\tfind\t1\tlink#\t2\n")
 
 ## A run that skipped at a step (`require-metal` without a device) judges
 ## nothing from there on, and still finished.

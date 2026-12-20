@@ -58,6 +58,9 @@ extension WindowHost {
         if n.name == "ui-hover" {
             return (name + (hovered.contains { $0 === n } ? " :pointer-inside #t" : ""), named)
         }
+        if n.name == "ui-tooltip" {
+            return ("\(name) \(Host.quote(n.attrs["text"] ?? ""))", named)
+        }
         switch n.view {
         case let s as NSStackView where n.name != nil:
             return ("\(name) :views \((s as? Stack)?.shownCount ?? s.arrangedSubviews.count)", named)
@@ -66,7 +69,7 @@ extension WindowHost {
         case let box as ListBox:
             let selected = box.table.selectedRow
             let shown = box.table.rows(in: box.table.visibleRect)
-            let realized = box.rows.filter { $0.view != nil }.count
+            let realized = box.rows.filter { host?.shownView($0) != nil }.count
             var head = "\(name) :rows \(box.table.numberOfRows) :with-views \(realized)"
             if selected >= 0 { head += " :selected \(selected)" }
             head += " :height \(Int(box.frame.height))"
@@ -85,7 +88,8 @@ extension WindowHost {
             return ("\(name) :items (\(titles.joined(separator: " ")))\(chosen)", [])
         case let b as NSButton:
             if n.name == "ui-checkbox" { return ("\(name) \(Host.quote(b.title)) :checked \(b.state == .on ? "#t" : "#f")", []) }
-            return ("\(name) \(Host.quote(b.title))\(b.isEnabled ? "" : " :enabled #f")", [])
+            let title = b.bezelStyle == .helpButton ? n.textContent : b.title
+            return ("\(name) \(Host.quote(title))\(b.isEnabled ? "" : " :enabled #f")", [])
         case let f as NSTextField where n.name == "ui-text":
             let usual = ["text-style": "body", "font-size": "standard", "weight": "standard", "design": "proportional", "color": "label"]
             return ("\(name) \(Host.quote(f.stringValue))\(looks(n, usual))", [])

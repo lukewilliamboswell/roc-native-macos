@@ -35,7 +35,7 @@ private func sendTrackedAction(_ press: NSEvent?, continuous: Bool, send: () -> 
 }
 
 @MainActor
-final class InputButton: NSButton {
+class InputButton: NSButton {
     private var press: NSEvent?
 
     override func mouseDown(with event: NSEvent) {
@@ -243,13 +243,24 @@ class Surface: NSView {
     }
 }
 
+/// A native button with link semantics and the pointing-hand cursor.
+@MainActor
+final class LinkButton: InputButton {
+    override var acceptsFirstResponder: Bool { isEnabled }
+
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        if isEnabled { addCursorRect(bounds, cursor: .pointingHand) }
+    }
+}
+
 extension Host {
     // MARK: Views
 
     /// Give an element its AppKit view, decided once by its name.
     func makeView(_ n: Node) {
-        // `ui-hover` has no view: its child's stands in its place (Hover.swift).
-        guard n.view == nil, let name = n.name, name != "ui-hover" else { return }
+        // These wrappers use their child's view (Hover.swift).
+        guard n.view == nil, let name = n.name, name != "ui-hover", name != "ui-tooltip" else { return }
         let view: NSView
         switch name {
         case "ui-hstack", "ui-vstack", "ui-form", "ui-row":
@@ -273,6 +284,17 @@ extension Host {
             view = Label(labelWithString: "")
         case "ui-button":
             view = InputButton(title: "", target: self, action: #selector(pressed(_:)))
+        case "ui-link":
+            let link = LinkButton(frame: .zero)
+            link.target = self
+            link.action = #selector(pressed(_:))
+            link.isBordered = false
+            link.contentTintColor = .linkColor
+            // Expose the button itself. Its default NSButtonCell would
+            // otherwise take precedence and report the button role.
+            link.setAccessibilityElement(true)
+            link.setAccessibilityRole(.link)
+            view = link
         case "ui-text-field":
             let field = NSTextField(string: "")
             field.delegate = self
@@ -374,7 +396,7 @@ extension Host {
     /// a batch that only sets these needs a display, not a layout pass.
     static func paintOnly(_ name: String) -> Bool {
         switch name {
-        case "fill", "border", "radius", "color": return true
+        case "fill", "border", "radius", "color", "text": return true
         // A drawing surface's scene and look redraw it alone (Drawing.swift).
         case "scene", "background", "pacing", "trail", "reset", "space", "label": return true
         default: return false
@@ -387,6 +409,10 @@ extension Host {
     /// attributes use the closed grammar in docs/architecture-views.adoc; a word
     /// outside it is a fatal error.
     func applyAttr(_ n: Node, _ name: String, _ value: String?) {
+        if n.name == "ui-tooltip", name == "text" {
+            refreshTooltip(n)
+            return
+        }
         if n.view != nil { window(of: n).work.attrApply += 1 }
         // Drawing surfaces and overlays (Drawing.swift).
         if applyDrawingAttr(n, name, value) { return }
@@ -512,9 +538,16 @@ extension Host {
         case (let button as NSButton, "checked"):
             button.state = value == "true" ? .on : .off
         case (let button as NSButton, "title"):
-            button.title = value ?? ""
+            if button.bezelStyle != .helpButton { button.title = value ?? "" }
         case (let button as NSButton, "bezel"):
+            let wasHelp = button.bezelStyle == .helpButton
             setBezel(button, value ?? "push")
+            if button.bezelStyle == .helpButton {
+                setHelpTitle(button, n)
+            } else if wasHelp {
+                button.setAccessibilityLabel(nil)
+                button.title = n.textContent
+            }
         case (let button as NSButton, "role"):
             setRole(button, n, value ?? "normal")
         case (let button as NSButton, "submit"):
@@ -796,6 +829,7 @@ extension Host {
         case "badge": button.bezelStyle = .badge
         case "circular": button.bezelStyle = .circular
         case "small-square": button.bezelStyle = .smallSquare
+        case "help": button.bezelStyle = .helpButton
         default: fatal("bezel \(word) is not in the grammar")
         }
     }
@@ -814,9 +848,15 @@ extension Host {
         button.hasDestructiveAction = word == "destructive"
     }
 
+    private func setHelpTitle(_ button: NSButton, _ n: Node) {
+        button.title = ""
+        button.setAccessibilityLabel(n.textContent)
+    }
+
     /// A hidden title still names the control to VoiceOver; only its symbol
     /// (or a checkbox's box) is drawn.
     func setTitleDisplay(_ button: NSButton, _ word: String) {
+        guard button.bezelStyle != .helpButton else { return }
         let checkbox = byView[ObjectIdentifier(button)]?.name == "ui-checkbox"
         switch word {
         case "visible": button.imagePosition = checkbox || button.image != nil ? .imageLeading : .noImage
@@ -973,15 +1013,22 @@ extension Host {
             let pending = dirty
             dirty = []
             for start in pending { start.marked = false }
-            for start in pending {
-                // The nearest element with a view at or above the changed node.
-                var cursor: Node? = start
-                while let c = cursor, c.view == nil || c.name == nil { cursor = c.parent }
-                guard let owner = cursor, seen.insert(ObjectIdentifier(owner)).inserted else { continue }
+            func markOwner(_ owner: Node) {
+                guard seen.insert(ObjectIdentifier(owner)).inserted else { return }
                 var depth = 0
                 var up = owner.parent
                 while let u = up { depth += 1; up = u.parent }
                 owners.append((depth, owner))
+            }
+            for start in pending {
+                // The nearest view owns the layout. Tooltips and wrapped
+                // list rows also need a refresh after their children change.
+                var cursor: Node? = start
+                while let c = cursor, c.view == nil || c.name == nil {
+                    if c.name == "ui-tooltip" || (c.name == "ui-hover" && c.parent?.view is ListBox) { markOwner(c) }
+                    cursor = c.parent
+                }
+                if let owner = cursor { markOwner(owner) }
             }
             owners.sort { $0.depth > $1.depth }
             for (_, owner) in owners {
@@ -1011,6 +1058,11 @@ extension Host {
 
     func refresh(_ owner: Node) {
         window(of: owner).work.refresh += 1
+        if owner.name == "ui-tooltip" { refreshTooltip(owner) }
+        if owner.name == "ui-tooltip" || owner.name == "ui-hover" {
+            (owner.parent?.view as? ListBox)?.refreshCell(owner)
+            return
+        }
         switch owner.view {
         case let stack as NSStackView:
             arrange(stack, owner)
@@ -1026,9 +1078,13 @@ extension Host {
         case let overlay as Overlay:
             let kids = owner.children.filter { $0.name != nil }
             overlay.hold(kids.first.flatMap(shownView), kids.dropFirst().first.flatMap(shownView))
+        case let link as LinkButton:
+            link.title = owner.textContent
         case let button as NSButton where owner.name == "ui-button" || owner.name == "ui-file-button":
-            button.title = owner.textContent
-            setTitleDisplay(button, owner.attrs["title-display"] ?? "visible")
+            if button.bezelStyle == .helpButton { setHelpTitle(button, owner) } else {
+                button.title = owner.textContent
+                setTitleDisplay(button, owner.attrs["title-display"] ?? "visible")
+            }
         case let label as NSTextField where !label.isEditable:
             label.stringValue = owner.textContent
         default:
@@ -1049,6 +1105,7 @@ extension Host {
             unframe(stack, owner)
         }
         var fills: [ObjectIdentifier: Bool] = [:]
+        var spacers: [NSView] = []
         let across = stack.orientation == .vertical ? "width" : "height"
         let all = fillAll || owner.attrs["align"] == "fill"
         let views: [NSView] = owner.children.compactMap { child in
@@ -1056,6 +1113,7 @@ extension Host {
             case .element:
                 guard let shown = shownNode(child), let v = shown.view else { return nil }
                 fills[ObjectIdentifier(v)] = all || (shown.attrs[across] ?? "auto").hasPrefix("fill")
+                if shown.name == "ui-spacer" { spacers.append(v) }
                 return v
             case .comment: return nil
             case .text:
@@ -1083,7 +1141,6 @@ extension Host {
         for v in views { setFill(v, in: stack, fills[ObjectIdentifier(v)] ?? all) }
         // Spacers in one stack share its spare room equally, so two of them
         // centre what is between them.
-        let spacers = owner.children.filter { $0.name == "ui-spacer" }.compactMap { $0.view }
         for (i, v) in spacers.enumerated() {
             let id = ObjectIdentifier(v)
             constraints[id]?["share"]?.isActive = false

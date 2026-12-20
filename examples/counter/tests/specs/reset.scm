@@ -14,6 +14,8 @@
                        (box :border line:1:separator
                          (text "0" :design monospaced-digits :font-size 72 :weight medium))
                        (hstack :views 3
-                         (button "−")
+                         (tooltip "Decrease count"
+                           (button "−"))
                          (button "Reset")
-                         (button "+"))))))))
+                         (tooltip "Increase count"
+                           (button "+")))))))))

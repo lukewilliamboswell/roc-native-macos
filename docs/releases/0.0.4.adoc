@@ -154,3 +154,5 @@ A capture records the host's native work for each layout pass.
 `ROC_TRACE` and `ROC_BENCH` report the turns that deliver files.
 A capture records every display-paced surface frame, with Metal's presented
 and GPU times. Use `roc run macos observe CAPTURE frames` to check pacing.
+
+New: `Ui.tooltip`, `Ui.link`, and the `Help` bezel.

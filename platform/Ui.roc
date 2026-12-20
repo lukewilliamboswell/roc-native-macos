@@ -36,6 +36,7 @@ import time.GregorianDate
 ## | `list`, `table_list`, `row` | `ui-list`, `ui-row` | view-based `NSTableView`; each `ui-row` is a table row |
 ## | `text`, `text_s` | `ui-text` | `NSTextField` label |
 ## | `button`, `submit_button` | `ui-button` | `NSButton` |
+## | `link` | `ui-link` | borderless `NSButton` with the link accessibility role |
 ## | `text_field` | `ui-text-field` | editable `NSTextField` |
 ## | `text_area` | `ui-text-area` | `NSTextView` in an `NSScrollView` |
 ## | `checkbox` | `ui-checkbox` | `NSButton` (checkbox) |
@@ -49,6 +50,7 @@ import time.GregorianDate
 ## | `file_button` | `ui-file-button` | `NSButton` opening an `NSOpenPanel` |
 ## | `drop_zone` | `ui-drop-zone` | a dashed drop target around one child |
 ## | `hover` | `ui-hover` | none: its child's view, hit-tested on each pointer move |
+## | `tooltip` | `ui-tooltip` | none: sets help text on its child's view |
 ## | `surface` | `ui-surface` | one view drawing a scene with Core Graphics |
 ## | `overlay` | `ui-overlay` | a view holding a background and a foreground over it |
 ## | `divider` | `ui-divider` | `NSBox` separator |
@@ -149,8 +151,9 @@ Ui := [].{
 	ControlSize : [Mini, Small, Regular, Large]
 
 	## How a button is drawn (NSButton.BezelStyle); `Borderless` draws only
-	## its title or symbol.
-	Bezel : [Push, FlexiblePush, Toolbar, AccessoryBar, Badge, Circular, SmallSquare, Borderless]
+	## its title or symbol. `Help` draws a round question mark and keeps
+	## the title as its VoiceOver label.
+	Bezel : [Push, FlexiblePush, Toolbar, AccessoryBar, Badge, Circular, SmallSquare, Borderless, Help]
 
 	## What a button means to its window: `Default` answers Return and is
 	## drawn in the accent colour, `Cancel` answers Escape, `Destructive` is
@@ -458,6 +461,29 @@ Ui := [].{
 			]
 				.concat(button_attrs({ enabled: props.enabled, bezel: props.bezel, icon: props.icon, title_display: props.title_display, size: props.size }))
 				.concat(frame_attrs(Engine.const({ width: props.width, height: props.height, squeeze: props.squeeze }))),
+			[Engine.text_s(title)],
+		)
+
+	## The link runs `on_press` on activation and is enabled by default.
+	LinkProps(ctx) := {
+		on_press : HandlerOf(ctx, Engine.Click),
+		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
+		size : ControlSize ?? Regular,
+		width : Length ?? Auto,
+		squeeze : Squeeze ?? Standard,
+	}
+
+	## A clickable link in the system link colour. VoiceOver reads its
+	## title as a link, and Space activates it when it has keyboard focus.
+	link : Signal(ctx, Str), LinkProps(ctx) -> Elem(ctx)
+	link = |title, props|
+		Engine.element(
+			"ui-link",
+			[
+				Engine.on_click(props.on_press),
+				Engine.attr_s("enabled", props.enabled.map(bool_word)),
+				Engine.attr("size", control_size_word(props.size)),
+			].concat(frame_attrs(Engine.const({ width: props.width, height: Auto, squeeze: props.squeeze }))),
 			[Engine.text_s(title)],
 		)
 
@@ -834,6 +860,13 @@ Ui := [].{
 			[Engine.on("hover", props.on_hover.from_payload_by(Engine.const({}), |_, word| word == "enter"))],
 			[content],
 		)
+
+	## Adds supplemental help to `content` without changing its view or frame.
+	## AppKit chooses where and when to show it. VoiceOver reads it as help.
+	## Empty text clears the help.
+	tooltip : Signal(ctx, Str), Elem(ctx) -> Elem(ctx)
+	tooltip = |help, content|
+		Engine.element("ui-tooltip", [Engine.attr_s("text", help)], [content])
 
 	# --- Drawing ---
 
@@ -1348,7 +1381,11 @@ bezel_word = |bezel|
 		Circular => "circular"
 		SmallSquare => "small-square"
 		Borderless => "borderless"
+		Help => "help"
 	}
+
+## A help button sends the native help bezel word.
+expect bezel_word(Help) == "help"
 
 role_word : Ui.ButtonRole -> Str
 role_word = |role|

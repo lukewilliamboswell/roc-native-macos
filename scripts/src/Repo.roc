@@ -554,6 +554,7 @@ Repo := [].{
 		{ name: "Ui.hover", fixture: "builders", reason: "The swatches isolate pointer entry and exit from app actions." },
 		{ name: "Ui.hstack_s", fixture: "builders", reason: "The shortcut counter varies horizontal spacing as its count changes." },
 		{ name: "Ui.image_s", fixture: "builders", reason: "The shortcut counter varies its symbol color as its count changes." },
+		{ name: "Ui.link", fixture: "builders", reason: "The locators fixture activates a link and checks a disabled link." },
 		{ name: "Ui.list", fixture: "builders", reason: "The control fixture displays a list of fixed rows from an in-memory collection." },
 		{ name: "Ui.vstack_s", fixture: "builders", reason: "The shortcut counter varies vertical spacing as its count changes." },
 		{ name: "Worker.gather", fixture: "workers", reason: "The resource fixture checks the order of results from multiple jobs." },

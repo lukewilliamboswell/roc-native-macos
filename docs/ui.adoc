@@ -76,6 +76,7 @@ Follow a builder's name to its exact Roc type in the API reference.
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.row[`row`] | `RowProps(ctx), List(Elem(ctx)) -> Elem(ctx)` | one table row of a `list`, its children leading to trailing
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.text[`text`], https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.text_s[`text_s`] | `Signal(ctx, Str), TextProps -> Elem(ctx)` | `NSTextField` label
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.button[`button`] | `Signal(ctx, Str), ButtonProps(ctx) -> Elem(ctx)` | `NSButton`
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.link[`link`] | `Signal(ctx, Str), LinkProps(ctx) -> Elem(ctx)` | borderless `NSButton` in the system link colour
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.submit_button[`submit_button`] | `Signal(ctx, Str), SubmitProps(ctx) -> Elem(ctx)` | the window's default button; submits its `form`
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.text_field[`text_field`] | `Signal(ctx, Str), TextFieldProps(ctx) -> Elem(ctx)` | editable `NSTextField` showing the value
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.text_area[`text_area`] | `Signal(ctx, Str), TextAreaProps(ctx) -> Elem(ctx)` | `NSTextView` in an `NSScrollView`
@@ -94,6 +95,7 @@ Follow a builder's name to its exact Roc type in the API reference.
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.file_button[`file_button`] | `Signal(ctx, Str), FileButtonProps(ctx) -> Elem(ctx)` | `NSButton` opening an `NSOpenPanel`
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.drop_zone[`drop_zone`] | `DropZoneProps(ctx), Elem(ctx) -> Elem(ctx)` | a dashed drop target around one child, accent while files are over it
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.hover[`hover`] | `HoverProps(ctx), Elem(ctx) -> Elem(ctx)` | none: its child's own view, which hears the pointer enter and leave
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.tooltip[`tooltip`] | `Signal(ctx, Str), Elem(ctx) -> Elem(ctx)` | adds help to the child’s existing view
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.surface[`surface`] | `Signal(ctx, List(Mark)), SurfaceProps(ctx) -> Elem(ctx)` | one native view drawing a scene of shapes. Display-paced surfaces use Metal when available and enabled, with Core Graphics as the fallback. See xref:ui.adoc#drawing[Drawing]
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.overlay[`overlay`] | `OverlayProps, Elem(ctx), Elem(ctx) -> Elem(ctx)` | a background (a `surface`, say) with a foreground of native views over it
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.divider[`divider`] | `() -> Elem(ctx)` | `NSBox` separator
@@ -103,6 +105,17 @@ Follow a builder's name to its exact Roc type in the API reference.
 
 `tabs` keeps its segmented control enabled and builds only the selected
 page. Switching disposes the old page and its local state.
+
+`Ui.link` requires an `on_press` handler. The pointer becomes a pointing hand
+over an enabled link. VoiceOver reads the title as a link, and Space activates
+it when it has keyboard focus. The `Help` button bezel draws a round question
+mark. VoiceOver still reads the button’s title, and Space activates it when
+it has focus.
+
+`Ui.tooltip` keeps the element’s frame and adds no view. AppKit sets the delay
+and position. VoiceOver reads the text as supplemental help. Keep essential
+information in the interface and use the tooltip to explain the action or
+offer extra context. An empty string clears the help.
 
 [#empty-branches]
 === Empty branches
@@ -131,6 +144,7 @@ the table gives a different default. Sizes are in points.
 | `RowProps(ctx)` | `on_select : Handler(ctx)` (required), `spacing : U32 ?? 8`, `padding : Insets ?? Zero`, `align : VerticalAlign ?? Center`
 | `TextProps` | `style : TextStyle ?? Body`, `size : FontSize ?? Standard`, `weight : Weight ?? Standard`, `design : Design ?? Proportional`, `color : Color ?? Label`, `overflow : TextOverflow ?? TruncateTail`, `align : TextAlign ?? Natural`, frame
 | `ButtonProps(ctx)` | `on_press : HandlerOf(ctx, Engine.Click)` (required), `enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True)`, `bezel : Bezel ?? Push`, `role : ButtonRole ?? Normal`, `icon : Icon ?? NoIcon`, `title_display : TitleDisplay ?? Visible`, `size : ControlSize ?? Regular`, frame
+| `LinkProps(ctx)` | `on_press : HandlerOf(ctx, Engine.Click)` (required), `enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True)`, `size : ControlSize ?? Regular`, `width : Length ?? Auto`, `squeeze : Squeeze ?? Standard`
 | `SubmitProps(ctx)` | as `ButtonProps` without `on_press` and `role` (it is always the default button)
 | `TextFieldProps(ctx)` | `on_input : Handler(ctx)` (required), `placeholder : Str ?? ""`, `enabled`, `bezel : [Square, Rounded] ?? Square`, `size : ControlSize ?? Regular`, `width : Length ?? AtLeast(220)`, `height`, `squeeze`
 | `TextAreaProps(ctx)` | `on_input : Handler(ctx)` (required), `design : Design ?? Proportional`, `width : Length ?? FillAtLeast(220)`, `height : Length ?? AtLeast(96)`
@@ -460,7 +474,7 @@ The shared types, all inside `Ui` (`Ui.Length`, `Ui.Color`, …):
 | `TextAlign` | `Natural`, `Leading`, `Center`, `Trailing`, `Justified`
 | `Color` | AppKit's semantic colours: `Label`, `SecondaryLabel`, `TertiaryLabel`, `QuaternaryLabel`, `Accent`, `Link`, `PlaceholderText`, `Separator`, `WindowBackground`, `ControlBackground`, `UnderPageBackground`, `TextBackground`, `SelectedContentBackground`, `Red`, `Orange`, `Yellow`, `Green`, `Mint`, `Teal`, `Cyan`, `Blue`, `Indigo`, `Purple`, `Pink`, `Brown`, `Gray`, `Clear`; and `Adaptive({ light, dark })`, two `0xRRGGBB` values
 | `ControlSize` | `Mini`, `Small`, `Regular`, `Large`
-| `Bezel` | `Push`, `FlexiblePush`, `Toolbar`, `AccessoryBar`, `Badge`, `Circular`, `SmallSquare`, `Borderless`
+| `Bezel` | `Push`, `FlexiblePush`, `Toolbar`, `AccessoryBar`, `Badge`, `Circular`, `SmallSquare`, `Borderless`, `Help`
 | `ButtonRole` | `Normal`, `Default` (answers Return, drawn in the accent colour), `Cancel` (answers Escape), `Destructive`
 | `Icon` | `NoIcon` or `Symbol(name)`: an SF Symbol beside a title
 | `TitleDisplay` | `Visible` or `Hidden`; a hidden title still names the control to VoiceOver, so an icon-only button keeps one: `Ui.button("Remove", { on_press, icon: Symbol("trash"), title_display: Hidden, bezel: Borderless })`
@@ -545,8 +559,8 @@ after both. The host hit-tests each mouse move once, from one tracking area
 for the whole window, so the cost of a move follows the depth of the tree,
 not the number of hover targets. A drag (a move with a button down) and a
 layout change under a still pointer are not hover moves; the next move
-catches up. A `list`'s rows must be `row`s: hover inside a row, not around
-one.
+catches up. You can wrap an entire `Ui.row` in `Ui.tooltip` or `Ui.hover`.
+The row still receives selection events.
 
 A control's state comes from its signals: a text field shows its subject, a
 checkbox its `checked` signal. Write the new value in the handler, as

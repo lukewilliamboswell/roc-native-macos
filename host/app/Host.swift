@@ -45,6 +45,8 @@ final class Host: NSObject, NSTextFieldDelegate {
     let requests: Requests
     private(set) var serviceTable: ServiceTable!
     var byView: [ObjectIdentifier: Node] = [:]
+    /// The view last given each wrapper’s AppKit tooltip and accessibility help.
+    var tooltipTargets: [ObjectIdentifier: NSView] = [:]
     /// Nodes whose view needs its children or text refreshed after a batch.
     var dirty: [Node] = []
     /// The spec this run performs (Spec.swift); nil otherwise.
@@ -739,6 +741,7 @@ final class Host: NSObject, NSTextFieldDelegate {
                 v.removeFromSuperview()
             }
             if !documentKeys.isEmpty { documentKeys.removeAll { $0 === d } }
+            if d.name == "ui-tooltip" { forgetTooltip(d) }
             window.forgetHover(d)
         }
         // Swift 6.3 emits typed-throws runtime calls for `refs.filter`.

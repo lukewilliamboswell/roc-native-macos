@@ -107,3 +107,5 @@ term	api	conditional worker job	Worker/#Worker.resource_when	Worker.resource_whe
 term	api	parallel worker jobs	Worker/#Worker.gather	Worker.gather
 term	api	worker pending or failed	Worker/#Worker.status	Worker.status
 term	api	reuse prepared state	Worker/#Worker.preparation	Worker.preparation
+term	api	tooltip	Ui/#Ui.tooltip	Ui.tooltip
+term	api	clickable link	Ui/#Ui.link	Ui.link

@@ -217,6 +217,11 @@ extension Host {
         bench?.detach(self)
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
+        for view in tooltipTargets.values {
+            view.toolTip = nil
+            view.setAccessibilityHelp(nil)
+        }
+        tooltipTargets.removeAll()
         for window in windows { window.detach() }
         NSLayoutConstraint.deactivate(constraints.values.flatMap { $0.values })
         constraints.removeAll()
