@@ -1150,7 +1150,7 @@ capture_counter! = || {
 	if read.status != Exited(0) or Str.from_utf8_lossy(read.stdout_bytes) != "ok\ncomplete\nwait\n1\n4\n1\n4\n0\n1\n1\n0\n0\n${count}\ncomplete\n2\n4\n0\n" {
 		$problems = $problems.append("unexpected counter capture ${path}: ${Str.from_utf8_lossy(read.stdout_bytes)}${Str.from_utf8_lossy(read.stderr_bytes)}")
 	}
-	$problems = $problems.concat(check_capture_queries!(path)?)
+	$problems = $problems.concat(check_capture_queries!(path, count)?)
 	$problems = $problems.concat(check_signposts!(dir, steps, "${root}/build/signposts-${nonce}")?)
 	if $problems.is_empty() {
 		for suffix in ["-shm", "-wal", ""] {
@@ -1211,31 +1211,22 @@ expect {
 
 ## Read the driven capture with each SQL file. Even a silent failure must
 ## name the process status and say whether the required columns appeared.
-check_capture_queries! : Str => Try(List(Str), _)
-check_capture_queries! = |capture| {
+check_capture_queries! : Str, Str => Try(List(Str), _)
+check_capture_queries! = |capture, turn_count| {
 	files = query_sources!()?
 	var $problems = []
-	for { filename, .. } in files {
+	for { filename, sql } in files {
 		setup = match filename {
-			"compare.sql" => ["-cmd", "ATTACH '${capture.replace_each("'", "''")}' AS other"]
-			"transition_at.sql" => ["-cmd", ".parameter set @seq 10"]
-			_ => []
+			"compare.sql" => "ATTACH '${capture.replace_each("'", "''")}' AS other;\n"
+			"transition_at.sql" => ".parameter set @seq 10\n"
+			_ => ""
 		}
-		# Ignore the user's SQLite startup file. Start the report after
-		# setup so .dbconfig messages never become its header.
-		report_path = Path.utf8("build/query-${Random.seed_u64!()?.to_str()}.txt")
-		args = ["-init", "/dev/null", "-batch", "-bail", "-readonly", "-header", "-list", "-cmd", ".dbconfig dqs_dml off", "-cmd", ".dbconfig dqs_ddl off"]
-			.concat(setup)
-			.concat(["-cmd", ".output ${report_path.display()}"])
-			.concat([capture, ".read observatory/queries/${filename}"])
-		output = Cmd.new("sqlite3").args(args.map(OsStr.from_str)).run!()?
-		report = if Path.exists!(report_path)? {
-			text = Path.read_utf8!(report_path)
-			Path.delete!(report_path)?
-			text?
-		} else {
-			""
-		}
+		# Read the setup and report in one batch. Discard the settings
+		# messages so the report begins with its own header.
+		script = ".output /dev/null\n.dbconfig dqs_dml off\n.dbconfig dqs_ddl off\n.output\n${setup}${sql}"
+		args = ["-init", "/dev/null", "-batch", "-bail", "-readonly", "-header", "-list", capture]
+		output = Cmd.new("sqlite3").args(args.map(OsStr.from_str)).stdin(Bytes(script.to_utf8())).run!()?
+		report = Str.from_utf8_lossy(output.stdout_bytes)
 		has_evidence = has_evidence_columns(report)
 		if output.status != Exited(0) or !output.stderr_bytes.is_empty() or !has_evidence {
 			status = Str.inspect(output.status)
@@ -1243,6 +1234,8 @@ check_capture_queries! = |capture| {
 			detail = Str.from_utf8_lossy(output.stderr_bytes).trim()
 			suffix = if (detail.is_empty()) "" else ": ${detail}"
 			$problems = $problems.append("observatory query ${filename} failed against ${capture} (sqlite3 ${status}, ${header})${suffix}")
+		} else if filename == "compare.sql" and !report.split_on("\n").any(|line| line.starts_with("turn|count|complete|") and line.trim().ends_with("|${turn_count}|${turn_count}|0.0|0.0")) {
+			$problems = $problems.append("observatory query ${filename} did not report ${turn_count} turns on each side with zero change against ${capture}")
 		}
 	}
 	$problems = $problems.concat(run!("python3", ["tests/tool/observe_queries.py", capture])?)
