@@ -78,10 +78,10 @@ jobs:
       # and so what the stub audit accepts: select the reviewed Xcode, the
       # same one release.yml builds with.
       - uses: ./.github/actions/setup-xcode
-      - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@acc5efdcd929b38e665cd3ae6e694d1c4887f9c7
+      - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@c554614bc0fe370558c10845ba94e9ef355fe11e
       # Blueprint's dev environment expects `roc` on PATH for every task,
       # and the host's glue is generated with the package compiler.
-      - uses: lukewilliamboswell/roc-automation/actions/setup-roc-nightly@acc5efdcd929b38e665cd3ae6e694d1c4887f9c7
+      - uses: lukewilliamboswell/roc-automation/actions/setup-roc-nightly@c554614bc0fe370558c10845ba94e9ef355fe11e
         with:
           nightly-tag: ${{ needs.nightly.outputs.tag }}
       - id: fingerprint
@@ -90,7 +90,7 @@ jobs:
       # earlier build of the same fingerprint, and the gate audits it again.
       # x64v1mac's libhost.a is a copy of x64mac's, which every build makes.
       - id: cache
-        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           key: libhost-${{ steps.fingerprint.outputs.fingerprint }}
           path: |
@@ -102,7 +102,7 @@ jobs:
       - if: steps.cache.outputs.cache-hit != 'true'
         run: blueprint run build -- host --reproduce
       - if: steps.cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           key: libhost-${{ steps.fingerprint.outputs.fingerprint }}
           path: |
@@ -135,11 +135,11 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-xcode
-      - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@acc5efdcd929b38e665cd3ae6e694d1c4887f9c7
+      - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@c554614bc0fe370558c10845ba94e9ef355fe11e
         with:
           cache: 'true'
           cache-workload: dev
-      - uses: lukewilliamboswell/roc-automation/actions/setup-roc-nightly@acc5efdcd929b38e665cd3ae6e694d1c4887f9c7
+      - uses: lukewilliamboswell/roc-automation/actions/setup-roc-nightly@c554614bc0fe370558c10845ba94e9ef355fe11e
         with:
           nightly-tag: ${{ needs.nightly.outputs.tag }}
       # The artifact's root is platform/targets/, the paths' common parent.
