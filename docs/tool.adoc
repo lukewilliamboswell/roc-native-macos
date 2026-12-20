@@ -286,15 +286,19 @@ distribution ignores both forms and the variable.
 | Setting | Effect
 | `summary` | Records ticks, turns, native updates, effects, worker jobs, allocation totals, samples and diagnostics
 | `standard` | Also records state-machine transitions, display-paced surface frames and timed audio clicks. This is the default.
-| `full` | Also records counts and bytes by opcode for each turn.
+| `full` | Also records counts and bytes by opcode for each turn and xref:captures.adoc#sampled-allocations[sampled Roc allocations].
+| `sample=N` | At `full` detail, sample about one in N small blocks. The range is 1 through 1,000,000 and the default is 64. Blocks of 64 KiB or more always qualify.
+| `buffer=N` | Cap the pool for detail records in MiB. The range is 1 through 4,096. The default is 256 at `full` and 16 otherwise. Only `full` uses the pool today.
 | `lossless` | Waits for room in the buffer. By default the app drops and counts records when the buffer is full.
-| `max=N` | Stops after the first batch that exceeds N MiB. The range is 1 through 1,048,576 and the default is 2,048.
+| `max=N` | Stops after the first batch that exceeds N MiB or if the final allocation index would exceed it. The range is 1 through 1,048,576 and the default is 2,048.
 | `to=PATH` | Uses a new file or an existing directory. This setting consumes the rest of the value, including commas, and must come last.
 |===
 
 Each setting may appear once. Select at most one detail level.
 For example, `ROC_HOST_OBSERVE=lossless,to=build/contacts.db` selects
-standard detail with waiting. Relative paths start at the launch directory.
+standard detail with waiting. Use `--observe=full,lossless,sample=1`
+for a short recording of every allocator call. Producers can spend much
+of that time waiting for the writer. Relative paths start at the launch directory.
 
 The default directory is
 `~/Library/Application Support/<bundle identifier>/observatory/`,

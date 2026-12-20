@@ -93,6 +93,18 @@ func isPageHandle(_ ptr: UnsafeMutableRawPointer) -> Bool {
 @_cdecl("roc_alloc")
 public func rocAlloc(_ size: Int, _ alignment: Int) -> UnsafeMutableRawPointer {
     if let block = workerRuntimeHooks?.allocate(size, alignment) { return block }
+    if let observation = Observe.current, observation.allocationSampler != nil {
+        let block = ObservedPageBlock.allocate(size, alignment: alignment)
+        if Settings.poisonAllocations { memset(block.pointer, 0x5A, max(size, 1)) }
+        let address = UInt(bitPattern: block.pointer)
+        let usable = block.usable
+        MainActor.assumeIsolated {
+            pageHeap.allocate(size)
+            pageLive.change(by: usable)
+            observation.recordPageAllocation(.alloc, address: address, bytes: size)
+        }
+        return block.pointer
+    }
     var out: UnsafeMutableRawPointer? = nil
     let align = max(alignment, 16)
     if posix_memalign(&out, align, max(size, 1)) != 0 || out == nil {
@@ -129,17 +141,32 @@ public func rocDealloc(_ ptr: UnsafeMutableRawPointer?, _ alignment: Int) {
         guard routed else { fatal("a handle from an inactive page was released") }
         return
     }
-    if Settings.countAllocations {
-        let usable = malloc_size(ptr)
+    let allocation: UnsafeMutableRawPointer
+    if let observation = Observe.current, observation.allocationSampler != nil {
+        let block = ObservedPageBlock(pointer: ptr)
+        let address = UInt(bitPattern: ptr)
+        let requested = block.requested
+        let usable = block.usable
         MainActor.assumeIsolated {
             pageHeap.deallocate(usable)
             pageLive.change(by: -usable)
+            observation.recordPageAllocation(.free, address: address, bytes: 0, priorBytes: requested)
+        }
+        allocation = block.base
+    } else {
+        allocation = ptr
+        if Settings.countAllocations {
+            let usable = malloc_size(ptr)
+            MainActor.assumeIsolated {
+                pageHeap.deallocate(usable)
+                pageLive.change(by: -usable)
+            }
         }
     }
     #if HOST_TEST
     let address = UInt(bitPattern: ptr)
     #endif
-    free(ptr)
+    free(allocation)
     #if HOST_TEST
     HostTestHeapFrees.didFree(address)
     #endif
@@ -148,6 +175,9 @@ public func rocDealloc(_ ptr: UnsafeMutableRawPointer?, _ alignment: Int) {
 @_cdecl("roc_realloc")
 public func rocRealloc(_ ptr: UnsafeMutableRawPointer?, _ size: Int, _ alignment: Int) -> UnsafeMutableRawPointer {
     if let block = workerRuntimeHooks?.reallocate(ptr, size, alignment) { return block }
+    if let observation = Observe.current, observation.allocationSampler != nil {
+        return reallocateObservedPage(ptr, size, alignment, observation)
+    }
     // Every allocation is 16-byte aligned by posix_memalign, and realloc
     // keeps malloc's 16-byte alignment, which covers every Roc layout here.
     let counting = Settings.countAllocations
@@ -161,6 +191,68 @@ public func rocRealloc(_ ptr: UnsafeMutableRawPointer?, _ size: Int, _ alignment
         }
     }
     return next
+}
+
+/// Full recording needs the original request at free and realloc, including
+/// for allocations that lie on the 64 KiB sampling boundary. Only the
+/// capture mode selected before Roc starts adds this allocator header.
+private struct ObservedPageBlock {
+    static let headerBytes = 16
+    let pointer: UnsafeMutableRawPointer
+    private var header: UnsafeMutableRawPointer { pointer - Self.headerBytes }
+    var requested: Int { header.load(as: Int.self) }
+    var offset: Int { header.load(fromByteOffset: 8, as: Int.self) }
+    var base: UnsafeMutableRawPointer { pointer - offset }
+    var usable: Int { malloc_size(base) - offset }
+
+    private static func initialize(_ raw: UnsafeMutableRawPointer, size: Int, offset: Int) -> Self {
+        let block = Self(pointer: raw + offset)
+        block.header.storeBytes(of: size, as: Int.self)
+        block.header.storeBytes(of: offset, toByteOffset: 8, as: Int.self)
+        return block
+    }
+
+    static func allocate(_ size: Int, alignment: Int) -> Self {
+        let offset = max(alignment, headerBytes)
+        var raw: UnsafeMutableRawPointer?
+        guard size <= Int.max - offset,
+              posix_memalign(&raw, offset, offset + max(size, 1)) == 0, let raw else {
+            fatal("out of memory allocating \(size) bytes")
+        }
+        return initialize(raw, size: size, offset: offset)
+    }
+
+    static func reallocate(_ old: Self?, size: Int) -> Self {
+        guard size <= Int.max - headerBytes, let raw = realloc(old?.base, headerBytes + max(size, 1)) else {
+            fatal("out of memory reallocating \(size) bytes")
+        }
+        return initialize(raw, size: size, offset: headerBytes)
+    }
+}
+
+private func reallocateObservedPage(_ pointer: UnsafeMutableRawPointer?, _ size: Int, _ alignment: Int,
+                                    _ observation: Observe) -> UnsafeMutableRawPointer {
+    let old = pointer.map(ObservedPageBlock.init(pointer:))
+    let prior = UInt(bitPattern: pointer)
+    let priorBytes = old?.requested ?? -1
+    let oldUsable = old?.usable ?? 0
+    let realign = alignment > ObservedPageBlock.headerBytes || (old?.offset ?? 0) > ObservedPageBlock.headerBytes
+    let next: ObservedPageBlock
+    if realign {
+        next = ObservedPageBlock.allocate(size, alignment: alignment)
+        if let pointer { memcpy(next.pointer, pointer, min(priorBytes, size)) }
+    } else {
+        next = ObservedPageBlock.reallocate(old, size: size)
+    }
+    let address = UInt(bitPattern: next.pointer)
+    let usable = next.usable
+    MainActor.assumeIsolated {
+        pageHeap.reallocate(size, replacing: oldUsable)
+        pageLive.change(by: usable - oldUsable)
+        observation.recordPageAllocation(.realloc, address: address, bytes: size, prior: prior, priorBytes: priorBytes)
+    }
+    if realign { free(old?.base) }
+    return next.pointer
 }
 
 @_cdecl("roc_dbg")

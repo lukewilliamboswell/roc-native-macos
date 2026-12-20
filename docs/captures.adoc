@@ -31,6 +31,10 @@ personal data out of task names and surface labels.
 | Key | Meaning
 | `schema_version`, `platform` | `3` and `macos`
 | `detail` | `summary`, `standard` or `full`
+| `alloc_sample_rate` | Sampling denominator for small Roc blocks
+| `alloc_sample_always_bytes` | Smallest request that always qualifies, 65,536 bytes
+| `alloc_workload_cutoff_ns` | At `full` detail, the capture-relative timestamp immediately before final app or spec teardown, when recorded
+| `deferred_indexes` | At `full` detail, `pending` until the address index has been built, then `built`
 | `platform_tables` | Additional macOS tables, `surface_frames,audio_clicks`
 | `pressure` | `drop` counts losses when the writer falls behind. `wait` waits for space and can increase measured durations.
 | `sqlite_version` | System SQLite version used for writing
@@ -48,8 +52,10 @@ termination or a failure that prevented the final transaction.
 `complete`:: The writer drained the session. Individual families may
 still have lost rows.
 `app_crashed`:: The host's fatal path completed its bounded flush.
-`output_limit`:: The last committed batch took the database over the
-configured size. The limit is checked per batch.
+`output_limit`:: A committed batch took the database over the configured
+size, or the final address index would have done so. In the second case
+the writer keeps the rows, rolls back the index and leaves
+`deferred_indexes` as `pending`.
 `recorder_failed`:: The writer encountered an error or exceeded the quit
 deadline and could still write the ending.
 
@@ -347,7 +353,46 @@ simultaneous usage from these boundaries.
 `arena_released` records a worker discarding its arena with the
 `job_id` (zero outside a job), `usable_bytes` and `blocks` it still
 held, and timestamp `ts_ns`. Its bytes come out of the shared live
-heap. The arena discard generates no individual allocator calls.
+heap. Discarding an arena adds no calls to `alloc_totals`. At `full` detail
+it ends the sampled lifetimes of the blocks the arena held.
+
+[#sampled-allocations]
+== Sampled allocations
+
+At `full` detail, `allocations` describes the lifetimes of sampled Roc
+blocks. Each row has a unique `id` and a timestamp `at_ns`, also named
+`ts_ns`. Match `thread_id` and `turn_id` as for `alloc_totals`. Use
+`worker_jobs.id` for a worker's job and `turns.id` for a UI turn.
+Zero still means outside a turn or job.
+
+[cols="1,3",options="header"]
+|===
+| `kind` | Blocks described
+| `alloc` | A new block at `address`, with `bytes` requested. The prior address and size are null.
+| `realloc` | A new request at `address` for `bytes`. When present, `prior_address` and `prior_bytes` describe the block it ends, even when the address stays the same.
+| `free` | The block at `address` ends. Its request was `prior_bytes`. The new size is zero and `prior_address` is null. This includes blocks freed when a worker discards its arena.
+|===
+
+`weight` counts the blocks represented by the new request and
+`prior_weight` those represented by the block that ended. Each is 1
+for requests of at least 64 KiB and the sample rate for selected smaller
+requests. A missing or unsampled side has weight zero. A reallocation is
+recorded if either side qualifies. For example, growing a skipped small
+block to 128 KiB gives `prior_weight = 0` and `weight = 1`.
+
+Estimate the change in requested bytes with
+`sum(weight * bytes - prior_weight * coalesce(prior_bytes, 0))`.
+At `sample=1` every block qualifies. Check for gaps before treating the
+count as exact. Usable sizes in `alloc_totals` can include allocator
+rounding. To follow an address across jobs of the same worker, order its
+rows by `ts_ns` and `id` within the thread. A later allocation can reuse
+a freed address. The survivor report considers only rows with timestamps
+before `alloc_workload_cutoff_ns` when the key is present. This shows
+which blocks the workload retained before final teardown, across both the
+UI and worker threads. The raw rows retain any teardown events the recorder
+captured, and the other allocation reports use the full capture. Without a
+cutoff, the survivor report uses all captured rows.
+See xref:observatory.adoc#find-survivors[Find the blocks that survive].
 
 [#capture-logs]
 == Logs
@@ -438,7 +483,7 @@ following counters as `key` and integer `value` pairs.
 records. `transactions` counts
 committed batches. `peak_buffer_bytes` gives the highest buffer usage in
 bytes. `output_bytes` is the database page count times the page size at
-the last data batch. `omitted_events` counts all dropped frames and process samples.
+the last data batch or successful final index build. `omitted_events` counts all dropped frames and process samples.
 `output_limited` and `writer_failed` are 0 or 1. `waits` counts waits for
 space and `wait_ns` sums them across producers.
 
@@ -453,8 +498,7 @@ and null.
 [#capture-reserved]
 == Other families
 
-The schema reserves `sync_work`, `findings`, `input`, `allocations`,
-`spec_steps`,
+The schema reserves `sync_work`, `findings`, `input`, `spec_steps`,
 `spec_step_work` and `spec_step_spans`. Their status is `not_recorded`.
 The shared tables `messages`, `preempt_ticker`, `worker_slices`,
 `worker_budget` and `native_calls` are `unavailable` on macOS.

@@ -100,7 +100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// Closing the window or quitting tears the engine down once.
     func applicationWillTerminate(_ note: Notification) {
-        host?.stop()
+        host?.stopForExit()
         Observe.current?.stop()
     }
 
@@ -155,7 +155,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return
         }
         flush()
-        old.stop()
+        old.stopForExit()
         terminate(82)
     }
 
@@ -168,6 +168,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 }
 
 extension Host {
+    func stopForExit() {
+        Observe.current?.endAllocationWorkload()
+        stop()
+    }
+
     /// Teardown: cancel every effect in flight,
     /// then release the engine (`roc_engine_drop`) once. No turn runs after it.
     func stop() {

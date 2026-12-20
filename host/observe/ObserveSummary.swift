@@ -32,11 +32,20 @@ struct ObserveSummary {
 
         var losses: [String] = []
         var summaryLost = false
-        let gaps = try db.prepare("SELECT family, dropped FROM measurement_status WHERE dropped > 0 ORDER BY family")
+        var detailLost: [String] = []
+        var detailPressure = false
+        let gaps = try db.prepare("""
+            SELECT family, dropped, required_detail, rows_recorded
+            FROM measurement_status WHERE dropped > 0 ORDER BY family
+            """)
         while try gaps.step() {
             guard let family = try gaps.text(0), let lost = gaps.integer(1) else { throw ObserveRecord.Malformed() }
             losses.append("\(Self.grouped(lost)) from \(family)")
             if family == "ticks" || family == "turns" { summaryLost = true }
+            if try gaps.text(2) == "full" {
+                detailLost.append("\(Self.grouped(lost)) from \(family)")
+                if let written = gaps.integer(3), lost > written { detailPressure = true }
+            }
         }
         let state = losses.isEmpty ? status : "\(status), lost \(losses.joined(separator: ", "))"
         var output = """
@@ -47,6 +56,8 @@ struct ObserveSummary {
 
             """
         if summaryLost { output += "  summary lost  tick or turn counts may be low\n" }
+        if !detailLost.isEmpty { output += "  detail lost   \(detailLost.joined(separator: ", "))\n" }
+        if detailPressure { output += "  advice        use a sparser sample=N or a lower detail level\n" }
         if pressure == "wait" && waits > 0 {
             let times = waits == 1 ? "time" : "times"
             output += "  pressure      wait: producers waited \(Self.grouped(waits)) \(times), \(Self.seconds(delay)) in all\n"

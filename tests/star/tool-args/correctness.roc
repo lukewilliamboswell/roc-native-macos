@@ -45,6 +45,8 @@ raw_settings = Fuzz.target_with({
 	examples: [
 		Fuzz.example({ name: "empty-settings", revision: "1", make: || [] }),
 		Fuzz.example({ name: "final-destination", revision: "1", make: || ["full", "lossless", "to=a", " max=0", "--"] }),
+		Fuzz.example({ name: "all-blocks", revision: "1", make: || ["full", "sample=1", "buffer=1", "lossless"] }),
+		Fuzz.example({ name: "upper-bounds", revision: "1", make: || ["sample=1000000", "buffer=4096", "full"] }),
 		Fuzz.example({ name: "invalid-limit", revision: "1", make: || ["max=0"] }),
 	],
 })
@@ -77,8 +79,10 @@ roundtrip = |{ choice, path }| {
 	pressure = if (choice % 2 == 0) Wait else Drop
 	name = command(choice)
 	to = if (path.is_empty() or name == "test") DefaultPath else At(path)
+	sample_rate = if (choice % 5 == 0) 64 else (choice.to_u32() * 3921) + 1
+	detail_buffer = if (choice % 7 == 0) DefaultForDetail else MiB((choice.to_u32() + 1) * 16)
 	settings : Observing.Settings
-	settings = { detail, pressure, max_mib: (choice.to_u32() * 4096) + 1, to }
+	settings = { detail, pressure, max_mib: (choice.to_u32() * 4096) + 1, sample_rate, detail_buffer, to }
 	recording = Recorded(settings)
 	other_args = match name {
 		"dev" => ["--platform", "platform/main.roc"]
@@ -118,6 +122,14 @@ expect {
 		("max=-1", InvalidLimit("-1")),
 		("max=1048577", InvalidLimit("1048577")),
 		("max=4294967296", InvalidLimit("4294967296")),
+		("sample=0", InvalidLimit("0")),
+		("sample=1000001", InvalidLimit("1000001")),
+		("sample=4294967296", InvalidLimit("4294967296")),
+		("buffer=0", InvalidLimit("0")),
+		("buffer=4097", InvalidLimit("4097")),
+		("buffer=4294967296", InvalidLimit("4294967296")),
+		("sample=64,full,sample=64", ConflictingSetting("sample")),
+		("buffer=256,lossless,buffer=1", ConflictingSetting("buffer")),
 	]
 	cases.all(|(text, problem)| Observing.parse(text) == Err(problem) and Command.parse(["dev", "--observe=${text}"]) == Err(BadObserve(problem)))
 }

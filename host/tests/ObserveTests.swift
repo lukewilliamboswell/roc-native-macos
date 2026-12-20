@@ -112,7 +112,7 @@ enum ObserveTests {
                     ("SELECT name FROM threads WHERE exited_ns=3", "worker-8"),
                     ("SELECT COUNT(*) FROM threads WHERE name='ui'", "1"),
                     ("SELECT COUNT(*) FROM measurement_status WHERE status='unavailable'", "5"),
-                    ("SELECT COUNT(*) FROM measurement_status WHERE status='complete'", "16"),
+                    ("SELECT COUNT(*) FROM measurement_status WHERE status='complete'", "17"),
                     ("SELECT status FROM measurement_status WHERE family='audio_clicks'", "not_recorded"),
                     ("SELECT value FROM metadata WHERE key='platform_tables'", "surface_frames,audio_clicks"),
                     ("SELECT turns FROM ticks WHERE command_bytes=40", "2"),

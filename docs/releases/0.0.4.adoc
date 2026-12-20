@@ -126,6 +126,7 @@ file buttons, drop zones and lists, and aim `choose`, `files`, `drop` and
 
 A recorded run prints a summary of its capture when the app quits.
 A capture records Roc allocations per turn and per worker job.
+At `full` detail a capture samples individual allocations.
 A capture samples memory, queue depths and each thread's CPU time.
 A capture records layout passes, each effect's life and each worker job.
 A capture records every display-paced surface frame, with Metal's presented

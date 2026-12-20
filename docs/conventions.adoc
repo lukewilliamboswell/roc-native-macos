@@ -95,6 +95,10 @@ when you expose a module or rename an entry.
 | Committed, buffered and dropped counts agree. A swap, stop, crash or writer failure releases waiters. A producer never waits after stopping. The quit deadline suppresses the summary and returns even while SQLite is busy. Before publication it leaves an incomplete capture. Once publication starts, the capture's final state depends on the transaction outcome.
 | Replay only
 
+| `observe_detail_lane` for `ObserveDetailLane` in `host/observe/ObserveDetail.swift`
+| Each chunk has one owner. The pool stays within its cap, drops are counted, and the writer takes summary records first. Allocation and free agree on sampling. An exiting worker flushes its chunk. A waiting producer can make progress when the writer drains the queue.
+| Replay only, with concurrent cases under Thread Sanitizer
+
 | `observe_threads` for `ObserveThreadRegistry` and `ObserveSampleQueue` in `host/observe/ObserveSampler.swift`
 | The sampler reads only live registrations. An exit is recorded once, samples keep their timestamps and order, and a full sample queue drops its latest reading.
 | Replay only, with concurrent registry and queue cases under Thread Sanitizer

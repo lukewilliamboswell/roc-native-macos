@@ -3,7 +3,7 @@ import Synchronization
 
 enum ObserveFamily: UInt8, CaseIterable, Sendable {
     case threads, ticks, turns, logs, transitions, allocTotals, arenaReleased, samples
-    case syncs, commands, effects, workerJobs, spans, surfaceFrames, audioClicks
+    case syncs, commands, effects, workerJobs, spans, surfaceFrames, audioClicks, allocations
 }
 
 enum ObserveWriterState: String, Sendable {
@@ -18,10 +18,11 @@ struct ObserveGap {
     let first: Int64
     var last: Int64
     var count: Int64
+    var thread: Int64 = 0
 
     func merged(with other: Self) -> Self {
         ObserveGap(family: family, first: min(first, other.first), last: max(last, other.last),
-                   count: count + other.count)
+                   count: count + other.count, thread: thread)
     }
 }
 
@@ -33,16 +34,19 @@ struct ObserveFinal {
     let committed: Int64
     let batches: Int64
     let peakBytes: Int
-    let waits: Int64
-    let waitNanoseconds: Int64
+    var waits: Int64
+    var waitNanoseconds: Int64
     let rocPeakBytes: Int64
     let timedAudio: Bool
+    var allocationWorkloadCutoff: Int64?
 }
 
 struct ObserveBatch {
     static let headerSize = 13
     fileprivate let storage: UnsafeRawBufferPointer
-    let gaps: [ObserveGap]
+    fileprivate(set) var gaps: [ObserveGap]
+    fileprivate var detail = ObserveDetailBatch()
+    fileprivate var firstDetailID: Int64 = 0
     let samples: [ObserveSample]
     let exits: [ObserveThreadRegistry.Retirement]
     let firstSampleID: Int64
@@ -59,6 +63,7 @@ struct ObserveBatch {
             try visit(family, sequence, payload)
             offset += Self.headerSize + length
         }
+        try detail.forEachSequencedRecord(start: firstDetailID, visit)
     }
 }
 
@@ -71,6 +76,9 @@ protocol ObserveSink: AnyObject {
     func summary() throws -> String?
     func markIncomplete(_ state: ObserveWriterState) throws
 }
+
+/// Finalization committed an output-limit verdict after the last data batch.
+struct ObserveFinalOutputLimit: Error {}
 
 extension ObserveSink {
     func publishCompletion() throws {}
@@ -193,6 +201,7 @@ final class ObserveBuffer {
     }
     private var gaps = [ObserveGap?](repeating: nil, count: ObserveFamily.allCases.count)
     private var accepted = [ObserveGap?](repeating: nil, count: ObserveFamily.allCases.count)
+    private var detailInFlight: [ObserveGap] = []
     private var inFlight = [ObserveGap?](repeating: nil, count: ObserveFamily.allCases.count)
     private(set) var dropped = [Int64](repeating: 0, count: ObserveFamily.allCases.count)
     private(set) var sequence: Int64 = 0
@@ -314,8 +323,36 @@ final class ObserveBuffer {
         return batch
     }
 
+    private func detailGap(_ loss: ObserveDetailLoss) -> ObserveGap {
+        var gap = reserve(loss.family, loss.count)
+        gap.thread = loss.thread
+        dropped[Int(loss.family.rawValue)] += gap.count
+        return gap
+    }
+
+    func loseDetail(_ losses: [ObserveDetailLoss]) {
+        lost.append(contentsOf: losses.map(detailGap))
+    }
+
+    func attachDetail(_ detail: ObserveDetailBatch, to batch: inout ObserveBatch) {
+        batch.gaps.append(contentsOf: detail.losses.map(detailGap))
+        detachedGaps = batch.gaps
+        batch.firstDetailID = sequence + 1
+        batch.detail = detail
+        detail.forEachChunk { thread, allocations, commands in
+            let counts: [(ObserveFamily, Int)] = [(.allocations, allocations), (.commands, commands)]
+            for (family, count) in counts where count > 0 {
+                var gap = reserve(family, count)
+                gap.thread = thread
+                detailInFlight.append(gap)
+                drainingCount += gap.count
+            }
+        }
+    }
+
     func didCommit() {
         detachedGaps = []
+        detailInFlight.removeAll(keepingCapacity: true)
         committed += drainingCount
         drainingCount = 0
         drainingBytes = 0
@@ -358,7 +395,9 @@ final class ObserveBuffer {
         // These assigned ranges never reached a successful COMMIT.
         // Save them separately from the (now closed) producer buffers so
         // a surviving connection can report them in the final transaction.
-        lost = detachedGaps
+        lost = detachedGaps + detailInFlight
+        for gap in detailInFlight { dropped[Int(gap.family.rawValue)] += gap.count }
+        detailInFlight.removeAll()
         for index in dropped.indices {
             if let gap = gaps[index] { lost.append(gap) }
             if let range = inFlight[index] { lost.append(range) }
@@ -399,10 +438,37 @@ final class ObserveBuffer {
     #endif
 }
 
+private final class ObserveWriterSignal: @unchecked Sendable {
+    let mutex = UnsafeMutablePointer<pthread_mutex_t>.allocate(capacity: 1)
+    let condition = UnsafeMutablePointer<pthread_cond_t>.allocate(capacity: 1)
+
+    init() {
+        precondition(pthread_mutex_init(mutex, nil) == 0)
+        precondition(pthread_cond_init(condition, nil) == 0)
+    }
+
+    deinit {
+        pthread_cond_destroy(condition)
+        pthread_mutex_destroy(mutex)
+        condition.deallocate()
+        mutex.deallocate()
+    }
+
+    // Called after releasing the detail pool lock. Sharing the summary
+    // mutex prevents a missed wake between inspecting the pool and waiting.
+    func notify() {
+        pthread_mutex_lock(mutex)
+        pthread_cond_broadcast(condition)
+        pthread_mutex_unlock(mutex)
+    }
+}
+
 final class ObserveWriter: @unchecked Sendable {
-    private let mutex = UnsafeMutablePointer<pthread_mutex_t>.allocate(capacity: 1)
-    private let condition = UnsafeMutablePointer<pthread_cond_t>.allocate(capacity: 1)
+    private let signal = ObserveWriterSignal()
+    private var mutex: UnsafeMutablePointer<pthread_mutex_t> { signal.mutex }
+    private var condition: UnsafeMutablePointer<pthread_cond_t> { signal.condition }
     private let buffer: ObserveBuffer
+    let detailLane: ObserveDetailLane?
     let gauges = ObserveGauges()
     let samples = ObserveSampleQueue()
     private let registry: ObserveThreadRegistry
@@ -418,13 +484,14 @@ final class ObserveWriter: @unchecked Sendable {
     private var summaryPending = false
     private var crashRequested = false
     private var limitReached = false
+    private let allocationWorkloadCutoff = Atomic<Int64>(-1)
     private let clock: ObserveQuitClock
 
     static let quitTallySize = ObserveBatch.headerSize + 15 * MemoryLayout<Int64>.size
 
     // Callbacks run after the writer releases its sink. They cannot
     // call stop or host/AppKit. A fatal limit has a bounded output wait.
-    init(lossless: Bool, capacity: Int = 8 * 1024 * 1024, quitReserve: Int = 0,
+    init(lossless: Bool, capacity: Int = 8 * 1024 * 1024, quitReserve: Int = 0, detailCapacity: Int? = nil,
          report: ObserveReport? = nil, clock: ObserveQuitClock = ObserveQuitClock(),
          registry: ObserveThreadRegistry = ObserveThreadRegistry(),
          makeSink: @escaping @Sendable () throws -> any ObserveSink,
@@ -435,8 +502,10 @@ final class ObserveWriter: @unchecked Sendable {
         self.clock = clock
         self.registry = registry
         buffer = ObserveBuffer(capacity: capacity, quitReserve: quitReserve)
-        precondition(pthread_mutex_init(mutex, nil) == 0)
-        precondition(pthread_cond_init(condition, nil) == 0)
+        let signal = self.signal
+        detailLane = detailCapacity.map { bytes in
+            ObserveDetailLane(capacity: bytes, lossless: lossless, wake: signal.notify)
+        }
         let thread = Thread { [self] in
             let (final, error, limited) = autoreleasepool { run(makeSink) }
             if limited && (lossless || error == nil) {
@@ -486,13 +555,6 @@ final class ObserveWriter: @unchecked Sendable {
         completion = final
         pthread_cond_broadcast(condition)
         pthread_mutex_unlock(mutex)
-    }
-
-    deinit {
-        pthread_cond_destroy(condition)
-        pthread_mutex_destroy(mutex)
-        condition.deallocate()
-        mutex.deallocate()
     }
 
     @discardableResult
@@ -559,8 +621,9 @@ final class ObserveWriter: @unchecked Sendable {
 
     func recorderMemory() -> (bytes: Int64, backlog: Int64) {
         (Int64(buffer.reservedBytes + samples.reservedBytes + samples.cpuBytes
-               + buffer.observedSampleBytes.load(ordering: .relaxed)),
-         Int64(buffer.observedBacklogBytes.load(ordering: .relaxed) + samples.backlogBytes))
+               + buffer.observedSampleBytes.load(ordering: .relaxed) + (detailLane?.reservedBytes ?? 0)),
+         Int64(buffer.observedBacklogBytes.load(ordering: .relaxed) + samples.backlogBytes
+               + (detailLane?.backlogBytes ?? 0)))
     }
 
     /// Queue messages in the same critical section that decides their
@@ -587,6 +650,12 @@ final class ObserveWriter: @unchecked Sendable {
         }
     }
 
+    // Record the first exit boundary without waiting for the writer.
+    // Teardown can still produce raw rows while the writer drains.
+    func endAllocationWorkload(at cutoff: Int64) {
+        _ = allocationWorkloadCutoff.compareExchange(expected: -1, desired: cutoff, ordering: .relaxed)
+    }
+
     /// A single monotonic budget includes notices, the summary and byte
     /// writes. Reserve the last 20 ms for an incomplete diagnostic.
     @discardableResult
@@ -599,6 +668,7 @@ final class ObserveWriter: @unchecked Sendable {
         samples.close()
         registry.close()
         buffer.stop(crashed: crashed)
+        detailLane?.close()
         pthread_cond_broadcast(condition)
         if let diagnostic { enqueue(diagnostic) }
         let replaceSummary = crashed && !crashRequested && summaryPending
@@ -610,7 +680,7 @@ final class ObserveWriter: @unchecked Sendable {
         while (!expired && completion == nil) || reportsPending != 0 {
             let elapsed = clock.now() &- start
             if !crashed, elapsed >= clock.notice, quit.stillWriting() {
-                let mib = (buffer.pendingBytes + (1 << 20) - 1) >> 20
+                let mib = (buffer.pendingBytes + (detailLane?.backlogBytes ?? 0) + (1 << 20) - 1) >> 20
                 enqueue("roc-native-macos: observatory still writing about \(mib) MiB of records\n")
             }
             if !crashed, elapsed >= drain, quit.quitting {
@@ -683,42 +753,75 @@ final class ObserveWriter: @unchecked Sendable {
 
         var writing = false
         var reachedLimit = false
+        var boosted = lossless
+        func priority(_ boost: Bool) {
+            guard boost != boosted else { return }
+            let qos = boost ? QOS_CLASS_USER_INITIATED : QOS_CLASS_UTILITY
+            if pthread_set_qos_class_self_np(qos, 0) == 0 { boosted = boost }
+        }
         do {
             while true {
-                if buffer.hasBatch || samples.hasPending || registry.hasPendingExits {
+                if buffer.hasBatch || samples.hasPending || registry.hasPendingExits || detailLane?.hasPending == true {
+                    let boost = lossless || detailLane?.underPressure == true
                     let queued = samples.take()
                     let retired = registry.takeExits()
                     let discarding = buffer.ending == .outputLimit
                     buffer.drop(.samples, count: queued.dropped + (discarding ? queued.samples.count : 0))
                     buffer.drop(.threads, count: retired.dropped + (discarding ? retired.exits.count : 0))
-                    let detached = buffer.swapBatch(samples: discarding ? [] : queued.samples,
-                                                    exits: discarding ? [] : retired.exits)
+                    let takeSummary = {
+                        self.buffer.swapBatch(samples: discarding ? [] : queued.samples,
+                                              exits: discarding ? [] : retired.exits)
+                    }
+                    var detached: ObserveBatch
+                    if let detailLane {
+                        var summary: ObserveBatch?
+                        let detail = detailLane.takeBatch { summary = takeSummary() }
+                        detached = summary!
+                        buffer.attachDetail(detail, to: &detached)
+                    } else {
+                        detached = takeSummary()
+                    }
                     pthread_cond_broadcast(condition)
                     pthread_mutex_unlock(mutex)
 
+                    priority(boost)
                     writing = true
                     let limited = try sink.write(detached)
                     writing = false
 
                     pthread_mutex_lock(mutex)
                     buffer.didCommit()
+                    detailLane?.commit(detached.detail)
                     if limited, buffer.ending != .appCrashed {
                         reachedLimit = true
                         limitReached = true
                         samples.close()
                         registry.close()
                         buffer.outputLimit()
+                        detailLane?.close(discard: true)
                         pthread_cond_broadcast(condition)
                     }
                 } else if buffer.ending != nil, waiting == 0 {
-                    let final = buffer.seal()
+                    var final = buffer.seal()
                     pthread_mutex_unlock(mutex)
+                    priority(lossless)
+                    addDetailFinalization(&final)
                     try sink.finish(final, deferCompletion: report != nil && final.state == .complete)
                     return (try summarize(sink, final.state), nil, reachedLimit)
                 } else {
+                    priority(lossless)
                     waitForChange(50_000_000)
                 }
             }
+        } catch is ObserveFinalOutputLimit where !writing {
+            pthread_mutex_lock(mutex)
+            quit.endPublication()
+            limitReached = true
+            pthread_mutex_unlock(mutex)
+            // A pre-publication summary described the tentative clean
+            // state. Read the committed limit verdict instead.
+            _ = try? summarize(sink, .outputLimit)
+            return (.outputLimit, nil, true)
         } catch {
             pthread_mutex_lock(mutex)
             quit.endPublication()
@@ -729,10 +832,16 @@ final class ObserveWriter: @unchecked Sendable {
             buffer.drop(.samples, count: queued.dropped + queued.samples.count)
             buffer.drop(.threads, count: retired.dropped + retired.exits.count)
             buffer.fail()
+            if let detailLane {
+                detailLane.close(discard: true)
+                let detail = detailLane.takeBatch()
+                buffer.loseDetail(detail.losses)
+            }
             pthread_cond_broadcast(condition)
             while waiting != 0 { pthread_cond_wait(condition, mutex) }
-            let final = buffer.seal()
+            var final = buffer.seal()
             pthread_mutex_unlock(mutex)
+            addDetailFinalization(&final)
             // The SQL error may be transient. Preserve the failure in the
             // capture when SQLite can still accept the closing transaction.
             if writing { try? sink.finish(final, deferCompletion: false) }
@@ -740,6 +849,17 @@ final class ObserveWriter: @unchecked Sendable {
             _ = try? summarize(sink, .recorderFailed)
             return (.recorderFailed, String(describing: error), reachedLimit)
         }
+    }
+
+    private func addDetailFinalization(_ final: inout ObserveFinal) {
+        let cutoff = allocationWorkloadCutoff.load(ordering: .relaxed)
+        if cutoff >= 0 { final.allocationWorkloadCutoff = cutoff }
+        // A waiter may be signaling the writer before it notices close.
+        // Let it acquire the writer mutex without blocking finalization.
+        guard let detailLane else { return }
+        let time = detailLane.waitTime()
+        final.waits += time.count
+        final.waitNanoseconds += time.nanoseconds
     }
 
     #if HOST_TEST

@@ -95,6 +95,6 @@ extension ObserveTick {
     func recordCommand(turn: Int64, opcode: UInt8, count: Int, bytes: Int) {
         guard session.recordsCommands else { return }
         let row = ObserveRecord([session.ui, session.now(), turn, Int64(opcode), Int64(count), Int64(bytes)])
-        session.writer.record(.commands, row.bytes)
+        session.recordCommand(row.bytes)
     }
 }

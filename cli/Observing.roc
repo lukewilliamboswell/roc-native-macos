@@ -3,15 +3,18 @@ Observing := [].{
 	Detail : [Summary, Standard, Full]
 	Pressure : [Drop, Wait]
 	Destination : [DefaultPath, At(Str)]
+	DetailBuffer : [DefaultForDetail, MiB(U32)]
 
 	Settings := {
 		detail : Detail ?? Standard,
 		pressure : Pressure ?? Drop,
 		max_mib : U32 ?? 2048,
+		sample_rate : U32 ?? 64,
+		detail_buffer : DetailBuffer ?? DefaultForDetail,
 		to : Destination ?? DefaultPath,
 	}.{
 		is_eq : Settings, Settings -> Bool
-		is_eq = |a, b| a.detail == b.detail and a.pressure == b.pressure and a.max_mib == b.max_mib and a.to == b.to
+		is_eq = |a, b| a.detail == b.detail and a.pressure == b.pressure and a.max_mib == b.max_mib and a.sample_rate == b.sample_rate and a.detail_buffer == b.detail_buffer and a.to == b.to
 	}
 
 	Observing : [Unrecorded, Recorded(Settings)]
@@ -26,7 +29,7 @@ Observing := [].{
 		match text {
 			"" => Err(EmptySettings)
 			"1" => Ok(Observing.default)
-			_ => scan(text, Observing.default, Bool.False, Bool.False)
+			_ => scan(text, Observing.default, { detail: Bool.False, limit: Bool.False, sample: Bool.False })
 		}
 
 	## The environment value for a launch, with the destination always last.
@@ -34,7 +37,7 @@ Observing := [].{
 	host_variable = |observing|
 		match observing {
 			Unrecorded => Cleared
-			Recorded({ detail, pressure, max_mib, to }) => {
+			Recorded({ detail, pressure, max_mib, sample_rate, detail_buffer, to }) => {
 				detail_words = match detail {
 					Summary => ["summary"]
 					Standard => []
@@ -42,9 +45,14 @@ Observing := [].{
 				}
 				pressure_words = if (pressure == Wait) detail_words.append("lossless") else detail_words
 				limit_words = if (max_mib != 2048) pressure_words.append("max=${max_mib.to_str()}") else pressure_words
+				sampling = if (sample_rate != 64) limit_words.append("sample=${sample_rate.to_str()}") else limit_words
+				sized = match detail_buffer {
+					DefaultForDetail => sampling
+					MiB(amount) => sampling.append("buffer=${amount.to_str()}")
+				}
 				words = match to {
-					DefaultPath => limit_words
-					At(path) => limit_words.append("to=${path}")
+					DefaultPath => sized
+					At(path) => sized.append("to=${path}")
 				}
 				Set(if (words.is_empty()) "1" else Str.join_with(words, ","))
 			}
@@ -59,8 +67,20 @@ Observing := [].{
 		}
 }
 
-scan : Str, Observing.Settings, Bool, Bool -> Try(Observing.Settings, Observing.ParseError)
-scan = |tail, settings, detail_set, limit_set| {
+## Track the settings whose explicitly supplied values can equal the defaults.
+Seen : { detail : Bool, limit : Bool, sample : Bool }
+
+number : Str, U32 -> Try(U32, Observing.ParseError)
+number = |digits, bound| {
+	if digits.is_empty() or !digits.to_utf8().all(|byte| byte >= 48 and byte <= 57) {
+		return Err(InvalidLimit(digits))
+	}
+	value = U32.from_str(digits) ? |_| InvalidLimit(digits)
+	if (value < 1 or value > bound) Err(InvalidLimit(digits)) else Ok(value)
+}
+
+scan : Str, Observing.Settings, Seen -> Try(Observing.Settings, Observing.ParseError)
+scan = |tail, settings, seen| {
 	if tail.starts_with("to=") {
 		path = tail.drop_prefix("to=")
 		if path.is_empty() {
@@ -79,34 +99,36 @@ scan = |tail, settings, detail_set, limit_set| {
 		"full" => Ok(Full)
 		_ => Err(Other)
 	}
-	(next, has_detail, has_limit) = if detail.is_ok() {
-		if detail_set {
+	(next, supplied) = if detail.is_ok() {
+		if seen.detail {
 			return Err(ConflictingSetting(word))
 		}
-		({ ..settings, detail: detail ?? Standard }, Bool.True, limit_set)
+		({ ..settings, detail: detail ?? Standard }, { ..seen, detail: Bool.True })
 	} else if word == "lossless" {
 		if settings.pressure == Wait {
 			return Err(ConflictingSetting(word))
 		}
-		({ ..settings, pressure: Wait }, detail_set, limit_set)
+		({ ..settings, pressure: Wait }, seen)
 	} else if word.starts_with("max=") {
-		if limit_set {
+		if seen.limit {
 			return Err(ConflictingSetting("max"))
 		}
-		digits = word.drop_prefix("max=")
-		if digits.is_empty() or !digits.to_utf8().all(|byte| byte >= 48 and byte <= 57) {
-			return Err(InvalidLimit(digits))
+		({ ..settings, max_mib: number(word.drop_prefix("max="), 1_048_576)? }, { ..seen, limit: Bool.True })
+	} else if word.starts_with("sample=") {
+		if seen.sample {
+			return Err(ConflictingSetting("sample"))
 		}
-		limit = U32.from_str(digits) ? |_| InvalidLimit(digits)
-		if limit < 1 or limit > 1_048_576 {
-			return Err(InvalidLimit(digits))
+		({ ..settings, sample_rate: number(word.drop_prefix("sample="), 1_000_000)? }, { ..seen, sample: Bool.True })
+	} else if word.starts_with("buffer=") {
+		if settings.detail_buffer != DefaultForDetail {
+			return Err(ConflictingSetting("buffer"))
 		}
-		({ ..settings, max_mib: limit }, detail_set, Bool.True)
+		({ ..settings, detail_buffer: MiB(number(word.drop_prefix("buffer="), 4096)?) }, seen)
 	} else {
 		return Err(UnknownSetting(word))
 	}
 	match split {
-		Ok({ after, .. }) => scan(after, next, has_detail, has_limit)
+		Ok({ after, .. }) => scan(after, next, supplied)
 		Err(_) => Ok(next)
 	}
 }
@@ -122,3 +144,9 @@ expect Observing.parse("loseless") == Err(UnknownSetting("loseless"))
 expect Observing.host_variable(Unrecorded) == Cleared
 expect Observing.host_variable(Recorded(Observing.default)) == Set("1")
 expect Observing.host_variable(Recorded({ detail: Full, pressure: Wait, max_mib: 512, to: At("--a, b,") })) == Set("full,lossless,max=512,to=--a, b,")
+expect Observing.parse("full,sample=1,buffer=1") == Ok({ detail: Full, sample_rate: 1, detail_buffer: MiB(1) })
+expect Observing.parse("buffer=4096,sample=1000000,full,to=x,buffer=0") == Ok({ detail: Full, sample_rate: 1_000_000, detail_buffer: MiB(4096), to: At("x,buffer=0") })
+expect Observing.parse("sample=64,sample=1") == Err(ConflictingSetting("sample"))
+expect Observing.parse("buffer=16,buffer=16") == Err(ConflictingSetting("buffer"))
+expect Observing.host_variable(Recorded({ detail: Full, pressure: Wait, sample_rate: 1, detail_buffer: MiB(1), to: At("run.db") })) == Set("full,lossless,sample=1,buffer=1,to=run.db")
+expect ["", "0", "+1", "-1", " 1", "1 ", "1a", "4294967296"].all(|digits| Observing.parse("sample=${digits}") == Err(InvalidLimit(digits)) and Observing.parse("buffer=${digits}") == Err(InvalidLimit(digits)))

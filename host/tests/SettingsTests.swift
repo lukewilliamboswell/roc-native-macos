@@ -19,13 +19,24 @@ enum SettingsTests {
             try check(explicit.options == Settings.Observation(detail: .summary, lossless: true, maxMiB: 7,
                                                               destination: "é=,max=2,") && explicit.arguments == ["--spec", "/"],
                       "Recorder did not preserve the path or argument precedence.")
+            let tuned = try Settings.observation(environment: [key: "full,sample=1,buffer=4096"], arguments: [])
+            try check(tuned.options == Settings.Observation(detail: .full, sampleRate: 1, detailBuffer: 4096)
+                      && tuned.options?.detailBufferMiB == 4096, "Recorder lost the explicit sample rate or capacity.")
+            let upper = try Settings.observation(environment: [key: "sample=1000000,buffer=1"], arguments: [])
+            try check(upper.options?.sampleRate == 1_000_000 && upper.options?.detailBufferMiB == 1,
+                      "Recorder rejected supported bounds.")
+            try check(Settings.Observation().sampleRate == 64 && Settings.Observation().detailBufferMiB == 16
+                      && Settings.Observation(detail: .full).detailBufferMiB == 256, "Recorder defaults changed.")
             let combiningPath = "\u{301}x, --full"
             let full = try Settings.observation(environment: [key: "full,lossless,to=" + combiningPath], arguments: [])
             try check(full.options == Settings.Observation(detail: .full, lossless: true, destination: combiningPath),
                       "Recorder lost the bytes after to=.")
             for raw in ["standard,full", "full,full", "bogus", "1,summary", "standard,summary", "summary,summary", "standard,standard",
                         "lossless,lossless", "max=1,max=2", "max=", "max=0", "max=1048577", "max=１２", "max=+1",
-                        "max=-1", "max=1000000000000000000000", "max=1x", "to=", "to=\0", "summary,", ",", ",standard"] {
+                        "max=-1", "max=1000000000000000000000", "max=1x",
+                        "sample=0", "sample=1000001", "sample=1,sample=2", "sample=4294967297", "sample=+1", "sample=",
+                        "buffer=0", "buffer=4097", "buffer=1,buffer=2", "buffer=4294967297", "buffer=１", "buffer=",
+                        "to=", "to=\0", "summary,", ",", ",standard"] {
                 do {
                     _ = try Settings.observation(environment: [key: raw], arguments: [])
                     try check(false, "Accepted invalid observation \(raw).")

@@ -12,6 +12,8 @@ final class Observe: Sendable {
     let origin: UInt64
     let output: ObserveOutput
     private let detail: Settings.Observation.Detail
+    let allocationSampler: ObserveAllocationSampler?
+    @MainActor private var pageDetail: ObserveDetailProducer
     private let counter = Atomic<Int64>(0)
     fileprivate let uiTurn = Atomic<Int64>(0)
 
@@ -74,16 +76,18 @@ final class Observe: Sendable {
 
     #if HOST_TEST
     // Exercise shutdown with a deliberately stalled writer.
-    init(testWriter: ObserveWriter, output: ObserveOutput) {
+    @MainActor init(testWriter: ObserveWriter, output: ObserveOutput) {
         self.writer = testWriter
         self.output = output
         ui = Self.threadID()
         origin = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
         detail = .standard
+        allocationSampler = nil
+        pageDetail = ObserveDetailProducer(thread: ui)
     }
     #endif
 
-    init(options: Settings.Observation, poison: Bool = false,
+    @MainActor init(options: Settings.Observation, poison: Bool = false,
          onFailure: @escaping @Sendable (String) -> Void,
          onLimit: @escaping @Sendable () -> Void) throws {
         let output = try ObserveOutput.reserve(options.destination)
@@ -91,13 +95,16 @@ final class Observe: Sendable {
         let origin = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
         self.output = output
         self.ui = ui
+        self.pageDetail = ObserveDetailProducer(thread: ui)
         self.origin = origin
         self.detail = options.detail
+        self.allocationSampler = options.detail == .full ? ObserveAllocationSampler(rate: options.sampleRate) : nil
         do {
             let report = ObserveReport(path: output.path,
                                        limitMessage: "roc-native-macos: The observatory capture exceeded its \(options.maxMiB) MiB limit.\n",
                                        write: ObserveReport.stderr)
             self.writer = try ObserveWriter(lossless: options.lossless, quitReserve: ObserveWriter.quitTallySize,
+                                            detailCapacity: options.detail == .full ? options.detailBufferMiB << 20 : nil,
                                             report: report, registry: registry, makeSink: {
                 try ObserveDatabase(output: output, options: options, ui: ui, origin: origin, poison: poison)
             }, reportFailure: onFailure, reportOutputLimit: onLimit)
@@ -107,6 +114,10 @@ final class Observe: Sendable {
         }
         _ = registry.registerThread(ui, name: "ui", port: pthread_mach_thread_np(pthread_self())) { 0 }
         ObserveSampler.start(writer: writer, registry: registry, origin: origin)
+    }
+
+    @MainActor func endAllocationWorkload() {
+        if allocationSampler != nil { writer.endAllocationWorkload(at: now()) }
     }
 
     func stop(crashed: Bool = false, diagnostic: String? = nil) {
@@ -133,6 +144,22 @@ final class Observe: Sendable {
     }
 
     var recordsCommands: Bool { detail == .full }
+
+    @MainActor func recordCommand(_ payload: [UInt8]) {
+        guard let lane = writer.detailLane else { return }
+        _ = payload.withUnsafeBytes { lane.record(.commands, $0, producer: &pageDetail) }
+    }
+
+    @MainActor func recordPageAllocation(_ kind: ObserveAllocationSampler.Kind, address: UInt, bytes: Int,
+                                         prior: UInt = 0, priorBytes: Int = -1) {
+        guard let allocationSampler, let lane = writer.detailLane else { return }
+        allocationSampler.record(kind, address: address, bytes: bytes, prior: prior, priorBytes: priorBytes,
+                                 turn: currentTurn, origin: origin, lane: lane, producer: &pageDetail)
+    }
+
+    @MainActor func flushPageDetail() {
+        writer.detailLane?.flush(&pageDetail)
+    }
     @MainActor var currentTurn: Int64 { uiTurn.load(ordering: .relaxed) }
 
     func nextID() -> Int64 { counter.wrappingAdd(1, ordering: .relaxed).newValue }
@@ -270,6 +297,7 @@ final class ObserveTick {
             allocations.allocatedBytes, allocations.allocs, allocations.frees, heap.live, heap.peak, arrangeNs,
         ], [paint ? "paint" : window == 0 ? "other" : "deliver"])
         session.writer.record(.ticks, row.bytes)
+        session.flushPageDetail()
     }
 
     func beginTurn() -> Turn {

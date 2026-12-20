@@ -14,10 +14,11 @@ final class ObserveDatabase: ObserveSink {
     private var activeNs: Int64 = 0
     private var outputBytes: Int64 = 0
     private var deferringCompletion = false
+    private var outputLimit: Int64 { options.maxMiB << 20 }
 
     private static let unavailable = ["messages", "preempt_ticker", "worker_slices", "worker_budget", "native_calls"]
     private static let reserved = [
-        "sync_work", "findings", "input", "allocations", "spec_steps",
+        "sync_work", "findings", "input", "spec_steps",
         "spec_step_work", "spec_step_spans",
     ]
 
@@ -41,6 +42,9 @@ final class ObserveDatabase: ObserveSink {
                 ("executable", Bundle.main.executablePath ?? CommandLine.arguments.first ?? ""),
             ] { try metadata(key, value) }
             if poison { try metadata("poison", "1") }
+            try metadata("alloc_sample_rate", String(options.sampleRate))
+            try metadata("alloc_sample_always_bytes", String(ObserveAllocationSampler.alwaysBytes))
+            if options.detail == .full { try metadata("deferred_indexes", "pending") }
             try addThread(ui, at: 0, name: "ui", role: "ui")
             for family in Self.unavailable {
                 try status(family, "unavailable", "This family is unavailable on macOS.")
@@ -51,8 +55,8 @@ final class ObserveDatabase: ObserveSink {
             try status("paint", "partial", "Recording is in progress.", detail: "summary")
             try status("thread_samples", "partial", "Recording is in progress.", detail: "summary")
             for family in ObserveFamily.allCases {
-                if family == .commands, options.detail != .full {
-                    try status(family.name, "not_recorded", "Command counts require full detail.", detail: "full")
+                if required(family) == "full", options.detail != .full {
+                    try status(family.name, "not_recorded", "\(family.name) requires full detail.", detail: "full")
                 } else if required(family) == "standard", options.detail == .summary {
                     try status(family.name, "not_recorded", "\(family.name) requires standard detail.", detail: "standard")
                 } else {
@@ -65,7 +69,7 @@ final class ObserveDatabase: ObserveSink {
     private func required(_ family: ObserveFamily) -> String {
         switch family {
         case .transitions, .surfaceFrames, .audioClicks: "standard"
-        case .commands: "full"
+        case .commands, .allocations: "full"
         default: "summary"
         }
     }
@@ -123,6 +127,10 @@ final class ObserveDatabase: ObserveSink {
         guard try query.step(), let value = query.integer(0) else { throw ObserveRecord.Malformed() }
         try query.reset()
         return value
+    }
+
+    private func fileBytes() throws -> Int64 {
+        try scalar("PRAGMA page_count") * scalar("PRAGMA page_size")
     }
 
     private func metadata(_ key: String, _ value: String) throws {
@@ -186,18 +194,18 @@ final class ObserveDatabase: ObserveSink {
             }
             try insertGaps(batch.gaps)
             // The sink may throw only before committing a batch.
-            outputBytes = try scalar("PRAGMA page_count") * scalar("PRAGMA page_size")
+            outputBytes = try fileBytes()
         }
         activeNs += Int64(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - start)
-        return outputBytes > (options.maxMiB << 20)
+        return outputBytes > outputLimit
     }
 
     private func insertGaps(_ gaps: [ObserveGap]) throws {
         for gap in gaps {
             try insert("""
                 INSERT INTO gaps(seq_start,seq_end,family,dropped,id,thread_id,lost)
-                VALUES(?1,?2,?4,?3,?1,0,?3)
-                """, [gap.first, gap.last, gap.count], [gap.family.name])
+                VALUES(?1,?2,?5,?3,?1,?4,?3)
+                """, [gap.first, gap.last, gap.count, gap.thread], [gap.family.name])
         }
     }
 
@@ -280,6 +288,14 @@ final class ObserveDatabase: ObserveSink {
             let bytes = try record.integer()
             try insert("INSERT INTO commands(turn_id,opcode,count,bytes) VALUES(?1,?2,?3,?4)",
                        [turn, opcode, count, bytes])
+        case .allocations:
+            var numbers = [seq, thread, at]
+            for _ in 0..<8 { numbers.append(try record.integer()) }
+            try insert("""
+                INSERT INTO allocations(id,thread_id,at_ns,turn_id,kind,address,prior_address,bytes,prior_bytes,weight,prior_weight)
+                VALUES(?1,?2,?3,?4,CASE ?5 WHEN 0 THEN 'alloc' WHEN 1 THEN 'realloc' WHEN 2 THEN 'free' END,
+                       ?6,NULLIF(?7,0),?8,NULLIF(?9,-1),?10,?11)
+                """, numbers)
         case .effects:
             var numbers = [thread, at]
             for _ in 0..<5 { numbers.append(try record.integer()) }
@@ -372,27 +388,52 @@ final class ObserveDatabase: ObserveSink {
         try ObserveSummary(db: db).render(completing: deferringCompletion)
     }
 
+    private func buildDetailIndexes() throws -> Bool {
+        guard options.detail == .full else { return false }
+        try db.execute("SAVEPOINT detail_indexes")
+        try db.execute("CREATE INDEX allocations_by_address ON allocations (address, ts_ns, id)")
+        let limited = try fileBytes() > outputLimit
+        if limited { try db.execute("ROLLBACK TO detail_indexes") }
+        try db.execute("RELEASE detail_indexes")
+        if !limited { try metadata("deferred_indexes", "built") }
+        outputBytes = try fileBytes()
+        return limited
+    }
+
     /// The data rows and counters have committed and the readback has
-    /// returned. Publish the clean shutdown and family verdicts together.
+    /// returned. Publish the index, shutdown and family verdicts together.
     func publishCompletion() throws {
         guard deferringCompletion else { return }
+        var limited = false
         try transaction {
-            try metadata("final_state", "complete")
-            try metadata("clean_shutdown", "1")
-            try db.execute("""
-                UPDATE measurement_status SET status='complete', reason=''
-                    WHERE status='partial' AND reason='Awaiting the exit summary.';
-                """)
+            limited = try buildDetailIndexes()
+            if limited {
+                try writeIncompleteState(.outputLimit)
+                try db.execute("UPDATE recorder_health SET output_limited=1;")
+            } else {
+                try metadata("final_state", "complete")
+                try metadata("clean_shutdown", "1")
+                try db.execute("""
+                    UPDATE measurement_status SET status='complete', reason=''
+                        WHERE status='partial' AND reason='Awaiting the exit summary.';
+                    """)
+            }
+            try insert("UPDATE recorder_health SET output_bytes=?1", [outputBytes])
         }
         deferringCompletion = false
+        if limited { throw ObserveFinalOutputLimit() }
+    }
+
+    private func writeIncompleteState(_ state: ObserveWriterState) throws {
+        try metadata("final_state", state.rawValue)
+        try metadata("clean_shutdown", "0")
+        try db.execute("UPDATE measurement_status SET status='partial', reason='\(state.rawValue)' WHERE status='complete' OR reason='Awaiting the exit summary.';")
     }
 
     func markIncomplete(_ state: ObserveWriterState) throws {
         try transaction {
-            try metadata("final_state", state.rawValue)
-            try metadata("clean_shutdown", "0")
+            try writeIncompleteState(state)
             if state == .recorderFailed { try db.execute("UPDATE recorder_health SET writer_failed=1;") }
-            try db.execute("UPDATE measurement_status SET status='partial', reason='\(state.rawValue)' WHERE status='complete' OR reason='Awaiting the exit summary.';")
         }
     }
 
@@ -400,29 +441,33 @@ final class ObserveDatabase: ObserveSink {
         deferringCompletion = deferCompletion && final.state == .complete
         let duration = Int64(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - origin)
         let omitted = final.dropped.reduce(0, +)
-        let limited: Int64 = final.state == .outputLimit ? 1 : 0
+        var state = final.state
         let failed: Int64 = final.state == .recorderFailed ? 1 : 0
         try transaction {
             try insertGaps(final.lost)
             try metadata("stopped_seq", String(final.stoppedSequence))
+            if let cutoff = final.allocationWorkloadCutoff {
+                try metadata("alloc_workload_cutoff_ns", String(cutoff))
+            }
             if !deferringCompletion {
-                try metadata("final_state", final.state.rawValue)
-                try metadata("clean_shutdown", final.state == .complete ? "1" : "0")
+                if state == .complete, try buildDetailIndexes() { state = .outputLimit }
+                try metadata("final_state", state.rawValue)
+                try metadata("clean_shutdown", state == .complete ? "1" : "0")
             }
             try metadata("roc_peak_bytes", String(final.rocPeakBytes))
             try insert("UPDATE threads SET exited_ns=?1 WHERE id=?2", [duration, ui])
             for family in ObserveFamily.allCases {
                 if required(family) == "standard" && options.detail == .summary { continue }
-                if family == .commands && options.detail != .full { continue }
+                if required(family) == "full" && options.detail != .full { continue }
                 let index = Int(family.rawValue)
                 let dropped = final.dropped[index]
                 if family == .audioClicks, !final.timedAudio, measured[index] == 0, dropped == 0 {
                     try status(family.name, "not_recorded", "Audio timing was not active on a real output.")
                     continue
                 }
-                let complete = dropped == 0 && final.state == .complete
+                let complete = dropped == 0 && state == .complete
                 let reason = complete ? (deferringCompletion ? "Awaiting the exit summary." : "")
-                    : dropped > 0 ? "Records were dropped." : final.state.rawValue
+                    : dropped > 0 ? "Records were dropped." : state.rawValue
                 let rows: Int64
                 switch family {
                 case .threads: rows = Int64(threads.count)
@@ -440,11 +485,11 @@ final class ObserveDatabase: ObserveSink {
                 }
             }
             let samplesLost = final.dropped[Int(ObserveFamily.samples.rawValue)] > 0
-            let cpuComplete = final.state == .complete && !samplesLost && missedThreadReads == 0
+            let cpuComplete = state == .complete && !samplesLost && missedThreadReads == 0
             let cpuReason = if samplesLost { "Process samples were dropped." }
                 else if missedThreadReads > 0 { "Thread CPU time could not be read." }
                 else if cpuComplete { deferringCompletion ? "Awaiting the exit summary." : "" }
-                else { final.state.rawValue }
+                else { state.rawValue }
             try status("thread_samples", cpuComplete && !deferringCompletion ? "complete" : "partial", cpuReason,
                        detail: "summary", dropped: missedThreadReads, rows: try scalar("SELECT COUNT(*) FROM thread_samples"))
             // Shared queries cross-join the single writer summary.
@@ -454,7 +499,8 @@ final class ObserveDatabase: ObserveSink {
                     waits,wait_ns)
                 VALUES('rows_written',?1,1,?2,?2,?3,0,?4,?1,?5,?6,?7,?8,?9,?10,?11)
                 """, [final.committed, final.batches, Int64(final.peakBytes), outputBytes,
-                      omitted, limited, failed, activeNs, max(0, duration - activeNs), final.waits, final.waitNanoseconds])
+                      omitted, state == .outputLimit ? 1 : 0, failed, activeNs, max(0, duration - activeNs), final.waits, final.waitNanoseconds])
         }
+        if state != final.state { throw ObserveFinalOutputLimit() }
     }
 }

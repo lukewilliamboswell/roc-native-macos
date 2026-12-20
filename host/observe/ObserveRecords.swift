@@ -73,6 +73,7 @@ extension ObserveFamily {
         case .samples: "samples"
         case .syncs: "syncs"
         case .commands: "commands"
+        case .allocations: "allocations"
         case .effects: "effects"
         case .workerJobs: "worker_jobs"
         case .spans: "spans"

@@ -324,12 +324,13 @@ enum ObserveSchema {
         CREATE TABLE allocations (
             id INTEGER PRIMARY KEY,
             thread_id INTEGER NOT NULL REFERENCES threads (id),
-            ts_ns INTEGER NOT NULL,
+            at_ns INTEGER NOT NULL,
+            ts_ns INTEGER GENERATED ALWAYS AS (at_ns) VIRTUAL,
             kind TEXT NOT NULL CHECK (kind IN ('alloc', 'realloc', 'free')),
             address INTEGER NOT NULL,
-            prior_address INTEGER NOT NULL,
+            prior_address INTEGER,
             bytes INTEGER NOT NULL,
-            prior_bytes INTEGER NOT NULL,
+            prior_bytes INTEGER,
             turn_id INTEGER NOT NULL,
             weight INTEGER NOT NULL,
             prior_weight INTEGER NOT NULL

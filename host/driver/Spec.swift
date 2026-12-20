@@ -71,7 +71,7 @@ extension Host {
     func emit(_ line: String) { print(specSteps?.normalize(line) ?? line) }
 
     private func endSpec(_ status: Int32) -> Never {
-        (primaryWindow.host ?? self).stop()
+        (primaryWindow.host ?? self).stopForExit()
         Observe.current?.stop()
         fflush(__stdoutp)
         exit(status)

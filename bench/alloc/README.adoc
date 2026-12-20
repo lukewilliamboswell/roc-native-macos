@@ -1,0 +1,34 @@
+= The allocation recording benchmark
+
+Eight prepared worker jobs each build a 256 KiB lookup table and keep it
+in the worker's prepared state. Each job uses its table to size and fill
+scratch lists, then frees the scratch storage in the loop. The spec checks
+that all eight jobs answered with the expected combined checksum.
+
+[source,sh]
+----
+blueprint run build -- --platform
+blueprint shell
+bench/alloc/run.sh
+bench/alloc/run.sh --smoke
+----
+
+Each run starts a fresh process for `full`, `full,sample=1` and
+`full,lossless,sample=1`. The longer runs use 100,000 iterations per
+worker at the default rate and 8,000 at rate 1. The capture reports
+allocator calls per second across the eight workers, allocation rows
+written, gaps and live heap bytes at the end of the worker jobs. The
+timings have no speed threshold.
+Use `NO_BUILD=1` to reuse the app binary, `BIN=/path/to/alloc` to choose a
+binary, and `TIMEOUT` to change the per-run limit of 60 seconds.
+
+The `bench` check runs all three modes with 4,000 iterations per worker.
+It checks that every worker actually allocated and freed scratch blocks,
+the default capture has zero gaps, and the default capture's live-heap
+estimate is within 10% of `alloc_totals`. Lossless sampling at rate 1
+must also record every allocator call on every worker. The estimate uses
+weighted requested bytes, and `alloc_totals` subtracts usable bytes on
+release. The comparison matches each worker job by thread and turn, so
+both totals measure the same allocations before teardown. The retained
+lookup tables give the live heap a repeatable size and qualify for
+sampling at every rate.

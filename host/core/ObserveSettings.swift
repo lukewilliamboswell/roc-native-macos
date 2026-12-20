@@ -7,10 +7,14 @@ extension Settings {
         var lossless = false
         var maxMiB: Int64 = 2048
         var destination: String?
+        var sampleRate: UInt32 = 64
+        var detailBuffer: UInt32?
+
+        var detailBufferMiB: Int { detailBuffer.map(Int.init) ?? (detail == .full ? 256 : 16) }
     }
 
     struct InvalidObservation: Error {
-        let message = "Use ROC_HOST_OBSERVE or --host-observe with 1 or a comma-separated list of summary, standard or full, lossless, max=1 through 1048576 and a final to=PATH, each at most once."
+        let message = "Use ROC_HOST_OBSERVE or --host-observe with 1 or a comma-separated list of summary, standard or full, lossless, max=1 through 1048576, sample=1 through 1000000, buffer=1 through 4096 and a final to=PATH, each at most once."
     }
 
     /// The flag takes precedence over the environment, even if that value
@@ -34,6 +38,7 @@ extension Settings {
         if text == "1" { return (result, rest) }
         var detailSet = false
         var limitSet = false
+        var sampleSet = false
         // The delimiter and prefix are ASCII; the path may start with a combining mark.
         var tail = Array(text.utf8)[...]
         while true {
@@ -52,11 +57,13 @@ extension Settings {
             } else if word == "lossless", !result.lossless {
                 result.lossless = true
             } else if word.hasPrefix("max="), !limitSet {
-                let digits = word.dropFirst(4)
-                guard digits.utf8.allSatisfy({ (48...57).contains($0) }),
-                      let limit = Int64(digits), (1...1_048_576).contains(limit) else { throw InvalidObservation() }
-                result.maxMiB = limit
+                result.maxMiB = Int64(try observationNumber(word.dropFirst(4), max: 1_048_576))
                 limitSet = true
+            } else if word.hasPrefix("sample="), !sampleSet {
+                result.sampleRate = try observationNumber(word.dropFirst(7), max: 1_000_000)
+                sampleSet = true
+            } else if word.hasPrefix("buffer="), result.detailBuffer == nil {
+                result.detailBuffer = try observationNumber(word.dropFirst(7), max: 4096)
             } else {
                 throw InvalidObservation()
             }
@@ -64,5 +71,11 @@ extension Settings {
             tail = tail[tail.index(after: comma)...]
         }
         return (result, rest)
+    }
+
+    private static func observationNumber(_ digits: Substring, max: UInt32) throws -> UInt32 {
+        guard digits.utf8.allSatisfy({ (48...57).contains($0) }),
+              let value = UInt32(digits), (1...max).contains(value) else { throw InvalidObservation() }
+        return value
     }
 }

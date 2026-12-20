@@ -57,6 +57,85 @@ def check_resources(db):
         assert "raster and storage queues were not measured" in sample["evidence_reason"], sample
 
 
+def check_allocations(capture):
+    with closing(sqlite3.connect(":memory:")) as db:
+        capture.backup(db)
+        db.row_factory = sqlite3.Row
+        # A new worker gets an address the UI released in a moving
+        # realloc, just before the UI enqueues its end of the old block.
+        ui, turn = db.execute("SELECT thread_id,id FROM turns LIMIT 1").fetchone()
+        db.execute("DELETE FROM allocations")
+        db.execute("DELETE FROM metadata WHERE key='alloc_workload_cutoff_ns'")
+        db.execute("DELETE FROM worker_jobs")
+        db.execute("DELETE FROM alloc_totals")
+        db.execute("INSERT INTO threads(id,name,role,started_ns,os_tid,first_ns) VALUES(-1,'roc-worker-1','worker',1,1,1)")
+        db.execute("""
+            INSERT INTO worker_jobs(thread_id,queued_ns,id,effect_id,started_ns,ended_ns,run_ns,task,wait,outcome,
+                declared_bytes,reserved_bytes,peak_bytes,retained_bytes,host_ns,paused_cpu_ns,paused_memory_ns,
+                slices,restarts,clock_deliveries,tail_deliveries,host_stops,max_host_call_ns,max_host_gap_ns,
+                arena_peak_usable,arena_peak_committed,host_peak_bytes,stack_peak_bytes,released_bytes,released_by)
+            VALUES(-1,1,?1,5,2,10,8,'resize','none','ok',0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,'owner')
+        """, (turn,))
+        db.execute("""
+            INSERT INTO alloc_totals(thread_id,turn_id,start_ns,end_ns,allocs,reallocs,frees,
+                allocated_bytes,released_bytes,class_64,class_1k,class_64k,class_1m,class_large)
+            VALUES(-1,?,2,10,1,1,0,98304,32768,0,0,2,0,0)
+        """, (turn,))
+        db.executemany("""
+            INSERT INTO allocations(thread_id,turn_id,at_ns,kind,address,prior_address,bytes,prior_bytes,weight,prior_weight)
+            VALUES(?,?,?,?,?,?,?,?,?,?)
+        """, [
+            (ui, turn, 1, "alloc",   16, None,   128,  None, 64,  0),
+            (-1, turn, 2, "alloc",   16, None, 32768,  None, 64,  0),
+            (ui, turn, 3, "realloc", 32,   16,   256,   128,  0, 64),
+            (-1, turn, 4, "realloc", 16,   16, 65536, 32768,  1, 64),
+        ])
+        db.execute("UPDATE measurement_status SET status='complete',reason='' "
+                   "WHERE family IN ('allocations','worker_jobs','alloc_totals','turns')")
+        _, _, owners, _, calls, blocks = reports(db, "allocations")
+        assert [(r["owner"], r["allocs"]) for r in owners] == [("job resize", 1)], owners
+        worker = next(r for r in calls if r["thread"] == "roc-worker-1")
+        assert (worker["turn"], worker["allocs"], worker["reallocs"]) == ("job resize", 64, 1), worker
+        assert [(r["owner"], r["state"], r["blocks"], r["live_mib"]) for r in blocks] == [
+            ("job resize", "live", 1, 0.06)
+        ], blocks
+        db.execute("""
+            INSERT INTO allocations(thread_id,turn_id,at_ns,kind,address,bytes,prior_bytes,weight,prior_weight)
+            VALUES(-1,0,20,'free',16,0,65536,0,1)
+        """)
+        remaining = reports(db, "allocations")[-1]
+        assert len(remaining) == 1 and remaining[0]["blocks"] is None, remaining
+
+        # Both the UI and worker have state at the workload cutoff. The
+        # earlier worker retirement and a new allocation during teardown
+        # must not be counted. The other sections still read every row.
+        db.execute("""
+            INSERT INTO threads(id,name,role,started_ns,exited_ns,os_tid,first_ns)
+            VALUES(-2,'roc-worker-2','worker',5,10,2,5)
+        """)
+        db.executemany("""
+            INSERT INTO allocations(thread_id,turn_id,at_ns,kind,address,bytes,prior_bytes,weight,prior_weight)
+            VALUES(?,?,?,?,?,?,?,?,?)
+        """, [
+            (ui, turn, 7,  "alloc", 48, 1048576,    None, 1, 0),
+            (-2,    0, 8,  "alloc", 64, 2097152,    None, 1, 0),
+            (-2,    0, 10, "free",  64,       0, 2097152, 0, 1),
+            (ui,    0, 12, "free",  48,       0, 1048576, 0, 1),
+            (ui, turn, 13, "alloc", 80, 4194304,    None, 1, 0),
+        ])
+        unbounded = reports(db, "allocations")
+        db.execute("INSERT INTO metadata(key,value) VALUES('alloc_workload_cutoff_ns','12')")
+        bounded = reports(db, "allocations")
+        assert bounded[:-1] == unbounded[:-1], bounded
+        assert len(bounded[-1]) == 2, bounded
+        page, worker = bounded[-1]
+        assert page["owner"].startswith("turn "), page
+        assert (page["state"], page["blocks"], page["live_mib"]) == ("live", 1, 1.0), page
+        assert (worker["owner"], worker["state"], worker["blocks"], worker["live_mib"]) == (
+            "job resize", "live", 1, 0.06
+        ), worker
+
+
 def check_frames(capture):
     with closing(sqlite3.connect(":memory:")) as db:
         capture.backup(db)
@@ -263,5 +342,6 @@ if __name__ == "__main__":
         check_capture(db)
         check_sync_paint(db)
         check_frames(db)
+        check_allocations(db)
         check_comparison(db, Path(tmp))
     print("Observatory phase timings, measurement evidence and comparison values passed.")

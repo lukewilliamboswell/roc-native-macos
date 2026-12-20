@@ -576,6 +576,9 @@ flowchart LR
     Workers["Worker threads"] --> Active
     Active -- "swap under one mutex" --> Draining["Draining 8 MiB buffer"]
     Draining --> Writer["roc-observe"]
+    UI -- "full" --> Pool["64 KiB detail chunks"]
+    Workers -- "full" --> Pool
+    Pool -- "up to 4 MiB per batch" --> Writer
     Writer --> DB["SQLite and WAL"]
     Audio["Audio callback"] -. "when instrumented" .-> Ring["4,096-slot SPSC ring"]
     Ring -. "drain off the render thread" .-> UI
@@ -589,7 +592,7 @@ restores the enclosing tick and turn on return. The writer inserts a
 provisional parent when a batch ends before a turn's tick closes. The
 closing record fills in its totals, even across transactions.
 
-The producer encodes a little-endian frame, up to 64 KiB with its
+The summary lane uses a little-endian frame, up to 64 KiB with its
 header. It assigns the sequence and appends under one `pthread_mutex_t`.
 A writer swaps the buffers under that mutex, broadcasts on the shared
 `pthread_cond_t` and releases the lock before doing any I/O. It writes
@@ -608,6 +611,33 @@ runs at `.utility` by default and `.userInitiated` under `lossless`
 to reduce priority inversion. Waiting can delay a frame or worker
 reply. An AppKit frame delivery on the main thread waits like any
 other turn.
+
+At `full` detail, commands and sampled Roc allocations use a second
+lane. The main thread and each worker append to their own 64 KiB chunk
+without a lock. Exchanging chunks takes the pool lock. The pool grows
+on demand and reuses chunks after commit. A tick or a worker job can
+end with a partial chunk. Flushing it makes those records visible even
+if the worker then sits idle. In `lossless` mode the last chunk in a pool
+of otherwise producer-owned chunks goes straight to the queue after its
+first record. This leaves the writer something to drain even when more
+threads than chunks need space. A waiting producer owns no chunk and
+releases the pool lock while it waits.
+
+The writer takes the summary buffer first, then up to 64 queued chunks.
+It counts each chunk's 64 KiB of storage, including unused space. More
+than 4 MiB queued raises the writer to `.userInitiated` until it catches
+up. With the default drop policy, exhausting this pool costs detail rows
+and leaves the 8 MiB summary buffer available. The writer builds
+`allocations_by_address` at a clean finish so inserts during the run
+need no address index updates. A crash can leave it pending.
+
+A deterministic sample pairs a block's start and end without a live
+address table. For requests below 64 KiB, shift the address right four
+bits and multiply by `0x9e3779b97f4a7c15` with 64-bit wraparound. Keep it if the
+high 32 bits are below `floor(4294967296 / rate)`. Larger requests always qualify. The page stores the requested
+size before the payload, as a worker already does. Reallocation weighs
+the new and prior block separately so a move or size change can enter
+or leave the sample.
 
 Signal handlers never record. The writer and any sampler must use
 the nonwaiting path. The audio render callback never calls the

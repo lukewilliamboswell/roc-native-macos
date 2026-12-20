@@ -572,6 +572,10 @@
           "evidence": "pthread_self (POSIX.1; apple-oss-distributions/libpthread, include/pthread/pthread.h and src/pthread.c), in libSystem's libsystem_pthread, called by Zig workers and the observatory thread registry"
         },
         {
+          "name": "_pthread_set_qos_class_self_np",
+          "evidence": "`pthread_set_qos_class_self_np` is implemented by libsystem_pthread (apple-oss-distributions/libpthread, 42d026d, src/qos.c) and exported through libSystem. The writer in host/observe/ObserveWriter.swift changes its own QoS as the detail queue fills and drains."
+        },
+        {
           "name": "_pthread_setspecific",
           "evidence": "pthread_setspecific, POSIX.1 (man 3 pthread_setspecific), in libSystem's libsystem_pthread: a worker thread sets its context"
         },
@@ -1367,6 +1371,10 @@
           "evidence": "`generic pre-specialization <Swift.AnyObject> of Swift.ContiguousArray._endMutation() -> ()`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$ss15ContiguousArrayV15reserveCapacityyySiFyXl_Ts5",
+          "evidence": "`generic pre-specialization <Swift.AnyObject> of Swift.ContiguousArray.reserveCapacity(Swift.Int) -> ()`, Swift standard library (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/ContiguousArray.swift, docs/ABI/Mangling.rst), for chunk and loss tracking in host/observe/ObserveDetail.swift."
+        },
+        {
           "name": "_$ss15ContiguousArrayV36_reserveCapacityAssumingUniqueBuffer8oldCountySi_tFyXl_Ts5",
           "evidence": "`generic pre-specialization <Swift.AnyObject> of Swift.ContiguousArray._reserveCapacityAssumingUniqueBuffer(oldCount: Swift.Int) -> ()`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
@@ -1377,6 +1385,14 @@
         {
           "name": "_$ss15InstantProtocolP8advanced2byx8DurationQz_tFTj",
           "evidence": "`dispatch thunk of Swift.InstantProtocol.advanced(by: A.Duration) -> A` (swiftlang/swift, stdlib/public/core/Instant.swift)"
+        },
+        {
+          "name": "_$ss17_NativeDictionaryV9removeAll8isUniqueySb_tF",
+          "evidence": "`Swift._NativeDictionary.removeAll(isUnique: Swift.Bool) -> ()`, Swift standard library (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/NativeDictionary.swift, docs/ABI/Mangling.rst), for chunk and loss tracking in host/observe/ObserveDetail.swift."
+        },
+        {
+          "name": "_$ss17_NativeDictionaryVMn",
+          "evidence": "`nominal type descriptor for Swift._NativeDictionary`, Swift standard library (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/NativeDictionary.swift, docs/ABI/Mangling.rst), for chunk and loss tracking in host/observe/ObserveDetail.swift."
         },
         {
           "name": "_$ss17_assertionFailure__4file4line5flagss5NeverOs12StaticStringV_SSAHSus6UInt32VtF",

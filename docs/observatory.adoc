@@ -202,6 +202,44 @@ handles, updating the queue and constructing engine output. To see which
 size of block accounts for a change, inspect the `class_*` columns in
 xref:captures.adoc#capture-allocations[Allocation totals].
 
+[#find-survivors]
+== Find the blocks that survive
+// stage: bench
+
+Use `full` for a session of a few minutes. In Music's directory
+(`examples/starter` in the checkout), start a fresh capture.
+
+[source,shell]
+----
+roc run macos dev --observe=full,to=queue.db
+----
+
+Open *Queue*, drop a song onto the picture and check that Music lists it.
+Quit with Command-Q. Look for a `detail lost` line in the exit summary.
+It names the tables with missing rows. A missing free can make a block
+look live. If rows were lost, try a larger buffer or a sparser sample,
+for example `--observe=full,sample=128,buffer=512,to=queue-2.db`.
+
+[source,shell]
+----
+roc run macos observe queue.db allocations
+----
+
+Read the last table. Rows marked `live` group requests that were still
+live just before final teardown by the handler or worker task that made
+them. The host uses that same point for the UI and workers, so cleanup
+during quit cannot change which blocks appear here. `blocks` and `live_mib` estimate
+the count and size using the sample weights. An `orphan` means the same
+address was allocated again without a recorded end. Check `gaps` before
+drawing conclusions.
+
+Compare with another run that clears the queue before quitting. Repeat
+with more songs to see whether the retained bytes grow. A block that
+survives one recording can be intentional, such as a cache. For a short
+exact count, record with `--observe=full,lossless,sample=1` and check
+for gaps. See xref:captures.adoc#sampled-allocations[Sampled allocations]
+for the weights and address history.
+
 [#compare-a-turn]
 == Compare a turn with a performance suite
 // stage: star
