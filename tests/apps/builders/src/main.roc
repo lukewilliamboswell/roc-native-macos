@@ -13,7 +13,11 @@ main : Engine.Program(_)
 main = Engine.program_store(
 	{ media: queries, storage_keys: ["gallery-page"] },
 	|_boot| store,
-	|boot| if (Engine.boot_storage(boot, "gallery-page") == Ok("flow")) flow_gallery() else view(boot),
+	|boot| match Engine.boot_storage(boot, "gallery-page") {
+		Ok("flow") => flow_gallery()
+		Ok("color-wells") => color_wells()
+		_ => view(boot)
+	},
 )
 
 store = Engine.store(
@@ -29,6 +33,8 @@ store = Engine.store(
 		gain: Engine.cell(-6.I64),
 		zoom: Engine.cell(200.I64),
 		busy: Engine.cell(Bool.False),
+		well_color: Engine.cell(0xff34c759.U32),
+		expanded_well: Engine.cell(Bool.False),
 		notes: Engine.cell(""),
 		password: Engine.cell(""),
 		query: Engine.cell(""),
@@ -57,6 +63,24 @@ store = Engine.store(
 )
 
 cells = store.cells()
+
+color_wells : () -> Elem(Engine.StoreRoot(_))
+color_wells = || {
+	rgb = cells.well_color.signal()
+	on_change = Engine.handle(|picked| [cells.well_color.set(picked)])
+	Ui.vstack(
+		{ padding: All(12) },
+		[
+			Ui.color_well(rgb, { label: "Standard ink", on_change }),
+			Ui.color_well(rgb, { label: "Minimal ink", style: Minimal, size: Small, on_change }),
+			Ui.color_well(rgb, { label: "Disabled ink", enabled: Engine.const(Bool.False), on_change }),
+			Ui.checkbox("Show expanded well", { checked: cells.expanded_well.signal(), on_change: Engine.handle(|shown| [cells.expanded_well.set(shown)]) }),
+			Engine.when(cells.expanded_well.signal(), || Ui.color_well(rgb, { label: "Expanded ink", style: Expanded, on_change }), || Ui.empty()),
+			Ui.text(rgb.map(|value| "RGB: ${value.to_str()}"), {}),
+			Ui.shortcut([Ui.plain_key(" ")], { on_key: Engine.handle(|_| [cells.well_color.set(0)]) }),
+		],
+	)
+}
 
 ## The looks the gallery shares.
 Theme : {

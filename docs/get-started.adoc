@@ -207,8 +207,11 @@ platform's 64 file handles for lyric and preset files being read.
 === Edit a visualizer preset
 // spec: examples/starter/tests/specs/presets.scm
 
-Choose a built-in preset and click Edit. Open `logic/Preset.roc` to see how
-the editor's changes are stored. A preset is a versioned JSON
+Choose a built-in preset and click Edit. Change a layer's colour with one of
+its wells to make a custom palette. See
+xref:controls.adoc#let-the-user-choose-a-colour[Let the user choose a colour]
+for the builder and its spec. Open `logic/Preset.roc` to see how the editor's
+changes are stored. A preset is a versioned JSON
 document: a background, ordered layers each with mappings from a sound
 feature to a property, feedback, and optionally its own Metal shaders. A
 layer kind or a mapping target is added in `Preset.roc` and drawn in

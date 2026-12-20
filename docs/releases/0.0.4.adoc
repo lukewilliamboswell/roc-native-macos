@@ -36,6 +36,8 @@ focus to the draft after a task is added.
 `Ui.alert` asks a question in a native alert attached to the window.
 `Ui.sheet` presents a sheet on a window.
 
+New: `Ui.color_well`.
+
 `Ui.wrap` and `Ui.grid` flow their children onto new lines.
 
 `Ui.scroll` takes `axis: Horizontal` or `Both`, and `opening_width`.

@@ -850,6 +850,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
             d.parent = nil
             if let id = d.id, nodes[id] === d { nodes.removeValue(forKey: id) }
             if let v = d.view {
+                (v as? NSColorWell)?.deactivate()
                 if v.window === window.window { window.focusWillChange(in: v) }
                 window.work.viewRemove += 1
                 byView.removeValue(forKey: ObjectIdentifier(v))

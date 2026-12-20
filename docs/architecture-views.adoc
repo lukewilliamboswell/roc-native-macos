@@ -31,6 +31,7 @@ turns it into native views, layout, lists and keyboard handling.
 | `search_field` | `ui-search-field` | `NSSearchField`
 | `combo_box` | `ui-combo-box` | `NSComboBox`
 | `checkbox, slider` | `ui-checkbox, ui-slider` | `NSButton` (checkbox), `NSSlider`
+| `color_well` | `ui-color-well` | `NSColorWell`
 | `disclosure` | `ui-disclosure` | disclosure `NSButton` with `label` as its accessibility name, in a stack with adjacent title text and a conditional body
 | `dropdown` | `ui-dropdown` | `NSPopUpButton`
 | `segmented, tabs` | `ui-segmented` | `NSSegmentedControl`; `tabs` adds an `Engine.switch` of pages
@@ -77,6 +78,13 @@ For `ui-slider`, the page sends whole-number bounds and raises a smaller
 `max` to `min`. The host also checks the bounds and rounds the native
 value before reporting a signed decimal `input`. Roc delivers the
 result as an `I64`.
+
+For `ui-color-well`, `value` and `change` both carry six lowercase
+hexadecimal digits in sRGB order. The host converts a selection to sRGB,
+clamps each finite component to the displayable range, and restores the
+page's value before dispatching `change`. A colour that cannot convert
+restores the value without dispatching. The `style` is `standard`,
+`minimal` or `expanded`. The `label` names the well to accessibility.
 
 Both `ui-wrap` and `ui-grid` take `spacing-x, spacing-y, padding`
 and `width`. The wrap's `align` uses `leading, center` or `trailing`.

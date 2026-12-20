@@ -53,6 +53,7 @@ import time.GregorianDate
 ## | `checkbox` | `ui-checkbox` | `NSButton` (checkbox) |
 ## | `disclosure` | `ui-disclosure` | `NSButton` (disclosure triangle) with adjacent text |
 ## | `slider` | `ui-slider` | `NSSlider` |
+## | `color_well` | `ui-color-well` | `NSColorWell` |
 ## | `dropdown` | `ui-dropdown` | `NSPopUpButton` |
 ## | `segmented`, `tabs` | `ui-segmented` | `NSSegmentedControl` (`tabs` adds an `Engine.switch`) |
 ## | `image`, `image_s` | `ui-image` | `NSImageView` of an SF Symbol |
@@ -1049,6 +1050,42 @@ Ui := [].{
 		)
 	}
 
+	## Standard opens the colour panel, Minimal opens a popover of swatches,
+	## and Expanded offers both.
+	ColorWellStyle : [Standard, Minimal, Expanded]
+
+	## The change handler receives the chosen sRGB colour as `0xRRGGBB`.
+	ColorWellProps(ctx) := {
+		label : Signal(ctx, Str),
+		on_change : HandlerOf(ctx, U32),
+		style : ColorWellStyle ?? Standard,
+		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
+		size : ControlSize ?? Regular,
+	}
+
+	## Show a colour as `0xRRGGBB`. The high byte is ignored.
+	color_well : Signal(ctx, U32), ColorWellProps(ctx) -> Elem(ctx)
+	color_well = |value, props| {
+		style = match props.style {
+			Standard => "standard"
+			Minimal => "minimal"
+			Expanded => "expanded"
+		}
+		Engine.element(
+			"ui-color-well",
+			[
+				Engine.attr_s("value", value.map(UiWords.hex6)),
+				Engine.attr("style", style),
+				Engine.attr_s("label", props.label),
+				Engine.attr_s("enabled", props.enabled.map(bool_word)),
+				Engine.attr("size", control_size_word(props.size)),
+				Engine.on("change", props.on_change.from_payload_by(Engine.const({}), |_, word|
+					UiWords.parse_hex6(word) ?? crash "Ui.color_well: host sent invalid sRGB colour ${Str.inspect(word)}")),
+			],
+			[],
+		)
+	}
+
 	## A dropdown, segment or tab stores `key` and shows `label`. Labels
 	## can repeat. A selected key matches its first occurrence.
 	Choice : UiWords.Choice
@@ -1938,16 +1975,8 @@ color_word = |color|
 		Brown => "brown"
 		Gray => "gray"
 		Clear => "clear"
-		Adaptive({ light, dark }) => "adaptive:${hex6(light)}:${hex6(dark)}"
+		Adaptive({ light, dark }) => "adaptive:${UiWords.hex6(light)}:${UiWords.hex6(dark)}"
 	}
-
-## Six lowercase hexadecimal digits; a value above 0xffffff keeps its low 24 bits.
-hex6 : U32 -> Str
-hex6 = |value| {
-	digits = "0123456789abcdef".to_utf8()
-	nibbles = [0x100000.U32, 0x10000, 0x1000, 0x100, 0x10, 1].map(|place| ((value // place) % 16).to_u64())
-	Str.from_utf8(nibbles.map(|n| digits.get(n) ?? '0')) ?? crash "Ui.hex6: hex digits are UTF-8"
-}
 
 control_size_word : Ui.ControlSize -> Str
 control_size_word = |size|

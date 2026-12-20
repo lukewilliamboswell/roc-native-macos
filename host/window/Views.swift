@@ -70,6 +70,32 @@ final class InputSlider: NSSlider {
     }
 }
 
+/// Driven runs set the colour through the action without showing native pickers.
+@MainActor
+final class InputColorWell: NSColorWell {
+    var driven = false
+
+    override func activate(_ exclusive: Bool) {
+        if !driven { super.activate(exclusive) }
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if !driven { super.keyDown(with: event) }
+    }
+
+    override func keyUp(with event: NSEvent) {
+        if !driven { super.keyUp(with: event) }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        if !driven { super.mouseDown(with: event) }
+    }
+
+    override func performClick(_ sender: Any?) {
+        if !driven { super.performClick(sender) }
+    }
+}
+
 /// The allowed scroll directions and their wire words.
 enum ScrollAxis: String {
     case vertical, horizontal, both
@@ -583,6 +609,14 @@ extension Host {
             let slider = InputSlider(value: 0, minValue: 0, maxValue: 100, target: self, action: #selector(slid(_:)))
             slider.isContinuous = true
             view = slider
+        case "ui-color-well":
+            let well = InputColorWell(frame: .zero)
+            well.driven = specSteps != nil
+            well.supportsAlpha = false
+            well.isContinuous = true
+            well.target = self
+            well.action = #selector(colorChanged(_:))
+            view = well
         case "ui-dropdown":
             let popup = NSPopUpButton(frame: .zero, pullsDown: false)
             popup.target = self
@@ -656,7 +690,7 @@ extension Host {
     func setAttr(_ n: Node, _ name: String, _ value: String?, record: Bool = true) {
         if record { recordNodeWrite(n) }
         if let value { n.attrs[name] = value } else { n.attrs.removeValue(forKey: name) }
-        if !Host.paintOnly(name) {
+        if !Host.paintOnly(name) && !(n.name == "ui-color-well" && name == "value") {
             window(of: n).relayout = true
             remeasureFlows(above: n)
         }
@@ -928,6 +962,19 @@ extension Host {
                 else { window(of: n).focusWillChange(in: control) }
                 control.isEnabled = enabled
             }
+        case (let well as NSColorWell, "value"):
+            if Host.colorWellText(well.color) != value {
+                well.color = colorWellValue(n)
+            }
+        case (let well as NSColorWell, "label"):
+            well.setAccessibilityLabel(value)
+        case (let well as NSColorWell, "style"):
+            switch value ?? "standard" {
+            case "standard": well.colorWellStyle = .default
+            case "minimal": well.colorWellStyle = .minimal
+            case "expanded": well.colorWellStyle = .expanded
+            case let other: fatal("colour well style \(other) is not standard, minimal or expanded")
+            }
         // A slider clamps its value to its range, and attributes arrive in
         // any order: a new range applies the engine's value again, as a new
         // pop-up's choices select its value again.
@@ -1171,7 +1218,9 @@ extension Host {
 
     /// Six hexadecimal digits as an sRGB colour.
     static func rgb(_ hex: String) -> NSColor? {
-        guard hex.count == 6, let value = UInt32(hex, radix: 16) else { return nil }
+        guard hex.utf8.count == 6, hex.utf8.allSatisfy({
+            (48...57).contains($0) || (65...70).contains($0) || (97...102).contains($0)
+        }), let value = UInt32(hex, radix: 16) else { return nil }
         let red = Double((value >> 16) & 0xff) / 255, green = Double((value >> 8) & 0xff) / 255, blue = Double(value & 0xff) / 255
         return NSColor(srgbRed: red, green: green, blue: blue, alpha: 1)
     }
@@ -1613,6 +1662,28 @@ extension Host {
     @objc func slid(_ sender: NSSlider) {
         guard let n = byView[ObjectIdentifier(sender)], let value = Host.sliderText(sender, n) else { return }
         dispatch("input", at: n, text: value)
+    }
+
+    /// Quantize only after converting to sRGB, including wide-gamut colours.
+    static func colorWellText(_ color: NSColor) -> String? {
+        guard let rgb = color.usingColorSpace(.sRGB) else { return nil }
+        let components = [rgb.redComponent, rgb.greenComponent, rgb.blueComponent]
+        guard components.allSatisfy(\.isFinite) else { return nil }
+        let bytes = components.map { Int((min(1, max(0, $0)) * 255).rounded()) }
+        return String(format: "%02x%02x%02x", bytes[0], bytes[1], bytes[2])
+    }
+
+    private func colorWellValue(_ node: Node) -> NSColor {
+        let word = node.attrs["value"] ?? ""
+        guard let color = Host.rgb(word) else { fatal("colour well value \(Host.quote(word)) must be six hexadecimal digits") }
+        return color
+    }
+
+    @objc func colorChanged(_ sender: NSColorWell) {
+        guard let node = byView[ObjectIdentifier(sender)] else { return }
+        let chosen = Host.colorWellText(sender.color)
+        sender.color = colorWellValue(node)
+        if let chosen { dispatch("change", at: node, text: chosen) }
     }
 
     @objc func chose(_ sender: NSPopUpButton) {

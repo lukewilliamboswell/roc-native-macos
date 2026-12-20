@@ -172,6 +172,7 @@ Editor := [].{
 								},
 							],
 						),
+						Editor.layer_colors(item),
 						Editor.property_slider("Size", held.map(|l| l.size), Size, Editor.on_layer(item, |l, value| { ..l, size: Editor.ranged(value, Size) })),
 						Widgets.labelled_slider("Thickness", held.map(|l| l.thickness), Preset.thickness_range, Editor.on_layer(item, |l, value| { ..l, thickness: Editor.clamped(value, Preset.thickness_range) }), held.map(|l| l.thickness.to_str())),
 						Editor.property_slider("Opacity", held.map(|l| l.opacity), Opacity, Editor.on_layer(item, |l, value| { ..l, opacity: Editor.ranged(value, Opacity) })),
@@ -180,6 +181,57 @@ Editor := [].{
 				)
 			},
 		)
+
+	LayerColor : { layer : U64, index : U64, rgb : U32 }
+
+	layer_colors : Signal(ctx, LayerRow) -> Elem(ctx)
+		where [ctx.store : () -> Engine.Reach(ctx, _)]
+	layer_colors = |item|
+		Ui.hstack(
+			{ spacing: 6 },
+			[
+				Ui.text("Colours", { color: SecondaryLabel }),
+				Engine.each(
+					item.map(|r| r.layer.colors.map_with_index(|c, index|
+						{ layer: r.index, index, rgb: c.r.to_u32() * 0x10000 + c.g.to_u32() * 0x100 + c.b.to_u32() })).map(Engine.Rows.by_position),
+					|row| Editor.layer_color(row.item()),
+				),
+			],
+		)
+
+	layer_color : Signal(ctx, LayerColor) -> Elem(ctx)
+		where [ctx.store : () -> Engine.Reach(ctx, _)]
+	layer_color = |item| {
+		# tag::layer-color-well[]
+		Ui.color_well(
+			item.map(|c| c.rgb),
+			{
+				label: item.map(|c| "Layer ${(c.layer + 1).to_str()} colour ${(c.index + 1).to_str()}"),
+				on_change: Engine.handle_by(
+					{ color: item, editor: Store.cells.editor.signal() }.Signal.map(|x| x),
+					|x, rgb| Store.edited(
+						x.editor,
+						|doc| Editor.with_layer(
+							doc,
+							x.color.layer,
+							|entry| {
+								colors = entry.colors.update(x.color.index, |_| Editor.rgb_channels(rgb)) ?? entry.colors
+								{ ..entry, colors }
+							},
+						),
+					),
+				),
+			},
+		)
+		# end::layer-color-well[]
+	}
+
+	rgb_channels : U32 -> Preset.Color
+	rgb_channels = |rgb| {
+		r: (rgb // 0x10000).to_u8_wrap(),
+		g: (rgb // 0x100).to_u8_wrap(),
+		b: rgb.to_u8_wrap(),
+	}
 
 	property_slider : Str, Signal(ctx, I64), Preset.Property, Engine.HandlerOf(ctx, I64) -> Elem(ctx)
 	property_slider = |label, value, property, on_input| Widgets.labelled_slider(label, value, Preset.property_range(property), on_input, value.map(|n| n.to_str()))

@@ -59,6 +59,23 @@ target = Star.suite([
 			Fuzz.example({ name: "maximum", revision: "1", make: || { number: 9223372036854775807, noise: "123" } }),
 		],
 	}),
+	Fuzz.target_with({
+		name: "colour-words",
+		generator: Fuzz.map2(
+			Fuzz.u64,
+			Fuzz.list(Fuzz.u8, 16),
+			|bits, bytes| { rgb: bits.to_u32_wrap(), word: Str.from_utf8(bytes) ?? Str.from_utf8_lossy(bytes.map(|b| b % 128)) },
+		),
+		test: |sample| if (colour_ok(sample)) Fuzz.keep else crash "An sRGB colour word did not round trip",
+		show: Str.inspect,
+		examples: [
+			Fuzz.example({ name: "black", revision: "1", make: || { rgb: 0, word: "#ff9500" } }),
+			Fuzz.example({ name: "white", revision: "1", make: || { rgb: 0xffffff, word: "aBcDeF" } }),
+			Fuzz.example({ name: "high-byte", revision: "1", make: || { rgb: 0xff000000, word: "00000" } }),
+			Fuzz.example({ name: "maximum", revision: "1", make: || { rgb: 0xffffffff, word: "0000000" } }),
+			Fuzz.example({ name: "non-hex", revision: "1", make: || { rgb: 0x123abc, word: "00000g" } }),
+		],
+	}),
 ])
 
 repeated = {
@@ -137,3 +154,14 @@ lines_ok = |items| {
 
 ## No empty first or last entry survives, and a single space is a suggestion.
 expect lines_ok(["", "Lisbon", "New\nYork", "\r", "🌃", ""]) and lines_ok(["", ""])
+
+colour_ok : { rgb : U32, word : Str } -> Bool
+colour_ok = |{ rgb, word }| {
+	lower = UiWords.hex6(rgb)
+	upper = Str.from_utf8(lower.to_utf8().map(|b| if (b >= 'a' and b <= 'f') b - 32 else b)) ?? crash "Hex digits must be ASCII"
+	bytes = word.to_utf8()
+	valid = bytes.len() == 6 and bytes.all(|b| "0123456789abcdefABCDEF".to_utf8().contains(b))
+	UiWords.parse_hex6(lower) == Ok(rgb % 0x1000000)
+		and UiWords.parse_hex6(upper) == UiWords.parse_hex6(lower)
+		and UiWords.parse_hex6(word).is_ok() == valid
+}

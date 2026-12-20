@@ -92,6 +92,7 @@ Follow a builder's name to its exact Roc type in the API reference.
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.checkbox[`checkbox`] | `Signal(ctx, Str), CheckboxProps(ctx) -> Elem(ctx)` | checkbox `NSButton`, titled by the subject
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.disclosure[`disclosure`] | `DisclosureProps(ctx), (() -> Elem(ctx)) -> Elem(ctx)` | disclosure triangle beside title text
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.slider[`slider`] | `Signal(ctx, I64), SliderProps(ctx) -> Elem(ctx)` | `NSSlider`
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.color_well[`color_well`] | `Signal(ctx, U32), ColorWellProps(ctx) -> Elem(ctx)` | `NSColorWell`
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.dropdown[`dropdown`] | `Signal(ctx, Str), ChoiceProps(ctx) -> Elem(ctx)` | `NSPopUpButton` showing the selection
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.segmented[`segmented`] | `Signal(ctx, Str), ChoiceProps(ctx) -> Elem(ctx)` | `NSSegmentedControl` showing the selection
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.tabs[`tabs`] | `Signal(ctx, Str), TabsProps(ctx) -> Elem(ctx)` | a centred segmented control above an `Engine.switch` of pages
@@ -163,6 +164,22 @@ names, values and selected states to VoiceOver.
 A `slider` whose `range.max` is smaller than `range.min` takes the
 minimum as both endpoints. Its input handler receives an `I64`.
 
+A `color_well` displays an alpha-free sRGB value as `0xRRGGBB`. The high
+byte is ignored. The native well exposes its label and current colour to
+VoiceOver. Tab to the well and press Space to open its picker. An
+`Expanded` well adds a Tab stop for its second picker control.
+AppKit shares one `NSColorPanel` across wells. The `on_change` handler
+receives a `U32` on each change, including while dragging in the panel.
+To use the chosen colour in both appearances, bind the same value to
+`light` and `dark` in `Adaptive`.
+
+[source,roc]
+----
+ink = ink_rgb.map(|rgb| Adaptive({ light: rgb, dark: rgb }))
+----
+
+See xref:controls.adoc#let-the-user-choose-a-colour[Let the user choose a colour].
+
 `Ui.link` requires an `on_press` handler. The pointer becomes a pointing hand
 over an enabled link. VoiceOver reads the title as a link, and Space activates
 it when it has keyboard focus. The `Help` button bezel draws a round question
@@ -229,6 +246,7 @@ the table gives a different default. Sizes are in points.
 | `CheckboxProps(ctx)` | `checked : Signal(ctx, Bool)` and `on_change : HandlerOf(ctx, Bool)` (required), `enabled, title_display : TitleDisplay ?? Visible, size, width, squeeze, focus_name : FocusName(ctx) ?? Unnamed`
 | `DisclosureProps(ctx)` | `title : Signal(ctx, Str), expanded : Signal(ctx, Bool)` and `on_toggle : HandlerOf(ctx, Bool)` (required), `enabled, spacing : U32 ?? 8, size, width, focus_name : FocusName(ctx) ?? Unnamed`
 | `SliderProps(ctx)` | `range : { min : I64, max : I64 }` and `on_input : HandlerOf(ctx, I64)` (required), `enabled, size, width : Length ?? AtLeast(220), squeeze, focus_name : FocusName(ctx) ?? Unnamed`
+| `ColorWellProps(ctx)` | `label : Signal(ctx, Str)` and `on_change : HandlerOf(ctx, U32)` (required), `style : ColorWellStyle ?? Standard, enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), size : ControlSize ?? Regular`
 | `Choice` | `{ key : Str, label : Str }`
 | `ChoiceProps(ctx)` | `choices : List(Choice)` and `on_change : Handler(ctx)` (required), `enabled, size, width, squeeze, focus_name : FocusName(ctx) ?? Unnamed`
 | `TabsProps(ctx)` | `choices : List(Choice), on_change : Handler(ctx)` and `page : Str -> Elem(ctx)` (required), `spacing : U32 ?? 16, size, focus_name : FocusName(ctx) ?? Unnamed`
@@ -579,6 +597,7 @@ The shared types, all inside `Ui` (`Ui.Length`, `Ui.Color`, …):
 | `TextAlign` | `Natural, Leading, Center, Trailing, Justified`
 | `Color` | AppKit's semantic colours: `Label, SecondaryLabel, TertiaryLabel, QuaternaryLabel, Accent, Link, PlaceholderText, Separator, WindowBackground, ControlBackground, UnderPageBackground, TextBackground, SelectedContentBackground, Red, Orange, Yellow, Green, Mint, Teal, Cyan, Blue, Indigo, Purple, Pink, Brown, Gray, Clear`; and `Adaptive({ light, dark })`, two `0xRRGGBB` values
 | `ControlSize` | `Mini, Small, Regular, Large`
+| `ColorWellStyle` | `Standard` opens the colour panel, `Minimal` opens a popover of swatches, and `Expanded` offers both
 | `Bezel` | `Push, FlexiblePush, Toolbar, AccessoryBar, Badge, Circular, SmallSquare, Borderless, Help`
 | `ButtonRole` | `Normal, Default` (answers Return, drawn in the accent colour), `Cancel` (answers Escape), `Destructive`
 | `Icon` | `NoIcon` or `Symbol(name)`: an SF Symbol beside a title
@@ -637,6 +656,7 @@ the props' defaults, so it fails to type-check where the props are expected.
 | `text_field, text_area` (`on_input`) | `input` | the whole text, on every edit
 | `secure_field, search_field, combo_box` (`on_input`) | `input` | the full text after an edit, including `""` when cleared or the chosen suggestion
 | `slider` (`on_input`) | `input` | the new `I64` value while it is dragged
+| `color_well` (`on_change`) | `change` | the chosen alpha-free sRGB value as a `U32`
 | `checkbox` (`on_change`), `disclosure` (`on_toggle`) | `change` | its new Boolean state
 | `dropdown, segmented, tabs` (`on_change`) | `change` | the chosen key (`Str`)
 | `row` (`on_select`) | `select` | the user selects the row

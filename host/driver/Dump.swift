@@ -143,6 +143,10 @@ extension WindowHost {
             return ("\(name) \(label) :filled \(f.stringValue.isEmpty ? "#f" : "#t")", [])
         case let f as NSTextField:
             return ("\(name) \(Host.quote(f.stringValue))", [])
+        case let well as NSColorWell:
+            let label = Host.quote(n.attrs["label"] ?? "")
+            let value = Host.colorWellText(well.color) ?? ""
+            return ("\(name) \(label) :value \(value)\(well.isEnabled ? "" : " :enabled #f")", [])
         case let s as NSSlider:
             return ("\(name) :value \(s.doubleValue)", [])
         case let s as NSScrollView where n.name == "ui-text-area":

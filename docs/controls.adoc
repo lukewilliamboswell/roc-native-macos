@@ -35,6 +35,33 @@ task disappears while the open one remains.
 For a menu whose labels also serve as keys, pass
 `choices: Ui.choices(["Small", "Large"])` to `Ui.dropdown`.
 
+[#let-the-user-choose-a-colour]
+== Let the user choose a colour
+
+// spec: examples/starter/tests/specs/layer-colour.scm
+
+Bind the well to a signal carrying an sRGB `U32` such as `0xff9500`.
+Give it an accessible label that identifies what the colour affects,
+and use `on_change` to write the new value. Music labels each well with
+its layer and colour index. The editor exposes each draft colour as a
+`U32` and writes the new RGB channels back into the draft.
+
+[source,roc]
+----
+include::../examples/starter/src/Editor.roc[tag=layer-color-well]
+----
+
+To draw with the chosen colour, put the `U32` in an `Adaptive` colour.
+Music uses the same value for both appearances.
+
+[source,roc]
+----
+include::../examples/starter/src/Visual.roc[tag=fixed-srgb-color]
+----
+
+Run `roc run macos test layer-colour` in `examples/starter`. The spec
+changes a colour and checks that the layer's palette reads “Custom”.
+
 [#say-what-an-icon-button-does]
 == Say what an icon button does
 

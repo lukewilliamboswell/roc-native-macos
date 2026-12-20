@@ -95,7 +95,9 @@ Visual := [].{
 	## A `0xRRGGBB` the same in light and dark mode, since the picture is
 	## drawn on its own background.
 	color : Scene.Rgb -> Ui.Color
+	# tag::fixed-srgb-color[]
 	color = |rgb| Adaptive({ light: rgb, dark: rgb })
+	# end::fixed-srgb-color[]
 
 	## Light text, for words over the picture.
 	light : Ui.Color

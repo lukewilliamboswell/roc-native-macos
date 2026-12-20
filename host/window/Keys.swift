@@ -83,7 +83,7 @@ extension Host {
         if let scroll = responder as? ScrollBox { return scroll.usesPlainKey(key) }
         switch key {
         case " ":
-            return responder is NSButton || responder is NSSegmentedControl || responder is NSTextView
+            return responder is NSButton || responder is NSColorWell || responder is NSSegmentedControl || responder is NSTextView
         case "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown":
             return responder is NSSlider || responder is NSPopUpButton || responder is NSSegmentedControl
                 || responder is NSTableView || responder is NSTextView

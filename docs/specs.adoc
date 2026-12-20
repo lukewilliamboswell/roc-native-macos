@@ -179,6 +179,7 @@ text. Use position to find an untitled group box among other groups.
 | `(dropdown), (dropdown K)` | the only or K-th pop-up menu
 | `(segmented), (segmented K)` | the only or K-th segmented control or tab bar
 | `(slider), (slider K)` | the only or K-th slider
+| `(color-well)`, `(color-well K)`, `(color-well "Layer colour")` | the only or K-th colour well, or a well with that label
 | `(progress), (progress K)` | the only or K-th progress bar or busy indicator
 | `(image), (image K)`, `(image "label")` | the only or K-th SF Symbol or asset image, or an asset image with that accessible label
 | `(file-button), (file-button K)`, `(file-button "title")` | the only or K-th file button, or a file button with that title
@@ -265,6 +266,7 @@ Check the question with the alert locator and each answer by its title.
 | `(choose "title")` | chooses by title when exactly one dropdown or segmented control offers it. A combo box always needs its locator.
 | `(select LOC)` | selects a list row, as a click does: `(list-row "text")` or `(list-row K)`
 | `(slide LOC VALUE)` | moves the slider LOC finds to that value, as a drag ending there would
+| `(pick LOC "ff9500")` | sends a colour change to the enabled colour well LOC finds without opening the colour panel. Use exactly six ASCII hex digits in either case.
 | `(drag-divider LOC POINTS)` | drags the divider to an absolute position in whole points from the primary edge. A drag beyond an edge can request collapse when the split handles it. Otherwise the pane sizes clamp to the available space.
 | `(scroll LOC ROW), (scroll ROW)` | scrolls the list LOC finds to that row, numbered from 0. The short form picks the first list.
 | `(scroll-to LOC)` | brings LOC into view by scrolling its nearest enclosing `Ui.scroll` while preserving keyboard focus. The step fails if scrolling that area alone cannot expose LOC
@@ -300,7 +302,7 @@ run. A spec ends after its last step, through the same teardown as quitting.
 |===
 | Expectation | Holds when
 
-| `(expect-text LOC "text")` | the one thing LOC finds shows exactly that text: a button, checkbox, disclosure or group box title, a field's value (except a secure field), a dropdown's or segmented control's chosen item, a slider's integer value, a progress bar's `3/8`, or a text
+| `(expect-text LOC "text")` | the one thing LOC finds shows exactly that text: a button, checkbox, disclosure or group box title, a field's value (except a secure field), a dropdown's or segmented control's chosen item, a slider's integer value, a colour well's six lowercase hex digits, a progress bar's `3/8`, or a text
 | `(expect-visible LOC)` | LOC finds exactly one thing. A view inside `Ui.scroll` must be at least partly visible
 | `(expect-absent LOC)` | LOC finds nothing
 | `(expect-split LOC :primary 220)` | the primary pane is 220 points wide for a side-by-side split or 220 points tall for a stacked split

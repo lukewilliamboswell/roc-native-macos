@@ -449,6 +449,19 @@ extension Host {
             }
         case "files", "drop", "files-at", "drop-at":
             return specFiles(f, picking: line.verb.hasPrefix("files"), located: line.verb.hasSuffix("-at"))
+        case "pick":
+            let (_, rest) = Host.locator(f)
+            let (node, miss) = one("colour well", observationOnly: false)
+            guard let node else { return miss }
+            guard let well = node.view as? NSColorWell else {
+                return .failed("pick needs a colour well", nil)
+            }
+            guard well.isEnabled else { return .failed("the colour well is disabled", nil) }
+            guard rest.count == 1, let color = Host.rgb(rest[0]) else {
+                return .failed("pick needs six hexadecimal digits", nil)
+            }
+            well.color = color
+            colorChanged(well)
         case "slide":
             // The slider moved to a value, as a drag ending there would leave it.
             let (parts, rest) = Host.locator(f)
@@ -840,7 +853,7 @@ extension Host {
     /// The elements that can be disabled.
     static let toggles: [String] = ["ui-checkbox", "ui-disclosure"]
     static let controls = ["ui-button", "ui-link", "ui-checkbox", "ui-disclosure", "ui-text-field",
-                           "ui-dropdown", "ui-segmented", "ui-slider", "ui-file-button"] + namedFieldKinds
+                           "ui-dropdown", "ui-segmented", "ui-slider", "ui-color-well", "ui-file-button"] + namedFieldKinds
 
     /// A locator's parts from a step's fields (`n kind text …`), and the
     /// fields after it.
@@ -987,7 +1000,7 @@ extension Host {
                 nodes.append(row)
             }
         case "dropdown", "dropdown#", "segmented", "segmented#", "slider", "slider#",
-             "progress", "progress#", "image", "image#", "file-button", "file-button#",
+             "color-well", "color-well#", "progress", "progress#", "image", "image#", "file-button", "file-button#",
              "drop-zone", "drop-zone#", "list", "list#", "scroll", "scroll#", "link", "link#",
              "disclosure", "disclosure#", "group-box", "group-box#", "split#", "popover", "popover#",
              "secure-field", "secure-field#", "search-field", "search-field#", "combo-box", "combo-box#":
@@ -1084,6 +1097,7 @@ extension Host {
         case is NSButton where n.name == "ui-disclosure": return n.attrs["label"] ?? ""
         case let b as NSButton: return b.bezelStyle == .helpButton ? n.textContent : b.title
         case let box as GroupBox: return box.title
+        case let well as NSColorWell: return Host.colorWellText(well.color) ?? ""
         case let slider as NSSlider: return Host.sliderText(slider, n) ?? ""
         case is NSTextField where n.name == "ui-secure-field": return ""
         case let f as NSTextField: return f.stringValue

@@ -1223,6 +1223,10 @@
           "evidence": "`protocol witness table for Swift.Int : Swift.CustomStringConvertible in Swift`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$sSis7CVarArgsWP",
+          "evidence": "The Swift.Int conformance to Swift.CVarArg used by the colour well hex formatter (https://github.com/swiftlang/swift/blob/main/stdlib/public/core/VarArgs.swift; nm -m on the linked host test runner identifies libswiftCore)"
+        },
+        {
           "name": "_$sSl8endIndex0B0QzvgTj",
           "evidence": "`dispatch thunk of Swift.Collection.endIndex.getter : A.Index` (swiftlang/swift, stdlib/public/core/Collection.swift)"
         },
@@ -1741,6 +1745,10 @@
         {
           "name": "_$ss6UInt64Vs23CustomStringConvertiblesWP",
           "evidence": "`protocol witness table for Swift.UInt64 : Swift.CustomStringConvertible in Swift`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$ss7CVarArgMp",
+          "evidence": "The Swift.CVarArg protocol descriptor used by the colour well hex formatter (https://developer.apple.com/documentation/swift/cvararg; nm -m on the linked host test runner identifies libswiftCore)"
         },
         {
           "name": "_$ss7UnicodeO15GeneralCategoryO10mathSymbolyA2DmFWC",
@@ -3163,6 +3171,10 @@
           "evidence": "the Objective-C class NSColorSpace (https://developer.apple.com/documentation/appkit/nscolorspace)"
         },
         {
+          "name": "_OBJC_CLASS_$_NSColorWell",
+          "evidence": "the Objective-C class NSColorWell (https://developer.apple.com/documentation/appkit/nscolorwell)"
+        },
+        {
           "name": "_OBJC_CLASS_$_NSComboBox",
           "evidence": "the Objective-C class NSComboBox (https://developer.apple.com/documentation/appkit/nscombobox)"
         },
@@ -3315,6 +3327,10 @@
           "evidence": "the metaclass of the Objective-C class NSButton, used by the InputButton subclass to observe mouse-up delivery (https://developer.apple.com/documentation/appkit/nsbutton)"
         },
         {
+          "name": "_OBJC_METACLASS_$_NSColorWell",
+          "evidence": "the metaclass of the AppKit NSColorWell class, referenced by the InputColorWell subclass that suppresses picker activation in driven runs (https://developer.apple.com/documentation/appkit/nscolorwell)"
+        },
+        {
           "name": "_OBJC_METACLASS_$_NSScrollView",
           "evidence": "the metaclass of the Objective-C class NSScrollView, which a Swift subclass of NSScrollView references (https://developer.apple.com/documentation/appkit/nsscrollview)"
         },
@@ -3358,6 +3374,10 @@
       "install_name": "/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation",
       "evidence": "Foundation, /System/Library/Frameworks/Foundation.framework/Versions/C/Foundation (https://developer.apple.com/documentation/foundation).",
       "symbols": [
+        {
+          "name": "_$sSS10FoundationE6format_S2Sh_s7CVarArg_pdtcfC",
+          "evidence": "The Foundation extension Swift.String.init(format:_:) used by the colour well hex formatter (https://developer.apple.com/documentation/swift/string/init(format:_:); nm -m on the linked host test runner identifies Foundation)"
+        },
         {
           "name": "_NSRunLoopCommonModes",
           "evidence": "NSRunLoopCommonModes (https://developer.apple.com/documentation/foundation/runloop/mode/common)"

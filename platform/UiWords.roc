@@ -115,6 +115,34 @@ UiWords :: [].{
 		}
 		I64.from_str(word).map_err(|_| InvalidWholeNumber(word))
 	}
+
+	## Six lowercase hexadecimal digits; a value above 0xffffff keeps its low 24 bits.
+	hex6 : U32 -> Str
+	hex6 = |value| {
+		alphabet = "0123456789abcdef".to_utf8()
+		nibbles = [0x100000.U32, 0x10000, 0x1000, 0x100, 0x10, 1].map(|place| ((value // place) % 16).to_u64())
+		Str.from_utf8(nibbles.map(|n| alphabet.get(n) ?? '0')) ?? crash "UiWords.hex6: hex digits are UTF-8"
+	}
+
+	## Six ASCII hexadecimal digits (either case) give an alpha-free sRGB colour.
+	parse_hex6 : Str -> Try(U32, [InvalidHex6(Str)])
+	parse_hex6 = |word| {
+		bytes = word.to_utf8()
+		if bytes.len() != 6 {
+			return Err(InvalidHex6(word))
+		}
+		var $rgb = 0.U32
+		for byte in bytes {
+			digit = match byte {
+				b if b >= '0' and b <= '9' => b - '0'
+				b if b >= 'a' and b <= 'f' => b - 'a' + 10
+				b if b >= 'A' and b <= 'F' => b - 'A' + 10
+				_ => return Err(InvalidHex6(word))
+			}
+			$rgb = $rgb * 16 + digit.to_u32()
+		}
+		Ok($rgb)
+	}
 }
 
 single_line : Str -> Str
@@ -170,3 +198,13 @@ expect UiWords.validate_alert_roles([Normal]) == Ok({})
 	and UiWords.validate_alert_roles([]) == Err(EmptyButtons)
 	and UiWords.validate_alert_roles([Normal, Cancel, Destructive, Cancel]) == Err(TooManyButtons(4))
 	and UiWords.validate_alert_roles([Cancel, Cancel]) == Err(MultipleCancelButtons)
+
+## Parse black, white and mixed-case sRGB colours, and write only the low 24 bits.
+expect UiWords.parse_hex6("000000") == Ok(0)
+	and UiWords.parse_hex6("FFFFFF") == Ok(0xffffff)
+	and UiWords.parse_hex6("12aBeF") == Ok(0x12abef)
+	and UiWords.hex6(0xff12abef) == "12abef"
+
+## Refuse prefixes, wrong lengths, signs, spaces, non-hex ASCII and non-ASCII digits.
+expect ["", "+12345", "12345", "1234567", "#ff9500", "0xff00", "ab cd0", "00gg00", "０012"].all(|word|
+	UiWords.parse_hex6(word) == Err(InvalidHex6(word)))

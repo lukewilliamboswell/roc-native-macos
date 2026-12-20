@@ -140,13 +140,16 @@
                                  (hstack :views 2
                                    (disclosure "Layer 1" :expanded #t)
                                    (text "Layer 1"))
-                                 (vstack :views 5
+                                 (vstack :views 6
                                    (hstack :views 4
                                      (dropdown "Ring" :items ("Waveform" "Circular waveform" "Spectrum bars" "Ring" "Lissajous"))
                                      (dropdown "Custom" :items ("Phosphor" "Amber" "Ice" "Orchid" "Paper" "Custom"))
                                      (spacer)
                                      (tooltip "Remove Layer 1"
                                        (button "Remove Layer 1")))
+                                   (hstack :views 2
+                                     (text "Colours" :color secondary-label)
+                                     (color-well "Layer 1 colour 1" :value ff3fc8))
                                    (hstack :views 3
                                      (text "Size" :color secondary-label :text-style caption1)
                                      (slider :value 90.0)
@@ -180,13 +183,16 @@
                                  (hstack :views 2
                                    (disclosure "Layer 2" :expanded #t)
                                    (text "Layer 2"))
-                                 (vstack :views 5
+                                 (vstack :views 6
                                    (hstack :views 4
                                      (dropdown "Ring" :items ("Waveform" "Circular waveform" "Spectrum bars" "Ring" "Lissajous"))
                                      (dropdown "Custom" :items ("Phosphor" "Amber" "Ice" "Orchid" "Paper" "Custom"))
                                      (spacer)
                                      (tooltip "Remove Layer 2"
                                        (button "Remove Layer 2")))
+                                   (hstack :views 2
+                                     (text "Colours" :color secondary-label)
+                                     (color-well "Layer 2 colour 1" :value 22e0d0))
                                    (hstack :views 3
                                      (text "Size" :color secondary-label :text-style caption1)
                                      (slider :value 75.0)
@@ -220,13 +226,16 @@
                                  (hstack :views 2
                                    (disclosure "Layer 3" :expanded #t)
                                    (text "Layer 3"))
-                                 (vstack :views 5
+                                 (vstack :views 6
                                    (hstack :views 4
                                      (dropdown "Ring" :items ("Waveform" "Circular waveform" "Spectrum bars" "Ring" "Lissajous"))
                                      (dropdown "Custom" :items ("Phosphor" "Amber" "Ice" "Orchid" "Paper" "Custom"))
                                      (spacer)
                                      (tooltip "Remove Layer 3"
                                        (button "Remove Layer 3")))
+                                   (hstack :views 2
+                                     (text "Colours" :color secondary-label)
+                                     (color-well "Layer 3 colour 1" :value ff9a2a))
                                    (hstack :views 3
                                      (text "Size" :color secondary-label :text-style caption1)
                                      (slider :value 65.0)

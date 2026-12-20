@@ -247,6 +247,8 @@ extension Host {
     }
 
     private func teardown() {
+        // Reload and stop both release the shared colour panel's target.
+        for node in byView.values { (node.view as? NSColorWell)?.deactivate() }
         teardownEffects()
         bench?.detach(self)
         NotificationCenter.default.removeObserver(self, name: NSWindow.didEndSheetNotification, object: nil)

@@ -304,6 +304,7 @@ Spec := [].{
 		ExpectSurfaces(List(Field)),
 		Render(I64),
 		Slide(Loc, I64),
+		Pick(Loc, Str),
 		StallAnalysis(Bool),
 		ExpectAudioStatus(List(Field)),
 		ExpectTone(I64, Str),
@@ -902,7 +903,7 @@ Spec := [].{
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "dismiss", "fill", "clear", "submit", "toggle", "select", "hover", "choose", "focus", "press", "files", "drop", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-checked", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "slide", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "dismiss", "fill", "clear", "submit", "toggle", "select", "hover", "choose", "focus", "press", "files", "drop", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-checked", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -1029,7 +1030,7 @@ Spec := [].{
 
 	## The locator kinds.
 	locator_names : List(Str)
-	locator_names = ["button", "link", "checkbox", "disclosure", "group-box", "text", "text-field", "secure-field", "search-field", "combo-box", "text-area", "list-row", "hover-target", "split", "dropdown", "segmented", "slider", "progress", "image", "file-button", "drop-zone", "list", "scroll", "surface", "alert", "sheet", "popover", "within"]
+	locator_names = ["button", "link", "checkbox", "disclosure", "group-box", "text", "text-field", "secure-field", "search-field", "combo-box", "text-area", "list-row", "hover-target", "split", "dropdown", "segmented", "slider", "progress", "image", "file-button", "drop-zone", "list", "scroll", "surface", "alert", "sheet", "popover", "color-well", "within"]
 }
 
 # ------------------------------------------------------------------ reader
@@ -1578,6 +1579,17 @@ step_form = |form, number, source_bytes| {
 		("render", _) => return usage("(render MS), with (audio-clock manual)")
 		("slide", [l, Int(v, _)]) => Slide(loc(l)?, v)
 		("slide", _) => return usage("(slide (slider K) VALUE), as a drag ending there would leave it")
+		("pick", [l, Text(hex, hp)]) => {
+			if hex.to_utf8().len() != 6 or !hex.to_utf8().all(|b| (b >= '0' and b <= '9') or (b >= 'a' and b <= 'f') or (b >= 'A' and b <= 'F')) {
+				return Err({ pos: hp, message: "a colour must be six hexadecimal digits, such as \"ff9500\"" })
+			}
+			located = loc(l)?
+			if !(located.last().map_ok(|part| part.kind == "color-well") ?? Bool.False) {
+				return usage("(pick (color-well \"Label\") \"ff9500\")")
+			}
+			Pick(located, hex)
+		}
+		("pick", _) => return usage("(pick (color-well \"Label\") \"ff9500\")")
 		("stall-analysis", [Sym(b, bp)]) => StallAnalysis(boolean(b, bp)?)
 		("stall-analysis", _) => return usage("(stall-analysis true) or (stall-analysis false)")
 		("expect-audio-status", [_, ..]) => ExpectAudioStatus(report_pairs(head, args)?)
@@ -1811,8 +1823,8 @@ loc = |sx|
 
 locator_target : Str, List(Spec.Sx), Spec.Pos -> Try(Spec.LocatorTarget, Spec.Problem)
 locator_target = |kind, args, pos| {
-	control = ["link", "disclosure", "group-box", "secure-field", "search-field", "combo-box", "dropdown", "segmented", "slider", "progress", "image", "file-button", "drop-zone", "list", "scroll", "popover"].contains(kind)
-	named_control = ["image", "file-button", "link", "disclosure", "group-box", "secure-field", "search-field", "combo-box", "popover"].contains(kind)
+	control = ["link", "disclosure", "group-box", "secure-field", "search-field", "combo-box", "dropdown", "segmented", "slider", "progress", "image", "file-button", "drop-zone", "list", "scroll", "popover", "color-well"].contains(kind)
+	named_control = ["image", "file-button", "link", "disclosure", "group-box", "secure-field", "search-field", "combo-box", "popover", "color-well"].contains(kind)
 	field = kind == "text-field" or kind == "text-area"
 	text_nth = ["button", "checkbox", "text"].contains(kind)
 	shape = || locator_shape(kind, control, named_control, text_nth)
@@ -2277,6 +2289,7 @@ lowered = |op|
 		ExpectSurfaces(_) => ["surfaces"]
 		Render(ms) => ["render", ms.to_str()]
 		Slide(l, v) => ["slide"].concat(loc_fields(l)).append(v.to_str())
+		Pick(l, hex) => ["pick"].concat(loc_fields(l)).append(hex)
 		StallAnalysis(b) => ["stall-analysis", if (b) "true" else "false"]
 		ExpectAudioStatus(_) => ["audio-status"]
 		ExpectTone(hz, _) => ["tone", hz.to_str()]
@@ -3124,7 +3137,7 @@ expect
 
 ## Control locators keep all valid targets and the order of nested scopes.
 expect {
-	kinds = ["dropdown", "segmented", "slider", "progress", "image", "file-button", "drop-zone", "list"]
+	kinds = ["dropdown", "segmented", "slider", "color-well", "progress", "image", "file-button", "drop-zone", "list"]
 	forms = kinds.join_map(|kind| ["(expect-visible (${kind}))", "(expect-visible (${kind} 2))"])
 	source = "(test \"x\" (steps ${Str.join_with(forms, " ")} (expect-visible (within (image \"Cover\") (file-button \"Open\")))))"
 	rows = kinds.join_map(|kind| ["find\t1\t${kind}\t", "find\t1\t${kind}#\t2"]).append("find\t2\timage\tCover\tfile-button\tOpen")
@@ -4029,3 +4042,20 @@ expect {
 	source = "(test \"details\" (steps (dismiss (within (list-row 1) (popover \"Details\"))) (expect-absent (popover 1))))"
 	Spec.parse(source).map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n1\tdismiss\t2\tlist-row#\t1\tpopover\tDetails\n2\tfind\t1\tpopover#\t1\n")
 }
+
+## A pick locates one well by its label, index or scope and preserves the colour word.
+expect {
+	source = "(test \"colour\" (steps (pick (color-well \"Ink\") \"Ff9500\") (pick (color-well 2) \"003399\") (pick (within (group-box \"Edit\") (color-well)) \"000000\")))"
+	Spec.parse(source).map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n1\tpick\t1\tcolor-well\tInk\tFf9500\n2\tpick\t1\tcolor-well#\t2\t003399\n3\tpick\t2\tgroup-box\tEdit\tcolor-well\t\t000000\n")
+}
+
+## An invalid colour fails at the colour word, even though the well is a valid locator.
+expect ["#ff9500", "12345", "1234567", "1x3456", "+12345", "０123"].all(
+	|word| match Spec.parse("(test \"colour\" (steps\n  (pick (color-well) ${quote(word)})))") {
+		Err(problem) => problem.pos == { line: 2, column: 22 } and problem.message.contains("six hexadecimal digits")
+		Ok(_) => Bool.False
+	},
+)
+
+## A pick acts only on a colour well.
+expect Spec.parse("(test \"colour\" (steps (pick (slider) \"ff9500\")))").is_err()
