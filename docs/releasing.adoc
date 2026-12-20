@@ -209,7 +209,7 @@ Run these checks before you release.
 . In To-Do, press Space on a focused Remove button. Continue with the
   next item's checkbox, then verify that removing the last item wraps
   focus to the new-item field.
-. Tab to a file button in File Inspector and press Space. Cancel the open
+. Tab to a file button in Checksum and press Space. Cancel the open
   panel and check that focus returns to its button.
 . Play a song in Music. In System Settings → Accessibility → Display,
   toggle Reduce motion, Increase contrast, Reduce transparency and Invert

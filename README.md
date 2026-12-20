@@ -122,7 +122,7 @@ contributors.
 <td width="33%" valign="top"><a href="examples/http-fetch/README.md"><img src="docs/images/http-fetch.gif" width="100%" alt="HTTP Fetch running"></a><br><a href="examples/http-fetch/README.md">HTTP Fetch</a>. Fetch a URL to read the response, with an option to cancel.</td>
 </tr>
 <tr>
-<td width="33%" valign="top"><a href="examples/file-inspector/README.md"><img src="docs/images/file-inspector.gif" width="100%" alt="File Inspector running"></a><br><a href="examples/file-inspector/README.md">File Inspector</a>. Inspect a file’s size, checksum and text preview, or save a copy.</td>
+<td width="33%" valign="top"><a href="examples/checksum/README.md"><img src="docs/images/checksum.gif" width="100%" alt="Checksum highlighting a changed download"></a><br><a href="examples/checksum/README.md">Checksum</a>. Compare downloads with a publisher’s SHA-256 list.</td>
 <td width="33%" valign="top"><a href="examples/mandelbrot/README.md"><img src="docs/images/mandelbrot.gif" width="100%" alt="Zooming into a spiral in Mandelbrot"></a><br><a href="examples/mandelbrot/README.md">Mandelbrot</a>. Explore a fractal while worker jobs draw it in bands.</td>
 </tr>
 </table>

@@ -9,6 +9,10 @@ the core spec driver. `Engine.http` reaches only the origins listed in
 `Grants.http` and follows redirects only within one origin. Worker tasks
 need `Grants.workers` and audio needs `Grants.audio`.
 
+Checksum replaces the `file-inspector` example. It compares downloads with
+a published SHA-256 digest or list and exports a CSV report. The original
+screen moves to `tests/apps/files`.
+
 Apps can follow appearance, contrast, motion, transparency and inverted
 colours. Music respects Reduce motion. Declaring an unsupported media query
 now stops the app at launch and names the supported queries. Read the

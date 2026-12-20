@@ -1,0 +1,25 @@
+# Checksum
+
+Check a download against the SHA-256 value published with it. Choose a file
+or drop it on the window, then paste the expected digest. For several files,
+drop the publisher’s `SHA256SUMS`, `.sha256` or `.sha256sum` list as well.
+Each result names the file and says whether it matches. A mismatch marks
+the first differing digit in both values.
+
+![Checksum comparing four files with a publisher’s list](https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/checksum.png)
+
+Command-O focuses Choose Files. Press Space to open the picker. Command-L
+selects the Expected field. Return saves a CSV report of the current results.
+
+Follow [Get started](https://lukewilliamboswell.github.io/roc-native-macos/get-started.html#get-started)
+to install Roc and the tool. In `examples/checksum` in the extracted
+examples archive, run these commands.
+
+```sh
+roc run macos run
+roc run macos test
+roc run macos star
+```
+
+[Work with files](https://lukewilliamboswell.github.io/roc-native-macos/files.html#work-with-files)
+explains how native file handles keep a large download out of the page’s memory.

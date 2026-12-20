@@ -2,8 +2,69 @@
 :form: how-to
 :audience: author
 
-App authors can use this guide to ship files an app reads or displays and
-give the app an icon, or export table data as CSV.
+Use the file picker and a drop zone to receive files. This guide also
+covers bundling assets, choosing an app icon and exporting CSV.
+
+[#work-with-files]
+== Work with files the user gives the app
+// spec: examples/checksum/tests/specs/sums-file.scm
+// spec: examples/checksum/tests/specs/report.scm
+
+In `examples/checksum`, choose a download and paste its published SHA-256
+digest. For a batch, drop the downloads and the publisher's `SHA256SUMS`
+file together. Each row shows whether the two digests agree.
+
+ifndef::backend-pdf[]
+image::images/checksum.png[Checksum showing three matching downloads and a fourth with a different digest]
+endif::[]
+ifdef::backend-pdf[]
+link:https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/checksum.png[See the Checksum window after the batch finishes].
+endif::[]
+
+Connect both ways of giving the app files to the same handler. Each event
+carries the accepted files and a count of refused files. Checksum uses
+`next` to give each download its own row, even when two names coincide.
+
+[source,roc]
+----
+include::../examples/checksum/src/main.roc[tag=receive-files]
+----
+
+Each `File` is a handle. Ask the host for the digest and keep the row ID
+with the request so answers can arrive in any order. The host streams the
+file without copying it into page memory. The page receives 32 digest
+bytes or an error. The default ceiling is 256 MiB per file. Above the
+ceiling a hash request returns `TooLarge` before reading the file.
+
+[source,roc]
+----
+include::../examples/checksum/src/main.roc[tag=file-hash]
+----
+
+For a checksum list the page needs the text. Set an explicit read limit
+and handle invalid text and oversized input before replacing the index.
+`file.read_utf8` and `file.sha256` call the corresponding `Engine` functions.
+Release handles once you have the answers so another selection can use
+the slots.
+
+[source,roc]
+----
+include::../examples/checksum/src/main.roc[tag=file-sums]
+----
+
+To save, take a snapshot of the rows. Checksum encodes the snapshot as
+CSV and asks a worker to build a file from the bytes. Register the worker
+and declare `Grants.workers`. When the file arrives, post it to the outbox
+that opens the Save panel.
+
+[source,roc]
+----
+include::../examples/checksum/src/main.roc[tag=save-report]
+----
+
+The panel uses the file's name. The page can confirm that the report is
+ready, but it receives no confirmation that the user saved it. See
+xref:files.adoc#export-csv[Export a table as CSV] for the encoding step.
 
 [#assets]
 == Ship assets and an icon with an app

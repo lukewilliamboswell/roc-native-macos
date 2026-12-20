@@ -1,0 +1,21 @@
+; Keep the computed digest through a succession of unusable lists.
+(test "bad-sums"
+  (steps
+    (files (file-button "Choose Files…") "tests/fixtures/Guide.txt")
+    (await-work)
+    (drop "tests/fixtures/broken.sha256")
+    (await-work)
+    (expect-visible (text "Check line 2 of broken.sha256 (expected 64 hex digits)."))
+    (expect-visible (text "db63d1790f91ee7b4a53c5ddbe554d5338f089c478f8a0a4432c0d2e03d9e55c"))
+    (drop "tests/fixtures/binary.sha256sum")
+    (await-work)
+    (expect-visible (text "The checksum list is not UTF-8, so choose a text file."))
+    (drop "tests/fixtures/empty.sha256")
+    (await-work)
+    (expect-visible (text "The checksum list is empty, so choose a list containing SHA-256 digests."))
+    (drop "tests/fixtures/conflict.sha256")
+    (await-work)
+    (expect-visible (text "The list has different digests for Guide.txt, so choose a list with unique names."))
+    (expect-visible (text "db63d1790f91ee7b4a53c5ddbe554d5338f089c478f8a0a4432c0d2e03d9e55c"))
+    (fill (text-field "Expected SHA-256") "db63d1790f91ee7b4a53c5ddbe554d5338f089c478f8a0a4432c0d2e03d9e55c")
+    (expect-visible (text "Matches"))))

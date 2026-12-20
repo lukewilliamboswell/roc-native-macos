@@ -1,0 +1,34 @@
+; Command-O reaches the picker. Command-L selects Expected. Return saves.
+(test "keyboard"
+  (setup (worker-pool 1))
+  (steps
+    (press "cmd+o" :heard true)
+    (expect-focused (file-button "Choose Files…"))
+    (files (file-button "Choose Files…") "tests/fixtures/Guide.txt")
+    (await-work)
+    (press "cmd+l" :heard true)
+    (expect-focused (text-field "Expected SHA-256"))
+    (fill (text-field "Expected SHA-256") "db63d1790f91ee7b4a53c5ddbe554d5338f089c478f8a0a4432c0d2e03d9e55c")
+    (expect-tab-order (file-button "Choose Files…") (text-field "Expected SHA-256") (button "Clear") (button "Save Report…"))
+    (expect-accessibility (window "Roc" :enabled #f
+                            (scroll-area :enabled #f
+                              (image "checkmark.seal.fill")
+                              (static-text :value "Checksum")
+                              (button "Choose Files…")
+                              (static-text :value "Drop downloads and a SHA256SUMS file here")
+                              (static-text :value "Or paste the publisher’s SHA-256 below to check a single download.")
+                              (static-text :value "Expected")
+                              (text-field :value "db63d1790f91ee7b4a53c5ddbe554d5338f089c478f8a0a4432c0d2e03d9e55c" :focused #t)
+                              (scroll-area :enabled #f
+                                (image "doc")
+                                (static-text :value "Guide.txt")
+                                (static-text :value "43 bytes")
+                                (static-text :value "✓")
+                                (static-text :value "Matches")
+                                (static-text :value "db63d1790f91ee7b4a53c5ddbe554d5338f089c478f8a0a4432c0d2e03d9e55c"))
+                              (static-text :value "1 of 1 match")
+                              (button "Clear")
+                              (button "Save Report…"))))
+    (press "Enter")
+    (await-work)
+    (expect-visible (text "Prepared Checksums.csv."))))

@@ -737,7 +737,7 @@ app_specs! = |kind, update, colour| {
 			$problems = $problems.append("a skipped spec did not flush @1 skip and @done and exit 0")
 		}
 	}
-	if kind == Examples and !update and (only.is_empty() or only.contains("file-inspector")) {
+	if kind == Fixtures and !update and names.contains("files") and (only.is_empty() or only.contains("files")) {
 		$problems = $problems.concat(spec_stdin!()?)
 	}
 	# The bare program must have the same menu name through both spec runners.
@@ -1264,12 +1264,12 @@ builder_variants! = |update| {
 spec_stdin! : () => Try(List(Str), _)
 spec_stdin! = || {
 	root = Env.cwd!()?.display()
-	dir = "${root}/examples/file-inspector"
-	program = "${dir}/file-inspector"
+	dir = "${root}/${Repo.fixture_apps}/files"
+	program = "${dir}/files"
 	text = Path.read_utf8!(Path.utf8("${dir}/tests/specs/inspect.scm"))?
 	steps = match Spec.parse(text) {
 		Ok(parsed) => Spec.lower(parsed)
-		Err(problem) => return Ok(["file-inspector spec stdin could not be checked: ${problem.message}"])
+		Err(problem) => return Ok(["files fixture spec stdin could not be checked: ${problem.message}"])
 	}
 	command = Cmd.new(OsStr.from_str(program)).timeout(Duration.seconds(10))
 	from_root = command.cwd(Path.utf8(dir)).args(["--spec", "."]).stdin(Bytes(steps.to_utf8())).run!()?
@@ -1277,7 +1277,7 @@ spec_stdin! = || {
 	stdout = Str.from_utf8_lossy(from_root.stdout_bytes)
 	var $problems = []
 	if from_root.status != Exited(0) or from_src.status != Exited(0) or from_root.stdout_bytes != from_src.stdout_bytes or !stdout.ends_with("@done\n") or !stdout.contains("file://<app>/tests/fixtures/hello.txt") or !stdout.contains("|(window :width _ :height _") {
-		$problems = $problems.append("file-inspector --spec . and --spec .. did not produce identical normalized observations and exit 0")
+		$problems = $problems.append("files fixture --spec . and --spec .. did not produce identical normalized observations and exit 0")
 	}
 	in_root = command.cwd(Path.utf8(dir))
 	failed = in_root.args(["--spec", "."]).stdin(Bytes("roc-spec 1\n1\tclick\t1\tbutton\tnonexistent\n".to_utf8())).run!()?

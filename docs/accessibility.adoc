@@ -26,7 +26,7 @@ fields, images and drawing surfaces.
 == Make every action work from the keyboard
 
 // spec: tests/apps/builders/tests/specs/primary.scm
-// spec: examples/file-inspector/tests/specs/inspect.scm
+// spec: examples/checksum/tests/specs/keyboard.scm
 Set `role: Default` on the button that should respond to Return, and
 `role: Cancel` on a button that should respond to Escape. Use `Ui.shortcut`
 for actions people repeat. Keep those actions reachable through visible
@@ -34,17 +34,12 @@ controls as well. See xref:ui.adoc#ui-looks[Looks] for button roles and
 xref:ui.adoc#builders[Builders] for shortcuts.
 
 Give any action triggered by `Ui.hover` or `Ui.drop_zone` a keyboard route.
-For example, File Inspector offers a Choose Files button and sends both
-picked and dropped files to the same handler, `received`.
+In Checksum, press Command-O and then Space to open Choose Files.
+The picker and the drop zone call the same handler.
 
 [source,roc]
 ----
-include::../examples/file-inspector/src/main.roc[lines=60]
-----
-
-[source,roc]
-----
-include::../examples/file-inspector/src/main.roc[lines=64..74]
+include::../examples/checksum/src/main.roc[tag=receive-files]
 ----
 
 Tab order follows the layout and the platform determines that order.
@@ -126,20 +121,21 @@ app can change which elements AppKit supplies.
 [#check-with-voiceover]
 == Check an app with VoiceOver
 
-// spec: examples/file-inspector/tests/specs/inspect.scm
-Try this walkthrough in File Inspector. Its `inspect` spec covers choosing
-a file and displaying its details. Check what VoiceOver says by hand.
+// spec: examples/checksum/tests/specs/sums-file.scm
+Try this walkthrough in Checksum. Its `sums-file` spec checks the
+visible verdicts. Listen to the spoken names and values by hand.
 
-. Open File Inspector and press Command-F5 to turn on VoiceOver. In these
+. Open Checksum and press Command-F5 to turn on VoiceOver. In these
   steps, VO means the VoiceOver modifier, normally Control-Option or Caps Lock.
 . Move through the window with VO-Right Arrow and VO-Left Arrow. Enter a
   group with VO-Shift-Down Arrow and leave it with VO-Shift-Up Arrow.
   Listen for meaningful names and for the role, value and state of each
   control where they apply.
-. Use VO-Space to activate Choose Files and select a small text file.
-  Find Inspect and activate it with VO-Space. Move through the file's
-  details and check that you can find the size, digest and text preview.
-  Listen for any change the user needs to know about.
+. Use VO-Space to activate Choose Files. Select `Guide.txt` and
+  `SHA256SUMS` from `examples/checksum/tests/fixtures`. Find the name,
+  size and digest, then listen for the verdict and summary.
+. Choose `revised/Guide.txt` as well. Check that both results are
+  distinguishable and the changed file's mismatch is clear without colour.
 . Press Command-F5 again when you are done.
 
 Use xref:ui.adoc#builders[Builders] to look up the controls you encounter.

@@ -70,9 +70,11 @@ coarse view first and then requests finer bands for the same view.
 
 // Last frame of a 704-point recording after choosing Seahorse Valley and
 // awaiting work. Keep the full Retina screenshot out of the PDF payload.
+ifndef::backend-pdf[]
 image::images/mandelbrot-guide.png[Mandelbrot showing Seahorse Valley after all forty jobs finish]
+endif::[]
 
-link:https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/mandelbrot.png[Open the full-size view].
+link:https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/mandelbrot.png[See Seahorse Valley after all forty jobs finish].
 
 Define one task for a band. Give it the coordinates and row range it
 needs. Merge adjacent pixels of the same colour into runs, then join

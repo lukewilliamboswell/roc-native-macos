@@ -540,7 +540,7 @@ Repo := [].{
 
 	## Existing apps awaiting their polish. Remove an entry when it meets the bar.
 	examples_below_bar : List(Str)
-	examples_below_bar = ["file-inspector", "http-fetch"]
+	examples_below_bar = ["http-fetch"]
 
 	## One public feature whose use belongs in a checkout-only fixture.
 	FixtureOnly : { name : Str, fixture : Str, reason : Str }

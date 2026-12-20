@@ -130,6 +130,7 @@ already open on it. Save requests from the main window and background
 work use the main window. The app learns nothing of a save's outcome. A read defaults to 8 MiB. Supply `{ max_bytes: n }` to
 change the limit. The file methods also work as functions on `Engine`, for
 example `Engine.read_utf8(file, {})`. File paste is unavailable on macOS.
+See xref:files.adoc#work-with-files[Work with files the user gives the app].
 
 Workers:: See xref:services.adoc#workers[Workers] below.
 

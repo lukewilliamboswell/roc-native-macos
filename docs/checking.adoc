@@ -228,8 +228,8 @@ For the host's own GIF without ffmpeg, add `--native` after `--`. Either
 way, the script replaces a tile only if it is below 400 KB.
 
 The script serves the checkout at `http://127.0.0.1:8737/` so HTTP Fetch
-can show a real response without internet access. File Inspector uses
-files from `/usr/share/dict`. Music renders its song offline so the
+can show a real response without internet access. Checksum compares
+its own sample downloads with a sum list. Music renders its song offline so the
 machine stays silent. Review each GIF before committing it. To record
 an app outside the checkout, follow
 xref:test.adoc#record-a-demo[Record a demo].

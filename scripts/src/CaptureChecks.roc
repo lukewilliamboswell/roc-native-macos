@@ -41,7 +41,7 @@ CaptureChecks := [].{
 			("examples/http-fetch", "closed-port"),
 			("examples/http-fetch", "timeout-cancel"),
 			("examples/http-fetch", "progress"),
-			("examples/file-inspector", "inspect"),
+			("tests/apps/files", "inspect"),
 			("tests/apps/workers", "file"),
 			("tests/apps/workers", "crash"),
 			("tests/apps/workers", "cancel"),
