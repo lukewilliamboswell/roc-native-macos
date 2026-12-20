@@ -35,12 +35,8 @@ xref:ui.adoc#builders[Builders] for shortcuts.
 
 Give any action triggered by `Ui.hover` or `Ui.drop_zone` a keyboard route.
 In Checksum, press Command-O and then Space to open Choose Files.
-The picker and the drop zone call the same handler.
-
-[source,roc]
-----
-include::../examples/checksum/src/main.roc[tag=receive-files]
-----
+Both actions call the same handler. See the
+xref:files.adoc#work-with-files[shared file handler in Checksum].
 
 Tab order follows the layout and the platform determines that order.
 When a focused control is removed, hidden or disabled, focus advances

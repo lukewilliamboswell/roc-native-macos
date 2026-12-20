@@ -205,23 +205,9 @@ as `roc` outside the pinned development environment.
 [#where-things-go]
 == Where things go
 
-The xref:architecture.adoc#host-directories[host directory layout] gives
-the responsibilities of each directory.
-
-* `host/` keeps the generated glue, linker catalog and provenance.
-* `host/bridging.h` imports the generated Roc ABI and the Zig runtime's C interface for Swift. It also wraps the fixed arguments for exclusive `openat` capture creation.
-* `host/zig/` holds the worker runtime, `include/zl.h`, the build recipe and the zio pin.
-* `host/abi/` holds the Roc ABI and runtime.
-* `host/app/` holds app startup, the page engine and command handling.
-* `host/core/` holds AppKit-free wire formats, parsing, configuration and bookkeeping, including the native counters in `host/core/Work.swift`.
-* `host/window/` holds AppKit views, frame layout and input handling.
-* `host/elements/` holds element implementations.
-* `host/effects/` holds effect dispatch and services.
-* `host/workers/` holds worker instances, their pool and hosted effects.
-* `host/drawing/` holds rendering, shaders and surface sources.
-* `host/audio/` holds audio output, analysis and timing.
-* `host/driver/` holds specs, simulation, scripts, dumps and bench instrumentation.
-* `host/observe/` holds the recorder, its SQLite connection, file format and writer thread.
+See xref:architecture.adoc#host-directories[The directories] for host source
+ownership and xref:architecture.adoc#host-standing-rules[Standing rules]
+for where to put new code.
 
 [#findings]
 == Constraints to build with

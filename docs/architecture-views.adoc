@@ -7,46 +7,49 @@ turns it into native views, layout, lists and keyboard handling.
 
 == The vocabulary on the wire
 
-[cols="2,2,3",options="header"]
-|===
-| Builder | Element | AppKit view
+The xref:ui.adoc#builders[builder table] gives each builder's signature and
+AppKit view. The wire name normally uses the builder name after `ui-`, with
+hyphens in place of underscores. The signal-props variants share the same
+wire name as the ordinary builders.
 
-| `vstack, hstack` (and `_s`) | `ui-vstack, ui-hstack` | `NSStackView`
-| `wrap, grid` | `ui-wrap, ui-grid` | `Flow`, an `NSView` that places its children by frame
-| `form` | `ui-form` | vertical `NSStackView`; Return submits
-| `form_grid` | `ui-form-grid` | `GridBox`, an Auto Layout container for `NSGridView`
-| `form_row` | `ui-form-row` | viewless row grouping of grid cells
-| `box, box_s` | `ui-box` | `Surface`: an `NSView` drawing a rounded fill and border around one child
-| `group_box` | `ui-group-box` | `GroupBox`, a titled `NSBox` with one child pinned inside its content view
-| `split` | `ui-split` | `SplitBox`, an `NSSplitView` with exactly two element children
-| `scroll` | `ui-scroll` | `NSScrollView` around a vertical `NSStackView`
-| `list, table_list, row` | `ui-list, ui-row` | view-based `NSTableView`; each `ui-row` is a table row
-| `text, text_s` | `ui-text` | `Label`, an `NSTextField` label
-| `button, submit_button` | `ui-button` | `NSButton`
-| `sheet` | `ui-sheet` | Attached `HostWindow` with a content stack outside the owner layout
-| `alert` | `ui-alert, ui-alert-button` | `NSAlert` sheet and its answer buttons, outside the view layout
-| `link` | `ui-link` | `LinkButton`, a borderless `NSButton` with the link accessibility role
-| `text_field, text_area` | `ui-text-field, ui-text-area` | `NSTextField`; `NSTextView` in an `NSScrollView`
-| `secure_field` | `ui-secure-field` | `NSSecureTextField`
-| `search_field` | `ui-search-field` | `NSSearchField`
-| `combo_box` | `ui-combo-box` | `NSComboBox`
-| `checkbox, slider` | `ui-checkbox, ui-slider` | `NSButton` (checkbox), `NSSlider`
-| `color_well` | `ui-color-well` | `NSColorWell`
-| `disclosure` | `ui-disclosure` | disclosure `NSButton` with `label` as its accessibility name, in a stack with adjacent title text and a conditional body
-| `dropdown` | `ui-dropdown` | `NSPopUpButton`
-| `segmented, tabs` | `ui-segmented` | `NSSegmentedControl`; `tabs` adds an `Engine.switch` of pages
-| `image, image_s` | `ui-image` | `NSImageView` of an SF Symbol
-| `asset_image, asset_image_s` | `ui-asset-image` | `Picture` (`host/elements/Assets.swift`): an `NSView` drawing an `NSImage` read from the app's assets
-| `progress, busy` | `ui-progress` | `NSProgressIndicator` bar, determinate or indeterminate
-| `shortcut` | `ui-shortcut` | hidden; an `Engine.on_document_key` handler
-| `file_button` | `ui-file-button` | `NSButton` opening an `NSOpenPanel`
-| `drop_zone` | `ui-drop-zone` | a `Surface` with a dashed outline, registered for dragged file URLs
-| `hover` | `ui-hover` | none: its child's view stands in its place; one window-level `NSTrackingArea` (Hover.swift)
-| `popover` | `ui-popover, ui-popover-anchor` | its first child's view anchors an `NSPopover` holding the second child
-| `tooltip` | `ui-tooltip` | none: its child’s view stands in its place and receives the tooltip and accessibility help
-| `surface` | `ui-surface` | `DrawingSurface` (`host/drawing/Drawing.swift`): one `NSView` drawing a scene with Core Graphics; see xref:architecture-media.adoc#drawing-surfaces[Drawing surfaces]
-| `overlay` | `ui-overlay` | `Overlay` (`host/drawing/Drawing.swift`): an `NSView` holding a background pinned to its edges and a foreground over it
-| `divider, spacer` | `ui-divider, ui-spacer` | `NSBox` separator, flexible `NSView`
+The host uses the native views straight from the builder table for these
+wire names:
+
+* Stacks, scrolling and list views use `ui-vstack, ui-hstack, ui-scroll, ui-list, ui-row`.
+  Both `list, table_list` use the same list element.
+* Text entry uses `ui-text-field, ui-text-area, ui-secure-field, ui-search-field, ui-combo-box`.
+* Standard controls use `ui-checkbox, ui-slider, ui-color-well, ui-dropdown, ui-image, ui-file-button`.
+* Other direct views use `ui-divider, ui-spacer`. The spacer is a flexible `NSView`.
+
+The table below covers names shared by several builders, metadata elements
+and native wrappers.
+
+[cols="2,3",options="header"]
+|===
+| Element | Host interpretation
+
+| `ui-wrap, ui-grid` | `Flow` places children by frame inside one `NSView`
+| `ui-form` | A vertical stack whose Return action submits the form
+| `ui-form-grid, ui-form-row` | `GridBox` gives `NSGridView` an Auto Layout container. The row is a viewless group of cells
+| `ui-box` | `Surface` draws a rounded fill and border around one child
+| `ui-group-box` | `GroupBox` pins its child inside the titled box's content view
+| `ui-split` | `SplitBox` expects exactly two children
+| `ui-text` | `Label` wraps the native text label
+| `ui-button` | Shared by `button, submit_button`
+| `ui-sheet` | Attached `HostWindow` with a content stack outside the owner layout
+| `ui-alert, ui-alert-button` | `NSAlert` sheet and answer buttons outside the view layout
+| `ui-link` | `LinkButton` gives the borderless button a link accessibility role
+| `ui-disclosure` | A disclosure `NSButton` takes its accessibility name from `label`. Its stack holds title text and a conditional body
+| `ui-segmented` | Shared by `segmented, tabs`. The tab builder adds an `Engine.switch` of pages
+| `ui-asset-image` | The `Picture` subclass of `NSView` in `host/elements/Assets.swift` draws an `NSImage` read from app assets
+| `ui-progress` | Shared by `progress, busy` for determinate and indeterminate bars
+| `ui-shortcut` | A hidden `Engine.on_document_key` handler
+| `ui-drop-zone` | `Surface` draws a dashed outline and registers for dragged file URLs
+| `ui-hover` | Occupies its child's view and uses one window-level `NSTrackingArea` in `Hover.swift`
+| `ui-popover, ui-popover-anchor` | The first child's view anchors an `NSPopover` holding the second child
+| `ui-tooltip` | Occupies its child's view and sets its tooltip and accessibility help
+| `ui-surface` | `DrawingSurface` in `host/drawing/Drawing.swift`. See xref:architecture-media.adoc#drawing-surfaces[Drawing surfaces].
+| `ui-overlay` | `Overlay` in `host/drawing/Drawing.swift` pins a background to the edges of its view and keeps the foreground above it
 |===
 
 A control's state crosses as attributes (`value, checked, title`,

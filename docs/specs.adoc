@@ -151,7 +151,8 @@ hand-written values when you update.
 A locator finds controls by kind, text or position. An action must find
 exactly one thing. If it fails, the report gives the nearest matching texts
 or the number of controls found. Control positions `K` start at 1 and follow
-tree order within the current scope. A named image, link, file button, disclosure or group box takes non-empty
+tree order within the current scope. Brackets in a locator mark an
+optional argument. A named image, link, file button, disclosure or group box takes non-empty
 text. Use position to find an untitled group box among other groups.
 
 [cols="1,3",options="header"]
@@ -159,32 +160,28 @@ text. Use position to find an untitled group box among other groups.
 | Locator | Finds
 
 | `(button "Save")` | the button with that title, including a help button
-| `(popover "Details")`, `(popover)`, `(popover K)` | a presented popover by accessible label, the single presented popover, or the K-th presented popover
+| `(popover "Details"), (popover), (popover K)` | a presented popover by accessible label, the single presented popover, or the K-th presented popover
 | `(alert "Clear the queue?")` | a mounted alert with that message
 | `(sheet), (sheet "New Contact")` | the presented sheet, or a presented sheet with exactly that label
 | `(link), (link K), (link "Licence")` | the only or K-th link, or a link with that title
 | `(checkbox "Done")` | the checkbox with that title
-| `(disclosure), (disclosure K)`, `(disclosure "Bands")` | the only or K-th disclosure triangle, or a triangle with that label
-| `(group-box), (group-box K)`, `(group-box "Equalizer")` | the only or K-th group box, or a group box with that title
+| `(disclosure), (disclosure K), (disclosure "Bands")` | the only or K-th disclosure triangle, or a triangle with that label
+| `(group-box), (group-box K), (group-box "Equalizer")` | the only or K-th group box, or a group box with that title
 | `(text "Ready")` | the innermost element showing exactly that text: a text, a button's title, a text field's value
-| `(text-field)`, `(text-field "Search")` | every text field, or the one with that placeholder
-| `(secure-field)`, `(secure-field "Password")`, `(secure-field K)` | every secure field, one with that label, or the K-th
-| `(search-field)`, `(search-field "Search contacts")`, `(search-field K)` | every search field, one with that label, or the K-th
-| `(combo-box), (combo-box "City")`, `(combo-box K)` | every editable combo box, one with that label, or the K-th
+| `(text-field), (text-field "Search")` | every text field, or the one with that placeholder
+| `(secure-field), (secure-field "Password"), (secure-field K)` | every secure field, one with that label, or the K-th
+| `(search-field), (search-field "Search contacts"), (search-field K)` | every search field, one with that label, or the K-th
+| `(combo-box), (combo-box "City"), (combo-box K)` | every editable combo box, one with that label, or the K-th
 | `(text-area), (text-area "Notes")` | likewise for text areas
 | `(list-row "Ada"), (list-row 3)` | the list row holding an element whose text is exactly that (built to be searched, if the list has not shown it yet), or the k-th row from 1 of the one list
-| `(scroll)`, `(scroll K)` | the only or K-th scroll area in tree order, starting at 1
-| `(split K)` | the K-th split in tree order, starting at 1
+| `(scroll [K]), (split K)` | the only or K-th scroll area, or the K-th split
 | `(hover-target 3)` | the k-th element, from 1 in tree order, that listens for hover
-| `(dropdown), (dropdown K)` | the only or K-th pop-up menu
-| `(segmented), (segmented K)` | the only or K-th segmented control or tab bar
-| `(slider), (slider K)` | the only or K-th slider
-| `(color-well)`, `(color-well K)`, `(color-well "Layer colour")` | the only or K-th colour well, or a well with that label
+| `(dropdown [K]), (segmented [K]), (slider [K])` | the only or K-th pop-up menu, segmented control (including tab bars), or slider
+| `(color-well), (color-well K), (color-well "Layer colour")` | the only or K-th colour well, or a well with that label
 | `(progress), (progress K)` | the only or K-th progress bar or busy indicator
-| `(image), (image K)`, `(image "label")` | the only or K-th SF Symbol or asset image, or an asset image with that accessible label
-| `(file-button), (file-button K)`, `(file-button "title")` | the only or K-th file button, or a file button with that title
-| `(drop-zone), (drop-zone K)` | the only or K-th drop zone
-| `(list), (list K)` | the only or K-th list
+| `(image), (image K), (image "label")` | the only or K-th SF Symbol or asset image, or an asset image with that accessible label
+| `(file-button), (file-button K), (file-button "title")` | the only or K-th file button, or a file button with that title
+| `(drop-zone [K]), (list [K])` | the only or K-th drop zone or list
 | `(surface "Visualizer")` | the drawing surface with that label
 | `(button "Remove" 2)` | the k-th, from 1 in tree order, of several buttons, checkboxes or texts with that title or text
 | `(within OUTER INNER)` | INNER, looked for inside the one thing OUTER finds
@@ -256,7 +253,7 @@ Check the question with the alert locator and each answer by its title.
 |===
 | Step | Does
 
-| `(dismiss (sheet))`, `(dismiss (sheet "New Contact"))` | sends the cancel event to the sheet. The step requires exactly one match.
+| `(dismiss (sheet)), (dismiss (sheet "New Contact"))` | sends the cancel event to the sheet. The step requires exactly one match.
 | `(click LOC)` | clicks the button or link, or toggles a checkbox. A disabled control fails the step
 | `(fill LOC "text")` | edits a text field, secure field, search field, combo box or text area
 | `(clear (search-field "Search contacts"))` | activates the search field's clear action. Clearing a nonempty query sends one empty edit. Clearing an empty field sends none
@@ -272,8 +269,8 @@ Check the question with the alert locator and each answer by its title.
 | `(scroll-to LOC)` | brings LOC into view by scrolling its nearest enclosing `Ui.scroll` while preserving keyboard focus. The step fails if scrolling that area alone cannot expose LOC
 | `(focus LOC)` | makes the control the window's first responder and brings it into view
 | `(press "cmd+shift+n")` | delivers a key to the focused control and the applicable key handlers. Modifiers are `cmd, shift, ctrl` and `alt` (or `opt`). Use `:heard true` or `:heard false` to check whether a key handler prevented native delivery
-| `(files LOC "path" …)`, `(files "path" …)` | gives files to the enabled file button LOC finds without opening a panel. The short form uses the sole file button, or the sole drop zone if there are no file buttons. Paths are relative to the app's directory.
-| `(drop LOC "path" …)`, `(drop "path" …)` | drops files on the drop zone LOC finds. The short form needs exactly one drop zone.
+| `(files LOC "path" …), (files "path" …)` | gives files to the enabled file button LOC finds without opening a panel. The short form uses the sole file button, or the sole drop zone if there are no file buttons. Paths are relative to the app's directory.
+| `(drop LOC "path" …), (drop "path" …)` | drops files on the drop zone LOC finds. The short form needs exactly one drop zone.
 | `(hover LOC)` | moves the pointer to the middle of the nearest `Ui.hover` at or around what LOC finds
 | `(move X Y)` | moves the pointer to that point of the window's content, in points from its top-left corner
 | `(leave)` | moves the pointer out of the window
@@ -376,7 +373,7 @@ automatically.
 | Step | Does
 
 | `(stub-http "label" :status 200 :body "…")` | stages the answer the next `run-effect` of an HTTP request gives: a status from 100 to 999 (200 by default), a body, `:headers (("name" "value") …)`, and with `:url "…"` the URL the request must have. One answer is staged at a time
-| `(fail-http "label" :kind network :detail "…")`, `(fail-http "label" :kind timeout)` | stages a failure instead: the network's message, or a timeout
+| `(fail-http "label" :kind network :detail "…"), (fail-http "label" :kind timeout)` | stages a failure instead: the network's message, or a timeout
 | `(http-progress N download BYTES TOTAL)` | delivers a sample to pending HTTP request `N` with progress enabled. Use `upload` for an upload, or `unknown` when the total is unknown. The request stays pending and any staged answer stays available
 | `(run-effect N)` | answers effect `N`, which must be pending: an HTTP request with the staged answer, a timer by firing it at the clock's time
 | `(tick-interval MS)` | ticks every live interval of that period, at the clock's time; fails when there is none
@@ -472,10 +469,8 @@ for exactly, or `>=` for at least, with an unsigned 64-bit count.
 (expect-work (view-create = 0) (attr-apply <= 2) (window-resize = 0))
 ----
 
-The xref:captures.adoc#capture-sync-work[native counter table] defines
-`roc-turn, command-bytes, view-create, view-remove`, `attr-apply`,
-`refresh, arrange, layout-pass, fitting-size`, `window-resize`,
-`list-reload, list-row-reload, row-materialize` and `display-forced`.
+See the xref:captures.adoc#capture-sync-work[native counter table] for
+the available counter names.
 
 Asserting before the first action measures the mount. Successive assertions
 measure the same action. Put `(await-work)` between the action and the
@@ -623,16 +618,16 @@ so its reports are the same on every run. The WAV files under
 | Step | Does
 
 | `(frame), (frame MS)` | moves the frame clock on by `MS` milliseconds (a 60 Hz refresh, 16.667, if none), and draws one frame on every display-paced surface
-| `(frame-clock display)`, `(frame-clock manual)` | draws display-paced surfaces at the display's refresh from here on, with the synthetic sources moving with time (for a demo), or back to `frame` steps
-| `(step-source "synthetic.wave")`, `(step-source "synthetic.level" N)` | moves a synthetic source on by one step (or `N`), an eighth of a cycle
+| `(frame-clock display), (frame-clock manual)` | draws display-paced surfaces at the display's refresh from here on, with the synthetic sources moving with time (for a demo), or back to `frame` steps
+| `(step-source "synthetic.wave"), (step-source "synthetic.level" N)` | moves a synthetic source on by one step (or `N`), an eighth of a cycle
 | `(repaint)` | redraws every surface now, as AppKit may at any time, without a new frame
 | `(window-size W H)` | sets the window's content size, in points, within the room its screen has (the window then fits its content again on the next turn, as it always does)
 | `(screen-size W H)` | puts the window on a screen with room for `W` by `H` points of content, in place of the spec's usual 1440 by 840 (xref:specs.adoc#dumps[Dumps]), and fits it again
-| `(renderer metal), (renderer cg)`, `(renderer auto)` | draws display-paced surfaces with Metal (Core Graphics on a Mac without a device), with Core Graphics (a spec's default), or with Metal where there is a device, from here on
+| `(renderer metal), (renderer cg), (renderer auto)` | draws display-paced surfaces with Metal (Core Graphics on a Mac without a device), with Core Graphics (a spec's default), or with Metal where there is a device, from here on
 | `(require-metal)` | ends the spec here, passing, on a Mac without a Metal device (or with `ROC_SURFACE_RENDERER=cg`), so the steps after it, which need shaders to run, are judged only where they can
 | `(bench-surfaces N)` | draws `N` trail frames offscreen at three sizes with each renderer, then each surface running shaders `N` times at 1600 × 1000, 2560 × 1664 and 2880 × 1800 pixels, and prints the time a frame (the shaders' GPU time alone) on standard error; it measures this Mac, so it is reported and never judged
 | `(render MS)` | with `(audio-clock manual)`, renders `MS` of output, pausing whenever the measurements fall behind so that every chunk is measured (none dropped, so the same steps measure the same windows on every run), then publishes the status and the newest measurement
-| `(stall-analysis true)`, `(stall-analysis false)` | stops and restarts the worker that measures audio chunks. On the manual clock, restarting drains the buffered chunks before the next step
+| `(stall-analysis true), (stall-analysis false)` | stops and restarts the worker that measures audio chunks. On the manual clock, restarting drains the buffered chunks before the next step
 | `(require-av-timing)` | ends the spec here, passing, unless `ROC_AV_TIMING=1`: the steps after it play to the real output and draw at the display's pace (xref:test.adoc#av-sync[Measure audio/visual sync])
 | `(mark-av-timing)` | starts the audio/visual timing report again from now
 |===
@@ -644,7 +639,7 @@ so its reports are the same on every run. The WAV files under
 | `(expect-probe (surface "label") X Y :r 100 :g 0 :b 0 :a 50)` | the surface shows that colour at that point, in points from its top-left corner, as whole percentages of red, green, blue and opacity; any of the four, each exactly or within `:tolerance N` percentage points (below)
 | `(expect-surfaces :shown 1 :ticking 1 :time "200.0")` | that many surfaces are shown and on the frame clock, and the clock is at that time in milliseconds; any of the three
 | `(expect-audio-status :state "Playing" :position 200 :duration 500 …)` | the transport: `:state` (`Idle, Stopped, Playing, Paused`, `Ended`), `:position` and `:duration` in ms, `:track`, how many times it has `:ended`, and whether the `:analysis` runs
-| `(expect-tone HZ DBFS)`, `(expect-tone HZ silent)` | the `HZ` component of the last render's output is at that level, in whole dBFS (a full-scale sine is 0)
+| `(expect-tone HZ DBFS), (expect-tone HZ silent)` | the `HZ` component of the last render's output is at that level, in whole dBFS (a full-scale sine is 0)
 | `(expect-eq :bypass false :preamp 0 :bands "0 0 0 -12 0 0 0 0 0 0" :volume 100)` | the EQ as it applies: bypass, the preamp and each band's gain in whole dB, and the volume in percent
 | `(expect-snapshot :present true :at "267.0" :rate 44100 :rms -20 :peak -14 :finite true :loudest "7 -20, 18 -20")` | the newest measurement: its time in ms, sample rate, RMS and peak level in dB, whether every value is finite, and its two loudest bands above -60 dB with their levels (`"none"` if no band is); `:present false` when there is none yet
 | `(expect-history :count 5 :bound 32 :first "46.4" :last "139.3" :current true :ordered true :waiting 0 :slots 4 :skipped false)` | the measurements kept: how many of the bound, the first's and last's times (`"-"` when empty), whether all are of the current source position and in order, and the analysis ring's chunks waiting of its slots, and whether older ones were skipped
