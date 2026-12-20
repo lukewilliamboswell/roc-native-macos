@@ -64,9 +64,14 @@ final class ListBox: Box, NSTableViewDataSource, NSTableViewDelegate {
     /// (at the end of the view) is not asked again.
     private var asked: (start: Int, count: Int)?
     private var reportQueued = false
+    private var wheelInput: ObserveRunLoop.DeferredInput?
+    private var dispatchingWheel = false
+    private var liveWheelScroll = false
+    private var reportInput: (origin: NSPoint, cause: ObserveRunLoop.DeferredInput)?
     /// A row the user selected outside the window: selected for the
     /// engine once the window holds it.
-    private var pendingSelection: Int?
+    private var pendingSelection: (row: Int, cause: ObserveRunLoop.DeferredInput?)?
+    private var selectionRevision = 0
     /// A placeholder row's height: the first drawn row's.
     private var estimate = 0.0
 
@@ -90,11 +95,29 @@ final class ListBox: Box, NSTableViewDataSource, NSTableViewDelegate {
 
     required init?(coder: NSCoder) { fatal("ListBox is not archived") }
 
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil {
+            wheelInput = nil
+            liveWheelScroll = false
+            reportInput = nil
+            pendingSelection = nil
+            selectionRevision += 1
+        }
+    }
+
     // MARK: The window
 
     /// `window-start` on the list element: the list is windowed, and the
     /// engine's window starts at table row `at`.
     func windowStart(_ at: Int, owner n: Node) {
+        if !windowed {
+            let notices = NotificationCenter.default
+            notices.addObserver(self, selector: #selector(willStartLiveScroll),
+                                name: NSScrollView.willStartLiveScrollNotification, object: self)
+            notices.addObserver(self, selector: #selector(didLiveScroll), name: NSScrollView.didLiveScrollNotification, object: self)
+            notices.addObserver(self, selector: #selector(didEndLiveScroll), name: NSScrollView.didEndLiveScrollNotification, object: self)
+        }
         windowed = true
         owner = n
         start = at
@@ -122,14 +145,18 @@ final class ListBox: Box, NSTableViewDataSource, NSTableViewDelegate {
         host.post { [weak self] in
             guard let self else { return }
             self.reportQueued = false
-            self.report()
+            let input = self.reportInput
+            self.reportInput = nil
+            let current = self.contentView.bounds.origin
+            let cause = input.flatMap { $0.origin.x == current.x && $0.origin.y == current.y ? $0.cause : nil }
+            self.report(input: cause)
         }
     }
 
     /// Ask the engine for a window around the visible rows when they come
     /// within half the overscan of the window's edge (where the view goes
     /// on past it).
-    private func report() {
+    private func report(input: ObserveRunLoop.DeferredInput?) {
         guard windowed, let owner, total > 0, let host, host.canTurn(),
               host.byView[ObjectIdentifier(self)] === owner else { return }
         let visible = table.rows(in: table.visibleRect)
@@ -143,7 +170,47 @@ final class ListBox: Box, NSTableViewDataSource, NSTableViewDelegate {
         let want = (start: max(first - over, 0), count: shown + 2 * over)
         if let asked, asked == want { return }
         asked = want
-        host.dispatch("window", at: owner, text: "\(want.start) \(want.count)")
+        host.dispatch("window", at: owner, text: "\(want.start) \(want.count)", input: .deferred(input))
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        guard windowed, Observe.current?.recordsInput == true else {
+            super.scrollWheel(with: event)
+            return
+        }
+        let delta = event.scrollingDeltaY
+        if delta != 0 {
+            let bounds = contentView.bounds
+            let proposed = bounds.offsetBy(dx: 0, dy: table.isFlipped ? -delta : delta)
+            let canScroll = contentView.constrainBoundsRect(proposed).origin.y != bounds.origin.y
+            wheelInput = canScroll ? host?.deferListInput(in: self, wheel: event) : nil
+        }
+        let previous = dispatchingWheel
+        dispatchingWheel = true
+        defer { dispatchingWheel = previous }
+        super.scrollWheel(with: event)
+    }
+
+    @objc private func willStartLiveScroll(_ note: Notification) {
+        // The scrollbar can start live scrolling without a wheel event.
+        liveWheelScroll = dispatchingWheel
+        if !liveWheelScroll { wheelInput = nil }
+    }
+
+    @objc private func didLiveScroll(_ note: Notification) {
+        // AppKit may apply the wheel delta after scrollWheel returns.
+        // This notification comes from user scrolling, including animation.
+        if let wheelInput {
+            reportInput = (contentView.bounds.origin, wheelInput)
+            queueReport()
+            // Some legacy wheels produce an unbracketed notification.
+            if !liveWheelScroll { self.wheelInput = nil }
+        }
+    }
+
+    @objc private func didEndLiveScroll(_ note: Notification) {
+        liveWheelScroll = false
+        if !dispatchingWheel { wheelInput = nil }
     }
 
     override func reflectScrolledClipView(_ clip: NSClipView) {
@@ -211,6 +278,8 @@ final class ListBox: Box, NSTableViewDataSource, NSTableViewDelegate {
             rows = owner.children.filter { $0.name != nil }
             keepCells(of: owner)
             if shownTotal != total {
+                wheelInput = nil
+                reportInput = nil
                 // The view kept more or fewer rows: the table's rows are new.
                 shownTotal = total
                 host?.window(of: owner).work.listReload += 1
@@ -235,16 +304,19 @@ final class ListBox: Box, NSTableViewDataSource, NSTableViewDelegate {
             quiet = false
             bulk = false
             changes = 0
-            if let p = pendingSelection, let n = node(at: p) {
-                pendingSelection = nil
-                if table.selectedRow == p {
+            if let pending = pendingSelection {
+                if table.selectedRow != pending.row || pending.row >= total {
+                    pendingSelection = nil
+                } else if let n = node(at: pending.row) {
+                    pendingSelection = nil
                     // A later batch can move the selected row before
-                    // delivery. Follow that row while it belongs to this list.
-                    host?.post { [weak self, weak n] in
-                        guard let self, let host = self.host, host.canTurn(),
+                    // delivery. Follow it unless selection changed again.
+                    let revision = selectionRevision
+                    host?.post { [weak self, weak n, cause = pending.cause] in
+                        guard let self, self.selectionRevision == revision, let host = self.host, host.canTurn(),
                               let owner = self.owner, host.byView[ObjectIdentifier(self)] === owner,
                               let n, n.parent === owner else { return }
-                        host.dispatch("select", at: n)
+                        host.dispatch("select", at: n, input: .deferred(cause))
                     }
                 }
             }
@@ -297,13 +369,14 @@ final class ListBox: Box, NSTableViewDataSource, NSTableViewDelegate {
 
     func tableViewSelectionDidChange(_ note: Notification) {
         guard !quiet, let host, !host.turnQueue.applying else { return }
+        selectionRevision += 1
+        pendingSelection = nil
         let at = table.selectedRow
         guard at >= 0 else { return }
         if let n = node(at: at) {
-            pendingSelection = nil
             host.dispatch("select", at: n)
         } else if windowed {
-            pendingSelection = at
+            pendingSelection = (at, host.deferListInput(in: table))
             queueReport()
         }
     }
@@ -321,6 +394,8 @@ final class ListBox: Box, NSTableViewDataSource, NSTableViewDelegate {
 
     /// Scroll so that row `k` is at the top of the visible rows.
     func scroll(toRow k: Int) {
+        wheelInput = nil
+        reportInput = nil
         let y = table.rect(ofRow: k).origin.y
         contentView.scroll(to: NSPoint(x: 0, y: y))
         reflectScrolledClipView(contentView)
@@ -328,6 +403,8 @@ final class ListBox: Box, NSTableViewDataSource, NSTableViewDelegate {
 
     /// Select table row `at` as the user would.
     func select(row at: Int) {
+        wheelInput = nil
+        reportInput = nil
         table.scrollRowToVisible(at)
         table.selectRowIndexes(IndexSet(integer: at), byExtendingSelection: false)
     }

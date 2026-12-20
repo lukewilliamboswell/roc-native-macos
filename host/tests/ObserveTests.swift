@@ -102,7 +102,7 @@ enum ObserveTests {
                 let db = try SqliteLibrary(path: recording.output.path, flags: SqliteLibrary.reader)
                 for (sql, expected) in [
                     ("PRAGMA quick_check", "ok"), ("PRAGMA journal_mode", "wal"),
-                    ("SELECT value FROM metadata WHERE key='schema_version'", "3"),
+                    ("SELECT value FROM metadata WHERE key='schema_version'", "4"),
                     ("SELECT value FROM metadata WHERE key='platform'", "macos"),
                     ("SELECT value FROM metadata WHERE key='final_state'", "complete"),
                     ("SELECT value FROM metadata WHERE key='clean_shutdown'", "1"),
@@ -112,7 +112,7 @@ enum ObserveTests {
                     ("SELECT name FROM threads WHERE exited_ns=3", "worker-8"),
                     ("SELECT COUNT(*) FROM threads WHERE name='ui'", "1"),
                     ("SELECT COUNT(*) FROM measurement_status WHERE status='unavailable'", "5"),
-                    ("SELECT COUNT(*) FROM measurement_status WHERE status='complete'", "18"),
+                    ("SELECT COUNT(*) FROM measurement_status WHERE status='complete'", "19"),
                     ("SELECT status FROM measurement_status WHERE family='audio_clicks'", "not_recorded"),
                     ("SELECT status FROM measurement_status WHERE family='findings'", "not_recorded"),
                     ("SELECT value FROM metadata WHERE key='platform_tables'", "surface_frames,audio_clicks"),

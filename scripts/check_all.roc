@@ -1065,6 +1065,10 @@ capture_counter! = || {
 			"SELECT COUNT(*) FROM syncs WHERE is_mount=1;",
 			"SELECT COUNT(*) FROM syncs WHERE is_mount=0;",
 			"SELECT COUNT(*) FROM gaps;",
+			"SELECT EXISTS(SELECT 1 FROM ticks WHERE kind='poll');",
+			"SELECT EXISTS(SELECT 1 FROM ticks WHERE kind='deliver');",
+			"SELECT COUNT(*) FROM ticks AS t WHERE kind='deliver' AND (SELECT COUNT(*) FROM ticks AS p WHERE p.kind='poll' AND p.thread_id=t.thread_id AND p.run_loop_id=t.run_loop_id AND p.start_ns<=t.start_ns AND p.end_ns>=t.end_ns)<>1;",
+			"SELECT COUNT(*) FROM input;",
 			"SELECT COUNT(*) FROM turns;",
 			"SELECT status FROM measurement_status WHERE family='sync_work';",
 			"SELECT COUNT(*) FROM sync_work w JOIN syncs s ON s.id=w.sync_id WHERE s.is_mount=1 AND w.op IN ('view-create','layout-pass');",
@@ -1080,7 +1084,7 @@ capture_counter! = || {
 	if turn_counts.len() != 1 or !U64.from_str(count).is_ok() or !report.contains("\n  status        complete\n") or !report.contains("\n  sync ") or !report.contains("\n  slowest sync  ") or !report.ends_with("  Run `roc run macos observe CAPTURE` to read it.\n") {
 		$problems = $problems.append("the counter's exit summary was incomplete: ${report}")
 	}
-	if read.status != Exited(0) or Str.from_utf8_lossy(read.stdout_bytes) != "ok\ncomplete\nwait\n1\n4\n1\n4\n0\n${count}\ncomplete\n2\n4\n0\n" {
+	if read.status != Exited(0) or Str.from_utf8_lossy(read.stdout_bytes) != "ok\ncomplete\nwait\n1\n4\n1\n4\n0\n1\n1\n0\n0\n${count}\ncomplete\n2\n4\n0\n" {
 		$problems = $problems.append("unexpected counter capture ${path}: ${Str.from_utf8_lossy(read.stdout_bytes)}${Str.from_utf8_lossy(read.stderr_bytes)}")
 	}
 	$problems = $problems.concat(check_capture_queries!(path)?)
@@ -1164,9 +1168,11 @@ check_capture_queries! = |capture| {
 			$problems = $problems.append("observe --list did not include ${name}")
 		}
 	}
-	reading = Cmd.new("roc").cwd(work).args(["${root}/cli/main.roc", "--", "observe", capture, "turns"].map(OsStr.from_str)).run!()?
-	if reading.status != Exited(0) or !Str.from_utf8_lossy(reading.stdout_bytes).contains("evidence_status") {
-		$problems = $problems.append("the app tool could not read Counter's capture: ${Str.from_utf8_lossy(reading.stderr_bytes)}")
+	for name in ["turns", "input_latency"] {
+		reading = Cmd.new("roc").cwd(work).args(["${root}/cli/main.roc", "--", "observe", capture, name].map(OsStr.from_str)).run!()?
+		if reading.status != Exited(0) or !Str.from_utf8_lossy(reading.stdout_bytes).contains("evidence_status") {
+			$problems = $problems.append("the app tool could not read ${name} from Counter's capture: ${Str.from_utf8_lossy(reading.stderr_bytes)}")
+		}
 	}
 	for { filename, sql } in files {
 		if Path.read_utf8!(work.join(".macos/observatory/queries/${filename}")) != Ok(sql) {

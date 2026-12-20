@@ -348,6 +348,16 @@ step. The tool judges the observations against the spec.
 [#effects-and-threads]
 == Effects and threads
 
+A capture installs a main-thread Core Foundation run loop observer in
+the common modes. The lowest-priority before-waiting callback closes
+the pass after the other callbacks for that activity. Entry into a
+nested run loop and its exit split the outer pass so time spent waiting
+in a panel or menu does not look like a slow turn. The same main actor
+joins an AppKit input from its active event dispatch to its first Roc
+call, window sync and pre-sleep boundary. A callback queued behind an
+active turn carries its event ID until delivery. See xref:captures.adoc#capture-input[Input latency] for the
+clock and milestones.
+
 A captured transition belongs where it takes effect. The thread that
 owns the state records it before publishing the effect. If a lock
 guards the state, record while holding it. Crossing a thread boundary

@@ -147,6 +147,9 @@ A capture records Roc allocations per turn and per worker job.
 At `full` detail a capture samples individual allocations.
 A capture samples memory, queue depths and each thread's CPU time.
 A capture records layout passes, each effect's life and each worker job.
+Capture schema 4 records each run loop pass and how long an input took
+to reach the window. `input_latency` measures through the end of the
+main thread's work, before the result appears on screen.
 A capture records the host's native work for each layout pass.
 `ROC_TRACE` and `ROC_BENCH` report the turns that deliver files.
 A capture records every display-paced surface frame, with Metal's presented

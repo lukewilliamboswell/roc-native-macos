@@ -272,6 +272,88 @@ def check_effect_reuse(capture):
         ], longest
 
 
+def check_run_loop(capture):
+    with closing(sqlite3.connect(":memory:")) as db:
+        capture.backup(db)
+        db.row_factory = sqlite3.Row
+        db.execute("DELETE FROM ticks")
+        # One delivery spans two sibling loops. It resumes between them,
+        # while two host ticks overlap in the first nested loop.
+        db.execute(
+            """
+            INSERT INTO ticks(id,thread_id,window_id,kind,start_ns,end_ns,turn_ns,apply_ns,
+                sync_ns,layout_ns,paint_ns,effects_started,effects_completed,alloc_bytes,alloc_calls,
+                free_calls,live_bytes,peak_live_bytes,turns,command_bytes,run_loop_id,suspended_ns)
+            SELECT id, (SELECT id FROM threads WHERE role='ui'), 0, kind, begin*1000000, end*1000000,
+                   0,0,0,0,0,0,0,0,0,0,0,0,0,0,loop,CASE WHEN id=7 THEN 20000000 ELSE 0 END
+            FROM (SELECT 1 AS id, 'poll' AS kind, 0 AS begin, 10 AS end, 0 AS loop
+                  UNION ALL SELECT 2, 'poll', 10, 20, 1
+                  UNION ALL SELECT 3, 'poll', 20, 30, 0
+                  UNION ALL SELECT 4, 'poll', 30, 40, 2
+                  UNION ALL SELECT 5, 'poll', 40, 50, 0
+                  UNION ALL SELECT 6, 'poll', 50, 60, 0
+                  UNION ALL SELECT 7, 'deliver', 6, 44, 0
+                  UNION ALL SELECT 8, 'paint', 12, 16, 1
+                  UNION ALL SELECT 9, 'deliver', 13, 15, 1)
+            """
+        )
+        (slow,) = reports(db, "slow_ticks")
+        poll = {r["tick_id"]: (r["host_ticks_ms"], r["appkit_system_ms"], r["dominant_phase"])
+                for r in slow if r["kind"] == "poll"}
+        assert poll == {
+            1: (4, 6, "AppKit and system"),
+            2: (4, 6, "AppKit and system"),
+            3: (10, 0, "host ticks"),
+            4: (0, 10, "AppKit and system"),
+            5: (4, 6, "AppKit and system"),
+            6: (0, 10, "AppKit and system"),
+        }, slow
+        parent = next(r for r in slow if r["tick_id"] == 7)
+        assert (parent["duration_ms"], parent["suspended_ms"], parent["dominant_phase"], parent["host_other_ms"]) == (
+            18, 20, "host active", None
+        ), parent
+        _, (rates,) = reports(db, "summary")
+        assert rates["busy_pct"] == 36.67, rates
+
+        with TemporaryDirectory(dir="build") as directory:
+            comparison = Path(directory) / "nested.db"
+            db.commit()
+            with closing(sqlite3.connect(comparison)) as other:
+                db.backup(other)
+                other.execute("UPDATE ticks SET suspended_ns = 0 WHERE id = 7")
+                other.commit()
+            db.execute("ATTACH DATABASE ? AS other", (str(comparison),))
+            _, totals, _ = reports(db, "compare")
+            busy = next(r for r in totals if r["stat"] == "busy_ms")
+            assert (busy["a"], busy["b"]) == (22, 42), busy
+
+            for schema in ("main", "other"):
+                db.execute(f"DELETE FROM {schema}.ticks WHERE kind <> 'poll'")
+            _, totals, _ = reports(db, "compare")
+            busy = next(r for r in totals if r["stat"] == "busy_ms")
+            assert (busy["a"], busy["b"], busy["change"]) == (0, 0, 0), busy
+
+            db.execute("DELETE FROM other.ticks")
+            _, totals, _ = reports(db, "compare")
+            busy = next(r for r in totals if r["stat"] == "busy_ms")
+            assert (busy["a"], busy["b"], busy["change"]) == (0, None, None), busy
+            db.commit()
+            db.execute("DETACH DATABASE other")
+
+        db.execute("UPDATE measurement_status SET status='complete' WHERE family='input'")
+        db.execute("UPDATE metadata SET value='100000000000' WHERE key='clock_origin_ns'")
+        db.execute("DELETE FROM input")
+        db.executemany(
+            "INSERT INTO input(id,window_id,msg,os_time_ms,received_ns,turn_id,turn_end_ns,"
+            "sync_id,sync_end_ns,painted_ns) VALUES(?,1,?,?,?,?,?,?,?,?)",
+            [(1, 10, 100001, 3000000, 7, 6000000, 8, 11000000, 13000000),
+             (2, 5, None, 14000000, 9, 17000000, None, None, None)],
+        )
+        (inputs,) = reports(db, "input_latency")
+        assert [(r["event_type"], r["queue_ms"], r["turn_ms"], r["sync_ms"], r["painted_ms"])
+                for r in inputs] == [("keyDown", 2, 3, 8, 10), ("mouseMoved", None, 3, None, None)], inputs
+
+
 def check_capture(db):
     check_effect_reuse(db)
     check_resources(db)
@@ -279,8 +361,9 @@ def check_capture(db):
         row["id"]: (row["apply_ms"], row["host_other_ms"])
         for row in db.execute(
             "SELECT id, ROUND(apply_ns / 1000000.0, 2) apply_ms, "
-            "ROUND(MAX(end_ns - start_ns - turn_ns - apply_ns - sync_ns, 0) / 1000000.0, 2) host_other_ms "
-            "FROM ticks ORDER BY end_ns - start_ns DESC, id LIMIT 20"
+            "CASE WHEN kind <> 'poll' AND suspended_ns = 0 THEN "
+            "ROUND(MAX(end_ns - start_ns - turn_ns - apply_ns - sync_ns, 0) / 1000000.0, 2) END host_other_ms "
+            "FROM ticks ORDER BY MAX(end_ns - start_ns - suspended_ns, 0) DESC, id LIMIT 20"
         )
     }
     (slow,) = reports(db, "slow_ticks")
@@ -419,6 +502,7 @@ if __name__ == "__main__":
         db.row_factory = sqlite3.Row
         check_capture(db)
         check_sync_paint(db)
+        check_run_loop(db)
         check_frames(db)
         check_allocations(db)
         check_comparison(db, Path(tmp))

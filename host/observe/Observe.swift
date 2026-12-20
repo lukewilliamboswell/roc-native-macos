@@ -25,6 +25,39 @@ final class Observe: Sendable {
         return records
     }
 
+    @MainActor private(set) var runLoop: ObserveRunLoop?
+
+    @MainActor func observeMainRunLoop() {
+        let runLoop = makeRunLoop()
+        runLoop.install { [unowned self] in now() }
+    }
+
+    @MainActor func makeRunLoop() -> ObserveRunLoop {
+        let runLoop = ObserveRunLoop(origin: origin, writePass: { [unowned self] start, end, runLoopID, mayWait in
+            let row = ObserveRecord([ui, start, nextID(), 0, end] + Array(repeating: 0, count: 15) + [runLoopID, 0], ["poll"])
+            writer.record(.ticks, row.bytes, mayWait: mayWait)
+        }, writeInput: { [unowned self] input, mayWait in
+            let row = ObserveRecord([
+                ui, input.received, input.id, input.window, input.message,
+                input.osTimeMs ?? Int64.min, input.turn ?? Int64.min, input.turnEnd ?? Int64.min,
+                input.sync ?? Int64.min, input.syncEnd ?? Int64.min, input.painted ?? Int64.min,
+            ])
+            writer.record(.input, row.bytes, mayWait: mayWait)
+        })
+        self.runLoop = runLoop
+        return runLoop
+    }
+
+    #if HOST_TEST
+    @MainActor func withTestRecording(_ test: () throws -> Void) rethrows {
+        let previous = Self.current
+        Self.current = self
+        defer { Self.current = previous }
+        try test()
+    }
+    #endif
+
+    var recordsInput: Bool { detail != .summary }
     var recordsSurfaceFrames: Bool { detail != .summary }
 
     @MainActor
@@ -166,6 +199,7 @@ final class Observe: Sendable {
             MainActor.assumeIsolated {
                 // The writer's bounded quit wait starts below. A full
                 // lossless buffer must not strand the main thread here.
+                runLoop?.activity(.stop, at: now(), mayWait: false)
                 frameRecords?.stop()
                 if recordsSurfaceFrames {
                     AVTiming.shared.drainAudioClicks(to: self, mayWait: false)
@@ -321,8 +355,11 @@ final class ObserveTick {
     let window: Int64
     let start: Int64
     private let activity: Activity?
-    var paint = false
     var forcedDisplayNs: Int64 = 0
+    private let runLoopID: Int64
+    private let suspendedAtStart: Int64
+    var paint = false
+    var input: Int64?
     var engineNs: Int64 = 0
     var applyNs: Int64 = 0
     var syncNs: Int64 = 0
@@ -340,15 +377,19 @@ final class ObserveTick {
         self.activity = activity
         self.id = session.nextID()
         self.start = session.now()
+        self.runLoopID = session.runLoop?.beginTick(at: start) ?? 0
+        self.suspendedAtStart = session.runLoop?.suspendedNs ?? 0
     }
 
     func finish() {
         session.recordSpecPhases(engine: engineNs, apply: applyNs, layout: layoutNs)
+        session.runLoop?.finishTick()
         let heap = session.writer.heapUsage()
+        let suspended = (session.runLoop?.suspendedNs ?? 0) - suspendedAtStart
         let row = ObserveRecord([
             session.ui, start, id, window, session.now(), engineNs, applyNs, syncNs,
             layoutNs, effectsStarted, effectsCompleted, turns, commands,
-            allocations.allocatedBytes, allocations.allocs, allocations.frees, heap.live, heap.peak, arrangeNs, forcedDisplayNs,
+            allocations.allocatedBytes, allocations.allocs, allocations.frees, heap.live, heap.peak, arrangeNs, forcedDisplayNs, runLoopID, suspended,
         ], [activity?.rawValue ?? (paint ? "paint" : window == 0 ? "other" : "deliver")])
         session.writer.record(.ticks, row.bytes)
         session.flushPageDetail()
@@ -359,7 +400,9 @@ final class ObserveTick {
         let next = session.nextID()
         let previous = session.uiTurn.exchange(next, ordering: .relaxed)
         preparing()
-        return Turn(id: next, previous: previous, uptime: HostClock.now(), syncAtStart: syncNs)
+        let uptime = HostClock.now()
+        session.runLoop?.beginTurn(at: Int64(HostClock.elapsed(from: session.origin, to: uptime)), input: input)
+        return Turn(id: next, previous: previous, uptime: uptime, syncAtStart: syncNs)
     }
 
     struct Turn {
@@ -415,6 +458,10 @@ final class ObserveTick {
         }
     }
 
+    var isInCurrentRunLoop: Bool {
+        runLoopID == (session.runLoop?.runLoopID ?? 0)
+    }
+
     static func kind(_ event: QueuedEvent?, handles: Bool) -> String {
         turnKind(event, handles: handles).name
     }
@@ -435,7 +482,7 @@ extension Host {
     func observeTick(_ window: WindowHost?, activity: ObserveTick.Activity? = nil) -> ObserveTick? {
         guard let session = Observe.current else { return nil }
         let previous = observation
-        if activity == nil, previous?.paint == true { return previous }
+        if activity == nil, let previous, previous.paint, previous.isInCurrentRunLoop { return previous }
         observation = ObserveTick(session, window: window?.observationID ?? 0, activity: activity)
         return previous
     }

@@ -21,6 +21,9 @@ blueprint run check
 
 For an individual check, pass its name after `--`. See
 xref:conventions.adoc#the-check-gate[The check gate] for the full list.
+The driven Counter capture checks run loop passes.
+Follow xref:releasing.adoc#input-latency-by-hand[Input latency] to
+check the path that starts with a live AppKit event.
 
 [#read-a-failed-capture-check]
 == Read a failed capture check

@@ -16,6 +16,60 @@ class Box: NSScrollView {
     var settled = false
 }
 
+/// AppKit controls can retrieve events inside mouseDown and send actions
+/// without returning those events through NSApplication.sendEvent.
+@MainActor
+private func sendTrackedAction(_ press: NSEvent?, continuous: Bool, send: () -> Bool) -> Bool {
+    guard let press, let session = Observe.current, let loop = session.runLoop else { return send() }
+    let tracked = NSApp.currentEvent.flatMap { event -> NSEvent? in
+        guard event.windowNumber == press.windowNumber, event.timestamp >= press.timestamp else { return nil }
+        switch event.type {
+        case .leftMouseUp: return event
+        case .leftMouseDragged where continuous: return event
+        case .leftMouseDown where continuous && event.eventNumber == press.eventNumber && event.timestamp == press.timestamp:
+            return press
+        default: return nil
+        }
+    }
+    return loop.controlAction(tracked, at: session.now(), send)
+}
+
+@MainActor
+final class InputButton: NSButton {
+    private var press: NSEvent?
+
+    override func mouseDown(with event: NSEvent) {
+        let previous = press
+        press = event
+        defer { press = previous }
+        super.mouseDown(with: event)
+    }
+
+    override func sendAction(_ action: Selector?, to target: Any?) -> Bool {
+        sendTrackedAction(press, continuous: false) { super.sendAction(action, to: target) }
+    }
+}
+
+@MainActor
+final class InputSlider: NSSlider {
+    private var press: NSEvent?
+
+    override func mouseDown(with event: NSEvent) {
+        trackingPress(event) { super.mouseDown(with: event) }
+    }
+
+    func trackingPress(_ event: NSEvent, perform: () -> Void) {
+        let previous = press
+        press = event
+        defer { press = previous }
+        perform()
+    }
+
+    override func sendAction(_ action: Selector?, to target: Any?) -> Bool {
+        sendTrackedAction(press, continuous: true) { super.sendAction(action, to: target) }
+    }
+}
+
 /// `ui-scroll`: a vertical stack in a vertically scrolling view.
 @MainActor
 final class ScrollBox: Box {
@@ -218,7 +272,7 @@ extension Host {
         case "ui-text":
             view = Label(labelWithString: "")
         case "ui-button":
-            view = NSButton(title: "", target: self, action: #selector(pressed(_:)))
+            view = InputButton(title: "", target: self, action: #selector(pressed(_:)))
         case "ui-text-field":
             let field = NSTextField(string: "")
             field.delegate = self
@@ -236,9 +290,9 @@ extension Host {
             }
             view = scroll
         case "ui-checkbox":
-            view = NSButton(checkboxWithTitle: "", target: self, action: #selector(toggled(_:)))
+            view = InputButton(checkboxWithTitle: "", target: self, action: #selector(toggled(_:)))
         case "ui-slider":
-            let slider = NSSlider(value: 0, minValue: 0, maxValue: 100, target: self, action: #selector(slid(_:)))
+            let slider = InputSlider(value: 0, minValue: 0, maxValue: 100, target: self, action: #selector(slid(_:)))
             slider.isContinuous = true
             view = slider
         case "ui-dropdown":

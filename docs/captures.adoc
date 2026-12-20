@@ -2,7 +2,7 @@
 :form: reference
 :audience: author
 
-A macOS observatory file uses SQLite schema version 3. SQLite 3.8.2 or
+A macOS observatory file uses SQLite schema version 4. SQLite 3.8.2 or
 later can read the file, regardless of which macOS version wrote it.
 During recording, read the database in place so SQLite can see its
 write-ahead log. Close the app before copying the file. See
@@ -30,7 +30,7 @@ also records text written in the spec.
 [cols="1,3",options="header"]
 |===
 | Key | Meaning
-| `schema_version`, `platform` | `3` and `macos`
+| `schema_version`, `platform` | `4` and `macos`
 | `detail` | `summary`, `standard` or `full`
 | `alloc_sample_rate` | Sampling denominator for small Roc blocks
 | `alloc_sample_always_bytes` | Smallest request that always qualifies, 65,536 bytes
@@ -40,6 +40,7 @@ also records text written in the spec.
 | `pressure` | `drop` counts losses when the writer falls behind. `wait` waits for space and can increase measured durations.
 | `sqlite_version` | System SQLite version used for writing
 | `clock_source` | `clock_gettime_nsec_np(CLOCK_UPTIME_RAW)`
+| `clock_origin_ns` | Session start on the uptime clock in nanoseconds. Add this to capture timestamps to compare them with AppKit event time.
 | `executable`, `capture_path` | Paths at startup
 | `stopped_seq` | Last sequence assigned before stopping, initially zero
 | `clean_shutdown` | `1` for a normal completed stop and `0` otherwise
@@ -84,6 +85,7 @@ driver. See xref:observatory.adoc#read-the-summary[Read the summary].
 | `tick`, `turn` and `sync` | Count and durations (`end_ns - start_ns`) from each nonempty table
 | `slowest turn` | Duration, kind, node and handler from `turns`. The lowest id wins a tie.
 | `slowest sync` | Duration, window, layout flag and node counts of the longest window update
+| `input` | Count and duration from `received_ns` to `painted_ns` for inputs with both times
 | `frames` | Total and skipped surface frames, and longest draw time, when any frames were recorded
 | `effects` | Requests including commands, final deliveries, cancellations and timeouts
 | `workers` | Jobs, successful jobs and total and longest run time inside Roc
@@ -122,12 +124,13 @@ query, the tool shows `health` followed by `summary`. Use
 
 | `health` | `health.sql` | How the session ended, recording pressure and losses by family, and what the recorder cost
 | `summary` | `summary.sql` | Duration percentiles for ticks, turns, syncs and paints, and rates for the session
-| `slow_ticks` | `slow_ticks.sql` | Where the slowest ticks spent time, including their longest turns
+| `slow_ticks` | `slow_ticks.sql` | Where the slowest ticks spent time, including the time outside host ticks in each run loop pass
 | `turns` | `turns.sql` | Which kinds of turns and which node and handler pairs spent the most time
 | `syncs` | `syncs.sql` | Which native updates and view operations cost the most
 | `effects` | `effects.sql` | Queue, run and delivery times for effects and their outcomes
 | `workers` | `workers.sql` | Work on other threads and queue depth over time
 | `frames` | `frames.sql` | Frame pacing by surface and renderer, and the latest presentations with their overlapping turns
+| `input_latency` | `input_latency.sql` | Queue time and time to the Roc return, window sync and run loop boundary for each recorded input
 | `resources` | `resources.sql` | Resident size, physical footprint, Roc heap, recorder memory and queue depths in sample order
 | `allocations` | `allocations.sql` | Allocator calls and live heap size where measured
 | `spec_steps` | `spec_steps.sql` | Native counters, timings and peak resident memory for each measured spec step
@@ -167,10 +170,42 @@ gets a `scroll` tick, and the initial forced display under `ROC_BENCH` gets
 a `show` tick. Their `sync_ns` is the time spent scrolling and laying out
 the window, or laying it out before the initial display, respectively.
 Their `turns` counts Roc calls.
+A `poll` tick
+has `window_id = 0` and gives the interval of a main run loop pass. Only its
+start and end times describe work.
+
+A pass begins on wake or at the timers boundary when the run loop did
+work without sleeping. It ends before sleep or at the next timers
+boundary in a busy loop. AppKit may invoke Core Foundation repeatedly to
+fetch events. After a native dispatch, the initial timers callback of
+another top-level fetch can stay in the same pass. If AppKit dispatches
+another native event before reaching sleep, that event starts a new pass.
+Entry into a nested run loop closes the outer pass. The outer loop starts
+a new pass when the inner loop exits.
+Capture stop closes the open pass. A pass contributes a `poll` tick when
+it exceeds 100 microseconds or contains a Roc turn.
+
+The `slow_ticks` report splits a `poll` into `host_ticks_ms` and
+`appkit_system_ms`. It clips ticks belonging to that run loop to the pass
+and counts overlapping tick time once. A tick waiting for a nested loop
+contributes time to its own loop's passes before and after the nested
+loop. The remainder includes AppKit and system work and can include
+uninstrumented host work or a dropped tick. The `summary` and
+`compare` busy totals count active time in host ticks, excluding
+`poll` ticks and nested-loop suspension. An enclosing host tick already
+accounts for host work nested in the same loop.
+
+A host tick that enters a nested loop retains its wall-clock start and
+end. `slow_ticks` ranks it by active time in `duration_ms`, displays its
+nested interval as `suspended_ms` and labels its dominant phase `host active`.
+Its underlying phase fields still report elapsed wall time because a
+nested loop can interrupt one of those phases.
 
 [cols="1,3",options="header"]
 |===
 | Column | Meaning
+| `run_loop_id` | Loop instance that owns the tick. Zero identifies the main loop. Each nested invocation has its own capture-local ID.
+| `suspended_ns` | Wall time the host tick spent suspended in nested run loops. Zero for a `poll`.
 | `start_ns`, `end_ns` | Time range of the operation. Equal times with zero totals can indicate a parent whose closing record has yet to arrive.
 | `turn_ns`, `apply_ns` | Time executing the engine and time applying commands, respectively
 | `sync_ns`, `layout_ns` | Window update time and the portion spent measuring and laying out the window
@@ -184,6 +219,51 @@ Their `turns` counts Roc calls.
 | `arrange_ns` | Time refreshing the owners of changed views, included in `sync_ns`
 | `forced_display_ns` | Time spent forcing a display during this tick, zero when the bench driver did not request one
 |===
+
+[#capture-input]
+== Input latency
+
+At `standard` and `full` detail, `input` records the AppKit input
+that reaches a Roc delivery. Several turns responding to the same
+event still produce one row. A native delivery queued behind a turn keeps
+its own event and receipt time through the next pass, until it runs or the
+host retires its queue. A windowed list keeps the last wheel input that
+moved its reported viewport, including motion AppKit applies after
+dispatch, or the input that selected a placeholder row. The list passes
+these causes to the corresponding deferred actions. When 64 inputs are
+already pending, delivery records an input with no turn, sync or paint
+milestones. A canceled deferred action produces no input row.
+A button that tracks a held mouse press records the release that triggers
+the action, so time holding the button stays outside the queue measurement.
+A continuous slider records the tracked drag that triggered each action.
+AppKit key, mouse button, scroll and pointer events supply a type and
+timestamp. The capture stores no key code, characters or pointer coordinates.
+A spec's driven actions do not supply AppKit events.
+
+[cols="1,3",options="header"]
+|===
+| Column | Meaning
+| `id`, `window_id` | Capture IDs for the input and its native window
+| `msg` | Raw `NSEvent.EventType` value
+| `os_time_ms` | AppKit event time in whole milliseconds on the uptime clock. A zero, invalid or future event time leaves this field null.
+| `received_ns` | Start of delivery to the host on the capture clock
+| `turn_id`, `turn_end_ns` | The first turn's ID and when Roc returned its commands. The full interval in `turns` includes applying commands and syncing the window.
+| `sync_id`, `sync_end_ns` | The first completed sync for the event's window in this pass
+| `painted_ns` | The pre-sleep run loop boundary after the sync, on the capture clock
+|===
+
+A milestone that could not be observed is null. A pass can close at a
+timers boundary, nested loop boundary or capture stop without reaching
+a pre-sleep boundary. This leaves `painted_ns` null. At most 64 inputs
+wait for milestones at once. Additional inputs record only event type,
+window, event time and receipt.
+
+`painted_ns` measures how far the main run loop got after the window sync.
+The window server controls when pixels reach the display. The
+`input` row in `measurement_status` describes this limit. The
+`input_latency` query uses `clock_origin_ns` to compute queue time,
+with up to a millisecond of quantisation from `os_time_ms`. The
+remaining durations use `received_ns` as their starting point.
 
 [#capture-frames]
 == Surface frames and audio clicks
@@ -600,6 +680,5 @@ and null.
 [#capture-reserved]
 == Other families
 
-The schema reserves `input`. Its status is `not_recorded`.
 The shared tables `messages`, `preempt_ticker`, `worker_slices`,
 `worker_budget` and `native_calls` are `unavailable` on macOS.

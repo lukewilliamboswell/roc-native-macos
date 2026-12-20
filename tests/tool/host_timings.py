@@ -23,6 +23,10 @@ WALL_TIMESTAMPS = {
     "host/effects/TimerService.swift": {
         "let timestamp = Int64(Date().timeIntervalSince1970 * 1000)",
     },
+    # AppKit's event queue and run-loop wait take an absolute deadline.
+    "host/tests/RunLoopPassesModelTests.swift": {
+        "let event = NSApp.nextEvent(matching: .leftMouseDragged, until: Date().addingTimeInterval(1),",
+    },
     "host/observe/ObserveOutput.swift": {
         "let utc = Int64(Date().timeIntervalSince1970 * 1000)",
     },
@@ -33,12 +37,13 @@ DEADLINE_TESTS = {
     "host/tests/MainActorOrderTests.swift",
     "host/tests/ObserveAllocationTests.swift",
     "host/tests/PendingModelTests.swift",
+    "host/tests/RunLoopPassesModelTests.swift",
     "host/tests/ServiceTableTests.swift",
     "host/tests/SpecRecordingTests.swift",
 }
 TEST_DEADLINE = re.compile(
     r"let (?:end|deadline) = Date(?:\(\)\.addingTimeInterval\(\d+\)|\(timeIntervalSinceNow: \d+\))"
-    r"|while [\w .!&=(),]+ Date\(\) < (?:end|deadline) \{(?: Thread\.sleep\(forTimeInterval: 0\.001\) \})?"
+    r"|while [\w .!&=>(),]+ Date\(\) < (?:end|deadline) \{(?: Thread\.sleep\(forTimeInterval: 0\.001\) \})?"
     r"|_ = RunLoop\.main\.run\(mode: \.default, before: Date\(\)\.addingTimeInterval\(0\.\d+\)\)"
     r"|RunLoop\.current\.run\(until: (?:Date\(timeIntervalSinceNow: 8\)|min\(deadline, Date\(timeIntervalSinceNow: 0\.01\)\))\)"
 )

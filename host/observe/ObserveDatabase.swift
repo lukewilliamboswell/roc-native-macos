@@ -16,8 +16,9 @@ final class ObserveDatabase: ObserveSink {
     private var deferringCompletion = false
     private var outputLimit: Int64 { options.maxMiB << 20 }
 
+    private static let inputReason = "Painted timing is the main run loop's pre-sleep boundary. Display presentation is unknown."
+
     private static let unavailable = ["messages", "preempt_ticker", "worker_slices", "worker_budget", "native_calls"]
-    private static let reserved = ["input"]
     private static let specStepDetails = ["spec_step_work", "spec_step_spans"]
 
     init(output: ObserveOutput, options: Settings.Observation, ui: Int64, origin: UInt64, poison: Bool = false, forcedDisplay: Bool = false) throws {
@@ -32,10 +33,11 @@ final class ObserveDatabase: ObserveSink {
         try transaction {
             try db.execute(ObserveSchema.create)
             for (key, value) in [
-                ("schema_version", "3"), ("platform", "macos"), ("pressure", options.lossless ? "wait" : "drop"),
+                ("schema_version", "4"), ("platform", "macos"), ("pressure", options.lossless ? "wait" : "drop"),
                 ("platform_tables", "surface_frames,audio_clicks"),
                 ("detail", options.detail.rawValue), ("sqlite_version", SqliteLibrary.version),
-                ("clock_source", "clock_gettime_nsec_np(CLOCK_UPTIME_RAW)"), ("clean_shutdown", "0"),
+                ("clock_source", "clock_gettime_nsec_np(CLOCK_UPTIME_RAW)"), ("clock_origin_ns", String(origin)),
+                ("clean_shutdown", "0"),
                 ("final_state", "recording"), ("stopped_seq", "0"), ("capture_path", output.path),
                 ("executable", Bundle.main.executablePath ?? CommandLine.arguments.first ?? ""),
             ] { try metadata(key, value) }
@@ -47,9 +49,6 @@ final class ObserveDatabase: ObserveSink {
             try addThread(ui, at: 0, name: "ui", role: "ui")
             for family in Self.unavailable {
                 try status(family, "unavailable", "This family is unavailable on macOS.")
-            }
-            for family in Self.reserved {
-                try status(family, "not_recorded", "This host does not record this family.")
             }
             try status("paint", "partial", "Recording is in progress.", detail: "summary")
             try status("sync_work", "partial", "Recording is in progress.", detail: "summary")
@@ -76,7 +75,7 @@ final class ObserveDatabase: ObserveSink {
 
     private func required(_ family: ObserveFamily) -> String {
         switch family {
-        case .transitions, .surfaceFrames, .audioClicks: "standard"
+        case .transitions, .surfaceFrames, .audioClicks, .input: "standard"
         case .commands, .allocations: "full"
         default: "summary"
         }
@@ -259,13 +258,13 @@ final class ObserveDatabase: ObserveSink {
         case .ticks:
             // The tick is complete only after every turn has returned.
             var numbers = [thread, at]
-            for _ in 0..<18 { numbers.append(try record.integer()) }
+            for _ in 0..<20 { numbers.append(try record.integer()) }
             try insert("""
                 INSERT OR REPLACE INTO ticks(id,thread_id,window_id,kind,start_ns,end_ns,turn_ns,apply_ns,
                     sync_ns,layout_ns,paint_ns,effects_started,effects_completed,alloc_bytes,alloc_calls,
-                    free_calls,live_bytes,peak_live_bytes,turns,command_bytes,arrange_ns,forced_display_ns)
-                VALUES(?3,?1,?4,?21,?2,?5,?6,?7,?8,?9,CASE WHEN ?21='paint' THEN ?5-?2 ELSE 0 END,
-                       ?10,?11,?14,?15,?16,?17,?18,?12,?13,?19,?20)
+                    free_calls,live_bytes,peak_live_bytes,turns,command_bytes,arrange_ns,forced_display_ns,run_loop_id,suspended_ns)
+                VALUES(?3,?1,?4,?23,?2,?5,?6,?7,?8,?9,CASE WHEN ?23='paint' THEN ?5-?2 ELSE 0 END,
+                       ?10,?11,?14,?15,?16,?17,?18,?12,?13,?19,?20,?21,?22)
                 """, numbers, [try record.text()])
         case .turns:
             let tick = try record.integer()
@@ -367,6 +366,15 @@ final class ObserveDatabase: ObserveSink {
         case .audioClicks:
             try insert("INSERT INTO audio_clicks(id,heard_ns,latency_ns) VALUES(?1,?2,?3)",
                        [try record.integer(), at, try record.integer()])
+        case .input:
+            var numbers = [at]
+            for _ in 0..<9 { numbers.append(try record.integer()) }
+            try insert("""
+                INSERT INTO input(id,window_id,msg,os_time_ms,received_ns,turn_id,turn_end_ns,sync_id,sync_end_ns,painted_ns)
+                VALUES(?2,?3,?4,NULLIF(?5,-9223372036854775808),?1,
+                       NULLIF(?6,-9223372036854775808),NULLIF(?7,-9223372036854775808),
+                       NULLIF(?8,-9223372036854775808),NULLIF(?9,-9223372036854775808),NULLIF(?10,-9223372036854775808))
+                """, numbers)
         case .spans:
             let id = try record.integer()
             let effect = try record.integer()
@@ -464,6 +472,8 @@ final class ObserveDatabase: ObserveSink {
                     UPDATE measurement_status SET status='complete', reason=''
                         WHERE status='partial' AND reason='Awaiting the exit summary.';
                     """)
+                try insert("UPDATE measurement_status SET reason=?1 WHERE family='input' AND status='complete'",
+                           [], [Self.inputReason])
             }
             try insert("UPDATE recorder_health SET output_bytes=?1", [outputBytes])
         }
@@ -519,8 +529,11 @@ final class ObserveDatabase: ObserveSink {
                     continue
                 }
                 let complete = dropped == 0 && state == .complete
-                let reason = complete ? (deferringCompletion ? "Awaiting the exit summary." : "")
+                var reason = complete ? (deferringCompletion ? "Awaiting the exit summary." : "")
                     : dropped > 0 ? "Records were dropped." : state.rawValue
+                if family == .input && !(complete && deferringCompletion) {
+                    reason += reason.isEmpty ? Self.inputReason : " " + Self.inputReason
+                }
                 let rows: Int64
                 switch family {
                 case .threads: rows = Int64(threads.count)

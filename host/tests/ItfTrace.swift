@@ -210,6 +210,7 @@ enum ReplayModels {
         ServiceRequestsModelTests.model: .replay(ServiceRequestsModelTests.replay),
         EffectRecordsModelTests.model: .replay(EffectRecordsModelTests.replay),
         FrameRecordsModelTests.model: .replay(FrameRecordsModelTests.replay),
+        RunLoopPassesModelTests.model: .replay(RunLoopPassesModelTests.replay),
     ]
     #endif
 

@@ -2135,6 +2135,14 @@
           "evidence": "`swift_weakAssign`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_swift_weakCopyAssign",
+          "evidence": "`swift_weakCopyAssign` is the Swift runtime operation for weak references defined in swiftlang/swift, swift-6.2-RELEASE, stdlib/public/runtime/HeapObject.cpp:1037. The run loop uses a weak reference to share an overflow record between callbacks for the same event."
+        },
+        {
+          "name": "_swift_weakCopyInit",
+          "evidence": "`swift_weakCopyInit` is the Swift runtime operation for weak references defined in swiftlang/swift, swift-6.2-RELEASE, stdlib/public/runtime/HeapObject.cpp:1025. The run loop uses a weak reference to share an overflow record between callbacks for the same event."
+        },
+        {
           "name": "_swift_weakDestroy",
           "evidence": "`swift_weakDestroy`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
@@ -2147,8 +2155,28 @@
           "evidence": "`swift_weakLoadStrong`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_swift_weakTakeAssign",
+          "evidence": "`swift_weakTakeAssign` is the Swift runtime operation for weak references defined in swiftlang/swift, swift-6.2-RELEASE, stdlib/public/runtime/HeapObject.cpp:1043. The run loop uses a weak reference to share an overflow record between callbacks for the same event."
+        },
+        {
+          "name": "_swift_weakTakeInit",
+          "evidence": "`swift_weakTakeInit` is the Swift runtime operation for weak references defined in swiftlang/swift, swift-6.2-RELEASE, stdlib/public/runtime/HeapObject.cpp:1031. The run loop uses a weak reference to share an overflow record between callbacks for the same event."
+        },
+        {
           "name": "_swift_willThrow",
           "evidence": "`swift_willThrow`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        }
+      ]
+    },
+    {
+      "name": "libswiftCoreFoundation",
+      "path": "usr/lib/libswiftCoreFoundation.tbd",
+      "install_name": "/usr/lib/swift/libswiftCoreFoundation.dylib",
+      "evidence": "Swift overlay at /usr/lib/swift/libswiftCoreFoundation.dylib. The linked host test executable names this library as the supplier of the CoreGraphics.CGFloat descriptor (nm -m, otool -L on our own build).",
+      "symbols": [
+        {
+          "name": "_$s12CoreGraphics7CGFloatVMn",
+          "evidence": "Nominal type descriptor for CoreGraphics.CGFloat (swift-demangle), a component of CGPoint used in the stored pending viewport origin in Lists.swift (https://developer.apple.com/documentation/corefoundation/cgfloat-swift.struct)."
         }
       ]
     },
@@ -2971,6 +2999,18 @@
           "evidence": "NSPasteboardTypeFileURL (https://developer.apple.com/documentation/appkit/nspasteboard/pasteboardtype/fileurl)"
         },
         {
+          "name": "_NSScrollViewDidEndLiveScrollNotification",
+          "evidence": "NSScrollView.didEndLiveScrollNotification, the AppKit notification for user scrolling (https://developer.apple.com/documentation/appkit/nsscrollview/didendlivescrollnotification)"
+        },
+        {
+          "name": "_NSScrollViewDidLiveScrollNotification",
+          "evidence": "NSScrollView.didLiveScrollNotification, the AppKit notification for user scrolling (https://developer.apple.com/documentation/appkit/nsscrollview/didlivescrollnotification)"
+        },
+        {
+          "name": "_NSScrollViewWillStartLiveScrollNotification",
+          "evidence": "NSScrollView.willStartLiveScrollNotification, the AppKit notification for user scrolling (https://developer.apple.com/documentation/appkit/nsscrollview/willstartlivescrollnotification)"
+        },
+        {
           "name": "_NSViewNoIntrinsicMetric",
           "evidence": "NSViewNoIntrinsicMetric (https://developer.apple.com/documentation/appkit/nsview/nointrinsicmetric)"
         },
@@ -3119,8 +3159,20 @@
           "evidence": "the Objective-C class NSWindow (https://developer.apple.com/documentation/appkit/nswindow)"
         },
         {
+          "name": "_OBJC_METACLASS_$_NSApplication",
+          "evidence": "the metaclass of the Objective-C class NSApplication, referenced by the Swift CaptureApplication subclass that scopes the active AppKit input event (https://developer.apple.com/documentation/appkit/nsapplication)"
+        },
+        {
+          "name": "_OBJC_METACLASS_$_NSButton",
+          "evidence": "the metaclass of the Objective-C class NSButton, used by the InputButton subclass to observe mouse-up delivery (https://developer.apple.com/documentation/appkit/nsbutton)"
+        },
+        {
           "name": "_OBJC_METACLASS_$_NSScrollView",
           "evidence": "the metaclass of the Objective-C class NSScrollView, which a Swift subclass of NSScrollView references (https://developer.apple.com/documentation/appkit/nsscrollview)"
+        },
+        {
+          "name": "_OBJC_METACLASS_$_NSSlider",
+          "evidence": "the metaclass of the AppKit NSSlider class, referenced by InputSlider when tracking a native drag (https://developer.apple.com/documentation/appkit/nsslider)"
         },
         {
           "name": "_OBJC_METACLASS_$_NSStackView",
@@ -3175,6 +3227,10 @@
           "evidence": "the Objective-C class NSHTTPURLResponse (https://developer.apple.com/documentation/foundation/nshttpurlresponse)"
         },
         {
+          "name": "_OBJC_CLASS_$_NSNotificationCenter",
+          "evidence": "the Foundation class NSNotificationCenter used to receive user-initiated scroll notifications (https://developer.apple.com/documentation/foundation/notificationcenter)"
+        },
+        {
           "name": "_OBJC_CLASS_$_NSNumber",
           "evidence": "the Objective-C class NSNumber (https://developer.apple.com/documentation/foundation/nsnumber), used by host/core/Settings.swift to identify the plist boolean true by identity"
         },
@@ -3217,6 +3273,38 @@
         {
           "name": "_OBJC_CLASS_$_NSUserDefaults",
           "evidence": "the Objective-C class NSUserDefaults (https://developer.apple.com/documentation/foundation/nsuserdefaults)"
+        }
+      ]
+    },
+    {
+      "name": "CoreFoundation",
+      "path": "System/Library/Frameworks/CoreFoundation.framework/CoreFoundation.tbd",
+      "install_name": "/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation",
+      "evidence": "Core Foundation, /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation (https://developer.apple.com/documentation/corefoundation).",
+      "symbols": [
+        {
+          "name": "_CFRunLoopAddObserver",
+          "evidence": "CFRunLoopAddObserver, the Core Foundation run loop API (https://developer.apple.com/documentation/corefoundation/cfrunloopaddobserver(_:_:_:))"
+        },
+        {
+          "name": "_CFRunLoopGetMain",
+          "evidence": "CFRunLoopGetMain, the Core Foundation run loop API (https://developer.apple.com/documentation/corefoundation/cfrunloopgetmain())"
+        },
+        {
+          "name": "_CFRunLoopObserverCreateWithHandler",
+          "evidence": "CFRunLoopObserverCreateWithHandler, the Core Foundation run loop API (https://developer.apple.com/documentation/corefoundation/cfrunloopobservercreatewithhandler(_:_:_:_:_:))"
+        },
+        {
+          "name": "_CFRunLoopObserverInvalidate",
+          "evidence": "CFRunLoopObserverInvalidate, the Core Foundation run loop API (https://developer.apple.com/documentation/corefoundation/cfrunloopobserverinvalidate(_:))"
+        },
+        {
+          "name": "_CFRunLoopRemoveObserver",
+          "evidence": "CFRunLoopRemoveObserver, the Core Foundation run loop API (https://developer.apple.com/documentation/corefoundation/cfrunloopremoveobserver(_:_:_:))"
+        },
+        {
+          "name": "_kCFRunLoopCommonModes",
+          "evidence": "kCFRunLoopCommonModes, the Core Foundation run loop API (https://developer.apple.com/documentation/corefoundation/cfrunloopmode/commonmodes?language=objc)"
         }
       ]
     },
@@ -3297,6 +3385,10 @@
         {
           "name": "_CGRectInset",
           "evidence": "CGRectInset (https://developer.apple.com/documentation/coregraphics/cgrectinset(_:_:_:))"
+        },
+        {
+          "name": "_CGRectOffset",
+          "evidence": "CGRectOffset translates the proposed scroll rectangle for ListBox (https://developer.apple.com/documentation/coregraphics/cgrectoffset(_:_:_:))"
         },
         {
           "name": "_kCGColorSpaceSRGB",

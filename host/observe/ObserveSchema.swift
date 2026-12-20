@@ -1,4 +1,4 @@
-/// Capture format 3. Keep the platform columns alongside the common
+/// Capture format 4. Keep the platform columns alongside the common
 /// columns so the same query can read captures from both hosts.
 /// The reserved tables follow roc-native-windows/host/src/observe/schema.sql
 /// (Copyright © 2026 Luke Boswell, UPL 1.0). See LICENSE.
@@ -42,7 +42,9 @@ enum ObserveSchema {
             turns INTEGER NOT NULL,
             command_bytes INTEGER NOT NULL,
             rasters_queued INTEGER NOT NULL DEFAULT 0,
-            forced_display_ns INTEGER NOT NULL DEFAULT 0
+            forced_display_ns INTEGER NOT NULL DEFAULT 0,
+            run_loop_id INTEGER NOT NULL DEFAULT 0,
+            suspended_ns INTEGER NOT NULL DEFAULT 0
         );
 
         CREATE TABLE surface_frames (
@@ -234,13 +236,13 @@ enum ObserveSchema {
 
         CREATE TABLE input (
             id INTEGER PRIMARY KEY,
-            thread_id INTEGER NOT NULL REFERENCES threads (id),
+            window_id INTEGER NOT NULL,
             msg INTEGER NOT NULL,
-            os_time_ms INTEGER NOT NULL,
+            os_time_ms INTEGER,
             received_ns INTEGER NOT NULL,
-            turn_id INTEGER NOT NULL,
+            turn_id INTEGER,
             turn_end_ns INTEGER,
-            sync_id INTEGER NOT NULL,
+            sync_id INTEGER,
             sync_end_ns INTEGER,
             painted_ns INTEGER
         );

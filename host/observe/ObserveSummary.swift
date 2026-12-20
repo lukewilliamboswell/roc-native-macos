@@ -78,8 +78,9 @@ struct ObserveSummary {
         let ticks = try timing("ticks", "tick")
         let turns = try timing("turns", "turn")
         let syncs = try timing("syncs", "sync")
-        if !ticks.isEmpty || !turns.isEmpty || !syncs.isEmpty {
-            output += "\n             count        p50        p95        max\n" + ticks + turns + syncs
+        let inputs = try timing("input", "input", duration: "painted_ns - received_ns")
+        if !ticks.isEmpty || !turns.isEmpty || !syncs.isEmpty || !inputs.isEmpty {
+            output += "\n             count        p50        p95        max\n" + ticks + turns + syncs + inputs
         }
         if !turns.isEmpty {
             let slowest = try db.prepare("""
@@ -148,13 +149,13 @@ struct ObserveSummary {
         return output + "  Run `roc run macos observe CAPTURE` to read it.\n"
     }
 
-    private func timing(_ table: String, _ label: String) throws -> String {
+    private func timing(_ table: String, _ label: String, duration: String = "end_ns - start_ns") throws -> String {
         let query = try db.prepare("""
             WITH ranked AS (
-                SELECT end_ns - start_ns AS ns,
-                       ROW_NUMBER() OVER (ORDER BY end_ns - start_ns, id) AS ordinal,
+                SELECT \(duration) AS ns,
+                       ROW_NUMBER() OVER (ORDER BY \(duration), id) AS ordinal,
                        COUNT(*) OVER () AS n
-                FROM \(table)
+                FROM \(table) WHERE \(duration) IS NOT NULL
             )
             SELECT COUNT(*), MAX(CASE WHEN ordinal = (n + 1) / 2 THEN ns END),
                    MAX(CASE WHEN ordinal = (95 * n + 99) / 100 THEN ns END), MAX(ns) FROM ranked

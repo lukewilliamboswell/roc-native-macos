@@ -99,6 +99,7 @@ extension ObserveTick {
             Wire.putI64(&row.bytes, work[op])
         }
         session.writer.record(.syncs, row.bytes)
+        if let input { session.runLoop?.sync(input: input, window: window, id: sync, at: end) }
         return sync
     }
 

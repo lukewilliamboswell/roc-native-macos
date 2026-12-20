@@ -174,6 +174,11 @@ final class Host: NSObject, NSTextFieldDelegate {
 
     func retireTurns() {
         dropServiceDeliveries()
+        if let runLoop = Observe.current?.runLoop {
+            for event in turnQueue.queued {
+                if let input = event.input { runLoop.cancelQueuedInput(input) }
+            }
+        }
         turnQueue.retire()
         pending.cancelAllWaiters()
     }
@@ -185,7 +190,11 @@ final class Host: NSObject, NSTextFieldDelegate {
 
     func send(_ node: UInt32, _ handler: UInt32, _ payload: [UInt8], as kind: TurnKind = .event) {
         guard canTurn() else { return }
-        let event = QueuedEvent(node: node, handler: handler, payload: payload)
+        let input = node == Wire.effectNode ? nil : observeInput()
+        deliver(QueuedEvent(node: node, handler: handler, payload: payload, input: input), as: kind)
+    }
+
+    private func deliver(_ event: QueuedEvent, as kind: TurnKind) {
         guard turnQueue.send(event) == .run else { return }
         let previous = observeTick(primaryWindow)
         defer { endTick(previous) }
@@ -196,18 +205,49 @@ final class Host: NSObject, NSTextFieldDelegate {
     /// Several events, one engine turn each and in order, with one layout
     /// pass after the last: a pointer move can both leave and enter a view.
     func send(_ events: [QueuedEvent], as kind: TurnKind) {
-        guard canTurn(), let first = events.first else { return }
-        if turnQueue.send(first) == .queued {
-            for event in events.dropFirst() { _ = turnQueue.send(event) }
+        guard canTurn(), !events.isEmpty else { return }
+        let input = observeInput()
+        if turnQueue.applying {
+            for var event in events {
+                event.input = input
+                _ = turnQueue.send(event)
+            }
             return
         }
         let previous = observeTick(primaryWindow)
         defer { endTick(previous) }
-        for (i, event) in events.enumerated() {
+        for i in events.indices {
             guard canTurn() else { return }
+            var event = events[i]
+            event.input = input
             run(event, as: kind, layout: i == events.count - 1)
         }
         drain()
+    }
+
+    private func nativeInput() -> (Observe, ObserveRunLoop, NSEvent, WindowHost)? {
+        guard let session = Observe.current, session.recordsInput, let runLoop = session.runLoop,
+              specSteps == nil, let event = runLoop.dispatchedInput, event.windowNumber > 0,
+              let window = windows.first(where: { $0.window.windowNumber == event.windowNumber }) else { return nil }
+        return (session, runLoop, event, window)
+    }
+
+    private func observeInput() -> Int64? {
+        guard let (session, runLoop, event, window) = nativeInput() else { return nil }
+        return runLoop.send(event, window: window.observationID, at: session.now(), queued: turnQueue.applying, id: session.nextID)
+    }
+
+    func deferListInput(in view: NSView, wheel event: NSEvent? = nil) -> ObserveRunLoop.DeferredInput? {
+        guard let session = Observe.current, session.recordsInput, let runLoop = session.runLoop,
+              specSteps == nil, let current = runLoop.dispatchedInput, let native = view.window,
+              let window = window(for: native) else { return nil }
+        if let event {
+            guard event === current, event.type == .scrollWheel else { return nil }
+        } else {
+            guard current.windowNumber == native.windowNumber,
+                  current.type == .leftMouseDown || current.type == .leftMouseUp || current.type == .keyDown else { return nil }
+        }
+        return runLoop.deferInput(current, window: window.observationID, at: session.now(), id: session.nextID)
     }
 
     private func run(_ event: QueuedEvent, as kind: TurnKind, layout: Bool = true) {
@@ -218,9 +258,9 @@ final class Host: NSObject, NSTextFieldDelegate {
 
     /// The events queued while a turn ran, one turn each.
     func drain() {
-        let standalone = observation == nil && !turnQueue.queued.isEmpty && Observe.current != nil
-        if standalone { _ = observeTick(primaryWindow) }
-        defer { if standalone { endTick(nil) } }
+        let standalone = observation?.isInCurrentRunLoop != true && !turnQueue.queued.isEmpty && Observe.current != nil
+        let previous = standalone ? observeTick(primaryWindow) : nil
+        defer { if standalone { endTick(previous) } }
         while canTurn(), let event = turnQueue.drain() {
             guard let delivery = event.service else {
                 run(event, as: .event)
@@ -239,10 +279,16 @@ final class Host: NSObject, NSTextFieldDelegate {
         }
     }
 
+    enum InputSource {
+        case native
+        case deferred(ObserveRunLoop.DeferredInput?)
+    }
+
     /// Dispatch an AppKit event of `type` at `target`: the nearest element at
     /// or above it that listens for `type` handles it, routed through the
     /// nearest node at or above that element with an engine id.
-    func dispatch(_ type: String, at target: Node, text: String = "", flag: Bool = false) {
+    func dispatch(_ type: String, at target: Node, text: String = "", flag: Bool = false,
+                  input: InputSource = .native) {
         var cursor: Node? = target
         while let node = cursor {
             if let listener = node.listeners[type] {
@@ -253,7 +299,14 @@ final class Host: NSObject, NSTextFieldDelegate {
                 case 5: payload = [flag ? 1 : 0]  // OpenState
                 default: payload = Array(text.utf8)  // Text
                 }
-                send(id, listener.handler, payload)
+                switch input {
+                case .native:
+                    send(id, listener.handler, payload)
+                case let .deferred(cause):
+                    guard canTurn() else { return }
+                    let input = cause?.claim(queued: turnQueue.applying)
+                    deliver(QueuedEvent(node: id, handler: listener.handler, payload: payload, input: input), as: .event)
+                }
                 return
             }
             cursor = node.parent
@@ -275,6 +328,9 @@ final class Host: NSObject, NSTextFieldDelegate {
                event: QueuedEvent? = nil, handles: Bool = false, _ call: () -> [UInt8]) {
         withinTurn {
             let tick = observation
+            let previousInput = tick?.input
+            tick?.input = event?.input
+            defer { tick?.input = previousInput }
             // Give the response its turn ID before completing the request.
             // The shared engine interval starts after this bookkeeping.
             @MainActor func prepare() {
@@ -293,6 +349,9 @@ final class Host: NSObject, NSTextFieldDelegate {
             let observedEnd = tick.map { tick in
                 if let captureProbe, captureProbe.session === tick.session { return captureProbe.engineDone }
                 return tick.session.now()
+            }
+            if let tick, let input = tick.input, let turn, let observedEnd {
+                tick.session.runLoop?.engineEnded(input: input, turn: turn.id, at: observedEnd)
             }
             pageHandles.flushRouteTraces()
             let totals = applyBatch(batch, layout: layout, mount: kind == .mount)

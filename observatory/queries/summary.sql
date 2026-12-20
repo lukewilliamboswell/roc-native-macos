@@ -96,11 +96,21 @@ evidence AS (
     FROM wanted AS w
     LEFT JOIN measurement_status AS m ON m.family = w.family
 ),
+-- Synchronous ticks in one loop either nest or run end to end. An
+-- enclosing tick accounts for its same-loop children once.
+host_ticks AS (
+    SELECT *, MAX(end_ns) OVER (
+        PARTITION BY thread_id, run_loop_id ORDER BY start_ns, end_ns DESC, id
+        ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+    ) AS preceding_end
+    FROM ticks WHERE kind <> 'poll'
+),
 span AS (
     SELECT
         MAX(end_ns) - MIN(start_ns) AS ns,
         COUNT(*) AS ticks,
-        SUM(end_ns - start_ns) AS busy_ns,
+        COALESCE((SELECT SUM(MAX(end_ns - start_ns - suspended_ns, 0))
+                  FROM host_ticks WHERE preceding_end IS NULL OR end_ns > preceding_end), 0) AS busy_ns,
         SUM(command_bytes) AS command_bytes,
         SUM(alloc_bytes) AS alloc_bytes,
         SUM(effects_started) AS effects_started

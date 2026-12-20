@@ -8,7 +8,9 @@
 -- On macOS, apply_ns already excludes sync_ns, and layout is inside sync.
 -- Layout and arrangement are included in sync. Paint spans the whole
 -- display tick, which may contain turns. The slowest turn names the
--- node and handler IDs the app assigned to the event.
+-- node and handler IDs the app assigned to the event. A poll's AppKit
+-- and system time excludes the union of host tick intervals belonging
+-- to that pass's loop. An outer tick is suspended during an inner pass.
 
 WITH
 wanted (family) AS (VALUES ('ticks'), ('turns')),
@@ -33,25 +35,50 @@ evidence AS (
     LEFT JOIN measurement_status AS m ON m.family = w.family
 ),
 slow AS (
-    SELECT * FROM ticks ORDER BY end_ns - start_ns DESC, id LIMIT 20
+    SELECT *, MAX(end_ns - start_ns - suspended_ns, 0) AS active_ns
+    FROM ticks ORDER BY active_ns DESC, id LIMIT 20
+),
+host_intervals AS (
+    SELECT p.id, t.id AS tick_id, MAX(t.start_ns, p.start_ns) AS start_ns, MIN(t.end_ns, p.end_ns) AS end_ns
+    FROM slow AS p
+    JOIN ticks AS t ON t.thread_id = p.thread_id AND t.kind <> 'poll'
+                   AND t.run_loop_id = p.run_loop_id
+                   AND t.start_ns < p.end_ns AND t.end_ns > p.start_ns
+    WHERE p.kind = 'poll'
+),
+host_coverage AS (
+    SELECT id, SUM(MAX(end_ns - MAX(start_ns, COALESCE(previous_end, start_ns)), 0)) AS host_ns
+    FROM (
+        SELECT *, MAX(end_ns) OVER (
+            PARTITION BY id ORDER BY start_ns, tick_id ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+        ) AS previous_end
+        FROM host_intervals
+    )
+    GROUP BY id
 ),
 split AS (
     SELECT
         id,
-        end_ns - start_ns AS dur,
+        active_ns AS dur,
+        suspended_ns,
         turn_ns AS turn,
         apply_ns AS apply,
         MAX(sync_ns - layout_ns, 0) AS sync,
         layout_ns AS layout,
-        MAX(end_ns - start_ns - turn_ns - apply_ns - sync_ns, 0) AS host_other
-    FROM slow
+        CASE WHEN kind <> 'poll' AND suspended_ns = 0 THEN MAX(active_ns - turn_ns - apply_ns - sync_ns, 0) END AS host_other,
+        CASE WHEN kind = 'poll' THEN COALESCE(host_ns, 0) END AS host_ticks,
+        CASE WHEN kind = 'poll' THEN end_ns - start_ns - COALESCE(host_ns, 0) END AS appkit_system
+    FROM slow LEFT JOIN host_coverage USING (id)
 ),
 phases (id, phase, ns) AS (
-    SELECT id, 'turn', turn FROM split
-    UNION ALL SELECT id, 'apply', apply FROM split
-    UNION ALL SELECT id, 'sync', sync FROM split
-    UNION ALL SELECT id, 'layout', layout FROM split
-    UNION ALL SELECT id, 'host other', host_other FROM split
+    SELECT id, 'turn', turn FROM split WHERE suspended_ns = 0
+    UNION ALL SELECT id, 'apply', apply FROM split WHERE suspended_ns = 0
+    UNION ALL SELECT id, 'sync', sync FROM split WHERE suspended_ns = 0
+    UNION ALL SELECT id, 'layout', layout FROM split WHERE suspended_ns = 0
+    UNION ALL SELECT id, 'host active', dur FROM split WHERE suspended_ns > 0
+    UNION ALL SELECT id, 'host other', host_other FROM split WHERE host_other IS NOT NULL
+    UNION ALL SELECT id, 'host ticks', host_ticks FROM split WHERE host_ticks IS NOT NULL
+    UNION ALL SELECT id, 'AppKit and system', appkit_system FROM split WHERE appkit_system IS NOT NULL
 ),
 dominant AS (
     SELECT id, phase, ns FROM (
@@ -73,6 +100,7 @@ report AS (
         t.kind,
         ROUND(t.start_ns / 1000000.0, 2) AS start_ms,
         ROUND(s.dur / 1000000.0, 2) AS duration_ms,
+        ROUND(s.suspended_ns / 1000000.0, 2) AS suspended_ms,
         d.phase AS dominant_phase,
         ROUND(d.ns / 1000000.0, 2) AS dominant_ms,
         ROUND(s.turn / 1000000.0, 2) AS turn_ms,
@@ -86,6 +114,8 @@ report AS (
             SELECT 1 FROM measurement_status WHERE family = 'paint' AND status IN ('complete', 'partial')
         ) THEN ROUND(t.paint_ns / 1000000.0, 2) END AS paint_ms,
         ROUND(s.host_other / 1000000.0, 2) AS host_other_ms,
+        ROUND(s.host_ticks / 1000000.0, 2) AS host_ticks_ms,
+        ROUND(s.appkit_system / 1000000.0, 2) AS appkit_system_ms,
         t.turns,
         t.command_bytes,
         CASE WHEN EXISTS (

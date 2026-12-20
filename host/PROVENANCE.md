@@ -37,6 +37,20 @@ library declares it. The evidence is limited to:
   swift-corelibs-libdispatch), LLVM and clang; and
 - the C and POSIX standards and the manual pages they are documented in.
 
+The capture host uses Core Foundation's
+[CFRunLoop](https://developer.apple.com/documentation/corefoundation/cfrunloop)
+and [CFRunLoopObserver](https://developer.apple.com/documentation/corefoundation/cfrunloopobserver)
+to record the main thread's passes. The CoreFoundation entries cite the
+six public functions and constants for creating, attaching and removing
+that observer. The AppKit metaclass reference comes from subclassing
+[NSApplication](https://developer.apple.com/documentation/appkit/nsapplication)
+to track the event in dispatch. The
+[NSButton](https://developer.apple.com/documentation/appkit/nsbutton)
+subclass tracks the release during a click. A deferred list update stores
+a `CGPoint`. The Swift compiler emits a reference to the `CGFloat` type
+descriptor. `nm -m` and `otool -L` on our linked host test executable
+identify `libswiftCoreFoundation` as its provider.
+
 A Swift symbol's evidence names its open-source declaration or an
 Apple-documented Swift overlay API and its module. For overlays the
 [Swift ABI mangling rules](https://github.com/swiftlang/swift/blob/swift-6.2-RELEASE/docs/ABI/Mangling.rst)

@@ -207,6 +207,39 @@ of total turn time in `pct_of_turn_time`, and how many `command_bytes`
 it produced. Run `slow_ticks` to include window work that can be shared
 by several turns.
 
+[#measure-how-long-a-keystroke-takes]
+== Measure how long a keystroke takes
+// stage: examples
+
+Open Contacts from the checkout with its generated directory of 10,000
+cards. Type in the window for this check. A driven spec does not supply
+the AppKit events the report needs.
+
+[source,shell]
+----
+cd examples/contacts
+roc run macos dev --observe=standard,to=contacts-input.db
+----
+
+Type `ada` in *Search names and cities*, select *Ada A. Liskov*, then
+quit with Command-Q. Use a fresh capture name for another run.
+
+[source,shell]
+----
+roc run macos observe contacts-input.db input_latency
+----
+
+Look at the `keyDown` rows. `queue_ms` gives the time AppKit held the
+event before Roc delivery began. Compare `turn_ms`, `sync_ms` and
+`painted_ms` to see where time passed after receipt. A blank cell means
+the capture lacks that milestone. The exit summary's input percentiles
+measure receipt to the run loop's pre-sleep boundary. The window server
+determines when the result reaches the screen.
+
+If the run loop took longer than the turns explain, use `slow_ticks`
+on the same capture. In `poll` rows, `appkit_system_ms` gives the
+remainder after subtracting the time covered by host ticks.
+
 [#check-frame-pacing]
 == Check frame pacing
 // stage: examples

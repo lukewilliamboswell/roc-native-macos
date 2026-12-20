@@ -18,12 +18,14 @@ struct QueuedEvent: Equatable {
     let handler: UInt32
     let payload: [UInt8]
     let service: ServiceDelivery?
+    var input: Int64?
 
-    init(node: UInt32, handler: UInt32, payload: [UInt8], service: ServiceDelivery? = nil) {
+    init(node: UInt32, handler: UInt32, payload: [UInt8], service: ServiceDelivery? = nil, input: Int64? = nil) {
         self.node = node
         self.handler = handler
         self.payload = payload
         self.service = service
+        self.input = input
     }
 
     @MainActor static let startupAcknowledgement = QueuedEvent(node: Wire.effectNode, handler: 0, payload: [254])

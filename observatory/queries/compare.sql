@@ -113,10 +113,31 @@ ORDER BY ord;
 
 -- 2. Totals and rates side by side.
 WITH
+ticks_by_side AS (
+    SELECT 'a' AS side, id, thread_id, run_loop_id, start_ns, end_ns, suspended_ns
+    FROM main.ticks WHERE kind <> 'poll'
+    UNION ALL
+    SELECT 'b', id, thread_id, run_loop_id, start_ns, end_ns, suspended_ns
+    FROM other.ticks WHERE kind <> 'poll'
+),
+host_ticks AS (
+    SELECT *, MAX(end_ns) OVER (
+        PARTITION BY side, thread_id, run_loop_id ORDER BY start_ns, end_ns DESC, id
+        ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+    ) AS preceding_end
+    FROM ticks_by_side
+),
+busy AS (
+    SELECT side, SUM(MAX(end_ns - start_ns - suspended_ns, 0)) AS ns
+    FROM host_ticks
+    WHERE preceding_end IS NULL OR end_ns > preceding_end
+    GROUP BY side
+),
 a AS (
     SELECT
         (SELECT MAX(end_ns) - MIN(start_ns) FROM main.ticks) AS span_ns,
-        (SELECT SUM(end_ns - start_ns) FROM main.ticks) AS busy_ns,
+        CASE WHEN EXISTS (SELECT 1 FROM main.ticks)
+             THEN COALESCE((SELECT ns FROM busy WHERE side = 'a'), 0) END AS busy_ns,
         (SELECT COUNT(*) FROM main.turns) AS turns,
         (SELECT SUM(end_ns - start_ns) FROM main.turns) AS turn_ns,
         (SELECT SUM(command_bytes) FROM main.turns) AS command_bytes,
@@ -127,7 +148,8 @@ a AS (
 b AS (
     SELECT
         (SELECT MAX(end_ns) - MIN(start_ns) FROM other.ticks) AS span_ns,
-        (SELECT SUM(end_ns - start_ns) FROM other.ticks) AS busy_ns,
+        CASE WHEN EXISTS (SELECT 1 FROM other.ticks)
+             THEN COALESCE((SELECT ns FROM busy WHERE side = 'b'), 0) END AS busy_ns,
         (SELECT COUNT(*) FROM other.turns) AS turns,
         (SELECT SUM(end_ns - start_ns) FROM other.turns) AS turn_ns,
         (SELECT SUM(command_bytes) FROM other.turns) AS command_bytes,

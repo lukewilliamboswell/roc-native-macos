@@ -22,13 +22,14 @@ struct Main {
         }
         Settings.start(environment: options.environment, spec: !launch.arguments.isEmpty, observing: launch.options?.noFile == false)
         Observe.start(launch.options)
+        Observe.current?.observeMainRunLoop()
         var observers: [any Probe] = []
         if Settings.current.bench { observers.append(Bench(launched: launched)) }
         if Settings.current.trace { observers.append(TraceProbe()) }
         if let session = Observe.current { observers.append(CaptureProbe(session)) }
         let probes = Probes(observers)
         let spec = SpecSteps.launch(launch.arguments)
-        let app = NSApplication.shared
+        let app = Observe.current != nil ? CaptureApplication.shared : NSApplication.shared
         app.setActivationPolicy(.regular)
         let menu = NSMenu()
         let item = NSMenuItem()
@@ -43,5 +44,17 @@ struct Main {
         app.mainMenu = menu
         app.delegate = delegate
         app.run()
+    }
+}
+
+/// A native action can attach input only while AppKit dispatches its event.
+@MainActor
+private final class CaptureApplication: NSApplication {
+    override func sendEvent(_ event: NSEvent) {
+        if let session = Observe.current, let loop = session.runLoop {
+            loop.dispatching(event, at: session.now()) { super.sendEvent(event) }
+        } else {
+            super.sendEvent(event)
+        }
     }
 }

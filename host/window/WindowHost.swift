@@ -136,9 +136,9 @@ final class WindowHost {
     func refit() {
         relayout = true
         guard let host else { return }
-        let standalone = host.observation == nil && Observe.current != nil
-        if standalone { _ = host.observeTick(self) }
-        defer { if standalone { host.endTick(nil) } }
+        let standalone = host.observation?.isInCurrentRunLoop != true && Observe.current != nil
+        let previous = standalone ? host.observeTick(self) : nil
+        defer { if standalone { host.endTick(previous) } }
         host.sync()
     }
 

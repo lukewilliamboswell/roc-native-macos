@@ -151,6 +151,10 @@ when you expose a module or rename an entry.
 | Either Metal callback may arrive first. Skipping, retiring or stopping closes a frame once. Late callbacks cannot change a closed row.
 | Validated from captures and replayed
 
+| `run_loop_passes` for `ObserveRunLoop` in `host/observe/ObserveRunLoop.swift`
+| A pass belongs to the innermost loop. Passes split on nesting, close at stop and account for active tick time in their own loop. A queued input keeps its identity through delivery. Each event gets one row with ordered milestones.
+| Replay only
+
 | `service_requests` for `Requests` in `host/core/Requests.swift` and `TurnQueue`
 | Cancellation, teardown and id reuse drop late frames. Only subscriptions and progress-enabled requests receive updates. Frames keep their production order and end with at most one final frame. Dropped frames release their handles.
 | Requests and denials validated from captures. Model actions replayed

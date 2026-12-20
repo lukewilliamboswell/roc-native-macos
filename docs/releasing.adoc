@@ -199,7 +199,7 @@ creates, builds, tests and packages an app. See xref:contributing.adoc#reporting
 == Checks by hand
 // stage: fixtures
 
-Run this timing check before you release.
+Run these timing checks before you release.
 
 [#av-sync-by-hand]
 === Audio/visual sync
@@ -234,3 +234,20 @@ Bluetooth speaker or headphones:
 Then run the harness on the same Mac, `ROC_AV_TIMING=1 ./tests/apps/surface/surface`
 with the Gallery's Sync Test, and note how far its report's mean is from the
 filmed one: that difference is what macOS does not report.
+
+[#input-latency-by-hand]
+=== Input latency
+
+Follow xref:observatory.adoc#measure-how-long-a-keystroke-takes[Measure how long a keystroke takes].
+Confirm that real key presses and mouse actions give input rows with
+nonnegative queue times and ordered milestones. Open a menu, leave it up
+for several seconds, then dismiss it. In `slow_ticks`, check that the wait
+did not become one long `poll` tick.
+
+Use the Grid harness with `ROC_BENCH=1` to compare a live pointer move's
+forced `displayIfNeeded` timing with the same event's run loop boundary.
+The boundary should follow the forced display. Check AppKit's natural
+drawing order with the harness flag unset. If the OS draws after the
+observer's pre-sleep callback, report that evidence and leave
+`painted_ns` unset on that version. Both checks measure main-thread
+work. Physical presentation is outside the input timing.
