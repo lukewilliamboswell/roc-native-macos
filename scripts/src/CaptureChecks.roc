@@ -3,13 +3,14 @@ import cli.Env
 import cli.OsStr
 import cli.Path
 import cli.Random
+import CaptureRun
 import Repo
 import SpecRun
 import Validate
 
 CaptureChecks := [].{
-	run! : [Gate, Full] => Try({}, Str)
-	run! = |mode| {
+	run! : [Gate, Full], List(Str) => Try({}, Str)
+	run! = |mode, recorded| {
 		root = Env.cwd!().map_ok(Path.display) ? |_| "Could not find the checkout directory."
 		nonce = Random.seed_u64!() ? |_| "Could not choose a capture test directory."
 		dir = "${root}/${Validate.output_dir}/run-${nonce.to_str()}"
@@ -29,6 +30,7 @@ CaptureChecks := [].{
 		CaptureChecks.check_rows!(frames, frame_rows_sql)?
 		CaptureChecks.check_rows!(thread_frames, frame_rows_sql)?
 		var $paths = [plain, thread, effects, thread_effects, frames, thread_frames]
+		var $worker_file = ""
 		for (app_dir, name) in [
 			("examples/starter", "plain"),
 			("examples/starter", "shaders"),
@@ -48,8 +50,19 @@ CaptureChecks := [].{
 		] {
 			paths = app_dir.split_on("/")
 			app_name = paths.last() ?? ""
-			path = "${dir}/${paths.first() ?? ""}-${app_name}-${name}.db"
-			CaptureChecks.spec!(root, app_dir, app_name, name, path)?
+			# Only paths from this invocation can supply gate captures. The
+			# standalone stage and filtered checks fill in missing fixtures.
+			saved = CaptureRun.metadata(root, app_dir, "tests/specs/${name}.scm").capture_path
+			path = if recorded.contains(saved) {
+				saved
+			} else {
+				fresh = "${dir}/${paths.first() ?? ""}-${app_name}-${name}.db"
+				CaptureChecks.spec!(root, app_dir, app_name, name, fresh)?
+				fresh
+			}
+			if app_dir == "examples/workers" and name == "file" {
+				$worker_file = path
+			}
 			if name == "denied" or name == "after-denial" {
 				CaptureChecks.denial!(path, dir, name)?
 			}
@@ -72,6 +85,10 @@ CaptureChecks := [].{
 			}
 			$paths = $paths.append(path)
 		}
+		# Validate required fixtures first so other recordings cannot
+		# consume their per-model step allowance.
+		required = Set.from_list($paths)
+		$paths = $paths.concat(recorded.drop_if(|path| required.contains(path)))
 		if mode == Full {
 			for (bench, size) in [("grid", "64"), ("rows", "2000")] {
 				recordings = CaptureChecks.bench!(dir, bench, size)?
@@ -83,7 +100,7 @@ CaptureChecks := [].{
 		CaptureChecks.corruptions!(dir, plain)?
 		CaptureChecks.effect_corruption!(dir, effects, effect_rows_sql)?
 		CaptureChecks.frame_corruption!(dir, frames, frame_rows_sql)?
-		CaptureChecks.worker_corruption!(dir, "${dir}/examples-workers-file.db")?
+		CaptureChecks.worker_corruption!(dir, $worker_file)?
 		Path.delete_all!(Path.utf8(dir)).map_err(|_| "Could not remove successful capture checks from ${dir}.")
 	}
 

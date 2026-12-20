@@ -15,6 +15,10 @@ import cli.Random
 import cli.Stderr
 import cli.Stdout
 import tool.VariantFiles
+import src/CaptureCheck
+import src/CaptureFixtures
+import src/CaptureRun
+import src/HostTestLock
 import src/Icon
 import src/Manual
 import src/StarPins
@@ -50,13 +54,13 @@ import src/Repo
 ##   (reused when its fingerprint matches), the linker inputs and every
 ##   example and fixture app.
 ## - `host-tests`: plain, Thread Sanitizer and Address Sanitizer builds of the Swift host unit tests.
-## - `models`: simulate each Quint model at seed 1, then replay generated
-##   and saved traces against the Swift host and validate real captures.
 ## - `test`: `roc test` on the platform root, each fixture app and each example (its
 ##   `src/main.roc`, which also runs its logic package's
 ##   `expect`s).
 ## - `star`: check and test every pure suite, then run the seeded
 ##   campaigns and growth checks where roc-star supports them.
+## Each spec stage saves one lossless capture per test for integrity,
+## work budgets and model validation. Demos have no such capture.
 ## - `examples`: example layout, platform feature coverage, the manual tables,
 ##   and every example's specs (`examples/<name>/tests/specs/*.scm`
 ##   but its demos, or
@@ -77,6 +81,8 @@ import src/Repo
 ##   (`bench/<name>/tests/specs/*.scm`): the work a turn does, counted, at two
 ##   sizes. The rows selection counts must also match across both sizes in
 ##   a capture. The grid hovers must skip layout. Timings are only reported.
+## - `models`: simulate each Quint model at seed 1, then replay generated
+##   and saved traces against the Swift host and validate these same spec captures.
 ## - `matrix`: every build an author can ask `roc build` for. Each of
 ##   `Repo.matrix_apps` (the fixture `tests/matrix/arith` and the example
 ##   `workers`) built with every `--opt` (`speed`, `size`, `dev`,
@@ -105,13 +111,50 @@ main! = |raw_args| {
 	}
 	colour = { out: colour!(1), err: colour!(2) }
 	var $problems = []
+	var $recorded = []
+	var $summary = CaptureRun.empty
+	var $measured = Bool.False
+	record = chosen.stages.any(|stage| ["examples", "fixtures", "bench"].contains(stage))
+	if record {
+		marker = "ROC_MACOS_CAPTURE_CHECK_LOCK"
+		if (Env.var_str!(OsStr.from_str(marker)) ?? "") != "1" {
+			return HostTestLock.locked!("scripts/check_all.roc", raw_args, "build/observatory.lock", marker)
+		}
+		CaptureRun.prepare!()?
+	}
 	for stage in chosen.stages {
 		note!("== ${stage}")
 		start = Monotonic.now!()
-		found = run_stage!(stage, chosen.update, colour.out)?
+		batch = match stage {
+			"examples" => examples!(chosen.update, colour.out)?
+			"fixtures" => app_specs!(Fixtures, chosen.update, colour.out)?
+			"bench" => bench!(chosen.update)?
+			_ => CaptureRun.none(run_stage!(stage, chosen.update, colour.out, $recorded.map(|item| item.capture_path))?)
+		}
+		if stage == "star" {
+			$measured = batch.problems.is_empty()
+		}
+		checked = CaptureRun.check!(batch.ran)?
+		# Queries for individual workloads use these same recordings.
+		# Diagnose an incomplete recording before querying its measurements.
+		extra = if checked.problems.is_empty() and !chosen.update {
+			check_workloads!(batch.ran)?
+		} else {
+			[]
+		}
+		found = batch.problems.concat(checked.problems).concat(extra)
+		$summary = CaptureRun.merge($summary, checked)
+		$recorded = $recorded.concat(batch.ran)
 		result = Repo.paint(if (found.is_empty()) "passed" else "failed", colour.out)
 		note!("== ${stage}: ${result} in ${Repo.millis(Monotonic.elapsed!(start).to_millis())}")
 		$problems = $problems.concat(found.map(|problem| "${stage}: ${problem}"))
+	}
+	if record {
+		CaptureRun.print!($summary, $recorded.len())?
+		$problems = $problems.concat(CaptureRun.inventory!($recorded)?)
+		if $measured {
+			$problems = $problems.concat(CaptureRun.allocations!($recorded)?)
+		}
 	}
 	if $problems.is_empty() {
 		note!("check: ${Repo.paint("passed", colour.out)} (${Str.join_with(chosen.stages, ", ")})")
@@ -146,8 +189,8 @@ colour! = |fd| {
 	}
 }
 
-run_stage! : Str, Bool, Bool => Try(List(Str), _)
-run_stage! = |stage, update, colour|
+run_stage! : Str, Bool, Bool, List(Str) => Try(List(Str), _)
+run_stage! = |stage, update, colour, recordings|
 	match stage {
 		"pins" => pins!()
 		"engine" => run!("roc-stable", ["scripts/build.roc", "--", "engine", "--check"])
@@ -161,14 +204,11 @@ run_stage! = |stage, update, colour|
 		"host-tests" => run!("roc-stable", ["scripts/host_tests.roc", "--"])
 		"models" => {
 			replay = run!("roc-stable", ["scripts/models.roc", "--", "--seed=1"])?
-			captures = run!("roc-stable", ["scripts/models.roc", "--", "check-captures"])?
+			captures = run!("roc-stable", ["scripts/models.roc", "--", "check-captures", "--recorded"].concat(recordings))?
 			Ok(replay.concat(captures))
 		}
 		"test" => test!()
 		"star" => run!("roc-stable", ["scripts/star.roc", "--", "test"])
-		"examples" => examples!(update, colour)
-		"fixtures" => app_specs!(Fixtures, update, colour)
-		"bench" => bench!(update)
 		"matrix" => matrix!(update, colour)
 		"bundle" => run!("roc-stable", ["scripts/bundle.roc", "--", "--prebuilt", "--test"])
 		_ => Ok(["no such stage"])
@@ -275,7 +315,7 @@ tool! = |update| {
 query_sources! : () => Try(List({ filename : Str, sql : Str }), _)
 query_sources! = || {
 	var $files = []
-	for path in tracked!(["observatory/queries"])?.keep_if(|path| path.ends_with(".sql")) {
+	for path in tracked!(["observatory/queries"])?.keep_if(|path| path.ends_with(".sql") and path != "observatory/queries/gate.sql") {
 		sql = Path.read_utf8!(Path.utf8(path))?
 		$files = $files.append({ filename: path.drop_prefix("observatory/queries/"), sql })
 	}
@@ -290,7 +330,15 @@ specs! = || {
 	var $problems = []
 	for path in found {
 		match SpecRun.check!(".", path) {
-			Ok({}) => {}
+			Ok({}) => {
+				source = Path.read_utf8!(Path.utf8(path))?
+				match CaptureCheck.parse_expectations(source) {
+					Ok(_) => {}
+					Err(BadCaptureComment({ line, .. })) => {
+						$problems = $problems.append("${path} has an invalid capture comment on line ${line.to_str()}.")
+					}
+				}
+			}
 			Err(problem) => {
 				$problems = $problems.append(problem)
 			}
@@ -360,6 +408,7 @@ scripts! = || {
 	for script in Repo.scripts {
 		$problems = $problems.concat(run!("roc-stable", ["test", script])?)
 	}
+	$problems = $problems.concat(CaptureFixtures.run!()?)
 	Ok($problems.concat(run!("python3", ["tests/release/archive_inventory.py"])?))
 }
 
@@ -440,22 +489,58 @@ check_counter_symbols! = || {
 	Ok($problems)
 }
 
+## Each workload requires a specific app or benchmark, so use the
+## recordings actually selected by EXAMPLES and the requested stages.
+check_workloads! : List(CaptureCheck.SpecMetadata) => Try(List(Str), _)
+check_workloads! = |runs| {
+	if runs.is_empty() {
+		return Ok([])
+	}
+	cwd = Env.cwd!()?.display()
+	var $problems = []
+	if runs.any(|run| run.example == "examples/http-fetch") {
+		$problems = $problems.concat(capture_http_answer!(cwd)?)
+	}
+	if runs.any(|run| run.example == "examples/workers") {
+		$problems = $problems.concat(capture_worker_allocations!(cwd)?)
+		$problems = $problems.concat(capture_worker_samples!(cwd)?)
+	}
+	if runs.any(|run| run.example == "bench/rows") {
+		$problems = $problems.concat(capture_rows_allocations!(cwd)?)
+	}
+	if runs.any(|run| run.example == "bench/grid") {
+		$problems = $problems.concat(capture_grid_work!(cwd)?)
+	}
+	Ok($problems)
+}
+
 ## Every harness under `bench/`: built and run at a token size with
 ## `run.sh --smoke`, which fails unless the run does what it measures, and
 ## then its specs against the program `run.sh` built, each of which counts
 ## the work a turn does (`expect-metric-delta-at-most`) with the same bounds
 ## at a small size and a large one.
-bench! : Bool => Try(List(Str), _)
+bench! : Bool => Try(CaptureRun.Stage, _)
 bench! = |update| {
 	harnesses = tracked!(["bench"])?.keep_if(|path| path.ends_with("/run.sh"))
 	root = Env.cwd!().map_ok(|cwd| cwd.display()) ?? "."
 	var $problems = []
+	var $ran = []
 	for script in harnesses {
 		$problems = $problems.concat(run_with!(Cmd.new("bash").args([script, "--smoke"].map(OsStr.from_str)).env("ROC", "roc"), "${script} --smoke")?)
 		dir = script.drop_suffix("/run.sh")
 		name = dir.drop_prefix("bench/")
 		for spec in SpecRun.tests!(dir, SpecRun.names(names_in!("${dir}/${Repo.specs}")).map(|file| "${Repo.specs}/${file}")) {
-			{ outcome, .. } = SpecRun.run!({ program: "${root}/${dir}/${name}", dir: "${root}/${dir}", spec, update, bounds: Judged, metrics: measuring!(), failure_shot: NoFailureShot, args: [], env: [] })?
+			metadata = CaptureRun.metadata(root, dir, spec)
+			$ran = $ran.append(metadata)
+			{ outcome, stderr, .. } = SpecRun.run!({ program: "${root}/${dir}/${name}", dir: "${root}/${dir}", spec, update, bounds: Judged, metrics: measuring!(), failure_shot: NoFailureShot, args: [], env: [CaptureRun.settings(metadata)] })?
+			if !is_failed(outcome) {
+				match CaptureRun.check_peak!(metadata.capture_path, stderr) {
+					Ok({}) => {}
+					Err(message) => {
+						$problems = $problems.append("${dir}/${spec}: ${message}")
+					}
+				}
+			}
 			match outcome {
 				Measured(lines) => note!(Str.join_with(lines.map(|line| "${dir}/${line}"), "\n"))
 				Passed => note!("PASS ${dir}/${spec}")
@@ -468,11 +553,9 @@ bench! = |update| {
 		}
 	}
 	if !update {
-		$problems = $problems.concat(capture_rows_allocations!()?)
-		$problems = $problems.concat(capture_grid_work!()?)
-		$problems = $problems.concat(check_sentry!("bench/rows", "rows", "budget", Bool.True)?)
+		$problems = $problems.concat(check_sentry!("bench/rows", "rows", "sentry/budget", Bool.True)?)
 	}
-	Ok($problems)
+	Ok({ problems: $problems, ran: $ran })
 }
 
 ## The examples: every directory under `examples/` with a `src/main.roc`,
@@ -481,7 +564,7 @@ examples_found! : () => Try(List({ name : Str, entry : Str }), _)
 examples_found! = || Ok(Release.examples(tracked!(["examples"])?))
 
 ## Check the whole collection before running any selected specs.
-examples! : Bool, Bool => Try(List(Str), _)
+examples! : Bool, Bool => Try(CaptureRun.Stage, _)
 examples! = |update, colour| {
 	paths = tracked!(["examples", Repo.fixture_apps])?
 	names = Release.examples(paths).map(|found| found.name)
@@ -525,7 +608,7 @@ examples! = |update, colour| {
 	covered = Repo.coverage({ modules: $modules, examples: $example_sources, fixtures: $fixture_sources, fixture_only: Repo.fixture_only })
 	$problems = $problems.concat(covered.problems)
 	if !$problems.is_empty() {
-		return Ok($problems)
+		return Ok(CaptureRun.none($problems))
 	}
 	path = Path.utf8("docs/examples.adoc")
 	manual = Path.read_utf8!(path)?
@@ -536,11 +619,11 @@ examples! = |update, colour| {
 	}
 	rendered_table = match rendered {
 		Ok(table) => table
-		Err(problem) => return Ok([problem])
+		Err(problem) => return Ok(CaptureRun.none([problem]))
 	}
 	if rendered_table != manual {
 		if !update {
-			return Ok(["Update the generated example tables with `blueprint run examples -- --update`."])
+			return Ok(CaptureRun.none(["Update the generated example tables with `blueprint run examples -- --update`."]))
 		}
 		Path.write_utf8!(path, rendered_table)?
 		note!("wrote docs/examples.adoc")
@@ -550,7 +633,7 @@ examples! = |update, colour| {
 
 ## The same driver and recording rules apply to shipped examples and
 ## checkout-only fixtures. Only the counter also exercises Roc run mode.
-app_specs! : [Examples, Fixtures], Bool, Bool => Try(List(Str), _)
+app_specs! : [Examples, Fixtures], Bool, Bool => Try(CaptureRun.Stage, _)
 app_specs! = |kind, update, colour| {
 	(parent, variable, apps) = match kind {
 		Examples => ("examples", "EXAMPLES", examples_found!()?)
@@ -560,14 +643,16 @@ app_specs! = |kind, update, colour| {
 	only = (Env.var_str!(OsStr.from_str(variable)) ?? "").split_on(" ").keep_if(|name| !name.is_empty())
 	for selected in only {
 		if !names.contains(selected) {
-			return Ok(["Unknown app ${Str.inspect(selected)} in ${variable}, which selects from ${Str.join_with(names, ", ")}."])
+			return Ok(CaptureRun.none(["Unknown app ${Str.inspect(selected)} in ${variable}, which selects from ${Str.join_with(names, ", ")}."]))
 		}
 	}
 	if names.is_empty() {
-		return Ok(["No apps with src/main.roc were found under ${parent}."])
+		return Ok(CaptureRun.none(["No apps with src/main.roc were found under ${parent}."]))
 	}
+	cwd = Env.cwd!()?.display()
 	var $cases = []
 	var $problems = []
+	var $ran = []
 	for example in names.keep_if(|name| only.is_empty() or only.contains(name)) {
 		dir = "${parent}/${example}"
 		specs = SpecRun.tests!(dir, SpecRun.names(names_in!("${dir}/${Repo.specs}")).map(|file| "${Repo.specs}/${file}")).map(|name| { example, name, parent })
@@ -584,7 +669,9 @@ app_specs! = |kind, update, colour| {
 		$index = $index + 1
 		case_start = Monotonic.now!()
 		shown = "${case.example}/${case.name}"
-		outcome = run_spec!(case, if (update) Update else Built)?
+		metadata = CaptureRun.metadata(cwd, "${case.parent}/${case.example}", case.name)
+		$ran = $ran.append(metadata)
+		outcome = run_spec!(case, if (update) Update else Built, [CaptureRun.settings(metadata)])?
 		ms = Monotonic.elapsed!(case_start).to_millis()
 		label = match outcome {
 			Ok(Passed) => "PASS"
@@ -613,7 +700,7 @@ app_specs! = |kind, update, colour| {
 		match $cases.find_first(|case| case.example == "counter") {
 			Ok(spec) => {
 				run_start = Monotonic.now!()
-				outcome = run_spec!(spec, RunMode)?
+				outcome = run_spec!(spec, RunMode, [])?
 				label = if (outcome.is_ok()) "PASS" else "FAIL"
 				note!(Repo.progress({ index: 1, total: 1, name: "counter/${spec.name} via roc src/main.roc", outcome: Repo.paint(label, colour), ms: Monotonic.elapsed!(run_start).to_millis() }))
 				match outcome {
@@ -631,13 +718,6 @@ app_specs! = |kind, update, colour| {
 	if kind == Examples and !update and only.is_empty() {
 		$problems = $problems.concat(capture_surface_frames!()?)
 	}
-	if kind == Examples and !update and (only.is_empty() or only.contains("http-fetch")) {
-		$problems = $problems.concat(capture_http_answer!()?)
-	}
-	if kind == Examples and !update and (only.is_empty() or only.contains("workers")) {
-		$problems = $problems.concat(capture_worker_allocations!()?)
-		$problems = $problems.concat(capture_worker_samples!()?)
-	}
 	if kind == Examples and !update and (only.is_empty() or only.contains("starter")) {
 		root = Env.cwd!()?.display()
 		dir = "${root}/examples/starter"
@@ -650,9 +730,11 @@ app_specs! = |kind, update, colour| {
 		$problems = $problems.concat(spec_stdin!()?)
 	}
 	if kind == Fixtures and (only.is_empty() or only.contains("builders")) {
-		$problems = $problems.concat(builder_variants!(update)?)
+		checked = builder_variants!(update)?
+		$problems = $problems.concat(checked.problems)
+		$ran = $ran.concat(checked.ran)
 	}
-	Ok($problems)
+	Ok({ problems: $problems, ran: $ran })
 }
 
 ## Run the same measured Counter spec as the tool. Its first metric follows
@@ -740,12 +822,9 @@ capture_counter_allocations! = || {
 
 ## Held HTTP answers still pass through the same requested and delivered
 ## turns as a live transfer, without a network connection.
-capture_http_answer! : () => Try(List(Str), _)
-capture_http_answer! = || {
-	capture = allocation_capture!("examples/http-fetch", "http-fetch", "answer", Bool.False, [])?
-	if capture.outcome != Passed {
-		return Ok(["HTTP Fetch answer failed while recording ${capture.path}: ${Str.inspect(capture.outcome)}"])
-	}
+capture_http_answer! : Str => Try(List(Str), _)
+capture_http_answer! = |root| {
+	path = CaptureRun.metadata(root, "examples/http-fetch", "tests/specs/answer.scm").capture_path
 	sql = Str.join_with(
 		[
 			"SELECT COUNT(*) FROM effects WHERE kind=1 AND event='requested';",
@@ -755,12 +834,12 @@ capture_http_answer! = || {
 		],
 		"\n",
 	)
-	read = allocation_query!(capture.path, sql)?
+	read = allocation_query!(path, sql)?
 	if read != "1\n1\n1\n0\n" {
-		return Ok(["The held HTTP answer did not join its request to the reply turn in ${capture.path}: ${Str.inspect(read)}"])
+		return Ok(["The held HTTP answer did not join its request to the reply turn in ${path}: ${Str.inspect(read)}"])
 	}
-	work_queries!(capture.path)?
-	allocation_pass!(capture.path, "HTTP Fetch recorded one effect across distinct turns")?
+	work_queries!(path)?
+	note!("PASS HTTP Fetch recorded one effect across distinct turns")
 	Ok([])
 }
 
@@ -773,12 +852,9 @@ work_queries! = |path| {
 	Ok({})
 }
 
-capture_grid_work! : () => Try(List(Str), _)
-capture_grid_work! = || {
-	capture = allocation_capture!("bench/grid", "grid", "grid-60", Bool.False, [])?
-	if capture.outcome != Passed {
-		return Ok(["Grid-60 failed while recording ${capture.path}: ${Str.inspect(capture.outcome)}"])
-	}
+capture_grid_work! : Str => Try(List(Str), _)
+capture_grid_work! = |root| {
+	path = CaptureRun.metadata(root, "bench/grid", "tests/specs/grid-60.scm").capture_path
 	sql = Str.join_with(
 		[
 			"WITH hovers AS (SELECT s.id FROM syncs s WHERE s.is_mount=0 AND EXISTS (SELECT 1 FROM turns t WHERE t.tick_id=s.tick_id AND t.kind='event'))",
@@ -790,45 +866,39 @@ capture_grid_work! = || {
 		],
 		"\n",
 	)
-	read = allocation_query!(capture.path, sql)?
+	read = allocation_query!(path, sql)?
 	if read != "3|3|0\ncomplete\n" {
-		return Ok(["Grid-60 did not record three hover syncs applying attributes without layout in ${capture.path}: ${Str.inspect(read)}"])
+		return Ok(["Grid-60 did not record three hover syncs applying attributes without layout in ${path}: ${Str.inspect(read)}"])
 	}
-	work = allocation_query!(capture.path, "SELECT COUNT(*) FROM spec_steps s JOIN spec_step_work w ON w.step_id=s.id WHERE s.test_name='grid-60' AND s.expectation='(expect-work (layout-pass = 0))' AND w.op='attr-apply' AND w.count>0 AND NOT EXISTS (SELECT 1 FROM spec_step_work l WHERE l.step_id=s.id AND l.op='layout-pass');")?
+	work = allocation_query!(path, "SELECT COUNT(*) FROM spec_steps s JOIN spec_step_work w ON w.step_id=s.id WHERE s.test_name='grid-60' AND s.expectation='(expect-work (layout-pass = 0))' AND w.op='attr-apply' AND w.count>0 AND NOT EXISTS (SELECT 1 FROM spec_step_work l WHERE l.step_id=s.id AND l.op='layout-pass');")?
 	if work != "1\n" {
-		return Ok(["Grid-60 did not capture the hover's measured step in ${capture.path}: ${Str.inspect(work)}"])
+		return Ok(["Grid-60 did not capture the hover's measured step in ${path}: ${Str.inspect(work)}"])
 	}
-	work_queries!(capture.path)?
-	allocation_pass!(capture.path, "Grid-60 recorded native attribute work without hover layout")?
+	work_queries!(path)?
+	note!("PASS Grid-60 recorded native attribute work without hover layout")
 	Ok([])
 }
 
-capture_worker_allocations! : () => Try(List(Str), _)
-capture_worker_allocations! = || {
-	capture = allocation_capture!("examples/workers", "workers", "crash", Bool.False, [])?
-	if capture.outcome != Passed {
-		return Ok(["Workers crash spec failed while recording ${capture.path}: ${Str.inspect(capture.outcome)}"])
-	}
+capture_worker_allocations! : Str => Try(List(Str), _)
+capture_worker_allocations! = |root| {
+	path = CaptureRun.metadata(root, "examples/workers", "tests/specs/crash.scm").capture_path
 	sql = "SELECT COUNT(*)>0 FROM arena_released r JOIN logs l ON l.turn_id=r.job_id AND l.thread_id=r.thread_id JOIN alloc_totals a ON a.thread_id=r.thread_id AND a.turn_id=r.job_id WHERE l.kind='crashed' AND a.allocs+a.reallocs>0 AND r.blocks>0 AND r.usable_bytes>0; SELECT status FROM measurement_status WHERE family='arena_released';"
-	read = allocation_query!(capture.path, sql)?
+	read = allocation_query!(path, sql)?
 	if read != "1\ncomplete\n" {
-		return Ok(["The crashing job did not record allocation totals and its discarded arena in ${capture.path}: ${Str.inspect(read)}"])
+		return Ok(["The crashing job did not record allocation totals and its discarded arena in ${path}: ${Str.inspect(read)}"])
 	}
-	jobs = allocation_query!(capture.path, "SELECT COUNT(*)>0 FROM worker_jobs j JOIN threads t ON t.id=j.thread_id JOIN arena_released r ON j.id=r.job_id AND j.thread_id=r.thread_id WHERE j.outcome='lost-crash' AND t.name GLOB 'roc-worker-*' AND j.ended_ns>=j.started_ns AND j.started_ns>=j.queued_ns AND j.run_ns>0; SELECT COUNT(*) FROM gaps;")?
+	jobs = allocation_query!(path, "SELECT COUNT(*)>0 FROM worker_jobs j JOIN threads t ON t.id=j.thread_id JOIN arena_released r ON j.id=r.job_id AND j.thread_id=r.thread_id WHERE j.outcome='lost-crash' AND t.name GLOB 'roc-worker-*' AND j.ended_ns>=j.started_ns AND j.started_ns>=j.queued_ns AND j.run_ns>0; SELECT COUNT(*) FROM gaps;")?
 	if jobs != "1\n0\n" {
-		return Ok(["The crashing job did not join its worker thread and arena without gaps in ${capture.path}: ${Str.inspect(jobs)}"])
+		return Ok(["The crashing job did not join its worker thread and arena without gaps in ${path}: ${Str.inspect(jobs)}"])
 	}
-	work_queries!(capture.path)?
-	allocation_pass!(capture.path, "Worker crash recorded its job, allocations and discarded arena")?
+	work_queries!(path)?
+	note!("PASS Worker crash recorded its job, allocations and discarded arena")
 	Ok([])
 }
 
-capture_worker_samples! : () => Try(List(Str), _)
-capture_worker_samples! = || {
-	capture = allocation_capture!("examples/workers", "workers", "draw", Bool.False, [])?
-	if capture.outcome != Passed {
-		return Ok(["Workers draw spec failed while recording ${capture.path}: ${Str.inspect(capture.outcome)}"])
-	}
+capture_worker_samples! : Str => Try(List(Str), _)
+capture_worker_samples! = |root| {
+	path = CaptureRun.metadata(root, "examples/workers", "tests/specs/draw.scm").capture_path
 	sql = Str.join_with(
 		[
 			"SELECT COUNT(*)>=2 AND MIN(recorder_bytes)>0 AND MIN(working_set)>0 AND MIN(private_bytes)>0 FROM samples;",
@@ -838,38 +908,35 @@ capture_worker_samples! = || {
 		],
 		"\n",
 	)
-	read = allocation_query!(capture.path, sql)?
+	read = allocation_query!(path, sql)?
 	if read != "1\n1\n1\n1\n" {
-		return Ok(["Workers draw did not record complete process samples and rising CPU time in ${capture.path}: ${Str.inspect(read)}"])
+		return Ok(["Workers draw did not record complete process samples and rising CPU time in ${path}: ${Str.inspect(read)}"])
 	}
 	for name in ["resources", "workers"] {
 		query = Path.read_utf8!(Path.utf8("observatory/queries/${name}.sql"))?
-		_ = allocation_query!(capture.path, ".dbconfig dqs_dml off\n.dbconfig dqs_ddl off\n${query}")?
+		_ = allocation_query!(path, ".dbconfig dqs_dml off\n.dbconfig dqs_ddl off\n${query}")?
 	}
-	allocation_pass!(capture.path, "Worker draw recorded memory and rising thread CPU time")?
+	note!("PASS Worker draw recorded memory and rising thread CPU time")
 	Ok([])
 }
 
-capture_rows_allocations! : () => Try(List(Str), _)
-capture_rows_allocations! = || {
+capture_rows_allocations! : Str => Try(List(Str), _)
+capture_rows_allocations! = |root| {
 	var $results = []
 	for name in ["rows-2000", "rows-200000"] {
-		capture = allocation_capture!("bench/rows", "rows", name, Bool.False, [])?
-		if capture.outcome != Passed {
-			return Ok(["${name} failed while recording ${capture.path}: ${Str.inspect(capture.outcome)}"])
-		}
+		path = CaptureRun.metadata(root, "bench/rows", "tests/specs/${name}.scm").capture_path
 		sql = "SELECT alloc_calls FROM turns WHERE kind='event' ORDER BY start_ns DESC LIMIT 1;"
-		read = allocation_query!(capture.path, sql)?
+		read = allocation_query!(path, sql)?
 		result = read.trim()
 		if !U64.from_str(result).is_ok() or result == "0" {
-			return Ok(["${name} selection did not report allocations in ${capture.path}: ${Str.inspect(read)}"])
+			return Ok(["${name} selection did not report allocations in ${path}: ${Str.inspect(read)}"])
 		}
-		$results = $results.append((capture.path, result))
+		$results = $results.append((path, result))
 	}
 	match $results {
-		[(small, first), (large, second)] if first == second => {
-			allocation_pass!(small, "Rows selection at 2,000 rows allocated ${first} blocks")?
-			allocation_pass!(large, "Rows selection at 200,000 rows allocated ${second} blocks")?
+		[(_, first), (_, second)] if first == second => {
+			note!("PASS Rows selection at 2,000 rows allocated ${first} blocks")
+			note!("PASS Rows selection at 200,000 rows allocated ${second} blocks")
 			Ok([])
 		}
 		_ => Ok(["Rows selection did not allocate the same number of blocks at both sizes: ${Str.inspect($results)}"])
@@ -884,11 +951,7 @@ allocation_capture! = |app_path, binary, name, metrics, env| {
 	path = "${root}/build/${name}-allocations-${nonce}.db"
 	spec = "tests/specs/${name}.scm"
 	run = SpecRun.run!({ program: "${dir}/${binary}", dir, spec, update: Bool.False, bounds: Judged, metrics, failure_shot: NoFailureShot, args: [], env: env.append(("ROC_HOST_OBSERVE", "summary,lossless,to=${path}")) })?
-	peak = allocation_query!(path, "SELECT value FROM metadata WHERE key='roc_peak_bytes';")?.trim()
-	actual = run.stderr.split_on("\n").keep_if(|line| line.starts_with("  memory        ") and line.contains("peak Roc heap ")).map(|line| Str.join_with((line.split_on("peak Roc heap ").last() ?? "").drop_suffix(" bytes").split_on(","), ""))
-	if (U64.from_str(peak) ?? 0) == 0 or actual != [peak] {
-		return Err(AllocationQueryFailed("The peak in the exit summary did not match the ${peak} bytes recorded in ${path}."))
-	}
+	CaptureRun.check_peak!(path, run.stderr) ? |message| AllocationQueryFailed(message)
 	Ok({ path, outcome: run.outcome })
 }
 
@@ -1115,7 +1178,7 @@ check_capture_queries! = |capture| {
 
 ## Exercise config selection from the app tool through compilation and each
 ## spec. The dev fixture's ignored local file is copied from its template.
-builder_variants! : Bool => Try(List(Str), _)
+builder_variants! : Bool => Try(CaptureRun.Stage, _)
 builder_variants! = |update| {
 	root = Env.cwd!()?.display()
 	dir = Path.utf8("${Repo.fixture_apps}/builders")
@@ -1126,12 +1189,24 @@ builder_variants! = |update| {
 	}
 	command = Cmd.new("roc").cwd(dir)
 	var $problems = []
+	var $ran = []
 	for (variant, specs, name) in [("dev", "tests/specs/dev", "config-dev"), ("release", "tests/specs", "config-release")] {
-		args = ["${root}/cli/main.roc", "test", "--config", variant, "--specs", specs, "--profile", "speed", "--skip-expects", name].concat(if (update) ["--update"] else [])
-		outcome = run_with!(command.args(args.map(OsStr.from_str)), "roc run macos test --config ${variant} ${name}")
+		args = ["${root}/cli/main.roc", "test", "--config", variant, "--specs", specs, "--profile", "speed", "--skip-expects", name]
+		if update {
+			# The app tool separates editing from recording. Update first,
+			# then verify each new dump in the usual recorded run.
+			edited = run_with!(command.args(args.append("--update").map(OsStr.from_str)), "roc run macos test --config ${variant} --update ${name}")?
+			$problems = $problems.concat(edited)
+		}
+		outcome = run_with!(command.args(args.append("--observe=lossless,sentry").map(OsStr.from_str)), "roc run macos test --config ${variant} ${name}")
 		match outcome {
 			Ok(problems) => {
 				$problems = $problems.concat(problems)
+				if problems.is_empty() {
+					metadata = CaptureRun.metadata(root, dir.display(), "${specs}/${name}.scm")
+					$ran = $ran.append(metadata)
+					CaptureRun.copy_closed!(dir.join(".macos/specs/${name}/observatory.db"), metadata.capture_path)?
+				}
 			}
 			Err(error) => {
 				$problems = $problems.append("could not start the tool for builders: ${Str.inspect(error)}")
@@ -1141,7 +1216,7 @@ builder_variants! = |update| {
 	if created {
 		Path.delete!(local)?
 	}
-	Ok($problems)
+	Ok({ problems: $problems, ran: $ran })
 }
 
 ## The real program reads a bounded pipe, resolves its fixtures relative to
@@ -1312,8 +1387,8 @@ names_in! = |dir|
 
 ## One spec: the built app (`Built`), rewriting its dumps when `Update`, or
 ## `roc src/main.roc` in the example's directory (`RunMode`).
-run_spec! : { example : Str, name : Str, parent : Str }, [Built, Update, RunMode] => Try(Try([Passed, Recorded], Str), _)
-run_spec! = |{ example, name, parent }, how| {
+run_spec! : { example : Str, name : Str, parent : Str }, [Built, Update, RunMode], List((Str, Str)) => Try(Try([Passed, Recorded], Str), _)
+run_spec! = |{ example, name, parent }, how, observe| {
 	root = Env.cwd!().map_ok(|cwd| cwd.display()) ?? "."
 	dir = "${root}/${parent}/${example}"
 	exe = "${dir}/${Repo.app_binary(example)}"
@@ -1330,8 +1405,14 @@ run_spec! = |{ example, name, parent }, how| {
 	} else {
 		[]
 	}
-	{ outcome, shots, .. } = SpecRun.run!({ program, dir, spec: name, update: how == Update, bounds: Judged, metrics: how != RunMode and measuring!(), failure_shot: NoFailureShot, args, env })?
+	{ outcome, shots, stderr, .. } = SpecRun.run!({ program, dir, spec: name, update: how == Update, bounds: Judged, metrics: how != RunMode and measuring!(), failure_shot: NoFailureShot, args, env: env.concat(observe) })?
 	if !is_failed(outcome) {
+		if how != RunMode {
+			match CaptureRun.check_peak!(CaptureRun.metadata(root, "${parent}/${example}", name).capture_path, stderr) {
+				Ok({}) => {}
+				Err(message) => return Ok(Err(message))
+			}
+		}
 		for shot in shots {
 			match check_screenshot!(dir, shot) {
 				Ok({}) => {}

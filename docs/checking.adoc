@@ -22,6 +22,44 @@ blueprint run check
 For an individual check, pass its name after `--`. See
 xref:conventions.adoc#the-check-gate[The check gate] for the full list.
 
+[#read-a-failed-capture-check]
+== Read a failed capture check
+// stage: examples
+
+Read the app, spec, rule and database path in the failure. For example,
+a regression can produce a line like this one.
+
+[source,text]
+----
+examples/counter/tests/specs/increment.scm failed the per-node check (sync 9 attr-apply 320 exceeds 256) in /work/build/observatory/examples+counter+increment.db.
+----
+
+Open the file before rerunning a spec stage. The next run clears
+`build/observatory/`. From the checkout, inspect the capture's health
+first, then list the failing rules and the work at each sync.
+
+// cli: observe
+[source,sh]
+----
+db=build/observatory/examples+counter+increment.db
+roc run macos observe "$db" health
+/usr/bin/sqlite3 -readonly -cmd '.dbconfig dqs_dml off' -cmd '.dbconfig dqs_ddl off' "$db" < observatory/queries/gate.sql
+roc run macos observe "$db" syncs
+----
+
+For a `per-node` finding, look up the sync number and compare the named
+operation with the number of changed nodes. For a `worker` row, check the
+job's outcome against the spec's `; capture:` comments. The raw SQL
+lists every unsuccessful job before the gate accounts for the expected
+ones. Timing figures, including `slow` findings, are diagnostic.
+
+To repeat just the Counter checks after a fix, run this from the checkout.
+
+[source,sh]
+----
+EXAMPLES=counter blueprint run check -- examples
+----
+
 [#driving-an-app]
 == Drive an app
 // spec: examples/todos/tests/specs/add-toggle-filter.scm
@@ -203,7 +241,7 @@ from the repository root.
 [source,shell]
 ----
 cd bench/rows
-roc run macos test --skip-expects --observe=sentry budget
+roc run macos test --skip-expects --specs tests/specs/sentry --observe=sentry budget
 roc run macos observe .macos/specs/budget/observatory.db syncs
 ----
 

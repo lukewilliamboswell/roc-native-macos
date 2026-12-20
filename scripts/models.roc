@@ -135,8 +135,9 @@ run! : List(Str) => Try({}, Str)
 run! = |args| {
 	match args {
 		["validate", .. as rest] => return Validate.run!(Validate.parse(rest, Validate.defaults)?, Uncapped)
-		["check-captures"] => return CaptureChecks.run!(Gate)
-		["check-captures", "--uncapped"] => return CaptureChecks.run!(Full)
+		["check-captures"] => return CaptureChecks.run!(Gate, [])
+		["check-captures", "--uncapped"] => return CaptureChecks.run!(Full, [])
+		["check-captures", "--recorded", .. as paths] => return CaptureChecks.run!(Gate, paths)
 		_ => {}
 	}
 	options = parse(args, defaults)?

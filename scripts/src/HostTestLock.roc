@@ -14,7 +14,13 @@ HostTestLock := [].{
 	held! = || (Env.var_str!(OsStr.from_str("ROC_MACOS_HOST_TEST_LOCK")) ?? "") == "1"
 
 	run! : Str, List(OsStr) => Try({}, _)
-	run! = |script, args| {
+	run! = |script, args| HostTestLock.locked!(script, args, "build/host-tests.lock", "ROC_MACOS_HOST_TEST_LOCK")
+
+	## Independent gates need separate markers. The capture directory
+	## stays locked through its last consumer, even when that consumer
+	## takes the Swift test lock to validate the recordings.
+	locked! : Str, List(OsStr), Str, Str => Try({}, _)
+	locked! = |script, args, path, marker| {
 		match System.target!().os() {
 			MacOS(os) => Signal.catch!([Interrupt, Terminate(os.unix())])?
 			Linux(os) => Signal.catch!([Interrupt, Terminate(os.unix())])?
@@ -22,7 +28,7 @@ HostTestLock := [].{
 		}
 		Path.create_all!(Path.utf8("build"))?
 		# Keep the file across runs so every waiter locks the same inode.
-		cmd = Cmd.new("lockf").args(["-k", "build/host-tests.lock", "roc-stable", script, "--"].map(OsStr.from_str).concat(args)).env("ROC_MACOS_HOST_TEST_LOCK", "1")
+		cmd = Cmd.new("lockf").args(["-k", path, "roc-stable", script, "--"].map(OsStr.from_str).concat(args)).env(OsStr.from_str(marker), "1")
 		# Cancellation must also stop the compiler or Quint before another run.
 		match cmd.manage_tree(Bool.True).inherit_stdio().run!() {
 			Ok({ status: Exited(0), .. }) => Ok({})

@@ -1,3 +1,4 @@
+; capture: lost-crash 1
 ; A crash loses one job. The worker starts a fresh Roc instance for
 ; later jobs.
 (test "crash"

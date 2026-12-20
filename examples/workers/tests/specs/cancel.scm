@@ -1,3 +1,4 @@
+; capture: cancelled 8
 ; Cancelling a drawing stops its jobs: the running one is stopped with its
 ; worker, the queued ones never start.
 (test "cancel"

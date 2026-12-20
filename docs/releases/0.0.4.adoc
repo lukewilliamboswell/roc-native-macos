@@ -125,6 +125,10 @@ chapter lists the accessibility requirements for new controls.
 
 == For contributors
 
+The gate records every example, fixture and benchmark test spec and
+checks each capture. The model checks reuse the recordings. See
+xref:../checking.adoc#read-a-failed-capture-check[Read a failed capture check].
+
 Building the platform from source needs Zig 0.17.1.
 
 The scripts run on Roc 0.1.0 with roc-blueprint 0.15.0 and roc-automation

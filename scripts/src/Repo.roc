@@ -11,7 +11,7 @@ Repo := [].{
 
 	## The check's stages, in the order a full run takes them.
 	stages : List(Str)
-	stages = ["pins", "engine", "fmt", "scripts", "specs", "manual", "tool", "glue", "build", "host-tests", "models", "test", "star", "examples", "fixtures", "bench", "matrix", "bundle"]
+	stages = ["pins", "engine", "fmt", "scripts", "specs", "manual", "tool", "glue", "build", "host-tests", "test", "star", "examples", "fixtures", "bench", "models", "matrix", "bundle"]
 
 	## The stages named on the command line, or every stage when none is.
 	## `--update` is an option of the manual, tool, examples, fixtures and matrix stages, not a

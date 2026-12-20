@@ -3,6 +3,7 @@ app [target] {
 	star: platform "https://github.com/lukewilliamboswell/roc-star/releases/download/0.10.0/HvZo5etN2kJru2755g1baLos2sRtLGWk4YAsX8k6Lokp.tar.zst",
 }
 
+import "../fixtures/clicks.lrc" as clicks : Str
 import logic.JsonValue
 import logic.Lyrics
 import logic.Queue
@@ -15,8 +16,10 @@ import star.Star
 target = Star.suite([
 	Bench.workload({
 		name: "lrc parse",
-		cases: [1024, 2048, 4096, 8192, 16384],
-		setup: lrc_of_bytes,
+		# The lyrics spec reads this exact file. The gate compares this
+		# case's allocations with the turn that receives the file.
+		cases: [clicks.count_utf8_bytes(), 1024, 2048, 4096, 8192, 16384],
+		setup: |size| if (size == clicks.count_utf8_bytes()) clicks else lrc_of_bytes(size),
 		run: Lyrics.from_lrc,
 		max_growth: Linear,
 	}),

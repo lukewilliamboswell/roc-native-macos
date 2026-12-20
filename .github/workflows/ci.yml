@@ -148,4 +148,4 @@ jobs:
           name: libhost
           path: platform/targets
       - run: npm ci --prefix models
-      - run: roc-stable scripts/check_all.roc -- scripts manual tool glue build host-tests models test star examples fixtures matrix bundle
+      - run: roc-stable scripts/check_all.roc -- scripts manual tool glue build host-tests test star examples fixtures models matrix bundle

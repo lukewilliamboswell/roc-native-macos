@@ -1,3 +1,4 @@
+; capture: failed 3
 (test "internal"
   (setup (worker-pool 1))
   (steps

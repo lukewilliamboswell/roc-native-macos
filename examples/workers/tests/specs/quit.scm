@@ -1,3 +1,4 @@
+; capture: cancelled 8
 ; Quitting while jobs run stops them through teardown: the spec ends with
 ; a drawing under way, and the app must still exit normally.
 (test "quit"
