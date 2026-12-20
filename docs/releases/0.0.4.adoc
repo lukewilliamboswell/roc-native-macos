@@ -21,6 +21,9 @@ field and default to `Decorative`. VoiceOver no longer reads symbol names.
 `Described({ label, details })` or `Decorative`. Supply `regions`
 to let VoiceOver read the parts of a picture.
 
+Use `label_placement: Above` or `Leading` to show a control's label as
+its VoiceOver title. The default `Hidden` keeps the original layout.
+
 Replace `Ui.progress` and `Ui.busy` with `Ui.progress_bar` or
 `Ui.progress_spinner`. Both take a signal of `Ui.Progress` and a required
 `label`. A progress dump now includes the label and a single state, such

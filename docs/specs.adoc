@@ -32,6 +32,11 @@ A named-column list also shows `:columns (name city email)` and
 `:headings ("Name" "City" "Email")` in displayed order. Its rows show their
 cell children in the same order. A headerless list omits both attributes.
 
+A visible control title appears as
+`(labeled "Name" :placement leading (text-field "Ada"))` or with
+`:placement above`. The same `(text-field "Name")` locator finds the
+field with any title placement.
+
 A focused `Ui.caret_field` includes its selection, for example
 `(text-field "1234 5" :selection (6 6))`. Other fields omit that attribute.
 

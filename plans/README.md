@@ -8,14 +8,14 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-126 plans: 24 small, 68 medium, 34 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+125 plans: 24 small, 67 medium, 34 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 | Milestone | Plans | S | M | L |
 |---|---|---|---|---|
 | 1. Ground: toolchain, gate, tests, manual | 0 | 0 | 0 | 0 |
 | 2. Organise the host | 0 | 0 | 0 | 0 |
 | 3. Engine 0.10.0, grants, observatory | 3 | 2 | 1 | 0 |
-| 4. Apps and native UI | 26 | 6 | 12 | 8 |
+| 4. Apps and native UI | 25 | 6 | 11 | 8 |
 | 5. Files, desktop and security | 34 | 8 | 22 | 4 |
 | 6. Workers, network and media | 41 | 6 | 23 | 12 |
 | 7. Visualization and Harbourline | 22 | 2 | 10 | 10 |
@@ -52,7 +52,6 @@ Split the list's row model first, then give each element kind one file, so every
 |---|---|---|---|---|
 | 104 | [Draw a hand-ordered table in a windowed list](collections/08-ordered-list.md) | collections | S | 1 |
 | 108 | [Audit every builder with VoiceOver and the keyboard, and record a baseline](accessibility/03-voiceover-keyboard-audit.md) | accessibility | M |  |
-| 116 | [Show a control's label beside it and make it the VoiceOver title](accessibility/09-visible-label.md) | accessibility | M | 1 |
 | 117 | [Sort a list from its column headers](collections/03-list-sort.md) | collections | S | 1 |
 | 118 | [Select several rows of a list](collections/05-list-multiple-selection.md) | collections | M | 1 |
 | 119 | [Add Ui.token_field to edit a list of tokens in an NSTokenField](controls/13-token-field.md) | controls | L | 2 |

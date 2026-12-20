@@ -304,10 +304,7 @@ extension Host {
         NotificationCenter.default.removeObserver(self, name: NSWindow.willCloseNotification, object: nil)
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
-        for view in tooltipTargets.values {
-            view.toolTip = nil
-            view.setAccessibilityHelp(nil)
-        }
+        for targets in tooltipTargets.values { targets.setHelp(nil) }
         tooltipTargets.removeAll()
         for window in windows { window.detach() }
         NSLayoutConstraint.deactivate(constraints.values.flatMap { $0.values })

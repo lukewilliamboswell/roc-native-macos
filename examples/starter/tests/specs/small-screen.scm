@@ -151,17 +151,17 @@
                                    (hstack :views 2
                                      (text "Colours" :color secondary-label)
                                      (color-well "Layer 1 colour 1" :value ff3fc8))
-                                   (hstack :views 3
-                                     (text "Size" :color secondary-label :text-style caption1)
-                                     (slider :value 90.0)
+                                   (hstack :views 2
+                                     (labeled "Size" :placement leading
+                                       (slider :value 90.0))
                                      (text "90" :design monospaced-digits :text-style caption1))
-                                   (hstack :views 3
-                                     (text "Thickness" :color secondary-label :text-style caption1)
-                                     (slider :value 60.0)
+                                   (hstack :views 2
+                                     (labeled "Thickness" :placement leading
+                                       (slider :value 60.0))
                                      (text "60" :design monospaced-digits :text-style caption1))
-                                   (hstack :views 3
-                                     (text "Opacity" :color secondary-label :text-style caption1)
-                                     (slider :value 100.0)
+                                   (hstack :views 2
+                                     (labeled "Opacity" :placement leading
+                                       (slider :value 100.0))
                                      (text "100" :design monospaced-digits :text-style caption1))
                                    (vstack :views 2
                                      (vstack :views 3
@@ -170,13 +170,13 @@
                                          (spacer)
                                          (tooltip "Remove Mapping 1.1"
                                            (button "Remove Mapping 1.1")))
-                                       (hstack :views 3
-                                         (text "From" :color secondary-label :text-style caption1)
-                                         (slider :value 70.0)
+                                       (hstack :views 2
+                                         (labeled "From" :placement leading
+                                           (slider :value 70.0))
                                          (text "70" :design monospaced-digits :text-style caption1))
-                                       (hstack :views 3
-                                         (text "To" :color secondary-label :text-style caption1)
-                                         (slider :value 150.0)
+                                       (hstack :views 2
+                                         (labeled "To" :placement leading
+                                           (slider :value 150.0))
                                          (text "150" :design monospaced-digits :text-style caption1)))
                                      (dropdown "Add Mapping" :items ("Add Mapping" "Level → Size" "Level → Thickness" "Level → Opacity" "Level → Brightness" "Level → Rotation" "Bass → Size" "Bass → Thickness" "Bass → Opacity" "Bass → Brightness" "Bass → Rotation" "Mids → Size" "Mids → Thickness" "Mids → Opacity" "Mids → Brightness" "Mids → Rotation" "Treble → Size" "Treble → Thickness" "Treble → Opacity" "Treble → Brightness" "Treble → Rotation"))))))
                              (vstack :views 1
@@ -194,17 +194,17 @@
                                    (hstack :views 2
                                      (text "Colours" :color secondary-label)
                                      (color-well "Layer 2 colour 1" :value 22e0d0))
-                                   (hstack :views 3
-                                     (text "Size" :color secondary-label :text-style caption1)
-                                     (slider :value 75.0)
+                                   (hstack :views 2
+                                     (labeled "Size" :placement leading
+                                       (slider :value 75.0))
                                      (text "75" :design monospaced-digits :text-style caption1))
-                                   (hstack :views 3
-                                     (text "Thickness" :color secondary-label :text-style caption1)
-                                     (slider :value 60.0)
+                                   (hstack :views 2
+                                     (labeled "Thickness" :placement leading
+                                       (slider :value 60.0))
                                      (text "60" :design monospaced-digits :text-style caption1))
-                                   (hstack :views 3
-                                     (text "Opacity" :color secondary-label :text-style caption1)
-                                     (slider :value 100.0)
+                                   (hstack :views 2
+                                     (labeled "Opacity" :placement leading
+                                       (slider :value 100.0))
                                      (text "100" :design monospaced-digits :text-style caption1))
                                    (vstack :views 2
                                      (vstack :views 3
@@ -213,13 +213,13 @@
                                          (spacer)
                                          (tooltip "Remove Mapping 2.1"
                                            (button "Remove Mapping 2.1")))
-                                       (hstack :views 3
-                                         (text "From" :color secondary-label :text-style caption1)
-                                         (slider :value 60.0)
+                                       (hstack :views 2
+                                         (labeled "From" :placement leading
+                                           (slider :value 60.0))
                                          (text "60" :design monospaced-digits :text-style caption1))
-                                       (hstack :views 3
-                                         (text "To" :color secondary-label :text-style caption1)
-                                         (slider :value 130.0)
+                                       (hstack :views 2
+                                         (labeled "To" :placement leading
+                                           (slider :value 130.0))
                                          (text "130" :design monospaced-digits :text-style caption1)))
                                      (dropdown "Add Mapping" :items ("Add Mapping" "Level → Size" "Level → Thickness" "Level → Opacity" "Level → Brightness" "Level → Rotation" "Bass → Size" "Bass → Thickness" "Bass → Opacity" "Bass → Brightness" "Bass → Rotation" "Mids → Size" "Mids → Thickness" "Mids → Opacity" "Mids → Brightness" "Mids → Rotation" "Treble → Size" "Treble → Thickness" "Treble → Opacity" "Treble → Brightness" "Treble → Rotation"))))))
                              (vstack :views 1
@@ -237,17 +237,17 @@
                                    (hstack :views 2
                                      (text "Colours" :color secondary-label)
                                      (color-well "Layer 3 colour 1" :value ff9a2a))
-                                   (hstack :views 3
-                                     (text "Size" :color secondary-label :text-style caption1)
-                                     (slider :value 65.0)
+                                   (hstack :views 2
+                                     (labeled "Size" :placement leading
+                                       (slider :value 65.0))
                                      (text "65" :design monospaced-digits :text-style caption1))
-                                   (hstack :views 3
-                                     (text "Thickness" :color secondary-label :text-style caption1)
-                                     (slider :value 60.0)
+                                   (hstack :views 2
+                                     (labeled "Thickness" :placement leading
+                                       (slider :value 60.0))
                                      (text "60" :design monospaced-digits :text-style caption1))
-                                   (hstack :views 3
-                                     (text "Opacity" :color secondary-label :text-style caption1)
-                                     (slider :value 100.0)
+                                   (hstack :views 2
+                                     (labeled "Opacity" :placement leading
+                                       (slider :value 100.0))
                                      (text "100" :design monospaced-digits :text-style caption1))
                                    (vstack :views 2
                                      (vstack :views 3
@@ -256,13 +256,13 @@
                                          (spacer)
                                          (tooltip "Remove Mapping 3.1"
                                            (button "Remove Mapping 3.1")))
-                                       (hstack :views 3
-                                         (text "From" :color secondary-label :text-style caption1)
-                                         (slider :value 50.0)
+                                       (hstack :views 2
+                                         (labeled "From" :placement leading
+                                           (slider :value 50.0))
                                          (text "50" :design monospaced-digits :text-style caption1))
-                                       (hstack :views 3
-                                         (text "To" :color secondary-label :text-style caption1)
-                                         (slider :value 120.0)
+                                       (hstack :views 2
+                                         (labeled "To" :placement leading
+                                           (slider :value 120.0))
                                          (text "120" :design monospaced-digits :text-style caption1)))
                                      (dropdown "Add Mapping" :items ("Add Mapping" "Level → Size" "Level → Thickness" "Level → Opacity" "Level → Brightness" "Level → Rotation" "Bass → Size" "Bass → Thickness" "Bass → Opacity" "Bass → Brightness" "Bass → Rotation" "Mids → Size" "Mids → Thickness" "Mids → Opacity" "Mids → Brightness" "Mids → Rotation" "Treble → Size" "Treble → Thickness" "Treble → Opacity" "Treble → Brightness" "Treble → Rotation"))))))
                              (hstack :views 4
@@ -273,13 +273,13 @@
                              (vstack :views 2
                                (checkbox "Feedback" :checked #t)
                                (vstack :views 2
-                                 (hstack :views 3
-                                   (text "Zoom ‰" :color secondary-label :text-style caption1)
-                                   (slider :value 1050.0)
+                                 (hstack :views 2
+                                   (labeled "Zoom ‰" :placement leading
+                                     (slider :value 1050.0))
                                    (text "1050" :design monospaced-digits :text-style caption1))
-                                 (hstack :views 3
-                                   (text "Half-life" :color secondary-label :text-style caption1)
-                                   (slider :value 450.0)
+                                 (hstack :views 2
+                                   (labeled "Half-life" :placement leading
+                                     (slider :value 450.0))
                                    (text "450 ms" :design monospaced-digits :text-style caption1))))
                              (vstack :views 6
                                (text "Shader params" :text-style subheadline :weight semibold)

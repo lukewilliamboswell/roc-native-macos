@@ -102,6 +102,10 @@ extension WindowHost {
         if n.name == "ui-tooltip" {
             return ("\(name) \(Host.quote(n.attrs["text"] ?? ""))", named)
         }
+        if n.name == "ui-labeled", let label = children.first?.view as? NSTextField {
+            return ("labeled \(Host.quote(label.stringValue)) :placement \(n.attrs["placement"] ?? "")",
+                    children.dropFirst().map(DumpItem.node))
+        }
         if n.name == "ui-form-row" { return (name, named) }
         var rowSelection = ""
         if n.name == "ui-row" {
@@ -116,7 +120,7 @@ extension WindowHost {
             let columns = grid.columns.joined(separator: " ")
             return ("\(name) :columns (\(columns)) :rows \(grid.numberOfRows) :height \(Int(grid.frame.height))", named)
         case let group as RadioGroup:
-            let label = Host.quote(n.attrs["label"] ?? "")
+            let label = Host.quote(n.controlLabel)
             let items = group.buttons.map { Host.quote($0.title) }.joined(separator: " ")
             let selected = group.selectedButton.map { " :selected \(Host.quote($0.title))" } ?? ""
             let enabled = n.attrs["enabled"] == "false" ? " :enabled #f" : ""
@@ -168,7 +172,7 @@ extension WindowHost {
             let chosen = control.selectedSegment >= 0 ? " :selected \(Host.quote(control.label(forSegment: control.selectedSegment) ?? ""))" : ""
             return ("\(name) :items (\(titles.joined(separator: " ")))\(chosen)", [])
         case let toggle as NSSwitch:
-            let label = Host.quote(n.attrs["label"] ?? "")
+            let label = Host.quote(n.controlLabel)
             return ("\(name) \(label) :checked \(toggle.state == .on ? "#t" : "#f")\(toggle.isEnabled ? "" : " :enabled #f")", [])
         case let b as NSButton:
             if n.name == "ui-checkbox" {
@@ -186,7 +190,7 @@ extension WindowHost {
             let font = n.attrs["font"].flatMap { _ in f.font }.map { " :font \(Host.quote($0.fontName))" } ?? ""
             return ("\(name) \(Host.quote(f.stringValue))\(looks(n, usual))\(font)", [])
         case let f as NSTextField where n.name == "ui-secure-field":
-            let label = Host.quote(n.attrs["label"] ?? "")
+            let label = Host.quote(n.controlLabel)
             return ("\(name) \(label) :filled \(f.stringValue.isEmpty ? "#f" : "#t")", [])
         case let f as NSTextField:
             var selection = ""
@@ -197,20 +201,20 @@ extension WindowHost {
             }
             return ("\(name) \(Host.quote(f.stringValue))\(selection)", [])
         case let picker as CivilPicker:
-            let label = Host.quote(n.attrs["label"] ?? "")
+            let label = Host.quote(n.controlLabel)
             let field = picker.showsDate ? "date" : "time"
             let disabled = picker.isEnabled ? "" : " :enabled #f"
             return ("\(name) \(label) :\(field) \(picker.observation())\(disabled)", [])
         case let well as NSColorWell:
-            let label = Host.quote(n.attrs["label"] ?? "")
+            let label = Host.quote(n.controlLabel)
             let value = Host.colorWellText(well.color) ?? ""
             return ("\(name) \(label) :value \(value)\(well.isEnabled ? "" : " :enabled #f")", [])
         case let stepper as InputStepper:
-            let label = Host.quote(n.attrs["label"] ?? "")
+            let label = Host.quote(n.controlLabel)
             let number = stepper.number
             return ("\(name) \(label) :value \(number.value) :min \(number.bounds.lowerBound) :max \(number.bounds.upperBound)\(stepper.isEnabled ? "" : " :enabled #f")", [])
         case let level as InputLevelIndicator:
-            let label = Host.quote(n.attrs["label"] ?? "")
+            let label = Host.quote(n.controlLabel)
             let number = level.number
             let min = number.bounds.lowerBound == 0 ? "" : " :min \(number.bounds.lowerBound)"
             let style = n.attrs["style"] ?? "continuous"
@@ -229,7 +233,7 @@ extension WindowHost {
             let (wide, high) = picture.pixels
             return ("\(name) \(Host.atom(picture.name)) :pixels \(wide)x\(high) :width \(Int(picture.frame.width)) :height \(Int(picture.frame.height))\(looks(n, ["scaling": "fit", "label": ""]))", [])
         case is NSProgressIndicator:
-            let label = Host.quote(n.attrs["label"] ?? "")
+            let label = Host.quote(n.controlLabel)
             return ("\(name) \(label) \(Host.progressText(n))", [])
         case let surface as DrawingSurface:
             // A drawing surface, and its last frame's scene (Drawing.swift).

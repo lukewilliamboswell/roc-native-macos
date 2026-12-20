@@ -28,15 +28,26 @@ choice. Check the name with `(expect-accessible (image "Email") :role image
 // spec: tests/apps/builders/tests/specs/accessibility.scm
 // spec: examples/starter/tests/specs/default.scm
 Give controls without a title a `label` signal that names their purpose.
-Music names the seek and volume sliders “Position” and “Volume”. Its
-equalizer widget uses the band’s frequency as the slider’s label and
-draws the frequency beside the slider with `Ui.text`.
-
-The required label is the name VoiceOver reads. It takes no space in the
-layout. Use a placeholder to suggest a format or give an example and draw
-a persistent caption if the field needs one. A label that evaluates to
-empty or whitespace leaves the control unnamed. Check a field's name
+Music names the seek and volume sliders “Position” and “Volume”. Use a
+placeholder to suggest a format or give an example. A label that evaluates
+to empty or whitespace leaves the control unnamed. Check a field's name
 both before and after entering text.
+
+// spec: tests/apps/builders/tests/specs/visible-labels.scm
+// spec: examples/starter/tests/specs/eq.scm
+Use `label_placement: Leading` for a caption beside a control or `Above`
+for one over it. Leave `Hidden`, the default, when the purpose is clear
+on screen. A separate `Ui.text` would give VoiceOver a second stop.
+Music gives each equalizer slider a single title.
+
+[source,roc]
+----
+include::../examples/starter/src/Widgets.roc[tag=band-title]
+----
+
+Find the slider with `(slider "250 Hz")` and check that the recorded
+accessibility tree includes the frequency only once.
+See xref:ui.adoc#ui-looks[Label placement].
 
 [#describe-a-picture]
 == Describe a picture

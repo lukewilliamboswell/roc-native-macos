@@ -720,8 +720,7 @@ extension Host {
             } else {
                 let control: NSView? = switch node.view {
                 case let list as ListBox: list.table
-                case let scroll as NSScrollView where node.name == "ui-text-area": scroll.documentView
-                default: node.view
+                default: node.controlAccessibilityView
                 }
                 guard let control else { return .failed("element is ignored by accessibility", nil) }
                 fact = AccessibilityProbe.element(control)
@@ -1209,8 +1208,7 @@ extension Host {
                     let label = switch control {
                     case "file-button", "link": n.textContent
                     case "group-box": n.attrs["title"] ?? ""
-                    // Labelled builders send the same normalized attribute that the native view receives.
-                    default: n.attrs["label"] ?? ""
+                    default: n.controlLabel
                     }
                     if label == text { nodes.append(n) } else { note(label) }
                 }

@@ -87,8 +87,8 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
     let requests: Requests
     private(set) var serviceTable: ServiceTable!
     var byView: [ObjectIdentifier: Node] = [:]
-    /// The view last given each wrapper’s AppKit tooltip and accessibility help.
-    var tooltipTargets: [ObjectIdentifier: NSView] = [:]
+    /// The native targets last given each wrapper's tooltip and help.
+    var tooltipTargets: [ObjectIdentifier: TooltipTargets] = [:]
     /// Nodes whose view needs its children or text refreshed after a batch.
     var dirty: [Node] = []
     var textControls: [ObjectIdentifier: TextEditing] = [:]

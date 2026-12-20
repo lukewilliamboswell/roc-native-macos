@@ -342,6 +342,7 @@ enum HelpControlsTests {
             try hasHelp(label, nil)
             try check(host.tooltipTargets.isEmpty, "A pending refresh should not retain removed views.")
         },
+        Case("HelpControlsTests.tooltipFollowsTheLabeledControl") { try tooltipFollowsTheLabeledControl() },
         Case("HelpControlsTests.tooltipTextCanArriveAfterTheChild") {
             let host = HostSplitTests.makeHost()
             defer { host.stop() }
@@ -391,6 +392,57 @@ enum HelpControlsTests {
         Case("HelpControlsTests.tooltipSpacersShareTheSameWidth") { try tooltipSpacersShareTheSameWidth() },
         Case("HelpControlsTests.linkHasNativeRoleAndFocus") { try linkHasNativeRoleAndFocus() },
     ]
+
+    private static func tooltipFollowsTheLabeledControl() throws {
+        let host = HostSplitTests.makeHost()
+        defer { host.stop() }
+
+        host.timed(.mount) {
+            batch(element("ui-tooltip", 1), attr("text", "Outer help", at: 1),
+                  element("ui-hover", 2, in: 1),
+                  element("ui-tooltip", 3, in: 2), attr("text", "Inner help", at: 3),
+                  element("ui-labeled", 4, in: 3), attr("placement", "leading", at: 4),
+                  element("ui-text", 5, in: 4), text("Name", 6, in: 5),
+                  element("ui-text-field", 7, in: 4))
+        }
+        let stack = try require(host.node(4).view, "Expected a visible label stack.")
+        let label = try require(host.node(5).view, "Expected a visible label.")
+        let field = try require(host.node(7).view as? NSTextField, "Expected a titled field.")
+        try check(host.shownView(host.node(1)) === stack, "Tooltips and hover should keep the labeled stack in layout.")
+        host.node(2).listeners["hover"] = (handler: 1, kind: 0, policies: 0)
+        for view in [stack, label, field] {
+            try check(view.toolTip == "Inner help", "The tooltip should cover the stack and its children.")
+            try check(host.primaryWindow.chain(under: view).first === host.node(2), "The original hover wrapper should own the hit.")
+        }
+        try check(NSAccessibility.unignoredChildren(from: [label]).isEmpty, "The label should stay out of the accessibility stops.")
+        try hasHelp(field, "Inner help")
+        let layouts = host.primaryWindow.work[.layoutPass]
+        host.timed { batch(attr("text", "New outer help", at: 1), attr("text", "New inner help", at: 3)) }
+        try hasHelp(field, "New inner help")
+        try check(host.primaryWindow.work[.layoutPass] == layouts, "Tooltip changes should skip layout.")
+        let namedField = try AccessibilityProbe.element(field).get()
+        try check(namedField.hasPrefix(#"(text-field "Name""#) && namedField.contains(#":help "New inner help""#),
+                  "The field should expose both its linked title and the innermost help.")
+
+        host.timed { batch(remove(7), element("ui-text-area", 8, in: 4)) }
+        let scroll = try require(host.node(8).view as? NSScrollView, "Expected a text area.")
+        let document = try require(scroll.documentView, "Expected a text area's document view.")
+        try hasHelp(field, nil)
+        try check(field.cell?.accessibilityHelp() == nil, "The detached cell kept its help.")
+        try check(scroll.toolTip == "New inner help", "The text area's scroll view should show the tooltip.")
+        try hasHelp(document, "New inner help")
+        try check(host.primaryWindow.chain(under: document).first === host.node(2), "The text area's hover owner changed.")
+
+        host.timed { batch(attr("text", "", at: 3)) }
+        try hasHelp(document, nil)
+        try check(stack.toolTip == nil && label.toolTip == nil && scroll.toolTip == nil,
+                  "Blank inner help should clear every tooltip even if an outer tooltip has text.")
+        host.timed { batch(attr("text", "Temporary", at: 3)) }
+        host.timed { batch(remove(1)) }
+        try hasHelp(document, nil)
+        try check(stack.toolTip == nil && label.toolTip == nil && scroll.toolTip == nil && host.tooltipTargets.isEmpty,
+                  "Removing the wrappers should release the tooltip targets.")
+    }
 
     private static func tooltipRowKeepsItsCellAndSelection() throws {
         try withRecordingHost { host in

@@ -563,6 +563,8 @@ extension Host {
         switch name {
         case "ui-row" where columnList(of: n) != nil:
             return
+        case "ui-labeled":
+            view = Stack()
         case "ui-hstack", "ui-vstack", "ui-form", "ui-row", "ui-sheet":
             let stack = Stack()  // Frames.swift
             let horizontal = name == "ui-hstack" || name == "ui-row"
@@ -898,6 +900,9 @@ extension Host {
             view.setContentCompressionResistancePriority(priority, for: .horizontal)
             if view is Stack { markChildren(n) }
         // Layout
+        case (let stack as Stack, "placement") where n.name == "ui-labeled":
+            configureLabelPlacement(stack, value)
+            markChildren(n)
         case (let stack as NSStackView, "spacing"), (let stack as NSStackView, "padding"),
              (let stack as NSStackView, "align"), (let stack as NSStackView, "distribution"):
             configure(stack, n)
@@ -1734,6 +1739,7 @@ extension Host {
             break // The group's native buttons come from its choices attribute.
         case let stack as NSStackView:
             arrange(stack, owner)
+            if owner.name == "ui-labeled" { linkControlTitle(owner) }
         case let flow as Flow:
             arrange(flow, owner)
         case let box as ScrollBox:
@@ -1776,6 +1782,24 @@ extension Host {
         default:
             break
         }
+    }
+
+    private func linkControlTitle(_ owner: Node) {
+        guard let children = owner.labeledChildren,
+              let label = children.label.view as? NSTextField,
+              let control = children.control.controlAccessibilityView else {
+            fatal("ui-labeled: expected a text label and a control")
+        }
+        label.setAccessibilityElement(false)
+        label.cell?.setAccessibilityElement(false)
+        control.setAccessibilityLabel(nil)
+        control.setAccessibilityTitleUIElement(label)
+        // Some controls expose their cell, or expose both view and cell.
+        if let cell = (control as? NSControl)?.cell {
+            cell.setAccessibilityLabel(nil)
+            cell.setAccessibilityTitleUIElement(label)
+        }
+        refreshTooltips(around: owner)
     }
 
     /// Make `stack`'s arranged views exactly its node's children's views,
@@ -1977,5 +2001,26 @@ extension Host {
             cursor = c.parent
         }
         if let form = cursor { dispatch("submit", at: form) }
+    }
+}
+
+extension Node {
+    var labeledChildren: (label: Node, control: Node)? {
+        guard name == "ui-labeled" else { return nil }
+        let views = children.filter(\.isLayoutSlot)
+        guard views.count == 2, views[0].name == "ui-text" else { return nil }
+        return (views[0], views[1])
+    }
+
+    /// The document view owns the accessibility role and value of a text area.
+    var controlAccessibilityView: NSView? {
+        if name == "ui-text-area", let scroll = view as? NSScrollView { return scroll.documentView }
+        return view
+    }
+
+    /// The normalized control name used in dumps and locators.
+    var controlLabel: String {
+        if let labeled = parent?.labeledChildren, labeled.control === self { return labeled.label.textContent }
+        return attrs["label"] ?? ""
     }
 }

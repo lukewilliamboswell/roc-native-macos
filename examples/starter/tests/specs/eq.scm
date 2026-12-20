@@ -18,15 +18,16 @@
     (expect-checked (disclosure "Bands") true)
     (expect-accessible (group-box "Equalizer") :role group :label "Equalizer")
     (expect-accessible (disclosure "Bands") :role disclosure-triangle :label "Bands" :value "1")
-    (expect-visible (text "250 Hz"))
+    (expect-visible (slider "250 Hz"))
     (toggle (disclosure "Bands"))
     (expect-checked (disclosure "Bands") false)
     (expect-accessible (disclosure "Bands") :role disclosure-triangle :label "Bands" :value "0")
-    (expect-absent (text "250 Hz"))
+    (expect-absent (slider "250 Hz"))
     (expect-text (within (group-box "Equalizer") (slider "Preamp")) "0")
+    (expect-accessible (slider "Preamp") :role slider :label "Preamp" :value 0)
     (toggle (disclosure "Bands"))
     (expect-checked (disclosure "Bands") true)
-    (expect-visible (text "250 Hz"))
+    (expect-visible (slider "250 Hz"))
     (expect-accessible (slider "250 Hz") :role slider :label "250 Hz" :value 0)
     (slide (slider "250 Hz") -120)
     (render 100)
@@ -115,55 +116,43 @@
                                 (group "Equalizer" :enabled #f
                                   (check-box "Bypass" :value 0)
                                   (button "Flat" :enabled #f)
-                                  (static-text :value "Preamp")
                                   (slider "Preamp" :value 0
                                     (value-indicator :value 0 :enabled #f))
                                   (static-text :value "0.0 dB")
                                   (disclosure-triangle "Bands" :value 1)
                                   (static-text :value "Bands")
-                                  (static-text :value "32 Hz")
                                   (slider "32 Hz" :value 0
                                     (value-indicator :value 0 :enabled #f))
                                   (static-text :value "0.0 dB")
-                                  (static-text :value "64 Hz")
                                   (slider "64 Hz" :value 0
                                     (value-indicator :value 0 :enabled #f))
                                   (static-text :value "0.0 dB")
-                                  (static-text :value "125 Hz")
                                   (slider "125 Hz" :value 0
                                     (value-indicator :value 0 :enabled #f))
                                   (static-text :value "0.0 dB")
-                                  (static-text :value "250 Hz")
                                   (slider "250 Hz" :value 0
                                     (value-indicator :value 0 :enabled #f))
                                   (static-text :value "0.0 dB")
-                                  (static-text :value "500 Hz")
                                   (slider "500 Hz" :value 0
                                     (value-indicator :value 0 :enabled #f))
                                   (static-text :value "0.0 dB")
-                                  (static-text :value "1 kHz")
                                   (slider "1 kHz" :value 0
                                     (value-indicator :value 0 :enabled #f))
                                   (static-text :value "0.0 dB")
-                                  (static-text :value "2 kHz")
                                   (slider "2 kHz" :value 0
                                     (value-indicator :value 0 :enabled #f))
                                   (static-text :value "0.0 dB")
-                                  (static-text :value "4 kHz")
                                   (slider "4 kHz" :value 0
                                     (value-indicator :value 0 :enabled #f))
                                   (static-text :value "0.0 dB")
-                                  (static-text :value "8 kHz")
                                   (slider "8 kHz" :value 0
                                     (value-indicator :value 0 :enabled #f))
                                   (static-text :value "0.0 dB")
-                                  (static-text :value "16 kHz")
                                   (slider "16 kHz" :value 0
                                     (value-indicator :value 0 :enabled #f))
                                   (static-text :value "0.0 dB")
                                   (static-text :value "Picture sync")
                                   (button "Sync Test")
-                                  (static-text :value "Offset")
                                   (slider "Offset" :value 0
                                     (value-indicator :value 0 :enabled #f))
                                   (static-text :value "0 ms")
@@ -275,63 +264,63 @@
                                  (spacer)
                                  (checkbox "Bypass" :checked #f)
                                  (button "Flat" :enabled #f))
-                               (hstack :views 3
-                                 (text "Preamp" :color secondary-label :text-style caption1)
-                                 (slider :value 0.0)
+                               (hstack :views 2
+                                 (labeled "Preamp" :placement leading
+                                   (slider :value 0.0))
                                  (text "0.0 dB" :design monospaced-digits :text-style caption1))
                                (vstack :views 2
                                  (hstack :views 2
                                    (disclosure "Bands" :expanded #t)
                                    (text "Bands"))
                                  (vstack :views 10
-                                   (hstack :views 3
-                                     (text "32 Hz" :color secondary-label :text-style caption1)
-                                     (slider :value 0.0)
+                                   (hstack :views 2
+                                     (labeled "32 Hz" :placement leading
+                                       (slider :value 0.0))
                                      (text "0.0 dB" :design monospaced-digits :text-style caption1))
-                                   (hstack :views 3
-                                     (text "64 Hz" :color secondary-label :text-style caption1)
-                                     (slider :value 0.0)
+                                   (hstack :views 2
+                                     (labeled "64 Hz" :placement leading
+                                       (slider :value 0.0))
                                      (text "0.0 dB" :design monospaced-digits :text-style caption1))
-                                   (hstack :views 3
-                                     (text "125 Hz" :color secondary-label :text-style caption1)
-                                     (slider :value 0.0)
+                                   (hstack :views 2
+                                     (labeled "125 Hz" :placement leading
+                                       (slider :value 0.0))
                                      (text "0.0 dB" :design monospaced-digits :text-style caption1))
-                                   (hstack :views 3
-                                     (text "250 Hz" :color secondary-label :text-style caption1)
-                                     (slider :value 0.0)
+                                   (hstack :views 2
+                                     (labeled "250 Hz" :placement leading
+                                       (slider :value 0.0))
                                      (text "0.0 dB" :design monospaced-digits :text-style caption1))
-                                   (hstack :views 3
-                                     (text "500 Hz" :color secondary-label :text-style caption1)
-                                     (slider :value 0.0)
+                                   (hstack :views 2
+                                     (labeled "500 Hz" :placement leading
+                                       (slider :value 0.0))
                                      (text "0.0 dB" :design monospaced-digits :text-style caption1))
-                                   (hstack :views 3
-                                     (text "1 kHz" :color secondary-label :text-style caption1)
-                                     (slider :value 0.0)
+                                   (hstack :views 2
+                                     (labeled "1 kHz" :placement leading
+                                       (slider :value 0.0))
                                      (text "0.0 dB" :design monospaced-digits :text-style caption1))
-                                   (hstack :views 3
-                                     (text "2 kHz" :color secondary-label :text-style caption1)
-                                     (slider :value 0.0)
+                                   (hstack :views 2
+                                     (labeled "2 kHz" :placement leading
+                                       (slider :value 0.0))
                                      (text "0.0 dB" :design monospaced-digits :text-style caption1))
-                                   (hstack :views 3
-                                     (text "4 kHz" :color secondary-label :text-style caption1)
-                                     (slider :value 0.0)
+                                   (hstack :views 2
+                                     (labeled "4 kHz" :placement leading
+                                       (slider :value 0.0))
                                      (text "0.0 dB" :design monospaced-digits :text-style caption1))
-                                   (hstack :views 3
-                                     (text "8 kHz" :color secondary-label :text-style caption1)
-                                     (slider :value 0.0)
+                                   (hstack :views 2
+                                     (labeled "8 kHz" :placement leading
+                                       (slider :value 0.0))
                                      (text "0.0 dB" :design monospaced-digits :text-style caption1))
-                                   (hstack :views 3
-                                     (text "16 kHz" :color secondary-label :text-style caption1)
-                                     (slider :value 0.0)
+                                   (hstack :views 2
+                                     (labeled "16 kHz" :placement leading
+                                       (slider :value 0.0))
                                      (text "0.0 dB" :design monospaced-digits :text-style caption1))))
                                (vstack :views 2
                                  (hstack :views 3
                                    (text "Picture sync" :text-style headline)
                                    (spacer)
                                    (button "Sync Test"))
-                                 (hstack :views 3
-                                   (text "Offset" :color secondary-label :text-style caption1)
-                                   (slider :value 0.0)
+                                 (hstack :views 2
+                                   (labeled "Offset" :placement leading
+                                     (slider :value 0.0))
                                    (text "0 ms" :design monospaced-digits :text-style caption1)))))))
                        (status-text "Added 1 song." :color secondary-label :text-style callout)
                        (shortcut)

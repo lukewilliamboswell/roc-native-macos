@@ -98,6 +98,7 @@ term	api	reactive text label	Ui/#Ui.text_s	Ui.text_s
 term	api	focus name	Ui/#Ui.FocusName	Ui.FocusName
 term	api	push button	Ui/#Ui.button	Ui.button
 term	api	default button	Ui/#Ui.submit_button	Ui.submit_button
+term	api	visible control title	Ui/#Ui.LabelPlacement	Ui.LabelPlacement
 term	api	single-line input	Ui/#Ui.text_field	Ui.text_field
 term	api	format as you type	Ui/#Ui.caret_field	Ui.caret_field
 term	api	caret offset	Ui/#Ui.caret_at	Ui.caret_at

@@ -21,6 +21,7 @@ main = Engine.program_store(
 		"editing" => editing_gallery()
 		"key-order" => key_order_gallery()
 		"required-labels" => required_labels()
+		"visible-labels" => visible_labels()
 		"flow" => flow_gallery()
 		"announcements" => announcements()
 		"color-wells" => color_wells()
@@ -1375,3 +1376,30 @@ key_order_gallery = ||
 			],
 		),
 	)
+
+## Show both visible placements alongside a field that keeps its label hidden.
+visible_labels : () -> Elem(Engine.StoreRoot(_))
+visible_labels = || Engine.state(
+	{ name: "Name", help: "Extra help" },
+	|field| Ui.vstack(
+		{ spacing: 8 },
+		[
+			Ui.text_field("hidden", { label: "Internal", on_input: Engine.does([]) }),
+			Ui.tooltip(
+				field.signal().map(|value| value.help),
+				Ui.text_field("Ada", { label: field.signal().map(|value| value.name), label_placement: Leading, width: Fixed(280), on_input: Engine.does([]) }),
+			),
+			Ui.tooltip(
+				"Notes help",
+				Ui.text_area("Draft", { label: "Notes", label_placement: Above, width: Fixed(280), height: Fixed(100), on_input: Engine.does([]), focus_name: Named("visible-notes") }),
+			),
+			Ui.secure_field("fixture secret", { label: "Password", label_placement: Above, on_input: Engine.does([]) }),
+			Ui.progress_bar(Engine.const(Determinate({ completed: 2, total: 3 })), { label: "Export", label_placement: Leading }),
+			Ui.slider(Engine.const(4), { label: "Volume", label_placement: Above, range: { min: 0, max: 10 }, on_input: Engine.does([]) }),
+			Ui.button("Rename", { on_press: field.update(|_| { name: "  Display name  ", help: "Updated help" }) }),
+			Ui.button("Blank", { on_press: field.update(|_| { name: " \t \u(200E)", help: "" }) }),
+			Engine.on_post(cells.focus_requests.signal(), |request| [Engine.command(request)], Engine.ignore({})),
+			Ui.shortcut([Ui.command_key("e")], { on_key: Engine.handle(|_| [cells.focus_requests.update(|box| box.post(Focus("visible-notes")))]) }),
+		],
+	),
+)

@@ -109,6 +109,25 @@ extension WindowHost {
 
 }
 
+/// A labeled control keeps its tooltip over the whole stack while AppKit
+/// reads the help from the control that carries the title.
+struct TooltipTargets: Equatable {
+    let pointerViews: [NSView]
+    let element: NSView
+    let cell: (any NSAccessibilityProtocol)?
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.pointerViews == rhs.pointerViews && lhs.element === rhs.element && lhs.cell === rhs.cell
+    }
+
+    @MainActor
+    func setHelp(_ help: String?) {
+        for view in pointerViews { view.toolTip = help }
+        element.setAccessibilityHelp(help)
+        cell?.setAccessibilityHelp(help)
+    }
+}
+
 extension Host {
     /// The node whose view shows `n` in its parent: `n`, or for a viewless
     /// wrapper, its element child's (`nil` without one).
@@ -132,35 +151,54 @@ extension Host {
         return shown.view
     }
 
+    private func tooltipTargets(for node: Node) -> TooltipTargets? {
+        guard let presentation = presentationView(node) else { return nil }
+        if let labeled = node.labeledChildren, let label = labeled.label.view,
+           let control = labeled.control.view, let element = labeled.control.controlAccessibilityView {
+            var views = [presentation, label, control]
+            if element !== control { views.append(element) }
+            return TooltipTargets(pointerViews: views, element: element, cell: (element as? NSControl)?.cell)
+        }
+        return TooltipTargets(pointerViews: [presentation], element: presentation, cell: nil)
+    }
+
+    private func enclosingTooltip(of node: Node) -> Node? {
+        var parent = node.parent
+        while let current = parent {
+            switch current.name {
+            case "ui-tooltip": return current
+            case "ui-hover", "ui-popover", "ui-popover-anchor": parent = current.parent
+            default: return nil
+            }
+        }
+        return nil
+    }
+
+    /// Retarget help when the labeled stack stays mounted and its control changes.
+    func refreshTooltips(around node: Node) {
+        var wrapper = enclosingTooltip(of: node)
+        while let current = wrapper {
+            refreshTooltip(current)
+            wrapper = enclosingTooltip(of: current)
+        }
+    }
+
     func refreshTooltip(_ wrapper: Node) {
         // A wrapper can still be marked dirty after the batch removed it.
         guard wrapper.parent != nil else { return }
         let node = shownNode(wrapper)
-        let target = node.flatMap { presentationView($0) }
+        let targets = node.flatMap { tooltipTargets(for: $0) }
         let key = ObjectIdentifier(wrapper)
-        if let previous = tooltipTargets[key], previous !== target {
-            previous.toolTip = nil
-            previous.setAccessibilityHelp(nil)
-        }
-        tooltipTargets[key] = target
-        guard let node, let target else { return }
+        if let previous = tooltipTargets[key], previous != targets { previous.setHelp(nil) }
+        tooltipTargets[key] = targets
+        guard let node, let targets else { return }
         // Adjacent wrappers can share a view. The innermost tooltip owns
         // its help, regardless of which wrapper refreshed last.
-        var parent = node.parent
-        while let current = parent,
-              current.name == "ui-hover" || current.name == "ui-popover" || current.name == "ui-popover-anchor" {
-            parent = current.parent
-        }
-        let text = parent?.attrs["text"] ?? ""
-        let help = text.isEmpty ? nil : text
-        target.toolTip = help
-        target.setAccessibilityHelp(help)
+        let text = enclosingTooltip(of: node)?.attrs["text"] ?? ""
+        targets.setHelp(text.isEmpty ? nil : text)
     }
 
     func forgetTooltip(_ wrapper: Node) {
-        if let view = tooltipTargets.removeValue(forKey: ObjectIdentifier(wrapper)) {
-            view.toolTip = nil
-            view.setAccessibilityHelp(nil)
-        }
+        tooltipTargets.removeValue(forKey: ObjectIdentifier(wrapper))?.setHelp(nil)
     }
 }

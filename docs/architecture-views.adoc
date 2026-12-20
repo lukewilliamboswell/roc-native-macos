@@ -323,7 +323,7 @@ function per type in `Ui.roc`, each with `expect`s. The host parses each
 value into its AppKit setting; a word outside the grammar is a fatal error.
 
 `label` (controls)::
-The control’s accessibility name as a string. The builders use Roc’s
+With `Hidden`, the control’s accessibility name as a string. The builders use Roc’s
 `Str.trim` to detect blank labels and send an empty string to clear the
 native label. Other labels cross verbatim. Named spec locators read this
 same attribute. This attribute skips layout. The host applies it to the
@@ -331,6 +331,20 @@ control and, where AppKit exposes one, its cell. It targets the
 `NSTextView` inside a text area and the `NSTableView` inside either
 list builder. The inner segmented control takes the label of `Ui.tabs`.
 A list row gets the label when its template view is materialized.
+
+`placement` (`ui-labeled`)::
+`above` stacks a `ui-text` title 4 points above the control, aligned
+to its leading edge. `leading` places the title 8 points before it on
+the first baseline. The wrapper carries the width, height and squeeze.
+The control keeps its focus name and fills the width available to it.
+A text area with a constrained height also fills that height.
++
+After arranging the children the host sets `accessibilityTitleUIElement`
+on the control and its cell, or on a text area's document view. The
+control has no second accessibility label. The text remains visible
+and supplies the live title while AppKit skips it as a separate stop.
+The spec driver reads the title for named locators and uses the same
+control for accessibility checks.
 
 `width, height` (every element)::
 `auto, fill, fill-at-least:N, fixed:N, at-least:N`, `at-most:N, between:MIN:MAX`. AppKit: host-owned constraints (`==, >=, <=`, required); `fill` sets content hugging to 1 on that side, and across a stack pins the side to the stack's, inside its padding.

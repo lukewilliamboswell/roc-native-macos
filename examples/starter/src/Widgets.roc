@@ -23,16 +23,16 @@ Widgets := [].{
 		)
 	# end::section-disclosure[]
 
-	## A labelled slider with its value beside it, such as an EQ band:
-	## Text beside the slider shows its name. The slider also uses `label`
-	## as its VoiceOver name. `readout` shows the current value.
+	## A leading title gives the slider its visible name and VoiceOver
+	## title. The separate readout shows the current value in decibels.
 	labelled_slider : Str, Signal(ctx, I64), { min : I64, max : I64 }, Engine.HandlerOf(ctx, I64), Signal(ctx, Str) -> Elem(ctx)
 	labelled_slider = |label, value, range, on_input, readout|
 		Ui.hstack(
 			{ spacing: 8 },
 			[
-				Ui.text(Engine.const(label), { style: Caption1, color: SecondaryLabel, width: Fixed(64), align: Trailing }),
-				Ui.slider(value, { label: Engine.const(label), range, on_input, width: Fill }),
+				# tag::band-title[]
+				Ui.slider(value, { label: Engine.const(label), label_placement: Leading, range, on_input, width: Fill }),
+				# end::band-title[]
 				Ui.text(readout, { style: Caption1, design: MonospacedDigits, width: Fixed(64) }),
 			],
 		)

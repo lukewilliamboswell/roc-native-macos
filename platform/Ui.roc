@@ -1027,9 +1027,13 @@ Ui := [].{
 		Named(name) => name
 	}
 
+	## `Hidden` names the control for VoiceOver. `Above` and `Leading` also show the label beside it.
+	LabelPlacement : [Hidden, Above, Leading]
+
 	## A single-line text field; `on_input` receives the text on every edit.
 	TextFieldProps(ctx) := {
 		label : Signal(ctx, Str),
+		label_placement : LabelPlacement ?? Hidden,
 		focus_name : FocusName(ctx) ?? Unnamed,
 		on_input : Handler(ctx),
 		placeholder : Str ?? "",
@@ -1046,10 +1050,9 @@ Ui := [].{
 	## VoiceOver names the control from `props.label`.
 	text_field : Signal(ctx, Str), TextFieldProps(ctx) -> Elem(ctx)
 	text_field = |value, props|
-		Engine.element(
+		wrap_labeled(
 			"ui-text-field",
 			[
-				Engine.attr_s("label", props.label.map(label_attr_word)),
 				Engine.attr_s("value", value),
 				Engine.attr("placeholder", props.placeholder),
 				Engine.attr_s("enabled", props.enabled.map(bool_word)),
@@ -1062,8 +1065,8 @@ Ui := [].{
 				),
 				Engine.attr("size", control_size_word(props.size)),
 				Engine.on("input", props.on_input),
-			].concat(focus_attrs(props.focus_name)).concat(frame_attrs(Engine.const({ width: props.width, height: props.height, squeeze: props.squeeze }))),
-			[],
+			].concat(focus_attrs(props.focus_name)),
+			{ label: props.label, placement: props.label_placement, frame: Framed({ width: props.width, height: props.height, squeeze: props.squeeze }) },
 		)
 
 	## An undirected range of Unicode scalar offsets. Equal endpoints mark a caret.
@@ -1080,6 +1083,7 @@ Ui := [].{
 	## saving the range in the field's state. Ignoring it holds the caret still.
 	CaretFieldProps(ctx) := {
 		label : Signal(ctx, Str),
+		label_placement : LabelPlacement ?? Hidden,
 		on_edit : HandlerOf(ctx, TextState),
 		on_select : HandlerOf(ctx, TextRange),
 		focus_name : FocusName(ctx) ?? Unnamed,
@@ -1096,12 +1100,11 @@ Ui := [].{
 	## selection. The host leaves an input method's marked text alone.
 	caret_field : Signal(ctx, TextState), CaretFieldProps(ctx) -> Elem(ctx)
 	caret_field = |state, props|
-		Engine.element(
+		wrap_labeled(
 			"ui-text-field",
 			[
 				Engine.attr_s("value", state.map(|current| current.text)),
 				Engine.attr_s("selection", state.map(|current| UiWords.text_range_word(current.selection))),
-				Engine.attr_s("label", props.label.map(label_attr_word)),
 				Engine.attr("placeholder", props.placeholder),
 				Engine.attr_s("enabled", props.enabled.map(bool_word)),
 				Engine.attr(
@@ -1116,14 +1119,15 @@ Ui := [].{
 					UiWords.parse_text_state(payload) ?? crash "Ui.caret_field received a malformed edit from the host.")),
 				Engine.on("select", props.on_select.from_payload_by(Engine.const({}), |_, word|
 					UiWords.parse_text_range(word) ?? crash "Ui.caret_field received a malformed selection from the host.")),
-			].concat(focus_attrs(props.focus_name)).concat(frame_attrs(Engine.const({ width: props.width, height: props.height, squeeze: props.squeeze }))),
-			[],
+			].concat(focus_attrs(props.focus_name)),
+			{ label: props.label, placement: props.label_placement, frame: Framed({ width: props.width, height: props.height, squeeze: props.squeeze }) },
 		)
 
 	## Name the field for VoiceOver. The input handler receives the actual text.
 	SecureFieldProps(ctx) := {
 		focus_name : FocusName(ctx) ?? Unnamed,
 		label : Signal(ctx, Str),
+		label_placement : LabelPlacement ?? Hidden,
 		on_input : Handler(ctx),
 		placeholder : Str ?? "",
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
@@ -1138,7 +1142,7 @@ Ui := [].{
 		labelled_field(
 			"ui-secure-field",
 			value,
-			{ label: props.label, on_input: props.on_input, placeholder: props.placeholder, enabled: props.enabled, size: props.size, width: props.width, squeeze: props.squeeze, focus_name: props.focus_name },
+			{ label: props.label, label_placement: props.label_placement, on_input: props.on_input, placeholder: props.placeholder, enabled: props.enabled, size: props.size, width: props.width, squeeze: props.squeeze, focus_name: props.focus_name },
 			[],
 		)
 
@@ -1146,6 +1150,7 @@ Ui := [].{
 	SearchFieldProps(ctx) := {
 		focus_name : FocusName(ctx) ?? Unnamed,
 		label : Signal(ctx, Str),
+		label_placement : LabelPlacement ?? Hidden,
 		on_input : Handler(ctx),
 		placeholder : Str ?? "",
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
@@ -1160,7 +1165,7 @@ Ui := [].{
 		labelled_field(
 			"ui-search-field",
 			value,
-			{ label: props.label, on_input: props.on_input, placeholder: props.placeholder, enabled: props.enabled, size: props.size, width: props.width, squeeze: props.squeeze, focus_name: props.focus_name },
+			{ label: props.label, label_placement: props.label_placement, on_input: props.on_input, placeholder: props.placeholder, enabled: props.enabled, size: props.size, width: props.width, squeeze: props.squeeze, focus_name: props.focus_name },
 			[],
 		)
 
@@ -1168,6 +1173,7 @@ Ui := [].{
 	ComboBoxProps(ctx) := {
 		focus_name : FocusName(ctx) ?? Unnamed,
 		label : Signal(ctx, Str),
+		label_placement : LabelPlacement ?? Hidden,
 		suggestions : Signal(ctx, List(Str)),
 		on_input : Handler(ctx),
 		placeholder : Str ?? "",
@@ -1183,13 +1189,14 @@ Ui := [].{
 		labelled_field(
 			"ui-combo-box",
 			value,
-			{ label: props.label, on_input: props.on_input, placeholder: props.placeholder, enabled: props.enabled, size: props.size, width: props.width, squeeze: props.squeeze, focus_name: props.focus_name },
+			{ label: props.label, label_placement: props.label_placement, on_input: props.on_input, placeholder: props.placeholder, enabled: props.enabled, size: props.size, width: props.width, squeeze: props.squeeze, focus_name: props.focus_name },
 			[Engine.attr_s("suggestions", props.suggestions.map(UiWords.lines))],
 		)
 
 	## A multi-line text area; `on_input` receives the whole text on every edit.
 	TextAreaProps(ctx) := {
 		label : Signal(ctx, Str),
+		label_placement : LabelPlacement ?? Hidden,
 		focus_name : FocusName(ctx) ?? Unnamed,
 		on_input : Handler(ctx),
 		design : Design ?? Proportional,
@@ -1202,10 +1209,10 @@ Ui := [].{
 	## VoiceOver names the control from `props.label`.
 	text_area : Signal(ctx, Str), TextAreaProps(ctx) -> Elem(ctx)
 	text_area = |value, props|
-		Engine.element(
+		wrap_labeled(
 			"ui-text-area",
-			[Engine.attr_s("label", props.label.map(label_attr_word)), Engine.attr_s("value", value), Engine.attr("design", design_word(props.design)), Engine.on("input", props.on_input)].concat(focus_attrs(props.focus_name)).concat(frame_attrs(Engine.const({ width: props.width, height: props.height, squeeze: Standard }))),
-			[],
+			[Engine.attr_s("value", value), Engine.attr("design", design_word(props.design)), Engine.on("input", props.on_input)].concat(focus_attrs(props.focus_name)),
+			{ label: props.label, placement: props.label_placement, frame: Framed({ width: props.width, height: props.height, squeeze: Standard }) },
 		)
 
 	## A checkbox; `on_change` receives its new state.
@@ -1240,24 +1247,24 @@ Ui := [].{
 	## A switch; `on_change` receives its new state.
 	ToggleSwitchProps(ctx) := {
 		checked : Signal(ctx, Bool),
+		label_placement : LabelPlacement ?? Hidden,
 		on_change : HandlerOf(ctx, Bool),
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
 		size : ControlSize ?? Regular,
 	}
 
-	## VoiceOver names the switch from `label`. Use adjacent text for a visible label.
+	## VoiceOver names the switch from `label`.
 	toggle_switch : Signal(ctx, Str), ToggleSwitchProps(ctx) -> Elem(ctx)
 	toggle_switch = |label, props|
-		Engine.element(
+		wrap_labeled(
 			"ui-switch",
 			[
-				Engine.attr_s("label", label.map(label_attr_word)),
 				Engine.attr_s("checked", props.checked.map(bool_word)),
 				Engine.attr_s("enabled", props.enabled.map(bool_word)),
 				Engine.attr("size", control_size_word(props.size)),
 				Engine.on_checked(props.on_change),
 			],
-			[],
+			{ label: label, placement: props.label_placement, frame: NaturalFrame },
 		)
 
 	## What an aggregate checkbox shows.
@@ -1332,6 +1339,7 @@ Ui := [].{
 	## The input handler receives the new whole value while the user drags.
 	SliderProps(ctx) := {
 		label : Signal(ctx, Str),
+		label_placement : LabelPlacement ?? Hidden,
 		focus_name : FocusName(ctx) ?? Unnamed,
 		range : { min : I64, max : I64 },
 		on_input : HandlerOf(ctx, I64),
@@ -1347,10 +1355,9 @@ Ui := [].{
 	slider : Signal(ctx, I64), SliderProps(ctx) -> Elem(ctx)
 	slider = |value, props| {
 		upper = if (props.range.max < props.range.min) props.range.min else props.range.max
-		Engine.element(
+		wrap_labeled(
 			"ui-slider",
 			[
-				Engine.attr_s("label", props.label.map(label_attr_word)),
 				Engine.attr("min", props.range.min.to_str()),
 				Engine.attr("max", upper.to_str()),
 				Engine.attr_s("value", value.map(|n| n.to_str())),
@@ -1358,8 +1365,8 @@ Ui := [].{
 				Engine.attr("size", control_size_word(props.size)),
 				Engine.on("input", props.on_input.from_payload_by(Engine.const({}), |_, word|
 					UiWords.parse_whole_number(word) ?? crash "Ui.slider: host sent invalid whole number ${Str.inspect(word)}")),
-			].concat(focus_attrs(props.focus_name)).concat(frame_attrs(Engine.const({ width: props.width, height: Auto, squeeze: props.squeeze }))),
-			[],
+			].concat(focus_attrs(props.focus_name)),
+			{ label: props.label, placement: props.label_placement, frame: Framed({ width: props.width, height: Auto, squeeze: props.squeeze }) },
 		)
 	}
 
@@ -1370,6 +1377,7 @@ Ui := [].{
 	## becomes one, and a maximum below the minimum becomes the minimum.
 	StepperProps(ctx) := {
 		label : Signal(ctx, Str),
+		label_placement : LabelPlacement ?? Hidden,
 		range : { min : I64, max : I64 },
 		on_change : HandlerOf(ctx, I64),
 		step : I64 ?? 1,
@@ -1382,10 +1390,9 @@ Ui := [].{
 	## text field beside the arrows to show the number.
 	stepper : Signal(ctx, I64), StepperProps(ctx) -> Elem(ctx)
 	stepper = |value, props|
-		Engine.element(
+		wrap_labeled(
 			"ui-stepper",
 			[
-				Engine.attr_s("label", props.label.map(label_attr_word)),
 				Engine.attr("min", props.range.min.to_str()),
 				Engine.attr("max", UiWords.range_max(props.range).to_str()),
 				Engine.attr("step", UiWords.positive_step(props.step).to_str()),
@@ -1396,7 +1403,7 @@ Ui := [].{
 				Engine.on("change", props.on_change.from_payload_by(Engine.const({}), |_, word|
 					UiWords.parse_whole_number(word) ?? crash "Ui.stepper: host sent invalid whole number ${Str.inspect(word)}")),
 			],
-			[],
+			{ label: props.label, placement: props.label_placement, frame: NaturalFrame },
 		)
 
 	## Draw a continuous or discrete capacity bar, stars, or a relevancy bar.
@@ -1409,6 +1416,7 @@ Ui := [].{
 	## The maximum becomes the minimum if it would be below it.
 	LevelIndicatorProps(ctx) := {
 		label : Signal(ctx, Str),
+		label_placement : LabelPlacement ?? Hidden,
 		range : { min : I64, max : I64 },
 		style : LevelStyle ?? ContinuousCapacity,
 		warning : LevelThreshold ?? NoThreshold,
@@ -1430,10 +1438,9 @@ Ui := [].{
 					UiWords.parse_whole_number(word) ?? crash "Ui.level_indicator: host sent invalid whole number ${Str.inspect(word)}")),
 			]
 		}
-		Engine.element(
+		wrap_labeled(
 			"ui-level",
 			[
-				Engine.attr_s("label", props.label.map(label_attr_word)),
 				Engine.attr("min", props.range.min.to_str()),
 				Engine.attr("max", UiWords.range_max(props.range).to_str()),
 				Engine.attr_s("value", value.map(|n| n.to_str())),
@@ -1442,8 +1449,8 @@ Ui := [].{
 				Engine.attr("critical", UiWords.level_threshold_word(props.critical)),
 				Engine.attr_s("enabled", props.enabled.map(bool_word)),
 				Engine.attr("size", control_size_word(props.size)),
-			].concat(editor).concat(frame_attrs(Engine.const({ width: props.width, height: Auto, squeeze: Standard }))),
-			[],
+			].concat(editor),
+			{ label: props.label, placement: props.label_placement, frame: Framed({ width: props.width, height: Auto, squeeze: Standard }) },
 		)
 	}
 
@@ -1454,6 +1461,7 @@ Ui := [].{
 	## The change handler receives the chosen sRGB colour as `0xRRGGBB`.
 	ColorWellProps(ctx) := {
 		label : Signal(ctx, Str),
+		label_placement : LabelPlacement ?? Hidden,
 		on_change : HandlerOf(ctx, U32),
 		style : ColorWellStyle ?? Standard,
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
@@ -1468,18 +1476,17 @@ Ui := [].{
 			Minimal => "minimal"
 			Expanded => "expanded"
 		}
-		Engine.element(
+		wrap_labeled(
 			"ui-color-well",
 			[
 				Engine.attr_s("value", value.map(UiWords.hex6)),
 				Engine.attr("style", style),
-				Engine.attr_s("label", props.label.map(label_attr_word)),
 				Engine.attr_s("enabled", props.enabled.map(bool_word)),
 				Engine.attr("size", control_size_word(props.size)),
 				Engine.on("change", props.on_change.from_payload_by(Engine.const({}), |_, word|
 					UiWords.parse_hex6(word) ?? crash "Ui.color_well: host sent invalid sRGB colour ${Str.inspect(word)}")),
 			],
-			[],
+			{ label: props.label, placement: props.label_placement, frame: NaturalFrame },
 		)
 	}
 
@@ -1491,6 +1498,7 @@ Ui := [].{
 
 	DatePickerProps(ctx) := {
 		label : Signal(ctx, Str),
+		label_placement : LabelPlacement ?? Hidden,
 		on_change : HandlerOf(ctx, GregorianDate),
 		min : Signal(ctx, DateLimit) ?? Engine.const(NoLimit),
 		max : Signal(ctx, DateLimit) ?? Engine.const(NoLimit),
@@ -1509,25 +1517,25 @@ Ui := [].{
 			Field => "field"
 			Calendar => "calendar"
 		}
-		Engine.element(
+		wrap_labeled(
 			"ui-date-picker",
 			[
 				Engine.attr_s("value", value.map(GregorianDate.to_text)),
 				Engine.attr_s("min", props.min.map(date_limit_word)),
 				Engine.attr_s("max", props.max.map(date_limit_word)),
 				Engine.attr("style", style),
-				Engine.attr_s("label", props.label.map(label_attr_word)),
 				Engine.attr_s("enabled", props.enabled.map(bool_word)),
 				Engine.attr("size", control_size_word(props.size)),
 				Engine.on("change", props.on_change.from_payload_by(Engine.const({}), |_, word|
 					GregorianDate.parse(word) ?? crash "Ui.date_picker: host sent invalid date ${Str.inspect(word)}")),
 			],
-			[],
+			{ label: props.label, placement: props.label_placement, frame: NaturalFrame },
 		)
 	}
 
 	TimePickerProps(ctx) := {
 		label : Signal(ctx, Str),
+		label_placement : LabelPlacement ?? Hidden,
 
 		## Minutes precision delivers zero seconds. Both precisions deliver zero microseconds.
 		on_change : HandlerOf(ctx, ClockTime),
@@ -1549,19 +1557,18 @@ Ui := [].{
 			Minutes => "minutes"
 			Seconds => "seconds"
 		}
-		Engine.element(
+		wrap_labeled(
 			"ui-time-picker",
 			[
 				Engine.attr_s("value", value.map(ClockTime.to_text)),
 				Engine.attr("style", style),
 				Engine.attr("precision", precision),
-				Engine.attr_s("label", props.label.map(label_attr_word)),
 				Engine.attr_s("enabled", props.enabled.map(bool_word)),
 				Engine.attr("size", control_size_word(props.size)),
 				Engine.on("change", props.on_change.from_payload_by(Engine.const({}), |_, word|
 					ClockTime.parse(word) ?? crash "Ui.time_picker: host sent invalid time ${Str.inspect(word)}")),
 			],
-			[],
+			{ label: props.label, placement: props.label_placement, frame: NaturalFrame },
 		)
 	}
 
@@ -1577,6 +1584,7 @@ Ui := [].{
 	## a dropdown or segmented control with no selected item.
 	ChoiceProps(ctx) := {
 		label : Signal(ctx, Str),
+		label_placement : LabelPlacement ?? Hidden,
 		focus_name : FocusName(ctx) ?? Unnamed,
 		choices : List(Choice),
 		on_change : Handler(ctx),
@@ -1589,16 +1597,27 @@ Ui := [].{
 	## Show the label for the selected key in a pop-up menu.
 	## VoiceOver names the control from `props.label`.
 	dropdown : Signal(ctx, Str), ChoiceProps(ctx) -> Elem(ctx)
-	dropdown = |selected, props| Engine.element("ui-dropdown", choice_attrs("Ui.dropdown", selected, props), [])
+	dropdown = |selected, props|
+		wrap_labeled(
+			"ui-dropdown",
+			choice_attrs("Ui.dropdown", selected, { choices: props.choices, on_change: props.on_change, enabled: props.enabled, size: props.size, focus_name: props.focus_name }),
+			{ label: props.label, placement: props.label_placement, frame: Framed({ width: props.width, height: Auto, squeeze: props.squeeze }) },
+		)
 
 	## Show one segment per choice and select the first matching key.
 	## VoiceOver names the control from `props.label`.
 	segmented : Signal(ctx, Str), ChoiceProps(ctx) -> Elem(ctx)
-	segmented = |selected, props| Engine.element("ui-segmented", choice_attrs("Ui.segmented", selected, props), [])
+	segmented = |selected, props|
+		wrap_labeled(
+			"ui-segmented",
+			choice_attrs("Ui.segmented", selected, { choices: props.choices, on_change: props.on_change, enabled: props.enabled, size: props.size, focus_name: props.focus_name }),
+			{ label: props.label, placement: props.label_placement, frame: Framed({ width: props.width, height: Auto, squeeze: props.squeeze }) },
+		)
 
 	## Radio buttons share the group's enabled state. The handler receives the chosen key.
 	RadioGroupProps(ctx) := {
 		label : Signal(ctx, Str),
+		label_placement : LabelPlacement ?? Hidden,
 		choices : List(Choice),
 		on_change : Handler(ctx),
 		direction : [Vertical, Horizontal] ?? Vertical,
@@ -1614,8 +1633,12 @@ Ui := [].{
 			Vertical => "vertical"
 			Horizontal => "horizontal"
 		}
-		attrs = choice_attrs("Ui.radio_group", selected, { label: props.label, choices: props.choices, on_change: props.on_change, enabled: props.enabled, size: props.size })
-		Engine.element("ui-radio-group", attrs.append(Engine.attr("direction", direction)), [])
+		attrs = choice_attrs("Ui.radio_group", selected, { choices: props.choices, on_change: props.on_change, enabled: props.enabled, size: props.size, focus_name: Unnamed })
+		wrap_labeled(
+			"ui-radio-group",
+			attrs.append(Engine.attr("direction", direction)),
+			{ label: props.label, placement: props.label_placement, frame: Framed({ width: Auto, height: Auto, squeeze: Standard }) },
+		)
 	}
 
 	## A segmented control above `page(key)`. Each possible selected key
@@ -1758,6 +1781,7 @@ Ui := [].{
 	## Name the bar for VoiceOver and specs. It fills at least 160 points by default.
 	ProgressBarProps(ctx) := {
 		label : Signal(ctx, Str),
+		label_placement : LabelPlacement ?? Hidden,
 		size : ControlSize ?? Regular,
 		width : Length ?? FillAtLeast(160),
 	}
@@ -1766,19 +1790,19 @@ Ui := [].{
 	## and a filled fraction for `Determinate`.
 	progress_bar : Signal(ctx, Progress), ProgressBarProps(ctx) -> Elem(ctx)
 	progress_bar = |progress, props|
-		Engine.element(
+		wrap_labeled(
 			"ui-progress",
 			[
-				Engine.attr_s("label", props.label.map(label_attr_word)),
 				Engine.attr_s("progress", progress.map(UiWords.progress_word)),
 				Engine.attr("size", control_size_word(props.size)),
-			].concat(frame_attrs(Engine.const({ width: props.width, height: Auto, squeeze: Standard }))),
-			[],
+			],
+			{ label: props.label, placement: props.label_placement, frame: Framed({ width: props.width, height: Auto, squeeze: Standard }) },
 		)
 
 	## Name the spinner for VoiceOver and specs and choose a native size.
 	ProgressSpinnerProps(ctx) := {
 		label : Signal(ctx, Str),
+		label_placement : LabelPlacement ?? Hidden,
 		size : ControlSize ?? Regular,
 	}
 
@@ -1786,14 +1810,13 @@ Ui := [].{
 	## `Determinate`. An `Idle` spinner keeps its space without drawing.
 	progress_spinner : Signal(ctx, Progress), ProgressSpinnerProps(ctx) -> Elem(ctx)
 	progress_spinner = |progress, props|
-		Engine.element(
+		wrap_labeled(
 			"ui-spinner",
 			[
-				Engine.attr_s("label", props.label.map(label_attr_word)),
 				Engine.attr_s("progress", progress.map(UiWords.progress_word)),
 				Engine.attr("size", control_size_word(props.size)),
 			],
-			[],
+			{ label: props.label, placement: props.label_placement, frame: NaturalFrame },
 		)
 
 	## The shortcut's handler receives the key and its modifiers as `Engine.Key`.
@@ -2522,6 +2545,39 @@ frame_attrs = |frame|
 		look("squeeze", frame, |f| squeeze_word(f.squeeze)),
 	]
 
+## Controls with native sizes omit frame attributes when the label is hidden.
+LabelFrame : [NaturalFrame, Framed(Frame)]
+
+## Keep the control's frame when the label is hidden. With a visible label the
+## stack owns the requested frame, and the control fills the available width.
+wrap_labeled : Engine.Tag, List(Engine.Attr(ctx)), { label : Signal(ctx, Str), placement : Ui.LabelPlacement, frame : LabelFrame } -> Elem(ctx)
+wrap_labeled = |tag, attrs, props| {
+	label = props.label.map(Ui.label_attr_word)
+	frame = match props.frame {
+		NaturalFrame => { width: Auto, height: Auto, squeeze: Standard }
+		Framed(given) => given
+	}
+	match props.placement {
+		Hidden => {
+			control_frame = match props.frame {
+				NaturalFrame => []
+				Framed(_) => frame_attrs(Engine.const(frame))
+			}
+			Engine.element(tag, [Engine.attr_s("label", label)].concat(attrs).concat(control_frame), [])
+		}
+		placement => {
+			word = if (placement == Above) "above" else "leading"
+			height = if (tag == "ui-text-area" and frame.height != Auto) Fill else Auto
+			inner_frame = { width: Fill, height, squeeze: Standard }
+			Engine.element(
+				"ui-labeled",
+				[Engine.attr("placement", word)].concat(frame_attrs(Engine.const(frame))),
+				[Ui.text(label, {}), Engine.element(tag, attrs.concat(frame_attrs(Engine.const(inner_frame))), [])],
+			)
+		}
+	}
+}
+
 ## The table used by tests/apps/packages stores dates without a text conversion.
 expect {
 	day = GregorianDate.parse("2024-02-29")?
@@ -2535,6 +2591,44 @@ expect ["", " ", "\t\r\n", "\u(00A0)", "\u(200E)", "\u(200F)"].all(|raw| Ui.acce
 
 ## Send an empty word to clear an old label. Send a nonblank label verbatim.
 expect ["", " \t", "\u(200E)\u(200F)", "  音量 🎵  ", "\u(200B)"].map(Ui.label_attr_word) == ["", "", "", "  音量 🎵  ", "\u(200B)"]
+
+## Hidden emits only the native control and its normalized label attribute.
+expect {
+	commands = sample_label_commands(Hidden)
+	commands.contains("ui-text-area") and commands.contains("label\u(0001)") and commands.contains("Memo")
+		and !commands.contains("ui-labeled") and !commands.contains("placement")
+}
+
+## Visible placements put the text before the control and move its frame onto
+## the wrapper. The constrained text area fills the wrapper on both axes.
+expect [(Above, "above"), (Leading, "leading")].all(
+	|(placement, word)| {
+		commands = sample_label_commands(placement)
+		match commands.split_on("ui-text-area") {
+			[wrapper, control] => {
+				wrapper.contains("ui-labeled")
+					and wrapper.contains(word)
+					and wrapper.contains("fixed:280")
+					and wrapper.contains("fixed:100")
+					and wrapper.contains("Memo")
+					and !control.contains("fixed:")
+					and !control.contains("label\u(0001)")
+					and control.contains(Str.from_utf8_lossy(ServiceWire.put_str(ServiceWire.put_str([], "height").append(1), "fill")))
+					and control.contains(Str.from_utf8_lossy(ServiceWire.put_str(ServiceWire.put_str([], "width").append(1), "fill")))
+			}
+			_ => Bool.False
+		}
+	},
+)
+
+sample_label_commands : Ui.LabelPlacement -> Str
+sample_label_commands = |label_placement| {
+	program = Engine.program(
+		|| Ui.text_area("", { label: "Memo", label_placement, width: Fixed(280), height: Fixed(100), on_input: Engine.does([]) }),
+	)
+	(_, commands, _) = (ProgramCore.driver(program).init)([])
+	Str.from_utf8_lossy(commands)
+}
 
 ## All nine control builders send their name, including the tab bar inside Ui.tabs.
 expect {
@@ -2640,21 +2734,20 @@ button_attrs = |props|
 		Engine.attr("size", control_size_word(props.size)),
 	]
 
-FieldLook(ctx) : { focus_name : Ui.FocusName(ctx), label : Signal(ctx, Str), on_input : Handler(ctx), placeholder : Str, enabled : Signal(ctx, Bool), size : Ui.ControlSize, width : Ui.Length, squeeze : Ui.Squeeze }
+FieldLook(ctx) : { focus_name : Ui.FocusName(ctx), label : Signal(ctx, Str), label_placement : Ui.LabelPlacement, on_input : Handler(ctx), placeholder : Str, enabled : Signal(ctx, Bool), size : Ui.ControlSize, width : Ui.Length, squeeze : Ui.Squeeze }
 
 labelled_field : Engine.Tag, Signal(ctx, Str), FieldLook(ctx), List(Engine.Attr(ctx)) -> Elem(ctx)
 labelled_field = |name, value, props, extra|
-	Engine.element(
+	wrap_labeled(
 		name,
 		[
-			Engine.attr_s("label", props.label.map(Ui.label_attr_word)),
 			Engine.attr_s("value", value),
 			Engine.attr("placeholder", props.placeholder),
 			Engine.attr_s("enabled", props.enabled.map(bool_word)),
 			Engine.attr("size", control_size_word(props.size)),
 			Engine.on("input", props.on_input),
-		].concat(extra).concat(focus_attrs(props.focus_name)).concat(frame_attrs(Engine.const({ width: props.width, height: Auto, squeeze: props.squeeze }))),
-		[],
+		].concat(extra).concat(focus_attrs(props.focus_name)),
+		{ label: props.label, placement: props.label_placement, frame: Framed({ width: props.width, height: Auto, squeeze: props.squeeze }) },
 	)
 
 date_limit_word : Ui.DateLimit -> Str
@@ -2663,18 +2756,25 @@ date_limit_word = |limit| match limit {
 	Limit(date) => date.to_text()
 }
 
-choice_attrs : Str, Signal(ctx, Str), Ui.ChoiceProps(ctx) -> List(Engine.Attr(ctx))
+ChoiceLook(ctx) : {
+	choices : List(Ui.Choice),
+	on_change : Handler(ctx),
+	enabled : Signal(ctx, Bool),
+	size : Ui.ControlSize,
+	focus_name : Ui.FocusName(ctx),
+}
+
+choice_attrs : Str, Signal(ctx, Str), ChoiceLook(ctx) -> List(Engine.Attr(ctx))
 choice_attrs = |builder, selected, props| {
 	items = props.choices
 	labels = if (items.is_empty()) [] else [Engine.attr("choices", UiWords.choice_labels_word(items))]
 	labels.concat([
-		Engine.attr_s("label", props.label.map(Ui.label_attr_word)),
 		Engine.attr_s("value", selected.map(|key| UiWords.choice_value_word(items, key))),
 		Engine.attr_s("enabled", props.enabled.map(bool_word)),
 		Engine.attr("size", control_size_word(props.size)),
 		Engine.on("change", props.on_change.from_payload_by(Engine.const({}), |_, word|
 			UiWords.choice_key(items, word) ?? crash "${builder}: host sent invalid choice index ${Str.inspect(word)}")),
-	]).concat(focus_attrs(props.focus_name)).concat(frame_attrs(Engine.const({ width: props.width, height: Auto, squeeze: props.squeeze })))
+	]).concat(focus_attrs(props.focus_name))
 }
 
 bool_word : Bool -> Str

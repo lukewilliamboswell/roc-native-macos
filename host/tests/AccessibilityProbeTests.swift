@@ -71,6 +71,48 @@ enum AccessibilityProbeTests {
             caption.setAccessibilityValue(nil)
             try check(AccessibilityProbe.name(element) == "caption title", "Expected the caption's title.")
         },
+        Case("AccessibilityProbeTests.visibleControlTitles") {
+            let host = HostSplitTests.makeHost()
+            defer { host.stop() }
+
+            let kinds = ["text-field", "secure-field", "search-field", "combo-box", "text-area",
+                         "slider", "stepper", "level", "date-picker", "time-picker", "color-well",
+                         "dropdown", "segmented", "switch", "radio-group", "progress", "spinner"]
+            var commands: [UInt8] = [0]
+            for (index, kind) in kinds.enumerated() {
+                let wrapper = UInt32(index * 4 + 1)
+                commands += AlertTests.elem("ui-labeled", wrapper, in: 0)
+                commands += AlertTests.attr("placement", index == 0 ? "leading" : "above", at: wrapper)
+                commands += AlertTests.elem("ui-text", wrapper + 1, in: wrapper)
+                commands += AlertTests.text("Label \(kind)", wrapper + 2, in: wrapper + 1)
+                commands += AlertTests.elem("ui-" + kind, wrapper + 3, in: wrapper)
+                if kind == "spinner" || kind == "progress" {
+                    commands += AlertTests.attr("progress", "3/8", at: wrapper + 3)
+                }
+            }
+            host.apply(commands)
+            for (index, kind) in kinds.enumerated() {
+                let wrapper = UInt32(index * 4 + 1)
+                let stack = try require(host.node(wrapper).view as? Stack, "Expected a label stack.")
+                if index == 0 {
+                    try check(stack.orientation == .horizontal && stack.alignment == .firstBaseline && stack.spacing == 8,
+                              "Leading needs a horizontal first-baseline stack with 8 points between views.")
+                } else {
+                    try check(stack.orientation == .vertical && stack.alignment == .leading && stack.spacing == 4,
+                              "Above needs a vertical leading-aligned stack with 4 points between views.")
+                }
+                let label = try require(host.node(wrapper + 1).view as? NSTextField, "Expected a visible text label.")
+                let control = try require(host.node(wrapper + 3).controlAccessibilityView, "Expected an AppKit control.")
+                try check(stack.arrangedSubviews.first === label, "The stack should draw the label first.")
+                let exposed = try require(NSAccessibility.unignoredDescendant(of: control) as? NSAccessibilityProtocol,
+                                          "Expected an accessible \(kind).")
+                let titleElement = exposed.accessibilityTitleUIElement() as AnyObject?
+                try check(titleElement === label, "The \(kind) title should refer to the visible label.")
+                try check((exposed.accessibilityLabel() ?? "").isEmpty, "The \(kind) still has a separate name.")
+                try check(AccessibilityProbe.name(exposed) == "Label \(kind)", "The \(kind) has the wrong accessible name.")
+                try check(NSAccessibility.unignoredChildren(from: [label]).isEmpty, "The title is a separate accessibility stop.")
+            }
+        },
         Case("AccessibilityProbeTests.titleCycles") {
             let element = NSAccessibilityElement()
             element.setAccessibilityTitleUIElement(element)

@@ -179,6 +179,21 @@ final class Stack: NSStackView {
 }
 
 extension Host {
+    func configureLabelPlacement(_ stack: Stack, _ value: String?) {
+        switch value {
+        case "above":
+            stack.orientation = .vertical
+            stack.alignment = .leading
+            stack.spacing = 4
+        case "leading":
+            stack.orientation = .horizontal
+            stack.alignment = .firstBaseline
+            stack.spacing = 8
+        default:
+            fatal("ui-labeled: placement must be above or leading")
+        }
+    }
+
     /// The children `stack` would place by frame, with their sizes, or nil
     /// when it must be arranged by NSStackView (the rule at the top of this
     /// file).
