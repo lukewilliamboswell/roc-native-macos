@@ -208,7 +208,7 @@ Status:: `Audio.status({ every_ms })` delivers `{ track, generation, state,
 position_ms, duration_ms, volume, latency_ms, visual_offset_ms, output, eq }` when it subscribes, on
 every change, and every `every_ms` (16 to 60,000; the starter uses 200, five
 a second) while playing; only the newest waits. `state` is `Idle`, `Loading`,
-`Stopped`, `Playing`, `Paused` or `Ended`. Times are milliseconds on the
+`Stopped, Playing, Paused` or `Ended`. Times are milliseconds on the
 source's timeline: `position_ms` is where playback has rendered to, and a
 sample is heard `latency_ms` after it: the output's latency as Core Audio
 reports it (the device's and its stream's, 21 ms on a MacBook Air's
@@ -285,9 +285,9 @@ Engine.watch_latest(cells.text.signal(), |text| [count.ask(text)], Engine.react(
   dictionaries, records, tuples, tags and `File` handles). Send bulk bytes
   as `Wire.Bytes`. A task that cannot fail names its error `Worker.Never`.
 * The answer is `Try(output, Worker.Error(error))`: `Failed(error)` is the
-  task's own; `Timeout`, `Refused`, `TooDeep`, `NanKeys`, `TooManyFiles`
+  task's own; `Timeout, Refused, TooDeep, NanKeys, TooManyFiles`
   and `Lost(fault)` are the platform's. A job that crashes is
-  `Lost(AppCrash)` (or `Contract`, `Internal`, `OutOfMemory`, …): only that job is lost,
+  `Lost(AppCrash)` (or `Contract, Internal, OutOfMemory`, …): only that job is lost,
   the app keeps running, and the next job runs in a fresh instance.
 * `Worker.resource`, `Worker.resource_when` and `Worker.gather` follow a
   task's answers for an input, or for one job per shard; `watch_latest` and

@@ -13,7 +13,7 @@ limit. An error points to the opening parenthesis of a list beyond its limit.
 
 The window is an S-expression too. `(expect-dump TREE)` expects the whole
 window, `(window :width W :height H …)` and every view in it, a node a line:
-each node is its kind (`vstack`, `button`, `text`, `list` and so on), then
+each node is its kind (`vstack, button, text, list` and so on), then
 what it shows (a title, a text, a field's value), then keywords for what
 differs from the usual (`:color secondary-label`, `:enabled #f`,
 `:checked #t`, `:views 3`), then the nodes it holds. A list shows its
@@ -83,7 +83,7 @@ Titles and key equivalents are quoted strings.
 
 An item can be written `(item "Copy" :key "cmd+c")`. Omit `:key` for
 an item without a shortcut. Keys use the modifier words accepted by
-`press` and are written in the order `cmd`, `ctrl`, `opt`, `shift`.
+`press` and are written in the order `cmd, ctrl, opt, shift`.
 Modifier order and `alt` for `opt` are equivalent, and single ASCII
 letter keys are compared in lowercase. Items default to enabled and
 without a check state. Write `:enabled #f` for a disabled item and
@@ -135,27 +135,27 @@ text. Use position to find an untitled group box among other groups.
 
 | `(button "Save")` | the button with that title, including a help button
 | `(alert "Clear the queue?")` | a mounted alert with that message
-| `(link)`, `(link K)`, `(link "Licence")` | the only or K-th link, or a link with that title
+| `(link), (link K), (link "Licence")` | the only or K-th link, or a link with that title
 | `(checkbox "Done")` | the checkbox with that title
-| `(disclosure)`, `(disclosure K)`, `(disclosure "Bands")` | the only or K-th disclosure triangle, or a triangle with that label
-| `(group-box)`, `(group-box K)`, `(group-box "Equalizer")` | the only or K-th group box, or a group box with that title
+| `(disclosure), (disclosure K)`, `(disclosure "Bands")` | the only or K-th disclosure triangle, or a triangle with that label
+| `(group-box), (group-box K)`, `(group-box "Equalizer")` | the only or K-th group box, or a group box with that title
 | `(text "Ready")` | the innermost element showing exactly that text: a text, a button's title, a text field's value
 | `(text-field)`, `(text-field "Search")` | every text field, or the one with that placeholder
 | `(secure-field)`, `(secure-field "Password")`, `(secure-field K)` | every secure field, one with that label, or the K-th
 | `(search-field)`, `(search-field "Search contacts")`, `(search-field K)` | every search field, one with that label, or the K-th
-| `(combo-box)`, `(combo-box "City")`, `(combo-box K)` | every editable combo box, one with that label, or the K-th
-| `(text-area)`, `(text-area "Notes")` | likewise for text areas
-| `(list-row "Ada")`, `(list-row 3)` | the list row holding an element whose text is exactly that (built to be searched, if the list has not shown it yet), or the k-th row from 1 of the one list
+| `(combo-box), (combo-box "City")`, `(combo-box K)` | every editable combo box, one with that label, or the K-th
+| `(text-area), (text-area "Notes")` | likewise for text areas
+| `(list-row "Ada"), (list-row 3)` | the list row holding an element whose text is exactly that (built to be searched, if the list has not shown it yet), or the k-th row from 1 of the one list
 | `(split K)` | the K-th split in tree order, starting at 1
 | `(hover-target 3)` | the k-th element, from 1 in tree order, that listens for hover
-| `(dropdown)`, `(dropdown K)` | the only or K-th pop-up menu
-| `(segmented)`, `(segmented K)` | the only or K-th segmented control or tab bar
-| `(slider)`, `(slider K)` | the only or K-th slider
-| `(progress)`, `(progress K)` | the only or K-th progress bar or busy indicator
-| `(image)`, `(image K)`, `(image "label")` | the only or K-th SF Symbol or asset image, or an asset image with that accessible label
-| `(file-button)`, `(file-button K)`, `(file-button "title")` | the only or K-th file button, or a file button with that title
-| `(drop-zone)`, `(drop-zone K)` | the only or K-th drop zone
-| `(list)`, `(list K)` | the only or K-th list
+| `(dropdown), (dropdown K)` | the only or K-th pop-up menu
+| `(segmented), (segmented K)` | the only or K-th segmented control or tab bar
+| `(slider), (slider K)` | the only or K-th slider
+| `(progress), (progress K)` | the only or K-th progress bar or busy indicator
+| `(image), (image K)`, `(image "label")` | the only or K-th SF Symbol or asset image, or an asset image with that accessible label
+| `(file-button), (file-button K)`, `(file-button "title")` | the only or K-th file button, or a file button with that title
+| `(drop-zone), (drop-zone K)` | the only or K-th drop zone
+| `(list), (list K)` | the only or K-th list
 | `(surface "Visualizer")` | the drawing surface with that label
 | `(button "Remove" 2)` | the k-th, from 1 in tree order, of several buttons, checkboxes or texts with that title or text
 | `(within OUTER INNER)` | INNER, looked for inside the one thing OUTER finds
@@ -179,7 +179,7 @@ a recording or a frame pacing measurement.
 
 Specs keep alert nodes in the tree and answer them without opening a
 native sheet. Use `click` with a button locator scoped to the alert.
-While an alert is up, actions such as `click`, `fill`, `toggle`,
+While an alert is up, actions such as `click, fill, toggle`,
 `choose`, `select` and `press` aimed at the covered window fail with
 a message naming the alert. Expectations can still inspect the tree.
 
@@ -209,16 +209,16 @@ Check the question with the alert locator and each answer by its title.
 | `(select LOC)` | selects a list row, as a click does: `(list-row "text")` or `(list-row K)`
 | `(slide LOC VALUE)` | moves the slider LOC finds to that value, as a drag ending there would
 | `(drag-divider LOC POINTS)` | drags the divider to an absolute position in whole points from the primary edge. A drag beyond an edge can request collapse when the split handles it. Otherwise the pane sizes clamp to the available space.
-| `(scroll LOC ROW)`, `(scroll ROW)` | scrolls the list LOC finds to that row, numbered from 0. The short form picks the first list.
+| `(scroll LOC ROW), (scroll ROW)` | scrolls the list LOC finds to that row, numbered from 0. The short form picks the first list.
 | `(focus LOC)` | makes the control the window's first responder and brings it into view
-| `(press "cmd+shift+n")` | delivers a key to the focused control and the applicable key handlers. Modifiers are `cmd`, `shift`, `ctrl` and `alt` (or `opt`). Use `:heard true` or `:heard false` to check whether a key handler prevented native delivery
+| `(press "cmd+shift+n")` | delivers a key to the focused control and the applicable key handlers. Modifiers are `cmd, shift, ctrl` and `alt` (or `opt`). Use `:heard true` or `:heard false` to check whether a key handler prevented native delivery
 | `(files LOC "path" …)`, `(files "path" …)` | gives files to the enabled file button LOC finds without opening a panel. The short form uses the sole file button, or the sole drop zone if there are no file buttons. Paths are relative to the app's directory.
 | `(drop LOC "path" …)`, `(drop "path" …)` | drops files on the drop zone LOC finds. The short form needs exactly one drop zone.
 | `(hover LOC)` | moves the pointer to the middle of the nearest `Ui.hover` at or around what LOC finds
 | `(move X Y)` | moves the pointer to that point of the window's content, in points from its top-left corner
 | `(leave)` | moves the pointer out of the window
 | `(sweep X0 Y0 X1 Y1 MOVES MS)` | moves the pointer along a line in `MOVES` steps, one every `MS`; the next step follows the last move
-| `(stats)`, `(phase "name")` | with `ROC_BENCH=1`, print timings from the recorder's measurement points, and report the operations from here on apart, as `event/<name>` and so on
+| `(stats), (phase "name")` | with `ROC_BENCH=1`, print timings from the recorder's measurement points, and report the operations from here on apart, as `event/<name>` and so on
 | `(screenshot "name")` | saves the window content as `.macos/specs/<spec>/name.png` and reports the path
 | `(window)` | prints `window <number>` on standard error, for `screencapture -l<number>`
 | `(set-media "QUERY" true)` | sets a declared match to `true` or `false` and delivers changes to live subscribers. Other queries and the drawn appearance stay as they were
@@ -261,10 +261,10 @@ run. A spec ends after its last step, through the same teardown as quitting.
 |===
 
 `expect-workers` names any of the pool's counts: `:limit`, `:live`,
-`:running`, `:queued`, `:started`, `:answered`, `:lost`, `:stopped`,
+`:running, :queued, :started, :answered, :lost`, `:stopped`,
 `:timed-out` and `:dropped`.
 
-An `expect-accessible` step checks any of `:role`, `:label`, `:value`, `:help`,
+An `expect-accessible` step checks any of `:role, :label, :value, :help`,
 `:enabled` and `:selected`. Write a role by name, labels and help in quotes,
 values as numbers or quoted text, and the enabled and selected states as
 `true` or `false`. A locator for an element AppKit ignores fails if no
@@ -338,7 +338,7 @@ batch. A timer issued during a delivery waits for the next
 
 | `(expect-pending-effects N)` | `N` HTTP requests, timers, worker jobs and file operations are waiting to be answered (intervals are not counted: see `expect-interval`)
 | `(expect-interval MS N)` | `N` intervals of that period are live
-| `(expect-request N :method "GET" :url "…")` | effect `N` is an HTTP request with those fields, any of `:method`, `:url`, `:body` and `:timeout` (in milliseconds, 0 for none)
+| `(expect-request N :method "GET" :url "…")` | effect `N` is an HTTP request with those fields, any of `:method, :url, :body` and `:timeout` (in milliseconds, 0 for none)
 | `(expect-cancelled N)` | the app cancelled effect `N`
 | `(expect-denied N)` | the host refused effect `N` before holding it
 |===
@@ -380,15 +380,15 @@ counts again, so mark after it.
     (expect-metric-delta-at-most derived_calls_into_roc 2)))
 ----
 
-The metrics are roc-signals': `rows_created`, `rows_removed`, `rows_reused`,
-`rows_updated`, `rows_moved`, `create_element`, `set_text`, `set_value`,
-`set_checked`, `bind_event`, `registrations_released`, `service_commands`,
-`patches_emitted`, `derived_calls_into_roc`, `scopes_created`,
-`scopes_disposed`, `dirty_source_roots`, `each_key_hashes`,
+The metrics are roc-signals': `rows_created, rows_removed, rows_reused`,
+`rows_updated, rows_moved, create_element, set_text`, `set_value`,
+`set_checked, bind_event, registrations_released`, `service_commands`,
+`patches_emitted, derived_calls_into_roc`, `scopes_created`,
+`scopes_disposed, dirty_source_roots, each_key_hashes`,
 `each_key_compares`, `turns`, the effect counts `effects_issued`,
-`effects_delivered`, `effects_stale`, `effects_refused`,
-`effects_cancelled`, `effects_reparented`, `effects_skipped` and
-`effects_progress`, `view_transitions`, `startup`, `startup_ack`,
+`effects_delivered, effects_stale, effects_refused`,
+`effects_cancelled, effects_reparented`, `effects_skipped` and
+`effects_progress, view_transitions, startup`, `startup_ack`,
 `startup_complete`, and `opportunity_commands`, `opportunity_requested`,
 `opportunity_cancelled`, `opportunity_delivered` and `opportunity_stale`.
 `effects_issued` counts requests sent to services (`SERVICE_FX`).
@@ -410,9 +410,9 @@ for exactly, or `>=` for at least, with an unsigned 64-bit count.
 ----
 
 The xref:captures.adoc#capture-sync-work[native counter table] defines
-`roc-turn`, `command-bytes`, `view-create`, `view-remove`, `attr-apply`,
-`refresh`, `arrange`, `layout-pass`, `fitting-size`, `window-resize`,
-`list-reload`, `list-row-reload`, `row-materialize` and `display-forced`.
+`roc-turn, command-bytes, view-create, view-remove`, `attr-apply`,
+`refresh, arrange, layout-pass, fitting-size`, `window-resize`,
+`list-reload, list-row-reload, row-materialize` and `display-forced`.
 
 Asserting before the first action measures the mount. Successive assertions
 measure the same action. Put `(await-work)` between the action and the
@@ -559,13 +559,13 @@ so its reports are the same on every run. The WAV files under
 |===
 | Step | Does
 
-| `(frame)`, `(frame MS)` | moves the frame clock on by `MS` milliseconds (a 60 Hz refresh, 16.667, if none), and draws one frame on every display-paced surface
+| `(frame), (frame MS)` | moves the frame clock on by `MS` milliseconds (a 60 Hz refresh, 16.667, if none), and draws one frame on every display-paced surface
 | `(frame-clock display)`, `(frame-clock manual)` | draws display-paced surfaces at the display's refresh from here on, with the synthetic sources moving with time (for a demo), or back to `frame` steps
 | `(step-source "synthetic.wave")`, `(step-source "synthetic.level" N)` | moves a synthetic source on by one step (or `N`), an eighth of a cycle
 | `(repaint)` | redraws every surface now, as AppKit may at any time, without a new frame
 | `(window-size W H)` | sets the window's content size, in points, within the room its screen has (the window then fits its content again on the next turn, as it always does)
 | `(screen-size W H)` | puts the window on a screen with room for `W` by `H` points of content, in place of the spec's usual 1440 by 840 (xref:specs.adoc#dumps[Dumps]), and fits it again
-| `(renderer metal)`, `(renderer cg)`, `(renderer auto)` | draws display-paced surfaces with Metal (Core Graphics on a Mac without a device), with Core Graphics (a spec's default), or with Metal where there is a device, from here on
+| `(renderer metal), (renderer cg)`, `(renderer auto)` | draws display-paced surfaces with Metal (Core Graphics on a Mac without a device), with Core Graphics (a spec's default), or with Metal where there is a device, from here on
 | `(require-metal)` | ends the spec here, passing, on a Mac without a Metal device (or with `ROC_SURFACE_RENDERER=cg`), so the steps after it, which need shaders to run, are judged only where they can
 | `(bench-surfaces N)` | draws `N` trail frames offscreen at three sizes with each renderer, then each surface running shaders `N` times at 1600 × 1000, 2560 × 1664 and 2880 × 1800 pixels, and prints the time a frame (the shaders' GPU time alone) on standard error; it measures this Mac, so it is reported and never judged
 | `(render MS)` | with `(audio-clock manual)`, renders `MS` of output, pausing whenever the measurements fall behind so that every chunk is measured (none dropped, so the same steps measure the same windows on every run), then publishes the status and the newest measurement
@@ -580,7 +580,7 @@ so its reports are the same on every run. The WAV files under
 
 | `(expect-probe (surface "label") X Y :r 100 :g 0 :b 0 :a 50)` | the surface shows that colour at that point, in points from its top-left corner, as whole percentages of red, green, blue and opacity; any of the four, each exactly or within `:tolerance N` percentage points (below)
 | `(expect-surfaces :shown 1 :ticking 1 :time "200.0")` | that many surfaces are shown and on the frame clock, and the clock is at that time in milliseconds; any of the three
-| `(expect-audio-status :state "Playing" :position 200 :duration 500 …)` | the transport: `:state` (`Idle`, `Stopped`, `Playing`, `Paused`, `Ended`), `:position` and `:duration` in ms, `:track`, how many times it has `:ended`, and whether the `:analysis` runs
+| `(expect-audio-status :state "Playing" :position 200 :duration 500 …)` | the transport: `:state` (`Idle, Stopped, Playing, Paused`, `Ended`), `:position` and `:duration` in ms, `:track`, how many times it has `:ended`, and whether the `:analysis` runs
 | `(expect-tone HZ DBFS)`, `(expect-tone HZ silent)` | the `HZ` component of the last render's output is at that level, in whole dBFS (a full-scale sine is 0)
 | `(expect-eq :bypass false :preamp 0 :bands "0 0 0 -12 0 0 0 0 0 0" :volume 100)` | the EQ as it applies: bypass, the preamp and each band's gain in whole dB, and the volume in percent
 | `(expect-snapshot :present true :at "267.0" :rate 44100 :rms -20 :peak -14 :finite true :loudest "7 -20, 18 -20")` | the newest measurement: its time in ms, sample rate, RMS and peak level in dB, whether every value is finite, and its two loudest bands above -60 dB with their levels (`"none"` if no band is); `:present false` when there is none yet
@@ -590,8 +590,8 @@ so its reports are the same on every run. The WAV files under
 | `(expect-frame-pacing :dropped-at-most 3 :p99-at-most 25)` | that surface's refreshes missed between display-link ticks, frames the GPU was too far behind to draw (`:skipped-at-most`), the 99th percentile of the time between frames presented, in milliseconds, the 99th percentile of the GPU's time a frame (`:gpu-p99-at-most`), and how many frames were drawn (`:frames-at-least`)
 |===
 
-`expect-sources` names any of the sources `:waveform`, `:left`, `:right`,
-`:bands`, `:level`, `:bass`, `:mids` and `:treble`.
+`expect-sources` names any of the sources `:waveform, :left, :right`,
+`:bands, :level, :bass, :mids` and `:treble`.
 
 A spec draws every surface at twice its size in points, whatever the
 display's backing scale, so a probe reads the same pixels on a 1× screen

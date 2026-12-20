@@ -22,12 +22,12 @@ allocations. Review registry changes against both ends of the wire.
 |===
 | Prefix | Status | Owner
 | `roc_engine_*` | Active | Platform root entry points exported by `platform/main.roc`.
-| `roc_grant_register_*` | Active | Startup registration for `http`, `workers` and `audio`.
-| `roc_task_*` | Active | Task file effects `append`, `append_file`, `finish`, `mint`, `open`, `read` and `size`.
-| `roc_wait_*`, `roc_job_*`, `roc_stream_*` | Reserved | Worker waits, job inputs and streaming.
-| `roc_cmd_*`, `roc_pty_*`, `roc_tcp_*`, `roc_sqlite_*` | Reserved | Programs, interactive consoles, TCP and SQLite.
-| `roc_audio_*`, `roc_audio_decode_*`, `roc_device_*` | Reserved | PCM output, worker audio decoding and devices.
-| `roc_system_*`, `roc_surface_*` | Reserved | System services and drawing surfaces.
+| `roc_grant_register_*` | Active | Startup registration for `http, workers` and `audio`.
+| `roc_task_*` | Active | Task file effects `append, append_file, finish, mint`, `open, read` and `size`.
+| `roc_wait_*, roc_job_*`, `roc_stream_*` | Reserved | Worker waits, job inputs and streaming.
+| `roc_cmd_*, roc_pty_*, roc_tcp_*`, `roc_sqlite_*` | Reserved | Programs, interactive consoles, TCP and SQLite.
+| `roc_audio_*, roc_audio_decode_*`, `roc_device_*` | Reserved | PCM output, worker audio decoding and devices.
+| `roc_system_*, roc_surface_*` | Reserved | System services and drawing surfaces.
 | Other subsystem prefixes | Free |
 |===
 
@@ -62,7 +62,7 @@ for framing and delivery.
 | 45, 46 | Reserved | Open a subdirectory or file, respectively.
 | 48 | Reserved | Folder path.
 | 49, 50 | Reserved | Create or open a folder bookmark, respectively.
-| 53–58 | Reserved | `create_dir`, `write_bytes`, `write_file`, `copy_file`, `rename_file` and `delete_file`, respectively.
+| 53–58 | Reserved | `create_dir, write_bytes`, `write_file, copy_file, rename_file` and `delete_file`, respectively.
 | 60 | Reserved | `pick_folder`.
 | 102, 103 | Active commands | Local storage set and remove, respectively.
 | 104, 105 | Active commands | Session storage set and remove, respectively.
@@ -70,7 +70,7 @@ for framing and delivery.
 | 107 | Active command | File save.
 | 184 | Reserved | `Worker.stream`.
 | 200–207 | Reserved | 200 `trash_file`, 201 `replace_file`, 202 `drag_out`, 203 `quick_look`, 204 `open_asset`, 205–207 file bookmarks.
-| 208–299 | Reserved | Desktop, windows, printing and menus. Includes 216–219 print, 231–233 `App.cancel_quit`, `App.quit`, `App.quit_now`, 234–237 login item, 241 `Canvas.copy_picture` and 261–265 additional clipboard operations.
+| 208–299 | Reserved | Desktop, windows, printing and menus. Includes 216–219 print, 231–233 `App.cancel_quit, App.quit`, `App.quit_now`, 234–237 login item, 241 `Canvas.copy_picture` and 261–265 additional clipboard operations.
 | 300–302 | Reserved | Telemetry.
 | 320, 321 | Reserved | Serial port and HID device watches, respectively.
 | 340 | Active command | Audio playback control.

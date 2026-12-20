@@ -317,7 +317,7 @@ recipient. Both are zero on mount. The effect node uses the handler
 as the request number. `effect_id` repeats that number for an
 `effect-answer` and is zero otherwise.
 
-`kind` is `mount`, `event`, `handles` for file or worker handle delivery,
+`kind` is `mount, event, handles` for file or worker handle delivery,
 `effect-answer` for an ordinary service reply, `opportunity` for scheduled
 engine work or `private` for the startup acknowledgement.
 `start_ns` and `end_ns` bracket the turn, including window updates.
@@ -516,7 +516,7 @@ this row cannot delay the start of the shutdown deadline.
 `allocs`, `reallocs` and `frees` count allocator calls.
 `allocated_bytes` counts the bytes Roc requested through both
 `roc_alloc` and `roc_realloc`. The five columns `class_64`,
-`class_1k`, `class_64k`, `class_1m` and `class_large` count those
+`class_1k, class_64k, class_1m` and `class_large` count those
 requests in the ranges 0 through 64 B, 65 B through 1 KiB, above 1 KiB
 through 64 KiB, above 64 KiB through 1 MiB, and above 1 MiB.
 A zero-size request gets a block of at least one byte.
@@ -581,7 +581,7 @@ See xref:observatory.adoc#find-survivors[Find the blocks that survive].
 
 `logs.id` identifies the message, `thread_id` its thread and `turn_id`
 the active turn or worker job, or zero outside a call. `at_ns` and `ts_ns`
-give the same timestamp. `kind` is `dbg`, `expect_failed`, `crashed`
+give the same timestamp. `kind` is `dbg, expect_failed, crashed`
 or `notice`. The corresponding `level` values are `dbg`, `expect`,
 `crash` and `notice`. `message` and `text` contain the same UTF-8 text
 up to 16 KiB, including any truncation marker. A zero byte appears as `\0`.
@@ -670,7 +670,7 @@ the last data batch or successful final index build. `omitted_events` counts all
 space and `wait_ns` sums them across producers.
 
 The `id = 1` row also exposes the shared columns `rows_written`,
-`transactions`, `output_bytes`, `omitted_events`, `output_limited` and
+`transactions, output_bytes, omitted_events`, `output_limited` and
 `writer_failed`. `chunks` counts batches. `chunk_high_water` is peak
 buffer usage in bytes. `summary_high_water_bytes` is reserved and zero.
 `writer_active_ns` measures batch writes and `writer_idle_ns` is the
@@ -680,5 +680,5 @@ and null.
 [#capture-reserved]
 == Other families
 
-The shared tables `messages`, `preempt_ticker`, `worker_slices`,
+The shared tables `messages, preempt_ticker, worker_slices`,
 `worker_budget` and `native_calls` are `unavailable` on macOS.
