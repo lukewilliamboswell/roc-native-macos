@@ -7,7 +7,7 @@
     (expect-announcement 1 "Drawn by 40 jobs")
     (expect-announcements 1)
     (expect-workers :limit 2 :running 0 :queued 0 :answered 40 :lost 0)
-    (expect-accessibility (window "Roc" :enabled #f :focused #t
+    (expect-accessibility (window "Mandelbrot" :enabled #f :focused #t
                             (scroll-area :enabled #f
                               (button "Zoom In")
                               (button "Zoom Out")

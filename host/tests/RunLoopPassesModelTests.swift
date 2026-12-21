@@ -319,6 +319,16 @@ enum RunLoopPassesModelTests {
             host.observation = nil
             outer.finish()
             loop.activity(.beforeWaiting, at: recording.now())
+
+            // Native window zoom reports run after the resize callback returns,
+            // even when no Roc batch is being applied during dispatch.
+            let zoom = try native(.leftMouseUp, 6)
+            loop.dispatching(zoom, at: recording.now()) {
+                host.send(500, 1, Array("zoomed".utf8), order: .nextTurn)
+            }
+            loop.activity(.beforeWaiting, at: recording.now())
+            host.drain()
+            loop.activity(.beforeWaiting, at: recording.now())
             recording.stop()
 
             let db = try SqliteLibrary(path: path, flags: SqliteLibrary.reader)
@@ -329,7 +339,7 @@ enum RunLoopPassesModelTests {
                 """)
             let expected: [(NSEvent.EventType, Int64, Int64, Bool)] = [
                 (.leftMouseDown, 100, 0, false), (.leftMouseUp, 120, 1, false), (.rightMouseUp, 130, 1, false),
-                (.rightMouseDown, 200, 0, true), (.mouseMoved, 300, 0, true),
+                (.rightMouseDown, 200, 0, true), (.mouseMoved, 300, 0, true), (.leftMouseUp, 500, 0, true),
             ]
             for (type, node, owner, painted) in expected {
                 try check(try rows.step() && rows.integer(0) == Int64(type.rawValue) && rows.integer(1) == node,

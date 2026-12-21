@@ -454,6 +454,7 @@ declaration_checks! = || {
 		("builders", "unsupported", "stops/unsupported.roc", "1\tfind\t1\ttext\tUnsupported\n", Fatal("unsupported media query \"(min-width: 600px)\", supported queries are (prefers-color-scheme: dark), (prefers-color-scheme: light), (prefers-contrast: more), (prefers-contrast: no-preference), (prefers-reduced-motion: reduce), (prefers-reduced-motion: no-preference), (prefers-reduced-transparency: reduce), (prefers-reduced-transparency: no-preference), (inverted-colors: inverted), (inverted-colors: none)")),
 		("windows", "owner-under-sheet", "src/main.roc", "1\tclick\t1\tbutton\tNew Contact…\n2\tclick\t1\tbutton\tNew Contact…\n", StepFailure("@2 fail the window is under a sheet: \"New Contact\"")),
 		("windows", "nested-sheet", "stops/nested-sheet.roc", "1\tfind\t1\ttext\tInner content\n", Fatal("Ui.sheet cannot contain another Ui.sheet")),
+		("windows", "fixed-full-screen", "stops/fixed-full-screen.roc", "1\tfind\t1\ttext\tFixed\n", Fatal("a FixedSize window cannot open in FullScreen")),
 		("windows", "duplicate-dock-tile", "stops/duplicate-dock-tile.roc", "1\tfind\t1\ttext\tDock tile\n", Fatal("an app mounts at most one Ui.dock_tile")),
 		("windows", "bad-dock-badge", "stops/bad-dock-badge.roc", "1\tfind\t1\ttext\tDock tile\n", Fatal("ui-dock-tile: invalid badge \"no-prefix\"")),
 		("windows", "bad-dock-progress", "stops/bad-dock-progress.roc", "1\tfind\t1\ttext\tDock tile\n", Fatal("ui-dock-tile: invalid progress \"determinate 3 1\"")),

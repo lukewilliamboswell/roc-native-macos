@@ -11,6 +11,8 @@ final class WindowHost {
     private var content: ContentView?
     private var attachmentConstraints: [NSLayoutConstraint] = []
     private var bottomConstraints: [NSLayoutConstraint] = []
+    private var fittingEdges: [NSLayoutConstraint] = []
+    private var presentationEdges: [NSLayoutConstraint] = []
     private(set) weak var statusBar: Node?
     /// A spec's recorder stays with the window when the page reloads.
     var specRecording: SpecRecording?
@@ -46,6 +48,15 @@ final class WindowHost {
     private var frameLimits: WindowFrame?
     private var plainTitle: String?
     private var plainStyle: NSWindow.StyleMask?
+    private var plainCollectionBehavior: NSWindow.CollectionBehavior?
+    private var presentation = WindowPresentation()
+    private var specNormalSize: NSSize?
+    var state: WindowState { presentation.state }
+    var rootPadding: String { state == .fullScreen ? "0 0 0 0" : "20 20 20 20" }
+    var startsMinimized: Bool { declaration?.state == .minimized }
+    private var canZoom: Bool {
+        declaration?.resizable != false && (declaration == nil || startupUsesExplicitSize || flexible)
+    }
     var hasWindowDeclaration: Bool { declaration != nil }
     var hasAttachedSheet: Bool {
         window.attachedSheet != nil || drivenSheet != nil || drivenAlert != nil || focusSheetCount != 0
@@ -120,14 +131,27 @@ final class WindowHost {
             fillWidth, fillHeight,
             stack.topAnchor.constraint(equalTo: document.topAnchor),
             stack.leadingAnchor.constraint(equalTo: document.leadingAnchor),
+        ]
+        fittingEdges = [
             stack.trailingAnchor.constraint(equalTo: document.trailingAnchor),
             stack.bottomAnchor.constraint(equalTo: document.bottomAnchor),
+        ]
+        let trailing = stack.trailingAnchor.constraint(equalTo: document.trailingAnchor)
+        let bottom = stack.bottomAnchor.constraint(equalTo: document.bottomAnchor)
+        // Fixed-size app content can leave blank space in a presented window.
+        // Give the window's own size priority over stretching the stack.
+        trailing.priority = .init(499)
+        bottom.priority = .init(499)
+        presentationEdges = [trailing, bottom,
+            stack.trailingAnchor.constraint(lessThanOrEqualTo: document.trailingAnchor),
+            stack.bottomAnchor.constraint(lessThanOrEqualTo: document.bottomAnchor),
         ]
         if sheetOwner == nil {
             attachmentConstraints.append(document.widthAnchor.constraint(greaterThanOrEqualToConstant: 320))
         }
         bottomConstraints = [page.bottomAnchor.constraint(equalTo: content.bottomAnchor)]
-        NSLayoutConstraint.activate(attachmentConstraints + bottomConstraints)
+        let edges = presentation.canFit ? fittingEdges : presentationEdges
+        NSLayoutConstraint.activate(attachmentConstraints + bottomConstraints + edges)
         window.contentView = content
         self.content = content
     }
@@ -159,14 +183,19 @@ final class WindowHost {
                 window.styleMask = plainStyle
                 window.contentMaxSize = WindowFrame.unbounded
             }
+            if let plainCollectionBehavior { window.collectionBehavior = plainCollectionBehavior }
             relayout = true
             return
         }
         if plainTitle == nil {
             plainTitle = window.title
             plainStyle = window.styleMask
+            plainCollectionBehavior = window.collectionBehavior
         }
         let next = WindowDeclaration(attrs)
+        if !presentation.startupApplied, next.state == .fullScreen, !next.resizable {
+            fatal("a FixedSize window cannot open in FullScreen")
+        }
         let previous = declaration
         declaration = next
         if window.title != next.title { window.title = next.title }
@@ -174,6 +203,10 @@ final class WindowHost {
         if previous?.resizable != next.resizable {
             if next.resizable { window.styleMask.insert(.resizable) }
             else { window.styleMask.remove(.resizable) }
+            var behavior = window.collectionBehavior
+            behavior.subtract([.fullScreenPrimary, .fullScreenAuxiliary, .fullScreenNone])
+            behavior.insert(next.resizable ? .fullScreenPrimary : .fullScreenNone)
+            window.collectionBehavior = behavior
         }
         if previous?.minimum != next.minimum || previous?.maximum != next.maximum || previous?.resizable != next.resizable {
             relayout = true
@@ -202,6 +235,7 @@ final class WindowHost {
     }
 
     func resizeForSpec(_ requested: NSSize) {
+        guard presentation.canFit else { return }
         let room = windowRoom()
         let size = frameLimits?.clamp(requested)
             ?? NSSize(width: min(requested.width, room.width), height: min(requested.height, room.height))
@@ -210,7 +244,7 @@ final class WindowHost {
     }
 
     func userResizeFrame(_ size: NSSize) -> NSSize {
-        guard let frameLimits else { return size }
+        guard presentation.canFit, let frameLimits else { return size }
         let frame = NSRect(origin: .zero, size: size)
         let content = frameLimits.clamp(window.contentRect(forFrameRect: frame).size)
         return window.frameRect(forContentRect: NSRect(origin: .zero, size: content)).size
@@ -255,7 +289,7 @@ final class WindowHost {
             ?? limits.sync(fit: fit, current: current, opening: opening ? declaration.size : nil,
                            keepCurrent: !opening && (startupUsesExplicitSize || flexible))
         updateNativeLimits(limits)
-        setWindowSize(target)
+        if presentation.canFit { setWindowSize(target) }
         if opening {
             switch declaration.position {
             case .system:
@@ -273,22 +307,27 @@ final class WindowHost {
         // Widen first if an axis moves above the former upper limit.
         // Lower the minimum before tightening its corresponding maximum.
         let previous = window.contentMaxSize
-        let widened = NSSize(width: max(previous.width, limits.maximum.width),
-                             height: max(previous.height, limits.maximum.height))
+        let current = content?.frame.size ?? .zero
+        let maximum = presentation.canFit ? limits.maximum : NSSize(
+            width: max(limits.maximum.width, current.width), height: max(limits.maximum.height, current.height))
+        let widened = NSSize(width: max(previous.width, maximum.width), height: max(previous.height, maximum.height))
         if previous != widened { window.contentMaxSize = widened }
         if window.contentMinSize != limits.minimum { window.contentMinSize = limits.minimum }
-        if widened != limits.maximum { window.contentMaxSize = limits.maximum }
+        if widened != maximum { window.contentMaxSize = maximum }
     }
 
     func detach() {
         // A new page can declare a window after the old page used a plain root.
         // Keep the old content size through the new page's first measurement.
         reloadSize = content?.frame.size
+        presentation.resetReport()
         retirePopovers()
         content?.windowHost = nil
-        NSLayoutConstraint.deactivate(attachmentConstraints + bottomConstraints)
+        NSLayoutConstraint.deactivate(attachmentConstraints + bottomConstraints + fittingEdges + presentationEdges)
         attachmentConstraints.removeAll()
         bottomConstraints.removeAll()
+        fittingEdges.removeAll()
+        presentationEdges.removeAll()
         statusBar?.view?.removeFromSuperview()
         statusBar = nil
         responderShortcut = nil
@@ -321,7 +360,7 @@ final class WindowHost {
     /// the window the same way on any display.
     func windowRoom() -> NSSize {
         if let sheetOwner { return sheetOwner.windowRoom() }
-        if Settings.current.screen == .virtual { return SpecScreen.room }
+        if simulatesPresentation { return SpecScreen.room }
         guard let screen = window.screen else { return WindowFrame.unbounded }
         return window.contentRect(forFrameRect: screen.visibleFrame).size
     }
@@ -336,6 +375,7 @@ final class WindowHost {
         let previous = standalone ? host.observeTick(self) : nil
         defer { if standalone { host.endTick(previous) } }
         host.sync()
+        sizePresentedSpecWindow()
     }
 
     func takeSyncChanges() -> SyncChanges {
@@ -377,6 +417,8 @@ final class WindowHost {
     }
 
     func shown() {
+        applyStartupState()
+        updateSurfaceTicking()
         guard let host, host.bench != nil, let content = window.contentView else { return }
         let previous = host.observeTick(self, activity: .show)
         let started = HostClock.now()
@@ -387,6 +429,147 @@ final class WindowHost {
         host.observation?.layoutNs += Int64(layout)
         host.endTick(previous)
         probes.report(at: display.end) { $0.windowShown(layout: layout, display: display.duration, at: $1) }
+    }
+
+    private var simulatesPresentation: Bool {
+        Settings.current.screen == .virtual || host?.specSteps != nil
+    }
+
+    func applyStartupState() {
+        if let requested = presentation.takeStartup(declaration?.state ?? .normal) {
+            if simulatesPresentation {
+                setSpecWindowState(requested)
+            } else {
+                switch requested {
+                case .normal: break
+                case .minimized: window.miniaturize(nil)
+                case .zoomed: if !presentation.zoomed { window.zoom(nil) }
+                case .fullScreen:
+                    fullScreenWillChange()
+                    window.toggleFullScreen(nil)
+                }
+                // AppKit completes a move to the Dock in its did callback.
+                if requested == .minimized && !presentation.minimized { return }
+            }
+        }
+        reportWindowState()
+    }
+
+    /// In a spec the frame and presentation change without entering a Space or the Dock.
+    func setSpecWindowState(_ requested: WindowState) {
+        let couldFit = presentation.canFit
+        // A content change can remove the last flexible child while zoomed.
+        // Check eligibility only when starting a new zoom.
+        let zoomed = requested == .zoomed && (presentation.zoomed || canZoom)
+        let fillsRoom = requested == .fullScreen || zoomed
+        if fillsRoom && specNormalSize == nil { specNormalSize = content?.frame.size }
+        presentation.minimized = requested == .minimized
+        presentation.zoomed = zoomed
+        presentation.finishFullScreen(requested == .fullScreen)
+        updatePresentationEdges()
+        if presentation.canFit, let size = specNormalSize {
+            specNormalSize = nil
+            setWindowSize(size)
+        }
+        sizePresentedSpecWindow()
+        updateSurfaceTicking()
+        presentationChanged(couldFit: couldFit)
+    }
+
+    private func sizePresentedSpecWindow() {
+        guard simulatesPresentation, state == .zoomed || state == .fullScreen else { return }
+        let room = SpecScreen.room
+        let maximum = window.contentMaxSize
+        window.contentMaxSize = NSSize(width: max(maximum.width, room.width), height: max(maximum.height, room.height))
+        setWindowSize(room)
+    }
+
+    func standardFrame(_ defaultFrame: NSRect) -> NSRect {
+        guard !presentation.zoomed, declaration != nil, !startupUsesExplicitSize, !flexible,
+              let frameLimits else { return defaultFrame }
+        let fit = frameLimits.clamp(fittingContentSize())
+        let size = window.frameRect(forContentRect: NSRect(origin: .zero, size: fit)).size
+        return NSRect(x: window.frame.minX, y: window.frame.maxY - size.height, width: size.width, height: size.height)
+    }
+
+    func shouldZoom() -> Bool {
+        guard declaration?.resizable != false, !simulatesPresentation, canZoom || presentation.zoomed else { return false }
+        let couldFit = presentation.canFit
+        presentation.zoom(canZoom: canZoom)
+        // AppKit asks before setting the frame. A handler may change what fits
+        // or cause a nested layout, so let AppKit finish a native resize first.
+        presentationChanged(couldFit: couldFit, afterNativeResize: true)
+        return true
+    }
+
+    func resized(inLiveResize: Bool) {
+        let couldFit = presentation.canFit
+        presentation.resize(inLiveResize: inLiveResize)
+        if inLiveResize { presentationChanged(couldFit: couldFit, afterNativeResize: true) }
+    }
+
+    func miniaturizationChanged(_ minimized: Bool) {
+        guard !simulatesPresentation else { return }
+        let couldFit = presentation.canFit
+        presentation.minimized = minimized
+        updateSurfaceTicking()
+        presentationChanged(couldFit: couldFit)
+    }
+
+    func fullScreenWillChange() {
+        guard !simulatesPresentation else { return }
+        presentation.fullScreenTransitionInFlight = true
+        updatePresentationEdges()
+    }
+
+    func fullScreenDidChange(_ entered: Bool) {
+        guard !simulatesPresentation else { return }
+        let couldFit = presentation.canFit
+        presentation.finishFullScreen(entered)
+        presentationChanged(couldFit: couldFit)
+    }
+
+    private func presentationChanged(couldFit: Bool, afterNativeResize: Bool = false) {
+        updatePresentationEdges()
+        var needsLayout = !couldFit && presentation.canFit
+        if let host, host.primaryWindow === self, host.root.attrs["padding"] != rootPadding {
+            host.setAttr(host.root, "padding", rootPadding)
+            host.markChildren(host.root)
+            needsLayout = true
+        }
+        let applying = host?.turnQueue.applying == true
+        if needsLayout {
+            if afterNativeResize && !applying {
+                host?.post { [weak self] in
+                    if self?.presentation.canFit == true { self?.refit() }
+                }
+            } else {
+                relayout = true
+                if !applying { refit() }
+            }
+        }
+        reportWindowState(afterNativeResize: afterNativeResize)
+    }
+
+    private func updatePresentationEdges() {
+        let fitting = presentation.canFit
+        guard let isFitting = fittingEdges.first?.isActive, isFitting != fitting else { return }
+        NSLayoutConstraint.deactivate(fitting ? presentationEdges : fittingEdges)
+        NSLayoutConstraint.activate(fitting ? fittingEdges : presentationEdges)
+    }
+
+    private func reportWindowState(afterNativeResize: Bool = false) {
+        guard let host, host.canTurn(), let node = root?.children.first(where: { $0.name == "ui-window" }),
+              let id = node.id, let listener = node.listeners["window-state"], let state = presentation.takeReport() else { return }
+        let order: Host.EventOrder = afterNativeResize || host.turnQueue.applying ? .nextTurn : .afterQueued
+        host.send(id, listener.handler, Array(state.rawValue.utf8), order: order)
+    }
+
+    func updateSurfaceTicking() {
+        guard let host else { return }
+        for surface in host.allSurfaces() {
+            if host.window(for: surface.window) === self { surface.updateTicking() }
+        }
     }
 
     /// Bench forces a display, changing the workload. The capture and HUD
@@ -464,7 +647,7 @@ final class WindowHost {
                     size = NSSize(width: min(width, room.width), height: min(height, room.height))
                 }
                 window.contentMinSize = minimum
-                setWindowSize(size)
+                if presentation.canFit { setWindowSize(size) }
             }
         }
         // The window now has room for each new scroll area's opening sizes.

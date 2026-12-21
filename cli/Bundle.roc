@@ -18,6 +18,7 @@ import "../examples/starter/logic/Library.roc" as starter_logic_library_roc : St
 import "../examples/starter/logic/Lyrics.roc" as starter_logic_lyrics_roc : Str
 import "../examples/starter/logic/Pairing.roc" as starter_logic_pairing_roc : Str
 import "../examples/starter/logic/Prefs.roc" as starter_logic_prefs_roc : Str
+import "../examples/starter/logic/Presentation.roc" as starter_logic_presentation_roc : Str
 import "../examples/starter/logic/Preset.roc" as starter_logic_preset_roc : Str
 import "../examples/starter/logic/Queue.roc" as starter_logic_queue_roc : Str
 import "../examples/starter/logic/Scene.roc" as starter_logic_scene_roc : Str
@@ -50,6 +51,7 @@ import "../examples/starter/tests/specs/demo.scm" as starter_tests_specs_demo_sc
 import "../examples/starter/tests/specs/ember.scm" as starter_tests_specs_ember_scm : Str
 import "../examples/starter/tests/specs/eq.scm" as starter_tests_specs_eq_scm : Str
 import "../examples/starter/tests/specs/fallback.scm" as starter_tests_specs_fallback_scm : Str
+import "../examples/starter/tests/specs/full-screen.scm" as starter_tests_specs_full_screen_scm : Str
 import "../examples/starter/tests/specs/keyboard.scm" as starter_tests_specs_keyboard_scm : Str
 import "../examples/starter/tests/specs/layer-colour.scm" as starter_tests_specs_layer_colour_scm : Str
 import "../examples/starter/tests/specs/lyric-contrast.scm" as starter_tests_specs_lyric_contrast_scm : Str
@@ -121,6 +123,7 @@ Bundle := [].{
 		{ path: "logic/Lyrics.roc", contents: Text(Scaffold.source(starter_logic_lyrics_roc, "#")) },
 		{ path: "logic/Pairing.roc", contents: Text(Scaffold.source(starter_logic_pairing_roc, "#")) },
 		{ path: "logic/Prefs.roc", contents: Text(Scaffold.source(starter_logic_prefs_roc, "#")) },
+		{ path: "logic/Presentation.roc", contents: Text(Scaffold.source(starter_logic_presentation_roc, "#")) },
 		{ path: "logic/Preset.roc", contents: Text(Scaffold.source(starter_logic_preset_roc, "#")) },
 		{ path: "logic/Queue.roc", contents: Text(Scaffold.source(starter_logic_queue_roc, "#")) },
 		{ path: "logic/Scene.roc", contents: Text(Scaffold.source(starter_logic_scene_roc, "#")) },
@@ -153,6 +156,7 @@ Bundle := [].{
 		{ path: "tests/specs/ember.scm", contents: Text(Scaffold.source(starter_tests_specs_ember_scm, ";")) },
 		{ path: "tests/specs/eq.scm", contents: Text(Scaffold.source(starter_tests_specs_eq_scm, ";")) },
 		{ path: "tests/specs/fallback.scm", contents: Text(Scaffold.source(starter_tests_specs_fallback_scm, ";")) },
+		{ path: "tests/specs/full-screen.scm", contents: Text(Scaffold.source(starter_tests_specs_full_screen_scm, ";")) },
 		{ path: "tests/specs/keyboard.scm", contents: Text(Scaffold.source(starter_tests_specs_keyboard_scm, ";")) },
 		{ path: "tests/specs/layer-colour.scm", contents: Text(Scaffold.source(starter_tests_specs_layer_colour_scm, ";")) },
 		{ path: "tests/specs/lyric-contrast.scm", contents: Text(Scaffold.source(starter_tests_specs_lyric_contrast_scm, ";")) },

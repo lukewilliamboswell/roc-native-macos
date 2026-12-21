@@ -18,10 +18,10 @@ Visual := [].{
 	height = 332
 
 	## The lyrics and the scene each have their own derived signals.
-	view : Elem(ctx), Elem(ctx) -> Elem(ctx)
-	view = |background, words|
+	view : Elem(ctx), Elem(ctx), Ui.Length -> Elem(ctx)
+	view = |background, words, extent|
 		Ui.overlay(
-			{ vertical: Bottom, padding: All(14), height: AtLeast(Visual.height) },
+			{ vertical: Bottom, padding: All(14), height: extent },
 			background,
 			words,
 		)

@@ -107,11 +107,19 @@ Ui := [].{
 	## Whether the user can drag the edges to resize the window.
 	WindowResizing : UiWords.WindowResizing
 
-	## The opening position and content size, read once on mount.
+	## The window's presentation, including a full-screen Space or a minimized window in the Dock.
+	WindowState : UiWords.WindowState
+
+	## Receive the initial presentation and subsequent changes, or leave them unobserved.
+	WindowStateChange(ctx) : [IgnoreState, Handle(HandlerOf(ctx, WindowState))]
+
+	## The opening position, content size and presentation, read once on mount.
+	## A FixedSize window cannot open in FullScreen.
 	## `At` takes points from the primary display's top-left, y down.
 	WindowStartup := {
 		position : UiWords.WindowPosition ?? SystemPosition,
 		size : UiWords.WindowSize ?? FitContent,
+		state : WindowState ?? Normal,
 	}
 
 	## How the app responds to the close button and Command-W.
@@ -129,6 +137,7 @@ Ui := [].{
 		max_size : Signal(ctx, WindowBounds) ?? Engine.const(Unbounded),
 		resizing : WindowResizing ?? Resizable,
 		close : WindowClose(ctx) ?? UseDefaultClose,
+		on_state_change : WindowStateChange(ctx) ?? IgnoreState,
 		edited : Signal(ctx, Bool) ?? Engine.const(Bool.False),
 		status_bar : WindowStatusBar(ctx) ?? NoStatusBar,
 	}
@@ -157,9 +166,15 @@ Ui := [].{
 	## Parse an encoded opening content size.
 	decode_window_startup_size = UiWords.decode_window_startup_size
 
+	## Encode the initial window presentation for the native host.
+	encode_window_state = UiWords.encode_window_state
+
+	## Parse the current presentation of a window.
+	decode_window_state = UiWords.decode_window_state
+
 	## Configure the app's native window. Use it as the outermost element.
 	window : WindowProps(ctx), Elem(ctx) -> Elem(ctx)
-	window = |WindowProps.({ title, subtitle, startup: WindowStartup.({ position, size }), min_size, max_size, resizing, close, edited, status_bar }), content|
+	window = |WindowProps.({ title, subtitle, startup: WindowStartup.({ position, size, state }), min_size, max_size, resizing, close, on_state_change, edited, status_bar }), content|
 		Engine.element(
 			"ui-window",
 			[
@@ -169,9 +184,10 @@ Ui := [].{
 				Engine.attr_s("max-size", max_size.map(UiWords.encode_window_bounds)),
 				Engine.attr("startup-position", UiWords.encode_window_startup_pos(position)),
 				Engine.attr("startup-size", UiWords.encode_window_startup_size(size)),
+				Engine.attr("startup-state", UiWords.encode_window_state(state)),
 				Engine.attr("resizing", UiWords.encode_window_resizing(resizing)),
 				Engine.attr_s("edited", edited.map(|value| if (value) "true" else "false")),
-			].concat(window_close_attrs(close)),
+			].concat(window_close_attrs(close)).concat(window_state_attrs(on_state_change)),
 			match status_bar {
 				NoStatusBar => [content]
 				StatusBar(bar) => [content, Engine.element("ui-status-bar", [], [bar])]
@@ -3696,6 +3712,12 @@ expect {
 	}
 }
 
+## Startup and state-change events agree on the four presentations.
+expect [Normal, Minimized, Zoomed, FullScreen].all(|state| Ui.decode_window_state(Ui.encode_window_state(state)) == Ok(state))
+
+## Decode only the host's exact state names.
+expect Ui.decode_window_state("maximized") == Err(UnknownWindowState("maximized"))
+
 ## Public codecs preserve literal titles and reject bare text.
 expect Ui.decode_window_title(Ui.encode_window_title(Title("app"))) == Ok(Title("app"))
 	and Ui.decode_window_title("bare") == Err(MalformedWindowTitle("bare"))
@@ -3847,6 +3869,29 @@ expect {
 	batch.contains("ui-menu-bar") and batch.contains("ui-menu-separator")
 		and batch.contains("select") and batch.contains("change") and batch.contains("checked")
 		and batch.contains("pa----P1:n")
+}
+
+window_state_attrs : Ui.WindowStateChange(ctx) -> List(Engine.Attr(ctx))
+window_state_attrs = |change| match change {
+	IgnoreState => []
+	Handle(handler) => [
+		Engine.on("window-state", handler.from_payload_by(Engine.const({}), |_, word|
+			Ui.decode_window_state(word) ?? crash "Ui.window: unknown window state ${Str.inspect(word)}")),
+	]
+}
+
+## An opening state is always sent, while observing it is optional.
+expect {
+	(_, ordinary, _) = (ProgramCore.driver(Engine.program(|| Ui.window({}, Ui.empty()))).init)([])
+	(_, handled, _) = (
+		ProgramCore.driver(
+			Engine.program(|| Ui.window({ startup: { state: FullScreen }, on_state_change: Handle(Engine.handle_by(Engine.const({}), |_, _| [])) }, Ui.empty())),
+		).init
+	)([])
+	plain = Str.from_utf8_lossy(ordinary)
+	custom = Str.from_utf8_lossy(handled)
+	plain.contains("startup-state") and plain.contains("normal") and !plain.contains("window-state")
+		and custom.contains("window-state") and custom.contains("full-screen")
 }
 
 window_close_attrs : Ui.WindowClose(ctx) -> List(Engine.Attr(ctx))

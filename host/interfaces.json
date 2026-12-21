@@ -3459,6 +3459,10 @@
           "evidence": "AppKit NSWindowWillCloseNotification, which Swift imports as NSWindow.willCloseNotification (https://developer.apple.com/documentation/appkit/nswindow/willclosenotification?language=objc)"
         },
         {
+          "name": "_NSWindowDidChangeOcclusionStateNotification",
+          "evidence": "AppKit NSWindowDidChangeOcclusionStateNotification (developer.apple.com/documentation/appkit/nswindow/didchangeocclusionstatenotification). Host.start observes child window visibility to pause hidden drawing surfaces. The compiled Host.o references this notification."
+        },
+        {
           "name": "_NSWindowDidEndSheetNotification",
           "evidence": "NSWindow.didEndSheetNotification, the AppKit notification when a sheet closes, used to restore the key equivalents of the sheet AppKit promotes (https://developer.apple.com/documentation/appkit/nswindow/didendsheetnotification)"
         },

@@ -4,6 +4,7 @@ import AppKit
 enum WindowFrameModelTests {
     static let model = "window_frame"
 
+    @MainActor
     private struct Replay {
         var fit = 1
         var minSize = 0
@@ -17,6 +18,18 @@ enum WindowFrameModelTests {
         var startupApplied = false
         var startups = 0
         var fitSynced = false
+        var presentation = WindowPresentation()
+        var startupState = WindowState.normal
+        var startupExpected: WindowState?
+        var startupReport: WindowState?
+        var lastDelivered: WindowState?
+        var duplicateReports = 0
+        let turnQueue = TurnQueue()
+        var needsRefit = false
+        var fitWrites = 0
+        var fitWritesAtPresentation = 0
+
+        var canZoom: Bool { mode == "Size" || flexible }
 
         func square(_ n: Int) -> NSSize { NSSize(width: n, height: n) }
 
@@ -42,19 +55,80 @@ enum WindowFrameModelTests {
         }
 
         mutating func sync() {
+            guard presentation.canFit else {
+                fitSynced = false
+                return
+            }
             fitSynced = mode == "FitContent" && !flexible
             contentSize = Int(limits.sync(fit: square(fit), current: square(contentSize), opening: nil,
                                           keepCurrent: !fitSynced).width)
+            fitWrites += 1
+            needsRefit = false
         }
 
         mutating func resize(_ requested: Int) {
             contentSize = Int(limits.clamp(square(requested)).width)
             fitSynced = false
+            change { $0.resize(inLiveResize: true) }
         }
 
         mutating func reload(_ opening: Int) {
             self.opening = opening
-            resize(contentSize)
+            if presentation.canFit { contentSize = Int(limits.clamp(square(contentSize)).width) }
+            fitSynced = false
+            presentation.resetReport()
+            lastDelivered = nil
+            report()
+        }
+
+        mutating func applyStartupState() {
+            let zoom = canZoom
+            let requested = startupState
+            if !presentation.startupApplied { startupExpected = requested == .zoomed && !zoom ? .normal : requested }
+            change {
+                switch $0.takeStartup(requested) {
+                case .minimized: $0.minimized = true
+                case .zoomed: $0.zoom(canZoom: zoom)
+                case .fullScreen: $0.fullScreenTransitionInFlight = true
+                case .normal, nil: break
+                }
+            }
+        }
+
+        mutating func change(_ update: (inout WindowPresentation) -> Void) {
+            let couldFit = presentation.canFit
+            update(&presentation)
+            if couldFit && !presentation.canFit {
+                fitWritesAtPresentation = fitWrites
+                fitSynced = false
+            } else if !couldFit && presentation.canFit {
+                needsRefit = true
+            }
+            if needsRefit && !turnQueue.applying { sync() }
+            report()
+        }
+
+        mutating func report() {
+            guard let state = presentation.takeReport() else { return }
+            let event = QueuedEvent(node: 1, handler: 1, payload: Array(state.rawValue.utf8))
+            if !turnQueue.applying && !turnQueue.queued.isEmpty {
+                turnQueue.enqueue(event)
+            } else if turnQueue.send(event) == .run {
+                deliver(state)
+            }
+        }
+
+        mutating func deliver(_ state: WindowState) {
+            if startupReport == nil { startupReport = state }
+            if lastDelivered == state { duplicateReports += 1 }
+            lastDelivered = state
+        }
+
+        mutating func dispatchWindowState() throws {
+            let event = try require(turnQueue.drain(), "Missing queued window state.")
+            let value = try require(WindowState(rawValue: String(decoding: event.payload, as: UTF8.self)),
+                                    "Invalid queued window state.")
+            deliver(value)
         }
 
         mutating func perform(_ step: ItfTrace.State) throws {
@@ -81,6 +155,25 @@ enum WindowFrameModelTests {
                 room = try int("nextRoom")
                 sync()
             case "reload": try reload(int("newOpening"))
+            case "chooseStartupState":
+                guard case .text(let word) = step.picks["word"], let next = WindowState(rawValue: word) else {
+                    throw ItfProblem("Missing startup window state")
+                }
+                startupState = next
+            case "applyStartupState": applyStartupState()
+            case "userZoom":
+                let allowed = canZoom
+                change { $0.zoom(canZoom: allowed) }
+            case "userMiniaturize": change { $0.minimized = true }
+            case "userDeminiaturize": change { $0.minimized = false }
+            case "toggleFullScreen": change { $0.fullScreenTransitionInFlight = true }
+            case "windowDidEnterFullScreen": change { $0.finishFullScreen(true) }
+            case "windowDidExitFullScreen": change { $0.finishFullScreen(false) }
+            case "beginBatch": turnQueue.beginApply()
+            case "endBatch":
+                if needsRefit { sync() }
+                turnQueue.endApply()
+            case "dispatchWindowState": try dispatchWindowState()
             default: throw ItfProblem("Unknown action \(step.action)")
             }
         }
@@ -91,17 +184,42 @@ enum WindowFrameModelTests {
                 "room": .int(room), "contentSize": .int(contentSize), "opening": .int(opening),
                 "mode": .text(mode), "flexible": .bool(flexible), "mounted": .bool(mounted),
                 "startupApplied": .bool(startupApplied), "startups": .int(startups), "fitSynced": .bool(fitSynced),
+                "minimized": .bool(presentation.minimized), "zoomed": .bool(presentation.zoomed),
+                "fullScreen": .bool(presentation.fullScreen),
+                "fullScreenTransitionInFlight": .bool(presentation.fullScreenTransitionInFlight),
+                "startupState": .text(startupState.rawValue), "startupReport": .text(startupReport?.rawValue ?? ""),
+                "startupExpected": .text(startupExpected?.rawValue ?? ""),
+                "presentationStarted": .bool(presentation.startupApplied),
+                "lastReportedState": .text(presentation.lastReportedState?.rawValue ?? ""),
+                "lastDelivered": .text(lastDelivered?.rawValue ?? ""), "duplicateReports": .int(duplicateReports),
+                "pendingReports": .list(turnQueue.queued.map { .text(String(decoding: $0.payload, as: UTF8.self)) }),
+                "applying": .bool(turnQueue.applying), "needsRefit": .bool(needsRefit),
+                "fitWrites": .int(fitWrites), "fitWritesAtPresentation": .int(fitWritesAtPresentation),
             ])])
         }
 
         func checkInvariants() throws {
             let size = CGFloat(contentSize)
-            try check(size >= limits.minimum.width && size <= limits.maximum.width, "Size outside window limits.")
+            if presentation.canFit && !needsRefit {
+                try check(size >= limits.minimum.width && size <= limits.maximum.width, "Size outside window limits.")
+            }
             try check(limits.maximum.width >= limits.minimum.width, "Maximum fell below minimum.")
             try check(limits.maximum.width <= CGFloat(room), "Window maximum exceeded the available room.")
             try check(startups == (startupApplied ? 1 : 0), "Startup ran more than once.")
             if fitSynced {
                 try check(size == limits.clamp(square(fit)).width, "FitContent did not follow the natural size.")
+            }
+            if !presentation.canFit {
+                try check(fitWrites == fitWritesAtPresentation, "Fitting must stay paused while presented.")
+            } else if !turnQueue.applying {
+                try check(!needsRefit, "Normal windows must refit when their turn settles.")
+            }
+            if presentation.startupApplied && !presentation.fullScreenTransitionInFlight && !turnQueue.applying && turnQueue.queued.isEmpty {
+                try check(lastDelivered == presentation.state, "Reported state disagrees with presentation at rest.")
+            }
+            try check(duplicateReports == 0, "Consecutive events must report different states.")
+            if let startupReport {
+                try check(startupReport == startupExpected, "The first event must match the effective startup state.")
             }
         }
     }
@@ -135,7 +253,7 @@ enum WindowFrameModelTests {
         return run
     }
 
-    static let cases = frameCases + statusBarCases
+    static let cases = frameCases + presentationCases + statusBarCases
 
     private static let frameCases: [Case] = [
         Case("WindowFrameModelTests.contentOutgrowsMaximumTest") {
@@ -176,13 +294,36 @@ enum WindowFrameModelTests {
             }
             for mode in ["FitContent", "Size"] {
                 var run = opened(40, mode: mode)
+                run.startupState = .zoomed
+                run.applyStartupState()
                 for _ in 0..<2_000 {
-                    switch next(5) {
+                    switch next(10) {
                     case 0: run.fit = next(80) + 1; run.flexible = next(2) == 0; run.sync()
                     case 1: run.minSize = next(81); run.maxSize = next(80) + 1; run.sync()
-                    case 2: run.resize(next(80) + 1)
+                    case 2:
+                        if !run.presentation.minimized && !run.presentation.fullScreen && !run.presentation.fullScreenTransitionInFlight {
+                            run.resize(next(80) + 1)
+                        }
                     case 3: run.room = next(80) + 1; run.sync()
-                    default: run.reload(next(80) + 1)
+                    case 4: run.reload(next(80) + 1)
+                    case 5:
+                        if !run.presentation.fullScreenTransitionInFlight {
+                            let zoom = run.canZoom
+                            run.change { $0.zoom(canZoom: zoom) }
+                        }
+                    case 6:
+                        if !run.presentation.fullScreenTransitionInFlight { run.change { $0.minimized.toggle() } }
+                    case 7: run.change { $0.fullScreenTransitionInFlight = true }
+                    case 8:
+                        if run.presentation.fullScreenTransitionInFlight {
+                            run.change { $0.finishFullScreen(!$0.fullScreen) }
+                        }
+                    default:
+                        run.turnQueue.beginApply()
+                        if !run.presentation.fullScreenTransitionInFlight { run.change { $0.minimized.toggle() } }
+                        run.turnQueue.endApply()
+                        if run.needsRefit { run.sync() }
+                        while !run.turnQueue.queued.isEmpty { try run.dispatchWindowState() }
                     }
                     try run.checkInvariants()
                 }
@@ -209,6 +350,7 @@ enum WindowFrameModelTests {
             let root = element("ui-window", 1, 0)
             host.apply([0] + root + attr("startup-size", "520,460", 1) + attr("resizing", "fixed", 1))
             try check(!window.styleMask.contains(.resizable), "FixedSize should remove the native resize handle.")
+            try check(window.collectionBehavior.contains(.fullScreenNone), "FixedSize should disallow a full-screen Space.")
             try check(window.contentView?.frame.size == NSSize(width: 520, height: 460), "Apply opening dimensions on mount.")
             window.setContentSize(NSSize(width: 560, height: 480))
             window.setFrameOrigin(NSPoint(x: 130, y: 120))
@@ -219,6 +361,7 @@ enum WindowFrameModelTests {
             fresh.apply([0] + root + attr("startup-size", "670,580", 1) + attr("startup-position", "centered", 1))
             try check(window.frame == chosen, "Reload should preserve the user's frame.")
             try check(window.styleMask.contains(.resizable), "Reload should still apply the current style.")
+            try check(window.collectionBehavior.contains(.fullScreenPrimary), "Resizable should allow a full-screen Space.")
         },
         Case("WindowFrameModelTests.nativeTitleDecodesUTF8AfterPrefix") {
             let host = HostSplitTests.makeHost()
@@ -262,6 +405,282 @@ enum WindowFrameModelTests {
         },
         Case("WindowFrameModelTests.rejectsInvalidBound", fatalMessage: "ui-window: invalid max-size") {
             HostSplitTests.makeHost().apply([0] + element("ui-window", 1, 0) + attr("max-size", "-1,2", 1))
+        },
+    ]
+
+    private final class PresentationWindow: NSWindow {
+        var miniaturizedForTest = false
+        var visibleForTest = true
+        var occludedForTest = false
+        var liveResizeForTest = false
+        override var isZoomed: Bool { true }
+        override var isMiniaturized: Bool { miniaturizedForTest }
+        override var isVisible: Bool { visibleForTest }
+        override var inLiveResize: Bool { liveResizeForTest }
+        override var occlusionState: NSWindow.OcclusionState { occludedForTest ? [] : .visible }
+    }
+
+    private static var reports: [QueuedEvent] = []
+    private static var reportWords: [String] { reports.map { String(decoding: $0.payload, as: UTF8.self) } }
+
+    private static func withPresentationHost(_ run: (Host, PresentationWindow, AppDelegate) throws -> Void) rethrows {
+        _ = NSApplication.shared
+        let initialHeap = pageHeap
+        let initialLive = pageLive
+        defer {
+            pageHeap = initialHeap
+            pageLive = initialLive
+        }
+        var stub = HostSplitTests.mountStub()
+        stub.eventCall = { node, handler, payload in
+            MainActor.assumeIsolated {
+                WindowFrameModelTests.reports.append(QueuedEvent(node: node, handler: handler, payload: payload.bytes))
+            }
+            payload.releaseBytes()
+        }
+        roc_test_engine_set_results(stub)
+        let window = PresentationWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 200),
+                                        styleMask: [.titled, .resizable], backing: .buffered, defer: true)
+        let host = HostSplitTests.makeHost(window: window)
+        let app = AppDelegate(spec: nil)
+        app.host = host
+        window.delegate = app
+        defer {
+            window.delegate = nil
+            host.stop()
+            window.close()
+            stub.keys.releaseBytes()
+            reports.removeAll()
+        }
+        host.start()
+        try run(host, window, app)
+    }
+
+    private static func mountWindow(_ host: Host, startupSize: String = "fit", startupState: String = "normal",
+                                    child: String = "ui-vstack") {
+        var listen: [UInt8] = [11]
+        Wire.putU32(&listen, 1)
+        Wire.putU32(&listen, 7)
+        Wire.putStr(&listen, "window-state")
+        listen.append(0)
+        Wire.putU32(&listen, 0)
+        var batch = [UInt8(0)] + element("ui-window", 1, 0) + attr("startup-size", startupSize, 1)
+        batch += attr("startup-state", startupState, 1) + listen + element(child, 2, 1)
+        batch += attr("width", "fixed:320", 2) + attr("height", "fixed:240", 2)
+        host.apply(batch)
+    }
+
+    private static let presentationCases: [Case] = [
+        Case("WindowFrameModelTests.opensZoomedThenContentGrowsTest") {
+            try withPresentationHost { host, window, _ in
+                let virtualRoom = SpecScreen.room
+                defer { SpecScreen.room = virtualRoom }
+                SpecScreen.room = NSSize(width: 580, height: 440)
+                host.drive(SpecSteps("roc-spec 1"))
+                mountWindow(host, startupSize: "420,300", startupState: "zoomed")
+                let owner = host.primaryWindow
+                owner.shown()
+                owner.shown()
+                let resizes = owner.work.windowResize
+                host.apply([0] + attr("height", "fixed:500", 2))
+                try check(owner.state == .zoomed && reportWords == ["zoomed"], "Apply and report Zoomed once.")
+                try check((host.root.view as? NSStackView)?.edgeInsets.top == 20, "Zoom should retain the window margin.")
+                try check(owner.dumpWindow().first?.contains(" :height 440 :state zoomed") == true,
+                          "Dump the virtual zoomed state and frame.")
+                try check(window.contentView?.frame.size == SpecScreen.room && owner.work.windowResize == resizes,
+                          "Content growth must leave the zoomed frame alone. Saw \(String(describing: window.contentView?.frame.size)).")
+                try check(owner.document.frame.height > owner.page.contentView.frame.height,
+                          "Content taller than the zoomed window should scroll.")
+                try check(window.contentMinSize.height >= 440, "Keep updating content limits while zoomed.")
+                let step = SpecSteps.Line(k: 1, verb: "set-window-state", fields: ["normal"])
+                guard case .next = host.perform(step) else { throw ItfProblem("Spec could not restore the window.") }
+                try check(owner.state == .normal && reportWords == ["zoomed", "normal"], "The spec step must restore and report Normal.")
+            }
+        },
+        Case("WindowFrameModelTests.fullScreenExitRefitsTest") {
+            try withPresentationHost { host, window, app in
+                mountWindow(host)
+                let owner = host.primaryWindow
+                owner.shown()
+                let original = window.contentView?.frame.size
+                let resizes = owner.work.windowResize
+                let stack = try require(host.root.view as? NSStackView, "Missing the window's layout stack.")
+                let note = Notification(name: NSWindow.didResizeNotification, object: window)
+                app.windowWillEnterFullScreen(note)
+                host.apply([0] + attr("height", "fixed:380", 2))
+                try check(owner.work.windowResize == resizes, "Fitting must wait through full-screen entry.")
+                // AppKit changes the native frame before confirming the move into full screen.
+                let fullScreen = NSSize(width: 580, height: 440)
+                window.setContentSize(fullScreen)
+                app.windowDidEnterFullScreen(note)
+                app.windowDidEnterFullScreen(note)
+                try check(stack.edgeInsets.top == 0 && stack.edgeInsets.left == 0, "Remove the window margin in full screen.")
+                app.windowWillExitFullScreen(note)
+                host.apply([0] + attr("height", "fixed:420", 2))
+                try check(window.contentView?.frame.size == fullScreen && owner.work.windowResize == resizes,
+                          "Fitting must wait through full-screen exit. Saw \(String(describing: window.contentView?.frame.size)).")
+                app.windowDidExitFullScreen(note)
+                try check(stack.edgeInsets.top == 20 && stack.edgeInsets.left == 20, "Restore the window margin after full screen.")
+                try check(window.contentView?.frame.height == (original?.height ?? 0) + 180,
+                          "A normal window must refit after the transition.")
+                try check(reportWords == ["normal", "full-screen", "normal"], "Report each completed full-screen transition once.")
+            }
+        },
+        Case("WindowFrameModelTests.zoomedThenMinimizedThenRestoredTest") {
+            try withPresentationHost { host, window, app in
+                mountWindow(host, startupSize: "420,300")
+                host.primaryWindow.shown()
+                let note = Notification(name: NSWindow.didResizeNotification, object: window)
+                _ = app.windowShouldZoom(window, toFrame: window.frame)
+                HostSplitTests.waitUntil { reportWords.last == "zoomed" }
+                app.windowDidResize(note)
+                try check(host.primaryWindow.state == .zoomed, "An animated resize must leave explicit zoom state set.")
+                window.miniaturizedForTest = true
+                app.windowDidMiniaturize(note)
+                try check(host.primaryWindow.state == .minimized, "Miniaturization must take precedence over zoom.")
+                window.miniaturizedForTest = false
+                app.windowDidDeminiaturize(note)
+                try check(host.primaryWindow.state == .zoomed, "Restore the underlying zoom state.")
+                window.liveResizeForTest = true
+                app.windowDidResize(note)
+                HostSplitTests.waitUntil { reportWords.last == "normal" }
+                try check(host.primaryWindow.state == .normal, "A live user resize should clear zoom.")
+                window.liveResizeForTest = false
+                _ = app.windowShouldZoom(window, toFrame: window.frame)
+                HostSplitTests.waitUntil { reportWords.last == "zoomed" }
+                app.windowDidEndLiveResize(note)
+                HostSplitTests.waitUntil { reportWords.last == "normal" }
+                try check(reportWords == ["normal", "zoomed", "minimized", "zoomed", "normal", "zoomed", "normal"],
+                          "Native callbacks must report zoom, minimization and both ways of ending a live resize.")
+            }
+        },
+        Case("WindowFrameModelTests.zoomLeavesFitContentWindowTest") {
+            try withPresentationHost { host, window, app in
+                mountWindow(host)
+                host.primaryWindow.shown()
+                let originalHeight = window.contentView?.frame.height ?? 0
+                let standard = app.windowWillUseStandardFrame(window, defaultFrame: NSRect(x: 0, y: 0, width: 700, height: 600))
+                try check(window.isZoomed && standard.size == window.frame.size, "At rest the returned standard frame equals the fit frame.")
+                _ = app.windowShouldZoom(window, toFrame: standard)
+                app.windowDidResize(Notification(name: NSWindow.didResizeNotification, object: window))
+                host.apply([0] + attr("height", "fixed:370", 2))
+                try check(host.primaryWindow.state == .normal && reportWords == ["normal"], "Content-fit zoom should report only Normal.")
+                try check(window.contentView?.frame.height == originalHeight + 130, "Content-fit windows must keep fitting after zoom.")
+            }
+        },
+        Case("WindowFrameModelTests.restoresAfterFitContentBecomesRigidTest") {
+            try withPresentationHost { host, window, app in
+                mountWindow(host, child: "ui-scroll")
+                let owner = host.primaryWindow
+                owner.shown()
+                try check(owner.flexible && app.windowShouldZoom(window, toFrame: window.frame),
+                          "FitContent with a scroll area should allow zoom.")
+                host.apply([0] + AlertTests.remove(2) + element("ui-vstack", 3, 1) + attr("height", "fixed:270", 3))
+                try check(!owner.flexible && owner.state == .zoomed, "Replacing the scroll area should keep the window zoomed.")
+                try check(app.windowShouldZoom(window, toFrame: window.frame), "A zoomed window must let the user restore it after the layout changes.")
+                HostSplitTests.waitUntil { reportWords == ["normal", "zoomed", "normal"] }
+                try check(owner.state == .normal && reportWords == ["normal", "zoomed", "normal"], "Report both sides of the zoom transition.")
+                try check(window.contentView?.frame.height == owner.document.fittingSize.height,
+                          "After restore the now rigid page should fit its new content.")
+            }
+        },
+        Case("WindowFrameModelTests.repeatZoomAfterSpecWindowBecomesRigid") {
+            try withPresentationHost { host, window, _ in
+                host.drive(SpecSteps("roc-spec 1"))
+                mountWindow(host, startupState: "zoomed", child: "ui-scroll")
+                let owner = host.primaryWindow
+                owner.shown()
+                let frame = window.frame
+                host.apply([0] + AlertTests.remove(2) + element("ui-vstack", 3, 1) + attr("height", "fixed:270", 3))
+                try check(!owner.flexible && owner.state == .zoomed, "A rigid replacement must leave the spec window zoomed.")
+                let again = SpecSteps.Line(k: 1, verb: "set-window-state", fields: ["zoomed"])
+                guard case .next = host.perform(again) else { throw ItfProblem("Could not repeat a zoom request.") }
+                try check(owner.state == .zoomed && reportWords == ["zoomed"] && window.frame == frame,
+                          "Requesting the current zoom must retain its frame without another report.")
+                owner.setSpecWindowState(.normal)
+                owner.setSpecWindowState(.zoomed)
+                try check(owner.state == .normal && reportWords == ["zoomed", "normal"],
+                          "After restoration a rigid FitContent page must decline a fresh zoom.")
+            }
+        },
+        Case("WindowFrameModelTests.fullScreenOnlyRemovesSyntheticPadding") {
+            try withPresentationHost { host, window, _ in
+                let virtualRoom = SpecScreen.room
+                defer { SpecScreen.room = virtualRoom }
+                SpecScreen.room = NSSize(width: 580, height: 440)
+                host.drive(SpecSteps("roc-spec 1"))
+                mountWindow(host, startupSize: "420,300")
+                var batch = [UInt8(0)] + attr("width", "fill", 2) + attr("height", "fill", 2)
+                batch += attr("padding", "8 9 10 11", 2) + element("ui-surface", 3, 2)
+                batch += attr("width", "fill", 3) + attr("height", "fill", 3)
+                host.apply(batch)
+                host.primaryWindow.shown()
+                let stack = try require(host.node(2).view as? NSStackView, "Missing the app's padded stack.")
+                let surface = try require(host.node(3).view as? DrawingSurface, "Missing the app's drawing surface.")
+                for (state, margin) in [("full-screen", 0.0), ("zoomed", 40.0), ("normal", 40.0)] {
+                    let step = SpecSteps.Line(k: 1, verb: "set-window-state", fields: [state])
+                    guard case .next = host.perform(step) else { throw ItfProblem("Spec could not set \(state).") }
+                    window.contentView?.layoutSubtreeIfNeeded()
+                    let width = window.contentView?.frame.width ?? 0
+                    try check(stack.frame.width == width - margin, "The synthetic margin must follow presentation in \(state).")
+                    try check(stack.edgeInsets.left == 9 && surface.frame.width == stack.frame.width - 20,
+                              "The app's own padding must still inset the surface in \(state).")
+                }
+            }
+        },
+        Case("WindowFrameModelTests.stateChangesDuringBatchTest") {
+            try withPresentationHost { host, window, app in
+                mountWindow(host, startupSize: "420,300")
+                host.primaryWindow.shown()
+                let note = Notification(name: NSWindow.didResizeNotification, object: window)
+                host.turnQueue.beginApply()
+                _ = app.windowShouldZoom(window, toFrame: window.frame)
+                app.windowDidMiniaturize(note)
+                app.windowDidMiniaturize(note)
+                app.windowDidDeminiaturize(note)
+                let queued = host.turnQueue.queued
+                host.turnQueue.endApply()
+                try check(reportWords == ["normal"] && queued.count == 3, "Native changes during a batch must queue once per transition.")
+                app.windowDidMiniaturize(note)
+                try check(reportWords == ["normal", "zoomed", "minimized", "zoomed", "minimized"] && reports.allSatisfy { $0.node == 1 && $0.handler == 7 },
+                          "Deliver the queued UTF-8 states to the window listener in order.")
+            }
+        },
+        Case("WindowFrameModelTests.displayLinksPauseAndResume") {
+            try withPresentationHost { host, window, app in
+                let renderer = SurfaceRenderer.choice
+                SurfaceRenderer.choice = .cg
+                defer { SurfaceRenderer.choice = renderer }
+                mountWindow(host, child: "ui-surface")
+                host.apply([0] + attr("pacing", "display", 2))
+                let surface = try require(host.node(2).view as? DrawingSurface, "Missing native drawing surface.")
+                let note = Notification(name: NSWindow.didChangeOcclusionStateNotification, object: window)
+                host.primaryWindow.shown()
+                try check(surface.ticking, "The visible display-paced surface should start its clock.")
+                window.miniaturizedForTest = true
+                app.windowDidMiniaturize(note)
+                try check(!surface.ticking, "Minimization should stop display pacing.")
+                window.miniaturizedForTest = false
+                app.windowDidDeminiaturize(note)
+                try check(surface.ticking, "Deminiaturization should resume display pacing.")
+                window.occludedForTest = true
+                app.windowDidChangeOcclusionState(note)
+                try check(!surface.ticking, "Occlusion should stop interactive display pacing.")
+                window.occludedForTest = false
+                app.windowDidChangeOcclusionState(note)
+                try check(surface.ticking, "Visible occlusion state should resume display pacing.")
+                host.drive(SpecSteps("roc-spec 1"))
+                window.occludedForTest = true
+                app.windowDidChangeOcclusionState(note)
+                try check(surface.ticking, "A driven surface should keep ticking while occluded.")
+                window.visibleForTest = false
+                app.windowDidChangeOcclusionState(note)
+                try check(!surface.ticking, "Even driven surfaces must pause in an invisible window.")
+            }
+        },
+        Case("WindowFrameModelTests.rejectsFixedFullScreenStartup", fatalMessage: "a FixedSize window cannot open in FullScreen") {
+            HostSplitTests.makeHost().apply([0] + element("ui-window", 1, 0)
+                + attr("resizing", "fixed", 1) + attr("startup-state", "full-screen", 1))
         },
     ]
 

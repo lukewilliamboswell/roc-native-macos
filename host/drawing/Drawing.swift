@@ -1193,9 +1193,16 @@ final class DrawingSurface: NSView {
         updateTicking()
     }
 
-    /// Display-paced, in a window and not hidden: on the frame clock.
-    private func updateTicking() {
-        let wants = displayPaced && window != nil && !isHiddenOrHasHiddenAncestor
+    /// Display-paced surfaces run while their window is visible.
+    func updateTicking() {
+        let wants: Bool
+        if displayPaced, let window, !isHiddenOrHasHiddenAncestor {
+            let driven = host?.specSteps != nil || Settings.current.screen == .virtual || Settings.current.avTiming
+            let minimized = window.isMiniaturized || host?.window(for: window)?.state == .minimized
+            wants = window.isVisible && !minimized && (driven || window.occlusionState.contains(.visible))
+        } else {
+            wants = false
+        }
         if wants { FrameClock.shared.start(self) } else { FrameClock.shared.stop(self) }
         updateRenderer()
     }

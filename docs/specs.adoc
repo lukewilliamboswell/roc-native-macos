@@ -42,6 +42,10 @@ A token field prints its label and committed list, for example
 `(token-field "Tags" :tokens ("family" "work"))`. A disabled field
 also includes `:enabled #f`. Unfinished text stays outside `:tokens`.
 
+A window that is minimized, zoomed or in full screen shows
+`:state minimized`, `:state zoomed` or `:state full-screen` immediately
+after `:height`. A normal window omits `:state`.
+
 An edited window includes `:edited #t` on its `(window …)` line.
 A clean window omits the attribute.
 
@@ -788,6 +792,7 @@ so its reports are the same on every run. The WAV files under
 | `(frame-clock display), (frame-clock manual)` | draws display-paced surfaces at the display's refresh from here on, with the synthetic sources moving with time (for a demo), or back to `frame` steps
 | `(step-source "synthetic.wave"), (step-source "synthetic.level" N)` | moves a synthetic source on by one step (or `N`), an eighth of a cycle
 | `(repaint)` | redraws every surface now, as AppKit may at any time, without a new frame
+| `(set-window-state STATE)` | sets the virtual window to `normal`, `minimized`, `zoomed` or `full-screen`. The app receives the same state changes as on screen. Zoom and full screen use the virtual screen room. A content-sized window that cannot zoom keeps its natural size. The spec stays in its current Space and leaves the Dock alone
 | `(window-size W H)` | requests a content size in points. A `Ui.window` uses the same limits as a native resize and a fixed window keeps its size. A plain root keeps the request within the screen room
 | `(screen-size W H)` | puts the window on a screen with room for `W` by `H` points of content, in place of the spec's usual 1440 by 840 (xref:specs.adoc#dumps[Dumps]), and fits it again
 | `(renderer metal), (renderer cg), (renderer auto)` | draws display-paced surfaces with Metal (Core Graphics on a Mac without a device), with Core Graphics (a spec's default), or with Metal where there is a device, from here on

@@ -970,13 +970,28 @@ described below.
 
 | `title` | A `Signal(ctx, WindowTitle)`. `AppTitle` (the default) reads the bundle’s display name or the process name when run bare. `Title(text)` sets a literal title. The native window exposes this name to accessibility.
 | `subtitle` | A text signal. An empty string (the default) clears the subtitle.
-| `startup` | A `WindowStartup` record that supplies `position` and `size`. Each is applied before the window is shown. Reload keeps the user's placement and size within the current limits.
+| `startup` | A `WindowStartup` record with `position`, `size` and `state`. The host applies placement and size before showing the window, then applies the opening state once. Reload keeps the user's placement and size within the current limits.
+| `on_state_change` | A `WindowStateChange(ctx)`. The default is `IgnoreState`. With `Handle(handler)`, a `HandlerOf(ctx, WindowState)` receives the opening state and each subsequent change.
 | `min_size`, `max_size` | Signals of `WindowBounds`. The default is `Unbounded`. Use `Constrained({ width: Points(480) })` for a width limit alone. Each axis of `WindowBoundAxes` defaults to `Unconstrained`.
 | `resizing` | A `WindowResizing` value. `Resizable` (the default) lets people drag the edges or use macOS Window menu actions. `FixedSize` removes the native ability to resize and zoom.
 | `close` | A `WindowClose(ctx)` value. `UseDefaultClose` (the default) closes the window and ends the app. `Handle(handler)` calls a `HandlerOf(ctx, {})` and leaves the window open.
 | `edited` | A `Signal(ctx, Bool)` for the window's edited dot. The default is `Bool.False`.
 | `status_bar` | A `WindowStatusBar(ctx)` value. `NoStatusBar` (the default) leaves the bottom edge clear. `StatusBar(element)` pins one element, often a stack, to the bottom edge.
 |===
+
+`startup.state` is a `WindowState`. Choose `Normal` (the default),
+`Minimized` in the Dock, `Zoomed` at the standard frame, or `FullScreen`
+in a separate Space. A `FixedSize` window cannot open in `FullScreen`.
+A `FitContent` window without a flexible area such as a list keeps its
+natural size and reports `Normal` when asked to zoom.
+
+The person using the window controls its state after launch. Store the
+reported value to xref:windows.adoc#full-screen-layout[change the layout
+in full screen]. While minimized the window reports `Minimized`. On
+restoration, `FullScreen` takes precedence over `Zoomed`, which takes
+precedence over `Normal`. The host reports a change only once.
+`Ui.encode_window_state` and `Ui.decode_window_state` translate these
+values to and from `normal`, `minimized`, `zoomed` and `full-screen`.
 
 `startup.position` is `SystemPosition` by default. Use `Centered` to
 centre the frame, or `At({ x, y })` for a top-left corner measured from

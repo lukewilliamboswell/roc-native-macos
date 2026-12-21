@@ -349,6 +349,7 @@ Spec := [].{
 		StepSource(Str, I64),
 		Repaint,
 		WindowSize(I64, I64),
+		SetWindowState(Str),
 		ScreenSize(I64, I64),
 		Renderer(Str),
 		RequireMetal,
@@ -969,7 +970,7 @@ Spec := [].{
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "drop", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-worker-replies", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "drop", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-worker-replies", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "set-window-state", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -1708,6 +1709,8 @@ step_form = |form, number, source_bytes| {
 		("repaint", _) => return usage("(repaint)")
 		("window-size", [Int(w, _), Int(h, _)]) if w >= 1 and h >= 1 => WindowSize(w, h)
 		("window-size", _) => return usage("(window-size W H), the window's content size in points")
+		("set-window-state", [Sym(state, _)]) if ["normal", "minimized", "zoomed", "full-screen"].contains(state) => SetWindowState(state)
+		("set-window-state", _) => return usage("(set-window-state STATE), where STATE is normal, minimized, zoomed or full-screen")
 		("screen-size", [Int(w, _), Int(h, _)]) if w >= 1 and h >= 1 => ScreenSize(w, h)
 		("screen-size", _) => return usage("(screen-size W H), the most content the window has room for, in points, as on a screen that size")
 		("renderer", [Sym(r, _)]) if r == "metal" or r == "cg" or r == "auto" => Renderer(r)
@@ -2590,6 +2593,7 @@ lowered = |op|
 		StepSource(name, n) => ["step-source", name, n.to_str()]
 		Repaint => ["repaint"]
 		WindowSize(w, h) => ["window-size", w.to_str(), h.to_str()]
+		SetWindowState(state) => ["set-window-state", state]
 		ScreenSize(w, h) => ["screen-size", w.to_str(), h.to_str()]
 		Renderer(r) => ["renderer", r]
 		RequireMetal => ["require-metal"]
@@ -4562,6 +4566,14 @@ expect {
 	Spec.parse(source).map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n1\tmove-column\temail\t0\n")
 		and Spec.parse(source.replace_each("0)", "-1)")).is_err()
 }
+
+## The virtual window accepts the same four presentations as the host.
+expect ["normal", "minimized", "zoomed", "full-screen"].all(|state|
+	Spec.parse("(test \"windows\" (steps (set-window-state ${state})))").map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n1\tset-window-state\t${state}\n"))
+
+## Reject unknown, quoted and multiple states before running the app.
+expect ["", "maximized", "FullScreen", "\"zoomed\"", "normal minimized"].all(|state|
+	Spec.parse("(test \"invalid\" (steps (set-window-state ${state})))").is_err())
 
 ## Edits retain their content. Selection assertions ask for the observed range.
 expect {

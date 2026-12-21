@@ -324,3 +324,5 @@ saves until the app completes or cancels termination. Use `App.quit`,
 `App.quit_now` and `App.cancel_quit` to manage termination from Roc.
 
 `Ui.tiles` and `Ui.table_tiles` draw a windowed grid of same-sized tiles.
+
+A window can open minimized, zoomed or in full screen and report its state.

@@ -139,7 +139,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
         root.view = stack
         windowHost.attach(self, root: root, stack: stack)
         // The app's root element fills the window.
-        for (name, value) in [("spacing", "12"), ("padding", "20 20 20 20"), ("align", "fill")] { setAttr(root, name, value) }
+        for (name, value) in [("spacing", "12"), ("padding", windowHost.rootPadding), ("align", "fill")] { setAttr(root, name, value) }
         let context = ServiceContext(
             requests: requests, pageHandles: pageHandles, grants: self.grants, probes: probes,
             post: { [weak self] body in self?.post(body) },
@@ -207,6 +207,8 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
                                                name: NSWindow.didEndSheetNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(popoverOwnerClosed(_:)),
                                                name: NSWindow.willCloseNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(childWindowOcclusionChanged(_:)),
+                                               name: NSWindow.didChangeOcclusionStateNotification, object: nil)
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in
             guard let self else { return event }
             // A host-created Ui.alert has a native default-button fallback.
@@ -221,6 +223,11 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
               let owner = windows.first(where: { $0.window === window }) else { return }
         owner.closedForPopovers = true
         owner.retirePopovers()
+    }
+
+    @objc private func childWindowOcclusionChanged(_ notification: Notification) {
+        guard let native = notification.object as? NSWindow, native !== primaryWindow.window else { return }
+        window(for: native)?.updateSurfaceTicking()
     }
 
     @objc private func sheetEnded(_ notification: Notification) {
@@ -278,12 +285,26 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
         return turnQueue.sendDirect()
     }
 
+    enum EventOrder { case immediate, afterQueued, nextTurn }
+
     func send(_ node: UInt32, _ handler: UInt32, _ payload: [UInt8], as kind: TurnKind = .event,
-              sheetID: UInt64? = nil, popoverDismissalID: UInt64? = nil, windowClose: UInt64? = nil) {
+              sheetID: UInt64? = nil, popoverDismissalID: UInt64? = nil, windowClose: UInt64? = nil,
+              order: EventOrder = .immediate) {
         guard canTurn() else { return }
-        let input = node == Wire.effectNode ? nil : observeInput()
-        deliver(QueuedEvent(node: node, handler: handler, payload: payload, input: input, sheetID: sheetID,
-                            popoverDismissalID: popoverDismissalID, windowClose: windowClose), as: kind)
+        let followsQueue = order == .afterQueued && !turnQueue.applying && !turnQueue.queued.isEmpty
+        let input = node == Wire.effectNode ? nil : observeInput(queued: order == .nextTurn || followsQueue)
+        let event = QueuedEvent(node: node, handler: handler, payload: payload, input: input, sheetID: sheetID,
+                                popoverDismissalID: popoverDismissalID, windowClose: windowClose)
+        switch order {
+        case .nextTurn:
+            turnQueue.enqueue(event)
+            post { [weak self] in self?.drain() }
+        case .afterQueued where followsQueue:
+            turnQueue.enqueue(event)
+            drain()
+        default:
+            deliver(event, as: kind)
+        }
     }
 
     private func deliver(_ event: QueuedEvent, as kind: TurnKind) {
@@ -330,9 +351,9 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
         return (session, runLoop, event, window)
     }
 
-    private func observeInput() -> Int64? {
+    private func observeInput(queued: Bool = false) -> Int64? {
         guard let (session, runLoop, event, window) = nativeInput() else { return nil }
-        return runLoop.send(event, window: window.observationID, at: session.now(), queued: turnQueue.applying, id: session.nextID)
+        return runLoop.send(event, window: window.observationID, at: session.now(), queued: queued || turnQueue.applying, id: session.nextID)
     }
 
     func deferListInput(in view: NSView, wheel event: NSEvent? = nil) -> ObserveRunLoop.DeferredInput? {

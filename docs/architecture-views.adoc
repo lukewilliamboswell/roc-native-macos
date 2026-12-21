@@ -233,6 +233,7 @@ stop the host with the attribute’s name.
 | `min-size`, `max-size` | `unbounded` or `W,H`, with `unconstrained` for an open axis | `contentMinSize`, `contentMaxSize`
 | `startup-position` | `system`, `centered` or signed decimal `X,Y` from the primary screen’s top-left | system cascade, `center()` or `setFrameTopLeftPoint`
 | `startup-size` | `fit` or unsigned decimal `W,H` | `setContentSize`
+| `startup-state` | `normal`, `minimized`, `zoomed` or `full-screen` | one opening presentation
 | `resizing` | `resizable` or `fixed` | `.resizable` in the style mask
 |===
 
@@ -569,7 +570,8 @@ the system's, to check both looks.
 [#layout]
 == Layout
 
-The app’s root stack keeps 20 points of padding around the view tree.
+The app’s root stack keeps 20 points of padding around the view tree
+except in full screen. App-supplied padding stays in place.
 A `ui-window` wrapper occupies the sole outermost element slot and the
 stack arranges its page child directly. The host validates its attributes
 while applying the batch and measures the content in `sync`. Each
@@ -652,6 +654,47 @@ and restores any autosaved position. AppKit moves the divider without
 engine turns. A drag that changes the native collapse state can send a
 `collapse` request when a handler is attached. The engine's signal
 decides whether that state persists.
+
+=== Window presentation
+
+`WindowHost` applies `startup-state` once after showing the window.
+Resizable windows use `fullScreenPrimary`. Fixed-size windows use
+`fullScreenNone`. The delegate tracks presentation on the main thread.
+The following paths show how the window returns to its usual size.
+
+[mermaid]
+----
+stateDiagram-v2
+    [*] --> Normal
+    Normal --> Minimized: windowDidMiniaturize
+    Minimized --> Normal: windowDidDeminiaturize
+    Normal --> Zoomed: windowShouldZoom
+    Zoomed --> Normal: restore or live resize
+    Zoomed --> Minimized: windowDidMiniaturize
+    Minimized --> Zoomed: restore a zoomed window
+    Normal --> FullScreen: windowDidEnterFullScreen
+    Zoomed --> FullScreen: windowDidEnterFullScreen
+    FullScreen --> Normal: exit to the user frame
+    FullScreen --> Zoomed: exit to the standard frame
+----
+
+AppKit can report `isZoomed` at rest if the standard frame is the
+natural size of a `FitContent` window. The host tracks zoom explicitly
+and lets a rigid content-sized window keep fitting. Zoom animation
+callbacks leave that flag alone. A live resize clears it. During a
+full-screen transition or any non-normal state, layout still updates the
+minimum size, but skips the natural-size adjustment. Returning to
+`Normal` refits the page.
+
+The `window-state` event carries the same words as `startup-state`.
+Minimization masks full screen and zoom. Full screen masks zoom.
+The host queues changes in order through `TurnQueue` when a batch is
+being applied and suppresses duplicate reports. Reload resets the
+observer so the new program learns the current state.
+
+A display-paced surface requires a visible, unminimized window.
+Interactive display links also stop while the window is occluded.
+Driven playback can still advance the frame clock on a headless runner.
 
 [#lists]
 == Lists

@@ -17,3 +17,6 @@ roc run macos star
 ```
 
 [Do slow work off the main thread](https://lukewilliamboswell.github.io/roc-native-macos/background.html#slow-work-off-main-thread)
+
+Enter full screen to hide the control strip. The keyboard shortcuts still work.
+See [Change the layout in full screen](https://lukewilliamboswell.github.io/roc-native-macos/windows.html#full-screen-layout).

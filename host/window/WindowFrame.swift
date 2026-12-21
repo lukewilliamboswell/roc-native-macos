@@ -46,6 +46,59 @@ struct WindowFrame {
     }
 }
 
+enum WindowState: String {
+    case normal, minimized, zoomed
+    case fullScreen = "full-screen"
+}
+
+/// AppKit's standard frame can equal a content-fit window's resting frame.
+/// Track presentation independently from NSWindow.isZoomed.
+@MainActor
+struct WindowPresentation {
+    var minimized = false
+    var zoomed = false
+    var fullScreen = false
+    var fullScreenTransitionInFlight = false
+    private(set) var startupApplied = false
+    private(set) var lastReportedState: WindowState?
+
+    var state: WindowState {
+        if minimized { return .minimized }
+        if fullScreen { return .fullScreen }
+        return zoomed ? .zoomed : .normal
+    }
+
+    var canFit: Bool { state == .normal && !fullScreenTransitionInFlight }
+
+    mutating func takeStartup(_ requested: WindowState) -> WindowState? {
+        guard !startupApplied else { return nil }
+        startupApplied = true
+        return requested
+    }
+
+    mutating func zoom(canZoom: Bool) {
+        if canZoom || zoomed { zoomed.toggle() }
+    }
+
+    mutating func resize(inLiveResize: Bool) {
+        if inLiveResize { zoomed = false }
+    }
+
+    mutating func finishFullScreen(_ entered: Bool) {
+        fullScreen = entered
+        fullScreenTransitionInFlight = false
+    }
+
+    mutating func takeReport() -> WindowState? {
+        let next = state
+        guard startupApplied, !fullScreenTransitionInFlight, next != lastReportedState else { return nil }
+        lastReportedState = next
+        return next
+    }
+
+    mutating func resetReport() { lastReportedState = nil }
+}
+
 /// The root element has no view. Its attributes configure the NSWindow.
 struct WindowDeclaration {
     enum Position {
@@ -59,6 +112,7 @@ struct WindowDeclaration {
     let position: Position
     let size: NSSize?
     let resizable: Bool
+    let state: WindowState
 
     @MainActor
     init(_ attrs: [String: String]) {
@@ -102,6 +156,11 @@ struct WindowDeclaration {
         case "fixed": resizable = false
         case let word: fatal("ui-window: invalid resizing \(Host.quote(word))")
         }
+        let word = attrs["startup-state"] ?? "normal"
+        guard let state = WindowState(rawValue: word) else {
+            fatal("ui-window: invalid startup-state \(Host.quote(word))")
+        }
+        self.state = state
     }
 
     @MainActor

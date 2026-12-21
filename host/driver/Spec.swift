@@ -348,6 +348,15 @@ extension Host {
             guard line.fields.isEmpty else { return .failed("close-window takes no arguments", nil) }
             primaryWindow.window.performClose(nil)
             return .next
+        case "set-window-state":
+            guard f.count == 1, let state = WindowState(rawValue: f[0]) else {
+                return .failed("set-window-state expects normal, minimized, zoomed or full-screen", nil)
+            }
+            guard state != .fullScreen || primaryWindow.declaration?.resizable != false else {
+                return .failed("a FixedSize window cannot enter FullScreen", nil)
+            }
+            primaryWindow.setSpecWindowState(state)
+            return .next
         case "quit":
             guard line.fields.isEmpty else { return .failed("quit takes no arguments", nil) }
             if shouldTerminate(keyWindow: primaryWindow.window) == .terminateNow { cleanSpecExit() }

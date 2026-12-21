@@ -7,12 +7,21 @@ import pf.Ui
 grants = Grants.none
 
 main : Engine.Program(_)
-main = Engine.program_store({}, |_boot| store, |_boot| view())
+main = Engine.program_store(
+	{ storage_keys: ["window-start"] },
+	|_boot| store,
+	|boot| match Engine.boot_storage(boot, "window-start") {
+		Ok("fit") => state_window(Zoomed, Bool.True)
+		Ok(word) => state_window(Ui.decode_window_state(word) ?? crash "Unknown window-start setting", Bool.False)
+		Err(_) => view()
+	},
+)
 
 store = Engine.store(
 	Windows,
 	{
 		tall: Engine.cell(Bool.False),
+		reports: Engine.cell(""),
 		show_status_bar: Engine.cell(Bool.False),
 		status: Engine.cell("Ready"),
 		compact: Engine.cell(Bool.False),
@@ -29,6 +38,24 @@ cells = store.cells()
 
 view : () -> Elem(Engine.StoreRoot(_))
 view = || Engine.when(cells.show_status_bar.signal(), status_window, default_window)
+
+## Append the reports so a repeated notification fails the next assertion.
+state_window : Ui.WindowState, Bool -> Elem(Engine.StoreRoot(_))
+state_window = |state, fit|
+	Ui.window(
+		{
+			startup: { state, size: if (fit) FitContent else Size({ width: 420, height: 260 }) },
+			on_state_change: Handle(Engine.handle(|next| [cells.reports.update(|seen| if (seen.is_empty()) Ui.encode_window_state(next) else "${seen} ${Ui.encode_window_state(next)}")])),
+		},
+		Ui.vstack(
+			{ align: Fill },
+			[
+				Ui.text(cells.reports.signal(), {}),
+				Ui.button("Grow", { on_press: Engine.handle(|_| [cells.tall.set(Bool.True)]) }),
+				Engine.when(cells.tall.signal(), || Ui.text("More room", { style: LargeTitle }), || Ui.empty()),
+			],
+		),
+	)
 
 default_window : () -> Elem(Engine.StoreRoot(_))
 default_window = ||

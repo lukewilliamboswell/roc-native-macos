@@ -32,3 +32,6 @@ for the preset editor's Save, Don't Save and Cancel choices.
 The bundled song is *Polymorphic Defunctionalization Through Lambda Set
 Specialization* by Luke Boswell. Keep its [credits](assets/CREDITS.md)
 with it.
+
+Enter full screen to give the visualizer and lyrics the whole window.
+See [Change the layout in full screen](https://lukewilliamboswell.github.io/roc-native-macos/windows.html#full-screen-layout).

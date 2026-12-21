@@ -28,6 +28,10 @@ import "../assets/polymorphic-defunctionalization.lrc" as default_lrc : Str
 ## https://lukewilliamboswell.github.io/roc-native-macos/get-started.html#work-on-the-starter
 Store := [Music].{
 
+	## The player opens with its controls visible until AppKit reports a change.
+	initial_presentation : Ui.WindowState
+	initial_presentation = Normal
+
 	## A song in the queue: where it comes from (a file the listener gave,
 	## held as long as it is queued, or the app's own asset), its title, and
 	## its words.
@@ -88,7 +92,8 @@ Store := [Music].{
 			mine: Engine.cell([]),
 			chosen: Engine.cell(Prefs.defaults.preset),
 
-			## Which panel is open below the transport.
+			## Keep the selected panel while the full-screen picture hides it.
+			presented: Engine.cell(Store.initial_presentation),
 			panel: Engine.cell("Hide Panels"),
 			editor: Engine.cell(Store.editing(Library.default)),
 			leave: Engine.cell(Leave.initial),

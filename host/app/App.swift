@@ -123,6 +123,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             // events while the user's key window stays as it was.
             window.orderFrontRegardless()
             host.run(spec: spec)
+        } else if host.primaryWindow.startsMinimized {
+            window.orderFrontRegardless()
         } else {
             window.makeKeyAndOrderFront(nil)
             NSApp.activate()
@@ -140,6 +142,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard let owner = host?.window(for: sender) else { return frameSize }
         return owner.userResizeFrame(frameSize)
     }
+
+    func windowWillUseStandardFrame(_ window: NSWindow, defaultFrame: NSRect) -> NSRect {
+        host?.window(for: window)?.standardFrame(defaultFrame) ?? defaultFrame
+    }
+
+    func windowShouldZoom(_ window: NSWindow, toFrame: NSRect) -> Bool {
+        host?.window(for: window)?.shouldZoom() ?? true
+    }
+
+    private func owner(_ note: Notification) -> WindowHost? {
+        host?.window(for: note.object as? NSWindow)
+    }
+
+    func windowDidResize(_ note: Notification) {
+        if let owner = owner(note) { owner.resized(inLiveResize: owner.window.inLiveResize) }
+    }
+
+    func windowDidEndLiveResize(_ note: Notification) { owner(note)?.resized(inLiveResize: true) }
+
+    func windowDidMiniaturize(_ note: Notification) { owner(note)?.miniaturizationChanged(true) }
+
+    func windowDidDeminiaturize(_ note: Notification) { owner(note)?.miniaturizationChanged(false) }
+
+    func windowDidChangeOcclusionState(_ note: Notification) { owner(note)?.updateSurfaceTicking() }
+
+    func windowWillEnterFullScreen(_ note: Notification) { owner(note)?.fullScreenWillChange() }
+
+    func windowWillExitFullScreen(_ note: Notification) { owner(note)?.fullScreenWillChange() }
+
+    func windowDidEnterFullScreen(_ note: Notification) { owner(note)?.fullScreenDidChange(true) }
+
+    func windowDidExitFullScreen(_ note: Notification) { owner(note)?.fullScreenDidChange(false) }
+
+    func windowDidFailToEnterFullScreen(_ window: NSWindow) { host?.window(for: window)?.fullScreenDidChange(false) }
+
+    func windowDidFailToExitFullScreen(_ window: NSWindow) { host?.window(for: window)?.fullScreenDidChange(true) }
 
     func windowDidChangeScreen(_ note: Notification) {
         guard let window = note.object as? NSWindow else { return }
@@ -205,6 +243,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         attach(fresh)
         if let spec = old.specSteps { fresh.drive(spec, reloading: true) }
         fresh.start()
+        window.applyStartupState()
         fresh.bench?.startHUD()
         fresh.trace("RELOAD")
         return fresh

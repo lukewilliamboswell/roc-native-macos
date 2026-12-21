@@ -42,9 +42,9 @@ The Uses column comes from the platform features referenced in each app’s sour
 | `examples/checksum` | Files.build!, Ui.box, Ui.button, Ui.command_key, Ui.divider, Ui.drop_zone, Ui.empty, Ui.file_button, Ui.form, Ui.hstack, Ui.image, Ui.progress_spinner, Ui.scroll, Ui.shortcut, Ui.spacer, Ui.submit_button, Ui.text, Ui.text_field, Ui.vstack, Worker.task
 | `examples/contacts` | Files.build!, Ui.box, Ui.button, Ui.combo_box, Ui.command_key, Ui.divider, Ui.drop_zone, Ui.empty, Ui.file_button, Ui.form, Ui.form_grid, Ui.form_row, Ui.hstack, Ui.image, Ui.row, Ui.search_field, Ui.shortcut, Ui.spacer, Ui.submit_button, Ui.table_list, Ui.text, Ui.text_area, Ui.text_field, Ui.token_field, Ui.vstack, Ui.wrap, Worker.task
 | `examples/counter` | Ui.box, Ui.button, Ui.command_key, Ui.hstack, Ui.plain_key, Ui.shortcut, Ui.text, Ui.tooltip, Ui.vstack
-| `examples/mandelbrot` | Ui.announce, Ui.button, Ui.choices, Ui.command_key, Ui.dropdown, Ui.empty, Ui.hstack, Ui.overlay, Ui.plain_key, Ui.progress_bar, Ui.segmented, Ui.shortcut, Ui.spacer, Ui.status_text, Ui.surface, Ui.text, Ui.vstack, Worker.task
+| `examples/mandelbrot` | Ui.announce, Ui.button, Ui.choices, Ui.command_key, Ui.dropdown, Ui.empty, Ui.hstack, Ui.overlay, Ui.plain_key, Ui.progress_bar, Ui.segmented, Ui.shortcut, Ui.spacer, Ui.status_text, Ui.surface, Ui.text, Ui.vstack, Ui.window, Worker.task
 | `examples/releases` | Ui.box, Ui.box_s, Ui.button, Ui.combo_box, Ui.dock_tile, Ui.empty, Ui.form, Ui.hstack, Ui.image, Ui.progress_spinner, Ui.scroll, Ui.secure_field, Ui.spacer, Ui.status_text, Ui.submit_button, Ui.text, Ui.vstack, Worker.task
-| `examples/starter` | Audio.analysis, Audio.events, Audio.send, Audio.status, Files.build!, Ui.alert, Ui.asset_image, Ui.box, Ui.box_s, Ui.button, Ui.checkbox, Ui.choices, Ui.color_well, Ui.command_key, Ui.disclosure, Ui.drop_zone, Ui.dropdown, Ui.empty, Ui.file_button, Ui.group_box, Ui.hstack, Ui.image, Ui.level_indicator, Ui.menu, Ui.menu_action, Ui.menu_bar, Ui.menu_separator, Ui.menu_toggle, Ui.overlay, Ui.plain_key, Ui.scroll, Ui.segmented, Ui.shortcut, Ui.slider, Ui.spacer, Ui.status_text, Ui.surface, Ui.text, Ui.text_area, Ui.text_field, Ui.text_s, Ui.tooltip, Ui.validate_alert_buttons, Ui.vstack, Ui.window, Worker.task
+| `examples/starter` | Audio.analysis, Audio.events, Audio.send, Audio.status, Files.build!, Ui.alert, Ui.asset_image, Ui.box, Ui.box_s, Ui.button, Ui.checkbox, Ui.choices, Ui.color_well, Ui.command_key, Ui.disclosure, Ui.drop_zone, Ui.dropdown, Ui.empty, Ui.file_button, Ui.group_box, Ui.hstack, Ui.image, Ui.level_indicator, Ui.menu, Ui.menu_action, Ui.menu_bar, Ui.menu_separator, Ui.menu_toggle, Ui.overlay, Ui.plain_key, Ui.scroll, Ui.segmented, Ui.shortcut, Ui.slider, Ui.spacer, Ui.status_text, Ui.surface, Ui.text, Ui.text_area, Ui.text_field, Ui.text_s, Ui.tooltip, Ui.validate_alert_buttons, Ui.vstack, Ui.vstack_s, Ui.window, Worker.task
 | `examples/stopwatch` | Ui.box, Ui.button, Ui.choices, Ui.empty, Ui.hstack, Ui.plain_key, Ui.progress_bar, Ui.shortcut, Ui.spacer, Ui.stepper, Ui.tabs, Ui.text, Ui.text_field, Ui.vstack
 | `examples/todos` | Ui.aggregate_checkbox, Ui.box, Ui.button, Ui.check_state, Ui.checkbox, Ui.command_key, Ui.date_picker, Ui.dock_tile, Ui.editable_text, Ui.empty, Ui.form, Ui.hstack, Ui.image, Ui.menu_action, Ui.menu_bar, Ui.popover, Ui.scroll, Ui.segmented, Ui.spacer, Ui.submit_button, Ui.text, Ui.text_area, Ui.text_field, Ui.text_s, Ui.time_picker, Ui.tooltip, Ui.vstack, Ui.window
 |===
@@ -72,11 +72,13 @@ These source paths belong to the platform’s checkout tests.
 | `Ui.decode_window_bounds` | `tests/apps/windows` | The windows fixture reads its axis limits back from the native attribute grammar.
 | `Ui.decode_window_startup_pos` | `tests/apps/windows` | The windows fixture reads its signed startup coordinates back from the native attribute grammar.
 | `Ui.decode_window_startup_size` | `tests/apps/windows` | The windows fixture reads its requested opening size back from the native attribute grammar.
+| `Ui.decode_window_state` | `tests/apps/windows` | The windows fixture opens in the presentation state named by a test.
 | `Ui.decode_window_title` | `tests/apps/windows` | The windows fixture checks that a literal title remains distinct from AppTitle.
 | `Ui.encode_packaged_font` | `tests/apps/windows` | The windows fixture checks the native word for its bold italic font.
 | `Ui.encode_window_bounds` | `tests/apps/windows` | The windows fixture checks the encoding of its one-axis size limit.
 | `Ui.encode_window_startup_pos` | `tests/apps/windows` | The windows fixture checks the encoding of its signed startup coordinates.
 | `Ui.encode_window_startup_size` | `tests/apps/windows` | The windows fixture checks the encoding of its requested opening size.
+| `Ui.encode_window_state` | `tests/apps/windows` | The windows fixture records the order of presentation changes reported by the host.
 | `Ui.encode_window_title` | `tests/apps/windows` | The windows fixture checks the encoding of a literal title.
 | `Ui.grid` | `tests/apps/builders` | The gallery checks column counts, card positions and keyboard order as the window narrows.
 | `Ui.hover` | `tests/apps/builders` | The swatches isolate pointer entry and exit from app actions.
@@ -95,7 +97,6 @@ These source paths belong to the platform’s checkout tests.
 | `Ui.tile` | `tests/apps/builders` | The tree gallery checks that a tile can decline selection and keep the previous highlight.
 | `Ui.tiles` | `tests/apps/builders` | The gallery checks wrapping, keyboard navigation and selection in a grid of fixed-size tiles.
 | `Ui.toggle_switch` | `tests/apps/builders` | The toggle fixture checks switch state, accessibility and keyboard activation.
-| `Ui.vstack_s` | `tests/apps/builders` | The shortcut counter varies vertical spacing as its count changes.
 | `Ui.with_alt` | `tests/apps/builders` | The keyboard fixture sends an Option shortcut with a button focused.
 | `Ui.with_shift` | `tests/apps/builders` | The keyboard fixture checks that a popup button can claim a shifted letter.
 | `Worker.gather` | `tests/apps/worker-resources` | The resource fixture checks the order of results from multiple jobs.

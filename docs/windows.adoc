@@ -29,6 +29,40 @@ For a document window, map the document name signal to `Title(name)`.
 Set `max_size` to limit how large the content can get, or set
 `resizing: FixedSize` to disable resizing from the edges.
 
+[#full-screen-layout]
+== Change the layout in full screen
+
+// spec: examples/starter/tests/specs/full-screen.scm
+
+Music gives the visualizer and lyrics the whole window in full screen.
+It keeps the controls in a zoomed window, even if that window is just
+as wide. Use the state reported by the window to tell the two apart.
+
+. Give the store a `presented` cell initialized to `Normal`.
+. In `Ui.window`, set `on_state_change` to `Handle` with a handler that
+  writes each reported `Ui.WindowState` to that cell. To open directly
+  in full screen, also set `startup: { state: FullScreen }`.
+. Read the cell as a signal. In Music, `Presentation.show_controls`
+  returns false only in `FullScreen`. Use `Engine.when` to switch the
+  visible controls and leave playback and the menu bar mounted.
+
+[source,roc]
+----
+include::../examples/starter/src/Player.roc[tag=preset-close-window]
+----
+
+[source,roc]
+----
+include::../examples/starter/logic/Presentation.roc[]
+----
+
+. Start a track with lyrics on. Enter full screen and check that the
+  lyrics advance. Exit full screen to bring back the selected panel
+  without restarting the track.
+
+The host removes its usual 20-point page margin in full screen. Set
+padding on your own stack if the content needs space around it.
+
 [#keep-a-status-line-in-view]
 == Keep a status line in view
 

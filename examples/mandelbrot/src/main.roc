@@ -45,7 +45,11 @@ band = Worker.task({
 ## registration, with different rows and view coordinates as its input.
 main : Engine.Program(_)
 main =
-	Engine.program_store({ storage_keys: [storage_key] }, start, |_boot| page())
+	Engine.program_store(
+		{ storage_keys: [storage_key] },
+		start,
+		|_boot| Ui.window({ title: Engine.const(Title("Mandelbrot")), on_state_change: Handle(Engine.handle(|reported| [cells.presented.set(reported)])) }, page()),
+	)
 		.with_workers([band.registration()])
 
 # end::band-register[]
@@ -75,6 +79,7 @@ store = Engine.store(
 		bands: Engine.table(blank),
 		done: Engine.cell(0.U32),
 		band_failed: Engine.cell(Bool.False),
+		presented: Engine.cell(Normal),
 	}.Engine.Cells,
 )
 
@@ -273,34 +278,39 @@ page = || {
 	Ui.vstack(
 		{ align: Fill, spacing: 10, padding: All(12), width: AtLeast(664), height: Fill },
 		[
-			Ui.hstack(
-				{ spacing: 8 },
-				[
-					Ui.button("Zoom In", { enabled: view.map(|v| zoom(v, 2).is_ok()), on_press: Engine.handle_by(at, |a, _| apply(a.view, a.serial, zoom(a.view, 2))) }),
-					Ui.button("Zoom Out", { enabled: view.map(|v| zoom(v, 0.5).is_ok()), on_press: Engine.handle_by(at, |a, _| apply(a.view, a.serial, zoom(a.view, 0.5))) }),
-					Ui.spacer(),
-					Ui.text("Detail", { color: SecondaryLabel }),
-					Ui.segmented(
-						view.map(|v| v.limit.to_str()),
-						{
-							label: "Iteration limit",
-							choices: Ui.choices(View.details.map(|limit| limit.to_str())),
-							on_change: Engine.handle_by(at, |a, choice| apply(a.view, a.serial, Ok({ ..a.view, limit: U32.from_str(choice) ?? a.view.limit }))),
-							enabled: Engine.const(Bool.True),
-						},
-					),
-					Ui.text("Places", { color: SecondaryLabel }),
-					Ui.dropdown(
-						cells.place.signal(),
-						{
-							label: "Saved location",
-							choices: Ui.choices(places.map(|place| place.name)),
-							on_change: Engine.handle_by(at, |a, name| apply(a.view, a.serial, places.find_first(|place| place.name == name).map_ok(|place| place.view).map_err(|_| InvalidInput))),
-							enabled: Engine.const(Bool.True),
-							width: Fixed(144),
-						},
-					),
-				],
+			# A zoomed window still needs controls. Only a full-screen Space hides the strip.
+			Engine.when(
+				cells.presented.signal().map(|reported| reported != FullScreen),
+				|| Ui.hstack(
+					{ spacing: 8 },
+					[
+						Ui.button("Zoom In", { enabled: view.map(|v| zoom(v, 2).is_ok()), on_press: Engine.handle_by(at, |a, _| apply(a.view, a.serial, zoom(a.view, 2))) }),
+						Ui.button("Zoom Out", { enabled: view.map(|v| zoom(v, 0.5).is_ok()), on_press: Engine.handle_by(at, |a, _| apply(a.view, a.serial, zoom(a.view, 0.5))) }),
+						Ui.spacer(),
+						Ui.text("Detail", { color: SecondaryLabel }),
+						Ui.segmented(
+							view.map(|v| v.limit.to_str()),
+							{
+								label: "Iteration limit",
+								choices: Ui.choices(View.details.map(|limit| limit.to_str())),
+								on_change: Engine.handle_by(at, |a, choice| apply(a.view, a.serial, Ok({ ..a.view, limit: U32.from_str(choice) ?? a.view.limit }))),
+								enabled: Engine.const(Bool.True),
+							},
+						),
+						Ui.text("Places", { color: SecondaryLabel }),
+						Ui.dropdown(
+							cells.place.signal(),
+							{
+								label: "Saved location",
+								choices: Ui.choices(places.map(|place| place.name)),
+								on_change: Engine.handle_by(at, |a, name| apply(a.view, a.serial, places.find_first(|place| place.name == name).map_ok(|place| place.view).map_err(|_| InvalidInput))),
+								enabled: Engine.const(Bool.True),
+								width: Fixed(144),
+							},
+						),
+					],
+				),
+				|| Ui.empty(),
 			),
 			plot(),
 			Ui.hstack(

@@ -195,6 +195,28 @@ UiWords :: [].{
 	## The opening size in points of content.
 	WindowSize : [FitContent, Size({ width : U32, height : U32 })]
 
+	## The window's initial presentation and the state reported by AppKit.
+	WindowState : [Normal, Minimized, Zoomed, FullScreen]
+
+	## Encode a presentation for the startup-state attribute.
+	encode_window_state : WindowState -> Str
+	encode_window_state = |state| match state {
+		Normal => "normal"
+		Minimized => "minimized"
+		Zoomed => "zoomed"
+		FullScreen => "full-screen"
+	}
+
+	## Decode a window-state event, preserving any unexpected payload.
+	decode_window_state : Str -> Try(WindowState, [UnknownWindowState(Str)])
+	decode_window_state = |word| match word {
+		"normal" => Ok(Normal)
+		"minimized" => Ok(Minimized)
+		"zoomed" => Ok(Zoomed)
+		"full-screen" => Ok(FullScreen)
+		_ => Err(UnknownWindowState(word))
+	}
+
 	## Distinguish the app name from every literal title, including "app".
 	encode_window_title : WindowTitle -> Str
 	encode_window_title = |title| match title {
@@ -684,6 +706,13 @@ bound = |word| {
 	}
 	U32.from_str(word).map_ok(|n| Points(n)).map_err(|_| BadBound)
 }
+
+## The four window presentations have distinct, stable spellings.
+expect [Normal, Minimized, Zoomed, FullScreen].map(UiWords.encode_window_state) == ["normal", "minimized", "zoomed", "full-screen"]
+	and [Normal, Minimized, Zoomed, FullScreen].all(|state| UiWords.decode_window_state(UiWords.encode_window_state(state)) == Ok(state))
+
+## Spelling, case and whitespace matter, including for an unknown state.
+expect ["", "zoom", "fullscreen", "Normal", "minimized ", "🔍"].all(|word| UiWords.decode_window_state(word) == Err(UnknownWindowState(word)))
 
 ## The app title and arbitrary literal text keep distinct spellings.
 expect UiWords.decode_window_title("app") == Ok(AppTitle)

@@ -16,6 +16,7 @@ extension WindowHost {
     func dumpWindow() -> [String] {
         guard let root else { return [] }
         let size = window.contentView?.frame.size ?? .zero
+        let state = state == .normal ? "" : " :state \(state.rawValue)"
         // A window too small for its content scrolls it: the content's own
         // size follows the window's, in whichever dimension it scrolls.
         let whole = document.frame.size
@@ -30,7 +31,7 @@ extension WindowHost {
         } else {
             position = ""
         }
-        var out = ["(window :width \(Int(size.width)) :height \(Int(size.height))\(wider)\(taller)\(title)\(subtitle)\(edited)\(position)"]
+        var out = ["(window :width \(Int(size.width)) :height \(Int(size.height))\(state)\(wider)\(taller)\(title)\(subtitle)\(edited)\(position)"]
         tree(root, 1, &out)
         if let statusBar { tree(statusBar, 1, &out) }
         for entry in alerts.ordered { tree(entry.node, 1, &out) }
@@ -45,7 +46,7 @@ extension WindowHost {
         // The absolute path shown by a view can affect its natural size.
         // Preserve measurements for dumps whose size does not depend on it.
         if let specSteps = host?.specSteps, out.contains(where: { specSteps.normalize($0) != $0 }) {
-            out[0] = "(window :width _ :height _\(wider)\(taller)\(title)\(subtitle)\(position)"
+            out[0] = "(window :width _ :height _\(state)\(wider)\(taller)\(title)\(subtitle)\(position)"
         }
         out[out.count - 1] += ")"
         return out

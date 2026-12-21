@@ -61,6 +61,22 @@ target = Star.suite([
 		],
 	}),
 	Fuzz.target_with({
+		name: "window-state",
+		generator: Fuzz.str,
+		test: |word| if (presentation_ok(word)) Fuzz.keep else crash "A window state changed or an unknown word was accepted",
+		show: Str.inspect,
+		examples: [
+			Fuzz.example({ name: "normal", revision: "1", make: || "normal" }),
+			Fuzz.example({ name: "minimized", revision: "1", make: || "minimized" }),
+			Fuzz.example({ name: "zoomed", revision: "1", make: || "zoomed" }),
+			Fuzz.example({ name: "full-screen", revision: "1", make: || "full-screen" }),
+			Fuzz.example({ name: "empty", revision: "1", make: || "" }),
+			Fuzz.example({ name: "wrong-case", revision: "1", make: || "Normal" }),
+			Fuzz.example({ name: "wrong-separator", revision: "1", make: || "full screen" }),
+			Fuzz.example({ name: "trailing-space", revision: "1", make: || "zoomed " }),
+		],
+	}),
+	Fuzz.target_with({
 		name: "window-title",
 		generator: Fuzz.map2(Fuzz.u8, Fuzz.str, |choice, text| if (choice == 0) AppTitle else Title(text)),
 		test: |title| {
@@ -109,6 +125,20 @@ target = Star.suite([
 		examples: [],
 	}),
 ])
+
+## A valid word has one state. Any other string comes back intact as an error.
+presentation_ok : Str -> Bool
+presentation_ok = |word| {
+	decoded = Ui.decode_window_state(word)
+	expected = match word {
+		"normal" => Ok(Normal)
+		"minimized" => Ok(Minimized)
+		"zoomed" => Ok(Zoomed)
+		"full-screen" => Ok(FullScreen)
+		_ => Err(UnknownWindowState(word))
+	}
+	decoded == expected and [Normal, Minimized, Zoomed, FullScreen].all(|state| Ui.decode_window_state(Ui.encode_window_state(state)) == Ok(state))
+}
 
 buttons_ok : List(U8) -> Bool
 buttons_ok = |bytes| {

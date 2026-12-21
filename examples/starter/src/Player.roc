@@ -3,6 +3,7 @@ import pf.Engine exposing [Elem, Signal]
 import pf.Ui
 import logic.Library
 import logic.Prefs
+import logic.Presentation
 import logic.Queue
 import logic.Scene
 import Build
@@ -24,6 +25,7 @@ import Words
 ## https://lukewilliamboswell.github.io/roc-native-macos/get-started.html#work-on-the-starter
 Player := [].{
 
+	## AppKit reports the presentation. A large window can still be a normal one.
 	## The whole window, which `src/main.roc` mounts.
 	# tag::preset-close-window[]
 	view : () -> Elem(Engine.StoreRoot(_))
@@ -36,6 +38,7 @@ Player := [].{
 			|| Ui.window(
 				{
 					edited: unsaved,
+					on_state_change: Handle(Engine.handle(|state_now| [Store.cells.presented.set(state_now)])),
 					close: Handle(Engine.handle_by({ state, editor }.Signal.map(|x| x), |x, _| Store.request_close(x.state, x.editor))),
 				},
 				Player.page(unsaved),
@@ -46,17 +49,35 @@ Player := [].{
 	# end::preset-close-window[]
 
 	page : Signal(Engine.StoreRoot(_), Bool) -> Elem(Engine.StoreRoot(_))
-	page = |unsaved|
-		Ui.vstack(
-			{ spacing: 12, align: Fill, width: AtLeast(720), padding: Axes({ horizontal: 4, vertical: 4 }) },
+	page = |unsaved| {
+		# tag::full-screen-controls[]
+		controls : Signal(Engine.StoreRoot(_), Bool)
+		controls = Store.cells.presented.signal().map(Presentation.show_controls)
+		Ui.vstack_s(
+			controls.map(
+				|show| if (show)
+					Ui.VStackProps.{ spacing: 12, align: Fill, width: AtLeast(720), padding: Axes({ horizontal: 4, vertical: 4 }) }
+				else Ui.VStackProps.{ spacing: 0, align: Fill, width: Fill, height: Fill },
+			),
 			[
 				Commands.menu_bar(),
-				Player.title_bar(),
-				Player.visualizer(),
-				Player.transport(),
-				Ui.segmented(Store.cells.panel.signal(), { label: "Player panel", choices: Ui.choices(Panels.names), on_change: Engine.handle(|name| [Store.cells.panel.set(name)]) }),
-				Engine.switch(Store.cells.panel.signal(), Panels.names, Player.panel),
-				Ui.status_text(Store.cells.notice.signal(), { text: { style: Callout, color: SecondaryLabel, overflow: Wrap, width: Fill } }),
+				Engine.when(controls, Player.title_bar, || Ui.empty()),
+				Engine.when(controls, Player.visualizer, || Player.picture(Bool.True)),
+				Engine.when(controls, Player.transport, || Ui.empty()),
+				# end::full-screen-controls[]
+				Engine.when(controls, || Ui.segmented(Store.cells.panel.signal(), { label: "Player panel", choices: Ui.choices(Panels.names), on_change: Engine.handle(|name| [Store.cells.panel.set(name)]) }), || Ui.empty()),
+				Engine.when(controls, || Engine.switch(Store.cells.panel.signal(), Panels.names, Player.panel), || Ui.empty()),
+				Engine.when(controls, || Ui.status_text(Store.cells.notice.signal(), { text: { style: Callout, color: SecondaryLabel, overflow: Wrap, width: Fill } }), || Ui.empty()),
+				Engine.watch(
+					Engine.const({}),
+					|_| SystemFacts.changes(),
+					Engine.react(
+						|_, result| match result {
+							Ok(change) => Store.changed_setting(change)
+							Err(Refused) => []
+						},
+					),
+				),
 				Words.reading(),
 				Editor.importing(),
 				Editor.leave_alert(Player.prefs_signal()),
@@ -80,45 +101,39 @@ Player := [].{
 					}),
 				),
 		)
+	}
 
 	## Keep the visual mounted while the system settings or open panel change.
 	visualizer : () -> Elem(Engine.StoreRoot(_))
-	visualizer = || {
+	visualizer = || Ui.hstack({ spacing: 12, align: Top }, [Player.picture(Bool.False), Player.presets()])
+
+	## Playback, shortcuts and the listener's choices stay active in both layouts.
+	picture : Bool -> Elem(Engine.StoreRoot(_))
+	picture = |full| {
 		pacing = Store.cells.facts.signal().map2(
 			Store.cells.show_motion.signal(),
 			|facts, show| if (facts.motion == Reduced and !show) OnDemand else Display,
 		)
-		Ui.hstack(
-			{ spacing: 12, align: Top },
-			[
-				Ui.drop_zone(
-					{ on_drop: Engine.handle_by(Store.queue_and_player(), |now, received| Store.received(now, received.files, received.refused)), padding: All(2) },
-					Visual.view(
-						Engine.derive(
-							Player.drawing(),
-							|picture| Visual.picture(
-								picture,
-								Store.queue_and_player().map(Player.playing_details),
-								Store.cells.player.signal().map(|p| p.reset),
-								pacing.lift(),
-								Engine.handle(Store.shader_heard),
-							),
-						),
-						Words.overlay(),
+		Ui.drop_zone(
+			{
+				on_drop: Engine.handle_by(Store.queue_and_player(), |now, received| Store.received(now, received.files, received.refused)),
+				padding: if (full) Zero else All(2),
+				height: if (full) Fill else Auto,
+			},
+			Visual.view(
+				Engine.derive(
+					Player.drawing(),
+					|scene| Visual.picture(
+						scene,
+						Store.queue_and_player().map(Player.playing_details),
+						Store.cells.player.signal().map(|p| p.reset),
+						pacing.lift(),
+						Engine.handle(Store.shader_heard),
 					),
 				),
-				Player.presets(),
-				Engine.watch(
-					Engine.const({}),
-					|_| SystemFacts.changes(),
-					Engine.react(
-						|_, result| match result {
-							Ok(change) => Store.changed_setting(change)
-							Err(Refused) => []
-						},
-					),
-				),
-			],
+				Words.overlay(),
+				if (full) Fill else AtLeast(Visual.height),
+			),
 		)
 	}
 
